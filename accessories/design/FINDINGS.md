@@ -22,6 +22,7 @@ it. Numbers aren't reused; gaps are tickets which are done.
 | 4 | CONSTRAINT_ERROR answers 500 for a name that is taken | bug (API) | discuss |
 | 39 | Behaviour left from the review of the OpenAPI (O4) | low | — |
 | 55 | The socket: an announcement lost during a check; checks for changes which end nothing | low | — |
+| 57 | The lock tests run on H2 only | test | — |
 
 **The backend: security**
 
@@ -879,5 +880,30 @@ marked as not protected.
 `download` and `viewOf` take the Circle of the room the file was listed in, and refuse
 metadata which names another. Tolk takes the room from the command, not from the
 metadata; to be checked.
+
+---
+
+---
+
+# Ticket 57 — The lock tests run on H2 only
+
+**Labels:** test, backend · **Severity:** low (a gap in what the tests show) · **Source:** the review of 2026-11-27 (R0.4)
+
+**Decision:** none yet.
+
+## Summary
+`MasterKeyRotationLockTest` and `RotationLockOrderTest` (and the tests of an account
+changed while another change waits for it, in the same file) prove the order of the
+row locks with a second connection which holds a row, on H2: they read `INFORMATION_SCHEMA.SESSIONS`
+to see who waits, and set `LOCK_TIMEOUT`. PostgreSQL, the database of the release, locks
+and waits differently (`FOR UPDATE`, `lock_timeout`, `pg_stat_activity`, the advisory
+lock of the schema), and no test of these orders runs on it. What shows them there is
+the load test (`-Pload`, 30 minutes on PostgreSQL), which would meet a deadlock, and
+the tests written for PostgreSQL (`-Pit`).
+
+## Expected
+The lock tests run on both databases: the way to see who waits, and the timeout, per
+database, and the test data and the schema made for PostgreSQL by `StoreTestDatabases`
+as the tests of the store do.
 
 ---

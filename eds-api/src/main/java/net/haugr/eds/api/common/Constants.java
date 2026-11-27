@@ -189,6 +189,9 @@ public final class Constants {
     public static final String FIELD_CIRCLES = "circles";
     /** Field :: CircleKey. */
     public static final String FIELD_CIRCLE_KEY = "circleKey";
+
+    /** Field name: the version of a chamber's key which a request of secrets stands on. */
+    public static final String FIELD_KEY_VERSION = "keyVersion";
     /** Field :: Avatar. */
     public static final String FIELD_AVATAR = "avatar";
     /** Field :: Circle Avatar. */

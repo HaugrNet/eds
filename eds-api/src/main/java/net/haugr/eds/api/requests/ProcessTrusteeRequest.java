@@ -112,6 +112,15 @@ public final class ProcessTrusteeRequest extends Authentication implements Circl
     @JsonbNillable
     private String circleKey = null;
 
+    /** The version of the chamber's key which the request stands on. */
+    @Schema(description = "When setting secrets: the version of the chamber's key which the secrets are made for, as the client read it; 0 for a Circle which has no key "
+            + "of a chamber yet. If the Circle's stored key names another version, nothing is set (412), so a client which acts on an old version, "
+            + "e.g. an administrator's tab left open, can't change the key or give a Member the old key over a newer one. A new key may be of this version "
+            + "or the next, never lower. Null: not checked.")
+    @JsonbProperty(value = Constants.FIELD_KEY_VERSION)
+    @JsonbNillable
+    private Integer keyVersion = null;
+
     /** The secrets of several Trustees. */
     @Schema(description = "When setting secrets: the secrets of Trustees of the Circle. Either all are set or none.")
     @JsonbProperty(value = Constants.FIELD_SECRETS)
@@ -318,6 +327,24 @@ public final class ProcessTrusteeRequest extends Authentication implements Circl
      */
     public String getCircleKey() {
         return circleKey;
+    }
+
+    /**
+     * Sets the version of the chamber's key which the request stands on.
+     *
+     * @param keyVersion The version, 0 if there is no key yet
+     */
+    public void setKeyVersion(final Integer keyVersion) {
+        this.keyVersion = keyVersion;
+    }
+
+    /**
+     * Retrieves the version of the chamber's key which the request stands on.
+     *
+     * @return The version, or null if it isn't to be checked
+     */
+    public Integer getKeyVersion() {
+        return keyVersion;
     }
 
     /**

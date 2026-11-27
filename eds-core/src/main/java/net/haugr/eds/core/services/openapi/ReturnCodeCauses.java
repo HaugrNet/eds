@@ -52,7 +52,7 @@ final class ReturnCodeCauses {
         CAUSES.put(ReturnCode.SETTING_WARNING, "The setting can't be added, changed or deleted, or its value is invalid.");
         CAUSES.put(ReturnCode.ERROR, "An unexpected error occurred in EDS; returnMessage has the details.");
         CAUSES.put(ReturnCode.NETWORK_ERROR, "EDS could not read from a network resource, e.g. the MasterKey URL.");
-        CAUSES.put(ReturnCode.PRECONDITION_FAILED, "If-Match doesn't match the ETag of the stored content.");
+        CAUSES.put(ReturnCode.PRECONDITION_FAILED, "If-Match doesn't match the ETag of the stored content, or the keyVersion of a request of secrets isn't the version of the Circle's stored key.");
         CAUSES.put(ReturnCode.CONTENT_TOO_LARGE, "A content upload larger than eds.stream.max.object.size.");
         CAUSES.put(ReturnCode.RANGE_NOT_SATISFIABLE, "A content download with a Range outside the content.");
         CAUSES.put(ReturnCode.SERVICE_BUSY, "As many passphrases are being checked as eds.auth.concurrent.passphrases allows, "

@@ -212,6 +212,71 @@ final class SecretsTest extends DatabaseSetup {
                 .filter(circle -> CIRCLE_1_ID.equals(circle.getCircleId())).findFirst().orElseThrow().getCircleKey());
     }
 
+    /**
+     * R2.5: a client which acts on a key version it read long ago (a second
+     * administrator's tab) must not set secrets, or change the key, over a
+     * newer one. The request names the version it stands on; the stone
+     * sets nothing if the chamber is at another.
+     */
+    @Test
+    void testSecretsAreSetOnlyForTheKeyVersionTheRequestStandsOn() {
+        final ManagementBean bean = prepareManagementBean();
+        // A new chamber: no key yet (0), its first version is 1.
+        final ProcessTrusteeRequest first = secretsRequest(MEMBER_1, CIRCLE_1_ID, new TrusteeSecret(MEMBER_1_ID, SECRET_1));
+        first.setCircleKey(chamber(1));
+        first.setKeyVersion(0);
+        final ProcessTrusteeResponse firstResponse = bean.processTrustee(first);
+        assertTrue(firstResponse.isOk(), firstResponse.getReturnMessage());
+
+        // Another administrator changed the key to version 2.
+        final ProcessTrusteeRequest change = secretsRequest(MEMBER_1, CIRCLE_1_ID, new TrusteeSecret(MEMBER_1_ID, SECRET_2));
+        change.setCircleKey(chamber(2));
+        change.setKeyVersion(1);
+        assertTrue(bean.processTrustee(change).isOk());
+
+        // A stale client, still at version 1, repairs a Member with the old key: refused, nothing set.
+        final ProcessTrusteeResponse refused = bean.processTrustee(repair(1));
+        assertEquals(ReturnCode.PRECONDITION_FAILED.getCode(), refused.getReturnCode(), refused.getReturnMessage());
+        assertNull(secretOf(bean, MEMBER_3, CIRCLE_1_ID, MEMBER_3_ID));
+
+        // And a stale key change to the version it thinks is next (2 again): refused, version 2 stays what it was.
+        final ProcessTrusteeRequest stale = secretsRequest(MEMBER_1, CIRCLE_1_ID, new TrusteeSecret(MEMBER_1_ID, "from the stale one"));
+        stale.setCircleKey(chamber(2));
+        stale.setKeyVersion(1);
+        assertEquals(ReturnCode.PRECONDITION_FAILED.getCode(), bean.processTrustee(stale).getReturnCode());
+        assertEquals(SECRET_2, secretOf(bean, MEMBER_1, CIRCLE_1_ID, MEMBER_1_ID));
+
+        // The same client, which read again, repairs for version 2, and a key never goes down.
+        assertTrue(bean.processTrustee(repair(2)).isOk());
+        final ProcessTrusteeRequest down = secretsRequest(MEMBER_1, CIRCLE_1_ID, new TrusteeSecret(MEMBER_1_ID, SECRET_1));
+        down.setCircleKey(chamber(1));
+        down.setKeyVersion(2);
+        assertEquals(ReturnCode.PRECONDITION_FAILED.getCode(), bean.processTrustee(down).getReturnCode());
+    }
+
+    /** Without a version in the request nothing is checked, as before. */
+    @Test
+    void testSecretsWithoutAKeyVersionAreSetAsBefore() {
+        final ManagementBean bean = prepareManagementBean();
+        final ProcessTrusteeRequest request = secretsRequest(MEMBER_1, CIRCLE_1_ID, new TrusteeSecret(MEMBER_1_ID, SECRET_1));
+        request.setCircleKey(chamber(5));
+        assertTrue(bean.processTrustee(request).isOk());
+        // A request is used once: its credential is overwritten when it has been used.
+        final ProcessTrusteeRequest again = secretsRequest(MEMBER_1, CIRCLE_1_ID, new TrusteeSecret(MEMBER_1_ID, SECRET_1));
+        again.setCircleKey(chamber(1));
+        assertTrue(bean.processTrustee(again).isOk());
+    }
+
+    private static ProcessTrusteeRequest repair(final int keyVersion) {
+        final ProcessTrusteeRequest repair = secretsRequest(MEMBER_1, CIRCLE_1_ID, new TrusteeSecret(MEMBER_3_ID, SECRET_3));
+        repair.setKeyVersion(keyVersion);
+        return repair;
+    }
+
+    private static String chamber(final int version) {
+        return "{\"e2e\":1,\"version\":" + version + "}";
+    }
+
     @Test
     void testSetSecretsIsAllOrNothing() {
         final ManagementBean bean = prepareManagementBean();

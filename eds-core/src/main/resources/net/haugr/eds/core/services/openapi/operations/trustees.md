@@ -43,6 +43,7 @@ Circle and the Member; it goes with the Trustee. See `fetchTrustees` for who rea
 permission: PROCESS_TRUSTEE
 - ILLEGAL_ACTION: The requesting Member isn't a Trustee of the Circle (e.g. the System Administrator without membership).
 - IDENTIFICATION_WARNING: A Member named in `secrets` isn't a Trustee of the Circle; nothing was changed.
+- PRECONDITION_FAILED: `keyVersion` names another version than the Circle's stored key, or a new `circleKey` of a chamber is of a version other than that one or the next; nothing was changed.
 
 **Fields:**
 
@@ -51,6 +52,7 @@ permission: PROCESS_TRUSTEE
 | `circleId` | yes | The Circle. |
 | `secrets` | without `circleKey` | A list of `memberId` and `secret`, see `alterTrustee`. An empty `secret` removes it. |
 | `circleKey` | without `secrets` | The external key to store with the Circle, see `updateCircle`. |
+| `keyVersion` | no | The version of a chamber's key which the request stands on (0 if the Circle has none yet): the `version` of the stored `circleKey`, which is JSON with `"e2e": 1` for a chamber. If the stored key is at another version, nothing is set, so a client which acts on an old version can't change the key or hand out the old one over a newer one. A new `circleKey` of a chamber may be of that version (the same value) or the next. Without it nothing is compared. |
 
 Requires the trust level `ADMIN` in the Circle. Sets the secrets of several Trustees,
 and the Circle's external key if given, in one step: either all of it is stored or

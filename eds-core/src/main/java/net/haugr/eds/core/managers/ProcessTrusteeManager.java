@@ -204,6 +204,7 @@ public final class ProcessTrusteeManager extends AbstractManager<TrusteeDao, Pro
         final TrusteeEntity admin = trustees.getFirst();
         final SecretEDSKey circleKey = unwrapCircleKey(admin);
         final CircleEntity circle = admin.getCircle();
+        checkKeyVersion(request, admin);
         if (request.getCircleKey() != null) {
             circle.setCircleKey(encryptExternalKey(circleKey, circle, request.getCircleKey()));
             dao.save(circle);
@@ -215,6 +216,56 @@ public final class ProcessTrusteeManager extends AbstractManager<TrusteeDao, Pro
         }
 
         return new ProcessTrusteeResponse("The secrets of " + found.size() + " Trustee(s) of the Circle '" + circle.getName() + "' were successfully set.");
+    }
+
+    /**
+     * The compare-and-set of the key of a chamber (R2.5): a request which says
+     * which version it stands on is only carried out if the Circle is at it,
+     * and a new key is of that version or the next, never lower. Two
+     * administrators who act on one version can't both win: the Circle is
+     * locked, so the second sees the first one's.
+     */
+    private void checkKeyVersion(final ProcessTrusteeRequest request, final TrusteeEntity admin) {
+        final Integer expected = request.getKeyVersion();
+        if (expected == null) {
+            return;
+        }
+        final String storedValue = decryptExternalKey(admin);
+        final int stored = chamberVersion(storedValue);
+        if (stored != expected) {
+            throw new EDSException(ReturnCode.PRECONDITION_FAILED, "The key of the Circle is of version " + stored
+                    + ", not " + expected + ": it was changed meanwhile. Read it again; no secret was set.");
+        }
+        final String given = request.getCircleKey();
+        final int next = chamberVersion(given);
+        if (next == 0) {
+            // Not a key of a chamber: nothing more to compare.
+            return;
+        }
+        if ((next < stored) || (next > (stored + 1))) {
+            throw new EDSException(ReturnCode.PRECONDITION_FAILED, "A new key of a chamber is of version " + stored + " or " + (stored + 1)
+                    + ", not " + next + "; no secret was set.");
+        }
+        if ((next == stored) && !given.equals(storedValue)) {
+            // The same version with another shared value would give two keys one version.
+            throw new EDSException(ReturnCode.PRECONDITION_FAILED, "A new key of a chamber has the next version, not " + stored + "; no secret was set.");
+        }
+    }
+
+    /** The version a shared value of a chamber names (E2E.md), 0 if it is none, or there is no value. */
+    private static int chamberVersion(final String sharedValue) {
+        if (sharedValue == null) {
+            return 0;
+        }
+        try (jakarta.json.JsonReader reader = net.haugr.eds.core.JsonFactories.READERS.createReader(new java.io.StringReader(sharedValue))) {
+            final jakarta.json.JsonObject value = reader.readObject();
+            if ((value.getInt("e2e", 0) != 1) || !value.containsKey("version") || !(value.get("version") instanceof jakarta.json.JsonNumber number)) {
+                return 0;
+            }
+            return number.intValue();
+        } catch (jakarta.json.JsonException | IllegalStateException | ClassCastException _) {
+            return 0;
+        }
     }
 
     /**

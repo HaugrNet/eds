@@ -90,7 +90,9 @@ import org.slf4j.LoggerFactory;
  * touch are checked again, and when a Session has expired its connections
  * are closed. Until a connection is checked, nothing of the Circle is sent
  * to it: each Circle has an access version, raised right after the commit,
- * and a connection checked before it is checked again first (ticket 18).
+ * and a connection checked before it is checked again first (ticket 18). A
+ * change of one Member, such as a login, touches only the connections of
+ * that Member (ticket 54).
  * What waits for a connection is limited, both ways; a connection over a
  * limit, whose client doesn't read or floods, is closed.</p>
  *
@@ -150,8 +152,10 @@ public class SocketHub {
     private final AtomicBoolean checkPending = new AtomicBoolean(false);
     /** The connections which wait for their AUTH. */
     private final AtomicInteger waiting = new AtomicInteger(0);
-    /** The access version of everyone: raised by a change which may touch every connection. */
+    /** The access version of everyone: raised by a change which may touch every connection, of the MasterKey. */
     private final AtomicLong everyoneVersion = new AtomicLong(0);
+    /** The changes of single Members so far: a connection which authenticated while one came is checked. */
+    private final AtomicLong memberChanges = new AtomicLong(0);
     /** The access version of each Circle: raised by a change of the access to it. */
     private final Map<String, AtomicLong> circleVersions = new ConcurrentHashMap<>();
     private final long closeTimeoutMillis;
@@ -328,20 +332,27 @@ public class SocketHub {
      * Members, Circles, Trustees or the MasterKey changed. The access version
      * is raised at once, on the thread of the request, so nothing more of
      * the Circle is sent to a connection before it was checked again. The
-     * checks themselves run off that thread: of the connections which joined
-     * the Circle, or of every connection; a check of every connection which
-     * is waiting already covers the later changes too.
+     * checks themselves run off that thread: of the connections of the
+     * Member, of those which joined the Circle, or of every connection; a
+     * check of every connection which is waiting already covers the later
+     * changes too.
+     *
+     * <p>A change of one Member (a login, a logout, a new passphrase, a
+     * role, a deleted account) ends the access of nobody else, so only the
+     * connections of that Member are held and checked. A stone in use has
+     * logins all the time: were each a change of everyone, what is told to
+     * every connection would wait behind a check, and behind the frames the
+     * connection itself sent, nearly always (ticket 54).</p>
      *
      * @param change What changed, committed
      */
     void accessChanged(@Observes(during = TransactionPhase.AFTER_SUCCESS) final AccessChange change) {
+        if (change.memberId() != null) {
+            memberChanged(change.memberId());
+            return;
+        }
         if (!change.touchesEveryone()) {
-            circleVersions.computeIfAbsent(change.circleId(), id -> new AtomicLong(0)).incrementAndGet();
-            for (final Client client : clients.values()) {
-                if ((client.identity() != null) && client.circles.contains(change.circleId())) {
-                    client.run(() -> check(client));
-                }
-            }
+            circleChanged(change.circleId());
             return;
         }
         everyoneVersion.incrementAndGet();
@@ -355,6 +366,29 @@ public class SocketHub {
                 // The checker is gone, as the stone stops.
                 LOGGER.debug("The access check is not run.", e);
                 checkPending.set(false);
+            }
+        }
+    }
+
+    /** A change of one Member: its connections are held, and checked. */
+    private void memberChanged(final String memberId) {
+        // Counted first: a connection whose AUTH is under way isn't yet
+        // known as the Member's, and checks itself when the count moved.
+        memberChanges.incrementAndGet();
+        for (final Client client : clients.values()) {
+            if (isOf(client, memberId)) {
+                client.access.incrementAndGet();
+                client.run(() -> check(client));
+            }
+        }
+    }
+
+    /** A change of the access to one Circle: the connections which joined it are held, and checked. */
+    private void circleChanged(final String circleId) {
+        circleVersions.computeIfAbsent(circleId, id -> new AtomicLong(0)).incrementAndGet();
+        for (final Client client : clients.values()) {
+            if ((client.identity() != null) && client.circles.contains(circleId)) {
+                client.run(() -> check(client));
             }
         }
     }
@@ -421,19 +455,20 @@ public class SocketHub {
         return (version != null) ? version.get() : 0;
     }
 
-    /** The access versions now, of everyone and of a Circle; read before a check of the access. */
-    private Checked versions(final String circleId) {
-        return new Checked(everyoneVersion.get(), circleVersion(circleId));
+    /** The access versions now, of everyone, of a Circle and of the connection's Member; read before a check of the access. */
+    private Checked versions(final Client client, final String circleId) {
+        return new Checked(everyoneVersion.get(), circleVersion(circleId), client.access.get());
     }
 
     /** Whether the access of a connection to a Circle may have changed since it was checked. */
     private boolean stale(final Client client, final String circleId) {
         final Checked checked = client.checked.get(circleId);
-        return (checked == null) || (checked.everyone() < everyoneVersion.get()) || (checked.circle() < circleVersion(circleId));
+        return (checked == null) || (checked.everyone() < everyoneVersion.get()) || (checked.circle() < circleVersion(circleId))
+                || (checked.member() < client.access.get());
     }
 
-    /** The access versions a connection was checked against, for one Circle. */
-    private record Checked(long everyone, long circle) {
+    /** The access versions a connection was checked against, for one Circle: of everyone, of the Circle, and of its Member. */
+    private record Checked(long everyone, long circle, long member) {
     }
 
     /** An entry as it is announced: without a long content, which is fetched. */
@@ -546,10 +581,16 @@ public class SocketHub {
             throw new EDSException(ReturnCode.ILLEGAL_ACTION, "The connection is already authenticated.");
         }
         final byte[] token = decode(frame.getToken());
+        final long changes = memberChanges.get();
         final FeatureManager.Identity identity = features.identify(token);
         client.token.set(token);
         client.identity.set(identity);
         stopWaiting(client);
+        if (memberChanges.get() != changes) {
+            // A Member changed while the Session was read, perhaps this one,
+            // whose change didn't find the connection yet: checked now.
+            client.run(() -> check(client));
+        }
 
         final SocketFrame ready = reply(SocketFrameType.READY, frame);
         ready.setMemberId(identity.memberId());
@@ -561,7 +602,7 @@ public class SocketHub {
         final String circleId = checkId(frame.getCircleId(), Constants.FIELD_CIRCLE_ID);
         // The versions before the check: a change committed meanwhile is
         // checked again.
-        final Checked versions = versions(circleId);
+        final Checked versions = versions(client, circleId);
         // Reading the features of the Circle needs READ in it, which is what
         // joining it needs.
         final CircleFeatureResponse found = checked(features.circleFeatures(client.token(), circleId));
@@ -814,7 +855,7 @@ public class SocketHub {
             // checked again.
             final Map<String, Checked> versions = new HashMap<>();
             for (final String circleId : client.circles) {
-                versions.put(circleId, versions(circleId));
+                versions.put(circleId, versions(client, circleId));
             }
             final Set<String> readable = features.readableCircles(token.clone());
             for (final String circleId : client.circles) {
@@ -989,6 +1030,12 @@ public class SocketHub {
         private final Map<String, Long> signalled = new ConcurrentHashMap<>();
         /** The access versions each joined Circle was last checked against. */
         private final Map<String, Checked> checked = new ConcurrentHashMap<>();
+        /**
+         * The access version of the connection's Member, kept with the
+         * connection, so nothing is kept for a Member without one: raised by
+         * a change of that Member.
+         */
+        private final AtomicLong access = new AtomicLong(0);
         /** What is told to the connection behind a check of its access, not yet sent. */
         private final AtomicInteger held = new AtomicInteger(0);
         /** Whether the connection still waits for its AUTH. */

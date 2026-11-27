@@ -744,7 +744,7 @@ final class SocketHubTest extends DatabaseSetup {
         logout.setAction(Action.LOGOUT);
         assertTrue(prepareManagementBean(shared, settings).processMember(logout).isOk());
         shared.flush();
-        hub.accessChanged(AccessChange.EVERYONE);
+        hub.accessChanged(AccessChange.ofMember(MEMBER_5_ID));
         assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), gone.expect("ERROR").getInt("returnCode"));
         assertTrue(gone.closed.await(WAIT_SECONDS, TimeUnit.SECONDS));
         assertEquals(SocketConnection.POLICY_VIOLATION, gone.code.get());
@@ -1255,6 +1255,117 @@ final class SocketHubTest extends DatabaseSetup {
         // A change which may touch everyone checks it too.
         hub.accessChanged(AccessChange.EVERYONE);
         assertTrue(outsideChecked.await(WAIT_SECONDS, TimeUnit.SECONDS));
+    }
+
+    @Test
+    void testAChangeOfOneMemberHoldsOnlyItsConnections() throws InterruptedException {
+        // Ticket 54: a login or logout of one Member is no change of everyone.
+        final ManualWork work = manualWork();
+        final Peer other = joinedBy(work, MEMBER_2);
+        final Peer own = joinedBy(work, MEMBER_3);
+
+        // member3 changes, and keeps its access: what is told now reaches
+        // the other Member at once, with no check waiting for the work, and
+        // member3 only behind its check.
+        hub.accessChanged(AccessChange.ofMember(MEMBER_3_ID));
+        hub.dataChanged(new DataChange(CIRCLE_1_ID, "told"));
+        assertEquals("told", other.expect("FILES").getString("dataId"));
+        assertNull(own.frames.poll(300, TimeUnit.MILLISECONDS));
+
+        work.drain();
+        assertEquals("told", own.expect("FILES").getString("dataId"));
+        // Checked, it is told at once again.
+        hub.dataChanged(new DataChange(CIRCLE_1_ID, "next"));
+        assertEquals("next", own.expect("FILES").getString("dataId"));
+        assertEquals("next", other.expect("FILES").getString("dataId"));
+    }
+
+    @Test
+    void testAChangeOfOneMemberChecksOnlyItsConnections() throws InterruptedException {
+        final AtomicReference<byte[]> outside = new AtomicReference<>();
+        final CountDownLatch ownChecked = new CountDownLatch(2);
+        final CountDownLatch outsideChecked = new CountDownLatch(1);
+        final FeatureBean counting = new FeatureBean(shared, settings, event -> listening.get().featureChanged(event)) {
+            @Override
+            public Set<String> readableCircles(final byte[] token) {
+                (Arrays.equals(token, outside.get()) ? outsideChecked : ownChecked).countDown();
+                return super.readableCircles(token);
+            }
+        };
+        replace(new SocketHub(counting, 200, clock, SocketHub.AUTH_TIMEOUT_SECONDS * 1000));
+        // Two connections of member3, one which joined the Circle and one
+        // which joined nothing, and one of member2 in the Circle.
+        joined(MEMBER_3);
+        authenticated(MEMBER_3);
+        outside.set(joined(MEMBER_2).token);
+
+        // Both connections of the Member are checked, the other Member's isn't.
+        hub.accessChanged(AccessChange.ofMember(MEMBER_3_ID));
+        assertTrue(ownChecked.await(WAIT_SECONDS, TimeUnit.SECONDS));
+        assertFalse(outsideChecked.await(1, TimeUnit.SECONDS));
+
+        // A change of no Member named is one of everyone.
+        hub.accessChanged(AccessChange.ofMember(null));
+        assertTrue(outsideChecked.await(WAIT_SECONDS, TimeUnit.SECONDS));
+    }
+
+    @Test
+    void testNothingIsSentToAMemberWhoseSessionEndedBeforeItIsChecked() throws InterruptedException {
+        final ManualWork work = manualWork();
+        final Peer other = joinedBy(work, MEMBER_2);
+        final Peer gone = joinedBy(work, MEMBER_3);
+
+        // The Session of member3 ends, and the hub is told; the check of
+        // its connection waits for the work.
+        final ProcessMemberRequest logout = prepareSessionRequest(ProcessMemberRequest.class, gone.token.clone());
+        logout.setAction(Action.LOGOUT);
+        assertTrue(prepareManagementBean(shared, settings).processMember(logout).isOk());
+        shared.flush();
+        hub.accessChanged(AccessChange.ofMember(MEMBER_3_ID));
+
+        // What is told now isn't sent to it before it was checked.
+        hub.dataChanged(new DataChange(CIRCLE_1_ID, "not for member3"));
+        assertEquals("not for member3", other.expect("FILES").getString("dataId"));
+        assertNull(gone.frames.poll(300, TimeUnit.MILLISECONDS));
+
+        // Checked, it is closed, and never gets it.
+        work.drain();
+        assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), gone.expect("ERROR").getInt("returnCode"));
+        assertTrue(gone.closed.await(WAIT_SECONDS, TimeUnit.SECONDS));
+        assertNull(gone.frames.poll(300, TimeUnit.MILLISECONDS));
+    }
+
+    @Test
+    void testASessionWhichEndsDuringItsAuthClosesTheConnection() throws InterruptedException {
+        // The Session ends right after the AUTH read it, before the
+        // connection is known as the Member's: the change finds no
+        // connection, so the connection checks itself.
+        final AtomicReference<byte[]> ending = new AtomicReference<>();
+        replace(new SocketHub(new FeatureBean(shared, settings, event -> listening.get().featureChanged(event)) {
+            @Override
+            public FeatureManager.Identity identify(final byte[] token) {
+                final byte[] session = token.clone();
+                final FeatureManager.Identity identity = super.identify(token);
+                if (Arrays.equals(session, ending.get())) {
+                    final ProcessMemberRequest logout = prepareSessionRequest(ProcessMemberRequest.class, session);
+                    logout.setAction(Action.LOGOUT);
+                    assertTrue(prepareManagementBean(shared, settings).processMember(logout).isOk());
+                    shared.flush();
+                    listening.get().accessChanged(AccessChange.ofMember(MEMBER_3_ID));
+                }
+                return identity;
+            }
+        }, 200, clock, SocketHub.AUTH_TIMEOUT_SECONDS * 1000));
+        // Without a change meanwhile, an AUTH brings no check with it.
+        authenticated(MEMBER_2);
+
+        final Peer peer = open();
+        peer.token = session(MEMBER_3);
+        ending.set(peer.token);
+        peer.tell("{\"type\":\"AUTH\",\"token\":\"" + Base64.getEncoder().encodeToString(peer.token) + "\"}");
+        peer.expect("READY");
+        assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), peer.expect("ERROR").getInt("returnCode"));
+        assertTrue(peer.closed.await(WAIT_SECONDS, TimeUnit.SECONDS));
     }
 
     @Test

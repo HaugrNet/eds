@@ -50,9 +50,10 @@ phases L5 (Rune) and L6 (Tolk) continue in `RUNE.md` and `TOLK.md`.
 
 The work was built phase by phase, as the chapters tell it, over 160 commits in which
 backend, Rune and Tolk often changed together. For the review it is handed over
-anew, as fourteen commits on the branch `feature/refactor`, on top of `master`
-(rearranged on 2026-11-26, at the user's request): eight slices of the backend by
-layer, one commit of everything that changed the backend after them, and then Rune
+anew, as fifteen commits on the branch `feature/refactor`, on top of `master`
+(rearranged on 2026-11-26, at the user's request; commit 10 added on 2026-11-27):
+eight slices of the backend by layer, one commit of everything that changed the
+backend after them, one for the socket's checks by Member, and then Rune
 and Tolk, each as its plan and what was built from it, and what operates all three:
 
 | # | Commit | Holds |
@@ -66,16 +67,17 @@ and Tolk, each as its plan and what was built from it, and what operates all thr
 | 7 | API: the socket | `eds-core`: the package `socket`, and its frames in `eds-api` |
 | 8 | Tests | the tests of `eds-api`, `eds-core` and `eds-quarkus`, and `eds-fitnesse`; `eds-client`, the Java client FitNesse used, goes |
 | 9 | The backend after the slices | #68 (the lock of an account after too many failed passphrase attempts); the corrections after the load and security tests of 2026-11-22/23 (tickets 5–11, 14, 20, 21, 23–25); `eds-fitnesse` renamed `eds-testing`, with the load test's PostgreSQL observer and its stone in a container (ticket 29); the throughput under load (tickets 28, 35–37); the load test as the clients ask (38); the socket's limits before AUTH and its checks of access (18, 22), Data Types by administrators only (15), a new MasterKey installed after its commit (13), and one lock order for the whole stone (1–3); the stone alone in operation (`eds.sh`, `accessories/podman/stone`, CI); the documents checked against the code, and `FINDINGS.md` |
-| 10 | The plan of Rune | `RUNE.md`, with Rune's parts of the three crossing plans |
-| 11 | Rune | `eds-quarkus/src/main/webui`, its build (Quinoa) and headers, its test, the brand; and `EdsStoneTest`, which checks that the stone alone (`-Dstone`) leaves it out |
-| 12 | The plan of Tolk | `TOLK.md`, with Tolk's parts of the three crossing plans and the runs of both together |
-| 13 | Tolk | `eds-cli`, the Maven profile `cli` |
-| 14 | Operating Rune and Tolk | what `eds.sh`, `README.md`, `RUNNING.md`, `accessories/podman/stone` and CI need for Rune and Tolk: building and installing them, EDS with Rune beside the stone alone, the clients against a stone |
+| 10 | The socket checks a Member's connections | ticket 54: a change of one Member (a login, a logout, a new passphrase, a role, a deleted account) holds and checks only the connections of that Member, not all of them; the load runs which found it (*Streaming*, "The socket's checks by Member"; `SECURITY.md`, "The socket before and after AUTH") |
+| 11 | The plan of Rune | `RUNE.md`, with Rune's parts of the three crossing plans |
+| 12 | Rune | `eds-quarkus/src/main/webui`, its build (Quinoa) and headers, its test, the brand; and `EdsStoneTest`, which checks that the stone alone (`-Dstone`) leaves it out |
+| 13 | The plan of Tolk | `TOLK.md`, with Tolk's parts of the three crossing plans and the runs of both together |
+| 14 | Tolk | `eds-cli`, the Maven profile `cli` |
+| 15 | Operating Rune and Tolk | what `eds.sh`, `README.md`, `RUNNING.md`, `accessories/podman/stone` and CI need for Rune and Tolk: building and installing them, EDS with Rune beside the stone alone, the clients against a stone |
 
 - **The commits are slices, not steps.** A file is in one commit, whole, by the
   layer it belongs to; the state after a commit never existed as such. They are
   meant to be read one layer at a time, not to be run. These states build and pass
-  their tests: the backend by itself after commit 8 and again after commit 9, and
+  their tests: the backend by itself after commit 8 and again after commits 9 and 10, and
   everything after the last.
 - **A change of the database is in commit 3 whichever chapter asked for it**: the
   columns for the keys (*Crypto*), the stored content (*Streaming*), the entries of
@@ -85,16 +87,16 @@ and Tolk, each as its plan and what was built from it, and what operates all thr
   indexes (*Streaming*, "The storage ceiling: a total for each Circle").
 - **Rune and Tolk follow the backend**, each as its plan and then what was built
   from it, so each can be taken to a branch of its own with both.
-  Rune needs commits 1 to 9; Tolk needs those and Rune's, as it keeps copies of
+  Rune needs commits 1 to 10; Tolk needs those and Rune's, as it keeps copies of
   files Rune owns (`RUNE.md`, "Shared with Tolk").
 - **Some files have parts of several commits** and grow with them: the root
   `pom.xml` (Quinoa's version with Rune, the profile `cli` with Tolk),
   `eds-quarkus/pom.xml` and `application.properties` (Quinoa, the TypeScript
   client and the headers of the web app with Rune), `RUNNING.md` (the web app with
-  Rune, the command line with Tolk, the clients with commit 14), and `eds.sh`,
+  Rune, the command line with Tolk, the clients with commit 15), and `eds.sh`,
   `README.md`, `accessories/podman/stone` and the CI build (the stone alone with
-  commit 9, Rune and Tolk with commit 14). Commit 9 changes files of commits 1 to 8
-  where its changes need it.
+  commit 9, Rune and Tolk with commit 15). Commits 9 and 10 change files of commits
+  1 to 8 where their changes need it.
 - The names of the phases (O1 to O5, C1 to C6, S1 to S5, L1 to L6, N1, E1 to E6, T1
   to T6, M1 to M3) are those of the plans and of comments in the code. They say when
   and why something was built, not which commit holds it.
@@ -2313,6 +2315,62 @@ Status: done 2026-11-26 (tickets 28, steps 1, 2 and 4; 35; 36; 37), commit
     the history. Two counts are ticket 38, and the buffer cache is ticket 32.
     ECDH is now the largest CPU cost (23 %). The runs' files are in
     `/home/kim/projects/eds-runs/results/`.
+
+### The socket's checks by Member (2026-11-27)
+
+Status: done 2026-11-27 (ticket 54), commit "The socket checks a Member's
+connections". The rule itself is in `SECURITY.md`, "The socket before and after
+AUTH"; what is left is ticket 55 in `FINDINGS.md`.
+
+- **Why.** The 5-hour run of 2026-11-27 against the 4-hour run of 2026-11-25: the
+  requests of the resource API were about a quarter faster (`chat.send.rest`, mean
+  334 → 250 ms), those of the socket a little slower (`chat.send`, 833 → 886 ms),
+  and a message took 1,745 ms to reach the others instead of 742 ms. Two changes
+  lay between them, and a 30-minute run of each state told them apart:
+  - **The resource API was faster by the load test, not by the stone.** Since
+    ticket 38 the load test has a Circle Secret rotated every 20 minutes, not about
+    once a minute (2 rotations in 30 minutes, before 32), and counts the messages
+    after a position. The stone of 2026-11-25 with that load test already answered
+    `chat.send.rest` in 204 ms, before 376 ms.
+  - **The socket was slower by ticket 18.** "Access ends before anything more is
+    sent" made every change of a Member one of everyone: a login, a logout, a new
+    passphrase. The load test makes 2.7 of them a second, and a stone in use has
+    them all the time. So every connection was nearly always held: what it was
+    told waited behind a check of its access, on the queue of the connection's own
+    frames, and each check read the database. About half of all the transactions
+    of the database were such checks (3.5 million commits in 30 minutes, 1.8
+    million without them, for twice the work).
+- **The change.** A change of one Member names the Member (`AccessChange.ofMember`,
+  from `ProcessMemberManager.touchedMemberId`), and the hub holds and checks only
+  the connections of that Member. Only the MasterKey is still a change of everyone.
+  A connection whose AUTH is under way while a Member changes checks itself.
+- **Found with it:** the socket's requests had been slower than the same requests
+  of the resource API since the first load runs (`chat.send` 859 ms against 376 ms
+  for `chat.send.rest` on 2026-11-25). That, too, was the check of every connection
+  at each login, which ran on the queue of the connection's frames already before
+  ticket 18: a frame waited behind the checks. Now both take the same.
+- **Measured (2026-11-27):** 30 minutes each, the load of the runs above (160 users
+  in 40 rooms, no pauses, a pool of 60, PostgreSQL 18), none failed in any, no WARN
+  or ERROR in the stone's log.
+
+  | Run (30 min) | operations/s | `chat.send.rest` | `chat.send` (socket) | `socket.LEAVE` | a message delivered | lock waits over 200 ms |
+  |---|---|---|---|---|---|---|
+  | 2026-11-25, step 4 (rotations all the time) | 3,287 | 295 ms | 688 ms | 786 ms | 557 ms | 982 |
+  | + the load test of ticket 38 (`x-f9210e4c`) | 5,165 | 188 ms | 623 ms | 426 ms | 508 ms | 712 |
+  | + ticket 18 (`t18`) | 4,458 | 164 ms | 754 ms | 590 ms | 1,442 ms | 163 |
+  | before this change (`t123`) | 4,417 | 172 ms | 754 ms | 590 ms | 1,442 ms | 135 |
+  | with it (`t54`) | 8,560 | 213 ms | 205 ms | 3.6 ms | 205 ms | 2,191 |
+
+  The times are medians. The 99th percentile of a delivery went from 3,670 to 508
+  ms, of `chat.send` from 2,228 to 508 ms.
+  - **The resource API's medians rose by about a fifth** (`chat.send.rest` 172 →
+    213 ms, a login 524 → 852 ms): the users don't pause, so with the socket no
+    longer waiting the stone does twice the work at once, and waits more often for
+    a Circle's lock (the last column).
+  - **Not measured:** a run of hours with it. The 5-hour run before it fell from
+    the first hour to the last as the 4-hour run did (ticket 28).
+  - The runs' files are in `/home/kim/projects/eds-runs/results/`, by the names
+    above.
 
 ### Open points
 

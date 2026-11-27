@@ -456,9 +456,9 @@ reaches the stone could open connections and hold them until their AUTH.
 and only then is the socket told (`AccessChange`, after the commit). Its connections
 used to be checked off the request's thread, and until then an entry of the Circle
 could still reach a Member who was removed. Now:
-- Each Circle has an access version in the stone's memory, and so has "everyone"
-  (a Member, a Session, the MasterKey). It is raised as soon as the socket is told,
-  on the thread of the change.
+- Each Circle has an access version in the stone's memory, so has "everyone" (the
+  MasterKey), and so has each connection for its Member (below). It is raised as
+  soon as the socket is told, on the thread of the change.
 - A connection remembers the versions its access to a Circle was checked against
   when it joined and at each check, read before the check.
 - Before anything of a Circle is sent, a connection checked against an older
@@ -471,6 +471,27 @@ could still reach a Member who was removed. Now:
   the connections which joined it are checked. Before, every change checked every
   connection (ticket 28). A new Circle, a new account and an invitation end no
   access and aren't told.
+- **A change of one Member names the Member** (ticket 54, 2026-11-27): a login
+  (which may end the oldest Session of the account), a logout, a change of the own
+  account (a new passphrase ends its Sessions), an invalidated or deleted account, a
+  role an administrator alters, an accepted invitation. None of them ends a Session
+  or the access of anybody else: a Session is its own row and its own Member, and
+  what a connection may read are the Member's own Trustee rows
+  (`FeatureManager.readableCircles`). So only the connections of that Member are held
+  and checked. The Member is the one who asked, or the one an administrator altered
+  or deleted, by the ID of its row, not of the request
+  (`ProcessMemberManager.touchedMemberId`); without one, everyone is checked.
+  - The version of a Member is kept with each of its connections (`Client.access`),
+    so nothing is kept for a Member without a connection.
+  - A connection whose AUTH is under way isn't yet known as the Member's. The hub
+    counts the changes of Members, and a connection which authenticated while one
+    came checks itself.
+  - Why: until then each such change was one of everyone. A stone in use has logins
+    and logouts all the time (2.7 a second in the load test), so every connection
+    was nearly always waiting for a check, and what it was told waited behind the
+    check and behind the frames the connection itself had sent: a message took 1.4 s
+    to reach the others instead of 0.6 s (PLAN.md, *Streaming*, "The socket's checks
+    by Member").
 - No change to the database.
 
 **After AUTH:**
@@ -495,6 +516,10 @@ which fails without it (checked by switching each part off):
 - what is held sent in order;
 - a change of one Circle checking only its connections, and each change naming
   what it may end;
+- a change of one Member holding and checking only its connections, joined or not;
+  nothing sent to a Member whose Session ended before the check; a Session which
+  ends during its AUTH; the Member named by a login, a logout, a change which names
+  another, and an administrator's change or deletion of another;
 - no versions kept for joins;
 - both budgets, and a signal over the budget leaving the interval.
 
@@ -518,8 +543,12 @@ What stays:
 - **The order of an answer.** When the connection which asked must be checked
   again, its answer (DONE) may come before the announcement of its own change.
   Rune and Tolk match answers by `ref`.
-- **A change of a Member** (a login, a logout, a new passphrase, a deletion) still
-  checks every connection, as does the MasterKey (ticket 28).
+- **A change of the MasterKey** still checks every connection.
+- **A Member's connections aren't marked at once together** (ticket 54): the hub
+  marks them one after the other, where "everyone" was one number. It widens the
+  small gap above by the time of that loop, for the Member's later connections.
+- **A change of a Member which can end nothing** (an avatar, the settings) is told
+  like one which can, and what is told while a check runs can be lost: ticket 55.
 
 ## Data Types, and the rotation of the MasterKey
 

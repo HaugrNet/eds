@@ -28,6 +28,8 @@ import java.util.ArrayList;
 import java.util.List;
 import net.haugr.eds.api.common.Action;
 import net.haugr.eds.api.common.Constants;
+import net.haugr.eds.api.common.CredentialType;
+import net.haugr.eds.api.common.MemberRole;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.common.TrustLevel;
 import net.haugr.eds.api.requests.FetchCircleRequest;
@@ -104,11 +106,12 @@ final class ManagementBeanCircleTest extends DatabaseSetup {
         assertTrue(bean.processMember(create).isOk());
         assertEquals(List.of(), announced);
 
-        // A login may end another Session of the account: everyone.
+        // A login may end another Session of the account, and of nobody
+        // else: it names its Member (ticket 54).
         final ProcessMemberRequest login = prepareRequest(ProcessMemberRequest.class, MEMBER_2);
         login.setAction(Action.LOGIN);
         assertTrue(bean.processMember(login).isOk());
-        assertEquals(List.of(AccessChange.EVERYONE), announced);
+        assertEquals(List.of(AccessChange.ofMember(MEMBER_2_ID)), announced);
 
         // A change of a Trustee names its Circle.
         final ProcessTrusteeRequest alter = prepareRequest(ProcessTrusteeRequest.class, MEMBER_1);
@@ -117,7 +120,88 @@ final class ManagementBeanCircleTest extends DatabaseSetup {
         alter.setMemberId(MEMBER_2_ID);
         alter.setTrustLevel(TrustLevel.READ);
         assertTrue(bean.processTrustee(alter).isOk());
-        assertEquals(List.of(AccessChange.EVERYONE, AccessChange.of(CIRCLE_1_ID)), announced);
+        assertEquals(List.of(AccessChange.ofMember(MEMBER_2_ID), AccessChange.of(CIRCLE_1_ID)), announced);
+    }
+
+    @Test
+    void testAChangeOfAMemberNamesThatMember() {
+        // Ticket 54: who asks, or whom an administrator alters or deletes.
+        final List<Object> announced = new ArrayList<>();
+        final ManagementBean bean = new ManagementBean(entityManager, settings, null, announcer(announced));
+
+        // A login which fails ends nothing.
+        final ProcessMemberRequest wrong = prepareRequest(ProcessMemberRequest.class, MEMBER_2);
+        wrong.setCredential(credentialOf("not the passphrase"));
+        wrong.setAction(Action.LOGIN);
+        assertFalse(bean.processMember(wrong).isOk());
+        assertEquals(List.of(), announced);
+
+        // A login and the logout of its Session name who asked.
+        final ProcessMemberRequest login = prepareRequest(ProcessMemberRequest.class, MEMBER_2);
+        login.setAction(Action.LOGIN);
+        final ProcessMemberResponse session = bean.processMember(login);
+        assertTrue(session.isOk(), session.getReturnMessage());
+        final ProcessMemberRequest logout = prepareSessionRequest(ProcessMemberRequest.class, session.getSession());
+        logout.setAction(Action.LOGOUT);
+        assertTrue(bean.processMember(logout).isOk());
+        assertEquals(List.of(AccessChange.ofMember(MEMBER_2_ID), AccessChange.ofMember(MEMBER_2_ID)), announced);
+        announced.clear();
+
+        // An administrator who alters the role of another, or deletes them,
+        // names the other, not themselves.
+        final ProcessMemberRequest create = prepareRequest(ProcessMemberRequest.class, Constants.ADMIN_ACCOUNT);
+        create.setAction(Action.CREATE);
+        create.setNewAccountName("named member");
+        create.setNewCredential(credentialOf("named member"));
+        final String createdId = bean.processMember(create).getMemberId();
+        assertNotNull(createdId);
+        final ProcessMemberRequest alter = prepareRequest(ProcessMemberRequest.class, Constants.ADMIN_ACCOUNT);
+        alter.setAction(Action.ALTER);
+        alter.setMemberId(createdId);
+        alter.setMemberRole(MemberRole.ADMIN);
+        assertTrue(bean.processMember(alter).isOk());
+        final ProcessMemberRequest delete = prepareRequest(ProcessMemberRequest.class, Constants.ADMIN_ACCOUNT);
+        delete.setAction(Action.DELETE);
+        delete.setMemberId(createdId);
+        assertTrue(bean.processMember(delete).isOk());
+        assertEquals(List.of(AccessChange.ofMember(createdId), AccessChange.ofMember(createdId)), announced);
+        announced.clear();
+
+        // A change of the own account names who asked, whomever it names.
+        final ProcessMemberRequest update = prepareRequest(ProcessMemberRequest.class, MEMBER_2);
+        update.setAction(Action.UPDATE);
+        update.setMemberId(MEMBER_3_ID);
+        update.setSettings("{}");
+        assertTrue(bean.processMember(update).isOk());
+        assertEquals(List.of(AccessChange.ofMember(MEMBER_2_ID)), announced);
+        announced.clear();
+
+        // An invitation ends no access; accepting it names the new Member.
+        final ProcessMemberRequest invite = prepareRequest(ProcessMemberRequest.class, Constants.ADMIN_ACCOUNT);
+        invite.setAction(Action.INVITE);
+        invite.setNewAccountName("named invitee");
+        final ProcessMemberResponse invited = bean.processMember(invite);
+        assertTrue(invited.isOk(), invited.getReturnMessage());
+        assertEquals(List.of(), announced);
+        final ProcessMemberRequest accept = new ProcessMemberRequest();
+        accept.setAccountName("named invitee");
+        accept.setAction(Action.UPDATE);
+        accept.setCredentialType(CredentialType.INVITATION);
+        accept.setCredential(invited.getInvitation());
+        accept.setNewCredential(credentialOf("New Passphrase"));
+        assertTrue(bean.processMember(accept).isOk());
+        assertEquals(List.of(AccessChange.ofMember(invited.getMemberId())), announced);
+    }
+
+    @Test
+    void testAChangeWithoutACircleOrMemberIsOfEveryone() {
+        assertTrue(AccessChange.EVERYONE.touchesEveryone());
+        assertEquals(AccessChange.EVERYONE, AccessChange.of(null));
+        assertEquals(AccessChange.EVERYONE, AccessChange.ofMember(null));
+        assertFalse(AccessChange.of(CIRCLE_1_ID).touchesEveryone());
+        assertFalse(AccessChange.ofMember(MEMBER_2_ID).touchesEveryone());
+        assertNull(AccessChange.ofMember(MEMBER_2_ID).circleId());
+        assertNull(AccessChange.of(CIRCLE_1_ID).memberId());
     }
 
     @Test

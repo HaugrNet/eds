@@ -132,7 +132,8 @@ public class ManagementBean {
      * committed (PLAN.md, L4): a change of Members, Circles, Trustees or
      * the MasterKey may end a Session or the access to a Circle. A change
      * of one Circle names it, so only the connections which joined it are
-     * checked (ticket 18).
+     * checked (ticket 18), and a change of one Member names the Member, so
+     * only its connections are (ticket 54).
      *
      * @param response The response of the change
      * @param change   What changed, or null when nothing can end an access
@@ -264,11 +265,14 @@ public class ManagementBean {
     }
 
     public ProcessMemberResponse processMember(final ProcessMemberRequest request) {
-        final ProcessMemberResponse response = execute(request, () -> new ProcessMemberManager(settings, entityManager), ProcessMemberResponse::new);
+        final ProcessMemberManager manager = new ProcessMemberManager(settings, entityManager);
+        final ProcessMemberResponse response = execute(request, () -> manager, ProcessMemberResponse::new);
         // Creating and inviting an account end no access; a login may end
         // the oldest Session of the account (eds.session.max.per.member).
+        // The others, too, end the Sessions or the access of one Member
+        // only, whom the manager names; without a name, everyone is checked.
         final Action action = (request != null) ? request.getAction() : null;
-        accessChange(response, ((action == Action.CREATE) || (action == Action.INVITE)) ? null : AccessChange.EVERYONE);
+        accessChange(response, ((action == Action.CREATE) || (action == Action.INVITE)) ? null : AccessChange.ofMember(manager.touchedMemberId()));
         return response;
     }
 

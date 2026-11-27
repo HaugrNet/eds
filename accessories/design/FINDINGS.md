@@ -21,6 +21,7 @@ it. Numbers aren't reused; gaps are tickets which are done.
 | 3 | A copy or move holds the source row for the whole copy | bug (concurrency, performance) | partly done (2026-11-26); the rest open |
 | 4 | CONSTRAINT_ERROR answers 500 for a name that is taken | bug (API) | discuss |
 | 39 | Behaviour left from the review of the OpenAPI (O4) | low | — |
+| 55 | The socket: an announcement lost during a check; checks for changes which end nothing | low | — |
 
 **The backend: security**
 
@@ -181,6 +182,32 @@ they change answers clients see.
 
 ---
 
+
+# Ticket 55 — The socket: an announcement lost during a check; checks for changes which end nothing
+
+**Labels:** bug, backend, socket · **Severity:** low · **Source:** the review of ticket 54 (2026-11-27)
+
+**Decision:** none yet.
+
+## Summary
+- **Lost, not leaked.** `SocketHub.sendChecked` sends what was held only if the
+  connection is no longer stale after its check. A second access change which lands
+  while the check reads the database leaves it stale, and the frame is dropped, not
+  held for the next check. Since ticket 54 only a change of the same Member or
+  Circle does that (a login on a second device while the first is told something);
+  before, any login did. A failed check (the database can't be read) must still
+  drop.
+- **Checks for nothing.** An `UPDATE` of only the avatar or the settings, a role
+  altered and an accepted invitation are told as changes of the Member, though they
+  end no Session. With a Session such an `UPDATE` is cheap, and each queues one
+  check for each of the Member's own connections; the checks aren't counted against
+  the connection's backlog.
+
+## Expected
+A held frame kept for the next check when the versions moved meanwhile; no check
+for a change which ends nothing, or a limit on the checks which wait.
+
+---
 
 # The backend: security
 
@@ -401,9 +428,9 @@ buffer cache (ticket 32). Open:
   option. Fewer unwraps per request would be another way.
 - **One access change checked every socket again.** Done with ticket 18
   (2026-11-26, SECURITY.md, "The socket before and after AUTH"): a change of
-  Trustees or of a Circle checks only the connections which joined it. A change of
-  a Member, a Session (a login, a logout) or the MasterKey still checks every
-  connection.
+  Trustees or of a Circle checks only the connections which joined it, and since
+  ticket 54 (2026-11-27, PLAN.md, *Streaming*, "The socket's checks by Member") a
+  change of a Member only that Member's. Only the MasterKey checks every connection.
 - **The pool is still full:** 42–50 of 60 connections idle in transaction, now
   for 18 ms at the median, and about 140 threads waiting for one. With the work
   per request down, a larger pool is worth a run.

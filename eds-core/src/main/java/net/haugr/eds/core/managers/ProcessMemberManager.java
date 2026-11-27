@@ -77,8 +77,23 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
     private static final String ONLY_FIRST_ADMINISTRATOR = "Only the first System Administrator may make, unmake or delete administrators.";
     private static final String SYSTEM_ADMINISTRATOR_NOT_DELETABLE = "The System Administrator Account may not be deleted.";
 
+    /** The Member whose Sessions or access the request may have ended, by ID. */
+    private String touchedMemberId = null;
+
     public ProcessMemberManager(final Settings settings, final EntityManager entityManager) {
         super(settings, new MemberDao(entityManager));
+    }
+
+    /**
+     * The Member whose Sessions or access the request may have ended: the
+     * one who asked (a login, a logout, a change of the own account), or the
+     * one an administrator altered or deleted. Nobody else's end with it, so
+     * the socket checks only the connections of this Member (ticket 54).
+     *
+     * @return The ID of the Member, or null if the request didn't get that far
+     */
+    public String touchedMemberId() {
+        return touchedMemberId;
     }
 
     /**
@@ -108,6 +123,9 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
 
     private ProcessMemberResponse processActions(final ProcessMemberRequest request) {
         requirePassphraseFor(request);
+        // The Member who asks, unless the action finds another: read before
+        // the action, which may delete the account.
+        touchedMemberId = member.getExternalId();
         return switch (request.getAction()) {
             case CREATE -> createMember(request);
             case INVITE -> inviteMember(request);
@@ -452,6 +470,7 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
         }
         entity.setMemberRole(request.getMemberRole());
         dao.save(entity);
+        touchedMemberId = entity.getExternalId();
 
         final ProcessMemberResponse response = new ProcessMemberResponse(theMember(entity) + " has successfully been given the new role '" + request.getMemberRole() + "'.");
         response.setMemberId(memberId);
@@ -654,6 +673,7 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
         }
         checkNotLastTrustee(found);
         rotateAfterLeaving(found);
+        touchedMemberId = found.getExternalId();
 
         return new ProcessMemberResponse(ReturnCode.SUCCESS, theMember(found) + " has successfully been deleted.");
     }
@@ -733,6 +753,7 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
             Arrays.fill(token, (byte) 0);
         }
 
+        touchedMemberId = account.getExternalId();
         final ProcessMemberResponse response = new ProcessMemberResponse("The invitation was successfully processed for '" + account.getName() + "'.");
         response.setMemberId(account.getExternalId());
 

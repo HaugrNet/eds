@@ -20,18 +20,21 @@ package net.haugr.eds.core.socket;
  * <p>CDI event, fired when a change of Members, Circles, Trustees or the
  * MasterKey may end the access of open connections of the socket. The
  * {@link SocketHub} checks them again, after the change is committed: the
- * connections which joined the Circle named, or all of them (ticket 18).</p>
+ * connections which joined the Circle named, those of the Member named, or
+ * all of them (tickets 18 and 54).</p>
  *
- * @param circleId The Circle whose access changed, or null for a change
- *                 which may touch every connection (a Member, a Session,
- *                 the MasterKey)
+ * @param circleId The Circle whose access changed, or null
+ * @param memberId The Member whose Sessions or access changed (a login, a
+ *                 logout, a new passphrase, a role, a deleted account), or
+ *                 null; with neither, the change may touch every connection
+ *                 (the MasterKey)
  * @author Kim Jensen
  * @since EDS 2.0
  */
-public record AccessChange(String circleId) {
+public record AccessChange(String circleId, String memberId) {
 
     /** A change which may touch every connection. */
-    public static final AccessChange EVERYONE = new AccessChange(null);
+    public static final AccessChange EVERYONE = new AccessChange(null, null);
 
     /**
      * A change of the access to one Circle.
@@ -40,7 +43,18 @@ public record AccessChange(String circleId) {
      * @return The event
      */
     public static AccessChange of(final String circleId) {
-        return (circleId == null) ? EVERYONE : new AccessChange(circleId);
+        return (circleId == null) ? EVERYONE : new AccessChange(circleId, null);
+    }
+
+    /**
+     * A change of one Member: of its Sessions, its passphrase, its role, or
+     * the account itself.
+     *
+     * @param memberId The Member, by its ID; null means every connection
+     * @return The event
+     */
+    public static AccessChange ofMember(final String memberId) {
+        return (memberId == null) ? EVERYONE : new AccessChange(null, memberId);
     }
 
     /**
@@ -49,6 +63,6 @@ public record AccessChange(String circleId) {
      * @return True for every connection
      */
     public boolean touchesEveryone() {
-        return circleId == null;
+        return (circleId == null) && (memberId == null);
     }
 }

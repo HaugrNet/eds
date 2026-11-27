@@ -581,6 +581,10 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
         if (member.getMemberRole() == MemberRole.ADMIN) {
             throw new IllegalActionException("The System Administrator Account may not be invalidated.");
         }
+        // An invalidated account gets a password nobody knows, so, as for
+        // deleting it, the last Trustee of a Circle can't be invalidated: the
+        // Circle Secret could never be unwrapped again.
+        checkNotLastTrustee(member);
 
         // The credential of the request has already been overwritten with
         // zeros, so it cannot be used. Instead, the Account is given a random

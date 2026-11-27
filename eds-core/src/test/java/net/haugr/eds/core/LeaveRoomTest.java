@@ -108,6 +108,39 @@ final class LeaveRoomTest extends DatabaseSetup {
         assertEquals(1, trustees(MEMBER_1_ID).size());
     }
 
+    /**
+     * Invalidating the account of the last Trustee gives the account a
+     * password nobody knows, so the Circle Secret could never be unwrapped
+     * again: refused as deleting is. With another Trustee it is allowed.
+     */
+    @Test
+    void testAccountOfLastTrusteeIsNotInvalidated() {
+        final ManagementBean bean = prepareManagementBean();
+        assertEquals(ReturnCode.SUCCESS.getCode(), bean.processTrustee(remove(MEMBER_1, MEMBER_2_ID)).getReturnCode());
+        assertEquals(ReturnCode.SUCCESS.getCode(), bean.processTrustee(remove(MEMBER_1, MEMBER_3_ID)).getReturnCode());
+
+        final ProcessMemberRequest refused = prepareRequest(ProcessMemberRequest.class, MEMBER_1);
+        refused.setAction(Action.INVALIDATE);
+        final ProcessMemberResponse response = bean.processMember(refused);
+        assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), response.getReturnCode(), response.getReturnMessage());
+        assertEquals(1, trustees(MEMBER_1_ID).size());
+
+        // The account still opens with its own passphrase.
+        final ProcessMemberRequest login = prepareRequest(ProcessMemberRequest.class, MEMBER_1);
+        login.setAction(Action.LOGIN);
+        assertEquals(ReturnCode.SUCCESS.getCode(), bean.processMember(login).getReturnCode());
+    }
+
+    @Test
+    void testAccountOfATrusteeWithOthersIsInvalidated() {
+        final ManagementBean bean = prepareManagementBean();
+        // member1 shares circle1 with member2 and member3.
+        final ProcessMemberRequest request = prepareRequest(ProcessMemberRequest.class, MEMBER_1);
+        request.setAction(Action.INVALIDATE);
+        final ProcessMemberResponse response = bean.processMember(request);
+        assertEquals(ReturnCode.SUCCESS.getCode(), response.getReturnCode(), response.getReturnMessage());
+    }
+
     @Test
     void testNotAMember() {
         final ManagementBean bean = prepareManagementBean();

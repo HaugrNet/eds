@@ -120,13 +120,15 @@ accept an invitation, see `inviteMember`.
 
 ## POST /members/invalidate
 permission: PROCESS_MEMBER
-- ILLEGAL_ACTION: The requesting Member is the System Administrator.
+- ILLEGAL_ACTION: The requesting Member is the System Administrator, or the last Trustee of a Circle.
 - VERIFICATION_WARNING: The request is invalid (required fields are missing, values are too long or IDs are invalid), or it comes with a session; invalidating needs the passphrase.
 
 Invalidates the **requesting** Member's own credentials: the passphrase is replaced
 by a random one and the session ends, so the account can no longer be used.
 `memberId` is not used. The account keeps existing; access to Circles is lost,
-since the Circle keys can no longer be unlocked.
+since the Circle keys can no longer be unlocked. An account which is the last
+Trustee of a Circle can't be invalidated, as it can't be deleted: nobody could
+unlock the Circle again.
 
 ## POST /members/deleteMember
 permission: PROCESS_MEMBER

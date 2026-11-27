@@ -466,13 +466,14 @@ func (st *Stone) InviteSecret(ctx context.Context, circleID, name string) (secre
 }
 
 // SecretFor is the secret for a user who has keys: the room key wrapped to
-// their public key. Empty if they have none; they get the key by a repair.
+// their public key. Empty if they have none, or a key which isn't the one this
+// device has seen for them; they get the key by a repair.
 func (st *Stone) SecretFor(ctx context.Context, circleID, memberID, publicKey string) (string, error) {
 	room, err := st.current(ctx, circleID)
 	if err != nil {
 		return "", err
 	}
-	point := e2e.ParsePublicKey(publicKey)
+	point := st.trustedKey(memberID, publicKey)
 	if point == nil {
 		return "", nil
 	}
@@ -530,11 +531,18 @@ func (st *Stone) AdoptInvitation(ctx context.Context, name string, invite []byte
 // the person here has accepted it (E2E.md, "Checking keys"). The stone hands
 // the keys out, so a changed one doesn't get a room key by itself.
 func (st *Stone) keyToTrust(member client.Trustee) []byte {
-	point := e2e.ParsePublicKey(member.PublicKey)
-	if point == nil || member.MemberID == "" {
+	return st.trustedKey(member.MemberID, member.PublicKey)
+}
+
+// trustedKey is the point of a Member's public key, or nil if they have none,
+// or it isn't the one this device has seen for them: such a key gets no room
+// key until it is accepted (R2.2). The first key seen is remembered.
+func (st *Stone) trustedKey(memberID, publicKey string) []byte {
+	point := e2e.ParsePublicKey(publicKey)
+	if point == nil || memberID == "" {
 		return nil
 	}
-	if st.CheckKey(member.MemberID, member.PublicKey) == KeyChanged {
+	if st.CheckKey(memberID, publicKey) == KeyChanged {
 		return nil
 	}
 	return point

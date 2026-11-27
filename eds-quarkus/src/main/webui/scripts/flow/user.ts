@@ -15,6 +15,7 @@ import { invitationFragment, parseInvitationFragment } from '../../src/e2e/conve
 import { createKeys, fingerprintOf, forgetKeys, keyState, loadKeys, ownFingerprint, unlockKeys } from '../../src/e2e/identity';
 import { forgetRooms, memberKeyState, roomState } from '../../src/e2e/rooms';
 import { fromB64u } from '../../src/e2e/bytes';
+import { acceptKey } from '../../src/e2e/device';
 import { addEntry, allEntries, changeEntry, offeredFeatures, offerFeature, roomFeatures, switchFeature } from '../../src/features/features';
 import { socket } from '../../src/socket';
 import type { SocketFrame } from '../../src/api';
@@ -145,6 +146,9 @@ const ops: Record<string, (...args: any[]) => Promise<unknown>> = {
     await setRole(user?.memberId as string, role === 'ADMIN' ? MemberRole.Admin : MemberRole.Standard);
   },
   deleteUser: async (name: string) => deleteUser((await listUsers()).find((one) => one.accountName === name)?.memberId as string),
+  // The public key the stone gives for a name, and a device which remembers another one for a Member, as if it had seen that key before.
+  publicKeyOf: async (name: string) => (await listUsers()).find((user) => user.accountName === name)?.publicKey,
+  rememberKey: async (otherId: string, publicKey: string) => acceptKey(session()?.memberId ?? '', otherId, publicKey),
   userId: async (name: string) => (await listUsers()).find((user) => user.accountName === name)?.memberId,
   createRoom: (name: string, chamber: boolean, features?: string[]) => createRoom(name, chamber, features),
   // The fingerprints of the members of a room, by their names.

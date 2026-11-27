@@ -361,6 +361,13 @@ try {
   same('the stone still has version 2', JSON.parse(await alice.do('sharedValue', duo)).version, 2);
   same('the second device has read the chamber again', await alice2.do('roomKind', duo), { kind: 'ready', versions: [1, 2], current: 2 });
 
+  step('a key which changed since this device saw it gets no room key when its owner is added (R2.2)');
+  const trust = (await alice.do('createRoom', 'Flow trust chamber', true)).circleId as string;
+  await alice.do('rememberKey', carolId, await alice.do('publicKeyOf', 'flow-bob'));
+  await alice.do('addMember', trust, carolId, 'READ');
+  await alice.do('addMember', trust, bobsId, 'READ');
+  same('bob gets the key, carol, whose key is not the one alice saw, waits', await alice.do('members', trust), ['flow-alice:ADMIN:current', 'flow-bob:READ:current', 'flow-carol:READ:behind']);
+
   console.log(`flow: ${checks()} checks passed.`);
 } catch (error) {
   console.error(`flow: FAILED after ${checks()} checks\n${(error as Error).message}`);

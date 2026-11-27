@@ -256,6 +256,12 @@ export async function secretFor(circleId: string, memberId: string, publicKey: s
   if (!state.current || !point) {
     return null;
   }
+  // As a repair: a key which isn't the one this device has seen for the Member
+  // gets no room key until the Member's key is accepted (R2.2).
+  const me = session()?.memberId;
+  if (!me || (publicKey && checkKey(me, memberId, publicKey) === 'changed')) {
+    return null;
+  }
   return wrapToKey(state.current, circleId, memberId, point);
 }
 

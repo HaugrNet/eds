@@ -17,6 +17,7 @@
 package net.haugr.eds.core;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
@@ -131,14 +132,32 @@ final class LeaveRoomTest extends DatabaseSetup {
         assertEquals(ReturnCode.SUCCESS.getCode(), bean.processMember(login).getReturnCode());
     }
 
+    /**
+     * The account leaves its Circles, whose Circle Secret is rotated, and
+     * only then is it invalidated. So of two Trustees only one can be
+     * invalidated: the other is then the last, and stays (R3.12).
+     */
     @Test
-    void testAccountOfATrusteeWithOthersIsInvalidated() {
+    void testInvalidatedAccountLeavesItsCirclesAndTheLastOneStays() {
         final ManagementBean bean = prepareManagementBean();
-        // member1 shares circle1 with member2 and member3.
-        final ProcessMemberRequest request = prepareRequest(ProcessMemberRequest.class, MEMBER_1);
-        request.setAction(Action.INVALIDATE);
-        final ProcessMemberResponse response = bean.processMember(request);
+        assertEquals(ReturnCode.SUCCESS.getCode(), bean.processTrustee(remove(MEMBER_1, MEMBER_3_ID)).getReturnCode());
+        assertEquals(2, allTrustees().size(), "The test needs member1 and member2 in circle1.");
+
+        final ProcessMemberRequest first = prepareRequest(ProcessMemberRequest.class, MEMBER_1);
+        first.setAction(Action.INVALIDATE);
+        final ProcessMemberResponse response = bean.processMember(first);
         assertEquals(ReturnCode.SUCCESS.getCode(), response.getReturnCode(), response.getReturnMessage());
+        assertTrue(trustees(MEMBER_1_ID).isEmpty());
+        assertEquals(1, allTrustees().size());
+        entityManager.clear();
+        assertNotNull(entityManager.createQuery("select c.rotateCircleKeyDue from CircleEntity c where c.externalId = :id", java.time.LocalDateTime.class)
+                .setParameter("id", CIRCLE_1_ID).getSingleResult(), "The Circle Secret is due to be rotated.");
+
+        final ProcessMemberRequest second = prepareRequest(ProcessMemberRequest.class, MEMBER_2);
+        second.setAction(Action.INVALIDATE);
+        final ProcessMemberResponse refused = bean.processMember(second);
+        assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), refused.getReturnCode(), refused.getReturnMessage());
+        assertEquals(1, trustees(MEMBER_2_ID).size());
     }
 
     @Test

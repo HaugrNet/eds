@@ -125,10 +125,10 @@ permission: PROCESS_MEMBER
 
 Invalidates the **requesting** Member's own credentials: the passphrase is replaced
 by a random one and the session ends, so the account can no longer be used.
-`memberId` is not used. The account keeps existing; access to Circles is lost,
-since the Circle keys can no longer be unlocked. An account which is the last
-Trustee of a Circle can't be invalidated, as it can't be deleted: nobody could
-unlock the Circle again.
+`memberId` is not used. The account keeps existing, but it first leaves all its
+Circles, as when it is deleted: the Circle Secret of each is rotated, so nothing the
+account's keys opened stays open. An account which is the last Trustee of a Circle
+can't be invalidated, as it can't be deleted: nobody could unlock the Circle again.
 
 ## POST /members/deleteMember
 permission: PROCESS_MEMBER

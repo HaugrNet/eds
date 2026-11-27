@@ -576,15 +576,19 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
      * @return New Response Object
      */
     private ProcessMemberResponse invalidate(final ProcessMemberRequest request) {
-        // Invitations can only be issued by the System Administrator, not by
-        // anyone else.
+        // The System Administrator's account is the way back into the stone.
         if (member.getMemberRole() == MemberRole.ADMIN) {
             throw new IllegalActionException("The System Administrator Account may not be invalidated.");
         }
-        // An invalidated account gets a password nobody knows, so, as for
-        // deleting it, the last Trustee of a Circle can't be invalidated: the
-        // Circle Secret could never be unwrapped again.
-        checkNotLastTrustee(member);
+        // The account leaves its Circles first, as it does when it is deleted:
+        // the Circle Secret is rotated, so what an intruder may have kept of
+        // the account's keys is of no use, and the last Trustee of a Circle
+        // can't leave (nobody could read it again). Only then does it get a
+        // password nobody knows. An invalidated account that stayed a Trustee
+        // would count as "another Trustee" for the others, and all of them
+        // could invalidate themselves out of a Circle.
+        final List<TrusteeEntity> trustees = lockAndMarkCircles(member);
+        trustees.forEach(dao::delete);
 
         // The credential of the request has already been overwritten with
         // zeros, so it cannot be used. Instead, the Account is given a random
@@ -631,6 +635,22 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
      * @param leaving The Member who is deleted
      */
     private void rotateAfterLeaving(final MemberEntity leaving) {
+        final List<TrusteeEntity> trustees = lockAndMarkCircles(leaving);
+        // The Trustee rows go with the account, by the database.
+        trustees.forEach(dao::detach);
+        dao.delete(leaving);
+    }
+
+    /**
+     * Locks the Member and the Member's Circles, checks that the Member is
+     * not the last Trustee of any of them, and marks each Circle for a
+     * rotation of its Circle Secret now, as for a Trustee who leaves (PLAN.md,
+     * Crypto C6). The caller then removes the Trustee rows, or the Member.
+     *
+     * @param leaving The Member who leaves all of its Circles
+     * @return The Trustee rows of the Member
+     */
+    private List<TrusteeEntity> lockAndMarkCircles(final MemberEntity leaving) {
         // The Member first, then its Circles in the order of their IDs, before
         // anything changes: the order of the rotation of the MasterKey and of
         // the Circle Secret (ticket 1). A Member or Circle deleted while this
@@ -655,9 +675,7 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
             circle.setRotateCircleKeyDue(Utilities.newDate());
             dao.save(circle);
         }
-        // The Trustee rows go with the account, by the database.
-        trustees.forEach(dao::detach);
-        dao.delete(leaving);
+        return trustees;
     }
 
     private ProcessMemberResponse processDeleteAsAdmin(final ProcessMemberRequest request) {

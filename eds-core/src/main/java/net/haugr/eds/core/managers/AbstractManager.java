@@ -41,6 +41,7 @@ import net.haugr.eds.core.enums.Permission;
 import net.haugr.eds.core.exceptions.AuthenticationException;
 import net.haugr.eds.core.exceptions.AuthorizationException;
 import net.haugr.eds.core.exceptions.EDSException;
+import net.haugr.eds.core.exceptions.IdentificationException;
 import net.haugr.eds.core.exceptions.CryptoException;
 import net.haugr.eds.core.exceptions.VerificationException;
 import net.haugr.eds.core.jce.EntropyVerifier;
@@ -371,6 +372,35 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
         }
         checkMemberAccount(memberEntity, circleId);
         checkCredentials(member, credential);
+    }
+
+    /**
+     * Locks the account and reads it again, before anything of it is written.
+     * A save writes every column, so a change which was made from the account
+     * as it was read, and which waited behind another change of it, would
+     * write what the other changed back: the old salt and keys of a
+     * passphrase which was changed meanwhile, or the old role. The account
+     * is locked first, as the Member comes before the Circles in the order of
+     * the locks.
+     *
+     * @param account The account which is about to be changed
+     * @return Whether it still has the keys which it had when it was read
+     * @throws IdentificationException If it was deleted meanwhile
+     */
+    protected final boolean lockAndRereadMember(final MemberEntity account) {
+        final MemberEntity read = new MemberEntity();
+        read.setSalt(account.getSalt());
+        read.setPbeAlgorithm(account.getPbeAlgorithm());
+        read.setPbeIterations(account.getPbeIterations());
+        read.setKeyAlgorithm(account.getKeyAlgorithm());
+        read.setMemberKey(account.getMemberKey());
+        read.setPublicKey(account.getPublicKey());
+        read.setPrivateKey(account.getPrivateKey());
+        if (!dao.lockMemberIfThere(account.getId())) {
+            throw new IdentificationException("No such Account exist.");
+        }
+        dao.refresh(account);
+        return sameKeys(read, account);
     }
 
     /** Whether the account read before still has the keys its passphrase was checked against. */

@@ -468,6 +468,8 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
         if (isSystemAdministrator(entity)) {
             throw new IllegalActionException("The role of the System Administrator Account may not be altered.");
         }
+        // Read again once locked, so a passphrase changed meanwhile isn't undone.
+        lockAndRereadMember(entity);
         entity.setMemberRole(request.getMemberRole());
         dao.save(entity);
         touchedMemberId = entity.getExternalId();
@@ -499,6 +501,13 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
             verifyEntropy("Credential", request.getNewCredential(), member.getName(), newAccountName);
         }
 
+        // Locked and read again before it is changed (R1.4): a change of the
+        // passphrase which came first has given the account new keys, which
+        // the passphrase of this request doesn't open, and a small change
+        // (an avatar) mustn't write the old keys back.
+        if (!lockAndRereadMember(member) && (request.getCredentialType() == CredentialType.PASSPHRASE)) {
+            throw new AuthenticationException(WRONG_CREDENTIALS);
+        }
         updateOwnAccountName(newAccountName);
         updateOwnCredential(request);
         updateOwnPublicKey(request);

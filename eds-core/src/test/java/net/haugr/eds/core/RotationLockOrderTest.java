@@ -57,6 +57,7 @@ import net.haugr.eds.api.common.Action;
 import net.haugr.eds.api.requests.ProcessTrusteeRequest;
 import net.haugr.eds.api.common.TrustLevel;
 import net.haugr.eds.api.common.ReturnCode;
+import net.haugr.eds.api.common.MemberRole;
 import net.haugr.eds.api.requests.FetchDataRequest;
 import net.haugr.eds.api.requests.ProcessCircleRequest;
 import net.haugr.eds.api.requests.ProcessDataRequest;
@@ -480,6 +481,122 @@ final class RotationLockOrderTest extends DatabaseSetup {
         delete.setAction(Action.DELETE);
         delete.setMemberId(memberId);
         return prepareManagementBean(em, settings).processMember(delete);
+    }
+
+    /**
+     * R1.4: a save wrote every column of the account, so a small change which
+     * overlapped a change of the passphrase wrote the old salt and keys back,
+     * and the account opened with neither passphrase. Now the account is
+     * locked and read again before any write of it. The holder is the change
+     * of the passphrase: it holds the row, changes the salt, and commits
+     * while the request waits.
+     */
+    @Test
+    void testASmallChangeOfAnAccountDoesNotWriteBackWhatChangedMeanwhile() throws Exception {
+        final String circleId = createCircle("small change");
+        final String memberId = memberIn(circleId, "small change member");
+        final long member = single("SELECT id FROM eds_members WHERE external_id = ?", memberId);
+        final byte[] token = inOwnTransaction(em -> sessionIn(em, "small change member"));
+
+        try (Connection holder = holder()) {
+            lock(holder, "SELECT id FROM eds_members WHERE id = ? FOR UPDATE", member);
+            try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
+                final Future<ProcessMemberResponse> changed = executor.submit(() -> inOwnTransaction(em -> {
+                    final ProcessMemberRequest request = prepareSessionRequest(ProcessMemberRequest.class, token);
+                    request.setAction(Action.UPDATE);
+                    request.setAvatar("hearth");
+                    return prepareManagementBean(em, settings).processMember(request);
+                }));
+                awaitBlocked(1, changed);
+
+                setSalt(holder, member, "changed by the passphrase (avatar)");
+                holder.commit();
+
+                final ProcessMemberResponse response = changed.get(30, TimeUnit.SECONDS);
+                assertTrue(response.isOk(), response.getReturnMessage());
+            }
+        }
+        assertEquals("changed by the passphrase (avatar)", stringOf("SELECT salt FROM eds_members WHERE id = ?", member));
+        assertEquals("hearth", stringOf("SELECT avatar FROM eds_members WHERE id = ?", member));
+    }
+
+    @Test
+    void testAChangeOfRoleDoesNotWriteBackWhatChangedMeanwhile() throws Exception {
+        final String circleId = createCircle("role change");
+        final String memberId = memberIn(circleId, "role change member");
+        final long member = single("SELECT id FROM eds_members WHERE external_id = ?", memberId);
+
+        try (Connection holder = holder()) {
+            lock(holder, "SELECT id FROM eds_members WHERE id = ? FOR UPDATE", member);
+            try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
+                final Future<ProcessMemberResponse> altered = executor.submit(() -> inOwnTransaction(em -> {
+                    final ProcessMemberRequest request = prepareRequest(ProcessMemberRequest.class, Constants.ADMIN_ACCOUNT);
+                    request.setAction(Action.ALTER);
+                    request.setMemberId(memberId);
+                    request.setMemberRole(MemberRole.ADMIN);
+                    return prepareManagementBean(em, settings).processMember(request);
+                }));
+                awaitBlocked(1, altered);
+
+                setSalt(holder, member, "changed by the passphrase (role)");
+                holder.commit();
+
+                final ProcessMemberResponse response = altered.get(30, TimeUnit.SECONDS);
+                assertTrue(response.isOk(), response.getReturnMessage());
+            }
+        }
+        assertEquals("changed by the passphrase (role)", stringOf("SELECT salt FROM eds_members WHERE id = ?", member));
+        assertEquals("ADMIN", stringOf("SELECT member_role FROM eds_members WHERE id = ?", member));
+    }
+
+    @Test
+    void testAPassphraseWhichChangedMeanwhileIsNotChangedAgainWithTheOldOne() throws Exception {
+        final String circleId = createCircle("passphrase twice");
+        final String memberId = memberIn(circleId, "passphrase twice member");
+        final long member = single("SELECT id FROM eds_members WHERE external_id = ?", memberId);
+
+        try (Connection holder = holder()) {
+            lock(holder, "SELECT id FROM eds_members WHERE id = ? FOR UPDATE", member);
+            try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
+                final Future<ProcessMemberResponse> second = executor.submit(() -> inOwnTransaction(em -> {
+                    final ProcessMemberRequest request = prepareRequest(ProcessMemberRequest.class, "passphrase twice member");
+                    request.setAction(Action.UPDATE);
+                    request.setNewCredential(credentialOf("another passphrase of the same account, long enough"));
+                    return prepareManagementBean(em, settings).processMember(request);
+                }));
+                awaitBlocked(1, second);
+
+                // The first change of the passphrase commits meanwhile.
+                setSalt(holder, member, "changed by the first");
+                holder.commit();
+
+                // The old passphrase it was given with doesn't hold any more.
+                final ProcessMemberResponse response = second.get(30, TimeUnit.SECONDS);
+                assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), response.getReturnCode(), response.getReturnMessage());
+            }
+        }
+        assertEquals("changed by the first", stringOf("SELECT salt FROM eds_members WHERE id = ?", member));
+    }
+
+    private static void setSalt(final Connection connection, final long member, final String salt) throws SQLException {
+        try (PreparedStatement statement = connection.prepareStatement("UPDATE eds_members SET salt = ? WHERE id = ?")) {
+            statement.setString(1, salt);
+            statement.setLong(2, member);
+            statement.executeUpdate();
+        }
+    }
+
+    private static String stringOf(final String sql, final long id) throws SQLException {
+        try (Connection connection = DATABASE.getConnection();
+             PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setLong(1, id);
+            try (ResultSet result = statement.executeQuery()) {
+                if (!result.next()) {
+                    fail("No result of " + sql);
+                }
+                return result.getString(1);
+            }
+        }
     }
 
     @Test

@@ -230,6 +230,8 @@ public final class ProcessTrusteeManager extends AbstractManager<TrusteeDao, Pro
         if (expected == null) {
             return;
         }
+        // The Circle read again, once locked: a rotation of its secret re-encrypts the stored key.
+        dao.refresh(admin.getCircle());
         final String storedValue = decryptExternalKey(admin);
         final int stored = chamberVersion(storedValue);
         if (stored != expected) {

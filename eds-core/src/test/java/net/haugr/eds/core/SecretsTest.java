@@ -254,6 +254,36 @@ final class SecretsTest extends DatabaseSetup {
         assertEquals(ReturnCode.PRECONDITION_FAILED.getCode(), bean.processTrustee(down).getReturnCode());
     }
 
+    /**
+     * The key is changed right after a Trustee was removed, while the Circle
+     * Secret is due to be rotated, as Rune does it: the stored key must be
+     * read with the Circle as it is then, or the check fails on a key which
+     * the rotation encrypted anew.
+     */
+    @Test
+    void testTheKeyVersionIsCheckedWhileTheCircleSecretIsDueToBeRotated() {
+        final ManagementBean bean = prepareManagementBean();
+        final ProcessTrusteeRequest first = secretsRequest(MEMBER_1, CIRCLE_1_ID, new TrusteeSecret(MEMBER_1_ID, SECRET_1));
+        first.setCircleKey(chamber(1));
+        first.setKeyVersion(0);
+        assertTrue(bean.processTrustee(first).isOk());
+
+        final ProcessTrusteeRequest remove = prepareRequest(ProcessTrusteeRequest.class, MEMBER_1);
+        remove.setAction(Action.REMOVE);
+        remove.setCircleId(CIRCLE_1_ID);
+        remove.setMemberId(MEMBER_3_ID);
+        assertTrue(bean.processTrustee(remove).isOk());
+
+        final ProcessTrusteeRequest change = secretsRequest(MEMBER_1, CIRCLE_1_ID, new TrusteeSecret(MEMBER_1_ID, SECRET_2));
+        change.setCircleKey(chamber(2));
+        change.setKeyVersion(1);
+        final ProcessTrusteeResponse response = bean.processTrustee(change);
+        assertTrue(response.isOk(), response.getReturnMessage());
+        final ProcessTrusteeRequest again = secretsRequest(MEMBER_1, CIRCLE_1_ID, new TrusteeSecret(MEMBER_2_ID, SECRET_3));
+        again.setKeyVersion(2);
+        assertTrue(bean.processTrustee(again).isOk());
+    }
+
     /** Without a version in the request nothing is checked, as before. */
     @Test
     void testSecretsWithoutAKeyVersionAreSetAsBefore() {

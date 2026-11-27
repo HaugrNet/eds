@@ -1,4 +1,4 @@
-import { CredentialType, TrustLevel, type Trustee } from '../api';
+import { CredentialType, ResponseError, TrustLevel, type Trustee } from '../api';
 import { friendly } from '../messages';
 import { api, session } from '../session';
 import { t } from '../i18n';
@@ -121,11 +121,27 @@ async function ownSecret(circleId: string): Promise<string | undefined> {
   return response.trustees?.[0]?.secret ?? undefined;
 }
 
-async function setSecrets(circleId: string, secrets: { memberId: string; secret: string }[], circleKey?: string): Promise<void> {
+/**
+ * Sets secrets, and the shared value if given, standing on the version of
+ * the key this device has (0 for a chamber which has no key yet). If the
+ * stone's key is at another version, another administrator changed it
+ * meanwhile: nothing was set, this device reads the room again, and the
+ * administrator is told to try again (R2.5).
+ */
+async function setSecrets(circleId: string, keyVersion: number, secrets: { memberId: string; secret: string }[], circleKey?: string): Promise<void> {
   if (secrets.length === 0 && circleKey === undefined) {
     return;
   }
-  await api.circles.putCircleSecrets({ circleId, processTrusteeRequest: { secrets, circleKey } });
+  try {
+    await api.circles.putCircleSecrets({ circleId, processTrusteeRequest: { secrets, circleKey, keyVersion } });
+  } catch (error) {
+    if (error instanceof ResponseError && error.response.status === 412) {
+      forgetRooms(circleId);
+      document.dispatchEvent(new CustomEvent(ROOM_CHANGED, { detail: circleId }));
+      throw new Error(t('The key of this chamber was changed by another administrator meanwhile. Rune has read it again; please try once more.'));
+    }
+    throw error;
+  }
 }
 
 /** The reason why nothing can be written to a room, or null if it can. */
@@ -214,7 +230,7 @@ export async function makeChamber(circleId: string): Promise<void> {
     throw new Error(t('This device does not have your keys yet. Enter your recovery key first, under your name in the menu.'));
   }
   const room: RoomKey = { key: random(32), version: 1 };
-  await setSecrets(circleId, [{ memberId, secret: await wrapToKey(room, circleId, memberId, pair.publicPoint) }], await sharedValue(circleId, room, []));
+  await setSecrets(circleId, 0, [{ memberId, secret: await wrapToKey(room, circleId, memberId, pair.publicPoint) }], await sharedValue(circleId, room, []));
   rememberChamber(memberId, circleId);
   forgetRooms(circleId);
 }
@@ -304,7 +320,7 @@ export async function repair(circleId: string, members: Trustee[]): Promise<numb
       secrets.push({ memberId: member.memberId, secret: await wrapToKey(state.current, circleId, member.memberId, point) });
     }
   }
-  await setSecrets(circleId, secrets);
+  await setSecrets(circleId, state.current.version, secrets);
   return secrets.length;
 }
 
@@ -330,7 +346,7 @@ export async function changeKey(circleId: string, remaining: Trustee[]): Promise
       secrets.push({ memberId: member.memberId, secret: point ? await wrapToKey(next, circleId, member.memberId, point) : '' });
     }
   }
-  await setSecrets(circleId, secrets, await sharedValue(circleId, next, earlier));
+  await setSecrets(circleId, state.current.version, secrets, await sharedValue(circleId, next, earlier));
   forgetRooms(circleId);
   document.dispatchEvent(new CustomEvent(ROOM_CHANGED, { detail: circleId }));
 }

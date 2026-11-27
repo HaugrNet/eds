@@ -344,6 +344,23 @@ try {
   yes('the first device makes no chamber from what it knew, and says why: the keys are not on it', /does not have your keys yet/.test(await dave.refused('the first device is refused', 'createRoom', 'Dave chamber', true)));
   same('the keys on the stone are still those of the other device', (await dave3.do('login', 'flow-dave', PASS), await dave3.do('fingerprint')), daves);
 
+  step('two administrators of one chamber: the one with an old key cannot overwrite the new one (R2.5)');
+  const duo = (await alice.do('createRoom', 'Flow duo chamber', true)).circleId as string;
+  await alice.do('addMember', duo, bobsId, 'READ');
+  await alice.do('addMember', duo, carolId, 'READ');
+  const alice2 = new User('alice, a second device');
+  users.push(alice2);
+  await alice2.do('login', 'flow-alice', PASS);
+  await alice2.do('unlock', made.recoveryKey.toLowerCase().replace(/-/g, ' '));
+  same('the second device has the first key', await alice2.do('roomKind', duo), { kind: 'ready', versions: [1], current: 1 });
+  await alice.do('removeMember', duo, carolId);
+  same('alice changed the key: version 2', await alice.do('roomKind', duo), { kind: 'ready', versions: [1, 2], current: 2 });
+  const stale = await alice2.refused('the second device, which still has version 1, is refused when it gives bob the key', 'repair', duo);
+  yes('and is told to try again', /try once more/.test(stale));
+  same('bob still has version 2', await bob.do('roomKind', duo), { kind: 'ready', versions: [1, 2], current: 2 });
+  same('the stone still has version 2', JSON.parse(await alice.do('sharedValue', duo)).version, 2);
+  same('the second device has read the chamber again', await alice2.do('roomKind', duo), { kind: 'ready', versions: [1, 2], current: 2 });
+
   console.log(`flow: ${checks()} checks passed.`);
 } catch (error) {
   console.error(`flow: FAILED after ${checks()} checks\n${(error as Error).message}`);

@@ -250,7 +250,8 @@ public final class StatusManager extends AbstractManager<DataDao, EDSResponse, A
         // ceiling has it (PLAN.md, Streaming, "The storage ceiling").
         values.put("storageUsed", (double) dao.storedBytes());
         values.put("storageCeiling", (double) dao.withConnection(connection -> SchemaManager.ceiling(settings, connection)));
-        checkStoredBytes();
+        // Also as a number, which a load test reads: it must be 0.
+        values.put("storedBytesDrift", (double) checkStoredBytes());
         values.put("accounts", count("select count(m.id) from MemberEntity m where m.invitationExpire is null"));
         values.put("circles", count("select count(c.id) from CircleEntity c"));
         values.put("files", count("select count(m.id) from MetadataEntity m where m.type.name not in ('folder', 'thumbnail', 'entry')"));

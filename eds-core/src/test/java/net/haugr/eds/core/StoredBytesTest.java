@@ -386,8 +386,10 @@ final class StoredBytesTest extends DatabaseSetup {
         final StatusManager status = new StatusManager(settings, entityManager);
         final long circle = circleOf(CIRCLE_2_ID).getId();
         try (LogCapture log = LogCapture.of(StatusManager.class)) {
-            status.inventory();
+            final Map<String, Double> inventory = status.inventory();
             assertTrue(log.warnings().stream().noneMatch(warning -> warning.contains("internal id " + circle + " are")), String.join("; ", log.warnings()));
+            // The inventory tells it as a number too, which a test of a run can read.
+            assertEquals(0.0, inventory.get("storedBytesDrift"));
         }
 
         final long stored = storedBytesOf(CIRCLE_2_ID);
@@ -398,6 +400,7 @@ final class StoredBytesTest extends DatabaseSetup {
                     + ", but the parts of its objects have " + (stored + Integer.MAX_VALUE) + " bytes."), String.join("; ", log.warnings()));
             // The storage in use is the sum of the totals; nothing is corrected.
             assertEquals((double) storedBytesOfAll(), inventory.get("storageUsed"));
+            assertEquals(1.0, inventory.get("storedBytesDrift"));
         }
         assertEquals(stored, storedBytesOf(CIRCLE_2_ID));
     }

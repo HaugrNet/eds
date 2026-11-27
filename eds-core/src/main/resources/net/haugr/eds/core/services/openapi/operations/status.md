@@ -55,6 +55,7 @@ default 60), and the last 720 are kept.
 | Value | Meaning |
 |---|---|
 | `storageUsed`, `storageCeiling` | The stored, encrypted bytes, and the ceiling for them (`eds.data.max.total.size`). |
+| `storedBytesDrift` | The Circles whose stored bytes differ from the sum of the parts of their objects. It should always be 0; the stone also warns in its log, once for each Circle, and corrects nothing. |
 | `accounts`, `circles` | Accounts without the pending invitations, and Circles. |
 | `files`, `entries` | Files, and entries of features. |
 | `sessions` | Sessions which haven't expired. |

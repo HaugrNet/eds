@@ -698,6 +698,9 @@ final class ManagementBeanProcessMemberTest extends DatabaseSetup {
     void testASessionCannotMakeAnotherSession() {
         // Ticket 7: a stolen Session could renew itself for ever.
         final ManagementBean bean = prepareManagementBean();
+        // Counted against what the database held before: tests which commit
+        // leave Sessions of this account, and only the one made here counts
+        final long before = sessionsOf(MEMBER_1);
         final ProcessMemberResponse loginResponse = bean.processMember(prepareLoginRequest(MEMBER_1));
         assertTrue(loginResponse.isOk());
 
@@ -707,7 +710,7 @@ final class ManagementBeanProcessMemberTest extends DatabaseSetup {
         assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), response.getReturnCode());
         assertEquals("It is only permitted to log in when authenticating with Passphrase.", response.getReturnMessage());
         assertNull(response.getSession());
-        assertEquals(1L, sessionsOf(MEMBER_1));
+        assertEquals(before + 1L, sessionsOf(MEMBER_1));
     }
 
     @Test

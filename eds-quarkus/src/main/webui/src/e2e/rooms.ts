@@ -3,7 +3,7 @@ import { friendly } from '../messages';
 import { api, session } from '../session';
 import { t } from '../i18n';
 import { checkKey, knownChambers, rememberChamber } from './device';
-import { createKeys, keyPair, keyState } from './identity';
+import { createKeys, keyPair, keyState, loadKeys } from './identity';
 import {
   chamberVersion, decryptContent, E2EError, encryptContent, isChamber, isProtected, openSecretWithInvite, openSecretWithKey, openSharedValue,
   parsePublicKey, secretKind, secretVersion, sharedValue, wrapForInvite, wrapToKey, type RoomKey,
@@ -187,6 +187,12 @@ export function wasProtected(stored: Uint8Array): boolean {
 
 /** Makes the Member's keys if they have none; returns the recovery key if it made them. */
 export async function ensureKeys(): Promise<string | null> {
+  if (keyState() === 'none') {
+    // This page may have been loaded before the keys were made on another
+    // device: ask the stone again before making new ones (a Session can't
+    // replace keys, so the stone would refuse, but the Member is told why).
+    await loadKeys();
+  }
   if (keyState() === 'none') {
     return createKeys();
   }

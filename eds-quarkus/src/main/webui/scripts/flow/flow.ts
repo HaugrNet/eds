@@ -330,6 +330,20 @@ try {
   yes('the stone cannot read it, the credential least of all', (await alice.do('held', chamber, 'calls', 'relay')).every((entry: any) => entry.start === 'EDSE'));
   await bob.refused('bob, no administrator, names no relay', 'addTo', chamber, 'calls', 'relay', relay);
 
+  step('keys made on another device are found, not replaced, by a page which was loaded before (R2.7)');
+  await admin.do('createUser', 'flow-dave', PASS);
+  const dave = new User('dave, a page loaded before');
+  const dave2 = new User('dave, another device');
+  const dave3 = new User('dave, a device looking');
+  users.push(dave, dave2, dave3);
+  same('dave has no keys on the first device', (await dave.do('login', 'flow-dave', PASS)).keys, 'none');
+  await dave2.do('login', 'flow-dave', PASS);
+  await dave2.do('createKeys');
+  const daves: string = await dave2.do('fingerprint');
+  yes('the other device made keys', typeof daves === 'string');
+  yes('the first device makes no chamber from what it knew, and says why: the keys are not on it', /does not have your keys yet/.test(await dave.refused('the first device is refused', 'createRoom', 'Dave chamber', true)));
+  same('the keys on the stone are still those of the other device', (await dave3.do('login', 'flow-dave', PASS), await dave3.do('fingerprint')), daves);
+
   console.log(`flow: ${checks()} checks passed.`);
 } catch (error) {
   console.error(`flow: FAILED after ${checks()} checks\n${(error as Error).message}`);

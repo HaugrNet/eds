@@ -98,6 +98,7 @@ public final class LoadRun {
                 log("The set-up failed; no load is started.");
                 return new Result(out.toString(), metrics.failed(), metrics.total());
             }
+            admin.inventoryEveryMinute();
             load();
             check();
         } finally {
@@ -260,6 +261,8 @@ public final class LoadRun {
                 log(String.format("  %s: %d objects, %d messages", room.name(), listed.size(), counted));
             }
         }
+        // The stone's stored bytes against the parts of its objects, in a sample taken after the load (R0.5).
+        admin.checkStoredBytes(Duration.ofMinutes(3));
     }
 
     /** All IDs in a folder (or the room's top level) and its sub-folders. */

@@ -779,8 +779,10 @@ PostgreSQL (`eds-core`) and the FitNesse suites, with a runner JAR which uses it
 
 Sixteen users work at once in six rooms for 30 minutes, with the System Administrator
 making changes and a Circle Secret rotated meanwhile; afterwards the test downloads
-every file and compares it with what was uploaded, and fails if any request failed or
-the stone's log has an ERROR. The report is `eds-testing/target/load-report.txt`, and
+every file and compares it with what was uploaded, and fails if any request failed, the
+stone's log has an ERROR, or the stored bytes of a Circle differ from the parts of its
+objects (the stone gathers its inventory every minute for the run, and one sample must
+be taken after the load). The report is `eds-testing/target/load-report.txt`, and
 `load-report.html` (open it in a browser) shows the run over time, with what the
 database did in `load-pg-summary.txt`. The size is set with properties, e.g.
 `-Deds.load.duration=PT4H -Deds.load.users=160`, or `-Deds.load.duration=PT1M` for a

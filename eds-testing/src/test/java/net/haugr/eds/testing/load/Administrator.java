@@ -358,6 +358,100 @@ final class Administrator implements Runnable {
         }
     }
 
+    /**
+     * Has the stone gather its inventory every minute, which includes the
+     * comparison of each Circle's stored bytes with its parts: so it runs
+     * during the load, and once more after it ({@link #checkStoredBytes}).
+     */
+    void inventoryEveryMinute() {
+        final Http.Reply reply = http.post("admin.settings.inventory", "/settings", http.sessionBody()
+                .set("settings", Http.object().put("eds.status.inventory.interval.minutes", "1")));
+        if (!reply.ok()) {
+            throw new IllegalStateException("The inventory couldn't be set to every minute: " + reply.describe());
+        }
+    }
+
+    /**
+     * The check after the load: the stone's stored bytes must equal the parts of
+     * its objects (R0.5). It waits for an inventory sample taken after the
+     * load, and fails if that one, or any earlier sample, tells of a Circle
+     * which differs.
+     *
+     * @param wait How long to wait for a sample after the load
+     */
+    void checkStoredBytes(final Duration wait) {
+        final long before = latestInventory(inventorySamples());
+        final long deadline = System.nanoTime() + wait.toNanos();
+        JsonNode samples = inventorySamples();
+        while ((latestInventory(samples) <= before) && (System.nanoTime() < deadline)) {
+            try {
+                Thread.sleep(2000);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                break;
+            }
+            samples = inventorySamples();
+        }
+        final StoredBytesCheck check = judgeStoredBytes(samples, before);
+        http.verdict("final.check.storedbytes", check.good(), check.detail());
+    }
+
+    private JsonNode inventorySamples() {
+        final Http.Reply reply = http.get("admin.inventory", "/status?history=true");
+        return reply.ok() ? reply.json().path("inventory").path("samples") : null;
+    }
+
+    private static long latestInventory(final JsonNode samples) {
+        long latest = -1;
+        if (samples != null) {
+            for (final JsonNode sample : samples) {
+                latest = Math.max(latest, sample.path("sequence").asLong(-1));
+            }
+        }
+        return latest;
+    }
+
+    /** What the check of the stored bytes found. */
+    record StoredBytesCheck(boolean good, String detail) {
+    }
+
+    /**
+     * Judges the inventory samples: good only if there is one taken after the
+     * load (a sequence above {@code before}), every sample tells the number
+     * of Circles whose stored bytes differ, and none of them is above 0.
+     *
+     * @param samples The samples of the inventory, null if they couldn't be read
+     * @param before  The latest sequence there was when the load ended
+     * @return The verdict, and what it says
+     */
+    static StoredBytesCheck judgeStoredBytes(final JsonNode samples, final long before) {
+        if ((samples == null) || samples.isEmpty()) {
+            return new StoredBytesCheck(false, "The inventory couldn't be read, so the stored bytes were not compared.");
+        }
+        double worst = 0;
+        int told = 0;
+        int count = 0;
+        for (final JsonNode sample : samples) {
+            count++;
+            final JsonNode drift = sample.path("values").path("storedBytesDrift");
+            if (drift.isNumber()) {
+                told++;
+                worst = Math.max(worst, drift.asDouble());
+            }
+        }
+        if (told < count) {
+            return new StoredBytesCheck(false, "Only " + told + " of " + count + " inventory samples tell the drift of the stored bytes.");
+        }
+        if (worst > 0) {
+            return new StoredBytesCheck(false, "The stored bytes of up to " + (long) worst + " Circles differ from the parts of their objects ("
+                    + count + " samples; the stone's log says which).");
+        }
+        if (latestInventory(samples) <= before) {
+            return new StoredBytesCheck(false, "No inventory sample was taken after the load, so the end state was not compared (" + count + " samples).");
+        }
+        return new StoredBytesCheck(true, "The stored bytes equal the parts of the objects in all " + count + " samples, the last taken after the load.");
+    }
+
     /** The stone's own samples of the load, as it gave them. */
     List<JsonNode> samples() {
         return List.copyOf(status);

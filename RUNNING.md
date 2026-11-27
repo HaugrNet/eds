@@ -725,22 +725,68 @@ a generated client works against the server.
 
 ### Running the Suites with Maven
 
+FitNesse is part of every build with tests. In the root folder:
+
 ```bash
-mvn -Pfitnesse install
+./mvnw install              # all unit tests, then the FitNesse suites (on H2)
+./mvnw install -DskipTests  # neither
 ```
 
-The profile `fitnesse` builds everything, then starts the runner JAR
+The build makes everything, then starts the runner JAR
 (`eds-quarkus/target/eds-rune.jar`) on the ports 18080 and 19000, runs the `EDS`
 suite against it, and stops it. The results are in `eds-testing/target/`:
 `fitnesse-results.txt`, and the log of EDS in `eds-server.log`; FitNesse keeps the
 detailed results in `FitNesseRoot/files/testResults`. Without `EDS_DB_URL`, EDS uses
 the in-memory H2 database; with it, the given PostgreSQL database, whose Circles,
-Members and DataTypes the suite removes first.
+Members and DataTypes the suite removes first. (`./eds.sh build --test` runs the same.)
 
-When the runner JAR is already built, `mvn -Pfitnesse verify -pl eds-testing` is
+When the runner JAR is already built, `./mvnw verify -pl eds-testing` is
 enough. Options, as system properties: `eds.runner` (another runner JAR),
 `eds.it.http.port` and `eds.it.management.port`, and `eds.it.suite` (e.g.
 `EDS.API`).
+
+## Long-running Tests
+
+| What | Command | Takes | Database |
+|---|---|---|---|
+| Unit tests and FitNesse | `./mvnw install` | minutes | H2 |
+| The same on PostgreSQL | `./mvnw -Pit verify` | a few minutes more | PostgreSQL in a container |
+| Load test, 30 minutes | the two lines below | 35 minutes | PostgreSQL in a container |
+
+The profiles `it` and `load` need Podman, or Docker, and nothing else: they start a
+PostgreSQL 18 container of their own (`eds-it-pg`, `127.0.0.1:55432`, made by
+`accessories/test/postgres.sh`) and remove it when the run ends. If a run is
+killed, the next one removes what it left; by hand, `accessories/test/postgres.sh stop`.
+The port is changed with `-Deds.it.pg.port=...`, the image with `EDS_IT_PG_IMAGE`.
+The PostgreSQL variants of the tests in `eds-core` (`StoreTestDatabases`) are
+skipped in the other builds.
+
+### Integration tests on PostgreSQL
+
+```bash
+./mvnw -Pit verify
+```
+
+Runs every unit test as above, and, against the container, the tests written for
+PostgreSQL (`eds-core`) and the FitNesse suites, with a runner JAR which uses it.
+
+### Load test, 30 minutes
+
+```bash
+./mvnw -Dstone -DskipTests -pl eds-quarkus package   # once: builds eds-stone.jar
+./mvnw -Pload verify -pl eds-testing
+```
+
+Sixteen users work at once in six rooms for 30 minutes, with the System Administrator
+making changes and a Circle Secret rotated meanwhile; afterwards the test downloads
+every file and compares it with what was uploaded, and fails if any request failed or
+the stone's log has an ERROR. The report is `eds-testing/target/load-report.txt`, and
+`load-report.html` (open it in a browser) shows the run over time, with what the
+database did in `load-pg-summary.txt`. The size is set with properties, e.g.
+`-Deds.load.duration=PT4H -Deds.load.users=160`, or `-Deds.load.duration=PT1M` for a
+quick check that it works; `eds-testing/README.txt` lists them all. The test of the
+rotation of a Circle Secret with a lot of content is a third profile, `rotation`, in
+the same file.
 
 ### Running FitNesse Interactively
 
@@ -772,8 +818,8 @@ Or visit http://localhost:2080/?shutdown in a browser, or use `./eds.sh fitnesse
 
 ### Load and Rotation Tests
 
-`eds-testing` also holds the load test (`./mvnw -Pload verify -pl eds-testing`,
-optionally watching a PostgreSQL in a container) and the big-data test of the
+`eds-testing` also holds the load test (`./mvnw -Pload verify -pl eds-testing`, see
+[Long-running Tests](#long-running-tests)) and the big-data test of the
 rotation of a Circle Secret (`./mvnw -Protation verify -pl eds-testing`). Both start
 the stone alone, `eds-quarkus/target/eds-stone.jar`, which is built with
 `./mvnw -Dstone -pl eds-quarkus package`. With Podman on the PATH, they run it in a

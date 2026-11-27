@@ -126,8 +126,8 @@ EDS - Encrypted Data Share Control Script
                                  for: source <(/path/to/eds.sh completion)
 
   Examples:
-    ${script} build --test            Everything, with the tests and
-                                      SonarQube
+    ${script} build --test            Everything, with the unit tests, the
+                                      FitNesse suites and SonarQube
     ${script} build rune              Rune and its container image
     ${script} build stone             The stone alone and its container image
     ${script} build tolk --test       Only Tolk, with its tests

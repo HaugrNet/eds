@@ -10,9 +10,11 @@ The fixtures use a Java client generated from the API contract in eds-api
 else of EDS. The client is generated during the build, into
 target/generated-sources/openapi.
 
-Run the suites against a runner JAR started for them, from the project root:
+Run the suites against a runner JAR started for them, from the project root
+(FitNesse is part of every build with tests; -DskipTests leaves it out;
+-Pit runs it on a PostgreSQL in a container):
 
-$ mvn -Pfitnesse install
+$ mvn install
 
 Or run FitNesse interactively, from this folder, after building the fixtures
 (target/eds-testing.jar):
@@ -34,8 +36,14 @@ src/test/java) starts a stone of its own, the stone without Rune
 (target/load-masterkey), and puts it under load. From the project root,
 after building the stone:
 
-$ ./mvnw -Dstone -pl eds-quarkus package
+$ ./mvnw -Dstone -DskipTests -pl eds-quarkus package
 $ ./mvnw -Pload verify -pl eds-testing
+
+The profile load runs for 30 minutes (eds.load.duration=PT30M) on a PostgreSQL
+which it starts in a container of its own, eds-it-pg (accessories/test/postgres.sh,
+Podman or Docker), and removes afterwards. The properties below change the run,
+e.g. -Deds.load.duration=PT1M for a quick check. See RUNNING.md, "Long-running
+Tests".
 
 With Podman on the PATH, the stone runs in a container, eds-<name>-stone
 (eds-load-stone here). Its image, eds-test-stone:local, is built from that
@@ -92,7 +100,7 @@ The size of a run is set with system properties (see LoadSettings):
 
   eds.load.users          users working at once (16)
   eds.load.rooms          rooms they share (6); each user is in up to three
-  eds.load.duration       how long, ISO-8601 (PT2M)
+  eds.load.duration       how long, ISO-8601 (PT30M with -Pload; PT2M otherwise)
   eds.load.rampup         over which the users start (PT10S)
   eds.load.think.millis   longest pause between two actions, 0 for none (20)
   eds.load.content.max    largest common upload (1 MiB); one in 50 is 4-6 MiB
@@ -165,9 +173,14 @@ $ podman run -d --name eds-load-pg -p 127.0.0.1:55432:5432 \
     -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD=<secret> docker.io/library/postgres:18
 $ podman exec eds-load-pg psql -U postgres -c "CREATE ROLE eds_load LOGIN PASSWORD '<secret>'" \
     -c "CREATE DATABASE eds_load OWNER eds_load"
-$ EDS_DB_URL=jdbc:postgresql://127.0.0.1:55432/eds_load EDS_DB_USERNAME=eds_load \
-    EDS_DB_PASSWORD=<secret> ./mvnw -Pload verify -pl eds-testing \
-    -Deds.load.pg.container=eds-load-pg
+$ EDS_IT_PG_SKIP=true ./mvnw -Pload verify -pl eds-testing \
+    -Deds.it.db.url=jdbc:postgresql://127.0.0.1:55432/eds_load \
+    -Deds.it.db.username=eds_load -Deds.it.db.password=<secret> \
+    -Deds.load.pg.container=eds-load-pg -Deds.load.pg.user=postgres
+
+(EDS_IT_PG_SKIP=true keeps the profile from starting its own container; without
+the profile, StoneLoadIT doesn't run. Without Maven, EDS_DB_URL, EDS_DB_USERNAME
+and EDS_DB_PASSWORD in the environment do the same for a test started by hand.)
 
 Rotation test
 -------------

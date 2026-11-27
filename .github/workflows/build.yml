@@ -35,12 +35,11 @@ jobs:
           java -version
           mvn -v
 
-      - name: Build (skip tests)
-        run: mvn -B -ntp -DskipTests -Psbom install
-
-      # Uncomment to run unit tests instead of skipping
-      # - name: Build and run tests
-      #   run: mvn -B -ntp verify
+      # All unit tests and the FitNesse suites (on H2). The tests on
+      # PostgreSQL (-Pit) and the load test (-Pload) need a container and
+      # time, and are run by hand: see RUNNING.md, Long-running Tests
+      - name: Build and test (unit tests and FitNesse)
+        run: mvn -B -ntp -Psbom install
 
       - name: Archive build artifacts (optional)
         if: ${{ success() }}

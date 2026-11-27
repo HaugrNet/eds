@@ -63,8 +63,8 @@ public final class ControlEds extends EDSRequest<FetchMemberResponse> {
 
     public void setUrl(final String url) {
         // The environment variable EDS_URL replaces the URL of the WIKI, so
-        // the suites can run against an EDS started for them (mvn -Pfitnesse
-        // verify). FitNesse passes its environment on to the test system.
+        // the suites can run against an EDS started for them (mvn verify in
+        // eds-testing). FitNesse passes its environment on to the test system.
         final String override = System.getenv("EDS_URL");
         updateUrl(((override != null) && !override.isBlank()) ? override : url);
     }

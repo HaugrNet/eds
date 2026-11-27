@@ -36,7 +36,8 @@ import org.junit.jupiter.api.Test;
 
 /**
  * <p>Runs the FitNesse suites against the EDS runner JAR (PLAN.md, L3),
- * with {@code mvn -Pfitnesse verify}. The runner is started on its own ports,
+ * with {@code mvn verify} (part of every build with tests, on PostgreSQL
+ * with {@code -Pit}). The runner is started on its own ports,
  * so it doesn't clash with an EDS running on the default ports, and stopped
  * afterwards.</p>
  *

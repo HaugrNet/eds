@@ -139,6 +139,32 @@
                     </execution>
                 </executions>
             </plugin>
+            <!-- FitNesse is part of every build: the integration test
+                 (FitNesseSuiteIT) starts the runner JAR of eds-quarkus on its
+                 own ports, runs the suites against it, and stops it. -DskipTests
+                 (or -DskipITs) skips it. The load and the big-data test of the
+                 rotation are not: they have profiles of their own, load and
+                 rotation. The profile it runs this test on PostgreSQL. -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-failsafe-plugin</artifactId>
+                <version>${version.maven-failsafe-plugin}</version>
+                <configuration>
+                    <excludes>
+                        <exclude>**/StoneLoadIT.java</exclude>
+                        <exclude>**/CircleRotationIT.java</exclude>
+                    </excludes>
+                    <trimStackTrace>false</trimStackTrace>
+                </configuration>
+                <executions>
+                    <execution>
+                        <goals>
+                            <goal>integration-test</goal>
+                            <goal>verify</goal>
+                        </goals>
+                    </execution>
+                </executions>
+            </plugin>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-javadoc-plugin</artifactId>
@@ -174,32 +200,63 @@
     </build>
 
     <profiles>
-        <!-- Acceptance tests: mvn -Pfitnesse verify starts the eds-quarkus
-             runner JAR, runs the FitNesse suites against it, and stops it
-             (FitNesseSuiteIT). Build eds-quarkus first, e.g. with
-             mvn -Pfitnesse install from the root. -->
+        <!-- Integration tests on PostgreSQL: mvn -Pit verify starts a
+             PostgreSQL in a container (accessories/test/postgres.sh), runs the
+             FitNesse suites against a runner JAR which uses it, and removes
+             the container afterwards. Together with the profile it of eds-core
+             (mvn -Pit verify from the root), every test which can run on
+             PostgreSQL does. -->
         <profile>
-            <id>fitnesse</id>
+            <id>it</id>
             <build>
                 <plugins>
                     <plugin>
-                        <groupId>org.apache.maven.plugins</groupId>
-                        <artifactId>maven-failsafe-plugin</artifactId>
-                        <version>${version.maven-failsafe-plugin}</version>
+                        <groupId>org.codehaus.mojo</groupId>
+                        <artifactId>exec-maven-plugin</artifactId>
+                        <version>${version.exec-maven-plugin}</version>
                         <configuration>
-                            <excludes>
-                                <exclude>**/StoneLoadIT.java</exclude>
-                                <exclude>**/CircleRotationIT.java</exclude>
-                            </excludes>
+                            <executable>${maven.multiModuleProjectDirectory}/accessories/test/postgres.sh</executable>
+                            <environmentVariables>
+                                <EDS_IT_PG_PORT>${eds.it.pg.port}</EDS_IT_PG_PORT>
+                            </environmentVariables>
                         </configuration>
                         <executions>
                             <execution>
+                                <id>postgres-start</id>
+                                <phase>pre-integration-test</phase>
                                 <goals>
-                                    <goal>integration-test</goal>
-                                    <goal>verify</goal>
+                                    <goal>exec</goal>
                                 </goals>
+                                <configuration>
+                                    <arguments>
+                                        <argument>start</argument>
+                                    </arguments>
+                                </configuration>
+                            </execution>
+                            <execution>
+                                <id>postgres-stop</id>
+                                <phase>post-integration-test</phase>
+                                <goals>
+                                    <goal>exec</goal>
+                                </goals>
+                                <configuration>
+                                    <arguments>
+                                        <argument>stop</argument>
+                                    </arguments>
+                                </configuration>
                             </execution>
                         </executions>
+                    </plugin>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-failsafe-plugin</artifactId>
+                        <configuration>
+                            <environmentVariables>
+                                <EDS_DB_URL>${eds.it.db.url}</EDS_DB_URL>
+                                <EDS_DB_USERNAME>${eds.it.db.username}</EDS_DB_USERNAME>
+                                <EDS_DB_PASSWORD>${eds.it.db.password}</EDS_DB_PASSWORD>
+                            </environmentVariables>
+                        </configuration>
                     </plugin>
                 </plugins>
             </build>
@@ -218,54 +275,89 @@
                     <plugin>
                         <groupId>org.apache.maven.plugins</groupId>
                         <artifactId>maven-failsafe-plugin</artifactId>
-                        <version>${version.maven-failsafe-plugin}</version>
                         <configuration>
+                            <excludes combine.self="override"/>
                             <includes>
                                 <include>**/CircleRotationIT.java</include>
                             </includes>
-                            <trimStackTrace>false</trimStackTrace>
                         </configuration>
-                        <executions>
-                            <execution>
-                                <goals>
-                                    <goal>integration-test</goal>
-                                    <goal>verify</goal>
-                                </goals>
-                            </execution>
-                        </executions>
                     </plugin>
                 </plugins>
             </build>
         </profile>
 
-        <!-- Load test: mvn -Pload verify starts the stone (eds-stone.jar of
-             eds-quarkus, unlocked with a MasterKey file of its own), runs
-             many users against it at once, checks what it holds afterwards,
-             and stops it (StoneLoadIT). The size of the run is set with
-             -Deds.load.* properties, see LoadSettings; the report is
-             target/load-report.txt. -->
+        <!-- Load test: mvn -Pload verify starts a PostgreSQL in a container
+             (accessories/test/postgres.sh) and the stone (eds-stone.jar of
+             eds-quarkus, unlocked with a MasterKey file of its own) on it,
+             runs many users against the stone at once for 30 minutes, checks
+             what it holds afterwards, and stops both (StoneLoadIT). The size
+             of the run is set with -Deds.load.* properties, see LoadSettings
+             and README.txt; the report is target/load-report.txt and
+             target/load-report.html. For a PostgreSQL of your own, see
+             README.txt (EDS_IT_PG_SKIP and eds.it.db.*). -->
         <profile>
             <id>load</id>
+            <properties>
+                <eds.load.duration>PT30M</eds.load.duration>
+            </properties>
             <build>
                 <plugins>
                     <plugin>
-                        <groupId>org.apache.maven.plugins</groupId>
-                        <artifactId>maven-failsafe-plugin</artifactId>
-                        <version>${version.maven-failsafe-plugin}</version>
+                        <groupId>org.codehaus.mojo</groupId>
+                        <artifactId>exec-maven-plugin</artifactId>
+                        <version>${version.exec-maven-plugin}</version>
                         <configuration>
-                            <includes>
-                                <include>**/StoneLoadIT.java</include>
-                            </includes>
-                            <trimStackTrace>false</trimStackTrace>
+                            <executable>${maven.multiModuleProjectDirectory}/accessories/test/postgres.sh</executable>
+                            <environmentVariables>
+                                <EDS_IT_PG_PORT>${eds.it.pg.port}</EDS_IT_PG_PORT>
+                            </environmentVariables>
                         </configuration>
                         <executions>
                             <execution>
+                                <id>postgres-start</id>
+                                <phase>pre-integration-test</phase>
                                 <goals>
-                                    <goal>integration-test</goal>
-                                    <goal>verify</goal>
+                                    <goal>exec</goal>
                                 </goals>
+                                <configuration>
+                                    <arguments>
+                                        <argument>start</argument>
+                                    </arguments>
+                                </configuration>
+                            </execution>
+                            <execution>
+                                <id>postgres-stop</id>
+                                <phase>post-integration-test</phase>
+                                <goals>
+                                    <goal>exec</goal>
+                                </goals>
+                                <configuration>
+                                    <arguments>
+                                        <argument>stop</argument>
+                                    </arguments>
+                                </configuration>
                             </execution>
                         </executions>
+                    </plugin>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-failsafe-plugin</artifactId>
+                        <configuration>
+                            <excludes combine.self="override"/>
+                            <includes>
+                                <include>**/StoneLoadIT.java</include>
+                            </includes>
+                            <environmentVariables>
+                                <EDS_DB_URL>${eds.it.db.url}</EDS_DB_URL>
+                                <EDS_DB_USERNAME>${eds.it.db.username}</EDS_DB_USERNAME>
+                                <EDS_DB_PASSWORD>${eds.it.db.password}</EDS_DB_PASSWORD>
+                            </environmentVariables>
+                            <systemPropertyVariables>
+                                <eds.load.duration>${eds.load.duration}</eds.load.duration>
+                                <eds.load.pg.container>eds-it-pg</eds.load.pg.container>
+                                <eds.load.pg.user>eds_it</eds.load.pg.user>
+                            </systemPropertyVariables>
+                        </configuration>
                     </plugin>
                 </plugins>
             </build>

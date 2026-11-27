@@ -29,7 +29,8 @@ import org.junit.jupiter.api.Test;
 
 /**
  * <p>The load test against a stone of its own, with {@code mvn -Pload
- * verify} in eds-testing (build eds-quarkus first). The stone is started
+ * verify} in eds-testing (build the stone first, see RUNNING.md, Long-running Tests;
+ * 30 minutes on a PostgreSQL container). The stone is started
  * unlocked from a MasterKey file, loaded, checked and stopped; the report
  * is in {@code target/load-report.txt}, the stone's log in
  * {@code target/load-stone.log}.</p>

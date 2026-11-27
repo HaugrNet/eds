@@ -115,6 +115,17 @@
         <version.maven-dependency-plugin>3.8.1</version.maven-dependency-plugin>
         <version.maven-resources-plugin>3.3.1</version.maven-resources-plugin>
         <version.maven-surefire-plugin>3.5.3</version.maven-surefire-plugin>
+        <version.exec-maven-plugin>3.5.1</version.exec-maven-plugin>
+        <!-- The PostgreSQL container of the profiles it and load, started by
+             accessories/test/postgres.sh (RUNNING.md, Long-running tests) -->
+        <eds.it.pg.port>55432</eds.it.pg.port>
+        <eds.it.pg.url>jdbc:postgresql://127.0.0.1:${eds.it.pg.port}/eds_it</eds.it.pg.url>
+        <!-- What the stone under test uses: the container, unless a PostgreSQL
+             of your own is given (with EDS_IT_PG_SKIP=true in the environment,
+             so no container is started) -->
+        <eds.it.db.url>${eds.it.pg.url}</eds.it.db.url>
+        <eds.it.db.username>eds_it</eds.it.db.username>
+        <eds.it.db.password>eds_it</eds.it.db.password>
         <version.maven-jar-plugin>3.4.2</version.maven-jar-plugin>
         <version.maven-war-plugin>3.4.0</version.maven-war-plugin>
         <version.maven-shade-plugin>3.6.0</version.maven-shade-plugin>

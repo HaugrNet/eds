@@ -1,0 +1,96 @@
+#!/bin/bash
+# ==============================================================================
+# postgres.sh - the PostgreSQL container of the integration and load tests
+# ------------------------------------------------------------------------------
+# Starts and stops a throw-away PostgreSQL for the Maven profiles `it` and
+# `load` (see RUNNING.md, "Long-running tests"). You rarely run it yourself:
+# the profiles do. It works with Podman, or Docker if there is no Podman.
+#
+#   postgres.sh start    removes an earlier container of the same name, starts a
+#                        new one and waits until it accepts connections
+#   postgres.sh stop     removes the container, and its data
+#   postgres.sh status   says whether it runs
+#
+# The database listens on 127.0.0.1 only. Its user, password and database are
+# fixed, as it holds nothing but test data and is gone when the run ends:
+#
+#   jdbc:postgresql://127.0.0.1:55432/eds_it   user eds_it   password eds_it
+#
+# Settings, in the environment:
+#   EDS_IT_PG_PORT       the port on this host           (55432)
+#   EDS_IT_PG_NAME       the container's name            (eds-it-pg)
+#   EDS_IT_PG_IMAGE      the image                       (docker.io/library/postgres:18)
+#   EDS_IT_PG_ENGINE     podman or docker                (podman if it exists)
+#   EDS_IT_PG_SKIP=true  do nothing: use a PostgreSQL you started yourself
+# ==============================================================================
+set -euo pipefail
+
+port="${EDS_IT_PG_PORT:-55432}"
+name="${EDS_IT_PG_NAME:-eds-it-pg}"
+image="${EDS_IT_PG_IMAGE:-docker.io/library/postgres:18}"
+user="eds_it"
+
+if [[ "${EDS_IT_PG_SKIP:-false}" == true ]]; then
+    echo "postgres.sh: EDS_IT_PG_SKIP=true, using the PostgreSQL on port ${port} as it is"
+    exit 0
+fi
+
+engine="${EDS_IT_PG_ENGINE:-}"
+if [[ -z "${engine}" ]]; then
+    if command -v podman >/dev/null 2>&1; then
+        engine=podman
+    elif command -v docker >/dev/null 2>&1; then
+        engine=docker
+    else
+        echo "postgres.sh: neither podman nor docker is installed" >&2
+        exit 1
+    fi
+fi
+
+start() {
+    "${engine}" rm -f "${name}" >/dev/null 2>&1 || true
+    "${engine}" run -d --name "${name}" \
+        -p "127.0.0.1:${port}:5432" \
+        -e POSTGRES_USER="${user}" -e POSTGRES_PASSWORD="${user}" -e POSTGRES_DB="${user}" \
+        "${image}" >/dev/null
+    # The image starts a server for its set-up first, then restarts it, so
+    # pg_isready alone answers too early: ask for a real answer, twice in a row
+    local tries=0 ok=0
+    while ((tries < 120)); do
+        if "${engine}" exec "${name}" psql -U "${user}" -d "${user}" -tAc 'select 1' >/dev/null 2>&1; then
+            ((ok++)) || true
+            ((ok >= 2)) && break
+        else
+            ok=0
+        fi
+        sleep 1
+        ((tries++)) || true
+    done
+    if ((ok < 2)); then
+        echo "postgres.sh: ${name} did not accept connections within two minutes" >&2
+        "${engine}" logs "${name}" 2>&1 | tail -20 >&2 || true
+        "${engine}" rm -f "${name}" >/dev/null 2>&1 || true
+        exit 1
+    fi
+    echo "postgres.sh: ${name} is ready, jdbc:postgresql://127.0.0.1:${port}/${user}"
+}
+
+case "${1:-}" in
+    start) start ;;
+    stop)
+        "${engine}" rm -f "${name}" >/dev/null 2>&1 || true
+        echo "postgres.sh: ${name} removed"
+        ;;
+    status)
+        if [[ "$("${engine}" inspect -f '{{.State.Running}}' "${name}" 2>/dev/null || true)" == true ]]; then
+            echo "postgres.sh: ${name} runs on port ${port}"
+        else
+            echo "postgres.sh: ${name} does not run"
+            exit 1
+        fi
+        ;;
+    *)
+        echo "usage: postgres.sh start | stop | status" >&2
+        exit 2
+        ;;
+esac

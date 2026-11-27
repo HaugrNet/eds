@@ -227,7 +227,10 @@ please contact Kim Jensen (see below).
 Code quality is important, which is why testing and quality checks are crucial.
 Unfortunately, with version 2.0, it is time to consider alternatives to
 Coverity from Synopsis, which doesn't support Java 25. FitNesse runs on Java 25,
-and its suites are part of every verification.
+and its suites are part of every build with tests (`./mvnw install`, or
+`./eds.sh build --test`). `./mvnw -Pit verify` runs them, and the tests written for
+PostgreSQL, against a PostgreSQL in a container, and `-Pload` is a 30-minute load
+test; see [Long-running Tests](RUNNING.md#long-running-tests).
 
 The code is checked against as many analysis tools as possible. The final
 code must have zero issues of any kind before it is considered ready to be

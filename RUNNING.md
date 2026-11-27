@@ -1085,7 +1085,7 @@ mvn -Pcli install            # the whole project, with Tolk
 mvn -Pcli install -pl eds-cli   # only Tolk
 ```
 
-This runs `go generate`, `go vet` and `go test`, and writes the binaries to
+This runs `go vet` and `go test`, and writes the binaries to
 `eds-cli/target/dist/`: `tolk-<version>-linux-amd64`, `-linux-arm64`,
 `-darwin-amd64`, `-darwin-arm64` and `-windows-amd64.exe`, with `SHA256SUMS`.
 `./eds.sh install` copies the one for this system to `~/.local/bin/tolk`, with its

@@ -96,16 +96,17 @@ Maven with the profile `cli`, or by `./eds.sh build tolk`.
 - Build: `build.sh <version>` cross-compiles with `CGO_ENABLED=0`, `-trimpath`,
   `-ldflags "-s -w -X main.version=<version>"` for linux/amd64, linux/arm64,
   darwin/amd64, darwin/arm64, windows/amd64 into `target/dist/`.
-- Maven wiring (`exec-maven-plugin`): `go generate ./...` in `generate-sources`,
-  `go vet ./...` and `go test ./...` in `test` (honour `skipTests`), `sh build.sh ${project.version}`
+- Maven wiring (`exec-maven-plugin`): `go vet ./...` and `go test ./...` in `test` (honour `skipTests`), `sh build.sh ${project.version}`
   in `package`.
 - What Tolk needs from the rest of the repository:
   - the contract `eds-api/src/main/resources/openapi.json`, read by the client's
     test, which fails without it;
   - Rune's shared files, which `go generate` copies into `internal/i18n/rune/`
     (see `copy.go`): the German catalog, the table of messages, the E2E vectors,
-    the plans' examples and the five feature declarations. The Maven build runs `go generate` and so fails without
-    Rune's sources; plain `go build`, `go test` and `build.sh` work on the checked-in
+    the plans' examples and the five feature declarations. The build never runs
+    `go generate`, so it never changes a tracked file; when Rune's file changes, the
+    comparing test fails until `go generate ./...` is run by hand and the copy is
+    committed. Plain `go build`, `go test` and `build.sh` work on the checked-in
     copies, and the comparing tests skip when Rune's sources aren't there (see
     "Open decisions").
 - `./eds.sh build tolk [--test]` builds only Tolk; `./eds.sh status` lists the
@@ -672,9 +673,8 @@ and Rune" above.
   - `eds-cli/build.sh <version>`: the five binaries in `target/dist/`
     (`tolk-<version>-<os>-<arch>`, `.exe` on Windows) with `CGO_ENABLED=0`,
     `-trimpath` and `-ldflags "-s -w -X main.version=<version>"`, plus `SHA256SUMS`.
-  - `eds-cli/pom.xml` (packaging `pom`, `exec-maven-plugin` 3.5.1): `go generate
-    ./...` in `generate-sources`, `go vet ./...` and `go test ./...` in `test` (both
-    skipped with `-DskipTests`), `sh build.sh ${project.version}` in `package`.
+  - `eds-cli/pom.xml` (packaging `pom`, `exec-maven-plugin` 3.5.1): `go vet ./...` and
+    `go test ./...` in `test` (both skipped with `-DskipTests`), `sh build.sh ${project.version}` in `package`.
   - The root POM's profile `cli` adds the module; without it the build doesn't need
     Go. `mvn -Pcli install -pl eds-cli` verified offline: tests pass, five binaries,
     `tolk version` prints `2.0-SNAPSHOT`.
@@ -1052,8 +1052,6 @@ Done 2026-11-15:
 - `TOLK_PASSPHRASE_FILE` is meant as a protected file, like an SSH key, but Tolk
   doesn't check its mode or owner. To decide: refuse a file others can read, as
   `ssh` does (it would refuse files that work today).
-- `go generate` in the Maven build fails without Rune's sources, while the tests
-  that compare the copies skip then. To decide which it should be.
 - `cp` within a stone streams through Tolk and doesn't use the stone's copy: since
   E5 that is the design, as content moved between rooms and chambers is
   re-encrypted by Tolk.

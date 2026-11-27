@@ -213,13 +213,15 @@ func (c *Client) OwnTrustee(ctx context.Context, token, circleID, memberID strin
 }
 
 // SetSecrets stores the secrets of Members of a room, and its shared value
-// if one is given, in one step: all or none.
-func (c *Client) SetSecrets(ctx context.Context, token, circleID string, secrets []TrusteeSecret, circleKey *string) error {
+// if one is given, in one step: all or none. keyVersion is the version of the
+// chamber's key the caller stands on (0 for none yet); if the stone's key is
+// of another, nothing is stored and the answer is 412.
+func (c *Client) SetSecrets(ctx context.Context, token, circleID string, keyVersion int, secrets []TrusteeSecret, circleKey *string) error {
 	if len(secrets) == 0 && circleKey == nil {
 		return nil
 	}
 	out := &ProcessTrusteeResponse{}
-	return c.callAt(ctx, OpSetSecrets, "/circles/"+id(circleID)+"/secrets", token, ProcessTrusteeRequest{Secrets: secrets, CircleKey: circleKey}, out, &out.Envelope)
+	return c.callAt(ctx, OpSetSecrets, "/circles/"+id(circleID)+"/secrets", token, ProcessTrusteeRequest{Secrets: secrets, CircleKey: circleKey, KeyVersion: &keyVersion}, out, &out.Envelope)
 }
 
 // SetSecret stores one Member's secret of a room; every Member may set

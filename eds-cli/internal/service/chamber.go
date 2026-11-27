@@ -394,10 +394,20 @@ func (st *Stone) Reveal(ctx context.Context, circleID, what string, stored []byt
 	return e2e.DecryptContent(state.Keys, circleID, what, stored)
 }
 
-func (st *Stone) setSecrets(ctx context.Context, circleID string, secrets []client.TrusteeSecret, circleKey *string) error {
-	return st.Do(ctx, func(token string) error {
-		return st.Client.SetSecrets(ctx, token, circleID, secrets, circleKey)
+// setSecrets stores secrets standing on the version of the key this device
+// has (0 for a chamber without one). If another administrator changed the
+// key meanwhile, the stone sets nothing: what this device knew of the room
+// is forgotten, and the caller is told to try again (R2.5).
+func (st *Stone) setSecrets(ctx context.Context, circleID string, keyVersion int, secrets []client.TrusteeSecret, circleKey *string) error {
+	err := st.Do(ctx, func(token string) error {
+		return st.Client.SetSecrets(ctx, token, circleID, keyVersion, secrets, circleKey)
 	})
+	var e *exit.Error
+	if errors.As(err, &e) && e.ReturnCode == 412 {
+		st.ForgetRoomState(circleID)
+		return refused("The key of this chamber was changed by another administrator meanwhile. Tolk has read it again; please try once more.")
+	}
+	return err
 }
 
 // MakeChamber turns a Circle which was just created into a chamber: makes
@@ -420,7 +430,7 @@ func (st *Stone) MakeChamber(ctx context.Context, circleID string) error {
 	if err != nil {
 		return exit.New(exit.Other, "%v", err)
 	}
-	if err := st.setSecrets(ctx, circleID, []client.TrusteeSecret{{MemberID: st.keys.memberID, Secret: secret}}, &shared); err != nil {
+	if err := st.setSecrets(ctx, circleID, 0, []client.TrusteeSecret{{MemberID: st.keys.memberID, Secret: secret}}, &shared); err != nil {
 		return err
 	}
 	st.device().remember(circleID)
@@ -563,7 +573,7 @@ func (st *Stone) Repair(ctx context.Context, circleID string, members []client.T
 		}
 		secrets = append(secrets, client.TrusteeSecret{MemberID: member.MemberID, Secret: secret})
 	}
-	if err := st.setSecrets(ctx, circleID, secrets, nil); err != nil {
+	if err := st.setSecrets(ctx, circleID, state.Current.Version, secrets, nil); err != nil {
 		return 0, err
 	}
 	return len(secrets), nil
@@ -608,7 +618,7 @@ func (st *Stone) ChangeKey(ctx context.Context, circleID string, remaining []cli
 	if err != nil {
 		return exit.New(exit.Other, "%v", err)
 	}
-	if err := st.setSecrets(ctx, circleID, secrets, &shared); err != nil {
+	if err := st.setSecrets(ctx, circleID, state.Current.Version, secrets, &shared); err != nil {
 		return err
 	}
 	st.ForgetRoomState(circleID)

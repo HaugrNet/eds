@@ -172,6 +172,10 @@ type ProcessTrusteeRequest struct {
 	Secret    *string         `json:"secret,omitempty"`
 	CircleKey *string         `json:"circleKey,omitempty"`
 	Secrets   []TrusteeSecret `json:"secrets,omitempty"`
+	// KeyVersion is the version of a chamber's key a request of secrets
+	// stands on (0 when there is none yet); the stone sets nothing, and
+	// answers 412, if its key is of another.
+	KeyVersion *int `json:"keyVersion,omitempty"`
 }
 
 // ProcessTrusteeResponse is the answer to it.

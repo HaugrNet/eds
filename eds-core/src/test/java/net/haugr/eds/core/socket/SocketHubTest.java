@@ -467,7 +467,10 @@ final class SocketHubTest extends DatabaseSetup {
         assertTrue(large.length() > Constants.MAX_ANNOUNCED_CONTENT);
 
         writer.tell(frame("ADD", "\"feature\":\"board\",\"kind\":\"big\",\"content\":\"" + large + "\""));
-        writer.answer("ADDED");
+        // The announcement leaves the content out, the answer to the writer
+        // doesn't: it is built from the same entry (R4.16).
+        final JsonObject answer = writer.answer("ADDED");
+        assertEquals(large, answer.getJsonArray("entries").getJsonObject(0).getString("content"));
 
         final JsonObject added = reader.expect("ADDED").getJsonObject("entry");
         assertFalse(added.containsKey("content"));

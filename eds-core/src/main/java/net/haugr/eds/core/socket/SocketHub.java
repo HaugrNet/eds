@@ -471,12 +471,29 @@ public class SocketHub {
     private record Checked(long everyone, long circle, long member) {
     }
 
-    /** An entry as it is announced: without a long content, which is fetched. */
+    /**
+     * An entry as it is announced: without a long content, which is fetched.
+     * The entry is the one the answer to the request is built from, so a
+     * copy is made; the answer keeps its content.
+     */
     private static Entry announced(final Entry entry) {
-        if ((entry != null) && (entry.getContent() != null) && (entry.getContent().length() > Constants.MAX_ANNOUNCED_CONTENT)) {
-            entry.setContent(null);
+        if ((entry == null) || (entry.getContent() == null) || (entry.getContent().length() <= Constants.MAX_ANNOUNCED_CONTENT)) {
+            return entry;
         }
-        return entry;
+        final Entry copy = new Entry();
+        copy.setEntryId(entry.getEntryId());
+        copy.setCircleId(entry.getCircleId());
+        copy.setFeature(entry.getFeature());
+        copy.setKind(entry.getKind());
+        copy.setPosition(entry.getPosition());
+        copy.setAbout(entry.getAbout());
+        copy.setName(entry.getName());
+        copy.setMemberId(entry.getMemberId());
+        copy.setAccountName(entry.getAccountName());
+        copy.setAdded(entry.getAdded());
+        copy.setChanged(entry.getChanged());
+        copy.setClosed(entry.getClosed());
+        return copy;
     }
 
     // =========================================================================

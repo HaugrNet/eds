@@ -124,7 +124,8 @@ isn't committed as done, and isn't described as done.
 
 1. **The build is green.** `mvn clean install` of every module passes from a clean
    tree (`./eds.sh build --test` for all three parts). Nothing is left for later
-   with a failing step. Tolk's tests are part of it (`./eds.sh build tolk --test`).
+   with a failing step. The unit tests, the FitNesse suites and Tolk's tests are
+   all part of it (`./eds.sh build tolk --test` for Tolk alone).
 2. **All tests pass.** No failure and no error. A skipped test is skipped for a
    stated reason only: the tests of PostgreSQL without a PostgreSQL database, and
    those which read Rune's sources in a tree without Rune.
@@ -141,8 +142,10 @@ isn't committed as done, and isn't described as done.
    passphrase, not only the one changed), the transactions and what runs at the
    same moment, the data model, the contract, and what Rune and Tolk rely on. It
    is made by a reviewer which didn't write the change. Each finding is fixed, or
-   written down as open with the reason (`SECURITY.md` for security, the plan of
-   the part otherwise).
+   written down as open with the reason in the findings plan (`FINDINGS.md`), whatever
+   its kind, security included. The findings plan is temporary: at the end it is
+   empty, or holds only actual issues which are considered non-blocking for the 2.0
+   release. It is not a record of what was fixed; a fixed finding leaves it.
 6. **A bug gets a test which fails without its fix**, and a security rule gets
    tests of its abuse: another account, the same moment, values out of range.
 7. **What is claimed was checked.** A commit message or a plan says what was
@@ -152,6 +155,9 @@ isn't committed as done, and isn't described as done.
    work goes on from more than one computer; a note kept elsewhere is lost there.
 9. **The branches are the user's.** History is rewritten or branches made, moved
    or pushed only when the user asks, and only as asked.
+10. **The design documents say how the system is built.** They don't describe
+    commits or refer to bug tickets; what was found and is still open lives in
+    the findings plan (rule 5), and nowhere else.
 
 ## Why this order
 

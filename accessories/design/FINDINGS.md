@@ -79,7 +79,6 @@ it. Numbers aren't reused; gaps are tickets which are done.
 | # | Ticket | Severity | Decision |
 |---|---|---|---|
 | 12 | Tolk prints remote text without stripping terminal escape sequences | medium/low (suspected) | Tolk's, when it gets its focus |
-| 30 | Tolk's copy of Rune's `vectors.json` lacks the vector of names | bug (test) | — |
 | 48 | Tolk: bugs | low | — |
 | 49 | Tolk: local hardening | low | — |
 | 50 | Tolk: improvements | info | — |
@@ -525,7 +524,7 @@ To decide whether it is wanted; then two requests and their place in Rune and To
 "Build and tests green" in the commits since 2026-11-22 covers the Java modules,
 Rune and FitNesse; `eds.sh build tolk --test` wasn't run. Some commit messages gave
 "no Go" as the reason, which was wrong: this computer has Go 1.26.8 (`/usr/bin/go`;
-`eds-cli/go.mod` asks for 1.26.0). 30 is what it hid. Those messages went with the
+`eds-cli/go.mod` asks for 1.26.0). Those messages went with the
 rework of the history on 2026-11-26.
 
 CI (`.github/workflows/build.yml`) builds EDS with Rune and the stone, with the tests
@@ -636,8 +635,7 @@ A run of tens of GiB on the final test system, with its numbers in PLAN.md.
 - **Neither Rune nor Tolk sends the Name Key**, which the stone takes since
   2026-11-22 to keep a chamber's names unique within a folder (`nameKey` in the
   contract). So two files of one name can be stored in a chamber's folder.
-- With ticket 30, Tolk's encryption of names can be checked against the shared
-  vector.
+- Tolk's encryption of names is checked against the shared vector (`a file name`).
 
 ## Expected
 Tolk hides names as Rune does; both send the Name Key; tests against the vectors.
@@ -765,33 +763,6 @@ A member's name or message contains:
 ## Expected
 Replace C0/C1 controls and bidi controls (U+202A–202E, U+2066–2069) in every remote
 string before display. Rune is not affected (`textContent`).
-
----
-
-# Ticket 30 — Tolk's copy of Rune's `vectors.json` lacks the vector of names
-
-**Labels:** test, Tolk · **Severity:** bug (test) · **Source:** the review of the findings, 2026-11-25 (by comparing the files)
-
-**Decision:** none yet.
-
-## Summary
-Tolk keeps copies of files of Rune in `eds-cli/internal/i18n/rune/` (`copy.go`,
-`go generate`), and `TestCopiesMatchRune` fails when a copy differs from its source.
-Rune's `eds-quarkus/src/main/webui/src/e2e/vectors.json` gained a test vector for
-names (context `name`, "a file name") with the Name Keys of 2026-11-22; Tolk's copy
-hasn't it (checked 2026-11-25: the only difference in content is that vector).
-So Tolk's tests fail on it, and Tolk doesn't check its encryption of names against
-the shared vector. It went unseen, as Tolk's tests weren't run (31).
-
-Confirmed on 2026-11-25. `go test ./...` in `eds-cli` (Go 1.26.8, `go vet`
-clean): every package passes except `internal/i18n/rune`, where
-`TestCopiesMatchRune` fails with "vectors.json differs from
-…/webui/src/e2e/vectors.json; run 'go generate ./...'". `go generate` wasn't run.
-
-## Expected
-`go generate` in `eds-cli/internal/i18n/rune`, then Tolk's tests; and Tolk's
-encryption of names checked against the vector, with the Name Key when Tolk sends
-it (SECURITY.md, "Open").
 
 ---
 

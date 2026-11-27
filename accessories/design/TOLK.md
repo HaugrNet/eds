@@ -729,8 +729,7 @@ Done 2026-11-15:
   (`crypto/ecdh`, `crypto/hkdf`, AES-GCM), with content as a stream both ways
   (`Encrypter`, `Decrypter`). Its tests reproduce the vectors, which `go generate`
   copies from Rune's sources with the other shared files; a test fails when a
-  copy differs. Since Rune's Name Keys (2026-11-22) the copy of `vectors.json` is
-  behind Rune's, and that test fails (`FINDINGS.md` #30).
+  copy differs.
 - `internal/service/chamber.go` and `device.go` are what Rune's `identity.ts`
   and `rooms.ts` are: the account's keys, the state of a room, making a chamber,
   inviting, adopting an invitation, repair, the change of key, and the keys seen.

@@ -106,6 +106,17 @@
       "encrypted": "RURTRQEBAAAAAwEAAAAQwMHCw8TFxsfIycrLzM3Oz9DR0tPU1dbX2Nna29zd3t-goaKjpKWmxu8V1gI3jAZB40DvvM36Qj1aEi_ejLSVvLcd71yCXg"
     },
     {
+      "name": "a file name",
+      "context": "name",
+      "version": 3,
+      "roomKey": "gIGCg4SFhoeIiYqLjI2Oj5CRkpOUlZaXmJmam5ydnp8",
+      "chunkSize": 65536,
+      "salt": "wMHCw8TFxsfIycrLzM3Oz9DR0tPU1dbX2Nna29zd3t8",
+      "noncePrefix": "a0a1a2a3a4a5a6",
+      "plain": "UXVhcnRlcmx5IHJlcG9ydCAoUTQpLnBkZg",
+      "encrypted": "RURTRQEBAAAAAwEAAQAAwMHCw8TFxsfIycrLzM3Oz9DR0tPU1dbX2Nna29zd3t-goaKjpKWmHso641Y8kR4YsVfroM7xOXR5_2jgkuSFx4NBhIjWUpBx8Enbperf-tQ"
+    },
+    {
       "name": "an entry of a feature",
       "context": "chat|message",
       "version": 3,

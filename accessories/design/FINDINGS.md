@@ -65,6 +65,7 @@ it. Numbers aren't reused; gaps are tickets which are done.
 |---|---|---|---|
 | 43 | Chambers: Tolk shows encrypted names, and no client sends the Name Key | low | — |
 | 44 | Rune and Tolk don't show a rotation of the Circle Secret | info | — |
+| 56 | Rune opens files and thumbnails under the Circle the stone's metadata names | low | — |
 
 **Rune**
 
@@ -854,5 +855,29 @@ To decide which are wanted, and their order.
 
 ## Expected
 The user's round, and runs on macOS and Windows.
+
+---
+
+---
+
+# Ticket 56 — Rune opens files and thumbnails under the Circle the stone's metadata names
+
+**Labels:** bug, security, Rune · **Severity:** low · **Source:** the review of 2026-11-27 (R2.4; the entries are fixed, the files are not)
+
+**Decision:** none yet.
+
+## Summary
+Rune reads the entries of a room in the room it asked for, and refuses one which
+names another. A file or a thumbnail is still opened under the Circle which the
+metadata from the stone names (`downloads.ts`, `media.ts`, `e2e/files.ts`). A stone
+which lies can name a plain room for a file of a chamber, so its content is shown as
+it is, as a file of the chamber. The content can only be what the stone chooses to
+hold, and a file which was written by an app which doesn't know chambers is already
+marked as not protected.
+
+## Expected
+`download` and `viewOf` take the Circle of the room the file was listed in, and refuse
+metadata which names another. Tolk takes the room from the command, not from the
+metadata; to be checked.
 
 ---

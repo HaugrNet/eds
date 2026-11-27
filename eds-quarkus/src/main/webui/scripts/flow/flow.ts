@@ -368,6 +368,13 @@ try {
   await alice.do('addMember', trust, bobsId, 'READ');
   same('bob gets the key, carol, whose key is not the one alice saw, waits', await alice.do('members', trust), ['flow-alice:ADMIN:current', 'flow-bob:READ:current', 'flow-carol:READ:behind']);
 
+  step('an entry which names another room than the one it is read in is not read (R2.4)');
+  const plainJson = Buffer.from(JSON.stringify({ text: 'plain text of a room, shown as a chamber message' })).toString('base64');
+  const foreign = await alice.do('decodeForeign', chamber, room, plainJson);
+  same('the plain text of another room does not show in the chamber', foreign.text, null);
+  yes('and says why', /another room/.test(foreign.problem ?? ''));
+  same('in its own room the same entry is read', (await alice.do('decodeForeign', room, room, plainJson)).text, 'plain text of a room, shown as a chamber message');
+
   console.log(`flow: ${checks()} checks passed.`);
 } catch (error) {
   console.error(`flow: FAILED after ${checks()} checks\n${(error as Error).message}`);

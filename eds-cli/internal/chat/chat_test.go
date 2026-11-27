@@ -226,6 +226,29 @@ func TestChatInAChamber(t *testing.T) {
 	}
 }
 
+// R2.4: an entry which names another room than the one it is read in is not
+// read: a stone could name a plain room, and its plain text would show in a
+// chamber as a member's.
+func TestAnEntryOfAnotherRoomIsNotRead(t *testing.T) {
+	w := newWorld(t)
+	c := w.dial("admin", plain{})
+	content := base64.StdEncoding.EncodeToString([]byte(`{"v":1,"text":"plain text of another room"}`))
+	foreign := &client.Entry{EntryID: "e1", CircleID: "another-room", Kind: "message", Content: content}
+
+	message := c.message(w.ctx, "this-room", foreign)
+	if message.Text != "" || !message.Damaged || message.CircleID != "this-room" {
+		t.Errorf("an entry of another room was read in this one: %+v", message)
+	}
+	own := &client.Entry{EntryID: "e2", CircleID: "this-room", Kind: "message", Content: content}
+	if message := c.message(w.ctx, "this-room", own); message.Text != "plain text of another room" || message.Damaged {
+		t.Errorf("an entry of its own room is not read: %+v", message)
+	}
+	unnamed := &client.Entry{EntryID: "e3", Kind: "message", Content: content}
+	if message := c.message(w.ctx, "this-room", unnamed); message.Text == "" || message.Damaged {
+		t.Errorf("an entry which names no room is not read in the room asked for: %+v", message)
+	}
+}
+
 // A chat which is closed can be read and takes nothing new; one which is
 // switched off shows nothing.
 func TestChatClosedAndOff(t *testing.T) {
@@ -317,20 +340,20 @@ func TestReactionsAnnouncedLate(t *testing.T) {
 	}
 	first, second, third := reaction("first", 1, "👍"), reaction("second", 2, "👍", "❤️"), reaction("third", 3)
 
-	c.noteReaction(w.ctx, first, false)
-	c.noteReaction(w.ctx, second, false)
+	c.noteReaction(w.ctx, w.room, first, false)
+	c.noteReaction(w.ctx, w.room, second, false)
 	// The end of the first entry, and the first entry itself, arrive late.
-	c.noteReaction(w.ctx, first, true)
+	c.noteReaction(w.ctx, w.room, first, true)
 	if gave() != "👍 ❤️" {
 		t.Errorf("after the end of an earlier entry: %q", gave())
 	}
-	c.noteReaction(w.ctx, first, false)
+	c.noteReaction(w.ctx, w.room, first, false)
 	if gave() != "👍 ❤️" {
 		t.Errorf("after an earlier entry: %q", gave())
 	}
 	// An entry without reactions is the newest too.
-	c.noteReaction(w.ctx, third, false)
-	c.noteReaction(w.ctx, second, false)
+	c.noteReaction(w.ctx, w.room, third, false)
+	c.noteReaction(w.ctx, w.room, second, false)
 	c.mu.Lock()
 	shown := c.room(w.room).reactionsOf("message")
 	c.mu.Unlock()
@@ -338,9 +361,9 @@ func TestReactionsAnnouncedLate(t *testing.T) {
 		t.Errorf("after all were taken back: %q, %+v", gave(), shown)
 	}
 	// The end of the entry which is known ends the reactions.
-	c.noteReaction(w.ctx, second, false)
-	c.noteReaction(w.ctx, third, true)
-	c.noteReaction(w.ctx, second, false)
+	c.noteReaction(w.ctx, w.room, second, false)
+	c.noteReaction(w.ctx, w.room, third, true)
+	c.noteReaction(w.ctx, w.room, second, false)
 	if gave() != "👍 ❤️" {
 		t.Errorf("after the end of the known entry: %q", gave())
 	}

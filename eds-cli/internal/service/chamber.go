@@ -405,7 +405,7 @@ func (st *Stone) setSecrets(ctx context.Context, circleID string, keyVersion int
 	var e *exit.Error
 	if errors.As(err, &e) && e.ReturnCode == 412 {
 		st.ForgetRoomState(circleID)
-		return refused("The key of this chamber was changed by another administrator meanwhile. Tolk has read it again; please try once more.")
+		return exit.New(exit.Auth, "%s", i18n.T("The key of this chamber was changed by another administrator meanwhile. Tolk has read it again; please try once more."))
 	}
 	return err
 }

@@ -248,14 +248,20 @@ func (c *Client) encode(ctx context.Context, circleID, kind string, body any) (s
 	return base64.StdEncoding.EncodeToString(sealed), nil
 }
 
-// decode reads the content of an entry into a body; false if it can't be
-// read (damaged, of another convention, or no key).
-func (c *Client) decode(ctx context.Context, entry *client.Entry, body any) bool {
+// decode reads the content of an entry into a body, in the room it was asked
+// for; false if it can't be read (damaged, of another convention, or no key).
+// An entry which names another room than that one isn't read: the stone could
+// name a plain room, and its plain text would show in a chamber as a
+// member's (R2.4).
+func (c *Client) decode(ctx context.Context, circleID string, entry *client.Entry, body any) bool {
 	stored, err := base64.StdEncoding.DecodeString(entry.Content)
 	if err != nil || entry.Content == "" {
 		return false
 	}
-	plain, err := c.sealer.Reveal(ctx, entry.CircleID, feature+"|"+entry.Kind, stored)
+	if entry.CircleID != "" && entry.CircleID != circleID {
+		return false
+	}
+	plain, err := c.sealer.Reveal(ctx, circleID, feature+"|"+entry.Kind, stored)
 	if err != nil {
 		return false
 	}
@@ -292,7 +298,7 @@ func (c *Client) Join(ctx context.Context, circleID string) (int, error) {
 	for i := range receipts {
 		if receipts[i].MemberID == c.MemberID {
 			var body receiptBody
-			if c.decode(ctx, &receipts[i], &body) {
+			if c.decode(ctx, circleID, &receipts[i], &body) {
 				read, received = body.Read, body.Received
 			}
 		}
@@ -324,7 +330,7 @@ func (c *Client) Send(ctx context.Context, circleID, text, dataID, replyTo strin
 	entry, err := c.add(ctx, circleID, "message", messageBody{V: 1, Text: text, Reply: replyTo, File: dataID}, "")
 	var message *client.ChatMessage
 	if err == nil {
-		message = c.message(ctx, entry)
+		message = c.message(ctx, circleID, entry)
 	}
 	// What was announced meanwhile is told now, without the own message.
 	c.mu.Lock()
@@ -377,22 +383,22 @@ func (c *Client) loadReactions(ctx context.Context, circleID string) error {
 		return err
 	}
 	for i := range entries {
-		c.noteReaction(ctx, &entries[i], false)
+		c.noteReaction(ctx, circleID, &entries[i], false)
 	}
 	return nil
 }
 
-func (c *Client) noteReaction(ctx context.Context, entry *client.Entry, removed bool) {
+func (c *Client) noteReaction(ctx context.Context, circleID string, entry *client.Entry, removed bool) {
 	if entry.About == "" || entry.MemberID == "" {
 		return
 	}
 	var body reactionBody
 	if !removed {
-		c.decode(ctx, entry, &body)
+		c.decode(ctx, circleID, entry, &body)
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	r := c.room(entry.CircleID)
+	r := c.room(circleID)
 	byMember := r.reactions[entry.About]
 	if byMember == nil {
 		byMember = map[string]given{}
@@ -428,16 +434,16 @@ func (r *room) reactionsOf(messageID string) map[string][]string {
 }
 
 // message is an entry as the chat shows it, and remembers it.
-func (c *Client) message(ctx context.Context, entry *client.Entry) *client.ChatMessage {
+func (c *Client) message(ctx context.Context, circleID string, entry *client.Entry) *client.ChatMessage {
 	var body messageBody
-	ok := c.decode(ctx, entry, &body)
+	ok := c.decode(ctx, circleID, entry, &body)
 	message := &client.ChatMessage{
-		MessageID: entry.EntryID, CircleID: entry.CircleID, MemberID: entry.MemberID, AccountName: entry.AccountName,
+		MessageID: entry.EntryID, CircleID: circleID, MemberID: entry.MemberID, AccountName: entry.AccountName,
 		Time: entry.Added, Edited: entry.Changed, Position: entry.Position,
 		Text: body.Text, ReplyTo: body.Reply, DataID: body.File, Damaged: !ok,
 	}
 	c.mu.Lock()
-	r := c.room(entry.CircleID)
+	r := c.room(circleID)
 	message.Reactions = r.reactionsOf(entry.EntryID)
 	r.messages[entry.EntryID] = message
 	r.newest = max(r.newest, entry.Position)
@@ -478,7 +484,7 @@ func (c *Client) Page(ctx context.Context, circleID, before string, limit int) (
 	}
 	messages := make([]client.ChatMessage, 0, len(entries))
 	for i := len(entries) - 1; i >= 0; i-- {
-		messages = append(messages, *c.message(ctx, &entries[i]))
+		messages = append(messages, *c.message(ctx, circleID, &entries[i]))
 	}
 	var receipts []client.ChatReceipt
 	if before == "" {
@@ -487,7 +493,7 @@ func (c *Client) Page(ctx context.Context, circleID, before string, limit int) (
 			return nil, nil, err
 		}
 		for i := range found {
-			receipts = append(receipts, c.receipt(ctx, &found[i]))
+			receipts = append(receipts, c.receipt(ctx, circleID, &found[i]))
 		}
 	}
 	return messages, receipts, nil
@@ -500,9 +506,9 @@ func (c *Client) History(ctx context.Context, circleID, before string, limit int
 	return messages, err
 }
 
-func (c *Client) receipt(ctx context.Context, entry *client.Entry) client.ChatReceipt {
+func (c *Client) receipt(ctx context.Context, circleID string, entry *client.Entry) client.ChatReceipt {
 	var body receiptBody
-	c.decode(ctx, entry, &body)
+	c.decode(ctx, circleID, entry, &body)
 	return client.ChatReceipt{MemberID: entry.MemberID, AccountName: entry.AccountName, ReadPosition: body.Read, ReceivedPosition: body.Received}
 }
 
@@ -523,7 +529,7 @@ func (c *Client) Edit(ctx context.Context, circleID, messageID, text string) (*c
 	if err != nil {
 		return nil, err
 	}
-	return &client.ChatFrame{Type: client.FrameEdited, CircleID: circleID, MessageID: messageID, Message: c.message(ctx, entry)}, nil
+	return &client.ChatFrame{Type: client.FrameEdited, CircleID: circleID, MessageID: messageID, Message: c.message(ctx, circleID, entry)}, nil
 }
 
 // Delete removes an own message, for everyone.
@@ -565,7 +571,7 @@ func (c *Client) React(ctx context.Context, circleID, messageID, reaction string
 	if err != nil {
 		return nil, err
 	}
-	c.noteReaction(ctx, entry, false)
+	c.noteReaction(ctx, circleID, entry, false)
 	c.mu.Lock()
 	r := c.room(circleID)
 	var message *client.ChatMessage
@@ -751,7 +757,7 @@ func (c *Client) take(ctx context.Context, frame client.SocketFrame) {
 			earlier = *before
 		}
 		c.mu.Unlock()
-		message := c.message(ctx, &entry)
+		message := c.message(ctx, frame.CircleID, &entry)
 		if frame.Type == client.SocketAdded {
 			out := client.ChatFrame{Type: client.FrameMessage, CircleID: frame.CircleID, Message: message}
 			c.mu.Lock()
@@ -778,7 +784,7 @@ func (c *Client) take(ctx context.Context, frame client.SocketFrame) {
 		loaded := c.room(frame.CircleID).reactionsLoaded
 		c.mu.Unlock()
 		if loaded {
-			c.noteReaction(ctx, &entry, removed)
+			c.noteReaction(ctx, frame.CircleID, &entry, removed)
 		} else if c.loadReactions(ctx, frame.CircleID) != nil {
 			return // They are fetched whole; this one is among them.
 		}
@@ -793,7 +799,7 @@ func (c *Client) take(ctx context.Context, frame client.SocketFrame) {
 				return
 			}
 			whole.CircleID = frame.CircleID
-			c.message(ctx, whole)
+			c.message(ctx, frame.CircleID, whole)
 		}
 		c.mu.Lock()
 		var message *client.ChatMessage
@@ -808,7 +814,7 @@ func (c *Client) take(ctx context.Context, frame client.SocketFrame) {
 		}
 	case "receipt":
 		if !removed {
-			receipt := c.receipt(ctx, &entry)
+			receipt := c.receipt(ctx, frame.CircleID, &entry)
 			c.tell(client.ChatFrame{Type: client.FrameReceipt, CircleID: frame.CircleID, Receipt: &receipt})
 		}
 	}

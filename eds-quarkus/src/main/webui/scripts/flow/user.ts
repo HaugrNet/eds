@@ -16,7 +16,7 @@ import { createKeys, fingerprintOf, forgetKeys, keyState, loadKeys, ownFingerpri
 import { forgetRooms, memberKeyState, roomState } from '../../src/e2e/rooms';
 import { fromB64u } from '../../src/e2e/bytes';
 import { acceptKey } from '../../src/e2e/device';
-import { addEntry, allEntries, changeEntry, offeredFeatures, offerFeature, roomFeatures, switchFeature } from '../../src/features/features';
+import { addEntry, allEntries, changeEntry, decodeEntry, offeredFeatures, offerFeature, roomFeatures, switchFeature } from '../../src/features/features';
 import { socket } from '../../src/socket';
 import type { SocketFrame } from '../../src/api';
 import { calls, decodeSignal, encodeSignal } from '../../src/calls';
@@ -149,6 +149,11 @@ const ops: Record<string, (...args: any[]) => Promise<unknown>> = {
   // The public key the stone gives for a name, and a device which remembers another one for a Member, as if it had seen that key before.
   publicKeyOf: async (name: string) => (await listUsers()).find((user) => user.accountName === name)?.publicKey,
   rememberKey: async (otherId: string, publicKey: string) => acceptKey(session()?.memberId ?? '', otherId, publicKey),
+  // An entry as a lying stone could present it: read in the room asked for, though it names another one.
+  decodeForeign: async (circleId: string, namedCircleId: string, content: string) => {
+    const entry = await decodeEntry<{ text?: string }>(circleId, 'chat', { entryId: 'x', circleId: namedCircleId, kind: 'message', position: 1, content });
+    return { text: entry.body?.text ?? null, problem: entry.problem ?? null };
+  },
   userId: async (name: string) => (await listUsers()).find((user) => user.accountName === name)?.memberId,
   createRoom: (name: string, chamber: boolean, features?: string[]) => createRoom(name, chamber, features),
   // The fingerprints of the members of a room, by their names.

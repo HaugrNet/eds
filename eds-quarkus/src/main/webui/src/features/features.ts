@@ -2,6 +2,7 @@ import { FeatureState, type CircleFeature, type Entry } from '../api';
 import { api } from '../session';
 import { socket } from '../socket';
 import { text, utf8 } from '../e2e/bytes';
+import { t } from '../i18n';
 import { base64Content, contentBytes, protect, reveal, roomState } from '../e2e/rooms';
 import chatDeclaration from './declarations/chat.json';
 import calendarDeclaration from './declarations/calendar.json';
@@ -90,11 +91,17 @@ export async function encodeEntry(circleId: string, feature: string, kind: strin
   return base64Content(await protect(circleId, `${feature}|${kind}`, utf8(JSON.stringify(body))));
 }
 
-/** An entry of the stone as Rune works with it. An entry which can't be read keeps its place, without content. */
-export async function decodeEntry<T>(feature: string, entry: Entry): Promise<FeatureEntry<T>> {
+/**
+ * An entry of the stone as Rune works with it, read in the room it was asked
+ * for. An entry which can't be read keeps its place, without content. One
+ * which names another room than the one being read is not read at all: the
+ * stone could name a plain room, and its plain text would show in a chamber
+ * as a Member's (R2.4).
+ */
+export async function decodeEntry<T>(circleId: string, feature: string, entry: Entry): Promise<FeatureEntry<T>> {
   const decoded: FeatureEntry<T> = {
     entryId: entry.entryId ?? '',
-    circleId: entry.circleId ?? '',
+    circleId,
     kind: entry.kind ?? '',
     position: entry.position ?? 0,
     about: entry.about ?? undefined,
@@ -107,6 +114,10 @@ export async function decodeEntry<T>(feature: string, entry: Entry): Promise<Fea
     body: null,
   };
   if (entry.content === undefined || entry.content === null) {
+    return decoded;
+  }
+  if (entry.circleId && entry.circleId !== circleId) {
+    decoded.problem = t('This entry says it belongs to another room, and is not shown.');
     return decoded;
   }
   try {
@@ -132,18 +143,18 @@ export async function completeEntry(feature: string, entry: Entry, removed = fal
 
 /** Adds an entry to a feature of a room. */
 export async function addEntry<T>(circleId: string, feature: string, kind: string, body: object, about?: string, name?: string): Promise<FeatureEntry<T>> {
-  return decodeEntry<T>(feature, await socket.add(circleId, feature, kind, await encodeEntry(circleId, feature, kind, body), about, name));
+  return decodeEntry<T>(circleId, feature, await socket.add(circleId, feature, kind, await encodeEntry(circleId, feature, kind, body), about, name));
 }
 
 /** Changes the content of an entry, and its name if given. */
 export async function changeEntry<T>(circleId: string, feature: string, kind: string, entryId: string, body: object, name?: string): Promise<FeatureEntry<T>> {
-  return decodeEntry<T>(feature, await socket.change(circleId, feature, entryId, await encodeEntry(circleId, feature, kind, body), name));
+  return decodeEntry<T>(circleId, feature, await socket.change(circleId, feature, entryId, await encodeEntry(circleId, feature, kind, body), name));
 }
 
 /** A page of entries of a feature of a room, decoded. */
 export async function listEntries<T>(circleId: string, feature: string, options: Parameters<typeof socket.list>[2] = {}): Promise<FeatureEntry<T>[]> {
   const entries = await socket.list(circleId, feature, options);
-  return Promise.all(entries.map((entry) => decodeEntry<T>(feature, entry)));
+  return Promise.all(entries.map((entry) => decodeEntry<T>(circleId, feature, entry)));
 }
 
 /** All entries of a kind, the oldest first, fetched in pages; only those about an entry, or whose names start with `name`, if given. */

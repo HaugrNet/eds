@@ -378,7 +378,7 @@ export class ChatClient extends EventTarget {
           room.reactions.delete(entry.entryId ?? '');
           this.dispatchEvent(new CustomEvent('deleted', { detail: { circleId: frame.circleId, messageId: entry.entryId } }));
         } else {
-          const message = this.message(await decodeEntry<MessageBody>(FEATURE, entry));
+          const message = this.message(await decodeEntry<MessageBody>(frame.circleId, FEATURE, entry));
           if (what === 'added') {
             if (message.memberId !== session()?.memberId) {
               this.received(frame.circleId);
@@ -390,7 +390,7 @@ export class ChatClient extends EventTarget {
         }
         break;
       case 'reaction': {
-        const reaction = await decodeEntry<ReactionBody>(FEATURE, entry);
+        const reaction = await decodeEntry<ReactionBody>(frame.circleId, FEATURE, entry);
         this.noteReaction(room, reaction, what === 'removed');
         const message = reaction.about ? room.messages.get(reaction.about) : undefined;
         if (message) {
@@ -401,7 +401,7 @@ export class ChatClient extends EventTarget {
       }
       case 'receipt':
         if (what !== 'removed') {
-          this.tellReceipt(await decodeEntry<ReceiptBody>(FEATURE, entry));
+          this.tellReceipt(await decodeEntry<ReceiptBody>(frame.circleId, FEATURE, entry));
         }
         break;
       default:

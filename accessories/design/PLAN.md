@@ -158,6 +158,11 @@ isn't committed as done, and isn't described as done.
 10. **The design documents say how the system is built.** They don't describe
     commits or refer to bug tickets; what was found and is still open lives in
     the findings plan (rule 5), and nowhere else.
+11. **The SBOM run is made, and read as a hint.** The SBOMs are generated and
+    scanned (`./eds.sh build --sbom`) with each change. A failed run doesn't block
+    the change; it says that a dependency, a base image or a package needs updating,
+    and that is looked into and either updated or written down in the findings
+    plan (rule 5).
 
 ## Why this order
 

@@ -709,6 +709,71 @@ removes the settings or the MasterKey file, as what the database holds can never
 be read again without the MasterKey: that file is only ever removed by hand. The
 database is removed by whoever runs it (`# sudo -u postgres dropdb eds`).
 
+## Backup, Restore and Lost Keys
+
+A stone is three things: the database, the MasterKey and the settings of the host.
+What the database holds is unreadable without the MasterKey (see
+[MasterKey](#masterkey)), so each needs its own care.
+
+| What | Holds | Kept by |
+|---|---|---|
+| The database (PostgreSQL) | Everything the stone stores: accounts, Circles, Trustees, Sessions, invitations, settings and all content, encrypted | The backup of the database |
+| The MasterKey secret | The key which opens what the database holds. The stone never stores it | A copy in a safe place, **apart from** the backup of the database: together they open everything, and either alone is of no use |
+| The settings of the host | Where the database is, the ports, the way the MasterKey is given (see [Setting Up a Stone on a Host](#setting-up-a-stone-on-a-host)) | The host's own backup, or the installation notes |
+| A person's passphrase | The keys of their account: their private key and the keys of their Circles | The person. Nobody else has it, and the stone doesn't |
+| The recovery key of a chamber (Rune and Tolk) | The account key which opens the private key of a chamber | The person, written down when it is shown (see [Chambers](#chambers-who-gets-the-key-and-how)) |
+
+### Backup
+
+Make the backup of the database while the stone runs; `pg_dump` takes a consistent
+snapshot, and the stone needs no stop:
+
+```bash
+$ sudo -u postgres pg_dump --format=custom eds > eds-$(date +%F).dump
+```
+
+Keep the dumps apart from the MasterKey file. Copy the MasterKey secret once, when it
+is made, and again if the way it is given changes; it never changes by itself (the
+MasterKey is never changed).
+
+### Restore
+
+```bash
+$ sudo -u postgres createdb --owner=eds_user eds                  # an empty database
+$ sudo -u postgres pg_restore --no-owner --role=eds_user --dbname=eds < eds-2026-11-28.dump
+$ stone restart                                                   # with the same MasterKey
+```
+
+The stone must have the **same** MasterKey as the stone which the backup was made of:
+the database holds a check value, so a stone with another secret finds it at startup
+and stays locked, with `CRYPTO_ERROR` (591), and one which is unlocked refuses a
+different secret (`ILLEGAL_ACTION`, 405). Nothing is lost by trying the wrong one.
+
+A restore returns the stone to the moment of the backup, and everything is in the
+database, so:
+
+- what was written after it is gone: files, chat, Trustees, accounts;
+- a passphrase which was changed after it is the old one again;
+- the Sessions of that time are there again, and end when they expire, not before;
+- a Member who was removed after it is a Member again, with the keys of that time.
+
+Restore into an empty database on a scratch host from time to time, and start a stone
+on it with a copy of the MasterKey: a backup which has never been restored is a hope.
+
+### What can't be got back
+
+| Lost | What follows |
+|---|---|
+| The MasterKey secret, with no copy | Everything the database holds stays unreadable for good. That is what makes it the kill switch, and there is no way round it |
+| The backup of the database, and the database | What was stored is gone. The MasterKey alone opens nothing |
+| The **passphrase of a Member** | It stays lost. An administrator can't reset it, and there is no recovery: the keys of the account are sealed by the passphrase, so another one would leave them closed (`SECURITY.md`, "A passphrase is the Member's alone"). The way on is a new account, which an administrator of a Circle adds to its Circles. What the lost account alone could read is lost: a Circle where it was the only Trustee, its files and chat |
+| The passphrase of the **first administrator** | The same. It also alone gives the MasterKey and makes administrators. The other administrators run the users, Circles and settings, but can't take its place. Let the stone start by itself (a MasterKey file on the host, or a source at an `https:` address) so a restart doesn't need that passphrase, and keep the passphrase as carefully as the MasterKey |
+| The recovery key of a chamber, and every device with its keys | The private key of the account in the chamber is gone. The person sets up new keys, and an administrator of the chamber gives them its key again; a chamber where they were alone is lost |
+
+An account which an administrator made carries the passphrase it was made with until
+its Member chooses their own, which is the first thing the stone asks for; from then on
+the administrator knows nothing about it.
+
 ## Verifying the Installation
 
 After starting, verify EDS is running:

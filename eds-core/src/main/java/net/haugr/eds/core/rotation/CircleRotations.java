@@ -24,6 +24,7 @@ import java.util.function.Consumer;
 import java.util.function.Supplier;
 import net.haugr.eds.api.common.Utilities;
 import net.haugr.eds.core.jce.SecretEDSKey;
+import net.haugr.eds.core.peers.Claims;
 import net.haugr.eds.core.model.entities.CircleEntity;
 import net.haugr.eds.core.model.entities.TrusteeEntity;
 
@@ -48,9 +49,17 @@ public final class CircleRotations {
     private static final Map<Long, Handoff> RUNNING = new ConcurrentHashMap<>();
     /** Circles whose rotation couldn't end, and when the next try may start. */
     private static final Map<Long, LocalDateTime> WAITING = new ConcurrentHashMap<>();
+    /** Circles whose rotation another stone has, and when this stone may ask again. */
+    private static final Map<Long, LocalDateTime> ELSEWHERE = new ConcurrentHashMap<>();
+    /** The claims of the rotations this stone runs: the Circle's rotation belongs to this stone until the job ends. */
+    private static final Map<Long, Claims.Claim> CLAIMS = new ConcurrentHashMap<>();
     /** How long a Circle whose rotation couldn't end waits for the next try. */
     private static final long WAIT_HOURS = 1;
+    /** How long this stone leaves a Circle's rotation to the stone which has it before it asks again. */
+    private static final long ELSEWHERE_SECONDS = 30;
     private static final AtomicReference<Consumer<Handoff>> RUNNER = new AtomicReference<>();
+    private static final AtomicReference<Consumer<Long>> RETRY_TELLER = new AtomicReference<>();
+    private static final AtomicReference<Consumer<Long>> STOP_TELLER = new AtomicReference<>();
 
     private CircleRotations() {
         // Utility class.
@@ -82,6 +91,19 @@ public final class CircleRotations {
     }
 
     /**
+     * Installs what tells the other stones of the database that the wait of a
+     * Circle began, or ended (PLAN.md, Several stones on one database); null
+     * removes it.
+     *
+     * @param retry Told the Circle whose rotation couldn't end, and waits
+     * @param stop  Told the Circle which no longer waits, as it is deleted
+     */
+    public static void installTellers(final Consumer<Long> retry, final Consumer<Long> stop) {
+        RETRY_TELLER.set(retry);
+        STOP_TELLER.set(stop);
+    }
+
+    /**
      * Offers the Circle Secret which a request has unwrapped. Nothing
      * happens unless the Circle's rotation is due or under way, and no job
      * of this stone has the Circle already.
@@ -97,11 +119,23 @@ public final class CircleRotations {
         if ((waiting != null) && waiting.isAfter(now)) {
             return;
         }
+        final LocalDateTime elsewhere = ELSEWHERE.get(circle.getId());
+        if ((elsewhere != null) && elsewhere.isAfter(now)) {
+            return;
+        }
         final boolean underWay = trustee.getPreviousKey() != null;
         if ((underWay || circle.isRotationDue(now)) && !RUNNING.containsKey(circle.getId())) {
             final Handoff handoff = new Handoff(circle.getId(), circle.getExternalId(), trustee.getKey().getId(), current,
                     underWay ? trustee.getPreviousKey().getId() : null, underWay ? previous.get() : null);
             if (RUNNING.putIfAbsent(circle.getId(), handoff) == null) {
+                // Another stone of the database may have the rotation: then it is left to it, for a while.
+                final Claims.Claim claim = Claims.tryClaim(Claims.ROTATION, circle.getId().intValue());
+                if (claim == null) {
+                    RUNNING.remove(circle.getId(), handoff);
+                    ELSEWHERE.put(circle.getId(), now.plusSeconds(ELSEWHERE_SECONDS));
+                    return;
+                }
+                CLAIMS.put(circle.getId(), claim);
                 final Consumer<Handoff> start = RUNNER.get();
                 if (start != null) {
                     start.accept(handoff);
@@ -129,7 +163,17 @@ public final class CircleRotations {
      * @param handoff The offer the job had
      */
     public static void finished(final Handoff handoff) {
-        RUNNING.remove(handoff.circleId(), handoff);
+        if (RUNNING.remove(handoff.circleId(), handoff)) {
+            release(handoff.circleId());
+        }
+    }
+
+    /** Lets the rotation of the Circle go to another stone, if this stone had it. */
+    private static void release(final long circleId) {
+        final Claims.Claim claim = CLAIMS.remove(circleId);
+        if (claim != null) {
+            claim.close();
+        }
     }
 
     /**
@@ -140,6 +184,20 @@ public final class CircleRotations {
      * @param circleId Internal ID of the Circle
      */
     public static void retryLater(final long circleId) {
+        waitHere(circleId);
+        final Consumer<Long> teller = RETRY_TELLER.get();
+        if (teller != null) {
+            teller.accept(circleId);
+        }
+    }
+
+    /**
+     * The Circle waits for its next try, as another stone told that its
+     * rotation couldn't end.
+     *
+     * @param circleId Internal ID of the Circle
+     */
+    public static void waitHere(final long circleId) {
         WAITING.put(circleId, Utilities.newDate().plusHours(WAIT_HOURS));
     }
 
@@ -160,7 +218,21 @@ public final class CircleRotations {
      * @param circleId Internal ID of the Circle
      */
     public static void stopWaiting(final long circleId) {
+        stopWaitingHere(circleId);
+        final Consumer<Long> teller = STOP_TELLER.get();
+        if (teller != null) {
+            teller.accept(circleId);
+        }
+    }
+
+    /**
+     * The Circle no longer waits, as another stone told that it is deleted.
+     *
+     * @param circleId Internal ID of the Circle
+     */
+    public static void stopWaitingHere(final long circleId) {
         WAITING.remove(circleId);
+        ELSEWHERE.remove(circleId);
     }
 
     /**
@@ -181,6 +253,8 @@ public final class CircleRotations {
      */
     public static void forget(final long circleId) {
         RUNNING.remove(circleId);
+        release(circleId);
         WAITING.remove(circleId);
+        ELSEWHERE.remove(circleId);
     }
 }

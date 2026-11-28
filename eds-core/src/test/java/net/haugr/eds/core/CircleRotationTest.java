@@ -33,6 +33,7 @@ import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.Map;
 import net.haugr.eds.api.common.Action;
 import net.haugr.eds.api.common.Constants;
@@ -72,6 +73,7 @@ import net.haugr.eds.core.model.entities.CircleEntity;
 import net.haugr.eds.core.model.entities.DataEntity;
 import net.haugr.eds.core.model.entities.KeyEntity;
 import net.haugr.eds.core.model.entities.TrusteeEntity;
+import net.haugr.eds.core.peers.Claims;
 import net.haugr.eds.core.rotation.CircleRotations;
 import net.haugr.eds.core.setup.DatabaseSetup;
 import net.haugr.eds.core.setup.fakes.FakeUserTransaction;
@@ -310,6 +312,43 @@ final class CircleRotationTest extends DatabaseSetup {
         assertEquals(1, keyIds(room).size());
         assertArrayEquals(one.bytes(), read(MEMBER_1, one.dataId()));
         assertArrayEquals(two.bytes(), read(MEMBER_1, two.dataId()));
+    }
+
+    @Test
+    void testARotationWhichAnotherStoneHasIsLeftToItAndOneWhichIsClaimedIsLetGoOfWhenItEnds() {
+        final String room = room("testARotationWhichAnotherStoneHasIsLeftToIt");
+        final long id = circle(room).getId();
+        final AtomicInteger asked = new AtomicInteger();
+        final AtomicInteger letGo = new AtomicInteger();
+        try {
+            // Another stone of the database has the rotation: this stone leaves it, and doesn't ask again at once.
+            Claims.install((kind, circleId) -> {
+                assertEquals(Claims.ROTATION, kind);
+                assertEquals((int) id, circleId);
+                asked.incrementAndGet();
+                return null;
+            });
+            assertTrue(bean().processCircle(rotateRequest(admin(room), room)).isOk());
+            assertNull(CircleRotations.pending(id), "The rotation is the other stone's.");
+            assertFalse(CircleRotations.isRunning(id));
+            assertTrue(bean().processCircle(rotateRequest(admin(room), room)).isOk());
+            assertEquals(1, asked.get(), "The claim isn't asked for again within the pause.");
+
+            // The pause ends, and the other stone is gone: this stone claims the rotation, and lets go when it ends.
+            CircleRotations.forget(id);
+            Claims.install((kind, circleId) -> letGo::incrementAndGet);
+            assertTrue(bean().processCircle(rotateRequest(admin(room), room)).isOk());
+            final CircleRotations.Handoff handoff = CircleRotations.pending(id);
+            assertNotNull(handoff);
+            assertEquals(0, letGo.get(), "The claim is held while the rotation runs.");
+            CircleRotations.finished(handoff);
+            assertEquals(1, letGo.get());
+            CircleRotations.finished(handoff);
+            assertEquals(1, letGo.get(), "A claim is let go of once.");
+        } finally {
+            Claims.install(null);
+            CircleRotations.forget(id);
+        }
     }
 
     @Test

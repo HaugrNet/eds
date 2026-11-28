@@ -1,0 +1,149 @@
+/*
+ * EDS, Encrypted Data Share - open source Cryptographic Sharing system.
+ * Copyright (c) 2016-2026, haugr.net
+ * mailto: eds AT haugr DOT net
+ *
+ * EDS is free software; you can redistribute it and/or modify it under the
+ * terms of the Apache License, as published by the Apache Software Foundation.
+ *
+ * EDS is distributed in the hope that it will be useful, but WITHOUT ANY
+ * WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+ * FOR A PARTICULAR PURPOSE. See the Apache License for more details.
+ *
+ * You should have received a copy of the Apache License, version 2, along with
+ * this program; If not, you can download a copy of the License
+ * here: https://www.apache.org/licenses/
+ */
+package net.haugr.eds.core.peers;
+
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
+
+import java.lang.reflect.Proxy;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.List;
+import javax.sql.DataSource;
+import net.haugr.eds.core.model.StoreTestDatabases;
+import org.junit.jupiter.api.Test;
+import org.postgresql.PGConnection;
+
+/**
+ * The claims of two stones on one PostgreSQL database (PLAN.md, Several stones
+ * on one database): one stone has a work, the other is refused it until the
+ * first lets go or dies; a connection which goes back to a pool lets go
+ * first; a stone holds only a few. It runs only with a PostgreSQL test
+ * database ({@link StoreTestDatabases}).
+ *
+ * @author Kim Jensen
+ * @since EDS 2.0
+ */
+final class PostgresClaimsTest {
+
+    private static final int KIND = Claims.ROTATION;
+
+    private static DataSource database() {
+        final String url = StoreTestDatabases.postgresqlUrl("eds_claims");
+        assumeTrue(url != null, "No PostgreSQL test database configured");
+        return StoreTestDatabases.postgresql(url);
+    }
+
+    @Test
+    void testOneStoneHasTheWorkAndTheOtherGetsItWhenTheFirstLetsGoOrDies() throws SQLException {
+        final DataSource database = database();
+        final PostgresClaims one = new PostgresClaims(database::getConnection);
+        final PostgresClaims two = new PostgresClaims(database::getConnection);
+
+        final Claims.Claim first = one.tryClaim(KIND, 101);
+        assertNotNull(first);
+        assertNull(two.tryClaim(KIND, 101), "the work is the first stone's");
+        // Another work, or another kind of work, is free.
+        final Claims.Claim other = two.tryClaim(KIND, 102);
+        assertNotNull(other);
+        final Claims.Claim sanity = two.tryClaim(Claims.SANITY, 101);
+        assertNotNull(sanity);
+        other.close();
+        sanity.close();
+
+        first.close();
+        first.close();
+        final Claims.Claim taken = two.tryClaim(KIND, 101);
+        assertNotNull(taken, "the first stone let go");
+        assertNull(one.tryClaim(KIND, 101));
+        taken.close();
+    }
+
+    @Test
+    void testTheClaimOfAStoneWhichDiesIsGone() throws SQLException {
+        final DataSource database = database();
+        final List<Connection> opened = new ArrayList<>();
+        final PostgresClaims dying = new PostgresClaims(() -> {
+            final Connection connection = database.getConnection();
+            opened.add(connection);
+            return connection;
+        });
+        final PostgresClaims alive = new PostgresClaims(database::getConnection);
+        assertNotNull(dying.tryClaim(KIND, 103));
+        assertNull(alive.tryClaim(KIND, 103));
+
+        // The stone dies: its session ends, and the lock goes with it.
+        final int backend = opened.getFirst().unwrap(PGConnection.class).getBackendPID();
+        try (Connection connection = database.getConnection();
+             PreparedStatement statement = connection.prepareStatement("SELECT pg_terminate_backend(?)")) {
+            statement.setInt(1, backend);
+            try (ResultSet result = statement.executeQuery()) {
+                assertTrue(result.next() && result.getBoolean(1));
+            }
+        }
+
+        final Claims.Claim taken = alive.tryClaim(KIND, 103);
+        assertNotNull(taken, "the claim of the dead stone is gone");
+        taken.close();
+    }
+
+    @Test
+    void testAConnectionWhichGoesBackToAPoolLetsGoOfTheLockFirst() throws SQLException {
+        final DataSource database = database();
+        // A pool of one connection: close() doesn't end the session, as in the stone's pool.
+        try (Connection physical = database.getConnection()) {
+            final Connection pooled = (Connection) Proxy.newProxyInstance(Connection.class.getClassLoader(), new Class<?>[] { Connection.class },
+                    (proxy, method, args) -> "close".equals(method.getName()) ? null : method.invoke(physical, args));
+            final PostgresClaims pooling = new PostgresClaims(() -> pooled);
+            final PostgresClaims other = new PostgresClaims(database::getConnection);
+
+            final Claims.Claim claim = pooling.tryClaim(KIND, 104);
+            assertNotNull(claim);
+            assertNull(other.tryClaim(KIND, 104));
+            claim.close();
+
+            final Claims.Claim taken = other.tryClaim(KIND, 104);
+            assertNotNull(taken, "the lock is let go of before the connection goes back");
+            taken.close();
+        }
+    }
+
+    @Test
+    void testAStoneHoldsOnlyAFewClaimsAtOnce() throws SQLException {
+        final DataSource database = database();
+        final PostgresClaims stone = new PostgresClaims(database::getConnection);
+        final List<Claims.Claim> held = new ArrayList<>();
+        for (int i = 0; i < PostgresClaims.MAX_HELD; i++) {
+            held.add(stone.tryClaim(KIND, 110 + i));
+            assertNotNull(held.getLast());
+        }
+
+        assertNull(stone.tryClaim(KIND, 120), "more would take the connections of the requests");
+        held.getFirst().close();
+        final Claims.Claim again = stone.tryClaim(KIND, 120);
+        assertNotNull(again);
+        held.removeFirst();
+        held.add(again);
+        held.forEach(Claims.Claim::close);
+        assertNotNull(stone.tryClaim(KIND, 121));
+    }
+}

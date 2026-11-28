@@ -107,7 +107,8 @@ public final class ProcessTrusteeRequest extends Authentication implements Circl
     private String secret = null;
 
     /** The external key of the Circle. */
-    @Schema(description = "When setting secrets: the external key to store with the Circle, see Circle.circleKey; null leaves the stored one as it is.")
+    @Schema(description = "When setting secrets: the external key to store with the Circle, see Circle.circleKey; null leaves the stored one as it is.",
+            maxLength = Constants.MAX_CIRCLE_KEY_LENGTH)
     @JsonbProperty(value = Constants.FIELD_CIRCLE_KEY)
     @JsonbNillable
     private String circleKey = null;
@@ -264,6 +265,8 @@ public final class ProcessTrusteeRequest extends Authentication implements Circl
         if ((circleKey == null) && ((secrets == null) || secrets.isEmpty())) {
             errors.put(Constants.FIELD_SECRETS, "Neither secrets nor a circleKey were given.");
         }
+        checkNotTooLong(errors, Constants.FIELD_CIRCLE_KEY, circleKey, Constants.MAX_CIRCLE_KEY_LENGTH,
+                "The circleKey must be at most " + Constants.MAX_CIRCLE_KEY_LENGTH + " characters.");
         if (secrets != null) {
             for (final TrusteeSecret entry : secrets) {
                 if (entry == null) {

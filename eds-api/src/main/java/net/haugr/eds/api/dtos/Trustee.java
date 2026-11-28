@@ -71,7 +71,7 @@ public final class Trustee implements Serializable {
     // it is not used as part of the Standard Object methods, #equals(),
     // #hashCode() and #toString().
     /** Public Key. */
-    @Schema(description = "The Member's external public key, if registered.")
+    @Schema(description = "The Member's external public key, if registered.", maxLength = Constants.MAX_PUBLIC_KEY_LENGTH)
     @JsonbProperty(value = Constants.FIELD_PUBLIC_KEY)
     @JsonbNillable
     private String publicKey = null;

@@ -352,8 +352,19 @@ public final class Constants {
     /** Max length of a Trustee's secret (E2E.md): room for hybrid post-quantum wraps and several device keys. */
     public static final int MAX_SECRET_LENGTH = 65536;
 
-    /** Max length of a Member's vault (E2E.md). */
+    /** Max length of a Member's vault (E2E.md): it holds the private keys, sealed; a FrodoKEM-1344 private key is 43,088 bytes, about 57.5K as Base64. */
     public static final int MAX_VAULT_LENGTH = 65536;
+
+    /**
+     * Max length of a Member's external public key (E2E.md), 32 KiB: room for a
+     * FrodoKEM-1344 public key (21,520 bytes, about 28.7K as Base64) beside a classical
+     * one, and about a tenth to spare. It is returned in every list of Members and
+     * Trustees, so it is bounded.
+     */
+    public static final int MAX_PUBLIC_KEY_LENGTH = 32768;
+
+    /** Max length of a Circle's external key (E2E.md), 32 KiB, for the same reason as {@link #MAX_PUBLIC_KEY_LENGTH}. */
+    public static final int MAX_CIRCLE_KEY_LENGTH = 32768;
     public static final String FIELD_ALLOWED_VALUES = "allowedValues";
     /** Max length of a Member's settings for clients (JSON text). */
     public static final int MAX_MEMBER_SETTINGS_LENGTH = 4096;

@@ -8,7 +8,7 @@ permission: PROCESS_CIRCLE
 |---|---|---|
 | `circleName` | yes | Up to 75 characters, unique. |
 | `memberId` | no | System Administrator only: the Member who becomes the Circle's first administrator. Ignored for other Members. |
-| `circleKey` | no | External key to store with the Circle. |
+| `circleKey` | no | External key to store with the Circle, up to 32768 characters. |
 | `secret` | no | The secret of the Circle's first administrator in it, see `alterTrustee`. |
 
 Any Member may create a Circle. The creator becomes its first administrator
@@ -26,7 +26,7 @@ permission: PROCESS_CIRCLE
 |---|---|---|
 | `circleId` | yes | The Circle to update. |
 | `circleName` | no | New name, up to 75 characters, unique. |
-| `circleKey` | no | The external key to store. Omitting it keeps the stored key. |
+| `circleKey` | no | The external key to store, up to 32768 characters. Omitting it keeps the stored key. |
 | `avatar` | no | The Circle's avatar, the ID of a picture the clients know. An empty value removes it, omitting it keeps it. |
 
 ## POST /circles/deleteCircle

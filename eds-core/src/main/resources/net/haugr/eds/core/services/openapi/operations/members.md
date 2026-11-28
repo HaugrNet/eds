@@ -109,7 +109,7 @@ permission: PROCESS_MEMBER
 |---|---|
 | `newAccountName` | New account name, up to 75 characters. Only allowed when authenticated with the passphrase. |
 | `newCredential` | New passphrase, Base64-encoded; must meet the entropy rules. Only allowed when authenticated with the passphrase. |
-| `publicKey` | New external public key. With a session, only while the account has no `vault`; after that, it needs the passphrase. |
+| `publicKey` | New external public key, up to 32768 characters. With a session, only while the account has no `vault`; after that, it needs the passphrase. |
 | `avatar` | New avatar, the ID of a picture the clients know. An empty value removes it. |
 | `settings` | The Member's settings for clients, a JSON object as text of at most 4096 characters; EDS stores it as it is. An empty value removes them. |
 | `vault` | The Member's vault: text of at most 65536 characters, which EDS stores as it is and returns to the Member only, e.g. their own private key, wrapped by a client, so their other devices can fetch it. An empty value removes it. With a session, only the first one; replacing or removing it needs the passphrase. |

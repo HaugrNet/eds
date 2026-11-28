@@ -110,7 +110,7 @@ public final class ProcessCircleRequest extends Authentication implements Circle
     // The Circle Key is an optional value which may or may not be provided,
     // hence it is only stored but not used for anything.
     /** The Circle Key. */
-    @Schema(description = "Optional external key to store with the Circle, see Circle.circleKey.")
+    @Schema(description = "Optional external key to store with the Circle, see Circle.circleKey.", maxLength = Constants.MAX_CIRCLE_KEY_LENGTH)
     @JsonbProperty(value = Constants.FIELD_CIRCLE_KEY)
     @JsonbNillable
     private String circleKey = null;
@@ -243,12 +243,14 @@ public final class ProcessCircleRequest extends Authentication implements Circle
                             "The " + Constants.FIELD_CIRCLE_NAME + " may not exceed " + Constants.MAX_NAME_LENGTH + CHARACTERS);
                     checkValidAvatar(errors, avatar);
                     checkNotTooLong(errors, Constants.FIELD_SECRET, secret, Constants.MAX_SECRET_LENGTH, "The secret must be at most " + Constants.MAX_SECRET_LENGTH + CHARACTERS);
+                    checkCircleKey(errors);
                     break;
                 case UPDATE:
                     checkNotNullAndValidId(errors, Constants.FIELD_CIRCLE_ID, circleId, "Cannot update the Circle Name, without knowing the Circle Id.");
                     checkNotTooLong(errors, Constants.FIELD_CIRCLE_NAME, circleName, Constants.MAX_NAME_LENGTH,
                             "The " + Constants.FIELD_CIRCLE_NAME + " may not exceed " + Constants.MAX_NAME_LENGTH + CHARACTERS);
                     checkValidAvatar(errors, avatar);
+                    checkCircleKey(errors);
                     break;
                 case DELETE:
                     checkNotNullAndValidId(errors, Constants.FIELD_CIRCLE_ID, circleId, "Cannot delete a Circle, without knowing the Circle Id.");
@@ -263,6 +265,11 @@ public final class ProcessCircleRequest extends Authentication implements Circle
         }
 
         return errors;
+    }
+
+    private void checkCircleKey(final Map<String, String> errors) {
+        checkNotTooLong(errors, Constants.FIELD_CIRCLE_KEY, circleKey, Constants.MAX_CIRCLE_KEY_LENGTH,
+                "The circleKey must be at most " + Constants.MAX_CIRCLE_KEY_LENGTH + CHARACTERS);
     }
 
     /**

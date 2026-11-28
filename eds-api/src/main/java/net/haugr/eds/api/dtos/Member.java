@@ -108,7 +108,8 @@ public final class Member implements Serializable {
     // it is not used as part of the Standard Object methods, #equals(),
     // #hashCode() and #toString().
     /** The Public Key. */
-    @Schema(description = "Optional external public key the Member has registered, e.g. for clients that encrypt data themselves. Stored as given.")
+    @Schema(description = "Optional external public key the Member has registered, e.g. for clients that encrypt data themselves. Stored as given.",
+            maxLength = Constants.MAX_PUBLIC_KEY_LENGTH)
     @JsonbProperty(value = Constants.FIELD_PUBLIC_KEY)
     @JsonbNillable
     private String publicKey = null;

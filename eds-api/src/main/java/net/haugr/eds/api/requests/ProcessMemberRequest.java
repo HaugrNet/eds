@@ -134,7 +134,7 @@ public final class ProcessMemberRequest extends Authentication implements Action
     // The Public Key is an optional value which may or may not be provided,
     // hence it is only stored but not used for anything.
     /** The Public Key. */
-    @Schema(description = "Optional external public key to register for the Member.")
+    @Schema(description = "Optional external public key to register for the Member.", maxLength = Constants.MAX_PUBLIC_KEY_LENGTH)
     @JsonbProperty(value = Constants.FIELD_PUBLIC_KEY)
     @JsonbNillable
     private String publicKey = null;
@@ -371,6 +371,8 @@ public final class ProcessMemberRequest extends Authentication implements Action
                     checkNotTooLong(errors, Constants.FIELD_SETTINGS, settings, Constants.MAX_MEMBER_SETTINGS_LENGTH,
                             "The settings must be at most " + Constants.MAX_MEMBER_SETTINGS_LENGTH + CHARACTERS);
                     checkNotTooLong(errors, Constants.FIELD_VAULT, vault, Constants.MAX_VAULT_LENGTH, "The vault must be at most " + Constants.MAX_VAULT_LENGTH + CHARACTERS);
+                    checkNotTooLong(errors, Constants.FIELD_PUBLIC_KEY, publicKey, Constants.MAX_PUBLIC_KEY_LENGTH,
+                            "The publicKey must be at most " + Constants.MAX_PUBLIC_KEY_LENGTH + CHARACTERS);
                     break;
                 case DELETE:
                     checkValidId(errors, Constants.FIELD_MEMBER_ID, memberId, "The given memberId is invalid.");

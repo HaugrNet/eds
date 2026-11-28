@@ -493,8 +493,11 @@ Done 2026-11-15, after N1 (several sessions, `PLAN.md`):
   (`eds_members.external_vault`).
 - The secret is sealed with an HKDF subkey of the Circle Secret
   (`eds/trustee/external-key|circleId|memberId`), like the Circle's shared value;
-  the vault is stored as given. Limits: 65536 characters each. `publicKey` and
-  `circleKey` had no limit and keep none.
+  the vault is stored as given. Limits: 65536 characters for the secret and the
+  vault, which hold wraps and a private key (a FrodoKEM-1344 private key is about
+  57.5K as Base64); 32768 for `publicKey` and `circleKey`, which are returned with
+  every list of Members and Circles (a FrodoKEM-1344 public key is about 28.7K as
+  Base64).
 - `createCircle`, `addTrustee` and `inviteMember` take a `secret`; a name which
   exists already gets it at once. Accepting an invitation copies the waiting secret
   to the new Trustee and takes a `vault`.

@@ -497,9 +497,56 @@ final class SecretsTest extends DatabaseSetup {
         assertEquals(justRight, secretOf(bean, MEMBER_1, CIRCLE_1_ID, MEMBER_1_ID));
     }
 
+    /**
+     * The public key of a Member and the key of a Circle are bounded as the
+     * secret and the vault are, at 32 KiB, as they are returned with every
+     * list of Members and Circles.
+     */
+    @Test
+    void testPublicKeyAndCircleKeyHaveALimit() {
+        final ManagementBean bean = prepareManagementBean();
+        final String tooLong = "x".repeat(Constants.MAX_PUBLIC_KEY_LENGTH + 1);
+        final String justRight = "x".repeat(Constants.MAX_PUBLIC_KEY_LENGTH);
+        assertEquals(32768, Constants.MAX_PUBLIC_KEY_LENGTH);
+        assertEquals(32768, Constants.MAX_CIRCLE_KEY_LENGTH);
+
+        assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), bean.processMember(publicKeyRequest(MEMBER_1, tooLong)).getReturnCode());
+        assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), bean.processCircle(circleKeyRequest(MEMBER_1, Action.CREATE, null, tooLong)).getReturnCode());
+        assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), bean.processCircle(circleKeyRequest(MEMBER_1, Action.UPDATE, CIRCLE_1_ID, tooLong)).getReturnCode());
+        final ProcessTrusteeRequest secrets = secretsRequest(MEMBER_1, CIRCLE_1_ID, new TrusteeSecret(MEMBER_1_ID, SECRET_1));
+        secrets.setCircleKey(tooLong);
+        assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), bean.processTrustee(secrets).getReturnCode());
+
+        assertTrue(bean.processMember(publicKeyRequest(MEMBER_1, justRight)).isOk());
+        assertTrue(bean.processCircle(circleKeyRequest(MEMBER_1, Action.CREATE, null, justRight)).isOk());
+        assertTrue(bean.processCircle(circleKeyRequest(MEMBER_1, Action.UPDATE, CIRCLE_1_ID, justRight)).isOk());
+        final ProcessTrusteeRequest ok = secretsRequest(MEMBER_1, CIRCLE_1_ID, new TrusteeSecret(MEMBER_1_ID, SECRET_1));
+        ok.setCircleKey(justRight);
+        assertTrue(bean.processTrustee(ok).isOk());
+    }
+
     // =========================================================================
     // Internal helper methods
     // =========================================================================
+
+    private static ProcessMemberRequest publicKeyRequest(final String account, final String publicKey) {
+        final ProcessMemberRequest request = prepareRequest(ProcessMemberRequest.class, account);
+        request.setAction(Action.UPDATE);
+        request.setPublicKey(publicKey);
+        return request;
+    }
+
+    private static ProcessCircleRequest circleKeyRequest(final String account, final Action action, final String circleId, final String circleKey) {
+        final ProcessCircleRequest request = prepareRequest(ProcessCircleRequest.class, account);
+        request.setAction(action);
+        if (action == Action.CREATE) {
+            request.setCircleName("a circle with a key");
+        } else {
+            request.setCircleId(circleId);
+        }
+        request.setCircleKey(circleKey);
+        return request;
+    }
 
     private static ProcessTrusteeRequest secretRequest(final String account, final String circleId, final String memberId, final String secret) {
         final ProcessTrusteeRequest request = prepareRequest(ProcessTrusteeRequest.class, account);

@@ -141,6 +141,17 @@ public class Peers {
         this(Clock.systemUTC(), new MasterKeySealer(), ALIVE_MILLIS, GONE_MILLIS);
     }
 
+    /**
+     * For the tests of what depends on the others being heard from: how often
+     * the stone says it lives, and how long a stone may say nothing.
+     *
+     * @param aliveMillis How often this stone says that it lives
+     * @param goneMillis  How long another stone may say nothing before it is gone
+     */
+    public Peers(final long aliveMillis, final long goneMillis) {
+        this(Clock.systemUTC(), new MasterKeySealer(), aliveMillis, goneMillis);
+    }
+
     Peers(final Clock clock, final Sealer sealer, final long aliveMillis, final long goneMillis) {
         final byte[] random = new byte[16];
         new SecureRandom().nextBytes(random);

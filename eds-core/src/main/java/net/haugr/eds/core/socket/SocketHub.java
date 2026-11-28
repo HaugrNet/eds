@@ -24,6 +24,12 @@ import jakarta.enterprise.event.TransactionPhase;
 import jakarta.enterprise.inject.Instance;
 import jakarta.inject.Inject;
 import jakarta.inject.Named;
+import jakarta.json.JsonArray;
+import jakarta.json.JsonArrayBuilder;
+import jakarta.json.JsonException;
+import jakarta.json.JsonObject;
+import jakarta.json.JsonReader;
+import java.io.StringReader;
 import java.io.IOException;
 import java.time.Clock;
 import java.time.LocalDateTime;
@@ -34,6 +40,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Queue;
 import java.util.Set;
+import java.util.Objects;
+import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
@@ -62,6 +70,8 @@ import net.haugr.eds.core.exceptions.EDSException;
 import net.haugr.eds.core.managers.FeatureManager;
 import net.haugr.eds.core.features.FeatureDeclaration;
 import net.haugr.eds.core.features.FeatureEvent;
+import net.haugr.eds.core.JsonFactories;
+import net.haugr.eds.core.peers.Peers;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -139,6 +149,13 @@ public class SocketHub {
     static final long ENTRY_BURST = 100;
     static final long ENTRY_RATE = 20;
 
+    /** What the stones of one database say to each other (PLAN.md, Several stones on one database). */
+    static final String ANNOUNCE = "announce";
+    static final String SIGNALLED = "signal";
+    static final String ACCESS = "access";
+    static final String PRESENCE = "presence";
+    static final String PRESENCE_ALL = "presence-all";
+
     private static final String NOT_AUTHENTICATED = "Not authenticated";
     private static final String TOO_MANY_WAITING = "Too many connections wait for AUTH";
     private static final String SESSION_EXPIRED = "The Session has expired.";
@@ -158,6 +175,10 @@ public class SocketHub {
     private final AtomicLong memberChanges = new AtomicLong(0);
     /** The access version of each Circle: raised by a change of the access to it. */
     private final Map<String, AtomicLong> circleVersions = new ConcurrentHashMap<>();
+    /** What the other stones say: who is present in which Circle by their connections, for each stone, guarded by {@link #presence}. */
+    private final Map<String, Map<String, String>> remote = new ConcurrentHashMap<>();
+    /** Tells the other stones what happened here, and hears what happened there; null for the proxy. */
+    private final Peers peers;
     private final long closeTimeoutMillis;
     private final Clock clock;
     private final long authTimeoutMillis;
@@ -175,15 +196,21 @@ public class SocketHub {
         this.authTimeoutMillis = AUTH_TIMEOUT_SECONDS * 1000;
         this.frameWork = null;
         this.ownWork = null;
+        this.peers = null;
     }
 
     @Inject
-    public SocketHub(final FeatureBean features, @Named(WORK) final Instance<Executor> work) {
-        this(features, CLOSE_TIMEOUT_MILLIS, Clock.systemUTC(), AUTH_TIMEOUT_SECONDS * 1000, work.isResolvable() ? work.get() : null);
+    public SocketHub(final FeatureBean features, @Named(WORK) final Instance<Executor> work, final Peers peers) {
+        this(features, CLOSE_TIMEOUT_MILLIS, Clock.systemUTC(), AUTH_TIMEOUT_SECONDS * 1000, work.isResolvable() ? work.get() : null, peers);
     }
 
     SocketHub(final FeatureBean features, final long closeTimeoutMillis) {
-        this(features, closeTimeoutMillis, Clock.systemUTC(), AUTH_TIMEOUT_SECONDS * 1000, null);
+        this(features, closeTimeoutMillis, Clock.systemUTC(), AUTH_TIMEOUT_SECONDS * 1000, null, new Peers());
+    }
+
+    /** For the tests of several stones: the hub says what happens to the others, and hears them. */
+    SocketHub(final FeatureBean features, final long closeTimeoutMillis, final Peers peers) {
+        this(features, closeTimeoutMillis, Clock.systemUTC(), AUTH_TIMEOUT_SECONDS * 1000, null, peers);
     }
 
     /**
@@ -191,10 +218,12 @@ public class SocketHub {
      * connection must authenticate within the given time.
      */
     SocketHub(final FeatureBean features, final long closeTimeoutMillis, final Clock clock, final long authTimeoutMillis) {
-        this(features, closeTimeoutMillis, clock, authTimeoutMillis, null);
+        this(features, closeTimeoutMillis, clock, authTimeoutMillis, null, new Peers());
     }
 
-    private SocketHub(final FeatureBean features, final long closeTimeoutMillis, final Clock clock, final long authTimeoutMillis, final Executor work) {
+    private SocketHub(final FeatureBean features, final long closeTimeoutMillis, final Clock clock, final long authTimeoutMillis, final Executor work,
+                      final Peers peers) {
+        this.peers = peers;
         this.features = features;
         this.closeTimeoutMillis = closeTimeoutMillis;
         this.clock = clock;
@@ -204,6 +233,7 @@ public class SocketHub {
         this.timer = Executors.newSingleThreadScheduledExecutor(Thread.ofPlatform().name("eds-socket-timer").daemon().factory());
         this.checker = Executors.newSingleThreadExecutor(Thread.ofVirtual().name("eds-socket-check").factory());
         timer.scheduleAtFixedRate(this::closeExpired, 1, 1, TimeUnit.MINUTES);
+        listen();
     }
 
     @PreDestroy
@@ -299,7 +329,7 @@ public class SocketHub {
         frame.setCircleId(event.circleId());
         frame.setFeature(event.feature());
         frame.setEntry(announced(event.entry()));
-        announce(event.circleId(), SocketCodec.write(frame), null);
+        tell(event.circleId(), SocketCodec.write(frame));
     }
 
     /**
@@ -314,7 +344,7 @@ public class SocketHub {
         final SocketFrame frame = new SocketFrame(SocketFrameType.FILES);
         frame.setCircleId(change.circleId());
         frame.setDataId(change.dataId());
-        announce(change.circleId(), SocketCodec.write(frame), null);
+        tell(change.circleId(), SocketCodec.write(frame));
     }
 
     /**
@@ -325,7 +355,7 @@ public class SocketHub {
     void rotationChanged(@Observes(during = TransactionPhase.AFTER_SUCCESS) final RotationChange change) {
         final SocketFrame frame = new SocketFrame(change.ended() ? SocketFrameType.ROTATED : SocketFrameType.ROTATING);
         frame.setCircleId(change.circleId());
-        announce(change.circleId(), SocketCodec.write(frame), null);
+        tell(change.circleId(), SocketCodec.write(frame));
     }
 
     /**
@@ -347,6 +377,12 @@ public class SocketHub {
      * @param change What changed, committed
      */
     void accessChanged(@Observes(during = TransactionPhase.AFTER_SUCCESS) final AccessChange change) {
+        applyAccess(change);
+        say(ACCESS, orEmpty(change.circleId()) + '\n' + orEmpty(change.memberId()));
+    }
+
+    /** What a change of the access does to the connections of this stone, whether it was made here or by another stone. */
+    private void applyAccess(final AccessChange change) {
         if (change.memberId() != null) {
             memberChanged(change.memberId());
             return;
@@ -397,6 +433,12 @@ public class SocketHub {
         announce(circleId, json, except, null);
     }
 
+    /** Tells the connections of this stone which joined the Circle, and the other stones, which tell theirs. */
+    private void tell(final String circleId, final String json) {
+        announce(circleId, json, null);
+        say(ANNOUNCE, circleId + '\n' + json);
+    }
+
     /**
      * Tells the connections which joined a Circle; only those of one Member,
      * if one is named. A connection whose access to the Circle may have
@@ -439,6 +481,186 @@ public class SocketHub {
                 client.held.decrementAndGet();
             }
         });
+    }
+
+    // =========================================================================
+    // The other stones
+    // =========================================================================
+
+    /** Listens for what the other stones say (PLAN.md, Several stones on one database). */
+    private void listen() {
+        if (peers == null) {
+            return;
+        }
+        peers.on(ANNOUNCE, message -> {
+            final String[] parts = message.body().split("\n", 2);
+            announce(parts[0], parts[1], null);
+        });
+        peers.on(SIGNALLED, message -> {
+            final String[] parts = message.body().split("\n", 3);
+            announce(parts[0], parts[2], null, parts[1].isEmpty() ? null : parts[1]);
+        });
+        peers.on(ACCESS, message -> {
+            final String[] parts = message.body().split("\n", 2);
+            applyAccess(new AccessChange(emptyToNull(parts[0]), emptyToNull(parts[1])));
+        });
+        peers.on(PRESENCE, message -> remotePresence(message.stone(), message.body()));
+        peers.on(PRESENCE_ALL, message -> remoteSeats(message.stone(), seatsOf(message.body())));
+        peers.on(Peers.HELLO, message -> say(PRESENCE_ALL, seats().toString()));
+        peers.onGone(stone -> remoteSeats(stone, Map.of()));
+        peers.onGap(this::lostTheOthers);
+    }
+
+    private void say(final String type, final String body) {
+        if (peers != null) {
+            peers.publish(type, body);
+        }
+    }
+
+    /**
+     * The channel to the other stones was cut off and made good: what they
+     * said meanwhile wasn't heard, and the connections can't know what they
+     * missed. They are closed, with "try again later", so that the clients
+     * read what they show again, as after any failure of the stone. What the
+     * other stones have shown as present is forgotten: they tell it anew when
+     * they hear the hello which follows.
+     */
+    private void lostTheOthers() {
+        synchronized (presence) {
+            remote.clear();
+        }
+        for (final Client client : List.copyOf(clients.values())) {
+            if (clients.remove(client.connection.id()) != null) {
+                stopWaiting(client);
+                gone(client);
+                client.closeNow(SocketConnection.TRY_AGAIN_LATER, "The stone lost contact with the other stones, try again");
+            }
+        }
+    }
+
+    /** One seat: a Member shown, or no longer, in a Circle. */
+    private static JsonObject seat(final String circleId, final String memberId, final String accountName, final boolean shown) {
+        return JsonFactories.BUILDERS.createObjectBuilder()
+                .add("c", circleId).add("m", memberId).add("a", (accountName != null) ? accountName : "").add("p", shown).build();
+    }
+
+    /** The seats which the connections of this stone have, one for each Member and Circle. */
+    private JsonObject seats() {
+        final Map<String, JsonObject> found = new TreeMap<>();
+        for (final Client client : clients.values()) {
+            final FeatureManager.Identity identity = client.identity();
+            if (identity != null) {
+                for (final String circleId : client.shown) {
+                    found.put(circleId + '\n' + identity.memberId(), seat(circleId, identity.memberId(), identity.accountName(), true));
+                }
+            }
+        }
+        final JsonArrayBuilder all = JsonFactories.BUILDERS.createArrayBuilder();
+        found.values().forEach(all::add);
+
+        return JsonFactories.BUILDERS.createObjectBuilder().add("all", all).build();
+    }
+
+    private static JsonObject read(final String body) {
+        try (JsonReader reader = JsonFactories.READERS.createReader(new StringReader(body))) {
+            return reader.readObject();
+        } catch (JsonException | IllegalStateException e) {
+            throw new IllegalArgumentException("A message of another stone isn't JSON.", e);
+        }
+    }
+
+    private static Map<String, String> seatsOf(final String body) {
+        final Map<String, String> seats = new HashMap<>();
+        final JsonArray all = read(body).getJsonArray("all");
+        for (final JsonObject entry : all.getValuesAs(JsonObject.class)) {
+            seats.put(entry.getString("c") + '\n' + entry.getString("m"), entry.getString("a"));
+        }
+
+        return seats;
+    }
+
+    /** Another stone has a Member shown in a Circle by its connections, or no longer. */
+    private void remotePresence(final String stone, final String body) {
+        final JsonObject entry = read(body);
+        final String key = entry.getString("c") + '\n' + entry.getString("m");
+        synchronized (presence) {
+            final Map<String, String> seats = new HashMap<>(remote.getOrDefault(stone, Map.of()));
+            if (entry.getBoolean("p")) {
+                seats.put(key, entry.getString("a"));
+            } else {
+                seats.remove(key);
+            }
+            replaceSeats(stone, seats);
+        }
+    }
+
+    /** What another stone has shown in whole, from its hello, or nothing, as it has gone. */
+    private void remoteSeats(final String stone, final Map<String, String> seats) {
+        synchronized (presence) {
+            replaceSeats(stone, seats);
+        }
+    }
+
+    /**
+     * Sets the seats of another stone, and tells the connections of this
+     * stone of every Member who is present, or no longer, in a Circle as a
+     * result: not of those who were, and are, present by another connection.
+     */
+    private void replaceSeats(final String stone, final Map<String, String> seats) {
+        final Map<String, String> before = remote.getOrDefault(stone, Map.of());
+        final Map<String, Boolean> was = new TreeMap<>();
+        final Map<String, String> names = new HashMap<>(before);
+        names.putAll(seats);
+        for (final String key : names.keySet()) {
+            if (!Objects.equals(before.get(key) != null, seats.get(key) != null)) {
+                final String[] seat = key.split("\n", 2);
+                was.put(key, shownLocally(seat[1], seat[0]) || shownRemotely(seat[1], seat[0]));
+            }
+        }
+        if (seats.isEmpty()) {
+            remote.remove(stone);
+        } else {
+            remote.put(stone, new ConcurrentHashMap<>(seats));
+        }
+        for (final Map.Entry<String, Boolean> entry : was.entrySet()) {
+            final String[] seat = entry.getKey().split("\n", 2);
+            final boolean is = shownLocally(seat[1], seat[0]) || shownRemotely(seat[1], seat[0]);
+            if (is != entry.getValue()) {
+                announce(seat[0], SocketCodec.write(presence(is, seat[0], seat[1], names.get(entry.getKey()))), null);
+            }
+        }
+    }
+
+    private static SocketFrame presence(final boolean shown, final String circleId, final String memberId, final String accountName) {
+        final SocketFrame frame = new SocketFrame(shown ? SocketFrameType.PRESENT : SocketFrameType.ABSENT);
+        frame.setCircleId(circleId);
+        frame.setMemberId(memberId);
+        frame.setAccountName(accountName);
+
+        return frame;
+    }
+
+    private boolean shownLocally(final String memberId, final String circleId) {
+        return shownElsewhere(memberId, circleId, null);
+    }
+
+    /** Whether another stone has the Member shown in the Circle. */
+    private boolean shownRemotely(final String memberId, final String circleId) {
+        final String key = circleId + '\n' + memberId;
+        for (final Map<String, String> seats : remote.values()) {
+            if (seats.containsKey(key)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static String orEmpty(final String value) {
+        return (value != null) ? value : "";
+    }
+
+    private static String emptyToNull(final String value) {
+        return value.isEmpty() ? null : value;
     }
 
     // =========================================================================
@@ -743,7 +965,9 @@ public class SocketHub {
             passed.setAccountName(client.identity().accountName());
             passed.setSignal(signal);
             passed.setTo(to);
-            announce(circleId, SocketCodec.write(passed), client, to);
+            final String json = SocketCodec.write(passed);
+            announce(circleId, json, client, to);
+            say(SIGNALLED, circleId + '\n' + orEmpty(to) + '\n' + json);
         }
     }
 
@@ -794,11 +1018,12 @@ public class SocketHub {
                 return;
             }
             if (!shownElsewhere(identity.memberId(), circleId, client)) {
-                final SocketFrame frame = new SocketFrame(shown ? SocketFrameType.PRESENT : SocketFrameType.ABSENT);
-                frame.setCircleId(circleId);
-                frame.setMemberId(identity.memberId());
-                frame.setAccountName(identity.accountName());
-                announce(circleId, SocketCodec.write(frame), client);
+                // The first shown connection of the Member here, or their last: the other stones are told;
+                // the connections here are, if no other stone has the Member shown.
+                say(PRESENCE, seat(circleId, identity.memberId(), identity.accountName(), shown).toString());
+                if (!shownRemotely(identity.memberId(), circleId)) {
+                    announce(circleId, SocketCodec.write(presence(shown, circleId, identity.memberId(), identity.accountName())), client);
+                }
             }
         }
     }
@@ -829,6 +1054,14 @@ public class SocketHub {
             final FeatureManager.Identity identity = client.identity();
             if ((identity != null) && client.shown.contains(circleId)) {
                 members.add(identity.memberId());
+            }
+        }
+        final String prefix = circleId + '\n';
+        for (final Map<String, String> seats : remote.values()) {
+            for (final String seat : seats.keySet()) {
+                if (seat.startsWith(prefix)) {
+                    members.add(seat.substring(prefix.length()));
+                }
             }
         }
         return List.copyOf(members);

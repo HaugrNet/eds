@@ -58,6 +58,7 @@ import net.haugr.eds.api.requests.ProcessMemberRequest;
 import net.haugr.eds.api.requests.ProcessTrusteeRequest;
 import net.haugr.eds.api.responses.CircleFeatureResponse;
 import net.haugr.eds.api.responses.ProcessMemberResponse;
+import net.haugr.eds.core.peers.Peers;
 import net.haugr.eds.core.FeatureBean;
 import net.haugr.eds.core.LogCapture;
 import net.haugr.eds.core.exceptions.EDSException;
@@ -929,7 +930,7 @@ final class SocketHubTest extends DatabaseSetup {
             public Set<String> readableCircles(final byte[] token) {
                 throw failure.get();
             }
-        }, new Given<>(work)));
+        }, new Given<>(work), new Peers()));
         final Peer peer = open();
         peer.token = session(MEMBER_3);
         final String auth = "{\"type\":\"AUTH\",\"token\":\"" + Base64.getEncoder().encodeToString(peer.token) + "\"}";
@@ -967,7 +968,7 @@ final class SocketHubTest extends DatabaseSetup {
             public CircleFeatureResponse circleFeatures(final byte[] token, final String circleId) {
                 throw new EDSException(ReturnCode.DATABASE_ERROR, "The database is busy.");
             }
-        }, new Given<>(work)));
+        }, new Given<>(work), new Peers()));
         final Peer peer = open();
         peer.tell("{\"type\":\"AUTH\",\"token\":\"" + Base64.getEncoder().encodeToString(session(MEMBER_3)) + "\"}");
         work.drain();
@@ -995,7 +996,7 @@ final class SocketHubTest extends DatabaseSetup {
             public FeatureManager.Identity identify(final byte[] token) {
                 throw new EDSException(ReturnCode.CRYPTO_ERROR, "EDS is locked, the MasterKey is not loaded.");
             }
-        }, new Given<>(work)));
+        }, new Given<>(work), new Peers()));
         try (LogCapture log = LogCapture.of(SocketHub.class)) {
             // A locked stone fails every AUTH; an unknown client can try many
             // times, each with a connection of its own, which is closed.
@@ -1087,7 +1088,7 @@ final class SocketHubTest extends DatabaseSetup {
     @Test
     void testTheHubRunsWithOrWithoutAnExecutorOfTheRuntime() {
         // Without one, each frame gets a virtual thread.
-        replace(new SocketHub(features, new Given<>(null)));
+        replace(new SocketHub(features, new Given<>(null), new Peers()));
         assertJoins(authenticated(MEMBER_3));
         replace(new SocketHub(features, 200));
         assertJoins(authenticated(MEMBER_2));
@@ -1381,7 +1382,7 @@ final class SocketHubTest extends DatabaseSetup {
                 identified.incrementAndGet();
                 return super.identify(token);
             }
-        }, new Given<>(work)));
+        }, new Given<>(work), new Peers()));
         final Peer peer = open();
         // A bad AUTH, and a good one right behind it, before either is handled.
         peer.tell("{\"type\":\"AUTH\",\"token\":\"" + Base64.getEncoder().encodeToString(new byte[32]) + "\"}");
@@ -1420,7 +1421,7 @@ final class SocketHubTest extends DatabaseSetup {
                 return super.readableCircles(token);
             }
         };
-        replace(new SocketHub(flaky, new Given<>(work)));
+        replace(new SocketHub(flaky, new Given<>(work), new Peers()));
         final Peer reader = joinedBy(work, MEMBER_3);
 
         failing.set(true);
@@ -1538,7 +1539,7 @@ final class SocketHubTest extends DatabaseSetup {
     /** The hub is replaced by one whose frames are handled when the test says so. */
     private ManualWork manualWork() {
         final ManualWork work = new ManualWork();
-        replace(new SocketHub(features, new Given<>(work)));
+        replace(new SocketHub(features, new Given<>(work), new Peers()));
         return work;
     }
 

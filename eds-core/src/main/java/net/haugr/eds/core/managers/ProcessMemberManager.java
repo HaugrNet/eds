@@ -25,6 +25,7 @@ import java.util.EnumSet;
 import java.util.List;
 import java.util.Objects;
 import jakarta.persistence.EntityManager;
+import net.haugr.eds.api.common.Action;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.CredentialType;
 import net.haugr.eds.api.common.MemberRole;
@@ -80,6 +81,9 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
     /** The Member whose Sessions or access the request may have ended, by ID. */
     private String touchedMemberId = null;
 
+    /** An update brings the very passphrase which the request is made with, for an account which must change it. */
+    private boolean sameAsTheOneToReplace = false;
+
     public ProcessMemberManager(final Settings settings, final EntityManager entityManager) {
         super(settings, new MemberDao(entityManager));
     }
@@ -114,11 +118,32 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
         } else {
             // Pre-checks, & destruction of credentials
             verifyRequest(request, Permission.PROCESS_MEMBER);
+            // Read before the credential is cleared: a new passphrase which
+            // is the one the administrator knows would change nothing.
+            sameAsTheOneToReplace = member.isMustChangePassphrase()
+                    && (request.getAction() == Action.UPDATE)
+                    && (request.getNewCredential() != null)
+                    && Arrays.equals(request.getCredential(), request.getNewCredential());
             Arrays.fill(request.getCredential(), (byte) 0);
             response = processActions(request);
         }
 
         return response;
+    }
+
+    /**
+     * {@inheritDoc}
+     *
+     * <p>The login, the logout, and an update which brings a new passphrase,
+     * given with the old one (a Session can't change a passphrase).</p>
+     */
+    @Override
+    protected boolean allowedBeforeNewPassphrase(final ProcessMemberRequest request) {
+        return switch (request.getAction()) {
+            case LOGIN, LOGOUT -> true;
+            case UPDATE -> (request.getCredentialType() == CredentialType.PASSPHRASE) && (request.getNewCredential() != null);
+            default -> false;
+        };
     }
 
     private ProcessMemberResponse processActions(final ProcessMemberRequest request) {
@@ -158,6 +183,10 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
             throw new AuthorizationException(ONLY_FIRST_ADMINISTRATOR);
         }
         final MemberEntity created = createNewAccount(accountName, role, request.getNewCredential());
+        // The administrator knows the passphrase: the Member chooses their
+        // own before anything else is allowed (SECURITY.md).
+        created.setMustChangePassphrase(true);
+        dao.save(created);
         final ProcessMemberResponse response = new ProcessMemberResponse(theMember(created) + " was successfully added to EDS.");
         response.setMemberId(created.getExternalId());
 
@@ -501,6 +530,10 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
             verifyEntropy("Credential", request.getNewCredential(), member.getName(), newAccountName);
         }
 
+        if (sameAsTheOneToReplace) {
+            throw new VerificationException("The new passphrase is the one the account was made with; choose another.");
+        }
+
         // Locked and read again before it is changed (R1.4): a change of the
         // passphrase which came first has given the account new keys, which
         // the passphrase of this request doesn't open, and a small change
@@ -510,6 +543,10 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
         }
         updateOwnAccountName(newAccountName);
         updateOwnCredential(request);
+        if (request.getNewCredential() != null) {
+            // The Member has chosen their own passphrase.
+            member.setMustChangePassphrase(false);
+        }
         updateOwnPublicKey(request);
         if (request.getAvatar() != null) {
             // An empty avatar removes it.

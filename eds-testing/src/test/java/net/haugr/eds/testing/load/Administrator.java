@@ -88,10 +88,33 @@ final class Administrator implements Runnable {
         }
     }
 
+    /**
+     * Makes an account, as an administrator does: with a passphrase the
+     * administrator knows, and the Member then chooses their own, which the
+     * stone requires before it allows anything else.
+     *
+     * @param operation The name of the request in the metrics
+     * @param name      The account's name
+     * @param passphrase The passphrase the Member chooses
+     * @return The reply of the creation, or of the choosing if that failed
+     */
+    private Http.Reply makeAccount(final String operation, final String name, final String passphrase) {
+        final String made = World.passphrase();
+        final Http.Reply created = http.post(operation, "/members", Http.object()
+                .put("newAccountName", name).put("newCredential", World.base64(made)).put("memberRole", "STANDARD"));
+        if (!created.ok()) {
+            return created;
+        }
+        try (Http user = new Http(world.url, world.metrics)) {
+            final Http.Reply chosen = user.post(operation + ".choose", "/members/updateMember", Http.object().put("accountName", name)
+                    .put("credential", World.base64(made)).put("credentialType", "PASSPHRASE").put("newCredential", World.base64(passphrase)));
+            return chosen.ok() ? created : chosen;
+        }
+    }
+
     /** Makes an account; its member ID. */
     String createUser(final String name, final String passphrase) {
-        final Http.Reply reply = http.post("admin.user.create", "/members", Http.object()
-                .put("newAccountName", name).put("newCredential", World.base64(passphrase)).put("memberRole", "STANDARD"));
+        final Http.Reply reply = makeAccount("admin.user.create", name, passphrase);
         if (!reply.ok()) {
             throw new IllegalStateException("The stone refused the user " + name + ": " + reply.describe());
         }
@@ -175,8 +198,7 @@ final class Administrator implements Runnable {
         final long number = counter.incrementAndGet();
         final String name = world.run + "-churn" + number;
         final String passphrase = World.passphrase();
-        final Http.Reply created = http.post("churn.user.create", "/members", Http.object()
-                .put("newAccountName", name).put("newCredential", World.base64(passphrase)).put("memberRole", "STANDARD"));
+        final Http.Reply created = makeAccount("churn.user.create", name, passphrase);
         if (!created.ok()) {
             return;
         }

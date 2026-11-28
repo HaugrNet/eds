@@ -451,12 +451,14 @@ final class EdsSocketTest {
     }
 
     private static String createMember(final String admin, final String account) {
-        return as(admin).body("""
+        final String memberId = as(admin).body("""
                         {"newAccountName": "%s", "newCredential": "%s"}
-                        """.formatted(account, MEMBER_CREDENTIAL))
+                        """.formatted(account, MadeMembers.madeWith(MEMBER_CREDENTIAL)))
                 .when().post("/members")
                 .then().statusCode(200).body("returnCode", equalTo(200))
                 .extract().path("memberId");
+        MadeMembers.choose(account, MEMBER_CREDENTIAL);
+        return memberId;
     }
 
     private static RequestSpecification as(final String session) {

@@ -65,15 +65,17 @@ final class EdsResourceApiTest {
         // Members: create (POST), read (GET), role (PUT).
         final String ownerId = as(admin).body("""
                         {"newAccountName": "resource-owner", "newCredential": "%s"}
-                        """.formatted(MEMBER_CREDENTIAL))
+                        """.formatted(MadeMembers.madeWith(MEMBER_CREDENTIAL)))
                 .when().post("/members")
                 .then().statusCode(200).body("returnCode", equalTo(200))
                 .extract().path("memberId");
         final String otherId = as(admin).body("""
                         {"newAccountName": "resource-other", "newCredential": "%s"}
-                        """.formatted(MEMBER_CREDENTIAL))
+                        """.formatted(MadeMembers.madeWith(MEMBER_CREDENTIAL)))
                 .when().post("/members")
                 .then().statusCode(200).extract().path("memberId");
+        MadeMembers.choose("resource-owner", MEMBER_CREDENTIAL);
+        MadeMembers.choose("resource-other", MEMBER_CREDENTIAL);
         membersReadAndRole(admin, ownerId, otherId);
 
         // Circles: create, read, update; an unknown Circle is 404.

@@ -218,6 +218,16 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
             }
         }
 
+        // Step 2c; An account which an administrator made carries the
+        //          passphrase the administrator knows, so its Member must
+        //          choose their own before anything else is allowed. The
+        //          request which does that, and the few which lead to it,
+        //          are named by each manager.
+        if ((member != null) && member.isMustChangePassphrase() && !allowedBeforeNewPassphrase(authentication)) {
+            throw new EDSException(ReturnCode.PASSPHRASE_CHANGE_REQUIRED,
+                    "The account has the passphrase which an administrator made it with; choose a new passphrase first.");
+        }
+
         // Step 3; Final check, ensure that the Member is having the correct
         //         level of Access to any Circle - which doesn't necessarily
         //         mean to the requesting Circle, as it requires deeper
@@ -227,6 +237,19 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
         //         check is only a premature check and will not count against
         //         the final checks in the Business Logic.
         checkAuthorization(action, circleId);
+    }
+
+    /**
+     * <p>Whether the request may be performed for a Member who must choose a
+     * new passphrase first. Only a login, the change of the passphrase, the
+     * reading of the own account and a logout may; a manager which has such a
+     * request answers true for it.</p>
+     *
+     * @param request The request, authenticated
+     * @return True if the Member may do it before choosing a new passphrase
+     */
+    protected boolean allowedBeforeNewPassphrase(final A request) {
+        return false;
     }
 
     /**

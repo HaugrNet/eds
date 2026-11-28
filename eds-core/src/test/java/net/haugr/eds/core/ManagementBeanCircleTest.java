@@ -407,6 +407,7 @@ final class ManagementBeanCircleTest extends DatabaseSetup {
         newMemberRequest.setNewCredential(credentialOf(newUser));
         final ProcessMemberResponse newMemberResponse = bean.processMember(newMemberRequest);
         assertEquals("The Member '" + newUser + "' was successfully added to EDS.", newMemberResponse.getReturnMessage());
+        hasChosenPassphrase(newUser);
 
         final String circleName = "New Circle";
         final ProcessCircleRequest newCircleRequest = prepareRequest(ProcessCircleRequest.class, newUser);

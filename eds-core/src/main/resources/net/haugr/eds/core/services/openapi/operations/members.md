@@ -14,6 +14,13 @@ permission: PROCESS_MEMBER
 
 System Administrator only. Returns the new Member's ID in `memberId`.
 
+The administrator knows the passphrase the account is made with, so the Member must
+choose their own at once: the account has `mustChangePassphrase` until they have, and
+until then only a login, `updateMember` with a new passphrase, `fetchMembers` of the
+own account and a logout are allowed; every other request answers
+PASSPHRASE_CHANGE_REQUIRED. A passphrase can't be reset by an administrator, and a
+lost one is not recoverable.
+
 ## POST /members/inviteMember
 permission: PROCESS_MEMBER
 - ILLEGAL_ACTION: No `circleId` is given, and the requesting Member isn't the System Administrator.
@@ -99,7 +106,7 @@ System Administrator only.
 permission: PROCESS_MEMBER
 - ILLEGAL_ACTION: The System Administrator account is renamed, or the new name is `admin`.
 - CONSTRAINT_ERROR: The new account name already exists.
-- VERIFICATION_WARNING: The new name is too long, or the new credential is too weak. With a session: the credential or the account name is changed, or a public key or vault is replaced or removed, which need the passphrase. When accepting an invitation: the account has no invitation pending, or `newCredential` is missing.
+- VERIFICATION_WARNING: The new name is too long, or the new credential is too weak, or it is the passphrase an administrator made the account with. With a session: the credential or the account name is changed, or a public key or vault is replaced or removed, which need the passphrase. When accepting an invitation: the account has no invitation pending, or `newCredential` is missing.
 - IDENTIFICATION_WARNING: When accepting an invitation: the account doesn't exist.
 - AUTHENTICATION_WARNING: When accepting an invitation: the token is wrong, or the invitation has expired.
 
@@ -115,7 +122,9 @@ permission: PROCESS_MEMBER
 | `vault` | The Member's vault: text of at most 65536 characters, which EDS stores as it is and returns to the Member only, e.g. their own private key, wrapped by a client, so their other devices can fetch it. An empty value removes it. With a session, only the first one; replacing or removing it needs the passphrase. |
 
 Updates the requesting Member's own account. Changing the passphrase also
-re-protects the Member's access to all their Circles. This endpoint is also used to
+re-protects the Member's access to all their Circles, and ends the `mustChangePassphrase`
+of an account an administrator made. While that is set, only a new passphrase is
+accepted here, given with the old passphrase, not with a session. This endpoint is also used to
 accept an invitation, see `inviteMember`.
 
 ## POST /members/invalidate

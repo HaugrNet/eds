@@ -183,6 +183,8 @@ public final class Constants {
     /** Field :: MemberRole. */
     public static final String FIELD_MEMBER_ROLE = "memberRole";
     public static final String FIELD_FIRST_ADMINISTRATOR = "firstAdministrator";
+    /** Field :: the Member must choose a new passphrase before anything else. */
+    public static final String FIELD_MUST_CHANGE_PASSPHRASE = "mustChangePassphrase";
     /** Field :: CredentialType. */
     public static final String FIELD_CREDENTIALTYPE = "credentialType";
     /** Field :: Circles. */

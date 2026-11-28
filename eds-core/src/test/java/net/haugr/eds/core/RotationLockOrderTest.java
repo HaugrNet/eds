@@ -68,6 +68,7 @@ import net.haugr.eds.api.responses.ProcessDataResponse;
 import net.haugr.eds.api.responses.ProcessMemberResponse;
 import net.haugr.eds.core.enums.StandardSetting;
 import net.haugr.eds.core.managers.RotationManager;
+import net.haugr.eds.core.model.CommonDao;
 import net.haugr.eds.core.model.ConnectionSource;
 import net.haugr.eds.core.model.DataDao;
 import net.haugr.eds.core.model.Settings;
@@ -463,6 +464,8 @@ final class RotationLockOrderTest extends DatabaseSetup {
             create.setNewCredential(credentialOf(name));
             final ProcessMemberResponse created = prepareManagementBean(em, settings).processMember(create);
             assertTrue(created.isOk(), created.getReturnMessage());
+            // As it is once the Member has chosen their own passphrase.
+            new CommonDao(em).findMemberByName(name).setMustChangePassphrase(false);
             return created.getMemberId();
         });
         assertTrue(inOwnTransaction(em -> {

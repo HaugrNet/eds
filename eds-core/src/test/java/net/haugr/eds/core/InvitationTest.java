@@ -17,6 +17,7 @@
 package net.haugr.eds.core;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -66,6 +67,8 @@ final class InvitationTest extends DatabaseSetup {
 
         final ProcessMemberResponse accepted = bean.processMember(accept("rune guest", invited.getInvitation(), PASSPHRASE));
         assertEquals(ReturnCode.SUCCESS.getCode(), accepted.getReturnCode(), accepted.getReturnMessage());
+        // The guest chose their passphrase when accepting: nobody else knows it.
+        assertFalse(dao.findMemberByName("rune guest").isMustChangePassphrase());
 
         // The guest is now a READ Trustee, can open the Circle, and the
         // grant is gone.

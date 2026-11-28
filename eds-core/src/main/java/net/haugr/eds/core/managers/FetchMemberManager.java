@@ -50,6 +50,16 @@ public final class FetchMemberManager extends AbstractManager<MemberDao, FetchMe
 
     /**
      * {@inheritDoc}
+     *
+     * <p>Only the Member's own account: the client reads the flag there.</p>
+     */
+    @Override
+    protected boolean allowedBeforeNewPassphrase(final FetchMemberRequest request) {
+        return Objects.equals(request.getMemberId(), member.getExternalId());
+    }
+
+    /**
+     * {@inheritDoc}
      */
     @Override
     public FetchMemberResponse perform(final FetchMemberRequest request) {
@@ -147,6 +157,7 @@ public final class FetchMemberManager extends AbstractManager<MemberDao, FetchMe
         member.setAccountName(entity.getName());
         member.setMemberRole(entity.getMemberRole());
         member.setFirstAdministrator(Objects.equals(entity.getId(), firstAdministratorId));
+        member.setMustChangePassphrase(entity.isMustChangePassphrase());
         member.setAvatar(entity.getAvatar());
         member.setPublicKey(entity.getMemberKey());
         member.setAdded(entity.getAdded());

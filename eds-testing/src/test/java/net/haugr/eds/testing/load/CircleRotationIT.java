@@ -487,9 +487,15 @@ final class CircleRotationIT {
         return reply.path("session").asText();
     }
 
+    /** Made by the administrator with a passphrase of their own, then the Member chooses theirs. */
     private String createMember(final String admin, final String name, final String passphrase) {
-        return post(admin, "/members", object().put("newAccountName", name)
-                .put("newCredential", Base64.getEncoder().encodeToString(passphrase.getBytes(StandardCharsets.UTF_8))), "memberId");
+        final String made = "made " + passphrase;
+        final String memberId = post(admin, "/members", object().put("newAccountName", name)
+                .put("newCredential", Base64.getEncoder().encodeToString(made.getBytes(StandardCharsets.UTF_8))), "memberId");
+        expect(request(null, "POST", "/members/updateMember", object().put("accountName", name)
+                .put("credential", Base64.getEncoder().encodeToString(made.getBytes(StandardCharsets.UTF_8))).put("credentialType", "PASSPHRASE")
+                .put("newCredential", Base64.getEncoder().encodeToString(passphrase.getBytes(StandardCharsets.UTF_8)))), "choose the passphrase");
+        return memberId;
     }
 
     private void addTrustee(final String session, final String circleId, final String memberId, final String level) {

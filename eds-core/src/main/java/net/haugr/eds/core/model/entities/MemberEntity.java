@@ -91,6 +91,13 @@ public class MemberEntity extends Externable {
     @Column(name = "member_role", nullable = false, length = 10)
     private MemberRole memberRole = null;
 
+    // Set when an administrator made the account, who knows its passphrase;
+    // cleared when the Member chooses their own. Until then the stone allows
+    // only a login, the change of the passphrase, the reading of the own
+    // account and a logout.
+    @Column(name = "must_change_passphrase", nullable = false)
+    private boolean mustChangePassphrase = false;
+
     @Column(name = "avatar", length = Constants.MAX_AVATAR_LENGTH)
     private String avatar = null;
 
@@ -191,6 +198,14 @@ public class MemberEntity extends Externable {
 
     public MemberRole getMemberRole() {
         return memberRole;
+    }
+
+    public void setMustChangePassphrase(final boolean mustChangePassphrase) {
+        this.mustChangePassphrase = mustChangePassphrase;
+    }
+
+    public boolean isMustChangePassphrase() {
+        return mustChangePassphrase;
     }
 
     public void setAvatar(final String avatar) {

@@ -75,8 +75,9 @@ final class EdsStatusTest {
         final String admin = login("admin", ADMIN_CREDENTIAL);
         final String memberId = as(admin).body("""
                         {"newAccountName": "status-member", "newCredential": "%s"}
-                        """.formatted(MEMBER_CREDENTIAL)).when().post("/members")
+                        """.formatted(MadeMembers.madeWith(MEMBER_CREDENTIAL))).when().post("/members")
                 .then().statusCode(200).extract().path("memberId");
+        MadeMembers.choose("status-member", MEMBER_CREDENTIAL);
         final String member = login("status-member", MEMBER_CREDENTIAL);
 
         // The stone gets a name, and gathers its load every second.

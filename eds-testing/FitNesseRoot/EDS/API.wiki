@@ -116,9 +116,12 @@ first set up must be strong enough.
 !*> Create Test accounts
 |process member                                                                                                                                                                           |
 |account name|credential|credential type|action|member id|public key|new account name|new credential|member role|member id?|return code?|return message?                                  |
-|admin       |${ADMIN_PASSPHRASE}|PASSPHRASE     |CREATE|null     |null      |user1           |${PASSPHRASE_1}|STANDARD   |user1_id  |${SUCCESS}  |The Member 'user1' was successfully added to EDS.|
-|admin       |${ADMIN_PASSPHRASE}|PASSPHRASE     |CREATE|null     |null      |user2           |${PASSPHRASE_2}|STANDARD   |user2_id  |${SUCCESS}  |The Member 'user2' was successfully added to EDS.|
-|admin       |${ADMIN_PASSPHRASE}|PASSPHRASE     |CREATE|null     |null      |user3           |${PASSPHRASE_3}|STANDARD   |user3_id  |${SUCCESS}  |The Member 'user3' was successfully added to EDS.|
+|admin       |${ADMIN_PASSPHRASE}|PASSPHRASE     |CREATE|null     |null      |user1           |${MADE_PASSPHRASE_1}|STANDARD   |user1_id  |${SUCCESS}  |The Member 'user1' was successfully added to EDS.|
+|admin       |${ADMIN_PASSPHRASE}|PASSPHRASE     |CREATE|null     |null      |user2           |${MADE_PASSPHRASE_2}|STANDARD   |user2_id  |${SUCCESS}  |The Member 'user2' was successfully added to EDS.|
+|admin       |${ADMIN_PASSPHRASE}|PASSPHRASE     |CREATE|null     |null      |user3           |${MADE_PASSPHRASE_3}|STANDARD   |user3_id  |${SUCCESS}  |The Member 'user3' was successfully added to EDS.|
+|user1       |${MADE_PASSPHRASE_1}|PASSPHRASE     |UPDATE|null     |null      |null            |${PASSPHRASE_1}|null       |null      |${SUCCESS}  |The Member 'user1' was successfully updated.|
+|user2       |${MADE_PASSPHRASE_2}|PASSPHRASE     |UPDATE|null     |null      |null            |${PASSPHRASE_2}|null       |null      |${SUCCESS}  |The Member 'user2' was successfully updated.|
+|user3       |${MADE_PASSPHRASE_3}|PASSPHRASE     |UPDATE|null     |null      |null            |${PASSPHRASE_3}|null       |null      |${SUCCESS}  |The Member 'user3' was successfully updated.|
 |admin       |${ADMIN_PASSPHRASE}|PASSPHRASE     |CREATE|null     |null      |user4           |password4     |STANDARD   |null      |${VERIFICATION_WARNING}|The Credential is too weak. Use at least 20 random characters (letters, digits and symbols), or a passphrase of several random words.|
 
 *!
@@ -314,6 +317,12 @@ required to identify and unlock the account. Since the Session is thus used as b
 an identification and authentication value, it must be guarded well. The Account should
 by the end of a session invoke the LOGOUT.
 
+An account which an administrator made has the passphrase which the administrator knows, so its Member
+must choose their own at once: until they have, only a LOGIN, an UPDATE with a new passphrase, the reading
+of the own account and a LOGOUT are allowed, and every other request is answered with
+PASSPHRASE_CHANGE_REQUIRED. The new passphrase can't be the one the account was made with. An administrator
+can't set or reset a passphrase, and one which is lost is lost.
+
 It should be noted, that it is not possible to change the credentials for an Account
 using the Session! Nor can a Session log in to make another Session: a login needs
 the passphrase, so a stolen Session ends when it expires.
@@ -321,7 +330,11 @@ the passphrase, so a stolen Session ends when it expires.
 |process member                                                                                                                                                                                                                                                        |
 |account name|credential       |credential type|action    |member id |public key|new account name|new credential|member role|member id?|invitation?       |return code?             |return message?                                                                    |
 |admin       |${ADMIN_PASSPHRASE}|PASSPHRASE     |CREATE    |null      |null      |admin2          |${PASSPHRASE_2}|ADMIN      |admin2_id |null             |${SUCCESS}               |The Member 'admin2' was successfully added to EDS.                                 |
-|admin       |${ADMIN_PASSPHRASE}|PASSPHRASE     |CREATE    |null      |null      |member1         |${PASSPHRASE_1}|STANDARD   |member1_id|null             |${SUCCESS}               |The Member 'member1' was successfully added to EDS.                                |
+|admin       |${ADMIN_PASSPHRASE}|PASSPHRASE     |CREATE    |null      |null      |member1         |${MADE_PASSPHRASE_1}|STANDARD   |member1_id|null             |${SUCCESS}               |The Member 'member1' was successfully added to EDS.                                |
+|member1     |${MADE_PASSPHRASE_1}|null           |LOGIN     |null      |null      |null            |session_made|null       |null      |null             |${SUCCESS}|The Member 'member1' has successfully logged in.|
+|member1     |${MADE_PASSPHRASE_1}|null           |UPDATE    |null      |null      |null            |null|null       |null      |null             |${PASSPHRASE_CHANGE_REQUIRED}|The account has the passphrase which an administrator made it with; choose a new passphrase first.|
+|member1     |${MADE_PASSPHRASE_1}|null           |UPDATE    |null      |null      |null            |${MADE_PASSPHRASE_1}|null       |null      |null             |${VERIFICATION_WARNING}|The new passphrase is the one the account was made with; choose another.|
+|member1     |${MADE_PASSPHRASE_1}|null           |UPDATE    |null      |null      |null            |${PASSPHRASE_1}|null       |null      |null             |${SUCCESS}|The Member 'member1' was successfully updated.|
 |member1     |${PASSPHRASE_1}  |null           |UPDATE    |null      |null      |null            |null          |null       |null      |null             |${SUCCESS}               |The Member 'member1' was successfully updated.                                     |
 |member1     |${PASSPHRASE_1}  |null           |LOGIN     |null      |null      |null            |session_key   |null       |$login_member_id=|null             |${SUCCESS}               |The Member 'member1' has successfully logged in.                                   |
 |null        |session_key      |null           |UPDATE    |null      |null      |null            |new_session   |null       |null      |null             |${VERIFICATION_WARNING}  |It is only permitted to update the credentials when authenticating with Passphrase.|

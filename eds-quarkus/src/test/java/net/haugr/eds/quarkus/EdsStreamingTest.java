@@ -164,10 +164,11 @@ final class EdsStreamingTest {
         final String memberId = given().contentType(ContentType.JSON)
                 .body("""
                         {"accountName": "admin", "credential": "%s", "newAccountName": "%s", "newCredential": "%s"}
-                        """.formatted(ADMIN_CREDENTIAL, member, MEMBER_CREDENTIAL))
+                        """.formatted(ADMIN_CREDENTIAL, member, MadeMembers.madeWith(MEMBER_CREDENTIAL)))
                 .when().post("/members/createMember")
                 .then().statusCode(200).body("returnCode", equalTo(200))
                 .extract().path("memberId");
+        MadeMembers.choose(member, MEMBER_CREDENTIAL);
 
         return given().contentType(ContentType.JSON)
                 .body("""
@@ -305,10 +306,11 @@ final class EdsStreamingTest {
         final String memberId = given().contentType(ContentType.JSON)
                 .body("""
                         {"accountName": "admin", "credential": "%s", "newAccountName": "copy-member", "newCredential": "%s"}
-                        """.formatted(ADMIN_CREDENTIAL, MEMBER_CREDENTIAL))
+                        """.formatted(ADMIN_CREDENTIAL, MadeMembers.madeWith(MEMBER_CREDENTIAL)))
                 .when().post("/members/createMember")
                 .then().statusCode(200).body("returnCode", equalTo(200))
                 .extract().path("memberId");
+        MadeMembers.choose("copy-member", MEMBER_CREDENTIAL);
         final String firstCircle = createCircle(memberId, "Copy Circle");
         final String secondCircle = createCircle(memberId, "Copy Target");
         final String token = login("copy-member");

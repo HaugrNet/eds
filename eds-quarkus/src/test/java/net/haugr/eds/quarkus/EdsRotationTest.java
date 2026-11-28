@@ -157,11 +157,13 @@ final class EdsRotationTest {
     }
 
     private static String member(final String admin, final String name) {
-        return as(admin).body("""
+        final String memberId = as(admin).body("""
                         {"newAccountName": "%s", "newCredential": "%s"}
-                        """.formatted(name, MEMBER_CREDENTIAL))
+                        """.formatted(name, MadeMembers.madeWith(MEMBER_CREDENTIAL)))
                 .when().post("/members")
                 .then().statusCode(200).extract().path("memberId");
+        MadeMembers.choose(name, MEMBER_CREDENTIAL);
+        return memberId;
     }
 
     private static String object(final String session, final String circleId, final String name) {

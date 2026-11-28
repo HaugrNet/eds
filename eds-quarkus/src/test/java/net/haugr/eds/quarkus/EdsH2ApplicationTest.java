@@ -110,11 +110,12 @@ final class EdsH2ApplicationTest {
         final String memberId = given().contentType(ContentType.JSON)
                 .body("""
                         {"accountName": "admin", "credential": "%s", "newAccountName": "h2-member", "newCredential": "%s"}
-                        """.formatted(ADMIN_CREDENTIAL, MEMBER_CREDENTIAL))
+                        """.formatted(ADMIN_CREDENTIAL, MadeMembers.madeWith(MEMBER_CREDENTIAL)))
                 .when().post("/members/createMember")
                 .then().statusCode(200)
                 .body("returnCode", equalTo(200))
                 .extract().path("memberId");
+        MadeMembers.choose("h2-member", MEMBER_CREDENTIAL);
 
         given().contentType(ContentType.JSON)
                 .body("""

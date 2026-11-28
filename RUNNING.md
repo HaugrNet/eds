@@ -896,10 +896,16 @@ call() { curl -s -X POST -H "Content-Type: application/json" -d "$2" "$EDS$1"; }
 ADMIN=$(b64 'the stone keeper has a long passphrase, 2026')
 ALICE=$(b64 'alice keeps her own counsel and passphrase, 2026')
 BOB=$(b64 'bob has a rather different passphrase, 2026')
+ALICE_MADE=$(b64 'alice starts with what the keeper made, 2026')
+BOB_MADE=$(b64 'bob starts with what the keeper made, 2026')
 
-# Two accounts, made by the System Administrator.
-A=$(call /members/createMember "{\"accountName\":\"admin\",\"credential\":\"$ADMIN\",\"newAccountName\":\"alice\",\"newCredential\":\"$ALICE\"}" | jq -r .memberId)
-B=$(call /members/createMember "{\"accountName\":\"admin\",\"credential\":\"$ADMIN\",\"newAccountName\":\"bob\",\"newCredential\":\"$BOB\"}" | jq -r .memberId)
+# Two accounts, made by the System Administrator, who knows the passphrases they are made with.
+A=$(call /members/createMember "{\"accountName\":\"admin\",\"credential\":\"$ADMIN\",\"newAccountName\":\"alice\",\"newCredential\":\"$ALICE_MADE\"}" | jq -r .memberId)
+B=$(call /members/createMember "{\"accountName\":\"admin\",\"credential\":\"$ADMIN\",\"newAccountName\":\"bob\",\"newCredential\":\"$BOB_MADE\"}" | jq -r .memberId)
+
+# Until a Member has chosen their own passphrase, the stone allows nothing else (PASSPHRASE_CHANGE_REQUIRED).
+call /members/updateMember "{\"accountName\":\"alice\",\"credential\":\"$ALICE_MADE\",\"newCredential\":\"$ALICE\"}" >/dev/null
+call /members/updateMember "{\"accountName\":\"bob\",\"credential\":\"$BOB_MADE\",\"newCredential\":\"$BOB\"}" >/dev/null
 
 # Each makes a key pair and gives EDS the public half.
 for who in alice bob; do

@@ -80,6 +80,14 @@ public final class Member implements Serializable {
     @JsonbProperty(value = Constants.FIELD_FIRST_ADMINISTRATOR)
     private boolean firstAdministrator = false;
 
+    /** Whether the Member must choose a new passphrase first. */
+    @Schema(description = "True while the account has the passphrase which an administrator made it with: the "
+            + "administrator knows that one, so the Member must choose their own before anything else is allowed. "
+            + "Until then only a login, the change of the passphrase, reading the own account and a logout are; "
+            + "every other request answers PASSPHRASE_CHANGE_REQUIRED. False for every other Member.")
+    @JsonbProperty(value = Constants.FIELD_MUST_CHANGE_PASSPHRASE)
+    private boolean mustChangePassphrase = false;
+
     /** The Avatar. */
     @Schema(description = "The Member's avatar: the ID of a picture the clients know (e.g. `raven`), or null for none.",
             pattern = Constants.AVATAR_PATTERN_REGEX, maxLength = Constants.MAX_AVATAR_LENGTH, examples = { "raven" })
@@ -206,6 +214,24 @@ public final class Member implements Serializable {
     }
 
     /**
+     * Sets whether the Member must choose a new passphrase first.
+     *
+     * @param mustChangePassphrase True until the Member has chosen their own passphrase
+     */
+    public void setMustChangePassphrase(final boolean mustChangePassphrase) {
+        this.mustChangePassphrase = mustChangePassphrase;
+    }
+
+    /**
+     * Whether the Member must choose a new passphrase first.
+     *
+     * @return True until the Member has chosen their own passphrase
+     */
+    public boolean isMustChangePassphrase() {
+        return mustChangePassphrase;
+    }
+
+    /**
      * Set the Public Key.
      *
      * @param publicKey Public Key
@@ -255,6 +281,7 @@ public final class Member implements Serializable {
                 ", accountName='" + accountName + '\'' +
                 ", memberRole='" + memberRole + '\'' +
                 ", firstAdministrator=" + firstAdministrator +
+                ", mustChangePassphrase=" + mustChangePassphrase +
                 ", added=" + added +
                 '}';
     }

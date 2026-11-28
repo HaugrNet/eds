@@ -55,6 +55,9 @@ final class ReturnCodeCauses {
         CAUSES.put(ReturnCode.PRECONDITION_FAILED, "If-Match doesn't match the ETag of the stored content, or the keyVersion of a request of secrets isn't the version of the Circle's stored key.");
         CAUSES.put(ReturnCode.CONTENT_TOO_LARGE, "A content upload larger than eds.stream.max.object.size.");
         CAUSES.put(ReturnCode.RANGE_NOT_SATISFIABLE, "A content download with a Range outside the content.");
+        CAUSES.put(ReturnCode.PASSPHRASE_CHANGE_REQUIRED, "The account was made by an administrator, who knows its passphrase, "
+                + "and its Member hasn't chosen their own yet (mustChangePassphrase in the Member). Only login, "
+                + "updateMember with a new passphrase, fetchMember of the own account and logout are allowed until then.");
         CAUSES.put(ReturnCode.SERVICE_BUSY, "As many passphrases are being checked as eds.auth.concurrent.passphrases allows, "
                 + "and no place came free within eds.auth.passphrase.wait.millis; the request may be sent again shortly.");
         CAUSES.put(ReturnCode.INSUFFICIENT_STORAGE, "Storing the content would exceed eds.data.max.total.size, the ceiling for all stored content.");

@@ -97,10 +97,11 @@ final class EdsAuthLimitTest {
         given().contentType(ContentType.JSON)
                 .body("""
                         {"accountName": "admin", "credential": "%s", "newAccountName": "%s", "newCredential": "%s"}
-                        """.formatted(ADMIN_CREDENTIAL, name, VICTIM_CREDENTIAL))
+                        """.formatted(ADMIN_CREDENTIAL, name, MadeMembers.madeWith(VICTIM_CREDENTIAL)))
                 .when().post("/members/createMember")
                 .then().statusCode(200)
                 .body("returnCode", equalTo(ReturnCode.SUCCESS.getCode()));
+        MadeMembers.choose(name, VICTIM_CREDENTIAL);
     }
 
     private int authenticate(final String credential) {

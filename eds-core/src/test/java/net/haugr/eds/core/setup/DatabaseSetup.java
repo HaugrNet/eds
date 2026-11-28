@@ -380,6 +380,21 @@ public class DatabaseSetup {
         return entity;
     }
 
+    /**
+     * The account was made by an administrator and its Member has since
+     * chosen their own passphrase. For the tests which use such an account
+     * and aren't about the choosing: the account is as the choosing leaves
+     * it, with the passphrase of the tests (the stone refuses a new passphrase
+     * which is the old one, so the test can't do it through a request).
+     *
+     * @param account The account's name
+     */
+    protected void hasChosenPassphrase(final String account) {
+        final MemberEntity entity = dao.findMemberByName(account);
+        entity.setMustChangePassphrase(false);
+        save(entity);
+    }
+
     protected <E extends EDSEntity> void save(final E entity) {
         dao.save(entity);
     }

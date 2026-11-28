@@ -10,6 +10,7 @@
 !define VERIFICATION_WARNING   { 406 }
 !define INTEGRITY_WARNING      { 409 }
 !define PRECONDITION_FAILED    { 412 }
+!define PASSPHRASE_CHANGE_REQUIRED { 428 }
 !define RANGE_NOT_SATISFIABLE  { 416 }
 !define SETTING_WARNING        { 492 }
 !define CRYPTO_ERROR           { 591 }
@@ -21,6 +22,10 @@
 !define PASSPHRASE_2       {password2 pjvgr.yxupm-37i23.8kq4h_9s}
 !define PASSPHRASE_3       {password3 pjvgr.yxupm-37i23.8kq4h_9s}
 !define PASSPHRASE_9       {password9 pjvgr.yxupm-37i23.8kq4h_9s}
+# The passphrases an administrator makes accounts with: the Member must choose their own at once.
+!define MADE_PASSPHRASE_1  {made1 pjvgr.yxupm-37i23.8kq4h_9s}
+!define MADE_PASSPHRASE_2  {made2 pjvgr.yxupm-37i23.8kq4h_9s}
+!define MADE_PASSPHRASE_3  {made3 pjvgr.yxupm-37i23.8kq4h_9s}
 !define INVITEE_PASSPHRASE {invitee pjvgr.yxupm-37i23.8kq4h_9s}
 !define MASTERKEY_DEFAULT  {fitnesse masterkey pjvgr.yxupm-37i23.8kq4h_9s}
 !define MASTERKEY_SECRET   {master pjvgr.yxupm-37i23.8kq4h_9s}

@@ -81,6 +81,7 @@ final class ManagementBeanProcessMemberTest extends DatabaseSetup {
         memberRequest.setAction(Action.CREATE);
         final ProcessMemberResponse memberResponse = bean.processMember(memberRequest);
         assertTrue(memberResponse.isOk());
+        hasChosenPassphrase(accountName);
 
         final ProcessCircleRequest circleRequest = prepareRequest(ProcessCircleRequest.class, accountName);
         circleRequest.setCircleName("circleName");
@@ -168,6 +169,7 @@ final class ManagementBeanProcessMemberTest extends DatabaseSetup {
         third.setNewCredential(credentialOf(thirdAdmin));
         third.setMemberRole(MemberRole.ADMIN);
         assertTrue(bean.processMember(third).isOk());
+        hasChosenPassphrase(thirdAdmin);
         final String thirdId = dao.findMemberByName(thirdAdmin).getExternalId();
 
         // A user, yes.
@@ -294,6 +296,7 @@ final class ManagementBeanProcessMemberTest extends DatabaseSetup {
         final ProcessMemberResponse response = bean.processMember(request);
         assertEquals(ReturnCode.SUCCESS.getCode(), response.getReturnCode());
         assertEquals("The Member '" + account + "' was successfully added to EDS.", response.getReturnMessage());
+        hasChosenPassphrase(account);
 
         final ProcessMemberRequest updateRequest = prepareRequest(ProcessMemberRequest.class, account);
         updateRequest.setAction(Action.UPDATE);
@@ -1204,6 +1207,7 @@ final class ManagementBeanProcessMemberTest extends DatabaseSetup {
         request.setNewCredential(credentialOf(account));
         request.setMemberRole(MemberRole.ADMIN);
         assertTrue(bean.processMember(request).isOk());
+        hasChosenPassphrase(account);
 
         return account;
     }

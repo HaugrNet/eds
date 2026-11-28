@@ -53,6 +53,7 @@ final class ReturnCodeTest {
         runAssertions(ReturnCode.PRECONDITION_FAILED, 412, 412, CLASS_WARNING, "A precondition of the request is not met.");
         runAssertions(ReturnCode.CONTENT_TOO_LARGE, 413, 413, CLASS_WARNING, "The content is larger than allowed.");
         runAssertions(ReturnCode.RANGE_NOT_SATISFIABLE, 416, 416, CLASS_WARNING, "The requested range is outside the content.");
+        runAssertions(ReturnCode.PASSPHRASE_CHANGE_REQUIRED, 428, 428, CLASS_WARNING, "The Member must choose a new passphrase first.");
         runAssertions(ReturnCode.SETTING_WARNING, 492, 400, CLASS_WARNING, "Not permitted to add, alter or delete the given Setting.");
 
         // Errors

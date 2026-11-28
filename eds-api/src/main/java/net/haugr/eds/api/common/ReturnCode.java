@@ -439,6 +439,16 @@ public enum ReturnCode {
     SETTING_WARNING(Classification.CLASS_WARNING, 92, "Not permitted to add, alter or delete the given Setting."),
 
     /**
+     * <b>HTTP Status Code 428 - Precondition Required (RFC 6585)</b>.<br>
+     * <i>The origin server requires the request to be conditional.</i> Here: the
+     * account was made by an administrator, who knows its passphrase, and
+     * the Member must choose their own before anything else is allowed. Only a
+     * login, the change of the passphrase, reading the own account and a logout
+     * are.
+     */
+    PASSPHRASE_CHANGE_REQUIRED(Classification.CLASS_WARNING, 28, "The Member must choose a new passphrase first."),
+
+    /**
      * <b>HTTP Status Code 500 - Internal Server Error</b>.<br>
      * <i>A generic error message, given when an unexpected condition was
      * encountered and no more specific message is suitable.</i>

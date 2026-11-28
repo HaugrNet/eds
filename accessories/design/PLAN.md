@@ -3018,3 +3018,84 @@ Done 2026-11-15:
   only in the texts of login, logout and the new setting.
 - Not done: a list of a Member's sessions and "log out everywhere" as requests of
   their own (a ticket in `FINDINGS.md`).
+
+## Several stones on one database
+
+Decided 2026-11-28 (the user): in 2.0 several stones may run on one database, which
+is how a setup in the cloud runs them. It is for PostgreSQL only; the in-memory H2
+database belongs to one stone, and nothing changes for it. The stones don't know
+of each other by address, there is no cluster to configure: they share the
+database, one MasterKey and one channel of PostgreSQL, `LISTEN`/`NOTIFY`.
+
+**What was in the memory of one stone.** Everything else is in the database
+already: the Sessions (`eds_sessions`), the counts of failed passphrases
+(`AuthLimitBean`, in a table), the Circles and their keys, the files. What a stone
+held for itself, and what is done with it:
+
+| Held in the memory of a stone | What the stones do |
+|---|---|
+| The connections of the socket, and what is told to them | A change is told at once to the connections of the stone which made it, and sent to the others, which tell theirs (the *channel*, below) |
+| The access version of each Circle, and of everyone, which makes a connection be checked again | The change of the access is sent as well; each stone raises its own versions |
+| Who is present in a Circle, and the signals | Presence is told by each stone for its connections, and the others add it to theirs; a signal is sent as it is |
+| The rotations running (`CircleRotations`) | A stone claims a Circle's rotation in the database with an advisory lock before it starts one; one which fails to get the lock leaves it to the stone which has it. The wait of an hour after a rotation which couldn't end is sent to the others |
+| The settings (`Settings`) | A change of a setting is sent; the others read the settings again |
+| The MasterKey | Each stone loads it from its own source, which must hold the same secret; a stone with another secret finds the key check value in the database not matching and stays locked. The first setup of the key runs under an advisory lock, so two stones starting on an empty database set it up once |
+| The sanity job | It runs on one stone at a time (the advisory lock again); each stone's status shows what it did itself |
+| The status (`/status`) | Of the stone asked: its own connections, requests and memory. The database's figures are the database's |
+
+**The channel.** One PostgreSQL channel, `eds_stones`. A stone has one connection
+which listens, kept for as long as the stone runs, and sends what it has to say
+over a connection of the pool, after the transaction which made the change has
+committed (the observers of `AFTER_SUCCESS` which tell the connections of the
+socket do this; so nothing is told which wasn't committed). The sending is done in
+order by one thread of the stone, which batches what has waited meanwhile.
+
+- *A message is sealed.* Whoever can connect to the database can listen, and can
+  notify. So what is sent is sealed with a key derived from the MasterKey (HKDF
+  label, AES-256-GCM, the sender's stone ID as associated data): what a signal or
+  an entry says isn't readable on the channel, and a message which isn't from a
+  stone with the MasterKey isn't believed, as it can't be forged. A stone which is
+  locked has no key: it reads nothing, and sends nothing.
+- *A message can't be replayed.* It holds the sender's stone ID (random for each
+  start), a number which rises for each message of that stone, and the time. A
+  message with a number which is not above the last from that stone, or older than
+  two minutes, is dropped. The clocks of the stones must be right within a minute.
+- *A message is cut to the size of a notification* (under 8,000 bytes): a sealed
+  message is sent in pieces of at most 7,000 characters, each naming the message
+  and its number, and put together by the receiver; what isn't complete in 30
+  seconds is dropped, and so is what is larger than 2 MiB or from more than 64
+  incomplete messages of one stone.
+- *A message names no secret.* It holds IDs, the frames the socket tells (which are
+  what the clients would be told anyway) and names of settings. No key, token or
+  passphrase is sent.
+
+**A gap.** The listening connection can break (a restart of the database, the
+network). It is made again, after 1 s, doubling to 30 s. What was sent meanwhile
+isn't there for this stone: it can't know what it missed. So when the connection is
+made again after a break, the stone closes the connections of its socket with 1013,
+*try again later* (what its clients do after any failure, and then read what they
+show again), checks every access at once, forgets the presence of the other stones
+and asks them for it, and reads the settings again. A stone which has just started
+asks the others for their presence in the same way. A stone which stops is
+forgotten after 15 s without its message of life (sent every 5 s), and its
+presence goes with it.
+
+**What is not shared.** The limits of a connection (the budgets of frames and
+signals) are those of the connection, which is on one stone. The rate limits of
+passphrases are in the database already. The load balancer in front of the stones
+needs no stickiness: a request is complete in itself, and a socket may be on any
+stone. A Session made on one stone is good on every other.
+
+**What fails to be shared costs little.** A stone which doesn't get a message tells
+its clients a little late or not at all, which the gap handling above ends for
+good. The access of a connection ends within a check even then: the version of the
+access a stone holds is only a faster way, the check reads the database.
+
+**Checks.** The unit tests with two hubs and two `Peers` on a loopback (frames
+reach the connection of the other hub; presence; a message which isn't sealed, is
+old or is a replay is dropped; pieces; a gap closes the connections), the tests of
+the claim on PostgreSQL, and a test with two stones as processes on one database
+(`-Pit`): a change through one reaches a socket client of the other, a rotation
+started on one isn't started again on the other, a setting changed on one is seen on
+the other, and the listening connection of one is ended by the database and made
+again.

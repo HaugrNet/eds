@@ -665,6 +665,33 @@ needn't have access to the individual Circles.
   version, check value, salt and source unchanged; Members, Circles and data as they
   were, and the stone unlocks with its own secret afterwards) and FitNesse.
 
+## Several stones on one database
+
+Stones which share a database (PLAN.md, *Several stones on one database*) say to each
+other what changed, over a channel of PostgreSQL. Everyone who can connect to the
+database can read that channel and write to it, so the messages are held to what the
+database's own tables are held to:
+
+- **Sealed.** A message is sealed with a key derived from the MasterKey, with the
+  sender's stone ID as associated data. Without the MasterKey it can't be read, and
+  can't be made: an entry or signal which a stone tells its clients can't be one which
+  somebody with the database wrote. The signals, entries and names a message holds are
+  the plain text the stone already holds in memory for its clients; the database's
+  tables hold them sealed, and the channel doesn't change that.
+- **Not replayed.** A number which rises for each message of a stone, the stone's ID
+  (random at each start) and the time, which must be within two minutes, are in every
+  message. What the channel showed once can't be said again.
+- **No secret.** No key, token or passphrase goes over the channel.
+- **What an attacker with the database can do:** stop the messages (the stones then
+  tell late, until the next break of their connection, and every access still ends by
+  the check against the database), or fill the channel (what isn't sealed is dropped
+  at once, before anything is read of it). He can't make a stone tell something, and
+  he can't read what the stones tell.
+- **The MasterKey is the same on every stone.** A stone whose secret differs has a key
+  check value which doesn't match, and stays locked: it does not read the database.
+  The kill switch ends one stone or all of them: remove the source of the MasterKey
+  from the stones, and each is locked at its next start.
+
 ## The MasterKey source
 
 Decided and built 2026-11-23 (tickets 6 and 5 of the assessment above).

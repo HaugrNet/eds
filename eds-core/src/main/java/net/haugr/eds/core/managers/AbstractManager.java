@@ -423,13 +423,7 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
 
     /** Whether the account read before still has the keys its passphrase was checked against. */
     private static boolean sameKeys(final MemberEntity read, final MemberEntity current) {
-        return Objects.equals(read.getSalt(), current.getSalt())
-                && (read.getPbeAlgorithm() == current.getPbeAlgorithm())
-                && Objects.equals(read.getPbeIterations(), current.getPbeIterations())
-                && (read.getKeyAlgorithm() == current.getKeyAlgorithm())
-                && Objects.equals(read.getMemberKey(), current.getMemberKey())
-                && Objects.equals(read.getPublicKey(), current.getPublicKey())
-                && Objects.equals(read.getPrivateKey(), current.getPrivateKey());
+        return sameKeysOfThePassphrase(read, current) && Objects.equals(read.getMemberKey(), current.getMemberKey());
     }
 
     /**

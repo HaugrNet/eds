@@ -77,7 +77,7 @@ func (c *command) findPlan(ctx context.Context, t target, which string) (*planVi
 	var found *planView
 	for i := range entries {
 		var plan features.Plan
-		if !features.Decode(ctx, t.stone, "plans", &entries[i], &plan) {
+		if !features.Decode(ctx, t.stone, t.room.ID, "plans", &entries[i], &plan) {
 			continue
 		}
 		if entries[i].EntryID == which || strings.EqualFold(plan.Title, which) {
@@ -205,7 +205,7 @@ func (c *command) plan(args []string) error {
 			out := []map[string]any{}
 			for i := range entries {
 				var plan features.Plan
-				if !features.Decode(ctx, t.stone, "plans", &entries[i], &plan) {
+				if !features.Decode(ctx, t.stone, t.room.ID, "plans", &entries[i], &plan) {
 					continue
 				}
 				out = append(out, map[string]any{"id": entries[i].EntryID, "closed": entries[i].Closed, "plan": plan})
@@ -378,7 +378,7 @@ func (c *command) plan(args []string) error {
 		case "done":
 			entry := find(view.items, pos[1])
 			var item features.Item
-			if entry == nil || !features.Decode(ctx, t.stone, "plans", entry, &item) {
+			if entry == nil || !features.Decode(ctx, t.stone, t.room.ID, "plans", entry, &item) {
 				return nil, exit.New(exit.NotFound, "%s", i18n.T("No item %q in the plan %q.", pos[1], view.plan.Title))
 			}
 			item.Done = !*undone
@@ -390,7 +390,7 @@ func (c *command) plan(args []string) error {
 		case "correct":
 			entry := find(view.expenses, pos[1])
 			var expense features.Expense
-			if entry == nil || !features.Decode(ctx, t.stone, "plans", entry, &expense) {
+			if entry == nil || !features.Decode(ctx, t.stone, t.room.ID, "plans", entry, &expense) {
 				return nil, exit.New(exit.NotFound, "%s", i18n.T("No expense %q in the plan %q.", pos[1], view.plan.Title))
 			}
 			if *amountFlag != "" {
@@ -460,7 +460,7 @@ func (c *command) plan(args []string) error {
 		lines = append(lines, i18n.Rune("To do"))
 		for i := range view.items {
 			var item features.Item
-			if !features.Decode(ctx, t.stone, "plans", &view.items[i], &item) {
+			if !features.Decode(ctx, t.stone, t.room.ID, "plans", &view.items[i], &item) {
 				continue
 			}
 			items = append(items, map[string]any{"id": view.items[i].EntryID, "item": item})
@@ -481,7 +481,7 @@ func (c *command) plan(args []string) error {
 		lines = append(lines, "", i18n.Rune("Expenses"))
 		for i := range view.expenses {
 			var expense features.Expense
-			if !features.Decode(ctx, t.stone, "plans", &view.expenses[i], &expense) {
+			if !features.Decode(ctx, t.stone, t.room.ID, "plans", &view.expenses[i], &expense) {
 				continue
 			}
 			if _, ok := features.Minor(expense.Amount); !ok || len(expense.Split) == 0 {
@@ -508,7 +508,7 @@ func (c *command) plan(args []string) error {
 		var paymentLines []string
 		for i := range view.payments {
 			var payment features.Payment
-			if !features.Decode(ctx, t.stone, "plans", &view.payments[i], &payment) {
+			if !features.Decode(ctx, t.stone, t.room.ID, "plans", &view.payments[i], &payment) {
 				continue
 			}
 			if _, ok := features.Minor(payment.Amount); !ok {

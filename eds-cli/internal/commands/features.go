@@ -244,9 +244,6 @@ func (c *command) listEntries(ctx context.Context, t target, feature string, que
 		found, err = t.stone.Client.AllEntries(ctx, token, t.room.ID, feature, query)
 		return err
 	})
-	for i := range found {
-		found[i].CircleID = t.room.ID
-	}
 	return found, err
 }
 
@@ -337,8 +334,7 @@ func (c *command) entryJSON(ctx context.Context, t target, feature string, entry
 	if entry.Changed != "" {
 		out["changed"] = iso(entry.Changed)
 	}
-	entry.CircleID = t.room.ID
-	plain, err := features.Plain(ctx, t.stone, feature, entry)
+	plain, err := features.Plain(ctx, t.stone, t.room.ID, feature, entry)
 	switch {
 	case err != nil:
 		// Damaged, of another convention, or of a key this device hasn't.

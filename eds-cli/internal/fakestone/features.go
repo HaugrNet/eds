@@ -43,6 +43,8 @@ type featureEntry struct {
 	added, changed                                 string
 	closed                                         bool
 	content                                        string
+	// names is the room the stone says the entry is of, when it lies (NameAnotherRoom).
+	names string
 }
 
 type socketConn struct {
@@ -57,8 +59,12 @@ type socketConn struct {
 func now() string { return time.Now().UTC().Format("2006-01-02T15:04:05.000000") }
 
 func (e *featureEntry) json(s *Stone, withContent bool) response {
+	circle := e.roomID
+	if e.names != "" {
+		circle = e.names
+	}
 	out := response{
-		"entryId": e.id, "circleId": e.roomID, "feature": e.feature, "kind": e.kind, "position": e.position,
+		"entryId": e.id, "circleId": circle, "feature": e.feature, "kind": e.kind, "position": e.position,
 		"added": e.added, "closed": e.closed, "accountName": e.author,
 	}
 	if a := s.accounts[e.author]; a != nil {
@@ -134,6 +140,23 @@ func (s *Stone) roomFeatures(r *room) []response {
 		list = append(list, response{"name": name, "version": version, "state": r.features[name]})
 	}
 	return list
+}
+
+// NameAnotherRoom makes the stone tell that the entries of a feature and kind
+// in a room belong to another room, as a stone which lies would. Their content
+// stays where it is.
+func (s *Stone) NameAnotherRoom(roomName, feature, kind, otherRoomID string) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r := s.roomByName(roomName)
+	count := 0
+	for _, e := range s.featureEntries {
+		if r != nil && e.roomID == r.id && e.feature == feature && e.kind == kind {
+			e.names = otherRoomID
+			count++
+		}
+	}
+	return count
 }
 
 func (s *Stone) roomByName(name string) *room {

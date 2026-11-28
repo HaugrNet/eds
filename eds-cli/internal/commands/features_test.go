@@ -200,3 +200,41 @@ func TestFeaturesInAChamber(t *testing.T) {
 	}
 	must(t, "", "entry", "remove", "plans", entry["id"].(string), "--room", "work:Vault")
 }
+
+// A stone which names another room for an entry gets no reading of it: plans,
+// the calendar and 'tolk entry' open an entry in the room asked for, and refuse
+// one which names another (R2.4).
+func TestAnEntryOfAnotherRoomIsNotRead(t *testing.T) {
+	work, _ := world(t)
+	must(t, "", "room", "new", "work:Vault", "--chamber", "--features", "chat,calendar,plans")
+	must(t, "", "plan", "new", "Weekend", "--room", "work:Vault", "--from", "2026-12-04", "--to", "2026-12-06", "--people", "admin")
+	must(t, "", "plan", "item", "Weekend", "Book the cabin", "--room", "work:Vault")
+	must(t, "", "calendar", "add", "Dinner", "--room", "work:Vault", "--start", "2026-12-04 19:00", "--zone", "Europe/Berlin")
+	plans := func() []any {
+		return result(t, must(t, "", "plan", "list", "--room", "work:Vault", "--output", "json"))["plans"].([]any)
+	}
+	events := func() []any {
+		return result(t, must(t, "", "calendar", "--room", "work:Vault", "--from", "2026-12-01", "--to", "2026-12-07", "--output", "json"))["events"].([]any)
+	}
+	if len(plans()) != 1 || len(events()) != 1 {
+		t.Fatalf("before the stone lies: %d plans, %d events", len(plans()), len(events()))
+	}
+
+	if work.NameAnotherRoom("Vault", "plans", "plan", "another-room") != 1 || work.NameAnotherRoom("Vault", "calendar", "event", "another-room") != 1 {
+		t.Fatal("no entry was changed")
+	}
+	if got := len(plans()); got != 0 {
+		t.Errorf("a plan which names another room was read: %d plans", got)
+	}
+	if got := len(events()); got != 0 {
+		t.Errorf("an event which names another room was read: %d events", got)
+	}
+	listed := result(t, must(t, "", "entry", "list", "plans", "--kind", "plan", "--room", "work:Vault", "--output", "json"))["entries"].([]any)
+	if len(listed) != 1 {
+		t.Fatalf("the entries: %v", listed)
+	}
+	entry := listed[0].(map[string]any)
+	if _, read := entry["content"]; read || entry["unreadable"] == nil {
+		t.Errorf("an entry which names another room was shown: %v", entry)
+	}
+}

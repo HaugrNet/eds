@@ -502,5 +502,6 @@
   "While it is open you are shown as online to the people you share a room with, and a dot marks who of them is online. It says when someone starts a call; calls are made with Rune.": "Solange er geöffnet ist, sehen dich die Menschen, mit denen du einen Raum teilst, als online, und ein Punkt markiert, wer von ihnen online ist. Er meldet, wenn jemand einen Anruf beginnt; Anrufe führt man mit Rune.",
   "%q is not a kind of call. Use audio, video or none.": "%q ist keine Art von Anruf. Verwende audio, video oder none.",
   "Calls are made with Rune.": "Anrufe führt man mit Rune.",
-  "The key of this chamber was changed by another administrator meanwhile. Tolk has read it again; please try once more.": "Der Schlüssel dieser Kammer wurde inzwischen von einem anderen Administrator gewechselt. Tolk hat ihn neu gelesen; bitte versuche es noch einmal."
+  "The key of this chamber was changed by another administrator meanwhile. Tolk has read it again; please try once more.": "Der Schlüssel dieser Kammer wurde inzwischen von einem anderen Administrator gewechselt. Tolk hat ihn neu gelesen; bitte versuche es noch einmal.",
+  "The entry names another room than the one it was asked for.": "Der Eintrag nennt einen anderen Raum als den, in dem er gelesen werden sollte."
 }

@@ -50,7 +50,7 @@ func (c *command) events(ctx context.Context, t target, prefixes ...string) ([]k
 		}
 		for i := range entries {
 			var body features.EventBody
-			if !features.Decode(ctx, t.stone, "calendar", &entries[i], &body) {
+			if !features.Decode(ctx, t.stone, t.room.ID, "calendar", &entries[i], &body) {
 				continue
 			}
 			if event := features.ParseEvent(body.ICS); event != nil {
@@ -478,7 +478,7 @@ func (c *command) location(args []string) error {
 		people := map[string]*seen{}
 		for i := range positions {
 			var position features.Position
-			if features.Decode(ctx, t.stone, "location", &positions[i], &position) && position.Valid() {
+			if features.Decode(ctx, t.stone, t.room.ID, "location", &positions[i], &position) && position.Valid() {
 				if before := people[positions[i].MemberID]; before == nil || before.position.At < position.At {
 					people[positions[i].MemberID] = &seen{entry: positions[i], position: position}
 				}
@@ -486,7 +486,7 @@ func (c *command) location(args []string) error {
 		}
 		for i := range points {
 			var position features.Position
-			if person := people[points[i].MemberID]; person != nil && features.Decode(ctx, t.stone, "location", &points[i], &position) && position.Valid() {
+			if person := people[points[i].MemberID]; person != nil && features.Decode(ctx, t.stone, t.room.ID, "location", &points[i], &position) && position.Valid() {
 				person.track = append(person.track, position)
 			}
 		}

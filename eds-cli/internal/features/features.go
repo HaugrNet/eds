@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 
 	"github.com/HaugrNet/eds/eds-cli/internal/client"
 	"github.com/HaugrNet/eds/eds-cli/internal/i18n"
@@ -90,18 +91,24 @@ func EncodeRaw(ctx context.Context, sealer Sealer, circleID, feature, kind strin
 }
 
 // Plain is the content of an entry as its people read it: decrypted in a
-// chamber. An error says why it can't be read.
-func Plain(ctx context.Context, sealer Sealer, feature string, entry *client.Entry) ([]byte, error) {
+// chamber, under the room it was asked for. An entry which names another room
+// isn't read: the stone could name a plain room, and its plain text would show
+// in a chamber as a member's (R2.4). An error says why it can't be read.
+func Plain(ctx context.Context, sealer Sealer, circleID, feature string, entry *client.Entry) ([]byte, error) {
 	stored, err := base64.StdEncoding.DecodeString(entry.Content)
 	if err != nil {
 		return nil, err
 	}
-	return sealer.Reveal(ctx, entry.CircleID, feature+"|"+entry.Kind, stored)
+	if entry.CircleID != "" && entry.CircleID != circleID {
+		return nil, errors.New(i18n.T("The entry names another room than the one it was asked for."))
+	}
+	return sealer.Reveal(ctx, circleID, feature+"|"+entry.Kind, stored)
 }
 
-// Decode reads the content of an entry into a body; false if it can't be
-// read (damaged, of another convention, or no key).
-func Decode(ctx context.Context, sealer Sealer, feature string, entry *client.Entry, body any) bool {
-	plain, err := Plain(ctx, sealer, feature, entry)
+// Decode reads the content of an entry into a body, in the room it was asked
+// for; false if it can't be read (damaged, of another convention, of another
+// room, or no key).
+func Decode(ctx context.Context, sealer Sealer, circleID, feature string, entry *client.Entry, body any) bool {
+	plain, err := Plain(ctx, sealer, circleID, feature, entry)
 	return err == nil && json.Unmarshal(plain, body) == nil
 }

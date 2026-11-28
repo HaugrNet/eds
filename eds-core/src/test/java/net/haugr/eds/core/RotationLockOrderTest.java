@@ -579,6 +579,45 @@ final class RotationLockOrderTest extends DatabaseSetup {
     }
 
     /**
+     * R1.4: the passphrase of a request which waited for the account is
+     * refused only if the keys it opens changed meanwhile. The public key a
+     * client registers is not one of them (the passphrase doesn't open it), so
+     * a small change with the passphrase isn't refused as "wrong credentials"
+     * because a session registered the public key at the same moment.
+     */
+    @Test
+    void testAPassphraseStillHoldsWhenOnlyThePublicKeyChangedMeanwhile() throws Exception {
+        final String circleId = createCircle("public key meanwhile");
+        final String memberId = memberIn(circleId, "public key member");
+        final long member = single("SELECT id FROM eds_members WHERE external_id = ?", memberId);
+
+        try (Connection holder = holder()) {
+            lock(holder, "SELECT id FROM eds_members WHERE id = ? FOR UPDATE", member);
+            try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
+                final Future<ProcessMemberResponse> changed = executor.submit(() -> inOwnTransaction(em -> {
+                    final ProcessMemberRequest request = prepareRequest(ProcessMemberRequest.class, "public key member");
+                    request.setAction(Action.UPDATE);
+                    request.setAvatar("hearth");
+                    return prepareManagementBean(em, settings).processMember(request);
+                }));
+                awaitBlocked(1, changed);
+
+                try (PreparedStatement statement = holder.prepareStatement("UPDATE eds_members SET external_key = ? WHERE id = ?")) {
+                    statement.setString(1, "a public key registered meanwhile");
+                    statement.setLong(2, member);
+                    statement.executeUpdate();
+                }
+                holder.commit();
+
+                final ProcessMemberResponse response = changed.get(30, TimeUnit.SECONDS);
+                assertTrue(response.isOk(), response.getReturnMessage());
+            }
+        }
+        assertEquals("hearth", stringOf("SELECT avatar FROM eds_members WHERE id = ?", member));
+        assertEquals("a public key registered meanwhile", stringOf("SELECT external_key FROM eds_members WHERE id = ?", member));
+    }
+
+    /**
      * The account which is invalidated waits for its row like any other
      * change of it, and is read again before it is written: what changed
      * meanwhile (the avatar here) is not written back with the old value.

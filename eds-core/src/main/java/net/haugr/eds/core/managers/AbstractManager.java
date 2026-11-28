@@ -384,7 +384,7 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
      * the locks.
      *
      * @param account The account which is about to be changed
-     * @return Whether it still has the keys which it had when it was read
+     * @return Whether it still has the keys its passphrase opens, as they were when it was read
      * @throws IdentificationException If it was deleted meanwhile
      */
     protected final boolean lockAndRereadMember(final MemberEntity account) {
@@ -400,7 +400,25 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
             throw new IdentificationException("No such Account exist.");
         }
         dao.refresh(account);
-        return sameKeys(read, account);
+        return sameKeysOfThePassphrase(read, account);
+    }
+
+    /**
+     * Whether the keys which a passphrase opens are those it was checked
+     * against: the salt, the algorithms and the stone's own keys. The public
+     * key of a client isn't one of them, as the passphrase doesn't open it, so
+     * a client registering it meanwhile doesn't make the passphrase wrong. The
+     * credential is overwritten once the request is verified, so it can't be
+     * checked again here, as {@link #keysNow} does: a change of the keys is
+     * refused.
+     */
+    private static boolean sameKeysOfThePassphrase(final MemberEntity read, final MemberEntity current) {
+        return Objects.equals(read.getSalt(), current.getSalt())
+                && (read.getPbeAlgorithm() == current.getPbeAlgorithm())
+                && Objects.equals(read.getPbeIterations(), current.getPbeIterations())
+                && (read.getKeyAlgorithm() == current.getKeyAlgorithm())
+                && Objects.equals(read.getPublicKey(), current.getPublicKey())
+                && Objects.equals(read.getPrivateKey(), current.getPrivateKey());
     }
 
     /** Whether the account read before still has the keys its passphrase was checked against. */

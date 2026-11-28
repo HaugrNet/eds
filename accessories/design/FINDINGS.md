@@ -834,7 +834,11 @@ normalised name with a constraint in the schema.
 
 **Labels:** bug, backend, socket · **Severity:** low · **Source:** the two-stone test (`TwoStonesIT`), 2026-11-28
 
-**Decision:** none yet.
+**Decision:** non-blocking for 2.0 (2026-11-29): the outcome is right (the connection
+is closed and a new one cannot authenticate), only the code differs. Confirmed again by a
+run of `TwoStonesIT` which asserted 1008: it got 1013. The path which closes it is still
+unknown; it is none of the three places in `SocketHub` which close with 1013 for a
+reason other than a failure of the stone.
 
 ## Summary
 With two stones on one database, Bob's connection on the second stone was closed when

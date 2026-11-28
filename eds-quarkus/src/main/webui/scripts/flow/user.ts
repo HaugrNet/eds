@@ -18,6 +18,7 @@ import { fromB64u } from '../../src/e2e/bytes';
 import { acceptKey } from '../../src/e2e/device';
 import { addEntry, allEntries, changeEntry, decodeEntry, offeredFeatures, offerFeature, roomFeatures, switchFeature } from '../../src/features/features';
 import { socket } from '../../src/socket';
+import { viewOf } from '../../src/media';
 import type { SocketFrame } from '../../src/api';
 import { calls, decodeSignal, encodeSignal } from '../../src/calls';
 import type { CallMessage } from '../../src/features/calls';
@@ -177,6 +178,16 @@ const ops: Record<string, (...args: any[]) => Promise<unknown>> = {
   decodeForeign: async (circleId: string, namedCircleId: string, content: string) => {
     const entry = await decodeEntry<{ text?: string }>(circleId, 'chat', { entryId: 'x', circleId: namedCircleId, kind: 'message', position: 1, content });
     return { text: entry.body?.text ?? null, problem: entry.problem ?? null };
+  },
+  // A file as a lying stone could present it: opened in the room it was listed in, though the metadata names another one. The refusal, or null if it was not refused.
+  viewForeign: async (circleId: string, namedCircleId: string) => {
+    try {
+      const view = await viewOf('no-such-file', circleId, namedCircleId, '');
+      await view.release();
+      return null;
+    } catch (e) {
+      return e instanceof Error ? e.message : String(e);
+    }
   },
   userId: async (name: string) => (await listUsers()).find((user) => user.accountName === name)?.memberId,
   createRoom: (name: string, chamber: boolean, features?: string[]) => createRoom(name, chamber, features),

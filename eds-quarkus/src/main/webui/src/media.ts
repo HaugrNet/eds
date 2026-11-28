@@ -4,6 +4,7 @@ import { api, BASE_PATH, session } from './session';
 import { t } from './i18n';
 import { inChamber, protectBlob, revealBlob, type Passed } from './e2e/files';
 import { protectName } from './e2e/names';
+import { namesAnotherRoom } from './room-of';
 
 /** Media types the browser may show inline; EDS serves only these inline. */
 const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
@@ -68,6 +69,13 @@ export function forgetTokens(): void {
   views.clear();
 }
 
+/** Refuses metadata which names another room than the one the file was listed in. */
+export function checkRoom(metadata: { circleId?: string }, room: string): void {
+  if (namesAnotherRoom(metadata, room)) {
+    throw new Error(t('The file says it belongs to another room than the one it was listed in, and is not opened.'));
+  }
+}
+
 /** What an <img> or <video> shows: an address, whether the content was protected, and how to let go of it. */
 export interface View {
   url: string;
@@ -85,9 +93,14 @@ const views = new Map<string, Promise<View>>();
  * chamber the browser would get ciphertext: Rune reads the content,
  * decrypts it (onto the device's private file storage if there is one) and
  * hands out an address of the result; it is released when no longer shown.
+ *
+ * The content is read under the room it was listed in; `named` is the room
+ * which the metadata from the stone names, and it must not be another.
  */
-export async function viewOf(dataId: string, circleId: string | undefined, context: string, mediaType?: string): Promise<View> {
-  if (!circleId || !(await inChamber(circleId))) {
+export async function viewOf(dataId: string, room: string, named: string | undefined, context: string, mediaType?: string): Promise<View> {
+  checkRoom({ circleId: named }, room);
+  const circleId = room;
+  if (!(await inChamber(circleId))) {
     return { url: await contentUrl(dataId), unprotected: false, release: async () => undefined };
   }
   const response = await fetchContent(dataId);
@@ -107,10 +120,10 @@ export async function viewOf(dataId: string, circleId: string | undefined, conte
 }
 
 /** The thumbnail of a Data Object to show; decrypted ones are kept until logout. */
-export function thumbnailView(thumbnailId: string, circleId: string | undefined): Promise<View> {
+export function thumbnailView(thumbnailId: string, room: string, named: string | undefined): Promise<View> {
   let view = views.get(thumbnailId);
   if (!view) {
-    view = viewOf(thumbnailId, circleId, 'thumbnail', 'image/jpeg');
+    view = viewOf(thumbnailId, room, named, 'thumbnail', 'image/jpeg');
     views.set(thumbnailId, view);
     view.catch(() => views.delete(thumbnailId));
   }
@@ -124,6 +137,7 @@ export function thumbnailView(thumbnailId: string, circleId: string | undefined)
  * room and stores it there, then deletes it here.
  */
 export async function moveToRoom(metadata: Metadata, fromCircleId: string, toCircleId: string): Promise<void> {
+  checkRoom(metadata, fromCircleId);
   const dataId = metadata.dataId as string;
   const [from, to] = await Promise.all([inChamber(fromCircleId), inChamber(toCircleId)]);
   if (!from && !to) {

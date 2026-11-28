@@ -387,6 +387,11 @@ try {
   yes('and says why', /another room/.test(foreign.problem ?? ''));
   same('in its own room the same entry is read', (await alice.do('decodeForeign', room, room, plainJson)).text, 'plain text of a room, shown as a chamber message');
 
+  step('a file which names another room than the one it was listed in is not opened (ticket 56)');
+  yes('a file of the chamber, named as a file of a plain room', /another room/.test(await alice.do('viewForeign', chamber, room) ?? ''));
+  yes('a file of a plain room, named as one of the chamber', /another room/.test(await alice.do('viewForeign', room, chamber) ?? ''));
+  yes('named as the room it was listed in, it is not refused for that', !/another room/.test(await alice.do('viewForeign', chamber, chamber) ?? ''));
+
   console.log(`flow: ${checks()} checks passed.`);
 } catch (error) {
   console.error(`flow: FAILED after ${checks()} checks\n${(error as Error).message}`);

@@ -9,6 +9,7 @@ import { coordinates, distance, geoLink, isPosition, positionBody } from '../src
 import { MAX_PEOPLE, ROOM_CALL, RoomCalls, offers, parseServers, readMessage, relayServers, writeMessage, writeServers } from '../src/features/calls.ts';
 import { apiAddress, busy, curve, fullAt, latest, level, merge } from '../src/status.ts';
 import { noteGiven, type Given } from '../src/reactions.ts';
+import { namesAnotherRoom } from '../src/room-of.ts';
 
 let checks = 0;
 const failures: string[] = [];
@@ -216,6 +217,13 @@ noteGiven(gave, reaction('third', 3), true);
 same('the end of the known entry ends the reactions', birgit(), null);
 noteGiven(gave, { entryId: 'fourth', position: 4, body: { reactions: ['👍'] } }, false);
 same('an entry of nobody is passed over', gave.size, 0);
+
+// --- A file is read under the room it was listed in ------------------------------------
+{
+  same('metadata of the room it was listed in', namesAnotherRoom({ circleId: 'room-a' }, 'room-a'), false);
+  same('metadata without a room', namesAnotherRoom({}, 'room-a'), false);
+  same('metadata of another room is refused', namesAnotherRoom({ circleId: 'room-b' }, 'room-a'), true);
+}
 
 if (failures.length > 0) {
   console.error(failures.join('\n'));

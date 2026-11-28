@@ -213,10 +213,10 @@ export class EdsFiles extends HTMLElement {
           this.path.push({ id: metadata.dataId, name: metadata.dataName ?? '' });
           void this.refresh();
         } else {
-          void openPreview(metadata);
+          void openPreview(metadata, this.circle?.circleId as string);
         }
       },
-    }, thumbnail(metadata),
+    }, thumbnail(metadata, this.circle?.circleId as string),
       h('span', { class: 'name' }, metadata.dataName ?? ''),
       h('span', { class: 'meta muted' }, isFolder ? t('Folder') : `${formatSize(shownSize(metadata.size, this.chamber))} · ${formatTime(metadata.added)}`));
     // Share, rename, move, delete: one menu, so the tiles stay calm.

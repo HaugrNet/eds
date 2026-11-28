@@ -790,5 +790,6 @@
   "The passphrase you were given": "Die Passphrase, die du bekommen hast",
   "Choose passphrase": "Passphrase wählen",
   "Choose a passphrase of your own first.": "Wähle zuerst eine eigene Passphrase.",
-  "Choose a passphrase other than the one you were given.": "Wähle eine andere Passphrase als die, die du bekommen hast."
+  "Choose a passphrase other than the one you were given.": "Wähle eine andere Passphrase als die, die du bekommen hast.",
+  "The file says it belongs to another room than the one it was listed in, and is not opened.": "Die Datei gibt an, zu einem anderen Raum zu gehören als dem, in dem sie aufgelistet wurde, und wird nicht geöffnet."
 }

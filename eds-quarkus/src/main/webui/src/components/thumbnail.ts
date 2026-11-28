@@ -2,11 +2,11 @@ import type { Metadata } from '../api';
 import { h } from '../dom';
 import { isImage, isVideo, thumbnailView } from '../media';
 
-/** A thumbnail of a Data Object: the stored one, or an icon for its type. */
-export function thumbnail(metadata: Metadata): HTMLElement {
+/** A thumbnail of a Data Object, listed in a room: the stored one, or an icon for its type. */
+export function thumbnail(metadata: Metadata, room: string): HTMLElement {
   const box = h('span', { class: 'thumb', 'aria-hidden': 'true' }, icon(metadata));
   if (metadata.thumbnailId) {
-    thumbnailView(metadata.thumbnailId, metadata.circleId)
+    thumbnailView(metadata.thumbnailId, room, metadata.circleId)
       .then((view) => {
         if (view.unprotected) {
           return; // Not passed off as part of the chamber: the icon stays.

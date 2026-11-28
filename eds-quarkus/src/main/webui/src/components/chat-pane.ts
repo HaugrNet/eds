@@ -789,11 +789,12 @@ export class EdsChat extends HTMLElement {
         return;
       }
       card.disabled = false;
-      const realName = await revealName(metadata.circleId ?? '', metadata.dataName).catch(() => metadata.dataName ?? '');
+      const room = this.circle?.circleId ?? '';
+      const realName = await revealName(room, metadata.dataName).catch(() => metadata.dataName ?? '');
       metadata.dataName = realName;
-      card.replaceChildren(thumbnail(metadata), h('span', { class: 'name' }, realName), h('span', { class: 'muted' },
-        formatSize(shownSize(metadata.size, metadata.circleId ? await inChamber(metadata.circleId).catch(() => false) : false))));
-      card.addEventListener('click', () => void openPreview(metadata));
+      card.replaceChildren(thumbnail(metadata, room), h('span', { class: 'name' }, realName), h('span', { class: 'muted' },
+        formatSize(shownSize(metadata.size, await inChamber(room).catch(() => false)))));
+      card.addEventListener('click', () => void openPreview(metadata, room));
     });
     return card;
   }

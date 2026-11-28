@@ -31,7 +31,7 @@ export function openFileActions(metadata: Metadata, context: FileContext): void 
   const dialog = h('dialog', { class: 'modal sheet' },
     h('header', {}, h('h2', {}, metadata.dataName ?? ''), close),
     h('div', { class: 'dialog-body stack' },
-      folder ? null : action(isPaused(metadata.dataId as string) ? t('Resume download') : t('Download'), () => void download(metadata)),
+      folder ? null : action(isPaused(metadata.dataId as string) ? t('Resume download') : t('Download'), () => void download(metadata, context.circle.circleId as string)),
       folder || !context.writable ? null : action(t('Share in the chat'), () => void share(metadata, context)),
       context.writable ? action(t('Rename'), () => void rename(metadata, context)) : null,
       context.writable && !folder ? action(t('Move'), () => openMoveDialog(metadata, context)) : null,

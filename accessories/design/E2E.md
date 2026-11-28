@@ -286,6 +286,12 @@ of the people.
 - Content is bound to the Circle and the key version, not to the Data Object, so a
   copy or move by the stone within one room keeps working.
 - Thumbnails are encrypted the same way before they are stored.
+- **A file is read under the room it was listed in**, which the person chose, not
+  under the room the metadata from the stone names. Metadata which names another
+  room is refused by Rune (files, thumbnails, previews, downloads, moves) and by
+  Tolk (every listing of entries), as an entry of a feature is. Otherwise a stone
+  could name a plain room for a file of a chamber, and its content would be shown
+  as it is, as a file of the chamber.
 - **Chat and other features:** the chat is rebuilt as a feature before the clients get
   chambers (`FEATURES.md`). The content of an entry is then the client's, and in a
   chamber it is encrypted as a whole, bound to the Circle and the key version. The

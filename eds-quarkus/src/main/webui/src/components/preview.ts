@@ -9,23 +9,24 @@ import { formatNumber, t } from '../i18n';
 /**
  * Shows a Data Object: images and videos inline (video with seeking, via
  * range requests with a download token), everything else, and media above
- * the preview limit, as a download.
+ * the preview limit, as a download. The file is read under the room it was
+ * listed in (`room`), never under the one its metadata names.
  */
-export async function openPreview(metadata: Metadata): Promise<void> {
+export async function openPreview(metadata: Metadata, room: string): Promise<void> {
   const body = h('div', { class: 'preview-body' }, h('p', { class: 'muted' }, t('Loading…')));
   const close = h('button', { class: 'icon', 'aria-label': t('Close'), onclick: () => dialog.close() }, '✕');
   // With progress, also on the button, as the files pane may be hidden.
   const download = h('button', { type: 'button', onclick: () => startDownload() }, isPaused(metadata.dataId as string) ? t('Resume download') : t('Download'));
   const startDownload = (): void => {
     download.disabled = true;
-    void saveFile(metadata, (received, total) => {
+    void saveFile(metadata, room, (received, total) => {
       download.textContent = total > 0 ? `${formatNumber(Math.round((received / total) * 100))} %` : formatSize(received);
     }).finally(() => {
       download.disabled = false;
       download.textContent = isPaused(metadata.dataId as string) ? t('Resume download') : t('Download');
     });
   };
-  const chamber = metadata.circleId ? await inChamber(metadata.circleId).catch(() => false) : false;
+  const chamber = await inChamber(room).catch(() => false);
   let view: View | null = null;
   const dialog = h('dialog', { class: 'preview' },
     h('header', {}, h('h2', {}, metadata.dataName ?? ''), h('span', { class: 'muted' }, formatSize(shownSize(metadata.size, chamber))), download, close),
@@ -44,7 +45,7 @@ export async function openPreview(metadata: Metadata): Promise<void> {
     const shown = isPreviewable(metadata) && (isImage(metadata) || isVideo(metadata));
     if (shown) {
       // In a chamber the whole content is read and decrypted first.
-      view = await viewOf(metadata.dataId as string, metadata.circleId, '', metadata.mediaType);
+      view = await viewOf(metadata.dataId as string, room, metadata.circleId, '', metadata.mediaType);
       if (!dialog.open) {
         void view.release();
         return;

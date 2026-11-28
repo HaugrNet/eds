@@ -1,6 +1,6 @@
 import type { Metadata } from './api';
 import { formatSize, h } from './dom';
-import { fetchContent } from './media';
+import { checkRoom, fetchContent } from './media';
 import { friendly } from './messages';
 import { session } from './session';
 import * as staging from './staging';
@@ -55,6 +55,8 @@ type State = 'running' | 'paused' | 'save' | 'delivered';
 interface Transfer {
   key: string;
   metadata: Metadata;
+  /** The room the file was listed in: its content is read under this one, not the one the metadata names. */
+  room: string;
   name: string;
   memberId: string;
   /** The file chosen in the save dialog, or none: the browser's download. */
@@ -87,6 +89,7 @@ interface Stored {
   key: string;
   memberId: string;
   metadata: Metadata;
+  room?: string;
   name: string;
   total: number;
   etag: string | null;
@@ -100,9 +103,10 @@ class Fatal extends Error {}
 
 /**
  * Downloads a file, or continues its paused download, or saves a complete
- * one; resolves when it is saved, paused, or discarded.
+ * one; resolves when it is saved, paused, or discarded. The file is read
+ * under the room it was listed in; metadata which names another is refused.
  */
-export async function download(metadata: Metadata, progress?: DownloadProgress): Promise<void> {
+export async function download(metadata: Metadata, room: string, progress?: DownloadProgress): Promise<void> {
   const existing = transfers.get(metadata.dataId as string);
   if (existing) {
     existing.progress = progress ?? existing.progress;
@@ -115,6 +119,14 @@ export async function download(metadata: Metadata, progress?: DownloadProgress):
   }
 
   const name = metadata.dataName ?? 'download';
+  try {
+    checkRoom(metadata, room);
+  } catch (e) {
+    const refused = create(metadata, room, name, session()?.memberId ?? 'member', null, false);
+    show(refused);
+    await fail(refused, e instanceof Error ? e.message : String(e));
+    return;
+  }
   // The save dialog first, while the click still counts as the person's own
   // action; the browser refuses it later.
   let handle: FileHandle | null = null;
@@ -129,18 +141,18 @@ export async function download(metadata: Metadata, progress?: DownloadProgress):
     }
   }
 
-  const t = create(metadata, name, session()?.memberId ?? 'member', handle, staging.available());
+  const t = create(metadata, room, name, session()?.memberId ?? 'member', handle, staging.available());
   t.progress = progress;
   show(t);
   void run(t);
   return t.done;
 }
 
-function create(metadata: Metadata, name: string, memberId: string, handle: FileHandle | null, staged: boolean): Transfer {
+function create(metadata: Metadata, room: string, name: string, memberId: string, handle: FileHandle | null, staged: boolean): Transfer {
   let finish = () => undefined as void;
   const done = new Promise<void>((resolve) => { finish = resolve; });
   return {
-    key: `${memberId}.${metadata.dataId as string}`, metadata, name, memberId, handle, staged,
+    key: `${memberId}.${metadata.dataId as string}`, metadata, room, name, memberId, handle, staged,
     chunks: [], received: 0, total: metadata.size ?? 0, etag: null,
     running: false, waitingToSave: false, discarded: false, plain: null, controller: null, done, finish,
     row: h('li', { class: 'download' }),
@@ -241,10 +253,7 @@ async function readable(t: Transfer): Promise<Blob> {
     if (!stored) {
       throw new Fatal(tr('The downloaded file is gone.'));
     }
-    const circleId = t.metadata.circleId;
-    if (!circleId) {
-      return stored;
-    }
+    const circleId = t.room;
     try {
       t.amount.textContent = tr('Decrypting…');
       t.plain = await revealBlob(circleId, '', stored, `${t.key}.plain`);
@@ -387,7 +396,7 @@ async function persist(t: Transfer, state: State): Promise<void> {
     return; // In memory, nothing to continue after a reload.
   }
   const stored: Stored = {
-    key: t.key, memberId: t.memberId, metadata: t.metadata, name: t.name,
+    key: t.key, memberId: t.memberId, metadata: t.metadata, room: t.room, name: t.name,
     total: t.total, etag: t.etag, handle: t.handle, state,
   };
   await storage.put(stored);
@@ -413,7 +422,7 @@ export async function restoreDownloads(): Promise<void> {
     if (stored.memberId !== memberId || transfers.has(stored.metadata.dataId as string)) {
       continue;
     }
-    const t = create(stored.metadata, stored.name, memberId, stored.handle, true);
+    const t = create(stored.metadata, stored.room ?? stored.metadata.circleId ?? '', stored.name, memberId, stored.handle, true);
     if (stored.state === 'delivered') {
       await cleanUp(t);
       continue;

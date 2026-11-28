@@ -336,7 +336,10 @@ file (2026-11-25). All are in `FINDINGS.md`.
 **Sessions and tokens**
 - A session ends at logout and at a passphrase change.
 - Status keys, invitations (single use, HMAC, bound to the account) and download
-  tokens held.
+  tokens held. A download token holds the key of one object's content, not the
+  Session token (*Crypto* §2a in `PLAN.md`): a logged URL, the MasterKey and a
+  copy of the database give that object while the token lives, not the Member's
+  keys.
 
 **Socket**
 - A foreign JOIN is refused.

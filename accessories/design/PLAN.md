@@ -908,12 +908,23 @@ request.
   - outer: AES-256-GCM with the MasterKey wrap key.
 - AAD binds the session copy to `memberId | sessionExpiry | mkVersion | algId`.
 - Logout or expiry makes the session unusable: the row is deleted.
-- Download token (done in L5, for media elements, which can't send headers): the
-  Session token and an expiry, sealed with the MasterKey wrap key (AES-256-GCM, AAD
-  `eds/download|<dataId>`). Nothing is stored; the token reads only that object's
-  content, as `?token=` on the content URL. It ends after
-  `eds.download.token.lifetime.minutes` (default 60, at most the end of the
-  Session), or at logout (`MediaManager`).
+- Download token (for media elements, which can't send headers): it opens one
+  object and nothing else. It seals the Member, the Session it was made with (by
+  its row, not its token), the expiry, the version of the Circle Secret, the ETag of
+  the content, and the object key of that content, with the MasterKey wrap key
+  (AES-256-GCM, AAD `eds/download|<dataId>`). The object key is the one
+  `eds/object|…` derived from the Circle Secret for this content (§4); it opens this
+  content and no other, so the token holds neither the Session token nor any key of
+  the Member. Nothing is stored; the token is the `?token=` of the content URL. It
+  is checked at every use: it opens only with the MasterKey, for the object of the
+  URL, before its expiry (`eds.download.token.lifetime.minutes`, default 60, at most
+  the end of the Session), while its Session is still in the database (a logout or a
+  new passphrase ends it), while the Member still is a Trustee of the Circle with a
+  right to read, and while the content is the one it was made for (new content or a
+  re-encryption of it at a rotation of the Circle Secret ends it; the client asks
+  for a new token). It answers `AUTHENTICATION_WARNING` for every one of these.
+  What a logged URL, the MasterKey and a copy of the database give is one object for
+  the life of the token, not the Member's keys.
 
 #### 3. Circle Secret and trustees
 
@@ -2795,10 +2806,8 @@ the server stays content-agnostic.
 Done 2026-11-08:
 - Download token: `POST /data/{dataId}/token` (Bearer, READ) returns a URL-safe token
   and its expiry; `GET`/`HEAD /data/{dataId}/content?token=…` accept it in place of
-  the header (the header wins). The token is the Session token and an expiry, sealed
-  with the MasterKey wrap key, with the object's ID in the AAD: nothing is stored,
-  and it reads only that content. It ends at `eds.download.token.lifetime.minutes`
-  (new setting, default 60, at most the end of the Session), or at logout.
+  the header (the header wins). Later changed: the token seals what opens the one
+  object, not the Session token (*Crypto* §2a).
 - Thumbnails: `PUT /data/{dataId}/thumbnail` (Bearer, WRITE; JPEG, PNG or WebP, at
   most 256 KiB) stores a Data Object of the new standard type `thumbnail`, whose
   parent is the object it shows, so no listing shows it; `Metadata.thumbnailId`
@@ -2981,8 +2990,8 @@ positions while its owner watches on another device.
 - A Member has at most `eds.session.max.per.member` sessions (new setting, default
   10); a further login ends the one that expires first.
 - Sessions that expired are removed by the job that cleared them before.
-- A download token belongs to the session it was made with, and the socket's
-  connection to the session it authenticated with.
+- A download token belongs to the session it was made with (it names the row, and
+  ends with it), and the socket's connection to the session it authenticated with.
 
 ### Phase N1
 

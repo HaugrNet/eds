@@ -14,9 +14,10 @@ You don't need to read these to *use* EDS — for that, see `README.md` and
 EDS (Encrypted Data Share) is a small server that stores data **encrypted** and lets
 a group of people share it. People form a **Circle** (think: a shared, locked room);
 anything put in a Circle is encrypted so that only the Circle's members can read it.
-The server stores the locked boxes but can't open them. On top of that, a group can
-turn a room into a **chamber**, where the members' own devices hold the keys and the
-server takes no part in the encryption at all.
+The server stores the locked boxes, and opens one only while it handles a request of a
+member of it; a dump of its database holds nothing readable. On top of that, a group
+can turn a room into a **chamber**, where the members' own devices hold the keys and
+the server takes no part in the encryption at all.
 
 ## The documents, in plain words
 

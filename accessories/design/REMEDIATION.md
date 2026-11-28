@@ -297,7 +297,7 @@ the numbers here; the 4-hour run ticket 38 waits for is one of them.
 
 | # | Question | Blocks |
 |---|---|---|
-| D1 | Chambers against a stone which lies: close it in the clients (no key without an accepted fingerprint; or signed lists of Members, already open in `E2E.md`), or narrow the claim to a stone which only reads. And whether entries are bound to their author | R2, R8.1 |
+| D1 | **Decided 2026-11-28 (the user): narrow the claim**; the signed lists and the author in the body of an entry stay open for a later version. `SECURITY.md` and `E2E.md` say it. Was: chambers against a stone which lies: close it in the clients (no key without an accepted fingerprint; or signed lists of Members, already open in `E2E.md`), or narrow the claim to a stone which only reads. And whether entries are bound to their author | R2, R8.1 |
 | D2 | One stone per database, enforced at start; or several, with settings, MasterKey, rotations and limits shared | R5.7 |
 | D3 | What a download token seals instead of the Session token | R3.2, R8.1 |
 | D4 | The schema version: it was decided on 2026-11-20 to stay 4 until 2.0 is released. A `master` database is then taken for good. Raise it at the merge, or a mark of the schema | R1.12 |

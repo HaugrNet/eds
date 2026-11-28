@@ -304,7 +304,13 @@ Hence the warning when a chamber is created.
 The stone hands out the public keys, so it could hand out one of its own before an
 Administrator wraps a room key to it. Invitations by link aren't affected. For the
 rest, clients show a fingerprint of each Member's public key, which two people can
-compare, and remember the keys they have seen and warn when one changes.
+compare, and remember the first key they saw for each Member. A client gives a room
+key only to the key it remembers: a different one gets none until a person has
+accepted it, which Rune asks for in the list of members and Tolk does with
+`tolk key accept`. That takes the key the stone serves at that moment, so the
+fingerprint is compared before it. The first key seen is taken as the Member's own,
+which is why a stone which lies when no administrator has yet seen the real key
+isn't stopped (see the limits below).
 
 ### Test vectors
 
@@ -431,8 +437,16 @@ And two limits of what is protected:
 
 - **Rune is served by the stone.** A stone that turns against its users can serve
   a changed Rune. In a browser, E2E protects against a copy of the database and a
-  curious operator, not against an operator who changes the app. Tolk gives the
-  full protection. Rune's "About" says so.
+  curious operator, not against an operator who changes the app. Tolk doesn't take
+  its code from the stone, and so isn't changed that way. Rune's "About" says so.
+- **A chamber is built against a stone which reads, not against one which lies.**
+  Both clients remember the first public key they saw for a Member, so a stone
+  which gives its own key before any administrator has seen the real one gets the
+  room key. They don't remember which version of a room key they have seen, so a
+  stone can hand a Member a secret from before a Member was removed. The author and
+  time of an entry are the stone's own, so it can show one Member's entry as
+  another's, or again. `SECURITY.md`, "What a chamber protects against", lists
+  these with the other attackers.
 - **Content isn't bound to its Data Object.** The stone could present one file of
   a room in the place of another of the same room. It can't read or change either.
 
@@ -595,7 +609,10 @@ All 2026-11-15, the user:
   rather remember than keep something: weaker against a copy of the database, so
   not offered in version 1.
 - **Signed lists of Members,** so a client needn't trust the stone's directory at
-  all: later, if fingerprints prove too little.
+  all: later, if fingerprints prove too little. With them the clients could also
+  remember, per chamber, the highest version of the room key they saw.
+- **The author inside the encrypted body of an entry,** so a stone can't show it as
+  another's: not in 2.0; the limits above say what the stone can do until then.
 - **Whether the stone should refuse** its own copy between Circles when one has a
   shared value: decided no for now, as EDS doesn't interpret.
 - Improvements (playing a video while it is fetched, certificate pinning) are

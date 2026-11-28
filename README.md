@@ -177,8 +177,10 @@ Build. It requires Syft, Grype and jq, and Podman for the images:
 
 Anyone for whom data protection is important may find EDS useful. It is designed
 so everything is stored encrypted in a way, so only those who the data belongs
-to may access it. This is achieved by ensuring that the full control over all
-Keys is placed with the users.
+to may access it. This is achieved by layering the keys, so that a database
+dump, or the MasterKey alone, opens nothing. A chamber goes further and keeps
+the keys on the members' own devices. What each protects against, and what it
+doesn't, is in [`SECURITY.md`](accessories/design/SECURITY.md).
 
 ## Design and plans
 

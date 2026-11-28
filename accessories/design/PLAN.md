@@ -784,7 +784,10 @@ the clients refer to it.
 
 ### Threat model summary
 
-- EDS may run on untrusted hosts; the database may be dumped or stolen.
+- The database may be dumped or stolen, and the host may be read; the host is
+  trusted not to change the stone. A chamber moves the keys to the clients, which
+  a stone that only reads can't get at (`SECURITY.md`, "What a chamber protects
+  against").
 - The MasterKey is never persisted. It's loaded at startup from an external
   high-entropy source (`eds.masterkey.url`) and kept in memory only. Removing that
   source makes every stored secret unreadable (kill-switch).

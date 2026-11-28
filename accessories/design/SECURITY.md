@@ -14,8 +14,10 @@ and `E2E.md`; it is the adversary's view of them.
 ## The idea
 
 EDS is built so that data stored in a Circle can be read only by its Trustees —
-not by other accounts, not by someone who steals the database, and not by the
-person who runs the stone. The oldest open question of the project
+not by other accounts, not by someone who steals the database, and not by an
+operator who uses the stone's API. What an operator who changes the stone itself
+can do, and what a chamber adds, is under "What a chamber protects against". The
+oldest open question of the project
 (issue #33) is whether that holds. In a world where anyone can point an AI at the
 code to look for a way in, it is worth checking up front, and worth writing down
 exactly what is protected and what is not, so nobody is surprised.
@@ -42,8 +44,8 @@ read, and the honest answer to "nobody" matters.
 ## The claim
 
 Content stored in a Circle is unreadable to anyone who isn't a Trustee of it,
-including the operator and anyone holding a database dump. The keys are layered so
-that no single secret is enough:
+including an operator who uses the stone's API and anyone holding a database dump.
+The keys are layered so that no single secret is enough:
 
 - A Data Object's content is encrypted with its Circle's secret (`PLAN.md`,
   Crypto §4).
@@ -56,8 +58,9 @@ that no single secret is enough:
   (`PLAN.md`, Crypto §1).
 
 So a database dump *and* the MasterKey together still can't reach a Circle Secret
-without a Member's passphrase, and the stone — which holds the MasterKey while it
-runs — still can't read a Circle it isn't a Trustee of.
+without a Member's passphrase. The stone holds the MasterKey while it runs and sees
+the content of a Circle while it handles a request of a Trustee; it has no way to
+open a Circle for anyone else.
 
 ## The assessment, 2026-11-21
 
@@ -116,13 +119,40 @@ Hiding these is a non-goal of `E2E.md`. Hiding a *room's* name is possible with 
 same technique, but a room name is unique on the stone and shown in lists, so it is
 a separate decision, not yet made.
 
-Two limits of what is protected, both noted in `E2E.md`:
+## What a chamber protects against
 
-- **Rune is served by the stone.** A stone that turns against its users could serve
-  a changed Rune. In a browser, E2E protects against a dump and a curious operator,
-  not against one who changes the app. Tolk gives the full protection.
-- **Content isn't bound to its Data Object.** The stone could present one file of a
-  room in place of another of the same room; it can't read or change either.
+A room and a chamber differ in who holds the keys, and so in what an attacker needs.
+Four attackers, from the weakest:
+
+| Attacker | A room | A chamber |
+|---|---|---|
+| Another account, with or without the IDs | Protected | Protected |
+| A thief of the database, a backup or a disk | Protected, also with the MasterKey | Protected, also with the MasterKey |
+| An operator who uses the API, or reads the stone's logs and memory | Protected against the API. Memory holds the content while a request is handled | Protected: the stone never has the room key |
+| An operator who changes the stone, or the Rune it serves | Not protected: the changed stone sees the passphrase at the login and the content after it | Protected only against a changed stone read by a client which doesn't take its code from it (Tolk); not protected in Rune, whose code comes from the stone |
+
+A chamber is built against a stone which reads, not against a stone which lies. What
+a stone which lies can still do to a chamber, with Rune and with Tolk:
+
+- **Put a key of its own in a Member's place.** A client remembers the first public
+  key it sees for a Member, and gives the room key to that one. A key which differs
+  from the one remembered gets no room key until a person accepts it, after
+  comparing the fingerprint by another way. So a stone which gives its own key for a
+  Member before any administrator has seen the real one gets the room key.
+- **Hand a Member an earlier room key.** A client opens the room key its secret
+  holds and doesn't remember which version it has seen. A stone can replay a secret
+  from before a Member was removed, and what the Member then writes can be read by
+  the one removed.
+- **Show an entry as another's.** The author and the time of an entry are the
+  stone's own; the content is bound to the Circle and the key version, not to the
+  author. The stone can show one Member's entry as another's, or again.
+- **Show one file of a room in place of another** of the same room. It can't read
+  or change either: content is bound to the Circle, not to the Data Object.
+
+What would close the first three is in `E2E.md`, "Open decisions": lists of
+Members signed by an administrator's key, and the author inside the encrypted
+body of an entry. Neither is part of version 2.0, and the claims of the plans and
+of Rune's "About" stop at what the table says.
 
 ## Deferred, at the user's steer (2026-11-21)
 

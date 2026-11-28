@@ -104,7 +104,9 @@ EDS - Encrypted Data Share Control Script
                                  protected by the old MasterKey can no longer
                                  be opened
     masterkey load               Send the MasterKey file to a running, locked
-                                 EDS, as the System Administrator: asks for
+                                 EDS (an unlocked one takes only its own
+                                 MasterKey, and never another), as the System
+                                 Administrator: asks for
                                  its account name and passphrase, or takes
                                  EDS_ADMIN_ACCOUNT and EDS_ADMIN_PASSPHRASE.
                                  On a new EDS, the name given becomes it
@@ -992,8 +994,9 @@ function generateMasterKey() {
 # Sends the MasterKey file to a running EDS with the MasterKey request. On a
 # new EDS, it becomes the first MasterKey, and the admin account is created
 # with the given passphrase; later, it unlocks EDS after a start without a
-# source. The secret and the passphrase are sent via stdin, so they don't
-# show in the process list.
+# source. A running, unlocked EDS takes only its own MasterKey again: the
+# MasterKey is never changed, so another file is refused (405). The secret and
+# the passphrase are sent via stdin, so they don't show in the process list.
 function loadMasterKey() {
     if [[ ! -s "${masterKeyFile}" ]]; then
         echo "The MasterKey file ${masterKeyFile#"${scriptDir}"/} doesn't exist."
@@ -1036,6 +1039,10 @@ function loadMasterKey() {
         return 0
     fi
     echo "The MasterKey was not loaded: ${message:-no answer from EDS} (${returnCode:-?})"
+    if [[ "${returnCode}" == "405" ]]; then
+        echo "EDS is unlocked, and this file is not its MasterKey. A MasterKey is never changed:"
+        echo "the file to use is the one EDS was set up with, kept as it was."
+    fi
     return 1
 }
 

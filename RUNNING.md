@@ -164,6 +164,12 @@ CRYPTO_ERROR (591) until the System Administrator unlocks it with the MasterKey
 request. On a fresh database, the first MasterKey (from the source or the request)
 is set up as version 1.
 
+The MasterKey is never changed. An unlocked EDS takes its own secret again, and
+refuses another with `ILLEGAL_ACTION` (405): nothing is wrapped anew, and no Session
+or invitation ends. To use another MasterKey, set up a new stone. Taking the source
+away, or losing the secret, leaves the stored data unreadable for good, which is
+what makes it the kill switch; keep a safe copy of the secret.
+
 ### Rotating Circle Secrets
 
 Each Circle has a Circle Secret, which its Data Objects are encrypted with. It is
@@ -357,6 +363,7 @@ ignored by Git), and never replaces an existing file without `--force`, as data
 protected by the old MasterKey can't be opened any more. Keep a safe copy of it.
 `EDS_MASTERKEY_FILE` names another file. `start --masterkey` mounts the file
 read-only into the container and sets `EDS_MASTERKEY_URL` to it. `masterkey load`
+(for a locked EDS: an unlocked one takes only its own secret, and refuses another)
 asks for the System Administrator's account name and passphrase (or takes
 `EDS_ADMIN_ACCOUNT` and `EDS_ADMIN_PASSPHRASE`); on a new EDS, the name and the
 passphrase given become those of the System Administrator (see below), and the
@@ -952,9 +959,8 @@ curl -s -H "Authorization: Bearer $KEY" "http://localhost:8080/api/v1/status?his
 | `eds.status.inventory.interval.minutes` | 60 | Minutes between two samples of the inventory, which are queries, 1 to 10080. |
 | `eds.cors.value` | `http://localhost` | The origins of pages which may call the stone from a browser, separated by commas; `*` for all. A Rune which shows several stones is named here on each of them. |
 
-A status key also works while the stone is locked and waits for its MasterKey, and
-stays valid when the MasterKey changes; `DELETE /api/v1/status/keys/{label}`
-withdraws it. Everything gathered is kept in memory: the last 720 samples of the
+A status key also works while the stone is locked and waits for its MasterKey;
+`DELETE /api/v1/status/keys/{label}` withdraws it. Everything gathered is kept in memory: the last 720 samples of the
 load, the last 24 hours in steps of five minutes, and the last 720 samples of the
 inventory. A restart starts them anew. The load of the database itself isn't told;
 `databaseMillis`, the time a trivial query takes, rises with it. Stones on the same

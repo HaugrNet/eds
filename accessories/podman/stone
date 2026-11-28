@@ -273,7 +273,9 @@ stone - runs an EDS stone on this host
                                  file (only readable by you)
     masterkey load               Send the MasterKey file to a running, locked
                                  stone, as the System Administrator. On a new
-                                 stone, the account name given becomes it
+                                 stone, the account name given becomes it. An
+                                 unlocked stone takes only its own MasterKey,
+                                 never another
 
   Clean up:
     cleanup [--yes]              Remove EDS images which are no longer used:
@@ -1396,8 +1398,9 @@ function generateMasterKey() {
 # Sends the MasterKey file to a running stone with the MasterKey request. On
 # a new stone, it becomes the first MasterKey, and the admin account is
 # created with the given passphrase; later, it unlocks a stone which started
-# without a source. The secret and the passphrase are sent via stdin, so they
-# don't show in the process list.
+# without a source. An unlocked stone takes only its own MasterKey again: the
+# MasterKey is never changed, so another file is refused (405). The secret and
+# the passphrase are sent via stdin, so they don't show in the process list.
 function loadMasterKey() {
     command -v curl > /dev/null 2>&1 || { echo "This needs curl."; return 1; }
     if [[ ! -s "${masterKeyFile}" ]]; then
@@ -1443,6 +1446,10 @@ function loadMasterKey() {
         return 0
     fi
     echo "The MasterKey was not loaded: ${message:-no answer from the stone} (${returnCode:-?})"
+    if [[ "${returnCode}" == "405" ]]; then
+        echo "The stone is unlocked, and this file is not its MasterKey. A MasterKey is never changed:"
+        echo "the file to use is the one the stone was set up with, kept as it was."
+    fi
     return 1
 }
 

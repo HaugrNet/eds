@@ -1,0 +1,494 @@
+/*
+ * EDS, Encrypted Data Share - open source Cryptographic Sharing system.
+ * Copyright (c) 2016-2026, haugr.net
+ * mailto: eds AT haugr DOT net
+ *
+ * EDS is free software; you can redistribute it and/or modify it under the
+ * terms of the Apache License, as published by the Apache Software Foundation.
+ *
+ * EDS is distributed in the hope that it will be useful, but WITHOUT ANY
+ * WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+ * FOR A PARTICULAR PURPOSE. See the Apache License for more details.
+ *
+ * You should have received a copy of the Apache License, version 2, along with
+ * this program; If not, you can download a copy of the License
+ * here: https://www.apache.org/licenses/
+ */
+package net.haugr.eds.core.peers;
+
+import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.json.JsonObject;
+import jakarta.json.JsonReader;
+import java.io.StringReader;
+import java.nio.charset.StandardCharsets;
+import java.security.SecureRandom;
+import java.time.Clock;
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
+import net.haugr.eds.core.JsonFactories;
+import net.haugr.eds.core.jce.MasterKey;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/**
+ * <p>What the stones which share a database say to each other (PLAN.md,
+ * Several stones on one database): a stone says what changed in its own memory,
+ * and the others, which have their own, act on it. This class is the stone's
+ * side of it: it makes a message, seals it, cuts it to pieces which a
+ * notification of PostgreSQL holds, and gives them to the transport; and it
+ * puts together, opens and checks what the transport brings, and hands it to
+ * those who listen for its type.</p>
+ *
+ * <p>Without a transport (a stone on H2, and a unit test which doesn't need
+ * one) nothing is sent, and nothing comes: the stone is alone, as it was.</p>
+ *
+ * <p>What the channel is held to (SECURITY.md): a message is sealed with a key of
+ * the MasterKey, so it is neither readable nor possible to make without it; it
+ * holds the sender's stone ID, a number which rises with each message of the
+ * sender, and the time, so a message which was said once can't be said again;
+ * a message which fails any of it is dropped, and nothing is said of why but in
+ * the log at debug level, as anyone with the database may fill the channel.</p>
+ *
+ * @author Kim Jensen
+ * @since EDS 2.0
+ */
+@ApplicationScoped
+public class Peers {
+
+    /** The most characters of a piece: a notification is shorter than 8,000 bytes, and the piece has its head. */
+    public static final int PIECE = 7000;
+    /** The type of the message of life. */
+    static final String ALIVE = "alive";
+    /** The type of the message of a stone which has come, or is back: the others tell it what it must know. */
+    public static final String HELLO = "hello";
+
+    private static final Logger LOGGER = LoggerFactory.getLogger(Peers.class);
+    private static final String VERSION = "1";
+    private static final String AAD = "eds/peers/v" + VERSION + "/";
+    private static final long ALIVE_MILLIS = 5_000;
+    private static final long GONE_MILLIS = 15_000;
+    private static final long MAX_AGE_MILLIS = 120_000;
+    private static final long INCOMPLETE_MILLIS = 30_000;
+    private static final int MAX_BYTES = 2 * 1024 * 1024;
+    private static final int MAX_INCOMPLETE = 64;
+    private static final String FIELD_SEQUENCE = "s";
+    private static final String FIELD_TIME = "t";
+    private static final String FIELD_TYPE = "y";
+    private static final String FIELD_BODY = "b";
+
+    /**
+     * A message of another stone.
+     *
+     * @param stone The sender's stone ID
+     * @param type  What it is about
+     * @param body  What it says
+     */
+    public record Message(String stone, String type, String body) {
+    }
+
+    /** Seals and opens, with the MasterKey. */
+    interface Sealer {
+        byte[] seal(byte[] aad, byte[] plain);
+
+        byte[] open(byte[] aad, byte[] sealed);
+    }
+
+    private record Partial(int count, String[] pieces, long created) {
+        int filled() {
+            int filled = 0;
+            for (final String piece : pieces) {
+                filled += (piece != null) ? 1 : 0;
+            }
+            return filled;
+        }
+    }
+
+    private final String stone;
+    private final Clock clock;
+    private final Sealer sealer;
+    private final long aliveMillis;
+    private final long goneMillis;
+    private final AtomicLong sequence = new AtomicLong(0);
+    private final AtomicReference<PeerTransport> transport = new AtomicReference<>();
+    private final Map<String, List<Consumer<Message>>> handlers = new ConcurrentHashMap<>();
+    private final List<Runnable> gaps = new CopyOnWriteArrayList<>();
+    private final List<Consumer<String>> gones = new CopyOnWriteArrayList<>();
+    /** The last number seen from each stone, and when it was last heard. */
+    private final Map<String, Long> lastSequence = new ConcurrentHashMap<>();
+    private final Map<String, Long> lastHeard = new ConcurrentHashMap<>();
+    private final Map<String, Partial> partials = new ConcurrentHashMap<>();
+    private final Object ordering = new Object();
+    /** Whether the hello was said: a locked stone has no key to say it with, and says it when it is unlocked. */
+    private final AtomicBoolean greeted = new AtomicBoolean(false);
+    private ExecutorService delivery = null;
+    private ScheduledExecutorService timer = null;
+
+    public Peers() {
+        this(Clock.systemUTC(), new MasterKeySealer(), ALIVE_MILLIS, GONE_MILLIS);
+    }
+
+    Peers(final Clock clock, final Sealer sealer, final long aliveMillis, final long goneMillis) {
+        final byte[] random = new byte[16];
+        new SecureRandom().nextBytes(random);
+        this.stone = HexFormat.of().formatHex(random);
+        this.clock = clock;
+        this.sealer = sealer;
+        this.aliveMillis = aliveMillis;
+        this.goneMillis = goneMillis;
+    }
+
+    /**
+     * The ID of this stone, random for each start.
+     *
+     * @return The ID
+     */
+    public String stone() {
+        return stone;
+    }
+
+    /**
+     * Whether there are others to tell: a transport is connected.
+     *
+     * @return True if the stone shares a database
+     */
+    public boolean shared() {
+        return transport.get() != null;
+    }
+
+    // =========================================================================
+    // Those who listen
+    // =========================================================================
+
+    /**
+     * Listens for the messages of a type, which come in order, one at a time,
+     * on a thread of their own.
+     *
+     * @param type    What the messages are about
+     * @param handler What to do with one
+     */
+    public void on(final String type, final Consumer<Message> handler) {
+        handlers.computeIfAbsent(type, key -> new CopyOnWriteArrayList<>()).add(handler);
+    }
+
+    /**
+     * Listens for the transport being made good after a break: what was said
+     * meanwhile wasn't heard.
+     *
+     * @param handler What to do
+     */
+    public void onGap(final Runnable handler) {
+        gaps.add(handler);
+    }
+
+    /**
+     * Listens for a stone which has gone: it said nothing for a while.
+     *
+     * @param handler Gets the stone's ID
+     */
+    public void onGone(final Consumer<String> handler) {
+        gones.add(handler);
+    }
+
+    // =========================================================================
+    // Connecting
+    // =========================================================================
+
+    /**
+     * Connects the stone to the others, and says hello.
+     *
+     * @param newTransport What carries the texts
+     */
+    public synchronized void connect(final PeerTransport newTransport) {
+        disconnect();
+        delivery = Executors.newSingleThreadExecutor(Thread.ofPlatform().name("eds-peers-delivery").daemon().factory());
+        timer = Executors.newSingleThreadScheduledExecutor(Thread.ofPlatform().name("eds-peers-timer").daemon().factory());
+        transport.set(newTransport);
+        timer.scheduleAtFixedRate(this::tick, aliveMillis, aliveMillis, TimeUnit.MILLISECONDS);
+        greeted.set(publish(HELLO, ""));
+    }
+
+    /** Disconnects the stone: it is alone again. */
+    public synchronized void disconnect() {
+        transport.set(null);
+        greeted.set(false);
+        if (timer != null) {
+            timer.shutdownNow();
+            timer = null;
+        }
+        if (delivery != null) {
+            delivery.shutdownNow();
+            delivery = null;
+        }
+        lastSequence.clear();
+        lastHeard.clear();
+        partials.clear();
+    }
+
+    /**
+     * The transport was cut off, and is made good again: the handlers of the
+     * gap are told, and the stone says hello again, so the others tell it
+     * what it must know.
+     */
+    public void gap() {
+        if (!shared()) {
+            return;
+        }
+        partials.clear();
+        runGaps();
+        greeted.set(publish(HELLO, ""));
+    }
+
+    private void runGaps() {
+        for (final Runnable handler : gaps) {
+            try {
+                handler.run();
+            } catch (RuntimeException e) {
+                LOGGER.warn("A handler of a gap in the channel of the stones failed: {}", e.getMessage(), e);
+            }
+        }
+    }
+
+    // =========================================================================
+    // Saying
+    // =========================================================================
+
+    /**
+     * Says something to the other stones. Nothing happens without a transport,
+     * and with a locked stone (it has no key to seal with).
+     *
+     * @param type What it is about
+     * @param body What it says
+     * @return True if it was given to the transport
+     */
+    public boolean publish(final String type, final String body) {
+        final PeerTransport carrier = transport.get();
+        if (carrier == null) {
+            return false;
+        }
+        // Numbered and given to the transport under one lock, so the numbers leave in order.
+        synchronized (ordering) {
+            final List<String> pieces;
+            try {
+                pieces = pieces(type, body);
+            } catch (RuntimeException e) {
+                LOGGER.debug("The message of the type {} to the other stones isn't sent: {}", type, e.getMessage());
+                return false;
+            }
+            carrier.send(pieces);
+        }
+
+        return true;
+    }
+
+    private List<String> pieces(final String type, final String body) {
+        final long number = sequence.incrementAndGet();
+        final String plain = JsonFactories.BUILDERS.createObjectBuilder()
+                .add(FIELD_SEQUENCE, number)
+                .add(FIELD_TIME, clock.millis())
+                .add(FIELD_TYPE, type)
+                .add(FIELD_BODY, body)
+                .build().toString();
+        final byte[] sealed = sealer.seal(aad(stone), plain.getBytes(StandardCharsets.UTF_8));
+        final String text = Base64.getUrlEncoder().withoutPadding().encodeToString(sealed);
+        final int count = Math.max(1, (text.length() + PIECE - 1) / PIECE);
+        final List<String> pieces = new ArrayList<>(count);
+        for (int index = 0; index < count; index++) {
+            final String part = text.substring(index * PIECE, Math.min(text.length(), (index + 1) * PIECE));
+            pieces.add(VERSION + '.' + stone + '.' + number + '.' + count + '.' + index + '.' + part);
+        }
+
+        return pieces;
+    }
+
+    // =========================================================================
+    // Hearing
+    // =========================================================================
+
+    /**
+     * What the transport brings: one piece. A message which is complete, was
+     * sealed with this MasterKey, is not our own, is not old and has not been
+     * heard before, is handed to those who listen for its type. Anything else
+     * is dropped.
+     *
+     * @param piece The text of the notification
+     */
+    public void received(final String piece) {
+        try {
+            final String[] parts = (piece != null) ? piece.split("\\.", 6) : new String[0];
+            if ((parts.length != 6) || !VERSION.equals(parts[0]) || parts[1].equals(stone)) {
+                return;
+            }
+            final String sender = parts[1];
+            final int count = Integer.parseInt(parts[3]);
+            final int index = Integer.parseInt(parts[4]);
+            if ((sender.length() != 32) || (count < 1) || (index < 0) || (index >= count) || ((long) count * PIECE > MAX_BYTES)) {
+                return;
+            }
+            final String text = assemble(sender + '.' + parts[2], sender, count, index, parts[5]);
+            if (text != null) {
+                open(sender, text);
+            }
+        } catch (RuntimeException e) {
+            LOGGER.debug("A message of the stones is dropped: {}", e.getMessage());
+        }
+    }
+
+    /** The text of the message when its last piece is here, else null. */
+    private String assemble(final String key, final String sender, final int count, final int index, final String data) {
+        if (count == 1) {
+            return data;
+        }
+        final long now = clock.millis();
+        partials.values().removeIf(partial -> now - partial.created() > INCOMPLETE_MILLIS);
+        if (!partials.containsKey(key) && (partials.keySet().stream().filter(other -> other.startsWith(sender + '.')).count() >= MAX_INCOMPLETE)) {
+            return null;
+        }
+        final Partial partial = partials.computeIfAbsent(key, k -> new Partial(count, new String[count], now));
+        if (partial.count() != count) {
+            partials.remove(key);
+            return null;
+        }
+        synchronized (partial) {
+            partial.pieces()[index] = data;
+            if (partial.filled() < count) {
+                return null;
+            }
+        }
+        partials.remove(key);
+
+        return String.join("", partial.pieces());
+    }
+
+    private void open(final String sender, final String text) {
+        final JsonObject json;
+        try {
+            final byte[] plain = sealer.open(aad(sender), Base64.getUrlDecoder().decode(text));
+            try (JsonReader reader = JsonFactories.READERS.createReader(new StringReader(new String(plain, StandardCharsets.UTF_8)))) {
+                json = reader.readObject();
+            }
+        } catch (RuntimeException e) {
+            // Not sealed with our MasterKey, or locked: nothing more is known, nor said.
+            LOGGER.debug("A message which can't be opened is dropped: {}", e.getMessage());
+            return;
+        }
+        final long number = json.getJsonNumber(FIELD_SEQUENCE).longValue();
+        final long now = clock.millis();
+        if (Math.abs(now - json.getJsonNumber(FIELD_TIME).longValue()) > MAX_AGE_MILLIS) {
+            LOGGER.debug("A message of the stone {} is dropped: it is too old.", sender);
+            return;
+        }
+        final boolean[] fresh = new boolean[1];
+        lastSequence.compute(sender, (key, last) -> {
+            fresh[0] = (last == null) || (number > last);
+            return fresh[0] ? number : last;
+        });
+        if (!fresh[0]) {
+            LOGGER.debug("A message of the stone {} is dropped: its number {} was heard.", sender, number);
+            return;
+        }
+        lastHeard.put(sender, now);
+        final String type = json.getString(FIELD_TYPE);
+        if (ALIVE.equals(type)) {
+            return;
+        }
+        deliver(new Message(sender, type, json.getString(FIELD_BODY)));
+    }
+
+    private void deliver(final Message message) {
+        final List<Consumer<Message>> listening = handlers.get(message.type());
+        final ExecutorService executor = delivery;
+        if ((listening == null) || (executor == null)) {
+            return;
+        }
+        try {
+            executor.execute(() -> {
+                for (final Consumer<Message> handler : listening) {
+                    try {
+                        handler.accept(message);
+                    } catch (RuntimeException e) {
+                        LOGGER.warn("A message of the type {} of another stone wasn't handled: {}", message.type(), e.getMessage(), e);
+                    }
+                }
+            });
+        } catch (RejectedExecutionException e) {
+            LOGGER.debug("The message of the type {} isn't handled, as the stone stops.", message.type(), e);
+        }
+    }
+
+    // =========================================================================
+    // Life
+    // =========================================================================
+
+    /** Says that this stone lives, and forgets the stones which said nothing for a while. */
+    private void tick() {
+        try {
+            if (!greeted.get() && publish(HELLO, "")) {
+                // Unlocked since: what was said while it was locked wasn't heard.
+                greeted.set(true);
+                runGaps();
+            }
+            publish(ALIVE, "");
+            final long now = clock.millis();
+            for (final Map.Entry<String, Long> heard : lastHeard.entrySet()) {
+                if (now - heard.getValue() > goneMillis) {
+                    forget(heard.getKey());
+                }
+            }
+            partials.values().removeIf(partial -> now - partial.created() > INCOMPLETE_MILLIS);
+        } catch (RuntimeException e) {
+            LOGGER.warn("The message of life of the stone failed: {}", e.getMessage(), e);
+        }
+    }
+
+    private void forget(final String gone) {
+        lastHeard.remove(gone);
+        lastSequence.remove(gone);
+        for (final Consumer<String> handler : gones) {
+            try {
+                handler.accept(gone);
+            } catch (RuntimeException e) {
+                LOGGER.warn("The loss of the stone {} wasn't handled: {}", gone, e.getMessage(), e);
+            }
+        }
+    }
+
+    /**
+     * The stones heard from lately.
+     *
+     * @return Their IDs
+     */
+    public List<String> stones() {
+        return List.copyOf(lastHeard.keySet());
+    }
+
+    private static byte[] aad(final String sender) {
+        return (AAD + sender).getBytes(StandardCharsets.UTF_8);
+    }
+
+    /** The sealer of the MasterKey. */
+    private static final class MasterKeySealer implements Sealer {
+        @Override
+        public byte[] seal(final byte[] aad, final byte[] plain) {
+            return MasterKey.getInstance().sealForPeers(aad, plain);
+        }
+
+        @Override
+        public byte[] open(final byte[] aad, final byte[] sealed) {
+            return MasterKey.getInstance().openFromPeers(aad, sealed);
+        }
+    }
+}

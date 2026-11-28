@@ -27,6 +27,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.InvalidAlgorithmParameterException;
+import java.security.InvalidKeyException;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.Arrays;
@@ -41,6 +42,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicReference;
 import javax.crypto.KDF;
+import javax.crypto.Mac;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.HKDFParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
@@ -77,6 +79,8 @@ public final class MasterKey {
     public static final String WRAP_LABEL = "eds/mk/wrap";
     public static final String HMAC_LABEL = "eds/mk/hmac";
     public static final String KCV_LABEL = "eds/mk/kcv";
+    /** The label of the key which seals what the stones of one database say to each other. */
+    public static final String PEERS_LABEL = "eds/mk/peers";
 
     private static final String HKDF_ALGORITHM = "HKDF-SHA512";
     private static final byte[] HKDF_SALT = "eds/masterkey".getBytes(StandardCharsets.UTF_8);
@@ -223,6 +227,50 @@ public final class MasterKey {
 
     byte[] getHmacKey() {
         return current().material().hmacKey();
+    }
+
+    /**
+     * Seals what the stones which share a database say to each other
+     * (PLAN.md, Several stones on one database), with a key of its own, derived
+     * from the MasterKey: only a stone with the MasterKey can read it, or make
+     * it.
+     *
+     * @param aad   What the seal also holds to, which the reader must give again
+     * @param plain What is said
+     * @return The nonce, the ciphertext and the tag
+     * @throws EDSException if EDS is locked
+     */
+    public byte[] sealForPeers(final byte[] aad, final byte[] plain) {
+        return Crypto.seal(peersKey(), aad, plain);
+    }
+
+    /**
+     * Reads what {@link #sealForPeers} sealed.
+     *
+     * @param aad    As given when it was sealed
+     * @param sealed What was sealed
+     * @return What was said
+     * @throws EDSException if EDS is locked
+     * @throws CryptoException if it wasn't sealed with this MasterKey, or with this aad
+     */
+    public byte[] openFromPeers(final byte[] aad, final byte[] sealed) {
+        return Crypto.open(peersKey(), aad, sealed);
+    }
+
+    /** The key for the stones' channel: the HMAC key of the MasterKey, under a label of its own. */
+    private SecretEDSKey peersKey() {
+        final byte[] hmacKey = getHmacKey();
+        final byte[] key;
+        try {
+            final Mac mac = Mac.getInstance("HmacSHA512");
+            mac.init(new SecretKeySpec(hmacKey, "HmacSHA512"));
+            key = Arrays.copyOf(mac.doFinal(PEERS_LABEL.getBytes(StandardCharsets.UTF_8)), WRAP_KEY_BYTES);
+        } catch (NoSuchAlgorithmException | InvalidKeyException e) {
+            throw new CryptoException(e.getMessage(), e);
+        }
+        final KeyAlgorithm algorithm = KeyAlgorithm.AES_GCM_256;
+
+        return new SecretEDSKey(algorithm, new SecretKeySpec(key, algorithm.getName()));
     }
 
     /**

@@ -64,6 +64,9 @@
         <dependency>
             <groupId>org.postgresql</groupId>
             <artifactId>postgresql</artifactId>
+            <!-- PGConnection.getNotifications() is how the stones of one database
+                 hear each other (PostgresPeers); the runtime brings the driver -->
+            <scope>provided</scope>
         </dependency>
         <dependency>
             <groupId>org.hibernate.orm</groupId>

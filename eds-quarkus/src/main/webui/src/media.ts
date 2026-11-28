@@ -46,6 +46,20 @@ export async function contentUrl(dataId: string): Promise<string> {
   return url;
 }
 
+/**
+ * Reads the content of a Data Object with its download token. A token ends
+ * with the content it was made for (new content, or a rotation of the
+ * room's secret), so a refusal is answered once with a new token.
+ */
+export async function fetchContent(dataId: string, init?: RequestInit): Promise<Response> {
+  const response = await fetch(await contentUrl(dataId), init);
+  if (response.status !== 401 && response.status !== 403) {
+    return response;
+  }
+  tokens.delete(dataId);
+  return fetch(await contentUrl(dataId), init);
+}
+
 export function forgetTokens(): void {
   tokens.clear();
   for (const view of views.values()) {
@@ -73,11 +87,10 @@ const views = new Map<string, Promise<View>>();
  * hands out an address of the result; it is released when no longer shown.
  */
 export async function viewOf(dataId: string, circleId: string | undefined, context: string, mediaType?: string): Promise<View> {
-  const url = await contentUrl(dataId);
   if (!circleId || !(await inChamber(circleId))) {
-    return { url, unprotected: false, release: async () => undefined };
+    return { url: await contentUrl(dataId), unprotected: false, release: async () => undefined };
   }
-  const response = await fetch(url);
+  const response = await fetchContent(dataId);
   if (!response.ok) {
     throw new Error(t('The download failed ({status}).', { status: response.status }));
   }
@@ -120,7 +133,7 @@ export async function moveToRoom(metadata: Metadata, fromCircleId: string, toCir
   if (metadata.typeName === 'folder') {
     throw new Error(t('A folder can\'t be moved into or out of a chamber. Move its files.'));
   }
-  const response = await fetch(await contentUrl(dataId));
+  const response = await fetchContent(dataId);
   if (!response.ok) {
     throw new Error(t('The download failed ({status}).', { status: response.status }));
   }

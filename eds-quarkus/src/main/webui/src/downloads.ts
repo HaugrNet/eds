@@ -1,6 +1,6 @@
 import type { Metadata } from './api';
 import { formatSize, h } from './dom';
-import { contentUrl } from './media';
+import { fetchContent } from './media';
 import { friendly } from './messages';
 import { session } from './session';
 import * as staging from './staging';
@@ -175,7 +175,7 @@ async function run(t: Transfer): Promise<void> {
         headers['If-Range'] = t.etag;
       }
     }
-    const response = await fetch(await contentUrl(t.metadata.dataId as string), { signal: t.controller.signal, headers });
+    const response = await fetchContent(t.metadata.dataId as string, { signal: t.controller.signal, headers });
     if (response.status === 200 && t.received > 0) {
       // The content changed since (or the range wasn't served): start over,
       // the whole content follows.

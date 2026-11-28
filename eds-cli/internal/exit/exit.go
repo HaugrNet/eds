@@ -39,6 +39,9 @@ func FromReturnCode(returnCode int) int {
 		return NotPermitted
 	case 403:
 		return Auth
+	case 428:
+		// The account must choose its own passphrase first: Tolk can't go on.
+		return Auth
 	case 404:
 		return NotFound
 	default:

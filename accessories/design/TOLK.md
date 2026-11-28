@@ -250,7 +250,7 @@ Rune's text for it.
 | About Rune (account menu): that everything in a room is stored encrypted and how (keys from the passphrase, the room's secret, a key per message and file, the MasterKey), and what isn't: EDS encrypts, not the browser, and names stay readable; whether this is a test system (in-memory database, data lost when the server stops) or a production system; whether the connection uses HTTPS | the same text on a page | `tolk about [--stone <s>]`: Rune's texts, with Tolk's own about the container and the agent |
 | While EDS doesn't answer (no answer, or 502–504 from a proxy, twice in a row on the version operation): one page instead of the login or the panes, saying so in plain words; it says the rooms and files are safe only if EDS last reported a persistent database, and warns that the data won't survive a restart on a test system. Rune asks every 5 s and continues by itself, the session kept | a full-screen notice, retrying the same way | the error `cannot reach <url>: <cause>` (English only), exit code 5 |
 | The status line at the bottom: version of EDS, "Test system" if its data doesn't survive a restart, the live connection, who is logged in; for the System Administrator also the encryption in use and a warning while EDS isn't ready | the same, as the last line | `tolk stone info`: version, the URL the stone was registered with, `database` and test or production (`persistent`) from the version operation, needs no login; the same keys with `--output json` |
-| Change passphrase | yes | `tolk passphrase` (asks for the new one twice, or `--passphrase-stdin`; the current one is in the container, which gets the new one) |
+| Change passphrase; choose one for an account an administrator made | yes (the page "Choose your passphrase" after the login) | `tolk passphrase` (asks for the new one twice, or `--passphrase-stdin`; the current one is in the container, which gets the new one); `tolk register stone` asks for it at once |
 | Accept an invitation | first start with a link | `tolk accept <link> [--stone <name>]` (asks twice, or `--passphrase-stdin`; registers the link's stone in the container and logs in once to check) |
 
 **Rooms and users** (Rune's rooms pane: rooms over users)
@@ -457,7 +457,17 @@ carry `roomId`, `fromId`, `edited` and `history`. `tolk version --output json` p
 `{"tolk": …}`.
 
 **Exit codes**, in detail: EDS's return code 401 (`AUTHORIZATION_WARNING`) gives 6,
-403 (`AUTHENTICATION_WARNING`) gives 3. An answer that isn't EDS's with HTTP 502, 503
+403 (`AUTHENTICATION_WARNING`) gives 3, and 428 (`PASSPHRASE_CHANGE_REQUIRED`) gives 3 too:
+the account was made by an administrator, who knows its passphrase, and the stone allows
+nothing but the change of the passphrase, the reading of the own account and the logout
+until its Member has chosen their own (SECURITY.md, "A passphrase is the Member's alone").
+Tolk then says "Choose a passphrase of your own first: run `tolk passphrase`".
+`tolk register stone` and `tolk update stone` look at the account while they check the
+entry: at a terminal they ask for the new passphrase at once (twice) and keep it in the
+container; without a terminal they stop with exit code 3 and say to register with
+`--no-check` and run `tolk passphrase --passphrase-stdin`. The passphrase the account was
+made with is refused as the new one. `tolk user new` says that the person must choose their
+own at the first login. An answer that isn't EDS's with HTTP 502, 503
 or 504 gives 5, with 404 gives 4.
 
 ## Phase L6

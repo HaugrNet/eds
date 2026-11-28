@@ -52,6 +52,9 @@ type account struct {
 	id, name, passphrase, avatar string
 	admin                        bool
 	first                        bool // the first System Administrator, who claimed the stone
+	// An administrator made the account: its passphrase must be chosen anew
+	// before anything but the logout, the own account and that choice is allowed.
+	mustChange bool
 	// For chambers: the public key, and the vault with the private one.
 	publicKey, vault string
 }
@@ -109,6 +112,15 @@ func (s *Stone) AddUser(name, passphrase string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.accounts[name] = &account{id: s.id("m"), name: name, passphrase: passphrase}
+}
+
+// AddMadeUser makes an account as an administrator makes it: with a
+// passphrase the administrator knows, which the stone makes its Member change
+// before it allows anything else (D9).
+func (s *Stone) AddMadeUser(name, passphrase string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.accounts[name] = &account{id: s.id("m"), name: name, passphrase: passphrase, mustChange: true}
 }
 
 // AddRoom makes a room with members: name, trust level, name, trust level.
@@ -219,7 +231,16 @@ func (s *Stone) serve(w http.ResponseWriter, r *http.Request) {
 		return true
 	}
 	route := r.Method + " " + strings.Join(mask(parts), "/")
+	// An account an administrator made is allowed its logout, its own
+	// account, and the change of its passphrase (which comes with the
+	// passphrase, not with a session): nothing else.
+	if me != nil && me.mustChange && route != "POST members/logout" && !(route == "GET members/*" && parts[1] == me.id) {
+		route = "choosing"
+	}
 	switch route {
+	case "choosing":
+		jsonStyle = true
+		fail(428, "The account has the passphrase which an administrator made it with; choose a new passphrase first.")
 	case "POST version":
 		jsonStyle = true
 		out["version"], out["database"], out["persistent"] = "2.0-TEST", "H2", false
@@ -378,7 +399,7 @@ func (s *Stone) serve(w http.ResponseWriter, r *http.Request) {
 			fail(401, "Only the first System Administrator may make, unmake or delete administrators.")
 			break
 		}
-		a := &account{id: s.id("m"), name: str("newAccountName"), passphrase: unb64(str("newCredential")), admin: str("memberRole") == "ADMIN"}
+		a := &account{id: s.id("m"), name: str("newAccountName"), passphrase: unb64(str("newCredential")), admin: str("memberRole") == "ADMIN", mustChange: true}
 		s.accounts[a.name] = a
 		out["memberId"] = a.id
 	case "PUT members/*":
@@ -463,7 +484,12 @@ func (s *Stone) serve(w http.ResponseWriter, r *http.Request) {
 				fail(403, "Cannot authenticate.")
 				break
 			}
+			if a.mustChange && str("newCredential") == str("credential") {
+				fail(406, "The new passphrase is the one the account was made with; choose another.")
+				break
+			}
 			a.passphrase = unb64(str("newCredential"))
+			a.mustChange = false
 		default:
 			if needSession() {
 				if avatar, ok := in["avatar"].(string); ok {
@@ -657,7 +683,7 @@ func (a *account) json() response {
 	if a.admin {
 		role = "ADMIN"
 	}
-	return response{"memberId": a.id, "accountName": a.name, "memberRole": role, "firstAdministrator": a.first, "avatar": a.avatar, "publicKey": a.publicKey}
+	return response{"memberId": a.id, "accountName": a.name, "memberRole": role, "firstAdministrator": a.first, "mustChangePassphrase": a.mustChange, "avatar": a.avatar, "publicKey": a.publicKey}
 }
 
 // list writes a page of a folder's entries; the top level's folder ID is

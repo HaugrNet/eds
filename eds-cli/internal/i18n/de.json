@@ -503,5 +503,9 @@
   "%q is not a kind of call. Use audio, video or none.": "%q ist keine Art von Anruf. Verwende audio, video oder none.",
   "Calls are made with Rune.": "Anrufe führt man mit Rune.",
   "The key of this chamber was changed by another administrator meanwhile. Tolk has read it again; please try once more.": "Der Schlüssel dieser Kammer wurde inzwischen von einem anderen Administrator gewechselt. Tolk hat ihn neu gelesen; bitte versuche es noch einmal.",
-  "The entry names another room than the one it was asked for.": "Der Eintrag nennt einen anderen Raum als den, in dem er gelesen werden sollte."
+  "The entry names another room than the one it was asked for.": "Der Eintrag nennt einen anderen Raum als den, in dem er gelesen werden sollte.",
+  "%s must choose a passphrase of their own at the first login; the stone allows nothing else until then, and nobody can reset it for them.": "%s muss bei der ersten Anmeldung eine eigene Passphrase wählen; der Stein erlaubt bis dahin nichts anderes, und niemand kann sie zurücksetzen.",
+  "The account was made by an administrator, who knows its passphrase, so a passphrase of your own must come first. Register the stone with --no-check, then run 'tolk passphrase --passphrase-stdin'.": "Das Konto wurde von einer Administration angelegt, die seine Passphrase kennt; zuerst muss also eine eigene Passphrase her. Trage den Stein mit --no-check ein und führe dann 'tolk passphrase --passphrase-stdin' aus.",
+  "The account was made by an administrator, who knows its passphrase. Choose a passphrase of your own.": "Das Konto wurde von einer Administration angelegt, die seine Passphrase kennt. Wähle eine eigene Passphrase.",
+  "Choose a passphrase of your own first: run 'tolk passphrase'. An administrator made the account and knows its passphrase.": "Wähle zuerst eine eigene Passphrase: führe 'tolk passphrase' aus. Eine Administration hat das Konto angelegt und kennt seine Passphrase."
 }

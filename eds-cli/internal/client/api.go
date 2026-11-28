@@ -190,12 +190,16 @@ type Member struct {
 	MemberRole  string `json:"memberRole"`
 	// The first System Administrator: it claimed the stone, and alone makes,
 	// unmakes or deletes administrators.
-	FirstAdministrator bool   `json:"firstAdministrator"`
-	Avatar             string `json:"avatar"`
-	Settings           string `json:"settings"`
-	PublicKey          string `json:"publicKey"`
-	Vault              string `json:"vault"`
-	Added              string `json:"added"`
+	FirstAdministrator bool `json:"firstAdministrator"`
+	// An administrator made the account and knows its passphrase: the stone
+	// allows nothing but the change of the passphrase, the own account and
+	// the logout until the Member has chosen their own.
+	MustChangePassphrase bool   `json:"mustChangePassphrase"`
+	Avatar               string `json:"avatar"`
+	Settings             string `json:"settings"`
+	PublicKey            string `json:"publicKey"`
+	Vault                string `json:"vault"`
+	Added                string `json:"added"`
 }
 
 // FetchMemberResponse lists users, and for one user their rooms.

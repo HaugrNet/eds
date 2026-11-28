@@ -84,26 +84,67 @@ func (c *command) stonePassphrase(fromStdin bool, label string) (string, error) 
 
 // check logs in to the stone once and out again, to be sure of the entry.
 func (c *command) check(stone config.Stone) error {
+	_, err := c.checkAccount(stone)
+	return err
+}
+
+// checkAndChoose is check, and for an account which an administrator made,
+// whose passphrase the administrator knows, the Member chooses their own at
+// once: the stone allows nothing else until then. The new passphrase is put
+// in the stone, to be kept.
+func (c *command) checkAndChoose(stone *config.Stone) error {
+	must, err := c.checkAccount(*stone)
+	if err != nil || !must {
+		return err
+	}
+	if !c.interactive() || c.env.ReadPassword == nil {
+		return exit.New(exit.Auth, "%s", i18n.T("The account was made by an administrator, who knows its passphrase, so a passphrase of your own must come first. Register the stone with --no-check, then run 'tolk passphrase --passphrase-stdin'."))
+	}
+	c.note(i18n.T("The account was made by an administrator, who knows its passphrase. Choose a passphrase of your own."))
+	next, err := c.newPassphrase(false, i18n.Rune("New passphrase"))
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	if err := client.New(stone.URL).ChangePassphrase(ctx, stone.Account, stone.Passphrase, next); err != nil {
+		return err
+	}
+	stone.Passphrase = next
+	return nil
+}
+
+// checkAccount logs in to the stone once and out again, and tells whether
+// the account must choose a passphrase of its own first.
+func (c *command) checkAccount(stone config.Stone) (bool, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	cl := client.New(stone.URL)
 	if _, err := cl.Version(ctx); err != nil {
 		var e *exit.Error
 		if errors.As(err, &e) && e.Code == exit.NotFound && !strings.HasSuffix(stone.URL, apiRoot) {
-			return exit.New(exit.NotFound, "%s", i18n.T("No stone answers at %s. A stone's URL usually ends in %s.", stone.URL, apiRoot))
+			return false, exit.New(exit.NotFound, "%s", i18n.T("No stone answers at %s. A stone's URL usually ends in %s.", stone.URL, apiRoot))
 		}
-		return err
+		return false, err
 	}
-	token, err := cl.Login(ctx, stone.Account, stone.Passphrase)
+	token, memberID, err := cl.LoginAs(ctx, stone.Account, stone.Passphrase)
 	if err != nil {
 		var e *exit.Error
 		if errors.As(err, &e) && e.Code == exit.Auth {
-			return exit.New(exit.Auth, "%s", i18n.T("The stone refused the account or the passphrase."))
+			return false, exit.New(exit.Auth, "%s", i18n.T("The stone refused the account or the passphrase."))
 		}
-		return err
+		return false, err
 	}
-	_ = cl.Logout(ctx, token)
-	return nil
+	defer func() { _ = cl.Logout(ctx, token) }()
+	if memberID == "" {
+		// A stone which doesn't say who logged in has no account to ask about.
+		return false, nil
+	}
+	own, err := cl.Member(ctx, token, memberID)
+	if err != nil || len(own.Members) == 0 {
+		return false, err
+	}
+	return own.Members[0].MustChangePassphrase, nil
 }
 
 // change opens the container, applies a change, seals and saves it, and
@@ -198,7 +239,7 @@ func (c *command) registerStone(args []string) error {
 		return err
 	}
 	if !*noCheck {
-		if err := c.check(stone); err != nil {
+		if err := c.checkAndChoose(&stone); err != nil {
 			return err
 		}
 	}
@@ -269,7 +310,7 @@ func (c *command) updateStone(args []string) error {
 			}
 		}
 		if !*noCheck && stone.Account != "" && (*rawURL != "" || *account != "" || *newPass || *fromStdin) {
-			if err := c.check(stone); err != nil {
+			if err := c.checkAndChoose(&stone); err != nil {
 				return err
 			}
 		}

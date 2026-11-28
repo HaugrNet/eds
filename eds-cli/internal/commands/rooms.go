@@ -500,6 +500,7 @@ func (c *command) user(args []string) error {
 		} else {
 			c.note(i18n.T("Made the user %q on %s.", name, stone.Name))
 		}
+		c.note(i18n.T("%s must choose a passphrase of their own at the first login; the stone allows nothing else until then, and nobody can reset it for them.", name))
 		return nil
 	case "role":
 		user, err := stone.User(ctx, name)

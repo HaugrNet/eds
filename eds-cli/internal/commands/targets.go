@@ -81,12 +81,21 @@ func (c *command) friendly(err error) *exit.Error {
 	if !errors.As(err, &e) {
 		return exit.New(exit.Other, "%v", err)
 	}
+	if e.ReturnCode == passphraseChangeRequired && e.Message == e.ReturnMessage {
+		return &exit.Error{Code: e.Code, ReturnCode: e.ReturnCode, ReturnMessage: e.ReturnMessage,
+			Message: i18n.T("Choose a passphrase of your own first: run 'tolk passphrase'. An administrator made the account and knows its passphrase.")}
+	}
 	if e.ReturnCode != 0 && e.ReturnMessage != "" && e.Message == e.ReturnMessage {
 		return &exit.Error{Code: e.Code, ReturnCode: e.ReturnCode, ReturnMessage: e.ReturnMessage,
 			Message: messages.Friendly(e.ReturnMessage, c.locale())}
 	}
 	return e
 }
+
+// passphraseChangeRequired is the stone's answer to everything but a few
+// requests of an account which an administrator made, until its Member has
+// chosen a passphrase of their own.
+const passphraseChangeRequired = 428
 
 // targets resolves an address to its room, or with stone:* to every room
 // the account is in on that stone.

@@ -132,6 +132,8 @@ isn't committed as done, and isn't described as done.
 3. **Coverage is at least 95 %**, overall and of the new code, as JaCoCo measures
    it for all modules together (`eds-quarkus/target/jacoco-aggregate`, which
    SonarQube reads). Testing is where bugs are caught; a change brings its tests.
+   The rule is the backend's: Rune and Tolk were made to close the feature gap, and
+   their coverage starts with their real work, once the backend is complete.
 4. **SonarQube finds nothing new.** Every build is analysed by the user's own
    SonarQube (`https://dawn.dk/sonar`, which checks more than SonarQube Cloud), and
    its quality gate passes. Known issues in code a change touches are fixed with

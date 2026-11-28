@@ -22,6 +22,7 @@ it. Numbers aren't reused; gaps are tickets which are done.
 | 4 | CONSTRAINT_ERROR answers 500 for a name that is taken | bug (API) | discuss |
 | 39 | Behaviour left from the review of the OpenAPI (O4) | low | — |
 | 55 | The socket: an announcement lost during a check; checks for changes which end nothing | low | — |
+| 58 | A name is not unique in its folder for a copy or a move | low | later release (decided 2026-11-28) |
 | 57 | The lock tests run on H2 only | test | — |
 
 **The backend: security**
@@ -857,11 +858,32 @@ to see who waits, and set `LOCK_TIMEOUT`. PostgreSQL, the database of the releas
 and waits differently (`FOR UPDATE`, `lock_timeout`, `pg_stat_activity`, the advisory
 lock of the schema), and no test of these orders runs on it. What shows them there is
 the load test (`-Pload`, 30 minutes on PostgreSQL), which would meet a deadlock, and
-the tests written for PostgreSQL (`-Pit`).
+the tests written for PostgreSQL (`-Pit`). Of the locks, `PostgresLockModeTest` shows
+on PostgreSQL that the lock of a change of an account doesn't conflict with the
+foreign key check of a Trustee row which names it; the orders of the locks are not
+tested there.
 
 ## Expected
 The lock tests run on both databases: the way to see who waits, and the timeout, per
 database, and the test data and the schema made for PostgreSQL by `StoreTestDatabases`
 as the tests of the store do.
+
+---
+
+# Ticket 58 — A name is not unique in its folder for a copy or a move
+
+**Labels:** bug, backend · **Severity:** low · **Source:** the review of 2026-11-27 (R4.5)
+
+**Decision (the user, 2026-11-28):** a ticket for a later release; not part of 2.0. How
+often people copy or move files is not known, so how critical it is, is not either.
+
+## Summary
+Add and rename check that a name is free in the folder; copy and move don't, two
+adds at once can both pass, and add and rename compare names differently. Names of
+accounts and Circles can differ by case only.
+
+## Expected
+One check under the folder's lock, the same for add, rename, copy and move, and a
+normalised name with a constraint in the schema.
 
 ---

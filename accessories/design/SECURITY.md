@@ -600,6 +600,23 @@ failed for everyone.
   administrator not; the defaults kept) and FitNesse; each fails without its part.
 - What stays: Data Types aren't per Circle.
 
+## A passphrase is the Member's alone
+
+An administrator can't set or reset the passphrase of an account, and a lost
+passphrase can't be recovered: the keys of an account (its private key and the keys
+of its Circles) are sealed by the passphrase, so a new one would leave them closed.
+This holds for every Member and for the first administrator. A mechanism to reset one
+would undermine the design: the stone, and the administrator, don't hold what is
+needed to open a Member's keys.
+
+An account which an administrator makes carries a flag, "the passphrase must be
+changed" (decided, not built yet). The stone sets it when an administrator makes the account, clears it when
+the Member changes their own passphrase, and enforces it: until then a login
+succeeds, and only the change of the passphrase, the reading of the own account and
+the logout are allowed; every other request is refused with a return code of its
+own. The flag is shown in the answer about the account, so a client can ask for a
+new passphrase at once. It is a boolean column of the account.
+
 ## The MasterKey is never changed
 
 Decided 2026-11-28 (the user). The MasterKey is the secret which unlocks the stone

@@ -233,7 +233,7 @@ the numbers here; the 4-hour run ticket 38 waits for is one of them.
 | R5.5 | With TLS by the stone itself the scripts fail: they speak HTTP only; a redirect points at the container's port | `eds.sh:847-869`, `stone:1242, 1437` | **Check first**. Scheme and port from the settings |
 | R5.6 | Ready is true before the first attempt to start | `StandardSetting:95`, `EDSHealthCheck:54` | False until started |
 | R5.7 | Several stones on one database: `RUNNING.md` invites it in one place and forbids it in another. Settings, the MasterKey, rotations and the limits live in one JVM's memory | `Settings:63-85`, `MasterKey:144`, `CircleRotations:48` | **Decide** (D2): one stone per database, enforced; or the shared state designed |
-| R5.8 | No word anywhere on backup and restore, on the MasterKey after a rotation and a restart, or on a lost passphrase of the first administrator or a Member | `RUNNING.md` | A chapter "Backup, restore and lost keys" |
+| R5.8 | No word anywhere on backup and restore, on the MasterKey and a restart, or on a lost passphrase of the first administrator or a Member | `RUNNING.md` | A chapter "Backup, restore and lost keys"; it says plainly that a lost passphrase stays lost (no reset by an administrator, no recovery: SECURITY.md) |
 | R5.9 | An account made by an administrator keeps the passphrase the administrator knows | `ProcessMemberManager` | **Decide** (D9): a new one at the first login, or written down with the advice to invite |
 | R5.10 | `stone check` prints the MasterKey URL and the database URL in full; the administrator's passphrase is taken from the environment | `stone:1017, 1025, 1424`, `eds.sh:1019` | Shortened; a prompt or a file |
 | R5.11 | `mvn -Pstone` builds an `eds-stone.jar` with Rune in it; only `eds.sh` checks | `eds-quarkus/pom.xml:242-248, 328-341` | The check in Maven |
@@ -298,14 +298,14 @@ the numbers here; the 4-hour run ticket 38 waits for is one of them.
 | # | Question | Blocks |
 |---|---|---|
 | D1 | **Decided 2026-11-28 (the user): narrow the claim**; the signed lists and the author in the body of an entry stay open for a later version. `SECURITY.md` and `E2E.md` say it. Was: chambers against a stone which lies: close it in the clients (no key without an accepted fingerprint; or signed lists of Members, already open in `E2E.md`), or narrow the claim to a stone which only reads. And whether entries are bound to their author | R2, R8.1 |
-| D2 | One stone per database, enforced at start; or several, with settings, MasterKey, rotations and limits shared | R5.7 |
+| D2 | **Decided 2026-11-28 (the user): several stones on one database in 2.0**, on PostgreSQL only; the state the stones share goes over `LISTEN`/`NOTIFY` (the socket's announcements, the rotations, the settings). Was: one stone per database, enforced at start; or several, with settings, MasterKey, rotations and limits shared | R5.7 |
 | D3 | What a download token seals instead of the Session token | R3.2, R8.1 |
-| D4 | The schema version: it was decided on 2026-11-20 to stay 4 until 2.0 is released. A `master` database is then taken for good. Raise it at the merge, or a mark of the schema | R1.12 |
+| D4 | **Decided 2026-11-28 (the user): nothing to do.** The schema version is raised on the user's side, as the start of a new development phase. Was: the schema version at the merge | R1.12 |
 | D5 | **Decided 2026-11-28 (the user): the MasterKey has no rotation.** The administrator may not have access to the individual Circles, so a rotation is not feasible, and the MasterKey is the stone's kill switch. An unlocked stone refuses a different secret; done. `SECURITY.md`, `PLAN.md` Crypto §1. Was: a rotation of the MasterKey as a request of its own, which changes the contract, Rune, Tolk and both scripts | R1.11 |
 | D6 | **Decided 2026-11-28 (the user): `publicKey` and `circleKey` are limited to 32768 characters**; `secret` and `vault` stay at 65536. `E2E.md` says it. Was: limits for `publicKey` and `circleKey`, against the decision "no limit" in `E2E.md` | R3.6 |
-| D7 | What "the build is green" runs: FitNesse, PostgreSQL, Tolk, Rune; what the 95 % covers; tests in CI | R0.8 |
-| D8 | Names: unique in a folder for copies and moves too; case of account and Circle names | R4.5 |
-| D9 | An account made by an administrator: a new passphrase at the first login | R5.9 |
+| D7 | **Decided 2026-11-28 (the user): for the backend, nothing may fail.** Rune and Tolk were made to close the feature gap of the backend; their coverage, and a number for it, start with their real work once the backend is complete. Was: what "the build is green" runs, and what the 95 % covers | R0.8 |
+| D8 | **Decided 2026-11-28 (the user): a ticket for a later release**, not part of 2.0 (`FINDINGS.md`, ticket 58). Was: names unique in a folder for copies and moves too | R4.5 |
+| D9 | **Decided 2026-11-28 (the user): a flag on the Member**, set when an administrator makes the account, cleared when the Member changes their own passphrase, enforced by the stone. An administrator can't reset a passphrase and a lost one can't be recovered. `SECURITY.md`. Was: a new passphrase at the first login, or written down with the advice to invite | R5.9 |
 
 ## What was found sound
 

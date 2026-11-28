@@ -16,11 +16,17 @@
  */
 package net.haugr.eds.testing.load;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.sun.net.httpserver.HttpServer;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -67,5 +73,46 @@ final class DriftCheckTest {
         assertFalse(Administrator.judgeStoredBytes(samples("[{\"sequence\":2,\"values\":{\"storageUsed\":1}}]"), 1).good());
         assertFalse(Administrator.judgeStoredBytes(null, 1).good());
         assertFalse(Administrator.judgeStoredBytes(samples("[]"), 1).good());
+    }
+
+    @Test
+    void testAnInterruptedWaitIsAFailureOfTheCheckNotAVerdictOnTheOldSamples() throws Exception {
+        // A stone which never takes a sample after the load: the check keeps waiting, and is interrupted.
+        final byte[] answer = "{\"inventory\":{\"samples\":[{\"sequence\":1,\"values\":{\"storedBytesDrift\":0}}]}}"
+                .getBytes(StandardCharsets.UTF_8);
+        final HttpServer stone = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+        stone.createContext("/", exchange -> {
+            exchange.getResponseHeaders().add("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, answer.length);
+            exchange.getResponseBody().write(answer);
+            exchange.close();
+        });
+        stone.start();
+        final Metrics metrics = new Metrics();
+        final LoadSettings settings = new LoadSettings("http://127.0.0.1:" + stone.getAddress().getPort(), "admin", "passphrase",
+                1, 1, Duration.ofSeconds(1), Duration.ZERO, 0, 1, 1, Duration.ofMinutes(1), false, false, 1, 0);
+        final Thread waiting = Thread.currentThread();
+        final Thread interrupter = new Thread(() -> {
+            try {
+                Thread.sleep(500);
+            } catch (InterruptedException _) {
+                return;
+            }
+            waiting.interrupt();
+        });
+        try {
+            final Administrator admin = new Administrator(new World(settings, metrics, settings.url()));
+            interrupter.start();
+            final long started = System.nanoTime();
+            admin.checkStoredBytes(Duration.ofMinutes(2));
+            assertTrue(Duration.ofNanos(System.nanoTime() - started).toSeconds() < 30, "the wait ended with the interrupt");
+            assertTrue(Thread.interrupted(), "the interrupt is kept for the caller");
+            assertEquals(1, metrics.failed());
+            assertTrue(metrics.samples().stream().anyMatch(sample -> sample.contains("final.check.storedbytes") && sample.contains("interrupted")),
+                    metrics.samples().toString());
+        } finally {
+            interrupter.interrupt();
+            stone.stop(0);
+        }
     }
 }

@@ -379,6 +379,8 @@ final class Administrator implements Runnable {
      *
      * @param wait How long to wait for a sample after the load
      */
+    // The wait is a poll of a test client against the stone's own sample interval, not a wait inside the code under test.
+    @SuppressWarnings("java:S2925")
     void checkStoredBytes(final Duration wait) {
         final long before = latestInventory(inventorySamples());
         final long deadline = System.nanoTime() + wait.toNanos();
@@ -386,9 +388,12 @@ final class Administrator implements Runnable {
         while ((latestInventory(samples) <= before) && (System.nanoTime() < deadline)) {
             try {
                 Thread.sleep(2000);
-            } catch (InterruptedException e) {
+            } catch (InterruptedException _) {
+                // Stopped before a sample after the load was seen: the check did not happen, and that is a failure,
+                // not a verdict on the older samples.
                 Thread.currentThread().interrupt();
-                break;
+                http.verdict("final.check.storedbytes", false, "interrupted while waiting for an inventory sample after the load");
+                return;
             }
             samples = inventorySamples();
         }

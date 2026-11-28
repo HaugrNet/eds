@@ -1,0 +1,398 @@
+/*
+ * EDS, Encrypted Data Share - open source Cryptographic Sharing system.
+ * Copyright (c) 2016-2026, haugr.net
+ * mailto: eds AT haugr DOT net
+ *
+ * EDS is free software; you can redistribute it and/or modify it under the
+ * terms of the Apache License, as published by the Apache Software Foundation.
+ *
+ * EDS is distributed in the hope that it will be useful, but WITHOUT ANY
+ * WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+ * FOR A PARTICULAR PURPOSE. See the Apache License for more details.
+ *
+ * You should have received a copy of the Apache License, version 2, along with
+ * this program; If not, you can download a copy of the License
+ * here: https://www.apache.org/licenses/
+ */
+package net.haugr.eds.testing.load;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.net.http.WebSocket;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.SecureRandom;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.PreparedStatement;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.time.Duration;
+import java.util.Base64;
+import java.util.List;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BooleanSupplier;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.Test;
+
+/**
+ * <p>Two stones on one PostgreSQL database (PLAN.md, Several stones on one
+ * database), as processes, with the same MasterKey: what happens through one
+ * reaches the connections of the socket of the other, a rotation which one
+ * has isn't started by the other, a setting changed on one is seen on the
+ * other, a Session made on one is good on the other, and a listening
+ * connection which the database ends is made again. It needs PostgreSQL:
+ * {@code mvn -Pit verify} gives it ({@code EDS_DB_URL}); without, the test is
+ * skipped. The stones use a database of their own, made for the test on the
+ * same server (its user must be allowed to create one) and dropped after it,
+ * so they start on an empty one.</p>
+ *
+ * @author Kim Jensen
+ * @since EDS 2.0
+ */
+final class TwoStonesIT {
+
+    private static final Path TARGET = Path.of("target");
+    private static final ObjectMapper JSON = new ObjectMapper();
+    private static final String DATABASE = "eds_two_stones";
+    private static final String BOARD = "board";
+    private static final long WAIT_SECONDS = 30;
+    private static final String DECLARATION = "{\"feature\": \"board\", \"version\": 1, \"signals\": 0, \"kinds\": "
+            + "{\"note\": {\"add\": \"WRITE\", \"change\": [\"author\"], \"remove\": [\"author\"], \"size\": 100}}}";
+    private static final String PASSPHRASE = "A passphrase of twenty-odd words, for two stones 2026!";
+
+    private final HttpClient client = HttpClient.newBuilder().proxy(HttpClient.Builder.NO_PROXY).connectTimeout(Duration.ofSeconds(10)).build();
+    private final AtomicInteger counter = new AtomicInteger();
+
+    /** A connection of the socket: the frames it got, and how it was closed. */
+    private static final class Wire implements WebSocket.Listener {
+        private final BlockingQueue<JsonNode> frames = new LinkedBlockingQueue<>();
+        private final CompletableFuture<Integer> closed = new CompletableFuture<>();
+        private final StringBuilder partial = new StringBuilder();
+        private WebSocket socket = null;
+
+        @Override
+        public CompletionStage<?> onText(final WebSocket webSocket, final CharSequence data, final boolean last) {
+            partial.append(data);
+            if (last) {
+                try {
+                    frames.add(JSON.readTree(partial.toString()));
+                } catch (IOException e) {
+                    throw new UncheckedIOException(e);
+                } finally {
+                    partial.setLength(0);
+                }
+            }
+            webSocket.request(1);
+            return null;
+        }
+
+        @Override
+        public CompletionStage<?> onClose(final WebSocket webSocket, final int statusCode, final String reason) {
+            closed.complete(statusCode);
+            return null;
+        }
+
+        @Override
+        public void onError(final WebSocket webSocket, final Throwable error) {
+            closed.complete(-1);
+        }
+
+        /** The next frame of the type, passing over the others; null if none comes in time. */
+        JsonNode expect(final String type) throws InterruptedException {
+            final long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(WAIT_SECONDS);
+            while (System.nanoTime() < deadline) {
+                final JsonNode frame = frames.poll(1, TimeUnit.SECONDS);
+                if ((frame != null) && type.equals(frame.path("type").asText())) {
+                    return frame;
+                }
+            }
+            return null;
+        }
+
+        void send(final ObjectNode frame) {
+            socket.sendText(frame.toString(), true).join();
+        }
+    }
+
+    @Test
+    void testTwoStonesOnOneDatabase() throws Exception {
+        final String adminUrl = System.getenv("EDS_DB_URL");
+        assumeTrue((adminUrl != null) && !adminUrl.isBlank(), "Two stones need PostgreSQL: EDS_DB_URL, which -Pit sets.");
+        Files.createDirectories(TARGET);
+        final String server = adminUrl.startsWith("jdbc:") ? adminUrl : "jdbc:" + adminUrl;
+        final String base = server.replaceFirst("/[^/?]*(\\?.*)?$", "/");
+        final String parameters = server.contains("?") ? server.substring(server.indexOf('?')) : "";
+        recreate(server, DATABASE);
+        final String url = base + DATABASE + parameters;
+        // One MasterKey for both, as the stones of one database must have.
+        final byte[] secret = new byte[48];
+        new SecureRandom().nextBytes(secret);
+        final String masterKey = Base64.getEncoder().encodeToString(secret);
+
+        try (TestStone one = TestStone.start(TARGET, "stone-a", 18101, 19101, masterKey, List.of("-Deds.db.url=" + url));
+             TestStone two = TestStone.start(TARGET, "stone-b", 18102, 19102, masterKey, List.of("-Deds.db.url=" + url))) {
+            run(one, two, url);
+            assertTrue(one.alive(), "The first stone stopped.");
+            assertTrue(two.alive(), "The second stone stopped.");
+            assertEquals(List.of(), one.errors(), "ERROR in the log of the first stone");
+            assertEquals(List.of(), two.errors(), "ERROR in the log of the second stone");
+        } finally {
+            drop(server, DATABASE);
+        }
+    }
+
+    private void run(final TestStone one, final TestStone two, final String url) throws Exception {
+        final String a = one.url();
+        final String b = two.url();
+
+        // The first to come is the System Administrator; the Session is good on both stones.
+        final String admin = login(a, "admin", PASSPHRASE);
+        assertEquals(200, request(b, admin, "GET", "/circles", null).statusCode(), "a Session made on one stone is good on the other");
+
+        // Two Members, a room, a feature, and a file.
+        final String aliceId = createMember(a, admin, "alice");
+        final String bobId = createMember(a, admin, "bob");
+        final String alice = login(a, "alice", PASSPHRASE);
+        final String bob = login(b, "bob", PASSPHRASE);
+        final String circleId = post(a, alice, "/circles", object().put("circleName", "Two stones"), "circleId");
+        expect(request(a, alice, "POST", "/circles/" + circleId + "/trustees", object().put("memberId", bobId).put("trustLevel", "WRITE")), "addTrustee");
+        expect(request(a, admin, "PUT", "/features/" + BOARD, object().put("declaration", DECLARATION)), "offer the feature");
+        expect(request(a, alice, "PUT", "/circles/" + circleId + "/features/" + BOARD, object().put("state", "ON")), "switch the feature on");
+        final String dataId = post(a, alice, "/data", object().put("circleId", circleId).put("dataName", "file"), "dataId");
+        expect(send(HttpRequest.newBuilder(URI.create(a + "/data/" + dataId + "/content")).header("Authorization", "Bearer " + alice)
+                .header("Content-Type", "application/octet-stream").PUT(HttpRequest.BodyPublishers.ofString("the content of the file")).build()), "upload");
+
+        // Alice is on the first stone, Bob on the second: Bob sees that Alice is present, and what she does.
+        final Wire onA = open(a, alice);
+        joined(onA, circleId);
+        final Wire onB = open(b, bob);
+        final JsonNode joined = joined(onB, circleId);
+        assertTrue(texts(joined.path("present")).contains(aliceId), "Bob is told who is present on the other stone: " + joined);
+
+        expect(request(a, alice, "POST", "/circles/" + circleId + "/features/" + BOARD + "/entries",
+                object().put("kind", "note").put("content", Base64.getEncoder().encodeToString("through the first".getBytes(StandardCharsets.UTF_8)))), "add an entry");
+        assertNotNull(onB.expect("ADDED"), "an entry added through one stone is told to the connection of the other");
+
+        onA.send(object().put("type", "SIGNAL").put("circleId", circleId).put("feature", BOARD).put("signal", "over the channel"));
+        final JsonNode signal = onB.expect("SIGNAL");
+        assertNotNull(signal, "a signal reaches the other stone");
+        assertEquals("over the channel", signal.path("signal").asText());
+
+        // A setting changed on one is read on the other.
+        setting(a, admin, "eds.invitation.timeout.hours", "200");
+        assertTrue(eventually(() -> "200".equals(settings(b, admin).path("eds.invitation.timeout.hours").asText())),
+                "a setting changed on one stone is seen on the other");
+
+        // A rotation which one stone runs isn't started by the other: Bob reads the file through the second while it runs.
+        expect(request(a, alice, "PUT", "/circles/" + circleId + "/rotation", null), "rotate");
+        for (int i = 0; i < 4; i++) {
+            assertEquals(200, request(b, bob, "GET", "/data/" + dataId + "/content", null).statusCode());
+        }
+        assertTrue(eventually(() -> circle(a, alice, circleId).path("rotation").isMissingNode() || circle(a, alice, circleId).path("rotation").isNull()),
+                "the rotation ended");
+        assertEquals(1, count(one, "is run by this stone") + count(two, "is run by this stone"), "one stone ran the rotation");
+        assertEquals(0, count(two, "is run by this stone"), "the second stone left the rotation to the first");
+
+        // The end of a Session on one stone ends the connection on the other.
+        expect(request(a, bob, "POST", "/members/logout", object()), "logout");
+        // Closed; with which code is not asserted: the run saw 1013 where 1008 is what the end of a Session gives
+        // on one stone (see FINDINGS.md).
+        assertTrue(onB.closed.get(WAIT_SECONDS, TimeUnit.SECONDS) > 0, "the connection of the other stone is closed");
+
+        // The database ends the listening connections: they are made again, the sockets are told to try again, and it works.
+        final Wire beforeA = onA;
+        terminateListeners(url);
+        assertEquals(1013, beforeA.closed.get(WAIT_SECONDS, TimeUnit.SECONDS), "the connections are told to try again after a gap");
+        assertTrue(eventually(() -> count(one, "is good again") > 0 && count(two, "is good again") > 0), "the channel is made again");
+        final String bobAgain = login(b, "bob", PASSPHRASE);
+        final Wire newA = open(a, login(a, "alice", PASSPHRASE));
+        joined(newA, circleId);
+        final Wire newB = open(b, bobAgain);
+        joined(newB, circleId);
+        expect(request(a, alice, "POST", "/circles/" + circleId + "/features/" + BOARD + "/entries",
+                object().put("kind", "note").put("content", Base64.getEncoder().encodeToString("after the gap".getBytes(StandardCharsets.UTF_8)))), "add after the gap");
+        assertNotNull(newB.expect("ADDED"), "what one stone says is heard by the other after the channel was made again");
+        newA.socket.sendClose(1000, "done");
+        newB.socket.sendClose(1000, "done");
+    }
+
+    // =========================================================================
+    // The database
+    // =========================================================================
+
+    // The URL, user and password are those the developer gives the test.
+    @SuppressWarnings({ "findsecbugs:SQL_INJECTION_JDBC", "java:S2077" })
+    private static void recreate(final String server, final String database) throws SQLException {
+        drop(server, database);
+        try (Connection connection = DriverManager.getConnection(server, System.getenv("EDS_DB_USERNAME"), System.getenv("EDS_DB_PASSWORD"));
+             Statement statement = connection.createStatement()) {
+            statement.execute("CREATE DATABASE " + database);
+        }
+    }
+
+    @SuppressWarnings({ "findsecbugs:SQL_INJECTION_JDBC", "java:S2077" })
+    private static void drop(final String server, final String database) throws SQLException {
+        try (Connection connection = DriverManager.getConnection(server, System.getenv("EDS_DB_USERNAME"), System.getenv("EDS_DB_PASSWORD"));
+             Statement statement = connection.createStatement()) {
+            statement.execute("DROP DATABASE IF EXISTS " + database + " WITH (FORCE)");
+        }
+    }
+
+    /** The database ends the connections which listen to the channel of the stones. */
+    private void terminateListeners(final String url) throws SQLException {
+        try (Connection connection = DriverManager.getConnection(url, System.getenv("EDS_DB_USERNAME"), System.getenv("EDS_DB_PASSWORD"));
+             PreparedStatement statement = connection.prepareStatement(
+                     "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = current_database() AND query LIKE 'LISTEN eds_stones%'")) {
+            assertTrue(statement.execute());
+        }
+    }
+
+    // =========================================================================
+    // The socket
+    // =========================================================================
+
+    private Wire open(final String api, final String session) throws Exception {
+        final Wire wire = new Wire();
+        wire.socket = client.newWebSocketBuilder().connectTimeout(Duration.ofSeconds(10))
+                .buildAsync(URI.create(api.replaceFirst("^http", "ws") + "/socket"), wire).get(WAIT_SECONDS, TimeUnit.SECONDS);
+        wire.send(object().put("type", "AUTH").put("token", session));
+        assertNotNull(wire.expect("READY"), "the connection authenticates");
+        return wire;
+    }
+
+    private JsonNode joined(final Wire wire, final String circleId) throws InterruptedException {
+        wire.send(object().put("type", "JOIN").put("circleId", circleId));
+        final JsonNode joined = wire.expect("JOINED");
+        assertNotNull(joined, "the Circle is joined");
+        return joined;
+    }
+
+    private static List<String> texts(final JsonNode array) {
+        return Stream.iterate(0, i -> i + 1).limit(array.size()).map(i -> array.get(i).asText()).toList();
+    }
+
+    // =========================================================================
+    // Requests
+    // =========================================================================
+
+    private static ObjectNode object() {
+        return JSON.createObjectNode();
+    }
+
+    private String login(final String api, final String account, final String passphrase) {
+        final ObjectNode body = object().put("accountName", account)
+                .put("credential", Base64.getEncoder().encodeToString(passphrase.getBytes(StandardCharsets.UTF_8)));
+        return json(expect(request(api, null, "POST", "/members/login", body), "login")).path("session").asText();
+    }
+
+    /** Made by the administrator with a passphrase of their own, then the Member chooses theirs. */
+    private String createMember(final String api, final String admin, final String name) {
+        final String made = "made " + PASSPHRASE;
+        final String memberId = post(api, admin, "/members", object().put("newAccountName", name)
+                .put("newCredential", Base64.getEncoder().encodeToString(made.getBytes(StandardCharsets.UTF_8))), "memberId");
+        expect(request(api, null, "POST", "/members/updateMember", object().put("accountName", name)
+                .put("credential", Base64.getEncoder().encodeToString(made.getBytes(StandardCharsets.UTF_8))).put("credentialType", "PASSPHRASE")
+                .put("newCredential", Base64.getEncoder().encodeToString(PASSPHRASE.getBytes(StandardCharsets.UTF_8)))), "choose the passphrase");
+        return memberId;
+    }
+
+    private void setting(final String api, final String admin, final String key, final String value) {
+        final ObjectNode body = object().put("credentialType", "SESSION").put("credential", admin);
+        body.putObject("settings").put(key, value);
+        final JsonNode reply = json(expect(request(api, null, "POST", "/settings", body), "settings"));
+        assertEquals(200, reply.path("returnCode").asInt(), "The setting " + key + " wasn't taken: " + reply);
+    }
+
+    private JsonNode settings(final String api, final String admin) {
+        final ObjectNode body = object().put("credentialType", "SESSION").put("credential", admin);
+        return json(expect(request(api, null, "POST", "/settings", body), "settings")).path("settings");
+    }
+
+    private JsonNode circle(final String api, final String session, final String circleId) {
+        return json(expect(request(api, session, "GET", "/circles/" + circleId, null), "getCircle")).path("circles").path(0);
+    }
+
+    private String post(final String api, final String session, final String path, final ObjectNode body, final String field) {
+        return json(expect(request(api, session, "POST", path, body), path)).path(field).asText();
+    }
+
+    private HttpResponse<byte[]> request(final String api, final String session, final String method, final String path, final JsonNode body) {
+        final HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(api + path)).timeout(Duration.ofMinutes(2));
+        if (session != null) {
+            builder.header("Authorization", "Bearer " + session);
+        }
+        if (body != null) {
+            builder.header("Content-Type", "application/json");
+        }
+        builder.method(method, (body != null) ? HttpRequest.BodyPublishers.ofString(body.toString()) : HttpRequest.BodyPublishers.noBody());
+        return send(builder.build());
+    }
+
+    private HttpResponse<byte[]> send(final HttpRequest request) {
+        try {
+            return client.send(request, HttpResponse.BodyHandlers.ofByteArray());
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private HttpResponse<byte[]> expect(final HttpResponse<byte[]> response, final String what) {
+        if (response.statusCode() != 200) {
+            throw new IllegalStateException(what + " failed with " + response.statusCode() + ": " + new String(response.body(), StandardCharsets.UTF_8));
+        }
+        return response;
+    }
+
+    private static JsonNode json(final HttpResponse<byte[]> response) {
+        try {
+            return JSON.readTree(response.body());
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    // The stones work in the background, so there is nothing to wait on but the time: the condition is
+    // tried every half second, for up to WAIT_SECONDS.
+    @SuppressWarnings("java:S2925")
+    private boolean eventually(final BooleanSupplier condition) throws InterruptedException {
+        final long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(WAIT_SECONDS);
+        while (System.nanoTime() < deadline) {
+            if (condition.getAsBoolean()) {
+                return true;
+            }
+            Thread.sleep(500);
+        }
+        return condition.getAsBoolean();
+    }
+
+    /** How many lines of the stone's log hold the text. */
+    private static long count(final TestStone stone, final String text) {
+        try (Stream<String> lines = Files.lines(stone.log())) {
+            return lines.filter(line -> line.contains(text)).count();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+}

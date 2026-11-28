@@ -112,6 +112,7 @@ public class RotationBean {
      */
     @Transactional(Transactional.TxType.NOT_SUPPORTED)
     public void rotate(final CircleRotations.Handoff handoff) {
+        LOGGER.info("The rotation of the Circle Secret of the Circle {} is run by this stone.", handoff.externalId());
         try {
             CircleRotations.Handoff next = handoff;
             while (next != null) {

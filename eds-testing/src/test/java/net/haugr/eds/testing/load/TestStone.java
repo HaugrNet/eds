@@ -117,6 +117,16 @@ final class TestStone implements AutoCloseable {
      * {@code eds.<name>.jvm}.
      */
     static TestStone start(final Path target, final String name, final int defaultHttpPort, final int defaultManagementPort) throws IOException, InterruptedException {
+        return start(target, name, defaultHttpPort, defaultManagementPort, null, List.of());
+    }
+
+    /**
+     * Starts a stone, with a MasterKey of the given text (as {@code eds.sh masterkey generate} makes it) instead of a
+     * random one, and more options for its JVM: several stones of one database have the same MasterKey, and the
+     * database is named by {@code -Deds.db.url}.
+     */
+    static TestStone start(final Path target, final String name, final int defaultHttpPort, final int defaultManagementPort,
+                           final String masterKeyText, final List<String> moreOptions) throws IOException, InterruptedException {
         final Path runner = Path.of(System.getProperty("eds.runner", "../eds-quarkus/target/eds-stone.jar"));
         if (!Files.isRegularFile(runner)) {
             throw new IllegalStateException("The runner JAR " + runner.toAbsolutePath().normalize() + " is missing; build eds-quarkus first.");
@@ -131,7 +141,7 @@ final class TestStone implements AutoCloseable {
         RANDOM.nextBytes(secret);
         Files.deleteIfExists(masterKey);
         Files.createFile(masterKey, PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")));
-        Files.writeString(masterKey, Base64.getEncoder().encodeToString(secret));
+        Files.writeString(masterKey, (masterKeyText != null) ? masterKeyText : Base64.getEncoder().encodeToString(secret));
 
         final List<String> options = new ArrayList<>();
         final String jvm = System.getProperty("eds." + name + ".jvm", "").trim();
@@ -145,6 +155,7 @@ final class TestStone implements AutoCloseable {
             // A Flight Recording of the whole run: threads, CPU, heap, GC, locks, socket I/O.
             options.add(recordingOption(files));
         }
+        options.addAll(moreOptions);
         options.add("-Dquarkus.http.port=" + httpPort);
         options.add("-Dquarkus.http.ssl-port=" + (httpPort + 1));
         options.add("-Dquarkus.management.port=" + managementPort);

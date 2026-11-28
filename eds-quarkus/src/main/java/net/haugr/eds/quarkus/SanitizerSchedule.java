@@ -21,6 +21,7 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import net.haugr.eds.core.SanitizerBean;
 import net.haugr.eds.core.jce.MasterKey;
+import net.haugr.eds.core.peers.Claims;
 
 /**
  * <p>Schedules the hourly EDS Sanity checks, with the Quarkus Scheduler. The
@@ -65,7 +66,12 @@ public class SanitizerSchedule {
     @Scheduled(identity = "eds-sanitizer", every = "1h")
     void runSanitizing() {
         if (MasterKey.getInstance().isUnlocked()) {
-            sanitizerBean.sanitize();
+            // One stone of the database does it at a time; the others leave it to that one.
+            try (Claims.Claim claim = Claims.tryClaim(Claims.SANITY, 0)) {
+                if (claim != null) {
+                    sanitizerBean.sanitize();
+                }
+            }
         }
     }
 }

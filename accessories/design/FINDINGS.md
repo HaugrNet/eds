@@ -830,4 +830,23 @@ accounts and Circles can differ by case only.
 One check under the folder's lock, the same for add, rename, copy and move, and a
 normalised name with a constraint in the schema.
 
+# Ticket 59 — The end of a Session on one stone closes the connection of the other with 1013, not 1008
+
+**Labels:** bug, backend, socket · **Severity:** low · **Source:** the two-stone test (`TwoStonesIT`), 2026-11-28
+
+**Decision:** none yet.
+
+## Summary
+With two stones on one database, Bob's connection on the second stone was closed when
+his Session was ended by a logout through the first (so the access check works across
+stones), but with the code 1013 (*try again later*), where the end of a Session on one
+stone gives 1008 (*policy violation*, which clients take for an ended Session). A client
+which gets 1013 tries again, and then fails to authenticate, so the outcome is right;
+only the first code differs. Which of the two paths closes it (the check of the access
+failing as an error of the stone, or something else) was not looked into.
+
+## Expected
+The same code as on one stone, 1008, or a reason why 1013 is right. `TwoStonesIT` then
+asserts the code again (it only asserts that the connection is closed, for now).
+
 ---

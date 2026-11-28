@@ -656,7 +656,9 @@ each must be given, as nothing of it can be shared:
 - **A port** of the host, `STONE_PORT` in its settings (and `STONE_TLS_PORT`, if
   it serves HTTPS itself). `init` proposes the next one no instance has, and
   `check` tells if two have the same.
-- **A database**: another name in `EDS_DB_URL`, and best a role of its own. The
+- **A database**: another name in `EDS_DB_URL`, and best a role of its own (the
+  instances of a host are separate systems with separate people; for stones which
+  share one database, see *Several Stones on One Database* below). The
   server, `listen_addresses` and the restart are done once for the host; the role,
   the database and its line in `pg_hba.conf` for each stone:
   `CREATE ROLE north_user ...; CREATE DATABASE north WITH OWNER = north_user;`
@@ -678,6 +680,65 @@ $ stone list
 
 Every command is for one instance. Only `list` and `load` are for all of them,
 and `cleanup` keeps an image the container of another instance runs from.
+
+### Several Stones on One Database
+
+Several stones may run on one database, which is how a setup in the cloud runs them:
+more stones for more requests, and another which takes over when one fails. It is for
+**PostgreSQL only**; the in-memory H2 database belongs to one stone. There is nothing
+to configure for it: a stone on PostgreSQL finds the others through the database.
+
+What the stones must have in common:
+
+- **The database**, the same `EDS_DB_URL` (server, database and role).
+- **The MasterKey**, the same secret on each, from each stone's own source
+  (`eds.masterkey.url`). A stone whose secret differs finds the key check value of the
+  database not matching and stays locked; it reads nothing. Removing the source from the
+  stones locks each of them at its next start, which is the kill switch for all.
+- **Clocks which agree within a minute** (NTP). What the stones tell each other carries
+  the time, and a message older than two minutes is dropped.
+
+What each stone has of its own: its port, and the MasterKey source it is given. Start
+them in any order; the first one on an empty database sets the MasterKey up, and
+the others see that it is done.
+
+What is shared, and how:
+
+| | |
+|---|---|
+| Sessions, accounts, Circles, files, the counts of failed passphrases | In the database, as for one stone: a Session made on one stone is good on every other |
+| What the socket tells (entries, signals, who is present, access which ends) | Told to the connections of the stone which made the change, and over the database's channel (`LISTEN`/`NOTIFY`) to the others, which tell theirs. The messages are sealed with a key derived from the MasterKey, so they can't be read or made without it, and they hold no key, token or passphrase |
+| The settings | A change on one stone is told to the others, which read the settings again |
+| A rotation of a Circle Secret | Claimed in the database before a stone starts it; one stone runs it, the others leave it |
+| The sanity job | Runs on one stone at a time |
+
+**Connections of the database.** A stone holds two of its own all the time (one which
+listens, one which sends), and one for each claim it holds: one for each rotation it
+runs and one while it runs the sanity job, at most four. Size the pool of the stones
+and `max_connections` of the server for that, on top of the requests. The status of
+a stone (`/status`) tells its own connections, requests and memory; the figures of the
+database are the database's, the same for every stone.
+
+**In front of the stones**, a load balancer or reverse proxy passes requests on to any of
+them. No stickiness is needed: a request is complete in itself, and a socket may be on
+any stone, as everything a socket is told reaches it from whichever stone made the
+change. A socket is closed when its stone stops, and its client connects again.
+
+**A stone which dies** takes its claims with it: a claim is held by a database
+connection, and goes when the connection does. A rotation it was running isn't ended;
+it is continued from what the database holds when a Trustee of the Circle makes their
+next request on any stone, which hands the secrets over again (see *Rotating Circle Secrets*). The other stones forget it after 15 seconds without
+its message of life, and the people it showed as present with it.
+
+**A break of the channel** (the database is restarted, the network fails) is made good
+by the stone: it connects again after one second, waiting longer each time up to 30
+seconds. What was said meanwhile it cannot know, so when the connection is back it closes
+its sockets with code 1013, *try again later*; the clients read what they show again and
+reconnect, as after any failure. Requests are not affected.
+
+The design, and what the channel does and does not protect against, are in
+`accessories/design/PLAN.md` (*Several stones on one database*) and
+`accessories/design/SECURITY.md`.
 
 ### Using a Stone Alone from a Rune
 

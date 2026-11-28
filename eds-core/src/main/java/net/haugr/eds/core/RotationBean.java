@@ -117,6 +117,10 @@ public class RotationBean {
             while (next != null) {
                 next = rotateOnce(next);
             }
+        } catch (Interrupted e) {
+            // The stone stops: nothing is wrong. What was done is stored, and the
+            // next job continues from it (CircleRotations).
+            LOGGER.warn("The rotation of the Circle Secret of the Circle {} was interrupted, as the stone stops. It continues from what is stored.", handoff.externalId());
         } catch (RuntimeException e) {
             LOGGER.error("The rotation of the Circle Secret of the Circle {} stopped: {}", handoff.externalId(), e.getMessage(), e);
         } finally {
@@ -171,7 +175,7 @@ public class RotationBean {
             Thread.sleep(wait);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            throw new IllegalStateException("The rotation was interrupted.", e);
+            throw new Interrupted(e);
         }
         return true;
     }
@@ -279,7 +283,7 @@ public class RotationBean {
             future.get();
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            throw new IllegalStateException("The rotation was interrupted.", e);
+            throw new Interrupted(e);
         } catch (ExecutionException e) {
             throw new IllegalStateException("A worker of the rotation failed.", e);
         }
@@ -293,6 +297,15 @@ public class RotationBean {
     private void announce(final String circleId, final boolean ended) {
         if (changes != null) {
             changes.fire(new RotationChange(circleId, ended));
+        }
+    }
+
+    /** The thread of the rotation was interrupted, which is what stopping the stone does. */
+    private static final class Interrupted extends IllegalStateException {
+        private static final long serialVersionUID = 1L;
+
+        Interrupted(final InterruptedException cause) {
+            super("The rotation was interrupted.", cause);
         }
     }
 }

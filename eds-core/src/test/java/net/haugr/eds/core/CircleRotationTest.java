@@ -729,7 +729,14 @@ final class CircleRotationTest extends DatabaseSetup {
         // The stone stops while the rotation waits for the requests which
         // read the retiring secret.
         Thread.currentThread().interrupt();
-        rotations.rotate(handoff);
+        try (LogCapture log = LogCapture.of(RotationBean.class)) {
+            rotations.rotate(handoff);
+
+            // Not an error: the stone stops, and the rotation goes on later.
+            assertEquals(List.of(), log.errors());
+            assertEquals(1, log.warnings().size());
+            assertTrue(log.warnings().getFirst().contains("was interrupted"), log.warnings().getFirst());
+        }
 
         assertTrue(Thread.interrupted(), "The interruption is kept for the caller.");
         assertTrue(transaction.commits() > 0);

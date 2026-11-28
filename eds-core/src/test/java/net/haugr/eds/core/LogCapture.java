@@ -73,6 +73,18 @@ public final class LogCapture implements AutoCloseable {
                 .toList();
     }
 
+    /**
+     * The messages logged as ERROR, formatted.
+     *
+     * @return The messages, in order
+     */
+    public List<String> errors() {
+        return appender.list.stream()
+                .filter(event -> (event.getLevel() == Level.ERROR) && thread.equals(event.getThreadName()))
+                .map(ILoggingEvent::getFormattedMessage)
+                .toList();
+    }
+
     @Override
     public void close() {
         logger.detachAppender(appender);

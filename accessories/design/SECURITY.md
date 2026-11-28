@@ -610,12 +610,36 @@ would undermine the design: the stone, and the administrator, don't hold what is
 needed to open a Member's keys.
 
 An account which an administrator makes carries a flag, "the passphrase must be
-changed" (decided, not built yet). The stone sets it when an administrator makes the account, clears it when
-the Member changes their own passphrase, and enforces it: until then a login
-succeeds, and only the change of the passphrase, the reading of the own account and
-the logout are allowed; every other request is refused with a return code of its
-own. The flag is shown in the answer about the account, so a client can ask for a
-new passphrase at once. It is a boolean column of the account.
+changed": the administrator knows the passphrase it was made with, so the Member must
+choose their own before anything else is allowed.
+
+- The stone sets the flag when an administrator makes the account (`createMember`, for
+  a Member or another administrator). The first administrator, who claims an empty
+  stone with a passphrase nobody else has seen, and a Member who accepts an
+  invitation and chooses a passphrase when doing so, don't carry it.
+- Until the Member has chosen, a login succeeds, and only these are allowed: the
+  change of the passphrase (`updateMember` with a new passphrase, given with the old
+  one, not with a Session), the reading of the own account (`fetchMember` with the own
+  ID) and the logout. Every other request, by passphrase or by Session, and a
+  connection of the socket, is refused with `PASSPHRASE_CHANGE_REQUIRED` (428). The
+  refusal comes right after the authentication, before anything is read of what the
+  request is for, so it says the same for every request.
+- The new passphrase can't be the one the account was made with: the stone refuses it
+  with `VERIFICATION_WARNING`, as it would change nothing. The flag stays until a
+  passphrase which differs is chosen. A change of the passphrase gives the account
+  new keys, as any other, and ends its Sessions.
+- The flag is shown in the answer about the account (`mustChangePassphrase` of the
+  Member), to the Member and to others, so a client can ask for a new passphrase at
+  once. It is a boolean column of the account (`must_change_passphrase`), false for
+  every account which existed before it.
+- Rune and Tolk ask for the new passphrase after a login which answers with the flag,
+  before they show or do anything else; Tolk when the passphrase is given to `tolk`
+  for the first time of an account.
+
+No request of an administrator sets the passphrase of another account: `createMember`
+sets it for a new account, `updateMember` changes the caller's own, an invitation lets
+its holder choose, and `invalidate` gives the caller's own account a random passphrase
+which nobody knows, so its keys stay closed.
 
 ## The MasterKey is never changed
 

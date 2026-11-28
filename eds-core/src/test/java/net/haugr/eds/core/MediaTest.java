@@ -27,6 +27,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.Base64;
@@ -36,17 +37,23 @@ import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.common.Utilities;
 import net.haugr.eds.api.dtos.Metadata;
 import net.haugr.eds.api.requests.FetchDataRequest;
+import net.haugr.eds.api.requests.ProcessCircleRequest;
 import net.haugr.eds.api.requests.ProcessDataRequest;
 import net.haugr.eds.api.requests.ProcessDataTypeRequest;
 import net.haugr.eds.api.requests.ProcessMemberRequest;
+import net.haugr.eds.api.requests.ProcessTrusteeRequest;
 import net.haugr.eds.api.responses.DownloadTokenResponse;
 import net.haugr.eds.api.responses.FetchDataResponse;
 import net.haugr.eds.api.responses.ProcessDataResponse;
+import net.haugr.eds.api.responses.ProcessMemberResponse;
 import net.haugr.eds.core.enums.StandardSetting;
 import net.haugr.eds.core.jce.Crypto;
 import net.haugr.eds.core.managers.DownloadGrant;
 import net.haugr.eds.core.managers.MediaManager;
+import net.haugr.eds.core.managers.RotationManager;
 import net.haugr.eds.core.model.Settings;
+import net.haugr.eds.core.model.entities.CircleEntity;
+import net.haugr.eds.core.rotation.CircleRotations;
 import net.haugr.eds.core.setup.DatabaseSetup;
 import net.haugr.eds.core.stream.ContentDownload;
 import org.junit.jupiter.api.Test;
@@ -158,6 +165,87 @@ final class MediaTest extends DatabaseSetup {
         final ByteArrayOutputStream output = new ByteArrayOutputStream();
         bean.streamContent(renewed, output);
         assertArrayEquals(next, output.toByteArray());
+    }
+
+    /**
+     * A new passphrase ends the Sessions of the Member, and with them the
+     * download tokens which were made with them.
+     */
+    @Test
+    void testDownloadTokenEndsWithANewPassphrase() {
+        final ShareBean bean = prepareShareBean();
+        final String dataId = upload(bean, login(MEMBER_1), "passphrase", null, generateData(10));
+        final byte[] session = login(MEMBER_3);
+        final String token = bean.downloadToken(copy(session), dataId).getToken();
+        assertTrue(bean.prepareContentWithToken(token, dataId, null, null).isOk());
+
+        final ProcessMemberRequest update = prepareRequest(ProcessMemberRequest.class, MEMBER_3);
+        update.setAction(Action.UPDATE);
+        update.setNewCredential(NEW_PASSPHRASE.getBytes(StandardCharsets.UTF_8));
+        final ProcessMemberResponse updated = prepareManagementBean().processMember(update);
+        assertTrue(updated.isOk(), updated.getReturnMessage());
+
+        // The Sessions are removed by a bulk delete, which a request of its own
+        // sees; the test shares one EntityManager, so it is emptied.
+        entityManager.clear();
+        assertAuthenticationWarning(bean.prepareContentWithToken(token, dataId, null, null));
+    }
+
+    /**
+     * The token doesn't outlive the right to read: a Member who has been
+     * removed from the Circle has the Session still, but the token is
+     * refused.
+     */
+    @Test
+    void testDownloadTokenEndsWhenTheMemberNoLongerReads() {
+        final ShareBean bean = prepareShareBean();
+        final String dataId = upload(bean, login(MEMBER_1), "removed", null, generateData(10));
+        final byte[] session = login(MEMBER_3);
+        final String token = bean.downloadToken(copy(session), dataId).getToken();
+        assertTrue(bean.prepareContentWithToken(token, dataId, null, null).isOk());
+
+        final ProcessTrusteeRequest remove = prepareRequest(ProcessTrusteeRequest.class, MEMBER_1);
+        remove.setAction(Action.REMOVE);
+        remove.setCircleId(CIRCLE_1_ID);
+        remove.setMemberId(MEMBER_3_ID);
+        assertTrue(prepareManagementBean().processTrustee(remove).isOk());
+
+        final ContentDownload refused = bean.prepareContentWithToken(token, dataId, null, null);
+        assertFalse(refused.isOk(), "The token of a Member who no longer reads the Circle was accepted");
+    }
+
+    /**
+     * A rotation encrypts the content with the new Circle Secret, so the key
+     * of the token is not the key of the content any more.
+     */
+    @Test
+    void testDownloadTokenEndsWhenARotationEncryptsTheContentAgain() throws IOException {
+        final Settings settings = newSettings();
+        final ShareBean bean = prepareShareBean(settings);
+        final byte[] session = login(MEMBER_1);
+        final byte[] content = generateData(300);
+        final String dataId = upload(bean, session, "rotated", null, content);
+        final String token = bean.downloadToken(copy(session), dataId).getToken();
+        assertTrue(bean.prepareContentWithToken(token, dataId, null, null).isOk());
+
+        final ProcessCircleRequest rotate = prepareRequest(ProcessCircleRequest.class, MEMBER_1);
+        rotate.setAction(Action.ROTATE);
+        rotate.setCircleId(CIRCLE_1_ID);
+        assertTrue(prepareManagementBean(settings).processCircle(rotate).isOk());
+        final CircleRotations.Handoff handoff = CircleRotations.pending(dao.find(CircleEntity.class, CIRCLE_1_ID).getId());
+        assertNotNull(handoff);
+        final RotationManager.Rotation rotation = new RotationManager(settings, entityManager, null).begin(handoff);
+        assertNotNull(rotation);
+        CircleRotations.finished(handoff);
+        new RotationBean(entityManager, settings, null).rotate(new CircleRotations.Handoff(rotation.circleId(), rotation.externalId(),
+                rotation.keyId(), rotation.current(), rotation.previousKeyId(), rotation.previous()));
+
+        assertAuthenticationWarning(bean.prepareContentWithToken(token, dataId, null, null));
+        final ContentDownload renewed = bean.prepareContentWithToken(bean.downloadToken(copy(session), dataId).getToken(), dataId, null, null);
+        assertTrue(renewed.isOk());
+        final ByteArrayOutputStream output = new ByteArrayOutputStream();
+        bean.streamContent(renewed, output);
+        assertArrayEquals(content, output.toByteArray());
     }
 
     /** The token is for content, so an object without content gets none. */

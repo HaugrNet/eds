@@ -578,6 +578,42 @@ final class RotationLockOrderTest extends DatabaseSetup {
         assertEquals("changed by the first", stringOf("SELECT salt FROM eds_members WHERE id = ?", member));
     }
 
+    /**
+     * The account which is invalidated waits for its row like any other
+     * change of it, and is read again before it is written: what changed
+     * meanwhile (the avatar here) is not written back with the old value.
+     */
+    @Test
+    void testInvalidatingAnAccountDoesNotWriteBackWhatChangedMeanwhile() throws Exception {
+        final String circleId = createCircle("invalidate again");
+        final String memberId = memberIn(circleId, "invalidate member");
+        final long member = single("SELECT id FROM eds_members WHERE external_id = ?", memberId);
+
+        try (Connection holder = holder()) {
+            lock(holder, "SELECT id FROM eds_members WHERE id = ? FOR UPDATE", member);
+            try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
+                final Future<ProcessMemberResponse> invalidated = executor.submit(() -> inOwnTransaction(em -> {
+                    final ProcessMemberRequest request = prepareRequest(ProcessMemberRequest.class, "invalidate member");
+                    request.setAction(Action.INVALIDATE);
+                    return prepareManagementBean(em, settings).processMember(request);
+                }));
+                awaitBlocked(1, invalidated);
+
+                try (PreparedStatement statement = holder.prepareStatement("UPDATE eds_members SET avatar = ? WHERE id = ?")) {
+                    statement.setString(1, "changed meanwhile");
+                    statement.setLong(2, member);
+                    statement.executeUpdate();
+                }
+                holder.commit();
+
+                final ProcessMemberResponse response = invalidated.get(30, TimeUnit.SECONDS);
+                assertTrue(response.isOk(), response.getReturnMessage());
+            }
+        }
+        assertEquals("changed meanwhile", stringOf("SELECT avatar FROM eds_members WHERE id = ?", member));
+        assertEquals(0L, single("SELECT COUNT(*) FROM eds_trustees WHERE member_id = ?", member));
+    }
+
     private static void setSalt(final Connection connection, final long member, final String salt) throws SQLException {
         try (PreparedStatement statement = connection.prepareStatement("UPDATE eds_members SET salt = ? WHERE id = ?")) {
             statement.setString(1, salt);

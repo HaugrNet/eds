@@ -598,6 +598,9 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
         // could invalidate themselves out of a Circle.
         final List<TrusteeEntity> trustees = lockAndMarkCircles(member);
         trustees.forEach(dao::delete);
+        // The account is locked by now, and read again, so that what another
+        // change of it committed while this waited is not written back.
+        dao.refresh(member);
 
         // The credential of the request has already been overwritten with
         // zeros, so it cannot be used. Instead, the Account is given a random

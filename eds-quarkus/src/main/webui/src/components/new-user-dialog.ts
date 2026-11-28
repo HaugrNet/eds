@@ -7,7 +7,8 @@ import { t } from '../i18n';
 /**
  * Creates a user with a name and a passphrase, without an invitation; only
  * the System Administrator may. The passphrase is then given to the person
- * by other means, who should change it at the first login. `created` gets
+ * by other means, who must choose their own at the first login (the stone
+ * allows nothing else until then). `created` gets
  * the new user's ID. The first System Administrator also chooses whether
  * the account is a user or an administrator; for other administrators it
  * is a user.
@@ -32,7 +33,7 @@ export function openNewUserDialog(created: (memberId: string | undefined) => voi
     h('label', {}, t('Passphrase'), passphrase),
     h('label', {}, t('Repeat the passphrase'), repeat),
     roleChoice,
-    h('p', { class: 'muted small' }, t('Use at least 20 random characters, or several random words. Give it to the person in a safe way; they can change it after logging in. Add them to rooms afterwards, under Users.')),
+    h('p', { class: 'muted small' }, t('Use at least 20 random characters, or several random words. Give it to the person in a safe way; they must choose their own at the first login, and you can\'t reset it for them. Add them to rooms afterwards, under Users.')),
     error,
     h('div', { class: 'actions' }, submit));
   const dialog = h('dialog', { class: 'modal' }, h('header', {}, h('h2', {}, t('New user')), close), form);

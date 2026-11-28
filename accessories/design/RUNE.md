@@ -192,7 +192,9 @@ As of 2026-11-17.
 - **Rooms and users**: a room shows its members and their access, a user their rooms.
   Room administrators rename the room, change access, add existing users, remove
   members and invite (link and QR code). The System Administrator sees every room, creates users with a
-  passphrase and deletes users. Users and rooms have avatars; the rooms listed under
+  passphrase and deletes users; whoever is made this way chooses their own passphrase
+  at the first login (the stone allows nothing else until then, SECURITY.md), on a page
+  of its own, "Choose your passphrase", shown after the login instead of the rooms. Users and rooms have avatars; the rooms listed under
   a user show the room's avatar too (2026-11-17, they showed the initial).
 - **Several administrators** (2026-11-18, the user): a stone may have more than one
   System Administrator; the first, which claimed it, alone makes, unmakes and

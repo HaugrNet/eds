@@ -5,10 +5,10 @@
 import './shims.ts';
 import { parentPort } from 'node:worker_threads';
 import { CredentialType, FeatureState, MemberRole, TrustLevel } from '../../src/api';
-import { api, BASE_PATH, login, session, sessionEnded } from '../../src/session';
+import { api, base64, BASE_PATH, login, session, sessionEnded } from '../../src/session';
 import { protectBlob, revealBlob } from '../../src/e2e/files';
 import {
-  acceptInvitation, addMember, createRoom, createUser, deleteUser, inviteToRoom, listMembers, listUsers, myRooms, removeMember, repairRoom, setAccess, setRole,
+  acceptInvitation, addMember, changePassphrase, createRoom, createUser, deleteUser, inviteToRoom, listMembers, listUsers, mustChoosePassphrase, myRooms, removeMember, repairRoom, setAccess, setRole,
 } from '../../src/account';
 import { chat, offerChat, type ChatMessage, type ChatReceipt } from '../../src/chat';
 import { invitationFragment, parseInvitationFragment } from '../../src/e2e/convention';
@@ -91,6 +91,11 @@ const ops: Record<string, (...args: any[]) => Promise<unknown>> = {
     await chat.connect();
     return { memberId: session()?.memberId, keys: await loadKeys() };
   },
+  // Only the login, as the login page does it: an account an administrator made is shown the page to choose a passphrase next, before anything else runs.
+  loginOnly: async (name: string, passphrase: string) => {
+    await login(name, passphrase);
+    return { memberId: session()?.memberId };
+  },
   logout: async () => {
     // As the app does when it goes: the socket closes, and what was opened
     // of keys and rooms is forgotten. (Rune's own logout also clears the
@@ -134,8 +139,27 @@ const ops: Record<string, (...args: any[]) => Promise<unknown>> = {
     await offerFeature(name);
     return [...(await offeredFeatures()).keys()].sort();
   },
-  createUser: (name: string, passphrase: string, role?: 'ADMIN' | 'STANDARD') =>
-    createUser(name, passphrase, role === 'ADMIN' ? MemberRole.Admin : MemberRole.Standard),
+  // An account made by an administrator, as an administrator makes it: with a passphrase the administrator knows, which the stone makes the member change at once.
+  createUserMade: (name: string, made: string, role?: 'ADMIN' | 'STANDARD') =>
+    createUser(name, made, role === 'ADMIN' ? MemberRole.Admin : MemberRole.Standard),
+  // The same, and the member chooses their own passphrase as the first thing, as everything else is refused until then (a test of other things needs the account).
+  createUser: async (name: string, passphrase: string, role?: 'ADMIN' | 'STANDARD') => {
+    const made = `made ${passphrase}`;
+    const memberId = await createUser(name, made, role === 'ADMIN' ? MemberRole.Admin : MemberRole.Standard);
+    const chosen = await api.members.updateMember({ processMemberRequest: {
+      accountName: name,
+      credentialType: CredentialType.Passphrase,
+      credential: base64(made),
+      newCredential: base64(passphrase),
+    } });
+    if (chosen.returnCode !== 200) {
+      throw new Error(`${name} could not choose a passphrase: ${chosen.returnMessage}`);
+    }
+    return memberId;
+  },
+  // Whether the stone wants the logged in member to choose their own passphrase first, and the choosing (Rune's own change of the passphrase).
+  mustChoosePassphrase: () => mustChoosePassphrase(),
+  changePassphrase: (current: string, next: string) => changePassphrase(current, next),
   // The role of a user as the list of users tells it, and whether it is the first administrator.
   userRole: async (name: string) => {
     const user = (await listUsers()).find((one) => one.accountName === name);

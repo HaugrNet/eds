@@ -56,6 +56,29 @@ async function login(b: Browser, who: { name: string; passphrase: string }): Pro
   await b.waitFor('document.querySelector("eds-app") !== null', 'the app');
 }
 
+/** The passphrase the System Administrator makes an account with: the person chooses their own at the first login. */
+function made(who: { passphrase: string }): string {
+  return `made ${who.passphrase}`;
+}
+
+/**
+ * The first login of an account the System Administrator made: the stone
+ * allows nothing until the person has chosen their own passphrase, and Rune
+ * asks for it before anything else.
+ */
+async function firstLogin(b: Browser, who: { name: string; passphrase: string }): Promise<void> {
+  await b.fill('Username', who.name);
+  await b.fill('Password', made(who));
+  await b.click('Sign in');
+  await b.see('Choose your passphrase', 'eds-choose-passphrase');
+  await b.fill('The passphrase you were given', made(who));
+  await b.fill('New passphrase', who.passphrase);
+  await b.fill('Repeat the new passphrase', who.passphrase);
+  await b.click('Choose passphrase');
+  await b.see('Rooms', '.circles, eds-circles, body');
+  await b.waitFor('document.querySelector("eds-app") !== null', 'the app');
+}
+
 async function menu(b: Browser, item: string): Promise<void> {
   await b.clickAt('.account-button');
   await b.click(item, '.account-menu');
@@ -212,8 +235,8 @@ async function main(): Promise<void> {
     for (const [who, role] of [[ANNA, 'User'], [BJORN, 'User'], [{ name: 'dagny', passphrase: 'dagny is deleted at the end of it' }, 'User']] as const) {
       await admin.click('New user');
       await admin.fill('Name', who.name);
-      await admin.fill('Passphrase', who.passphrase);
-      await admin.fill('Repeat the passphrase', who.passphrase);
+      await admin.fill('Passphrase', made(who));
+      await admin.fill('Repeat the passphrase', made(who));
       await admin.tick(role);
       await admin.click('Create user');
       await admin.gone('Create user');
@@ -350,9 +373,9 @@ async function together(admin: Browser): Promise<void> {
 
   const anna = await open('anna');
   await part('A second person: anna', async () => {
-    await login(anna, ANNA);
+    await firstLogin(anna, ANNA);
     await anna.see('Fjord', 'eds-circles');
-    step('anna logs in and sees Fjord');
+    step('anna logs in, chooses her own passphrase as the first thing, and sees Fjord');
     await enter(admin, 'Fjord');
     await enter(anna, 'Fjord');
     await anna.see('No messages yet.', 'eds-chat');
@@ -592,7 +615,7 @@ async function together(admin: Browser): Promise<void> {
 
   const bjorn = await open('bjorn');
   await part('Reading only', async () => {
-    await login(bjorn, BJORN);
+    await firstLogin(bjorn, BJORN);
     await enter(bjorn, 'Fjord');
     await bjorn.see('Welcome to the fjord, anna and bjorn', 'eds-chat');
     await bjorn.see('You can only read in this room.');

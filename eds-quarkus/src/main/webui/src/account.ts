@@ -129,6 +129,24 @@ export async function changePassphrase(current: string, next: string): Promise<v
   await login(accountName, next);
 }
 
+/**
+ * Whether the stone wants the logged-in member to choose their own passphrase
+ * before anything else: the account was made by an administrator, who knows
+ * the passphrase it was made with. The stone allows nothing but the change of
+ * the passphrase, reading the own account and the logout until then.
+ */
+export async function mustChoosePassphrase(): Promise<boolean> {
+  const memberId = session()?.memberId;
+  if (!memberId) {
+    return false;
+  }
+  try {
+    return (await api.members.getMemberById({ memberId })).members?.[0]?.mustChangePassphrase === true;
+  } catch {
+    return false;
+  }
+}
+
 /** What each trust level means in Rune. */
 export const ACCESS: Record<string, string> = {
   [TrustLevel.Read]: t('Can read'),

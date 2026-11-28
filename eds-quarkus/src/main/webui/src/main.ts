@@ -10,8 +10,10 @@ import './styles.css';
 import './components/login';
 import './components/app';
 import './components/unavailable';
+import './components/choose-passphrase';
 import { EdsAccept } from './components/accept';
 import { invitationFromLocation } from './invitation';
+import { mustChoosePassphrase } from './account';
 import { session } from './session';
 import { applyTheme, pinThemeColor } from './theme';
 import { setScreenTitle } from './notifications';
@@ -71,8 +73,17 @@ class EdsRoot extends HTMLElement {
     pinThemeColor(null);
     setScreenTitle(null);
     this.replaceChildren();
-    void loadAccountSettings().then((reload) => {
-      if (session()?.token !== token || isDown()) {
+    void mustChoosePassphrase().then((must) => {
+      if (!must || session()?.token !== token || isDown()) {
+        return false;
+      }
+      // An account an administrator made: the stone allows nothing until the member has chosen their own passphrase.
+      pinThemeColor('--rune-bg');
+      setScreenTitle(t('Choose your passphrase'));
+      this.replaceChildren(document.createElement('eds-choose-passphrase'));
+      return true;
+    }).then((chosen) => chosen ? undefined : loadAccountSettings()).then((reload) => {
+      if (reload === undefined || session()?.token !== token || isDown()) {
         return;
       }
       if (reload) {

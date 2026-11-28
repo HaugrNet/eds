@@ -86,7 +86,6 @@
   "not in it": "nicht drin",
   "New user": "Neuer Benutzer",
   "Create user": "Benutzer anlegen",
-  "Use at least 20 random characters, or several random words. Give it to the person in a safe way; they can change it after logging in. Add them to rooms afterwards, under Users.": "Nimm mindestens 20 zufällige Zeichen oder mehrere zufällige Wörter. Gib sie der Person auf sicherem Weg; sie kann sie nach der Anmeldung ändern. Füge sie danach unter Benutzer zu Räumen hinzu.",
   "Delete user": "Benutzer löschen",
   "Delete {name}? Their account and memberships are removed for good; the rooms and their files stay.": "{name} löschen? Das Konto und die Mitgliedschaften werden endgültig entfernt; die Räume und ihre Dateien bleiben.",
   "System Administrator": "Systemadministrator",
@@ -784,5 +783,12 @@
   "The call \"{title}\" in {room} starts in {n} minutes.": "Der Anruf „{title}“ in {room} beginnt in {n} Minuten.",
   "The call \"{title}\" in {room} starts now.": "Der Anruf „{title}“ in {room} beginnt jetzt.",
   "The call \"{title}\" in {room} is on.": "Der Anruf „{title}“ in {room} läuft.",
-  "A call is due": "Ein Anruf steht an"
+  "A call is due": "Ein Anruf steht an",
+  "Use at least 20 random characters, or several random words. Give it to the person in a safe way; they must choose their own at the first login, and you can't reset it for them. Add them to rooms afterwards, under Users.": "Nimm mindestens 20 zufällige Zeichen oder mehrere zufällige Wörter. Gib sie der Person auf sicherem Weg; sie muss bei der ersten Anmeldung eine eigene wählen, und du kannst sie nicht für sie zurücksetzen. Füge sie danach unter Benutzer zu Räumen hinzu.",
+  "Choose your passphrase": "Wähle deine Passphrase",
+  "The administrator who made your account knows its passphrase. Choose one of your own before you go on.": "Die Administration, die dein Konto angelegt hat, kennt dessen Passphrase. Wähle eine eigene, bevor du weitermachst.",
+  "The passphrase you were given": "Die Passphrase, die du bekommen hast",
+  "Choose passphrase": "Passphrase wählen",
+  "Choose a passphrase of your own first.": "Wähle zuerst eine eigene Passphrase.",
+  "Choose a passphrase other than the one you were given.": "Wähle eine andere Passphrase als die, die du bekommen hast."
 }

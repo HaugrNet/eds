@@ -32,6 +32,18 @@ try {
   await admin.do('createUser', 'flow-bob', PASS);
   same('alice has no keys yet', (await alice.do('login', 'flow-alice', PASS)).keys, 'none');
 
+  step('an account an administrator made: its member chooses their own passphrase before anything else (D9)');
+  const erin = new User('erin');
+  users.push(erin);
+  await admin.do('createUserMade', 'flow-erin', `made ${PASS}`);
+  await erin.do('loginOnly', 'flow-erin', `made ${PASS}`);
+  yes('the stone asks erin to choose', await erin.do('mustChoosePassphrase'));
+  await erin.refused('nothing else is allowed meanwhile: erin sees no rooms yet', 'rooms');
+  await erin.refused('the passphrase she was given is no choice', 'changePassphrase', `made ${PASS}`, `made ${PASS}`);
+  await erin.do('changePassphrase', `made ${PASS}`, PASS);
+  yes('erin has chosen', !(await erin.do('mustChoosePassphrase')));
+  same('erin sees her rooms now', await erin.do('rooms'), []);
+
   step('several administrators: only the first makes, unmakes or deletes them');
   same('the one who came first is the first administrator', await admin.do('userRole', 'admin'), 'ADMIN, first');
   await admin.do('createUser', 'flow-second-admin', PASS, 'ADMIN');

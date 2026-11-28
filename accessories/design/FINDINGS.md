@@ -837,8 +837,9 @@ normalised name with a constraint in the schema.
 **Decision:** non-blocking for 2.0 (2026-11-29): the outcome is right (the connection
 is closed and a new one cannot authenticate), only the code differs. Confirmed again by a
 run of `TwoStonesIT` which asserted 1008: it got 1013. The path which closes it is still
-unknown; it is none of the three places in `SocketHub` which close with 1013 for a
-reason other than a failure of the stone.
+unknown: the check after the end of a Session drops with `AUTHENTICATION_WARNING`, which
+gives 1008, so another path (a gap in the channel, or an error of the stone) closed it
+first; the stone's log shows nothing for it.
 
 ## Summary
 With two stones on one database, Bob's connection on the second stone was closed when

@@ -23,7 +23,6 @@ it. Numbers aren't reused; gaps are tickets which are done.
 | 39 | Behaviour left from the review of the OpenAPI (O4) | low | — |
 | 55 | The socket: an announcement lost during a check; checks for changes which end nothing | low | — |
 | 58 | A name is not unique in its folder for a copy or a move | low | later release (decided 2026-11-28) |
-| 57 | The lock tests run on H2 only | test | — |
 
 **The backend: security**
 
@@ -814,34 +813,6 @@ To decide which are wanted, and their order.
 
 ## Expected
 The user's round, and runs on macOS and Windows.
-
----
-
-# Ticket 57 — The lock tests run on H2 only
-
-**Labels:** test, backend · **Severity:** low (a gap in what the tests show) · **Source:** the review of 2026-11-27 (R0.4)
-
-**Decision:** none yet.
-
-## Summary
-`RotationLockOrderTest` (and the tests of an account
-changed while another change waits for it, in the same file) prove the order of the
-row locks with a second connection which holds a row, on H2: they read `INFORMATION_SCHEMA.SESSIONS`
-to see who waits, and set `LOCK_TIMEOUT`. PostgreSQL, the database of the release, locks
-and waits differently (`FOR UPDATE`, `lock_timeout`, `pg_stat_activity`, the advisory
-lock of the schema), and no test of these orders runs on it. What shows them there is
-the load test (`-Pload`, 30 minutes on PostgreSQL), which would meet a deadlock, and
-the tests written for PostgreSQL (`-Pit`). Of the locks, `PostgresLockModeTest` shows
-on PostgreSQL that the lock of a change of an account doesn't conflict with the
-foreign key check of a Trustee row which names it; the orders of the locks are not
-tested there.
-
-## Expected
-The lock tests run on both databases: the way to see who waits, and the timeout, per
-database, and the test data and the schema made for PostgreSQL by `StoreTestDatabases`
-as the tests of the store do.
-
----
 
 # Ticket 58 — A name is not unique in its folder for a copy or a move
 

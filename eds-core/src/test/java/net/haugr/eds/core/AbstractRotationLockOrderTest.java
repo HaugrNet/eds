@@ -42,7 +42,6 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.Arrays;
-import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
@@ -76,7 +75,6 @@ import net.haugr.eds.core.model.entities.CircleEntity;
 import net.haugr.eds.core.model.entities.MetadataEntity;
 import net.haugr.eds.core.rotation.CircleRotations;
 import net.haugr.eds.core.setup.DatabaseSetup;
-import org.h2.jdbcx.JdbcDataSource;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 
@@ -97,29 +95,30 @@ import org.junit.jupiter.api.Test;
  * @author Kim Jensen
  * @since EDS 2.0
  */
-final class RotationLockOrderTest extends DatabaseSetup {
+abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
 
-    private static final String URL = "jdbc:h2:mem:delete-locks;DB_CLOSE_DELAY=-1;LOCK_TIMEOUT=20000";
-    private static final EntityManagerFactory OWN = Persistence.createEntityManagerFactory("net.haugr.jpa",
-            Map.of("jakarta.persistence.jdbc.url", URL));
     // How long the holder waits for a row, before it counts as a deadlock.
     private static final int HOLDER_TIMEOUT_MILLIS = 3000;
-    private static final DataSource DATABASE = database();
+    // The database of the run: H2 in the plain build, PostgreSQL in -Pit; set by the class of the database.
+    private static LockDatabase database;
+    private static EntityManagerFactory own;
 
-    private static DataSource database() {
-        final JdbcDataSource dataSource = new JdbcDataSource();
-        dataSource.setURL(URL);
-        dataSource.setUser("sa");
-        // The rotations offered are kept by the Circle's internal ID, in the
-        // JVM (CircleRotations), which the tests of the shared database use
-        // as well; the Circles of this database get IDs of their own, so one
-        // of them is never taken for a Circle there (ticket 24).
-        try (Connection connection = dataSource.getConnection(); Statement statement = connection.createStatement()) {
+    /**
+     * Opens the database the tests run on, and gives its Circles IDs of their
+     * own: the rotations offered are kept by the Circle's internal ID, in the
+     * JVM ({@link CircleRotations}), which the tests of the shared database use
+     * as well, so one of them is never taken for a Circle there (ticket 24).
+     *
+     * @param lockDatabase The database
+     */
+    protected static void use(final LockDatabase lockDatabase) {
+        database = lockDatabase;
+        own = lockDatabase.factory();
+        try (Connection connection = lockDatabase.dataSource().getConnection(); Statement statement = connection.createStatement()) {
             statement.execute("ALTER TABLE eds_circles ALTER COLUMN id RESTART WITH 1000001");
         } catch (SQLException e) {
             throw new IllegalStateException(e);
         }
-        return dataSource;
     }
 
     @Test
@@ -137,13 +136,13 @@ final class RotationLockOrderTest extends DatabaseSetup {
 
         // With the rotation due, each unwrap of the Circle Secret is offered
         // to the rotation, which shows when it happens.
-        try (Connection connection = DATABASE.getConnection()) {
-            update(connection, "UPDATE eds_circles SET rotate_circle_key_due = DATEADD('DAY', -1, CURRENT_TIMESTAMP) WHERE id = ?", circle);
+        try (Connection connection = database.dataSource().getConnection()) {
+            update(connection, "UPDATE eds_circles SET rotate_circle_key_due = " + database.yesterday() + " WHERE id = ?", circle);
         }
         final List<CircleRotations.Handoff> offered = new CopyOnWriteArrayList<>();
         CircleRotations.install(offered::add);
         try (Connection holder = holder()) {
-            lock(holder, "SELECT id FROM eds_circles WHERE id = ? FOR UPDATE", circle);
+            lock(holder, "SELECT id FROM eds_circles WHERE id = ? " + database.forUpdate(), circle);
             try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
                 final Future<EntryResponse> added = executor.submit(() -> inOwnTransaction(em ->
                         new FeatureBean(em, settings).addEntry(token, circleId, feature, note("written while the Circle was locked"))));
@@ -178,7 +177,7 @@ final class RotationLockOrderTest extends DatabaseSetup {
 
     @AfterAll
     static void closeOwnDatabase() {
-        OWN.close();
+        own.close();
     }
 
     @Test
@@ -189,7 +188,7 @@ final class RotationLockOrderTest extends DatabaseSetup {
         assertTrue(circle > 1_000_000, "The Circles of this database have IDs of their own: " + circle);
 
         try (Connection holder = holder()) {
-            lock(holder, "SELECT key_id FROM eds_data WHERE id = ? FOR UPDATE", dataId);
+            lock(holder, "SELECT key_id FROM eds_data WHERE id = ? " + database.forUpdate(), dataId);
             try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
                 final Future<ProcessCircleResponse> deleted = executor.submit(() -> inOwnTransaction(em -> deleteCircle(em, circleId)));
                 awaitBlocked(1, deleted);
@@ -212,7 +211,7 @@ final class RotationLockOrderTest extends DatabaseSetup {
         final long circle = circleIdOf(circleId);
 
         try (Connection holder = holder()) {
-            lock(holder, "SELECT id FROM eds_circles WHERE id = ? FOR UPDATE", circle);
+            lock(holder, "SELECT id FROM eds_circles WHERE id = ? " + database.forUpdate(), circle);
             try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
                 final Future<ProcessCircleResponse> deleted = executor.submit(() -> inOwnTransaction(em -> deleteCircle(em, circleId)));
                 awaitBlocked(1, deleted);
@@ -236,7 +235,7 @@ final class RotationLockOrderTest extends DatabaseSetup {
         final long metadataId = single("SELECT metadata_id FROM eds_data WHERE id = ?", dataId);
 
         try (Connection holder = holder()) {
-            lock(holder, "SELECT key_id FROM eds_data WHERE id = ? FOR UPDATE", dataId);
+            lock(holder, "SELECT key_id FROM eds_data WHERE id = ? " + database.forUpdate(), dataId);
             try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
                 final Future<?> deleted = executor.submit(() -> inOwnTransaction(em -> {
                     new DataDao(em).deleteContent(em.find(MetadataEntity.class, metadataId));
@@ -267,7 +266,7 @@ final class RotationLockOrderTest extends DatabaseSetup {
         assertTrue(single("SELECT stored_bytes FROM eds_circle_storage WHERE circle_id = ?", circle) > 0);
 
         try (Connection holder = holder()) {
-            lock(holder, "SELECT id FROM eds_circles WHERE id = ? FOR UPDATE", circle);
+            lock(holder, "SELECT id FROM eds_circles WHERE id = ? " + database.forUpdate(), circle);
             try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
                 final Future<?> deleted = executor.submit(() -> inOwnTransaction(em -> {
                     new DataDao(em).deleteContent(em.find(MetadataEntity.class, metadataId));
@@ -334,7 +333,7 @@ final class RotationLockOrderTest extends DatabaseSetup {
                 Thread.currentThread().interrupt();
                 throw new SQLException("Interrupted.", e);
             }
-            return DATABASE.getConnection();
+            return database.dataSource().getConnection();
         };
         final ProcessDataRequest move = prepareRequest(ProcessDataRequest.class, MEMBER_1);
         move.setAction(Action.MOVE);
@@ -368,13 +367,13 @@ final class RotationLockOrderTest extends DatabaseSetup {
 
         try (Connection holder = holder()) {
             // As another change of the Member: the Member first.
-            lock(holder, "SELECT id FROM eds_members WHERE id = ? FOR UPDATE", member);
+            lock(holder, "SELECT id FROM eds_members WHERE id = ? " + database.forUpdate(), member);
             try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
                 final Future<ProcessMemberResponse> deleted = executor.submit(() -> inOwnTransaction(em -> deleteMember(em, leavingId)));
                 awaitBlocked(1, deleted);
 
                 // The deletion waits for the Member, and holds none of its Circles.
-                assertDoesNotThrow(() -> lock(holder, "SELECT id FROM eds_circles WHERE id = ? FOR UPDATE", circle));
+                assertDoesNotThrow(() -> lock(holder, "SELECT id FROM eds_circles WHERE id = ? " + database.forUpdate(), circle));
                 holder.commit();
 
                 final ProcessMemberResponse response = deleted.get(30, TimeUnit.SECONDS);
@@ -392,7 +391,7 @@ final class RotationLockOrderTest extends DatabaseSetup {
         final String leavingId = memberIn(circleId, "last one left");
 
         try (Connection holder = holder()) {
-            lock(holder, "SELECT id FROM eds_circles WHERE id = ? FOR UPDATE", circle);
+            lock(holder, "SELECT id FROM eds_circles WHERE id = ? " + database.forUpdate(), circle);
             try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
                 final Future<ProcessMemberResponse> deleted = executor.submit(() -> inOwnTransaction(em -> deleteMember(em, leavingId)));
                 awaitBlocked(1, deleted);
@@ -415,7 +414,7 @@ final class RotationLockOrderTest extends DatabaseSetup {
         final long member = single("SELECT id FROM eds_members WHERE external_id = ?", leavingId);
 
         try (Connection holder = holder()) {
-            lock(holder, "SELECT id FROM eds_members WHERE id = ? FOR UPDATE", member);
+            lock(holder, "SELECT id FROM eds_members WHERE id = ? " + database.forUpdate(), member);
             try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
                 final Future<ProcessMemberResponse> second = executor.submit(() -> inOwnTransaction(em -> deleteMember(em, leavingId)));
                 awaitBlocked(1, second);
@@ -437,7 +436,7 @@ final class RotationLockOrderTest extends DatabaseSetup {
         final String leavingId = memberIn(circleId, "goes with a circle");
 
         try (Connection holder = holder()) {
-            lock(holder, "SELECT id FROM eds_circles WHERE id = ? FOR UPDATE", circle);
+            lock(holder, "SELECT id FROM eds_circles WHERE id = ? " + database.forUpdate(), circle);
             try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
                 final Future<ProcessMemberResponse> deleted = executor.submit(() -> inOwnTransaction(em -> deleteMember(em, leavingId)));
                 awaitBlocked(1, deleted);
@@ -502,7 +501,7 @@ final class RotationLockOrderTest extends DatabaseSetup {
         final byte[] token = inOwnTransaction(em -> sessionIn(em, "small change member"));
 
         try (Connection holder = holder()) {
-            lock(holder, "SELECT id FROM eds_members WHERE id = ? FOR UPDATE", member);
+            lock(holder, "SELECT id FROM eds_members WHERE id = ? " + database.forUpdate(), member);
             try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
                 final Future<ProcessMemberResponse> changed = executor.submit(() -> inOwnTransaction(em -> {
                     final ProcessMemberRequest request = prepareSessionRequest(ProcessMemberRequest.class, token);
@@ -530,7 +529,7 @@ final class RotationLockOrderTest extends DatabaseSetup {
         final long member = single("SELECT id FROM eds_members WHERE external_id = ?", memberId);
 
         try (Connection holder = holder()) {
-            lock(holder, "SELECT id FROM eds_members WHERE id = ? FOR UPDATE", member);
+            lock(holder, "SELECT id FROM eds_members WHERE id = ? " + database.forUpdate(), member);
             try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
                 final Future<ProcessMemberResponse> altered = executor.submit(() -> inOwnTransaction(em -> {
                     final ProcessMemberRequest request = prepareRequest(ProcessMemberRequest.class, Constants.ADMIN_ACCOUNT);
@@ -559,7 +558,7 @@ final class RotationLockOrderTest extends DatabaseSetup {
         final long member = single("SELECT id FROM eds_members WHERE external_id = ?", memberId);
 
         try (Connection holder = holder()) {
-            lock(holder, "SELECT id FROM eds_members WHERE id = ? FOR UPDATE", member);
+            lock(holder, "SELECT id FROM eds_members WHERE id = ? " + database.forUpdate(), member);
             try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
                 final Future<ProcessMemberResponse> second = executor.submit(() -> inOwnTransaction(em -> {
                     final ProcessMemberRequest request = prepareRequest(ProcessMemberRequest.class, "passphrase twice member");
@@ -595,7 +594,7 @@ final class RotationLockOrderTest extends DatabaseSetup {
         final long member = single("SELECT id FROM eds_members WHERE external_id = ?", memberId);
 
         try (Connection holder = holder()) {
-            lock(holder, "SELECT id FROM eds_members WHERE id = ? FOR UPDATE", member);
+            lock(holder, "SELECT id FROM eds_members WHERE id = ? " + database.forUpdate(), member);
             try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
                 final Future<ProcessMemberResponse> changed = executor.submit(() -> inOwnTransaction(em -> {
                     final ProcessMemberRequest request = prepareRequest(ProcessMemberRequest.class, "public key member");
@@ -632,7 +631,7 @@ final class RotationLockOrderTest extends DatabaseSetup {
         final long member = single("SELECT id FROM eds_members WHERE external_id = ?", memberId);
 
         try (Connection holder = holder()) {
-            lock(holder, "SELECT id FROM eds_members WHERE id = ? FOR UPDATE", member);
+            lock(holder, "SELECT id FROM eds_members WHERE id = ? " + database.forUpdate(), member);
             try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
                 final Future<ProcessMemberResponse> invalidated = executor.submit(() -> inOwnTransaction(em -> {
                     final ProcessMemberRequest request = prepareRequest(ProcessMemberRequest.class, "invalidate member");
@@ -665,7 +664,7 @@ final class RotationLockOrderTest extends DatabaseSetup {
     }
 
     private static String stringOf(final String sql, final long id) throws SQLException {
-        try (Connection connection = DATABASE.getConnection();
+        try (Connection connection = database.dataSource().getConnection();
              PreparedStatement statement = connection.prepareStatement(sql)) {
             statement.setLong(1, id);
             try (ResultSet result = statement.executeQuery()) {
@@ -684,7 +683,7 @@ final class RotationLockOrderTest extends DatabaseSetup {
         final long circle = circleIdOf(circleId);
 
         try (Connection holder = holder()) {
-            lock(holder, "SELECT id FROM eds_circles WHERE id = ? FOR UPDATE", circle);
+            lock(holder, "SELECT id FROM eds_circles WHERE id = ? " + database.forUpdate(), circle);
             try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
                 final Future<ProcessCircleResponse> second = executor.submit(() -> inOwnTransaction(em -> deleteCircle(em, circleId)));
                 awaitBlocked(1, second);
@@ -715,7 +714,7 @@ final class RotationLockOrderTest extends DatabaseSetup {
         copy.setTargetCircleId(to);
 
         try (Connection holder = holder()) {
-            lock(holder, "SELECT key_id FROM eds_data WHERE id = ? FOR UPDATE", dataId);
+            lock(holder, "SELECT key_id FROM eds_data WHERE id = ? " + database.forUpdate(), dataId);
             try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
                 final Future<ProcessDataResponse> copied = executor.submit(() -> inOwnTransaction(em -> prepareShareBean(em, settings).processData(copy)));
                 awaitBlocked(1, copied);
@@ -823,13 +822,13 @@ final class RotationLockOrderTest extends DatabaseSetup {
         final Function<EntityManager, ProcessDataResponse> request = requestOf.apply(objectOf(dataId));
 
         try (Connection holder = holder()) {
-            lock(holder, "SELECT id FROM eds_data WHERE id = ? FOR UPDATE", first);
+            lock(holder, "SELECT id FROM eds_data WHERE id = ? " + database.forUpdate(), first);
             try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
                 final Future<ProcessDataResponse> processed = executor.submit(() -> inOwnTransaction(request));
                 awaitBlocked(1, processed);
 
                 // The delete goes on with the second row, which the request mustn't hold.
-                assertDoesNotThrow(() -> lock(holder, "SELECT id FROM eds_data WHERE id = ? FOR UPDATE", second), name);
+                assertDoesNotThrow(() -> lock(holder, "SELECT id FROM eds_data WHERE id = ? " + database.forUpdate(), second), name);
                 holder.rollback();
 
                 final ProcessDataResponse response = processed.get(30, TimeUnit.SECONDS);
@@ -905,7 +904,7 @@ final class RotationLockOrderTest extends DatabaseSetup {
      */
     private static long addThumbnail(final long dataId, final boolean lower) throws SQLException {
         final long id = lower ? -dataId : dataId + 1_000_000;
-        try (Connection connection = DATABASE.getConnection();
+        try (Connection connection = database.dataSource().getConnection();
              PreparedStatement metadata = connection.prepareStatement("INSERT INTO eds_metadata (external_id, parent_id, circle_id, datatype_id, name) "
                      + "SELECT ?, m.id, m.circle_id, (SELECT id FROM eds_datatypes WHERE datatype_name = 'thumbnail'), 'thumbnail' "
                      + "FROM eds_metadata m JOIN eds_data d ON d.metadata_id = m.id WHERE d.id = ?");
@@ -922,7 +921,7 @@ final class RotationLockOrderTest extends DatabaseSetup {
     }
 
     private static String objectOf(final long dataId) throws SQLException {
-        try (Connection connection = DATABASE.getConnection();
+        try (Connection connection = database.dataSource().getConnection();
              PreparedStatement statement = connection.prepareStatement(
                      "SELECT m.external_id FROM eds_metadata m JOIN eds_data d ON d.metadata_id = m.id WHERE d.id = ?")) {
             statement.setLong(1, dataId);
@@ -951,7 +950,7 @@ final class RotationLockOrderTest extends DatabaseSetup {
     }
 
     private static <T> T inOwnTransaction(final Function<EntityManager, T> work) {
-        try (EntityManager em = OWN.createEntityManager()) {
+        try (EntityManager em = own.createEntityManager()) {
             em.getTransaction().begin();
             try {
                 final T result = work.apply(em);
@@ -967,11 +966,9 @@ final class RotationLockOrderTest extends DatabaseSetup {
 
     /** A connection of its own, as the rotation's, which gives up on a lock soon. */
     private static Connection holder() throws SQLException {
-        final Connection connection = DATABASE.getConnection();
+        final Connection connection = database.dataSource().getConnection();
+        database.giveUpOnLocks(connection, HOLDER_TIMEOUT_MILLIS);
         connection.setAutoCommit(false);
-        try (Statement statement = connection.createStatement()) {
-            statement.execute("SET LOCK_TIMEOUT " + HOLDER_TIMEOUT_MILLIS);
-        }
         return connection;
     }
 
@@ -1005,7 +1002,7 @@ final class RotationLockOrderTest extends DatabaseSetup {
     }
 
     private static long single(final String sql, final String id) throws SQLException {
-        try (Connection connection = DATABASE.getConnection();
+        try (Connection connection = database.dataSource().getConnection();
              PreparedStatement statement = connection.prepareStatement(sql)) {
             statement.setString(1, id);
             try (ResultSet result = statement.executeQuery()) {
@@ -1018,7 +1015,7 @@ final class RotationLockOrderTest extends DatabaseSetup {
     }
 
     private static long single(final String sql, final long id) throws SQLException {
-        try (Connection connection = DATABASE.getConnection();
+        try (Connection connection = database.dataSource().getConnection();
              PreparedStatement statement = connection.prepareStatement(sql)) {
             statement.setLong(1, id);
             try (ResultSet result = statement.executeQuery()) {
@@ -1036,9 +1033,8 @@ final class RotationLockOrderTest extends DatabaseSetup {
      */
     private static void awaitBlocked(final int sessions, final Future<?>... steps) throws SQLException {
         final long until = System.currentTimeMillis() + 20_000;
-        try (Connection connection = DATABASE.getConnection();
-             PreparedStatement statement = connection.prepareStatement(
-                     "SELECT COUNT(*) FROM INFORMATION_SCHEMA.SESSIONS WHERE BLOCKER_ID IS NOT NULL")) {
+        try (Connection connection = database.dataSource().getConnection();
+             PreparedStatement statement = connection.prepareStatement(database.blockedSessions())) {
             while (System.currentTimeMillis() < until) {
                 try (ResultSet result = statement.executeQuery()) {
                     if (result.next() && (result.getLong(1) >= sessions)) {

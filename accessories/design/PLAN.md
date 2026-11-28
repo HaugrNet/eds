@@ -1473,7 +1473,8 @@ Done 2026-11-21. What differs from the plan above, and details:
   lockContentWithThumbnails`), by the move, the update with data, the upload and the
   delete. Before, the update took the content first and the others the thumbnails
   first, and a move which held its rows for the whole copy made that a deadlock with
-  the delete of the Circle (found by the review). `RotationLockOrderTest` holds the
+  the delete of the Circle (found by the review). `AbstractRotationLockOrderTest` (run on H2 in every build as `RotationLockOrderH2Test`, and on PostgreSQL in `-Pit` as
+  `RotationLockOrderPostgresTest`) holds the
   rows as the job and the delete of the Circle do, with the thumbnail's row before
   and after the content's, and fails without each part (the move with the same "Tag
   mismatch").
@@ -1519,7 +1520,7 @@ Done 2026-11-21. What differs from the plan above, and details:
     began meanwhile is there.
   - **A put-off rotation of a deleted Circle** is forgotten with it; a job which
     runs isn't touched, as it finds the Circle gone itself.
-  - Tested in `RotationLockOrderTest` and `ManagementBeanCircleTest`; each fails without its part, but for the order of
+  - Tested in `AbstractRotationLockOrderTest` and `ManagementBeanCircleTest`; each fails without its part, but for the order of
     the invitees, which the old code didn't hit, and the Trustee read again by a
     copy, for which no test can make the rotation win the row. Reviewed by a
     reviewer which didn't write it; its findings are fixed, or listed below.
@@ -2228,7 +2229,7 @@ Status: done 2026-11-24 (ticket 23, which has left `FINDINGS.md`).
   object, a test of each path compares the totals with the sum of the parts, a test
   of concurrent writes to one Circle shows that no update is lost (all in
   `StoredBytesTest`), and a long load run on PostgreSQL keeps its throughput
-  (below). `RotationLockOrderTest` shows that a write finishes while another
+  (below). `AbstractRotationLockOrderTest` shows that a write finishes while another
   transaction holds the Circle's row, as its delete does.
 - **Measured (2026-11-24).** The same 5-hour load on PostgreSQL as before (160
   users in 40 rooms, `auto_explain` at 250 ms): 34.1 million operations instead of
@@ -2298,7 +2299,7 @@ Status: done 2026-11-26 (tickets 28, steps 1, 2 and 4; 35; 36; 37), commit
 - **Tests, each failing without its part:**
   - `FeaturesTest`: the statements of a page and its checks for changes, 5
     against 18 entries; nothing read for the page kept.
-  - `RotationLockOrderTest`: the Circle key unwrapped while a write waits for
+  - `AbstractRotationLockOrderTest`: the Circle key unwrapped while a write waits for
     the Circle's lock.
   - `PassphraseBeforeReadTest`: no account in the request's session while
     PBKDF2 runs; an account changed meanwhile checked again.

@@ -52,6 +52,7 @@ import net.haugr.eds.api.responses.DownloadTokenResponse;
 import net.haugr.eds.api.responses.EDSResponse;
 import net.haugr.eds.core.enums.SanityStatus;
 import net.haugr.eds.core.managers.DownloadDataManager;
+import net.haugr.eds.core.managers.DownloadGrant;
 import net.haugr.eds.core.managers.MediaManager;
 import net.haugr.eds.core.model.ConnectionSource;
 import net.haugr.eds.core.model.DataDao;
@@ -171,7 +172,8 @@ public class ShareBean {
 
     /**
      * <p>Prepares a content download with a download token (PLAN.md, L5)
-     * instead of the Authorization header; the token holds the Session.</p>
+     * instead of the Authorization header; the token holds the key of the one
+     * content, not the Session token.</p>
      *
      * @param downloadToken The token from the query
      * @param dataId        The Data Object
@@ -180,18 +182,13 @@ public class ShareBean {
      * @return The prepared download, or the error
      */
     public ContentDownload prepareContentWithToken(final String downloadToken, final String dataId, final String range, final String ifRange) {
-        byte[] sessionToken = null;
         try {
-            sessionToken = new MediaManager(settings, entityManager).openDownloadToken(downloadToken, dataId);
-            return new DownloadDataManager(settings, entityManager).prepare(sessionToken, dataId, range, ifRange);
+            final DownloadGrant grant = new MediaManager(settings, entityManager).openDownloadToken(downloadToken, dataId);
+            return new DownloadDataManager(settings, entityManager).prepare(grant, dataId, range, ifRange);
         } catch (EDSException e) {
             Transactions.markRollbackOnly(transactions);
             LOGGER.debug("The request failed.", e);
             return ContentDownload.failed(new EDSResponse(e.getReturnCode(), e.getMessage()));
-        } finally {
-            if (sessionToken != null) {
-                java.util.Arrays.fill(sessionToken, (byte) 0);
-            }
         }
     }
 

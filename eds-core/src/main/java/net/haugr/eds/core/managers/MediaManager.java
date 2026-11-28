@@ -17,7 +17,11 @@
 package net.haugr.eds.core.managers;
 
 import jakarta.persistence.EntityManager;
-import java.nio.ByteBuffer;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
+import java.io.IOException;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.Arrays;
@@ -32,8 +36,12 @@ import net.haugr.eds.api.requests.Authentication;
 import net.haugr.eds.api.responses.DownloadTokenResponse;
 import net.haugr.eds.api.responses.EDSResponse;
 import net.haugr.eds.api.responses.ProcessDataResponse;
+import javax.crypto.spec.SecretKeySpec;
+import net.haugr.eds.core.enums.KeyAlgorithm;
 import net.haugr.eds.core.enums.Permission;
 import net.haugr.eds.core.exceptions.EDSException;
+import net.haugr.eds.core.jce.DataFormat;
+import net.haugr.eds.core.jce.SecretEDSKey;
 import net.haugr.eds.core.model.DataDao;
 import net.haugr.eds.core.model.Settings;
 import net.haugr.eds.core.model.entities.MetadataEntity;
@@ -46,12 +54,14 @@ import net.haugr.eds.core.stream.ContentPolicy;
  *
  * <p>A download token lets a client without custom headers, like the
  * {@code <img>} and {@code <video>} elements of a browser, read the content
- * of one Data Object. It is the Session token and an expiry, sealed with the
- * MasterKey wrap key (PLAN.md, Crypto §2a), with the ID of the Data Object in the
- * AAD. Nothing is stored: the token ends at its expiry, when the Session ends
- * (the Session must still open when the token is used), or when the
- * MasterKey changes. Only the server can open it, and it reads only the one
- * content.</p>
+ * of one Data Object. It holds the key of that one content (not the Session
+ * token and no key of the Member), the Member, the row of the Session it was
+ * made with, the version of the Circle Secret, the ETag of the content and an
+ * expiry, sealed with the MasterKey wrap key (PLAN.md, Crypto §2a), with the
+ * ID of the Data Object in the AAD. Nothing is stored: the token ends at its
+ * expiry, when its Session ends, when the Member no longer reads the Circle,
+ * when the content is replaced or re-encrypted, or when the MasterKey
+ * changes.</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0
@@ -59,6 +69,7 @@ import net.haugr.eds.core.stream.ContentPolicy;
 public final class MediaManager extends AbstractManager<DataDao, EDSResponse, Authentication> {
 
     private static final String DOWNLOAD_AAD = "eds/download|";
+    private static final int TOKEN_VERSION = 1;
     private static final String INVALID_TOKEN = "The download token is invalid or has expired.";
 
     public MediaManager(final Settings settings, final EntityManager entityManager) {
@@ -75,7 +86,8 @@ public final class MediaManager extends AbstractManager<DataDao, EDSResponse, Au
 
     /**
      * Creates a download token for the content of a Data Object, which the
-     * Member may read.
+     * Member may read. The token holds the key of this one content, not the
+     * Session token.
      *
      * @param sessionToken The Session token
      * @param dataId       The Data Object
@@ -84,16 +96,34 @@ public final class MediaManager extends AbstractManager<DataDao, EDSResponse, Au
     public DownloadTokenResponse downloadToken(final byte[] sessionToken, final String dataId) {
         verifyRequest(request(sessionToken), Permission.FETCH_DATA);
         final MetadataEntity metadata = findDataObject(dataId);
-        findTrustee(metadata.getCircle().getExternalId());
+        final TrusteeEntity trustee = findTrustee(metadata.getCircle().getExternalId());
+        // An entry of a feature which is switched off isn't read (FEATURES.md).
+        throwConditionalException(FeatureFolder.isSwitchedOff(dao, metadata),
+                ReturnCode.IDENTIFICATION_WARNING, "The Data Object could not be found.");
+        final DownloadDataManager.Located located = DownloadDataManager.locate(dao, metadata);
 
         final LocalDateTime lifetime = Utilities.newDate().plusMinutes(settings.getDownloadTokenLifetime());
         final LocalDateTime sessionEnd = member.getSessionExpire();
         final LocalDateTime expires = ((sessionEnd != null) && sessionEnd.isBefore(lifetime)) ? sessionEnd : lifetime;
 
-        final byte[] payload = ByteBuffer.allocate(Long.BYTES + sessionToken.length)
-                .putLong(expires.toEpochSecond(ZoneOffset.UTC))
-                .put(sessionToken)
-                .array();
+        final DataFormat.Context context = new DataFormat.Context(metadata.getCircle().getExternalId(), metadata.getExternalId(), located.keyId());
+        final SecretEDSKey objectKey = DataFormat.objectKey(unwrapCircleKey(trustee, located.keyId()), context, located.header().salt());
+        final byte[] encoded = objectKey.getEncoded();
+        final ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        try (DataOutputStream out = new DataOutputStream(bytes)) {
+            out.writeByte(TOKEN_VERSION);
+            out.writeLong(expires.toEpochSecond(ZoneOffset.UTC));
+            out.writeLong(session.getId());
+            out.writeUTF(member.getExternalId());
+            out.writeLong(located.keyId());
+            out.writeUTF(located.etag());
+            out.writeInt(encoded.length);
+            out.write(encoded);
+        } catch (IOException e) {
+            throw new EDSException(ReturnCode.CRYPTO_ERROR, "The download token could not be made.", e);
+        }
+        Arrays.fill(encoded, (byte) 0);
+        final byte[] payload = bytes.toByteArray();
         final byte[] sealed = Base64.getDecoder().decode(crypto.sealWithMasterKey(DOWNLOAD_AAD + metadata.getExternalId(), payload));
         Arrays.fill(payload, (byte) 0);
 
@@ -109,11 +139,11 @@ public final class MediaManager extends AbstractManager<DataDao, EDSResponse, Au
      *
      * @param downloadToken The token, URL-safe Base64
      * @param dataId        The Data Object of the request
-     * @return The Session token inside
+     * @return What the token holds
      * @throws EDSException with AUTHENTICATION_WARNING, if the token is
      *                      invalid, for another Data Object, or expired
      */
-    public byte[] openDownloadToken(final String downloadToken, final String dataId) {
+    public DownloadGrant openDownloadToken(final String downloadToken, final String dataId) {
         final byte[] payload;
         try {
             final byte[] sealed = Base64.getUrlDecoder().decode(downloadToken.trim());
@@ -122,17 +152,33 @@ public final class MediaManager extends AbstractManager<DataDao, EDSResponse, Au
             throw new EDSException(ReturnCode.AUTHENTICATION_WARNING, INVALID_TOKEN, e);
         }
 
-        final ByteBuffer buffer = ByteBuffer.wrap(payload);
-        final long expires = buffer.getLong();
-        final byte[] sessionToken = new byte[buffer.remaining()];
-        buffer.get(sessionToken);
-        Arrays.fill(payload, (byte) 0);
-        if (Utilities.newDate().toEpochSecond(ZoneOffset.UTC) >= expires) {
-            Arrays.fill(sessionToken, (byte) 0);
-            throw new EDSException(ReturnCode.AUTHENTICATION_WARNING, INVALID_TOKEN);
-        }
+        try (DataInputStream in = new DataInputStream(new ByteArrayInputStream(payload))) {
+            if (in.readByte() != TOKEN_VERSION) {
+                throw new EDSException(ReturnCode.AUTHENTICATION_WARNING, INVALID_TOKEN);
+            }
+            final long expires = in.readLong();
+            final long sessionId = in.readLong();
+            final String memberId = in.readUTF();
+            final long keyId = in.readLong();
+            final String etag = in.readUTF();
+            final byte[] encoded = new byte[in.readInt()];
+            in.readFully(encoded);
+            if (Utilities.newDate().toEpochSecond(ZoneOffset.UTC) >= expires) {
+                Arrays.fill(encoded, (byte) 0);
+                throw new EDSException(ReturnCode.AUTHENTICATION_WARNING, INVALID_TOKEN);
+            }
+            final KeyAlgorithm algorithm = KeyAlgorithm.AES_GCM_256;
+            final SecretEDSKey objectKey = new SecretEDSKey(algorithm, new SecretKeySpec(encoded, algorithm.getName()));
+            Arrays.fill(encoded, (byte) 0);
 
-        return sessionToken;
+            return new DownloadGrant(sessionId, memberId, keyId, etag, objectKey);
+        } catch (EDSException e) {
+            throw e;
+        } catch (IOException | RuntimeException e) {
+            throw new EDSException(ReturnCode.AUTHENTICATION_WARNING, INVALID_TOKEN, e);
+        } finally {
+            Arrays.fill(payload, (byte) 0);
+        }
     }
 
     /**

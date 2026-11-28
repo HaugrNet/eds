@@ -69,18 +69,49 @@ public final class DownloadDataManager extends AbstractManager<DataDao, EDSRespo
         request.setDataId(dataId);
         verifyRequest(request, Permission.FETCH_DATA);
 
-        final MetadataEntity metadata = dao.findMetadataByMemberAndExternalId(member.getId(), dataId);
-        // An entry of a feature which is switched off isn't read (FEATURES.md).
-        if ((metadata == null) || FeatureFolder.isSwitchedOff(dao, metadata)) {
-            throw new EDSException(ReturnCode.IDENTIFICATION_WARNING, "The Data Object could not be found.");
-        }
-        if (Objects.equals(Constants.FOLDER_TYPENAME, metadata.getType().getName())) {
-            throw new EDSException(ReturnCode.ILLEGAL_ACTION, "Folders have no content.");
-        }
-        // Finding the Trustee checks the access, so it comes before anything
-        // about the content is looked at or told.
-        @SuppressWarnings("java:S1941")
-        final TrusteeEntity trustee = findTrustee(metadata.getCircle().getExternalId());
+        return prepareContent(null, dataId, rangeHeader, ifRange);
+    }
+
+    /**
+     * Prepares the download of a request which came with a download token
+     * (PLAN.md, Crypto §2a): the Session of the token must still be there, the
+     * Member must still read the Circle, and the content must still be the
+     * one which the token was made for. No key of the Member is opened.
+     *
+     * @param grant       What the token holds
+     * @param dataId      The Data Object
+     * @param rangeHeader Range header, or null
+     * @param ifRange     If-Range header, or null
+     * @return The prepared download
+     */
+    public ContentDownload prepare(final DownloadGrant grant, final String dataId, final String rangeHeader, final String ifRange) {
+        verifyGrant(grant.sessionId(), grant.memberId(), Permission.FETCH_DATA);
+
+        return prepareContent(grant, dataId, rangeHeader, ifRange);
+    }
+
+    /**
+     * What is stored of the content of a Data Object.
+     *
+     * @param id           Internal ID of the content
+     * @param keyId        The key row of the Circle Secret it is encrypted with
+     * @param storedLength Length of what is stored, header included
+     * @param header       Header of the stored format
+     * @param etag         Quoted ETag
+     */
+    record Located(long id, long keyId, long storedLength, DataFormat.Header header, String etag) {
+    }
+
+    /**
+     * Finds the stored content of a Data Object, and reads its header (not the
+     * content).
+     *
+     * @param dao      The Dao
+     * @param metadata The Data Object
+     * @return The stored content
+     * @throws EDSException if there is no content, or it is damaged
+     */
+    static Located locate(final DataDao dao, final MetadataEntity metadata) {
         final Object[] info = dao.findContentInfo(metadata);
         if (info == null) {
             throw new EDSException(ReturnCode.IDENTIFICATION_WARNING, "The Data Object has no content.");
@@ -93,8 +124,35 @@ public final class DownloadDataManager extends AbstractManager<DataDao, EDSRespo
         }
         final byte[] headerBytes = dao.withConnection(connection -> EncryptedDataStore.read(connection, id, 0, DataFormat.HEADER_BYTES));
         final DataFormat.Header header = DataFormat.Header.read(headerBytes);
-        final String etag = DataFormat.etag(header);
+
+        return new Located(id, (Long) info[1], storedLength, header, DataFormat.etag(header));
+    }
+
+    private ContentDownload prepareContent(final DownloadGrant grant, final String dataId, final String rangeHeader, final String ifRange) {
+        final MetadataEntity metadata = dao.findMetadataByMemberAndExternalId(member.getId(), dataId);
+        // An entry of a feature which is switched off isn't read (FEATURES.md).
+        if ((metadata == null) || FeatureFolder.isSwitchedOff(dao, metadata)) {
+            throw new EDSException(ReturnCode.IDENTIFICATION_WARNING, "The Data Object could not be found.");
+        }
+        if (Objects.equals(Constants.FOLDER_TYPENAME, metadata.getType().getName())) {
+            throw new EDSException(ReturnCode.ILLEGAL_ACTION, "Folders have no content.");
+        }
+        // Finding the Trustee checks the access, so it comes before anything
+        // about the content is looked at or told.
+        @SuppressWarnings("java:S1941")
+        final TrusteeEntity trustee = findTrustee(metadata.getCircle().getExternalId());
+        final Located located = locate(dao, metadata);
+        final long id = located.id();
+        final long storedLength = located.storedLength();
+        final DataFormat.Header header = located.header();
+        final String etag = located.etag();
         final long size = DataFormat.plaintextLength(storedLength, header.chunkSize());
+        // A token holds the key of the content it was made for, so it isn't
+        // used for other content, and it ends when the content is replaced or
+        // re-encrypted.
+        if ((grant != null) && ((located.keyId() != grant.keyId()) || !Objects.equals(etag, grant.etag()))) {
+            throw new EDSException(ReturnCode.AUTHENTICATION_WARNING, "The download token is for content which has changed.");
+        }
 
         // If-Range: only serve the range if the content hasn't changed.
         final boolean useRange = (ifRange == null) || Objects.equals(ifRange.trim(), etag);
@@ -104,11 +162,14 @@ public final class DownloadDataManager extends AbstractManager<DataDao, EDSRespo
             return ContentDownload.unsatisfiable(error, header, storedLength, etag);
         }
 
-        final long keyId = (Long) info[1];
+        final long keyId = located.keyId();
         final DataFormat.Context context = new DataFormat.Context(metadata.getCircle().getExternalId(), metadata.getExternalId(), keyId);
-        final ContentDownload download = ContentDownload.prepared(new ContentDownload.Stored(id, header, storedLength, etag),
-                new ContentDownload.Described(metadata.getExternalId(), metadata.getMediaType(), metadata.getName()),
-                context, range, unwrapCircleKey(trustee, keyId));
+        final ContentDownload.Stored stored = new ContentDownload.Stored(id, header, storedLength, etag);
+        final ContentDownload.Described described = new ContentDownload.Described(metadata.getExternalId(), metadata.getMediaType(), metadata.getName());
+        if (grant != null) {
+            return ContentDownload.preparedWithObjectKey(stored, described, context, range, grant.objectKey());
+        }
+        final ContentDownload download = ContentDownload.prepared(stored, described, context, range, unwrapCircleKey(trustee, keyId));
         // Content on the retiring secret may be re-encrypted before it is
         // streamed (PLAN.md, Crypto C6), so the new secret goes with it.
         return (trustee.getKey().getId() == keyId) ? download : download.rotating(new ContentDownload.Rotated(trustee.getKey().getId(), unwrapCircleKey(trustee)));

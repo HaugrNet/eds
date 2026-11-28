@@ -336,7 +336,24 @@ public final class DataStreams {
      */
     public static InputStream decrypt(final SecretEDSKey circleSecret, final DataFormat.Context context, final DataFormat.Header header,
                                       final long storedLength, final Range range, final InputStream chunks) {
-        return new DecryptingStream(circleSecret, context, header, storedLength, range, chunks);
+        return new DecryptingStream(DataFormat.objectKey(circleSecret, context, header.salt()), context, header, storedLength, range, chunks);
+    }
+
+    /**
+     * As {@link #decrypt(SecretEDSKey, DataFormat.Context, DataFormat.Header, long, Range, InputStream)},
+     * with the key of this one content instead of the Circle Secret.
+     *
+     * @param objectKey    The object key of the content (see {@link DataFormat#objectKey})
+     * @param context      The Data Object
+     * @param header       The header of the stored object
+     * @param storedLength The stored length, header included
+     * @param range        The planned Range
+     * @param chunks       The stored bytes of the range
+     * @return Stream of exactly the requested plaintext bytes
+     */
+    public static InputStream decryptWithObjectKey(final SecretEDSKey objectKey, final DataFormat.Context context, final DataFormat.Header header,
+                                                   final long storedLength, final Range range, final InputStream chunks) {
+        return new DecryptingStream(objectKey, context, header, storedLength, range, chunks);
     }
 
     /**
@@ -357,7 +374,29 @@ public final class DataStreams {
                 ? new Range(0, 0, DataFormat.HEADER_BYTES, storedLength - DataFormat.HEADER_BYTES, 0, 0)
                 : plan(header, storedLength, 0, plainLength - 1);
 
-        return new DecryptingStream(circleSecret, context, header, storedLength, range, stored);
+        return new DecryptingStream(DataFormat.objectKey(circleSecret, context, header.salt()), context, header, storedLength, range, stored);
+    }
+
+    /**
+     * As {@link #decrypt(SecretEDSKey, DataFormat.Context, InputStream, long)},
+     * with the key of this one content instead of the Circle Secret.
+     *
+     * @param objectKey    The object key of the content (see {@link DataFormat#objectKey})
+     * @param context      The Data Object
+     * @param stored       The stored object
+     * @param storedLength The stored length, header included
+     * @return Stream of the plaintext
+     * @throws IOException if the header can't be read
+     */
+    public static InputStream decryptWithObjectKey(final SecretEDSKey objectKey, final DataFormat.Context context, final InputStream stored,
+                                                   final long storedLength) throws IOException {
+        final DataFormat.Header header = readHeader(stored);
+        final long plainLength = DataFormat.plaintextLength(storedLength, header.chunkSize());
+        final Range range = (plainLength == 0)
+                ? new Range(0, 0, DataFormat.HEADER_BYTES, storedLength - DataFormat.HEADER_BYTES, 0, 0)
+                : plan(header, storedLength, 0, plainLength - 1);
+
+        return new DecryptingStream(objectKey, context, header, storedLength, range, stored);
     }
 
     /**
@@ -385,10 +424,10 @@ public final class DataStreams {
         private byte[] buffer = new byte[0];
         private int position = 0;
 
-        private DecryptingStream(final SecretEDSKey circleSecret, final DataFormat.Context context, final DataFormat.Header header,
+        private DecryptingStream(final SecretEDSKey objectKey, final DataFormat.Context context, final DataFormat.Header header,
                                  final long storedLength, final Range range, final InputStream source) {
             this.source = Objects.requireNonNull(source);
-            this.objectKey = DataFormat.objectKey(circleSecret, context, header.salt());
+            this.objectKey = objectKey;
             this.aad = DataFormat.aad(header, context);
             this.prefix = header.prefix();
             this.chunkSize = header.chunkSize();
@@ -494,7 +533,7 @@ public final class DataStreams {
         final Range range = (plainLength == 0)
                 ? new Range(0, 0, DataFormat.HEADER_BYTES, storedLength - DataFormat.HEADER_BYTES, 0, 0)
                 : plan(header, storedLength, 0, plainLength - 1);
-        final InputStream plain = new DecryptingStream(sourceSecret, sourceContext, header, storedLength, range, stored);
+        final InputStream plain = new DecryptingStream(DataFormat.objectKey(sourceSecret, sourceContext, header.salt()), sourceContext, header, storedLength, range, stored);
 
         return encrypt(targetSecret, targetContext, plain, plainLength);
     }
@@ -527,7 +566,7 @@ public final class DataStreams {
         final Range range = (plainLength == 0)
                 ? new Range(0, 0, DataFormat.HEADER_BYTES, storedLength - DataFormat.HEADER_BYTES, 0, 0)
                 : plan(header, storedLength, 0, plainLength - 1);
-        final InputStream plain = new DecryptingStream(sourceSecret, sourceContext, header, storedLength, range, stored);
+        final InputStream plain = new DecryptingStream(DataFormat.objectKey(sourceSecret, sourceContext, header.salt()), sourceContext, header, storedLength, range, stored);
 
         return new EncryptingStream(targetSecret, targetContext, plain, plainLength, header.chunkSize(), header.salt(), header.prefix());
     }

@@ -193,12 +193,16 @@ public final class ContentStreamer {
         final long id = download.dataId();
         final DataStreams.Range plan = download.plan();
         if (plan == null) {
-            return DataStreams.decrypt(reading.secret(), reading.context(),
-                    EncryptedDataStore.open(connection, id, 0, download.storedLength(), batchSize), download.storedLength());
+            final InputStream whole = EncryptedDataStore.open(connection, id, 0, download.storedLength(), batchSize);
+            return (reading.objectKey() != null)
+                    ? DataStreams.decryptWithObjectKey(reading.objectKey(), reading.context(), whole, download.storedLength())
+                    : DataStreams.decrypt(reading.secret(), reading.context(), whole, download.storedLength());
         }
 
         final InputStream stored = EncryptedDataStore.open(connection, id, plan.storedOffset(), plan.storedLength(), batchSize);
-        return DataStreams.decrypt(reading.secret(), reading.context(), download.header(), download.storedLength(), plan, stored);
+        return (reading.objectKey() != null)
+                ? DataStreams.decryptWithObjectKey(reading.objectKey(), reading.context(), download.header(), download.storedLength(), plan, stored)
+                : DataStreams.decrypt(reading.secret(), reading.context(), download.header(), download.storedLength(), plan, stored);
     }
 
     /** The Circle Secret the content is on now, by its key row; -1 if the content is gone. */

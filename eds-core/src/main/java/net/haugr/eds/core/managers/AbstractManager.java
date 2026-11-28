@@ -240,6 +240,35 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
     }
 
     /**
+     * <p>Authorizes a request which comes with a download token instead of a
+     * Session token or a passphrase (PLAN.md, Crypto §2a). The token names the
+     * Session it was made with, which must still be there, and the Member of
+     * it. No key of the Member is opened: the token carries what opens its one
+     * object.</p>
+     *
+     * @param sessionId The row of the Session which the token was made with
+     * @param memberId  External ID of the Member, from the token
+     * @param action    The Action for the permission check
+     * @throws AuthenticationException if the Session has ended or isn't the Member's
+     */
+    protected final void verifyGrant(final long sessionId, final String memberId, final Permission action) {
+        throwIfSystemIsNotReady();
+
+        final SessionEntity found = dao.find(SessionEntity.class, sessionId);
+        if ((found == null) || !Objects.equals(found.getMember().getExternalId(), memberId) || !Utilities.newDate().isBefore(found.getExpire())) {
+            throw new AuthenticationException("The Session of the download token has ended.");
+        }
+        found.getMember().setSessionExpire(found.getExpire());
+        session = found;
+        checkMemberAccount(found.getMember(), null);
+        if (member.isMustChangePassphrase()) {
+            throw new EDSException(ReturnCode.PASSPHRASE_CHANGE_REQUIRED,
+                    "The account has the passphrase which an administrator made it with; choose a new passphrase first.");
+        }
+        checkAuthorization(action, null);
+    }
+
+    /**
      * <p>Whether the request may be performed for a Member who must choose a
      * new passphrase first. Only a login, the change of the passphrase, the
      * reading of the own account and a logout may; a manager which has such a

@@ -162,8 +162,9 @@ omitted, and `ref`, chosen by the client, is returned in the answer to the frame
 The `<img>` and `<video>` elements of a browser can't send the `Authorization`
 header. For them, `POST /data/{dataId}/token` creates a short-lived download token for
 the content of one Data Object, used as `GET /data/{dataId}/content?token=…`; `Range`
-requests work as usual, so a player can seek. The token reads only that content and
-ends at its expiry, at logout, or when the MasterKey changes.
+requests work as usual, so a player can seek. The token holds the key of that one
+content, not the session token, and reads only that content. It ends at its expiry, at
+logout, when the content is replaced, or when the MasterKey changes.
 
 Thumbnails are made by the client (the web app draws an image, or a frame of a video,
 on a canvas) and stored with `PUT /data/{dataId}/thumbnail`, encrypted like any

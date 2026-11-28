@@ -282,7 +282,16 @@ public final class DataFormat {
         return chunks;
     }
 
-    static SecretEDSKey objectKey(final SecretEDSKey circleSecret, final Context context, final byte[] salt) {
+    /**
+     * The key of one stored content, derived from the Circle Secret with the
+     * salt of the content's header; it opens that content and no other.
+     *
+     * @param circleSecret The Circle Secret
+     * @param context      The Data Object, with the version of the secret
+     * @param salt         The salt of the content's header
+     * @return The object key
+     */
+    public static SecretEDSKey objectKey(final SecretEDSKey circleSecret, final Context context, final byte[] salt) {
         final byte[] secret = circleSecret.getEncoded();
         final SecretEDSKey key = Crypto.deriveKey(secret, salt, ("eds/object|" + context.binding()).getBytes(StandardCharsets.UTF_8));
         Arrays.fill(secret, (byte) 0);

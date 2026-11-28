@@ -28,6 +28,8 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.time.LocalDateTime;
+import java.util.Arrays;
+import java.util.Base64;
 import net.haugr.eds.api.common.Action;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.ReturnCode;
@@ -41,6 +43,9 @@ import net.haugr.eds.api.responses.DownloadTokenResponse;
 import net.haugr.eds.api.responses.FetchDataResponse;
 import net.haugr.eds.api.responses.ProcessDataResponse;
 import net.haugr.eds.core.enums.StandardSetting;
+import net.haugr.eds.core.jce.Crypto;
+import net.haugr.eds.core.managers.DownloadGrant;
+import net.haugr.eds.core.managers.MediaManager;
 import net.haugr.eds.core.model.Settings;
 import net.haugr.eds.core.setup.DatabaseSetup;
 import net.haugr.eds.core.stream.ContentDownload;
@@ -108,7 +113,70 @@ final class MediaTest extends DatabaseSetup {
         final ProcessMemberRequest logout = prepareSessionRequest(ProcessMemberRequest.class, session);
         logout.setAction(Action.LOGOUT);
         assertTrue(prepareManagementBean().processMember(logout).isOk());
-        assertFalse(bean.prepareContentWithToken(token, dataId, null, null).isOk());
+        assertAuthenticationWarning(bean.prepareContentWithToken(token, dataId, null, null));
+    }
+
+    /**
+     * What the token holds is the key of one content, not the Session token:
+     * the opened token has no part of it (PLAN.md, Crypto §2a).
+     */
+    @Test
+    void testDownloadTokenHoldsNoSessionToken() {
+        final ShareBean bean = prepareShareBean();
+        final byte[] session = login(MEMBER_1);
+        final String dataId = upload(bean, session, "holds", null, generateData(10));
+        final String token = bean.downloadToken(copy(session), dataId).getToken();
+
+        final byte[] sealed = Base64.getUrlDecoder().decode(token);
+        final byte[] payload = new Crypto(settings).openWithMasterKey("eds/download|" + dataId, Base64.getEncoder().encodeToString(sealed));
+        assertFalse(contains(payload, session), "The token holds the Session token");
+        assertFalse(contains(sealed, session), "The token holds the Session token");
+
+        final DownloadGrant grant = new MediaManager(settings, entityManager).openDownloadToken(token, dataId);
+        assertNotNull(grant.objectKey());
+        assertEquals(32, grant.objectKey().getEncoded().length);
+    }
+
+    /**
+     * The key of the token is the key of the content it was made for: when
+     * the content is replaced the token ends, and a new one is asked for.
+     */
+    @Test
+    void testDownloadTokenEndsWhenTheContentIsReplaced() throws IOException {
+        final ShareBean bean = prepareShareBean();
+        final byte[] session = login(MEMBER_1);
+        final String dataId = upload(bean, session, "replaced", null, generateData(100));
+        final String token = bean.downloadToken(copy(session), dataId).getToken();
+        assertTrue(bean.prepareContentWithToken(token, dataId, null, null).isOk());
+
+        final byte[] next = generateData(120);
+        assertTrue(bean.uploadContent(copy(session), dataId, new ByteArrayInputStream(next), next.length, null).isOk());
+        assertAuthenticationWarning(bean.prepareContentWithToken(token, dataId, null, null));
+
+        final ContentDownload renewed = bean.prepareContentWithToken(bean.downloadToken(copy(session), dataId).getToken(), dataId, null, null);
+        assertTrue(renewed.isOk());
+        final ByteArrayOutputStream output = new ByteArrayOutputStream();
+        bean.streamContent(renewed, output);
+        assertArrayEquals(next, output.toByteArray());
+    }
+
+    /** The token is for content, so an object without content gets none. */
+    @Test
+    void testNoDownloadTokenForAnObjectWithoutContent() {
+        final ShareBean bean = prepareShareBean();
+        final ProcessDataResponse registered = bean.processData(prepareAddDataRequest(MEMBER_1, CIRCLE_1_ID, "empty", 0));
+        assertTrue(registered.isOk(), registered.getReturnMessage());
+
+        assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), bean.downloadToken(login(MEMBER_1), registered.getDataId()).getReturnCode());
+    }
+
+    private static boolean contains(final byte[] bytes, final byte[] part) {
+        for (int i = 0; i + part.length <= bytes.length; i++) {
+            if (Arrays.equals(Arrays.copyOfRange(bytes, i, i + part.length), part)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     @Test

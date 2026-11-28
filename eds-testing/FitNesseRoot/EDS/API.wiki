@@ -725,8 +725,8 @@ the last byte. A range outside the content is not satisfiable (416).
 
 '''Download tokens.''' The media elements of a browser (''img'', ''video'') can't send the ''Authorization'' header. A
 download token, created with the Session, reads the content of this one Data Object instead, as the query parameter
-''token''; ranges work as usual, so a player can seek. It reads no other Data Object, and ends at its expiry, at logout, or
-when the !-MasterKey-! changes.
+''token''; ranges work as usual, so a player can seek. It holds the key of this one content, not the Session token, so it reads no other Data Object, and ends at its expiry, at
+logout, when the content is replaced, or when the !-MasterKey-! changes.
 
  * Create Download Token - ${REST_ROOT}/data/{dataId}/token (POST)
  * Download Content with a token - ${REST_ROOT}/data/{dataId}/content?token=... (GET, HEAD)

@@ -202,7 +202,7 @@ size and the ETag.
 ## POST /data/{dataId}/token
 permission: FETCH_DATA
 - AUTHENTICATION_WARNING: The Authorization header is missing, or the session is unknown or has expired.
-- IDENTIFICATION_WARNING: The Data Object doesn't exist or isn't visible to the Member.
+- IDENTIFICATION_WARNING: The Data Object doesn't exist or isn't visible to the Member, or it has no content.
 - ILLEGAL_ACTION: The Data Object is a folder.
 
 **Headers:**
@@ -216,11 +216,15 @@ send the `Authorization` header: the `<img>` and `<video>` elements of a browser
 Append it to the content URL, `GET /data/{dataId}/content?token=<token>`; `Range`
 requests work as usual, so a player can seek.
 
-The token is the session token and an expiry, sealed with the MasterKey wrap key
+The token holds the key of this one content, not the session token and no key of the
+Member. It also holds the Member, the session it was made with, the version of the Circle
+Secret, the ETag of the content and an expiry, sealed with the MasterKey wrap key
 (AES-256-GCM, PLAN.md, Crypto §2a) with the ID of the Data Object in the AAD. Nothing is
 stored, and only the server can open it. It reads only this content, and ends at
 `expires` (`eds.download.token.lifetime.minutes`, default 60, at most the end of the
-session), at logout, or when the MasterKey changes. It is part of a URL, so it can
+session), when the session ends (logout, a new passphrase), when the Member no longer
+reads the Circle, when the content is replaced or re-encrypted (ask for a new token),
+or when the MasterKey changes. It is part of a URL, so it can
 end up in a browser history or a proxy log; the content responses send
 `Referrer-Policy: no-referrer`. Requires the trust level `READ` in the Circle.
 

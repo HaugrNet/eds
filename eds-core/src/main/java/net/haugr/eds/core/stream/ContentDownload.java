@@ -28,7 +28,8 @@ import net.haugr.eds.core.jce.SecretEDSKey;
  * response is set.</p>
  *
  * <p>The object holds the unwrapped Circle Secret for the duration of one
- * request, and must not be kept beyond it.</p>
+ * request, and must not be kept beyond it. A download made with a download
+ * token holds the key of the one content instead (PLAN.md, Crypto §2a).</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0
@@ -45,6 +46,8 @@ public final class ContentDownload {
     private final String etag;
     private final ByteRange range;
     private final SecretEDSKey circleSecret;
+    // The key of this one content, for a download made with a download token.
+    private SecretEDSKey objectKey = null;
     private final String mediaType;
     private final String name;
     // While the Circle Secret is rotated (PLAN.md, Crypto C6), the content may
@@ -117,6 +120,24 @@ public final class ContentDownload {
     public static ContentDownload prepared(final Stored stored, final Described described, final DataFormat.Context context,
                                            final ByteRange range, final SecretEDSKey circleSecret) {
         return new ContentDownload(null, stored, described, context, range, circleSecret);
+    }
+
+    /**
+     * A download of one content, with its object key from a download token
+     * instead of the Circle Secret.
+     *
+     * @param stored    What is stored of the content
+     * @param described How the Data Object is described
+     * @param context   The Data Object, with the version of the Circle Secret
+     * @param range     The range
+     * @param objectKey The object key of the content
+     * @return The download
+     */
+    public static ContentDownload preparedWithObjectKey(final Stored stored, final Described described, final DataFormat.Context context,
+                                                        final ByteRange range, final SecretEDSKey objectKey) {
+        final ContentDownload download = new ContentDownload(null, stored, described, context, range, null);
+        download.objectKey = objectKey;
+        return download;
     }
 
     public boolean isOk() {
@@ -214,20 +235,21 @@ public final class ContentDownload {
      */
     public Reading reading(final long storedKeyId) {
         if (storedKeyId == context.circleSecretVersion()) {
-            return new Reading(circleSecret, context);
+            return new Reading(circleSecret, context, objectKey);
         }
         return ((rotated != null) && (storedKeyId == rotated.keyId()))
-                ? new Reading(rotated.secret(), new DataFormat.Context(context.circleId(), context.objectId(), storedKeyId))
+                ? new Reading(rotated.secret(), new DataFormat.Context(context.circleId(), context.objectId(), storedKeyId), null)
                 : null;
     }
 
     /**
      * How the content is read.
      *
-     * @param secret  The Circle Secret
-     * @param context The Data Object, with the version of the secret
+     * @param secret    The Circle Secret, or null for a download with an object key
+     * @param context   The Data Object, with the version of the secret
+     * @param objectKey The key of this one content, or null
      */
-    public record Reading(SecretEDSKey secret, DataFormat.Context context) {
+    public record Reading(SecretEDSKey secret, DataFormat.Context context, SecretEDSKey objectKey) {
     }
 
     public String contentType() {

@@ -34,7 +34,6 @@ it. Numbers aren't reused; gaps are tickets which are done.
 | 26 | A request which names a Circle tells whether an account name exists | low | — |
 | 33 | The MasterKey request tells the System Administrator's name before the passphrase | low | — |
 | 52 | Studies of integrity and availability | info | — |
-| 53 | A request which sealed with the old MasterKey can write after its rotation | low | — |
 
 **The backend: performance**
 
@@ -347,47 +346,6 @@ To decide whether and when; each as an assessment with its findings as tickets.
 
 ---
 
-
-# Ticket 53 — A request which sealed with the old MasterKey can write after its rotation
-
-**Labels:** bug, security, backend · **Severity:** low · **Source:** the review of the fix of ticket 13, 2026-11-26
-
-**Decision:** none yet.
-
-## Summary
-The rotation of the MasterKey wraps every Member's keys, every Trustee's Circle
-Secret and the Sessions anew, and installs the new key after its commit (ticket 13,
-SECURITY.md, "Data Types, and the rotation of the MasterKey"). A request which
-sealed something with the MasterKey before the rotation began, and writes it after
-the rotation committed, still writes it sealed with the old key:
-- **A new passphrase** (`AbstractManager.updateMemberPassword`,
-  `ProcessMemberManager.updateOwnCredential`): it seals the new salt and private key
-  (seconds, with PBKDF2), then its update waits for the rotation's lock of the
-  Member, then overwrites the rotated row. The account then opens with neither
-  passphrase, and its Circles are lost to it.
-- **A new account and an invitation** insert a Member the rotation never saw.
-- **A Session** made by a login in that moment fails once.
-- **An invitation of an expired name** locks its Circle, then changes the expired
-  invitee's Member: the opposite order of the rotation, so one of the two fails as a
-  deadlock (the review of tickets 1–3).
-
-It was so before ticket 13. A MasterKey rotation is rare, and done by an
-administrator.
-
-## Options
-- Every writer which seals with the MasterKey takes a shared lock of one row of the
-  whole stone (e.g. the current `eds_masterkey` row) before it seals, and checks
-  that the version in memory is the stored one; the rotation takes the row
-  exclusively first. A writer which finds another version fails with a retryable
-  answer. This also covers the moment between the commit and the installation.
-- Or: the rotation puts the stone in maintenance (refuses such requests) while it
-  runs.
-
-## Expected
-A decision, then a test of each kind of writer racing a rotation, which fails
-without the fix.
-
----
 
 # The backend: performance
 
@@ -892,7 +850,7 @@ metadata; to be checked.
 **Decision:** none yet.
 
 ## Summary
-`MasterKeyRotationLockTest` and `RotationLockOrderTest` (and the tests of an account
+`RotationLockOrderTest` (and the tests of an account
 changed while another change waits for it, in the same file) prove the order of the
 row locks with a second connection which holds a row, on H2: they read `INFORMATION_SCHEMA.SESSIONS`
 to see who waits, and set `LOCK_TIMEOUT`. PostgreSQL, the database of the release, locks

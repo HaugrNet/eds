@@ -680,7 +680,7 @@ here:
 | 1 | `alterMember` with an unknown `memberId` throws a `NullPointerException`, returned as `ERROR` instead of `IDENTIFICATION_WARNING`. **Fixed 2026-11-13.** | `ProcessMemberManager.alterMember` |
 | 2 | An administrator who isn't a Trustee of the Circle and sets a `circleKey` calls `trustees.getFirst()` on an empty list, returned as `ERROR`. (A Member without a Trustee record is refused before.) | `ProcessCircleManager.updateExternalCircleKey` |
 | 3 | `updateCircle` removes the stored external key whenever `circleKey` is omitted. Documented, but surprising; renaming a Circle shouldn't drop its key. **Fixed 2026-11-10**: an omitted `circleKey` keeps the stored key. | `ProcessCircleManager.updateCircle` |
-| 4 | The default Data Types `data` and `folder` could be deleted when unused, although they can't be updated. **Fixed 2026-11-26** with ticket 15 (`SECURITY.md`, "Data Types, and the rotation of the MasterKey"). | `ProcessDataTypeManager.doDelete` |
+| 4 | The default Data Types `data` and `folder` could be deleted when unused, although they can't be updated. **Fixed 2026-11-26** with ticket 15 (`SECURITY.md`, "Data Types"). | `ProcessDataTypeManager.doDelete` |
 | 5 | Inconsistent codes for duplicates: duplicate Circle, Member or Data Object names give `IDENTIFICATION_WARNING`; duplicate names on invite or rename give `CONSTRAINT_ERROR`. | several managers |
 | 6 | Changing a default Data Type gives `AUTHORIZATION_WARNING` (should be `ILLEGAL_ACTION`); a non-admin calling the MasterKey operation gets `AUTHENTICATION_WARNING` (should be `AUTHORIZATION_WARNING`); inviting as a non-admin without a Circle gives `ILLEGAL_ACTION`, into a Circle not administered `AUTHORIZATION_WARNING`, while creating gives `AUTHORIZATION_WARNING`. | `ProcessDataTypeManager`, `MasterKeyManager`, `ProcessMemberManager` |
 | 7 | `ReturnCode` uses 401 for `AUTHORIZATION_WARNING` and 403 for `AUTHENTICATION_WARNING`, the reverse of the HTTP meaning of those numbers. Changing it changes the wire values; decide with the HTTP-status question in *Clients API* L1. | `ReturnCode` |
@@ -790,7 +790,7 @@ the clients refer to it.
   against").
 - The MasterKey is never persisted. It's loaded at startup from an external
   high-entropy source (`eds.masterkey.url`) and kept in memory only. Removing that
-  source makes every stored secret unreadable (kill-switch).
+  source makes every stored secret unreadable (kill-switch). It is never changed.
 - DB-only attacker: must learn nothing usable, and must not be able to run offline
   password guessing.
 - Attacker with the MasterKey but no user credentials: must not be able to read circle
@@ -862,10 +862,15 @@ External source (eds.masterkey.url)
 - **Fixes the fixed-IV nonce reuse** (finding 2026-10-22): every MasterKey encryption
   uses a random IV. Values that today are encrypted deterministically for lookup
   (e.g. `session_checksum`) become HMAC-SHA512 tokens with the `hmac` subkey instead.
-- MasterKey rotation: new version, re-wrap all outer layers (trustee rows, member
-  private keys) in one transaction; sessions are ended, not re-wrapped (C4), and
-  pending invitations are deleted. AAD includes `mkVersion`, so mixing
-  versions fails. Data objects are **not** touched by a rotation.
+- **The MasterKey is never changed.** It is the secret which unlocks the stone, set
+  when the stone is first set up, and given again at each start. An unlocked stone
+  takes only its own secret again (the same KCV) and refuses another with
+  `ILLEGAL_ACTION`: nothing is wrapped anew, no Session or invitation ends. A
+  rotation would need every Circle opened, and the System Administrator needn't have
+  access to the individual Circles; and a stone which doesn't get its MasterKey is a
+  stone whose data can't be read, which is the kill switch. The AAD of every
+  MasterKey layer includes `mkVersion` (the stored version, 1), so a layer of
+  another version fails to open.
 - **The MasterKey stays out of the data path.** The kill-switch still covers data,
   because the object key comes from the Circle Secret, and every stored copy of the
   Circle Secret has a MasterKey outer layer. Mixing MasterKey material into object keys
@@ -900,14 +905,13 @@ request.
     `eds/session|memberId|expiry`),
   - outer: AES-256-GCM with the MasterKey wrap key.
 - AAD binds the session copy to `memberId | sessionExpiry | mkVersion | algId`.
-- Logout, expiry or a MasterKey change makes the session unusable: the row is deleted,
-  or its outer layer no longer opens.
+- Logout or expiry makes the session unusable: the row is deleted.
 - Download token (done in L5, for media elements, which can't send headers): the
   Session token and an expiry, sealed with the MasterKey wrap key (AES-256-GCM, AAD
   `eds/download|<dataId>`). Nothing is stored; the token reads only that object's
   content, as `?token=` on the content URL. It ends after
   `eds.download.token.lifetime.minutes` (default 60, at most the end of the
-  Session), at logout, or when the MasterKey changes (`MediaManager`).
+  Session), or at logout (`MediaManager`).
 
 #### 3. Circle Secret and trustees
 
@@ -1017,8 +1021,6 @@ storage format to maintain.
   invitation on, without keys. It is found by its account name, the HMAC of the
   token is compared and the expiry checked; then the Member gets their keys from
   their own password (EntropyVerifier applies). The Member's row is kept.
-- Side effect: invitations are void after a MasterKey change, which is consistent with
-  the kill-switch.
 - Invitations into a Circle (2026-11-08, for Rune): an administrator of a Circle may
   invite into it. The Circle Secret is sealed for the invitation (`eds_invitations`):
   inside with AES-256-GCM under `HKDF-SHA512(token, salt "eds/invitation/grant",
@@ -1026,7 +1028,7 @@ storage format to maintain.
   wrap key, both with the binding in the AAD. Neither a copy of the database nor the
   MasterKey alone opens it; only the token, which EDS doesn't keep. On acceptance the
   Secret is wrapped to the new Member's keys (a normal Trustee) and the row deleted;
-  it goes with the invited Member (expiry, MasterKey rotation) or the Circle.
+  it goes with the invited Member (expiry) or the Circle.
   `inviteMember` takes the access as `trustLevel` (READ, WRITE as the default, or
   ADMIN). An inviter who isn't an administrator must name a Circle they administer
   (`ILLEGAL_ACTION` without a Circle, `AUTHORIZATION_WARNING` for a Circle they don't
@@ -1175,7 +1177,6 @@ Done 2026-11-02. Deviations and details:
 
 - Hybrid KEM with a documented combiner and test vectors.
 - Double-wrapped trustee rows; HKDF object keys with per-object salt; AAD everywhere.
-- MasterKey rotation re-wraps outer layers (and leaves data objects alone).
 - Data format (§4): fix the chunk size and header layout, and publish test vectors
   (including an empty object, an exact multiple of the chunk size, and a final partial
   chunk). Data is written in the full chunked format from here on, still from and to
@@ -1206,17 +1207,15 @@ Done 2026-11-02. Decisions and details:
   HybridKem(AAD eds/trustee|circleId|memberId)`. The external Circle key uses an HKDF
   subkey of the Circle Secret (`eds/circle/external-key|circleId`) instead of the
   Circle Secret itself.
-- **MasterKey rotation** is allowed with Members: one transaction re-wraps the
-  Member salts, private keys and trustee rows, ends sessions and deletes pending
-  invitations. Data Objects are not touched. The old restriction (admin only) and its
-  ILLEGAL_ACTION are gone.
+- **The MasterKey is never changed** (§1): an unlocked stone refuses a different
+  secret with ILLEGAL_ACTION, and nothing is wrapped anew.
 - `eds_data.initial_vector` is dropped. The Circle Secret is the
   existing per-circle key (`eds_keys`, its id is the `circleSecretVersion`).
 - Tests: `DataFormatTest` (vectors, round trips around the chunk size, binding to
   the object, reordered, dropped, truncated, extended and modified chunks),
   `KeyHierarchyTest` (MasterKey-only and Member-key-only recovery fail, rows bound to
-  circle and member), rotation tests with data. FitNesse rotates the MasterKey with
-  Members, Circles and Data in place and reads the data afterwards.
+  circle and member), tests with data. FitNesse gives the stone another MasterKey with
+  Members, Circles and Data in place, which is refused, and reads the data afterwards.
 - Results: `eds-api` 154, `eds-core` 491, `eds-quarkus` 14 tests passed; FitNesse
   `EDS` suite (H2) 335 right, 12 wrong (only the known settings failures).
 
@@ -1265,7 +1264,7 @@ Done 2026-11-02. Details:
 
 Status: done 2026-11-21 (see "Done" at the end of this phase for what differs from
 the plan below). Asked for by the user (issue #43, which
-called it "re-keying"; the plan says *rotate*, as for the MasterKey). The user
+called it "re-keying"; the plan says *rotate*). The user
 confirmed the same day: the rotation asked for by a Circle administrator, the API
 fields, the schema and the version of the secret in the trustee row's AAD.
 
@@ -1338,9 +1337,6 @@ removed) follows when this one ends: the job has the new secret, and starts the 
 rotation with it at once. A Circle has at most two secrets at a time. A removed
 Member's row goes with both.
 
-**The MasterKey** (§1). A MasterKey rotation re-wraps every trustee row, so also
-those of a `RETIRING` secret. The two rotations don't wait for each other.
-
 **Binding.** Today a trustee row's AAD is `circleId|memberId`. With two secrets per
 Member and Circle, it gets the secret's version: `circleId|memberId|keyId`, so the
 wrapped secrets can't be swapped. The schema version stays 4 until the release, so
@@ -1370,7 +1366,7 @@ Administrator's; reads, writes, copies and moves into and out of the Circle duri
 rotation; an object rewritten or deleted while the job reaches it; the job
 interrupted and continued; a second removal during a rotation; external key and
 Trustee secrets readable afterwards; the removed Member's rows and the old secret
-gone at the end; a MasterKey rotation during a Circle rotation; swapped trustee rows
+gone at the end; swapped trustee rows
 refused (the new AAD).
 
 **The big-data test** (2026-11-21, the user: "a big-data test using PG, and set the
@@ -1494,17 +1490,12 @@ Done 2026-11-21. What differs from the plan above, and details:
   order of their IDs, and Circles before the rows in them:
   - **The deletion of a Member** (`ProcessMemberManager.rotateAfterLeaving`) locks
     the Member, then its Circles, then reads each Circle again and marks its
-    rotation due, before anything changes. It changed the Circles unlocked, in the
-    order of its Trustees, and then deleted the Member: the opposite order of the
-    rotation of the MasterKey, which locks all Members, then all Circles (ticket 13),
-    so the two could deadlock. Under the locks it checks again that the Member isn't
-    the last Trustee of a Circle: before, another Trustee could leave meanwhile, or
-    two deletions run at once, and leave a Circle nobody could read again. A Member
-    deleted meanwhile is answered as gone, and a Circle deleted meanwhile is passed
-    over, instead of an error.
-  - **The rotation of the MasterKey** locks the Circles before it deletes pending
-    invitees, whose invitations go with them. The old code didn't hit it, as
-    Hibernate deferred the delete until after the lock; the order is now explicit.
+    rotation due, before anything changes: the order every change of a Member and its
+    Circles takes. Under the locks it checks again that the Member isn't the last
+    Trustee of a Circle, so another Trustee who leaves meanwhile, or two deletions at
+    once, can't leave a Circle nobody could read again. A Member deleted meanwhile is
+    answered as gone, and a Circle deleted meanwhile is passed over, instead of an
+    error.
   - **A second delete of a Circle** which waited for the first one is answered as a
     Circle which isn't there (`IDENTIFICATION_WARNING`), not with an error
     (`CommonDao.lockCircleIfThere`). A rotation put off for a deleted Circle is
@@ -1515,8 +1506,7 @@ Done 2026-11-21. What differs from the plan above, and details:
     began meanwhile is there.
   - **A put-off rotation of a deleted Circle** is forgotten with it; a job which
     runs isn't touched, as it finds the Circle gone itself.
-  - Tested in `RotationLockOrderTest`, `MasterKeyRotationLockTest` and
-    `ManagementBeanCircleTest`; each fails without its part, but for the order of
+  - Tested in `RotationLockOrderTest` and `ManagementBeanCircleTest`; each fails without its part, but for the order of
     the invitees, which the old code didn't hit, and the Trustee read again by a
     copy, for which no test can make the rotation win the row. Reviewed by a
     reviewer which didn't write it; its findings are fixed, or listed below.
@@ -1524,8 +1514,7 @@ Done 2026-11-21. What differs from the plan above, and details:
     - of ticket 3 (`FINDINGS.md`): copies of one object run one after the other (H2
       has no `FOR SHARE`); a delete of the Circle waits for a large copy;
     - a Trustee added to a Circle while the deletion of its Member waits for another
-      Circle goes with the Member, and its Circle isn't marked for a rotation;
-    - the MasterKey's part: ticket 53.
+      Circle goes with the Member, and its Circle isn't marked for a rotation.
 - **The ETag stays**: a rotation keeps the header of the stored content (chunk size,
   salt, nonce prefix; `DataStreams.rotate`), as the content doesn't change. The key
   still does, as it comes from the new secret and its version. Without it, a client's
@@ -1544,8 +1533,7 @@ Done 2026-11-21. What differs from the plan above, and details:
   for a write).
 - **Every writer of Trustee rows locks the Circle and reads the rows anew first**,
   or it and the start of a rotation could undo each other: adding or inviting a
-  Trustee, setting a secret, the external key, a trust level, the MasterKey rotation
-  (all Circles, in the order of their IDs), and a new passphrase. The load test found
+  Trustee, setting a secret, the external key, a trust level, and a new passphrase. The load test found
   the last: a passphrase changed while a rotation started left the Member with the new
   secret wrapped to their old keys, and every request of theirs in the room failed.
   The passphrase change takes the locks only after it derived and generated the new
@@ -1577,7 +1565,7 @@ Done 2026-11-21. What differs from the plan above, and details:
   the System Administrator's; asked for by a Circle administrator; reads, writes, a
   move out and a new Trustee during the rotation; entries read and changed by their
   author during it; interrupted and continued; a second removal during it; a
-  MasterKey rotation and a new passphrase during it; pending invitations deleted;
+  a new passphrase during it; pending invitations deleted;
   swapped wrapped secrets refused; an object which fails its check; the ETag kept;
   external key, Trustee secrets and entries afterwards; a Circle deleted during a
   rotation. `DataStreamsTest` for `rotate`, `SocketHubTest` for the frames,
@@ -2808,8 +2796,7 @@ Done 2026-11-08:
   the header (the header wins). The token is the Session token and an expiry, sealed
   with the MasterKey wrap key, with the object's ID in the AAD: nothing is stored,
   and it reads only that content. It ends at `eds.download.token.lifetime.minutes`
-  (new setting, default 60, at most the end of the Session), at logout, or when the
-  MasterKey changes.
+  (new setting, default 60, at most the end of the Session), or at logout.
 - Thumbnails: `PUT /data/{dataId}/thumbnail` (Bearer, WRITE; JPEG, PNG or WebP, at
   most 256 KiB) stores a Data Object of the new standard type `thumbnail`, whose
   parent is the object it shows, so no listing shows it; `Metadata.thumbnailId`
@@ -2988,8 +2975,7 @@ positions while its owner watches on another device.
 - A login adds a session and leaves the others alone. A logout ends the session it
   is called with.
 - All sessions of a Member end when the passphrase changes, when the account is
-  invalidated or deleted, and all sessions of the stone when the MasterKey changes,
-  as before.
+  invalidated or deleted.
 - A Member has at most `eds.session.max.per.member` sessions (new setting, default
   10); a further login ends the one that expires first.
 - Sessions that expired are removed by the job that cleared them before.
@@ -3011,8 +2997,8 @@ Done 2026-11-15:
   the expiry of the session a request came with, which download tokens and the
   socket read as before.
 - Login adds a session and applies the limit (`eds.session.max.per.member`,
-  default 10, at least 1); logout ends the session it came with; a new passphrase,
-  invalidating and a MasterKey change end all, and deleting an account takes its
+  default 10, at least 1); logout ends the session it came with; a new passphrase
+  and invalidating end all, and deleting an account takes its
   sessions along (foreign key). The sanity job deletes expired sessions.
 - Rune and Tolk needed no change: a session token is what it was.
 - Tests: `SessionsTest` (two sessions side by side, logout of one, other Members

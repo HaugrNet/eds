@@ -117,8 +117,8 @@ All of them are optional text, and EDS never looks inside.
 - **At rest:** the vault and the public key are stored as given, like the settings.
   A Trustee's secret is sealed like the Circle's shared value, with a subkey of the
   Circle Secret (`eds/trustee/external-key|circleId|memberId`), so a client that
-  stores a plain key there is still protected in the database. A MasterKey rotation
-  and a change of passphrase leave it alone; a rotation of the Circle Secret
+  stores a plain key there is still protected in the database. A change of
+  passphrase leaves it alone; a rotation of the Circle Secret
   (PLAN.md, Crypto C6) seals it anew, and the client reads the same text. The pending secret uses the same label
   (the invited account exists from the invitation on), so acceptance copies it.
 - **Sizes:** `secret` and `vault` up to 65536 characters each, and `publicKey` and
@@ -148,7 +148,7 @@ The plugin layer will change the backend again, but for its own reasons.
   included.
 - A Circle Administrator sets the secret of any Trustee of that Circle.
 - A secret goes with its Trustee; a pending one with its invitation (expiry, use,
-  MasterKey rotation, rotation of the Circle Secret, deletion of the Circle).
+  rotation of the Circle Secret, deletion of the Circle).
 - One request sets the shared value of a Circle and the secrets of several of its
   Trustees, all or nothing, so a change of key can't end half done.
 - EDS does not check that a Circle with secrets is used sensibly. A copy between

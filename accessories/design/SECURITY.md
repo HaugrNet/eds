@@ -270,8 +270,9 @@ Fixed:
 - 20 and 21, 2026-11-24, as a follow-up of #68: "The cost of a passphrase, and
   unknown names".
 
-Fixed since: 18 and 22, 2026-11-26: "The socket before and after AUTH"; 15 and 13,
-2026-11-26: "Data Types, and the rotation of the MasterKey".
+Fixed since: 18 and 22, 2026-11-26: "The socket before and after AUTH"; 15,
+2026-11-26: "Data Types"; 13 is gone with the rotation of the MasterKey (see "The
+MasterKey is never changed").
 
 Open: 12 (Tolk's), and 17 and 19 (flagged); 16, kept for the
 record; 26, found by the review of 20 and 21; and 33, found by the review of this
@@ -299,7 +300,8 @@ file (2026-11-25). All are in `FINDINGS.md`.
     didn't help (20, measured; fixed).
 - **Low:**
   - a parent folder could be of another Circle (9; fixed);
-  - the MasterKey rotation installs the key before its commit (13);
+  - the MasterKey rotation installs the key before its commit (13; gone, as the
+    MasterKey is never changed);
   - administrators could break the stone by `eds.system.charset` or `eds.is.ready`
     (14; fixed);
   - Data Types are stone-wide and any WRITE Trustee changes them (15);
@@ -580,10 +582,9 @@ What stays:
 - **A change of a Member which can end nothing** (an avatar, the settings) is told
   like one which can, and what is told while a check runs can be lost: ticket 55.
 
-## Data Types, and the rotation of the MasterKey
+## Data Types
 
-Built 2026-11-26 (tickets 15 and 13 of the assessment above; the user asked for the
-five worst findings to be fixed, and the recommended options were taken).
+Built 2026-11-26 (ticket 15 of the assessment above).
 
 **Data Types** (ticket 15). They are of the whole stone, but any Member with WRITE in
 a Circle could add, change or delete them, and anyone can make a Circle. So any
@@ -599,36 +600,26 @@ failed for everyone.
   administrator not; the defaults kept) and FitNesse; each fails without its part.
 - What stays: Data Types aren't per Circle.
 
-**The rotation of the MasterKey** (ticket 13). It wraps every Member's keys and every
-Trustee's Circle Secret anew, in one transaction.
-- **The new MasterKey is installed when the transaction has committed**, not before
-  (`MasterKeyManager.installAfterCommit`, a synchronization of the transaction).
-  Before, it was installed while the transaction was still open: requests in that
-  moment failed, and their logins counted toward the lock of #68. If the transaction
-  rolled back, the stone held the new key over the old data until a restart. Now a
-  rollback leaves the old MasterKey in place, and is logged as WARN.
-- **The Members are locked, in the order of their IDs, before they are read**
-  (`CommonDao.lockMembers`). Members have no version column, so a new passphrase
-  which held its Member's row while the rotation ran was overwritten with the old
-  keys, wrapped anew, and the account then opened with neither passphrase. The
-  rotation now waits for it, and wraps the new keys anew.
-- **The Trustees are read after the Circles are locked**, so one added while the
-  rotation waited for its Circle is wrapped anew too.
-- Tested: `ManagementBeanMasterKeyTest` (the key installed on a commit, kept on a
-  rollback) and `MasterKeyRotationLockTest` (a change of a Member, committed while
-  the rotation waits for it, is kept); each fails without its part.
-- What stays (found by the review of this fix, 2026-11-26; ticket 53 in
-  `FINDINGS.md`):
-  - A request which sealed with the old MasterKey before the rotation began, and
-    writes after it, still writes its rows sealed with the old key: a new
-    passphrase whose update waits for the rotation's lock of its Member, a new
-    account, an invitation, a Session. It was so before. Closing it needs every
-    writer which seals with the MasterKey to hold one lock the rotation takes
-    exclusively.
-  - Between the commit and the installation, the old key is in memory for a
-    moment, and a request then may fail once.
-  - The order of the locks against the deletion of a Member and the invitees: done
-    with ticket 1 (PLAN.md, Crypto C6, "One lock order for the whole stone").
+## The MasterKey is never changed
+
+Decided 2026-11-28 (the user). The MasterKey is the secret which unlocks the stone
+and the stone's kill switch; it is set when the stone is first set up and given again
+at each start. A rotation of it would wrap every Member's keys and every Trustee's
+Circle Secret anew, which needs every Circle opened, and the System Administrator
+needn't have access to the individual Circles.
+
+- An unlocked stone takes its own secret again (`MasterKeyManager`: the same key
+  check value) and refuses another with `ILLEGAL_ACTION`. Nothing is wrapped anew,
+  no Session or invitation ends, and the stored source of the secret is kept. So a
+  source which answers wrongly once, or a file with a trailing newline, can't
+  replace the MasterKey of a running stone.
+- A locked stone is unlocked only by a secret which passes the key check value; the
+  System Administrator's passphrase is then checked too.
+- What stays: the stored version and the check value, and the version in the AAD of
+  every layer wrapped with the MasterKey (it is 1).
+- Tested: `ManagementBeanMasterKeyTest` (a different secret refused with the
+  version, check value, salt and source unchanged; Members, Circles and data as they
+  were, and the stone unlocks with its own secret afterwards) and FitNesse.
 
 ## The MasterKey source
 

@@ -62,6 +62,9 @@ import net.haugr.eds.core.model.entities.TrusteeEntity;
  */
 public class CommonDao {
 
+    /** The key of the advisory lock of the first setup, fixed: "EDSSETUP", cut. */
+    public static final long SETUP_LOCK = 0x4544535345545550L;
+
     protected static final String EXTERNAL_ID = "externalId";
     protected static final String PARENT_ID = "parentId";
     protected static final String MEMBER = "member";
@@ -272,6 +275,23 @@ public class CommonDao {
      */
     public CircleEntity findAndLockCircle(final long id) {
         return entityManager.find(CircleEntity.class, id, LockModeType.PESSIMISTIC_WRITE);
+    }
+
+    /**
+     * Locks, until the transaction ends, what only one stone of a PostgreSQL
+     * database may do at a time: the first setup of the MasterKey (PLAN.md,
+     * Several stones on one database). The stone which comes second waits for
+     * the first to commit, and finds what it stored. On H2, which has one
+     * stone, nothing is locked.
+     */
+    public void lockSetup() {
+        entityManager.unwrap(Session.class).doWork(connection -> {
+            if ("PostgreSQL".equalsIgnoreCase(connection.getMetaData().getDatabaseProductName())) {
+                try (java.sql.Statement statement = connection.createStatement()) {
+                    statement.execute("SELECT pg_advisory_xact_lock(" + SETUP_LOCK + ')');
+                }
+            }
+        });
     }
 
     /**

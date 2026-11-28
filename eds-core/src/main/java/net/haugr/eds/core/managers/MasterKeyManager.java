@@ -91,6 +91,8 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
         } else {
             try {
                 final byte[] secret = MasterKey.readMasterKeySecretFromUrl(url);
+                // Two stones which start on an empty database set the MasterKey up once.
+                dao.lockSetup();
                 final MasterKeyEntity stored = dao.findCurrentMasterKey();
 
                 if (stored == null) {

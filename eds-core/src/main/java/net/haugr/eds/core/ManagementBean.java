@@ -62,6 +62,7 @@ import net.haugr.eds.core.managers.ProcessMemberManager;
 import net.haugr.eds.core.managers.ProcessTrusteeManager;
 import net.haugr.eds.core.managers.SanityManager;
 import net.haugr.eds.core.model.SchemaManager;
+import net.haugr.eds.core.peers.SettingsSharing;
 import net.haugr.eds.core.managers.SettingManager;
 import net.haugr.eds.core.model.Settings;
 import org.slf4j.Logger;
@@ -209,7 +210,7 @@ public class ManagementBean {
     }
 
     public SettingResponse settings(final SettingRequest request) {
-        return execute(request, () -> new SettingManager(settings, entityManager), (code, message) -> {
+        final SettingResponse answer = execute(request, () -> new SettingManager(settings, entityManager), (code, message) -> {
             final SettingResponse response = new SettingResponse(code, message);
             // For the case that we have a settings warning, the current
             // settings should be returned, so it can be shown what they
@@ -219,6 +220,20 @@ public class ManagementBean {
             }
             return response;
         });
+        if (answer.isOk()) {
+            // The other stones of the database read them again, once this is committed.
+            SettingsSharing.changed(transactions);
+        }
+
+        return answer;
+    }
+
+    /**
+     * Reads the settings from the database again, as another stone of it
+     * changed them (PLAN.md, Several stones on one database).
+     */
+    public void reloadSettings() {
+        new SettingManager(settings, entityManager).reload();
     }
 
     /**

@@ -104,6 +104,32 @@ public final class SettingManager extends AbstractManager<CommonDao, SettingResp
         return response;
     }
 
+    /**
+     * Reads the settings from the database again, as another stone of the
+     * database changed them (PLAN.md, Several stones on one database): what is
+     * stored is set, a standard setting which is no longer stored goes back to
+     * its default, and one which isn't standard goes. Whether EDS is ready is
+     * the stone's own, and stays.
+     */
+    public void reload() {
+        final Map<String, SettingEntity> stored = convertSettings(dao.findAllAscending(SettingEntity.class, "id"));
+        for (final StandardSetting setting : StandardSetting.values()) {
+            if ((setting != StandardSetting.IS_READY) && !stored.containsKey(setting.getKey())) {
+                settings.set(setting, setting.getValue());
+            }
+        }
+        for (final String key : settings.keys()) {
+            if (!stored.containsKey(key) && (StandardSetting.find(key) == null)) {
+                settings.remove(key);
+            }
+        }
+        for (final SettingEntity entity : stored.values()) {
+            if (!StandardSetting.IS_READY.getKey().equals(entity.getName())) {
+                settings.set(entity.getName(), entity.getSetting());
+            }
+        }
+    }
+
     private Map<String, String> findChangedEntries(final SettingRequest request) {
         final Map<String, String> map = new ConcurrentHashMap<>();
 

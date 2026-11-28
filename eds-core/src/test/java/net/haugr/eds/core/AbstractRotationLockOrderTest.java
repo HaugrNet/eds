@@ -177,7 +177,10 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
 
     @AfterAll
     static void closeOwnDatabase() {
-        own.close();
+        if (own != null) {
+            own.close();
+            own = null;
+        }
     }
 
     @Test

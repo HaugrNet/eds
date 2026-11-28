@@ -44,6 +44,7 @@ import net.haugr.eds.api.requests.ProcessMemberRequest;
 import net.haugr.eds.api.requests.ProcessTrusteeRequest;
 import net.haugr.eds.api.responses.DownloadTokenResponse;
 import net.haugr.eds.api.responses.FetchDataResponse;
+import net.haugr.eds.api.responses.ProcessCircleResponse;
 import net.haugr.eds.api.responses.ProcessDataResponse;
 import net.haugr.eds.api.responses.ProcessMemberResponse;
 import net.haugr.eds.core.enums.StandardSetting;
@@ -224,15 +225,23 @@ final class MediaTest extends DatabaseSetup {
         final ShareBean bean = prepareShareBean(settings);
         final byte[] session = login(MEMBER_1);
         final byte[] content = generateData(300);
-        final String dataId = upload(bean, session, "rotated", null, content);
+        // A Circle of its own: the rotations offered are kept by the Circle's ID in the JVM, which the
+        // other tests of the shared database use as well (ticket 24).
+        final ProcessCircleRequest create = prepareRequest(ProcessCircleRequest.class, MEMBER_1);
+        create.setAction(Action.CREATE);
+        create.setCircleName("rotated token");
+        final ProcessCircleResponse created = prepareManagementBean(settings).processCircle(create);
+        assertTrue(created.isOk(), created.getReturnMessage());
+        final String circleId = created.getCircleId();
+        final String dataId = upload(bean, session, circleId, "rotated", null, content);
         final String token = bean.downloadToken(copy(session), dataId).getToken();
         assertTrue(bean.prepareContentWithToken(token, dataId, null, null).isOk());
 
         final ProcessCircleRequest rotate = prepareRequest(ProcessCircleRequest.class, MEMBER_1);
         rotate.setAction(Action.ROTATE);
-        rotate.setCircleId(CIRCLE_1_ID);
+        rotate.setCircleId(circleId);
         assertTrue(prepareManagementBean(settings).processCircle(rotate).isOk());
-        final CircleRotations.Handoff handoff = CircleRotations.pending(dao.find(CircleEntity.class, CIRCLE_1_ID).getId());
+        final CircleRotations.Handoff handoff = CircleRotations.pending(dao.find(CircleEntity.class, circleId).getId());
         assertNotNull(handoff);
         final RotationManager.Rotation rotation = new RotationManager(settings, entityManager, null).begin(handoff);
         assertNotNull(rotation);
@@ -416,7 +425,11 @@ final class MediaTest extends DatabaseSetup {
     }
 
     private String upload(final ShareBean bean, final byte[] session, final String name, final String mediaType, final byte[] content) {
-        final ProcessDataRequest request = prepareAddDataRequest(MEMBER_1, CIRCLE_1_ID, name, 0);
+        return upload(bean, session, CIRCLE_1_ID, name, mediaType, content);
+    }
+
+    private String upload(final ShareBean bean, final byte[] session, final String circleId, final String name, final String mediaType, final byte[] content) {
+        final ProcessDataRequest request = prepareAddDataRequest(MEMBER_1, circleId, name, 0);
         request.setMediaType(mediaType);
         final ProcessDataResponse registered = bean.processData(request);
         assertTrue(registered.isOk(), registered.getReturnMessage());

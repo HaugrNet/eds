@@ -27,6 +27,7 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.concurrent.CountDownLatch;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -80,12 +81,15 @@ final class DriftCheckTest {
         // A stone which never takes a sample after the load: the check keeps waiting, and is interrupted.
         final byte[] answer = "{\"inventory\":{\"samples\":[{\"sequence\":1,\"values\":{\"storedBytesDrift\":0}}]}}"
                 .getBytes(StandardCharsets.UTF_8);
+        // The check asks twice before it waits; the interrupt comes after that, so no time is guessed.
+        final CountDownLatch asked = new CountDownLatch(2);
         final HttpServer stone = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
         stone.createContext("/", exchange -> {
             exchange.getResponseHeaders().add("Content-Type", "application/json");
             exchange.sendResponseHeaders(200, answer.length);
             exchange.getResponseBody().write(answer);
             exchange.close();
+            asked.countDown();
         });
         stone.start();
         final Metrics metrics = new Metrics();
@@ -94,7 +98,7 @@ final class DriftCheckTest {
         final Thread waiting = Thread.currentThread();
         final Thread interrupter = new Thread(() -> {
             try {
-                Thread.sleep(500);
+                asked.await();
             } catch (InterruptedException _) {
                 return;
             }

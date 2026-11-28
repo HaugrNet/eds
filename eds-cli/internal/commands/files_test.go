@@ -398,3 +398,30 @@ func TestExpiredSessionIsRenewed(t *testing.T) {
 		t.Errorf("%d sessions open, want the one the agent renewed", work.Logins())
 	}
 }
+
+// A file is read under the room it was listed in: a stone which names another
+// room for a file isn't believed, and nothing of it is written.
+func TestAFileOfAnotherRoomIsNotRead(t *testing.T) {
+	work, _ := world(t)
+	dir := t.TempDir()
+	local := filepath.Join(dir, "report.txt")
+	if err := os.WriteFile(local, []byte("the report"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	must(t, "", "send", local, "Projects")
+	if work.NameFilesAnotherRoom("Projects", "another-room") != 1 {
+		t.Fatal("no file was changed")
+	}
+
+	target := filepath.Join(dir, "down.txt")
+	code, _, errOut := run("", "get", "Projects/report.txt", "-o", target)
+	if code == exit.OK || !strings.Contains(errOut, "another room") {
+		t.Errorf("a file which names another room was read: code %d, %s", code, errOut)
+	}
+	if _, err := os.Stat(target); err == nil {
+		t.Error("a file which names another room was written")
+	}
+	if code, out, _ := run("", "ls", "Projects"); code == exit.OK || strings.Contains(out, "report.txt") {
+		t.Errorf("a file which names another room was listed: code %d, %s", code, out)
+	}
+}

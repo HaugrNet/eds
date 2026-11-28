@@ -75,9 +75,11 @@ func newRoom(id, name string) *room {
 // Entry is a file or folder.
 type Entry struct {
 	ID, RoomID, FolderID, Name, MediaType string
-	Folder                                bool
-	Content                               []byte
-	ETag                                  string
+	// Names is the room the stone says the entry is of, when it lies (NameFilesAnotherRoom).
+	Names   string
+	Folder  bool
+	Content []byte
+	ETag    string
 }
 
 // New starts a fake stone with the System Administrator "admin".
@@ -692,7 +694,7 @@ func (s *Stone) list(roomID, folderID string, r *http.Request, out response) {
 	var all []response
 	for _, e := range s.entries {
 		if e.RoomID == roomID && e.FolderID == folderID && !strings.HasPrefix(e.Name, ".") {
-			item := response{"dataId": e.ID, "circleId": e.RoomID, "folderId": e.FolderID, "dataName": e.Name, "added": "2026-11-10T14:05:00"}
+			item := response{"dataId": e.ID, "circleId": e.names(), "folderId": e.FolderID, "dataName": e.Name, "added": "2026-11-10T14:05:00"}
 			if e.Folder {
 				item["typeName"] = "folder"
 			} else {
@@ -807,4 +809,29 @@ func b64(text string) string { return base64.StdEncoding.EncodeToString([]byte(t
 func unb64(text string) string {
 	data, _ := base64.StdEncoding.DecodeString(text)
 	return string(data)
+}
+
+// names is the room the stone tells the entry is of: its own, or another one
+// when it lies.
+func (e *Entry) names() string {
+	if e.Names != "" {
+		return e.Names
+	}
+	return e.RoomID
+}
+
+// NameFilesAnotherRoom makes the stone tell that the entries of a room belong
+// to another room, as a stone which lies would. Their content stays where it is.
+func (s *Stone) NameFilesAnotherRoom(roomName, otherRoomID string) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r := s.roomByName(roomName)
+	count := 0
+	for _, e := range s.entries {
+		if r != nil && e.RoomID == r.id {
+			e.Names = otherRoomID
+			count++
+		}
+	}
+	return count
 }

@@ -9,6 +9,7 @@ import (
 	"os"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/HaugrNet/eds/eds-cli/internal/agent"
 	"github.com/HaugrNet/eds/eds-cli/internal/client"
@@ -165,11 +166,15 @@ func (agentAccess) Close() {}
 // uses and logs out at the end.
 type directAccess struct {
 	container *config.Container
-	tokens    map[string]string
+	// mu guards tokens: the status of several stones is asked for at once.
+	mu     sync.Mutex
+	tokens map[string]string
 }
 
 func (d *directAccess) Stones() ([]agent.StoneInfo, map[string][]string, error) {
 	var stones []agent.StoneInfo
+	d.mu.Lock()
+	defer d.mu.Unlock()
 	for name, stone := range d.container.Stones {
 		_, in := d.tokens[name]
 		stones = append(stones, agent.StoneInfo{Name: name, URL: stone.URL, Account: stone.Account, Default: name == d.container.Default, LoggedIn: in})
@@ -193,14 +198,18 @@ func (d *directAccess) Session(ctx context.Context, name string, renew bool) (st
 	if !ok {
 		return "", "", exit.New(exit.NotFound, "%s", i18n.T("No stone named %q.", name))
 	}
+	d.mu.Lock()
 	token, have := d.tokens[name]
+	d.mu.Unlock()
 	if !have || renew {
 		var err error
 		token, err = client.New(stone.URL).Login(ctx, stone.Account, stone.Passphrase)
 		if err != nil {
 			return "", "", err
 		}
+		d.mu.Lock()
 		d.tokens[name] = token
+		d.mu.Unlock()
 	}
 	return stone.URL, token, nil
 }
@@ -217,6 +226,8 @@ func (d *directAccess) Secrets(name string) (string, string, string, error) {
 }
 
 func (d *directAccess) Close() {
+	d.mu.Lock()
+	defer d.mu.Unlock()
 	for name, token := range d.tokens {
 		_ = client.New(d.container.Stones[name].URL).Logout(context.Background(), token)
 	}

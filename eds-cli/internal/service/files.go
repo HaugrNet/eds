@@ -25,6 +25,14 @@ func (st *Stone) List(ctx context.Context, room *Room, folderID string) ([]Entry
 	if err != nil {
 		return nil, err
 	}
+	// A file is read under the room it was listed in. An entry which names
+	// another room isn't offered: the stone could name a plain room for a
+	// file of a chamber, and its content would be taken for the chamber's.
+	for _, entry := range entries {
+		if entry.CircleID != "" && entry.CircleID != room.ID {
+			return nil, exit.New(exit.Other, "%s", i18n.T("The stone says %q belongs to another room than the one it was listed in, and it is not used.", entry.DataName))
+		}
+	}
 	sort.SliceStable(entries, func(i, j int) bool {
 		if entries[i].IsFolder() != entries[j].IsFolder() {
 			return entries[i].IsFolder()

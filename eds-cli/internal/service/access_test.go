@@ -2,10 +2,14 @@ package service
 
 import (
 	"context"
+	"fmt"
+	"sync"
 	"testing"
 
 	"github.com/HaugrNet/eds/eds-cli/internal/agent"
+	"github.com/HaugrNet/eds/eds-cli/internal/config"
 	"github.com/HaugrNet/eds/eds-cli/internal/exit"
+	"github.com/HaugrNet/eds/eds-cli/internal/fakestone"
 )
 
 // fakeAccess counts logins; each renewal gives a new token.
@@ -84,4 +88,32 @@ func TestDoReportsAFailedRenewal(t *testing.T) {
 	if err != refused {
 		t.Fatalf("err %v", err)
 	}
+}
+
+// The status of several stones is asked for at once, so the sessions of a
+// command without an agent are taken from several goroutines.
+func TestDirectSessionsAreTakenAtOnce(t *testing.T) {
+	stone := fakestone.New("admin secret")
+	t.Cleanup(stone.Close)
+	container := &config.Container{Stones: map[string]config.Stone{}}
+	for i := 0; i < 8; i++ {
+		container.Stones[fmt.Sprintf("stone%d", i)] = config.Stone{URL: stone.URL(), Account: "admin", Passphrase: "admin secret"}
+	}
+	access := Direct(container)
+	t.Cleanup(access.Close)
+
+	var group sync.WaitGroup
+	for round := 0; round < 4; round++ {
+		for name := range container.Stones {
+			group.Add(1)
+			go func() {
+				defer group.Done()
+				if _, token, err := access.Session(context.Background(), name, false); err != nil || token == "" {
+					t.Errorf("%s: %q, %v", name, token, err)
+				}
+				_, _, _ = access.Stones()
+			}()
+		}
+	}
+	group.Wait()
 }

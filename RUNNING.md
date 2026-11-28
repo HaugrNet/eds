@@ -919,7 +919,18 @@ be taken after the load). The report is `eds-testing/target/load-report.txt`, an
 `load-report.html` (open it in a browser) shows the run over time, with what the
 database did in `load-pg-summary.txt`. The size is set with properties, e.g.
 `-Deds.load.duration=PT4H -Deds.load.users=160`, or `-Deds.load.duration=PT1M` for a
-quick check that it works; `eds-testing/README.txt` lists them all. The test of the
+quick check that it works; `eds-testing/README.txt` lists them all. A run of four
+hours, with the defaults for the rest:
+
+```bash
+./mvnw -Pload verify -pl eds-testing -Deds.load.duration=PT4H
+```
+
+The report covers the whole run: the stone's samples are read as they come
+(`GET /status?since=`), not once at the end, so the hours past what the stone keeps are
+in it; the checks of the stored bytes and the PostgreSQL report (lock waits, deadlocks,
+the activity by the hour) are made over all of it. The stone keeps 720 inventory samples,
+which at one a minute is twelve hours. The test of the
 rotation of a Circle Secret with a lot of content is a third profile, `rotation`, in
 the same file.
 

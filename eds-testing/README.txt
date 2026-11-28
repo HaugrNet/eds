@@ -42,7 +42,8 @@ $ ./mvnw -Pload verify -pl eds-testing
 The profile load runs for 30 minutes (eds.load.duration=PT30M) on a PostgreSQL
 which it starts in a container of its own, eds-it-pg (accessories/test/postgres.sh,
 Podman or Docker), and removes afterwards. The properties below change the run,
-e.g. -Deds.load.duration=PT1M for a quick check. See RUNNING.md, "Long-running
+e.g. -Deds.load.duration=PT1M for a quick check, or -Deds.load.duration=PT4H for a
+run of four hours. See RUNNING.md, "Long-running
 Tests".
 
 With Podman on the PATH, the stone runs in a container, eds-<name>-stone

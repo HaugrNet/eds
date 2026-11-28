@@ -17,11 +17,7 @@
 package net.haugr.eds.core.managers;
 
 import java.security.MessageDigest;
-import java.util.List;
 import jakarta.persistence.EntityManager;
-import jakarta.transaction.Status;
-import jakarta.transaction.Synchronization;
-import jakarta.transaction.TransactionSynchronizationRegistry;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.requests.Authentication;
 import net.haugr.eds.api.requests.MasterKeyRequest;
@@ -29,24 +25,26 @@ import net.haugr.eds.api.responses.MasterKeyResponse;
 import net.haugr.eds.core.enums.StandardSetting;
 import net.haugr.eds.core.exceptions.AuthenticationException;
 import net.haugr.eds.core.exceptions.EDSException;
+import net.haugr.eds.core.exceptions.IllegalActionException;
 import net.haugr.eds.core.jce.MasterKey;
 import net.haugr.eds.core.model.CommonDao;
 import net.haugr.eds.core.model.Settings;
 import net.haugr.eds.core.model.entities.MasterKeyEntity;
 import net.haugr.eds.core.model.entities.MemberEntity;
 import net.haugr.eds.core.model.entities.SettingEntity;
-import net.haugr.eds.core.model.entities.CircleEntity;
-import net.haugr.eds.core.model.entities.TrusteeEntity;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
  * <p>Business Logic for the EDS MasterKey (PLAN.md, Crypto §1): loading it at
- * startup, unlocking a locked EDS, the first setup, and rotating it.</p>
+ * startup, unlocking a locked EDS and the first setup.</p>
  *
  * <p>The database only holds the version and key check value (KCV) of the
  * MasterKey. A secret whose KCV doesn't match the stored one is rejected,
- * without decrypting anything.</p>
+ * without decrypting anything. The MasterKey is never changed: it is the
+ * secret which unlocks the stone, and a stone without it is a stone whose
+ * data can't be read (PLAN.md, Crypto §1). An unlocked stone refuses a
+ * secret which differs from its own.</p>
  *
  * @author Kim Jensen
  * @since EDS 1.0
@@ -58,11 +56,10 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
 
     private static final Logger LOGGER = LoggerFactory.getLogger(MasterKeyManager.class);
     private static final String INVALID_CREDENTIALS = "Invalid credentials.";
+    /** The answer to a secret which isn't the MasterKey of an unlocked stone. */
+    static final String DIFFERENT_SECRET = "The secret is not the MasterKey of this EDS, and the MasterKey can't be changed.";
 
     private final MasterKey masterKey = MasterKey.getInstance();
-    /** A rotated MasterKey, installed only once its transaction committed (ticket 13). */
-    private MasterKey.Material rotated = null;
-    private int rotatedVersion = 0;
 
     public MasterKeyManager(final Settings settings, final EntityManager entityManager) {
         super(settings, new CommonDao(entityManager));
@@ -212,123 +209,21 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
     // The passphrase is checked before the secret is read, see perform.
     private MasterKeyResponse processUnlocked(final MasterKeyRequest request, final byte[] rawSecret) {
         final MasterKey.Material material = MasterKey.derive(rawSecret);
-        final MasterKeyResponse response;
 
-        if (MessageDigest.isEqual(crypto.stringToBytes(material.kcv()), crypto.stringToBytes(masterKey.getKcv()))) {
-            updateMasterKeySetting(request);
-            response = new MasterKeyResponse(ReturnCode.SUCCESS, "MasterKey unlocked.");
-        } else {
-            verifyEntropy("MasterKey secret", rawSecret);
-            rotate(material);
-            updateMasterKeySetting(request);
-            response = new MasterKeyResponse(ReturnCode.SUCCESS, "MasterKey updated.");
+        if (!MessageDigest.isEqual(crypto.stringToBytes(material.kcv()), crypto.stringToBytes(masterKey.getKcv()))) {
+            // The MasterKey stays what it is: a different secret, from a wrong
+            // file or a source which answered wrongly, doesn't replace it, and
+            // nothing is wrapped anew.
+            throw new IllegalActionException(DIFFERENT_SECRET);
         }
+        updateMasterKeySetting(request);
 
-        return response;
+        return new MasterKeyResponse(ReturnCode.SUCCESS, "MasterKey unlocked.");
     }
 
     // =========================================================================
     // Internal Methods
     // =========================================================================
-
-    /**
-     * <p>Rotates the MasterKey (PLAN.md, Crypto §1): every outer layer is
-     * re-wrapped with the new MasterKey in the request's transaction, so a
-     * failure leaves the old MasterKey in place. Data Objects are not
-     * touched, as the MasterKey isn't part of the data path.</p>
-     *
-     * <ul>
-     *   <li>Member salts and private keys are re-wrapped.</li>
-     *   <li>Sessions end, and pending invitations are deleted, as their
-     *   tokens are keyed with the old MasterKey.</li>
-     *   <li>The Circle Secrets of all Trustees are re-wrapped.</li>
-     * </ul>
-     *
-     * @param material The new MasterKey
-     */
-    private void rotate(final MasterKey.Material material) {
-        final int version = masterKey.getVersion() + 1;
-
-        // Every Session ends: their outer layer is of the old MasterKey.
-        dao.createNamedQuery("session.removeAll").executeUpdate();
-
-        // The Members are locked, in the order of their IDs, before they are
-        // read: a new passphrase committed meanwhile would otherwise be
-        // overwritten by its old keys, wrapped anew (ticket 13). Then the
-        // Circles, before anything changes: a pending invitee goes with its
-        // invitations and Trustee rows, which the rotation of a Circle Secret
-        // changes under the lock of its Circle (ticket 1).
-        final List<MemberEntity> members = dao.lockMembers();
-        dao.lockCircles(dao.findAllAscending(CircleEntity.class, "id"));
-        for (final MemberEntity entity : members) {
-            if (ProcessMemberManager.INVITATION_MARKER.equals(entity.getPrivateKey())) {
-                dao.delete(entity);
-            } else {
-                entity.setSalt(crypto.rewrapWithMasterKey(memberSaltAad(entity), entity.getSalt(), material, version));
-                entity.setPrivateKey(crypto.rewrapWithMasterKey(memberOuterAad(entity), entity.getPrivateKey(), material, version));
-                dao.save(entity);
-            }
-        }
-
-        // No rotation of a Circle Secret may change a Trustee row meanwhile
-        // (PLAN.md, Crypto C6), or one of the two would undo the other.
-        // The Trustees are read after the Circles are locked: one added while
-        // the rotation waited for its Circle is wrapped anew too.
-        final List<TrusteeEntity> allTrustees = dao.findAllAscending(TrusteeEntity.class, "id");
-        allTrustees.forEach(dao::refresh);
-        for (final TrusteeEntity trustee : allTrustees) {
-            final String aad = TRUSTEE_OUTER_AAD + trusteeBinding(trustee.getCircle(), trustee.getMember(), trustee.getKey());
-            trustee.setCircleKey(crypto.rewrapWithMasterKey(aad, trustee.getCircleKey(), material, version));
-            // The retiring Circle Secret, while it is rotated (PLAN.md, Crypto C6).
-            if (trustee.getPreviousKey() != null) {
-                final String previousAad = TRUSTEE_OUTER_AAD + trusteeBinding(trustee.getCircle(), trustee.getMember(), trustee.getPreviousKey());
-                trustee.setPreviousCircleKey(crypto.rewrapWithMasterKey(previousAad, trustee.getPreviousCircleKey(), material, version));
-            }
-            dao.save(trustee);
-        }
-
-        saveMasterKey(version, material.kcv());
-        // Installed when the transaction committed, not before: until then
-        // the rows are wrapped with the old MasterKey, for every other
-        // request, and a rollback leaves the old one in place (ticket 13).
-        rotated = material;
-        rotatedVersion = version;
-    }
-
-    /**
-     * Installs the MasterKey this request rotated to, once its transaction
-     * has committed: at once without a transaction of the container (the
-     * tests), not at all if the transaction is rolled back.
-     *
-     * @param transactions The registry of the transaction, or null
-     */
-    public void installAfterCommit(final TransactionSynchronizationRegistry transactions) {
-        final MasterKey.Material material = rotated;
-        if (material == null) {
-            return;
-        }
-        final int version = rotatedVersion;
-        rotated = null;
-        if (transactions == null) {
-            masterKey.install(material, version);
-        } else if (transactions.getTransactionStatus() == Status.STATUS_ACTIVE) {
-            transactions.registerInterposedSynchronization(new Synchronization() {
-                @Override
-                public void beforeCompletion() {
-                    // Nothing before.
-                }
-
-                @Override
-                public void afterCompletion(final int status) {
-                    if (status == Status.STATUS_COMMITTED) {
-                        masterKey.install(material, version);
-                    } else {
-                        LOGGER.warn("The MasterKey wasn't changed, as its transaction ended with the status {}.", status);
-                    }
-                }
-            });
-        }
-    }
 
     private void setupMasterKey(final byte[] secret) {
         verifyEntropy("MasterKey secret", secret);

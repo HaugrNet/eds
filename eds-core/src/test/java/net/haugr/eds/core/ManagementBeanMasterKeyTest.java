@@ -20,7 +20,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -33,9 +32,6 @@ import java.nio.file.Files;
 import java.nio.file.Paths;
 import java.util.List;
 import java.util.Arrays;
-import jakarta.transaction.Status;
-import jakarta.transaction.Synchronization;
-import jakarta.transaction.TransactionSynchronizationRegistry;
 import net.haugr.eds.api.common.Action;
 import net.haugr.eds.api.requests.FetchDataRequest;
 import net.haugr.eds.api.requests.ProcessDataRequest;
@@ -62,7 +58,7 @@ import org.junit.jupiter.api.Test;
 
 /**
  * <p>Tests for the MasterKey lifecycle (PLAN.md, Crypto §1 and phase C2): loading
- * at startup, unlocking, first setup and changing it. The test MasterKey is
+ * at startup, unlocking and first setup; the MasterKey is never changed. The test MasterKey is
  * installed again before each test, and the database changes are rolled
  * back.</p>
  *
@@ -141,79 +137,44 @@ final class ManagementBeanMasterKeyTest extends DatabaseSetup {
         assertEquals(1, MasterKey.getInstance().getVersion());
     }
 
+    /**
+     * The MasterKey is never changed: an unlocked stone refuses another secret,
+     * and nothing is wrapped anew, so the version, the key check value and the
+     * accounts stay as they were.
+     */
     @Test
-    void testChangeMasterKeyAdminOnly() {
+    void testADifferentSecretOnAnUnlockedStoneIsRefused() {
         deleteNonAdminMembers();
         final String kcvBefore = MasterKey.getInstance().getKcv();
+        final String saltBefore = dao.findMemberByName(Constants.ADMIN_ACCOUNT).getSalt();
+        final String urlBefore = currentMasterKeyUrl();
 
         final ManagementBean bean = prepareManagementBean();
         final MasterKeyRequest request = prepareRequest(MasterKeyRequest.class, Constants.ADMIN_ACCOUNT);
         request.setSecret(bytes(NEW_MASTERKEY_SECRET));
 
         final MasterKeyResponse response = bean.masterKey(request);
-        assertEquals(ReturnCode.SUCCESS.getCode(), response.getReturnCode());
-        assertEquals("MasterKey updated.", response.getReturnMessage());
+        assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), response.getReturnCode());
+        assertEquals("The secret is not the MasterKey of this EDS, and the MasterKey can't be changed.", response.getReturnMessage());
 
-        // A new version and KCV are stored, and the System Administrator
-        // account was re-protected with the new MasterKey.
-        assertEquals(2, MasterKey.getInstance().getVersion());
+        assertEquals(1, MasterKey.getInstance().getVersion());
+        assertEquals(kcvBefore, MasterKey.getInstance().getKcv());
         final MasterKeyEntity stored = dao.findCurrentMasterKey();
-        assertEquals(2, stored.getVersion());
-        assertNotEquals(kcvBefore, stored.getKcv());
-        assertEquals(MasterKey.getInstance().getKcv(), stored.getKcv());
+        assertEquals(1, stored.getVersion());
+        assertEquals(kcvBefore, stored.getKcv());
+        assertEquals(saltBefore, dao.findMemberByName(Constants.ADMIN_ACCOUNT).getSalt());
+        assertEquals(urlBefore, currentMasterKeyUrl());
 
         final FetchMemberResponse fetched = bean.fetchMembers(prepareRequest(FetchMemberRequest.class, Constants.ADMIN_ACCOUNT));
         assertTrue(fetched.isOk(), fetched.getReturnMessage());
     }
 
-    @Test
-    void testARotatedMasterKeyIsInstalledOnlyWhenCommitted() {
-        assertTrue(rotateWith(Status.STATUS_COMMITTED));
-    }
-
-    @Test
-    void testARotationRolledBackKeepsTheMasterKey() {
-        assertFalse(rotateWith(Status.STATUS_ROLLEDBACK));
-    }
-
-    /**
-     * Rotates the MasterKey in a transaction which ends with the given status
-     * (ticket 13): until it has ended, the old MasterKey is in use. Whether
-     * the new one was installed then.
-     */
-    private boolean rotateWith(final int status) {
-        deleteNonAdminMembers();
-        final String kcvBefore = MasterKey.getInstance().getKcv();
-        final List<Synchronization> registered = new java.util.ArrayList<>();
-        final ManagementBean bean = new ManagementBean(entityManager, settings, registry(registered));
-        final MasterKeyRequest request = prepareRequest(MasterKeyRequest.class, Constants.ADMIN_ACCOUNT);
-        request.setSecret(bytes(NEW_MASTERKEY_SECRET));
-
-        final MasterKeyResponse response = bean.masterKey(request);
-        assertTrue(response.isOk(), response.getReturnMessage());
-        assertEquals(kcvBefore, MasterKey.getInstance().getKcv(), "The new MasterKey was installed before the commit");
-        assertEquals(1, registered.size());
-
-        registered.getFirst().afterCompletion(status);
-        return !kcvBefore.equals(MasterKey.getInstance().getKcv());
-    }
-
-    /** A registry of a transaction which is active, and keeps what is registered. */
-    private static TransactionSynchronizationRegistry registry(final List<Synchronization> registered) {
-        return (TransactionSynchronizationRegistry) java.lang.reflect.Proxy.newProxyInstance(ManagementBeanMasterKeyTest.class.getClassLoader(),
-                new Class<?>[] { TransactionSynchronizationRegistry.class }, (proxy, method, args) -> switch (method.getName()) {
-                    case "getTransactionStatus" -> Status.STATUS_ACTIVE;
-                    case "registerInterposedSynchronization" -> registered.add((Synchronization) args[0]);
-                    case "setRollbackOnly" -> null;
-                    default -> throw new UnsupportedOperationException(method.getName());
-                });
-    }
-
     // The paths are the test's own resources and temporary files.
     @SuppressWarnings("findsecbugs:PATH_TRAVERSAL_IN")
     @Test
-    void testChangeMasterKeyViaUrl() throws IOException {
+    void testADifferentSecretFromAUrlIsRefusedAndTheUrlIsNotKept() throws IOException {
         deleteNonAdminMembers();
+        final String before = currentMasterKeyUrl();
         final String path = tempDir() + "secret_master_key.bin";
         Files.write(Paths.get(path), generateData(8192));
 
@@ -222,24 +183,8 @@ final class ManagementBeanMasterKeyTest extends DatabaseSetup {
         request.setUrl("file://" + path);
 
         final MasterKeyResponse response = bean.masterKey(request);
-        assertEquals(ReturnCode.SUCCESS.getCode(), response.getReturnCode());
-        assertEquals("MasterKey updated.", response.getReturnMessage());
-        assertEquals("file://" + path, currentMasterKeyUrl());
-    }
-
-    @Test
-    void testUpdateMasterKeyWithWeakSecret() {
-        deleteNonAdminMembers();
-        final String kcvBefore = MasterKey.getInstance().getKcv();
-
-        final ManagementBean bean = prepareManagementBean();
-        final MasterKeyRequest request = prepareRequest(MasterKeyRequest.class, Constants.ADMIN_ACCOUNT);
-        request.setSecret(bytes("New MasterKey"));
-
-        final MasterKeyResponse response = bean.masterKey(request);
-        assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), response.getReturnCode());
-        assertEquals("The MasterKey secret is too weak. Use at least 20 random characters (letters, digits and symbols), or a passphrase of several random words.", response.getReturnMessage());
-        assertEquals(kcvBefore, MasterKey.getInstance().getKcv());
+        assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), response.getReturnCode());
+        assertEquals(before, currentMasterKeyUrl());
         assertEquals(1, MasterKey.getInstance().getVersion());
     }
 
@@ -369,14 +314,14 @@ final class ManagementBeanMasterKeyTest extends DatabaseSetup {
     }
 
     /**
-     * Rotating the MasterKey with Members, Circles and Data (PLAN.md, Crypto §1):
-     * every outer layer is re-wrapped, the Data Objects are not touched, and
-     * everything can still be read afterwards.
+     * A refused secret changes nothing: with Members, Circles and Data in place,
+     * the outer layers, the Data Object and the reading of both stay as they
+     * were, and the stone still unlocks with the secret it has always had.
      */
     @Test
-    void testRotateMasterKeyWithMembersAndData() {
+    void testARefusedSecretLeavesMembersCirclesAndDataAsTheyWere() {
         final ShareBean shareBean = prepareShareBean();
-        final ProcessDataRequest addRequest = prepareAddDataRequest(MEMBER_1, CIRCLE_1_ID, "rotation data", 200_000);
+        final ProcessDataRequest addRequest = prepareAddDataRequest(MEMBER_1, CIRCLE_1_ID, "refused secret data", 200_000);
         final byte[] content = Arrays.copyOf(addRequest.getData(), addRequest.getData().length);
         final ProcessDataResponse added = shareBean.processData(addRequest);
         assertTrue(added.isOk(), added.getReturnMessage());
@@ -387,17 +332,14 @@ final class ManagementBeanMasterKeyTest extends DatabaseSetup {
         final MasterKeyRequest request = prepareRequest(MasterKeyRequest.class, Constants.ADMIN_ACCOUNT);
         request.setSecret(bytes(NEW_MASTERKEY_SECRET));
         final MasterKeyResponse response = bean.masterKey(request);
-        assertEquals(ReturnCode.SUCCESS.getCode(), response.getReturnCode(), response.getReturnMessage());
-        assertEquals("MasterKey updated.", response.getReturnMessage());
-        assertEquals(2, MasterKey.getInstance().getVersion());
-        assertEquals(2, dao.findCurrentMasterKey().getVersion());
+        assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), response.getReturnCode(), response.getReturnMessage());
+        assertEquals(1, MasterKey.getInstance().getVersion());
+        assertEquals(1, dao.findCurrentMasterKey().getVersion());
 
-        // The outer layers changed, the Data Object didn't.
-        assertNotEquals(trusteeBefore, firstTrusteeKey());
+        assertEquals(trusteeBefore, firstTrusteeKey());
         assertArrayEquals(storedBefore, storedData(added.getDataId()));
 
-        // Members still log in, and the data reads as before, also by
-        // another Trustee of the Circle.
+        // The data reads as before, also by another Trustee of the Circle.
         final FetchDataRequest fetch1 = prepareRequest(FetchDataRequest.class, MEMBER_1);
         fetch1.setDataId(added.getDataId());
         final FetchDataResponse fetched1 = shareBean.fetchData(fetch1);
@@ -407,15 +349,22 @@ final class ManagementBeanMasterKeyTest extends DatabaseSetup {
         fetch2.setDataId(added.getDataId());
         assertArrayEquals(content, shareBean.fetchData(fetch2).getData());
 
-        // The old MasterKey is no longer accepted when unlocking.
+        // The MasterKey it has always had still unlocks the stone, and the
+        // other one doesn't.
         MasterKey.getInstance().lock();
-        final MasterKeyRequest oldKey = prepareRequest(MasterKeyRequest.class, Constants.ADMIN_ACCOUNT);
-        oldKey.setSecret(bytes(TEST_MASTERKEY_SECRET));
-        assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), bean.masterKey(oldKey).getReturnCode());
+        final MasterKeyRequest other = prepareRequest(MasterKeyRequest.class, Constants.ADMIN_ACCOUNT);
+        other.setSecret(bytes(NEW_MASTERKEY_SECRET));
+        assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), bean.masterKey(other).getReturnCode());
+        final MasterKeyRequest own = prepareRequest(MasterKeyRequest.class, Constants.ADMIN_ACCOUNT);
+        own.setSecret(bytes(TEST_MASTERKEY_SECRET));
+        assertEquals(ReturnCode.SUCCESS.getCode(), bean.masterKey(own).getReturnCode());
+        final FetchDataRequest again = prepareRequest(FetchDataRequest.class, MEMBER_2);
+        again.setDataId(added.getDataId());
+        assertArrayEquals(content, shareBean.fetchData(again).getData());
     }
 
     @Test
-    void testRotationEndsSessionsAndVoidsInvitations() {
+    void testARefusedSecretEndsNoSessionAndVoidsNoInvitation() {
         final ManagementBean bean = prepareManagementBean();
         final ProcessMemberRequest login = prepareRequest(ProcessMemberRequest.class, MEMBER_1);
         login.setAction(Action.LOGIN);
@@ -423,35 +372,16 @@ final class ManagementBeanMasterKeyTest extends DatabaseSetup {
         assertTrue(loginResponse.isOk());
         final ProcessMemberRequest invite = prepareRequest(ProcessMemberRequest.class, Constants.ADMIN_ACCOUNT);
         invite.setAction(Action.INVITE);
-        invite.setNewAccountName("rotation invitee");
+        invite.setNewAccountName("refused invitee");
         assertTrue(bean.processMember(invite).isOk());
 
         final MasterKeyRequest request = prepareRequest(MasterKeyRequest.class, Constants.ADMIN_ACCOUNT);
         request.setSecret(bytes(NEW_MASTERKEY_SECRET));
-        assertEquals(ReturnCode.SUCCESS.getCode(), bean.masterKey(request).getReturnCode());
+        assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), bean.masterKey(request).getReturnCode());
 
-        assertNull(dao.findMemberByName("rotation invitee"));
+        assertNotNull(dao.findMemberByName("refused invitee"));
         final FetchMemberResponse viaSession = bean.fetchMembers(prepareSessionRequest(FetchMemberRequest.class, loginResponse.getSession()));
-        assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), viaSession.getReturnCode());
-    }
-
-    // The paths are the test's own resources and temporary files.
-    @SuppressWarnings("findsecbugs:PATH_TRAVERSAL_IN")
-    @Test
-    void testRotationWithWrongCredentialsKeepsSetting() throws IOException {
-        final String before = currentMasterKeyUrl();
-        final String path = tempDir() + "rejected_master_key.bin";
-        Files.write(Paths.get(path), generateData(8192));
-
-        final ManagementBean bean = prepareManagementBean();
-        final MasterKeyRequest request = prepareRequest(MasterKeyRequest.class, Constants.ADMIN_ACCOUNT);
-        request.setCredential(bytes("wrong credential"));
-        request.setUrl("file://" + path);
-
-        final MasterKeyResponse response = bean.masterKey(request);
-        assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), response.getReturnCode());
-        assertEquals(before, currentMasterKeyUrl());
-        assertEquals(1, MasterKey.getInstance().getVersion());
+        assertTrue(viaSession.isOk(), viaSession.getReturnMessage());
     }
 
     // =========================================================================

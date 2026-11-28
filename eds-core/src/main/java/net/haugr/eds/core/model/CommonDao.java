@@ -276,8 +276,9 @@ public class CommonDao {
 
     /**
      * Locks the row of a Member by its internal ID, if it is still there.
-     * Members are locked before Circles, as the rotation of the MasterKey
-     * takes them (ticket 1); one deleted while this waited gives false.
+     * Members are locked before Circles (a Member who leaves, is invalidated
+     * or changes takes its own row first, then its Circles); one deleted
+     * while this waited gives false.
      *
      * @param id Internal ID of the Member
      * @return Whether the Member is there, and locked
@@ -304,18 +305,6 @@ public class CommonDao {
                 .setLockMode(LockModeType.PESSIMISTIC_WRITE)
                 .getResultList()
                 .isEmpty();
-    }
-
-    /**
-     * All Members, locked for an update, in the order of their IDs: for the
-     * rotation of the MasterKey, which wraps every Member's keys anew.
-     *
-     * @return The Members
-     */
-    public List<MemberEntity> lockMembers() {
-        return entityManager.createQuery("select m from MemberEntity m order by m.id", MemberEntity.class)
-                .setLockMode(LockModeType.PESSIMISTIC_WRITE)
-                .getResultList();
     }
 
     /**

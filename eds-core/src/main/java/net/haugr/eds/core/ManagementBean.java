@@ -242,12 +242,7 @@ public class ManagementBean {
     }
 
     public MasterKeyResponse masterKey(final MasterKeyRequest request) {
-        final MasterKeyManager manager = new MasterKeyManager(settings, entityManager);
-        final MasterKeyResponse response = execute(request, () -> manager, MasterKeyResponse::new);
-        if (response.isOk()) {
-            // A new MasterKey only once it is committed (ticket 13).
-            manager.installAfterCommit(transactions);
-        }
+        final MasterKeyResponse response = execute(request, () -> new MasterKeyManager(settings, entityManager), MasterKeyResponse::new);
         accessChange(response, AccessChange.EVERYONE);
         return response;
     }

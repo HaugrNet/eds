@@ -32,7 +32,6 @@ import net.haugr.eds.api.dtos.TrusteeSecret;
 import net.haugr.eds.api.requests.FetchCircleRequest;
 import net.haugr.eds.api.requests.FetchMemberRequest;
 import net.haugr.eds.api.requests.FetchTrusteeRequest;
-import net.haugr.eds.api.requests.MasterKeyRequest;
 import net.haugr.eds.api.requests.ProcessCircleRequest;
 import net.haugr.eds.api.requests.ProcessMemberRequest;
 import net.haugr.eds.api.requests.ProcessTrusteeRequest;
@@ -448,21 +447,6 @@ final class SecretsTest extends DatabaseSetup {
         assertEquals(SECRET_2, bean.fetchTrustees(fetch).getTrustees().getFirst().getSecret());
         // And by the administrator, whose passphrase didn't change.
         assertEquals(SECRET_2, secretOf(bean, MEMBER_1, CIRCLE_1_ID, MEMBER_2_ID));
-    }
-
-    @Test
-    void testSecretIsReadAfterANewMasterKey() {
-        final ManagementBean bean = prepareManagementBean();
-        assertTrue(bean.processTrustee(secretRequest(MEMBER_2, CIRCLE_1_ID, MEMBER_2_ID, SECRET_2)).isOk());
-        final byte[] before = trustee(MEMBER_2, CIRCLE_1_ID).getExternalKey();
-
-        final MasterKeyRequest request = prepareRequest(MasterKeyRequest.class, Constants.ADMIN_ACCOUNT);
-        request.setSecret(NEW_MASTERKEY_SECRET.getBytes(StandardCharsets.UTF_8));
-        assertTrue(bean.masterKey(request).isOk());
-
-        // The rotation doesn't touch it, and it still opens.
-        assertEquals(new String(before, StandardCharsets.ISO_8859_1), new String(trustee(MEMBER_2, CIRCLE_1_ID).getExternalKey(), StandardCharsets.ISO_8859_1));
-        assertEquals(SECRET_2, secretOf(bean, MEMBER_2, CIRCLE_1_ID, MEMBER_2_ID));
     }
 
     // =========================================================================

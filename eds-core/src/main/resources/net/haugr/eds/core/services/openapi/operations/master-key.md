@@ -1,7 +1,8 @@
 ## POST /masterKey
 permission: MASTER_KEY
 - AUTHENTICATION_WARNING: The account isn't `admin`, the System Administrator's credentials are wrong, or EDS is locked and the secret doesn't match the stored key check value.
-- VERIFICATION_WARNING: Neither or both of `secret` and `url` are given, the URL is invalid, or a new secret (first setup or change) is too weak.
+- VERIFICATION_WARNING: Neither or both of `secret` and `url` are given, the URL is invalid, or the secret of the first setup is too weak.
+- ILLEGAL_ACTION: EDS is unlocked and the secret is not its MasterKey. The MasterKey is never changed.
 - NETWORK_ERROR: The secret can't be read from the URL (EDS unlocked; while it is locked, this is answered as AUTHENTICATION_WARNING, as a wrong secret), or two other sources are being read at the moment.
 
 **Fields:**
@@ -24,12 +25,11 @@ or the secret. The request has these outcomes:
   without decrypting anything.
 - **Same key**: EDS is unlocked and the secret gives the current MasterKey; only
   the stored URL is updated ("MasterKey unlocked").
-- **Rotation**: EDS is unlocked and the secret gives a different MasterKey. The
-  secret must meet the entropy rules. In one transaction, every value the MasterKey
-  protects is re-wrapped with the new MasterKey, which gets the next version
-  ("MasterKey updated"): the Members' salts and private keys and the Trustees'
-  Circle Secrets. Sessions end, and pending invitations are deleted. Data Objects
-  aren't touched, so a rotation is fast even with a lot of data.
+- **A different secret**: EDS is unlocked and the secret gives another MasterKey. The
+  request is refused (ILLEGAL_ACTION), and nothing changes: the MasterKey stays, no
+  value is wrapped anew, and no Session or invitation ends. The MasterKey is never
+  changed. It is the secret which unlocks EDS, and without it EDS can't read what it
+  stores, which makes removing the source of the secret a kill switch.
 
 While EDS is unlocked, the System Administrator's passphrase is checked before
 anything is read from `url`. While it is locked, the passphrase can't be checked

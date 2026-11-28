@@ -132,8 +132,8 @@ public final class MasterKey {
     /**
      * The installed MasterKey: its material together with its version. Both
      * are read and replaced as one, so an encryption never pairs the key of
-     * one version with the number of another, also not while the MasterKey
-     * is rotated.
+     * one version with the number of another, also not while it is unlocked
+     * or locked.
      *
      * @param material Derived key material
      * @param version  The MasterKey version, as stored in the database

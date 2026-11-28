@@ -49,7 +49,6 @@ import net.haugr.eds.api.requests.EntryRequest;
 import net.haugr.eds.api.requests.FetchCircleRequest;
 import net.haugr.eds.api.requests.FetchDataRequest;
 import net.haugr.eds.api.requests.FetchTrusteeRequest;
-import net.haugr.eds.api.requests.MasterKeyRequest;
 import net.haugr.eds.api.requests.ProcessCircleRequest;
 import net.haugr.eds.api.requests.ProcessDataRequest;
 import net.haugr.eds.api.requests.ProcessMemberRequest;
@@ -327,22 +326,6 @@ final class CircleRotationTest extends DatabaseSetup {
         assertEquals(List.of(active.getId()), keyIds(other));
         assertFalse(circle(other).isRotationDue(Utilities.newDate()));
         assertArrayEquals(stored.bytes(), read(MEMBER_2, stored.dataId()));
-    }
-
-    @Test
-    void testAMasterKeyRotationDuringTheCircleRotation() {
-        final String room = room("testAMasterKeyRotationDuringTheCircleRotation");
-        final Stored stored = add(MEMBER_1, room, "masterkey", 400);
-        begin(room);
-
-        final MasterKeyRequest request = prepareRequest(MasterKeyRequest.class, Constants.ADMIN_ACCOUNT);
-        request.setSecret(NEW_MASTERKEY_SECRET.getBytes(StandardCharsets.UTF_8));
-        request.setCredential(credentialOf(Constants.ADMIN_ACCOUNT));
-        assertTrue(bean().masterKey(request).isOk());
-
-        assertArrayEquals(stored.bytes(), read(MEMBER_2, stored.dataId()));
-        rotate(room);
-        assertArrayEquals(stored.bytes(), read(MEMBER_3, stored.dataId()));
     }
 
     @Test

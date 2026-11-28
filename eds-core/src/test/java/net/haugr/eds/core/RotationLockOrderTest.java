@@ -357,7 +357,7 @@ final class RotationLockOrderTest extends DatabaseSetup {
 
     @Test
     void testDeletingAMemberLocksTheMemberBeforeItsCircles() throws Exception {
-        // Ticket 1: the rotation of the MasterKey locks the Members, then the
+        // Every change of a Member and its Circles locks the Member, then the
         // Circles; the deletion of a Member must take them in the same order,
         // or the two wait for each other.
         final String circleId = createCircle("left by a member");
@@ -366,7 +366,7 @@ final class RotationLockOrderTest extends DatabaseSetup {
         final long member = single("SELECT id FROM eds_members WHERE external_id = ?", leavingId);
 
         try (Connection holder = holder()) {
-            // As the rotation of the MasterKey: the Member first.
+            // As another change of the Member: the Member first.
             lock(holder, "SELECT id FROM eds_members WHERE id = ? FOR UPDATE", member);
             try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
                 final Future<ProcessMemberResponse> deleted = executor.submit(() -> inOwnTransaction(em -> deleteMember(em, leavingId)));

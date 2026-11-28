@@ -94,8 +94,7 @@ no default !-MasterKey-!: without a source (the environment variable
 locked, until it is unlocked with the !-MasterKey-! request. On a fresh instance,
 the first request sets the !-MasterKey-! up. The Setup page does this.
 
-To make sure the next test run also works, the !-MasterKey-! is reverted to the
-original at the end of the following table.
+The !-MasterKey-! is never changed. An unlocked !-EDS-! accepts its own !-MasterKey-! again, and refuses any other.
 
  * !-MasterKey-! - Unlock & Set !-MasterKey-!
    * Only '''System Administrators''' may perform this
@@ -104,16 +103,15 @@ original at the end of the following table.
 |master key                                                                                              |
 |account name|credential|url                                 |secret|return code?|return message?        |
 |admin       |${ADMIN_PASSPHRASE}|null                                |${MASTERKEY_DEFAULT}|${SUCCESS}  |!-MasterKey-! unlocked.|
-|admin       |${ADMIN_PASSPHRASE}|null                                |${MASTERKEY_SECRET}|${SUCCESS}  |!-MasterKey-! updated. |
-|admin       |${ADMIN_PASSPHRASE}|null                                |admin |${VERIFICATION_WARNING}|The !-MasterKey-! secret is too weak. Use at least 20 random characters (letters, digits and symbols), or a passphrase of several random words.|
-|admin       |${ADMIN_PASSPHRASE}|null                                |${MASTERKEY_DEFAULT}|${SUCCESS}  |!-MasterKey-! updated. |
+|admin       |${ADMIN_PASSPHRASE}|null                                |${MASTERKEY_SECRET}|${ILLEGAL_ACTION}|The secret is not the !-MasterKey-! of this !-EDS-!, and the !-MasterKey-! can't be changed.|
+|admin       |${ADMIN_PASSPHRASE}|null                                |${MASTERKEY_DEFAULT}|${SUCCESS}  |!-MasterKey-! unlocked.|
 
 The secret may instead be read from a URL (the column url), a file or a web address; this isn't tested here, as the test
 must not depend on a source outside it.
 
-Changing the !-MasterKey-! rotates it: everything it protects (the Members' keys and the Trustees' Circle Secrets) is re-wrapped
-with the new !-MasterKey-! in one transaction, sessions end and pending invitations are deleted. Data Objects aren't touched. A new
-!-MasterKey-! secret must be strong enough.
+The !-MasterKey-! protects the Members' keys and the Trustees' Circle Secrets, and is not stored: a stone which doesn't get it
+again is a stone whose data can't be read. So it isn't changed, and no value it protects is wrapped anew. The secret of the
+first set up must be strong enough.
 
 !*> Create Test accounts
 |process member                                                                                                                                                                           |
@@ -128,7 +126,7 @@ with the new !-MasterKey-! in one transaction, sessions end and pending invitati
 |master key                                                                                                                  |
 |account name|credential|url |secret    |return code?             |return message?                                           |
 |user1       |${PASSPHRASE_1}|null|new secret|${AUTHENTICATION_WARNING}|Given Account is not permitted to perform this request.   |
-|admin       |${ADMIN_PASSPHRASE}|null|${MASTERKEY_SECRET}|${SUCCESS}               |!-MasterKey-! updated.                                    |
+|admin       |${ADMIN_PASSPHRASE}|null|${MASTERKEY_SECRET}|${ILLEGAL_ACTION}        |The secret is not the !-MasterKey-! of this !-EDS-!, and the !-MasterKey-! can't be changed.|
 *!
 
 !* Settings
@@ -645,12 +643,11 @@ There are 3 kinds of actions / requests which can be made for data Types
 |user1       |${PASSPHRASE_1}|null      |null     |data2    |null       |null     |1       |circle1_root_id|data2_id             |data2          |data        |First Data Object|${SUCCESS}  |Ok             |
 |user1       |${PASSPHRASE_1}|circle2_id|status_id|null     |null       |null     |1       |circle2_root_id|status_id            |status         |data        |updated content  |${SUCCESS}  |Ok             |
 
-The !-MasterKey-! is rotated back to the original, with Members, Circles and Data in place. Data Objects aren't re-encrypted
-by a rotation, so the data reads as before.
+Another !-MasterKey-! is refused with Members, Circles and Data in place, and nothing is wrapped anew, so the data reads as before.
 
-|master key                                                                                     |
-|account name|credential         |url |secret              |return code?|return message?        |
-|admin       |${ADMIN_PASSPHRASE}|null|${MASTERKEY_DEFAULT}|${SUCCESS}  |!-MasterKey-! updated. |
+|master key                                                                                                   |
+|account name|credential         |url |secret              |return code?     |return message?                |
+|admin       |${ADMIN_PASSPHRASE}|null|${MASTERKEY_SECRET} |${ILLEGAL_ACTION}|The secret is not the !-MasterKey-! of this !-EDS-!, and the !-MasterKey-! can't be changed.|
 
 |fetch data                                                                                                                                                                                             |
 |account name|credential|circle id |data id  |data name|page number|page size|records?|folder id?     |data id?             |data name?     |type name?  |data?            |return code?|return message?|

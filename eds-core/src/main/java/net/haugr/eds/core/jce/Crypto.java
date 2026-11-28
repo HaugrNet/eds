@@ -288,24 +288,6 @@ public final class Crypto {
         }
     }
 
-    /**
-     * Re-wraps a value from the current MasterKey to a new one, for a
-     * MasterKey rotation (PLAN.md, Crypto §1). The value itself is not exposed.
-     *
-     * @param aad        AAD of the value
-     * @param sealed     Value, sealed with the current MasterKey
-     * @param newKey     The new MasterKey
-     * @param newVersion The version of the new MasterKey
-     * @return The value, sealed with the new MasterKey
-     */
-    public String rewrapWithMasterKey(final String aad, final String sealed, final MasterKey.Material newKey, final int newVersion) {
-        final byte[] value = openWithMasterKey(aad, sealed);
-        final byte[] resealed = seal(newKey.wrapKey(), masterKeyAad(aad, newVersion), value);
-        Arrays.fill(value, (byte) 0);
-
-        return Base64.getEncoder().encodeToString(resealed);
-    }
-
     private byte[] masterKeyAad(final String aad, final int version) {
         return stringToBytes(aad + "|mk" + version + '|' + KeyAlgorithm.AES_GCM_256.name());
     }

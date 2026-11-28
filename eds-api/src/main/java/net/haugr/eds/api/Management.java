@@ -214,11 +214,9 @@ public interface Management {
      * the EDS instance is started - otherwise, the entire system is rendered
      * useless.</p>
      *
-     * <p>There is a default Master Key, which is based on known values in the
-     * system. So, even if this key is not set by an Administrator, it is still
-     * used throughout the system. However, as the default key is based on known
-     * values, it cannot be used to enhance security. To achieve this, it
-     * must be set by the System Administrator.</p>
+     * <p>There is no default Master Key: it is set by the System Administrator
+     * when the stone is first set up, and is never changed. Without it, the
+     * stone is locked, and nothing stored can be read.</p>
      *
      * @param request Request Object
      * @return Response Object with ReturnCode and Message

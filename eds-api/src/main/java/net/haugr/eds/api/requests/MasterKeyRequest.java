@@ -29,10 +29,11 @@ import java.io.Serial;
 import java.util.Map;
 
 /**
- * <p>The MasterKey Request Object is needed to change the internally used
- * MasterKey. The MasterKey is not persisted but must be set when the system is
- * started to &quot;unlock&quot; it. The same request can also be used to lock
- * a running system, so nothing will work.</p>
+ * <p>The MasterKey Request Object is needed to set the internally used
+ * MasterKey when a stone is first set up, and to give it again to
+ * &quot;unlock&quot; the stone when it is started. The MasterKey is not
+ * persisted. It is never changed: an unlocked stone refuses a secret which
+ * isn't its own MasterKey.</p>
  *
  * <p>The MasterKey is used to encrypt/decrypt the &quot;salt&quot; of a member,
  * which is a piece of static information used to check the member credentials.
@@ -42,10 +43,9 @@ import java.util.Map;
  * data can be retrieved, as it acts as a second lock for both parts.</p>
  *
  * <p>Either the secret or a URL to a secret must be given. This is mandatory
- * information, which must be provided to alter the MasterKey. Setting a new
- * MasterKey can only be performed before adding Member Accounts, since it is
- * not possible to re-encrypt the Member Accounts later, as the keys are all
- * stores encrypted and can only be decrypted with member secrets.</p>
+ * information, which must be provided to set or give the MasterKey. A stone
+ * can't take another MasterKey later, since the keys of the Member Accounts
+ * are stored encrypted with it.</p>
  *
  * <p>Please see {@link Authentication} for information about the account and
  * credentials information.</p>

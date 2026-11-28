@@ -661,9 +661,9 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
      */
     private List<TrusteeEntity> lockAndMarkCircles(final MemberEntity leaving) {
         // The Member first, then its Circles in the order of their IDs, before
-        // anything changes: the order of the rotation of the MasterKey and of
-        // the Circle Secret (ticket 1). A Member or Circle deleted while this
-        // waited for it is told as gone, or passed over.
+        // anything changes: the order every change of a Member and its Circles
+        // takes. A Member or Circle deleted while this waited for it is told as
+        // gone, or passed over.
         if (!dao.lockMemberIfThere(leaving.getId())) {
             throw new IdentificationException("No such Account exist.");
         }

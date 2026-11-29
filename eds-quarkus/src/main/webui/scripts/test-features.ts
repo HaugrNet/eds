@@ -5,6 +5,7 @@
 import { readFileSync } from 'node:fs';
 import { amountText, balances, confirms, minor, parts, settle } from '../src/features/plans.ts';
 import { addDays, callsDue, hasYear, yearNumber, yearProblem, pictureType, EVENT_TYPES, entryName, instant, occurrences, parseCalendar, parseEvent, wallIn, writeCalendar, writeEvent, type CalendarEvent } from '../src/features/calendar.ts';
+import { ACTIVITY, EVENT, KINDS, kindFor, mayAddInCell, mayAddKind, mayChange, savePlan, whoChoices } from '../src/features/calendar-kinds.ts';
 import { easter, holidays, holidaySet, holidayType, type HolidayId } from '../src/features/holidays.ts';
 import {
   activity, chipTitle, chooseColumns, columnsOf, dayInfo, inCell, leadDay, presetWho, familyLayout, monthCells, monthDays, namesWithoutColumn, offTitles, titleWithYear, yearText, type Say, shiftMonth, weekNumber, weekday, windowAround, windowMonths, windowSpan, grow, inWindow, monthsOf, monthInView, nearEdge, MAX_MONTHS, type Person,
@@ -499,6 +500,41 @@ same('an entry of nobody is passed over', gave.size, 0);
   same('a picture has no colour of its own', types.filter((type) => /#[0-9a-f]{3}|rgb|fill='(?!none|currentColor)/i.test(sizedEventPicture(type)!.markup)), []);
   same('the dots are finer at the large size, by the factor of the line', [sizedEventPicture('visit', 'small')?.markup.includes("stroke-width='2.2'"), sizedEventPicture('visit', 'large')?.markup.includes("stroke-width='1.1'")], [true, true]);
   same('a picture keeps its shapes at both sizes', types.map((type) => sizedEventPicture(type, 'large')!.markup.replace(/stroke-width='[\d.]+'/g, '') === sizedEventPicture(type, 'small')!.markup.replace(/stroke-width='[\d.]+'/g, '')), types.map(() => true));
+}
+
+// --- The two kinds of the calendar: event (about oneself) and activity (for others and the group) ------------
+{
+  const me = 'anna';
+  const parent = { me: 'pia', admin: true };
+  const child = { me, admin: false };
+  const declaration = JSON.parse(readFileSync(new URL('../src/features/declarations/calendar.json', import.meta.url), 'utf8')).kinds;
+  same('the declaration has the two kinds', Object.keys(declaration), [...KINDS]);
+  same('an event: WRITE adds, its author and the administrators change and remove', [declaration.event.add, declaration.event.change, declaration.event.remove], ['WRITE', ['author', 'administrators'], ['author', 'administrators']]);
+  same('an activity: administrators add, change and remove', [declaration.activity.add, declaration.activity.change, declaration.activity.remove], ['ADMIN', ['administrators'], ['administrators']]);
+
+  same('the kind from For: only the author is an event', [kindFor([me], me), kindFor([], me), kindFor(undefined, me), kindFor(['ben'], me), kindFor([me, 'ben'], me), kindFor([me, 'gone'], me)],
+    [EVENT, ACTIVITY, ACTIVITY, ACTIVITY, ACTIVITY, ACTIVITY]);
+  same('who may add a kind', [mayAddKind(EVENT, child), mayAddKind(ACTIVITY, child), mayAddKind(ACTIVITY, parent)], [true, false, true]);
+  same('a child adds in his own column only', [mayAddInCell({ person: me }, child), mayAddInCell({ person: 'ben' }, child), mayAddInCell('other', child), mayAddInCell('day', child)], [true, false, false, false]);
+  same('an administrator adds in every cell', [mayAddInCell({ person: me }, parent), mayAddInCell({ person: 'ben' }, parent), mayAddInCell('other', parent), mayAddInCell('day', parent)], [true, true, true, true]);
+  same('who may change or remove an entry', [
+    mayChange(EVENT, me, child), mayChange(EVENT, 'ben', child), mayChange(ACTIVITY, 'pia', child), mayChange(ACTIVITY, me, child), mayChange(EVENT, undefined, child),
+    mayChange(EVENT, me, parent), mayChange(ACTIVITY, 'pia', parent), mayChange('unknown', 'ben', parent), mayChange('unknown', me, child),
+  ], [true, false, false, false, false, true, true, true, false]);
+  same('the For list: an administrator sees all, another member only himself', [whoChoices([{ memberId: 'pia' }, { memberId: me }], parent), whoChoices([{ memberId: 'pia' }, { memberId: me }], child)], [['pia', me], [me]]);
+
+  // The plan of a save.
+  same('a new event for oneself is added as an event', savePlan(null, ['pia'], 'pia'), { kind: EVENT, steps: ['add'] });
+  same('a new entry for a child, or for nobody, is added as an activity', [savePlan(null, [me], 'pia'), savePlan(null, [], 'pia'), savePlan(null, undefined, 'pia')], [
+    { kind: ACTIVITY, steps: ['add'] }, { kind: ACTIVITY, steps: ['add'] }, { kind: ACTIVITY, steps: ['add'] }]);
+  same('an own event for oneself stays and is changed in place', savePlan({ kind: EVENT, author: me, who: [me] }, [me], me), { kind: EVENT, steps: ['change'] });
+  same('an event of a child edited by a parent, For unchanged, is changed in place', savePlan({ kind: EVENT, author: me, who: [me] }, [me], 'pia'), { kind: EVENT, steps: ['change'] });
+  same('an event of a child made for others is added anew as an activity, then the old one removed', savePlan({ kind: EVENT, author: me, who: [me] }, [me, 'ben'], 'pia'), { kind: ACTIVITY, steps: ['add', 'remove'] });
+  same('an event for nobody (an older stone) is changed in place while For is unchanged', savePlan({ kind: EVENT, author: me, who: undefined }, undefined, 'pia'), { kind: EVENT, steps: ['change'] });
+  same('an activity of a parent for a child stays an activity in place', savePlan({ kind: ACTIVITY, author: 'pia', who: [me] }, [me, 'ben'], 'pia'), { kind: ACTIVITY, steps: ['change'] });
+  same('an activity turned into only the author becomes an event: add first, then remove', savePlan({ kind: ACTIVITY, author: 'pia', who: ['ben'] }, ['pia'], 'pia'), { kind: EVENT, steps: ['add', 'remove'] });
+  same('an event of a child turned to the parent alone is added anew by the parent, as an event', savePlan({ kind: EVENT, author: me, who: [me] }, ['pia'], 'pia'), { kind: EVENT, steps: ['add', 'remove'] });
+  same('the add always comes before the remove', [savePlan({ kind: EVENT, author: me, who: [me] }, [], 'pia'), savePlan({ kind: ACTIVITY, author: 'pia', who: [] }, ['pia'], 'pia')].map((plan) => plan.steps), [['add', 'remove'], ['add', 'remove']]);
 }
 
 if (failures.length > 0) {

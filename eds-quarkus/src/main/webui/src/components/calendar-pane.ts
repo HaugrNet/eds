@@ -3,7 +3,9 @@ import { formatClock, formatDate, language, locale, t, tn } from '../i18n';
 import { read, writeLocal } from '../settings';
 import { socket } from '../socket';
 import { errorMessage } from '../session';
+import { TrustLevel } from '../api';
 import { addEntry, allEntries, changeEntry, type FeatureEntry } from '../features/features';
+import { KINDS, mayAddInCell, mayChange, savePlan, whoChoices, type Role } from '../features/calendar-kinds';
 import {
   addDays, deviceZone, entryName, EVENT_TYPES, hasYear, instant, localWall, monthPrefix, newUid, occurrences, parseCalendar, parseEvent, pictureType, REPEATING, writeCalendar, writeEvent, yearProblem,
   type CalendarEvent, type EventBody, type EventType, type Every,
@@ -190,7 +192,7 @@ export class EdsCalendar extends FeaturePane {
       this.cache.clear();
     }
     const missing = prefixes.filter((prefix) => !this.cache.has(prefix));
-    const pages = await Promise.all(missing.map((prefix) => allEntries<EventBody>(circleId, FEATURE, 'event', undefined, prefix)));
+    const pages = await Promise.all(missing.map((prefix) => this.readKinds(prefix)));
     if (circleId !== this.circleId) {
       return false;
     }
@@ -205,6 +207,23 @@ export class EdsCalendar extends FeaturePane {
       return event ? [{ entry, event }] : [];
     });
     return true;
+  }
+
+  /** The entries of both kinds, `event` and `activity`, whose names start with the prefix (all, without one); each read apart, as the stone filters by kind. */
+  private async readKinds(prefix?: string): Promise<FeatureEntry<EventBody>[]> {
+    const circleId = this.circleId;
+    const lists = await Promise.all(KINDS.map((kind) => allEntries<EventBody>(circleId, FEATURE, kind, undefined, prefix)));
+    return lists.flat();
+  }
+
+  /** What the person is here, for the rules of the kinds: an administrator of the room, or not. */
+  private calendarRole(): Role {
+    return { me: this.me(), admin: this.mayWrite() && this.level === TrustLevel.Admin };
+  }
+
+  /** True if the person may change or remove this entry: its author for an event, an administrator for any. */
+  private mayChangeEntry(entry: FeatureEntry<EventBody>): boolean {
+    return this.mayWrite() && mayChange(entry.kind, entry.memberId, this.calendarRole());
   }
 
   private time(at: Date): string {
@@ -792,9 +811,11 @@ export class EdsCalendar extends FeaturePane {
     this.family?.querySelector(`.family-row[data-day="${date}"]`)?.classList.add('selected');
     const id = `cell-focus-${Date.now()}`;
     const close = h('button', { type: 'button', class: 'icon', 'aria-label': t('Close'), onclick: () => dialog.close() }, '✕');
-    const add = this.mayWrite()
+    const may = this.mayWrite() && mayAddInCell(column, this.calendarRole());
+    // Someone who may write but not add here is told why, quietly; someone who may only read has no add anywhere.
+    const add = may
       ? h('div', { class: 'actions' }, h('button', { type: 'button', class: 'add-entry', onclick: () => this.edit(null, date, presetWho(column)) }, t('Add an entry')))
-      : null;
+      : this.mayWrite() ? h('p', { class: 'muted small add-hint' }, t('Only administrators make events for others and for the family.')) : null;
     const dialog = h('dialog', { class: 'modal cell-focus', 'aria-labelledby': id },
       h('header', {}, h('h2', { id }), close), h('div', { class: 'dialog-body stack' }, h('div', { class: 'cell-list' }), add));
     dialog.addEventListener('close', () => {
@@ -817,11 +838,10 @@ export class EdsCalendar extends FeaturePane {
       return;
     }
     const entries = (this.days.get(cell.date) ?? []).filter((one) => inCell(one.known.event, this.shownColumns, cell.column));
-    const write = this.mayWrite();
     dialog.querySelector('h2')!.textContent = this.cellTitle(cell);
     dialog.querySelector('.cell-list')!.replaceChildren(...(entries.length === 0
       ? [h('p', { class: 'muted' }, t('Nothing here yet.'))]
-      : entries.map((one) => this.cellEntry(one, write, cell.column === 'day'))));
+      : entries.map((one) => this.cellEntry(one, this.mayChangeEntry(one.known.entry), cell.column === 'day'))));
   }
 
   /** An entry of the cell in the focus: what it is, and, for those who may write, buttons to change and remove it. */
@@ -899,7 +919,10 @@ export class EdsCalendar extends FeaturePane {
   /** A new event on a day (for some people), or a known one to change. */
   private edit(known: Known | null, onDay?: string, preset: string[] = []): void {
     const old = known?.event;
-    const write = this.mayWrite();
+    const role = this.calendarRole();
+    const write = known ? this.mayChangeEntry(known.entry) : this.mayWrite();
+    // Someone who is not an administrator makes events about himself only: the For list shows only him.
+    const restricted = write && !role.admin;
     const zone = old?.zone ?? deviceZone();
     // A new event has no time; "Add a time" brings the fields, with a sensible start and an end an hour later.
     const timedBefore = !!old && !old.allDay;
@@ -928,11 +951,15 @@ export class EdsCalendar extends FeaturePane {
     const note = h('textarea', { rows: 3, maxlength: 4000, disabled: !write }, old?.note ?? '');
     // Whom the event concerns: members of the room, ticked; none ticked puts it in "Other" of the family view.
     const people = this.people();
-    const whoBoxes = people.map((person) => ({ person, box: h('input', { type: 'checkbox', checked: old?.who?.includes(person.memberId) ?? preset.includes(person.memberId), disabled: !write }) }));
+    const offered = restricted ? whoChoices(people, role) : people.map((person) => person.memberId);
+    const whoBoxes = people.filter((person) => offered.includes(person.memberId)).map((person) => ({
+      person,
+      box: h('input', { type: 'checkbox', checked: restricted || (old?.who?.includes(person.memberId) ?? preset.includes(person.memberId)), disabled: !write || restricted }),
+    }));
     const whoField = people.length > 0
       ? h('fieldset', { class: 'who-field' }, h('legend', {}, t('For')),
         h('div', { class: 'who-choices' }, ...whoBoxes.map(({ person, box }) => h('label', { class: 'check who-choice' }, box, person.accountName))),
-        h('span', { class: 'muted small' }, t('Nobody ticked: the event is in the column "Other".')))
+        h('span', { class: 'muted small who-hint' }, restricted ? t('Only administrators make events for others and for the family.') : t('Nobody ticked: the event is in the column "Other".')))
       : null;
     const dayOff = h('input', { type: 'checkbox', checked: old?.dayOff ?? false, disabled: !write });
     const dayOffField = h('label', { class: 'check' }, dayOff, t('Day off (school holiday, bridge day)'));
@@ -1049,7 +1076,7 @@ export class EdsCalendar extends FeaturePane {
         }
       }
       // Those ticked, and those the event named who have left the room, so a change doesn't drop them.
-      const who = [...whoBoxes.filter(({ box }) => box.checked).map(({ person }) => person.memberId),
+      const who = restricted ? [role.me] : [...whoBoxes.filter(({ box }) => box.checked).map(({ person }) => person.memberId),
         ...(old?.who ?? []).filter((id) => !people.some((person) => person.memberId === id))];
       if (who.length > 0) {
         event.who = who;
@@ -1057,7 +1084,7 @@ export class EdsCalendar extends FeaturePane {
       if (event.allDay && dayOff.checked) {
         event.dayOff = true;
       }
-      await this.store(event, known?.entry.entryId);
+      await this.store(event, known ?? undefined);
       // A new event closes the focus on its cell too: nothing is left open, the calendar behind shows it.
       if (!known) {
         this.cellDialog?.close();
@@ -1068,12 +1095,27 @@ export class EdsCalendar extends FeaturePane {
     }
   }
 
-  private async store(event: CalendarEvent, entryId?: string): Promise<void> {
-    const body: EventBody = { v: 1, ics: writeEvent(event) };
-    if (entryId) {
-      await changeEntry(this.circleId, FEATURE, 'event', entryId, body, entryName(event));
-    } else {
-      await addEntry(this.circleId, FEATURE, 'event', body, undefined, entryName(event));
+  /**
+   * Saves an event as the plan of its For says (features/calendar-kinds.ts):
+   * added, changed in place, or, where its kind changes, added anew and then
+   * the old one removed. The new entry gets a new identifier, as an entry name
+   * is free only once in the room. If the removal fails the new entry stays,
+   * and the person is told plainly.
+   */
+  private async store(event: CalendarEvent, old?: Known): Promise<void> {
+    const plan = savePlan(old ? { kind: old.entry.kind, author: old.entry.memberId, who: old.event.who } : null, event.who, this.me());
+    if (old && plan.steps[0] === 'change') {
+      await changeEntry(this.circleId, FEATURE, old.entry.kind, old.entry.entryId, { v: 1, ics: writeEvent(event) }, entryName(event));
+      return;
+    }
+    const made = old ? { ...event, uid: newUid() } : event;
+    await addEntry(this.circleId, FEATURE, plan.kind, { v: 1, ics: writeEvent(made) }, undefined, entryName(made));
+    if (old) {
+      try {
+        await socket.remove(this.circleId, FEATURE, old.entry.entryId);
+      } catch (e) {
+        this.status.textContent = t('The event was saved anew, but the old one could not be removed: {reason} Both are in the calendar now; remove the old one yourself.', { reason: await errorMessage(e) });
+      }
     }
   }
 
@@ -1091,13 +1133,15 @@ export class EdsCalendar extends FeaturePane {
         return;
       }
       // An event which is here already, by its identifier, is replaced.
-      const here = await allEntries<EventBody>(this.circleId, FEATURE, 'event');
+      const here = await this.readKinds();
       const byUid = new Map(here.flatMap((entry) => {
         const event = entry.body ? parseEvent(entry.body.ics) : null;
-        return event ? [[event.uid, entry.entryId] as [string, string]] : [];
+        return event ? [[event.uid, { entry, event }] as [string, Known]] : [];
       }));
+      // Someone who is not an administrator brings events about himself: they are put on him.
+      const role = this.calendarRole();
       for (const event of events) {
-        await this.store(event, byUid.get(event.uid));
+        await this.store(role.admin ? event : { ...event, who: [role.me] }, byUid.get(event.uid));
       }
       this.status.textContent = t('{n} events were brought in.', { n: events.length });
     });
@@ -1105,7 +1149,7 @@ export class EdsCalendar extends FeaturePane {
 
   /** Hands all events of the room out as an `.ics` file. */
   private async takeOut(): Promise<void> {
-    const all = await allEntries<EventBody>(this.circleId, FEATURE, 'event');
+    const all = await this.readKinds();
     const events = all.flatMap((entry) => {
       const event = entry.body ? parseEvent(entry.body.ics) : null;
       return event ? [event] : [];

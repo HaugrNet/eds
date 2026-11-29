@@ -38,35 +38,80 @@ type knownEvent struct {
 	event *features.Event
 }
 
+// saved is what the plan of a save needs to know of an entry which is there.
+func (k knownEvent) saved() *features.Saved {
+	return &features.Saved{Kind: k.entry.Kind, Author: k.entry.MemberID, Who: k.event.For()}
+}
+
 func (c *command) events(ctx context.Context, t target, prefixes ...string) ([]knownEvent, error) {
 	var found []knownEvent
 	if len(prefixes) == 0 {
 		prefixes = []string{""}
 	}
+	// Both kinds, event and activity, are read, each by itself as the stone filters by kind.
 	for _, prefix := range prefixes {
-		entries, err := c.listEntries(ctx, t, "calendar", client.EntryQuery{Kind: "event", Name: prefix})
-		if err != nil {
-			return nil, err
-		}
-		for i := range entries {
-			var body features.EventBody
-			if !features.Decode(ctx, t.stone, t.room.ID, "calendar", &entries[i], &body) {
-				continue
+		for _, kind := range features.CalendarKinds {
+			entries, err := c.listEntries(ctx, t, "calendar", client.EntryQuery{Kind: kind, Name: prefix})
+			if err != nil {
+				return nil, err
 			}
-			if event := features.ParseEvent(body.ICS); event != nil {
-				found = append(found, knownEvent{entries[i], event})
+			for i := range entries {
+				var body features.EventBody
+				if !features.Decode(ctx, t.stone, t.room.ID, "calendar", &entries[i], &body) {
+					continue
+				}
+				if event := features.ParseEvent(body.ICS); event != nil {
+					found = append(found, knownEvent{entries[i], event})
+				}
 			}
 		}
 	}
 	return found, nil
 }
 
-func (c *command) storeEvent(ctx context.Context, t target, event *features.Event, entryID string) (*client.Entry, error) {
-	body := features.EventBody{V: 1, ICS: features.WriteEvent(event, time.Now())}
-	if entryID != "" {
-		return c.changeEntry(ctx, t, "calendar", "event", entryID, body, features.EntryName(event))
+// storeEvent saves an event as the plan of its For says: added, changed in
+// place in the kind it has, or, where the kind would change, added anew (with a
+// new identifier, as the name of an entry is free only once) and then the old
+// one removed. If the removal fails the new entry stays, and the error says so.
+func (c *command) storeEvent(ctx context.Context, t target, event *features.Event, old *knownEvent) (*client.Entry, error) {
+	me, err := t.stone.MemberID(ctx)
+	if err != nil {
+		return nil, err
 	}
-	return c.addEntry(ctx, t, "calendar", "event", body, "", features.EntryName(event))
+	var saved *features.Saved
+	if old != nil {
+		saved = old.saved()
+	}
+	plan := features.SavePlan(saved, event.For(), me)
+	if old != nil && plan.InPlace {
+		body := features.EventBody{V: 1, ICS: features.WriteEvent(event, time.Now())}
+		return c.changeEntry(ctx, t, "calendar", old.entry.Kind, old.entry.EntryID, body, features.EntryName(event))
+	}
+	if old != nil {
+		event.UID = features.NewUID()
+	}
+	entry, err := c.addEntry(ctx, t, "calendar", plan.Kind, features.EventBody{V: 1, ICS: features.WriteEvent(event, time.Now())}, "", features.EntryName(event))
+	if err != nil || old == nil {
+		return entry, err
+	}
+	if err := c.removeEntry(ctx, t, "calendar", old.entry.EntryID); err != nil {
+		return entry, exit.New(exit.Other, "%s", i18n.T("The event was saved anew (%s), but the old one (%s) could not be removed: %v", entry.EntryID, old.entry.EntryID, rootError(err)))
+	}
+	return entry, nil
+}
+
+// mine puts an event which says nobody on its maker: what Tolk adds, and what
+// comes from other calendar programs, is about oneself, an event of the room.
+func (c *command) mine(ctx context.Context, t target, event *features.Event) error {
+	if len(event.For()) > 0 {
+		return nil
+	}
+	me, err := t.stone.MemberID(ctx)
+	if err != nil {
+		return err
+	}
+	event.SetFor([]string{me})
+	return nil
 }
 
 func (c *command) eventJSON(known knownEvent) map[string]any {
@@ -210,7 +255,10 @@ func (c *command) calendar(args []string) error {
 			if err := apply(event); err != nil {
 				return nil, err
 			}
-			entry, err := c.storeEvent(ctx, t, event, "")
+			if err := c.mine(ctx, t, event); err != nil {
+				return nil, err
+			}
+			entry, err := c.storeEvent(ctx, t, event, nil)
 			if err != nil {
 				return nil, err
 			}
@@ -235,7 +283,7 @@ func (c *command) calendar(args []string) error {
 				if err := apply(k.event); err != nil {
 					return nil, err
 				}
-				entry, err := c.storeEvent(ctx, t, k.event, k.entry.EntryID)
+				entry, err := c.storeEvent(ctx, t, k.event, &k)
 				if err != nil {
 					return nil, err
 				}
@@ -262,11 +310,18 @@ func (c *command) calendar(args []string) error {
 			if err != nil {
 				return nil, err
 			}
-			here := map[string]string{}
-			for _, k := range known {
-				here[k.event.UID] = k.entry.EntryID
+			here := map[string]*knownEvent{}
+			for i := range known {
+				here[known[i].event.UID] = &known[i]
 			}
 			for _, event := range brought {
+				// An event which is here keeps whom it is for; a new one is about the person who brings it.
+				if old := here[event.UID]; old != nil && len(event.For()) == 0 {
+					event.SetFor(old.event.For())
+				}
+				if err := c.mine(ctx, t, event); err != nil {
+					return nil, err
+				}
 				if _, err := c.storeEvent(ctx, t, event, here[event.UID]); err != nil {
 					return nil, err
 				}

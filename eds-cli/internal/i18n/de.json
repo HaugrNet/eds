@@ -432,6 +432,7 @@
   "Make a room; you administer it. --chamber makes a chamber, whose content Tolk encrypts before the stone gets it ('tolk help chambers'). --features names the features of the room; without it, the room has the chat.": "Einen Raum anlegen; du verwaltest ihn. --chamber legt eine Kammer an, deren Inhalt Tolk verschlüsselt, bevor der Stein ihn bekommt ('tolk help chambers'). --features nennt die Funktionen des Raums; ohne die Angabe hat der Raum den Chat.",
   "Make your keys without making a chamber, e.g. so that others can add you to theirs.": "Deine Schlüssel erzeugen, ohne eine Kammer anzulegen, z. B. damit andere dich zu ihren hinzufügen können.",
   "No event %q in the calendar of %s.": "Kein Termin %q im Kalender von %s.",
+  "The event was saved anew (%s), but the old one (%s) could not be removed: %v": "Der Termin wurde neu gespeichert (%s), aber der alte (%s) konnte nicht entfernt werden: %v",
   "No events were found in %s.": "In %s wurden keine Termine gefunden.",
   "No expense %q in the plan %q.": "Keine Ausgabe %q im Plan %q.",
   "No item %q in the plan %q.": "Kein Punkt %q im Plan %q.",

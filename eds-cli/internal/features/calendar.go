@@ -357,6 +357,39 @@ func writeRule(repeat *Repeat) string {
 	return rule
 }
 
+// forLine is the line which says whom an event is for: `X-EDS-FOR:<memberId>[,<memberId>…]`
+// (FEATURES.md, "Calendar"). Without it, or empty, the event is for nobody in particular.
+const forLine = "X-EDS-FOR"
+
+// For is the members the event is for, by the line `X-EDS-FOR`; empty if it has none.
+func (e *Event) For() []string {
+	var who []string
+	for _, line := range e.Other {
+		if read := parseProperty(line); read != nil && read.name == forLine {
+			for _, id := range strings.Split(unescapeText(read.value), ",") {
+				if id = strings.TrimSpace(id); id != "" {
+					who = append(who, id)
+				}
+			}
+		}
+	}
+	return who
+}
+
+// SetFor makes the event be for these members, and only them; none takes the line away.
+func (e *Event) SetFor(who []string) {
+	kept := e.Other[:0:0]
+	for _, line := range e.Other {
+		if read := parseProperty(line); read == nil || read.name != forLine {
+			kept = append(kept, line)
+		}
+	}
+	if len(who) > 0 {
+		kept = append(kept, forLine+":"+escapeText(strings.Join(who, ",")))
+	}
+	e.Other = kept
+}
+
 var known = map[string]bool{"UID": true, "DTSTAMP": true, "DTSTART": true, "DTEND": true, "DURATION": true, "SUMMARY": true, "LOCATION": true, "DESCRIPTION": true, "RRULE": true}
 
 // callLine is the line which makes an event a call: `X-EDS-CALL:audio` or

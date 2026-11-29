@@ -226,10 +226,10 @@ func (s *Stone) addEntry(me *account, roomID, feature, kind, content, about, nam
 	}
 	rule, ok := d.Kinds[kind]
 	if !ok {
-		return nil, 406, "The kind '" + kind + "' isn't declared."
+		return nil, 406, "The feature '" + feature + "' declares no kind '" + kind + "'."
 	}
 	if levels[level] < levels[rule.Add] {
-		return nil, 403, "The current Account is not allowed to perform the given action."
+		return nil, 403, "Adding an entry of the kind '" + kind + "' needs the trust level " + rule.Add + " in the Circle."
 	}
 	raw, err := base64.StdEncoding.DecodeString(content)
 	if err != nil {
@@ -286,7 +286,7 @@ func (s *Stone) own(me *account, roomID, feature, entryID, which string) (*featu
 	rule := d.Kinds[e.kind]
 	who := map[string][]string{"change": rule.Change, "remove": rule.Remove, "close": rule.Close}[which]
 	if !may(who, rule, level, e.author == me.name) {
-		return nil, 403, "The current Account is not allowed to perform the given action."
+		return nil, 403, "The requesting Account may not " + which + " this entry."
 	}
 	if which != "close" {
 		if e.closed {

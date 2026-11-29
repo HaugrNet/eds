@@ -89,9 +89,14 @@ func TestFeaturesInAChamber(t *testing.T) {
 			t.Errorf("the stone can read an event: %q", stored)
 		}
 	}
-	// birgit moves the dinner; in admin's list it is on the next day.
-	must(t, "", "calendar", "change", dinner, "--room", "birgit:Vault", "--start", "2026-12-05 19:00")
-	if out := must(t, "", "calendar", "--room", "work:Vault", "--from", "2026-12-05", "--to", "2026-12-05"); !strings.Contains(out, "Dinner") || !strings.Contains(out, "Hearth") {
+	// birgit may write but did not make the dinner, so she can't move it (an
+	// event is changed by its author and the administrators); admin moves it,
+	// and in birgit's list it is on the next day.
+	if code, _, errOut := run("", "calendar", "change", dinner, "--room", "birgit:Vault", "--start", "2026-12-05 19:00"); code == exit.OK || !strings.Contains(errOut, "Only the author of an event and the administrators") {
+		t.Errorf("birgit changed an event of admin: code %d, %s", code, errOut)
+	}
+	must(t, "", "calendar", "change", dinner, "--room", "work:Vault", "--start", "2026-12-05 19:00")
+	if out := must(t, "", "calendar", "--room", "birgit:Vault", "--from", "2026-12-05", "--to", "2026-12-05"); !strings.Contains(out, "Dinner") || !strings.Contains(out, "Hearth") {
 		t.Errorf("after the change: %s", out)
 	}
 	// Out as .ics and in again: nothing doubles.
@@ -237,4 +242,52 @@ func TestAnEntryOfAnotherRoomIsNotRead(t *testing.T) {
 	if _, read := entry["content"]; read || entry["unreadable"] == nil {
 		t.Errorf("an entry which names another room was shown: %v", entry)
 	}
+}
+
+// The two kinds of the calendar: what Tolk adds is an event about oneself; an
+// event for others is an activity, which only an administrator adds, and which
+// only administrators change and remove. Both kinds are read.
+func TestCalendarKinds(t *testing.T) {
+	work, _ := world(t)
+	dir := t.TempDir()
+	must(t, "", "room", "new", "work:Vault", "--chamber", "--features", "calendar")
+	must(t, "birgit secret\n", "register", "stone", "birgit", "--url", work.URL(), "--account", "birgit", "--passphrase-stdin")
+	must(t, "", "key", "create", "birgit")
+	must(t, "", "add", "birgit", "--room", "work:Vault", "--access", "write")
+
+	// An event for someone else, in an .ics file as Rune writes it.
+	other := filepath.Join(dir, "for-others.ics")
+	ics := "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:outing@rune\r\nDTSTART;VALUE=DATE:20261212\r\nDTEND;VALUE=DATE:20261213\r\nSUMMARY:Outing\r\nX-EDS-FOR:somebody-else\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+	if err := os.WriteFile(other, []byte(ics), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// birgit may write, but not make events for others: the stone says so, and Tolk says it plainly.
+	if code, _, errOut := run("", "calendar", "import", other, "--room", "birgit:Vault"); code == exit.OK || !strings.Contains(errOut, "Only administrators of this room make events for others") {
+		t.Errorf("birgit made an event for others: code %d, %s", code, errOut)
+	}
+	// admin makes it: an activity; and the events Tolk adds for oneself are events.
+	must(t, "", "calendar", "import", other, "--room", "work:Vault")
+	must(t, "", "calendar", "add", "Dinner", "--room", "birgit:Vault", "--start", "2026-12-12 19:00", "--zone", "Europe/Berlin")
+	if len(work.Stored("Vault", "calendar", "activity")) != 1 || len(work.Stored("Vault", "calendar", "event")) != 1 {
+		t.Errorf("stored: %d activities, %d events", len(work.Stored("Vault", "calendar", "activity")), len(work.Stored("Vault", "calendar", "event")))
+	}
+	// Both kinds are listed, for admin and for birgit.
+	for _, stone := range []string{"work", "birgit"} {
+		out := must(t, "", "calendar", "--room", stone+":Vault", "--from", "2026-12-12", "--to", "2026-12-12")
+		if !strings.Contains(out, "Outing") || !strings.Contains(out, "Dinner") {
+			t.Errorf("%s sees: %s", stone, out)
+		}
+	}
+	// birgit can neither change nor remove the activity; admin changes it and the event of birgit.
+	if code, _, errOut := run("", "calendar", "change", "outing@rune", "--room", "birgit:Vault", "--title", "Mine now"); code == exit.OK || !strings.Contains(errOut, "Only the author of an event and the administrators") {
+		t.Errorf("birgit changed an activity: code %d, %s", code, errOut)
+	}
+	if code, _, _ := run("", "calendar", "remove", "outing@rune", "--room", "birgit:Vault"); code == exit.OK {
+		t.Error("birgit removed an activity")
+	}
+	must(t, "", "calendar", "change", "outing@rune", "--room", "work:Vault", "--title", "Family outing")
+	if out := must(t, "", "calendar", "--room", "birgit:Vault", "--from", "2026-12-12", "--to", "2026-12-12"); !strings.Contains(out, "Family outing") {
+		t.Errorf("after admin changed the activity: %s", out)
+	}
+	must(t, "", "calendar", "remove", "outing@rune", "--room", "work:Vault")
 }

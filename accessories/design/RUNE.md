@@ -290,37 +290,96 @@ As of 2026-11-17.
   them as wide as their line: in the New room dialog the features' boxes stood in
   the middle, their names at the right border.
 - **The calendar** (2026-11-29, the user; it replaces the month which filled the
-  pane, 2026-11-17, and the week) has two views and a list. The *small month* is
-  compact and of a fixed size (17.5 rem), not stretched to the pane: its days, today
-  (a ring), the selected day (filled), a dot on each day with events; a click on a
-  day, or the arrow keys, scroll the family view to it; "‹ Today ›" belongs to it.
-  It is a grid with a label for each day (the date, its kind, the number of events),
-  and one day in the tab order. The *family view* is the month with a row for each
-  day, scrolling in the pane, with today highlighted and scrolled into view when
-  first shown (instantly with `prefers-reduced-motion`, else smoothly). Only the
-  days of the month are rows. Columns: a narrow one for the day (the weekday, the
-  number, and on Mondays the number of the week), a column for each of up to five
-  people, and "Other". Each column is at least 9 rem wide (`--family-column-min`) and
-  they share the width; a ResizeObserver recounts the columns when the pane changes,
-  down to the day, one person and "Other" on a phone (horizontal scrolling was ruled
-  out). Where not all people fit, those with the most events in the month get a
-  column (ties by name), shown in the order of their names so columns don't jump;
-  the others' events are in "Other" with their names on the chip. An event of
-  several people is in each of their columns; one of nobody, or of people without a
-  column, in "Other". The people are the room's members, by member id. *Kinds of
-  days* have a tint each (`--day-workday`, `--day-weekend`, `--day-off`, mixed from
-  the theme's tokens, so each palette in light and dark has its own, with at least
-  4.5:1 for text and muted text on each) and a cue which is not a colour: weekend
-  days are in italics, days off in bold with their name in the row (the holiday, or
-  the title of the room's event). A day is off if it is a public holiday of the set
-  chosen, or a day the room marked off; else weekend if it is Saturday or Sunday;
-  else a workday. Each person chooses the *holidays* on this device (none, Denmark,
-  Germany; kept in `localStorage` as `rune.holidays`; first Germany for the German
-  interface, else none). The sets are the national holidays only, computed from
-  Easter (`features/holidays.ts`): regional German holidays are left to the rooms'
-  days off; Denmark's Store Bededag (abolished from 2024) and Grundlovsdag (not
-  official) are not in. The event form has "For" (the members as tick boxes; none
-  is "Other") and, for whole-day events, "Day off (school holiday, bridge day)".
+  pane, 2026-11-17, and the week) is quiet to look at: above the days a single line
+  with the month's name at the left and small "‹ Today ›" controls next to it, and
+  nothing else. Everything which changes something or sets an option is in the
+  *pop-up of the pane's grip* (below); the days themselves are information, and a
+  click on a cell is how an entry is added. Two views, *Days* (the *family view*;
+  it was called "Family", which sounds like a room) and the list.
+  The *small month* is closed at first. A click on the month's name opens it as a
+  pop-over under the line, over the days (so they don't move), and "Show month" in
+  the pop-up opens it too. It is of a fixed size (17.5 rem): its days, today (a
+  ring), the selected day (filled), a dot on each day with events. A click on a day
+  scrolls the days to it and closes it; the arrow keys move the selection while it
+  is open, Escape and a click outside close it, and the focus goes back to the
+  month's name. It is a grid with a label for each day (the date, its kind, the
+  number of events), and one day in the tab order. The *family view* is the month
+  with a row for each day, scrolling in the pane, with today highlighted and
+  scrolled into view when first shown (instantly with `prefers-reduced-motion`,
+  else smoothly): today comes with the week before it, so at the end of a month the
+  view shows more than the last days (`leadDay`; a day chosen in the small month is
+  put at the top itself). Only the days of the month are rows. Columns: a narrow one
+  for the day (the weekday, the number, and on Mondays the number of the week), a
+  column for each of up to five people, and "Other". Each column is at least 9 rem
+  wide (`--family-column-min`) and they share the width; a ResizeObserver recounts
+  the columns when the pane changes, down to the day, one person and "Other" on a
+  phone (horizontal scrolling was ruled out). Where not all people fit, those with
+  the most events in the month get a column (ties by name), shown in the order of
+  their names so columns don't jump; the others' events are in "Other" with their
+  names on the chip (only for people without a column). An event of several people
+  is in each of their columns; one of nobody, or of people without a column, in
+  "Other". A birthday ("Anna's birthday", also "Geburtstag", "fødselsdag") loses
+  the name in the column of that person (`chipTitle`); other titles are never
+  changed. Titles wrap at words. The people are the room's members, by member id.
+  *Kinds of days* have a tint each (`--day-workday`, `--day-weekend`, `--day-off`,
+  mixed from the theme's tokens, so each palette in light and dark has its own, with
+  at least 4.5:1 for text and muted text on each) and a cue which is not a colour:
+  weekend days are in italics, days off in bold with their name in the row (the
+  holiday, or the title of the room's event). "Show key" in the pop-up shows a quiet
+  line under the month's name which says this (workday, weekend in italics, day off
+  in bold). A day is off if it is a public holiday of the set chosen, or a day the
+  room marked off; else weekend if it is Saturday or Sunday; else a workday. Each
+  person chooses the *holidays* on this device (none, Denmark, Germany; kept in
+  `localStorage` as `rune.holidays`; first Germany for the German interface, else
+  none). The sets are the national holidays only, computed from Easter
+  (`features/holidays.ts`): regional German holidays are left to the rooms' days
+  off; Denmark's Store Bededag (abolished from 2024) and Grundlovsdag (not official)
+  are not in. The event form has "For" (the members as tick boxes; none is "Other")
+  and, for whole-day events, "Day off (school holiday, bridge day)".
+  *The cell in the focus* (2026-11-29, the user): a click on a cell of a day (in a
+  person's column or "Other"), or on the date at the left (the whole day, with
+  all columns), opens a dialog (a sheet at the bottom on a phone) titled with the
+  date and the person or "Other". It lists what is in that cell (time, title, place,
+  marks for call and day off; for the whole day also whom each is for), each with
+  Edit and Remove for those who may write, and "Add an entry", whose "For" is preset
+  to the person of the column (Other and the day: nobody) and whose day is the day
+  clicked. Add and Edit are the ordinary event form, over the dialog; the dialog
+  stays open and shows the cell again when the stone has told of the change; Escape
+  closes the form first, then the dialog. A day off of the whole room, naming
+  nobody, is in every cell of its day. The chips in the cells still open the same
+  edit view directly. Read-only members see the list, without Edit, Remove and Add
+  (and the pop-up has no New event and no Import). The date at the left is a real
+  button, so the focus is reachable by keyboard (the cells themselves are not in the
+  tab order: 150 stops would be too many; "New event…" in the pop-up is the keyboard
+  way to add).
+- **The pop-up of a pane's grip** (2026-11-29, the user): the six dots at the left
+  of a pane's bar are a handle for moving the pane, as before (a press with a drag of
+  more than 6 px moves it), and, for a pane which has a pop-up, also a button: a
+  press without a drag, Enter or Space opens it. The pop-up (`pane-popup.ts`) shows
+  the avatar of what the pane is about at double size at the top, with its name and
+  one line of facts, and below it the choices: groups with a heading, choices among
+  several (radio) or on or off (check), plain items with an optional hint, items in
+  the warning colour, disabled ones. It is a WAI-ARIA menu in the look of the
+  account menu: focus goes to the first item, arrows, Home and End move, Escape
+  closes and the focus goes back to the grip, a click outside or Tab closes; a
+  choice closes it and then runs. A pane offers one with `paneMenu(): PopupSpec |
+  null` (a pane without it has a grip which is only a handle, and no empty menu
+  appears); the Workspace asks when it opens, so it shows the state of now. The
+  calendar is the first: View (Days, List), Public holidays (None, Denmark,
+  Germany), Show month, Show key, New event…, Import…, Export…, with the room's
+  avatar and name and "N events in November" (and "Read-only"). The Rooms and Users
+  panes are meant to move their controls to such pop-ups later. On a phone the bars
+  are hidden, except those of panes with a pop-up, which keep a slim bar (grip and
+  name); there a tap on the grip opens it. The pop-up is placed with `position:
+  fixed` at the grip, kept inside the window.
+- **Avatars in two sizes** (2026-11-29, the user): a picture is drawn natively at the
+  size it has, not scaled: `PICTURE_SIZES` in `avatar-pictures.ts` gives 24 units of
+  the grid with a line of 1.6 units for the usual size, and 48 px with a line of 0.8
+  units for the large (the "double" avatar of the pop-up); the marks drawn as dots
+  with a wide stroke are scaled by the same factor, so the lines are as thick in
+  pixels and the large picture is finer, not heavier. The initial has a size of
+  its own for each. (Whether some pictures want separate artwork at the large size
+  is open: see the follow-up in the report of this change.)
 - **Stone settings**, in detail: a question before a "careful" setting (the
   algorithms) is changed and before the window closes with unsaved changes; settings
   Rune doesn't know are shown at the end.
@@ -678,7 +737,7 @@ was built. The design, the backend and the convention both clients follow are in
   Since 2026-11-17 each has a tab in the header, as the chat and the files have,
   which shows its pane or puts it away; the pane of a feature the room lacks isn't
   shown (see "Rune as it is").
-- The calendar: the family view with a small month, and the list; events with place
+- The calendar: the days (family view), a small month which opens from the month's name, and the list; the options in the grip's pop-up; events with place
   and time, `.ics` in and out. Since 2026-11-29 the month and the week are replaced
   by the family view (see "Rune as it is").
 - Plans: the plans of a room, each with its items, its expenses, what everyone
@@ -715,8 +774,9 @@ Done 2026-11-15:
   `feature-pane.ts`), in the layout like the chat's. They aren't in the layouts Rune
   starts with: a tab in the header shows for each feature the room has, and brings
   its pane up; on a phone it is one more tab.
-- Calendar (`features/calendar.ts`, `family.ts`, `holidays.ts`): the family view with
-  a small month, and the list; events with place, note and time zone; repeating
+- Calendar (`features/calendar.ts`, `family.ts`, `holidays.ts`): the days (the family
+  view) with a small month which opens from the month's name, the list, the cell in the
+  focus, and the options in the pop-up of the pane's grip; events with place, note and time zone; repeating
   daily, weekly, monthly or yearly, each n-th time, until a day; whom an event
   concerns (`X-EDS-FOR`) and days off (`X-EDS-DAY`); `.ics` in (an event which is
   there already, by its UID, is replaced) and out. What Rune doesn't know of an

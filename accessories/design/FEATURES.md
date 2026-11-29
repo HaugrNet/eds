@@ -289,10 +289,14 @@ Signals: typing, at most once in 2 s.
 - **A day off of the room**: a whole-day event with the line `X-EDS-DAY:off` (a school
   holiday, a bridge day). Its days are days off for everybody in the room, and its
   title is the day's name in the calendar. The line is written for whole-day events only.
-- **The views** are the client's: a small month to move in, the *family view*, a
-  month with a row for each day and a column for each person (the room's members, as
-  many as fit the width, up to five, the most active first) and "Other" for events
-  of nobody or of those without a column, and the list. A day is a workday (Monday
+- **The views** are the client's: the *family view* ("Days"), a month with a row for
+  each day and a column for each person (the room's members, as many as fit the width,
+  up to five, the most active first) and "Other" for events of nobody or of those
+  without a column; a small month to jump to a day, which opens from the month's name;
+  and the list. The view is quiet: one line with the month's name and "‹ Today ›".
+  Options (view, holidays, show month, key, new event, import, export) are in the
+  pop-up of the pane's grip. A click on a cell (or on the date) focuses it: its
+  entries, to change, remove and add, with "For" preset to the column's person. A day is a workday (Monday
   to Friday), a weekend day, or off: a public holiday of the set the person chose
   on their device (none, Denmark, Germany; the national holidays computed from
   Easter, no regional ones), or a day the room marked off. Nothing of this is

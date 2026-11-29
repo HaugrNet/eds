@@ -750,6 +750,15 @@ eds-calendar.fills .feature-body { flex: 1 1 auto; display: flex; flex-direction
   background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: 0 8px 24px rgb(0 0 0 / .18);
 }
 .month-pop[hidden] { display: none; }
+/* The cell in the focus: a dialog over the calendar, a sheet on a phone. */
+dialog.cell-focus { width: min(460px, calc(100vw - 32px)); }
+.cell-list { display: grid; gap: 4px; }
+.cell-entry { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 10px; align-items: center; padding: 6px 0; border-top: 1px solid var(--border); }
+.cell-entry:first-child { border-top: 0; }
+.cell-entry-title { justify-self: start; text-align: left; font-weight: 600; overflow-wrap: break-word; max-width: 100%; }
+.cell-entry > .muted { grid-column: 1; }
+.cell-entry-actions { grid-column: 2; grid-row: 1 / span 2; display: flex; gap: 6px; }
+@media (max-width: 600px) { dialog.cell-focus { margin: auto auto 0; width: 100%; max-width: 100%; border-radius: var(--radius) var(--radius) 0 0; } }
 /* The key to the tints of the days. */
 .calendar-key { flex: none; margin: 0; display: flex; flex-wrap: wrap; gap: 2px 14px; }
 .key-item { display: inline-flex; align-items: center; gap: 5px; }
@@ -780,7 +789,9 @@ eds-calendar.fills .feature-body { flex: 1 1 auto; display: flex; flex-direction
 .family-row.monday { border-top: 2px solid var(--border); }
 .family-row.weekend { background: var(--day-weekend); }
 .family-row.off { background: var(--day-off); }
-.family-row.addable { cursor: pointer; }
+.family-row .family-cell { cursor: pointer; }
+.family-day-button { display: flex; flex-wrap: wrap; align-content: flex-start; gap: 0 4px; width: 100%; height: 100%; padding: 0; border: 0; border-radius: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.family-day-button:focus-visible { outline-offset: 2px; }
 .family-day { grid-column: 1; grid-row: 1 / span 2; padding: 4px 6px; font-size: .8rem; line-height: 1.25; display: flex; flex-wrap: wrap; align-content: flex-start; gap: 0 4px; }
 .family-head .family-day { grid-row: auto; }
 .family-weekday { color: var(--muted); }

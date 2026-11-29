@@ -828,5 +828,8 @@
   "{n} event in {month}": "{n} Termin im {month}",
   "{n} events in {month}": "{n} Termine im {month}",
   "Open the menu": "Menü öffnen",
-  "Menu of {name}": "Menü von {name}"
+  "Menu of {name}": "Menü von {name}",
+  "The whole day": "Der ganze Tag",
+  "Add an entry": "Eintrag hinzufügen",
+  "Nothing here yet.": "Hier ist noch nichts."
 }

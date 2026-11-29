@@ -9,8 +9,8 @@ import {
 } from '../features/calendar';
 import { HOLIDAY_SETS, holidays, holidaySet, type HolidayId, type HolidaySet } from '../features/holidays';
 import {
-  activity, chipTitle, chooseColumns, columnsOf, dayInfo, DAY_COLUMN_REM, familyLayout, leadDay, monthCells, monthDays, namesWithoutColumn, offTitles, shiftMonth, weekday, weekNumber,
-  type DayInfo, type DayType, type Person,
+  activity, chipTitle, chooseColumns, columnsOf, dayInfo, DAY_COLUMN_REM, familyLayout, inCell, leadDay, monthCells, monthDays, namesWithoutColumn, offTitles, presetWho, shiftMonth, weekday, weekNumber,
+  type Column, type DayInfo, type DayType, type Person,
 } from '../features/family';
 import { formDialog } from './form-dialog';
 import type { PopupEntry, PopupSpec } from './pane-popup';
@@ -96,10 +96,16 @@ export class EdsCalendar extends FeaturePane {
   /** The small month is open: a pop-over under the month's name, closed by default. */
   private monthOpen = false;
   private monthOutside: AbortController | null = null;
+  /** The people with a column in the family view now. */
+  private shownColumns: Person[] = [];
+  /** The cell in the focus: a day, and one column or all; shown in a dialog which stays open until it is closed. */
+  private cell: { date: string; column: Column } | null = null;
+  private cellDialog: HTMLDialogElement | null = null;
   /** The key to the tints of the days is shown. */
   private keyShown = false;
 
   protected leaving(): void {
+    this.cellDialog?.close();
     this.known = [];
     this.scrolling = 'now';
   }
@@ -334,6 +340,7 @@ export class EdsCalendar extends FeaturePane {
         family.scrollTop = kept;
       }
     }
+    this.fillCell();
     if (this.refocus) {
       this.querySelector<HTMLElement>(this.refocus === 'title' ? '.calendar-title-button' : '.mini button[tabindex="0"]')?.focus();
       this.refocus = null;
@@ -460,6 +467,7 @@ export class EdsCalendar extends FeaturePane {
     const layout = familyLayout(family.clientWidth > 0 ? family.clientWidth / rem : 80);
     const people = this.people();
     const columns = chooseColumns(people, activity(people, this.shown.map((one) => one.known.event)), layout.people);
+    this.shownColumns = columns;
     family.style.setProperty('--family-columns', String(columns.length + 1));
     family.style.setProperty('--family-column-min', `${layout.columnMin}rem`);
     family.style.setProperty('--family-day-column', `${DAY_COLUMN_REM}rem`);
@@ -505,12 +513,14 @@ export class EdsCalendar extends FeaturePane {
       class: `family-row ${kind.type}${monday ? ' monday' : ''}${date === today ? ' today' : ''}${date === this.anchor ? ' selected' : ''}`,
       role: 'row', 'aria-label': text, 'data-day': date,
     },
-    h('div', { role: 'rowheader', class: 'family-day' },
+    h('div', { role: 'rowheader', class: 'family-day' }, h('button', { type: 'button', class: 'family-day-button', 'aria-label': text, title: t('The whole day'), onclick: () => this.openCell(date, 'day') },
       h('span', { class: 'family-weekday' }, dateOf(date).toLocaleDateString(language(), { weekday: 'short' })), ' ',
       h('span', { class: 'family-number' }, String(Number(date.slice(8)))),
-      monday ? h('span', { class: 'family-week', title: t('Week {n}', { n: weekNumber(date) }) }, t('wk {n}', { n: weekNumber(date) })) : null),
+      monday ? h('span', { class: 'family-week', title: t('Week {n}', { n: weekNumber(date) }) }, t('wk {n}', { n: weekNumber(date) })) : null)),
     label.some(Boolean) ? h('div', { class: 'family-label' }, ...label) : null,
-    ...[...columns.map((person) => person.memberId), null].map((id) => h('div', { role: 'cell', class: 'family-cell' }, ...(placed.get(id) ?? []))));
+    ...[...columns.map((person) => person.memberId), null].map((id) => h('div', {
+      role: 'cell', class: 'family-cell', onclick: () => this.openCell(date, id === null ? 'other' : { person: id }),
+    }, ...(placed.get(id) ?? []))));
     if (date === today) {
       row.setAttribute('aria-current', 'date');
     }
@@ -518,8 +528,82 @@ export class EdsCalendar extends FeaturePane {
   }
 
 
-  /** A new event on a day, or a known one to change. */
-  private edit(known: Known | null, onDay?: string): void {
+  // --- The cell in the focus -----------------------------------------------------------
+
+  /** The title of the focus: the date, and whose column. */
+  private cellTitle(cell: { date: string; column: Column }): string {
+    const who = cell.column === 'day' ? '' : cell.column === 'other' ? t('Other') : this.nameOf(cell.column.person);
+    return [longDate(cell.date), who].filter(Boolean).join(' · ');
+  }
+
+  /** Focuses a cell (a day in a column, or the whole day): the entries in it, where they can be changed and a new one added. */
+  private openCell(date: string, column: Column): void {
+    this.cellDialog?.close();
+    this.cell = { date, column };
+    this.anchor = date;
+    this.family?.querySelectorAll('.family-row.selected').forEach((row) => row.classList.remove('selected'));
+    this.family?.querySelector(`.family-row[data-day="${date}"]`)?.classList.add('selected');
+    const id = `cell-focus-${Date.now()}`;
+    const close = h('button', { type: 'button', class: 'icon', 'aria-label': t('Close'), onclick: () => dialog.close() }, '✕');
+    const add = this.mayWrite()
+      ? h('div', { class: 'actions' }, h('button', { type: 'button', class: 'add-entry', onclick: () => this.edit(null, date, presetWho(column)) }, t('Add an entry')))
+      : null;
+    const dialog = h('dialog', { class: 'modal cell-focus', 'aria-labelledby': id },
+      h('header', {}, h('h2', { id }), close), h('div', { class: 'dialog-body stack' }, h('div', { class: 'cell-list' }), add));
+    dialog.addEventListener('close', () => {
+      dialog.remove();
+      if (this.cellDialog === dialog) {
+        this.cellDialog = null;
+        this.cell = null;
+      }
+    });
+    this.cellDialog = dialog;
+    document.body.append(dialog);
+    this.fillCell();
+    dialog.showModal();
+  }
+
+  /** Shows what is in the cell in the focus now; called again when the entries were read again. */
+  private fillCell(): void {
+    const { cell, cellDialog: dialog } = this;
+    if (!cell || !dialog) {
+      return;
+    }
+    const entries = (this.days.get(cell.date) ?? []).filter((one) => inCell(one.known.event, this.shownColumns, cell.column));
+    const write = this.mayWrite();
+    dialog.querySelector('h2')!.textContent = this.cellTitle(cell);
+    dialog.querySelector('.cell-list')!.replaceChildren(...(entries.length === 0
+      ? [h('p', { class: 'muted' }, t('Nothing here yet.'))]
+      : entries.map((one) => this.cellEntry(one, write))));
+  }
+
+  /** An entry of the cell in the focus: what it is, and, for those who may write, buttons to change and remove it. */
+  private cellEntry(one: Shown, write: boolean): HTMLElement {
+    const event = one.known.event;
+    const meta = [
+      event.allDay ? t('all day') : `${this.time(one.start)} – ${this.time(one.end)}`, event.place,
+      event.call ? (event.call === 'video' ? t('Video call') : t('Voice call')) : '', event.dayOff ? t('Day off') : '',
+    ].filter(Boolean).join(' · ');
+    return h('div', { class: 'cell-entry' },
+      h('button', { type: 'button', class: 'link cell-entry-title', onclick: () => this.edit(one.known) }, event.call ? '☎ ' : '', event.title || t('(no title)')),
+      h('span', { class: 'muted small' }, meta),
+      write ? h('span', { class: 'cell-entry-actions' },
+        h('button', { type: 'button', class: 'secondary small', onclick: () => this.edit(one.known) }, t('Edit')),
+        h('button', { type: 'button', class: 'link danger small', onclick: () => this.removeEvent(one.known) }, t('Remove'))) : null);
+  }
+
+  /** Removes an event, after asking; the cell in the focus shows the rest when the stone has told of it. */
+  private removeEvent(known: Known): boolean {
+    const old = known.event;
+    if (!confirm(old.repeat || old.rule ? t('Remove "{title}" and all its repetitions, for everyone?', { title: old.title }) : t('Remove "{title}", for everyone?', { title: old.title }))) {
+      return false;
+    }
+    void this.run(() => socket.remove(this.circleId, FEATURE, known.entry.entryId));
+    return true;
+  }
+
+  /** A new event on a day (for some people), or a known one to change. */
+  private edit(known: Known | null, onDay?: string, preset: string[] = []): void {
     const old = known?.event;
     const write = this.mayWrite();
     const zone = old?.zone ?? deviceZone();
@@ -535,7 +619,7 @@ export class EdsCalendar extends FeaturePane {
     const note = h('textarea', { rows: 3, maxlength: 4000, disabled: !write }, old?.note ?? '');
     // Whom the event concerns: members of the room, ticked; none ticked puts it in "Other" of the family view.
     const people = this.people();
-    const whoBoxes = people.map((person) => ({ person, box: h('input', { type: 'checkbox', checked: old?.who?.includes(person.memberId) ?? false, disabled: !write }) }));
+    const whoBoxes = people.map((person) => ({ person, box: h('input', { type: 'checkbox', checked: old?.who?.includes(person.memberId) ?? preset.includes(person.memberId), disabled: !write }) }));
     const whoField = people.length > 0
       ? h('fieldset', { class: 'who-field' }, h('legend', {}, t('For')),
         h('div', { class: 'who-choices' }, ...whoBoxes.map(({ person, box }) => h('label', { class: 'check who-choice' }, box, person.accountName))),
@@ -575,8 +659,7 @@ export class EdsCalendar extends FeaturePane {
     times();
     const remove = known && write
       ? h('button', { type: 'button', class: 'link danger', onclick: () => {
-        if (confirm(old?.repeat || old?.rule ? t('Remove "{title}" and all its repetitions, for everyone?', { title: old?.title ?? '' }) : t('Remove "{title}", for everyone?', { title: old?.title ?? '' }))) {
-          void this.run(() => socket.remove(this.circleId, FEATURE, known.entry.entryId));
+        if (this.removeEvent(known)) {
           dialog.close();
         }
       } }, t('Remove'))

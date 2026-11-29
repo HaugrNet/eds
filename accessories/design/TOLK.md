@@ -878,6 +878,13 @@ what it can know.
 - **Calls**: the interactive mode says in its notes when someone calls, in a
   room or directly, and that calls are made with Rune. In a chamber it reads the
   signal with the room key.
+- **The calendar has two kinds** (2026-11-30, `FEATURES.md`): `tolk calendar` reads `event`
+  and `activity`. What `add` makes is about the person himself: the event gets the line
+  `X-EDS-FOR:<own member id>` and is an `event`; `change` keeps the kind of the entry (the
+  content is sealed with it), and an entry whose `X-EDS-FOR` line is changed by an import
+  is made anew and the old one removed, as Rune does. Tolk has no option to put others in
+  an event; an imported event which names others is an `activity`, which the stone refuses
+  to anyone who isn't an Administrator of the room, and the refusal is shown in plain words.
 - **The calendar** knows events which are calls: `tolk calendar list` marks
   them, and `tolk calendar add` and `change` take `--call audio|video|none`.
 - **The feature `calls`** is known by name and declaration (a copy of Rune's), so

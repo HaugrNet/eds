@@ -437,6 +437,21 @@ As of 2026-11-17.
   chip in brackets after the title ("Birthday (turns 41)"). Without a year nothing extra.
   The logic is pure (`features/calendar.ts`, `family.ts`), the texts go through `t()` and
   `tn()` handed in as `Say` so the tests run in both languages.
+- **Two kinds, event and activity** (2026-11-30, the user; rules in `FEATURES.md`,
+  Calendar). The kind comes from the For field on save (`features/calendar-kinds.ts`):
+  For = only the author is an `event`; anyone else, or nobody ("Other"), an `activity`.
+  Both kinds are read (two reads for each prefix, merged), and an entry keeps its kind.
+  A room Administrator sees all members in the For list and adds in every cell; any other
+  member sees only himself (one box, checked and disabled, with a quiet hint) and has "Add
+  an entry" in his own column only (elsewhere the hint is shown instead). Edit and Remove
+  show for the author of an event and for Administrators; for an activity for Administrators
+  only; others open a read-only view without Save and Remove. Editing a For which no longer
+  fits the kind can't change it in place: the new entry is made first (with a new identifier,
+  as an entry's name is free once in the room), then the old one removed; if the removal
+  fails the new one stays and the person is told. A For which isn't changed keeps its entry
+  and kind, so an older stone's events stay editable. An `.ics` import by a member puts the
+  events on him. The stone's refusals are in `messages.json`, among them "declares no kind
+  `activity`" of a stone which still has the old declaration.
 - **Focus in the form** (2026-11-29, the user's trial): a dialog opened by the
   pop-up, a chip or "Add an entry" puts the cursor in the title (selected when changing
   an event), as `formDialog` takes a field to focus (without it the browser focuses the

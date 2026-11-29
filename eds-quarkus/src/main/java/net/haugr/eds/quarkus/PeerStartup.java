@@ -29,6 +29,7 @@ import net.haugr.eds.core.peers.PostgresClaims;
 import net.haugr.eds.core.peers.PostgresPeers;
 import net.haugr.eds.core.peers.SettingsSharing;
 import net.haugr.eds.core.rotation.CircleRotations;
+import net.haugr.eds.core.socket.PeerBodies;
 import net.haugr.eds.core.socket.SocketHub;
 import net.haugr.eds.quarkus.DatabaseSelection.Database;
 import org.jboss.logging.Logger;
@@ -84,8 +85,9 @@ public class PeerStartup {
         peers.onGap(management::reloadSettings);
         SettingsSharing.install(() -> peers.publish(SETTINGS, ""));
 
-        peers.on(ROTATION_WAIT, message -> CircleRotations.waitHere(Long.parseLong(message.body())));
-        peers.on(ROTATION_STOP, message -> CircleRotations.stopWaitingHere(Long.parseLong(message.body())));
+        // A body which isn't a number is ignored, with a line in the log.
+        peers.on(ROTATION_WAIT, message -> PeerBodies.id(message).ifPresent(CircleRotations::waitHere));
+        peers.on(ROTATION_STOP, message -> PeerBodies.id(message).ifPresent(CircleRotations::stopWaitingHere));
         CircleRotations.installTellers(id -> peers.publish(ROTATION_WAIT, String.valueOf(id)), id -> peers.publish(ROTATION_STOP, String.valueOf(id)));
         Claims.install(new PostgresClaims(connections));
 

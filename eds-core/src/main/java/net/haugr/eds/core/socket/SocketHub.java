@@ -29,6 +29,8 @@ import jakarta.json.JsonArrayBuilder;
 import jakarta.json.JsonException;
 import jakarta.json.JsonObject;
 import jakarta.json.JsonReader;
+import jakarta.json.JsonString;
+import jakarta.json.JsonValue;
 import java.io.StringReader;
 import java.io.IOException;
 import java.time.Clock;
@@ -492,20 +494,25 @@ public class SocketHub {
         if (peers == null) {
             return;
         }
-        peers.on(ANNOUNCE, message -> {
-            final String[] parts = message.body().split("\n", 2);
-            announce(parts[0], parts[1], null);
+        peers.on(ANNOUNCE, message -> PeerBodies.fields(message, 2).ifPresent(parts -> announce(parts[0], parts[1], null)));
+        peers.on(SIGNALLED, message -> PeerBodies.fields(message, 3).ifPresent(parts -> announce(parts[0], parts[2], null, parts[1].isEmpty() ? null : parts[1])));
+        peers.on(ACCESS, message -> PeerBodies.fields(message, 2).ifPresent(parts -> applyAccess(new AccessChange(emptyToNull(parts[0]), emptyToNull(parts[1])))));
+        peers.on(PRESENCE, message -> {
+            final Seat seat = presenceOf(message.body());
+            if (seat != null) {
+                remotePresence(message.stone(), seat);
+            } else {
+                PeerBodies.ignored(message);
+            }
         });
-        peers.on(SIGNALLED, message -> {
-            final String[] parts = message.body().split("\n", 3);
-            announce(parts[0], parts[2], null, parts[1].isEmpty() ? null : parts[1]);
+        peers.on(PRESENCE_ALL, message -> {
+            final Map<String, String> seats = seatsOf(message.body());
+            if (seats != null) {
+                remoteSeats(message.stone(), seats);
+            } else {
+                PeerBodies.ignored(message);
+            }
         });
-        peers.on(ACCESS, message -> {
-            final String[] parts = message.body().split("\n", 2);
-            applyAccess(new AccessChange(emptyToNull(parts[0]), emptyToNull(parts[1])));
-        });
-        peers.on(PRESENCE, message -> remotePresence(message.stone(), message.body()));
-        peers.on(PRESENCE_ALL, message -> remoteSeats(message.stone(), seatsOf(message.body())));
         peers.on(Peers.HELLO, message -> say(PRESENCE_ALL, seats().toString()));
         peers.onGone(stone -> remoteSeats(stone, Map.of()));
         peers.onGap(this::lostTheOthers);
@@ -561,34 +568,70 @@ public class SocketHub {
         return JsonFactories.BUILDERS.createObjectBuilder().add("all", all).build();
     }
 
+    /** A seat as another stone tells it: the key of the Circle and the Member, the name of the account, and whether the Member is shown. */
+    record Seat(String key, String accountName, boolean shown) {
+    }
+
+    /** The JSON object of a body, or null if the body isn't one. */
     private static JsonObject read(final String body) {
         try (JsonReader reader = JsonFactories.READERS.createReader(new StringReader(body))) {
             return reader.readObject();
-        } catch (JsonException | IllegalStateException e) {
-            throw new IllegalArgumentException("A message of another stone isn't JSON.", e);
+        } catch (JsonException | IllegalStateException _) {
+            return null;
         }
     }
 
-    private static Map<String, String> seatsOf(final String body) {
+    private static String text(final JsonObject object, final String name) {
+        return (object.get(name) instanceof final JsonString value) ? value.getString() : null;
+    }
+
+    /** One seat of an object, or null if it lacks the Circle, the Member or the name of the account. */
+    private static Seat seatOf(final JsonObject entry, final boolean shown) {
+        final String circleId = text(entry, "c");
+        final String memberId = text(entry, "m");
+        final String accountName = text(entry, "a");
+
+        return ((circleId == null) || (memberId == null) || (accountName == null)) ? null : new Seat(circleId + '\n' + memberId, accountName, shown);
+    }
+
+    /** What the seats say, or null if the body isn't the seats of a stone. */
+    static Map<String, String> seatsOf(final String body) {
+        final JsonObject object = read(body);
+        if ((object == null) || !(object.get("all") instanceof final JsonArray all)) {
+            return null;
+        }
         final Map<String, String> seats = new HashMap<>();
-        final JsonArray all = read(body).getJsonArray("all");
-        for (final JsonObject entry : all.getValuesAs(JsonObject.class)) {
-            seats.put(entry.getString("c") + '\n' + entry.getString("m"), entry.getString("a"));
+        for (final JsonValue value : all) {
+            final Seat seat = (value instanceof final JsonObject entry) ? seatOf(entry, true) : null;
+            if (seat == null) {
+                return null;
+            }
+            seats.put(seat.key(), seat.accountName());
         }
 
         return seats;
     }
 
-    /** Another stone has a Member shown in a Circle by its connections, or no longer. */
-    private void remotePresence(final String stone, final String body) {
+    /** The seat which a body says is shown or no longer, or null if the body isn't one. */
+    static Seat presenceOf(final String body) {
         final JsonObject entry = read(body);
-        final String key = entry.getString("c") + '\n' + entry.getString("m");
+        if (entry == null) {
+            return null;
+        }
+        final JsonValue shown = entry.get("p");
+        final boolean known = (shown == JsonValue.TRUE) || (shown == JsonValue.FALSE);
+
+        return known ? seatOf(entry, shown == JsonValue.TRUE) : null;
+    }
+
+    /** Another stone has a Member shown in a Circle by its connections, or no longer. */
+    private void remotePresence(final String stone, final Seat seat) {
         synchronized (presenceLock) {
             final Map<String, String> seats = new HashMap<>(remote.getOrDefault(stone, Map.of()));
-            if (entry.getBoolean("p")) {
-                seats.put(key, entry.getString("a"));
+            if (seat.shown()) {
+                seats.put(seat.key(), seat.accountName());
             } else {
-                seats.remove(key);
+                seats.remove(seat.key());
             }
             replaceSeats(stone, seats);
         }

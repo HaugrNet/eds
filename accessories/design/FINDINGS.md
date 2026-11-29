@@ -920,7 +920,13 @@ Each decided; the multi-stone ones (1, 3, 4, 5, 7, 8) belong to D2's definition 
 
 **Labels:** bug, backend, operations · **Severity:** low · **Source:** the neutral review (2026-11-29)
 
-**Decision:** none yet.
+**Decision:** (2026-11-29) Item 1: trim the name on ADD (the old code never trimmed on
+ADD either, only UPDATE did). Item 3: the URL itself may be logged (the logs are on the
+system where the stone starts, so the environment is as readable), but a user name or
+password never: strip what is before the `@` of the URL. Item 7: scrapped, the first
+caller who sets the name and passphrase of the System Administrator is the design (no
+default name or password to forget to change); only the other half of the item, the
+binding of the ports, stays open. The rest: none yet.
 
 1. **ADD validates the trimmed name, stores the untrimmed one** (medium-low).
    `ProcessDataRequest.java:~150`, `ProcessDataManager.java:102-103, 121, 431`: 500
@@ -928,16 +934,19 @@ Each decided; the multi-stone ones (1, 3, 4, 5, 7, 8) belong to D2's definition 
    can coexist (see ticket 58).
 2. **`FetchDataRequest` page arithmetic overflows** (low). `DataDao.java:308, 329`:
    `(pageNumber - 1) * pageSize` in int; any Member can trigger an ERROR with a stack trace.
-3. **A JDBC URL with a password in its userinfo is logged at start** (low).
-   `DatabaseStartup.java:~100`.
+3. **A JDBC URL with a user name and password before the `@` is logged at start** (low).
+   `DatabaseStartup.java:~116, 206` (`withoutParameters` strips only after the `?`). The
+   URL may be logged, credentials never.
 4. **A blank `EDS_DB_URL` silently selects in-memory H2** (low-medium, by design in
    RUNNING.md): a lost variable gives a stone which takes real data and loses it. An
    opt-in (`EDS_ALLOW_H2`) was suggested.
 5. **`auth.max.failed.attempts` defaults to 0** (low, acknowledged in SECURITY.md:165):
    RUNNING.md doesn't recommend turning it on.
 6. **`PostgresClaims.Held.close`**: see ticket 60, item 8.
-7. **`eds.sh:806` publishes 8080 and 8443 on all interfaces**; a new stone makes the first
-   caller its System Administrator. The `stone` script binds 127.0.0.1.
+7. **`eds.sh:806` publishes 8080 and 8443 on all interfaces**, the `stone` script binds
+   127.0.0.1. (The reviewer's reason, that anyone can become the first System
+   Administrator, is the design and scrapped; whether `eds.sh` should bind like `stone`
+   is open.)
 8. **`eds.sh stop --remove` returns 0 when `podman rm`/`rmi` fails** (`:882-886`).
 9. **Peer handlers parse bodies without checking the shape** (`PeerStartup.java:~50`,
    `SocketHub.listen`): a stone of another version gives WARN stack traces.
@@ -951,7 +960,8 @@ Each decided; 7 and 10 are cheap and touch what an operator is told.
 
 **Labels:** bug, rune · **Severity:** medium · **Source:** the neutral review (2026-11-29)
 
-**Decision:** none yet. The reader left out what E2E.md and tickets 19, 43-47 cover.
+**Decision:** (2026-11-29) later, when the work moves on from the 2.0 gate. The reader
+left out what E2E.md and tickets 19, 43-47 cover.
 
 1. **The recovery key is lost when room creation fails after the keys were made**
    (high). `account.ts:17-24`, `components/new-room-dialog.ts:69-77`: `ensureKeys()`
@@ -994,7 +1004,8 @@ Each decided; 7 and 10 are cheap and touch what an operator is told.
 
 **Labels:** bug, tolk · **Severity:** medium · **Source:** the neutral review (2026-11-29)
 
-**Decision:** none yet. `go vet ./...` is clean. The reader did not read chat, features
+**Decision:** (2026-11-29) later, when the work moves on from the 2.0 gate.
+`go vet ./...` is clean. The reader did not read chat, features
 and most of the socket closely.
 
 1. **Registering a stone changes the stone-side passphrase before the container is

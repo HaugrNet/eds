@@ -281,6 +281,22 @@ Signals: typing, at most once in 2 s.
   weekly, monthly or yearly; the time zone is kept with the event; no invitations
   to single events.
 - Reminders are the client's.
+- **Whom an event concerns** (decided 2026-11-29): the line `X-EDS-FOR:<memberId>[,<memberId>…]`
+  in the VEVENT, the ids as the stone gives them (UUIDs), escaped as iCalendar escapes
+  text (`\,` and `\;`) should one need it. Without it, or empty, the event concerns
+  nobody in particular. Other calendar programs ignore an unknown `X-` line, and Rune
+  keeps the line of an event it reads. An id of a member who left stays in the line.
+- **A day off of the room**: a whole-day event with the line `X-EDS-DAY:off` (a school
+  holiday, a bridge day). Its days are days off for everybody in the room, and its
+  title is the day's name in the calendar. The line is written for whole-day events only.
+- **The views** are the client's: a small month to move in, the *family view*, a
+  month with a row for each day and a column for each person (the room's members, as
+  many as fit the width, up to five, the most active first) and "Other" for events
+  of nobody or of those without a column, and the list. A day is a workday (Monday
+  to Friday), a weekend day, or off: a public holiday of the set the person chose
+  on their device (none, Denmark, Germany; the national holidays computed from
+  Easter, no regional ones), or a day the room marked off. Nothing of this is
+  stored in the room except the two lines above; see `RUNE.md`.
 
 ### Location
 
@@ -363,6 +379,7 @@ an account. Times are ISO-8601 in UTC with `Z`; days are `YYYY-MM-DD`.
 | plans, confirmation | `{"v":1}`, by the receiver of the payment | the stone's |
 | calls, relay | `{"v":1,"servers":[{"urls":["turn:host:3478"],"username":…?,"credential":…?}…]}`: the STUN and TURN servers of the room, as WebRTC takes them | the stone's |
 | calendar, event which is a call | the event, with the line `X-EDS-CALL:audio` or `X-EDS-CALL:video` in its VEVENT | as an event |
+| calendar, event for people, or a day off | the event, with the line `X-EDS-FOR:<memberId>,…` and/or, for a whole day, `X-EDS-DAY:off` in its VEVENT | as an event |
 
 Signals: the chat sends `typing`; location sends a position as its JSON, for one
 which isn't to be kept; calls send the messages of "Presence and calls", which

@@ -289,14 +289,38 @@ As of 2026-11-17.
   first line of their words, in the accent when ticked. A rule for all fields made
   them as wide as their line: in the New room dialog the features' boxes stood in
   the middle, their names at the right border.
-- **The calendar's month** (2026-11-17, the user) fills its pane, in width and in
-  height: the weeks share the height, down to two lines of text (the day's number
-  and one event, 46 px), below which the pane scrolls. A day shows the events it has
-  room for, and "+n" beside its number for the rest, which opens the list. Before, a
-  week with events grew, the more the narrower the pane; a fixed height of 84 px,
-  tried first, was worse. The days of a week still grow with their events. The
-  heading (the month, or the days) keeps the width of its words, so in a narrow pane
-  the view's drop-down goes to the next line, not over it.
+- **The calendar** (2026-11-29, the user; it replaces the month which filled the
+  pane, 2026-11-17, and the week) has two views and a list. The *small month* is
+  compact and of a fixed size (17.5 rem), not stretched to the pane: its days, today
+  (a ring), the selected day (filled), a dot on each day with events; a click on a
+  day, or the arrow keys, scroll the family view to it; "‹ Today ›" belongs to it.
+  It is a grid with a label for each day (the date, its kind, the number of events),
+  and one day in the tab order. The *family view* is the month with a row for each
+  day, scrolling in the pane, with today highlighted and scrolled into view when
+  first shown (instantly with `prefers-reduced-motion`, else smoothly). Only the
+  days of the month are rows. Columns: a narrow one for the day (the weekday, the
+  number, and on Mondays the number of the week), a column for each of up to five
+  people, and "Other". Each column is at least 9 rem wide (`--family-column-min`) and
+  they share the width; a ResizeObserver recounts the columns when the pane changes,
+  down to the day, one person and "Other" on a phone (horizontal scrolling was ruled
+  out). Where not all people fit, those with the most events in the month get a
+  column (ties by name), shown in the order of their names so columns don't jump;
+  the others' events are in "Other" with their names on the chip. An event of
+  several people is in each of their columns; one of nobody, or of people without a
+  column, in "Other". The people are the room's members, by member id. *Kinds of
+  days* have a tint each (`--day-workday`, `--day-weekend`, `--day-off`, mixed from
+  the theme's tokens, so each palette in light and dark has its own, with at least
+  4.5:1 for text and muted text on each) and a cue which is not a colour: weekend
+  days are in italics, days off in bold with their name in the row (the holiday, or
+  the title of the room's event). A day is off if it is a public holiday of the set
+  chosen, or a day the room marked off; else weekend if it is Saturday or Sunday;
+  else a workday. Each person chooses the *holidays* on this device (none, Denmark,
+  Germany; kept in `localStorage` as `rune.holidays`; first Germany for the German
+  interface, else none). The sets are the national holidays only, computed from
+  Easter (`features/holidays.ts`): regional German holidays are left to the rooms'
+  days off; Denmark's Store Bededag (abolished from 2024) and Grundlovsdag (not
+  official) are not in. The event form has "For" (the members as tick boxes; none
+  is "Other") and, for whole-day events, "Day off (school holiday, bridge day)".
 - **Stone settings**, in detail: a question before a "careful" setting (the
   algorithms) is changed and before the window closes with unsaved changes; settings
   Rune doesn't know are shown at the end.
@@ -654,9 +678,9 @@ was built. The design, the backend and the convention both clients follow are in
   Since 2026-11-17 each has a tab in the header, as the chat and the files have,
   which shows its pane or puts it away; the pane of a feature the room lacks isn't
   shown (see "Rune as it is").
-- The calendar: month, week and list, events with place and time, `.ics` in and
-  out. Since 2026-11-17 the month fills its pane, and a day shows the events it has
-  room for (see "Rune as it is").
+- The calendar: the family view with a small month, and the list; events with place
+  and time, `.ics` in and out. Since 2026-11-29 the month and the week are replaced
+  by the family view (see "Rune as it is").
 - Plans: the plans of a room, each with its items, its expenses, what everyone
   owes or is owed, and settling with payments and confirmations.
 - Location: a list of where people were last seen, with the place as numbers, the
@@ -691,11 +715,13 @@ Done 2026-11-15:
   `feature-pane.ts`), in the layout like the chat's. They aren't in the layouts Rune
   starts with: a tab in the header shows for each feature the room has, and brings
   its pane up; on a phone it is one more tab.
-- Calendar (`features/calendar.ts`): month, week and list; events with place, note
-  and time zone; repeating daily, weekly, monthly or yearly, each n-th time, until
-  a day; `.ics` in (an event which is there already, by its UID, is replaced) and
-  out. What Rune doesn't know of an event is kept; a rule of repeating it doesn't
-  know is kept and the event shown once.
+- Calendar (`features/calendar.ts`, `family.ts`, `holidays.ts`): the family view with
+  a small month, and the list; events with place, note and time zone; repeating
+  daily, weekly, monthly or yearly, each n-th time, until a day; whom an event
+  concerns (`X-EDS-FOR`) and days off (`X-EDS-DAY`); `.ics` in (an event which is
+  there already, by its UID, is replaced) and out. What Rune doesn't know of an
+  event is kept; a rule of repeating it doesn't know is kept and the event shown
+  once.
 - Plans (`features/plans.ts`): the plans of a room, each with what is to do,
   expenses with shares, what everyone owes or is owed, the payments which settle
   it with "I paid this" and "I got this", guests by name, closing and opening

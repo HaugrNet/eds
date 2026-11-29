@@ -148,9 +148,8 @@ final class TwoStonesIT {
         new SecureRandom().nextBytes(secret);
         final String masterKey = Base64.getEncoder().encodeToString(secret);
 
-        // The channel and the sockets tell what they do at DEBUG, for the log of a failure.
-        final List<String> options = List.of("-Deds.db.url=" + url,
-                "-Dquarkus.log.category.\"net.haugr.eds.core.peers\".level=DEBUG", "-Dquarkus.log.category.\"net.haugr.eds.core.socket\".level=DEBUG");
+        // The stones log at DEBUG, for the log of a failure.
+        final List<String> options = List.of("-Deds.db.url=" + url, "-Dquarkus.log.level=DEBUG");
         try (TestStone one = TestStone.start(TARGET, "stone-a", 18101, 19101, masterKey, options);
              TestStone two = TestStone.start(TARGET, "stone-b", 18102, 19102, masterKey, options)) {
             run(one, two, url);

@@ -24,6 +24,8 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import net.haugr.eds.core.peers.Peers;
 import org.junit.jupiter.api.Test;
@@ -56,14 +58,20 @@ final class PeerBodiesTest {
 
     @Test
     void testAnIdIsRead() {
-        assertEquals(42L, PeerBodies.id(message("42")).orElseThrow());
+        final List<Long> ids = new ArrayList<>();
+        PeerBodies.withId(message("42"), ids::add);
+
+        assertEquals(List.of(42L), ids);
     }
 
     @Test
     void testAnIdWhichIsNotANumberIsIgnored() {
-        assertTrue(PeerBodies.id(message("")).isEmpty());
-        assertTrue(PeerBodies.id(message("12abc")).isEmpty());
-        assertTrue(PeerBodies.id(message("99999999999999999999")).isEmpty());
+        final List<Long> ids = new ArrayList<>();
+        PeerBodies.withId(message(""), ids::add);
+        PeerBodies.withId(message("12abc"), ids::add);
+        PeerBodies.withId(message("99999999999999999999"), ids::add);
+
+        assertEquals(List.of(), ids);
     }
 
     @Test

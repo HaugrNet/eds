@@ -25,7 +25,6 @@ import java.util.Deque;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.OptionalLong;
 import java.util.Set;
 import java.util.SplittableRandom;
 import java.util.concurrent.ConcurrentHashMap;
@@ -45,6 +44,9 @@ import java.util.function.Consumer;
  * @since EDS 2.0
  */
 final class VirtualUser implements Runnable {
+
+    /** What the "sent" of a text is when it has none: a reading of System.nanoTime() which is never made in practice. */
+    private static final long NOT_SENT = Long.MIN_VALUE;
 
     private static final String CHAT = "chat";
     private static final String PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
@@ -274,26 +276,26 @@ final class VirtualUser implements Runnable {
 
     /** The time from sending to hearing, from the "sent" in a message or signal of another user of this process. */
     private void delivered(final String operation, final String content) {
-        final OptionalLong sent = sent(content);
-        if (sent.isPresent()) {
-            world.metrics.latency(operation, System.nanoTime() - sent.getAsLong());
+        final long sent = sent(content);
+        if (sent != NOT_SENT) {
+            world.metrics.latency(operation, System.nanoTime() - sent);
         }
     }
 
-    /** The "sent" of a message or signal of the test; empty if it has none, so it isn't one of the test's. */
-    private static OptionalLong sent(final String content) {
+    /** The "sent" of a message or signal of the test; {@link #NOT_SENT} if it has none, so it isn't one of the test's. */
+    private static long sent(final String content) {
         final int at = content.indexOf("\"sent\":");
         if (at < 0) {
-            return OptionalLong.empty();
+            return NOT_SENT;
         }
         int end = at + 7;
         while ((end < content.length()) && Character.isDigit(content.charAt(end))) {
             end++;
         }
         try {
-            return OptionalLong.of(Long.parseLong(content.substring(at + 7, end)));
+            return Long.parseLong(content.substring(at + 7, end));
         } catch (NumberFormatException _) {
-            return OptionalLong.empty();
+            return NOT_SENT;
         }
     }
 

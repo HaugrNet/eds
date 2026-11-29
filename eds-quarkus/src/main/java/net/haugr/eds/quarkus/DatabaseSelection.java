@@ -18,7 +18,6 @@ package net.haugr.eds.quarkus;
 
 import java.util.HashMap;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import org.eclipse.microprofile.config.spi.ConfigSource;
 
@@ -98,15 +97,15 @@ public final class DatabaseSelection implements ConfigSource {
     /**
      * Returns the configured PostgreSQL JDBC URL, if any.
      *
-     * @return The URL, or empty if none is configured
+     * @return The URL, or null if none is configured
      */
-    public static Optional<String> configuredUrl() {
+    public static String configuredUrl() {
         String url = System.getProperty(URL_PROPERTY);
         if (url == null || url.isBlank()) {
             url = System.getenv(URL_VARIABLE);
         }
 
-        return (url == null || url.isBlank()) ? Optional.empty() : Optional.of(url.trim());
+        return (url == null || url.isBlank()) ? null : url.trim();
     }
 
     /**
@@ -133,7 +132,12 @@ public final class DatabaseSelection implements ConfigSource {
      * @throws IllegalStateException If there is no database URL, and this is not a test stone
      */
     public static Database selected() {
-        return choose(configuredUrl().orElse(null), isTestStone()).orElseThrow(() -> new IllegalStateException(NO_DATABASE));
+        final Database database = choose(configuredUrl(), isTestStone());
+        if (database == null) {
+            throw new IllegalStateException(NO_DATABASE);
+        }
+
+        return database;
     }
 
     /**
@@ -141,14 +145,14 @@ public final class DatabaseSelection implements ConfigSource {
      *
      * @param url       The configured database URL, or null if there is none
      * @param testStone True if it is a test stone
-     * @return PostgreSQL if there is a URL, otherwise H2 for a test stone, otherwise empty
+     * @return PostgreSQL if there is a URL, otherwise H2 for a test stone, otherwise null
      */
-    static Optional<Database> choose(final String url, final boolean testStone) {
+    static Database choose(final String url, final boolean testStone) {
         if (url != null) {
-            return Optional.of(Database.POSTGRESQL);
+            return Database.POSTGRESQL;
         }
 
-        return testStone ? Optional.of(Database.H2) : Optional.empty();
+        return testStone ? Database.H2 : null;
     }
 
     /**
@@ -161,11 +165,11 @@ public final class DatabaseSelection implements ConfigSource {
      */
     @Override
     public Map<String, String> getProperties() {
-        final Optional<Database> database = choose(configuredUrl().orElse(null), isTestStone());
+        final Database database = choose(configuredUrl(), isTestStone());
         final Map<String, String> properties = new HashMap<>();
 
         for (final Database candidate : Database.values()) {
-            final String active = String.valueOf(database.filter(candidate::equals).isPresent());
+            final String active = String.valueOf(candidate == database);
             properties.put("quarkus.datasource." + candidate.getUnit() + ".active", active);
             properties.put("quarkus.hibernate-orm." + candidate.getUnit() + ".active", active);
         }

@@ -24,7 +24,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.util.Map;
-import java.util.Optional;
 import net.haugr.eds.quarkus.DatabaseSelection.Database;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -106,18 +105,18 @@ final class DatabaseSelectionTest {
 
     @Test
     void testSelectionRule() {
-        assertEquals(Optional.of(Database.POSTGRESQL), DatabaseSelection.choose(URL, false));
+        assertEquals(Database.POSTGRESQL, DatabaseSelection.choose(URL, false));
         // A URL is never replaced by H2, not even for a test stone
-        assertEquals(Optional.of(Database.POSTGRESQL), DatabaseSelection.choose(URL, true));
-        assertEquals(Optional.of(Database.H2), DatabaseSelection.choose(null, true));
-        assertEquals(Optional.empty(), DatabaseSelection.choose(null, false));
+        assertEquals(Database.POSTGRESQL, DatabaseSelection.choose(URL, true));
+        assertEquals(Database.H2, DatabaseSelection.choose(null, true));
+        assertNull(DatabaseSelection.choose(null, false));
     }
 
     @Test
     void testNoUrlForTestStoneSelectsH2() {
         System.setProperty(DatabaseSelection.TEST_PROPERTY, "true");
 
-        assertEquals(Optional.empty(), DatabaseSelection.configuredUrl());
+        assertNull(DatabaseSelection.configuredUrl());
         assertEquals(Database.H2, DatabaseSelection.selected());
 
         final Map<String, String> properties = new DatabaseSelection().getProperties();
@@ -140,7 +139,7 @@ final class DatabaseSelectionTest {
     void testUrlSelectsPostgreSQL() {
         System.setProperty(DatabaseSelection.URL_PROPERTY, "  " + URL + "  ");
 
-        assertEquals(Optional.of(URL), DatabaseSelection.configuredUrl());
+        assertEquals(URL, DatabaseSelection.configuredUrl());
         assertEquals(Database.POSTGRESQL, DatabaseSelection.selected());
 
         final Map<String, String> properties = new DatabaseSelection().getProperties();

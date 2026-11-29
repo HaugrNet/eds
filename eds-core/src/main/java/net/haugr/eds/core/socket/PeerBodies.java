@@ -16,8 +16,8 @@
  */
 package net.haugr.eds.core.socket;
 
-import java.util.OptionalLong;
 import java.util.function.Consumer;
+import java.util.function.LongConsumer;
 import net.haugr.eds.core.peers.Peers;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -74,18 +74,21 @@ public final class PeerBodies {
     }
 
     /**
-     * Reads the body as one number, an internal ID.
+     * Hands the body, read as one number (an internal ID), to the action; if
+     * it isn't one, the message is ignored (and logged).
      *
      * @param message The message
-     * @return The number, or empty (and logged) if the body isn't one
+     * @param action  What is done with the number
      */
-    public static OptionalLong id(final Peers.Message message) {
+    public static void withId(final Peers.Message message, final LongConsumer action) {
+        final long id;
         try {
-            return OptionalLong.of(Long.parseLong(message.body()));
+            id = Long.parseLong(message.body());
         } catch (NumberFormatException _) {
             ignored(message);
-            return OptionalLong.empty();
+            return;
         }
+        action.accept(id);
     }
 
     /**

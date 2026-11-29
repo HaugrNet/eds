@@ -26,7 +26,6 @@ import java.util.Deque;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
@@ -253,11 +252,12 @@ public final class StatusCollector {
 
             final int processors = Runtime.getRuntime().availableProcessors();
             values.put("processors", (double) processors);
-            final Optional<Duration> used = ProcessHandle.current().info().totalCpuDuration();
-            if (used.isPresent()) {
+            // The JDK answers with an Optional; it is not kept.
+            final Duration used = ProcessHandle.current().info().totalCpuDuration().orElse(null);
+            if (used != null) {
                 // The share of all processors which the stone's own process
                 // used since the last sample: 1 would be all of them.
-                final long now = used.get().toNanos();
+                final long now = used.toNanos();
                 if ((lastProcessorNanos >= 0) && (nanos > lastProcessorAt)) {
                     values.put(KEY_PROCESS_SHARE, Math.clamp((now - lastProcessorNanos) / ((double) (nanos - lastProcessorAt) * processors), 0.0, 1.0));
                 }

@@ -86,8 +86,8 @@ public class PeerStartup {
         SettingsSharing.install(() -> peers.publish(SETTINGS, ""));
 
         // A body which isn't a number is ignored, with a line in the log.
-        peers.on(ROTATION_WAIT, message -> PeerBodies.id(message).ifPresent(CircleRotations::waitHere));
-        peers.on(ROTATION_STOP, message -> PeerBodies.id(message).ifPresent(CircleRotations::stopWaitingHere));
+        peers.on(ROTATION_WAIT, message -> PeerBodies.withId(message, CircleRotations::waitHere));
+        peers.on(ROTATION_STOP, message -> PeerBodies.withId(message, CircleRotations::stopWaitingHere));
         CircleRotations.installTellers(id -> peers.publish(ROTATION_WAIT, String.valueOf(id)), id -> peers.publish(ROTATION_STOP, String.valueOf(id)));
         Claims.install(new PostgresClaims(connections));
 

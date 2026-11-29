@@ -113,7 +113,7 @@ public class DatabaseStartup {
      */
     void onStart(@Observes final StartupEvent event) {
         if (database == Database.POSTGRESQL) {
-            LOGGER.infof("Using the PostgreSQL database at %s", loggable(DatabaseSelection.configuredUrl().orElse("")));
+            LOGGER.infof("Using the PostgreSQL database at %s", loggable(DatabaseSelection.configuredUrl()));
         } else {
             LOGGER.warnf("THIS IS A TEST STONE (%s=true): it uses the in-memory H2 database, and all data is lost when it stops!", DatabaseSelection.TEST_VARIABLE);
         }

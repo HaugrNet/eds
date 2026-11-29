@@ -99,12 +99,21 @@ public final class PostgresClaims implements Claims.Source {
         }
     }
 
-    /** Closes a connection the way {@link #close(Connection)} does: what fails is logged, and doesn't fail the close. */
-    private record Closing(Connection connection) implements AutoCloseable {
-
-        @Override
-        public void close() {
-            PostgresClaims.close(connection);
+    /**
+     * Ends the session of a connection which may still hold a lock: a pooled connection which is closed goes back to
+     * the pool with its session, so the lock would stay, and every stone would refuse the work until the pool
+     * recycled the session. {@link Connection#abort} closes the physical connection; Agroal, the pool of the stone,
+     * drops the connection and makes a new one when it is needed, and the server lets go of the locks of a session
+     * which ends. If the abort fails, the connection is closed, as it was before.
+     */
+    private static void abort(final Connection connection, final int kind, final int id) {
+        LOGGER.debug("The claim {}/{} isn't known to be let go of: the session of its connection is ended.", kind, id);
+        try {
+            // The abort runs on the thread which asks for it: it only closes the socket.
+            connection.abort(Runnable::run);
+        } catch (SQLException | RuntimeException e) {
+            LOGGER.debug("The connection of a claim couldn't be aborted: {}", e.getMessage());
+            close(connection);
         }
     }
 
@@ -127,13 +136,25 @@ public final class PostgresClaims implements Claims.Source {
             if (!open.compareAndSet(true, false)) {
                 return;
             }
-            // The connection goes back to the pool, so the lock is let go of first, and the connection closes at the end of the try.
-            try (var _ = new Closing(connection)) {
-                locked(connection, "SELECT pg_advisory_unlock(?, ?)", kind, id);
-            } catch (SQLException | RuntimeException e) {
-                LOGGER.debug("The claim {}/{} couldn't be let go of: {}", kind, id, e.getMessage());
+            try {
+                // The connection goes back to the pool, so the lock is let go of first; if that isn't sure, the session is ended instead.
+                if (unlocked()) {
+                    PostgresClaims.close(connection);
+                } else {
+                    abort(connection, kind, id);
+                }
             } finally {
                 held.release();
+            }
+        }
+
+        /** Whether the database says that the lock was let go of. */
+        private boolean unlocked() {
+            try {
+                return locked(connection, "SELECT pg_advisory_unlock(?, ?)", kind, id);
+            } catch (SQLException | RuntimeException e) {
+                LOGGER.debug("The claim {}/{} couldn't be let go of: {}", kind, id, e.getMessage());
+                return false;
             }
         }
     }

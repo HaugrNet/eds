@@ -4,12 +4,14 @@
 //   node scripts/test-features.ts
 import { readFileSync } from 'node:fs';
 import { amountText, balances, confirms, minor, parts, settle } from '../src/features/plans.ts';
-import { addDays, callsDue, entryName, instant, occurrences, parseCalendar, parseEvent, wallIn, writeCalendar, writeEvent, type CalendarEvent } from '../src/features/calendar.ts';
-import { easter, holidays, holidaySet } from '../src/features/holidays.ts';
+import { addDays, callsDue, pictureType, EVENT_TYPES, entryName, instant, occurrences, parseCalendar, parseEvent, wallIn, writeCalendar, writeEvent, type CalendarEvent } from '../src/features/calendar.ts';
+import { easter, holidays, holidaySet, holidayType, type HolidayId } from '../src/features/holidays.ts';
 import {
-  activity, chipTitle, chooseColumns, columnsOf, dayInfo, inCell, leadDay, presetWho, familyLayout, monthCells, monthDays, namesWithoutColumn, offTitles, shiftMonth, weekNumber, weekday, type Person,
+  activity, chipTitle, chooseColumns, columnsOf, dayInfo, inCell, leadDay, presetWho, familyLayout, monthCells, monthDays, namesWithoutColumn, offTitles, shiftMonth, weekNumber, weekday, windowAround, windowMonths, windowSpan, grow, inWindow, monthsOf, monthInView, nearEdge, MAX_MONTHS, type Person,
 } from '../src/features/family.ts';
 import { PICTURE_SIZES, sizedPicture } from '../src/avatar-pictures.ts';
+import { pictureTypes, sizedEventPicture } from '../src/event-icons.ts';
+import { clockAfter, clockText, dateText, exampleClock, parseClock, wallClockText, twelveHours } from '../src/clock.ts';
 import { coordinates, distance, geoLink, isPosition, positionBody } from '../src/features/location.ts';
 import { MAX_PEOPLE, ROOM_CALL, RoomCalls, offers, parseServers, readMessage, relayServers, writeMessage, writeServers } from '../src/features/calls.ts';
 import { apiAddress, busy, curve, fullAt, latest, level, merge } from '../src/status.ts';
@@ -366,6 +368,88 @@ same('an entry of nobody is passed over', gave.size, 0);
   same('the line is as thick in pixels at both sizes', PICTURE_SIZES.small.stroke * PICTURE_SIZES.small.px / 24, PICTURE_SIZES.large.stroke * PICTURE_SIZES.large.px / 24);
   same('the dots of a picture are finer by the same factor', [large?.markup.includes("stroke-width='1.1'"), large?.markup.includes("stroke-width='2.2'")], [true, false]);
   same('an unknown picture has no markup, at any size', [sizedPicture('room', 'wolf'), sizedPicture('user', undefined, 'large')], [undefined, undefined]);
+}
+
+// --- Times and dates: the locale and the clock ------------------------------------------------------
+{
+  // The narrow no-break space some versions of ICU put before "PM" is taken as a plain one.
+  const plain = (text: string) => text.replace(/\s/g, ' ');
+  const at = new Date(2026, 0, 1, 14, 5);
+  const morning = new Date(2026, 0, 1, 0, 7);
+  same('24 hours', [clockText(at, 'en-GB', 'h23'), clockText(at, 'en-US', 'h23'), clockText(morning, 'en-US', 'h23')], ['14:05', '14:05', '00:07']);
+  same('12 hours, no leading zero', [plain(clockText(at, 'en-US', 'h12')), plain(clockText(new Date(2026, 0, 1, 9, 5), 'en-US', 'h12'))], ['2:05 PM', '9:05 AM']);
+  same('12 hours in German and British', [plain(clockText(at, 'de-AT', 'h12')).toLowerCase(), plain(clockText(at, 'en-GB', 'h12')).toLowerCase()], ['2:05 pm', '2:05 pm']);
+  same('what the locale uses: the region decides', [clockText(at, 'en-GB', undefined), plain(clockText(at, 'en-US', undefined)), clockText(at, 'de-AT', undefined)], ['14:05', '2:05 PM', '14:05']);
+  same('whether a clock has twelve hours', [twelveHours('en-US', undefined), twelveHours('en-GB', undefined), twelveHours('en-GB', 'h12'), twelveHours('en-US', 'h23')], [true, false, true, false]);
+  same('a time on the wall', [wallClockText('14:05', 'de-AT', 'h23'), plain(wallClockText('14:05', 'en-US', 'h12')), plain(wallClockText('00:30', 'en-US', 'h12'))], ['14:05', '2:05 PM', '12:30 AM']);
+  same('an example the person may type', [exampleClock('en-GB', 'h23'), plain(exampleClock('en-US', 'h12'))], ['14:05', '2:05 PM']);
+  same('a date with the region of the locale', [dateText(new Date(2026, 10, 29), 'full', 'en-GB'), dateText(new Date(2026, 10, 29), 'full', 'en-US'), dateText(new Date(2026, 10, 29), 'full', 'de-AT')],
+    ['Sunday, 29 November 2026', 'Sunday, November 29, 2026', 'Sonntag, 29. November 2026']);
+  same('month and year, and the short weekday', [dateText(new Date(2026, 11, 1), 'month-year', 'de'), dateText(new Date(2026, 11, 1), 'weekday', 'en-GB')], ['Dezember 2026', 'Tue']);
+  const read = (text: string, twelve = false, previous?: string) => parseClock(text, twelve, previous);
+  same('hours alone, with and without minutes', [read('14'), read('9'), read('0'), read('1405'), read('905'), read('14:05'), read('9:05'), read('14.05'), read('7h30')], ['14:00', '09:00', '00:00', '14:05', '09:05', '14:05', '09:05', '14:05', '07:30']);
+  same('am and pm', [read('2pm'), read('2 PM'), read('2:05 pm'), read('2:05 P.M.'), read('12am'), read('12 pm'), read('12:30am'), read('11:59pm')], ['14:00', '14:00', '14:05', '14:05', '00:00', '12:00', '00:30', '23:59']);
+  same('spaces around and the narrow space of ICU are forgiven', [read('  14:05  '), read('2:05 PM')], ['14:05', '14:05']);
+  same('no time', [read(''), read('abc'), read('25'), read('24:00'), read('2400'), read('14:60'), read('13pm'), read('0am'), read('1:5'), read('14:05:00'), read('-1')], [null, null, null, null, null, null, null, null, null, null, null]);
+  same('12 hours: an hour without am or pm stays on the side of noon of the field', [read('3', true, '14:05'), read('3', true, '09:00'), read('3', true), read('12', true, '14:05'), read('15', true, '09:00')], ['15:00', '03:00', '03:00', '12:00', '15:00']);
+  same('24 hours: an hour is as written', read('3', false, '14:05'), '03:00');
+  same('minutes later within the day', [clockAfter('09:00', 60), clockAfter('23:30', 60), clockAfter('00:00', 0)], ['10:00', '23:59', '00:00']);
+}
+// --- The flow of days ---------------------------------------------------------------------------------
+{
+  const around = windowAround('2026-12');
+  same('a window holds the month, the one before and the one after', [around, monthsOf(around)], [{ first: '2026-11', last: '2027-01' }, ['2026-11', '2026-12', '2027-01']]);
+  same('its span runs over the turn of the year', windowSpan(around), ['2026-11-01', '2027-02-01']);
+  same('its entries: the month before too', windowMonths(around), ['2026-10', '2026-11', '2026-12', '2027-01']);
+  same('which months it holds', [inWindow(around, '2026-10'), inWindow(around, '2026-11'), inWindow(around, '2027-01'), inWindow(around, '2027-02')], [false, true, true, false]);
+  same('it grows at the end and at the start', [grow(around, 1), grow(around, -1)], [{ first: '2026-11', last: '2027-02' }, { first: '2026-10', last: '2027-01' }]);
+  let grown = around;
+  for (let i = 0; i < 10; i++) {
+    grown = grow(grown, 1);
+  }
+  same('it never holds more than the most months: the start is let go', [monthsOf(grown).length, MAX_MONTHS, grown], [MAX_MONTHS, 6, { first: '2027-06', last: '2027-11' }]);
+  let back = around;
+  for (let i = 0; i < 10; i++) {
+    back = grow(back, -1);
+  }
+  same('growing at the start lets go of the end', [monthsOf(back).length, back], [MAX_MONTHS, { first: '2026-01', last: '2026-06' }]);
+  const rows = [{ day: '2026-11-29', top: 100 }, { day: '2026-11-30', top: 160 }, { day: '2026-12-01', top: 240 }, { day: '2026-12-02', top: 300 }];
+  same('the month in view is that of the first day fully in view', [monthInView(rows, 150), monthInView(rows, 161), monthInView(rows, 241)], ['2026-11', '2026-11', '2026-12']);
+  same('a day cut by the top is not the first in view', monthInView(rows, 101), '2026-11');
+  same('with no day fully in view the last one counts; with no rows, none', [monthInView(rows, 1000), monthInView([], 0)], ['2026-12', undefined]);
+  same('near the start, the end, or neither', [nearEdge(100, 600, 5000, 600), nearEdge(2000, 600, 5000, 600), nearEdge(4000, 600, 5000, 600)], [-1, 0, 1]);
+}
+// --- Types of events ------------------------------------------------------------------------------------
+{
+  const base: CalendarEvent = { uid: 'type@test', title: 'Anna', allDay: true, start: '2026-12-24', end: '2026-12-25', other: [] };
+  const stamp = new Date(0);
+  const typed = writeEvent({ ...base, type: 'christmas' }, stamp);
+  same('a type is one line', typed.includes('\r\nX-EDS-TYPE:christmas\r\n'), true);
+  same('a type round trips', parseEvent(typed)?.type, 'christmas');
+  same('and the text is the same again', writeEvent(parseEvent(typed) as CalendarEvent, stamp), typed);
+  same('an event without a type has no line', writeEvent(base).includes('X-EDS-TYPE'), false);
+  same('every type is read, in any case', EVENT_TYPES.map((type) => parseEvent(writeEvent({ ...base, other: [`X-EDS-TYPE:${type.toUpperCase()}`] }))?.type), [...EVENT_TYPES]);
+  const odd = parseEvent(writeEvent({ ...base, other: ['X-EDS-TYPE:hologram'] }));
+  same('a type Rune does not know makes no type, and the line is kept', [odd?.type, odd?.other], [undefined, ['X-EDS-TYPE:hologram']]);
+  same('a type chosen replaces the unknown line', writeEvent({ ...base, type: 'party', other: ['X-EDS-TYPE:hologram'] }).split('X-EDS-TYPE').length, 2);
+  same('the type of a picture: the one chosen, else a call', [pictureType({ type: 'party' }), pictureType({ call: 'video' }), pictureType({ type: 'other', call: 'audio' }), pictureType({ type: 'other' }), pictureType({})],
+    ['party', 'call', 'call', undefined, undefined]);
+  const names: HolidayId[] = ['christmas', 'boxing-day', 'easter-sunday', 'easter-monday', 'good-friday', 'new-year', 'labour-day', 'ascension', 'whit-monday', 'german-unity', 'maundy-thursday', 'whit-sunday'];
+  same('holidays get their type from their id', names.map(holidayType), ['christmas', 'christmas', 'easter', 'easter', 'easter', 'newyear', undefined, undefined, undefined, undefined, undefined, undefined]);
+}
+// --- The pictures of the types of events --------------------------------------------------------------
+{
+  const types = EVENT_TYPES.filter((type) => type !== 'other');
+  same('every type but other has a picture, and no more', [pictureTypes().sort(), pictureTypes().length], [[...types].sort(), types.length]);
+  same('other and an unknown type have none', [sizedEventPicture('other'), sizedEventPicture('hologram'), sizedEventPicture(undefined)], [undefined, undefined, undefined]);
+  same('every picture at both sizes: the pixels and the line of the size', types.map((type) => {
+    const small = sizedEventPicture(type, 'small');
+    const large = sizedEventPicture(type, 'large');
+    return [small?.px, small?.stroke, large?.px, large?.stroke, !!small?.markup && !!large?.markup];
+  }), types.map(() => [24, 1.6, 48, 0.8, true]));
+  same('a picture has no colour of its own', types.filter((type) => /#[0-9a-f]{3}|rgb|fill='(?!none|currentColor)/i.test(sizedEventPicture(type)!.markup)), []);
+  same('the dots are finer at the large size, by the factor of the line', [sizedEventPicture('visit', 'small')?.markup.includes("stroke-width='2.2'"), sizedEventPicture('visit', 'large')?.markup.includes("stroke-width='1.1'")], [true, true]);
+  same('a picture keeps its shapes at both sizes', types.map((type) => sizedEventPicture(type, 'large')!.markup.replace(/stroke-width='[\d.]+'/g, '') === sizedEventPicture(type, 'small')!.markup.replace(/stroke-width='[\d.]+'/g, '')), types.map(() => true));
 }
 
 if (failures.length > 0) {

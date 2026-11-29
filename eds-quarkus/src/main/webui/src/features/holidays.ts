@@ -9,7 +9,7 @@
  * as a day off. Denmark's Store Bededag was abolished from 2024 and is left
  * out, as is Grundlovsdag (5 June), which isn't an official holiday.
  */
-import { addDays, day } from './calendar.ts';
+import { addDays, day, type EventType } from './calendar.ts';
 
 export type HolidaySet = 'none' | 'DK' | 'DE';
 
@@ -36,6 +36,15 @@ export function easter(year: number): string {
   const month = Math.floor((h + l - 7 * m + 114) / 31);
   const date = ((h + l - 7 * m + 114) % 31) + 1;
   return day(year, month, date) as string;
+}
+
+const TYPES: Partial<Record<HolidayId, EventType>> = {
+  'new-year': 'newyear', 'good-friday': 'easter', 'easter-sunday': 'easter', 'easter-monday': 'easter', christmas: 'christmas', 'boxing-day': 'christmas',
+};
+
+/** The picture of a holiday (`EventType`), where it has one: those of Christmas, Easter and the new year. */
+export function holidayType(id: HolidayId): EventType | undefined {
+  return TYPES[id];
 }
 
 /** The public holidays of a year in a set: day ("YYYY-MM-DD") to id. */

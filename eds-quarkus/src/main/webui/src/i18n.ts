@@ -1,5 +1,6 @@
 import de from './i18n/de.json';
 import { clockChoice, languageChoice } from './settings';
+import { clockOptionsFor, clockText, dateText, dateTimeText, type DateStyle } from './clock';
 
 /**
  * Rune's languages. The texts are written in English in the code, wrapped
@@ -57,9 +58,22 @@ export function hourCycle(): 'h23' | 'h12' | undefined {
  * leading zero, as usual there).
  */
 export function clockOptions(cycle = hourCycle()): Intl.DateTimeFormatOptions {
-  const resolved = new Intl.DateTimeFormat(locale, { hour: 'numeric', hourCycle: cycle }).resolvedOptions().hourCycle;
-  const twelve = resolved === 'h12' || resolved === 'h11';
-  return { hour: twelve ? 'numeric' : '2-digit', minute: '2-digit', hourCycle: cycle };
+  return clockOptionsFor(locale, cycle);
+}
+
+/** The time of day of an instant, in the person's locale and clock: the one way Rune writes a time. */
+export function formatClock(at: Date): string {
+  return clockText(at, locale, hourCycle());
+}
+
+/** A date in the person's locale. */
+export function formatDate(at: Date, style: DateStyle): string {
+  return dateText(at, style, locale);
+}
+
+/** A date and the time of day, in the person's locale and clock. */
+export function formatDateTime(at: Date): string {
+  return dateTimeText(at, locale, hourCycle());
 }
 
 type Params = Record<string, string | number>;

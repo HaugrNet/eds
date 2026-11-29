@@ -217,3 +217,77 @@ export function chipTitle(title: string, ownName: string | undefined): string {
     .trim();
   return rest !== title.trim() && BIRTHDAY.test(rest) ? rest.charAt(0).toUpperCase() + rest.slice(1) : title;
 }
+
+// --- The flow of days ------------------------------------------------------------------------
+
+/** The months in the DOM of the family view, from `first` to `last` ("YYYY-MM"), none missing. */
+export interface MonthWindow { first: string; last: string }
+
+/** The window never holds more months than this: the family view keeps about as many rows as six months have. */
+export const MAX_MONTHS = 6;
+
+/** The months a new window holds: the month asked for, the one before and the one after. */
+export function windowAround(month: string): MonthWindow {
+  return { first: shiftMonth(month, -1), last: shiftMonth(month, 1) };
+}
+
+export function monthsOf(window: MonthWindow): string[] {
+  const months: string[] = [];
+  for (let month = window.first; month <= window.last; month = shiftMonth(month, 1)) {
+    months.push(month);
+  }
+  return months;
+}
+
+export function inWindow(window: MonthWindow, month: string): boolean {
+  return month >= window.first && month <= window.last;
+}
+
+/**
+ * The window with one month more at its end (direction 1) or its start
+ * (-1); where that makes more than `max` months, the month at the other
+ * end is let go.
+ */
+export function grow(window: MonthWindow, direction: 1 | -1, max = MAX_MONTHS): MonthWindow {
+  let { first, last } = window;
+  if (direction === 1) {
+    last = shiftMonth(last, 1);
+    first = monthsOf({ first, last }).length > max ? shiftMonth(first, 1) : first;
+  } else {
+    first = shiftMonth(first, -1);
+    last = monthsOf({ first, last }).length > max ? shiftMonth(last, -1) : last;
+  }
+  return { first, last };
+}
+
+/** The days a window shows: from the first of its first month to the day after its last. */
+export function windowSpan(window: MonthWindow): [string, string] {
+  return [`${window.first}-01`, `${shiftMonth(window.last, 1)}-01`];
+}
+
+/**
+ * The prefixes of the entries a window needs, month by month: its months
+ * and the one before, for the events which began earlier and go on.
+ */
+export function windowMonths(window: MonthWindow): string[] {
+  return [shiftMonth(window.first, -1), ...monthsOf(window)];
+}
+
+/**
+ * The month in view: that of the first day which lies fully in view, i.e.
+ * the first row whose top is at or below the top of the view (below the
+ * sticky heading). `rows` are the day rows in order. Where none is fully in
+ * view (rows taller than the view), the last row is the one.
+ */
+export function monthInView(rows: { day: string; top: number }[], viewTop: number): string | undefined {
+  const row = rows.find((one) => one.top >= viewTop - 1) ?? rows[rows.length - 1];
+  return row?.day.slice(0, 7);
+}
+
+/** Which end of the flow is near enough to be extended: -1 the start, 1 the end, 0 neither; `margin` is how near, in pixels. */
+export function nearEdge(scrollTop: number, clientHeight: number, scrollHeight: number, margin: number): -1 | 0 | 1 {
+  if (scrollTop < margin) {
+    return -1;
+  }
+  return scrollHeight - scrollTop - clientHeight < margin ? 1 : 0;
+}

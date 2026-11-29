@@ -24,6 +24,17 @@ export interface Repeat {
   count?: number;
 }
 
+/** The kinds of events which have a picture (src/event-icons.ts); `other` has none. */
+export const EVENT_TYPES = [
+  'birthday', 'anniversary', 'school', 'work', 'travel', 'visit', 'appointment', 'party', 'sport', 'call',
+  'christmas', 'easter', 'newyear', 'eid', 'diwali', 'hanukkah', 'other',
+] as const;
+export type EventType = typeof EVENT_TYPES[number];
+
+export function isEventType(id: string): id is EventType {
+  return (EVENT_TYPES as readonly string[]).includes(id);
+}
+
 export interface CalendarEvent {
   uid: string;
   title: string;
@@ -45,6 +56,8 @@ export interface CalendarEvent {
   who?: string[];
   /** A whole-day event which makes its days days off for everybody in the room (a school holiday, a bridge day). */
   dayOff?: boolean;
+  /** What kind of event it is, for its picture; none: no picture, except for a call (`pictureType`). */
+  type?: EventType;
   /** The lines of the event Rune doesn't know, kept so they survive a change. */
   other: string[];
 }
@@ -251,6 +264,13 @@ const CALL = 'X-EDS-CALL';
 const FOR = 'X-EDS-FOR';
 /** The line which makes the days of a whole-day event days off: `X-EDS-DAY:off`. */
 const DAY = 'X-EDS-DAY';
+/** The line which tells the kind of an event: `X-EDS-TYPE:<id>`, one of `EVENT_TYPES`; an id Rune doesn't know is kept as it is, with the unknown lines. */
+const TYPE = 'X-EDS-TYPE';
+
+/** The type to draw for an event: the one chosen, else a call's own. */
+export function pictureType(event: Pick<CalendarEvent, 'type' | 'call'>): EventType | undefined {
+  return event.type && event.type !== 'other' ? event.type : event.call ? 'call' : undefined;
+}
 
 /** The items of a list of texts, split at the commas which aren't escaped, and unescaped. */
 function readList(value: string): string[] {
@@ -296,6 +316,8 @@ export function parseEvent(ics: string): CalendarEvent | null {
       found.set(FOR, read);
     } else if (read?.name === DAY && read.value.trim().toLowerCase() === 'off') {
       found.set(DAY, read);
+    } else if (read?.name === TYPE && isEventType(read.value.trim().toLowerCase())) {
+      found.set(TYPE, read);
     } else {
       other.push(line);
     }
@@ -362,6 +384,10 @@ export function parseEvent(ics: string): CalendarEvent | null {
   if (found.has(DAY) && start.allDay) {
     event.dayOff = true;
   }
+  const type = found.get(TYPE)?.value.trim().toLowerCase();
+  if (type && isEventType(type)) {
+    event.type = type;
+  }
   return event;
 }
 
@@ -408,7 +434,11 @@ export function writeEvent(event: CalendarEvent, stamp: Date = new Date()): stri
   if (event.dayOff && event.allDay) {
     lines.push(`${DAY}:off`);
   }
-  lines.push(...event.other, 'END:VEVENT');
+  if (event.type) {
+    lines.push(`${TYPE}:${event.type}`);
+  }
+  // An unknown type line makes way for the type chosen, so there is never more than one.
+  lines.push(...event.other.filter((line) => !(event.type && /^X-EDS-TYPE[;:]/i.test(line))), 'END:VEVENT');
   return lines.map(fold).join('\r\n');
 }
 

@@ -878,7 +878,7 @@ export class EdsCalendar extends FeaturePane {
     const input = h('input', { id, inputmode: 'numeric', maxlength: 4, size: 6, value: now ? String(now) : '', disabled: !write, 'aria-describedby': `${id}-hint ${id}-error` });
     const name = h('span', {});
     const error = h('span', { id: `${id}-error`, class: 'error small', role: 'alert' });
-    const element = h('div', { class: 'year-field' }, h('label', { for: id }, name, ' ', input), h('span', { id: `${id}-hint`, class: 'muted small' }, t('Optional, four digits; leave empty if not known.')), error);
+    const element = h('div', { class: 'year-field' }, h('label', { for: id }, name, input), h('span', { id: `${id}-hint`, class: 'muted small' }, t('Optional, four digits; leave empty if not known.')), error);
     const show = (problem: ReturnType<typeof yearProblem> | 'none') => {
       error.textContent = problem === 'format' ? t('Enter the year with four digits, such as 1985.')
         : problem === 'early' ? t('The year is before 1900.') : problem === 'future' ? t('The year is in the future.') : '';

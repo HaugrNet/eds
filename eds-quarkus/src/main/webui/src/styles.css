@@ -854,6 +854,11 @@ fieldset.type-field legend { padding: 0 4px; font-size: .85rem; color: var(--mut
 .type-card { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 4px 2px 3px; border: 1px solid transparent; border-radius: 8px; text-align: center; }
 .type-choice input:checked + .type-card { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
 .type-choice input:focus-visible + .type-card { outline: 2px solid var(--accent); outline-offset: 1px; }
+.year-field { display: grid; gap: 4px; }
+.year-field[hidden] { display: none; }
+.year-field input { width: 6rem; }
+.year-field input[aria-invalid="true"] { border-color: var(--error); }
+.year-field .error:empty { display: none; }
 .type-choice input:disabled + .type-card { opacity: .6; }
 .type-name { font-size: .7rem; line-height: 1.2; color: var(--muted); overflow-wrap: anywhere; }
 .type-none { display: flex; align-items: center; justify-content: center; width: 48px; height: 48px; font-size: 1.4rem; color: var(--muted); }

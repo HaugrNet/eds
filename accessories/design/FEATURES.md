@@ -269,10 +269,30 @@ Signals: typing, at most once in 2 s.
 
 | Kind | Add | Change | Remove | Kept |
 |---|---|---|---|---|
-| event | WRITE | everyone who may add | everyone who may add | everything |
+| event | WRITE | author and Administrators | author and Administrators | everything |
+| activity | Administrators | Administrators | Administrators | everything |
 
+- **Two kinds** (decided 2026-11-30): the Administrators of a room, the parents of
+  a family, control the activities of the children. An `event` is about oneself:
+  anyone who may write adds it, and only its author and the Administrators change or
+  remove it. An `activity` is for other people and for the group (the "Other"
+  column: visits, outings, sports and parties for the kids): only Administrators
+  add, change and remove it. Everyone in the room reads both.
+- **The limit, written as a decision**: whom an entry is for is inside the encrypted
+  content, which the stone never reads. So the stone enforces by kind (who may add an
+  `activity`), and the client chooses the kind from the For field. A modified client
+  could label an event about someone else as a plain `event`; that still shows its
+  author, and Administrators can remove it. The protection is the kind rule, the
+  author rule and the Administrators' control, not secrecy of the target.
+- **An older stone keeps its declaration** until its System Administrator replaces
+  it. A stone which still offers the earlier calendar (one kind, `event`, which anyone
+  who may write changes and removes) answers an `activity` with "declares no kind
+  `activity`" (406), and the client says so plainly: the room's calendar doesn't allow
+  events for others yet.
 - One entry per event, named by its month, so a client fetches the months it
-  shows. Repeating events are named apart and always fetched.
+  shows. Repeating events are named apart and always fetched. The names
+  (`YYYY-MM/<id>`, `repeat/<id>`) are the same for both kinds, so a client reads a
+  month with two requests, one for each kind.
 - The form of an event follows iCalendar, so events can be brought in and taken
   out as `.ics`.
 - Two people changing the same event: the later change wins, and the earlier
@@ -397,7 +417,7 @@ an account. Times are ISO-8601 in UTC with `Z`; days are `YYYY-MM-DD`.
 | chat, message | `{"v":1,"text":…,"reply":entryId?,"file":dataId?}` | the stone's |
 | chat, reaction | `{"v":1,"reactions":[…]}`: all reactions of the Member to the message; the six of Rune | the stone's |
 | chat, receipt | `{"v":1,"received":position,"read":position}` | the stone's |
-| calendar, event | `{"v":1,"ics":"BEGIN:VEVENT…END:VEVENT"}`: one event of iCalendar | `YYYY-MM/<id>` by the month it starts in; `repeat/<id>` for a repeating one |
+| calendar, event and activity | `{"v":1,"ics":"BEGIN:VEVENT…END:VEVENT"}`: one event of iCalendar; `event` when it is for the author only, `activity` for others or nobody | `YYYY-MM/<id>` by the month it starts in; `repeat/<id>` for a repeating one, for both kinds |
 | location, position | `{"v":1,"lat":…,"lon":…,"acc":metres?,"at":time,"note":…?}` | the stone's |
 | location, track | as a position | the stone's |
 | plans, plan | `{"v":1,"title":…,"from":day?,"to":day?,"place":…?,"currency":"EUR","people":[person…]}` | the stone's |

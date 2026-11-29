@@ -333,6 +333,16 @@ chapter named first.
   controls, so that may be an administrator. The member data has
   `firstAdministrator`, so Rune and Tolk mark the first and offer the choice of role
   only to it (`RUNE.md`, `TOLK.md`).
+- **The calendar has two kinds** (2026-11-30, decided by the user): `event` (about
+  oneself: WRITE adds; author and Administrators change and remove) and `activity`
+  (for others and the group: Administrators add, change and remove). A rule change
+  in Rune's declaration, none in the stone or the schema. The stone can't know whom
+  an entry is for (it is in the encrypted content), so it enforces by kind and Rune
+  chooses the kind from the For field; a modified client could label an event about
+  someone else as `event`, which still shows its author and which Administrators
+  can remove. A stone keeps the declaration it was given, so one with the old
+  calendar answers an `activity` with "declares no kind" until its System
+  Administrator replaces it (`FEATURES.md`, Calendar).
 - **Schema version**: 5, the version of EDS 2.0, the first release of this model
   (the user decided 2026-11-29; it was 4 while 2.0 was made, however the tables
   changed). EDS 2.0 has no upgrade in place from 1.x or from a development build: a

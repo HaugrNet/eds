@@ -2,6 +2,7 @@ import { h } from '../dom';
 import { clockOptions, language, t, tn } from '../i18n';
 import { read, writeLocal } from '../settings';
 import { socket } from '../socket';
+import { errorMessage } from '../session';
 import { addEntry, allEntries, changeEntry, type FeatureEntry } from '../features/features';
 import {
   addDays, deviceZone, entryName, instant, localWall, monthPrefix, newUid, occurrences, parseCalendar, parseEvent, REPEATING, writeCalendar, writeEvent,
@@ -9,8 +10,9 @@ import {
 } from '../features/calendar';
 import { HOLIDAY_SETS, holidays, holidaySet, type HolidayId, type HolidaySet } from '../features/holidays';
 import {
-  activity, chipTitle, chooseColumns, columnsOf, dayInfo, DAY_COLUMN_REM, familyLayout, inCell, leadDay, monthCells, monthDays, namesWithoutColumn, offTitles, presetWho, shiftMonth, weekday, weekNumber,
-  type Column, type DayInfo, type DayType, type Person,
+  activity, chipTitle, chooseColumns, columnsOf, dayInfo, DAY_COLUMN_REM, familyLayout, grow, inCell, inWindow, leadDay, monthCells, monthDays, monthInView, monthsOf, namesWithoutColumn, nearEdge, offTitles,
+  presetWho, shiftMonth, weekday, weekNumber, windowAround, windowMonths, windowSpan,
+  type Column, type DayInfo, type DayType, type MonthWindow, type Person,
 } from '../features/family';
 import { formDialog } from './form-dialog';
 import type { PopupEntry, PopupSpec } from './pane-popup';
@@ -86,6 +88,20 @@ export class EdsCalendar extends FeaturePane {
   /** What takes place on each day shown, and all occurrences shown, by `render`. */
   private days = new Map<string, Shown[]>();
   private shown: Shown[] = [];
+  /**
+   * The family view is a flow of days over a window of months (features/family.ts):
+   * the months in the DOM, which grows at either end as the person scrolls
+   * and never holds more than MAX_MONTHS. `cache` holds the entries read by
+   * prefix, so a month which comes into view is read alone.
+   */
+  private window: MonthWindow | null = null;
+  private cache = new Map<string, FeatureEntry<EventBody>[]>();
+  /** The month the top line names: that of the first day fully in view. */
+  private viewMonth = this.anchor.slice(0, 7);
+  private extending = false;
+  /** A programmatic smooth scroll is running: the flow is not extended meanwhile. */
+  private gliding = false;
+  private frame = 0;
   /** The scrolling element of the family view, and the people who have a column in it now. */
   private family: HTMLElement | null = null;
   private columnKey = '';
@@ -107,23 +123,30 @@ export class EdsCalendar extends FeaturePane {
   protected leaving(): void {
     this.cellDialog?.close();
     this.known = [];
+    this.window = null;
+    this.cache.clear();
     this.scrolling = 'now';
+  }
+
+  /** The months of the flow, made around the selected day the first time. */
+  private flowWindow(): MonthWindow {
+    this.window ??= windowAround(this.anchor.slice(0, 7));
+    return this.window;
   }
 
   /** The days shown: from the first to the day after the last. */
   private span(): [string, string] {
-    if (this.view === 'list') {
-      return [this.anchor, addDays(this.anchor, 60)];
-    }
-    const month = this.anchor.slice(0, 7);
-    return [`${month}-01`, `${shiftMonth(month, 1)}-01`];
+    return this.view === 'list' ? [this.anchor, addDays(this.anchor, 60)] : windowSpan(this.flowWindow());
   }
 
-  protected async load(): Promise<void> {
-    const circleId = this.circleId;
-    const [from, to] = this.span();
-    // The months shown and the one before, for what began earlier; and all which repeat.
+  /** The prefixes of the entries the days shown need: their months and the one before, for what began earlier; and all which repeat. */
+  private prefixes(): string[] {
     const prefixes = new Set<string>([REPEATING]);
+    if (this.view === 'family') {
+      windowMonths(this.flowWindow()).forEach((month) => prefixes.add(`${month}/`));
+      return [...prefixes];
+    }
+    const [from, to] = this.span();
     const month = dateOf(from);
     month.setDate(1);
     month.setMonth(month.getMonth() - 1);
@@ -131,15 +154,42 @@ export class EdsCalendar extends FeaturePane {
       prefixes.add(monthPrefix(month.getFullYear(), month.getMonth() + 1));
       month.setMonth(month.getMonth() + 1);
     }
-    const pages = await Promise.all([...prefixes].map((prefix) => allEntries<EventBody>(circleId, FEATURE, 'event', undefined, prefix)));
-    if (circleId !== this.circleId) {
-      return;
+    return [...prefixes];
+  }
+
+  protected async load(): Promise<void> {
+    if (await this.read(true)) {
+      this.render();
     }
-    this.known = pages.flat().flatMap((entry) => {
+  }
+
+  /**
+   * Reads the entries of the days shown. `fresh` reads everything again; else
+   * only the prefixes not read yet (a month which came into view). False if
+   * the room changed meanwhile.
+   */
+  private async read(fresh: boolean): Promise<boolean> {
+    const circleId = this.circleId;
+    const prefixes = this.prefixes();
+    if (fresh) {
+      this.cache.clear();
+    }
+    const missing = prefixes.filter((prefix) => !this.cache.has(prefix));
+    const pages = await Promise.all(missing.map((prefix) => allEntries<EventBody>(circleId, FEATURE, 'event', undefined, prefix)));
+    if (circleId !== this.circleId) {
+      return false;
+    }
+    missing.forEach((prefix, index) => this.cache.set(prefix, pages[index]));
+    for (const prefix of [...this.cache.keys()]) {
+      if (!prefixes.includes(prefix)) {
+        this.cache.delete(prefix);
+      }
+    }
+    this.known = prefixes.flatMap((prefix) => this.cache.get(prefix) ?? []).flatMap((entry) => {
       const event = entry.body && typeof entry.body.ics === 'string' ? parseEvent(entry.body.ics) : null;
       return event ? [{ entry, event }] : [];
     });
-    this.render();
+    return true;
   }
 
   private time(at: Date): string {
@@ -160,35 +210,51 @@ export class EdsCalendar extends FeaturePane {
     return found;
   }
 
-  /** Moves a month, or sixty days in the list; the family view goes to the first of the month, or to today in this month. */
+  /** Moves a month in the flow (to its first day, or to today in this month), or sixty days in the list. */
   private move(direction: number): void {
     if (this.view === 'list') {
       this.anchor = addDays(this.anchor, direction * 60);
-    } else {
-      const month = shiftMonth(this.anchor.slice(0, 7), direction);
-      const today = dayOf(new Date());
-      this.anchor = today.startsWith(month) ? today : `${month}-01`;
-      this.scrolling = 'now';
+      void this.run(() => this.load());
+      return;
     }
-    void this.run(() => this.load());
+    const month = shiftMonth(this.viewMonth, direction);
+    const today = dayOf(new Date());
+    this.select(today.startsWith(month) ? today : `${month}-01`);
   }
 
   private goToday(): void {
-    this.anchor = dayOf(new Date());
-    this.scrolling = 'smooth';
-    void this.run(() => this.load());
+    this.select(dayOf(new Date()));
   }
 
-  /** Selects a day: the family view scrolls to it; another month is loaded first. */
+  /**
+   * Selects a day: the flow scrolls to it, smoothly; a day outside the
+   * months of the flow makes a new flow around it, which opens there.
+   */
   private select(date: string, focus: 'month' | 'title' | null = null): void {
-    const sameMonth = date.slice(0, 7) === this.anchor.slice(0, 7);
+    const month = date.slice(0, 7);
     this.anchor = date;
-    this.scrolling = 'smooth';
+    this.viewMonth = month;
     this.refocus = focus;
-    if (sameMonth) {
-      this.render();
+    if (this.view === 'family' && this.family && this.window && inWindow(this.window, month)) {
+      this.scrolling = 'smooth';
+      this.family.querySelectorAll('.family-row.selected').forEach((row) => row.classList.remove('selected'));
+      this.family.querySelector(`.family-row[data-day="${date}"]`)?.classList.add('selected');
+      this.showViewMonth();
+      this.refreshMonth();
+      this.scrollToDay();
+      this.focusRefocus();
     } else {
+      this.window = null;
+      this.scrolling = 'now';
       void this.run(() => this.load());
+    }
+  }
+
+  /** Gives the focus to the small month's selected day, or to the month's name, as `refocus` asks. */
+  private focusRefocus(): void {
+    if (this.refocus) {
+      this.querySelector<HTMLElement>(this.refocus === 'title' ? '.calendar-title-button' : '.mini button[tabindex="0"]')?.focus();
+      this.refocus = null;
     }
   }
 
@@ -233,6 +299,7 @@ export class EdsCalendar extends FeaturePane {
     pop.hidden = !open;
     name.setAttribute('aria-expanded', String(open));
     if (open) {
+      this.refreshMonth();
       this.monthOutside = new AbortController();
       document.addEventListener('pointerdown', (event) => {
         if (!pop.contains(event.target as Node) && !name.contains(event.target as Node)) {
@@ -243,6 +310,26 @@ export class EdsCalendar extends FeaturePane {
     } else if (focusName) {
       name.focus();
     }
+  }
+
+  /** The month of the top line, as the small month shows it. */
+  private monthName(): string {
+    return dateOf(`${this.viewMonth}-01`).toLocaleDateString(language(), { month: 'long', year: 'numeric' });
+  }
+
+  /** Shows the month in view: in the top line and as the name of the table. */
+  private showViewMonth(): void {
+    const title = this.monthName();
+    const strong = this.querySelector('.calendar-title-button strong');
+    if (strong && this.view === 'family') {
+      strong.textContent = title;
+    }
+    this.family?.setAttribute('aria-label', title);
+  }
+
+  /** The small month shows the month in view again. */
+  private refreshMonth(): void {
+    this.querySelector('.month-pop')?.replaceChildren(this.smallMonth(this.monthName()));
   }
 
   /** A day chosen in the small month: it closes, and the days go there. */
@@ -270,6 +357,7 @@ export class EdsCalendar extends FeaturePane {
       { heading: t('View') },
       ...radios([['family', t('Days')], ['list', t('List')]] as [View, string][], this.view, (view) => {
         this.view = view;
+        this.window = null;
         this.scrolling = 'now';
         void this.run(() => this.load());
       }),
@@ -286,9 +374,9 @@ export class EdsCalendar extends FeaturePane {
       ...(write ? [{ label: t('New event…'), run: () => this.edit(null, this.anchor) }, { label: t('Import…'), hint: '.ics', run: () => this.chooseFile() }] : []),
       { label: t('Export…'), hint: '.ics', run: () => void this.run(() => this.takeOut()) },
     ];
-    const count = this.shown.length;
+    const count = this.view === 'list' ? this.shown.length : this.shown.filter((one) => dayOf(one.start).startsWith(this.viewMonth)).length;
     const facts = [
-      this.view === 'list' ? tn(count, '{n} event in these days', '{n} events in these days') : tn(count, '{n} event in {month}', '{n} events in {month}', { month: dateOf(this.anchor).toLocaleDateString(language(), { month: 'long' }) }),
+      this.view === 'list' ? tn(count, '{n} event in these days', '{n} events in these days') : tn(count, '{n} event in {month}', '{n} events in {month}', { month: dateOf(`${this.viewMonth}-01`).toLocaleDateString(language(), { month: 'long' }) }),
       write ? '' : t('Read-only'),
     ].filter(Boolean).join(' · ');
     return { avatar: { kind: 'room', id: this.circle.avatar, name: this.circle.circleName ?? '' }, title: this.circle.circleName ?? t('Calendar'), subtitle: facts, items };
@@ -315,11 +403,11 @@ export class EdsCalendar extends FeaturePane {
     this.file.click();
   }
 
-  private render(): void {
+  /** What takes place in the days shown: the occurrences, and on each day those of it (an event over several days is on each). */
+  private compute(): void {
     const [from, to] = this.span();
     const shown: Shown[] = this.known.flatMap((known) => occurrences(known.event, dateOf(from), dateOf(to)).map((o) => ({ known, start: o.start, end: o.end })))
       .sort((a, b) => a.start.getTime() - b.start.getTime());
-    // What takes place on each day; an event over several days is on each of them.
     const days = new Map<string, Shown[]>();
     for (const one of shown) {
       const last = new Date(Math.max(one.start.getTime(), one.end.getTime() - 1));
@@ -329,9 +417,17 @@ export class EdsCalendar extends FeaturePane {
     }
     this.days = days;
     this.shown = shown;
-    const kept = this.family?.scrollTop ?? 0;
+  }
 
-    const monthTitle = dateOf(this.anchor).toLocaleDateString(language(), { month: 'long', year: 'numeric' });
+  private render(): void {
+    const [from, to] = this.span();
+    this.compute();
+    const kept = this.family?.scrollTop ?? 0;
+    if (this.view === 'list') {
+      this.viewMonth = this.anchor.slice(0, 7);
+    }
+
+    const monthTitle = this.monthName();
     const listTitle = `${dateOf(from).toLocaleDateString(language(), { dateStyle: 'medium' })} – ${dateOf(addDays(to, -1)).toLocaleDateString(language(), { dateStyle: 'medium' })}`;
     const top = this.topLine(this.view === 'list' ? listTitle : monthTitle, monthTitle);
     const key = this.keyShown ? this.legend() : null;
@@ -340,9 +436,10 @@ export class EdsCalendar extends FeaturePane {
     this.family = null;
     this.classList.toggle('fills', this.view === 'family');
     if (this.view === 'list') {
-      this.body.replaceChildren(...[top, key, this.agenda(days)].filter((node): node is HTMLElement => !!node));
+      this.body.replaceChildren(...[top, key, this.agenda(this.days)].filter((node): node is HTMLElement => !!node));
     } else {
       const family = h('div', { class: 'family', role: 'table', 'aria-label': monthTitle });
+      family.addEventListener('scroll', () => this.scrolled(), { passive: true });
       this.family = family;
       this.body.replaceChildren(...[top, key, family].filter((node): node is HTMLElement => !!node));
       this.columnKey = '';
@@ -355,10 +452,7 @@ export class EdsCalendar extends FeaturePane {
       }
     }
     this.fillCell();
-    if (this.refocus) {
-      this.querySelector<HTMLElement>(this.refocus === 'title' ? '.calendar-title-button' : '.mini button[tabindex="0"]')?.focus();
-      this.refocus = null;
-    }
+    this.focusRefocus();
   }
 
   /** An event of the family view or the list, opening its dialog. */
@@ -390,10 +484,12 @@ export class EdsCalendar extends FeaturePane {
    * the selection by a day or a week.
    */
   private smallMonth(title: string): HTMLElement {
-    const month = this.anchor.slice(0, 7);
+    const month = this.viewMonth;
+    const today = dayOf(new Date());
+    // The day which is in the tab order: the selected one if this month has it, else today or the first.
+    const tabbable = [this.anchor, today, `${month}-01`].find((date) => date.startsWith(month)) as string;
     const cells = monthCells(month, firstWeekday());
     const info = this.dayInfos(cells.map((cell) => cell.date));
-    const today = dayOf(new Date());
     const rows: HTMLElement[] = [];
     for (let i = 0; i < cells.length; i += 7) {
       rows.push(h('div', { role: 'row', class: 'mini-row' }, ...cells.slice(i, i + 7).map(({ date, inMonth }) => {
@@ -402,7 +498,7 @@ export class EdsCalendar extends FeaturePane {
         const label = [longDate(date), this.kindText(kind), date === today ? t('today') : '', events > 0 ? tn(events, '{n} event', '{n} events') : ''].filter(Boolean).join(', ');
         const button = h('button', {
           type: 'button', class: `mini-day${date === today ? ' today' : ''}${date === this.anchor ? ' selected' : ''}${events > 0 ? ' has-events' : ''}`,
-          'aria-label': label, title: label, tabindex: date === this.anchor ? '0' : '-1', 'data-day': date, onclick: () => this.pick(date),
+          'aria-label': label, title: label, tabindex: date === tabbable ? '0' : '-1', 'data-day': date, onclick: () => this.pick(date),
         }, String(Number(date.slice(8))), events > 0 ? h('span', { class: 'mini-dot', 'aria-hidden': 'true' }) : null);
         if (date === today) {
           button.setAttribute('aria-current', 'date');
@@ -420,7 +516,8 @@ export class EdsCalendar extends FeaturePane {
       const step = ({ ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 } as Record<string, number>)[e.key];
       if (step) {
         e.preventDefault();
-        this.select(addDays(this.anchor, step), 'month');
+        const from = (e.target as HTMLElement).closest<HTMLElement>('[data-day]')?.dataset.day ?? this.anchor;
+        this.select(addDays(from, step), 'month');
       }
     });
     return grid;
@@ -450,25 +547,133 @@ export class EdsCalendar extends FeaturePane {
     }
   });
 
-  /** Scrolls the family view to the selected day, below its heading, unless it has no size yet. */
+  /**
+   * Scrolls the family view to the selected day, below its heading (and the
+   * name of its month, where the day is the first of it), unless it has no
+   * size yet.
+   */
   private scrollToDay(): void {
     const family = this.family;
     const today = dayOf(new Date());
-    const row = family?.querySelector<HTMLElement>(`.family-row[data-day="${leadDay(this.anchor, today)}"]`);
+    const lead = family?.querySelector<HTMLElement>(`.family-row[data-day="${leadDay(this.anchor, today)}"]`);
     const anchored = family?.querySelector<HTMLElement>(`.family-row[data-day="${this.anchor}"]`);
-    if (!family || !row || !anchored || family.clientHeight === 0) {
+    if (!family || !lead || !anchored || family.clientHeight === 0) {
       return;
     }
+    const first = lead.previousElementSibling?.classList.contains('family-month') ? lead.previousElementSibling as HTMLElement : lead;
     const headingHeight = family.querySelector<HTMLElement>('.family-head')?.offsetHeight ?? 0;
     // The week before today at the top, but never so far that the day itself falls below the view.
-    const top = Math.max(row.offsetTop - headingHeight, anchored.offsetTop + anchored.offsetHeight - family.clientHeight);
+    const top = Math.max(first.offsetTop - headingHeight, anchored.offsetTop + anchored.offsetHeight - family.clientHeight);
     const calm = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
-    family.scrollTo({ top, behavior: this.scrolling === 'smooth' && !calm ? 'smooth' : 'auto' });
+    const smooth = this.scrolling === 'smooth' && !calm;
+    if (smooth) {
+      this.glide(family);
+    }
+    family.scrollTo({ top, behavior: smooth ? 'smooth' : 'auto' });
     this.scrolling = null;
+    if (!smooth) {
+      this.scrolled();
+    }
+  }
+
+  /** Marks a smooth scroll as running until it ends, so the flow isn't extended (and the place changed) under it. */
+  private glide(family: HTMLElement): void {
+    this.gliding = true;
+    const done = () => {
+      if (this.gliding) {
+        this.gliding = false;
+        this.scrolled();
+      }
+    };
+    family.addEventListener('scrollend', done, { once: true });
+    window.setTimeout(done, 900);
+  }
+
+  /** The family view was scrolled: the month in view is named, and the flow extended where an end is near. */
+  private scrolled(): void {
+    if (this.frame) {
+      return;
+    }
+    this.frame = requestAnimationFrame(() => {
+      this.frame = 0;
+      this.followView();
+      void this.extend();
+    });
+  }
+
+  /** The day rows of the family view with their tops, in order, and the top below the sticky heading. */
+  private dayRows(): { rows: { day: string; top: number }[]; viewTop: number } {
+    const family = this.family;
+    if (!family) {
+      return { rows: [], viewTop: 0 };
+    }
+    const heading = family.querySelector<HTMLElement>('.family-head')?.offsetHeight ?? 0;
+    const rows = [...family.querySelectorAll<HTMLElement>('.family-row')].map((row) => ({ day: row.dataset.day as string, top: row.offsetTop }));
+    return { rows, viewTop: family.scrollTop + heading };
+  }
+
+  /** The top line follows the month of the first day fully in view; while the small month is open it keeps its own. */
+  private followView(): void {
+    if (this.monthOpen || this.view !== 'family') {
+      return;
+    }
+    const { rows, viewTop } = this.dayRows();
+    const month = monthInView(rows, viewTop);
+    if (month && month !== this.viewMonth) {
+      this.viewMonth = month;
+      this.showViewMonth();
+    }
   }
 
   /**
-   * The rows of the family view, a row for each day of the month, with the
+   * Adds the month beyond an end of the flow when the view comes near it: its
+   * entries are read first, then its rows are added; at the other end a
+   * month is let go where there are more than MAX_MONTHS.
+   */
+  private async extend(): Promise<void> {
+    const family = this.family;
+    if (!family || !this.window || this.extending || this.gliding || this.scrolling || family.clientHeight === 0) {
+      return;
+    }
+    const side = nearEdge(family.scrollTop, family.clientHeight, family.scrollHeight, Math.max(family.clientHeight, 400));
+    if (side === 0) {
+      return;
+    }
+    this.extending = true;
+    try {
+      this.window = grow(this.window, side);
+      if (!(await this.read(false)) || family !== this.family) {
+        return;
+      }
+      this.compute();
+      this.rebuildRows();
+    } catch (e) {
+      this.status.textContent = await errorMessage(e);
+    } finally {
+      this.extending = false;
+    }
+    this.scrolled();
+  }
+
+  /** The rows again, with the place in the flow kept: the first day in view stays where it is. */
+  private rebuildRows(): void {
+    const family = this.family;
+    if (!family) {
+      return;
+    }
+    const { rows, viewTop } = this.dayRows();
+    const probe = rows.find((one) => one.top >= viewTop - 1) ?? rows[rows.length - 1];
+    const offset = probe ? probe.top - family.scrollTop : 0;
+    this.columnKey = '';
+    this.fillFamily();
+    const again = probe ? family.querySelector<HTMLElement>(`.family-row[data-day="${probe.day}"]`) : null;
+    if (again) {
+      family.scrollTop = again.offsetTop - offset;
+    }
+  }
+
+  /**
+   * The rows of the family view, a row for each day of the months of the flow, a quiet row with the name of each month before its days, with the
    * columns the width allows. Where the people with a column are the same as
    * before it only sets the widths.
    */
@@ -491,15 +696,22 @@ export class EdsCalendar extends FeaturePane {
     }
     this.columnKey = key;
     const kept = family.scrollTop;
-    const month = monthDays(this.anchor.slice(0, 7));
-    const info = this.dayInfos(month);
+    const months = monthsOf(this.flowWindow());
+    const info = this.dayInfos(months.flatMap(monthDays));
     const today = dayOf(new Date());
     const head = h('div', { class: 'family-head', role: 'row' },
       h('div', { role: 'columnheader', class: 'family-day' }, h('span', { class: 'sr-only' }, t('Day'))),
       ...columns.map((person) => h('div', { role: 'columnheader', class: 'family-cell', title: person.accountName }, person.accountName)),
       h('div', { role: 'columnheader', class: 'family-cell' }, t('Other')));
-    family.replaceChildren(head, ...month.map((date) => this.familyRow(date, info.get(date) as DayInfo, columns, people, today)));
+    family.replaceChildren(head, ...months.flatMap((month) => [this.monthRow(month),
+      ...monthDays(month).map((date) => this.familyRow(date, info.get(date) as DayInfo, columns, people, today))]));
     family.scrollTop = kept;
+  }
+
+  /** The quiet row with the name of a month, before its days. */
+  private monthRow(month: string): HTMLElement {
+    const name = dateOf(`${month}-01`).toLocaleDateString(language(), { month: 'long', year: 'numeric' });
+    return h('div', { class: 'family-month', role: 'row', 'data-month': month }, h('div', { role: 'rowheader', 'aria-colspan': String(this.shownColumns.length + 2) }, name));
   }
 
   private familyRow(date: string, kind: DayInfo, columns: Person[], people: Person[], today: string): HTMLElement {

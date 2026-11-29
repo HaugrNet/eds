@@ -821,7 +821,11 @@ fieldset.who-field { border: 1px solid var(--border); border-radius: 8px; paddin
 fieldset.who-field legend { padding: 0 4px; font-size: .85rem; color: var(--muted); }
 .who-choices { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-bottom: 4px; }
 @media (prefers-reduced-motion: reduce) { .family { scroll-behavior: auto; } }
-.family-head + .family-row { border-top: 0; }
+.family-head + .family-row, .family-head + .family-month { border-top: 0; }
+/* The name of a month in the flow of days: quiet, a row of its own. The scroll position is kept by the pane when rows are added, not by the browser. */
+.family { overflow-anchor: none; }
+.family-month { padding: 5px 8px 4px; font-size: .78rem; font-weight: 600; color: var(--muted); background: var(--surface); border-top: 2px solid var(--border); border-bottom: 1px solid var(--border); }
+.family-head + .family-month { border-top: 0; }
 button.event { display: block; width: 100%; text-align: left; padding: 1px 5px; border-radius: 4px; font-size: .78rem; line-height: 1.4; background: var(--surface-2); color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 button.event.whole-day { background: var(--accent); color: var(--accent-text); }
 .event-time { color: var(--muted); font-variant-numeric: tabular-nums; }

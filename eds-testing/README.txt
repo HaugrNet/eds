@@ -124,7 +124,9 @@ $ ./mvnw -Pload verify -pl eds-testing -Deds.load.users=50 \
     -Deds.load.think.millis=0 -Deds.load.duration=PT10M
 
 With EDS_DB_URL (and EDS_DB_USERNAME, EDS_DB_PASSWORD) in the environment, the
-stone runs on that PostgreSQL database instead of the in-memory H2; it must be
+stone runs on that PostgreSQL database instead of the in-memory H2 (without it, the
+test starts the stone as a test stone, -Deds.test.stone=true, as a stone without
+a database refuses to start); it must be
 empty, as the test claims the stone as its first account (a stone which
 finds an earlier run's MasterKey stays locked). With
 -Deds.load.url=http://host:port/api/v1 the test loads a stone which is already

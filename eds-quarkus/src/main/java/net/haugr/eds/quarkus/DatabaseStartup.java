@@ -115,7 +115,7 @@ public class DatabaseStartup {
         if (database == Database.POSTGRESQL) {
             LOGGER.infof("Using the PostgreSQL database at %s", withoutParameters(DatabaseSelection.configuredUrl().orElse("")));
         } else {
-            LOGGER.warnf("No database configured (%s), using the in-memory H2 database. All data is lost when EDS stops!", DatabaseSelection.URL_VARIABLE);
+            LOGGER.warnf("THIS IS A TEST STONE (%s=true): it uses the in-memory H2 database, and all data is lost when it stops!", DatabaseSelection.TEST_VARIABLE);
         }
 
         attempt();

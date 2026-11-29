@@ -1,8 +1,8 @@
 # Running EDS
 
 EDS runs on Quarkus, either directly as a JAR, or as a container. It uses
-PostgreSQL when configured, and otherwise an in-memory H2 database for tests
-and demos.
+PostgreSQL, and refuses to start without a database, unless it is told that
+it is a test stone, which uses an in-memory H2 database for tests and demos.
 
 ## Prerequisites
 
@@ -12,8 +12,9 @@ EDS requires Java 25 or later.
 
 ### PostgreSQL Database Setup
 
-PostgreSQL is only needed for production use; for tests and demos, EDS runs
-without any database configuration, using the in-memory H2 database.
+PostgreSQL is only needed for production use; for tests and demos, a test
+stone (`EDS_TEST_STONE=true`) runs on the in-memory H2 database, without any
+database configuration.
 
 The PostgreSQL database, user and password are a prerequisite, provided by
 whoever runs the database server. EDS does not need, and should not have,
@@ -43,10 +44,11 @@ such: create it anew as well.
 Lightweight runtime using the Quarkus framework. A single JAR supports both
 databases, and selects one at startup:
 
-| `EDS_DB_URL` | Database |
-|--------------|----------|
-| Set | PostgreSQL at the given JDBC URL. If it cannot be reached, EDS stays not ready and retries until it is reachable; it never falls back to H2. |
-| Not set | In-memory H2. All data is lost when EDS stops, so this is only meant for tests and evaluation. |
+| `EDS_DB_URL` | `EDS_TEST_STONE` | Database |
+|--------------|------------------|----------|
+| Set | (ignored) | PostgreSQL at the given JDBC URL. If it cannot be reached, EDS stays not ready and retries until it is reachable; it never falls back to H2. |
+| Not set | `true` | In-memory H2, a test stone. All data is lost when EDS stops, so this is only meant for tests and evaluation. EDS says so in a log line at startup, and in the readiness check (below). |
+| Not set | Not set | EDS refuses to start: "No database is configured (EDS_DB_URL). To run a test stone with an in-memory database, which loses everything when it stops, set EDS_TEST_STONE=true." A lost variable never turns a real stone into a test stone. |
 
 For PostgreSQL, the role and database must exist, see
 [PostgreSQL Database Setup](#postgresql-database-setup). If the schema is
@@ -61,8 +63,8 @@ mvn clean package -pl eds-quarkus -am -DskipTests
 ### Run
 
 ```bash
-# In-memory H2 database
-java -jar eds-quarkus/target/eds-rune.jar
+# Test stone, with the in-memory H2 database
+EDS_TEST_STONE=true java -jar eds-quarkus/target/eds-rune.jar
 
 # PostgreSQL
 EDS_DB_URL=jdbc:postgresql://dbserver:5432/eds \
@@ -84,7 +86,8 @@ java -Dquarkus.config.locations=/path/to/application.properties \
 
 | Property | Default | Description |
 |----------|---------|-------------|
-| `EDS_DB_URL` / `eds.db.url` | (none, H2) | PostgreSQL JDBC URL, selects the database |
+| `EDS_DB_URL` / `eds.db.url` | (none) | PostgreSQL JDBC URL, selects the database. Without it, EDS only starts as a test stone |
+| `EDS_TEST_STONE` / `eds.test.stone` | (none) | `true` says that this is a test stone: without `EDS_DB_URL` it runs on the in-memory H2 database, which loses everything when it stops. Ignored if `EDS_DB_URL` is set. The readiness check (`/q/health/ready`, check "EDS database") reports `testStone` |
 | `EDS_DB_USERNAME` | eds_user | PostgreSQL user |
 | `EDS_DB_PASSWORD` | (empty) | PostgreSQL password |
 | `EDS_DB_RETRY_INTERVAL` | 10s | How often to retry, while PostgreSQL cannot be reached |
@@ -258,8 +261,9 @@ an administrator, change anyone's role, or delete an administrator.
 
 Run EDS as a single Quarkus container, with rootless Podman. EDS does not ship
 a database container. Like the Quarkus JAR (see Option 1), it uses an existing
-PostgreSQL database when `EDS_DB_URL` is set, and otherwise the in-memory H2
-database. The image is defined in `accessories/podman/Containerfile`.
+PostgreSQL database, `EDS_DB_URL`; without it, the container refuses to start,
+unless it is told that it is a test stone (`EDS_TEST_STONE=true`), which uses the
+in-memory H2 database. The image is defined in `accessories/podman/Containerfile`.
 
 ### Prerequisites
 
@@ -269,8 +273,12 @@ database. The image is defined in `accessories/podman/Containerfile`.
 
 ### Configuration
 
-Without configuration, the container starts with the in-memory H2 database.
-For PostgreSQL, create `accessories/podman/eds.env` with the database
+Without `EDS_DB_URL`, the container refuses to start, unless `EDS_TEST_STONE=true`
+is set, which makes it a test stone, with the in-memory H2 database; `eds.sh start`
+does so for you, when `EDS_DB_URL` is set neither in its environment nor in the
+file below, and says so on the screen. It never passes the flag when
+`EDS_DB_URL` is set. The production script `accessories/podman/stone` never
+sets it. For PostgreSQL, create `accessories/podman/eds.env` with the database
 connection. The file is ignored by Git, as it holds the password. Comments
 must be on their own lines, as the values are read up to the end of the line:
 
@@ -422,7 +430,7 @@ reached from outside.
 
 ### Data Persistence
 
-With PostgreSQL, all data is stored in the database; with H2, it is lost when
+With PostgreSQL, all data is stored in the database; with H2 (a test stone), it is lost when
 the container stops. The container only writes its logs to a local bind
 mount, `accessories/podman/logs/` (`eds.log`). The `eds` user of the image
 (UID 1001) is mapped to the host user, so the logs are owned by the host user.
@@ -583,7 +591,9 @@ $ stone status
 `check` goes through Podman, the image, the settings, the database, the MasterKey
 and the start with the host, and tells for each thing which is missing whether it
 is done by the user (`[USER]`) or needs root (`[ROOT]`), with the command.
-`status` tells the database the stone uses; `H2, in memory` means it has none.
+`status` tells the database the stone uses; `H2, in memory` means it has none. A
+stone needs `EDS_DB_URL` to start at all: without it, it refuses to start, and `stone` never
+makes a stone a test stone.
 
 A new stone has no account, and sets no name for one (see
 [The System Administrator](#the-system-administrator)): whoever comes to it first
@@ -879,7 +889,9 @@ curl -X POST -H "Content-Type: application/json" -d '{}' http://localhost:8080/a
 
 The answer also tells what kind of system it is: `database` is the product
 name of the database, and `persistent` is `false` on a test system, i.e. an
-in-memory H2 database whose data is lost when the server stops. The web app
+in-memory H2 database whose data is lost when the server stops (a test stone,
+`EDS_TEST_STONE=true`, which also says so in its log at startup and in the
+readiness check, `/q/health/ready`). The web app
 shows "Test system" in its status line, in the about dialog and on the
 maintenance page.
 
@@ -903,8 +915,8 @@ The build makes everything, then starts the runner JAR
 (`eds-quarkus/target/eds-rune.jar`) on the ports 18080 and 19000, runs the `EDS`
 suite against it, and stops it. The results are in `eds-testing/target/`:
 `fitnesse-results.txt`, and the log of EDS in `eds-server.log`; FitNesse keeps the
-detailed results in `FitNesseRoot/files/testResults`. Without `EDS_DB_URL`, EDS uses
-the in-memory H2 database; with it, the given PostgreSQL database, whose Circles,
+detailed results in `FitNesseRoot/files/testResults`. Without `EDS_DB_URL`, the run starts
+EDS as a test stone (`-Deds.test.stone=true`), with the in-memory H2 database; with it, the given PostgreSQL database, whose Circles,
 Members and DataTypes the suite removes first. (`./eds.sh build --test` runs the same.)
 
 When the runner JAR is already built, `./mvnw verify -pl eds-testing` is
@@ -1032,7 +1044,7 @@ https://nodejs.org/dist/v24.22.0/node-v24.22.0-linux-x64.tar.gz`. The build cont
 (`eds.sh build --podman`) is Alpine and uses the musl build of Node
 (`node-v24.22.0-linux-x64-musl.tar.gz`) and of the npm packages, so a build on the
 host after one in the container, or the other way, installs both anew. For work on the app,
-`mvn quarkus:dev -pl eds-quarkus` runs the Vite dev server behind EDS with hot reload.
+`mvn quarkus:dev -pl eds-quarkus -Deds.test.stone=true` (or with `EDS_DB_URL`) runs the Vite dev server behind EDS with hot reload.
 Images and videos in the app use download tokens (`eds.download.token.lifetime.minutes`).
 
 ## Encrypting in the Client
@@ -1146,7 +1158,7 @@ database server tell the same `databaseMark`.
 ## Rune and Tolk against a Stone
 
 Four tests: two need no stone and are part of every build of Rune; two run
-against a running stone, a test system with an empty in-memory database (`java -jar eds-quarkus/target/eds-rune.jar`). They need Node 24 or
+against a running stone, a test system with an empty in-memory database (`EDS_TEST_STONE=true java -jar eds-quarkus/target/eds-rune.jar`). They need Node 24 or
 later, which runs TypeScript as it is; the build keeps one in
 `eds-quarkus/.quinoa/node/`.
 

@@ -83,7 +83,9 @@ EDS - Encrypted Data Share Control Script
 
   Control the EDS container, which serves the API and Rune, or as the stone
   alone only the API:
-    start [stone] [--masterkey]  Start it, and wait until EDS is ready; the
+    start [stone] [--masterkey]  Start it, and wait until EDS is ready (a test
+                                 stone, with an in-memory database, if
+                                 EDS_DB_URL is not set); the
                                  image is built first, if it is missing or
                                  not built from the present JAR
                                  Optionally, start the stone alone, without
@@ -138,9 +140,12 @@ EDS - Encrypted Data Share Control Script
     ${script} build rune && ${script} restart
     ${script} build stone && ${script} restart stone
 
-  The EDS container uses the in-memory H2 database, unless EDS_DB_URL is set
-  for PostgreSQL, either in the environment or in accessories/podman/eds.env,
-  see RUNNING.md. EDS is reachable at ${BIND}, port ${PORT} (EDS_BIND, EDS_PORT), FitNesse at
+  The EDS container uses the PostgreSQL database of EDS_DB_URL, set either in
+  the environment or in accessories/podman/eds.env, see RUNNING.md. Without
+  EDS_DB_URL, this script starts a TEST STONE: it passes EDS_TEST_STONE=true to
+  the container, which then uses an in-memory database, and everything is lost
+  when it stops. A stone without a database refuses to start, unless it is
+  told that it is a test stone. EDS is reachable at ${BIND}, port ${PORT} (EDS_BIND, EDS_PORT), FitNesse at
   port ${FITNESSE_PORT} (FITNESSE_PORT). The MasterKey file is
   ${masterKeyFile#"${scriptDir}"/} (EDS_MASTERKEY_FILE). Keep a safe copy:
   without it, the stored data can't be read.
@@ -747,6 +752,19 @@ function sbomScan() {
 # ==============================================================================
 # EDS container
 # ==============================================================================
+# Tells if a database is configured for the container, the way the container
+# gets it: EDS_DB_URL in the environment, even if empty, takes precedence over
+# the one in the configuration file. A blank URL is none.
+function databaseConfigured() {
+    local url=""
+    if [[ -n "${EDS_DB_URL+set}" ]]; then
+        url="${EDS_DB_URL}"
+    elif [[ -f "${envFile}" ]]; then
+        url=$(sed -n 's/^EDS_DB_URL=//p' "${envFile}" | tail -n 1)
+    fi
+    [[ -n "${url//[[:space:]]/}" ]]
+}
+
 function startContainer() {
     local withMasterKey=false kind=rune
     for option in "$@"; do
@@ -792,8 +810,8 @@ function startContainer() {
     fi
 
     # A stopped container is replaced, so the current image and configuration
-    # are always used. With H2 nothing is lost, with PostgreSQL all data is in
-    # the database.
+    # are always used. With PostgreSQL all data is in the database; a test stone
+    # has nothing to keep.
     podman rm "${containerName}" > /dev/null 2>&1
 
     mkdir -p "${logsDir}"
@@ -826,6 +844,16 @@ function startContainer() {
                     EDS_TLS_CERT EDS_TLS_KEY EDS_INSECURE_REQUESTS; do
         [[ -n "${!variable+set}" ]] && args+=(-e "${variable}")
     done
+    # Without a database, the container is a test stone (it refuses to start
+    # otherwise); with one, the flag is never passed, so EDS can't turn into
+    # a test stone by accident.
+    if databaseConfigured; then
+        echo "EDS uses the PostgreSQL database of EDS_DB_URL."
+    else
+        args+=(-e EDS_TEST_STONE=true)
+        echo "THIS IS A TEST STONE: EDS_DB_URL is not set, so EDS runs on an in-memory database,"
+        echo "and everything is lost when it stops. Set EDS_DB_URL for PostgreSQL, see RUNNING.md."
+    fi
     [[ -n "${certsDir}" ]] && args+=(-v "${certsDir}:/app/certs:ro,z")
     # The MasterKey file is mounted read-only and used as the MasterKey
     # source; the secret itself is never part of the command line.

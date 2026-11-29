@@ -51,9 +51,11 @@ import java.util.stream.Stream;
  * Without Podman, or with {@code -Deds.stone.container=false}, the JAR runs
  * as a process of this JVM's java.</p>
  *
- * <p>Without {@code EDS_DB_URL} in the environment it runs on its in-memory
- * H2 database; with it, on the given PostgreSQL database, which must be
- * empty, since the test claims the stone as its first account.</p>
+ * <p>Without {@code EDS_DB_URL} in the environment (and no {@code -Deds.db.url}
+ * option) it is started as a test stone ({@code -Deds.test.stone=true}), which
+ * runs on its in-memory H2 database, as a stone otherwise refuses to start
+ * without a database; with the URL, it runs on the given PostgreSQL database,
+ * which must be empty, since the test claims the stone as its first account.</p>
  *
  * <p>System properties: {@code eds.runner} (the JAR, default the stone
  * without Rune), {@code eds.stone.container} ({@code false} for the JAR as a
@@ -156,6 +158,7 @@ final class TestStone implements AutoCloseable {
             options.add(recordingOption(files));
         }
         options.addAll(moreOptions);
+        options.addAll(databaseOptions(System.getenv("EDS_DB_URL"), moreOptions));
         options.add("-Dquarkus.http.port=" + httpPort);
         options.add("-Dquarkus.http.ssl-port=" + (httpPort + 1));
         options.add("-Dquarkus.management.port=" + managementPort);
@@ -174,6 +177,16 @@ final class TestStone implements AutoCloseable {
             throw e;
         }
         return stone;
+    }
+
+    /**
+     * The option which makes the stone a test stone, with the in-memory database, when no database is given: neither
+     * the environment variable nor the option {@code -Deds.db.url}. A stone without a database refuses to start.
+     */
+    static List<String> databaseOptions(final String url, final List<String> options) {
+        final boolean given = (url != null && !url.isBlank())
+                || options.stream().anyMatch(option -> option.startsWith("-Deds.db.url=") && option.length() > "-Deds.db.url=".length());
+        return given ? List.of() : List.of("-Deds.test.stone=true");
     }
 
     /** Whether the stone runs in a container: unless told not to, when Podman is on the PATH. */

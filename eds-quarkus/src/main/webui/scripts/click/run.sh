@@ -1,8 +1,8 @@
 #!/bin/bash
 # Runs the click test of Rune (click.ts) against a stone of its own: the EDS
 # JAR with Rune (eds-quarkus/target/eds-rune.jar, built before), started
-# empty with the in-memory database and a fresh MasterKey on its own ports,
-# and stopped afterwards. Its log and the screenshots of a failure are in
+# empty as a test stone with the in-memory database (EDS_TEST_STONE) and a
+# fresh MasterKey on its own ports, and stopped afterwards. Its log and the screenshots of a failure are in
 # eds-quarkus/target/click. Needs Chromium (CHROMIUM, default the snap).
 #
 #   eds-quarkus/src/main/webui/scripts/click/run.sh
@@ -26,7 +26,7 @@ mkdir -p "${work}"
 masterKey="${work}/masterkey-$$"
 (umask 077 && head -c 32 /dev/urandom | base64 > "${masterKey}")
 
-EDS_MASTERKEY_URL="file://${masterKey}" java \
+EDS_TEST_STONE=true EDS_MASTERKEY_URL="file://${masterKey}" java \
     -Dquarkus.http.port="${port}" -Dquarkus.http.ssl-port=$((port + 400)) -Dquarkus.management.port="${management}" \
     -jar "${jar}" > "${out}/stone.log" 2>&1 &
 stone=$!

@@ -87,6 +87,14 @@ final class TestStoneTest {
     }
 
     @Test
+    void testAStoneWithoutADatabaseIsATestStone() {
+        assertEquals(List.of("-Deds.test.stone=true"), TestStone.databaseOptions(null, List.of()));
+        assertEquals(List.of("-Deds.test.stone=true"), TestStone.databaseOptions("  ", List.of("-Xmx1g", "-Deds.db.url=")));
+        assertEquals(List.of(), TestStone.databaseOptions("jdbc:postgresql://127.0.0.1:5432/eds", List.of()));
+        assertEquals(List.of(), TestStone.databaseOptions(null, List.of("-Deds.db.url=jdbc:postgresql://127.0.0.1:5432/eds")));
+    }
+
+    @Test
     void testTheRecordingKeepsTheWholeRun() {
         // JFR's default would keep 250 MB, the last 15 minutes of a heavy run (ticket 37).
         assertEquals("-XX:StartFlightRecording=filename=/eds/target/load-stone.jfr,settings=profile,maxsize=8g,dumponexit=true",

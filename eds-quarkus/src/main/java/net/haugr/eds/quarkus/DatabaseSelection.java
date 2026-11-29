@@ -32,8 +32,12 @@ import org.eclipse.microprofile.config.spi.ConfigSource;
  *       {@value #URL_VARIABLE}, PostgreSQL is used. If it cannot be reached,
  *       EDS stays not ready, it does not fall back to H2, as that would
  *       silently replace the real data with an empty database.</li>
- *   <li>Otherwise, the in-memory H2 database is used, and all data is lost
- *       when EDS stops.</li>
+ *   <li>Without a database URL, EDS refuses to start, unless it is told that
+ *       it is a test stone, via the system property {@value #TEST_PROPERTY}
+ *       or the environment variable {@value #TEST_VARIABLE} set to
+ *       {@code true}. A test stone uses the in-memory H2 database, and all
+ *       data is lost when it stops. A lost URL must never silently turn a
+ *       real stone into a test stone.</li>
  * </ul>
  *
  * <p>The selection is applied by providing the "active" flags for the
@@ -51,6 +55,16 @@ public final class DatabaseSelection implements ConfigSource {
     /** Environment variable with the PostgreSQL JDBC URL. */
     public static final String URL_VARIABLE = "EDS_DB_URL";
 
+    /** System property which says that this is a test stone, with an in-memory database. */
+    public static final String TEST_PROPERTY = "eds.test.stone";
+    /** Environment variable which says that this is a test stone, with an in-memory database. */
+    public static final String TEST_VARIABLE = "EDS_TEST_STONE";
+
+    /** The message of the startup failure, if there is neither a database URL nor a test stone. */
+    public static final String NO_DATABASE = "No database is configured (" + URL_VARIABLE + "). "
+            + "To run a test stone with an in-memory database, which loses everything when it stops, set "
+            + TEST_VARIABLE + "=true.";
+
     private static final int ORDINAL = 275;
 
     /**
@@ -62,7 +76,7 @@ public final class DatabaseSelection implements ConfigSource {
         /** PostgreSQL, used when a database URL is configured. */
         POSTGRESQL("pg"),
 
-        /** H2 in-memory, used when no database URL is configured. */
+        /** H2 in-memory, used by a test stone, which has no database URL. */
         H2("h2");
 
         private final String unit;
@@ -96,24 +110,62 @@ public final class DatabaseSelection implements ConfigSource {
     }
 
     /**
+     * Tells if this is a test stone, according to the system property
+     * {@value #TEST_PROPERTY}, or the environment variable
+     * {@value #TEST_VARIABLE}. Only the value {@code true} (ignoring case and
+     * spaces) says so.
+     *
+     * @return True if it is a test stone
+     */
+    public static boolean isTestStone() {
+        String value = System.getProperty(TEST_PROPERTY);
+        if (value == null || value.isBlank()) {
+            value = System.getenv(TEST_VARIABLE);
+        }
+
+        return value != null && Boolean.parseBoolean(value.trim());
+    }
+
+    /**
      * Returns the database selected by the configuration.
      *
      * @return The selected database
+     * @throws IllegalStateException If there is no database URL, and this is not a test stone
      */
     public static Database selected() {
-        return configuredUrl().isPresent() ? Database.POSTGRESQL : Database.H2;
+        return choose(configuredUrl(), isTestStone()).orElseThrow(() -> new IllegalStateException(NO_DATABASE));
+    }
+
+    /**
+     * The rule of the selection, without reading the configuration.
+     *
+     * @param url       The configured database URL, if any
+     * @param testStone True if it is a test stone
+     * @return PostgreSQL if there is a URL, otherwise H2 for a test stone, otherwise empty
+     */
+    static Optional<Database> choose(final Optional<String> url, final boolean testStone) {
+        if (url.isPresent()) {
+            return Optional.of(Database.POSTGRESQL);
+        }
+
+        return testStone ? Optional.of(Database.H2) : Optional.empty();
     }
 
     /**
      * {@inheritDoc}
+     *
+     * <p>Without a database URL, and not as a test stone, neither database is
+     * active. This is no error here, as the configuration is also read when
+     * EDS is built; the refusal to start is made by {@link #selected()},
+     * when EDS starts.</p>
      */
     @Override
     public Map<String, String> getProperties() {
-        final Database database = selected();
+        final Optional<Database> database = choose(configuredUrl(), isTestStone());
         final Map<String, String> properties = new HashMap<>();
 
         for (final Database candidate : Database.values()) {
-            final String active = String.valueOf(candidate == database);
+            final String active = String.valueOf(database.filter(candidate::equals).isPresent());
             properties.put("quarkus.datasource." + candidate.getUnit() + ".active", active);
             properties.put("quarkus.hibernate-orm." + candidate.getUnit() + ".active", active);
         }

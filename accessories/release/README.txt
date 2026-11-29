@@ -12,8 +12,11 @@ the clients are generated from, is eds-api/src/main/resources/openapi.json
 EDS runs on Quarkus, either directly as a JAR, or as a container. It requires
 Java 25 or later.
 
-Without any configuration, EDS uses an in-memory H2 database, which is meant
-for tests and demos; all data is lost when EDS stops.
+Without a database (EDS_DB_URL), EDS refuses to start. For tests and demos,
+set EDS_TEST_STONE=true: that test stone uses an in-memory H2 database, and all
+data is lost when it stops. It says so in its log and in its health check.
+
+  EDS_TEST_STONE=true java -jar eds-rune.jar
 
 For production, EDS uses an existing PostgreSQL database. The database, user
 and password must be prepared by a database administrator, for example:

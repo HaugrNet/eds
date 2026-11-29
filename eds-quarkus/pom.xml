@@ -161,6 +161,8 @@
                 <configuration>
                     <systemPropertyVariables>
                         <java.util.logging.manager>org.jboss.logmanager.LogManager</java.util.logging.manager>
+                        <!-- The tests use the in-memory H2 database, which only a test stone may -->
+                        <eds.test.stone>true</eds.test.stone>
                         <!-- Test-only MasterKey source; without one, EDS stays locked -->
                         <eds.masterkey.url>${test.masterkey.url}</eds.masterkey.url>
                         <!-- Which of the two was built: EdsPwaTest or EdsStoneTest -->

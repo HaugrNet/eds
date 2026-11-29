@@ -30,6 +30,7 @@ import java.net.http.HttpResponse;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
@@ -41,8 +42,9 @@ import org.junit.jupiter.api.Test;
  * so it doesn't clash with an EDS running on the default ports, and stopped
  * afterwards.</p>
  *
- * <p>Without {@code EDS_DB_URL} in the environment, the runner uses its
- * in-memory H2 database; with it, the given PostgreSQL database, which the
+ * <p>Without {@code EDS_DB_URL} in the environment, the runner is started as a
+ * test stone ({@code -Deds.test.stone=true}), with its in-memory H2 database,
+ * as it would otherwise refuse to start; with it, the given PostgreSQL database, which the
  * suites leave as they found it (their setup removes all Circles, Members and
  * DataTypes).</p>
  *
@@ -71,10 +73,15 @@ final class FitNesseSuiteIT {
         assertTrue(Files.isRegularFile(TARGET.resolve("eds-testing.jar")), "The fixtures JAR target/eds-testing.jar is missing.");
 
         final Path serverLog = TARGET.resolve("eds-server.log");
-        final Process server = new ProcessBuilder(java,
+        final List<String> command = new ArrayList<>(List.of(java,
                 "-Dquarkus.http.port=" + httpPort,
-                "-Dquarkus.management.port=" + managementPort,
-                "-jar", runner.toString())
+                "-Dquarkus.management.port=" + managementPort));
+        final String database = System.getenv("EDS_DB_URL");
+        if (database == null || database.isBlank()) {
+            command.add("-Deds.test.stone=true");
+        }
+        command.addAll(List.of("-jar", runner.toString()));
+        final Process server = new ProcessBuilder(command)
                 .redirectErrorStream(true)
                 .redirectOutput(serverLog.toFile())
                 .start();

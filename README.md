@@ -27,8 +27,9 @@ EDS is written in Java 25 / Jakarta EE 11, with no third-part dependencies, and
 runs on [Quarkus](https://quarkus.io/), either as a JAR or as a container, on any
 Host or in any Cloud. For production, it uses a
 [PostgreSQL](https://www.postgresql.org/) database, and creates the tables itself;
-without a database configured, it uses an in-memory H2 database, for tests and
-demos. See [RUNNING.md](RUNNING.md) for details.
+without a database configured it refuses to start, unless it is told that it is
+a test stone (`EDS_TEST_STONE=true`), which uses an in-memory H2 database, for
+tests and demos. See [RUNNING.md](RUNNING.md) for details.
 
 ## Build, Install, and Run
 

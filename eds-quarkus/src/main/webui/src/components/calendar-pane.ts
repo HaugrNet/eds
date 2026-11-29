@@ -5,13 +5,13 @@ import { socket } from '../socket';
 import { errorMessage } from '../session';
 import { addEntry, allEntries, changeEntry, type FeatureEntry } from '../features/features';
 import {
-  addDays, deviceZone, entryName, EVENT_TYPES, instant, localWall, monthPrefix, newUid, occurrences, parseCalendar, parseEvent, pictureType, REPEATING, writeCalendar, writeEvent,
+  addDays, deviceZone, entryName, EVENT_TYPES, hasYear, instant, localWall, monthPrefix, newUid, occurrences, parseCalendar, parseEvent, pictureType, REPEATING, writeCalendar, writeEvent, yearProblem,
   type CalendarEvent, type EventBody, type EventType, type Every,
 } from '../features/calendar';
 import { HOLIDAY_SETS, holidayType, holidays, holidaySet, type HolidayId, type HolidaySet } from '../features/holidays';
 import {
   activity, chipTitle, chooseColumns, columnsOf, dayInfo, DAY_COLUMN_REM, familyLayout, grow, inCell, inWindow, leadDay, monthCells, monthDays, monthInView, monthsOf, namesWithoutColumn, nearEdge, offTitles,
-  presetWho, shiftMonth, weekday, weekNumber, windowAround, windowMonths, windowSpan,
+  presetWho, shiftMonth, titleWithYear, weekday, weekNumber, windowAround, windowMonths, windowSpan, yearText,
   type Column, type DayInfo, type DayType, type MonthWindow, type Person,
 } from '../features/family';
 import { formDialog } from './form-dialog';
@@ -30,6 +30,8 @@ type View = 'family' | 'list';
 const HOLIDAYS_KEY = 'rune.holidays';
 /** Where "Show times" is kept: on this device only; "off" hides the times on the chips. */
 const TIMES_KEY = 'rune.show-times';
+
+const SAY = { t, tn };
 
 interface Known { entry: FeatureEntry<EventBody>; event: CalendarEvent }
 interface Shown { known: Known; start: Date; end: Date }
@@ -477,9 +479,10 @@ export class EdsCalendar extends FeaturePane {
     const event = one.known.event;
     // A time only where the event has one (and starts this day); never an empty gap. With "Show times" off the chip is quiet, the time stays in its tooltip.
     const time = !event.allDay && dayOf(one.start) === d ? this.time(one.start) : '';
-    return h('button', { type: 'button', class: `event${event.allDay ? ' whole-day' : ''}`, title: [time, event.title, event.place, ...names].filter(Boolean).join(' · '), onclick: (e: Event) => { e.stopPropagation(); this.edit(one.known); } },
+    const years = yearText(event, one.start.getFullYear(), SAY);
+    return h('button', { type: 'button', class: `event${event.allDay ? ' whole-day' : ''}`, title: [time, titleWithYear(event.title, years), event.place, ...names].filter(Boolean).join(' · '), onclick: (e: Event) => { e.stopPropagation(); this.edit(one.known); } },
       time && this.showTimes ? h('span', { class: 'event-time' }, time) : null, time && this.showTimes ? ' ' : null,
-      eventIcon(pictureType(event), 'small', event.call && !event.type ? callName(event.call) : undefined), chipTitle(event.title, own) || t('(no title)'),
+      eventIcon(pictureType(event), 'small', event.call && !event.type ? callName(event.call) : undefined), titleWithYear(chipTitle(event.title, own) || t('(no title)'), years),
       names.length > 0 ? h('span', { class: 'event-who' }, ` · ${names.join(', ')}`) : null);
   }
 
@@ -826,7 +829,7 @@ export class EdsCalendar extends FeaturePane {
     const event = one.known.event;
     const meta = [
       event.allDay ? '' : `${this.time(one.start)} – ${this.time(one.end)}`, event.place,
-      event.call ? callName(event.call) : event.type && event.type !== 'other' ? typeName(event.type) : '', event.dayOff ? t('Day off') : '',
+      event.call ? callName(event.call) : event.type && event.type !== 'other' ? typeName(event.type) : '', yearText(event, one.start.getFullYear(), SAY), event.dayOff ? t('Day off') : '',
       withWho ? (event.who ?? []).map((id) => this.nameOf(id)).join(', ') : '',
     ].filter(Boolean).join(' · ');
     const icon = eventIcon(pictureType(event), 'large', '');
@@ -863,6 +866,34 @@ export class EdsCalendar extends FeaturePane {
     });
     const element = h('fieldset', { class: 'type-field' }, h('legend', {}, t('Type')), h('div', { class: 'type-choices' }, ...radios.map((one) => one.element)));
     return { element, value: () => radios.find((one) => one.radio.checked)?.type };
+  }
+
+  /**
+   * The optional year of a birthday ("Born") or an anniversary ("Married"): a
+   * labelled field with its error under it, shown only for those types. `check`
+   * gives the year, null for none, false (and shows the error) for a wrong one.
+   */
+  private yearField(now: number | undefined, write: boolean): { element: HTMLElement; label: (type: EventType | undefined) => void; check: () => number | null | false } {
+    const id = `event-year-${Date.now()}`;
+    const input = h('input', { id, inputmode: 'numeric', maxlength: 4, size: 6, value: now ? String(now) : '', disabled: !write, 'aria-describedby': `${id}-hint ${id}-error` });
+    const name = h('span', {});
+    const error = h('span', { id: `${id}-error`, class: 'error small', role: 'alert' });
+    const element = h('div', { class: 'year-field' }, h('label', { for: id }, name, ' ', input), h('span', { id: `${id}-hint`, class: 'muted small' }, t('Optional, four digits; leave empty if not known.')), error);
+    const show = (problem: ReturnType<typeof yearProblem> | 'none') => {
+      error.textContent = problem === 'format' ? t('Enter the year with four digits, such as 1985.')
+        : problem === 'early' ? t('The year is before 1900.') : problem === 'future' ? t('The year is in the future.') : '';
+      input.setAttribute('aria-invalid', String(!!error.textContent));
+    };
+    input.addEventListener('input', () => show('none'));
+    return {
+      element,
+      label: (type) => { name.textContent = type === 'anniversary' ? t('Married') : t('Born'); },
+      check: () => {
+        const problem = yearProblem(input.value);
+        show(problem ?? 'none');
+        return problem ? false : input.value.trim() === '' ? null : Number(input.value.trim());
+      },
+    };
   }
 
   /** A new event on a day (for some people), or a known one to change. */
@@ -906,6 +937,10 @@ export class EdsCalendar extends FeaturePane {
     const dayOff = h('input', { type: 'checkbox', checked: old?.dayOff ?? false, disabled: !write });
     const dayOffField = h('label', { class: 'check' }, dayOff, t('Day off (school holiday, bridge day)'));
     const type = this.typePicker(old?.type, write);
+    const year = this.yearField(old?.year, write);
+    const yearShown = () => { year.element.hidden = !hasYear(type.value()); year.label(type.value()); };
+    type.element.addEventListener('change', yearShown);
+    yearShown();
     const every = h('select', { disabled: !write },
       h('option', { value: '', selected: !old?.repeat }, old?.rule ? t('By a rule Rune does not show') : t('Does not repeat')),
       ...([['daily', t('Daily')], ['weekly', t('Weekly')], ['monthly', t('Monthly')], ['yearly', t('Yearly')]] as [Every, string][])
@@ -946,6 +981,7 @@ export class EdsCalendar extends FeaturePane {
     const dialog = formDialog(known ? (write ? t('Edit the event') : t('Event')) : t('New event'), [
       h('label', {}, t('Title'), title),
       type.element,
+      year.element,
       h('label', { class: 'check' }, withTime, t('Add a time')),
       dayOffField,
       h('div', { class: 'moment' }, h('label', {}, t('Starts'), startDay), startTime.element),
@@ -1001,6 +1037,16 @@ export class EdsCalendar extends FeaturePane {
       const chosen = type.value() ?? (old?.type === 'other' ? 'other' : undefined);
       if (chosen) {
         event.type = chosen;
+      }
+      // The year of a birthday or an anniversary; where the field is hidden (another type) it is ignored.
+      if (hasYear(chosen)) {
+        const found = year.check();
+        if (found === false) {
+          throw new Error(t('Check the year.'));
+        }
+        if (found) {
+          event.year = found;
+        }
       }
       // Those ticked, and those the event named who have left the room, so a change doesn't drop them.
       const who = [...whoBoxes.filter(({ box }) => box.checked).map(({ person }) => person.memberId),

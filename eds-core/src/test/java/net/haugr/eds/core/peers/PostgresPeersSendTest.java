@@ -105,8 +105,10 @@ final class PostgresPeersSendTest {
         final PGConnection postgres = (PGConnection) Proxy.newProxyInstance(getClass().getClassLoader(), new Class<?>[]{PGConnection.class},
                 (_, method, args) -> {
                     if ("getNotifications".equals(method.getName())) {
-                        // Nothing comes, for as long as the real one would wait.
-                        quiet.await(Math.min((Integer) args[0], 20L), TimeUnit.MILLISECONDS);
+                        // Nothing comes, for as long as the real one would wait; released, the connection would be closed.
+                        if (quiet.await(Math.min((Integer) args[0], 20L), TimeUnit.MILLISECONDS)) {
+                            throw new SQLException("The connection is closed.");
+                        }
                         return null;
                     }
                     throw new UnsupportedOperationException(method.getName());

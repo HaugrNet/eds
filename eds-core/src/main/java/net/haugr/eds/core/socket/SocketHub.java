@@ -43,7 +43,6 @@ import java.util.Map;
 import java.util.Queue;
 import java.util.Set;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
@@ -507,12 +506,14 @@ public class SocketHub {
             }
         });
         peers.on(PRESENCE_ALL, message -> {
-            final Optional<Map<String, String>> seats = seatsOf(message.body());
-            if (seats.isPresent()) {
-                remoteSeats(message.stone(), seats.get());
-            } else {
+            final Map<String, String> seats;
+            try {
+                seats = seatsOf(message.body());
+            } catch (IllegalArgumentException _) {
                 PeerBodies.ignored(message);
+                return;
             }
+            remoteSeats(message.stone(), seats);
         });
         peers.on(Peers.HELLO, message -> say(PRESENCE_ALL, seats().toString()));
         peers.onGone(stone -> remoteSeats(stone, Map.of()));
@@ -573,12 +574,12 @@ public class SocketHub {
     record Seat(String key, String accountName, boolean shown) {
     }
 
-    /** The JSON object of a body, or null if the body isn't one. */
+    /** The JSON object of a body; an empty one, which has nothing a reader looks for, if the body isn't one. */
     private static JsonObject read(final String body) {
         try (JsonReader reader = JsonFactories.READERS.createReader(new StringReader(body))) {
             return reader.readObject();
         } catch (JsonException | IllegalStateException _) {
-            return null;
+            return JsonValue.EMPTY_JSON_OBJECT;
         }
     }
 
@@ -595,30 +596,32 @@ public class SocketHub {
         return ((circleId == null) || (memberId == null) || (accountName == null)) ? null : new Seat(circleId + '\n' + memberId, accountName, shown);
     }
 
-    /** What the seats say, or empty if the body isn't the seats of a stone. */
-    static Optional<Map<String, String>> seatsOf(final String body) {
-        final JsonObject object = read(body);
-        if ((object == null) || !(object.get("all") instanceof final JsonArray all)) {
-            return Optional.empty();
+    /**
+     * What the seats say.
+     *
+     * @param body The body of the message
+     * @return The key of each seat and the name of the account
+     * @throws IllegalArgumentException If the body isn't the seats of a stone
+     */
+    static Map<String, String> seatsOf(final String body) {
+        if (!(read(body).get("all") instanceof final JsonArray all)) {
+            throw new IllegalArgumentException("The body isn't the seats of a stone.");
         }
         final Map<String, String> seats = new HashMap<>();
         for (final JsonValue value : all) {
             final Seat seat = (value instanceof final JsonObject entry) ? seatOf(entry, true) : null;
             if (seat == null) {
-                return Optional.empty();
+                throw new IllegalArgumentException("A seat of the body is incomplete.");
             }
             seats.put(seat.key(), seat.accountName());
         }
 
-        return Optional.of(seats);
+        return seats;
     }
 
     /** The seat which a body says is shown or no longer, or null if the body isn't one. */
     static Seat presenceOf(final String body) {
         final JsonObject entry = read(body);
-        if (entry == null) {
-            return null;
-        }
         final JsonValue shown = entry.get("p");
         final boolean known = (shown == JsonValue.TRUE) || (shown == JsonValue.FALSE);
 

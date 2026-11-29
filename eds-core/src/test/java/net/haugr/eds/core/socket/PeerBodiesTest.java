@@ -21,6 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.Map;
@@ -67,22 +68,22 @@ final class PeerBodiesTest {
 
     @Test
     void testTheSeatsOfAStoneAreRead() {
-        final Map<String, String> seats = SocketHub.seatsOf("{\"all\":[{\"c\":\"c1\",\"m\":\"m1\",\"a\":\"ann\",\"p\":true}]}").orElseThrow();
+        final Map<String, String> seats = SocketHub.seatsOf("{\"all\":[{\"c\":\"c1\",\"m\":\"m1\",\"a\":\"ann\",\"p\":true}]}");
 
         assertEquals("ann", seats.get("c1\nm1"));
-        assertTrue(SocketHub.seatsOf("{\"all\":[]}").orElseThrow().isEmpty());
+        assertTrue(SocketHub.seatsOf("{\"all\":[]}").isEmpty());
     }
 
     @Test
     void testSeatsOfAnotherShapeAreIgnored() {
-        assertTrue(SocketHub.seatsOf("").isEmpty());
-        assertTrue(SocketHub.seatsOf("not json").isEmpty());
-        assertTrue(SocketHub.seatsOf("[1]").isEmpty());
-        assertTrue(SocketHub.seatsOf("{}").isEmpty());
-        assertTrue(SocketHub.seatsOf("{\"all\":\"x\"}").isEmpty());
-        assertTrue(SocketHub.seatsOf("{\"all\":[1]}").isEmpty());
-        assertTrue(SocketHub.seatsOf("{\"all\":[{\"c\":\"c1\",\"m\":\"m1\"}]}").isEmpty());
-        assertTrue(SocketHub.seatsOf("{\"all\":[{\"c\":\"c1\",\"m\":2,\"a\":\"x\"}]}").isEmpty());
+        assertThrows(IllegalArgumentException.class, () -> SocketHub.seatsOf(""));
+        assertThrows(IllegalArgumentException.class, () -> SocketHub.seatsOf("not json"));
+        assertThrows(IllegalArgumentException.class, () -> SocketHub.seatsOf("[1]"));
+        assertThrows(IllegalArgumentException.class, () -> SocketHub.seatsOf("{}"));
+        assertThrows(IllegalArgumentException.class, () -> SocketHub.seatsOf("{\"all\":\"x\"}"));
+        assertThrows(IllegalArgumentException.class, () -> SocketHub.seatsOf("{\"all\":[1]}"));
+        assertThrows(IllegalArgumentException.class, () -> SocketHub.seatsOf("{\"all\":[{\"c\":\"c1\",\"m\":\"m1\"}]}"));
+        assertThrows(IllegalArgumentException.class, () -> SocketHub.seatsOf("{\"all\":[{\"c\":\"c1\",\"m\":2,\"a\":\"x\"}]}"));
     }
 
     @Test

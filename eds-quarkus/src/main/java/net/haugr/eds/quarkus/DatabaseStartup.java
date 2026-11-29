@@ -214,7 +214,7 @@ public class DatabaseStartup {
         final String withoutParameters = (parameters < 0) ? url : url.substring(0, parameters);
 
         final int scheme = withoutParameters.indexOf("://");
-        final int authority = (scheme < 0) ? 0 : scheme + "://".length();
+        final int authority = (scheme < 0) ? 0 : (scheme + "://".length());
         final int userInfo = withoutParameters.lastIndexOf('@');
 
         return (userInfo < authority) ? withoutParameters : (withoutParameters.substring(0, authority) + withoutParameters.substring(userInfo + 1));

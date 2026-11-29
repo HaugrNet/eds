@@ -308,7 +308,8 @@ As of 2026-11-17.
   scrolled into view when first shown (instantly with `prefers-reduced-motion`,
   else smoothly): today comes with the week before it, so at the end of a month the
   view shows more than the last days (`leadDay`; a day chosen in the small month is
-  put at the top itself). Only the days of the month are rows. Columns: a narrow one
+  put at the top itself). The days are one continuous flow, not a month (see
+  "The flow of days" below). Columns: a narrow one
   for the day (the weekday, the number, and on Mondays the number of the week), a
   column for each of up to five people, and "Other". Each column is at least 9 rem
   wide (`--family-column-min`) and they share the width; a ResizeObserver recounts
@@ -352,6 +353,73 @@ As of 2026-11-17.
   button, so the focus is reachable by keyboard (the cells themselves are not in the
   tab order: 150 stops would be too many; "New event…" in the pop-up is the keyboard
   way to add).
+- **The flow of days** (2026-11-29, the user's trial; it replaces the month shown
+  alone): the family view scrolls on into the next months and back into the earlier
+  ones without paging. The name of a month is a quiet row in the flow (a heading
+  line, "December 2026"), the name in the top line follows the *first day fully in
+  view* (`monthInView`), and "‹ Today ›" and the small month's picks scroll the flow
+  (smoothly, instantly with `prefers-reduced-motion`); the small month shows the month
+  in view. A day which is the first of a month is scrolled to with the month's row
+  above it. The first view keeps the rule of the week before today (`leadDay`).
+  *The window*: the DOM holds a window of months (`features/family.ts`: `MonthWindow`,
+  `grow`): at first the month asked for, the one before and the one after (3), and
+  when the view comes within one view height of an end the next month is read (the
+  entries by prefix, from a cache of prefixes; repeating events are read once) and its
+  rows are added, at either end; the window never holds more than 6 months (about 190
+  rows), the month at the other end is let go. Rows added above do not move the view:
+  the pane puts the first day in view back where it was (`overflow-anchor: none`,
+  the browser's own anchoring being left out so it is the same in each browser).
+  While a smooth scroll runs the flow is not extended. A day outside the window
+  (a far "Today", a pick of another month) makes a new window around it, which opens
+  there at once. The list keeps its 60 days.
+- **The clock and dates** (2026-11-29, the user's trial): the account's choice of
+  "Language and clock" decides every time and date of the calendar, not the browser's
+  and not the bare language. One place writes them: `formatClock`, `formatDate` and
+  `formatDateTime` of `i18n.ts` (built on `src/clock.ts`, which takes locale and clock
+  as arguments and is tested), using `locale`, the browser's own variant of the language
+  with its region (en-GB, de-AT), and `hourCycle()`; "as the language" is thus resolved
+  by the region (en-US has 12 hours, en-GB 24). The first day of the week follows the
+  locale too. `language()` ('en' or 'de') is for texts only. The event form has no
+  `<input type="time">`, which follows the browser: `components/time-field.ts` is a text
+  field that shows "14:05" with 24 hours and "2:05 PM" with 12, reads "14", "1405",
+  "14.05", "2pm", "2:05 pm" (`parseClock`; in the 12-hour clock an hour without am or pm
+  stays on the side of noon the field had), tells an invalid entry under the field
+  (`aria-invalid`, `role=alert`) and refuses to save; the event keeps "HH:MM". The date
+  fields stay the browser's `<input type="date">` (a date is unambiguous in the
+  field; its look is the browser's). The same mistake was in the Location track, the
+  Plans dates and the stones window, now through the same helpers.
+- **A time is optional** (2026-11-29, the user's trial): a family calendar is about
+  what happens. A new event has no time (stored as a whole-day event, `DTSTART;VALUE=DATE`);
+  the form says "Add a time", not "All day", and with it the start and end fields appear
+  (the start the next full hour if the day is today, else 9:00; the end an hour later and
+  following the start while both are on one day). An imported event with a date only
+  looks the same. A chip shows a time only where there is one, with no gap otherwise;
+  "Show times" in the pop-up (on by default, kept on this device as `rune.show-times`)
+  leaves the times off the chips for a quiet view, the time staying in their tooltip; the
+  cell in the focus and the list always show times.
+- **Types of events** (2026-11-29, the user's trial): an event may have a type, stored
+  as the line `X-EDS-TYPE:<id>` (like `X-EDS-FOR`; FEATURES.md). The ids: birthday,
+  anniversary, school, work, travel, visit, appointment, party, sport, call, the
+  observances christmas, easter, newyear, eid, diwali, hanukkah, and other (no
+  picture). An id Rune doesn't know is kept as an unknown line and shows no picture;
+  an event which is a call shows the call picture when it has no type. The pictures
+  (`src/event-icons.ts`) are line drawings in the style of the avatars, 24×24, stroked
+  in the text colour (so they follow light, dark and every palette), drawn natively at
+  the two sizes of `avatar-pictures.ts` (24 px, line 1.6, on chips and in the holiday
+  rows; 48 px, line 0.8, in the picker and the cell in the focus); nothing is scaled. The
+  motifs are plain: cake, rings, book, briefcase, suitcase, door, calendar page,
+  balloon, ball, handset, fir tree, egg, spark, lantern, oil lamp, menorah; nothing
+  contested. The form has a radio group of picture buttons with their names (None
+  first, chosen when there is no type); chips, the list and the focus show the picture
+  before the title (read to screen readers as the type's name). Public holidays get a
+  picture from their id (`holidayType`: Christmas Day and the Second Day of Christmas,
+  Easter Sunday and Monday and Good Friday, New Year's Day; the others none) in the
+  day label of their row.
+- **Focus in the form** (2026-11-29, the user's trial): a dialog opened by the
+  pop-up, a chip or "Add an entry" puts the cursor in the title (selected when changing
+  an event), as `formDialog` takes a field to focus (without it the browser focuses the
+  first control, the close button). Enter in the title saves, Escape cancels. Other
+  `formDialog`s (relay for calls, plans, expenses, payments) do not use it yet.
 - **The pop-up of a pane's grip** (2026-11-29, the user): the six dots at the left
   of a pane's bar are a handle for moving the pane, as before (a press with a drag of
   more than 6 px moves it), and, for a pane which has a pop-up, also a button: a
@@ -366,7 +434,7 @@ As of 2026-11-17.
   null` (a pane without it has a grip which is only a handle, and no empty menu
   appears); the Workspace asks when it opens, so it shows the state of now. The
   calendar is the first: View (Days, List), Public holidays (None, Denmark,
-  Germany), Show month, Show key, New event…, Import…, Export…, with the room's
+  Germany), Show month, Show key, Show times, New event…, Import…, Export…, with the room's
   avatar and name and "N events in November" (and "Read-only"). The Rooms and Users
   panes are meant to move their controls to such pop-ups later. On a phone the bars
   are hidden, except those of panes with a pop-up, which keep a slim bar (grip and
@@ -773,8 +841,8 @@ Done 2026-11-15:
   `feature-pane.ts`), in the layout like the chat's. They aren't in the layouts Rune
   starts with: a tab in the header shows for each feature the room has, and brings
   its pane up; on a phone it is one more tab.
-- Calendar (`features/calendar.ts`, `family.ts`, `holidays.ts`): the days (the family
-  view) with a small month which opens from the month's name, the list, the cell in the
+- Calendar (`features/calendar.ts`, `family.ts`, `holidays.ts`, `clock.ts`, `event-icons.ts`): the days (the family
+  view, a continuous flow) with a small month which opens from the month's name, the list, the cell in the
   focus, and the options in the pop-up of the pane's grip; events with place, note and time zone; repeating
   daily, weekly, monthly or yearly, each n-th time, until a day; whom an event
   concerns (`X-EDS-FOR`) and days off (`X-EDS-DAY`); `.ics` in (an event which is

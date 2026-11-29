@@ -289,11 +289,25 @@ Signals: typing, at most once in 2 s.
 - **A day off of the room**: a whole-day event with the line `X-EDS-DAY:off` (a school
   holiday, a bridge day). Its days are days off for everybody in the room, and its
   title is the day's name in the calendar. The line is written for whole-day events only.
+- **A time is optional** (decided 2026-11-29): an event with a date only is a whole-day
+  event of iCalendar (`DTSTART;VALUE=DATE`), the same as an imported one; with a time it
+  is `DTSTART` with `TZID` or UTC. A client may let people add events without a time and
+  need not show times.
+- **The type of an event** (decided 2026-11-29): the line `X-EDS-TYPE:<id>` in the VEVENT,
+  one of `birthday`, `anniversary`, `school`, `work`, `travel`, `visit`, `appointment`,
+  `party`, `sport`, `call`, `christmas`, `easter`, `newyear`, `eid`, `diwali`, `hanukkah`,
+  `other` (no picture), in any case on reading, written in lower case. A client which
+  doesn't know an id keeps the line and shows no picture; other calendar programs ignore
+  the line. The pictures are the client's. A call (`X-EDS-CALL`) without a type may be
+  drawn as a call.
 - **The views** are the client's: the *family view* ("Days"), a month with a row for
   each day and a column for each person (the room's members, as many as fit the width,
   up to five, the most active first) and "Other" for events of nobody or of those
   without a column; a small month to jump to a day, which opens from the month's name;
-  and the list. The view is quiet: one line with the month's name and "‹ Today ›".
+  and the list. The family view is a continuous flow of days, scrolled over the months,
+  with the month's name as a quiet row between them; the client reads the months as they
+  come into view. The view is quiet: one line with the month's name (that of the day at
+  the top) and "‹ Today ›".
   Options (view, holidays, show month, key, new event, import, export) are in the
   pop-up of the pane's grip. A click on a cell (or on the date) focuses it: its
   entries, to change, remove and add, with "For" preset to the column's person. A day is a workday (Monday
@@ -384,6 +398,7 @@ an account. Times are ISO-8601 in UTC with `Z`; days are `YYYY-MM-DD`.
 | calls, relay | `{"v":1,"servers":[{"urls":["turn:host:3478"],"username":…?,"credential":…?}…]}`: the STUN and TURN servers of the room, as WebRTC takes them | the stone's |
 | calendar, event which is a call | the event, with the line `X-EDS-CALL:audio` or `X-EDS-CALL:video` in its VEVENT | as an event |
 | calendar, event for people, or a day off | the event, with the line `X-EDS-FOR:<memberId>,…` and/or, for a whole day, `X-EDS-DAY:off` in its VEVENT | as an event |
+| calendar, event with a type | the event, with the line `X-EDS-TYPE:<id>` in its VEVENT | as an event |
 
 Signals: the chat sends `typing`; location sends a position as its JSON, for one
 which isn't to be kept; calls send the messages of "Presence and calls", which

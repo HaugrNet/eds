@@ -1,5 +1,5 @@
 import { formatSize, h } from '../dom';
-import { formatNumber, language, t, tn } from '../i18n';
+import { formatDateTime, formatNumber, t, tn } from '../i18n';
 import {
   apiAddress, askStatus, busy, curve, fullAt, keepStones, latest, level, merge, StatusError, stones,
   type Level, type Sample, type Status, type Stone,
@@ -34,7 +34,7 @@ function utc(time: string | undefined): Date | null {
 }
 
 function when(at: Date | number | null): string {
-  return at === null ? '' : new Date(at).toLocaleString(language(), { dateStyle: 'medium', timeStyle: 'short' });
+  return at === null ? '' : formatDateTime(new Date(at));
 }
 
 /** A small curve of numbers, drawn by Rune itself. */

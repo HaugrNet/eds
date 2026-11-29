@@ -1,6 +1,6 @@
 import { TrustLevel } from '../api';
 import { h } from '../dom';
-import { formatNumber, language, t } from '../i18n';
+import { formatDate, formatNumber, t } from '../i18n';
 import { socket } from '../socket';
 import { addEntry, allEntries, changeEntry, usable, type FeatureEntry } from '../features/features';
 import { addDays, entryName, writeEvent, type CalendarEvent, type EventBody } from '../features/calendar';
@@ -20,7 +20,7 @@ function today(): string {
 
 function showDay(day: string | undefined): string {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day ?? '');
-  return match ? new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3])).toLocaleDateString(language(), { dateStyle: 'medium' }) : '';
+  return match ? formatDate(new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3])), 'medium') : '';
 }
 
 function money(amount: string, currency: string): string {

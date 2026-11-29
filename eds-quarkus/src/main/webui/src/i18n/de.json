@@ -831,5 +831,10 @@
   "Menu of {name}": "Menü von {name}",
   "The whole day": "Der ganze Tag",
   "Add an entry": "Eintrag hinzufügen",
-  "Nothing here yet.": "Hier ist noch nichts."
+  "Nothing here yet.": "Hier ist noch nichts.",
+  "Time": "Uhrzeit",
+  "Start time": "Beginn (Uhrzeit)",
+  "End time": "Ende (Uhrzeit)",
+  "Check the times.": "Bitte die Uhrzeiten prüfen.",
+  "Not a time. Write it like {example}.": "Keine Uhrzeit. Bitte etwa so schreiben: {example}."
 }

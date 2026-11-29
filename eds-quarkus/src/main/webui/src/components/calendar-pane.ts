@@ -1,5 +1,5 @@
 import { h } from '../dom';
-import { clockOptions, language, t, tn } from '../i18n';
+import { formatClock, formatDate, language, locale, t, tn } from '../i18n';
 import { read, writeLocal } from '../settings';
 import { socket } from '../socket';
 import { errorMessage } from '../session';
@@ -15,6 +15,7 @@ import {
   type Column, type DayInfo, type DayType, type MonthWindow, type Person,
 } from '../features/family';
 import { formDialog } from './form-dialog';
+import { timeField } from './time-field';
 import type { PopupEntry, PopupSpec } from './pane-popup';
 import { FeaturePane } from './feature-pane';
 import { calls } from '../calls';
@@ -37,11 +38,12 @@ function dateOf(wall: string): Date {
   return instant(wall.slice(0, 10));
 }
 
-/** The first day of the week where the person's language is spoken: 1 Monday to 7 Sunday. */
+/** The first day of the week where the person's locale is used: 1 Monday to 7 Sunday. */
 function firstWeekday(): number {
   try {
-    const locale = new Intl.Locale(language()) as Intl.Locale & { getWeekInfo?: () => { firstDay: number }; weekInfo?: { firstDay: number } };
-    return locale.getWeekInfo?.().firstDay ?? locale.weekInfo?.firstDay ?? 1;
+    // By the locale with its region: the week begins on Sunday in en-US, on Monday in en-GB.
+    const info = new Intl.Locale(locale) as Intl.Locale & { getWeekInfo?: () => { firstDay: number }; weekInfo?: { firstDay: number } };
+    return info.getWeekInfo?.().firstDay ?? info.weekInfo?.firstDay ?? 1;
   } catch {
     return 1;
   }
@@ -66,7 +68,7 @@ function holidayName(id: HolidayId): string {
 }
 
 function longDate(date: string): string {
-  return dateOf(date).toLocaleDateString(language(), { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  return formatDate(dateOf(date), 'full');
 }
 
 /**
@@ -193,7 +195,7 @@ export class EdsCalendar extends FeaturePane {
   }
 
   private time(at: Date): string {
-    return at.toLocaleTimeString(language(), { hour: '2-digit', minute: '2-digit', ...clockOptions() });
+    return formatClock(at);
   }
 
   /** The people of the room, as the columns see them. */
@@ -314,7 +316,7 @@ export class EdsCalendar extends FeaturePane {
 
   /** The month of the top line, as the small month shows it. */
   private monthName(): string {
-    return dateOf(`${this.viewMonth}-01`).toLocaleDateString(language(), { month: 'long', year: 'numeric' });
+    return formatDate(dateOf(`${this.viewMonth}-01`), 'month-year');
   }
 
   /** Shows the month in view: in the top line and as the name of the table. */
@@ -376,7 +378,7 @@ export class EdsCalendar extends FeaturePane {
     ];
     const count = this.view === 'list' ? this.shown.length : this.shown.filter((one) => dayOf(one.start).startsWith(this.viewMonth)).length;
     const facts = [
-      this.view === 'list' ? tn(count, '{n} event in these days', '{n} events in these days') : tn(count, '{n} event in {month}', '{n} events in {month}', { month: dateOf(`${this.viewMonth}-01`).toLocaleDateString(language(), { month: 'long' }) }),
+      this.view === 'list' ? tn(count, '{n} event in these days', '{n} events in these days') : tn(count, '{n} event in {month}', '{n} events in {month}', { month: formatDate(dateOf(`${this.viewMonth}-01`), 'month') }),
       write ? '' : t('Read-only'),
     ].filter(Boolean).join(' · ');
     return { avatar: { kind: 'room', id: this.circle.avatar, name: this.circle.circleName ?? '' }, title: this.circle.circleName ?? t('Calendar'), subtitle: facts, items };
@@ -428,7 +430,7 @@ export class EdsCalendar extends FeaturePane {
     }
 
     const monthTitle = this.monthName();
-    const listTitle = `${dateOf(from).toLocaleDateString(language(), { dateStyle: 'medium' })} – ${dateOf(addDays(to, -1)).toLocaleDateString(language(), { dateStyle: 'medium' })}`;
+    const listTitle = `${formatDate(dateOf(from), 'medium')} – ${formatDate(dateOf(addDays(to, -1)), 'medium')}`;
     const top = this.topLine(this.view === 'list' ? listTitle : monthTitle, monthTitle);
     const key = this.keyShown ? this.legend() : null;
 
@@ -471,7 +473,7 @@ export class EdsCalendar extends FeaturePane {
     return listed.length === 0
       ? h('p', { class: 'muted' }, t('Nothing in these days.'))
       : h('div', { class: 'agenda' }, ...listed.map(([d, events]) => h('section', {},
-        h('h4', { class: d === today ? 'today' : '' }, dateOf(d).toLocaleDateString(language(), { weekday: 'long', day: 'numeric', month: 'long' })),
+        h('h4', { class: d === today ? 'today' : '' }, formatDate(dateOf(d), 'day')),
         ...events.map((one) => h('div', { class: 'agenda-row' }, this.chip(one, d),
           h('span', { class: 'muted small' }, [one.known.event.allDay ? t('all day') : `${this.time(one.start)} – ${this.time(one.end)}`, one.known.event.place].filter(Boolean).join(' · ')))))));
   }
@@ -508,8 +510,8 @@ export class EdsCalendar extends FeaturePane {
     }
     const names = Array.from({ length: 7 }, (_, i) => {
       const date = cells[i].date;
-      return h('div', { role: 'columnheader', class: `mini-name${weekday(date) >= 6 ? ' weekend' : ''}`, 'aria-label': dateOf(date).toLocaleDateString(language(), { weekday: 'long' }) },
-        dateOf(date).toLocaleDateString(language(), { weekday: 'narrow' }));
+      return h('div', { role: 'columnheader', class: `mini-name${weekday(date) >= 6 ? ' weekend' : ''}`, 'aria-label': formatDate(dateOf(date), 'weekday-long') },
+        formatDate(dateOf(date), 'weekday-narrow'));
     });
     const grid = h('div', { class: 'mini', role: 'grid', 'aria-label': title }, h('div', { role: 'row', class: 'mini-row' }, ...names), ...rows);
     grid.addEventListener('keydown', (e) => {
@@ -710,7 +712,7 @@ export class EdsCalendar extends FeaturePane {
 
   /** The quiet row with the name of a month, before its days. */
   private monthRow(month: string): HTMLElement {
-    const name = dateOf(`${month}-01`).toLocaleDateString(language(), { month: 'long', year: 'numeric' });
+    const name = formatDate(dateOf(`${month}-01`), 'month-year');
     return h('div', { class: 'family-month', role: 'row', 'data-month': month }, h('div', { role: 'rowheader', 'aria-colspan': String(this.shownColumns.length + 2) }, name));
   }
 
@@ -740,7 +742,7 @@ export class EdsCalendar extends FeaturePane {
       role: 'row', 'aria-label': text, 'data-day': date,
     },
     h('div', { role: 'rowheader', class: 'family-day' }, h('button', { type: 'button', class: 'family-day-button', 'aria-label': text, title: t('The whole day'), onclick: () => this.openCell(date, 'day') },
-      h('span', { class: 'family-weekday' }, dateOf(date).toLocaleDateString(language(), { weekday: 'short' })), ' ',
+      h('span', { class: 'family-weekday' }, formatDate(dateOf(date), 'weekday')), ' ',
       h('span', { class: 'family-number' }, String(Number(date.slice(8)))),
       monday ? h('span', { class: 'family-week', title: t('Week {n}', { n: weekNumber(date) }) }, t('wk {n}', { n: weekNumber(date) })) : null)),
     label.some(Boolean) ? h('div', { class: 'family-label' }, ...label) : null,
@@ -839,9 +841,9 @@ export class EdsCalendar extends FeaturePane {
     const title = h('input', { required: true, maxlength: 300, value: old?.title ?? '', disabled: !write });
     const allDay = h('input', { type: 'checkbox', checked: old?.allDay ?? false, disabled: !write });
     const startDay = h('input', { type: 'date', required: true, value: start.slice(0, 10), disabled: !write });
-    const startTime = h('input', { type: 'time', value: start.slice(11) || '09:00', disabled: !write });
+    const startTime = timeField(t('Time'), t('Start time'), start.slice(11) || '09:00', !write);
     const endDay = h('input', { type: 'date', required: true, value: old?.allDay ? addDays(end, -1) : end.slice(0, 10), disabled: !write });
-    const endTime = h('input', { type: 'time', value: end.slice(11) || '10:00', disabled: !write });
+    const endTime = timeField(t('Time'), t('End time'), end.slice(11) || '10:00', !write);
     const place = h('input', { maxlength: 300, value: old?.place ?? '', disabled: !write });
     const note = h('textarea', { rows: 3, maxlength: 4000, disabled: !write }, old?.note ?? '');
     // Whom the event concerns: members of the room, ticked; none ticked puts it in "Other" of the family view.
@@ -876,7 +878,7 @@ export class EdsCalendar extends FeaturePane {
       ? h('button', { type: 'button', class: 'secondary', disabled: !!calls.active(), onclick: () => { dialog.close(); void startRoomCall(circleId, old.call ?? 'audio'); } }, t('Join the call'))
       : null;
     const times = () => {
-      startTime.hidden = endTime.hidden = allDay.checked;
+      startTime.element.hidden = endTime.element.hidden = allDay.checked;
       dayOffField.hidden = !allDay.checked;
       repeating.hidden = !every.value;
     };
@@ -895,7 +897,8 @@ export class EdsCalendar extends FeaturePane {
       h('label', {}, t('Title'), title),
       h('label', { class: 'check' }, allDay, t('All day')),
       dayOffField,
-      h('div', { class: 'two-columns' }, h('label', {}, t('Starts'), startDay, startTime), h('label', {}, t('Ends'), endDay, endTime)),
+      h('div', { class: 'moment' }, h('label', {}, t('Starts'), startDay), startTime.element),
+      h('div', { class: 'moment' }, h('label', {}, t('Ends'), endDay), endTime.element),
       old?.zone && old.zone !== deviceZone() ? h('p', { class: 'muted small' }, t('The times are those of {zone}, where the event was made.', { zone: old.zone })) : null,
       h('label', {}, t('Place'), place),
       whoField,
@@ -908,10 +911,14 @@ export class EdsCalendar extends FeaturePane {
       if (!write) {
         return;
       }
+      // Both times are checked, so each shows its error; an invalid time doesn't save.
+      if (!allDay.checked && ![startTime.check(), endTime.check()].every(Boolean)) {
+        throw new Error(t('Check the times.'));
+      }
       const event: CalendarEvent = {
         uid: old?.uid ?? newUid(), title: title.value.trim(), allDay: allDay.checked,
-        start: allDay.checked ? startDay.value : `${startDay.value}T${startTime.value || '00:00'}`,
-        end: allDay.checked ? addDays(endDay.value < startDay.value ? startDay.value : endDay.value, 1) : `${endDay.value}T${endTime.value || '00:00'}`,
+        start: allDay.checked ? startDay.value : `${startDay.value}T${startTime.value()}`,
+        end: allDay.checked ? addDays(endDay.value < startDay.value ? startDay.value : endDay.value, 1) : `${endDay.value}T${endTime.value()}`,
         other: old?.other ?? [],
       };
       if (!event.allDay) {

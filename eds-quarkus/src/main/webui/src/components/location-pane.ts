@@ -1,6 +1,6 @@
 import type { SocketFrame } from '../api';
 import { h } from '../dom';
-import { formatNumber, language, t } from '../i18n';
+import { formatClock, formatNumber, locale, t } from '../i18n';
 import { inChamber } from '../e2e/files';
 import { socket } from '../socket';
 import { allEntries, type FeatureEntry } from '../features/features';
@@ -14,7 +14,7 @@ const PASSING_SHOWN = 300000;
 
 function ago(at: string): string {
   const seconds = Math.round((Date.parse(at) - Date.now()) / 1000);
-  const format = new Intl.RelativeTimeFormat(language(), { numeric: 'auto' });
+  const format = new Intl.RelativeTimeFormat(locale, { numeric: 'auto' });
   const steps: [number, Intl.RelativeTimeFormatUnit][] = [[60, 'second'], [3600, 'minute'], [86400, 'hour'], [Infinity, 'day']];
   let unit = 1;
   for (const [limit, name] of steps) {
@@ -135,7 +135,7 @@ export class EdsLocation extends FeaturePane {
             : null,
           open ? h('ol', { class: 'track small' }, ...track.map((point) => {
             const at = point.body as PositionBody;
-            return h('li', {}, new Date(at.at).toLocaleTimeString(language(), { hour: '2-digit', minute: '2-digit' }), ' ', h('a', { href: geoLink(at) }, coordinates(at)));
+            return h('li', {}, formatClock(new Date(at.at)), ' ', h('a', { href: geoLink(at) }, coordinates(at)));
           })) : null),
         mine && kept && entry
           ? h('button', { type: 'button', class: 'icon', title: t('Remove my position'), 'aria-label': t('Remove my position'), onclick: () => {

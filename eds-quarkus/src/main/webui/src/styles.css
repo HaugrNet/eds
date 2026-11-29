@@ -684,6 +684,13 @@ eds-chat.read-only .reaction { cursor: default; pointer-events: none; }
 .read-only-note { flex: none; margin: 0; padding: 12px 16px; border-top: 1px solid var(--border); background: var(--surface); text-align: center; }
 .toolbar button:disabled { opacity: .5; cursor: not-allowed; }
 .two-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; }
+/* A day and a time side by side (the event form); the time field is narrow, its error under it. */
+.moment { display: grid; grid-template-columns: minmax(0, 1fr) 7.5rem; gap: 10px; align-items: start; }
+.time-field { display: flex; flex-direction: column; gap: 2px; }
+.time-field label { display: flex; flex-direction: column; gap: 4px; }
+.time-input { width: 100%; font-variant-numeric: tabular-nums; }
+.time-error:empty { display: none; }
+.time-field[hidden] { display: none; }
 
 /* Chambers: the mark in the list of rooms, the recovery key and the fingerprints */
 .chamber-mark { margin-left: 6px; padding: 0 6px; border: 1px solid var(--border); border-radius: 999px; font-size: .7rem; color: var(--muted, inherit); white-space: nowrap; }

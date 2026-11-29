@@ -52,9 +52,11 @@ export function describe(id: string): [string, string] {
 /** The SVG of a picture; its markup is a constant above, never text from EDS. */
 export function pictureSvg(kind: AvatarKind, id: string | undefined, size: PictureSize = 'small'): SVGSVGElement | null {
   const picture = sizedPicture(kind, id, size);
-  if (!picture) {
-    return null;
-  }
+  return picture ? drawing(picture) : null;
+}
+
+/** The SVG of a picture of a size (`sizedPicture`, or `sizedEventPicture` of the pictures of events): stroked in the text colour, its pixels explicit. */
+export function drawing(picture: { px: number; stroke: number; markup: string }): SVGSVGElement {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   for (const [name, value] of Object.entries({
     viewBox: '0 0 24 24', width: String(picture.px), height: String(picture.px), fill: 'none', stroke: 'currentColor', 'stroke-width': String(picture.stroke),

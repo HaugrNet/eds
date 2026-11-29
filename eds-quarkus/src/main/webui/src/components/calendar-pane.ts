@@ -5,10 +5,10 @@ import { socket } from '../socket';
 import { errorMessage } from '../session';
 import { addEntry, allEntries, changeEntry, type FeatureEntry } from '../features/features';
 import {
-  addDays, deviceZone, entryName, instant, localWall, monthPrefix, newUid, occurrences, parseCalendar, parseEvent, REPEATING, writeCalendar, writeEvent,
-  type CalendarEvent, type EventBody, type Every,
+  addDays, deviceZone, entryName, EVENT_TYPES, instant, localWall, monthPrefix, newUid, occurrences, parseCalendar, parseEvent, pictureType, REPEATING, writeCalendar, writeEvent,
+  type CalendarEvent, type EventBody, type EventType, type Every,
 } from '../features/calendar';
-import { HOLIDAY_SETS, holidays, holidaySet, type HolidayId, type HolidaySet } from '../features/holidays';
+import { HOLIDAY_SETS, holidayType, holidays, holidaySet, type HolidayId, type HolidaySet } from '../features/holidays';
 import {
   activity, chipTitle, chooseColumns, columnsOf, dayInfo, DAY_COLUMN_REM, familyLayout, grow, inCell, inWindow, leadDay, monthCells, monthDays, monthInView, monthsOf, namesWithoutColumn, nearEdge, offTitles,
   presetWho, shiftMonth, weekday, weekNumber, windowAround, windowMonths, windowSpan,
@@ -16,6 +16,7 @@ import {
 } from '../features/family';
 import { formDialog } from './form-dialog';
 import { timeField, type TimeField } from './time-field';
+import { eventIcon, typeName } from './event-icon';
 import { clockAfter, clockMinutes, suggestedClock } from '../clock';
 import type { PopupEntry, PopupSpec } from './pane-popup';
 import { FeaturePane } from './feature-pane';
@@ -50,6 +51,11 @@ function firstWeekday(): number {
   } catch {
     return 1;
   }
+}
+
+/** The name of the kind of call of an event. */
+function callName(call: 'audio' | 'video'): string {
+  return call === 'video' ? t('Video call') : t('Voice call');
 }
 
 /** The name of a public holiday. */
@@ -474,7 +480,7 @@ export class EdsCalendar extends FeaturePane {
     const time = !event.allDay && dayOf(one.start) === d ? this.time(one.start) : '';
     return h('button', { type: 'button', class: `event${event.allDay ? ' whole-day' : ''}`, title: [time, event.title, event.place, ...names].filter(Boolean).join(' · '), onclick: (e: Event) => { e.stopPropagation(); this.edit(one.known); } },
       time && this.showTimes ? h('span', { class: 'event-time' }, time) : null, time && this.showTimes ? ' ' : null,
-      event.call ? h('span', { class: 'event-call', title: event.call === 'video' ? t('Video call') : t('Voice call') }, '☎ ') : null, chipTitle(event.title, own) || t('(no title)'),
+      eventIcon(pictureType(event), 'small', event.call && !event.type ? callName(event.call) : undefined), chipTitle(event.title, own) || t('(no title)'),
       names.length > 0 ? h('span', { class: 'event-who' }, ` · ${names.join(', ')}`) : null);
   }
 
@@ -741,7 +747,7 @@ export class EdsCalendar extends FeaturePane {
     }
     const label = [
       ...offEvents.map((one) => h('button', { type: 'button', class: 'link family-off', onclick: (e: Event) => { e.stopPropagation(); this.edit(one.known); } }, one.known.event.title || t('Day off'))),
-      kind.holiday ? h('span', {}, holidayName(kind.holiday)) : null,
+      kind.holiday ? h('span', { class: 'family-holiday' }, eventIcon(holidayType(kind.holiday), 'small', ''), holidayName(kind.holiday)) : null,
     ];
     if (kind.type === 'off' && !label.some(Boolean)) {
       label.push(h('span', {}, t('Day off')));
@@ -821,11 +827,13 @@ export class EdsCalendar extends FeaturePane {
     const event = one.known.event;
     const meta = [
       event.allDay ? '' : `${this.time(one.start)} – ${this.time(one.end)}`, event.place,
-      event.call ? (event.call === 'video' ? t('Video call') : t('Voice call')) : '', event.dayOff ? t('Day off') : '',
+      event.call ? callName(event.call) : event.type && event.type !== 'other' ? typeName(event.type) : '', event.dayOff ? t('Day off') : '',
       withWho ? (event.who ?? []).map((id) => this.nameOf(id)).join(', ') : '',
     ].filter(Boolean).join(' · ');
-    return h('div', { class: 'cell-entry' },
-      h('button', { type: 'button', class: 'link cell-entry-title', onclick: () => this.edit(one.known) }, event.call ? '☎ ' : '', event.title || t('(no title)')),
+    const icon = eventIcon(pictureType(event), 'large', '');
+    return h('div', { class: `cell-entry${icon ? ' has-icon' : ''}` },
+      icon,
+      h('button', { type: 'button', class: 'link cell-entry-title', onclick: () => this.edit(one.known) }, event.title || t('(no title)')),
       h('span', { class: 'muted small' }, meta),
       write ? h('span', { class: 'cell-entry-actions' },
         h('button', { type: 'button', class: 'secondary small', onclick: () => this.edit(one.known) }, t('Edit')),
@@ -840,6 +848,22 @@ export class EdsCalendar extends FeaturePane {
     }
     void this.run(() => socket.remove(this.circleId, FEATURE, known.entry.entryId));
     return true;
+  }
+
+  /**
+   * The kinds of events as a radio group of picture buttons with their
+   * names (the large pictures); "None" is the first and the choice when the
+   * event has no kind. Arrow keys move in the group, as in any radio group.
+   */
+  private typePicker(now: EventType | undefined, write: boolean): { element: HTMLElement; value: () => EventType | undefined } {
+    const name = `event-type-${Date.now()}`;
+    const choices: [EventType | undefined, string][] = [[undefined, t('None')], ...EVENT_TYPES.filter((type) => type !== 'other').map((type) => [type, typeName(type)] as [EventType, string])];
+    const radios = choices.map(([type, label]) => {
+      const radio = h('input', { type: 'radio', name, value: type ?? '', checked: (now === 'other' ? undefined : now) === type, disabled: !write, 'aria-label': label });
+      return { type, radio, element: h('label', { class: 'type-choice' }, radio, h('span', { class: 'type-card' }, eventIcon(type, 'large', '') ?? h('span', { class: 'type-none', 'aria-hidden': 'true' }, '–'), h('span', { class: 'type-name' }, label))) };
+    });
+    const element = h('fieldset', { class: 'type-field' }, h('legend', {}, t('Type')), h('div', { class: 'type-choices' }, ...radios.map((one) => one.element)));
+    return { element, value: () => radios.find((one) => one.radio.checked)?.type };
   }
 
   /** A new event on a day (for some people), or a known one to change. */
@@ -882,6 +906,7 @@ export class EdsCalendar extends FeaturePane {
       : null;
     const dayOff = h('input', { type: 'checkbox', checked: old?.dayOff ?? false, disabled: !write });
     const dayOffField = h('label', { class: 'check' }, dayOff, t('Day off (school holiday, bridge day)'));
+    const type = this.typePicker(old?.type, write);
     const every = h('select', { disabled: !write },
       h('option', { value: '', selected: !old?.repeat }, old?.rule ? t('By a rule Rune does not show') : t('Does not repeat')),
       ...([['daily', t('Daily')], ['weekly', t('Weekly')], ['monthly', t('Monthly')], ['yearly', t('Yearly')]] as [Every, string][])
@@ -921,6 +946,7 @@ export class EdsCalendar extends FeaturePane {
       : null;
     const dialog = formDialog(known ? (write ? t('Edit the event') : t('Event')) : t('New event'), [
       h('label', {}, t('Title'), title),
+      type.element,
       h('label', { class: 'check' }, withTime, t('Add a time')),
       dayOffField,
       h('div', { class: 'moment' }, h('label', {}, t('Starts'), startDay), startTime.element),
@@ -971,6 +997,11 @@ export class EdsCalendar extends FeaturePane {
       }
       if (call.value === 'audio' || call.value === 'video') {
         event.call = call.value;
+      }
+      // No type chosen keeps an explicit "other", which the picker doesn't offer.
+      const chosen = type.value() ?? (old?.type === 'other' ? 'other' : undefined);
+      if (chosen) {
+        event.type = chosen;
       }
       // Those ticked, and those the event named who have left the room, so a change doesn't drop them.
       const who = [...whoBoxes.filter(({ box }) => box.checked).map(({ person }) => person.memberId),

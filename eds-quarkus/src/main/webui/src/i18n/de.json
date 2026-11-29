@@ -836,5 +836,21 @@
   "Check the times.": "Bitte die Uhrzeiten prüfen.",
   "Not a time. Write it like {example}.": "Keine Uhrzeit. Bitte etwa so schreiben: {example}.",
   "Add a time": "Uhrzeit hinzufügen",
-  "Show times": "Uhrzeiten zeigen"
+  "Show times": "Uhrzeiten zeigen",
+  "Type": "Art",
+  "Birthday": "Geburtstag",
+  "Anniversary": "Jahrestag",
+  "School": "Schule",
+  "Work": "Arbeit",
+  "Travel": "Reise",
+  "Visit": "Besuch",
+  "Appointment": "Termin",
+  "Party": "Feier",
+  "Sport": "Sport",
+  "Christmas": "Weihnachten",
+  "Easter": "Ostern",
+  "New Year": "Neujahr",
+  "Eid": "Eid",
+  "Diwali": "Diwali",
+  "Hanukkah": "Chanukka"
 }

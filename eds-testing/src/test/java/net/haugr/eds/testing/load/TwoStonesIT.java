@@ -205,7 +205,8 @@ final class TwoStonesIT {
         // A rotation which one stone runs isn't started by the other: Bob reads the file through the second while it runs.
         expect(request(a, alice, "PUT", "/circles/" + circleId + "/rotation", null), "rotate");
         for (int i = 0; i < 4; i++) {
-            assertEquals(200, request(b, bob, "GET", "/data/" + dataId + "/content", null).statusCode());
+            final HttpResponse<byte[]> read = request(b, bob, "GET", "/data/" + dataId + "/content", null);
+            assertEquals(200, read.statusCode(), () -> "a read through the second stone during the rotation: " + new String(read.body(), StandardCharsets.UTF_8));
         }
         assertTrue(eventually(() -> circle(a, alice, circleId).path("rotation").isMissingNode() || circle(a, alice, circleId).path("rotation").isNull()),
                 "the rotation ended");

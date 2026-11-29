@@ -657,15 +657,18 @@ async function children(): Promise<void> {
   const c = await Browser.start('child', base, problems, port + 2);
   try {
     await c.size(1400, 900);
-    await c.fill('Username', 'anna');
-    await c.fill('Password', made('anna'));
-    await c.click('Sign in');
     const own = 'anna chose this passphrase for walks along the fjord';
-    await c.see('Choose your passphrase', 'eds-choose-passphrase');
-    await c.fill('The passphrase you were given', made('anna'));
-    await c.fill('New passphrase', own);
-    await c.fill('Repeat the new passphrase', own);
-    await c.click('Choose passphrase');
+    // CHILD_OWN=1: anna has chosen her passphrase already (a second run against the same stone).
+    await c.fill('Username', 'anna');
+    await c.fill('Password', process.env.CHILD_OWN ? own : made('anna'));
+    await c.click('Sign in');
+    if (!process.env.CHILD_OWN) {
+      await c.see('Choose your passphrase', 'eds-choose-passphrase');
+      await c.fill('The passphrase you were given', made('anna'));
+      await c.fill('New passphrase', own);
+      await c.fill('Repeat the new passphrase', own);
+      await c.click('Choose passphrase');
+    }
     await c.see('Rooms', 'body');
     await enter(c, 'Family');
     await showCalendar(c);
@@ -690,7 +693,7 @@ async function children(): Promise<void> {
     // An activity of a parent, opened: read-only, without Save and Remove.
     await c.run(`() => document.querySelector('eds-calendar .family-row[data-day="${day(2)}"]')?.scrollIntoView({ block: 'center' })`);
     await sleep(300);
-    await c.click('Football training', 'eds-calendar');
+    await c.click(/Football training/, 'eds-calendar');
     await c.waitFor(`rune.visible('dialog[open]').length > 0`, 'the entry to open');
     await sleep(300);
     await c.screenshot(join(shots, 'child-activity-read-only-1400-light.png'));

@@ -818,7 +818,7 @@ async function together(admin: Browser): Promise<void> {
       throw new Error('a child can add in the whole day');
     }
     await child.click('Close', 'dialog.cell-focus');
-    step('a child clicking the cell of another person, the Other column or the whole day sees the entries and the restricted, and no Add');
+    step('a child clicking the cell of another person, the Other column or the whole day sees the entries and the hint, and no Add');
     await child.clickCorner(`eds-calendar .family-row[data-day="${day}"] [role=cell][data-col="${await columnIndex(child, ANNA.name)}"]`);
     await child.see(/Anna runs/, 'dialog.cell-focus');
     await child.see(/Visit to grandma/, 'dialog.cell-focus');
@@ -829,11 +829,12 @@ async function together(admin: Browser): Promise<void> {
     await child.click('Add an entry', 'dialog.cell-focus');
     await titleFocused(child);
     await child.press('Escape');
+    await child.press('Escape');
     await child.waitFor(`document.querySelectorAll('dialog[open]').length === 0`, 'the form and the focus closed');
     step('in his own column the child can add; of the entries, Edit and Remove show for his own event only');
     await child.click(/Visit to grandma/, 'eds-calendar');
     await child.see('Event', 'dialog[open] h2');
-    const readOnly = await child.run<boolean>(`() => { const d = document.querySelector('dialog[open]'); const buttons = [...d.querySelectorAll('button')].filter((b) => !b.hidden); return !buttons.some((b) => /^(Save|Remove)$/.test(b.textContent.trim())) && d.querySelector('button[type=submit]')?.hidden === true && d.querySelector('input').disabled; }`);
+    const readOnly = await child.run<boolean>(`() => { const d = document.querySelector('dialog[open]'); const buttons = [...d.querySelectorAll('button')].filter((b) => !b.hidden); return !buttons.some((b) => /^(Save|Remove)$/.test(b.textContent.trim())) && d.querySelector('button[type=submit]')?.hidden === true && d.querySelector('input').disabled && !d.querySelector('.who-hint'); }`);
     if (!readOnly) {
       throw new Error('the activity of a parent is not read-only for the child');
     }
@@ -849,13 +850,9 @@ async function together(admin: Browser): Promise<void> {
     await parent.tick(ADMIN.name, true, form);
     await parent.click('Save', form);
     await parent.waitFor(`document.querySelectorAll('dialog[open]').length === 0`, 'the form closed after the change of kind');
-    await child.waitFor(`[...document.querySelectorAll('eds-calendar .family-cell button.event')].filter((e) => e.textContent.includes('Anna runs, changed')).length > 0`, 'the event of the child still there');
     await child.clickCorner(`eds-calendar .family-row[data-day="${day}"] [role=cell][data-col="${await columnIndex(child, ANNA.name)}"]`);
-    await child.waitFor(`[...document.querySelectorAll('dialog.cell-focus .cell-entry-title')].filter((e) => e.textContent.trim() === 'Anna runs, changed').length === 1`, 'the entry exactly once');
-    const moved = await actions(child);
-    if (!moved.includes('Anna runs, changed:read-only')) {
-      throw new Error(`after the parent put others in it, the buttons are ${JSON.stringify(moved)}`);
-    }
+    // The child's calendar reads the entries again when the stone tells of the change: the entry is there once, and is now read-only for him.
+    await child.waitFor(`const own = [...document.querySelectorAll('dialog.cell-focus .cell-entry')].filter((e) => e.querySelector('.cell-entry-title').textContent.trim() === 'Anna runs, changed'); return own.length === 1 && !own[0].querySelector('.cell-entry-actions')`, 'the entry once, without Edit and Remove for the child');
     await child.click('Close', 'dialog.cell-focus');
     step('a parent who puts others in the event of a child changes its kind: the entry is made anew, once, and is no longer the child\'s to change');
     for (const title of ['Anna runs, changed', 'Visit to grandma']) {

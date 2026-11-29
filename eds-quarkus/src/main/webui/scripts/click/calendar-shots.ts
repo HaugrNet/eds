@@ -184,7 +184,7 @@ function focusedLabel(b: Browser): Promise<string | null> {
 /** Opens the form of a new event from the pop-up, and checks that the cursor is in its title (the German label is Titel). */
 async function openForm(b: Browser): Promise<void> {
   await paneMenu(b, /^(New event|Neuer Termin|Neues Ereignis)/);
-  await b.waitFor(`(() => { const a = document.activeElement; return !!a && a.closest('dialog[open]') !== null && /^(Title|Titel)/.test(a.labels?.[0]?.textContent ?? ''); })()`, 'the cursor in the title');
+  await b.waitFor(`const a = document.activeElement; return !!a && a.closest('dialog[open]') !== null && /^(Title|Titel)/.test(a.labels?.[0]?.textContent ?? '')`, 'the cursor in the title');
   say(`the form opens with the cursor in "${await focusedLabel(b)}"`);
 }
 
@@ -463,7 +463,6 @@ async function run(b: Browser): Promise<void> {
   await b.size(1400, 900);
   await paneMenu(b, 'New event…');
   await b.fill('Title', 'Bridge day');
-  await b.tick('All day', true, 'dialog[open]');
   await b.tick('Day off (school holiday, bridge day)', true, 'dialog[open]');
   await b.tick('anna', true, 'dialog[open]');
   await b.tick('carla', true, 'dialog[open]');

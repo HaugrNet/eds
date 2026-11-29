@@ -1,18 +1,27 @@
 import { h } from '../dom';
-import { clockOptions, language, t } from '../i18n';
+import { clockOptions, language, t, tn } from '../i18n';
+import { read, writeLocal } from '../settings';
 import { socket } from '../socket';
 import { addEntry, allEntries, changeEntry, type FeatureEntry } from '../features/features';
 import {
   addDays, deviceZone, entryName, instant, localWall, monthPrefix, newUid, occurrences, parseCalendar, parseEvent, REPEATING, writeCalendar, writeEvent,
   type CalendarEvent, type EventBody, type Every,
 } from '../features/calendar';
+import { HOLIDAY_SETS, holidays, holidaySet, type HolidayId, type HolidaySet } from '../features/holidays';
+import {
+  activity, chooseColumns, columnsOf, dayInfo, DAY_COLUMN_REM, familyLayout, monthCells, monthDays, namesWithoutColumn, offTitles, shiftMonth, weekday, weekNumber,
+  type DayInfo, type Person,
+} from '../features/family';
 import { formDialog } from './form-dialog';
 import { FeaturePane } from './feature-pane';
 import { calls } from '../calls';
 import { startRoomCall } from './call-panel';
 
 const FEATURE = 'calendar';
-type View = 'month' | 'week' | 'list';
+/** The family view of a month, or a list of the next days. The small month is shown with the family view. */
+type View = 'family' | 'list';
+/** Where the person's choice of public holidays is kept: on this device only. */
+const HOLIDAYS_KEY = 'rune.holidays';
 
 interface Known { entry: FeatureEntry<EventBody>; event: CalendarEvent }
 interface Shown { known: Known; start: Date; end: Date }
@@ -35,43 +44,67 @@ function firstWeekday(): number {
   }
 }
 
-/** The first day of the week a day is in. */
-function weekStart(wall: string): string {
-  const weekday = dateOf(wall).getDay() || 7;
-  return addDays(wall.slice(0, 10), -((weekday - firstWeekday() + 7) % 7));
+/** The name of a public holiday. */
+function holidayName(id: HolidayId): string {
+  switch (id) {
+    case 'new-year': return t('New Year\'s Day');
+    case 'maundy-thursday': return t('Maundy Thursday');
+    case 'good-friday': return t('Good Friday');
+    case 'easter-sunday': return t('Easter Sunday');
+    case 'easter-monday': return t('Easter Monday');
+    case 'labour-day': return t('Labour Day');
+    case 'ascension': return t('Ascension Day');
+    case 'whit-sunday': return t('Whit Sunday');
+    case 'whit-monday': return t('Whit Monday');
+    case 'german-unity': return t('German Unity Day');
+    case 'christmas': return t('Christmas Day');
+    case 'boxing-day': return t('Second Day of Christmas');
+  }
+}
+
+function longDate(date: string): string {
+  return dateOf(date).toLocaleDateString(language(), { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 }
 
 /**
- * The calendar of a room (FEATURES.md, "Calendar"): its events by month, by
- * week or as a list, with place and time, and `.ics` in and out. An event
- * is one entry holding a VEVENT of iCalendar (features/calendar.ts).
+ * The calendar of a room (FEATURES.md, "Calendar"): the family view, a month
+ * with a row for each day and a column for each person, beside a small
+ * month to move in; or a list of the next days. Events have place and time,
+ * and `.ics` goes in and out. An event is one entry holding a VEVENT of
+ * iCalendar (features/calendar.ts); the logic of the columns and of the kinds
+ * of days is in features/family.ts and features/holidays.ts.
  */
 export class EdsCalendar extends FeaturePane {
   protected readonly feature = FEATURE;
-  private view: View = 'month';
-  /** A day of what is shown. */
+  private view: View = 'family';
+  /** The day selected in the small month and the family view; in the list, where it begins. */
   private anchor = dayOf(new Date());
   private known: Known[] = [];
+  /** The set of public holidays this device shows. */
+  private holidaySet: HolidaySet = holidaySet(read(HOLIDAYS_KEY), language());
+  /** What takes place on each day shown, and all occurrences shown, by `render`. */
+  private days = new Map<string, Shown[]>();
+  private shown: Shown[] = [];
+  /** The scrolling element of the family view, and the people who have a column in it now. */
+  private family: HTMLElement | null = null;
+  private columnKey = '';
+  /** Set while the family view is to scroll to the selected day, once it has a size: how. */
+  private scrolling: 'now' | 'smooth' | null = 'now';
+  /** The small month's selected day takes the focus after the next render. */
+  private refocus = false;
 
   protected leaving(): void {
     this.known = [];
+    this.scrolling = 'now';
   }
 
   /** The days shown: from the first to the day after the last. */
   private span(): [string, string] {
-    if (this.view === 'week') {
-      const from = weekStart(this.anchor);
-      return [from, addDays(from, 7)];
-    }
     if (this.view === 'list') {
       return [this.anchor, addDays(this.anchor, 60)];
     }
-    const first = `${this.anchor.slice(0, 8)}01`;
-    const from = weekStart(first);
-    const next = dateOf(first);
-    next.setMonth(next.getMonth() + 1);
-    const last = weekStart(addDays(dayOf(next), -1));
-    return [from, addDays(last, 7)];
+    const month = this.anchor.slice(0, 7);
+    return [`${month}-01`, `${shiftMonth(month, 1)}-01`];
   }
 
   protected async load(): Promise<void> {
@@ -101,6 +134,61 @@ export class EdsCalendar extends FeaturePane {
     return at.toLocaleTimeString(language(), { hour: '2-digit', minute: '2-digit', ...clockOptions() });
   }
 
+  /** The people of the room, as the columns see them. */
+  private people(): Person[] {
+    return this.members.flatMap((member) => (member.memberId ? [{ memberId: member.memberId, accountName: member.accountName ?? member.memberId }] : []));
+  }
+
+  /** The public holidays of the set chosen, of the years of some days. */
+  private holidayDays(dates: string[]): Map<string, HolidayId> {
+    const found = new Map<string, HolidayId>();
+    for (const year of new Set(dates.map((date) => Number(date.slice(0, 4))))) {
+      holidays(this.holidaySet, year).forEach((id, date) => found.set(date, id));
+    }
+    return found;
+  }
+
+  /** Moves a month, or sixty days in the list; the family view goes to the first of the month, or to today in this month. */
+  private move(direction: number): void {
+    if (this.view === 'list') {
+      this.anchor = addDays(this.anchor, direction * 60);
+    } else {
+      const month = shiftMonth(this.anchor.slice(0, 7), direction);
+      const today = dayOf(new Date());
+      this.anchor = today.startsWith(month) ? today : `${month}-01`;
+      this.scrolling = 'now';
+    }
+    void this.run(() => this.load());
+  }
+
+  private goToday(): void {
+    this.anchor = dayOf(new Date());
+    this.scrolling = 'smooth';
+    void this.run(() => this.load());
+  }
+
+  /** Selects a day: the family view scrolls to it; another month is loaded first. */
+  private select(date: string, focus = false): void {
+    const sameMonth = date.slice(0, 7) === this.anchor.slice(0, 7);
+    this.anchor = date;
+    this.scrolling = 'smooth';
+    this.refocus = focus;
+    if (sameMonth) {
+      this.render();
+    } else {
+      void this.run(() => this.load());
+    }
+  }
+
+  /** "‹ Today ›" and what is shown. */
+  private navigation(title: string): HTMLElement {
+    return h('div', { class: 'calendar-nav' },
+      h('button', { type: 'button', class: 'icon', 'aria-label': t('Earlier'), onclick: () => this.move(-1) }, '‹'),
+      h('button', { type: 'button', class: 'secondary small', onclick: () => this.goToday() }, t('Today')),
+      h('button', { type: 'button', class: 'icon', 'aria-label': t('Later'), onclick: () => this.move(1) }, '›'),
+      h('strong', { class: 'grow calendar-title', 'aria-live': 'polite' }, title));
+  }
+
   private render(): void {
     const [from, to] = this.span();
     const shown: Shown[] = this.known.flatMap((known) => occurrences(known.event, dateOf(from), dateOf(to)).map((o) => ({ known, start: o.start, end: o.end })))
@@ -113,109 +201,233 @@ export class EdsCalendar extends FeaturePane {
         days.set(d, [...(days.get(d) ?? []), one]);
       }
     }
-    const move = (direction: number) => {
-      if (this.view === 'month') {
-        const month = dateOf(`${this.anchor.slice(0, 8)}01`);
-        month.setMonth(month.getMonth() + direction);
-        this.anchor = dayOf(month);
-      } else {
-        this.anchor = addDays(this.anchor, direction * (this.view === 'week' ? 7 : 60));
-      }
-      void this.run(() => this.load());
-    };
-    const title = this.view === 'month'
-      ? dateOf(this.anchor).toLocaleDateString(language(), { month: 'long', year: 'numeric' })
-      : `${dateOf(from).toLocaleDateString(language(), { dateStyle: 'medium' })} – ${dateOf(addDays(to, -1)).toLocaleDateString(language(), { dateStyle: 'medium' })}`;
+    this.days = days;
+    this.shown = shown;
+    const kept = this.family?.scrollTop ?? 0;
+
     const views = h('select', { 'aria-label': t('View') },
-      ...([['month', t('Month')], ['week', t('Week')], ['list', t('List')]] as [View, string][]).map(([value, label]) => h('option', { value, selected: value === this.view }, label)));
+      ...([['family', t('Family')], ['list', t('List')]] as [View, string][]).map(([value, label]) => h('option', { value, selected: value === this.view }, label)));
     views.addEventListener('change', () => {
       this.view = views.value as View;
+      this.scrolling = 'now';
       void this.run(() => this.load());
+    });
+    const holidayChoice = h('select', { 'aria-label': t('Public holidays') },
+      ...HOLIDAY_SETS.map((set) => h('option', { value: set, selected: set === this.holidaySet },
+        set === 'DK' ? t('Holidays: Denmark') : set === 'DE' ? t('Holidays: Germany') : t('Holidays: none'))));
+    holidayChoice.addEventListener('change', () => {
+      this.holidaySet = holidayChoice.value as HolidaySet;
+      writeLocal(HOLIDAYS_KEY, this.holidaySet);
+      this.render();
     });
     const file = h('input', { type: 'file', accept: '.ics,text/calendar', hidden: true });
     file.addEventListener('change', () => void this.bringIn(file.files?.[0]));
-    const bar = h('div', { class: 'toolbar' },
-      h('button', { type: 'button', class: 'icon', 'aria-label': t('Earlier'), onclick: () => move(-1) }, '‹'),
-      h('button', { type: 'button', class: 'secondary small', onclick: () => { this.anchor = dayOf(new Date()); void this.run(() => this.load()); } }, t('Today')),
-      h('button', { type: 'button', class: 'icon', 'aria-label': t('Later'), onclick: () => move(1) }, '›'),
-      h('strong', { class: 'grow calendar-title' }, title), views,
+    const monthTitle = dateOf(this.anchor).toLocaleDateString(language(), { month: 'long', year: 'numeric' });
+    const listTitle = `${dateOf(from).toLocaleDateString(language(), { dateStyle: 'medium' })} – ${dateOf(addDays(to, -1)).toLocaleDateString(language(), { dateStyle: 'medium' })}`;
+    const tools = h('div', { class: 'toolbar' },
+      this.view === 'list' ? this.navigation(listTitle) : null, views, holidayChoice,
       this.mayWrite() ? h('button', { type: 'button', onclick: () => this.edit(null, this.anchor) }, t('New event')) : null,
       this.mayWrite() ? h('button', { type: 'button', class: 'secondary small', title: t('Bring in events from an .ics file'), onclick: () => file.click() }, t('Import')) : null,
       h('button', { type: 'button', class: 'secondary small', title: t('Take all events of this room out as an .ics file'), onclick: () => void this.run(() => this.takeOut()) }, t('Export')), file);
 
-    const chip = (one: Shown, d: string) => {
-      const event = one.known.event;
-      const starts = dayOf(one.start) === d;
-      return h('button', { type: 'button', class: `event${event.allDay ? ' whole-day' : ''}`, title: [event.title, event.place].filter(Boolean).join(' · '), onclick: (e: Event) => { e.stopPropagation(); this.edit(one.known); } },
-        event.allDay || !starts ? null : h('span', { class: 'event-time' }, this.time(one.start)), ' ',
-        event.call ? h('span', { class: 'event-call', title: event.call === 'video' ? t('Video call') : t('Voice call') }, '☎ ') : null, event.title || t('(no title)'));
-    };
-    const today = dayOf(new Date());
-    let content: HTMLElement;
-    if (this.view === 'list') {
-      const listed = [...days].filter(([d]) => d >= this.anchor).sort(([a], [b]) => (a < b ? -1 : 1));
-      content = listed.length === 0
-        ? h('p', { class: 'muted' }, t('Nothing in these days.'))
-        : h('div', { class: 'agenda' }, ...listed.map(([d, events]) => h('section', {},
-          h('h4', { class: d === today ? 'today' : '' }, dateOf(d).toLocaleDateString(language(), { weekday: 'long', day: 'numeric', month: 'long' })),
-          ...events.map((one) => h('div', { class: 'agenda-row' }, chip(one, d),
-            h('span', { class: 'muted small' }, [one.known.event.allDay ? t('all day') : `${this.time(one.start)} – ${this.time(one.end)}`, one.known.event.place].filter(Boolean).join(' · ')))))));
-    } else {
-      const cells: HTMLElement[] = [];
-      for (let d = from; d < to; d = addDays(d, 1)) {
-        const events = days.get(d) ?? [];
-        const add = this.mayWrite() ? () => this.edit(null, d) : undefined;
-        // How many events don't fit the day; shown by fit(), with the month.
-        const more = h('button', { type: 'button', class: 'link small more', hidden: true, onclick: (e: Event) => { e.stopPropagation(); this.view = 'list'; this.anchor = d; void this.run(() => this.load()); } });
-        cells.push(h('div', { class: `day${d === today ? ' today' : ''}${this.view === 'month' && d.slice(0, 7) !== this.anchor.slice(0, 7) ? ' other-month' : ''}`, onclick: add },
-          h('div', { class: 'day-head' },
-            h('span', { class: 'day-number' }, this.view === 'week' ? dateOf(d).toLocaleDateString(language(), { weekday: 'short', day: 'numeric', month: 'short' }) : String(Number(d.slice(8)))),
-            more),
-          ...events.slice(0, 50).map((one) => chip(one, d))));
-      }
-      const names = this.view === 'month'
-        ? Array.from({ length: 7 }, (_, i) => h('div', { class: 'weekday' }, dateOf(addDays(from, i)).toLocaleDateString(language(), { weekday: 'short' })))
-        : [];
-      content = h('div', { class: `calendar-grid ${this.view}` }, ...names, ...cells);
-      content.style.setProperty('--weeks', String(cells.length / 7));
-    }
-    this.body.replaceChildren(bar, content);
-    // The month fills the pane, in width and height; its days show as many events as they have room for.
-    this.classList.toggle('fills', this.view === 'month');
     this.sized.disconnect();
-    if (this.view === 'month') {
-      this.sized.observe(content);
-      this.fit(content);
+    this.family = null;
+    this.classList.toggle('fills', this.view === 'family');
+    if (this.view === 'list') {
+      this.body.replaceChildren(tools, this.agenda(days));
+      return;
+    }
+    const family = h('div', { class: 'family', role: 'table', 'aria-label': monthTitle });
+    this.family = family;
+    this.body.replaceChildren(h('div', { class: 'calendar-top' }, this.smallMonth(monthTitle), tools), family);
+    this.columnKey = '';
+    this.fillFamily();
+    this.sized.observe(family);
+    if (this.scrolling) {
+      this.scrollToDay();
+    } else {
+      family.scrollTop = kept;
+    }
+    if (this.refocus) {
+      this.refocus = false;
+      this.querySelector<HTMLElement>('.mini button[tabindex="0"]')?.focus();
     }
   }
 
-  /** Follows the size of the month shown. */
-  private sized = new ResizeObserver((entries) => entries.forEach((entry) => this.fit(entry.target as HTMLElement)));
+  /** An event of the family view or the list, opening its dialog. */
+  private chip(one: Shown, d: string, names: string[] = []): HTMLElement {
+    const event = one.known.event;
+    const starts = dayOf(one.start) === d;
+    return h('button', { type: 'button', class: `event${event.allDay ? ' whole-day' : ''}`, title: [event.title, event.place, ...names].filter(Boolean).join(' · '), onclick: (e: Event) => { e.stopPropagation(); this.edit(one.known); } },
+      event.allDay || !starts ? null : h('span', { class: 'event-time' }, this.time(one.start)), ' ',
+      event.call ? h('span', { class: 'event-call', title: event.call === 'video' ? t('Video call') : t('Voice call') }, '☎ ') : null, event.title || t('(no title)'),
+      names.length > 0 ? h('span', { class: 'event-who' }, ` · ${names.join(', ')}`) : null);
+  }
+
+  private agenda(days: Map<string, Shown[]>): HTMLElement {
+    const today = dayOf(new Date());
+    const listed = [...days].filter(([d]) => d >= this.anchor).sort(([a], [b]) => (a < b ? -1 : 1));
+    return listed.length === 0
+      ? h('p', { class: 'muted' }, t('Nothing in these days.'))
+      : h('div', { class: 'agenda' }, ...listed.map(([d, events]) => h('section', {},
+        h('h4', { class: d === today ? 'today' : '' }, dateOf(d).toLocaleDateString(language(), { weekday: 'long', day: 'numeric', month: 'long' })),
+        ...events.map((one) => h('div', { class: 'agenda-row' }, this.chip(one, d),
+          h('span', { class: 'muted small' }, [one.known.event.allDay ? t('all day') : `${this.time(one.start)} – ${this.time(one.end)}`, one.known.event.place].filter(Boolean).join(' · ')))))));
+  }
+
+  // --- The small month ---------------------------------------------------------------
 
   /**
-   * Shows in each day of the month the events it has room for, below its
-   * number, and beside the number how many more there are.
+   * The small month: a grid of labelled days, tinted by their kind, with a
+   * dot on those which have events. One day is in the tab order; arrows move
+   * the selection by a day or a week.
    */
-  private fit(grid: HTMLElement): void {
-    for (const cell of grid.querySelectorAll<HTMLElement>('.day')) {
-      const chips = [...cell.querySelectorAll<HTMLElement>('button.event')];
-      const more = cell.querySelector<HTMLElement>('.more');
-      const head = cell.querySelector<HTMLElement>('.day-head');
-      if (chips.length === 0 || !more || !head) {
-        continue;
-      }
-      chips[0].hidden = false;
-      const style = getComputedStyle(cell);
-      const gap = parseFloat(style.rowGap) || 0;
-      const room = cell.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom) - head.offsetHeight;
-      const shown = Math.min(chips.length, Math.max(0, Math.floor(room / (chips[0].offsetHeight + gap))));
-      chips.forEach((one, i) => { one.hidden = i >= shown; });
-      const hidden = chips.length - shown;
-      more.hidden = hidden === 0;
-      more.textContent = `+${hidden}`;
-      more.title = t('{n} more', { n: hidden });
+  private smallMonth(title: string): HTMLElement {
+    const month = this.anchor.slice(0, 7);
+    const cells = monthCells(month, firstWeekday());
+    const info = this.dayInfos(cells.map((cell) => cell.date));
+    const today = dayOf(new Date());
+    const rows: HTMLElement[] = [];
+    for (let i = 0; i < cells.length; i += 7) {
+      rows.push(h('div', { role: 'row', class: 'mini-row' }, ...cells.slice(i, i + 7).map(({ date, inMonth }) => {
+        const kind = info.get(date) as DayInfo;
+        const events = inMonth ? (this.days.get(date) ?? []).length : 0;
+        const label = [longDate(date), this.kindText(kind), date === today ? t('today') : '', events > 0 ? tn(events, '{n} event', '{n} events') : ''].filter(Boolean).join(', ');
+        const button = h('button', {
+          type: 'button', class: `mini-day${date === today ? ' today' : ''}${date === this.anchor ? ' selected' : ''}${events > 0 ? ' has-events' : ''}`,
+          'aria-label': label, title: label, tabindex: date === this.anchor ? '0' : '-1', 'data-day': date, onclick: () => this.select(date, true),
+        }, String(Number(date.slice(8))), events > 0 ? h('span', { class: 'mini-dot', 'aria-hidden': 'true' }) : null);
+        if (date === today) {
+          button.setAttribute('aria-current', 'date');
+        }
+        return h('div', { role: 'gridcell', class: `mini-cell ${kind.type}${inMonth ? '' : ' outside'}`, 'aria-selected': date === this.anchor ? 'true' : 'false' }, button);
+      })));
     }
+    const names = Array.from({ length: 7 }, (_, i) => {
+      const date = cells[i].date;
+      return h('div', { role: 'columnheader', class: `mini-name${weekday(date) >= 6 ? ' weekend' : ''}`, 'aria-label': dateOf(date).toLocaleDateString(language(), { weekday: 'long' }) },
+        dateOf(date).toLocaleDateString(language(), { weekday: 'narrow' }));
+    });
+    const grid = h('div', { class: 'mini', role: 'grid', 'aria-label': title }, h('div', { role: 'row', class: 'mini-row' }, ...names), ...rows);
+    grid.addEventListener('keydown', (e) => {
+      const step = ({ ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 } as Record<string, number>)[e.key];
+      if (step) {
+        e.preventDefault();
+        this.select(addDays(this.anchor, step), true);
+      }
+    });
+    return h('div', { class: 'small-month' }, this.navigation(title), grid);
   }
+
+  /** The kind of each of some days: weekend, a holiday of the set, or a day the room marked off. */
+  private dayInfos(dates: string[]): Map<string, DayInfo> {
+    const holidayDays = this.holidayDays(dates);
+    const off = offTitles(new Map([...this.days].map(([date, events]) => [date, events.map((one) => one.known.event)])));
+    return new Map(dates.map((date) => [date, dayInfo(date, holidayDays, off)]));
+  }
+
+  private kindText(kind: DayInfo): string {
+    if (kind.type === 'weekend') {
+      return t('weekend');
+    }
+    return kind.type === 'off' ? [t('day off'), kind.holiday ? holidayName(kind.holiday) : '', kind.offTitle ?? ''].filter(Boolean).join(': ') : '';
+  }
+
+  // --- The family view ---------------------------------------------------------------
+
+  /** Follows the size of the family view: the number of columns follows its width. */
+  private sized = new ResizeObserver(() => {
+    this.fillFamily();
+    if (this.scrolling) {
+      this.scrollToDay();
+    }
+  });
+
+  /** Scrolls the family view to the selected day, below its heading, unless it has no size yet. */
+  private scrollToDay(): void {
+    const family = this.family;
+    const row = family?.querySelector<HTMLElement>(`.family-row[data-day="${this.anchor}"]`);
+    if (!family || !row || family.clientHeight === 0) {
+      return;
+    }
+    const heading = family.querySelector<HTMLElement>('.family-head');
+    const calm = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    family.scrollTo({ top: row.offsetTop - (heading?.offsetHeight ?? 0), behavior: this.scrolling === 'smooth' && !calm ? 'smooth' : 'auto' });
+    this.scrolling = null;
+  }
+
+  /**
+   * The rows of the family view, a row for each day of the month, with the
+   * columns the width allows. Where the people with a column are the same as
+   * before it only sets the widths.
+   */
+  private fillFamily(): void {
+    const family = this.family;
+    if (!family) {
+      return;
+    }
+    const rem = parseFloat(getComputedStyle(family).fontSize) || 16;
+    const layout = familyLayout(family.clientWidth > 0 ? family.clientWidth / rem : 80);
+    const people = this.people();
+    const columns = chooseColumns(people, activity(people, this.shown.map((one) => one.known.event)), layout.people);
+    family.style.setProperty('--family-columns', String(columns.length + 1));
+    family.style.setProperty('--family-column-min', `${layout.columnMin}rem`);
+    family.style.setProperty('--family-day-column', `${DAY_COLUMN_REM}rem`);
+    const key = columns.map((person) => person.memberId).join('|');
+    if (key === this.columnKey && family.firstChild) {
+      return;
+    }
+    this.columnKey = key;
+    const kept = family.scrollTop;
+    const month = monthDays(this.anchor.slice(0, 7));
+    const info = this.dayInfos(month);
+    const today = dayOf(new Date());
+    const head = h('div', { class: 'family-head', role: 'row' },
+      h('div', { role: 'columnheader', class: 'family-day' }, h('span', { class: 'sr-only' }, t('Day'))),
+      ...columns.map((person) => h('div', { role: 'columnheader', class: 'family-cell', title: person.accountName }, person.accountName)),
+      h('div', { role: 'columnheader', class: 'family-cell' }, t('Other')));
+    family.replaceChildren(head, ...month.map((date) => this.familyRow(date, info.get(date) as DayInfo, columns, people, today)));
+    family.scrollTop = kept;
+  }
+
+  private familyRow(date: string, kind: DayInfo, columns: Person[], people: Person[], today: string): HTMLElement {
+    // The events marked as days off are the label of the day, not chips.
+    const events = (this.days.get(date) ?? []);
+    const offEvents = events.filter((one) => one.known.event.allDay && one.known.event.dayOff);
+    const placed = new Map<string | null, HTMLElement[]>();
+    for (const one of events.filter((other) => !offEvents.includes(other))) {
+      const who = one.known.event.who;
+      for (const column of columnsOf(who, columns)) {
+        const chip = this.chip(one, date, column === null ? namesWithoutColumn(who, columns, people) : []);
+        placed.set(column, [...(placed.get(column) ?? []), chip]);
+      }
+    }
+    const label = [
+      ...offEvents.map((one) => h('button', { type: 'button', class: 'link family-off', onclick: (e: Event) => { e.stopPropagation(); this.edit(one.known); } }, one.known.event.title || t('Day off'))),
+      kind.holiday ? h('span', {}, holidayName(kind.holiday)) : null,
+    ];
+    if (kind.type === 'off' && !label.some(Boolean)) {
+      label.push(h('span', {}, t('Day off')));
+    }
+    const monday = weekday(date) === 1;
+    const text = [longDate(date), date === today ? t('today') : '', this.kindText(kind)].filter(Boolean).join(', ');
+    const row = h('div', {
+      class: `family-row ${kind.type}${monday ? ' monday' : ''}${date === today ? ' today' : ''}${date === this.anchor ? ' selected' : ''}${this.mayWrite() ? ' addable' : ''}`,
+      role: 'row', 'aria-label': text, 'data-day': date,
+      onclick: this.mayWrite() ? () => { this.anchor = date; this.edit(null, date); } : undefined,
+    },
+    h('div', { role: 'rowheader', class: 'family-day' },
+      h('span', { class: 'family-weekday' }, dateOf(date).toLocaleDateString(language(), { weekday: 'short' })), ' ',
+      h('span', { class: 'family-number' }, String(Number(date.slice(8)))),
+      monday ? h('span', { class: 'family-week', title: t('Week {n}', { n: weekNumber(date) }) }, t('wk {n}', { n: weekNumber(date) })) : null),
+    label.some(Boolean) ? h('div', { class: 'family-label' }, ...label) : null,
+    ...[...columns.map((person) => person.memberId), null].map((id) => h('div', { role: 'cell', class: 'family-cell' }, ...(placed.get(id) ?? []))));
+    if (date === today) {
+      row.setAttribute('aria-current', 'date');
+    }
+    return row;
+  }
+
 
   /** A new event on a day, or a known one to change. */
   private edit(known: Known | null, onDay?: string): void {
@@ -232,6 +444,16 @@ export class EdsCalendar extends FeaturePane {
     const endTime = h('input', { type: 'time', value: end.slice(11) || '10:00', disabled: !write });
     const place = h('input', { maxlength: 300, value: old?.place ?? '', disabled: !write });
     const note = h('textarea', { rows: 3, maxlength: 4000, disabled: !write }, old?.note ?? '');
+    // Whom the event concerns: members of the room, ticked; none ticked puts it in "Other" of the family view.
+    const people = this.people();
+    const whoBoxes = people.map((person) => ({ person, box: h('input', { type: 'checkbox', checked: old?.who?.includes(person.memberId) ?? false, disabled: !write }) }));
+    const whoField = people.length > 0
+      ? h('fieldset', { class: 'who-field' }, h('legend', {}, t('For')),
+        h('div', { class: 'who-choices' }, ...whoBoxes.map(({ person, box }) => h('label', { class: 'check who-choice' }, box, person.accountName))),
+        h('span', { class: 'muted small' }, t('Nobody ticked: the event is in the column "Other".')))
+      : null;
+    const dayOff = h('input', { type: 'checkbox', checked: old?.dayOff ?? false, disabled: !write });
+    const dayOffField = h('label', { class: 'check' }, dayOff, t('Day off (school holiday, bridge day)'));
     const every = h('select', { disabled: !write },
       h('option', { value: '', selected: !old?.repeat }, old?.rule ? t('By a rule Rune does not show') : t('Does not repeat')),
       ...([['daily', t('Daily')], ['weekly', t('Weekly')], ['monthly', t('Monthly')], ['yearly', t('Yearly')]] as [Every, string][])
@@ -255,6 +477,7 @@ export class EdsCalendar extends FeaturePane {
       : null;
     const times = () => {
       startTime.hidden = endTime.hidden = allDay.checked;
+      dayOffField.hidden = !allDay.checked;
       repeating.hidden = !every.value;
     };
     allDay.addEventListener('change', times);
@@ -272,9 +495,11 @@ export class EdsCalendar extends FeaturePane {
     const dialog = formDialog(known ? (write ? t('Edit the event') : t('Event')) : t('New event'), [
       h('label', {}, t('Title'), title),
       h('label', { class: 'check' }, allDay, t('All day')),
+      dayOffField,
       h('div', { class: 'two-columns' }, h('label', {}, t('Starts'), startDay, startTime), h('label', {}, t('Ends'), endDay, endTime)),
       old?.zone && old.zone !== deviceZone() ? h('p', { class: 'muted small' }, t('The times are those of {zone}, where the event was made.', { zone: old.zone })) : null,
       h('label', {}, t('Place'), place),
+      whoField,
       h('label', {}, t('Note'), note),
       h('label', {}, t('Repeats'), every), repeating,
       callField,
@@ -314,6 +539,15 @@ export class EdsCalendar extends FeaturePane {
       }
       if (call.value === 'audio' || call.value === 'video') {
         event.call = call.value;
+      }
+      // Those ticked, and those the event named who have left the room, so a change doesn't drop them.
+      const who = [...whoBoxes.filter(({ box }) => box.checked).map(({ person }) => person.memberId),
+        ...(old?.who ?? []).filter((id) => !people.some((person) => person.memberId === id))];
+      if (who.length > 0) {
+        event.who = who;
+      }
+      if (event.allDay && dayOff.checked) {
+        event.dayOff = true;
       }
       await this.store(event, known?.entry.entryId);
     }, [joinCall, remove]);

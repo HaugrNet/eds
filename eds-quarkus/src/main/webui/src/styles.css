@@ -12,6 +12,10 @@
   --error: #B3261E;
   --read: #1479D0;
   --ok: #2E7D32;
+  /* The tint of a day in the calendar by its kind (calendar-pane.ts); mixed from the theme's tokens, so each theme and each of light and dark has its own. */
+  --day-workday: var(--color-bg);
+  --day-weekend: color-mix(in srgb, var(--color-text) 8%, var(--color-bg));
+  --day-off: color-mix(in srgb, var(--color-accent) 12%, var(--color-bg));
   --radius: var(--radius-md);
   --gap: var(--space-3);
   font-family: var(--font-body);
@@ -699,33 +703,75 @@ input.share { width: 5em; }
 /* The box at the first line of its words, in the middle of that line; further lines go below the words. */
 label.check { display: flex; align-items: flex-start; gap: 8px; font-weight: 400; }
 label.check input[type="checkbox"], label.check input[type="radio"] { margin-top: .3em; }
-.calendar-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 1px; background: var(--border); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
-.calendar-grid.week { grid-template-columns: minmax(0, 1fr); }
-.calendar-grid .weekday { background: var(--surface); padding: 4px 6px; font-size: .75rem; color: var(--muted); text-align: center; }
-.calendar-grid .day { background: var(--bg); min-height: 84px; padding: 4px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.calendar-grid.week .day { min-height: 48px; }
 /*
- * The month fills its pane, in width and in height: the weeks share the
- * height, down to two lines of text (the day's number and one event); below
- * that the pane scrolls. A day shows the events it has room for, and beside
- * its number how many more there are (calendar-pane.ts, fit). The days of a
- * week grow with their events.
+ * The calendar (calendar-pane.ts): a small month of fixed size beside the
+ * tools, and the family view below it, which fills the rest of the pane and
+ * scrolls inside it: a row for each day, a narrow column for the day, a
+ * column for each person who fits (the pane sets --family-columns, and
+ * --family-column-min, the least width of a column), and one for "Other".
+ * The kinds of days have their own tint (--day-workday, --day-weekend,
+ * --day-off in :root), and each also a cue which is not a colour: weekend
+ * days are in italics, days off in bold with their name.
  */
 eds-calendar.fills { display: flex !important; flex-direction: column; }
 eds-calendar.fills .feature-status { flex: none; }
-eds-calendar.fills .feature-body { flex: 1 0 auto; display: flex; flex-direction: column; min-height: 0; }
-eds-calendar.fills .toolbar { flex: none; }
-/* As high as its place, and at least its weeks at two lines each below the names of the days: so the weeks don't take the height of the fullest. */
-.calendar-grid.month { flex: 1 1 0; min-height: calc(var(--weeks, 6) * 47px + 28px); grid-template-rows: auto; grid-auto-rows: minmax(46px, 1fr); }
-.calendar-grid.month .day { min-height: 0; overflow: hidden; }
-.calendar-grid.month .day > * { flex: none; }
-.calendar-grid.month button.event { line-height: 1.25; }
-.day-head { display: flex; align-items: baseline; justify-content: space-between; gap: 4px; min-width: 0; }
-.calendar-grid .more { flex: none; padding: 0; line-height: 1.25; font-size: .72rem; white-space: nowrap; }
-.calendar-grid .day.other-month { background: var(--surface); }
-.calendar-grid .day.other-month .day-number { color: var(--muted); }
-.calendar-grid .day.today .day-number { color: var(--accent); font-weight: 700; }
-.day-number { font-size: .8rem; }
+eds-calendar.fills .feature-body { flex: 1 1 auto; display: flex; flex-direction: column; min-height: 0; gap: 10px; }
+.calendar-top { flex: none; display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px 20px; }
+.calendar-top .toolbar { flex: 1 1 14rem; margin: 0; }
+.calendar-nav { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.calendar-nav button.icon { padding: 2px 8px; }
+.toolbar > .calendar-nav { flex: 1 1 100%; }
+.small-month { flex: none; width: 17.5rem; max-width: 100%; display: grid; gap: 4px; }
+.small-month .calendar-title { font-size: .9rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mini { display: grid; gap: 1px; }
+.mini-row { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 1px; }
+.mini-name { text-align: center; font-size: .72rem; color: var(--muted); padding: 2px 0; }
+.mini-name.weekend { font-style: italic; }
+.mini-cell { border-radius: 4px; background: var(--day-workday); }
+.mini-cell.weekend { background: var(--day-weekend); }
+.mini-cell.off { background: var(--day-off); }
+.mini-cell.outside button { color: var(--muted); opacity: .75; }
+.mini-day { position: relative; display: flex; align-items: center; justify-content: center; width: 100%; height: 2rem; padding: 0; border-radius: 4px; background: transparent; color: var(--text); font-size: .82rem; font-variant-numeric: tabular-nums; }
+.mini-cell.weekend .mini-day { font-style: italic; }
+.mini-cell.off .mini-day { font-weight: 700; text-decoration: underline dotted; text-underline-offset: 3px; }
+.mini-day.today { box-shadow: inset 0 0 0 2px var(--accent); }
+.mini-day.selected { background: var(--accent); color: var(--accent-text); }
+.mini-dot { position: absolute; bottom: 3px; left: 50%; width: 5px; height: 5px; margin-left: -2.5px; border-radius: 50%; background: currentColor; }
+.family { flex: 1 1 0; min-height: 14rem; overflow-y: auto; position: relative; scrollbar-gutter: stable; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); }
+.family-head, .family-row { display: grid; grid-template-columns: var(--family-day-column, 4.5rem) repeat(var(--family-columns, 2), minmax(var(--family-column-min, 9rem), 1fr)); }
+.family-head { position: sticky; top: 0; z-index: 1; background: var(--surface); font-weight: 600; font-size: .85rem; border-bottom: 1px solid var(--border); }
+.family-head > * { padding: 6px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.family-head > * + * { border-left: 1px solid var(--border); }
+.family-row { min-height: 2.6rem; border-top: 1px solid var(--border); background: var(--day-workday); }
+
+.family-row.monday { border-top: 2px solid var(--border); }
+.family-row.weekend { background: var(--day-weekend); }
+.family-row.off { background: var(--day-off); }
+.family-row.addable { cursor: pointer; }
+.family-day { grid-column: 1; grid-row: 1 / span 2; padding: 4px 6px; font-size: .8rem; line-height: 1.25; display: flex; flex-wrap: wrap; align-content: flex-start; gap: 0 4px; }
+.family-head .family-day { grid-row: auto; }
+.family-weekday { color: var(--muted); }
+.family-row.weekend .family-weekday { font-style: italic; }
+.family-row.off .family-weekday { font-weight: 700; color: var(--text); }
+.family-number { font-size: 1rem; font-weight: 600; }
+.family-week { flex: 1 1 100%; font-size: .68rem; color: var(--muted); }
+.family-row.today .family-day { box-shadow: inset 4px 0 0 var(--accent); padding-left: 10px; }
+.family-row.today .family-number { color: var(--accent); }
+.family-row.selected .family-day { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 4px; }
+.family-label { grid-column: 2 / -1; grid-row: 1; padding: 3px 6px 0; font-size: .75rem; font-weight: 700; display: flex; flex-wrap: wrap; gap: 2px 10px; }
+button.family-off { font-weight: 700; font-size: .75rem; text-align: left; }
+.family-cell { grid-row: 2; padding: 3px 4px; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.family-head .family-cell { display: block; grid-row: auto; padding: 6px; }
+.family-row .family-cell { border-left: 1px solid var(--border); }
+.family-cell button.event { white-space: normal; overflow-wrap: anywhere; }
+.event-who { color: var(--muted); }
+button.event.whole-day .event-who { color: inherit; opacity: .85; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+fieldset.who-field { border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px 8px; margin: 0; }
+fieldset.who-field legend { padding: 0 4px; font-size: .85rem; color: var(--muted); }
+.who-choices { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-bottom: 4px; }
+@media (prefers-reduced-motion: reduce) { .family { scroll-behavior: auto; } }
+.family-head + .family-row { border-top: 0; }
 button.event { display: block; width: 100%; text-align: left; padding: 1px 5px; border-radius: 4px; font-size: .78rem; line-height: 1.4; background: var(--surface-2); color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 button.event.whole-day { background: var(--accent); color: var(--accent-text); }
 .event-time { color: var(--muted); font-variant-numeric: tabular-nums; }

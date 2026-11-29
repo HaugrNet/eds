@@ -338,11 +338,13 @@ final class AuthenticationLimitTest extends DatabaseSetup {
     void testOtherRefusalsDoNotCount() {
         final ManagementBean bean = prepareManagementBean(enabledSettings(2, 15, 15));
 
-        // The right passphrase, but the MasterKey request isn't permitted to a member.
+        // The right passphrase, but the MasterKey request isn't permitted to a member: it is
+        // answered as a wrong credential, so the answer doesn't tell whose name the System
+        // Administrator's is, and it doesn't count against the member.
         for (int i = 0; i < 3; i++) {
             final MasterKeyRequest request = prepareRequest(MasterKeyRequest.class, MEMBER_1);
             request.setSecret(credentialOf("MasterKey"));
-            assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), bean.masterKey(request).getReturnCode());
+            assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), bean.masterKey(request).getReturnCode());
         }
         assertEquals(0, failedLogins(MEMBER_1));
 

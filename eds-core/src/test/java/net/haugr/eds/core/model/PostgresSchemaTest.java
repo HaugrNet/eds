@@ -97,6 +97,9 @@ final class PostgresSchemaTest {
             // A thumbnail of the object: the Circle goes with all of it, the rows which name each other included.
             execute(connection, "INSERT INTO eds_metadata (external_id, parent_id, circle_id, datatype_id, name, name_lower) VALUES ('thumb', " + object + ", " + circle + ", 3, 'thumb-first', 'thumb-first')");
             execute(connection, "INSERT INTO eds_circle_storage (circle_id) VALUES (" + circle + ")");
+            // The content goes first, as the application does it: a key which an eds_data row still names can't be
+            // deleted, and PostgreSQL checks that when the key goes, which is before the cascade has removed the row.
+            execute(connection, "DELETE FROM eds_data WHERE metadata_id = " + object);
             execute(connection, "DELETE FROM eds_circles WHERE id = " + circle);
             assertEquals(0, id(connection, "SELECT COUNT(*) FROM eds_metadata"));
             assertEquals(0, id(connection, "SELECT COUNT(*) FROM eds_data"));

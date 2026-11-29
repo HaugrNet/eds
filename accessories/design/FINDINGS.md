@@ -920,7 +920,7 @@ Each decided; the multi-stone ones (1, 3, 4, 5, 7, 8) belong to D2's definition 
 
 **Labels:** bug, backend, operations · **Severity:** low · **Source:** the neutral review (2026-11-29)
 
-**Decision:** (2026-11-29) Item 1: trim the name on ADD (the old code never trimmed on
+**Decision:** (2026-11-29) Item 4: decided, see there. Item 1: trim the name on ADD (the old code never trimmed on
 ADD either, only UPDATE did). Item 3: the URL itself may be logged (the logs are on the
 system where the stone starts, so the environment is as readable), but a user name or
 password never: strip what is before the `@` of the URL. Item 7: scrapped, the first
@@ -937,9 +937,15 @@ binding of the ports, stays open. The rest: none yet.
 3. **A JDBC URL with a user name and password before the `@` is logged at start** (low).
    `DatabaseStartup.java:~116, 206` (`withoutParameters` strips only after the `?`). The
    URL may be logged, credentials never.
-4. **A blank `EDS_DB_URL` silently selects in-memory H2** (low-medium, by design in
-   RUNNING.md): a lost variable gives a stone which takes real data and loses it. An
-   opt-in (`EDS_ALLOW_H2`) was suggested.
+4. **A blank `EDS_DB_URL` silently selects in-memory H2** (low-medium): a lost variable
+   gives a stone which takes real data and loses it. Decided (2026-11-29): the fallback
+   is deliberate for a test stone, but it must be asked for: without `EDS_DB_URL`, a stone
+   refuses to start (with a message which names the variable) unless `EDS_TEST_STONE=true`
+   (property `eds.test.stone`) says it is a test stone. A test stone says so in the log,
+   in the health and status output, and in Rune's "About". Everything which relies on the
+   H2 default sets it (the `java -jar` examples, `eds.sh start`, the FitNesse and runner
+   ITs, `TwoStonesIT`, the Quarkus tests, RUNNING.md, README.md). Its own piece of work,
+   with a full `-Pit` run; not started.
 5. **`auth.max.failed.attempts` defaults to 0** (low, acknowledged in SECURITY.md:165):
    RUNNING.md doesn't recommend turning it on.
 6. **`PostgresClaims.Held.close`**: see ticket 60, item 8.

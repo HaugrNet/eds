@@ -113,7 +113,7 @@ public class DatabaseStartup {
      */
     void onStart(@Observes final StartupEvent event) {
         if (database == Database.POSTGRESQL) {
-            LOGGER.infof("Using the PostgreSQL database at %s", withoutParameters(DatabaseSelection.configuredUrl().orElse("")));
+            LOGGER.infof("Using the PostgreSQL database at %s", loggable(DatabaseSelection.configuredUrl().orElse("")));
         } else {
             LOGGER.warnf("THIS IS A TEST STONE (%s=true): it uses the in-memory H2 database, and all data is lost when it stops!", DatabaseSelection.TEST_VARIABLE);
         }
@@ -200,11 +200,23 @@ public class DatabaseStartup {
     }
 
     /**
-     * JDBC URLs may hold credentials as parameters, so only the part before
-     * the parameters is logged.
+     * Returns the part of a JDBC URL which is safe to log. The URL itself may
+     * be logged, but never a user name or a password: the parameters (after
+     * the first {@code ?}) are removed, as they may hold {@code user=} and
+     * {@code password=}, and so is the user information, everything before
+     * the last {@code @} in front of the parameters.
+     *
+     * @param url The JDBC URL
+     * @return The URL without user information and parameters
      */
-    private static String withoutParameters(final String url) {
+    static String loggable(final String url) {
         final int parameters = url.indexOf('?');
-        return (parameters < 0) ? url : url.substring(0, parameters);
+        final String withoutParameters = (parameters < 0) ? url : url.substring(0, parameters);
+
+        final int scheme = withoutParameters.indexOf("://");
+        final int authority = (scheme < 0) ? 0 : scheme + "://".length();
+        final int userInfo = withoutParameters.lastIndexOf('@');
+
+        return (userInfo < authority) ? withoutParameters : withoutParameters.substring(0, authority) + withoutParameters.substring(userInfo + 1);
     }
 }

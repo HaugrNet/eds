@@ -157,9 +157,14 @@ public final class MediaManager extends AbstractManager<DataDao, EDSResponse, Au
                 throw new EDSException(ReturnCode.AUTHENTICATION_WARNING, INVALID_TOKEN);
             }
             final long expires = in.readLong();
+            // The token is read in the order it was written, so the declarations can't move to where they are used.
+            @SuppressWarnings("java:S1941")
             final long sessionId = in.readLong();
+            @SuppressWarnings("java:S1941")
             final String memberId = in.readUTF();
+            @SuppressWarnings("java:S1941")
             final long keyId = in.readLong();
+            @SuppressWarnings("java:S1941")
             final String etag = in.readUTF();
             final byte[] encoded = new byte[in.readInt()];
             in.readFully(encoded);

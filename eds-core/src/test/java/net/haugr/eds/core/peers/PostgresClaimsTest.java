@@ -53,6 +53,8 @@ final class PostgresClaimsTest {
         return StoreTestDatabases.postgresql(url);
     }
 
+    // The test closes the claims when it chooses, and a claim twice on purpose; the pooled connection's close does nothing, as a pool's.
+    @SuppressWarnings("pmd:CloseResource")
     @Test
     void testOneStoneHasTheWorkAndTheOtherGetsItWhenTheFirstLetsGoOrDies() {
         final DataSource database = database();
@@ -78,6 +80,8 @@ final class PostgresClaimsTest {
         taken.close();
     }
 
+    // The test closes the claims when it chooses, and a claim twice on purpose; the pooled connection's close does nothing, as a pool's.
+    @SuppressWarnings("pmd:CloseResource")
     @Test
     void testTheClaimOfAStoneWhichDiesIsGone() throws SQLException {
         final DataSource database = database();
@@ -108,6 +112,8 @@ final class PostgresClaimsTest {
         taken.close();
     }
 
+    // The test closes the claims when it chooses, and a claim twice on purpose; the pooled connection's close does nothing, as a pool's.
+    @SuppressWarnings("pmd:CloseResource")
     @Test
     void testAConnectionWhichGoesBackToAPoolLetsGoOfTheLockFirst() throws SQLException {
         final DataSource database = database();
@@ -129,6 +135,8 @@ final class PostgresClaimsTest {
         }
     }
 
+    // The test closes the claims when it chooses, and a claim twice on purpose; the pooled connection's close does nothing, as a pool's.
+    @SuppressWarnings("pmd:CloseResource")
     @Test
     void testAStoneHoldsOnlyAFewClaimsAtOnce() {
         final DataSource database = database();

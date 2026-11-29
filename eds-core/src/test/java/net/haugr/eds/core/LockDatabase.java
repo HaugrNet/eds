@@ -100,6 +100,8 @@ interface LockDatabase {
                 return "DATEADD('DAY', -1, CURRENT_TIMESTAMP)";
             }
 
+            // H2's SET can't take a parameter; the value is an int.
+            @SuppressWarnings("findsecbugs:SQL_INJECTION_JDBC")
             @Override
             public void giveUpOnLocks(final Connection connection, final int millis) throws SQLException {
                 try (Statement statement = connection.createStatement()) {
@@ -123,6 +125,8 @@ interface LockDatabase {
      * @return The database
      * @throws SQLException if it can't be made
      */
+    // The statements are those of the test data resource (data.sql), which is the test's own.
+    @SuppressWarnings("findsecbugs:SQL_INJECTION_JDBC")
     static LockDatabase postgresql(final String url) throws SQLException {
         final String named = url + "&ApplicationName=eds-lock-order&options=-c%20lock_timeout%3D20000";
         final DataSource dataSource = StoreTestDatabases.postgresql(named);

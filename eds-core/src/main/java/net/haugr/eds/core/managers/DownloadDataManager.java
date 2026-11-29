@@ -145,6 +145,8 @@ public final class DownloadDataManager extends AbstractManager<DataDao, EDSRespo
         final long storedLength = located.storedLength();
         final DataFormat.Header header = located.header();
         final String etag = located.etag();
+        // It fails for truncated content before the token is checked, and moving it would change which error wins.
+        @SuppressWarnings("java:S1941")
         final long size = DataFormat.plaintextLength(storedLength, header.chunkSize());
         // A token holds the key of the content it was made for, so it isn't
         // used for other content, and it ends when the content is replaced or

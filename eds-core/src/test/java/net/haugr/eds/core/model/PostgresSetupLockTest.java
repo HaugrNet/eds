@@ -86,6 +86,8 @@ final class PostgresSetupLockTest {
         }
     }
 
+    // The test attaches an appender to the logger of the MasterKeyManager, on purpose: it reads why a setup didn't unlock.
+    @SuppressWarnings("fb-contrib:LO_SUSPECT_LOG_CLASS")
     @Test
     void testTheFirstSetupOfTheMasterKeyWaitsForAStoneWhichHoldsTheSetup() throws Exception {
         final String url = StoreTestDatabases.postgresqlUrl("eds_setup_masterkey");
@@ -100,6 +102,8 @@ final class PostgresSetupLockTest {
         final String before = System.getProperty(property);
         System.setProperty(property, source.toUri().toString());
         final Properties login = Objects.requireNonNull(org.postgresql.Driver.parseURL(url, null), "The URL of the PostgreSQL test database can't be parsed.");
+        // Stopped with shutdownNow() in the finally: closing would wait for a task which may be stuck.
+        @SuppressWarnings("pmd:CloseResource")
         final ExecutorService stones = Executors.newSingleThreadExecutor();
         // What the manager logs, from any thread: it says why a setup didn't unlock.
         final ch.qos.logback.classic.Logger log = (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger(MasterKeyManager.class);

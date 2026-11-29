@@ -235,6 +235,8 @@ public class Peers {
      *
      * @param newTransport What carries the texts, each at most {@value #PIECE} characters
      */
+    // disconnect() shuts the executor of an earlier connection down first, and sets the field to null.
+    @SuppressWarnings("fb-contrib:HES_EXECUTOR_OVERWRITTEN_WITHOUT_SHUTDOWN")
     public synchronized void connect(final Consumer<List<String>> newTransport) {
         disconnect();
         delivery = Executors.newSingleThreadExecutor(Thread.ofPlatform().name("eds-peers-delivery").daemon().factory());
@@ -448,6 +450,8 @@ public class Peers {
 
     private void deliver(final Message message) {
         final List<Consumer<Message>> listening = handlers.get(message.type());
+        // Only a copy of the field, which disconnect() shuts down.
+        @SuppressWarnings("pmd:CloseResource")
         final ExecutorService executor = delivery;
         if ((listening == null) || (executor == null)) {
             return;

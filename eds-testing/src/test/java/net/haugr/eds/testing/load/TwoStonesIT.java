@@ -131,6 +131,8 @@ final class TwoStonesIT {
         }
     }
 
+    // assumeTrue ends the test before adminUrl can be null.
+    @SuppressWarnings("findbugs:NP_NULL_ON_SOME_PATH")
     @Test
     void testTwoStonesOnOneDatabase() throws Exception {
         final String adminUrl = System.getenv("EDS_DB_URL");

@@ -70,6 +70,8 @@ public class PeerStartup {
         this.hub = hub;
     }
 
+    // The hub is called only to make it: it listens to the stones when it is made, and the count isn't needed.
+    @SuppressWarnings("findbugs:RV_RETURN_VALUE_IGNORED_NO_SIDE_EFFECT")
     void start(@Observes final StartupEvent event) {
         if (DatabaseSelection.selected() != Database.POSTGRESQL) {
             return;

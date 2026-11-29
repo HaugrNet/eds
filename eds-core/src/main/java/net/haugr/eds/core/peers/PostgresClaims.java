@@ -99,6 +99,15 @@ public final class PostgresClaims implements Claims.Source {
         }
     }
 
+    /** Closes a connection the way {@link #close(Connection)} does: what fails is logged, and doesn't fail the close. */
+    private record Closing(Connection connection) implements AutoCloseable {
+
+        @Override
+        public void close() {
+            PostgresClaims.close(connection);
+        }
+    }
+
     /** A claim held: the session's lock, until it is closed. */
     private final class Held implements Claims.Claim {
 
@@ -118,13 +127,12 @@ public final class PostgresClaims implements Claims.Source {
             if (!open.compareAndSet(true, false)) {
                 return;
             }
-            try {
-                // The connection goes back to the pool, so the lock is let go of first.
+            // The connection goes back to the pool, so the lock is let go of first, and the connection closes at the end of the try.
+            try (Closing _ = new Closing(connection)) {
                 locked(connection, "SELECT pg_advisory_unlock(?, ?)", kind, id);
             } catch (SQLException | RuntimeException e) {
                 LOGGER.debug("The claim {}/{} couldn't be let go of: {}", kind, id, e.getMessage());
             } finally {
-                PostgresClaims.close(connection);
                 held.release();
             }
         }

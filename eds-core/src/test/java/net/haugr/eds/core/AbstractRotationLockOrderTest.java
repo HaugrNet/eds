@@ -972,6 +972,8 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
         return connection;
     }
 
+    // The SQL is a constant of the test (the lock mode and the date are those of its database), which can't be bound as a parameter.
+    @SuppressWarnings("findsecbugs:SQL_INJECTION_JDBC")
     private static void lock(final Connection connection, final String sql, final long id) throws SQLException {
         try (PreparedStatement statement = connection.prepareStatement(sql)) {
             statement.setLong(1, id);
@@ -983,6 +985,8 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
         }
     }
 
+    // The SQL is a constant of the test (the lock mode and the date are those of its database), which can't be bound as a parameter.
+    @SuppressWarnings("findsecbugs:SQL_INJECTION_JDBC")
     private static void update(final Connection connection, final String sql, final long id) throws SQLException {
         try (PreparedStatement statement = connection.prepareStatement(sql)) {
             statement.setLong(1, id);
@@ -1031,6 +1035,8 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
      * Waits until as many sessions wait for a lock, or one of the steps has
      * ended (e.g. failed before it came to wait).
      */
+    // The SQL is a constant of the test (the lock mode and the date are those of its database), which can't be bound as a parameter.
+    @SuppressWarnings("findsecbugs:SQL_INJECTION_JDBC")
     private static void awaitBlocked(final int sessions, final Future<?>... steps) throws SQLException {
         final long until = System.currentTimeMillis() + 20_000;
         try (Connection connection = database.dataSource().getConnection();

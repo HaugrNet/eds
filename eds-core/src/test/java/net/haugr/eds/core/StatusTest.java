@@ -26,6 +26,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
 import net.haugr.eds.api.common.Action;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.ReturnCode;
@@ -41,6 +44,7 @@ import net.haugr.eds.core.jce.MasterKey;
 import net.haugr.eds.core.managers.StatusManager;
 import net.haugr.eds.core.model.Settings;
 import net.haugr.eds.core.model.entities.StatusKeyEntity;
+import net.haugr.eds.core.peers.Peers;
 import net.haugr.eds.core.setup.DatabaseSetup;
 import net.haugr.eds.core.status.StatusCollector;
 import org.junit.jupiter.api.AfterEach;
@@ -187,6 +191,59 @@ final class StatusTest extends DatabaseSetup {
 
         assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), status.status(key, null, null).getReturnCode());
         assertTrue(status.status(other, null, null).isOk());
+    }
+
+    @Test
+    void testAWithdrawnKeyIsRefusedAtOnceByTheOtherStones() {
+        final AtomicBoolean cut = new AtomicBoolean(false);
+        final List<Peers> channel = new CopyOnWriteArrayList<>();
+        final Peers peersA = joined(channel, cut);
+        final Peers peersB = joined(channel, cut);
+        final StatusBean stoneA = new StatusBean(entityManager, settings, null, peersA);
+        final StatusBean stoneB = new StatusBean(entityManager, settings, null, peersB);
+        final byte[] key = key(stoneA, "to withdraw");
+        final byte[] other = key(stoneA, "to keep");
+        try {
+            // Both stones have both keys in their cache.
+            assertTrue(stoneB.status(key, null, null).isOk());
+            assertTrue(stoneB.status(other, null, null).isOk());
+
+            assertTrue(stoneA.deleteKey(session(Constants.ADMIN_ACCOUNT), "to withdraw").isOk());
+
+            assertTrue(refused(stoneB, key), "The other stone still trusts the withdrawn key.");
+            assertTrue(stoneB.status(other, null, null).isOk());
+        } finally {
+            peersA.disconnect();
+            peersB.disconnect();
+        }
+    }
+
+    @Test
+    void testAStoneWhichWasCutOffTrustsNoCachedKeyWhenItIsBack() {
+        final AtomicBoolean cut = new AtomicBoolean(false);
+        final List<Peers> channel = new CopyOnWriteArrayList<>();
+        final Peers peersA = joined(channel, cut);
+        final Peers peersB = joined(channel, cut);
+        final StatusBean stoneA = new StatusBean(entityManager, settings, null, peersA);
+        final StatusBean stoneB = new StatusBean(entityManager, settings, null, peersB);
+        final byte[] key = key(stoneA, "to withdraw");
+        try {
+            assertTrue(stoneB.status(key, null, null).isOk());
+
+            // The message of the withdrawal is not heard.
+            cut.set(true);
+            assertTrue(stoneA.deleteKey(session(Constants.ADMIN_ACCOUNT), "to withdraw").isOk());
+            assertTrue(stoneB.status(key, null, null).isOk());
+
+            // The channel is made good again.
+            cut.set(false);
+            peersB.gap();
+
+            assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), stoneB.status(key, null, null).getReturnCode());
+        } finally {
+            peersA.disconnect();
+            peersB.disconnect();
+        }
     }
 
     @Test
@@ -386,6 +443,37 @@ final class StatusTest extends DatabaseSetup {
     // =========================================================================
     // Internal helper methods
     // =========================================================================
+
+    /** A stone on a loopback channel: what one says, the others hear, unless it is cut. */
+    private static Peers joined(final List<Peers> channel, final AtomicBoolean cut) {
+        final Peers peers = new Peers();
+        channel.add(peers);
+        final Consumer<List<String>> transport = texts -> {
+            if (!cut.get()) {
+                for (final Peers member : channel) {
+                    if (member != peers) {
+                        texts.forEach(member::received);
+                    }
+                }
+            }
+        };
+        peers.connect(transport);
+
+        return peers;
+    }
+
+    /** What is said reaches the others on a thread of their own: it is waited for. */
+    private static boolean refused(final StatusBean stone, final byte[] key) {
+        final long until = System.nanoTime() + 10 * SECOND;
+        while (System.nanoTime() < until) {
+            if (stone.status(key, null, null).getReturnCode() == ReturnCode.AUTHENTICATION_WARNING.getCode()) {
+                return true;
+            }
+            Thread.onSpinWait();
+        }
+
+        return false;
+    }
 
     private StatusBean status() {
         return new StatusBean(entityManager, settings);

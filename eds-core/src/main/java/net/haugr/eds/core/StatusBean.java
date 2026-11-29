@@ -34,6 +34,8 @@ import net.haugr.eds.core.exceptions.EDSException;
 import net.haugr.eds.core.jce.MasterKey;
 import net.haugr.eds.core.managers.StatusManager;
 import net.haugr.eds.core.model.Settings;
+import net.haugr.eds.core.peers.Peers;
+import net.haugr.eds.core.peers.SettingsSharing;
 import net.haugr.eds.core.socket.SocketHub;
 import net.haugr.eds.core.status.StatusCollector;
 import org.slf4j.Logger;
@@ -44,12 +46,27 @@ import org.slf4j.LoggerFactory;
  * handling layer. The gathering is driven from outside, by {@link #tick()}
  * once a second; a request for the status only reads what was gathered.</p>
  *
+ * <p>The stones of one database (PLAN.md, Several stones on one database) each
+ * keep their own cache of the status keys found valid, for {@code KEY_NANOS}.
+ * The rule which keeps a withdrawn key refused at once on all of them: the
+ * stone which withdraws a key drops it from its cache, and when the withdrawal
+ * has committed tells the others with the message {@link #KEY_WITHDRAWN}, which
+ * holds the hash of the key as the database keeps it (SHA-512 of the key,
+ * which is of 256 random bits; the key itself is never told, and the hash
+ * can't be used as one), and each of them drops that hash. A stone which was
+ * cut off from the channel and has it again ({@link Peers#onGap}) may have
+ * missed such a message, and drops its whole cache. The cache only saves
+ * queries: what is dropped is found again in the database.</p>
+ *
  * @author Kim Jensen
  * @since EDS 2.0
  */
 @ApplicationScoped
 @Transactional
 public class StatusBean {
+
+    /** The type of the message which tells the other stones that a status key was withdrawn; its body is the hash of the key. */
+    public static final String KEY_WITHDRAWN = "status-key-withdrawn";
 
     private static final Logger LOGGER = LoggerFactory.getLogger(StatusBean.class);
 
@@ -61,6 +78,7 @@ public class StatusBean {
     private final EntityManager entityManager;
     private final Settings settings;
     private final TransactionSynchronizationRegistry transactions;
+    private final Peers peers;
     // Hashes of status keys which were valid, with the time until which they
     // are taken as valid: a watcher which asks every second doesn't cost a
     // query each time.
@@ -70,24 +88,30 @@ public class StatusBean {
     private volatile boolean inventoryWaitLogged = false;
 
     public StatusBean() {
-        this(null, null, (TransactionSynchronizationRegistry) null);
+        this(null, null, (TransactionSynchronizationRegistry) null, null);
     }
 
     @Inject
     public StatusBean(final EntityManager entityManager, final TransactionSynchronizationRegistry transactions,
-                      final Instance<SocketHub> socketHub) {
-        this(entityManager, Settings.getInstance(), transactions);
+                      final Instance<SocketHub> socketHub, final Peers peers) {
+        this(entityManager, Settings.getInstance(), transactions, peers);
         StatusCollector.getInstance().connections(() -> socketHub.get().connections());
     }
 
     public StatusBean(final EntityManager entityManager, final Settings settings) {
-        this(entityManager, settings, null);
+        this(entityManager, settings, null, null);
     }
 
-    public StatusBean(final EntityManager entityManager, final Settings settings, final TransactionSynchronizationRegistry transactions) {
+    public StatusBean(final EntityManager entityManager, final Settings settings, final TransactionSynchronizationRegistry transactions, final Peers peers) {
         this.entityManager = entityManager;
         this.settings = settings;
         this.transactions = transactions;
+        this.peers = peers;
+        if (peers != null) {
+            peers.on(KEY_WITHDRAWN, message -> validKeys.remove(message.body()));
+            // What was said while the stone was cut off wasn't heard.
+            peers.onGap(validKeys::clear);
+        }
     }
 
     // =========================================================================
@@ -254,9 +278,16 @@ public class StatusBean {
         try {
             final StatusManager manager = new StatusManager(settings, entityManager);
             final StatusKeyResponse response = manager.deleteKey(token, label);
-            // A withdrawn key is refused at once.
-            if (manager.withdrawn() != null) {
-                validKeys.remove(manager.withdrawn());
+            // A withdrawn key is refused at once, here and, once it is committed, on the other stones.
+            final String withdrawn = manager.withdrawn();
+            if (withdrawn != null) {
+                validKeys.remove(withdrawn);
+                SettingsSharing.afterCommit(transactions, () -> {
+                    validKeys.remove(withdrawn);
+                    if (peers != null) {
+                        peers.publish(KEY_WITHDRAWN, withdrawn);
+                    }
+                });
             }
             return response;
         } catch (EDSException e) {

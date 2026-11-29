@@ -56,9 +56,19 @@ public final class SettingsSharing {
      */
     public static void changed(final TransactionSynchronizationRegistry transactions) {
         final Runnable teller = TELLER.get();
-        if (teller == null) {
-            return;
+        if (teller != null) {
+            afterCommit(transactions, teller);
         }
+    }
+
+    /**
+     * Runs something once the current transaction has committed, or at once if
+     * there is none; if it rolls back, it isn't run.
+     *
+     * @param transactions The registry of the transaction, or null
+     * @param action       What to do
+     */
+    public static void afterCommit(final TransactionSynchronizationRegistry transactions, final Runnable action) {
         if ((transactions != null) && (transactions.getTransactionStatus() == Status.STATUS_ACTIVE)) {
             transactions.registerInterposedSynchronization(new Synchronization() {
                 @Override
@@ -69,12 +79,12 @@ public final class SettingsSharing {
                 @Override
                 public void afterCompletion(final int status) {
                     if (status == Status.STATUS_COMMITTED) {
-                        teller.run();
+                        action.run();
                     }
                 }
             });
         } else {
-            teller.run();
+            action.run();
         }
     }
 }

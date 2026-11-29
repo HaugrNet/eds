@@ -55,7 +55,7 @@ func URL(apiURL string) string {
 const MaxFrame = 16 << 20
 
 // Dial connects to a stone's socket and authenticates with a session token.
-// A token the stone no longer accepts gives an error with return code 403.
+// A token the stone no longer accepts gives an error with return code 401.
 func Dial(ctx context.Context, apiURL, token string) (*Client, error) {
 	conn, err := ws.Dial(ctx, URL(apiURL), nil)
 	if err != nil {
@@ -145,7 +145,7 @@ func (c *Client) fail(err error) {
 		switch {
 		case errors.As(err, &closed) && closed.Code == ws.ClosePolicyViolation:
 			// The stone ends the socket when the session ends or expires.
-			err = &exit.Error{Code: exit.Auth, ReturnCode: 403, Message: "the session has ended"}
+			err = &exit.Error{Code: exit.Auth, ReturnCode: 401, Message: "the session has ended"}
 		case errors.As(err, &closed) && closed.Code == ws.CloseNormal:
 			err = nil
 		case errors.Is(err, net.ErrClosed):

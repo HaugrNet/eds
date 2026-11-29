@@ -330,7 +330,7 @@ func (c *Client) Logout(ctx context.Context, token string) error {
 func (c *Client) MyTrustees(ctx context.Context, token string) ([]Trustee, error) {
 	out := &FetchTrusteeResponse{}
 	err := c.call(ctx, OpMyTrustees, "", FetchTrusteeRequest{Credential: token, CredentialType: CredentialSession}, out, &out.Envelope)
-	if out.ReturnCode == 404 || out.ReturnCode == 401 {
+	if out.ReturnCode == 404 || out.ReturnCode == 403 {
 		return nil, nil
 	}
 	return out.Trustees, err

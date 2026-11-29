@@ -32,7 +32,7 @@ func (f *fakeAccess) Session(_ context.Context, _ string, renew bool) (string, s
 }
 
 func expired() error {
-	return &exit.Error{Code: exit.Auth, ReturnCode: 403, Message: "The Session has expired.", ReturnMessage: "The Session has expired."}
+	return &exit.Error{Code: exit.Auth, ReturnCode: 401, Message: "The Session has expired.", ReturnMessage: "The Session has expired."}
 }
 
 // stoneWith makes a stone that has logged in once.
@@ -71,7 +71,7 @@ func TestDoRenewsOnlyOnce(t *testing.T) {
 func TestDoKeepsOtherErrors(t *testing.T) {
 	access := &fakeAccess{}
 	calls := 0
-	denied := &exit.Error{Code: exit.NotPermitted, ReturnCode: 401, Message: "no"}
+	denied := &exit.Error{Code: exit.NotPermitted, ReturnCode: 403, Message: "no"}
 	err := stoneWith(access).Do(context.Background(), func(string) error {
 		calls++
 		return denied
@@ -82,7 +82,7 @@ func TestDoKeepsOtherErrors(t *testing.T) {
 }
 
 func TestDoReportsAFailedRenewal(t *testing.T) {
-	refused := &exit.Error{Code: exit.Auth, ReturnCode: 403, Message: "refused"}
+	refused := &exit.Error{Code: exit.Auth, ReturnCode: 401, Message: "refused"}
 	access := &fakeAccess{fail: refused}
 	err := stoneWith(access).Do(context.Background(), func(string) error { return expired() })
 	if err != refused {

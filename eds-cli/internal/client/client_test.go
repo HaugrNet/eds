@@ -132,13 +132,13 @@ func TestLoginVersionLogout(t *testing.T) {
 			w.Write([]byte(`{"returnCode":200,"returnMessage":"Ok","version":"2.0-SNAPSHOT","database":"H2","persistent":false}`))
 		case "/api/v1/members/login":
 			if in.AccountName != "kim" || in.CredentialType != "PASSPHRASE" || in.Credential != "c2VjcmV0" {
-				w.Write([]byte(`{"returnCode":403,"returnMessage":"Cannot authenticate."}`))
+				w.Write([]byte(`{"returnCode":401,"returnMessage":"Cannot authenticate."}`))
 				return
 			}
 			w.Write([]byte(`{"returnCode":200,"returnMessage":"Ok","memberId":"m1","session":"dG9rZW4="}`))
 		case "/api/v1/members/logout":
 			if in.CredentialType != "SESSION" || in.Credential != "dG9rZW4=" {
-				w.Write([]byte(`{"returnCode":403,"returnMessage":"Cannot authenticate."}`))
+				w.Write([]byte(`{"returnCode":401,"returnMessage":"Cannot authenticate."}`))
 				return
 			}
 			w.Write([]byte(`{"returnCode":200,"returnMessage":"Ok"}`))
@@ -168,7 +168,7 @@ func TestLoginVersionLogout(t *testing.T) {
 
 	_, err = c.Login(ctx, "kim", "wrong")
 	var e *exit.Error
-	if !errors.As(err, &e) || e.Code != exit.Auth || e.ReturnCode != 403 {
+	if !errors.As(err, &e) || e.Code != exit.Auth || e.ReturnCode != 401 {
 		t.Errorf("wrong passphrase: %+v", err)
 	}
 	_, err = New(srv.URL + "/wrong").Version(ctx)

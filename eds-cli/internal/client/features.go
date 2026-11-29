@@ -203,7 +203,7 @@ func (c *Client) OwnTrustee(ctx context.Context, token, circleID, memberID strin
 	out := &FetchTrusteeResponse{}
 	in := FetchTrusteeRequest{Credential: token, CredentialType: CredentialSession, CircleID: circleID, MemberID: memberID}
 	err := c.call(ctx, OpMyTrustees, "", in, out, &out.Envelope)
-	if out.ReturnCode == 404 || out.ReturnCode == 401 || (err == nil && len(out.Trustees) == 0) {
+	if out.ReturnCode == 404 || out.ReturnCode == 403 || (err == nil && len(out.Trustees) == 0) {
 		return nil, nil
 	}
 	if err != nil {

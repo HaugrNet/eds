@@ -227,7 +227,7 @@ func (s *Stone) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	needSession := func() bool {
 		if me == nil {
-			fail(403, "The Session has expired.")
+			fail(401, "The Session has expired.")
 			return false
 		}
 		return true
@@ -250,7 +250,7 @@ func (s *Stone) serve(w http.ResponseWriter, r *http.Request) {
 		jsonStyle = true
 		a := s.accounts[str("accountName")]
 		if a == nil || b64(a.passphrase) != str("credential") {
-			fail(403, "Cannot authenticate.")
+			fail(401, "Cannot authenticate.")
 			break
 		}
 		token := b64(s.id("session"))
@@ -347,7 +347,7 @@ func (s *Stone) serve(w http.ResponseWriter, r *http.Request) {
 					if c.me == a && c.joined[room.id] {
 						s.show(c, room.id, false)
 						delete(c.joined, room.id)
-						data, _ := json.Marshal(response{"type": "LEFT", "circleId": room.id, "returnCode": 401})
+						data, _ := json.Marshal(response{"type": "LEFT", "circleId": room.id, "returnCode": 403})
 						_ = c.conn.WriteText(string(data))
 					}
 				}
@@ -394,11 +394,11 @@ func (s *Stone) serve(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 		if !me.admin {
-			fail(401, "Cannot complete this request, as it is only allowed for the System Administrator.")
+			fail(403, "Cannot complete this request, as it is only allowed for the System Administrator.")
 			break
 		}
 		if str("memberRole") == "ADMIN" && !me.first {
-			fail(401, "Only the first System Administrator may make, unmake or delete administrators.")
+			fail(403, "Only the first System Administrator may make, unmake or delete administrators.")
 			break
 		}
 		a := &account{id: s.id("m"), name: str("newAccountName"), passphrase: unb64(str("newCredential")), admin: str("memberRole") == "ADMIN", mustChange: true}
@@ -411,9 +411,9 @@ func (s *Stone) serve(w http.ResponseWriter, r *http.Request) {
 		a := s.byID(parts[1])
 		switch {
 		case !me.admin:
-			fail(401, "Only Administrators may update the Role of a member.")
+			fail(403, "Only Administrators may update the Role of a member.")
 		case !me.first:
-			fail(401, "Only the first System Administrator may make, unmake or delete administrators.")
+			fail(403, "Only the first System Administrator may make, unmake or delete administrators.")
 		case a == nil:
 			fail(404, "The requested Member cannot be found.")
 		case a == me:
@@ -427,7 +427,7 @@ func (s *Stone) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		a := s.byID(parts[1])
 		if !me.admin || a == nil {
-			fail(401, "The current Account is not allowed to perform the given action.")
+			fail(403, "The current Account is not allowed to perform the given action.")
 			break
 		}
 		if a.first {
@@ -435,7 +435,7 @@ func (s *Stone) serve(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 		if a.admin && !me.first {
-			fail(401, "Only the first System Administrator may make, unmake or delete administrators.")
+			fail(403, "Only the first System Administrator may make, unmake or delete administrators.")
 			break
 		}
 		delete(s.accounts, a.name)
@@ -453,7 +453,7 @@ func (s *Stone) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		room := s.rooms[str("circleId")]
 		if room == nil || room.members[me.name] != "ADMIN" {
-			fail(401, "The current Account is not allowed to perform the given action.")
+			fail(403, "The current Account is not allowed to perform the given action.")
 			break
 		}
 		name := str("newAccountName")
@@ -475,7 +475,7 @@ func (s *Stone) serve(w http.ResponseWriter, r *http.Request) {
 		case "INVITATION":
 			name := s.invites[str("credential")]
 			if name == "" || name != str("accountName") {
-				fail(403, "The invitation is no longer valid.")
+				fail(401, "The invitation is no longer valid.")
 				break
 			}
 			delete(s.invites, str("credential"))
@@ -483,7 +483,7 @@ func (s *Stone) serve(w http.ResponseWriter, r *http.Request) {
 		case "PASSPHRASE":
 			a := s.accounts[str("accountName")]
 			if a == nil || b64(a.passphrase) != str("credential") {
-				fail(403, "Cannot authenticate.")
+				fail(401, "Cannot authenticate.")
 				break
 			}
 			if a.mustChange && str("newCredential") == str("credential") {
@@ -511,7 +511,7 @@ func (s *Stone) serve(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 		if !me.admin {
-			fail(401, "Cannot complete this request, as it is only allowed for the System Administrator.")
+			fail(403, "Cannot complete this request, as it is only allowed for the System Administrator.")
 			break
 		}
 		if changes, ok := in["settings"].(map[string]any); ok {
@@ -627,7 +627,7 @@ var levels = map[string]int{"READ": 1, "WRITE": 2, "ADMIN": 3}
 // room returns a room the account has at least the given access to.
 func (s *Stone) room(id string, me *account, need string, fail func(int, string)) *room {
 	if me == nil {
-		fail(403, "The Session has expired.")
+		fail(401, "The Session has expired.")
 		return nil
 	}
 	room := s.rooms[id]
@@ -640,7 +640,7 @@ func (s *Stone) room(id string, me *account, need string, fail func(int, string)
 		if need == "WRITE" {
 			message = "The requesting Account is not permitted to Process Data."
 		}
-		fail(401, message)
+		fail(403, message)
 		return nil
 	}
 	return room
@@ -648,7 +648,7 @@ func (s *Stone) room(id string, me *account, need string, fail func(int, string)
 
 func (s *Stone) entry(id string, me *account, need string, fail func(int, string)) *Entry {
 	if me == nil {
-		fail(403, "The Session has expired.")
+		fail(401, "The Session has expired.")
 		return nil
 	}
 	e := s.entries[id]

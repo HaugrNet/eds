@@ -988,9 +988,9 @@ async function together(admin: Browser): Promise<void> {
     await anna.fill('New passphrase', ANNA_NEW);
     await anna.fill('Repeat the new passphrase', ANNA_NEW);
     // The new passphrase ends the session; Rune logs in again with it. A
-    // request under way in between is refused (403).
-    anna.expect(403, /\/api\/v1\//);
-    anna.expect(403, /\/api\/v1\//);
+    // request under way in between is refused (401).
+    anna.expect(401, /\/api\/v1\//);
+    anna.expect(401, /\/api\/v1\//);
     await anna.click('Change passphrase', 'dialog[open] form');
     await anna.waitFor('document.querySelectorAll("dialog[open]").length === 0 && document.querySelector("eds-app") !== null', 'Rune with the new session');
     await anna.see('Fjord', 'eds-circles');

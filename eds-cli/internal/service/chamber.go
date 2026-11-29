@@ -312,7 +312,7 @@ func (st *Stone) openRoom(ctx context.Context, circleID string) (*RoomState, err
 		if circle, err = st.Client.Circle(ctx, token, circleID); err != nil {
 			// Who isn't in the room can't ask for it; for them it is a room.
 			var e *exit.Error
-			if errors.As(err, &e) && (e.ReturnCode == 404 || e.ReturnCode == 401) {
+			if errors.As(err, &e) && (e.ReturnCode == 404 || e.ReturnCode == 403) {
 				circle, err = &client.Circle{CircleID: circleID}, nil
 			}
 			return err

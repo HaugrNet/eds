@@ -202,11 +202,11 @@ func may(who []string, rule kindRule, level string, author bool) bool {
 // feature finds the feature of a room for an account, and what it may do there.
 func (s *Stone) feature(me *account, roomID, feature string, write bool) (*room, *declaration, string, int, string) {
 	if me == nil {
-		return nil, nil, "", 403, "The Session has expired."
+		return nil, nil, "", 401, "The Session has expired."
 	}
 	r := s.rooms[roomID]
 	if r == nil || r.members[me.name] == "" {
-		return nil, nil, "", 401, "The current Account is not allowed to perform the given action."
+		return nil, nil, "", 403, "The current Account is not allowed to perform the given action."
 	}
 	d := s.features[feature]
 	state := r.features[feature]
@@ -229,7 +229,7 @@ func (s *Stone) addEntry(me *account, roomID, feature, kind, content, about, nam
 		return nil, 406, "The kind '" + kind + "' isn't declared."
 	}
 	if levels[level] < levels[rule.Add] {
-		return nil, 401, "The current Account is not allowed to perform the given action."
+		return nil, 403, "The current Account is not allowed to perform the given action."
 	}
 	raw, err := base64.StdEncoding.DecodeString(content)
 	if err != nil {
@@ -286,7 +286,7 @@ func (s *Stone) own(me *account, roomID, feature, entryID, which string) (*featu
 	rule := d.Kinds[e.kind]
 	who := map[string][]string{"change": rule.Change, "remove": rule.Remove, "close": rule.Close}[which]
 	if !may(who, rule, level, e.author == me.name) {
-		return nil, 401, "The current Account is not allowed to perform the given action."
+		return nil, 403, "The current Account is not allowed to perform the given action."
 	}
 	if which != "close" {
 		if e.closed {
@@ -473,7 +473,7 @@ func (s *Stone) extra(route string, parts []string, r *http.Request, in map[stri
 		}
 	case "GET features":
 		if me == nil {
-			fail(403, "The Session has expired.")
+			fail(401, "The Session has expired.")
 			break
 		}
 		names := make([]string, 0, len(s.features))
@@ -488,7 +488,7 @@ func (s *Stone) extra(route string, parts []string, r *http.Request, in map[stri
 		out["features"] = list
 	case "PUT features/*", "DELETE features/*":
 		if me == nil || !me.admin {
-			fail(401, "Cannot complete this request, as it is only allowed for the System Administrator.")
+			fail(403, "Cannot complete this request, as it is only allowed for the System Administrator.")
 			break
 		}
 		if r.Method == http.MethodDelete {
@@ -591,17 +591,17 @@ func (s *Stone) extra(route string, parts []string, r *http.Request, in map[stri
 			byKey = byKey || (key != "" && key == bearer)
 		}
 		if !byKey && me == nil {
-			fail(403, "The status key or the session isn't accepted.")
+			fail(401, "The status key or the session isn't accepted.")
 			break
 		}
 		if !byKey && !me.admin {
-			fail(401, "Cannot complete this request, as it is only allowed for the System Administrator.")
+			fail(403, "Cannot complete this request, as it is only allowed for the System Administrator.")
 			break
 		}
 		s.status(out, number("since"), query.Get("history") == "true")
 	case "GET status/keys", "POST status/keys", "DELETE status/keys/*":
 		if me == nil || !me.admin {
-			fail(401, "Cannot complete this request, as it is only allowed for the System Administrator.")
+			fail(403, "Cannot complete this request, as it is only allowed for the System Administrator.")
 			break
 		}
 		switch r.Method {
@@ -870,18 +870,18 @@ func (s *Stone) socketFrame(c *socketConn, in map[string]any) response {
 	if kind == "AUTH" {
 		c.me = s.accounts[s.sessions[str("token")]]
 		if c.me == nil {
-			return fail(403, "The Session has expired.")
+			return fail(401, "The Session has expired.")
 		}
 		s.sockets[c] = true
 		return response{"type": "READY", "memberId": c.me.id, "accountName": c.me.name}
 	}
 	if c.me == nil || s.accounts[c.me.name] == nil {
-		return fail(403, "The Session has expired.")
+		return fail(401, "The Session has expired.")
 	}
 	roomID, feature := str("circleId"), str("feature")
 	room := s.rooms[roomID]
 	if room == nil || room.members[c.me.name] == "" {
-		return fail(401, "The current Account is not allowed to perform the given action.")
+		return fail(403, "The current Account is not allowed to perform the given action.")
 	}
 	switch kind {
 	case "JOIN":

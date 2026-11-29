@@ -54,7 +54,7 @@ export async function contentUrl(dataId: string): Promise<string> {
  */
 export async function fetchContent(dataId: string, init?: RequestInit): Promise<Response> {
   const response = await fetch(await contentUrl(dataId), init);
-  if (response.status !== 401 && response.status !== 403) {
+  if (response.status !== 401) {
     return response;
   }
   tokens.delete(dataId);

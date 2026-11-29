@@ -22,7 +22,7 @@ func fakeStone(t *testing.T) (*httptest.Server, *int32, *int32) {
 		switch r.URL.Path {
 		case "/api/v1/members/login":
 			if in.Credential != "c2VjcmV0" { // "secret"
-				w.Write([]byte(`{"returnCode":403,"returnMessage":"Cannot authenticate."}`))
+				w.Write([]byte(`{"returnCode":401,"returnMessage":"Cannot authenticate."}`))
 				return
 			}
 			n := atomic.AddInt32(&logins, 1)

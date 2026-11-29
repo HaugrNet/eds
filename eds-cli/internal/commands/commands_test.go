@@ -28,7 +28,7 @@ func fakeStone(t *testing.T) *httptest.Server {
 			w.Write([]byte(`{"returnCode":200,"returnMessage":"Ok","version":"2.0-SNAPSHOT","database":"H2","persistent":false}`))
 		case "/api/v1/members/login":
 			if in.AccountName != "kim" || in.Credential != "c2VjcmV0" {
-				w.Write([]byte(`{"returnCode":403,"returnMessage":"Cannot authenticate."}`))
+				w.Write([]byte(`{"returnCode":401,"returnMessage":"Cannot authenticate."}`))
 				return
 			}
 			w.Write([]byte(`{"returnCode":200,"returnMessage":"Ok","session":"dG9rZW4="}`))

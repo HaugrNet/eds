@@ -124,7 +124,7 @@ export async function changePassphrase(current: string, next: string): Promise<v
     newCredential: base64(next),
   } });
   if (response.returnCode !== 200) {
-    throw new Error(response.returnCode === 403 ? t('The current passphrase is wrong.') : friendly(response.returnMessage));
+    throw new Error(response.returnCode === 401 ? t('The current passphrase is wrong.') : friendly(response.returnMessage));
   }
   await login(accountName, next);
 }
@@ -250,7 +250,7 @@ export async function myTrustees(): Promise<Trustee[]> {
   if (response.returnCode !== 200) {
     // A member without rooms has no Trustee records, which EDS reports as a
     // warning; anything else is an error.
-    if (response.returnCode === 404 || response.returnCode === 401) {
+    if (response.returnCode === 404 || response.returnCode === 403) {
       return [];
     }
     throw new Error(friendly(response.returnMessage));

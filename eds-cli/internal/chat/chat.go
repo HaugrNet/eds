@@ -102,7 +102,7 @@ type Client struct {
 
 // Dial connects to a stone's socket for the chat, and authenticates with a
 // session token. A token the stone no longer accepts gives an error with
-// return code 403.
+// return code 401.
 func Dial(ctx context.Context, apiURL, token string, sealer Sealer) (*Client, error) {
 	conn, err := socket.Dial(ctx, apiURL, token)
 	if err != nil {

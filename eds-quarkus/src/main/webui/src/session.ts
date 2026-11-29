@@ -131,7 +131,7 @@ export function sessionEnded(): void {
 /** The returnMessage of a failed resource call, or a generic text. */
 export async function errorMessage(error: unknown): Promise<string> {
   if (error instanceof ResponseError) {
-    if (error.response.status === 403) {
+    if (error.response.status === 401) {
       sessionEnded();
     }
     try {

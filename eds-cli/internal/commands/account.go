@@ -303,8 +303,8 @@ func (c *command) passphrase(args []string) error {
 		defer cancel()
 		if err := client.New(stone.URL).ChangePassphrase(ctx, stone.Account, stone.Passphrase, next); err != nil {
 			var e *exit.Error
-			if errors.As(err, &e) && e.ReturnCode == 403 {
-				return &exit.Error{Code: exit.Auth, ReturnCode: 403, ReturnMessage: e.ReturnMessage,
+			if errors.As(err, &e) && e.ReturnCode == 401 {
+				return &exit.Error{Code: exit.Auth, ReturnCode: 401, ReturnMessage: e.ReturnMessage,
 					Message: i18n.T("The stone refused the passphrase Tolk has for %s. Correct it with 'tolk update stone %s --passphrase'.", stone.Account, name)}
 			}
 			return err

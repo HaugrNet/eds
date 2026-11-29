@@ -115,8 +115,8 @@ func (s *Service) Stone(ctx context.Context, name string) (*Stone, error) {
 	url, token, err := s.access.Session(ctx, info.Name, false)
 	if err != nil {
 		var e *exit.Error
-		if errors.As(err, &e) && e.ReturnCode == 403 {
-			return nil, &exit.Error{Code: exit.Auth, ReturnCode: 403, ReturnMessage: e.ReturnMessage,
+		if errors.As(err, &e) && e.ReturnCode == 401 {
+			return nil, &exit.Error{Code: exit.Auth, ReturnCode: 401, ReturnMessage: e.ReturnMessage,
 				Message: i18n.T("The stone %q refused the account or the passphrase. Change them with 'tolk update stone %s'.", info.Name, info.Name)}
 		}
 		return nil, err
@@ -149,7 +149,7 @@ func (st *Stone) Token() string { return st.token }
 func (st *Stone) Do(ctx context.Context, fn func(token string) error) error {
 	err := fn(st.token)
 	var e *exit.Error
-	if !errors.As(err, &e) || e.ReturnCode != 403 {
+	if !errors.As(err, &e) || e.ReturnCode != 401 {
 		return err
 	}
 	_, token, renewErr := st.access.Session(ctx, st.Name, true)
@@ -193,7 +193,7 @@ func (st *Stone) Rooms(ctx context.Context) ([]Room, error) {
 		// Someone in no room may get "not found" here; that's no rooms.
 		circles, err = st.Client.Circles(ctx, token)
 		var e *exit.Error
-		if errors.As(err, &e) && (e.ReturnCode == 404 || e.ReturnCode == 401) {
+		if errors.As(err, &e) && (e.ReturnCode == 404 || e.ReturnCode == 403) {
 			circles, err = nil, nil
 		}
 		return err

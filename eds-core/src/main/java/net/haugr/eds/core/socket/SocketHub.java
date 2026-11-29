@@ -163,7 +163,7 @@ public class SocketHub {
     private final FeatureBean features;
     private final Map<String, Client> clients = new ConcurrentHashMap<>();
     /** Guards who is shown in which Circle, so that coming and going are told once and in order. */
-    private final Object presence = new Object();
+    private final Object presenceLock = new Object();
     private final ScheduledExecutorService timer;
     private final ExecutorService checker;
     private final AtomicBoolean checkPending = new AtomicBoolean(false);
@@ -175,7 +175,7 @@ public class SocketHub {
     private final AtomicLong memberChanges = new AtomicLong(0);
     /** The access version of each Circle: raised by a change of the access to it. */
     private final Map<String, AtomicLong> circleVersions = new ConcurrentHashMap<>();
-    /** What the other stones say: who is present in which Circle by their connections, for each stone, guarded by {@link #presence}. */
+    /** What the other stones say: who is present in which Circle by their connections, for each stone, guarded by {@link #presenceLock}. */
     private final Map<String, Map<String, String>> remote = new ConcurrentHashMap<>();
     /** Tells the other stones what happened here, and hears what happened there; null for the proxy. */
     private final Peers peers;
@@ -526,7 +526,7 @@ public class SocketHub {
      * they hear the hello which follows.
      */
     private void lostTheOthers() {
-        synchronized (presence) {
+        synchronized (presenceLock) {
             remote.clear();
         }
         for (final Client client : List.copyOf(clients.values())) {
@@ -583,7 +583,7 @@ public class SocketHub {
     private void remotePresence(final String stone, final String body) {
         final JsonObject entry = read(body);
         final String key = entry.getString("c") + '\n' + entry.getString("m");
-        synchronized (presence) {
+        synchronized (presenceLock) {
             final Map<String, String> seats = new HashMap<>(remote.getOrDefault(stone, Map.of()));
             if (entry.getBoolean("p")) {
                 seats.put(key, entry.getString("a"));
@@ -596,7 +596,7 @@ public class SocketHub {
 
     /** What another stone has shown in whole, from its hello, or nothing, as it has gone. */
     private void remoteSeats(final String stone, final Map<String, String> seats) {
-        synchronized (presence) {
+        synchronized (presenceLock) {
             replaceSeats(stone, seats);
         }
     }
@@ -625,7 +625,7 @@ public class SocketHub {
         for (final Map.Entry<String, Boolean> entry : was.entrySet()) {
             final String[] seat = entry.getKey().split("\n", 2);
             final boolean is = shownLocally(seat[1], seat[0]) || shownRemotely(seat[1], seat[0]);
-            if (is != entry.getValue()) {
+            if (is != entry.getValue().booleanValue()) {
                 announce(seat[0], SocketCodec.write(presence(is, seat[0], seat[1], names.get(entry.getKey()))), null);
             }
         }
@@ -851,7 +851,7 @@ public class SocketHub {
         joined.setFeatures(found.getFeatures());
         // The list and what is told afterwards are in order: nobody comes or
         // goes between the two.
-        synchronized (presence) {
+        synchronized (presenceLock) {
             // A connection which closed meanwhile joins nothing: it would stay present for good.
             if (!client.equals(clients.get(client.connection.id()))) {
                 return;
@@ -866,7 +866,7 @@ public class SocketHub {
 
     private void leave(final Client client, final SocketFrame frame) {
         final String circleId = checkId(frame.getCircleId(), Constants.FIELD_CIRCLE_ID);
-        synchronized (presence) {
+        synchronized (presenceLock) {
             show(client, circleId, false);
             client.circles.remove(circleId);
             client.checked.remove(circleId);
@@ -1013,7 +1013,7 @@ public class SocketHub {
         if (identity == null) {
             return;
         }
-        synchronized (presence) {
+        synchronized (presenceLock) {
             if (shown ? !client.shown.add(circleId) : !client.shown.remove(circleId)) {
                 return;
             }
@@ -1030,7 +1030,7 @@ public class SocketHub {
 
     /** A connection went: its Member is no longer present where this was their last shown connection. */
     private void gone(final Client client) {
-        synchronized (presence) {
+        synchronized (presenceLock) {
             for (final String circleId : List.copyOf(client.shown)) {
                 show(client, circleId, false);
             }
@@ -1115,7 +1115,7 @@ public class SocketHub {
                         client.checked.put(circleId, checked);
                     }
                 } else {
-                    synchronized (presence) {
+                    synchronized (presenceLock) {
                         show(client, circleId, false);
                         client.circles.remove(circleId);
                         client.checked.remove(circleId);

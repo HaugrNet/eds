@@ -1058,6 +1058,10 @@ export class EdsCalendar extends FeaturePane {
         event.dayOff = true;
       }
       await this.store(event, known?.entry.entryId);
+      // A new event closes the focus on its cell too: nothing is left open, the calendar behind shows it.
+      if (!known) {
+        this.cellDialog?.close();
+      }
     }, [joinCall, remove], { field: title, select: !!known });
     if (!write) {
       dialog.querySelector<HTMLButtonElement>('button[type=submit]')?.setAttribute('hidden', '');

@@ -107,7 +107,30 @@ public class Peers {
         byte[] open(byte[] aad, byte[] sealed);
     }
 
-    private record Partial(int count, String[] pieces, long created) {
+    /** The pieces of a message which are here; a class, as it holds an array and is told apart by identity. */
+    private static final class Partial {
+        private final int count;
+        private final String[] pieces;
+        private final long created;
+
+        Partial(final int count, final String[] pieces, final long created) {
+            this.count = count;
+            this.pieces = pieces;
+            this.created = created;
+        }
+
+        int count() {
+            return count;
+        }
+
+        String[] pieces() {
+            return pieces;
+        }
+
+        long created() {
+            return created;
+        }
+
         int filled() {
             int filled = 0;
             for (final String piece : pieces) {
@@ -123,7 +146,7 @@ public class Peers {
     private final long aliveMillis;
     private final long goneMillis;
     private final AtomicLong sequence = new AtomicLong(0);
-    private final AtomicReference<PeerTransport> transport = new AtomicReference<>();
+    private final AtomicReference<Consumer<List<String>>> transport = new AtomicReference<>();
     private final Map<String, List<Consumer<Message>>> handlers = new ConcurrentHashMap<>();
     private final List<Runnable> gaps = new CopyOnWriteArrayList<>();
     private final List<Consumer<String>> gones = new CopyOnWriteArrayList<>();
@@ -221,9 +244,18 @@ public class Peers {
     /**
      * Connects the stone to the others, and says hello.
      *
-     * @param newTransport What carries the texts
+     * <p>The transport carries the texts to the other stones of the database:
+     * a channel of PostgreSQL ({@link PostgresPeers}), or, in the tests, a
+     * loopback. It sends the texts, in order, to every stone which listens,
+     * also to the sender, which drops what it sent itself. It doesn't wait for
+     * the sending and doesn't fail: what can't be sent is lost, as the channel
+     * is for telling, not for keeping. The transport hands what it receives to
+     * {@link #received}, and tells {@link #gap()} when it was cut off and made
+     * good again.</p>
+     *
+     * @param newTransport What carries the texts, each at most {@value #PIECE} characters
      */
-    public synchronized void connect(final PeerTransport newTransport) {
+    public synchronized void connect(final Consumer<List<String>> newTransport) {
         disconnect();
         delivery = Executors.newSingleThreadExecutor(Thread.ofPlatform().name("eds-peers-delivery").daemon().factory());
         timer = Executors.newSingleThreadScheduledExecutor(Thread.ofPlatform().name("eds-peers-timer").daemon().factory());
@@ -286,7 +318,7 @@ public class Peers {
      * @return True if it was given to the transport
      */
     public boolean publish(final String type, final String body) {
-        final PeerTransport carrier = transport.get();
+        final Consumer<List<String>> carrier = transport.get();
         if (carrier == null) {
             return false;
         }
@@ -299,7 +331,7 @@ public class Peers {
                 LOGGER.debug("The message of the type {} to the other stones isn't sent: {}", type, e.getMessage());
                 return false;
             }
-            carrier.send(pieces);
+            carrier.accept(pieces);
         }
 
         return true;
@@ -365,7 +397,7 @@ public class Peers {
         }
         final long now = clock.millis();
         partials.values().removeIf(partial -> now - partial.created() > INCOMPLETE_MILLIS);
-        if (!partials.containsKey(key) && (partials.keySet().stream().filter(other -> other.startsWith(sender + '.')).count() >= MAX_INCOMPLETE)) {
+        if (!partials.containsKey(key) && (partials.keySet().stream().filter(other -> other.startsWith(sender + '.')).limit(MAX_INCOMPLETE).count() >= MAX_INCOMPLETE)) {
             return null;
         }
         final Partial partial = partials.computeIfAbsent(key, k -> new Partial(count, new String[count], now));
@@ -396,16 +428,16 @@ public class Peers {
             LOGGER.debug("A message which can't be opened is dropped: {}", e.getMessage());
             return;
         }
-        final long number = json.getJsonNumber(FIELD_SEQUENCE).longValue();
         final long now = clock.millis();
         if (Math.abs(now - json.getJsonNumber(FIELD_TIME).longValue()) > MAX_AGE_MILLIS) {
             LOGGER.debug("A message of the stone {} is dropped: it is too old.", sender);
             return;
         }
+        final long number = json.getJsonNumber(FIELD_SEQUENCE).longValue();
         final boolean[] fresh = new boolean[1];
         lastSequence.compute(sender, (key, last) -> {
             fresh[0] = (last == null) || (number > last);
-            return fresh[0] ? number : last;
+            return fresh[0] ? Long.valueOf(number) : last;
         });
         if (!fresh[0]) {
             LOGGER.debug("A message of the stone {} is dropped: its number {} was heard.", sender, number);

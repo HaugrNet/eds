@@ -45,6 +45,7 @@ final class TrusteeTest {
         final Trustee trustee = new Trustee();
         trustee.setMemberId(memberId);
         trustee.setAccountName(accountName);
+        trustee.setDisplayName("Display Name");
         trustee.setPublicKey(publicKey);
         trustee.setCircleId(circleId);
         trustee.setCircleName(circleName);
@@ -54,6 +55,7 @@ final class TrusteeTest {
 
         assertEquals(memberId, trustee.getMemberId());
         assertEquals(accountName, trustee.getAccountName());
+        assertEquals("Display Name", trustee.getDisplayName());
         assertEquals(publicKey, trustee.getPublicKey());
         assertEquals(circleId, trustee.getCircleId());
         assertEquals(circleName, trustee.getCircleName());

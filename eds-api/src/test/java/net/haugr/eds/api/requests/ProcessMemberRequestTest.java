@@ -219,6 +219,49 @@ final class ProcessMemberRequestTest {
     }
 
     @Test
+    void testDisplayNameIsCheckedTrimmedOnUpdateAndCreate() {
+        for (final Action action : new Action[] { Action.UPDATE, Action.CREATE }) {
+            final ProcessMemberRequest request = displayNameRequest(action);
+
+            request.setDisplayName("  Alice \uD83D\uDC26 Hansen  ");
+            assertTrue(request.validate().isEmpty());
+            // 100 characters after trimming is fine, 101 is not.
+            request.setDisplayName("  " + "x".repeat(Constants.MAX_DISPLAY_NAME_LENGTH) + "  ");
+            assertTrue(request.validate().isEmpty());
+            request.setDisplayName("x".repeat(Constants.MAX_DISPLAY_NAME_LENGTH + 1));
+            assertTrue(request.validate().containsKey(Constants.FIELD_DISPLAY_NAME));
+            // Not given: nothing to check.
+            request.setDisplayName(null);
+            assertTrue(request.validate().isEmpty());
+        }
+    }
+
+    @Test
+    void testDisplayNameRefusesEmptyBlankControlAndFormatCharacters() {
+        final ProcessMemberRequest request = displayNameRequest(Action.UPDATE);
+
+        for (final String value : new String[] { "", "   ", "\t", "\u00A0", "a\u0000b", "a\u0007b", "a\nb", "a\u202Eb", "a\u200Db", "a\u200Bb", "a\uFEFFb" }) {
+            request.setDisplayName(value);
+            assertTrue(request.validate().containsKey(Constants.FIELD_DISPLAY_NAME), "Accepted: " + value.codePoints().boxed().toList());
+        }
+    }
+
+    @Test
+    void testTrimmedDisplayNameIsWhatIsChecked() {
+        assertEquals("Alice", ProcessMemberRequest.trimmedDisplayName(" \t Alice \n"));
+    }
+
+    private static ProcessMemberRequest displayNameRequest(final Action action) {
+        final ProcessMemberRequest request = new ProcessMemberRequest();
+        request.setAccountName(Constants.ADMIN_ACCOUNT);
+        request.setCredential(TestUtilities.convert(Constants.ADMIN_ACCOUNT));
+        request.setAction(action);
+        request.setNewAccountName("Display Named");
+        request.setNewCredential(TestUtilities.convert("New Credential"));
+        return request;
+    }
+
+    @Test
     void testActionUpdateFail() {
         final ProcessMemberRequest request = new ProcessMemberRequest();
         request.setAccountName(Constants.ADMIN_ACCOUNT);

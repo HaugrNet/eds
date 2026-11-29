@@ -37,7 +37,7 @@ first (the accounts' keys are wrapped with the MasterKey), so a source which can
 be read is answered as a wrong secret, and the log tells why, without the URL.
 
 When `url` is given, it is stored as `eds.masterkey.url` and used at the next start;
-with `secret`, the stored URL is cleared. At startup, EDS reads the source from the
+with `secret`, the stored URL is left as it is, as other stones of the same database may depend on it. At startup, EDS reads the source from the
 environment variable `EDS_MASTERKEY_URL`, the system property `eds.masterkey.url`,
 or the setting, in that order. There is no default MasterKey: without a source,
 EDS stays locked, and every other request fails with CRYPTO_ERROR until it is

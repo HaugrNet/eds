@@ -61,8 +61,27 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
 
     private final MasterKey masterKey = MasterKey.getInstance();
 
+    /** The request changed the stored {@code eds.masterkey.url}, which the other stones must read again. */
+    private boolean urlChanged = false;
+
     public MasterKeyManager(final Settings settings, final EntityManager entityManager) {
-        super(settings, new CommonDao(entityManager));
+        this(settings, new CommonDao(entityManager));
+    }
+
+    // For the tests, which give a DAO of their own.
+    MasterKeyManager(final Settings settings, final CommonDao dao) {
+        super(settings, dao);
+    }
+
+    /**
+     * Whether the request changed the stored URL of the MasterKey, so the
+     * other stones of the database must be told (PLAN.md, Several stones on
+     * one database). Only true after the request was performed.
+     *
+     * @return True if the setting {@code eds.masterkey.url} was changed
+     */
+    public boolean urlChanged() {
+        return urlChanged;
     }
 
     // =========================================================================
@@ -176,11 +195,11 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
     }
 
     private MasterKeyResponse processLocked(final MasterKeyRequest request, final byte[] rawSecret) {
-        final MasterKeyEntity stored = dao.findCurrentMasterKey();
         final MasterKey.Material material = MasterKey.derive(rawSecret);
+        final MasterKeyEntity stored = findOrLockFirstSetup();
 
         if (stored == null) {
-            // First setup of this instance.
+            // First setup of this instance, under the lock.
             setupMasterKey(rawSecret);
         } else if (matches(material, stored)) {
             masterKey.install(material, stored.getVersion());
@@ -227,6 +246,24 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
     // Internal Methods
     // =========================================================================
 
+    /**
+     * The stored MasterKey. If there is none, this is a first setup, which
+     * only one stone of the database may do: it takes the lock of the setup,
+     * and reads again, as the stone which held it may have set the MasterKey
+     * up while this waited. A MasterKey found then is treated as any other
+     * which was there from the start.
+     */
+    private MasterKeyEntity findOrLockFirstSetup() {
+        MasterKeyEntity stored = dao.findCurrentMasterKey();
+
+        if (stored == null) {
+            dao.lockSetup();
+            stored = dao.findCurrentMasterKey();
+        }
+
+        return stored;
+    }
+
     private void setupMasterKey(final byte[] secret) {
         verifyEntropy("MasterKey secret", secret);
         final MasterKey.Material material = MasterKey.derive(secret);
@@ -256,16 +293,23 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
     }
 
     /**
-     * Stores the URL of the MasterKey, so it is used after a restart. It
-     * must only be invoked once the System Administrator credentials have
-     * been verified, as the URL is otherwise open for anyone to change.
+     * Stores the URL of the MasterKey, so it is used after a restart, and
+     * sets it in the memory of this stone; the Bean tells the others, see
+     * {@link #urlChanged()}. It must only be invoked once the System
+     * Administrator credentials have been verified, as the URL is otherwise
+     * open for anyone to change.
+     *
+     * <p>A request with a secret leaves the stored URL as it is. The setting
+     * is shared by all stones of the database, and another stone may depend
+     * on it for its next start.</p>
      *
      * @param request Request Object with the MasterKey
      */
     private void updateMasterKeySetting(final MasterKeyRequest request) {
-        // If set via a secret, the URL should be removed to prevent a
-        // restart to use the URL.
-        final String url = (request.getSecret() == null) ? request.getUrl() : "";
+        if (request.getSecret() != null) {
+            return;
+        }
+        final String url = request.getUrl();
         SettingEntity entity = dao.findSettingByKey(StandardSetting.MASTERKEY_URL);
 
         if (entity == null) {
@@ -273,8 +317,10 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
             entity.setName(StandardSetting.MASTERKEY_URL.getKey());
         }
 
+        urlChanged = !url.equals(entity.getSetting());
         entity.setSetting(url);
         dao.save(entity);
+        settings.set(StandardSetting.MASTERKEY_URL, url);
     }
 
     /**

@@ -257,8 +257,13 @@ public class ManagementBean {
     }
 
     public MasterKeyResponse masterKey(final MasterKeyRequest request) {
-        final MasterKeyResponse response = execute(request, () -> new MasterKeyManager(settings, entityManager), MasterKeyResponse::new);
+        final MasterKeyManager manager = new MasterKeyManager(settings, entityManager);
+        final MasterKeyResponse response = execute(request, () -> manager, MasterKeyResponse::new);
         accessChange(response, AccessChange.EVERYONE);
+        if (response.isOk() && manager.urlChanged()) {
+            // The other stones of the database read the stored URL again, once this is committed.
+            SettingsSharing.changed(transactions);
+        }
         return response;
     }
 

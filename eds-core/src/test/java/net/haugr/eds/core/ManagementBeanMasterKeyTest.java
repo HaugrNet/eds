@@ -32,6 +32,7 @@ import java.nio.file.Files;
 import java.nio.file.Paths;
 import java.util.List;
 import java.util.Arrays;
+import java.util.concurrent.atomic.AtomicInteger;
 import net.haugr.eds.api.common.Action;
 import net.haugr.eds.api.requests.FetchDataRequest;
 import net.haugr.eds.api.requests.ProcessDataRequest;
@@ -50,10 +51,12 @@ import net.haugr.eds.core.exceptions.EDSException;
 import net.haugr.eds.core.jce.MasterKey;
 import net.haugr.eds.core.managers.MasterKeyManager;
 import net.haugr.eds.core.model.Settings;
+import net.haugr.eds.core.peers.SettingsSharing;
 import net.haugr.eds.core.model.entities.MasterKeyEntity;
 import net.haugr.eds.core.model.entities.MemberEntity;
 import net.haugr.eds.core.model.entities.SettingEntity;
 import net.haugr.eds.core.setup.DatabaseSetup;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -68,6 +71,11 @@ import org.junit.jupiter.api.Test;
 final class ManagementBeanMasterKeyTest extends DatabaseSetup {
 
     private static final String LOCKED_MESSAGE = "EDS is locked, the MasterKey is not loaded.";
+
+    @AfterEach
+    void alone() {
+        SettingsSharing.install(null);
+    }
 
     // =========================================================================
     // Request validation
@@ -167,6 +175,57 @@ final class ManagementBeanMasterKeyTest extends DatabaseSetup {
 
         final FetchMemberResponse fetched = bean.fetchMembers(prepareRequest(FetchMemberRequest.class, Constants.ADMIN_ACCOUNT));
         assertTrue(fetched.isOk(), fetched.getReturnMessage());
+    }
+
+    /**
+     * The stored URL is shared by all stones of the database: a request with a
+     * secret doesn't blank it, and tells nobody, as nothing changed.
+     */
+    @Test
+    void testASecretLeavesTheStoredUrlAsItWas() {
+        final String stored = "file:///run/secrets/eds-masterkey";
+        final SettingEntity entity = dao.findSettingByKey(StandardSetting.MASTERKEY_URL);
+        final SettingEntity setting = (entity != null) ? entity : new SettingEntity();
+        setting.setName(StandardSetting.MASTERKEY_URL.getKey());
+        setting.setSetting(stored);
+        dao.save(setting);
+        settings.set(StandardSetting.MASTERKEY_URL, stored);
+        MasterKey.getInstance().lock();
+        final AtomicInteger told = new AtomicInteger();
+        SettingsSharing.install(told::incrementAndGet);
+
+        final MasterKeyRequest request = prepareRequest(MasterKeyRequest.class, Constants.ADMIN_ACCOUNT);
+        request.setSecret(bytes(TEST_MASTERKEY_SECRET));
+        final MasterKeyResponse response = prepareManagementBean().masterKey(request);
+
+        assertEquals(ReturnCode.SUCCESS.getCode(), response.getReturnCode());
+        assertEquals(stored, currentMasterKeyUrl());
+        assertEquals(stored, settings.getMasterKeyURL());
+        assertEquals(0, told.get());
+    }
+
+    /**
+     * A URL which is stored is set in the memory of the stone too, and the
+     * other stones are told to read the settings again.
+     */
+    @Test
+    void testAStoredUrlIsSetInMemoryAndToldToTheOtherStones() throws IOException {
+        final String url = writeMasterKeyFile("shared_master_key.bin", TEST_MASTERKEY_SECRET);
+        final AtomicInteger told = new AtomicInteger();
+        SettingsSharing.install(told::incrementAndGet);
+
+        final MasterKeyRequest request = prepareRequest(MasterKeyRequest.class, Constants.ADMIN_ACCOUNT);
+        request.setUrl(url);
+        final MasterKeyResponse response = prepareManagementBean().masterKey(request);
+
+        assertEquals(ReturnCode.SUCCESS.getCode(), response.getReturnCode());
+        assertEquals(url, currentMasterKeyUrl());
+        assertEquals(url, settings.getMasterKeyURL());
+        assertEquals(1, told.get());
+
+        // The same URL again changes nothing, and tells nobody.
+        assertEquals(ReturnCode.SUCCESS.getCode(), prepareManagementBean().masterKey(request).getReturnCode());
+        assertEquals(1, told.get());
     }
 
     // The paths are the test's own resources and temporary files.

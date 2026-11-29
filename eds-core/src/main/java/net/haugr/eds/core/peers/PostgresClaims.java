@@ -128,7 +128,7 @@ public final class PostgresClaims implements Claims.Source {
                 return;
             }
             // The connection goes back to the pool, so the lock is let go of first, and the connection closes at the end of the try.
-            try (Closing _ = new Closing(connection)) {
+            try (var _ = new Closing(connection)) {
                 locked(connection, "SELECT pg_advisory_unlock(?, ?)", kind, id);
             } catch (SQLException | RuntimeException e) {
                 LOGGER.debug("The claim {}/{} couldn't be let go of: {}", kind, id, e.getMessage());

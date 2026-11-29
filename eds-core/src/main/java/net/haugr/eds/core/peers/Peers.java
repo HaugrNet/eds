@@ -137,7 +137,7 @@ public class Peers {
     private final Object ordering = new Object();
     /** Whether the hello was said: a locked stone has no key to say it with, and says it when it is unlocked. */
     private final AtomicBoolean greeted = new AtomicBoolean(false);
-    private volatile ExecutorService delivery = null;
+    private final AtomicReference<ExecutorService> delivery = new AtomicReference<>();
     private ScheduledExecutorService timer = null;
 
     public Peers() {
@@ -239,7 +239,7 @@ public class Peers {
     @SuppressWarnings("fb-contrib:HES_EXECUTOR_OVERWRITTEN_WITHOUT_SHUTDOWN")
     public synchronized void connect(final Consumer<List<String>> newTransport) {
         disconnect();
-        delivery = Executors.newSingleThreadExecutor(Thread.ofPlatform().name("eds-peers-delivery").daemon().factory());
+        delivery.set(Executors.newSingleThreadExecutor(Thread.ofPlatform().name("eds-peers-delivery").daemon().factory()));
         timer = Executors.newSingleThreadScheduledExecutor(Thread.ofPlatform().name("eds-peers-timer").daemon().factory());
         transport.set(newTransport);
         timer.scheduleAtFixedRate(this::tick, aliveMillis, aliveMillis, TimeUnit.MILLISECONDS);
@@ -254,9 +254,11 @@ public class Peers {
             timer.shutdownNow();
             timer = null;
         }
-        if (delivery != null) {
-            delivery.shutdownNow();
-            delivery = null;
+        // The field is read by deliver() without the lock, so it is an AtomicReference.
+        @SuppressWarnings("pmd:CloseResource")
+        final ExecutorService stopped = delivery.getAndSet(null);
+        if (stopped != null) {
+            stopped.shutdownNow();
         }
         lastSequence.clear();
         lastHeard.clear();
@@ -452,7 +454,7 @@ public class Peers {
         final List<Consumer<Message>> listening = handlers.get(message.type());
         // Only a copy of the field, which disconnect() shuts down.
         @SuppressWarnings("pmd:CloseResource")
-        final ExecutorService executor = delivery;
+        final ExecutorService executor = delivery.get();
         if ((listening == null) || (executor == null)) {
             return;
         }

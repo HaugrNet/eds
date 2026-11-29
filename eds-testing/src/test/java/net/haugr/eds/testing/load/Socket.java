@@ -234,7 +234,7 @@ final class Socket implements AutoCloseable {
                     answer.complete(node);
                 } else if ("ERROR".equals(type)) {
                     // An error of a frame nobody waits for: a signal, or the stone's own.
-                    final boolean ended = sessionEnding.get() && (node.path("returnCode").asInt() == 403);
+                    final boolean ended = sessionEnding.get() && (node.path("returnCode").asInt() == 401);
                     metrics.tally("socket.ERROR", ended ? Metrics.Outcome.EXPECTED : Metrics.Outcome.FAILED, 0, 0, frame.length(), frame);
                 } else {
                     metrics.tally("socket.heard." + type, Metrics.Outcome.OK, 0, 0, frame.length(), null);

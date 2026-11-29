@@ -190,13 +190,13 @@ final class EdsResourceApiTest {
         as(owner).body("""
                         {"type": "Resource test type"}
                         """).when().put("/dataTypes/{typeName}", "resource-type")
-                .then().statusCode(401).body("returnCode", equalTo(401));
+                .then().statusCode(403).body("returnCode", equalTo(403));
         as(admin).body("""
                         {"type": "Resource test type"}
                         """).when().put("/dataTypes/{typeName}", "resource-type")
                 .then().statusCode(200).body("dataType.typeName", equalTo("resource-type"));
         as(owner).when().get("/dataTypes").then().statusCode(200).body("dataTypes.typeName", hasItem("resource-type"));
-        as(owner).when().delete("/dataTypes/{typeName}", "resource-type").then().statusCode(401);
+        as(owner).when().delete("/dataTypes/{typeName}", "resource-type").then().statusCode(403);
         as(admin).when().delete("/dataTypes/{typeName}", "resource-type").then().statusCode(200);
     }
 
@@ -205,13 +205,13 @@ final class EdsResourceApiTest {
         // HTTP status; credentials in the body don't replace the session.
         as(owner).body("{}").when().post("/circles")
                 .then().statusCode(406).body("returnCode", equalTo(406));
-        given().when().get("/circles").then().statusCode(403).body("returnCode", equalTo(403));
+        given().when().get("/circles").then().statusCode(401).body("returnCode", equalTo(401));
         given().header("Authorization", "Bearer " + encode("no such session")).when().get("/circles")
-                .then().statusCode(403);
+                .then().statusCode(401);
         given().contentType(ContentType.JSON).body("""
                         {"accountName": "admin", "credential": "%s"}
                         """.formatted(ADMIN_CREDENTIAL)).when().get("/circles")
-                .then().statusCode(403);
+                .then().statusCode(401);
     }
 
     /**

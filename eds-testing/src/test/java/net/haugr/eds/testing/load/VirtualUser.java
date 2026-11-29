@@ -871,7 +871,7 @@ final class VirtualUser implements Runnable {
             passphrase = next;
             // A new passphrase ends the Session.
             socket.close();
-            final Http.Reply ended = http.json("account.logout.after.passphrase", "POST", "/members/logout", http.sessionBody(), Set.of(403));
+            final Http.Reply ended = http.json("account.logout.after.passphrase", "POST", "/members/logout", http.sessionBody(), Set.of(401));
             http.verdict("check.passphrase.ends.session", !ended.ok(), name + " still had its Session after changing the passphrase");
             loginAgain();
         }

@@ -544,22 +544,22 @@ status keys, each with a label; a key is returned once, as EDS keeps only its ha
 |resources                                                                                                                  |
 |credential    |operation      |name   |new key    |status?|return code?             |names?   |awake?|version?    |samples?|
 |sadmin_session|getStatus      |null   |null       |200    |${SUCCESS}               |null     |true  |2.0-SNAPSHOT|true    |
-|suser1_session|getStatus      |null   |null       |401    |${AUTHORIZATION_WARNING} |null     |null  |null        |null    |
-|null          |getStatus      |null   |null       |403    |${AUTHENTICATION_WARNING}|null     |null  |null        |null    |
-|suser1_session|postStatusKey  |monitor|null       |401    |${AUTHORIZATION_WARNING} |null     |null  |null        |null    |
+|suser1_session|getStatus      |null   |null       |403    |${AUTHORIZATION_WARNING} |null     |null  |null        |null    |
+|null          |getStatus      |null   |null       |401    |${AUTHENTICATION_WARNING}|null     |null  |null        |null    |
+|suser1_session|postStatusKey  |monitor|null       |403    |${AUTHORIZATION_WARNING} |null     |null  |null        |null    |
 |sadmin_session|postStatusKey  |monitor|monitor_key|200    |${SUCCESS}               |[monitor]|null  |null        |null    |
 |sadmin_session|postStatusKey  |monitor|null       |404    |${IDENTIFICATION_WARNING}|null     |null  |null        |null    |
 |sadmin_session|postStatusKey  |null   |null       |406    |${VERIFICATION_WARNING}  |null     |null  |null        |null    |
 |sadmin_session|getStatusKeys  |null   |null       |200    |${SUCCESS}               |[monitor]|null  |null        |null    |
 |monitor_key   |getStatus      |null   |null       |200    |${SUCCESS}               |null     |true  |2.0-SNAPSHOT|true    |
-|monitor_key   |getStatusKeys  |null   |null       |403    |${AUTHENTICATION_WARNING}|null     |null  |null        |null    |
+|monitor_key   |getStatusKeys  |null   |null       |401    |${AUTHENTICATION_WARNING}|null     |null  |null        |null    |
 
 A withdrawn key is refused from then on.
 
 |resources                                                                    |
 |credential    |operation      |name   |status?|return code?             |names?|
 |sadmin_session|deleteStatusKey|monitor|200    |${SUCCESS}               |[]    |
-|monitor_key   |getStatus      |null   |403    |${AUTHENTICATION_WARNING}|null  |
+|monitor_key   |getStatus      |null   |401    |${AUTHENTICATION_WARNING}|null  |
 |sadmin_session|deleteStatusKey|monitor|404    |${IDENTIFICATION_WARNING}|null  |
 *!
 
@@ -721,7 +721,7 @@ the last byte. A range outside the content is not satisfiable (416).
 |user1_session|stream2_id|bytes=65530-65545|206    |16             |bytes 65530-65545/200000  |true              |application/octet-stream|attachment  |206                      |
 |user1_session|stream2_id|bytes=199999-    |206    |1              |bytes 199999-199999/200000|true              |application/octet-stream|attachment  |206                      |
 |user1_session|stream2_id|bytes=200000-    |416    |null           |bytes */200000            |null              |null                    |null        |${RANGE_NOT_SATISFIABLE} |
-|null         |stream2_id|null             |403    |null           |null                      |null              |null                    |null        |${AUTHENTICATION_WARNING}|
+|null         |stream2_id|null             |401    |null           |null                      |null              |null                    |null        |${AUTHENTICATION_WARNING}|
 
 '''Download tokens.''' The media elements of a browser (''img'', ''video'') can't send the ''Authorization'' header. A
 download token, created with the Session, reads the content of this one Data Object instead, as the query parameter
@@ -734,7 +734,7 @@ logout, when the content is replaced, or when the !-MasterKey-! changes.
 |resources                                                                       |
 |credential   |operation          |data id   |new key|status?|return code?             |
 |user1_session|createDownloadToken|stream1_id|token1 |200    |${SUCCESS}               |
-|null         |createDownloadToken|stream1_id|null   |403    |${AUTHENTICATION_WARNING}|
+|null         |createDownloadToken|stream1_id|null   |401    |${AUTHENTICATION_WARNING}|
 
 |download content                                                                                                   |
 |credential|data id   |token |range    |status?|content?                                   |content type?|return code?|
@@ -745,8 +745,8 @@ The token is bound to its Data Object, and an invalid token reads nothing.
 
 |download content                                                       |
 |credential|data id   |token      |status?|return code?             |
-|null      |stream2_id|token1_id  |403    |${AUTHENTICATION_WARNING}|
-|null      |stream1_id|not-a-token|403    |${AUTHENTICATION_WARNING}|
+|null      |stream2_id|token1_id  |401    |${AUTHENTICATION_WARNING}|
+|null      |stream1_id|not-a-token|401    |${AUTHENTICATION_WARNING}|
 
 '''Thumbnails.''' A client (Rune draws them in the browser) stores a small image of the content, encrypted like any
 content; EDS never reads it. The Metadata of the Data Object points to it (''thumbnailId''), it is downloaded like any
@@ -811,7 +811,7 @@ The System Administrator creates a Member, and changes its role; a standard Memb
 |admin_session|putMemberById   |rmember_id |null    |null           |ADMIN|null   |200    |${SUCCESS}               |null|
 |admin_session|getMemberById   |rmember_id |null    |null           |null |null   |200    |${SUCCESS}               |[rmember:ADMIN]|
 |admin_session|putMemberById   |rmember_id |null    |null           |STANDARD|null|200    |${SUCCESS}               |null|
-|user1_session|postMembers     |null       |rother  |${PASSPHRASE_9}|null |rother |401    |${AUTHORIZATION_WARNING} |null|
+|user1_session|postMembers     |null       |rother  |${PASSPHRASE_9}|null |rother |403    |${AUTHORIZATION_WARNING} |null|
 
 A Member creates two Circles, renames one, and adds the new Member as Trustee. An unknown Circle is ''404''.
 
@@ -853,7 +853,7 @@ may ask too, but isn't a Trustee, so that rotation would start at the next reque
 |user1_session|waitForRotation  |circle1_id|200    |${SUCCESS}               |set          |true    |
 |user1_session|putCircleRotation|circle2_id|200    |${SUCCESS}               |null         |null    |
 |user1_session|waitForRotation  |circle2_id|200    |${SUCCESS}               |set          |true    |
-|null         |putCircleRotation|circle2_id|403    |${AUTHENTICATION_WARNING}|null         |null    |
+|null         |putCircleRotation|circle2_id|401    |${AUTHENTICATION_WARNING}|null         |null    |
 
 |fetch data                                                                                                                                                           |
 |account name|credential     |circle id |data id  |data name|page number|page size|records?|folder id?     |data id?|data name?|type name?|data?            |return code?|
@@ -881,10 +881,10 @@ Data Types are created or changed by their name, listed and deleted; only by an 
 
 |resources                                                                                          |
 |credential   |operation           |name |type               |status?|return code?|names?|
-|user1_session|putDataTypeByName   |rtype|Resource test type |401    |${AUTHORIZATION_WARNING}|null|
+|user1_session|putDataTypeByName   |rtype|Resource test type |403    |${AUTHORIZATION_WARNING}|null|
 |admin_session|putDataTypeByName   |rtype|Resource test type |200    |${SUCCESS}  |null|
 |user1_session|getDataTypes        |null |null               |200    |${SUCCESS}  |[Object42, data, entry, folder, jsonObject, rtype, thumbnail]|
-|user1_session|deleteDataTypeByName|rtype|null               |401    |${AUTHORIZATION_WARNING}|null|
+|user1_session|deleteDataTypeByName|rtype|null               |403    |${AUTHORIZATION_WARNING}|null|
 |admin_session|deleteDataTypeByName|rtype|null               |200    |${SUCCESS}  |null|
 
 Invalid requests and missing or unknown Sessions are answered with their HTTP status. Credentials in the body don't replace the
@@ -893,8 +893,8 @@ Session. At the end, the Circles and the Member are deleted.
 |resources                                                                                          |
 |credential     |operation       |circle id |member id |name|status?|return code?             |
 |user1_session  |postCircles     |null      |null      |null|406    |${VERIFICATION_WARNING}  |
-|null           |getCircles      |null      |null      |null|403    |${AUTHENTICATION_WARNING}|
-|no_such_session|getCircles      |null      |null      |null|403    |${AUTHENTICATION_WARNING}|
+|null           |getCircles      |null      |null      |null|401    |${AUTHENTICATION_WARNING}|
+|no_such_session|getCircles      |null      |null      |null|401    |${AUTHENTICATION_WARNING}|
 |user1_session  |deleteCircleById|rcircle_id|null      |null|200    |${SUCCESS}               |
 |user1_session  |deleteCircleById|rtarget_id|null      |null|200    |${SUCCESS}               |
 |admin_session  |deleteMemberById|null      |rmember_id|null|200    |${SUCCESS}               |
@@ -934,7 +934,7 @@ what the stone offers.
 
 |features                                                                                           |
 |credential    |operation|feature |declaration|status?|return code?            |features?    |
-|t1_session    |putFeature  |notes|!-{"feature":"notes","version":1,"kinds":{"note":{"add":"WRITE","change":["author"],"remove":["author"],"close":["administrators"],"size":1000},"vote":{"add":"READ","change":["author"],"about":"note","keep":"member-about","size":10}}}-!|401    |${AUTHORIZATION_WARNING}|[]        |
+|t1_session    |putFeature  |notes|!-{"feature":"notes","version":1,"kinds":{"note":{"add":"WRITE","change":["author"],"remove":["author"],"close":["administrators"],"size":1000},"vote":{"add":"READ","change":["author"],"about":"note","keep":"member-about","size":10}}}-!|403    |${AUTHORIZATION_WARNING}|[]        |
 |tadmin_session|putFeature  |notes|!-{"feature":"notes"}-!|406|${VERIFICATION_WARNING}|[]    |
 |tadmin_session|putFeature  |notes|!-{"feature":"notes","version":1,"kinds":{"note":{"add":"WRITE","change":["author"],"remove":["author"],"close":["administrators"],"size":1000},"vote":{"add":"READ","change":["author"],"about":"note","keep":"member-about","size":10}}}-!|200    |${SUCCESS}              |[notes:v1]|
 |t3_session    |getFeatures |null |null       |200    |${SUCCESS}              |[notes:v1]|
@@ -950,7 +950,7 @@ feature on, which makes its hidden folder ''.notes''.
 
 |features                                                                                        |
 |credential|operation     |circle id  |feature |state|status?|return code?            |features?    |
-|t2_session|putCircleFeature |featureroom_id|notes|ON   |401    |${AUTHORIZATION_WARNING}|[]        |
+|t2_session|putCircleFeature |featureroom_id|notes|ON   |403    |${AUTHORIZATION_WARNING}|[]        |
 |t1_session|putCircleFeature |featureroom_id|notes|ON   |200    |${SUCCESS}              |[notes:ON]|
 |t3_session|getCircleFeatures|featureroom_id|null |null |200    |${SUCCESS}              |[notes:ON]|
 
@@ -961,11 +961,11 @@ is listed and counted.
 |features                                                                                                                                                                     |
 |credential|operation    |circle id  |feature |kind|about   |entry id|content       |new key|status?|return code?            |entries?                                                |count?|
 |t2_session|postEntry    |featureroom_id|notes|note|null    |null    |Buy bread     |bread  |200    |${SUCCESS}              |[note:user2:Buy bread]                                  |null  |
-|t3_session|postEntry    |featureroom_id|notes|note|null    |null    |Not for me    |null   |401    |${AUTHORIZATION_WARNING}|[]                                                      |null  |
+|t3_session|postEntry    |featureroom_id|notes|note|null    |null    |Not for me    |null   |403    |${AUTHORIZATION_WARNING}|[]                                                      |null  |
 |t3_session|postEntry    |featureroom_id|notes|vote|null    |null    |yes           |null   |406    |${VERIFICATION_WARNING} |[]                                                      |null  |
 |t3_session|postEntry    |featureroom_id|notes|vote|bread_id|null    |yes           |null   |200    |${SUCCESS}              |[vote:user3:yes]                                        |null  |
 |t3_session|postEntry    |featureroom_id|notes|vote|bread_id|null    |no            |null   |200    |${SUCCESS}              |[vote:user3:no:changed]                                 |null  |
-|t1_session|putEntry     |featureroom_id|notes|null|null    |bread_id|Not by another|null   |401    |${AUTHORIZATION_WARNING}|[]                                                      |null  |
+|t1_session|putEntry     |featureroom_id|notes|null|null    |bread_id|Not by another|null   |403    |${AUTHORIZATION_WARNING}|[]                                                      |null  |
 |t2_session|putEntry     |featureroom_id|notes|null|null    |bread_id|Buy two breads|null   |200    |${SUCCESS}              |[note:user2:Buy two breads:changed]                     |null  |
 |t1_session|getEntries   |featureroom_id|notes|null|null    |null    |null          |null   |200    |${SUCCESS}              |[note:user2:Buy two breads:changed, vote:user3:no:changed]|null|
 |t1_session|getEntries   |featureroom_id|notes|null|bread_id|null    |null          |null   |200    |${SUCCESS}              |[vote:user3:no:changed]                                 |null  |
@@ -975,7 +975,7 @@ A closed entry stays as it is, with what is about it, until it is opened again. 
 
 |features                                                                                                                                                    |
 |credential|operation     |circle id  |feature |about   |entry id|content |closed|status?|return code?            |entries?                                        |
-|t2_session|putEntryClosed|featureroom_id|notes|null    |bread_id|null    |true  |401    |${AUTHORIZATION_WARNING}|[]                                              |
+|t2_session|putEntryClosed|featureroom_id|notes|null    |bread_id|null    |true  |403    |${AUTHORIZATION_WARNING}|[]                                              |
 |t1_session|putEntryClosed|featureroom_id|notes|null    |bread_id|null    |true  |200    |${SUCCESS}              |[note:user2:Buy two breads:closed:changed]      |
 |t2_session|putEntry      |featureroom_id|notes|null    |bread_id|Too late|null  |405    |${ILLEGAL_ACTION}       |[]                                              |
 |t1_session|putEntryClosed|featureroom_id|notes|null    |bread_id|null    |false |200    |${SUCCESS}              |[note:user2:Buy two breads:changed]             |

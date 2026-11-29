@@ -110,7 +110,7 @@ final class EdsStreamingTest {
         // Errors with their HTTP status.
         given().contentType("application/octet-stream").body(bytes(10))
                 .when().put(CONTENT, dataId)
-                .then().statusCode(403).body("returnCode", equalTo(403));
+                .then().statusCode(401).body("returnCode", equalTo(401));
         given().header("Authorization", "Bearer " + token)
                 .contentType("application/octet-stream").body(bytes(10))
                 .when().put(CONTENT, "4c5bc2c6-0fa5-4c3a-9d1e-1a2b3c4d5e6f")
@@ -230,7 +230,7 @@ final class EdsStreamingTest {
         given().header("Authorization", "Bearer " + token)
                 .when().head(CONTENT, dataId)
                 .then().statusCode(200).header("Content-Length", "200000").header("ETag", etag);
-        given().when().get(CONTENT, dataId).then().statusCode(403);
+        given().when().get(CONTENT, dataId).then().statusCode(401);
         given().header("Authorization", "Bearer " + token).when().get(CONTENT, "4c5bc2c6-0fa5-4c3a-9d1e-1a2b3c4d5e6f").then().statusCode(404);
     }
 
@@ -262,8 +262,8 @@ final class EdsStreamingTest {
         partial.then().statusCode(206).header("Content-Type", "video/webm").header("Content-Range", "bytes 1000-1999/100000");
         assertArrayEquals(Arrays.copyOfRange(content, 1000, 2000), partial.asByteArray());
         given().queryParam("token", token).when().head(CONTENT, dataId).then().statusCode(200).header("Content-Length", "100000");
-        given().queryParam("token", "invalid").when().get(CONTENT, dataId).then().statusCode(403).body("returnCode", equalTo(403));
-        given().when().post("/data/{dataId}/token", dataId).then().statusCode(403);
+        given().queryParam("token", "invalid").when().get(CONTENT, dataId).then().statusCode(401).body("returnCode", equalTo(401));
+        given().when().post("/data/{dataId}/token", dataId).then().statusCode(401);
 
         // A thumbnail.
         final byte[] image = { (byte) 0x89, 'P', 'N', 'G', 1, 2, 3 };

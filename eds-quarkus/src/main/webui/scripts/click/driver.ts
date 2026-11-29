@@ -395,6 +395,12 @@ export class Browser {
     }
   }
 
+  /** Types text where the focus is, as a person does who just starts typing. */
+  async type(text: string): Promise<void> {
+    await this.send('Input.insertText', { text });
+    await sleep(100);
+  }
+
   /** Presses a key, e.g. Enter or Escape, where the focus is. */
   async press(key: string): Promise<void> {
     const codes: Record<string, number> = { Enter: 13, Escape: 27, Tab: 9, ArrowDown: 40, ArrowUp: 38 };

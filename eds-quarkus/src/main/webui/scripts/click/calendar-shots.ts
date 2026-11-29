@@ -68,7 +68,7 @@ async function focusCell(b: Browser, day: string, column: string | null): Promis
 }
 
 async function closeDialog(b: Browser): Promise<void> {
-  await b.click('Close', 'dialog[open]');
+  await b.click(/^(Close|Schließen)/, 'dialog[open]');
   await b.waitFor('document.querySelectorAll("dialog[open]").length === 0', 'the dialog to close');
 }
 
@@ -135,20 +135,21 @@ async function add(b: Browser, room: string, user: string, access = /write/i): P
   }
 }
 
-interface Planned { title: string; day: string; endDay?: string; from?: string; to?: string; who?: string[]; allDay?: boolean; dayOff?: boolean; yearly?: boolean; place?: string }
+/** `allDay` is an event without a time (the form's default); the others get "Add a time" with `from` and `to`. `type` is the name of its kind in the picker. */
+interface Planned { title: string; day: string; endDay?: string; from?: string; to?: string; who?: string[]; allDay?: boolean; dayOff?: boolean; yearly?: boolean; place?: string; type?: string }
 
-/** Sets the time field `index` of the open dialog (0 start, 1 end). */
-async function time(b: Browser, index: number, value: string): Promise<void> {
-  await b.waitFor<boolean>(`const f = document.querySelectorAll('dialog[open] input[type=time]')[${index}]; if (!f) return false;
-    f.value = ${JSON.stringify(value)}; f.dispatchEvent(new Event('input', { bubbles: true })); f.dispatchEvent(new Event('change', { bubbles: true })); return true;`, 'a time field');
+/** Types a time into the time field `name` of the open dialog, as a person does, and leaves the field. */
+async function time(b: Browser, name: string, value: string): Promise<void> {
+  await b.fill(name, value, 'dialog[open]');
+  await b.press('Tab');
 }
 
 /** Adds an event through the form of the calendar, as a person would. */
 async function plan(b: Browser, event: Planned): Promise<void> {
   await paneMenu(b, 'New event…');
   await b.fill('Title', event.title);
-  if (event.allDay) {
-    await b.tick('All day', true, 'dialog[open]');
+  if (event.type) {
+    await b.tick(event.type, true, 'dialog[open]');
   }
   if (event.dayOff) {
     await b.tick('Day off (school holiday, bridge day)', true, 'dialog[open]');
@@ -156,8 +157,9 @@ async function plan(b: Browser, event: Planned): Promise<void> {
   await b.set('Starts', event.day);
   await b.set('Ends', event.endDay ?? event.day);
   if (!event.allDay) {
-    await time(b, 0, event.from ?? '17:00');
-    await time(b, 1, event.to ?? '18:00');
+    await b.tick('Add a time', true, 'dialog[open]');
+    await time(b, 'Start time', event.from ?? '17:00');
+    await time(b, 'End time', event.to ?? '18:00');
   }
   if (event.place) {
     await b.fill('Place', event.place);
@@ -173,6 +175,24 @@ async function plan(b: Browser, event: Planned): Promise<void> {
 }
 
 const pad = (n: number) => String(n).padStart(2, '0');
+
+/** The label text of the field which has the cursor, in the open dialog (null if none): the title when a form has just opened. */
+function focusedLabel(b: Browser): Promise<string | null> {
+  return b.run<string | null>(`() => { const a = document.activeElement; return a && a.closest('dialog[open]') ? (a.labels?.[0]?.firstChild?.textContent ?? a.getAttribute('aria-label')) : null; }`);
+}
+
+/** Opens the form of a new event from the pop-up, and checks that the cursor is in its title (the German label is Titel). */
+async function openForm(b: Browser): Promise<void> {
+  await paneMenu(b, /^(New event|Neuer Termin|Neues Ereignis)/);
+  await b.waitFor(`(() => { const a = document.activeElement; return !!a && a.closest('dialog[open]') !== null && /^(Title|Titel)/.test(a.labels?.[0]?.textContent ?? ''); })()`, 'the cursor in the title');
+  say(`the form opens with the cursor in "${await focusedLabel(b)}"`);
+}
+
+/** Scrolls an element of the open dialog to the middle of it. */
+async function showInForm(b: Browser, selector: string): Promise<void> {
+  await b.run(`() => document.querySelector('dialog[open] ${selector}')?.scrollIntoView({ block: 'center' })`);
+  await sleep(300);
+}
 
 async function main(): Promise<void> {
   // READER_ONLY=1: only the pictures of the read-only member, against a stone which the whole script filled before.
@@ -252,22 +272,23 @@ async function run(b: Browser): Promise<void> {
   await b.click('Calendar', 'header nav.tabs');
   await b.see(/^Menu of/, '.calendar-pane .pane-bar');
   const events: Planned[] = [
-    { title: 'Football training', day: d(here, 2), from: '17:00', to: '18:30', who: ['anna'], place: 'The pitch' },
-    { title: 'Dentist', day: d(here, 4), from: '09:00', to: '09:45', who: ['bjorn'] },
+    { title: 'Football training', day: d(here, 2), from: '17:00', to: '18:30', who: ['anna'], place: 'The pitch', type: 'Sport' },
+    { title: 'Dentist', day: d(here, 4), from: '09:00', to: '09:45', who: ['bjorn'], type: 'Appointment' },
     { title: 'Choir', day: d(here, 6), from: '19:00', to: '20:30', who: ['carla'] },
-    { title: 'Swimming', day: d(here, 7), from: '16:00', to: '17:00', who: ['anna', 'bjorn'] },
-    { title: 'Parents evening', day: d(here, 9), from: '18:00', to: '19:30', who: ['ingrid', 'carla'] },
-    { title: 'Piano lesson', day: d(here, 10), from: '15:30', to: '16:15', who: ['dagny'] },
+    { title: 'Swimming', day: d(here, 7), from: '16:00', to: '17:00', who: ['anna', 'bjorn'], type: 'Sport' },
+    { title: 'Parents evening', day: d(here, 9), from: '18:00', to: '19:30', who: ['ingrid', 'carla'], type: 'School' },
+    { title: 'Piano lesson', day: d(here, 10), from: '15:30', to: '16:15', who: ['dagny'], type: 'School' },
     { title: 'Bins out', day: d(here, 12), from: '07:30', to: '07:45' },
-    { title: 'Plumber visits', day: d(here, 13), from: '10:00', to: '12:00' },
-    { title: 'Family dinner', day: d(here, 15), from: '18:30', to: '20:00', who: ALL, place: 'Home' },
-    { title: 'Camping trip', day: d(here, 16), endDay: d(here, 18), allDay: true, who: ['anna', 'bjorn', 'dagny'] },
+    { title: 'Plumber visits', day: d(here, 13), from: '10:00', to: '12:00', type: 'Visit' },
+    { title: 'Family dinner', day: d(here, 15), from: '18:30', to: '20:00', who: ALL, place: 'Home', type: 'Party' },
+    { title: 'Camping trip', day: d(here, 16), endDay: d(here, 18), allDay: true, who: ['anna', 'bjorn', 'dagny'], type: 'Travel' },
     { title: 'School holiday', day: d(here, 19), endDay: d(here, 21), allDay: true, dayOff: true },
-    { title: 'Anna\'s birthday', day: d(here, 22), allDay: true, who: ['anna'], yearly: true },
-    { title: 'Bjorn\'s birthday', day: d(here, 25), allDay: true, who: ['bjorn'], yearly: true },
-    { title: 'Carla\'s birthday', day: d(here, 27), allDay: true, who: ['carla'], yearly: true },
-    { title: 'Dagny\'s birthday', day: d(here, 28), allDay: true, who: ['dagny'], yearly: true },
-    { title: 'Christmas dinner', day: d(next, 24), from: '18:00', to: '21:00', who: ALL },
+    { title: 'Anna\'s birthday', day: d(here, 22), allDay: true, who: ['anna'], yearly: true, type: 'Birthday' },
+    { title: 'Bjorn\'s birthday', day: d(here, 25), allDay: true, who: ['bjorn'], yearly: true, type: 'Birthday' },
+    { title: 'Carla\'s birthday', day: d(here, 27), allDay: true, who: ['carla'], yearly: true, type: 'Birthday' },
+    { title: 'Dagny\'s birthday', day: d(here, 28), allDay: true, who: ['dagny'], yearly: true, type: 'Birthday' },
+    { title: 'Parents\' anniversary', day: d(here, 26), allDay: true, who: ['ingrid'], type: 'Anniversary' },
+    { title: 'Christmas dinner', day: d(next, 24), from: '18:00', to: '21:00', who: ALL, type: 'Christmas' },
     { title: 'Winter break', day: d(next, 28), endDay: d(next, 30), allDay: true, dayOff: true },
   ];
   for (const event of events) {
@@ -348,9 +369,51 @@ async function run(b: Browser): Promise<void> {
   await b.screenshot(join(shots, 'list-1400-light.png'));
   say('list-1400-light');
   await paneMenu(b, 'Days');
+  await showCalendar(b);
+  // The flow across a month boundary: the end of this month and the start of the next, with the quiet row of the month's name.
+  const boundary = async (name: string) => {
+    await b.run(`() => { const f = document.querySelector('eds-calendar .family'); const sep = f.querySelector('.family-month[data-month="${next}"]'); f.scrollTop = sep.offsetTop - f.clientHeight / 3; }`);
+    await sleep(900);
+    await b.screenshot(join(shots, `${name}.png`));
+    say(name);
+  };
+  await boundary('flow-month-boundary-1400-light');
+  // Show times off: a quiet view.
+  await paneMenu(b, 'Show times');
+  await sleep(400);
+  await b.screenshot(join(shots, 'flow-month-boundary-1400-light-times-off.png'));
+  say('flow-month-boundary-1400-light-times-off');
+  await paneMenu(b, 'Show times');
+  // The form: the cursor in the title, the time field after Add a time, the picker of the type.
+  await openForm(b);
+  await sleep(300);
+  await b.screenshot(join(shots, 'form-title-focused-1400-light.png'));
+  say('form-title-focused-1400-light');
+  await b.type('Tea with grandmother');
+  await b.tick('Add a time', true, 'dialog[open]');
+  await time(b, 'Start time', '2pm');
+  await sleep(300);
+  await b.screenshot(join(shots, 'form-time-24h-1400-light.png'));
+  say('form-time-24h-1400-light');
+  await time(b, 'Start time', 'abc');
+  await sleep(300);
+  await b.screenshot(join(shots, 'form-time-error-1400-light.png'));
+  say('form-time-error-1400-light');
+  await time(b, 'Start time', '1405');
+  await b.tick('Birthday', true, 'dialog[open]');
+  await showInForm(b, 'fieldset.type-field');
+  await b.screenshot(join(shots, 'form-type-picker-1400-light.png'));
+  say('form-type-picker-1400-light');
+  await closeDialog(b);
 
   await appearance('Dark');
   await shot('family-1400-dark');
+  await boundary('flow-month-boundary-1400-dark');
+  await openForm(b);
+  await showInForm(b, 'fieldset.type-field');
+  await b.screenshot(join(shots, 'form-type-picker-1400-dark.png'));
+  say('form-type-picker-1400-dark');
+  await closeDialog(b);
   await paneMenu(b);
   await sleep(300);
   await b.screenshot(join(shots, 'menu-1400-dark.png'));
@@ -381,6 +444,12 @@ async function run(b: Browser): Promise<void> {
   await sleep(400);
   await b.screenshot(join(shots, 'focus-add-390-light.png'));
   say('focus-add-390-light');
+  await b.tick('Add a time', true, 'dialog[open]');
+  await b.screenshot(join(shots, 'form-time-390-light.png'));
+  say('form-time-390-light');
+  await showInForm(b, 'fieldset.type-field');
+  await b.screenshot(join(shots, 'form-type-picker-390-light.png'));
+  say('form-type-picker-390-light');
   await b.click('Close', 'dialog[open]:not(.cell-focus)');
   await b.waitFor(`document.querySelectorAll('dialog[open]').length === 1`, 'the form to close');
   await b.click('Close', 'dialog.cell-focus');
@@ -419,6 +488,28 @@ async function run(b: Browser): Promise<void> {
   await b.size(1400, 900);
   await enter(b, 'Family');
 
+  // The 12-hour clock of Rune's own choice: the field shows and reads 2:05 PM, the chips show it so.
+  await menu(b, 'Language and clock…');
+  await b.choose('Clock', /^12 hours/, 'dialog[open]');
+  await b.see('Rooms', 'eds-circles', 30_000);
+  await enter(b, 'Family');
+  await showCalendar(b);
+  await b.screenshot(join(shots, 'family-1400-light-12h.png'));
+  say('family-1400-light-12h');
+  await openForm(b);
+  await b.type('Tea with grandmother');
+  await b.tick('Add a time', true, 'dialog[open]');
+  await time(b, 'Start time', '2pm');
+  await sleep(300);
+  await b.screenshot(join(shots, 'form-time-12h-1400-light.png'));
+  say('form-time-12h-1400-light');
+  await closeDialog(b);
+  await menu(b, 'Language and clock…');
+  await b.choose('Clock', /^24 hours/, 'dialog[open]');
+  await b.see('Rooms', 'eds-circles', 30_000);
+  await enter(b, 'Family');
+  await showCalendar(b);
+
   // The German interface.
   await menu(b, 'Language and clock…');
   await b.choose('Language', /Deutsch|German|^de/);
@@ -436,6 +527,13 @@ async function run(b: Browser): Promise<void> {
   await b.screenshot(join(shots, 'focus-person-cell-1400-light-german.png'));
   say('focus-person-cell-1400-light-german');
   await b.click(/^(Close|Schließen)/, 'dialog.cell-focus');
+  await openForm(b);
+  await b.type('Kaffee mit Oma');
+  await b.tick('Uhrzeit hinzufügen', true, 'dialog[open]');
+  await showInForm(b, 'fieldset.type-field');
+  await b.screenshot(join(shots, 'form-type-picker-1400-light-german.png'));
+  say('form-type-picker-1400-light-german');
+  await closeDialog(b);
   await b.clickAt('.account-button');
   await b.click('Sprache und Uhrzeit …', '.account-menu');
   await b.choose(/^Sprache/, /English|^en/);

@@ -278,6 +278,25 @@ async function main(): Promise<void> {
 }
 
 /** Opens a room from the rooms pane, and waits until its chat shows. */
+/** Waits until the cursor is in the title of the form which is open. */
+async function titleFocused(b: Browser): Promise<void> {
+  await b.waitFor(`const a = document.activeElement; return !!a && a.closest('dialog[open]') !== null && [...(a.labels ?? [])].some((l) => l.textContent.startsWith('Title'))`, 'the cursor in the title of the form');
+}
+
+/** Opens the calendar pane if it is not shown. */
+async function calendarShown(b: Browser): Promise<void> {
+  await sleep(500);
+  if (!await b.run<boolean>(`() => rune.visible('eds-calendar').length > 0`)) {
+    await b.click('Calendar', 'header nav.tabs');
+  }
+  await b.see(/./, 'eds-calendar');
+}
+
+/** Waits until a time field of the open form holds a text (spaces in it as plain ones). */
+async function timeIs(b: Browser, name: string, text: string): Promise<void> {
+  await b.waitFor(`rune.field('dialog[open]', ${JSON.stringify(name)})?.value.replace(/\\s/g, ' ') === ${JSON.stringify(text)}`, `the field ${name} to hold ${text}`);
+}
+
 async function enter(b: Browser, room: string): Promise<void> {
   await b.click(room, 'eds-circles');
   await b.waitFor(`document.querySelector("eds-app .circle-name")?.textContent.includes(${JSON.stringify(room)})`, `the room ${room} open`);
@@ -496,8 +515,11 @@ async function together(admin: Browser): Promise<void> {
     };
     await anna.click('Calendar', 'header nav.tabs');
     await menu(anna, 'New event…');
-    await anna.fill('Title', 'Boat trip');
-    // In two days, or today if that is in the next month: the family view shows one month.
+    // The form opens with the cursor in the title: a person types at once.
+    await titleFocused(anna);
+    await anna.type('Boat trip');
+    step('the form of a new event opens with the cursor in its title');
+    // In two days, or today if that is in the same month as today (the small month picks below show today's month).
     const soon = new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 10);
     const today = new Date().toISOString().slice(0, 10);
     const day = soon.slice(0, 7) === today.slice(0, 7) ? soon : today;
@@ -510,22 +532,125 @@ async function together(admin: Browser): Promise<void> {
     await admin.click('Calendar', 'header nav.tabs');
     await admin.see(/Boat trip/, 'eds-calendar');
     step('the pop-up of the grip adds an event for one person, and it shows in the other calendar');
+    // A new event has no time: its chip shows none, and no gap before the title.
+    const bare = await anna.run<boolean>(`() => { const c = [...document.querySelectorAll('eds-calendar .family-cell button.event')].find((e) => e.textContent.includes('Boat trip')); return !!c && !c.querySelector('.event-time') && c.firstChild?.textContent.startsWith('Boat'); }`);
+    if (!bare) {
+      throw new Error('the chip of an event without a time shows a time or a gap');
+    }
+    step('an event added without a time has no time on its chip');
     await anna.see(ADMIN.name, 'eds-calendar .family-head');
     await anna.see('Other', 'eds-calendar .family-head');
     step('the days have a column for the person and one for Other');
     await menu(anna, 'New event…');
     await anna.fill('Title', 'School holiday');
-    await anna.tick('All day', true, form);
     await anna.tick('Day off (school holiday, bridge day)', true, form);
     await anna.set('Starts', day);
     await anna.set('Ends', day);
     await anna.click('Add', form);
     await anna.see(/School holiday/, 'eds-calendar .family-label');
     step('a whole-day event marked as a day off labels its day');
+    // An event with a time: it opens with a start and an end an hour later, a bad time is told and not saved.
+    await menu(anna, 'New event…');
+    await titleFocused(anna);
+    await anna.type('Dinner at the harbour');
+    await anna.set('Starts', day);
+    await anna.set('Ends', day);
+    await anna.tick('Add a time', true, form);
+    const opened = await anna.run<string[]>(`() => ['Start time', 'End time'].map((name) => rune.field('dialog[open]', name)?.value)`);
+    if (!opened.every((value) => /^\d{2}:\d{2}$/.test(value))) {
+      throw new Error(`the times open as ${JSON.stringify(opened)}, not as 24-hour times`);
+    }
+    await anna.fill('Start time', 'abc');
+    await anna.press('Tab');
+    await anna.see(/Not a time/, form);
+    await anna.click('Add', form);
+    await anna.see(/Check the times/, form);
+    await anna.fill('Start time', '1405');
+    await anna.press('Tab');
+    await timeIs(anna, 'Start time', '14:05');
+    await timeIs(anna, 'End time', '15:05');
+    await anna.fill('End time', '16');
+    await anna.press('Tab');
+    await timeIs(anna, 'End time', '16:00');
+    await anna.click('Add', form);
+    await anna.see(/14:05/, 'eds-calendar .family');
+    step('a time is added with Add a time: read forgivingly (1405, 16), the end follows the start, a bad time is told and does not save');
+    // Show times off: the chips are quiet, the time stays in the tooltip.
+    await menu(anna, 'Show times');
+    await anna.gone(/14:05/, 'eds-calendar .family');
+    const hint = await anna.run<boolean>(`() => [...document.querySelectorAll('eds-calendar .family-cell button.event')].some((e) => e.title.includes('14:05') && e.title.includes('Dinner'))`);
+    if (!hint) {
+      throw new Error('the tooltip of a quiet chip has no time');
+    }
+    const kept = await anna.run<string | null>(`() => localStorage.getItem('rune.show-times')`);
+    if (kept !== 'off') {
+      throw new Error(`Show times is not kept on this device (${kept})`);
+    }
+    await menu(anna, 'Show times');
+    await anna.see(/14:05/, 'eds-calendar .family');
+    step('Show times off hides the times on the chips, is kept on the device, and on shows them again');
+    // A type with a picture.
+    await menu(anna, 'New event…');
+    await titleFocused(anna);
+    await anna.type('Birthday cake');
+    await anna.tick('Birthday', true, form);
+    await anna.set('Starts', day);
+    await anna.set('Ends', day);
+    await anna.click('Add', form);
+    await anna.see(/Birthday cake/, 'eds-calendar');
+    const iconOnChip = await anna.waitFor<boolean>(`[...document.querySelectorAll('eds-calendar .family-cell button.event')].some((e) => e.textContent.includes('Birthday cake') && e.querySelector('.event-icon.small svg'))`, 'the picture on the chip');
+    if (!iconOnChip) {
+      throw new Error('no picture on the chip of a typed event');
+    }
+    step('an event with a type shows its picture on the chip');
+    // The form's Escape cancels; Enter in the title saves (below, in the cell).
+    await menu(anna, 'New event…');
+    await titleFocused(anna);
+    await anna.press('Escape');
+    await anna.waitFor(`document.querySelectorAll('dialog[open]').length === 0`, 'Escape to cancel the form');
+    step('Escape cancels the form');
+    // The flow: the month names, the controls, scrolling into other months without paging, and a bounded DOM.
+    const monthName = (offset: number) => new Date(new Date().getFullYear(), new Date().getMonth() + offset, 1).toLocaleString('en-US', { month: 'long', year: 'numeric' });
+    const title = `(() => document.querySelector('eds-calendar .calendar-title-button strong')?.textContent)()`;
     await anna.click('Later', 'eds-calendar');
+    await anna.waitFor(`${title} === ${JSON.stringify(monthName(1))}`, 'the top line to name the next month');
     await anna.click('Today', 'eds-calendar');
+    await anna.waitFor(`${title} === ${JSON.stringify(monthName(0))}`, 'the top line to name this month again');
     await anna.see(/Boat trip/, 'eds-calendar');
-    step('the controls next to the month name page to the next month and back');
+    step('Later and Today scroll the flow, and the top line names the month in view');
+    const months = () => anna.run<string[]>(`() => [...document.querySelectorAll('eds-calendar .family-month')].map((e) => e.dataset.month)`);
+    const first = await months();
+    if (first.length < 3 || first.length > 6) {
+      throw new Error(`the flow has ${first.length} months at the start`);
+    }
+    await anna.run(`() => { const f = document.querySelector('eds-calendar .family'); f.scrollTop = f.scrollHeight; }`);
+    await anna.waitFor(`[...document.querySelectorAll('eds-calendar .family-month')].pop().dataset.month > ${JSON.stringify(first[first.length - 1])}`, 'a later month to come into the flow');
+    await anna.waitFor(`${title} !== ${JSON.stringify(monthName(0))}`, 'the top line to follow the scroll into a later month');
+    step('scrolling down goes on into the next months without paging, and the top line follows');
+    // Rows added above must not make the view jump: the day at the top stays where it is.
+    await anna.run(`() => { const f = document.querySelector('eds-calendar .family'); f.scrollTop = 60; }`);
+    const before = await anna.run<{ day: string; top: number }>(`() => { const f = document.querySelector('eds-calendar .family'); const head = f.querySelector('.family-head').getBoundingClientRect().bottom; const r = [...f.querySelectorAll('.family-row')].find((e) => e.getBoundingClientRect().top >= head); return { day: r.dataset.day, top: r.getBoundingClientRect().top }; }`);
+    const earliest = (await months())[0];
+    await anna.waitFor(`[...document.querySelectorAll('eds-calendar .family-month')][0].dataset.month < ${JSON.stringify(earliest)}`, 'an earlier month to come into the flow');
+    await anna.settle();
+    const after = await anna.run<number>(`(day) => document.querySelector('eds-calendar .family-row[data-day="' + day + '"]').getBoundingClientRect().top`, before.day);
+    if (Math.abs(after - before.top) > 2) {
+      throw new Error(`the view jumped by ${after - before.top} px when a month was added above`);
+    }
+    step('a month added above the view does not move it');
+    for (let i = 0; i < 9; i++) {
+      await anna.run(`() => { const f = document.querySelector('eds-calendar .family'); f.scrollTop = f.scrollHeight; }`);
+      await sleep(350);
+    }
+    const bounded = await months();
+    if (bounded.length > 6) {
+      throw new Error(`the flow keeps ${bounded.length} months in the page: ${bounded.join(' ')}`);
+    }
+    step(`after a long scroll the page keeps ${bounded.length} months at most`);
+    await anna.click('Today', 'eds-calendar');
+    await anna.waitFor(`${title} === ${JSON.stringify(monthName(0))}`, 'the top line to name this month after Today from far away');
+    await anna.see(/Boat trip/, 'eds-calendar');
+    step('Today from a far month comes back');
     // The small month is closed, opens from the month's name and closes after a pick.
     if (await anna.run<boolean>(`() => rune.visible('eds-calendar .month-pop').length > 0`)) {
       throw new Error('the small month is open at the start');
@@ -549,6 +674,12 @@ async function together(admin: Browser): Promise<void> {
     await anna.clickAt(`eds-calendar .family-row[data-day="${day}"] .family-day-button`);
     await anna.see(/Boat trip/, 'dialog.cell-focus');
     await anna.see(/School holiday/, 'dialog.cell-focus');
+    const large = await anna.run<boolean>(`() => [...document.querySelectorAll('dialog.cell-focus .cell-entry')].some((e) => e.textContent.includes('Birthday cake') && e.querySelector('.event-icon.large svg') && e.textContent.includes('14:05') === false)`);
+    if (!large) {
+      throw new Error('the focus shows no large picture for the typed event');
+    }
+    await anna.see(/14:05/, 'dialog.cell-focus');
+    step('the cell in the focus shows the large picture of a type and the times');
     await anna.click('Close', 'dialog.cell-focus');
     const column = await anna.run<number>(`(name) => [...document.querySelectorAll('eds-calendar .family-head .family-cell')].findIndex((e) => e.textContent === name)`, ADMIN.name);
     await anna.run(`() => document.querySelector('eds-calendar .family-row[data-day="${day}"]')?.scrollIntoView({ block: 'center' })`);
@@ -556,15 +687,16 @@ async function together(admin: Browser): Promise<void> {
     await anna.see(new RegExp(ADMIN.name), 'dialog.cell-focus h2');
     await anna.see(/Boat trip/, 'dialog.cell-focus');
     await anna.click('Add an entry', 'dialog.cell-focus');
+    await titleFocused(anna);
     const preset = await anna.waitFor<boolean>(`return [...document.querySelectorAll('dialog[open] .who-choice')].some((l) => l.textContent === ${JSON.stringify(ADMIN.name)} && l.querySelector('input').checked)`, 'the person of the cell ticked');
     if (!preset) {
       throw new Error('the person of the cell is not preset');
     }
-    await anna.fill('Title', 'Cell note');
-    await anna.click('Add', form);
+    await anna.type('Cell note');
+    await anna.press('Enter');
     await anna.see(/Cell note/, 'dialog.cell-focus');
     await admin.see(/Cell note/, 'eds-calendar');
-    step('a click on the cell of a person focuses it; an entry added there is for that person and shows in the cell');
+    step('a click on the cell of a person focuses it; Add an entry has the cursor in the title, Enter saves it for that person and it shows in the cell');
     await entry('Cell note', 'Edit');
     await anna.fill('Title', 'Cell note, changed');
     await anna.click('Save', form);
@@ -577,6 +709,11 @@ async function together(admin: Browser): Promise<void> {
     await anna.waitFor(`document.querySelectorAll('dialog.cell-focus').length === 0`, 'the focus to close with Escape');
     step('an entry in the cell is changed and removed there, and Escape closes the focus');
     await anna.click(/Boat trip/, 'eds-calendar');
+    await titleFocused(anna);
+    const selected = await anna.run<boolean>(`() => { const e = document.activeElement; return e.selectionStart === 0 && e.selectionEnd === e.value.length && e.value === 'Boat trip'; }`);
+    if (!selected) {
+      throw new Error('the title of an event to change is not selected');
+    }
     await anna.fill('Title', 'Boat trip to the islands');
     await anna.click('Save', form);
     await admin.see(/Boat trip to the islands/, 'eds-calendar');
@@ -594,8 +731,56 @@ async function together(admin: Browser): Promise<void> {
     await anna.click('Remove', form);
     await admin.gone(/Imported walk/, 'eds-calendar');
     step('an event is removed, for both');
+    // The public holidays of Germany show a picture for Christmas: go to December with the arrows.
+    for (let i = 0; i < 12 && !(await anna.run<string>(`() => document.querySelector('eds-calendar .calendar-title-button strong').textContent`)).startsWith('December'); i++) {
+      await anna.click('Later', 'eds-calendar');
+      await sleep(700);
+    }
+    const christmas = await anna.waitFor<boolean>(`[...document.querySelectorAll('eds-calendar .family-row')].some((r) => r.dataset.day.endsWith('-12-25') && r.querySelector('.family-holiday .event-icon svg'))`, 'the picture of Christmas Day');
+    if (!christmas) {
+      throw new Error('no picture on Christmas Day');
+    }
+    step('Christmas Day among the public holidays shows its picture in the day label');
     await anna.click('Calendar', 'header nav.tabs');
     await admin.click('Calendar', 'header nav.tabs');
+  });
+
+  await part('The clock of the calendar', async () => {
+    // Rune's own choice of the clock decides how times are shown and typed, not the browser's.
+    const form = 'dialog[open]:not(.cell-focus)';
+    await menu(anna, 'Language and clock…');
+    await anna.choose('Clock', /^12 hours/, 'dialog[open]');
+    await anna.see('Rooms', 'eds-circles', 30_000);
+    await enter(anna, 'Fjord');
+    await calendarShown(anna);
+    await anna.click('Menu of Calendar', '.calendar-pane .pane-bar');
+    await anna.see(/./, '.pane-popup');
+    await anna.click('New event…', '.pane-popup');
+    await titleFocused(anna);
+    await anna.type('Lunch');
+    await anna.tick('Add a time', true, form);
+    const opened = await anna.run<string[]>(`() => ['Start time', 'End time'].map((name) => rune.field('dialog[open]', name)?.value.replace(/\\s/g, ' '))`);
+    if (!opened.every((value) => /^\d{1,2}:\d{2} [AP]M$/.test(value))) {
+      throw new Error(`the times open as ${JSON.stringify(opened)}, not as 12-hour times`);
+    }
+    await anna.fill('Start time', '2pm');
+    await anna.press('Tab');
+    await timeIs(anna, 'Start time', '2:00 PM');
+    await timeIs(anna, 'End time', '3:00 PM');
+    await anna.fill('End time', '3:30 pm');
+    await anna.press('Tab');
+    await timeIs(anna, 'End time', '3:30 PM');
+    await anna.click('Add', form);
+    await anna.see(/2:00\s?PM/, 'eds-calendar');
+    step('with 12 hours the time field shows and reads 2:00 PM, and the chip shows it so');
+    await menu(anna, 'Language and clock…');
+    await anna.choose('Clock', /^24 hours/, 'dialog[open]');
+    await anna.see('Rooms', 'eds-circles', 30_000);
+    await enter(anna, 'Fjord');
+    await calendarShown(anna);
+    await anna.see(/14:00/, 'eds-calendar');
+    step('and back with 24 hours it is 14:00');
+    await anna.click('Calendar', 'header nav.tabs');
   });
 
   await part('Plans', async () => {

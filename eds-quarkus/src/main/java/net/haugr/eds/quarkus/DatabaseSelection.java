@@ -173,7 +173,10 @@ public final class DatabaseSelection implements ConfigSource {
             properties.put("quarkus.datasource." + candidate.getUnit() + ".active", active);
             properties.put("quarkus.hibernate-orm." + candidate.getUnit() + ".active", active);
         }
-        configuredUrl().ifPresent(url -> properties.put("quarkus.datasource.pg.jdbc.url", url));
+        final String url = configuredUrl();
+        if (url != null) {
+            properties.put("quarkus.datasource.pg.jdbc.url", url);
+        }
 
         return properties;
     }

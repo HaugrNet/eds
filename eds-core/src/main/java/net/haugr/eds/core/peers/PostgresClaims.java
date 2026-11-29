@@ -21,8 +21,7 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.Executor;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.atomic.AtomicBoolean;
 import net.haugr.eds.core.model.ConnectionSource;
@@ -59,8 +58,8 @@ public final class PostgresClaims implements Claims.Source {
 
     private final ConnectionSource source;
     private final Semaphore held = new Semaphore(MAX_HELD);
-    /** Threads which have no transaction, for taking the connection of a claim. */
-    private final ExecutorService taking = Executors.newVirtualThreadPerTaskExecutor();
+    /** A thread of its own for each claim: it has no transaction, for taking the connection of the claim. */
+    private static final Executor TAKING = task -> Thread.ofVirtual().start(task);
 
     /**
      * Makes the source of claims for a database.
@@ -77,7 +76,7 @@ public final class PostgresClaims implements Claims.Source {
             return null;
         }
         // Not interruptible: a claim which is taken must reach its caller, as nothing else closes it.
-        final Claims.Claim claim = CompletableFuture.supplyAsync(() -> take(kind, id), taking).join();
+        final Claims.Claim claim = CompletableFuture.supplyAsync(() -> take(kind, id), TAKING).join();
         if (claim == null) {
             held.release();
         }

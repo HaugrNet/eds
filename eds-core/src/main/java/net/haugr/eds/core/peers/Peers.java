@@ -84,6 +84,8 @@ public class Peers {
     private static final long GONE_MILLIS = 15_000;
     private static final long MAX_AGE_MILLIS = 120_000;
     private static final long INCOMPLETE_MILLIS = 30_000;
+    /** The least time between two gaps which a hole in the numbers of a sender tells: a sender which loses many doesn't make a storm. */
+    private static final long GAP_MIN_MILLIS = 5_000;
     private static final int MAX_BYTES = 2 * 1024 * 1024;
     private static final int MAX_INCOMPLETE = 64;
     private static final String FIELD_SEQUENCE = "s";
@@ -108,6 +110,21 @@ public class Peers {
         byte[] open(byte[] aad, byte[] sealed);
     }
 
+    /**
+     * The last number heard from a stone, kept until no message which was
+     * heard can pass the check of the age again, also after the stone was
+     * forgotten.
+     *
+     * @param number     The last number
+     * @param until      When it is of no use: the later of the time it was heard and the time it names, plus the greatest age
+     * @param contiguous Whether the next number is to follow it, or any higher number is fine (the stone was forgotten, or this stone has had a gap)
+     */
+    private record Seen(long number, long until, boolean contiguous) {
+    }
+
+    /** What the check of a number says: it was heard, it is next or the first, or it leaves a hole. */
+    private enum Verdict { HEARD, FRESH, LOST }
+
     /** The pieces of a message which are here, in a list with a place for each; they are put in while the Partial is locked. */
     private record Partial(int count, List<String> pieces, long created) {
 
@@ -130,13 +147,17 @@ public class Peers {
     private final Map<String, List<Consumer<Message>>> handlers = new ConcurrentHashMap<>();
     private final List<Runnable> gaps = new CopyOnWriteArrayList<>();
     private final List<Consumer<String>> gones = new CopyOnWriteArrayList<>();
-    /** The last number seen from each stone, and when it was last heard. */
-    private final Map<String, Long> lastSequence = new ConcurrentHashMap<>();
+    /** The last number seen from each stone, kept for the greatest age of a message, and when the stone was last heard. */
+    private final Map<String, Seen> lastSequence = new ConcurrentHashMap<>();
     private final Map<String, Long> lastHeard = new ConcurrentHashMap<>();
     private final Map<String, Partial> partials = new ConcurrentHashMap<>();
     private final Object ordering = new Object();
     /** Whether the hello was said: a locked stone has no key to say it with, and says it when it is unlocked. */
     private final AtomicBoolean greeted = new AtomicBoolean(false);
+    private final AtomicLong lastGap = new AtomicLong(0);
+    private final AtomicBoolean gapPending = new AtomicBoolean(false);
+    /** When this stone connected: what was sent before it isn't heard, as a stone which has started has no memory of what it heard. */
+    private volatile long connectedAt = Long.MIN_VALUE;
     private final AtomicReference<ExecutorService> delivery = new AtomicReference<>();
     private ScheduledExecutorService timer = null;
 
@@ -239,6 +260,9 @@ public class Peers {
     @SuppressWarnings("fb-contrib:HES_EXECUTOR_OVERWRITTEN_WITHOUT_SHUTDOWN")
     public synchronized void connect(final Consumer<List<String>> newTransport) {
         disconnect();
+        connectedAt = clock.millis();
+        lastGap.set(0);
+        gapPending.set(false);
         delivery.set(Executors.newSingleThreadExecutor(Thread.ofPlatform().name("eds-peers-delivery").daemon().factory()));
         timer = Executors.newSingleThreadScheduledExecutor(Thread.ofPlatform().name("eds-peers-timer").daemon().factory());
         transport.set(newTransport);
@@ -271,12 +295,40 @@ public class Peers {
      * what it must know.
      */
     public void gap() {
+        // What was said meanwhile makes a hole in the numbers of every stone: the next number of each isn't a hole again.
+        rebase();
+        resync();
+    }
+
+    private void resync() {
         if (!shared()) {
             return;
         }
         partials.clear();
+        lastGap.set(clock.millis());
+        gapPending.set(false);
         runGaps();
         greeted.set(publish(HELLO, ""));
+    }
+
+    private void rebase() {
+        lastSequence.replaceAll((_, seen) -> new Seen(seen.number(), seen.until(), false));
+    }
+
+    /** A hole in the numbers of a sender: a gap, but not sooner than {@value #GAP_MIN_MILLIS} ms after the last, then at the next tick. */
+    private void lose(final long now) {
+        if (now - lastGap.get() >= GAP_MIN_MILLIS) {
+            gapLater();
+        } else {
+            gapPending.set(true);
+        }
+    }
+
+    /** Tells the gap on the thread of the delivery, as the handlers of a gap read the database and the transport is the one which hears. */
+    private void gapLater() {
+        lastGap.set(clock.millis());
+        gapPending.set(false);
+        submit(this::resync, "the gap in the numbers of a stone");
     }
 
     private void runGaps() {
@@ -322,7 +374,7 @@ public class Peers {
     }
 
     private List<String> pieces(final String type, final String body) {
-        final long number = sequence.incrementAndGet();
+        final long number = sequence.get() + 1;
         final String plain = JsonFactories.BUILDERS.createObjectBuilder()
                 .add(FIELD_SEQUENCE, number)
                 .add(FIELD_TIME, clock.millis())
@@ -330,6 +382,8 @@ public class Peers {
                 .add(FIELD_BODY, body)
                 .build().toString();
         final byte[] sealed = sealer.seal(aad(stone), plain.getBytes(StandardCharsets.UTF_8));
+        // The number is used once the message is sealed: a locked stone, which can't seal, leaves no hole for the others to find.
+        sequence.set(number);
         final String text = Base64.getUrlEncoder().withoutPadding().encodeToString(sealed);
         final int count = Math.max(1, (text.length() + PIECE - 1) / PIECE);
         final List<String> pieces = new ArrayList<>(count);
@@ -428,48 +482,72 @@ public class Peers {
             return;
         }
         final long now = clock.millis();
-        if (Math.abs(now - json.getJsonNumber(FIELD_TIME).longValue()) > MAX_AGE_MILLIS) {
+        final long sent = json.getJsonNumber(FIELD_TIME).longValue();
+        if ((Math.abs(now - sent) > MAX_AGE_MILLIS) || (sent < connectedAt)) {
             LOGGER.debug("A message of the stone {} is dropped: it is too old.", sender);
             return;
         }
         final long number = json.getJsonNumber(FIELD_SEQUENCE).longValue();
-        final boolean[] fresh = new boolean[1];
-        lastSequence.compute(sender, (key, last) -> {
-            fresh[0] = (last == null) || (number > last);
-            return fresh[0] ? Long.valueOf(number) : last;
-        });
-        if (!fresh[0]) {
+        final Verdict checked = check(sender, number, sent, now);
+        if (checked == Verdict.HEARD) {
             LOGGER.debug("A message of the stone {} is dropped: its number {} was heard.", sender, number);
             return;
         }
         lastHeard.put(sender, now);
         final String type = json.getString(FIELD_TYPE);
-        if (ALIVE.equals(type)) {
-            return;
+        if (!ALIVE.equals(type)) {
+            deliver(new Message(sender, type, json.getString(FIELD_BODY)));
         }
-        deliver(new Message(sender, type, json.getString(FIELD_BODY)));
+        if (checked == Verdict.LOST) {
+            LOGGER.debug("The number {} of the stone {} leaves a hole: messages of it were lost.", number, sender);
+            lose(now);
+        }
+    }
+
+    /** Takes the number as the last of the sender if it is above the last, and says whether it was heard, or leaves a hole. */
+    private Verdict check(final String sender, final long number, final long sent, final long now) {
+        final Verdict[] checked = new Verdict[1];
+        lastSequence.compute(sender, (_, seen) -> {
+            if ((seen != null) && (number <= seen.number())) {
+                checked[0] = Verdict.HEARD;
+                return seen;
+            }
+            final boolean hole = (seen != null) && seen.contiguous() && (number > seen.number() + 1);
+            checked[0] = hole ? Verdict.LOST : Verdict.FRESH;
+            return new Seen(number, Math.max(now, sent) + MAX_AGE_MILLIS, true);
+        });
+
+        return checked[0];
     }
 
     private void deliver(final Message message) {
         final List<Consumer<Message>> listening = handlers.get(message.type());
+        if (listening == null) {
+            return;
+        }
+        submit(() -> {
+            for (final Consumer<Message> handler : listening) {
+                try {
+                    handler.accept(message);
+                } catch (RuntimeException e) {
+                    LOGGER.warn("A message of the type {} of another stone wasn't handled: {}", message.type(), e.getMessage(), e);
+                }
+            }
+        }, "the message of the type " + message.type());
+    }
+
+    /** Runs the task on the thread of the delivery, in order with the messages; nothing is run when the stone is disconnected. */
+    private void submit(final Runnable task, final String what) {
         // Only a copy of the field, which disconnect() shuts down.
         @SuppressWarnings("pmd:CloseResource")
         final ExecutorService executor = delivery.get();
-        if ((listening == null) || (executor == null)) {
+        if (executor == null) {
             return;
         }
         try {
-            executor.execute(() -> {
-                for (final Consumer<Message> handler : listening) {
-                    try {
-                        handler.accept(message);
-                    } catch (RuntimeException e) {
-                        LOGGER.warn("A message of the type {} of another stone wasn't handled: {}", message.type(), e.getMessage(), e);
-                    }
-                }
-            });
+            executor.execute(task);
         } catch (RejectedExecutionException e) {
-            LOGGER.debug("The message of the type {} isn't handled, as the stone stops.", message.type(), e);
+            LOGGER.debug("{} isn't handled, as the stone stops.", what, e);
         }
     }
 
@@ -487,6 +565,10 @@ public class Peers {
             }
             publish(ALIVE, "");
             final long now = clock.millis();
+            if (gapPending.get() && (now - lastGap.get() >= GAP_MIN_MILLIS)) {
+                gapLater();
+            }
+            lastSequence.values().removeIf(seen -> now > seen.until());
             for (final Map.Entry<String, Long> heard : lastHeard.entrySet()) {
                 if (now - heard.getValue() > goneMillis) {
                     forget(heard.getKey());
@@ -500,7 +582,8 @@ public class Peers {
 
     private void forget(final String gone) {
         lastHeard.remove(gone);
-        lastSequence.remove(gone);
+        // The number stays, so what the stone said can't be said again; but it has said things which weren't heard.
+        lastSequence.computeIfPresent(gone, (_, seen) -> new Seen(seen.number(), seen.until(), false));
         for (final Consumer<String> handler : gones) {
             try {
                 handler.accept(gone);

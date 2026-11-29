@@ -34,6 +34,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 import net.haugr.eds.core.enums.KeyAlgorithm;
@@ -221,8 +222,10 @@ final class PeersTest {
 
     @Test
     void testPiecesWhichAreNotAllThereAreNeverHandled() throws InterruptedException {
-        final Peers one = stone();
-        final Peers two = stone();
+        // One clock: the control connects after the pieces were made, and a stone refuses what was sent before it connected.
+        final SetClock clock = new SetClock();
+        final Peers one = stone(clock, key, 60_000, 120_000);
+        final Peers two = stone(clock, key, 60_000, 120_000);
         final BlockingQueue<Message> byTwo = listen(two, NOTE);
         final BlockingQueue<Message> flushed = listen(two, "flush");
         one.connect(bus.join(one));
@@ -242,7 +245,7 @@ final class PeersTest {
         assertNull(byTwo.poll(200, TimeUnit.MILLISECONDS));
 
         // The same pieces, all of them, make the message: the pieces were good.
-        final Peers control = stone();
+        final Peers control = stone(clock, key, 60_000, 120_000);
         final BlockingQueue<Message> byControl = listen(control, NOTE);
         control.connect(bus.join(control));
         sent.forEach(control::received);
@@ -319,6 +322,246 @@ final class PeersTest {
 
         assertNotNull(next(flushed));
         assertNull(byRestarted.poll(200, TimeUnit.MILLISECONDS));
+    }
+
+    /** A stone whose texts go to a list, to be given to another by hand. */
+    private Peers sending(final Clock clock, final List<String> out) {
+        final Peers peers = stone(clock, key, 60_000, 120_000);
+        peers.connect(out::addAll);
+        return peers;
+    }
+
+    private static void hear(final Peers peers, final List<String> pieces) {
+        new ArrayList<>(pieces).forEach(peers::received);
+    }
+
+    /** Says something after which the handlers of the gap, which come after a message, have run. */
+    private void flushByHand(final Peers from, final List<String> sent, final Peers to) throws InterruptedException {
+        final BlockingQueue<Message> flushed = listen(to, "flush");
+        sent.clear();
+        from.publish("flush", "");
+        hear(to, sent);
+        assertNotNull(flushed.poll(WAIT_SECONDS, TimeUnit.SECONDS));
+    }
+
+    @Test
+    void testAMessageWhichIsLostMakesAGapAndTheStoneSaysHelloAgain() throws InterruptedException {
+        final Peers one = stone();
+        final Peers two = stone();
+        final BlockingQueue<Message> hellos = listen(one, Peers.HELLO);
+        final BlockingQueue<Message> byTwo = listen(two, NOTE);
+        final CountDownLatch gap = new CountDownLatch(1);
+        final AtomicInteger gaps = new AtomicInteger();
+        two.onGap(() -> {
+            gaps.incrementAndGet();
+            gap.countDown();
+        });
+        one.connect(bus.join(one));
+        two.connect(bus.join(two));
+        assertEquals(two.stone(), next(hellos).stone());
+        one.publish(NOTE, "first");
+        assertEquals("first", next(byTwo).body());
+
+        // Two doesn't hear the next message, and hears the one after it: a number is missing.
+        bus.cut.set(true);
+        one.publish(NOTE, "lost");
+        bus.cut.set(false);
+        one.publish(NOTE, "after");
+
+        assertEquals("after", next(byTwo).body());
+        assertTrue(gap.await(WAIT_SECONDS, TimeUnit.SECONDS), "the hole is told as a gap");
+        assertEquals(two.stone(), next(hellos).stone(), "and the stone says hello again");
+        // The messages which follow are in order: no second gap is made of it.
+        one.publish(NOTE, "next");
+        assertEquals("next", next(byTwo).body());
+        flush(one, listen(two, "flush"));
+        assertEquals(1, gaps.get());
+    }
+
+    @Test
+    void testHolesOfSeveralSendersAtOnceMakeOneGap() throws InterruptedException {
+        final Peers one = stone();
+        final Peers three = stone();
+        final Peers two = stone();
+        final BlockingQueue<Message> byTwo = listen(two, NOTE);
+        final AtomicInteger gaps = new AtomicInteger();
+        two.onGap(gaps::incrementAndGet);
+        one.connect(bus.join(one));
+        three.connect(bus.join(three));
+        two.connect(bus.join(two));
+        one.publish(NOTE, "one");
+        three.publish(NOTE, "three");
+        assertNotNull(next(byTwo));
+        assertNotNull(next(byTwo));
+
+        // Both of them are cut off from two for a while, and both are heard again.
+        bus.cut.set(true);
+        one.publish(NOTE, "lost");
+        three.publish(NOTE, "lost");
+        bus.cut.set(false);
+        one.publish(NOTE, "one again");
+        three.publish(NOTE, "three again");
+        assertNotNull(next(byTwo));
+        assertNotNull(next(byTwo));
+        flush(one, listen(two, "flush"));
+
+        // The hole of the second sender comes soon after the gap, and waits for its time: no storm of gaps.
+        assertEquals(1, gaps.get());
+    }
+
+    @Test
+    void testAStoneWhichLosesOftenMakesAGapAtMostOnceInAWhile() throws InterruptedException {
+        final SetClock clock = new SetClock();
+        final Peers one = stone(clock, key, 60_000, 120_000);
+        final Peers two = stone(clock, key, 50, 120_000);
+        final BlockingQueue<Message> byTwo = listen(two, NOTE);
+        final BlockingQueue<Integer> gaps = new LinkedBlockingQueue<>();
+        final AtomicInteger count = new AtomicInteger();
+        two.onGap(() -> gaps.add(count.incrementAndGet()));
+        one.connect(bus.join(one));
+        two.connect(bus.join(two));
+        one.publish(NOTE, "first");
+        assertEquals("first", next(byTwo).body());
+
+        bus.cut.set(true);
+        one.publish(NOTE, "lost");
+        bus.cut.set(false);
+        one.publish(NOTE, "a");
+        assertEquals("a", next(byTwo).body());
+        assertEquals(1, gaps.poll(WAIT_SECONDS, TimeUnit.SECONDS));
+
+        // A second hole, soon after: it waits, and is told when the time has passed.
+        bus.cut.set(true);
+        one.publish(NOTE, "lost again");
+        bus.cut.set(false);
+        one.publish(NOTE, "b");
+        assertEquals("b", next(byTwo).body());
+        assertNull(gaps.poll(500, TimeUnit.MILLISECONDS), "the gap waits");
+        clock.add(6_000);
+        assertEquals(2, gaps.poll(WAIT_SECONDS, TimeUnit.SECONDS), "and is told at the next tick");
+    }
+
+    @Test
+    void testAStoneWhichWasForgottenAndSpeaksAgainIsNoGap() throws InterruptedException {
+        final List<String> sent = new CopyOnWriteArrayList<>();
+        final Peers two = stone(Clock.systemUTC(), key, 50, 400);
+        final BlockingQueue<Message> byTwo = listen(two, NOTE);
+        final AtomicInteger gaps = new AtomicInteger();
+        final BlockingQueue<String> gone = new LinkedBlockingQueue<>();
+        two.onGap(gaps::incrementAndGet);
+        two.onGone(gone::add);
+        two.connect(_ -> { });
+        final Peers one = sending(Clock.systemUTC(), sent);
+        one.publish(NOTE, "first");
+        // Hello and the note: numbers 1 and 2.
+        hear(two, sent);
+        assertEquals("first", next(byTwo).body());
+
+        assertEquals(one.stone(), gone.poll(WAIT_SECONDS, TimeUnit.SECONDS));
+        // It said things meanwhile, which two didn't hear (numbers 3 and 4); then it is heard with 5.
+        one.publish(NOTE, "unheard");
+        one.publish(NOTE, "unheard");
+        sent.clear();
+        one.publish(NOTE, "back");
+        hear(two, sent);
+
+        assertEquals("back", next(byTwo).body());
+        flushByHand(one, sent, two);
+        assertEquals(0, gaps.get());
+    }
+
+    @Test
+    void testAMessageWhichWasHeardIsNotHeardAgainAfterTheStoneWasForgotten() throws InterruptedException {
+        final List<String> sent = new CopyOnWriteArrayList<>();
+        final Peers two = stone(Clock.systemUTC(), key, 50, 400);
+        final BlockingQueue<Message> byTwo = listen(two, NOTE);
+        final BlockingQueue<String> gone = new LinkedBlockingQueue<>();
+        two.onGone(gone::add);
+        two.connect(_ -> { });
+        final Peers one = sending(Clock.systemUTC(), sent);
+        sent.clear();
+        one.publish(NOTE, "captured");
+        final List<String> captured = new ArrayList<>(sent);
+        hear(two, captured);
+        assertEquals("captured", next(byTwo).body());
+
+        assertEquals(one.stone(), gone.poll(WAIT_SECONDS, TimeUnit.SECONDS));
+        // Somebody with the database says it again, while it is less than two minutes old.
+        hear(two, captured);
+        sent.clear();
+        one.publish(NOTE, "new");
+        hear(two, sent);
+
+        // Only what is new is heard: the same message isn't, as it still is within its age.
+        assertEquals("new", next(byTwo).body());
+        assertNull(byTwo.poll(200, TimeUnit.MILLISECONDS));
+    }
+
+    @Test
+    void testWhatWasSentBeforeTheStoneConnectedIsNotHeardAfterARestart() throws InterruptedException {
+        final SetClock clock = new SetClock();
+        final List<String> sent = new CopyOnWriteArrayList<>();
+        final Peers one = sending(clock, sent);
+        final Peers two = stone(clock, key, 60_000, 120_000);
+        final BlockingQueue<Message> byTwo = listen(two, NOTE);
+        two.connect(_ -> { });
+        sent.clear();
+        one.publish(NOTE, "before");
+        final List<String> before = new ArrayList<>(sent);
+        hear(two, before);
+        assertEquals("before", next(byTwo).body());
+
+        // Two restarts: it has no memory of what it heard, and the message is a second old.
+        clock.add(1_000);
+        two.disconnect();
+        two.connect(_ -> { });
+        hear(two, before);
+        sent.clear();
+        one.publish(NOTE, "after");
+        hear(two, sent);
+
+        assertEquals("after", next(byTwo).body());
+        assertNull(byTwo.poll(200, TimeUnit.MILLISECONDS));
+    }
+
+    @Test
+    void testAStoneWhichIsLockedAgainLeavesNoHoleInItsNumbers() throws InterruptedException {
+        final AtomicBoolean locked = new AtomicBoolean(false);
+        final Peers.Sealer sealer = new Peers.Sealer() {
+            @Override
+            public byte[] seal(final byte[] aad, final byte[] plain) {
+                if (locked.get()) {
+                    throw new CryptoException("EDS is locked.");
+                }
+                return Crypto.seal(key, aad, plain);
+            }
+
+            @Override
+            public byte[] open(final byte[] aad, final byte[] sealed) {
+                return Crypto.open(key, aad, sealed);
+            }
+        };
+        final Peers speaking = new Peers(Clock.systemUTC(), sealer, 20, 60_000);
+        started.add(speaking);
+        final Peers other = stone();
+        final BlockingQueue<Message> heard = listen(other, NOTE);
+        final AtomicInteger gaps = new AtomicInteger();
+        other.onGap(gaps::incrementAndGet);
+        other.connect(bus.join(other));
+        speaking.connect(bus.join(speaking));
+        speaking.publish(NOTE, "one");
+        assertEquals("one", next(heard).body());
+
+        // Locked, it tries to say that it lives at every tick, and can't.
+        locked.set(true);
+        assertFalse(speaking.publish(NOTE, "can't"));
+        Thread.sleep(300);
+        locked.set(false);
+        speaking.publish(NOTE, "two");
+
+        assertEquals("two", next(heard).body());
+        flush(speaking, listen(other, "flush"));
+        assertEquals(0, gaps.get());
     }
 
     @Test

@@ -3039,6 +3039,7 @@ held for itself, and what is done with it:
 | Who is present in a Circle, and the signals | Presence is told by each stone for its connections, and the others add it to theirs; a signal is sent as it is |
 | The rotations running (`CircleRotations`) | A stone claims a Circle's rotation in the database with an advisory lock before it starts one; one which fails to get the lock leaves it to the stone which has it. The wait of an hour after a rotation which couldn't end is sent to the others |
 | The settings (`Settings`) | A change of a setting is sent; the others read the settings again |
+| The status keys found valid (`StatusBean`, kept 60 s) | A withdrawn key is dropped at once from the cache of the stone which withdraws it, and its hash (not the key) is sent after the commit, so the others drop it; a stone which was cut off drops the whole cache. The database has the truth |
 | The MasterKey | Each stone loads it from its own source, which must hold the same secret; a stone with another secret finds the key check value in the database not matching and stays locked. The first setup of the key runs under an advisory lock, so two stones starting on an empty database set it up once |
 | The sanity job | It runs on one stone at a time (the advisory lock again); each stone's status shows what it did itself |
 | The status (`/status`) | Of the stone asked: its own connections, requests and memory. The database's figures are the database's |

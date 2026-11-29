@@ -41,6 +41,8 @@ readonly fitnesseLog="${fitnesseDir}/target/fitnesse.log"
 readonly tolkDir="${scriptDir}/eds-cli"
 readonly tolkDist="${tolkDir}/target/dist"
 readonly PORT=${EDS_PORT:-8080}
+# The address of the host the container publishes its ports on: the host itself, as the stone script does.
+readonly BIND=${EDS_BIND:-127.0.0.1}
 readonly FITNESSE_PORT=${FITNESSE_PORT:-2080}
 
 script="$(basename "${0}")"
@@ -138,7 +140,7 @@ EDS - Encrypted Data Share Control Script
 
   The EDS container uses the in-memory H2 database, unless EDS_DB_URL is set
   for PostgreSQL, either in the environment or in accessories/podman/eds.env,
-  see RUNNING.md. EDS is reachable at port ${PORT} (EDS_PORT), FitNesse at
+  see RUNNING.md. EDS is reachable at ${BIND}, port ${PORT} (EDS_BIND, EDS_PORT), FitNesse at
   port ${FITNESSE_PORT} (FITNESSE_PORT). The MasterKey file is
   ${masterKeyFile#"${scriptDir}"/} (EDS_MASTERKEY_FILE). Keep a safe copy:
   without it, the stored data can't be read.
@@ -803,7 +805,7 @@ function startContainer() {
     # are ignored without it.
     local args=(run -d --name "${containerName}" --http-proxy=false
         --userns=keep-id:uid=1001,gid=1001
-        -p "${PORT}:8080" -p 8443:8443
+        -p "${BIND}:${PORT}:8080" -p "${BIND}:8443:8443"
         -v "${logsDir}:/app/logs:Z"
         -e TZ=Europe/Berlin
         -e QUARKUS_LOG_FILE_ENABLED=true

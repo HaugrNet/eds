@@ -95,6 +95,7 @@ java -Dquarkus.config.locations=/path/to/application.properties \
 | `EDS_INSECURE_REQUESTS` | `enabled` | Plain HTTP beside HTTPS: `enabled`, `redirect` or `disabled` |
 | (fixed in the code) | `/` and `/api/v1` | Rune is served at the root; the REST API and the WebSocket are below `/api/v1` (`Constants.REST_API`). There is no context path; put a reverse proxy in front for another layout |
 | `quarkus.management.port` | 9000 | Management port, with the health endpoints |
+| `quarkus.management.host` / `QUARKUS_MANAGEMENT_HOST` | `0.0.0.0` | The address the management port listens on; `127.0.0.1` is only the host itself, see Health Checks |
 
 ### Streaming of content
 
@@ -199,7 +200,10 @@ A passphrase is checked with PBKDF2, which costs about a fifth of a CPU-second.
 The stone checks only so many at once; a request which finds no place in time is
 answered `SERVICE_BUSY` (503) and may be sent again. With
 `eds.auth.max.failed.attempts` above 0, too many failed attempts lock an account
-for a while; the lock heals itself, and a new passphrase clears it.
+for a while; the lock heals itself, and a new passphrase clears it. The lock is off
+by default (`0`), and then nothing but the cost of the check slows down someone who
+guesses passphrases: **turn it on for a stone which is reachable from outside**, e.g.
+`eds.auth.max.failed.attempts=10`.
 
 | Setting | Default | Description |
 |---------|---------|-------------|
@@ -320,6 +324,12 @@ and `SONAR_TOKEN`, and the proxy from `HTTPS_PROXY`; `--no-sonar` leaves it out.
 `start` builds the container image first, if it is missing
 or was not built from the present JAR.
 
+The container publishes its ports (`EDS_PORT`, default 8080, and 8443) only on the host
+itself, `127.0.0.1`, as the stone script does with `STONE_BIND`. `EDS_BIND=0.0.0.0` (or
+another address of the host) publishes them to the network; a stone which is new has no
+System Administrator yet, and the first to reach it makes one, so put it behind a
+reverse proxy, or set that up before the stone can be reached.
+
 ### The Stone Alone
 
 EDS is built in two forms, each with its own JAR and container image:
@@ -372,8 +382,14 @@ passphrase are sent through stdin, so they don't show in the process list.
 
 ### Health Checks
 
-The health endpoints are served on the management port `9000`, which is only
-exposed to the container network, not published to the host:
+The health endpoints are served on the management port `9000`. `eds.sh` and the
+`stone` script don't publish it to the host, so it is only on the container network.
+Started with `java -jar`, it listens on every address of the host (`0.0.0.0`) and
+tells anyone who reaches it the health of the stone and the counts of its sanity
+checks: set `QUARKUS_MANAGEMENT_HOST=127.0.0.1` for a host which others can reach.
+In Kubernetes the probes reach it through the address of the pod, so leave it on
+`0.0.0.0` there, and keep it off the outside with a network policy or a service which
+doesn't publish it:
 
 | Endpoint | Purpose |
 |----------|---------|

@@ -920,7 +920,7 @@ Each decided; the multi-stone ones (1, 3, 4, 5, 7, 8) belong to D2's definition 
 
 **Labels:** bug, backend, operations · **Severity:** low · **Source:** the neutral review (2026-11-29)
 
-**Decision:** (2026-11-29) Item 4: decided, see there. Item 1: trim the name on ADD (the old code never trimmed on
+**Decision:** (2026-11-29) Items 5, 7 and 10 are done: RUNNING.md recommends turning the lock on for a stone which can be reached; `eds.sh` publishes on `EDS_BIND` (default `127.0.0.1`), tested with `eds.sh start` and `ss`; the management port is described as it is (all addresses under `java -jar`, `QUARKUS_MANAGEMENT_HOST=127.0.0.1` verified to narrow it, left open in Kubernetes for the probes). Item 4: decided, see there. Item 1: trim the name on ADD (the old code never trimmed on
 ADD either, only UPDATE did). Item 3: the URL itself may be logged (the logs are on the
 system where the stone starts, so the environment is as readable), but a user name or
 password never: strip what is before the `@` of the URL. Item 7: scrapped, the first

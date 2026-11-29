@@ -463,6 +463,27 @@ final class ManagementBeanCircleTest extends DatabaseSetup {
     }
 
     @Test
+    void testSystemAdministratorWhoIsNoTrusteeCannotSetTheCircleKey() {
+        final ManagementBean bean = prepareManagementBean();
+        final ProcessCircleRequest request = prepareRequest(ProcessCircleRequest.class, Constants.ADMIN_ACCOUNT);
+        request.setAction(Action.UPDATE);
+        request.setCircleId(CIRCLE_1_ID);
+        request.setCircleKey(UUID.randomUUID().toString());
+
+        // The key of a Circle is the secret of a Trustee, and the System
+        // Administrator needn't be one: an answer, not a failure.
+        final ProcessCircleResponse response = bean.processCircle(request);
+        assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), response.getReturnCode());
+        assertEquals("The requesting Account is not a Trustee of the Circle, so it has no Circle key to set.", response.getReturnMessage());
+
+        // Without the key the same request is a plain update.
+        request.setCredential(credentialOf(Constants.ADMIN_ACCOUNT));
+        request.setCircleKey(null);
+        request.setCircleName("renamed by the administrator");
+        assertEquals(ReturnCode.SUCCESS.getCode(), bean.processCircle(request).getReturnCode());
+    }
+
+    @Test
     void testCreateCircleWithInvalidCircleAdmin() {
         final ManagementBean bean = prepareManagementBean();
         final ProcessCircleRequest request = prepareRequest(ProcessCircleRequest.class, Constants.ADMIN_ACCOUNT);

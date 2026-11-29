@@ -113,7 +113,7 @@ final class ManagementBeanMasterKeyTest extends DatabaseSetup {
         request.setSecret(bytes(NEW_MASTERKEY_SECRET));
 
         final MasterKeyResponse response = bean.masterKey(request);
-        assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), response.getReturnCode());
+        assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), response.getReturnCode());
         assertEquals("Given Account is not permitted to perform this request.", response.getReturnMessage());
     }
 
@@ -572,7 +572,7 @@ final class ManagementBeanMasterKeyTest extends DatabaseSetup {
         final MasterKeyRequest other = prepareRequest(MasterKeyRequest.class, Constants.ADMIN_ACCOUNT);
         other.setSecret(bytes(NEW_MASTERKEY_SECRET));
         final MasterKeyResponse refused = bean.masterKey(other);
-        assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), refused.getReturnCode());
+        assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), refused.getReturnCode());
         assertEquals("Given Account is not permitted to perform this request.", refused.getReturnMessage());
         assertNull(dao.findMemberByName(Constants.ADMIN_ACCOUNT));
 
@@ -599,7 +599,7 @@ final class ManagementBeanMasterKeyTest extends DatabaseSetup {
         final MasterKeyRequest request = prepareRequest(MasterKeyRequest.class, "second admin");
         request.setSecret(bytes(NEW_MASTERKEY_SECRET));
         final MasterKeyResponse response = bean.masterKey(request);
-        assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), response.getReturnCode());
+        assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), response.getReturnCode());
         assertEquals("Given Account is not permitted to perform this request.", response.getReturnMessage());
     }
 

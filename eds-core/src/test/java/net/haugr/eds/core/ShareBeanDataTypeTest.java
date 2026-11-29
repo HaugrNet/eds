@@ -147,7 +147,7 @@ final class ShareBeanDataTypeTest extends DatabaseSetup {
             delete.setAction(Action.DELETE);
             delete.setTypeName(name);
             final ProcessDataTypeResponse response = bean.processDataType(delete);
-            assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), response.getReturnCode(), name);
+            assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), response.getReturnCode(), name);
             assertEquals("It is not permitted to delete the Data Type '" + name + "'.", response.getReturnMessage());
         }
     }
@@ -178,7 +178,7 @@ final class ShareBeanDataTypeTest extends DatabaseSetup {
         assertNotNull(request.getType());
 
         final ProcessDataTypeResponse response = bean.processDataType(request);
-        assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), response.getReturnCode());
+        assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), response.getReturnCode());
         assertEquals("It is not permitted to update the Data Type '" + Constants.FOLDER_TYPENAME + "'.", response.getReturnMessage());
     }
 
@@ -193,7 +193,7 @@ final class ShareBeanDataTypeTest extends DatabaseSetup {
         assertNotNull(request.getType());
 
         final ProcessDataTypeResponse response = bean.processDataType(request);
-        assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), response.getReturnCode());
+        assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), response.getReturnCode());
         assertEquals("It is not permitted to update the Data Type '" + Constants.DATA_TYPENAME + "'.", response.getReturnMessage());
     }
 

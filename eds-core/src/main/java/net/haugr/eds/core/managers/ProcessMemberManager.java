@@ -307,7 +307,7 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
     private TrusteeEntity findInvitingTrustee(final String circleId, final boolean systemAdministrator) {
         if (circleId == null) {
             if (!systemAdministrator) {
-                throw new IllegalActionException("Members may only invite into a Circle which they administer.");
+                throw new AuthorizationException("Members may only invite into a Circle which they administer.");
             }
             return null;
         }

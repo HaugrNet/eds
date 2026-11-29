@@ -628,7 +628,7 @@ final class ManagementBeanProcessMemberTest extends DatabaseSetup {
         request.setNewAccountName("invitee");
 
         final ProcessMemberResponse response = bean.processMember(request);
-        assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), response.getReturnCode());
+        assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), response.getReturnCode());
         assertEquals("Members may only invite into a Circle which they administer.", response.getReturnMessage());
     }
 

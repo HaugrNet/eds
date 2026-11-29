@@ -392,7 +392,7 @@ final class MediaTest extends DatabaseSetup {
         final ProcessDataTypeRequest deleteType = prepareRequest(ProcessDataTypeRequest.class, Constants.ADMIN_ACCOUNT);
         deleteType.setAction(Action.DELETE);
         deleteType.setTypeName(Constants.THUMBNAIL_TYPENAME);
-        assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), bean.processDataType(deleteType).getReturnCode());
+        assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), bean.processDataType(deleteType).getReturnCode());
     }
 
     // =========================================================================

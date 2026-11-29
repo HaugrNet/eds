@@ -128,7 +128,7 @@ first set up must be strong enough.
 
 |master key                                                                                                                  |
 |account name|credential|url |secret    |return code?             |return message?                                           |
-|user1       |${PASSPHRASE_1}|null|new secret|${AUTHENTICATION_WARNING}|Given Account is not permitted to perform this request.   |
+|user1       |${PASSPHRASE_1}|null|new secret|${AUTHORIZATION_WARNING} |Given Account is not permitted to perform this request.   |
 |admin       |${ADMIN_PASSPHRASE}|null|${MASTERKEY_SECRET}|${ILLEGAL_ACTION}        |The secret is not the !-MasterKey-! of this !-EDS-!, and the !-MasterKey-! can't be changed.|
 *!
 
@@ -606,7 +606,7 @@ There are 3 kinds of actions / requests which can be made for data Types
 |admin       |${ADMIN_PASSPHRASE}|PROCESS|Object42      |com.company.object.ObjectName|${SUCCESS}              |The Data Type 'Object42' was successfully processed.         |
 |user3       |${PASSPHRASE_3}|PROCESS|Awesome Object|Cool                         |${AUTHORIZATION_WARNING}|Cannot complete this request, as it is only allowed for the System Administrator.|
 |user3       |${PASSPHRASE_3}|DELETE |MIMEType PDF  |                             |${AUTHORIZATION_WARNING}|Cannot complete this request, as it is only allowed for the System Administrator.|
-|admin       |${ADMIN_PASSPHRASE}|DELETE |data          |                             |${AUTHORIZATION_WARNING}|It is not permitted to delete the Data Type 'data'.          |
+|admin       |${ADMIN_PASSPHRASE}|DELETE |data          |                             |${ILLEGAL_ACTION}        |It is not permitted to delete the Data Type 'data'.          |
 |admin       |${ADMIN_PASSPHRASE}|DELETE |MIMEType PDF  |null                         |${SUCCESS}              |The Data Type 'MIMEType PDF' was successfully deleted.       |
 
 |fetch dataTypes                                                                                                                                                                                                                                                                     |

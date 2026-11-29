@@ -238,6 +238,10 @@ public final class ProcessCircleManager extends AbstractManager<TrusteeDao, Proc
         byte[] encryptedKey = null;
 
         if (externalKey != null) {
+            // The System Administrator needn't be a Trustee, and the key of a
+            // Circle is the secret of a Trustee: there is none to set.
+            throwConditionalException(trustees.isEmpty(),
+                    ReturnCode.ILLEGAL_ACTION, "The requesting Account is not a Trustee of the Circle, so it has no Circle key to set.");
             // The Circle is locked first, so the current Circle Secret is
             // used, also if a rotation started meanwhile; see PLAN.md, Crypto C6.
             final TrusteeEntity trustee = trustees.getFirst();

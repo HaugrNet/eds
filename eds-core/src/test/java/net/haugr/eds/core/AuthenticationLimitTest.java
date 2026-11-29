@@ -342,7 +342,7 @@ final class AuthenticationLimitTest extends DatabaseSetup {
         for (int i = 0; i < 3; i++) {
             final MasterKeyRequest request = prepareRequest(MasterKeyRequest.class, MEMBER_1);
             request.setSecret(credentialOf("MasterKey"));
-            assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), bean.masterKey(request).getReturnCode());
+            assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), bean.masterKey(request).getReturnCode());
         }
         assertEquals(0, failedLogins(MEMBER_1));
 

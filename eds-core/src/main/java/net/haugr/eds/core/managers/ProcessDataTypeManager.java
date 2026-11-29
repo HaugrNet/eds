@@ -81,7 +81,7 @@ public final class ProcessDataTypeManager extends AbstractManager<CommonDao, Pro
         } else {
             entity = found;
             throwConditionalException(isDefault(entity),
-                    ReturnCode.AUTHORIZATION_WARNING, "It is not permitted to update the Data Type '" + entity.getName() + "'.");
+                    ReturnCode.ILLEGAL_ACTION, "It is not permitted to update the Data Type '" + entity.getName() + "'.");
 
             if (!Objects.equals(type, entity.getType())) {
                 entity.setType(type);
@@ -116,7 +116,7 @@ public final class ProcessDataTypeManager extends AbstractManager<CommonDao, Pro
         // needed, and a Data Object or folder added without a type takes
         // its default (ticket 15).
         throwConditionalException(isDefault(entity),
-                ReturnCode.AUTHORIZATION_WARNING, "It is not permitted to delete the Data Type '" + entity.getName() + "'.");
+                ReturnCode.ILLEGAL_ACTION, "It is not permitted to delete the Data Type '" + entity.getName() + "'.");
 
         // We need to check that the Data Type is not being used. If so,
         // then it is not allowed to remove it.

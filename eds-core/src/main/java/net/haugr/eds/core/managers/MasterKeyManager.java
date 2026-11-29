@@ -24,6 +24,7 @@ import net.haugr.eds.api.requests.MasterKeyRequest;
 import net.haugr.eds.api.responses.MasterKeyResponse;
 import net.haugr.eds.core.enums.StandardSetting;
 import net.haugr.eds.core.exceptions.AuthenticationException;
+import net.haugr.eds.core.exceptions.AuthorizationException;
 import net.haugr.eds.core.exceptions.EDSException;
 import net.haugr.eds.core.exceptions.IllegalActionException;
 import net.haugr.eds.core.jce.MasterKey;
@@ -335,7 +336,7 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
                 ? admin.getName().equalsIgnoreCase(trim(authentication.getAccountName()))
                 : (dao.countMembers() == 0);
         if (!permitted) {
-            throw new AuthenticationException("Given Account is not permitted to perform this request.");
+            throw new AuthorizationException("Given Account is not permitted to perform this request.");
         }
     }
 

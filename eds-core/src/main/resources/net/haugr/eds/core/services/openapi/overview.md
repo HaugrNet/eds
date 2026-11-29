@@ -42,8 +42,8 @@ below) take only the session, as the HTTP header `Authorization: Bearer <session
 (security scheme `session`); credentials in their body are replaced by it.
 
 Credentials are checked on every request. A failed check returns the return code
-`AUTHENTICATION_WARNING` (403); a Member without the required role or trust level gets
-`AUTHORIZATION_WARNING` (401).
+`AUTHENTICATION_WARNING` (401); a Member without the required role or trust level gets
+`AUTHORIZATION_WARNING` (403).
 
 ## Responses and return codes
 

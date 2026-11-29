@@ -358,31 +358,31 @@ public enum ReturnCode {
      * <b>HTTP Status Code 400 - Bad Request</b>.<br>
      * <i>The server cannot or will not process the request due to an apparent
      * client error (e.g., malformed request syntax, size too large, invalid
-     * request message framing, or deceptive request routing).</i>
+     * request message framing, or deceptive request routing).</i> The code is
+     * part of the contract but is never raised: every problem has a more
+     * specific code.
      */
     WARNING(Classification.CLASS_WARNING, 0, "General Warning occurred while handling the request."),
 
     /**
      * <b>HTTP Status Code 401 - Unauthorized (RFC 7235)</b>.<br>
-     * <i>Similar to 403 Forbidden, but specifically for use when authentication
-     * is required and has failed or has not yet been provided. The response
-     * must include a WWW-Authenticate header field containing a challenge
-     * applicable to the requested resource. See Basic access authentication and
-     * Digest access authentication. 401 semantically means "unauthenticated".
-     * I.e., the user does not have the necessary credentials.<br>
-     * Note: Some sites issue HTTP 401 when an IP address is banned from the
-     * website (usually the website domain), and that specific address is refused
-     * permission to access a website.</i>
+     * <i>Authentication is required and has failed or has not yet been
+     * provided. 401 semantically means "unauthenticated", i.e., the server
+     * does not know who is asking.</i> Here: the Account could not be
+     * authenticated, because of a wrong passphrase, a missing or expired
+     * Session, or an invalid invitation. Authenticating again may help.
      */
-    AUTHORIZATION_WARNING(Classification.CLASS_WARNING, 1, "The Account is not permitted to perform requested Action."),
+    AUTHENTICATION_WARNING(Classification.CLASS_WARNING, 1, "Authentication of the Account failed."),
 
     /**
      * <b>HTTP Status Code 403 - Forbidden</b>.<br>
      * <i>The request was valid, but the server is refusing action. The user
-     * might not have the necessary permissions for a resource or may need an
-     * account of some sort.</i>
+     * might not have the necessary permissions for a resource.</i> Here: the
+     * Account is known, but is not permitted to perform the requested Action,
+     * for example a Member with the trust level READ who tries to write.
+     * Authenticating again does not help.
      */
-    AUTHENTICATION_WARNING(Classification.CLASS_WARNING, 3, "Authentication of the Account failed."),
+    AUTHORIZATION_WARNING(Classification.CLASS_WARNING, 3, "The Account is not permitted to perform requested Action."),
 
     /**
      * <b>HTTP Status Code 404 - Not Found</b>.<br>
@@ -508,7 +508,10 @@ public enum ReturnCode {
 
     /**
      * <b>Custom Warning 596 - Illegal Service</b>.<br>
-     * <i>A not existing service was attempted to be invoked.</i>
+     * <i>A not existing service was attempted to be invoked.</i> The code is
+     * part of the contract but is never raised in practice: only the
+     * {@code perform} methods of the Managers which are not used for a request
+     * throw it, and these are never reached.
      */
     ILLEGAL_SERVICE(Classification.CLASS_ERROR, 96, "The requested service does not exist.");
 

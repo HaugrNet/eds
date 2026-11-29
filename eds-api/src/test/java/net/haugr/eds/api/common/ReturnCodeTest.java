@@ -44,8 +44,8 @@ final class ReturnCodeTest {
 
         // Warnings
         runAssertions(ReturnCode.WARNING, 400, 400, CLASS_WARNING, "General Warning occurred while handling the request.");
-        runAssertions(ReturnCode.AUTHORIZATION_WARNING, 401, 401, CLASS_WARNING, "The Account is not permitted to perform requested Action.");
-        runAssertions(ReturnCode.AUTHENTICATION_WARNING, 403, 403, CLASS_WARNING, "Authentication of the Account failed.");
+        runAssertions(ReturnCode.AUTHORIZATION_WARNING, 403, 403, CLASS_WARNING, "The Account is not permitted to perform requested Action.");
+        runAssertions(ReturnCode.AUTHENTICATION_WARNING, 401, 401, CLASS_WARNING, "Authentication of the Account failed.");
         runAssertions(ReturnCode.IDENTIFICATION_WARNING, 404, 404, CLASS_WARNING, "Not possible to positively identify the requested Data.");
         runAssertions(ReturnCode.ILLEGAL_ACTION, 405, 405, CLASS_WARNING, "The Account tried to invoke an Action not allowed.");
         runAssertions(ReturnCode.VERIFICATION_WARNING, 406, 406, CLASS_WARNING, "The provided Request information is insufficient or invalid.");

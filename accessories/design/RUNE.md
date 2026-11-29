@@ -415,6 +415,28 @@ As of 2026-11-17.
   picture from their id (`holidayType`: Christmas Day and the Second Day of Christmas,
   Easter Sunday and Monday and Good Friday, New Year's Day; the others none) in the
   day label of their row.
+- **Close after creating** (2026-11-29, the user's trial): when a new event has been
+  added (from "Add an entry" of the focus, from "New event…" of the pop-up) the form
+  closes and the cell in the focus closes with it, so nothing is left open and the
+  calendar behind shows the new event. Changing and removing an event keep the focus
+  open and refreshed; Cancel, the close button and Escape close only what they are on.
+- **Year of a birthday and an anniversary** (2026-11-29, the user's trial): for those two
+  types the form has an optional field "Born" / "Married" (a text field with a numeric
+  keypad, labelled, with a hint and its error under it, `aria-invalid` and `role=alert`;
+  empty means unknown); it shows only for those types, and is ignored when the type is
+  changed to another. A year needs four digits, not before 1900, not in the future, else
+  the form says so and does not save. It is stored as `X-EDS-YEAR:<yyyy>` (FEATURES.md);
+  `DTSTART` stays the date as entered and the RRULE a plain yearly one, so the event is
+  as any other calendar program knows it. Why not `DTSTART` in the year of birth: the
+  start date shown when changing the event would jump to a year long ago, the repeating
+  events are fetched whole and walked from their start on every render (a start in 1900
+  would be 126 steps for each), and the date the person entered would be rewritten.
+  The cost: the years before the entered date show no occurrence. The text for an
+  occurrence in year Y (Y minus the year) is the same on the chip, in the list and in the
+  focus: "turns n" (in the year of birth "born"), "n years" for an anniversary; on the
+  chip in brackets after the title ("Birthday (turns 41)"). Without a year nothing extra.
+  The logic is pure (`features/calendar.ts`, `family.ts`), the texts go through `t()` and
+  `tn()` handed in as `Say` so the tests run in both languages.
 - **Focus in the form** (2026-11-29, the user's trial): a dialog opened by the
   pop-up, a chip or "Add an entry" puts the cursor in the title (selected when changing
   an event), as `formDialog` takes a field to focus (without it the browser focuses the

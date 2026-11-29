@@ -300,6 +300,16 @@ Signals: typing, at most once in 2 s.
   doesn't know an id keeps the line and shows no picture; other calendar programs ignore
   the line. The pictures are the client's. A call (`X-EDS-CALL`) without a type may be
   drawn as a call.
+- **The year of a birthday or an anniversary** (decided 2026-11-29): the line
+  `X-EDS-YEAR:<yyyy>`, four digits, not before 1900, not in the future when entered; the
+  year of birth of a birthday, the year an anniversary began. It belongs to the types
+  `birthday` and `anniversary` only (on another type Rune keeps the line as an unknown
+  one); a value which is no year is kept as an unknown line too. The event stays a plain
+  yearly all-day event: `DTSTART` is the date as entered and `RRULE:FREQ=YEARLY`, so other
+  calendar programs show it as any yearly event and ignore the line. The number of an
+  occurrence in year Y is Y minus the year: a birthday says "turns n" ("born" in the year
+  of birth), an anniversary "n years" (nothing in the year it began); where the year is
+  unknown or the occurrence comes before it, nothing.
 - **The views** are the client's: the *family view* ("Days"), a month with a row for
   each day and a column for each person (the room's members, as many as fit the width,
   up to five, the most active first) and "Other" for events of nobody or of those

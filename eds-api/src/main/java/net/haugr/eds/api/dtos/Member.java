@@ -42,6 +42,7 @@ import jakarta.json.bind.annotation.JsonbPropertyOrder;
 @JsonbPropertyOrder({
         Constants.FIELD_MEMBER_ID,
         Constants.FIELD_ACCOUNT_NAME,
+        Constants.FIELD_DISPLAY_NAME,
         Constants.FIELD_MEMBER_ROLE,
         Constants.FIELD_AVATAR,
         Constants.FIELD_SETTINGS,
@@ -66,6 +67,14 @@ public final class Member implements Serializable {
     @JsonbProperty(value = Constants.FIELD_ACCOUNT_NAME)
     @JsonbNillable
     private String accountName = null;
+
+    /** The Display Name. */
+    @Schema(description = "The Member's display name, the name the person chose to be shown to others; not unique, never empty. "
+            + "A new account starts with its account name as the display name.",
+            minLength = 1, maxLength = Constants.MAX_DISPLAY_NAME_LENGTH, examples = { "Alice Hansen" })
+    @JsonbProperty(value = Constants.FIELD_DISPLAY_NAME)
+    @JsonbNillable
+    private String displayName = null;
 
     /** The Member Role. */
     @Schema(description = "The Member's role in EDS: ADMIN (System Administrator) or STANDARD.")
@@ -284,6 +293,24 @@ public final class Member implements Serializable {
                 ", mustChangePassphrase=" + mustChangePassphrase +
                 ", added=" + added +
                 '}';
+    }
+
+    /**
+     * The Display Name
+     *
+     * @param displayName The Display Name
+     */
+    public void setDisplayName(final String displayName) {
+        this.displayName = displayName;
+    }
+
+    /**
+     * The Display Name
+     *
+     * @return The Display Name
+     */
+    public String getDisplayName() {
+        return displayName;
     }
 
     /**

@@ -187,6 +187,7 @@ CREATE TABLE eds_members (
   private_key      VARCHAR(16384) NOT NULL, -- Private Keys, double wrapped (password key, MasterKey)
   member_role      VARCHAR(10) DEFAULT 'STANDARD' NOT NULL,
   must_change_passphrase BOOLEAN DEFAULT FALSE NOT NULL, -- Set when an administrator made the account, cleared when the Member chooses their own passphrase
+  display_name     VARCHAR(100) NOT NULL, -- The name the person chose to be shown to others; not unique, never empty, starts as the account name
   avatar           VARCHAR(32),    -- ID of a picture the clients know, e.g. 'raven'
   settings         VARCHAR(4096),  -- The Member's own settings for clients, a JSON object
   external_vault   TEXT,           -- The Member's vault, text of a client (E2E.md), as given

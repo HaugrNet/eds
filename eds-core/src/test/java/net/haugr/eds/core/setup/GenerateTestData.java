@@ -64,7 +64,7 @@ public final class GenerateTestData {
         append(builder, "INSERT INTO eds_masterkey (version, kcv) VALUES");
         append(builder, "    (1, '" + MasterKey.getInstance().getKcv() + "');");
         append(builder, "");
-        append(builder, "INSERT INTO eds_members (external_id, name, salt, pbe_algorithm, pbe_iterations, key_algorithm, public_key, private_key, member_role) VALUES");
+        append(builder, "INSERT INTO eds_members (external_id, name, salt, pbe_algorithm, pbe_iterations, key_algorithm, public_key, private_key, member_role, display_name) VALUES");
 
         final MemberKeyPair keyPair = MemberKeyPair.generate(settings.getAsymmetricAlgorithm());
         createAndAppendMember(builder, DatabaseSetup.ADMIN_ID, Constants.ADMIN_ACCOUNT, keyPair, MemberRole.ADMIN, ',');
@@ -154,7 +154,7 @@ public final class GenerateTestData {
 
         append(builder, "    ('" + externalId + "', '" + name + "', '" + encryptedSalt + "', '" + settings.getPasswordAlgorithm() + "', "
                 + settings.getPasswordIterations() + ", '" + settings.getAsymmetricAlgorithm() + "', '" + publicKey + "', '" + privateKey + "', '"
-                + role + "')" + delimiter);
+                + role + "', '" + name + "')" + delimiter);
     }
 
     private static final String[] MEMBER_IDS = {

@@ -38,6 +38,7 @@ import jakarta.json.bind.annotation.JsonbPropertyOrder;
 @JsonbPropertyOrder({
         Constants.FIELD_MEMBER_ID,
         Constants.FIELD_ACCOUNT_NAME,
+        Constants.FIELD_DISPLAY_NAME,
         Constants.FIELD_AVATAR,
         Constants.FIELD_PUBLIC_KEY,
         Constants.FIELD_CIRCLE_ID,
@@ -97,6 +98,12 @@ public final class Trustee implements Serializable {
     @JsonbProperty(value = Constants.FIELD_CIRCLE_NAME)
     @JsonbNillable
     private String circleName = null;
+
+    /** The Member's Display Name. */
+    @Schema(description = "The Member's display name, see Member.displayName.", minLength = 1, maxLength = Constants.MAX_DISPLAY_NAME_LENGTH, examples = { "Alice Hansen" })
+    @JsonbProperty(value = Constants.FIELD_DISPLAY_NAME)
+    @JsonbNillable
+    private String displayName = null;
 
     /** The Member's Avatar. */
     @Schema(description = "The Member's avatar, see Member.avatar.", pattern = Constants.AVATAR_PATTERN_REGEX, maxLength = Constants.MAX_AVATAR_LENGTH, examples = { "raven" })
@@ -304,6 +311,24 @@ public final class Trustee implements Serializable {
                 ", added=" + added +
                 ", changed=" + changed +
                 '}';
+    }
+
+    /**
+     * The Member's Display Name
+     *
+     * @param displayName The Member's Display Name
+     */
+    public void setDisplayName(final String displayName) {
+        this.displayName = displayName;
+    }
+
+    /**
+     * The Member's Display Name
+     *
+     * @return The Member's Display Name
+     */
+    public String getDisplayName() {
+        return displayName;
     }
 
     /**

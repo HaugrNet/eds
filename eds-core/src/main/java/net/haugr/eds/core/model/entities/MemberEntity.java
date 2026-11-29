@@ -25,6 +25,7 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.NamedQuery;
+import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
 import jakarta.persistence.Transient;
 
@@ -97,6 +98,9 @@ public class MemberEntity extends Externable {
     // account and a logout.
     @Column(name = "must_change_passphrase", nullable = false)
     private boolean mustChangePassphrase = false;
+
+    @Column(name = "display_name", nullable = false, length = Constants.MAX_DISPLAY_NAME_LENGTH)
+    private String displayName = null;
 
     @Column(name = "avatar", length = Constants.MAX_AVATAR_LENGTH)
     private String avatar = null;
@@ -206,6 +210,22 @@ public class MemberEntity extends Externable {
 
     public boolean isMustChangePassphrase() {
         return mustChangePassphrase;
+    }
+
+    public void setDisplayName(final String displayName) {
+        this.displayName = displayName;
+    }
+
+    public String getDisplayName() {
+        return displayName;
+    }
+
+    /** An account which was given no display name gets its account name. */
+    @PrePersist
+    void defaultDisplayName() {
+        if (displayName == null) {
+            displayName = name;
+        }
     }
 
     public void setAvatar(final String avatar) {

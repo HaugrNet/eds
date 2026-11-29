@@ -146,6 +146,9 @@ public final class Constants {
     /** Max Avatar Length. */
     public static final int MAX_AVATAR_LENGTH = 32;
 
+    /** Max Display Name Length, in characters (UTF-16 code units), after trimming. */
+    public static final int MAX_DISPLAY_NAME_LENGTH = 100;
+
     /** Max String Length. */
     public static final int MAX_STRING_LENGTH = 256;
 
@@ -194,6 +197,8 @@ public final class Constants {
 
     /** Field name: the version of a chamber's key which a request of secrets stands on. */
     public static final String FIELD_KEY_VERSION = "keyVersion";
+    /** Field :: Display Name. */
+    public static final String FIELD_DISPLAY_NAME = "displayName";
     /** Field :: Avatar. */
     public static final String FIELD_AVATAR = "avatar";
     /** Field :: Circle Avatar. */

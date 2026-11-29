@@ -110,7 +110,7 @@ Design questions which wait for the user are in the plans, not here:
   and of 20 and 25;
 - `RUNE.md`, "Open"; `TOLK.md`, "Open decisions"; `FEATURES.md`, `E2E.md` and
   `STATUS.md`, "Open decisions";
-- `PLAN.md`, OpenAPI, "Open" (401 and 403 in `ReturnCode`).
+- `PLAN.md`, OpenAPI, "Open" (the duplicate names and `invalidate`).
 
 ---
 
@@ -177,27 +177,19 @@ only fires for real stone errors.
 
 **Labels:** bug, backend, api · **Severity:** low · **Source:** PLAN.md, OpenAPI, Phase O4; moved here 2026-11-26
 
-**Decision:** none yet. Finding 7 (401 and 403 swapped) is a design question in PLAN.md, OpenAPI, "Open".
+**Decision:** findings 2, 6, 7 and 8 are done (2026-11-29, PLAN.md, OpenAPI, "Open"). 5 is for the ticket on the uniqueness of names; 9 is the user's.
 
 ## Summary
 The findings of O4 that change behaviour and are still open (PLAN.md has the table):
-- **2:** an administrator who isn't a Trustee of a Circle and sets a `circleKey`
-  calls `trustees.getFirst()` on an empty list, answered as `ERROR`
-  (`ProcessCircleManager.updateExternalCircleKey`).
 - **5:** duplicate names answer differently: duplicate Circle, Member or Data Object
   names give `IDENTIFICATION_WARNING`, a taken name on invite or rename
   `CONSTRAINT_ERROR` (with ticket 4).
-- **6:** codes: changing a default Data Type gives `AUTHORIZATION_WARNING` (should be
-  `ILLEGAL_ACTION`); a non-admin at the MasterKey operation gets
-  `AUTHENTICATION_WARNING` (should be `AUTHORIZATION_WARNING`).
-- **8:** `WARNING` and `ILLEGAL_SERVICE` are never raised, but by `perform` stubs
-  which can't be reached.
 - **9:** `invalidate` acts on the requester and ignores `memberId`
-  (`ProcessMemberManager.invalidate`); the endpoint's name suggests otherwise.
+  (`ProcessMemberManager.invalidate`); the endpoint's name suggests otherwise. The
+  endpoint docs say what it does; whether it should act on another Member is open.
 
 ## Expected
-Each answered as the contract describes, with a test; 5 and 6 decided with 4, as
-they change answers clients see.
+5 decided with 4, as it changes answers clients see; 9 decided by the user.
 
 ---
 
@@ -1055,7 +1047,7 @@ and most of the socket closely.
    pinned key to trust-on-first-use.
 6. **Unsynchronised `Stone` state in the TUI goroutines** (medium race, low impact).
    `service/stone.go`, `service/chamber.go` (`MemberID`), `tui/events.go:233`; `-race` not run.
-7. **A 404 or 401 for a chamber is taken for a plain room** (medium). `service/chamber.go
+7. **A 404 or 403 for a chamber is taken for a plain room** (medium). `service/chamber.go
    ~276-285` (`openRoom`): on a device which hasn't seen it, a stone makes it send plaintext.
 8. **`tolk get` writes unauthenticated bytes from a chamber as the file** (medium).
    `service/chamber.go` (`Opening`), `commands/transfer.go`: only a note on stderr, exit 0.
@@ -1124,12 +1116,9 @@ Smaller (P3, S): UPDATE with data on a folder isn't refused; `FeatureManager.rem
 
 | ID | Finding | Pri | Size |
 |---|---|---|---|
-| I1 | The invitation-accept path (`processInvitation`) answers differently for an unknown name, an account without an invitation, and a wrong token: an unauthenticated account-name oracle (ticket 21 closed it for passphrases). Fix: one AuthenticationException after a fixed-cost compare. | P2 | S |
 | I2 | `loginMember` doesn't lock and re-read the Member: a login at the moment of a passphrase change or invalidation inserts a Session with the old keys, which lives until the session timeout (480 min). Circle data stays safe (the unwrap fails), the role's non-crypto powers don't. Fix: `lockAndRereadMember`, refuse if the keys changed. | P2 | M |
 | I3 | An invitation into a Circle outlives its inviter's demotion or removal (the grant records no inviter); it is purged only when a rotation starts, which needs a later request. Fix: store the inviter, require ADMIN at acceptance, delete the Circle's invitations on removal or demotion. | P2 | M |
-| I4 | A pending invitation fails a wrong passphrase in about 1 ms instead of about 200 ms (the salt column holds an HMAC): a timing oracle for who is being onboarded. | P3 | S |
 | I5 | Two accounts differing only in case can coexist after a race (`UNIQUE(name)` is case-sensitive, the lookup is not): a unique index on `lower(name)`. | P3 | S–M |
-| I6 | The System Administrator, not a Trustee, updating a Circle's external key gets a 500 with a null message (`trustees.getFirst()`). | P3 | S |
 | I7 | Zeroing in the PBKDF2 path is partly ineffective (`PBEKeySpec` clones the chars, `clearPassword()` is never called). | P3 | S |
 | I8 | The active-accounts counter is bumped before the passphrase is checked. | P3 | S |
 

@@ -19,6 +19,7 @@ Any Member may create a Circle. The creator becomes its first administrator
 permission: PROCESS_CIRCLE
 - AUTHORIZATION_WARNING: The requesting Member is neither the Circle's administrator nor the System Administrator.
 - IDENTIFICATION_WARNING: The Circle doesn't exist, or the new name is already used by another Circle.
+- ILLEGAL_ACTION: A `circleKey` is given, and the requesting Member isn't a Trustee of the Circle (the System Administrator needn't be one): the key is the Trustee's secret.
 
 **Fields:**
 

@@ -73,10 +73,10 @@ a private Circle; the goal was to read it from any vantage it wasn't meant for.
 
 | Vantage | Tried | Result |
 |---|---|---|
-| Unprivileged account | fetch by data and circle id, resource GET, content stream, a download token, cross-circle copy, self-add as Trustee, list Trustees, enumerate Circles | all denied (401/404); the Circle isn't even visible (with `eds.show.trustees` off, the default since 2026-11-23; with it on, every Circle and who is in it can be seen, not its data); a real and a random id give the same 404, so no existence oracle |
+| Unprivileged account | fetch by data and circle id, resource GET, content stream, a download token, cross-circle copy, self-add as Trustee, list Trustees, enumerate Circles | all denied (403/404); the Circle isn't even visible (with `eds.show.trustees` off, the default since 2026-11-23; with it on, every Circle and who is in it can be seen, not its data); a real and a random id give the same 404, so no existence oracle |
 | Database thief | grep the whole dump for the plaintext; inspect the stored bytes and the keys | the marker is absent; the content is the `01 00 01…` format header plus AES-GCM ciphertext; the keys are layered as above, so the dump yields nothing readable |
 | Operator | read the data; add self as Trustee; invite an accomplice in; delete the victim to orphan the Circle; rotate the secret then read | all denied: add-self is refused "without membership", invite needs Circle-admin, the last Trustee can't be removed, and a rotation re-wraps only for existing Trustees |
-| Download tokens | use a token across objects, after logout, malformed | bound to one object (403 across), die on logout, clean 403 on garbage — no crash |
+| Download tokens | use a token across objects, after logout, malformed | bound to one object (401 across), die on logout, clean 401 on garbage — no crash |
 
 The crypto review found the nonce and AAD discipline sound, including the part that
 looks most dangerous: the Circle-Secret rotation (`PLAN.md`, Crypto C6) reuses a

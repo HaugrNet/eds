@@ -202,7 +202,7 @@ Non-interactive (default for every subcommand):
 - An address that ends in `/`, or names a room or an existing folder, is the folder
   a file goes into under its own name; otherwise its last part is the new name.
 - Exit codes: 0 ok, 2 usage, 3 authentication, 4 not found, 5 network (also: EDS
-  unreachable), 6 not permitted (EDS `AUTHORIZATION_WARNING`), 1 other (also: EDS
+  unreachable), 6 not permitted (EDS `AUTHORIZATION_WARNING`, 403), 1 other (also: EDS
   locked or not ready).
 
 Interactive:
@@ -456,8 +456,8 @@ to reach it.
 carry `roomId`, `fromId`, `edited` and `history`. `tolk version --output json` prints
 `{"tolk": …}`.
 
-**Exit codes**, in detail: EDS's return code 401 (`AUTHORIZATION_WARNING`) gives 6,
-403 (`AUTHENTICATION_WARNING`) gives 3, and 428 (`PASSPHRASE_CHANGE_REQUIRED`) gives 3 too:
+**Exit codes**, in detail: EDS's return code 403 (`AUTHORIZATION_WARNING`) gives 6,
+401 (`AUTHENTICATION_WARNING`) gives 3, and 428 (`PASSPHRASE_CHANGE_REQUIRED`) gives 3 too:
 the account was made by an administrator, who knows its passphrase, and the stone allows
 nothing but the change of the passphrase, the reading of the own account and the logout
 until its Member has chosen their own (SECURITY.md, "A passphrase is the Member's alone").
@@ -531,7 +531,7 @@ and Rune" above.
     "High contrast"; a test reads `rune-theme.css` and `themes.css` and compares
     every colour.
   - An operation with a session is repeated once after a fresh login when the stone
-    answers 403 for it (expired, or the stone restarted); `Stone.Do` since L6b.
+    answers 401 for it (expired, or the stone restarted); `Stone.Do` since L6b.
 - **L6b Commands:** first the stone change for uploads without a length (done
   2026-11-11, see `PLAN.md`, Streaming, "Upload"); then rooms, users, members and access, invitations with the terminal
   QR code (port of `qr.ts` and its 40-version test), accept, passphrase, files
@@ -544,7 +544,7 @@ and Rune" above.
     `Upload` sends without `Content-Length` for a length of -1; `Download` takes a
     start and an ETag.
   - `internal/service`: `Service` (stones of the container, `@group` expansion),
-    `Stone` (a session, repeated once after a 403; rooms by name or ID, users,
+    `Stone` (a session, repeated once after a 401; rooms by name or ID, users,
     members) and the paths (`Find`, `Folder`, `File`, `MakeFolders`), with the early
     checks Rune makes: names starting with a dot, and writing where one can only
     read (exit code 6, Rune's text).

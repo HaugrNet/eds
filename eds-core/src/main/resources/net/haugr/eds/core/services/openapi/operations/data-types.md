@@ -1,6 +1,7 @@
 ## POST /dataTypes/processDataType
 permission: PROCESS_DATA_TYPE
-- AUTHORIZATION_WARNING: The Member isn't an administrator, or the type is one of the defaults (`data`, `folder`, `thumbnail`, `entry`), which can't be changed.
+- AUTHORIZATION_WARNING: The Member isn't an administrator.
+- ILLEGAL_ACTION: The type is one of the defaults (`data`, `folder`, `thumbnail`, `entry`), which can't be changed, also not by an administrator.
 
 **Fields:**
 
@@ -14,7 +15,8 @@ Returns the stored type in `dataType`.
 
 ## POST /dataTypes/deleteDataType
 permission: PROCESS_DATA_TYPE
-- AUTHORIZATION_WARNING: The Member isn't an administrator, or the type is one of the defaults (`data`, `folder`, `thumbnail`, `entry`), which can't be deleted.
+- AUTHORIZATION_WARNING: The Member isn't an administrator.
+- ILLEGAL_ACTION: The type is one of the defaults (`data`, `folder`, `thumbnail`, `entry`), which can't be deleted, also not by an administrator.
 - IDENTIFICATION_WARNING: No Data Type with the name exists.
 - ILLEGAL_ACTION: The type is still used by Data Objects.
 

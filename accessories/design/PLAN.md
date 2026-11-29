@@ -603,9 +603,9 @@ Done 2026-11-01 (280 gaps left, all on operations and schemas):
   not JSON-B, so the `@Jsonb*` annotations on the API objects aren't what defines
   the wire format. Responses include an `ok` field (from `isOk()`) and null fields.
   The schemas must describe the Jackson output.
-- Findings for O4: `ReturnCode` uses 401 for `AUTHORIZATION_WARNING` and 403 for
-  `AUTHENTICATION_WARNING`, the reverse of the HTTP meaning of those numbers (the
-  Javadoc describes the HTTP meaning); `SIGNATURE_WARNING`'s description has a typo
+- Findings for O4: `ReturnCode` used 401 for `AUTHORIZATION_WARNING` and 403 for
+  `AUTHENTICATION_WARNING`, the reverse of the HTTP meaning of those numbers (swapped
+  2026-11-29, see "Open"); `SIGNATURE_WARNING`'s description has a typo
   ("There Signature"). `WARNING` and `ILLEGAL_SERVICE` are never raised.
 
 #### Phase O3: Schemas
@@ -680,14 +680,14 @@ here:
 | # | Finding | Where |
 |---|---|---|
 | 1 | `alterMember` with an unknown `memberId` throws a `NullPointerException`, returned as `ERROR` instead of `IDENTIFICATION_WARNING`. **Fixed 2026-11-13.** | `ProcessMemberManager.alterMember` |
-| 2 | An administrator who isn't a Trustee of the Circle and sets a `circleKey` calls `trustees.getFirst()` on an empty list, returned as `ERROR`. (A Member without a Trustee record is refused before.) | `ProcessCircleManager.updateExternalCircleKey` |
+| 2 | An administrator who isn't a Trustee of the Circle and sets a `circleKey` calls `trustees.getFirst()` on an empty list, returned as `ERROR`. (A Member without a Trustee record is refused before.) **Fixed 2026-11-29**: `ILLEGAL_ACTION` with a message. | `ProcessCircleManager.updateExternalCircleKey` |
 | 3 | `updateCircle` removes the stored external key whenever `circleKey` is omitted. Documented, but surprising; renaming a Circle shouldn't drop its key. **Fixed 2026-11-10**: an omitted `circleKey` keeps the stored key. | `ProcessCircleManager.updateCircle` |
 | 4 | The default Data Types `data` and `folder` could be deleted when unused, although they can't be updated. **Fixed 2026-11-26** with ticket 15 (`SECURITY.md`, "Data Types"). | `ProcessDataTypeManager.doDelete` |
 | 5 | Inconsistent codes for duplicates: duplicate Circle, Member or Data Object names give `IDENTIFICATION_WARNING`; duplicate names on invite or rename give `CONSTRAINT_ERROR`. | several managers |
-| 6 | Changing a default Data Type gives `AUTHORIZATION_WARNING` (should be `ILLEGAL_ACTION`); a non-admin calling the MasterKey operation gets `AUTHENTICATION_WARNING` (should be `AUTHORIZATION_WARNING`); inviting as a non-admin without a Circle gives `ILLEGAL_ACTION`, into a Circle not administered `AUTHORIZATION_WARNING`, while creating gives `AUTHORIZATION_WARNING`. | `ProcessDataTypeManager`, `MasterKeyManager`, `ProcessMemberManager` |
-| 7 | `ReturnCode` uses 401 for `AUTHORIZATION_WARNING` and 403 for `AUTHENTICATION_WARNING`, the reverse of the HTTP meaning of those numbers. Changing it changes the wire values; decide with the HTTP-status question in *Clients API* L1. | `ReturnCode` |
-| 8 | `WARNING` and `ILLEGAL_SERVICE` are never raised. | `ReturnCode` |
-| 9 | `invalidate` acts on the requester and ignores `memberId`; the endpoint name suggests otherwise. | `ProcessMemberManager.invalidate` |
+| 6 | Changing a default Data Type gives `AUTHORIZATION_WARNING` (should be `ILLEGAL_ACTION`); a non-admin calling the MasterKey operation gets `AUTHENTICATION_WARNING` (should be `AUTHORIZATION_WARNING`); inviting as a non-admin without a Circle gives `ILLEGAL_ACTION`, into a Circle not administered `AUTHORIZATION_WARNING`, while creating gives `AUTHORIZATION_WARNING`. **Fixed 2026-11-29**: a default Data Type is `ILLEGAL_ACTION` (changing and deleting), the MasterKey operation of another account is `AUTHORIZATION_WARNING`, and inviting without being allowed is `AUTHORIZATION_WARNING` with and without a Circle (as creating a Member is: a known Member who may not). | `ProcessDataTypeManager`, `MasterKeyManager`, `ProcessMemberManager` |
+| 7 | `ReturnCode` uses 401 for `AUTHORIZATION_WARNING` and 403 for `AUTHENTICATION_WARNING`, the reverse of the HTTP meaning of those numbers. Changing it changes the wire values; decide with the HTTP-status question in *Clients API* L1. **Done 2026-11-29**: `AUTHENTICATION_WARNING` is 401 and `AUTHORIZATION_WARNING` 403, in the JSON API (the code in the body) and the ID-based resource API (the HTTP status). | `ReturnCode` |
+| 8 | `WARNING` and `ILLEGAL_SERVICE` are never raised. **Documented 2026-11-29**: the codes stay in the contract; the Javadoc and the contract say they are never raised. | `ReturnCode` |
+| 9 | `invalidate` acts on the requester and ignores `memberId`; the endpoint name suggests otherwise. **Documented 2026-11-29**: the endpoint docs say it acts on the requester and ignores `memberId`; whether it should act on others is open. | `ProcessMemberManager.invalidate` |
 | 10 | The inventory returned `folderId` `-` for every entry. **Gone**: the operation was removed (`STATUS.md`). | `InventoryManager` |
 | 11 | `EntropyVerifier` rates word-based passphrases per character, so long passphrases like "correct horse battery staple…" are rated by their characters, not their words (known gap, accepted with *Crypto* §5 and PBKDF2). | `EntropyVerifier` |
 
@@ -747,9 +747,19 @@ All decided since:
 
 ### Open
 
-- Finding 7 (401 and 403 swapped in `ReturnCode`): to decide with the HTTP-status
-  question of *Clients API* L1, as it changes the wire values. The other open
-  findings (2, 5, 6, 8, 9) are tickets in `FINDINGS.md`.
+- Finding 7 is done (2026-11-29): `AUTHENTICATION_WARNING` (a failed or missing
+  login, an unknown or ended Session, an invalid invitation or download token) is 401,
+  `AUTHORIZATION_WARNING` (a known Account which may not) is 403, as in HTTP. Clients
+  end the Session on 401 only; a 403 leaves it.
+- Decided with it: changing or deleting a default Data Type is `ILLEGAL_ACTION`
+  (nobody may), not `AUTHORIZATION_WARNING`; a Member who may not invite or give the
+  MasterKey is `AUTHORIZATION_WARNING`. Accepting an invitation answers alike for an
+  unknown name, an account without an invitation and a wrong token (401, 'The given
+  invitation is invalid.'), and a wrong passphrase of an account with a pending
+  invitation derives a key as for any account (review 2, I1 and I4).
+- Still open: finding 5 (duplicate names, with the uniqueness of names) and finding 9
+  (`invalidate` ignores `memberId`: change the endpoint, or keep it and say so), both
+  in ticket 39 of `FINDINGS.md`.
 
 ## Crypto
 
@@ -1044,8 +1054,8 @@ storage format to maintain.
   it goes with the invited Member (expiry) or the Circle.
   `inviteMember` takes the access as `trustLevel` (READ, WRITE as the default, or
   ADMIN). An inviter who isn't an administrator must name a Circle they administer
-  (`ILLEGAL_ACTION` without a Circle, `AUTHORIZATION_WARNING` for a Circle they don't
-  administer), and the invited Member always gets the
+  (`AUTHORIZATION_WARNING`, with or without a Circle; `ILLEGAL_ACTION` was answered
+  without one until 2026-11-29), and the invited Member always gets the
   role STANDARD. A name that exists already is added to the Circle at once, without
   an invitation.
 
@@ -1946,7 +1956,7 @@ Done 2026-11-02. Results and deviations:
   body shorter than its length keep the previous content; missing or unknown
   session, missing length, unknown object, READ-only member, too large, folder).
   `EdsStreamingTest` (eds-quarkus, over HTTP): Bearer upload, ETag header, If-Match
-  412, 403/404, a real chunked request (411 then, accepted since 2026-11-11), and a client that aborts after 100000
+  412, 401/404, a real chunked request (411 then, accepted since 2026-11-11), and a client that aborts after 100000
   of 300000 bytes, after which the previous content is still there.
 
 #### Phase S3: Download and ranges
@@ -2086,7 +2096,7 @@ Done 2026-11-02. Results:
   `media type` column for `ProcessData`, and the section "Content Streaming" on the
   API page: text upload, full download, ranges (`bytes=4-8`, suffix, stale If-Range),
   HEAD, the inline/attachment rule, a 200000-byte object (full, across the first
-  chunk boundary, last byte, 416), the 403/404/412 errors, and cleanup.
+  chunk boundary, last byte, 416), the 401/404/412 errors, and cleanup.
 - Result against the runner JAR (H2, started locked): FitNesse `EDS` suite 416 right,
   0 wrong, twice in a row on the same instance. `mvn clean install` green.
 
@@ -2656,7 +2666,7 @@ Done 2026-11-04:
   `Authorization: Bearer <session>`, now declared as the security scheme `session`
   (also for the content endpoints, whose header parameter OpenAPI ignored).
   Responses carry the HTTP status of the return code, like the content endpoints
-  (my choice, as no client depends on it yet; the existing mapping gives e.g. 403 for
+  (my choice, as no client depends on it yet; the existing mapping gives e.g. 401 for
   `AUTHENTICATION_WARNING` and 406 for `VERIFICATION_WARNING`).
   `GET /data/{dataId}` returns only the metadata, without reading the content.
   Operation IDs: `get<Things>`, `post<Things>`, `get|put|delete<Thing>ById`.

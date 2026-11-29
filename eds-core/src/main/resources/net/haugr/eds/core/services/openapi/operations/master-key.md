@@ -1,6 +1,7 @@
 ## POST /masterKey
 permission: MASTER_KEY
-- AUTHENTICATION_WARNING: The account isn't `admin`, the System Administrator's credentials are wrong, or EDS is locked and the secret doesn't match the stored key check value.
+- AUTHORIZATION_WARNING: The account isn't the System Administrator's (the first account of the stone, whatever its name); checked before anything is done with the secret.
+- AUTHENTICATION_WARNING: The System Administrator's credentials are wrong, or EDS is locked and the secret doesn't match the stored key check value.
 - VERIFICATION_WARNING: Neither or both of `secret` and `url` are given, the URL is invalid, or the secret of the first setup is too weak.
 - ILLEGAL_ACTION: EDS is unlocked and the secret is not its MasterKey. The MasterKey is never changed.
 - NETWORK_ERROR: The secret can't be read from the URL (EDS unlocked; while it is locked, this is answered as AUTHENTICATION_WARNING, as a wrong secret), or two other sources are being read at the moment.

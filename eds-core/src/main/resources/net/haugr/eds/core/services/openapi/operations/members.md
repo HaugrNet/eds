@@ -24,8 +24,8 @@ lost one is not recoverable.
 
 ## POST /members/inviteMember
 permission: PROCESS_MEMBER
-- ILLEGAL_ACTION: No `circleId` is given, and the requesting Member isn't the System Administrator.
-- AUTHORIZATION_WARNING: The requesting Member isn't an administrator (trust level `ADMIN`) of the Circle.
+- AUTHORIZATION_WARNING: The requesting Member isn't the System Administrator and gives no `circleId`, or isn't an administrator (trust level `ADMIN`) of the Circle. A Member who may not invite is always answered with this, with or without a Circle.
+- ILLEGAL_ACTION: `memberRole` is `ADMIN`; an invitation makes a user.
 - VERIFICATION_WARNING: `trustLevel` isn't `READ`, `WRITE` or `ADMIN`.
 - CONSTRAINT_ERROR: An account with the name already exists (without a Circle), or has an invitation pending.
 - IDENTIFICATION_WARNING: The existing account is already a Trustee of the Circle.
@@ -107,9 +107,8 @@ System Administrator only.
 permission: PROCESS_MEMBER
 - ILLEGAL_ACTION: The System Administrator account is renamed, or the new name is `admin`.
 - CONSTRAINT_ERROR: The new account name already exists.
-- VERIFICATION_WARNING: The new name is too long, or the new credential is too weak, or it is the passphrase an administrator made the account with. With a session: the credential or the account name is changed, or a public key or vault is replaced or removed, which need the passphrase. When accepting an invitation: the account has no invitation pending, or `newCredential` is missing.
-- IDENTIFICATION_WARNING: When accepting an invitation: the account doesn't exist.
-- AUTHENTICATION_WARNING: When accepting an invitation: the token is wrong, or the invitation has expired.
+- VERIFICATION_WARNING: The new name is too long, or the new credential is too weak, or it is the passphrase an administrator made the account with. With a session: the credential or the account name is changed, or a public key or vault is replaced or removed, which need the passphrase. When accepting an invitation: `newCredential` is missing, or too weak.
+- AUTHENTICATION_WARNING: When accepting an invitation: the name is unknown, the account has no invitation pending, or the token is wrong (all answered alike, `The given invitation is invalid.`, so the answer doesn't tell which accounts exist); or the token is right, but the invitation has expired.
 
 **Fields** (all optional; only the given ones change):
 
@@ -136,7 +135,9 @@ permission: PROCESS_MEMBER
 
 Invalidates the **requesting** Member's own credentials: the passphrase is replaced
 by a random one and the session ends, so the account can no longer be used.
-`memberId` is not used. The account keeps existing, but it first leaves all its
+`memberId` is not used: a `memberId` in the request is ignored, so the request never
+invalidates another Member, whoever asks. The
+account keeps existing, but it first leaves all its
 Circles, as when it is deleted: the Circle Secret of each is rotated, so nothing the
 account's keys opened stays open. An account which is the last Trustee of a Circle
 can't be invalidated, as it can't be deleted: nobody could unlock the Circle again.

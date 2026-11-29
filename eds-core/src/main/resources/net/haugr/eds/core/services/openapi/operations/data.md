@@ -1,6 +1,6 @@
 ## POST /data/addData
 permission: PROCESS_DATA
-- IDENTIFICATION_WARNING: The name is already used in the folder, or `folderId` isn't a folder.
+- IDENTIFICATION_WARNING: The name is already used in the folder, ignoring case (also by a request which was just before this one), or `folderId` isn't a folder, or was deleted meanwhile.
 - CONTENT_TOO_LARGE: `data` is larger than `eds.data.max.inline.size`; use the content upload.
 - INTEGRITY_WARNING: The Data Type doesn't exist.
 - INSUFFICIENT_STORAGE: The content would exceed `eds.data.max.total.size`, the ceiling for all stored content.
@@ -11,7 +11,7 @@ permission: PROCESS_DATA
 | Field | Required | Notes |
 |---|---|---|
 | `circleId` | yes | The Circle to add to. |
-| `dataName` | yes | Up to 75 characters, unique within the folder. |
+| `dataName` | yes | Up to 512 characters once trimmed, and not empty then; unique within the folder, ignoring case (`Report` and `report` are the same name). The trimmed name is stored. |
 | `folderId` | no | Folder to add to; default is the Circle's root folder. |
 | `typeName` | no | Data Type; default `data`. Use `folder` to create a folder. |
 | `mediaType` | no | Media type of the content (`type/subtype`), used when serving it from the content download. |
@@ -22,10 +22,10 @@ Circle's key. Returns the new ID in `dataId`.
 
 ## POST /data/updateData
 permission: PROCESS_DATA
-- IDENTIFICATION_WARNING: The Data Object doesn't exist, or the new name is already used in the target folder.
+- IDENTIFICATION_WARNING: The Data Object doesn't exist, or the new name is already used in the target folder, ignoring case.
 - CONTENT_TOO_LARGE: `data` is larger than `eds.data.max.inline.size`; use the content upload.
 - INTEGRITY_WARNING: The target folder doesn't exist.
-- ILLEGAL_ACTION: The target folder is in another Circle, or a folder is moved.
+- ILLEGAL_ACTION: The target folder is in another Circle, or a folder is moved, or the root folder of a Circle is renamed.
 - INSUFFICIENT_STORAGE: The new content would exceed `eds.data.max.total.size`; the old content doesn't count.
 
 **Fields:**
@@ -33,7 +33,7 @@ permission: PROCESS_DATA
 | Field | Required | Notes |
 |---|---|---|
 | `dataId` | yes | The Data Object to update. |
-| `dataName` | no | New name, up to 75 characters. |
+| `dataName` | no | New name, up to 512 characters once trimmed, and not empty then; unique within the folder, ignoring case. The root folder of a Circle can't be renamed. |
 | `folderId` | no | Folder to move it to, within the same Circle. Folders can't be moved. |
 | `mediaType` | no | New media type of the content (`type/subtype`). |
 | `data` | no | New content, Base64-encoded, up to `eds.data.max.inline.size`; replaces the old content. |
@@ -42,7 +42,7 @@ Requires the trust level `WRITE` in the Circle.
 
 ## POST /data/copyData
 permission: PROCESS_DATA
-- IDENTIFICATION_WARNING: The Data Object doesn't exist, or the requester isn't a Trustee of the target Circle.
+- IDENTIFICATION_WARNING: The Data Object doesn't exist, the requester isn't a Trustee of the target Circle, or the name is already used in the target folder, ignoring case (the answer of `addData`: "Another record with the same name already exists.").
 - AUTHORIZATION_WARNING: The requester lacks `WRITE` in the target Circle.
 - ILLEGAL_ACTION: The Data Object is a folder.
 - INSUFFICIENT_STORAGE: The copy would exceed `eds.data.max.total.size`.
@@ -56,13 +56,13 @@ permission: PROCESS_DATA
 | `targetCircleId` | yes | The Circle to copy it to. |
 | `targetFolderId` | no | Folder in the target Circle; default is its root folder. |
 
-Requires `WRITE` in both Circles. The copy is encrypted with the target Circle's
+Requires `WRITE` in both Circles. A name which is taken in the target folder, ignoring case, refuses the copy, as it refuses an add; to copy into the same folder, copy it into another folder, or rename the original first. The copy is encrypted with the target Circle's
 key, re-encrypted chunk by chunk while it is streamed from the source, so large
 content is never held in memory. Returns the copy's ID in `dataId`.
 
 ## POST /data/moveData
 permission: PROCESS_DATA
-- IDENTIFICATION_WARNING: The Data Object doesn't exist, or the requester isn't a Trustee of the target Circle.
+- IDENTIFICATION_WARNING: The Data Object doesn't exist, the requester isn't a Trustee of the target Circle, or the name is already used in the target folder, ignoring case (the answer of `addData`: "Another record with the same name already exists.").
 - AUTHORIZATION_WARNING: The requester lacks `WRITE` in the target Circle.
 - ILLEGAL_ACTION: The Data Object is a folder.
 - INTEGRITY_ERROR: The stored content of the Data Object is damaged.
@@ -91,7 +91,7 @@ permission: PROCESS_DATA
 |---|---|---|
 | `dataId` | yes | The Data Object or folder to delete. |
 
-Requires the trust level `WRITE` in the Circle. Folders must be empty first.
+Requires the trust level `WRITE` in the Circle. Folders must be empty first. The root folder of a Circle can't be deleted, and the answer is `ILLEGAL_ACTION`.
 
 ## POST /data/fetchData
 permission: FETCH_DATA

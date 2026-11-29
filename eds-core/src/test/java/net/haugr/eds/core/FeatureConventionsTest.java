@@ -74,9 +74,10 @@ final class FeatureConventionsTest extends DatabaseSetup {
         assertEquals(TrustLevel.READ, chat.kind("receipt").add());
 
         final FeatureDeclaration calendar = FeatureDeclaration.parse(read("calendar"), largest);
-        assertEquals(List.of("event"), List.copyOf(calendar.kinds().keySet()));
+        assertEquals(List.of("event", "activity"), List.copyOf(calendar.kinds().keySet()));
         assertFalse(calendar.hasSignals());
-        assertTrue(calendar.kind("event").change().contains(FeatureDeclaration.Who.ADDERS));
+        assertTrue(calendar.kind("event").change().contains(FeatureDeclaration.Who.AUTHOR));
+        assertEquals(TrustLevel.ADMIN, calendar.kind("activity").add());
 
         final FeatureDeclaration location = FeatureDeclaration.parse(read("location"), largest);
         assertEquals(List.of("position", "track"), List.copyOf(location.kinds().keySet()));

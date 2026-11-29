@@ -347,8 +347,7 @@ export class EdsCalendar extends FeaturePane {
 
   /** A day chosen in the small month: it closes, and the days go there. */
   private pick(date: string): void {
-    this.monthOpen = false;
-    this.monthOutside?.abort();
+    this.toggleMonth(false);
     this.select(date, 'title');
   }
 

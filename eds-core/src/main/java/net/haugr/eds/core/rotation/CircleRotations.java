@@ -28,6 +28,8 @@ import net.haugr.eds.core.jce.SecretEDSKey;
 import net.haugr.eds.core.peers.Claims;
 import net.haugr.eds.core.model.entities.CircleEntity;
 import net.haugr.eds.core.model.entities.TrusteeEntity;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * <p>Where a request hands an unwrapped Circle Secret to the rotation of
@@ -47,6 +49,7 @@ import net.haugr.eds.core.model.entities.TrusteeEntity;
  */
 public final class CircleRotations {
 
+    private static final Logger LOGGER = LoggerFactory.getLogger(CircleRotations.class);
     private static final Map<Long, Handoff> RUNNING = new ConcurrentHashMap<>();
     /** Circles whose rotation couldn't end, and when the next try may start. */
     private static final Map<Long, LocalDateTime> WAITING = new ConcurrentHashMap<>();
@@ -126,9 +129,24 @@ public final class CircleRotations {
             if ((RUNNING.putIfAbsent(circle.getId(), handoff) == null) && claimed(circle.getId(), handoff, now)) {
                 final Consumer<Handoff> start = RUNNER.get();
                 if (start != null) {
-                    start.accept(handoff);
+                    startJob(start, handoff);
                 }
             }
+        }
+    }
+
+    /**
+     * Starts the job. If the runner fails, the offer is undone (the Circle
+     * has no job, and the claim is let go of), as no job will end it. The
+     * failure is logged, and isn't passed on: the request which offered the
+     * secret has what it needs, and the next request offers it again.
+     */
+    private static void startJob(final Consumer<Handoff> start, final Handoff handoff) {
+        try {
+            start.accept(handoff);
+        } catch (RuntimeException e) {
+            LOGGER.error("The rotation of the Circle Secret of the Circle {} isn't started: {}", handoff.externalId(), e.getMessage(), e);
+            finished(handoff);
         }
     }
 

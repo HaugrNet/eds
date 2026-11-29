@@ -352,6 +352,40 @@ final class CircleRotationTest extends DatabaseSetup {
     }
 
     @Test
+    void testARunnerWhichFailsLeavesNoJobAndNoClaimAndDoesNotFailTheRequest() {
+        final String room = room("testARunnerWhichFailsLeavesNoJobAndNoClaim");
+        final long id = circle(room).getId();
+        final AtomicInteger claimed = new AtomicInteger();
+        final AtomicInteger letGo = new AtomicInteger();
+        final AtomicInteger started = new AtomicInteger();
+        try {
+            Claims.install((kind, circleId) -> {
+                claimed.incrementAndGet();
+                return letGo::incrementAndGet;
+            });
+            CircleRotations.install(_ -> {
+                started.incrementAndGet();
+                throw new IllegalStateException("The transaction is marked for rollback.");
+            });
+            assertTrue(bean().processCircle(rotateRequest(admin(room), room)).isOk(), "The request isn't failed by the runner.");
+            assertEquals(1, started.get());
+            assertEquals(1, claimed.get());
+            assertEquals(1, letGo.get(), "The claim is let go of, as no job holds it.");
+            assertFalse(CircleRotations.isRunning(id), "The Circle has no job, so the next offer can start one.");
+
+            // The next request offers again, and starts a job which works.
+            CircleRotations.install(_ -> started.incrementAndGet());
+            assertTrue(bean().processCircle(rotateRequest(admin(room), room)).isOk());
+            assertEquals(2, started.get());
+            assertTrue(CircleRotations.isRunning(id));
+        } finally {
+            CircleRotations.install(null);
+            Claims.install(null);
+            CircleRotations.forget(id);
+        }
+    }
+
+    @Test
     void testARemovalDuringTheRotationRotatesAgain() {
         final String other = room("testARemovalDuringTheRotationRotatesAgain, the other");
         final Stored stored = add(MEMBER_1, other, "again", 100);

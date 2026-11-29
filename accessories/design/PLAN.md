@@ -3153,7 +3153,7 @@ exists." for add, copy and move; the rename's own text for a rename; the feature
 `ILLEGAL_ACTION`), an account name the same code each path answers (create:
 `IDENTIFICATION_WARNING`; invite and rename: `CONSTRAINT_ERROR`), a folder which was
 deleted meanwhile `IDENTIFICATION_WARNING`, and a folder with something added meanwhile
-`INTEGRITY_WARNING` (not empty). A second content row is `PRECONDITION_FAILED`. A copy or move
+`INTEGRITY_WARNING` (not empty). A second content row, or a second thumbnail, is `PRECONDITION_FAILED`. A copy or move
 into a folder where the name is taken is refused as an add is.
 
 **The locks.** The order of the data path stays: the Circle, the content rows by id,

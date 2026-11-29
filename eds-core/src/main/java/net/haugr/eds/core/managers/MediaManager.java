@@ -28,7 +28,6 @@ import java.util.Arrays;
 import java.util.Base64;
 import java.util.Locale;
 import java.util.Objects;
-import java.util.function.Supplier;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.CredentialType;
 import net.haugr.eds.api.common.ReturnCode;
@@ -223,8 +222,9 @@ public final class MediaManager extends AbstractManager<DataDao, EDSResponse, Au
         thumbnail.setType(dao.findDataTypeByName(Constants.THUMBNAIL_TYPENAME));
         thumbnail.setMediaType(type);
         thumbnail.setName(Constants.THUMBNAIL_PREFIX + metadata.getExternalId());
-        final Supplier<EDSException> gone = () -> new EDSException(ReturnCode.IDENTIFICATION_WARNING, "The Data Object could not be found, it was deleted meanwhile.");
-        dao.saveChecked(thumbnail, gone, gone);
+        dao.saveChecked(thumbnail, () -> new EDSException(ReturnCode.PRECONDITION_FAILED,
+                        "A thumbnail of the Data Object was stored by another request at the same moment; try again."),
+                () -> new EDSException(ReturnCode.IDENTIFICATION_WARNING, "The Data Object could not be found, it was deleted meanwhile."));
         encryptAndSave(dao, trustee, thumbnail, image);
 
         final ProcessDataResponse response = new ProcessDataResponse("The thumbnail of '" + metadata.getName() + "' was stored.");

@@ -107,6 +107,58 @@ final class ShareBeanDataTest extends DatabaseSetup {
         }
     }
 
+    private ProcessDataResponse add(final ShareBean bean, final String name, final String typeName) {
+        final ProcessDataRequest request = prepareRequest(ProcessDataRequest.class, MEMBER_1);
+        request.setAction(Action.ADD);
+        request.setCircleId(CIRCLE_1_ID);
+        request.setDataName(name);
+        request.setTypeName(typeName);
+        if (Constants.DATA_TYPENAME.equals(typeName)) {
+            request.setData(generateData(10));
+        }
+
+        return bean.processData(request);
+    }
+
+    @Test
+    void testAddedNameIsTrimmedWhereItIsCheckedStoredAndAnswered() {
+        // The request is verified by the trimmed length, so 500 characters
+        // and 100 spaces are accepted, and the 500 are what is stored (the
+        // spaces were beyond the 512 of the column).
+        final ShareBean bean = prepareShareBean();
+        final String name = "T".repeat(500);
+
+        final ProcessDataResponse stored = add(bean, name + " ".repeat(100), Constants.DATA_TYPENAME);
+        assertEquals(ReturnCode.SUCCESS.getCode(), stored.getReturnCode(), stored.getReturnMessage());
+        assertTrue(stored.getReturnMessage().startsWith("The Data Object '" + name + "' was"), stored.getReturnMessage());
+        final FetchDataRequest fetch = prepareRequest(FetchDataRequest.class, MEMBER_1);
+        fetch.setDataId(stored.getDataId());
+        assertEquals(name, bean.fetchData(fetch).getMetadata().getFirst().getDataName());
+
+        final ProcessDataResponse folder = add(bean, "  a folder  ", Constants.FOLDER_TYPENAME);
+        assertEquals(ReturnCode.SUCCESS.getCode(), folder.getReturnCode(), folder.getReturnMessage());
+        assertTrue(folder.getReturnMessage().startsWith("The Folder 'a folder' was"), folder.getReturnMessage());
+        // Fetching a folder lists it, so it is found in the root folder.
+        final FetchDataRequest root = prepareRequest(FetchDataRequest.class, MEMBER_1);
+        root.setCircleId(CIRCLE_1_ID);
+        assertEquals("a folder", bean.fetchData(root).getMetadata().stream()
+                .filter(metadata -> metadata.getDataId().equals(folder.getDataId())).findFirst().orElseThrow().getDataName());
+    }
+
+    @Test
+    void testAddedNamesWhichDifferOnlyInSpacesCollide() {
+        final ShareBean bean = prepareShareBean();
+
+        assertEquals(ReturnCode.SUCCESS.getCode(), add(bean, "report", Constants.DATA_TYPENAME).getReturnCode());
+        final ProcessDataResponse trailing = add(bean, "report ", Constants.DATA_TYPENAME);
+        assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), trailing.getReturnCode());
+        assertEquals("Another record with the same name already exists.", trailing.getReturnMessage());
+
+        assertEquals(ReturnCode.SUCCESS.getCode(), add(bean, " notes", Constants.DATA_TYPENAME).getReturnCode());
+        assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), add(bean, "notes", Constants.DATA_TYPENAME).getReturnCode());
+        assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), add(bean, "notes", Constants.FOLDER_TYPENAME).getReturnCode());
+    }
+
     @Test
     void testStoredNameMayHoldAnEncryptedName() {
         // A client of a chamber (E2E.md) stores the file name encrypted, so

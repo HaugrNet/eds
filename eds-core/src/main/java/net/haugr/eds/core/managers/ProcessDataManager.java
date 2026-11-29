@@ -98,9 +98,12 @@ public final class ProcessDataManager extends AbstractManager<DataDao, ProcessDa
     }
 
     private ProcessDataResponse processAddData(final ProcessDataRequest request) {
+        // The request is verified by the trimmed name, so that is the name
+        // which is looked up, stored and answered, as UPDATE has it.
+        final String name = request.getDataName().trim();
         final MetadataEntity parent = findParent(request.getCircleId(), request.getFolderId());
-        FeatureFolder.refuseIf(FeatureFolder.isFeatureFolder(dao, parent) || FeatureFolder.isReservedName(dao, parent, request.getDataName()));
-        final MetadataEntity existingName = dao.findInFolder(member, parent.getId(), request.getDataName());
+        FeatureFolder.refuseIf(FeatureFolder.isFeatureFolder(dao, parent) || FeatureFolder.isReservedName(dao, parent, name));
+        final MetadataEntity existingName = dao.findInFolder(member, parent.getId(), name);
 
         if (existingName != null) {
             throw new EDSException(ReturnCode.IDENTIFICATION_WARNING, "Another record with the same name already exists.");
@@ -116,9 +119,9 @@ public final class ProcessDataManager extends AbstractManager<DataDao, ProcessDa
         final ProcessDataResponse response;
 
         if (Objects.equals(Constants.FOLDER_TYPENAME, type.getName())) {
-            response = createFolder(trustee, request);
+            response = createFolder(trustee, request, name);
         } else {
-            final MetadataEntity metadataEntity = createMetadata(trustee, request.getDataName(), request.getNameKey(), parent.getId(), type, request.getMediaType());
+            final MetadataEntity metadataEntity = createMetadata(trustee, name, request.getNameKey(), parent.getId(), type, request.getMediaType());
             encryptAndSaveData(trustee, metadataEntity, bytes);
             response = buildProcessDataResponse(metadataEntity.getExternalId(), theDataObject(metadataEntity) + " was successfully added to the Circle '" + trustee.getCircle().getName() + "'.");
         }
@@ -425,12 +428,12 @@ public final class ProcessDataManager extends AbstractManager<DataDao, ProcessDa
         return entity;
     }
 
-    private ProcessDataResponse createFolder(final TrusteeEntity trustee, final ProcessDataRequest request) {
+    private ProcessDataResponse createFolder(final TrusteeEntity trustee, final ProcessDataRequest request, final String name) {
         final MetadataEntity parent = findParent(request.getCircleId(), request.getFolderId());
         final DataTypeEntity folderType = dao.findDataTypeByName(Constants.FOLDER_TYPENAME);
-        final MetadataEntity folder = createMetadata(trustee, request.getDataName(), request.getNameKey(), parent.getId(), folderType, null);
+        final MetadataEntity folder = createMetadata(trustee, name, request.getNameKey(), parent.getId(), folderType, null);
 
-        final ProcessDataResponse response = new ProcessDataResponse("The Folder '" + request.getDataName() + "' was successfully added to the Circle '" + trustee.getCircle().getName() + "'.");
+        final ProcessDataResponse response = new ProcessDataResponse("The Folder '" + name + "' was successfully added to the Circle '" + trustee.getCircle().getName() + "'.");
         response.setDataId(folder.getExternalId());
 
         return response;

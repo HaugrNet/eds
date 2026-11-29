@@ -852,5 +852,16 @@
   "New Year": "Neujahr",
   "Eid": "Eid",
   "Diwali": "Diwali",
-  "Hanukkah": "Chanukka"
+  "Hanukkah": "Chanukka",
+  "born": "geboren",
+  "turns {n}": "wird {n}",
+  "{n} year": "{n} Jahr",
+  "{n} years": "{n} Jahre",
+  "Born": "Geboren",
+  "Married": "Verheiratet seit",
+  "Check the year.": "Bitte das Jahr prüfen.",
+  "Optional, four digits; leave empty if not known.": "Freiwillig, vier Ziffern; leer lassen, wenn unbekannt.",
+  "Enter the year with four digits, such as 1985.": "Das Jahr mit vier Ziffern eingeben, zum Beispiel 1985.",
+  "The year is before 1900.": "Das Jahr liegt vor 1900.",
+  "The year is in the future.": "Das Jahr liegt in der Zukunft."
 }

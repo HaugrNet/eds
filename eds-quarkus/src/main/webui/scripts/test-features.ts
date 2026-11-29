@@ -4,10 +4,10 @@
 //   node scripts/test-features.ts
 import { readFileSync } from 'node:fs';
 import { amountText, balances, confirms, minor, parts, settle } from '../src/features/plans.ts';
-import { addDays, callsDue, pictureType, EVENT_TYPES, entryName, instant, occurrences, parseCalendar, parseEvent, wallIn, writeCalendar, writeEvent, type CalendarEvent } from '../src/features/calendar.ts';
+import { addDays, callsDue, hasYear, yearNumber, yearProblem, pictureType, EVENT_TYPES, entryName, instant, occurrences, parseCalendar, parseEvent, wallIn, writeCalendar, writeEvent, type CalendarEvent } from '../src/features/calendar.ts';
 import { easter, holidays, holidaySet, holidayType, type HolidayId } from '../src/features/holidays.ts';
 import {
-  activity, chipTitle, chooseColumns, columnsOf, dayInfo, inCell, leadDay, presetWho, familyLayout, monthCells, monthDays, namesWithoutColumn, offTitles, shiftMonth, weekNumber, weekday, windowAround, windowMonths, windowSpan, grow, inWindow, monthsOf, monthInView, nearEdge, MAX_MONTHS, type Person,
+  activity, chipTitle, chooseColumns, columnsOf, dayInfo, inCell, leadDay, presetWho, familyLayout, monthCells, monthDays, namesWithoutColumn, offTitles, titleWithYear, yearText, type Say, shiftMonth, weekNumber, weekday, windowAround, windowMonths, windowSpan, grow, inWindow, monthsOf, monthInView, nearEdge, MAX_MONTHS, type Person,
 } from '../src/features/family.ts';
 import { PICTURE_SIZES, sizedPicture } from '../src/avatar-pictures.ts';
 import { pictureTypes, sizedEventPicture } from '../src/event-icons.ts';
@@ -440,6 +440,52 @@ same('an entry of nobody is passed over', gave.size, 0);
   const names: HolidayId[] = ['christmas', 'boxing-day', 'easter-sunday', 'easter-monday', 'good-friday', 'new-year', 'labour-day', 'ascension', 'whit-monday', 'german-unity', 'maundy-thursday', 'whit-sunday'];
   same('holidays get their type from their id', names.map(holidayType), ['christmas', 'christmas', 'easter', 'easter', 'easter', 'newyear', undefined, undefined, undefined, undefined, undefined, undefined]);
 }
+// --- The year of a birthday or an anniversary --------------------------------------------------------
+{
+  const base: CalendarEvent = { uid: 'year@test', title: 'Anna', allDay: true, start: '2026-05-03', end: '2026-05-04', repeat: { every: 'yearly', interval: 1 }, other: [] };
+  const stamp = new Date(0);
+  const born = writeEvent({ ...base, type: 'birthday', year: 1985 }, stamp);
+  same('a year is one more line, DTSTART and RRULE stay a plain yearly all-day event', [born.includes('\r\nX-EDS-YEAR:1985\r\n'), born.includes('DTSTART;VALUE=DATE:20260503'), born.includes('RRULE:FREQ=YEARLY\r\n')], [true, true, true]);
+  same('a year round trips', [parseEvent(born)?.year, parseEvent(born)?.type], [1985, 'birthday']);
+  same('and the text is the same again', writeEvent(parseEvent(born) as CalendarEvent, stamp), born);
+  same('no year, no line', writeEvent({ ...base, type: 'birthday' }).includes('X-EDS-YEAR'), false);
+  same('a year of another type is not written', writeEvent({ ...base, type: 'party', year: 1985 }).includes('X-EDS-YEAR'), false);
+  for (const bad of ['85', '1985x', 'abc', '1899', '', '19850']) {
+    const odd = parseEvent(writeEvent({ ...base, type: 'birthday', other: [`X-EDS-YEAR:${bad}`] }, stamp));
+    same(`the year "${bad}" is no year and its line is kept`, [odd?.year, odd?.other], [undefined, [`X-EDS-YEAR:${bad}`]]);
+  }
+  const odd = writeEvent({ ...base, type: 'birthday', year: 1990, other: ['X-EDS-YEAR:abc'] }, stamp);
+  same('a year chosen replaces an unknown line, so there is one', odd.split('X-EDS-YEAR').length, 2);
+  const elsewhere = parseEvent(writeEvent({ ...base, type: 'party', other: ['X-EDS-YEAR:1985'] }, stamp));
+  same('a year on another type is kept with the unknown lines', [elsewhere?.year, elsewhere?.other], [undefined, ['X-EDS-YEAR:1985']]);
+  same('only a birthday and an anniversary have a year', [hasYear('birthday'), hasYear('anniversary'), hasYear('party'), hasYear(undefined)], [true, true, false, false]);
+  const today = new Date(2026, 10, 29);
+  same('a year is checked', ['1985', ' 2026 ', '', '2027', '1899', '85', '19x5', '1900'].map((text) => yearProblem(text, today)), [null, null, null, 'future', 'early', 'format', 'format', null]);
+  same('the number of an occurrence is its year minus the year', yearNumber({ type: 'birthday', year: 1985 }, 2026), 41);
+  same('in the year of birth a birthday is 0, before it nothing', [yearNumber({ type: 'birthday', year: 1985 }, 1985), yearNumber({ type: 'birthday', year: 1985 }, 1984)], [0, null]);
+  same('an anniversary has none in the year it began', [yearNumber({ type: 'anniversary', year: 2000 }, 2000), yearNumber({ type: 'anniversary', year: 2000 }, 2001)], [null, 1]);
+  same('without a year, or for another type, nothing', [yearNumber({ type: 'birthday' }, 2026), yearNumber({ type: 'party', year: 1985 }, 2026)], [null, null]);
+  // Two languages through the catalog, as src/i18n.ts reads it.
+  const de: Record<string, string> = JSON.parse(readFileSync(new URL('../src/i18n/de.json', import.meta.url), 'utf8'));
+  const speak = (catalog: Record<string, string>, locale: string): Say => {
+    const plurals = new Intl.PluralRules(locale);
+    const t: Say['t'] = (text, params) => (catalog[text] ?? text).replace(/\{(\w+)\}/g, (all, name: string) => (params && name in params ? String(params[name]) : all));
+    return { t, tn: (n, one, other, params) => t(plurals.select(n) === 'one' ? one : other, { n, ...params }) };
+  };
+  const en = speak({}, 'en');
+  const german = speak(de, 'de');
+  const years = (event: Pick<CalendarEvent, 'type' | 'year'>, say: Say) => [1984, 1985, 1986, 2026].map((year) => yearText(event, year, say));
+  same('a birthday in English', years({ type: 'birthday', year: 1985 }, en), ['', 'born', 'turns 1', 'turns 41']);
+  same('a birthday in German', years({ type: 'birthday', year: 1985 }, german), ['', 'geboren', 'wird 1', 'wird 41']);
+  same('an anniversary in English, singular and plural', [2001, 2002, 2026].map((year) => yearText({ type: 'anniversary', year: 2000 }, year, en)), ['1 year', '2 years', '26 years']);
+  same('an anniversary in German', [2001, 2002, 2026].map((year) => yearText({ type: 'anniversary', year: 2000 }, year, german)), ['1 Jahr', '2 Jahre', '26 Jahre']);
+  same('no year, no text', yearText({ type: 'birthday' }, 2026, en), '');
+  same('the chip title gets the text in brackets', [titleWithYear('Anna', 'turns 41'), titleWithYear('Anna', '')], ['Anna (turns 41)', 'Anna']);
+  // A year far in the past still repeats; the start is kept as entered.
+  const ev = parseEvent(born) as CalendarEvent;
+  same('a yearly event shows in a later year', occurrences(ev, new Date(2030, 4, 1), new Date(2030, 5, 1)).length, 1);
+}
+
 // --- The pictures of the types of events --------------------------------------------------------------
 {
   const types = EVENT_TYPES.filter((type) => type !== 'other');

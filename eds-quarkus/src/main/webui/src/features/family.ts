@@ -4,7 +4,7 @@
  * kind of day a day is, and the cells of the small month. Nothing here
  * touches the page.
  */
-import { addDays, day, type CalendarEvent } from './calendar.ts';
+import { addDays, day, yearNumber, type CalendarEvent } from './calendar.ts';
 import type { HolidayId } from './holidays.ts';
 
 // --- Days ----------------------------------------------------------------------------
@@ -216,6 +216,33 @@ export function chipTitle(title: string, ownName: string | undefined): string {
     .replace(new RegExp(`[\\s:,-]+${name}$`, 'iu'), '')
     .trim();
   return rest !== title.trim() && BIRTHDAY.test(rest) ? rest.charAt(0).toUpperCase() + rest.slice(1) : title;
+}
+
+/** The words a text is made with: `t` and `tn` of src/i18n.ts, handed in so this file stays free of the page. */
+export interface Say {
+  t(text: string, params?: Record<string, string | number>): string;
+  tn(n: number, one: string, other: string, params?: Record<string, string | number>): string;
+}
+
+/**
+ * What a birthday or an anniversary says of its occurrence in a year: "turns
+ * 46" (a birthday in the year of birth: "born"), "25 years"; empty where the
+ * year is unknown, the occurrence comes before it or the event has none.
+ */
+export function yearText(event: Pick<CalendarEvent, 'type' | 'year'>, occurrenceYear: number, say: Say): string {
+  const n = yearNumber(event, occurrenceYear);
+  if (n === null) {
+    return '';
+  }
+  if (event.type === 'anniversary') {
+    return say.tn(n, '{n} year', '{n} years');
+  }
+  return n === 0 ? say.t('born') : say.t('turns {n}', { n });
+}
+
+/** The title of an event for a chip or a list: its own, with what its year says in brackets. */
+export function titleWithYear(title: string, text: string): string {
+  return text ? `${title} (${text})` : title;
 }
 
 // --- The flow of days ------------------------------------------------------------------------

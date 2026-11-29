@@ -58,6 +58,8 @@ export interface CalendarEvent {
   dayOff?: boolean;
   /** What kind of event it is, for its picture; none: no picture, except for a call (`pictureType`). */
   type?: EventType;
+  /** Birthday: the year of birth; anniversary: the year it began (X-EDS-YEAR); none: unknown. Kept only for those two types. */
+  year?: number;
   /** The lines of the event Rune doesn't know, kept so they survive a change. */
   other: string[];
 }
@@ -267,6 +269,46 @@ const DAY = 'X-EDS-DAY';
 /** The line which tells the kind of an event: `X-EDS-TYPE:<id>`, one of `EVENT_TYPES`; an id Rune doesn't know is kept as it is, with the unknown lines. */
 const TYPE = 'X-EDS-TYPE';
 
+/** The line with the year a birthday or an anniversary began: `X-EDS-YEAR:<yyyy>`; a value which is no year is kept with the unknown lines. */
+const YEAR = 'X-EDS-YEAR';
+export const FIRST_YEAR = 1900;
+
+/** The types which may have a year: a birthday's year of birth, an anniversary's year it began. */
+export function hasYear(type: EventType | undefined): type is 'birthday' | 'anniversary' {
+  return type === 'birthday' || type === 'anniversary';
+}
+
+/** A year as written in X-EDS-YEAR: four digits, not before 1900 (whether it lies in the future depends on the day, see `yearProblem`). */
+function readYear(value: string): number | null {
+  const year = /^\d{4}$/.test(value.trim()) ? Number(value.trim()) : 0;
+  return year >= FIRST_YEAR ? year : null;
+}
+
+/** What is wrong with a year typed in the form; null if nothing (an empty text is no year, which is fine). */
+export function yearProblem(text: string, today: Date = new Date()): 'format' | 'early' | 'future' | null {
+  const typed = text.trim();
+  if (typed === '') {
+    return null;
+  }
+  if (!/^\d{4}$/.test(typed)) {
+    return 'format';
+  }
+  return Number(typed) < FIRST_YEAR ? 'early' : Number(typed) > today.getFullYear() ? 'future' : null;
+}
+
+/**
+ * The number an occurrence in a year has: the age of a birthday (0 in the
+ * year of birth), the years of an anniversary (at least 1); null if the
+ * event has no year or the occurrence comes before it.
+ */
+export function yearNumber(event: Pick<CalendarEvent, 'type' | 'year'>, occurrenceYear: number): number | null {
+  if (!event.year || !hasYear(event.type)) {
+    return null;
+  }
+  const n = occurrenceYear - event.year;
+  return n >= (event.type === 'birthday' ? 0 : 1) ? n : null;
+}
+
 /** The type to draw for an event: the one chosen, else a call's own. */
 export function pictureType(event: Pick<CalendarEvent, 'type' | 'call'>): EventType | undefined {
   return event.type && event.type !== 'other' ? event.type : event.call ? 'call' : undefined;
@@ -318,6 +360,8 @@ export function parseEvent(ics: string): CalendarEvent | null {
       found.set(DAY, read);
     } else if (read?.name === TYPE && isEventType(read.value.trim().toLowerCase())) {
       found.set(TYPE, read);
+    } else if (read?.name === YEAR && readYear(read.value) !== null) {
+      found.set(YEAR, read);
     } else {
       other.push(line);
     }
@@ -388,6 +432,13 @@ export function parseEvent(ics: string): CalendarEvent | null {
   if (type && isEventType(type)) {
     event.type = type;
   }
+  const year = found.has(YEAR) ? readYear(found.get(YEAR)!.value) : null;
+  if (year !== null && hasYear(event.type)) {
+    event.year = year;
+  } else if (year !== null) {
+    // A year on an event which is no birthday or anniversary is not Rune's to show; it is kept as it came.
+    other.push(`${YEAR}:${found.get(YEAR)!.value.trim()}`);
+  }
   return event;
 }
 
@@ -437,8 +488,12 @@ export function writeEvent(event: CalendarEvent, stamp: Date = new Date()): stri
   if (event.type) {
     lines.push(`${TYPE}:${event.type}`);
   }
-  // An unknown type line makes way for the type chosen, so there is never more than one.
-  lines.push(...event.other.filter((line) => !(event.type && /^X-EDS-TYPE[;:]/i.test(line))), 'END:VEVENT');
+  const year = event.year && hasYear(event.type);
+  if (year) {
+    lines.push(`${YEAR}:${pad(event.year as number, 4)}`);
+  }
+  // An unknown type or year line makes way for the one chosen, so there is never more than one.
+  lines.push(...event.other.filter((line) => !(event.type && /^X-EDS-TYPE[;:]/i.test(line)) && !(year && /^X-EDS-YEAR[;:]/i.test(line))), 'END:VEVENT');
   return lines.map(fold).join('\r\n');
 }
 

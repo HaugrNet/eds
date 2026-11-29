@@ -757,6 +757,7 @@ dialog.cell-focus { width: min(460px, calc(100vw - 32px)); }
 .cell-entry:first-child { border-top: 0; }
 .cell-entry-title { justify-self: start; text-align: left; font-weight: 600; overflow-wrap: break-word; max-width: 100%; }
 .cell-entry > .muted { grid-column: 1; }
+.cell-entry-actions button { padding: 4px 10px; }
 .cell-entry-actions { grid-column: 2; grid-row: 1 / span 2; display: flex; gap: 6px; }
 @media (max-width: 600px) { dialog.cell-focus { margin: auto auto 0; width: 100%; max-width: 100%; border-radius: var(--radius) var(--radius) 0 0; } }
 /* The key to the tints of the days. */

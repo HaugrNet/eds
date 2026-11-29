@@ -378,8 +378,7 @@ As of 2026-11-17.
   units for the large (the "double" avatar of the pop-up); the marks drawn as dots
   with a wide stroke are scaled by the same factor, so the lines are as thick in
   pixels and the large picture is finer, not heavier. The initial has a size of
-  its own for each. (Whether some pictures want separate artwork at the large size
-  is open: see the follow-up in the report of this change.)
+  its own for each. Separate artwork for the large size is not made.
 - **Stone settings**, in detail: a question before a "careful" setting (the
   algorithms) is changed and before the window closes with unsaved changes; settings
   Rune doesn't know are shown at the end.

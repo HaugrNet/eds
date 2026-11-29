@@ -294,11 +294,25 @@ export class EdsCalendar extends FeaturePane {
     return { avatar: { kind: 'room', id: this.circle.avatar, name: this.circle.circleName ?? '' }, title: this.circle.circleName ?? t('Calendar'), subtitle: facts, items };
   }
 
+  /** The hidden input which takes an `.ics` file; "Import…" opens it. */
+  private file = this.fileInput();
+
+  private fileInput(): HTMLInputElement {
+    const input = h('input', { type: 'file', accept: '.ics,text/calendar', hidden: true });
+    input.addEventListener('change', () => {
+      void this.bringIn(input.files?.[0]).then(() => { input.value = ''; });
+    });
+    return input;
+  }
+
+  connectedCallback(): void {
+    super.connectedCallback();
+    this.append(this.file);
+  }
+
   /** Asks for an `.ics` file and brings its events in. */
   private chooseFile(): void {
-    const file = h('input', { type: 'file', accept: '.ics,text/calendar', hidden: true });
-    file.addEventListener('change', () => void this.bringIn(file.files?.[0]));
-    file.click();
+    this.file.click();
   }
 
   private render(): void {
@@ -518,8 +532,8 @@ export class EdsCalendar extends FeaturePane {
       h('span', { class: 'family-number' }, String(Number(date.slice(8)))),
       monday ? h('span', { class: 'family-week', title: t('Week {n}', { n: weekNumber(date) }) }, t('wk {n}', { n: weekNumber(date) })) : null)),
     label.some(Boolean) ? h('div', { class: 'family-label' }, ...label) : null,
-    ...[...columns.map((person) => person.memberId), null].map((id) => h('div', {
-      role: 'cell', class: 'family-cell', onclick: () => this.openCell(date, id === null ? 'other' : { person: id }),
+    ...[...columns.map((person) => person.memberId), null].map((id, index) => h('div', {
+      role: 'cell', class: 'family-cell', 'data-col': String(index), onclick: () => this.openCell(date, id === null ? 'other' : { person: id }),
     }, ...(placed.get(id) ?? []))));
     if (date === today) {
       row.setAttribute('aria-current', 'date');
@@ -574,15 +588,16 @@ export class EdsCalendar extends FeaturePane {
     dialog.querySelector('h2')!.textContent = this.cellTitle(cell);
     dialog.querySelector('.cell-list')!.replaceChildren(...(entries.length === 0
       ? [h('p', { class: 'muted' }, t('Nothing here yet.'))]
-      : entries.map((one) => this.cellEntry(one, write))));
+      : entries.map((one) => this.cellEntry(one, write, cell.column === 'day'))));
   }
 
   /** An entry of the cell in the focus: what it is, and, for those who may write, buttons to change and remove it. */
-  private cellEntry(one: Shown, write: boolean): HTMLElement {
+  private cellEntry(one: Shown, write: boolean, withWho: boolean): HTMLElement {
     const event = one.known.event;
     const meta = [
       event.allDay ? t('all day') : `${this.time(one.start)} – ${this.time(one.end)}`, event.place,
       event.call ? (event.call === 'video' ? t('Video call') : t('Voice call')) : '', event.dayOff ? t('Day off') : '',
+      withWho ? (event.who ?? []).map((id) => this.nameOf(id)).join(', ') : '',
     ].filter(Boolean).join(' · ');
     return h('div', { class: 'cell-entry' },
       h('button', { type: 'button', class: 'link cell-entry-title', onclick: () => this.edit(one.known) }, event.call ? '☎ ' : '', event.title || t('(no title)')),

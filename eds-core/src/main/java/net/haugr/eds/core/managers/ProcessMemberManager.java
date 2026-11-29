@@ -32,6 +32,7 @@ import net.haugr.eds.api.common.MemberRole;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.common.TrustLevel;
 import net.haugr.eds.api.common.Utilities;
+import net.haugr.eds.api.requests.AbstractRequest;
 import net.haugr.eds.api.requests.ProcessMemberRequest;
 import net.haugr.eds.api.responses.ProcessMemberResponse;
 import net.haugr.eds.core.enums.KeyAlgorithm;
@@ -183,6 +184,7 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
             throw new AuthorizationException(ONLY_FIRST_ADMINISTRATOR);
         }
         final MemberEntity created = createNewAccount(accountName, role, request.getNewCredential());
+        applyDisplayName(created, request);
         // The administrator knows the passphrase: the Member chooses their
         // own before anything else is allowed (SECURITY.md).
         created.setMustChangePassphrase(true);
@@ -281,6 +283,8 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
             }
         }
         entity.setName(name);
+        // The person chooses their own when accepting the invitation.
+        entity.setDisplayName(name);
         entity.setSalt(crypto.hmacWithMasterKey(INVITATION_LABEL, token));
         entity.setPbeAlgorithm(settings.getPasswordAlgorithm());
         entity.setPbeIterations(settings.getPasswordIterations());
@@ -548,6 +552,7 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
             member.setMustChangePassphrase(false);
         }
         updateOwnPublicKey(request);
+        applyDisplayName(member, request);
         if (request.getAvatar() != null) {
             // An empty avatar removes it.
             member.setAvatar(request.getAvatar().isEmpty() ? null : request.getAvatar());
@@ -565,6 +570,17 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
         final ProcessMemberResponse response = new ProcessMemberResponse(theMember(member) + " was successfully updated.");
         response.setMemberId(member.getExternalId());
         return response;
+    }
+
+    /**
+     * Sets the display name of the request, if it has one, as it was checked
+     * by the request: with the white space around it removed. Without one,
+     * the account keeps the one it has.
+     */
+    private static void applyDisplayName(final MemberEntity account, final ProcessMemberRequest request) {
+        if (request.getDisplayName() != null) {
+            account.setDisplayName(AbstractRequest.trimmedDisplayName(request.getDisplayName()));
+        }
     }
 
     private void updateOwnAccountName(final String newAccountName) {
@@ -793,6 +809,7 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
             verifyEntropy("Credential", newSecret, account.getName());
 
             account.setMemberKey(request.getPublicKey());
+            applyDisplayName(account, request);
             if ((request.getVault() != null) && !request.getVault().isEmpty()) {
                 account.setVault(request.getVault());
             }

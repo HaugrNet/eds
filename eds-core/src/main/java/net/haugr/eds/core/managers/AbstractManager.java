@@ -562,6 +562,8 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
 
         final MemberEntity account = new MemberEntity();
         account.setName(accountName);
+        // Every account has a display name: its own name, until the person chooses one.
+        account.setDisplayName(accountName);
         account.setMemberRole(role);
         updateMemberPassword(account, credential);
 

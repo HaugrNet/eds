@@ -158,6 +158,7 @@ public final class FetchMemberManager extends AbstractManager<MemberDao, FetchMe
         member.setMemberRole(entity.getMemberRole());
         member.setFirstAdministrator(Objects.equals(entity.getId(), firstAdministratorId));
         member.setMustChangePassphrase(entity.isMustChangePassphrase());
+        member.setDisplayName(entity.getDisplayName());
         member.setAvatar(entity.getAvatar());
         member.setPublicKey(entity.getMemberKey());
         member.setAdded(entity.getAdded());

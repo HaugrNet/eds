@@ -152,6 +152,7 @@ public final class FetchTrusteeManager extends AbstractManager<TrusteeDao, Fetch
 
         trustee.setMemberId(entity.getMember().getExternalId());
         trustee.setAccountName(entity.getMember().getName());
+        trustee.setDisplayName(entity.getMember().getDisplayName());
         trustee.setAvatar(entity.getMember().getAvatar());
         trustee.setPublicKey(entity.getMember().getMemberKey());
         trustee.setCircleId(entity.getCircle().getExternalId());

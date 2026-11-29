@@ -68,6 +68,10 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
     private static final int INVITATION_TOKEN_LENGTH = 32;
     // 256 bits, PLAN.md, Crypto §2a.
     private static final int SESSION_TOKEN_LENGTH = 32;
+    /** The answer to every invitation which can't be accepted, whatever the reason. */
+    private static final String INVALID_INVITATION = "The given invitation is invalid.";
+    /** What a name without a pending invitation is compared with: a token nobody was given. */
+    private static final byte[] NO_INVITATION_TOKEN = new byte[INVITATION_TOKEN_LENGTH];
     // Marker for the key columns of an Account with a pending invitation.
     static final String INVITATION_MARKER = CredentialType.INVITATION.name();
     // Labels of the Circle Secret sealed for an invitation into a Circle.
@@ -780,26 +784,41 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
         }
     }
 
+    /**
+     * Whether the account has an invitation pending, which the token belongs
+     * to. Two keyed hashes are made and compared in constant time whether the
+     * account exists or not, so neither the answer nor the time tells an
+     * unknown name from an account without an invitation or a wrong token.
+     *
+     * @param account The account of the name given, null if there is none
+     * @param token   The token given
+     * @return True if the invitation is pending, and the token is its token
+     */
+    private boolean invitationMatches(final MemberEntity account, final byte[] token) {
+        final boolean pending = (account != null)
+                && Objects.equals(account.getPrivateKey(), INVITATION_MARKER)
+                && (account.getInvitationExpire() != null);
+        final byte[] given = crypto.stringToBytes(crypto.hmacWithMasterKey(INVITATION_LABEL, token));
+        final byte[] unknown = crypto.stringToBytes(crypto.hmacWithMasterKey(INVITATION_LABEL, NO_INVITATION_TOKEN));
+        final byte[] stored = pending ? crypto.stringToBytes(account.getSalt()) : unknown;
+
+        return MessageDigest.isEqual(stored, given) && pending;
+    }
+
+    /**
+     * <p>Accepts an invitation. The request is not authenticated, so it must
+     * not tell who has an account: an unknown name, an account without a
+     * pending invitation and a wrong token all give the same refusal, after
+     * the same work (see {@link #invitationMatches}). Only with the right
+     * token is an expired invitation told.</p>
+     */
     private ProcessMemberResponse processInvitation(final ProcessMemberRequest request) {
         final MemberEntity account = dao.findMemberByName(request.getAccountName());
-        if (account == null) {
-            throw new IdentificationException("Account does not exist.");
-        }
 
-        if (!Objects.equals(account.getPrivateKey(), INVITATION_MARKER) || (account.getInvitationExpire() == null)) {
-            throw new VerificationException("Account does not have an invitation pending.");
-        }
-
-        // The token is compared in constant time; the expiry is checked
-        // afterwards, so an expired invitation doesn't reveal anything
-        // without the correct token.
         final byte[] token = request.getCredential();
         try {
-            final boolean valid = MessageDigest.isEqual(
-                    crypto.stringToBytes(account.getSalt()),
-                    crypto.stringToBytes(crypto.hmacWithMasterKey(INVITATION_LABEL, token)));
-            if (!valid) {
-                throw new AuthenticationException("The given invitation is invalid.");
+            if (!invitationMatches(account, token)) {
+                throw new AuthenticationException(INVALID_INVITATION);
             }
             if (account.getInvitationExpire().isBefore(Utilities.newDate())) {
                 throw new AuthenticationException("The invitation has expired.");

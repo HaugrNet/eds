@@ -814,7 +814,18 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
      * @return Password Key
      */
     protected final SecretEDSKey generateMemberKey(final MemberEntity entity, final byte[] credential) {
-        final byte[] salt = crypto.openWithMasterKey(memberSaltAad(entity), entity.getSalt());
+        final byte[] salt;
+        try {
+            salt = crypto.openWithMasterKey(memberSaltAad(entity), entity.getSalt());
+        } catch (CryptoException e) {
+            // The salt of an account with a pending invitation is a keyed
+            // hash, not a sealed salt, so it can't be opened. The passphrase
+            // is derived as for any account all the same, so a wrong one
+            // takes as long as for an account which has none pending, and the
+            // time doesn't tell the invitation (as for an unknown name).
+            crypto.generatePasswordKey(entity.getPbeAlgorithm(), credential, UNKNOWN_ACCOUNT_SALT, entity.getPbeIterations());
+            throw e;
+        }
         return crypto.generatePasswordKey(entity.getPbeAlgorithm(), credential, salt, entity.getPbeIterations());
     }
 

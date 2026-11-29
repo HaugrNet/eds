@@ -568,8 +568,8 @@ final class ManagementBeanProcessMemberTest extends DatabaseSetup {
         second.setCredential(token);
         second.setNewCredential(crypto.stringToBytes(NEW_PASSPHRASE));
         final ProcessMemberResponse secondResponse = bean.processMember(second);
-        assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), secondResponse.getReturnCode());
-        assertEquals("Account does not have an invitation pending.", secondResponse.getReturnMessage());
+        assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), secondResponse.getReturnCode());
+        assertEquals("The given invitation is invalid.", secondResponse.getReturnMessage());
 
         // The new passphrase works for the account.
         final FetchMemberRequest fetchRequest = prepareRequest(FetchMemberRequest.class, account);
@@ -588,8 +588,8 @@ final class ManagementBeanProcessMemberTest extends DatabaseSetup {
         request.setNewCredential(crypto.stringToBytes(UUID.randomUUID().toString()));
 
         final ProcessMemberResponse response = bean.processMember(request);
-        assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), response.getReturnCode());
-        assertEquals("Account does not have an invitation pending.", response.getReturnMessage());
+        assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), response.getReturnCode());
+        assertEquals("The given invitation is invalid.", response.getReturnMessage());
     }
 
     @Test
@@ -604,8 +604,76 @@ final class ManagementBeanProcessMemberTest extends DatabaseSetup {
         request.setNewCredential(crypto.stringToBytes(UUID.randomUUID().toString()));
 
         final ProcessMemberResponse response = bean.processMember(request);
-        assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), response.getReturnCode());
-        assertEquals("Account does not exist.", response.getReturnMessage());
+        assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), response.getReturnCode());
+        assertEquals("The given invitation is invalid.", response.getReturnMessage());
+    }
+
+    /**
+     * Accepting an invitation is not authenticated, so it must not tell who
+     * has an account: an unknown name, an account without an invitation and a
+     * wrong token for a pending one all get the same answer.
+     */
+    @Test
+    void testAcceptingAnInvitationIsNoOracleForAccountNames() {
+        final ManagementBean bean = prepareManagementBean();
+        final ProcessMemberRequest invite = prepareRequest(ProcessMemberRequest.class, Constants.ADMIN_ACCOUNT);
+        invite.setAction(Action.INVITE);
+        invite.setNewAccountName("oracle guest");
+        assertTrue(bean.processMember(invite).isOk());
+
+        final ProcessMemberResponse unknown = bean.processMember(acceptance("nobody of this name"));
+        final ProcessMemberResponse noInvitation = bean.processMember(acceptance(MEMBER_1));
+        final ProcessMemberResponse wrongToken = bean.processMember(acceptance("oracle guest"));
+
+        assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), unknown.getReturnCode());
+        assertEquals("The given invitation is invalid.", unknown.getReturnMessage());
+        assertEquals(unknown.getReturnCode(), noInvitation.getReturnCode());
+        assertEquals(unknown.getReturnMessage(), noInvitation.getReturnMessage());
+        assertEquals(unknown.getReturnCode(), wrongToken.getReturnCode());
+        assertEquals(unknown.getReturnMessage(), wrongToken.getReturnMessage());
+        assertNull(unknown.getMemberId());
+        assertNull(noInvitation.getMemberId());
+        assertNull(wrongToken.getMemberId());
+    }
+
+    private ProcessMemberRequest acceptance(final String accountName) {
+        final ProcessMemberRequest request = new ProcessMemberRequest();
+        request.setAccountName(accountName);
+        request.setAction(Action.UPDATE);
+        request.setCredentialType(CredentialType.INVITATION);
+        request.setCredential(crypto.stringToBytes(UUID.randomUUID().toString()));
+        request.setNewCredential(crypto.stringToBytes(UUID.randomUUID().toString()));
+
+        return request;
+    }
+
+    /**
+     * A wrong passphrase of an account with a pending invitation costs a
+     * derivation as for any account: its salt column holds a keyed hash which
+     * can't be opened, so without the derivation the answer came in about a
+     * millisecond, and told the invitation.
+     */
+    @Test
+    void testWrongPassphraseOfAPendingInvitationDerivesTheKey() {
+        final ManagementBean bean = prepareManagementBean();
+        final ProcessMemberRequest invite = prepareRequest(ProcessMemberRequest.class, Constants.ADMIN_ACCOUNT);
+        invite.setAction(Action.INVITE);
+        invite.setNewAccountName("pending account");
+        assertTrue(bean.processMember(invite).isOk());
+
+        final FetchMemberRequest pending = prepareRequest(FetchMemberRequest.class, "pending account");
+        pending.setCredential(crypto.stringToBytes("not the passphrase of anybody"));
+        final long before = Crypto.passwordKeyDerivations();
+        final FetchMemberResponse response = bean.fetchMembers(pending);
+        assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), response.getReturnCode());
+        assertEquals(before + 1, Crypto.passwordKeyDerivations());
+
+        // The same count as a wrong passphrase of an account without invitation.
+        final FetchMemberRequest wrong = prepareRequest(FetchMemberRequest.class, MEMBER_1);
+        wrong.setCredential(crypto.stringToBytes("not the passphrase of member 1"));
+        final long beforeWrong = Crypto.passwordKeyDerivations();
+        assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), bean.fetchMembers(wrong).getReturnCode());
+        assertEquals(beforeWrong + 1, Crypto.passwordKeyDerivations());
     }
 
     @Test

@@ -11,7 +11,7 @@ import {
 } from '../src/features/family.ts';
 import { PICTURE_SIZES, sizedPicture } from '../src/avatar-pictures.ts';
 import { pictureTypes, sizedEventPicture } from '../src/event-icons.ts';
-import { clockAfter, clockText, dateText, exampleClock, parseClock, wallClockText, twelveHours } from '../src/clock.ts';
+import { clockAfter, clockMinutes, suggestedClock, clockText, dateText, exampleClock, parseClock, wallClockText, twelveHours } from '../src/clock.ts';
 import { coordinates, distance, geoLink, isPosition, positionBody } from '../src/features/location.ts';
 import { MAX_PEOPLE, ROOM_CALL, RoomCalls, offers, parseServers, readMessage, relayServers, writeMessage, writeServers } from '../src/features/calls.ts';
 import { apiAddress, busy, curve, fullAt, latest, level, merge } from '../src/status.ts';
@@ -393,6 +393,8 @@ same('an entry of nobody is passed over', gave.size, 0);
   same('no time', [read(''), read('abc'), read('25'), read('24:00'), read('2400'), read('14:60'), read('13pm'), read('0am'), read('1:5'), read('14:05:00'), read('-1')], [null, null, null, null, null, null, null, null, null, null, null]);
   same('12 hours: an hour without am or pm stays on the side of noon of the field', [read('3', true, '14:05'), read('3', true, '09:00'), read('3', true), read('12', true, '14:05'), read('15', true, '09:00')], ['15:00', '03:00', '03:00', '12:00', '15:00']);
   same('24 hours: an hour is as written', read('3', false, '14:05'), '03:00');
+  same('a time added to an event opens with the next hour today, else 9:00', [suggestedClock('2026-11-29', '2026-11-29', 14), suggestedClock('2026-11-29', '2026-11-29', 23), suggestedClock('2026-11-30', '2026-11-29', 14)], ['15:00', '23:00', '09:00']);
+  same('minutes since midnight', [clockMinutes('00:00'), clockMinutes('14:05')], [0, 845]);
   same('minutes later within the day', [clockAfter('09:00', 60), clockAfter('23:30', 60), clockAfter('00:00', 0)], ['10:00', '23:59', '00:00']);
 }
 // --- The flow of days ---------------------------------------------------------------------------------

@@ -110,6 +110,19 @@ export function parseClock(text: string, twelve: boolean, previous?: string): st
   return `${String(result).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
 }
 
+/**
+ * The time a new event opens with when a time is added: the next full hour
+ * if its day is today (but not after 23:00), else 09:00.
+ */
+export function suggestedClock(day: string, today: string, hourNow: number): string {
+  return day === today ? `${String(Math.min(23, hourNow + 1)).padStart(2, '0')}:00` : '09:00';
+}
+
+/** The minutes since midnight of a time "HH:MM". */
+export function clockMinutes(wall: string): number {
+  return Number(wall.slice(0, 2)) * 60 + Number(wall.slice(3, 5));
+}
+
 /** A time "HH:MM" a number of minutes later, within the day (it stops at 23:59). */
 export function clockAfter(wall: string, minutes: number): string {
   const total = Math.min(23 * 60 + 59, Number(wall.slice(0, 2)) * 60 + Number(wall.slice(3, 5)) + minutes);

@@ -15,7 +15,8 @@ import {
   type Column, type DayInfo, type DayType, type MonthWindow, type Person,
 } from '../features/family';
 import { formDialog } from './form-dialog';
-import { timeField } from './time-field';
+import { timeField, type TimeField } from './time-field';
+import { clockAfter, clockMinutes, suggestedClock } from '../clock';
 import type { PopupEntry, PopupSpec } from './pane-popup';
 import { FeaturePane } from './feature-pane';
 import { calls } from '../calls';
@@ -26,6 +27,8 @@ const FEATURE = 'calendar';
 type View = 'family' | 'list';
 /** Where the person's choice of public holidays is kept: on this device only. */
 const HOLIDAYS_KEY = 'rune.holidays';
+/** Where "Show times" is kept: on this device only; "off" hides the times on the chips. */
+const TIMES_KEY = 'rune.show-times';
 
 interface Known { entry: FeatureEntry<EventBody>; event: CalendarEvent }
 interface Shown { known: Known; start: Date; end: Date }
@@ -87,6 +90,8 @@ export class EdsCalendar extends FeaturePane {
   private known: Known[] = [];
   /** The set of public holidays this device shows. */
   private holidaySet: HolidaySet = holidaySet(read(HOLIDAYS_KEY), language());
+  /** The chips show the times of the events (a quiet view without them is a choice of this device). */
+  private showTimes = read(TIMES_KEY) !== 'off';
   /** What takes place on each day shown, and all occurrences shown, by `render`. */
   private days = new Map<string, Shown[]>();
   private shown: Shown[] = [];
@@ -372,6 +377,11 @@ export class EdsCalendar extends FeaturePane {
       { separator: true },
       { label: t('Show month'), mark: 'check', checked: this.monthOpen, run: () => this.toggleMonth(true) },
       { label: t('Show key'), mark: 'check', checked: this.keyShown, run: () => { this.keyShown = !this.keyShown; this.render(); } },
+      { label: t('Show times'), mark: 'check', checked: this.showTimes, run: () => {
+        this.showTimes = !this.showTimes;
+        writeLocal(TIMES_KEY, this.showTimes ? null : 'off');
+        this.render();
+      } },
       { separator: true },
       ...(write ? [{ label: t('New event…'), run: () => this.edit(null, this.anchor) }, { label: t('Import…'), hint: '.ics', run: () => this.chooseFile() }] : []),
       { label: t('Export…'), hint: '.ics', run: () => void this.run(() => this.takeOut()) },
@@ -460,9 +470,10 @@ export class EdsCalendar extends FeaturePane {
   /** An event of the family view or the list, opening its dialog. */
   private chip(one: Shown, d: string, names: string[] = [], own?: string): HTMLElement {
     const event = one.known.event;
-    const starts = dayOf(one.start) === d;
-    return h('button', { type: 'button', class: `event${event.allDay ? ' whole-day' : ''}`, title: [event.title, event.place, ...names].filter(Boolean).join(' · '), onclick: (e: Event) => { e.stopPropagation(); this.edit(one.known); } },
-      event.allDay || !starts ? null : h('span', { class: 'event-time' }, this.time(one.start)), ' ',
+    // A time only where the event has one (and starts this day); never an empty gap. With "Show times" off the chip is quiet, the time stays in its tooltip.
+    const time = !event.allDay && dayOf(one.start) === d ? this.time(one.start) : '';
+    return h('button', { type: 'button', class: `event${event.allDay ? ' whole-day' : ''}`, title: [time, event.title, event.place, ...names].filter(Boolean).join(' · '), onclick: (e: Event) => { e.stopPropagation(); this.edit(one.known); } },
+      time && this.showTimes ? h('span', { class: 'event-time' }, time) : null, time && this.showTimes ? ' ' : null,
       event.call ? h('span', { class: 'event-call', title: event.call === 'video' ? t('Video call') : t('Voice call') }, '☎ ') : null, chipTitle(event.title, own) || t('(no title)'),
       names.length > 0 ? h('span', { class: 'event-who' }, ` · ${names.join(', ')}`) : null);
   }
@@ -475,7 +486,7 @@ export class EdsCalendar extends FeaturePane {
       : h('div', { class: 'agenda' }, ...listed.map(([d, events]) => h('section', {},
         h('h4', { class: d === today ? 'today' : '' }, formatDate(dateOf(d), 'day')),
         ...events.map((one) => h('div', { class: 'agenda-row' }, this.chip(one, d),
-          h('span', { class: 'muted small' }, [one.known.event.allDay ? t('all day') : `${this.time(one.start)} – ${this.time(one.end)}`, one.known.event.place].filter(Boolean).join(' · ')))))));
+          h('span', { class: 'muted small' }, [one.known.event.allDay ? '' : `${this.time(one.start)} – ${this.time(one.end)}`, one.known.event.place].filter(Boolean).join(' · ')))))));
   }
 
   // --- The small month ---------------------------------------------------------------
@@ -809,7 +820,7 @@ export class EdsCalendar extends FeaturePane {
   private cellEntry(one: Shown, write: boolean, withWho: boolean): HTMLElement {
     const event = one.known.event;
     const meta = [
-      event.allDay ? t('all day') : `${this.time(one.start)} – ${this.time(one.end)}`, event.place,
+      event.allDay ? '' : `${this.time(one.start)} – ${this.time(one.end)}`, event.place,
       event.call ? (event.call === 'video' ? t('Video call') : t('Voice call')) : '', event.dayOff ? t('Day off') : '',
       withWho ? (event.who ?? []).map((id) => this.nameOf(id)).join(', ') : '',
     ].filter(Boolean).join(' · ');
@@ -836,14 +847,29 @@ export class EdsCalendar extends FeaturePane {
     const old = known?.event;
     const write = this.mayWrite();
     const zone = old?.zone ?? deviceZone();
-    const start = old?.start ?? `${onDay ?? dayOf(new Date())}T${localWall(new Date(Date.now() + 3600000)).slice(11, 13)}:00`;
-    const end = old?.end ?? `${start.slice(0, 11)}${String(Math.min(23, Number(start.slice(11, 13)) + 1)).padStart(2, '0')}:00`;
+    // A new event has no time; "Add a time" brings the fields, with a sensible start and an end an hour later.
+    const timedBefore = !!old && !old.allDay;
+    const firstDay = old?.start.slice(0, 10) ?? onDay ?? dayOf(new Date());
+    const lastDay = !old ? firstDay : old.allDay ? addDays(old.end, -1) : old.end.slice(0, 10);
+    const startClock = timedBefore ? old.start.slice(11) : suggestedClock(firstDay, dayOf(new Date()), new Date().getHours());
+    const endClock = timedBefore ? old.end.slice(11) : clockAfter(startClock, 60);
+    // How long the event lasts within a day, kept when its start moves.
+    let length = timedBefore && firstDay === lastDay ? Math.max(0, clockMinutes(endClock) - clockMinutes(startClock)) : 60;
     const title = h('input', { required: true, maxlength: 300, value: old?.title ?? '', disabled: !write });
-    const allDay = h('input', { type: 'checkbox', checked: old?.allDay ?? false, disabled: !write });
-    const startDay = h('input', { type: 'date', required: true, value: start.slice(0, 10), disabled: !write });
-    const startTime = timeField(t('Time'), t('Start time'), start.slice(11) || '09:00', !write);
-    const endDay = h('input', { type: 'date', required: true, value: old?.allDay ? addDays(end, -1) : end.slice(0, 10), disabled: !write });
-    const endTime = timeField(t('Time'), t('End time'), end.slice(11) || '10:00', !write);
+    const withTime = h('input', { type: 'checkbox', checked: timedBefore, disabled: !write });
+    const startDay = h('input', { type: 'date', required: true, value: firstDay, disabled: !write });
+    const endDay = h('input', { type: 'date', required: true, value: lastDay, disabled: !write });
+    const startTime: TimeField = timeField(t('Time'), t('Start time'), startClock, !write, (time) => {
+      if (endDay.value === startDay.value) {
+        endTime.set(clockAfter(time, length));
+      }
+    });
+    const endTime: TimeField = timeField(t('Time'), t('End time'), endClock, !write, (time) => {
+      const from = startTime.value();
+      if (endDay.value === startDay.value && from) {
+        length = Math.max(0, clockMinutes(time) - clockMinutes(from));
+      }
+    });
     const place = h('input', { maxlength: 300, value: old?.place ?? '', disabled: !write });
     const note = h('textarea', { rows: 3, maxlength: 4000, disabled: !write }, old?.note ?? '');
     // Whom the event concerns: members of the room, ticked; none ticked puts it in "Other" of the family view.
@@ -878,11 +904,11 @@ export class EdsCalendar extends FeaturePane {
       ? h('button', { type: 'button', class: 'secondary', disabled: !!calls.active(), onclick: () => { dialog.close(); void startRoomCall(circleId, old.call ?? 'audio'); } }, t('Join the call'))
       : null;
     const times = () => {
-      startTime.element.hidden = endTime.element.hidden = allDay.checked;
-      dayOffField.hidden = !allDay.checked;
+      startTime.element.hidden = endTime.element.hidden = !withTime.checked;
+      dayOffField.hidden = withTime.checked;
       repeating.hidden = !every.value;
     };
-    allDay.addEventListener('change', times);
+    withTime.addEventListener('change', times);
     every.addEventListener('change', times);
     startDay.addEventListener('change', () => { if (endDay.value < startDay.value) { endDay.value = startDay.value; } });
     times();
@@ -895,7 +921,7 @@ export class EdsCalendar extends FeaturePane {
       : null;
     const dialog = formDialog(known ? (write ? t('Edit the event') : t('Event')) : t('New event'), [
       h('label', {}, t('Title'), title),
-      h('label', { class: 'check' }, allDay, t('All day')),
+      h('label', { class: 'check' }, withTime, t('Add a time')),
       dayOffField,
       h('div', { class: 'moment' }, h('label', {}, t('Starts'), startDay), startTime.element),
       h('div', { class: 'moment' }, h('label', {}, t('Ends'), endDay), endTime.element),
@@ -912,13 +938,13 @@ export class EdsCalendar extends FeaturePane {
         return;
       }
       // Both times are checked, so each shows its error; an invalid time doesn't save.
-      if (!allDay.checked && ![startTime.check(), endTime.check()].every(Boolean)) {
+      if (withTime.checked && ![startTime.check(), endTime.check()].every(Boolean)) {
         throw new Error(t('Check the times.'));
       }
       const event: CalendarEvent = {
-        uid: old?.uid ?? newUid(), title: title.value.trim(), allDay: allDay.checked,
-        start: allDay.checked ? startDay.value : `${startDay.value}T${startTime.value()}`,
-        end: allDay.checked ? addDays(endDay.value < startDay.value ? startDay.value : endDay.value, 1) : `${endDay.value}T${endTime.value()}`,
+        uid: old?.uid ?? newUid(), title: title.value.trim(), allDay: !withTime.checked,
+        start: !withTime.checked ? startDay.value : `${startDay.value}T${startTime.value()}`,
+        end: !withTime.checked ? addDays(endDay.value < startDay.value ? startDay.value : endDay.value, 1) : `${endDay.value}T${endTime.value()}`,
         other: old?.other ?? [],
       };
       if (!event.allDay) {
@@ -956,7 +982,7 @@ export class EdsCalendar extends FeaturePane {
         event.dayOff = true;
       }
       await this.store(event, known?.entry.entryId);
-    }, [joinCall, remove]);
+    }, [joinCall, remove], { field: title, select: !!known });
     if (!write) {
       dialog.querySelector<HTMLButtonElement>('button[type=submit]')?.setAttribute('hidden', '');
     }

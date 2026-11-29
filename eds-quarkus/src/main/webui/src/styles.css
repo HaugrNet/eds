@@ -685,10 +685,10 @@ eds-chat.read-only .reaction { cursor: default; pointer-events: none; }
 .toolbar button:disabled { opacity: .5; cursor: not-allowed; }
 .two-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; }
 /* A day and a time side by side (the event form); the time field is narrow, its error under it. */
-.moment { display: grid; grid-template-columns: minmax(0, 1fr) 7.5rem; gap: 10px; align-items: start; }
+.moment { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: start; }
 .time-field { display: flex; flex-direction: column; gap: 2px; }
 .time-field label { display: flex; flex-direction: column; gap: 4px; }
-.time-input { width: 100%; font-variant-numeric: tabular-nums; }
+.time-input { width: 7.5rem; font-variant-numeric: tabular-nums; }
 .time-error:empty { display: none; }
 .time-field[hidden] { display: none; }
 

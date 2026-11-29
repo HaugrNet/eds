@@ -560,7 +560,6 @@
   "New event": "Neuer Termin",
   "(no title)": "(ohne Titel)",
   "Nothing in these days.": "Nichts in diesen Tagen.",
-  "all day": "ganztägig",
   "By a rule Rune does not show": "Nach einer Regel, die Rune nicht zeigt",
   "Does not repeat": "Wiederholt sich nicht",
   "Daily": "Täglich",
@@ -574,7 +573,6 @@
   "Edit the event": "Termin bearbeiten",
   "Event": "Termin",
   "Title": "Titel",
-  "All day": "Ganztägig",
   "Starts": "Beginnt",
   "Ends": "Endet",
   "The times are those of {zone}, where the event was made.": "Die Zeiten sind die von {zone}, wo der Termin angelegt wurde.",
@@ -836,5 +834,7 @@
   "Start time": "Beginn (Uhrzeit)",
   "End time": "Ende (Uhrzeit)",
   "Check the times.": "Bitte die Uhrzeiten prüfen.",
-  "Not a time. Write it like {example}.": "Keine Uhrzeit. Bitte etwa so schreiben: {example}."
+  "Not a time. Write it like {example}.": "Keine Uhrzeit. Bitte etwa so schreiben: {example}.",
+  "Add a time": "Uhrzeit hinzufügen",
+  "Show times": "Uhrzeiten zeigen"
 }

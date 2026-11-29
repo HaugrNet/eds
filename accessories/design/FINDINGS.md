@@ -35,6 +35,15 @@ it. Numbers aren't reused; gaps are tickets which are done.
 | 33 | The MasterKey request tells the System Administrator's name before the passphrase | low | — |
 | 52 | Studies of integrity and availability | info | — |
 
+**The neutral review of 2026-11-29**
+
+| # | Ticket | Severity | Decision |
+|---|---|---|---|
+| 60 | Review: eds-core, several stones (peers, claims, settings, rotation) | medium | — |
+| 61 | Review: eds-quarkus, eds-api and eds.sh | low | — |
+| 62 | Review: Rune | medium | — |
+| 63 | Review: Tolk | medium | — |
+
 **The backend: performance**
 
 | # | Ticket | Severity | Decision |
@@ -855,3 +864,168 @@ The same code as on one stone, 1008, or a reason why 1013 is right. `TwoStonesIT
 asserts the code again (it only asserts that the connection is closed, for now).
 
 ---
+
+---
+
+# The neutral review of 2026-11-29
+
+Four readers who had not written the code read it, one per area (eds-core; eds-quarkus
+with eds-api and eds.sh; Rune; Tolk), read-only, nothing built or run. The findings
+below are theirs, with their confidence; none is reproduced by a test yet, and the
+reviewers dropped what they could not substantiate. Each needs a decision and, if
+fixed, a test which fails without the fix. Clean areas the readers named: the crypto
+layer (nonces, HKDF, AEAD, container KDF), download tokens, the socket's limits, the
+XSS surface of Rune, file permissions of Tolk, the peers' sealing.
+
+# Ticket 60 — Review: eds-core, several stones
+
+**Labels:** bug, backend, multi-stone · **Severity:** medium · **Source:** the neutral review (2026-11-29)
+
+**Decision:** none yet.
+
+1. **A message the sender fails to send is lost, and receivers cannot tell** (high-medium).
+   `peers/PostgresPeers.java:171-195`, `peers/Peers.java:299-310`. A failed `execute()`
+   closes the connection and drops the text; receivers accept any number above the last,
+   so a hole is never noticed (`gap()` fires only for the receiver's own LISTEN). A lost
+   ACCESS, SETTINGS or ROTATION_* message leaves the other stone wrong. Fix: retry once on
+   a fresh connection; a number which is not last+1 from a known sender is a gap.
+2. **A stone forgotten (15 s silent) and then back never re-announces its seats**
+   (medium). `Peers.java:421-431`, `:310`, `SocketHub.java:510`. Nothing asks for a HELLO.
+3. **The replay window reopens after a stone is forgotten or the receiver restarts**
+   (medium-high). `Peers.java:425-426`, `:299-306`, `disconnect()`. Without `lastSequence`
+   a captured message under 120 s old passes. Fix: keep the last number for the whole
+   MAX_AGE, or track the start time.
+4. **A withdrawn status key stays valid on the other stones for up to 60 s** (high).
+   `StatusBean.java:57-59`, `:213-222`. `deleteKey` clears the cache of one stone only; the
+   comment says "refused at once". Fix: a peer message, or no cache.
+5. **The MasterKey request: (a) no setup lock on a first setup** (`MasterKeyManager.java`
+   ~165-180, against `:98`), so two locked stones can insert version 1 twice; **(b) the
+   shared setting `eds.masterkey.url` is blanked by a request with a secret**
+   (`updateMasterKeySetting`, ~281-293), without `SettingsSharing.changed`: another stone
+   stays locked after a restart.
+6. **Memory settings changed before the commit** (low). `SettingManager.java:326-330`: a
+   failed commit leaves this stone with the uncommitted value, and nobody told.
+7. **A throw during `CircleRotations.offer` leaks the RUNNING entry and the advisory
+   claim** (low). `rotation/CircleRotations.java:130-146`: `start.accept` is unguarded;
+   after four leaks `PostgresClaims.MAX_HELD` is exhausted. Fix: `finished(handoff)` on any
+   exception.
+8. **A failed advisory unlock returns the connection to the pool holding the lock** (low).
+   `peers/PostgresClaims.java:111-130` (`Held.close`); also found by the second reader
+   (ticket 61). Fix: abort the physical connection on any unlock failure.
+
+## Expected
+Each decided; the multi-stone ones (1, 3, 4, 5, 7, 8) belong to D2's definition of done.
+
+# Ticket 61 — Review: eds-quarkus, eds-api and eds.sh
+
+**Labels:** bug, backend, operations · **Severity:** low · **Source:** the neutral review (2026-11-29)
+
+**Decision:** none yet.
+
+1. **ADD validates the trimmed name, stores the untrimmed one** (medium-low).
+   `ProcessDataRequest.java:~150`, `ProcessDataManager.java:102-103, 121, 431`: 500
+   characters plus 100 spaces hit `VARCHAR(512)` and answer 500; "report" and "report "
+   can coexist (see ticket 58).
+2. **`FetchDataRequest` page arithmetic overflows** (low). `DataDao.java:308, 329`:
+   `(pageNumber - 1) * pageSize` in int; any Member can trigger an ERROR with a stack trace.
+3. **A JDBC URL with a password in its userinfo is logged at start** (low).
+   `DatabaseStartup.java:~100`.
+4. **A blank `EDS_DB_URL` silently selects in-memory H2** (low-medium, by design in
+   RUNNING.md): a lost variable gives a stone which takes real data and loses it. An
+   opt-in (`EDS_ALLOW_H2`) was suggested.
+5. **`auth.max.failed.attempts` defaults to 0** (low, acknowledged in SECURITY.md:165):
+   RUNNING.md doesn't recommend turning it on.
+6. **`PostgresClaims.Held.close`**: see ticket 60, item 8.
+7. **`eds.sh:806` publishes 8080 and 8443 on all interfaces**; a new stone makes the first
+   caller its System Administrator. The `stone` script binds 127.0.0.1.
+8. **`eds.sh stop --remove` returns 0 when `podman rm`/`rmi` fails** (`:882-886`).
+9. **Peer handlers parse bodies without checking the shape** (`PeerStartup.java:~50`,
+   `SocketHub.listen`): a stone of another version gives WARN stack traces.
+10. **The management port 9000 binds 0.0.0.0 under `java -jar`**; RUNNING.md:375 says it
+    is only exposed to the container network, true only for `eds.sh` and `stone`.
+
+## Expected
+Each decided; 7 and 10 are cheap and touch what an operator is told.
+
+# Ticket 62 — Review: Rune
+
+**Labels:** bug, rune · **Severity:** medium · **Source:** the neutral review (2026-11-29)
+
+**Decision:** none yet. The reader left out what E2E.md and tickets 19, 43-47 cover.
+
+1. **The recovery key is lost when room creation fails after the keys were made**
+   (high). `account.ts:17-24`, `components/new-room-dialog.ts:69-77`: `ensureKeys()`
+   returns the key only on success; a retry gets `null`.
+2. **A one-shot invitation acceptance is not retryable** (medium). `account.ts:91-112`,
+   `e2e/rooms.ts:273-291`, `:325`: after `updateMember` consumed the token, a failure of
+   login, `createKeys` or `adoptInvitation` leaves the member "invited" for good (`repair`
+   skips `invite` secrets); one failing `openSecretWithInvite` aborts the loop and the
+   recovery key is never shown.
+3. **One calendar entry with a huge `INTERVAL` blanks the calendar pane and stops that
+   room's call reminders** (medium-high). `features/calendar.ts:226, 427-430, 452-490`;
+   `calendar-pane.ts:106`, `reminders.ts:72`. Also an hour of drift across DST for timed
+   repeats.
+4. **A failed `makeChamber` leaves an unencrypted room behind** (medium). `account.ts:20-24`;
+   contradicts the comment at `:18`; no cleanup.
+5. **Removing a member skips or half-does the key rotation** (medium). `account.ts:178-188`:
+   a locked or behind administrator deletes the Trustee without rotating, and without a
+   warning; a failed `changeKey` leaves the member removed under the old key.
+6. **Decrypted staging files are not purged when the Session ends other than by logout**
+   (medium). `session.ts:126-129` against `:105-123`; and `staging.sweep` is global to the
+   origin, so a logout in one tab removes another tab's staged upload.
+7. **E2E error messages are not translated** (`e2e/convention.ts`, shown via
+   `features.ts:131`, `downloads.ts:243`, `preview.ts:69`); `rooms.ts:385` is dead code.
+8. **The unread badge**: hardcoded `aria-label` (`components/circles.ts:287`) on a span
+   without a role; fingerprint and key state only in `title` tooltips (`room-members.ts:83`).
+9. **The chat file card caches a transient failure, and doesn't check the room of the file**
+   (`chat-pane.ts:781-801`).
+10. **Moving a file between a room and a chamber buffers it whole** (`media.ts:150-154`);
+    `file-actions.ts:100` lists only the first 100 folders per level.
+11. **`socket.connect()` can stay rejected while the socket is open** (`socket.ts:46-62`;
+    depends on the stone's behaviour, not verified).
+12. **No way to forget the device's account key** (`e2e/device.ts:58` is unused).
+13. **Passphrase hint and minimum disagree** (`components/accept.ts:20` says 15, `:32`
+    says 20).
+
+## Expected
+1, 2, 4 and 5 lose keys or leave a wrong state; they are the first to decide.
+
+# Ticket 63 — Review: Tolk
+
+**Labels:** bug, tolk · **Severity:** medium · **Source:** the neutral review (2026-11-29)
+
+**Decision:** none yet. `go vet ./...` is clean. The reader did not read chat, features
+and most of the socket closely.
+
+1. **Registering a stone changes the stone-side passphrase before the container is
+   unlocked or saved** (high). `commands/stones.go ~215` (`registerStone`), and
+   `passphrase`, `commands/account.go ~290`: a mistyped container passphrase, a name clash,
+   or a failed `config.Save` leaves a passphrase only in memory.
+2. **`tolk accept` burns the one-time invitation and sets the passphrase before anything
+   is saved** (high). `commands/account.go ~205-255`: a later failure loses the stone entry
+   and the token cannot be used again.
+3. **A malformed `config.json` makes Tolk panic or hang** (high for the panic).
+   `config/config.go ~236`: no check of the nonce length, salt or iterations (`gcm.Open`
+   panics; a huge count stalls PBKDF2; no floor).
+4. **Concurrent `tolk` processes lose each other's container changes** (medium).
+   `commands/stones.go ~130`: read, a slow `apply`, then a write of stale data; no lock.
+5. **The device-state file is written from stale data, not atomically** (medium).
+   `service/device.go ~95-110`: a shared `.tmp` name; an undecryptable file resets every
+   pinned key to trust-on-first-use.
+6. **Unsynchronised `Stone` state in the TUI goroutines** (medium race, low impact).
+   `service/stone.go`, `service/chamber.go` (`MemberID`), `tui/events.go:233`; `-race` not run.
+7. **A 404 or 401 for a chamber is taken for a plain room** (medium). `service/chamber.go
+   ~276-285` (`openRoom`): on a device which hasn't seen it, a stone makes it send plaintext.
+8. **`tolk get` writes unauthenticated bytes from a chamber as the file** (medium).
+   `service/chamber.go` (`Opening`), `commands/transfer.go`: only a note on stderr, exit 0.
+9. **`tolk logout` returns before the agent has stopped** (low): a following `login` says
+   "already unlocked". `agent/agent.go ~119`.
+10. **Two agents started at once leave an orphan** (low). `agent/agent.go ~185`.
+11. **`load` drops sessions of changed stones without logging out on the stone** (low).
+12. **Resuming `get` with an empty ETag appends without validation** (low-medium).
+    `commands/transfer.go ~449-462`.
+13. **The TUI's invitation into a chamber carries no invite secret and gives no warning**
+    (medium). `tui/rooms.go ~312-323`; TOLK.md says the TUI works in chambers.
+
+## Expected
+1 to 3 first: they lose an account or crash on input.

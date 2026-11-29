@@ -73,6 +73,41 @@ final class ShareBeanDataTest extends DatabaseSetup {
     }
 
     @Test
+    void testAPageNumberBeyondWhatAnIntCanOffsetIsAnEmptyPage() {
+        // The offset of a page is page number and size in int, which
+        // overflowed: to a negative offset (an error with a stack trace),
+        // or to the first page again, silently.
+        final ShareBean bean = prepareShareBean();
+        final ProcessDataRequest add = prepareRequest(ProcessDataRequest.class, MEMBER_1);
+        add.setAction(Action.ADD);
+        add.setCircleId(CIRCLE_1_ID);
+        add.setDataName("a page of the root");
+        add.setTypeName(Constants.DATA_TYPENAME);
+        add.setData(generateData(10));
+        assertEquals(ReturnCode.SUCCESS.getCode(), bean.processData(add).getReturnCode());
+        final FetchDataRequest first = prepareRequest(FetchDataRequest.class, MEMBER_1);
+        first.setCircleId(CIRCLE_1_ID);
+        final FetchDataResponse firstPage = bean.fetchData(first);
+        assertTrue(firstPage.isOk());
+        assertTrue(firstPage.getRecords() > 0);
+
+        // Offset 2147483646 * 100: negative in int; and 2^30 * 4 is 2^32, 0 in int.
+        for (final boolean hidden : new boolean[] { false, true }) {
+            for (final int[] page : new int[][] { { Integer.MAX_VALUE, 100 }, { 1_073_741_825, 4 } }) {
+                final FetchDataRequest request = prepareRequest(FetchDataRequest.class, MEMBER_1);
+                request.setCircleId(CIRCLE_1_ID);
+                request.setPageNumber(page[0]);
+                request.setPageSize(page[1]);
+                request.setIncludeHidden(hidden);
+                final FetchDataResponse response = bean.fetchData(request);
+                assertEquals(ReturnCode.SUCCESS.getCode(), response.getReturnCode(), response.getReturnMessage());
+                assertTrue(response.getMetadata().isEmpty());
+                assertEquals(firstPage.getRecords(), response.getRecords());
+            }
+        }
+    }
+
+    @Test
     void testStoredNameMayHoldAnEncryptedName() {
         // A client of a chamber (E2E.md) stores the file name encrypted, so
         // the stored name is longer than the 75 a person may type: up to

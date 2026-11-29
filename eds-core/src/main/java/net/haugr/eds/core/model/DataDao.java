@@ -300,14 +300,7 @@ public class DataDao extends CommonDao {
     }
 
     public List<MetadataEntity> findMetadataByMemberAndFolder(final MemberEntity member, final Long parentId, final int pageNumber, final int pageSize) {
-        final Query query = entityManager
-                .createNamedQuery("metadata.findByMemberAndFolder")
-                .setParameter(MEMBER, member)
-                .setParameter(PARENT_ID, parentId)
-                .setMaxResults(pageSize)
-                .setFirstResult((pageNumber - 1) * pageSize);
-
-        return findList(query);
+        return findPage("metadata.findByMemberAndFolder", member, parentId, pageNumber, pageSize);
     }
 
     /**
@@ -321,12 +314,26 @@ public class DataDao extends CommonDao {
      * @return The page
      */
     public List<MetadataEntity> findVisibleMetadataByMemberAndFolder(final MemberEntity member, final Long parentId, final int pageNumber, final int pageSize) {
+        return findPage("metadata.findVisibleByMemberAndFolder", member, parentId, pageNumber, pageSize);
+    }
+
+    /**
+     * The offset of a page is worked out in long: in int, a large page number
+     * wrapped to a wrong or a negative offset. An offset which an int can't
+     * hold is far beyond any folder, so the page is empty and the database
+     * isn't asked.
+     */
+    private List<MetadataEntity> findPage(final String queryName, final MemberEntity member, final Long parentId, final int pageNumber, final int pageSize) {
+        final long firstResult = ((long) pageNumber - 1) * pageSize;
+        if (firstResult > Integer.MAX_VALUE) {
+            return List.of();
+        }
         final Query query = entityManager
-                .createNamedQuery("metadata.findVisibleByMemberAndFolder")
+                .createNamedQuery(queryName)
                 .setParameter(MEMBER, member)
                 .setParameter(PARENT_ID, parentId)
                 .setMaxResults(pageSize)
-                .setFirstResult((pageNumber - 1) * pageSize);
+                .setFirstResult((int) firstResult);
 
         return findList(query);
     }

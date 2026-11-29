@@ -67,7 +67,7 @@ export function dateText(at: Date, style: DateStyle, locale: string): string {
 
 /** A date with its time of day, for moments (a day of the month, the time in the clock). */
 export function dateTimeText(at: Date, locale: string, cycle: Cycle): string {
-  return formatter(locale, { dateStyle: 'medium', ...clockOptionsFor(locale, cycle) }).format(at);
+  return formatter(locale, { year: 'numeric', month: 'short', day: 'numeric', ...clockOptionsFor(locale, cycle) }).format(at);
 }
 
 /** What a person may type for a time, to show as an example: "14:05" or "2:05 PM". */

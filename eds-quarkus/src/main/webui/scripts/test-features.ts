@@ -11,7 +11,7 @@ import {
 } from '../src/features/family.ts';
 import { PICTURE_SIZES, sizedPicture } from '../src/avatar-pictures.ts';
 import { pictureTypes, sizedEventPicture } from '../src/event-icons.ts';
-import { clockAfter, clockMinutes, suggestedClock, clockText, dateText, exampleClock, parseClock, wallClockText, twelveHours } from '../src/clock.ts';
+import { dateTimeText, clockAfter, clockMinutes, suggestedClock, clockText, dateText, exampleClock, parseClock, wallClockText, twelveHours } from '../src/clock.ts';
 import { coordinates, distance, geoLink, isPosition, positionBody } from '../src/features/location.ts';
 import { MAX_PEOPLE, ROOM_CALL, RoomCalls, offers, parseServers, readMessage, relayServers, writeMessage, writeServers } from '../src/features/calls.ts';
 import { apiAddress, busy, curve, fullAt, latest, level, merge } from '../src/status.ts';
@@ -385,6 +385,7 @@ same('an entry of nobody is passed over', gave.size, 0);
   same('an example the person may type', [exampleClock('en-GB', 'h23'), plain(exampleClock('en-US', 'h12'))], ['14:05', '2:05 PM']);
   same('a date with the region of the locale', [dateText(new Date(2026, 10, 29), 'full', 'en-GB'), dateText(new Date(2026, 10, 29), 'full', 'en-US'), dateText(new Date(2026, 10, 29), 'full', 'de-AT')],
     ['Sunday, 29 November 2026', 'Sunday, November 29, 2026', 'Sonntag, 29. November 2026']);
+  same('a date with its time (dateStyle cannot be mixed with the clock)', [plain(dateTimeText(at, 'en-GB', 'h23')), plain(dateTimeText(at, 'en-US', 'h12'))], ['1 Jan 2026, 14:05', 'Jan 1, 2026, 2:05 PM']);
   same('month and year, and the short weekday', [dateText(new Date(2026, 11, 1), 'month-year', 'de'), dateText(new Date(2026, 11, 1), 'weekday', 'en-GB')], ['Dezember 2026', 'Tue']);
   const read = (text: string, twelve = false, previous?: string) => parseClock(text, twelve, previous);
   same('hours alone, with and without minutes', [read('14'), read('9'), read('0'), read('1405'), read('905'), read('14:05'), read('9:05'), read('14.05'), read('7h30')], ['14:00', '09:00', '00:00', '14:05', '09:05', '14:05', '09:05', '14:05', '07:30']);

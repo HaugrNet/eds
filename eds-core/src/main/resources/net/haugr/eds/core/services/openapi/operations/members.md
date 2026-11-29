@@ -11,6 +11,7 @@ permission: PROCESS_MEMBER
 | `newAccountName` | yes | Up to 75 characters, unique (case-insensitive). |
 | `newCredential` | yes | The new Member's passphrase, Base64-encoded; must meet the entropy rules. |
 | `memberRole` | no | `STANDARD` (default) or `ADMIN`. |
+| `displayName` | no | The name shown to others, 1 to 100 characters after trimming, no control or format characters; the default is the account name. The person can change it afterwards. |
 
 System Administrator only. Returns the new Member's ID in `memberId`.
 
@@ -61,7 +62,7 @@ the invitation is accepted.
 To accept, the invited person sends a request to `updateMember` with
 `credentialType` `INVITATION`, `accountName` set to the invited name,
 `credential` set to the token, and their chosen passphrase in `newCredential`
-(optionally a `publicKey` and a `vault`).
+(optionally a `displayName`, a `publicKey` and a `vault`). Without a `displayName`, the invited name is the display name.
 
 ## POST /members/login
 permission: PROCESS_MEMBER
@@ -117,6 +118,7 @@ permission: PROCESS_MEMBER
 | `newAccountName` | New account name, up to 75 characters. Only allowed when authenticated with the passphrase. |
 | `newCredential` | New passphrase, Base64-encoded; must meet the entropy rules. Only allowed when authenticated with the passphrase. |
 | `publicKey` | New external public key, up to 32768 characters. With a session, only while the account has no `vault`; after that, it needs the passphrase. |
+| `displayName` | New display name, the name shown to others: 1 to 100 characters after trimming (the trimmed value is stored), no control (Cc) or format (Cf) characters, not unique, never empty. |
 | `avatar` | New avatar, the ID of a picture the clients know. An empty value removes it. |
 | `settings` | The Member's settings for clients, a JSON object as text of at most 4096 characters; EDS stores it as it is. An empty value removes them. |
 | `vault` | The Member's vault: text of at most 65536 characters, which EDS stores as it is and returns to the Member only, e.g. their own private key, wrapped by a client, so their other devices can fetch it. An empty value removes it. With a session, only the first one; replacing or removing it needs the passphrase. |

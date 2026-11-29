@@ -137,7 +137,7 @@ public class Peers {
     private final Object ordering = new Object();
     /** Whether the hello was said: a locked stone has no key to say it with, and says it when it is unlocked. */
     private final AtomicBoolean greeted = new AtomicBoolean(false);
-    private ExecutorService delivery = null;
+    private volatile ExecutorService delivery = null;
     private ScheduledExecutorService timer = null;
 
     public Peers() {

@@ -959,7 +959,8 @@ export class EdsCalendar extends FeaturePane {
     const whoField = people.length > 0
       ? h('fieldset', { class: 'who-field' }, h('legend', {}, t('For')),
         h('div', { class: 'who-choices' }, ...whoBoxes.map(({ person, box }) => h('label', { class: 'check who-choice' }, box, person.accountName))),
-        h('span', { class: 'muted small who-hint' }, restricted ? t('Only administrators make events for others and for the family.') : t('Nobody ticked: the event is in the column "Other".')))
+        // A read-only view needs no hint: it only shows whom the entry is for.
+        write ? h('span', { class: 'muted small who-hint' }, restricted ? t('Only administrators make events for others and for the family.') : t('Nobody ticked: the event is in the column "Other".')) : null)
       : null;
     const dayOff = h('input', { type: 'checkbox', checked: old?.dayOff ?? false, disabled: !write });
     const dayOffField = h('label', { class: 'check' }, dayOff, t('Day off (school holiday, bridge day)'));

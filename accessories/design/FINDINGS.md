@@ -881,7 +881,20 @@ XSS surface of Rune, file permissions of Tolk, the peers' sealing.
 
 **Labels:** bug, backend, multi-stone · **Severity:** medium · **Source:** the neutral review (2026-11-29)
 
-**Decision:** none yet.
+**Decision:** (2026-11-29) Items 1, 3, 4, 5 and 7 are done, each with a test which fails
+without the fix, and the full `-Pit` run and the Sonar gate passed on them (b2942e90):
+1 a text which fails to send is sent once more on a fresh connection, and a hole in the
+numbers of a sender is a gap (at most one in 5 s); 3 a number which was heard stays
+refused for the whole age of a message, also after the stone was forgotten, and what was
+sent before this stone connected isn't heard (strict: a stone whose clock is behind by d
+seconds is not heard for up to d seconds after this one connects; a tolerance would
+reopen the replay window by as much); 4 the message `status-key-withdrawn` (the hash of
+the key) after the commit, and the whole cache is dropped on a gap; 5a the first setup by
+a request takes the setup lock and reads again; 5b a request with a secret leaves the
+stored `eds.masterkey.url` as it is (the contract text of `master-key.md` changed), a
+request with a URL sets it in memory and tells the other stones (open: whether a secret
+should clear the URL at all); 7 a runner which fails to start a rotation undoes the offer.
+Items 2 and 8 not decided; 6 to be ticketed only.
 
 1. **A message the sender fails to send is lost, and receivers cannot tell** (high-medium).
    `peers/PostgresPeers.java:171-195`, `peers/Peers.java:299-310`. A failed `execute()`

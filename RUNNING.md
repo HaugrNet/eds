@@ -33,11 +33,11 @@ The schema is shared between PostgreSQL and the in-memory H2 database, see
 `eds-core/src/main/resources/META-INF/eds-schema.sql`. EDS 2.0 requires a
 fresh database, as earlier versions cannot be upgraded in place.
 
-The schema has the version 4. A database with another schema version is refused
-at startup: EDS doesn't become ready, and says so in the log. Create a fresh
-database for it. Until EDS 2.0 is released, the version stays 4 while the tables
-may still change, so a database made by an earlier 2.0 build isn't recognised as
-such: create it anew as well.
+The schema has the version 5, that of EDS 2.0. A database of an older version
+(from a development build before 2.0) is refused at startup, and so is one of a
+newer version than the EDS knows: EDS doesn't become ready, and says so in the log.
+Create a fresh database for the first. Later versions of EDS upgrade the schema
+themselves at startup (see *A New Version*).
 
 ## Option 1: Quarkus
 
@@ -794,11 +794,34 @@ programs which are not web pages need nothing.
 
 ### A New Version
 
+**Take a backup first** (see *Backup*): the database of the new version can't be taken
+back to the old one. Then load the new version and start it:
+
 ```bash
 $ stone load eds-stone.tar
 $ stone restart
 $ stone cleanup                                      # removes the image it replaced
 ```
+
+What happens at the start:
+
+- **The schema is upgraded by the stone, at its start.** The database has a schema
+  version, and each version of EDS knows the upgrades from the version before. A stone
+  which finds an older schema than it needs runs the upgrades in order, in a transaction
+  (PostgreSQL undoes a failed upgrade; the stone stays down and says why in its log),
+  and the new version is recorded with them. A stone which finds the version it needs
+  starts at once.
+- **With several stones on one database** (see *Several Stones on One Database*), the
+  stone which gets the lock of the database migrates; the others wait for it, find the
+  new version, and start. Stop the old stones, or start the new version on all of them:
+  an old stone which meets the new schema refuses to start, as a stone refuses a database
+  with a version newer than it knows.
+- **There is no rollback of the database.** To go back to the old version, restore the
+  backup made before it, and start the old version on it.
+- **Databases from before EDS 2.0 must be created anew.** EDS 2.0 is the first release
+  of this schema: a database from a development build (a schema version below 5) can't
+  be upgraded, and the stone refuses it with a message in its log. Make a new database,
+  and let the stone fill it.
 
 ### Cleaning Up
 

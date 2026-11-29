@@ -333,12 +333,12 @@ chapter named first.
   controls, so that may be an administrator. The member data has
   `firstAdministrator`, so Rune and Tolk mark the first and offer the choice of role
   only to it (`RUNE.md`, `TOLK.md`).
-- **Schema version**: 4, the version of EDS 2.0 on `master`, and it stays 4 until
-  2.0 is released, however the tables change while it is made (the user decided
-  2026-11-20; it had been raised with each change, to 16). EDS 2.0 has no upgrade
-  in place from 1.x: a database of another schema version is refused at startup. A
-  database of an earlier 2.0 build has the same version and isn't recognised; it
-  needs to be created anew. Each chapter says what it changed in the tables.
+- **Schema version**: 5, the version of EDS 2.0, the first release of this model
+  (the user decided 2026-11-29; it was 4 while 2.0 was made, however the tables
+  changed). EDS 2.0 has no upgrade in place from 1.x or from a development build: a
+  database of an older version is refused at startup, and so is a newer one. From
+  2.0 on, each change of the schema is a migration, see *The schema and its
+  migrations*. Each chapter says what it changed in the tables.
 - **An index for each foreign key** (2026-11-20), as PostgreSQL makes none by
   itself: 11 were missing. The 5-hour load test on PostgreSQL found it: deleting a
   room with 19,441 Objects took 205 s instead of 2 s and ran into the 60 s timeout
@@ -1362,7 +1362,7 @@ Member's row goes with both.
 
 **Binding.** Today a trustee row's AAD is `circleId|memberId`. With two secrets per
 Member and Circle, it gets the secret's version: `circleId|memberId|keyId`, so the
-wrapped secrets can't be swapped. The schema version stays 4 until the release, so
+wrapped secrets can't be swapped. The schema version was 4 while 2.0 was made, so
 this changes the format in place.
 
 **Schema** (layer 3):
@@ -2222,7 +2222,7 @@ Status: done 2026-11-24 (ticket 23, which has left `FINDINGS.md`).
   with the sum of its parts, logging a WARN with the internal id and both numbers
   (-1 for a Circle without its row). It corrects nothing, as that would race the
   writers; a difference is a path above that was missed. Its cost: ticket 27.
-- **Schema.** The version stays 4 (see "Schema version"); a database of an earlier
+- **Schema.** The version was 4 then (see "Schema version"); a database of an earlier
   2.0 build is created anew. Found by the same load runs and changed with it:
   indexes `data_key_idx` on `eds_data (key_id, id)` (the rotation takes the next
   content of a key in ID order from the index), `entry_about_idx` on
@@ -2935,8 +2935,9 @@ protocol in its overview:
   - `eds_members.avatar`, `eds_circles.avatar`;
   - `eds_members.pbe_iterations` (not null) and `eds_members.settings`;
   - the check `metadata_not_before_parent_id` dropped.
-- There is no upgrade in place: `StartupBean` compares the version, logs a
-  mismatch, and EDS doesn't become ready. A fresh database is needed (`RUNNING.md`).
+- There is no upgrade in place from a build before 2.0: `StartupBean` compares the
+  version, logs a mismatch, and EDS doesn't become ready. A fresh database is needed
+  (`RUNNING.md`); later versions are migrated (*The schema and its migrations*).
 
 **Review fixes (2026-11-13)**
 - The message in the log when the schema version doesn't match (above).
@@ -3110,3 +3111,104 @@ the claim on PostgreSQL, and a test with two stones as processes on one database
 started on one isn't started again on the other, a setting changed on one is seen on
 the other, and the listening connection of one is ended by the database and made
 again.
+
+## The schema and its migrations
+
+Decided 2026-11-29 (the user), as the database model of 2.0 was made final: once 2.0 is
+live, every change of a table needs a migration, so what changes the model was done
+together before, and the means for the migrations after.
+
+**The model, as decided.**
+
+- **The root folder of a Circle is a row like the others, whose parent is itself**
+  (`parent_id = id`). So `eds_metadata.parent_id` is a foreign key to
+  `eds_metadata (id)` for every row, with no parent `0` and no `NULL`, and the unique
+  name of a folder holds for all. The id of a row is the database's, so the root is
+  inserted without a parent and set to itself in the same transaction
+  (`ProcessCircleManager.createRootFolder`): `parent_id` is the one column which allows
+  `NULL`, and no row has it once the transaction ends. The root is never its own
+  child in a listing or a count (`m.id <> m.parentId`), can't be renamed or deleted
+  (`ILLEGAL_ACTION`), and a thumbnail has the Data Object it shows for parent. The
+  foreign key has no cascade: a folder is deleted only when empty, and the rows of a
+  Circle go with the Circle in the one statement which deletes it (the constraint is
+  checked at the end of it, on PostgreSQL and H2).
+- **A name is unique within its folder, ignoring case, in the database**:
+  `eds_metadata.name_lower`, the name in lower case (`CaseFolding`, character by
+  character, so it is as long as the name), with `UNIQUE (parent_id, name_lower)`. The
+  setter of the entity sets it with the name, so no writer forgets it, and the checks
+  before the write compare the same column. No expression index and no partial index
+  (H2 has neither). The Name Key of a chamber (`UNIQUE (parent_id, name_key)`) stays
+  beside it: in a chamber the name is ciphertext, so the Name Key is what repeats.
+- **Accounts the same way**: `eds_members.name_lower` with `UNIQUE (name_lower)`
+  instead of `UNIQUE (name)`.
+- **One content row for an object**: `UNIQUE (metadata_id)` on `eds_data`, which is also
+  the index of its foreign key.
+
+**The answer of a request which loses a race.** The check before the write is the answer
+to nearly every request; the constraint is the backstop for the one which was beside it. The
+write is made at once (`CommonDao.saveChecked`, `flushChecked`), and a unique
+constraint or foreign key which the database refuses is the answer the check gives:
+a name taken is `IDENTIFICATION_WARNING` ("Another record with the same name already
+exists." for add, copy and move; the rename's own text for a rename; the feature folder's
+`ILLEGAL_ACTION`), an account name the same code each path answers (create:
+`IDENTIFICATION_WARNING`; invite and rename: `CONSTRAINT_ERROR`), a folder which was
+deleted meanwhile `IDENTIFICATION_WARNING`, and a folder with something added meanwhile
+`INTEGRITY_WARNING` (not empty). A second content row is `PRECONDITION_FAILED`. A copy or move
+into a folder where the name is taken is refused as an add is.
+
+**The locks.** The order of the data path stays: the Circle, the content rows by id,
+the stored bytes of the Circle (`eds_circle_storage`). What was added:
+
+- *The first content of an object*: where an object has no content row, the writer locks
+  the object's row (`FOR UPDATE`) and looks again (`DataDao.findContentInfoForWrite`):
+  the second of two first writes waits, and finds the row of the first. Upload, an
+  update with content and a thumbnail do it; a thumbnail always, as it is replaced.
+  An object which has content is locked through its content row as before, so the
+  delete of a Circle, which takes the content rows before the rows it deletes, never
+  waits for a writer which holds an object's row while it waits for a content row.
+- *A folder which is deleted* is locked (`FOR UPDATE`) before its children are counted.
+- *No lock on the parent for a write into it*: on PostgreSQL the foreign key takes a
+  `FOR KEY SHARE` lock on the parent row when the child is inserted, which is what
+  a `FOR SHARE` would add; a lock taken earlier would hold the folder while the insert
+  waits for the Circle's row, which the delete of the Circle holds while it waits for the
+  folder. H2 has no `FOR SHARE`, and one stone.
+- *The foreign key of the Circle comes before that of the parent* in
+  `eds_metadata`, so an insert takes the Circle's row, then the parent's.
+
+**Empty and unclear names.** A name is trimmed once (`String.trim`: everything up to a
+space, control characters too) and what is checked and stored is the trimmed name; a name
+with nothing left is refused, in the request (`VERIFICATION_WARNING`) and again in the manager, for an add and for
+a rename. A name which only a control character
+separated from another stays another name.
+
+**Versions.** The schema version (`eds_versions`, the row with the highest id) is
+the number of the schema, not of the release: 5 is the schema of EDS 2.0, and it rises by one
+with each change of `eds-schema.sql` after 2.0 is out, which creates a new database at
+`SchemaMigrations.CURRENT_VERSION`. A version below `FIRST_VERSION` (a development build before 2.0)
+is refused with a message that the database must be created anew; a version above the one the
+code knows is refused, and the stone says to start the newer EDS or restore the backup; equal is
+fine.
+
+**Migrations.** `SchemaMigrations` is an ordered list of upgrades, each from version N to N+1,
+with the EDS release which needs it and a step (SQL, or Java for data). It is empty in 2.0: there is
+nothing older to upgrade. The `SchemaManager` runs what a database lacks at startup, one transaction
+for all of it with the rows of their versions, after taking the advisory lock of the schema on
+PostgreSQL (the lock of the first creation), reading the version again once it holds it: of several
+stones which start at once, the first migrates and the others wait and find the new version. A failed
+upgrade is rolled back where the database can (PostgreSQL; H2 commits a change of the schema at
+once, so a step is written to be run again), and the stone stays down with the reason in its log.
+The database is never taken back: the way back is the backup (`RUNNING.md`, *A New Version*).
+
+**The fingerprint.** `SchemaFingerprintTest` keeps the schema of the current version as a golden
+file (`src/test/resources/schema/eds-schema-v5.golden.sql`: comments and white space left out, one
+item to a line) and fails when the script differs. A change of the schema is made
+with a migration from the version before, the version raised, and the golden file made anew
+(`-Deds.schema.golden.update=true`) in one change.
+
+**Tests, each failing without its part.** `DataNamesTest` (case variants refused at add, rename, copy,
+move, feature folder; empty names; the root; every parent a row after a broad scenario),
+`CircleDeleteWithContentTest`, `AbstractNameRaceTest` (a connection holds a row, the request loses the
+race: add, rename, copy, move, feature folder, accounts; two requests at once; two first uploads; two
+thumbnails; on PostgreSQL also a folder deleted meanwhile), `SchemaUpgradeTest` (the real runner on H2
+with a list of its own), `SchemaFingerprintTest`, and for PostgreSQL only (`-Pit`) `PostgresSchemaTest`
+(the constraints, the delete of a Circle, stones which start at once) and `NameRacePostgresTest`.

@@ -16,8 +16,8 @@
  */
 package net.haugr.eds.core.socket;
 
-import java.util.Optional;
 import java.util.OptionalLong;
+import java.util.function.Consumer;
 import net.haugr.eds.core.peers.Peers;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -46,16 +46,31 @@ public final class PeerBodies {
      *
      * @param message The message
      * @param count   How many fields the body must have, at least 1
-     * @return The fields, or empty (and logged) if the body has fewer
+     * @return The fields, or an empty array (and logged) if the body has fewer
      */
-    public static Optional<String[]> fields(final Peers.Message message, final int count) {
+    public static String[] fields(final Peers.Message message, final int count) {
         final String[] parts = message.body().split("\n", count);
         if (parts.length < count) {
             ignored(message);
-            return Optional.empty();
+            return new String[0];
         }
 
-        return Optional.of(parts);
+        return parts;
+    }
+
+    /**
+     * Hands the fields of the body to the action, if it has them; else the
+     * message is ignored (and logged).
+     *
+     * @param message The message
+     * @param count   How many fields the body must have, at least 1
+     * @param action  What is done with the fields
+     */
+    public static void withFields(final Peers.Message message, final int count, final Consumer<String[]> action) {
+        final String[] parts = fields(message, count);
+        if (parts.length > 0) {
+            action.accept(parts);
+        }
     }
 
     /**

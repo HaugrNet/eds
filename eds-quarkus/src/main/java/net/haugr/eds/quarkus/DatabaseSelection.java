@@ -133,18 +133,18 @@ public final class DatabaseSelection implements ConfigSource {
      * @throws IllegalStateException If there is no database URL, and this is not a test stone
      */
     public static Database selected() {
-        return choose(configuredUrl(), isTestStone()).orElseThrow(() -> new IllegalStateException(NO_DATABASE));
+        return choose(configuredUrl().orElse(null), isTestStone()).orElseThrow(() -> new IllegalStateException(NO_DATABASE));
     }
 
     /**
      * The rule of the selection, without reading the configuration.
      *
-     * @param url       The configured database URL, if any
+     * @param url       The configured database URL, or null if there is none
      * @param testStone True if it is a test stone
      * @return PostgreSQL if there is a URL, otherwise H2 for a test stone, otherwise empty
      */
-    static Optional<Database> choose(final Optional<String> url, final boolean testStone) {
-        if (url.isPresent()) {
+    static Optional<Database> choose(final String url, final boolean testStone) {
+        if (url != null) {
             return Optional.of(Database.POSTGRESQL);
         }
 
@@ -161,7 +161,7 @@ public final class DatabaseSelection implements ConfigSource {
      */
     @Override
     public Map<String, String> getProperties() {
-        final Optional<Database> database = choose(configuredUrl(), isTestStone());
+        final Optional<Database> database = choose(configuredUrl().orElse(null), isTestStone());
         final Map<String, String> properties = new HashMap<>();
 
         for (final Database candidate : Database.values()) {

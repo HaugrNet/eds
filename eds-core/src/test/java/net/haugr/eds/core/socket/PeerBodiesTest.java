@@ -42,15 +42,15 @@ final class PeerBodiesTest {
 
     @Test
     void testFieldsOfAShapeWhichFits() {
-        assertArrayEquals(new String[] { "circle", "{\"a\":\n1}" }, PeerBodies.fields(message("circle\n{\"a\":\n1}"), 2).orElseThrow());
-        assertArrayEquals(new String[] { "c", "", "json" }, PeerBodies.fields(message("c\n\njson"), 3).orElseThrow());
+        assertArrayEquals(new String[] { "circle", "{\"a\":\n1}" }, PeerBodies.fields(message("circle\n{\"a\":\n1}"), 2));
+        assertArrayEquals(new String[] { "c", "", "json" }, PeerBodies.fields(message("c\n\njson"), 3));
     }
 
     @Test
     void testFieldsOfAShapeWhichDoesNotFitAreIgnored() {
-        assertTrue(PeerBodies.fields(message(""), 2).isEmpty());
-        assertTrue(PeerBodies.fields(message("only-one"), 2).isEmpty());
-        assertTrue(PeerBodies.fields(message("a\nb"), 3).isEmpty());
+        assertEquals(0, PeerBodies.fields(message(""), 2).length);
+        assertEquals(0, PeerBodies.fields(message("only-one"), 2).length);
+        assertEquals(0, PeerBodies.fields(message("a\nb"), 3).length);
     }
 
     @Test
@@ -67,24 +67,22 @@ final class PeerBodiesTest {
 
     @Test
     void testTheSeatsOfAStoneAreRead() {
-        final Map<String, String> seats = SocketHub.seatsOf("{\"all\":[{\"c\":\"c1\",\"m\":\"m1\",\"a\":\"ann\",\"p\":true}]}");
+        final Map<String, String> seats = SocketHub.seatsOf("{\"all\":[{\"c\":\"c1\",\"m\":\"m1\",\"a\":\"ann\",\"p\":true}]}").orElseThrow();
 
-        assertNotNull(seats);
         assertEquals("ann", seats.get("c1\nm1"));
-        assertNotNull(SocketHub.seatsOf("{\"all\":[]}"));
-        assertTrue(SocketHub.seatsOf("{\"all\":[]}").isEmpty());
+        assertTrue(SocketHub.seatsOf("{\"all\":[]}").orElseThrow().isEmpty());
     }
 
     @Test
     void testSeatsOfAnotherShapeAreIgnored() {
-        assertNull(SocketHub.seatsOf(""));
-        assertNull(SocketHub.seatsOf("not json"));
-        assertNull(SocketHub.seatsOf("[1]"));
-        assertNull(SocketHub.seatsOf("{}"));
-        assertNull(SocketHub.seatsOf("{\"all\":\"x\"}"));
-        assertNull(SocketHub.seatsOf("{\"all\":[1]}"));
-        assertNull(SocketHub.seatsOf("{\"all\":[{\"c\":\"c1\",\"m\":\"m1\"}]}"));
-        assertNull(SocketHub.seatsOf("{\"all\":[{\"c\":\"c1\",\"m\":2,\"a\":\"x\"}]}"));
+        assertTrue(SocketHub.seatsOf("").isEmpty());
+        assertTrue(SocketHub.seatsOf("not json").isEmpty());
+        assertTrue(SocketHub.seatsOf("[1]").isEmpty());
+        assertTrue(SocketHub.seatsOf("{}").isEmpty());
+        assertTrue(SocketHub.seatsOf("{\"all\":\"x\"}").isEmpty());
+        assertTrue(SocketHub.seatsOf("{\"all\":[1]}").isEmpty());
+        assertTrue(SocketHub.seatsOf("{\"all\":[{\"c\":\"c1\",\"m\":\"m1\"}]}").isEmpty());
+        assertTrue(SocketHub.seatsOf("{\"all\":[{\"c\":\"c1\",\"m\":2,\"a\":\"x\"}]}").isEmpty());
     }
 
     @Test

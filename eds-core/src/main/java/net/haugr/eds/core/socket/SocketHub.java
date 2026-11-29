@@ -43,6 +43,7 @@ import java.util.Map;
 import java.util.Queue;
 import java.util.Set;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
@@ -494,9 +495,9 @@ public class SocketHub {
         if (peers == null) {
             return;
         }
-        peers.on(ANNOUNCE, message -> PeerBodies.fields(message, 2).ifPresent(parts -> announce(parts[0], parts[1], null)));
-        peers.on(SIGNALLED, message -> PeerBodies.fields(message, 3).ifPresent(parts -> announce(parts[0], parts[2], null, parts[1].isEmpty() ? null : parts[1])));
-        peers.on(ACCESS, message -> PeerBodies.fields(message, 2).ifPresent(parts -> applyAccess(new AccessChange(emptyToNull(parts[0]), emptyToNull(parts[1])))));
+        peers.on(ANNOUNCE, message -> PeerBodies.withFields(message, 2, parts -> announce(parts[0], parts[1], null)));
+        peers.on(SIGNALLED, message -> PeerBodies.withFields(message, 3, parts -> announce(parts[0], parts[2], null, parts[1].isEmpty() ? null : parts[1])));
+        peers.on(ACCESS, message -> PeerBodies.withFields(message, 2, parts -> applyAccess(new AccessChange(emptyToNull(parts[0]), emptyToNull(parts[1])))));
         peers.on(PRESENCE, message -> {
             final Seat seat = presenceOf(message.body());
             if (seat != null) {
@@ -506,9 +507,9 @@ public class SocketHub {
             }
         });
         peers.on(PRESENCE_ALL, message -> {
-            final Map<String, String> seats = seatsOf(message.body());
-            if (seats != null) {
-                remoteSeats(message.stone(), seats);
+            final Optional<Map<String, String>> seats = seatsOf(message.body());
+            if (seats.isPresent()) {
+                remoteSeats(message.stone(), seats.get());
             } else {
                 PeerBodies.ignored(message);
             }
@@ -594,22 +595,22 @@ public class SocketHub {
         return ((circleId == null) || (memberId == null) || (accountName == null)) ? null : new Seat(circleId + '\n' + memberId, accountName, shown);
     }
 
-    /** What the seats say, or null if the body isn't the seats of a stone. */
-    static Map<String, String> seatsOf(final String body) {
+    /** What the seats say, or empty if the body isn't the seats of a stone. */
+    static Optional<Map<String, String>> seatsOf(final String body) {
         final JsonObject object = read(body);
         if ((object == null) || !(object.get("all") instanceof final JsonArray all)) {
-            return null;
+            return Optional.empty();
         }
         final Map<String, String> seats = new HashMap<>();
         for (final JsonValue value : all) {
             final Seat seat = (value instanceof final JsonObject entry) ? seatOf(entry, true) : null;
             if (seat == null) {
-                return null;
+                return Optional.empty();
             }
             seats.put(seat.key(), seat.accountName());
         }
 
-        return seats;
+        return Optional.of(seats);
     }
 
     /** The seat which a body says is shown or no longer, or null if the body isn't one. */

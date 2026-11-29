@@ -123,7 +123,16 @@ final class PostgresClaimsUnlockTest {
     void testAConnectionWhichCantBeAbortedIsClosed() {
         final List<String> calls = new CopyOnWriteArrayList<>();
         final AtomicInteger statements = new AtomicInteger();
-        final Connection connection = Fake.proxy(Connection.class, (_, method, _) -> {
+        try (Claims.Claim claim = new PostgresClaims(() -> unabortable(calls, statements)).tryClaim(KIND, 202)) {
+            assertNotNull(claim);
+        }
+
+        assertEquals(List.of("abort", "close"), calls);
+    }
+
+    /** A connection which takes the claim, then fails its next statement, and can't be aborted either. */
+    private static Connection unabortable(final List<String> calls, final AtomicInteger statements) {
+        return Fake.proxy(Connection.class, (_, method, _) -> {
             if ("prepareStatement".equals(method.getName())) {
                 if (statements.incrementAndGet() > 1) {
                     throw new SQLException("the session is gone");
@@ -137,10 +146,5 @@ final class PostgresClaimsUnlockTest {
 
             return null;
         });
-        try (Claims.Claim claim = new PostgresClaims(() -> connection).tryClaim(KIND, 202)) {
-            assertNotNull(claim);
-        }
-
-        assertEquals(List.of("abort", "close"), calls);
     }
 }

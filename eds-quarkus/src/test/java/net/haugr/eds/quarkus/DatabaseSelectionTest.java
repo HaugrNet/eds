@@ -106,13 +106,11 @@ final class DatabaseSelectionTest {
 
     @Test
     void testSelectionRule() {
-        final Optional<String> url = Optional.of(URL);
-
-        assertEquals(Optional.of(Database.POSTGRESQL), DatabaseSelection.choose(url, false));
+        assertEquals(Optional.of(Database.POSTGRESQL), DatabaseSelection.choose(URL, false));
         // A URL is never replaced by H2, not even for a test stone
-        assertEquals(Optional.of(Database.POSTGRESQL), DatabaseSelection.choose(url, true));
-        assertEquals(Optional.of(Database.H2), DatabaseSelection.choose(Optional.empty(), true));
-        assertEquals(Optional.empty(), DatabaseSelection.choose(Optional.empty(), false));
+        assertEquals(Optional.of(Database.POSTGRESQL), DatabaseSelection.choose(URL, true));
+        assertEquals(Optional.of(Database.H2), DatabaseSelection.choose(null, true));
+        assertEquals(Optional.empty(), DatabaseSelection.choose(null, false));
     }
 
     @Test

@@ -217,6 +217,6 @@ public class DatabaseStartup {
         final int authority = (scheme < 0) ? 0 : scheme + "://".length();
         final int userInfo = withoutParameters.lastIndexOf('@');
 
-        return (userInfo < authority) ? withoutParameters : withoutParameters.substring(0, authority) + withoutParameters.substring(userInfo + 1);
+        return (userInfo < authority) ? withoutParameters : (withoutParameters.substring(0, authority) + withoutParameters.substring(userInfo + 1));
     }
 }

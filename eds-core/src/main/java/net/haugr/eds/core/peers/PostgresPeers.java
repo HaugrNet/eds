@@ -55,6 +55,8 @@ public final class PostgresPeers implements Consumer<List<String>>, AutoCloseabl
     public static final String CHANNEL = "eds_stones";
 
     private static final Logger LOGGER = LoggerFactory.getLogger(PostgresPeers.class);
+    /** The attempts to send a text: the second is on a fresh connection. */
+    private static final int SEND_ATTEMPTS = 2;
     private static final long LISTEN_MILLIS = 1_000;
     private static final long RETRY_FIRST_MILLIS = 1_000;
     private static final long RETRY_LAST_MILLIS = 30_000;
@@ -259,13 +261,8 @@ public final class PostgresPeers implements Consumer<List<String>>, AutoCloseabl
         if (text == null) {
             return true;
         }
-        try {
-            outbound.execute(text);
-            outbound.retry = retryFirstMillis;
-        } catch (SQLException | RuntimeException e) {
+        if (!transmit(outbound, text)) {
             // What can't be sent is lost.
-            LOGGER.debug("A message to the other stones couldn't be sent: {}", e.getMessage());
-            outbound.close();
             if (!pause(outbound.retry)) {
                 return false;
             }
@@ -273,6 +270,22 @@ public final class PostgresPeers implements Consumer<List<String>>, AutoCloseabl
         }
 
         return true;
+    }
+
+    /** Sends the text, and when that fails, once more on a fresh connection: the connection may only have been stale. False if it is lost. */
+    private boolean transmit(final Outbound outbound, final String text) {
+        for (int attempt = 0; attempt < SEND_ATTEMPTS; attempt++) {
+            try {
+                outbound.execute(text);
+                outbound.retry = retryFirstMillis;
+                return true;
+            } catch (SQLException | RuntimeException e) {
+                LOGGER.debug("A message to the other stones couldn't be sent: {}", e.getMessage());
+                outbound.close();
+            }
+        }
+
+        return false;
     }
 
     /** The connection of the sending, opened when it is needed, and made again after a failure. */

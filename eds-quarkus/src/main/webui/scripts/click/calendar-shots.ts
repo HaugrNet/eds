@@ -136,7 +136,7 @@ async function add(b: Browser, room: string, user: string, access = /write/i): P
 }
 
 /** `allDay` is an event without a time (the form's default); the others get "Add a time" with `from` and `to`. `type` is the name of its kind in the picker. */
-interface Planned { title: string; day: string; endDay?: string; from?: string; to?: string; who?: string[]; allDay?: boolean; dayOff?: boolean; yearly?: boolean; place?: string; type?: string }
+interface Planned { title: string; day: string; endDay?: string; from?: string; to?: string; who?: string[]; allDay?: boolean; dayOff?: boolean; yearly?: boolean; place?: string; type?: string; year?: string }
 
 /** Types a time into the time field `name` of the open dialog, as a person does, and leaves the field. */
 async function time(b: Browser, name: string, value: string): Promise<void> {
@@ -150,6 +150,9 @@ async function plan(b: Browser, event: Planned): Promise<void> {
   await b.fill('Title', event.title);
   if (event.type) {
     await b.tick(event.type, true, 'dialog[open]');
+  }
+  if (event.year) {
+    await b.fill(event.type === 'Anniversary' ? 'Married' : 'Born', event.year, 'dialog[open]');
   }
   if (event.dayOff) {
     await b.tick('Day off (school holiday, bridge day)', true, 'dialog[open]');
@@ -175,6 +178,28 @@ async function plan(b: Browser, event: Planned): Promise<void> {
 }
 
 const pad = (n: number) => String(n).padStart(2, '0');
+
+/**
+ * The form of a new birthday or anniversary: the year field with the error of
+ * a year in the future (the form stays open), then with a good year; `kind`
+ * is the name of the type in the picker, `label` of the field.
+ */
+async function yearForms(b: Browser, kind: string, label: string, name: string, theme: string): Promise<void> {
+  await openForm(b);
+  await b.type(`${kind} form`);
+  await b.tick(kind, true, 'dialog[open]');
+  await b.fill(label, '2999', 'dialog[open]');
+  await b.click(/^(Add|Hinzufügen)/, 'dialog[open]');
+  await b.waitFor(`document.querySelector('dialog[open] .year-field .error')?.textContent.length > 0 && document.querySelector('dialog[open] .year-field input')?.getAttribute('aria-invalid') === 'true'`, 'the year error');
+  await showInForm(b, '.year-field');
+  await b.screenshot(join(shots, `form-${name}-year-error-1400-${theme}.png`));
+  say(`form-${name}-year-error-1400-${theme}`);
+  await b.fill(label, '1985', 'dialog[open]');
+  await sleep(200);
+  await b.screenshot(join(shots, `form-${name}-year-1400-${theme}.png`));
+  say(`form-${name}-year-1400-${theme}`);
+  await closeDialog(b);
+}
 
 /** The label text of the field which has the cursor, in the open dialog (null if none): the title when a form has just opened. */
 function focusedLabel(b: Browser): Promise<string | null> {
@@ -283,11 +308,11 @@ async function run(b: Browser): Promise<void> {
     { title: 'Family dinner', day: d(here, 15), from: '18:30', to: '20:00', who: ALL, place: 'Home', type: 'Party' },
     { title: 'Camping trip', day: d(here, 16), endDay: d(here, 18), allDay: true, who: ['anna', 'bjorn', 'dagny'], type: 'Travel' },
     { title: 'School holiday', day: d(here, 19), endDay: d(here, 21), allDay: true, dayOff: true },
-    { title: 'Anna\'s birthday', day: d(here, 22), allDay: true, who: ['anna'], yearly: true, type: 'Birthday' },
+    { title: 'Anna\'s birthday', day: d(here, 22), allDay: true, who: ['anna'], yearly: true, type: 'Birthday', year: '1985' },
     { title: 'Bjorn\'s birthday', day: d(here, 25), allDay: true, who: ['bjorn'], yearly: true, type: 'Birthday' },
-    { title: 'Carla\'s birthday', day: d(here, 27), allDay: true, who: ['carla'], yearly: true, type: 'Birthday' },
+    { title: 'Carla\'s birthday', day: d(here, 27), allDay: true, who: ['carla'], yearly: true, type: 'Birthday', year: String(now.getFullYear() - 12) },
     { title: 'Dagny\'s birthday', day: d(here, 28), allDay: true, who: ['dagny'], yearly: true, type: 'Birthday' },
-    { title: 'Parents\' anniversary', day: d(here, 26), allDay: true, who: ['ingrid'], type: 'Anniversary' },
+    { title: 'Parents\' anniversary', day: d(here, 26), allDay: true, who: ['ingrid'], yearly: true, type: 'Anniversary', year: '2000' },
     { title: 'Christmas dinner', day: d(next, 24), from: '18:00', to: '21:00', who: ALL, type: 'Christmas' },
     { title: 'Winter break', day: d(next, 28), endDay: d(next, 30), allDay: true, dayOff: true },
   ];
@@ -335,6 +360,29 @@ async function run(b: Browser): Promise<void> {
   await sleep(900);
   await b.screenshot(join(shots, 'family-1400-light-month-start.png'));
   say('family-1400-light-month-start');
+  // The year of a birthday and an anniversary: the field with its error, and what the days say of it.
+  await yearForms(b, 'Birthday', 'Born', 'birthday', 'light');
+  await yearForms(b, 'Anniversary', 'Married', 'anniversary', 'light');
+  await focusCell(b, d(here, 22), 'anna');
+  await b.screenshot(join(shots, 'focus-birthday-year-1400-light.png'));
+  say('focus-birthday-year-1400-light');
+  await b.click('Close', 'dialog.cell-focus');
+  await focusCell(b, d(here, 26), null);
+  await b.screenshot(join(shots, 'focus-anniversary-year-1400-light.png'));
+  say('focus-anniversary-year-1400-light');
+  await b.click('Close', 'dialog.cell-focus');
+  await b.run(`() => document.querySelector('eds-calendar .family-row[data-day="${d(here, 22)}"]')?.scrollIntoView({ block: 'center' })`);
+  await sleep(300);
+  await b.screenshot(join(shots, 'family-birthday-year-1400-light.png'));
+  say('family-birthday-year-1400-light');
+  // A new event from the cell closes the form and the focus with it.
+  await focusCell(b, d(here, 8), 'anna');
+  await b.click('Add an entry', 'dialog.cell-focus');
+  await b.type('Closing check');
+  await b.press('Enter');
+  await b.waitFor('document.querySelectorAll("dialog[open]").length === 0', 'the form and the focus to close after creating');
+  say('a new event from the cell closed the form and the focus');
+  await b.see('Closing check', 'eds-calendar');
   // The cell in the focus: a person's cell with entries, an empty cell, the whole day.
   await focusCell(b, d(here, 7), 'anna');
   await b.screenshot(join(shots, 'focus-person-cell-1400-light.png'));
@@ -526,6 +574,11 @@ async function run(b: Browser): Promise<void> {
   await b.screenshot(join(shots, 'focus-person-cell-1400-light-german.png'));
   say('focus-person-cell-1400-light-german');
   await b.click(/^(Close|Schließen)/, 'dialog.cell-focus');
+  await b.run(`() => document.querySelector('eds-calendar .family-row[data-day="${d(here, 22)}"]')?.scrollIntoView({ block: 'center' })`);
+  await sleep(300);
+  await b.screenshot(join(shots, 'family-birthday-year-1400-light-german.png'));
+  say('family-birthday-year-1400-light-german');
+  await yearForms(b, 'Geburtstag', 'Geboren', 'birthday', 'light-german');
   await openForm(b);
   await b.type('Kaffee mit Oma');
   await b.tick('Uhrzeit hinzufügen', true, 'dialog[open]');

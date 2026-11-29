@@ -694,9 +694,27 @@ async function together(admin: Browser): Promise<void> {
     }
     await anna.type('Cell note');
     await anna.press('Enter');
-    await anna.see(/Cell note/, 'dialog.cell-focus');
+    // A new event closes the form and the focus with it: nothing is left open, the calendar behind shows it.
+    await anna.waitFor(`document.querySelectorAll('dialog[open]').length === 0`, 'the form and the focus closed after creating');
+    await anna.see(/Cell note/, 'eds-calendar');
     await admin.see(/Cell note/, 'eds-calendar');
-    step('a click on the cell of a person focuses it; Add an entry has the cursor in the title, Enter saves it for that person and it shows in the cell');
+    step('a click on the cell of a person focuses it; Add an entry has the cursor in the title, Enter saves it for that person, the form and the focus close and it shows in the calendar');
+    // A birthday has an optional year of birth: a wrong one is told in the form, a good one shows as the age on the chip.
+    await menu(anna, 'New event…');
+    await titleFocused(anna);
+    await anna.type('Grandpa');
+    await anna.tick('Birthday', true, form);
+    await anna.set('Starts', day);
+    await anna.set('Ends', day);
+    await anna.fill('Born', '2999', form);
+    await anna.click('Add', form);
+    await anna.waitFor(`document.querySelector('dialog[open] .year-field .error')?.textContent.length > 0 && document.querySelector('dialog[open] .year-field input')?.getAttribute('aria-invalid') === 'true'`, 'the error of a year in the future');
+    await anna.fill('Born', '1950', form);
+    await anna.click('Add', form);
+    await anna.see(new RegExp(`Grandpa \\(turns ${new Date(`${day}T12:00`).getFullYear() - 1950}\\)`), 'eds-calendar');
+    step('a birthday with a year of birth: a year in the future is told inline, a good year shows as "turns n" on the chip');
+    await anna.clickCorner(`eds-calendar .family-row[data-day="${day}"] [role=cell][data-col="${column}"]`);
+    await anna.see(/Cell note/, 'dialog.cell-focus');
     await entry('Cell note', 'Edit');
     await anna.fill('Title', 'Cell note, changed');
     await anna.click('Save', form);

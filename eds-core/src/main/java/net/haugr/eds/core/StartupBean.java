@@ -26,6 +26,7 @@ import net.haugr.eds.core.exceptions.EDSException;
 import net.haugr.eds.core.model.CommonDao;
 import net.haugr.eds.core.model.SchemaManager;
 import net.haugr.eds.core.model.SchemaManager.Outcome;
+import net.haugr.eds.core.model.SchemaMigrations;
 import net.haugr.eds.core.model.Settings;
 import net.haugr.eds.core.model.entities.SettingEntity;
 import net.haugr.eds.core.model.entities.VersionEntity;
@@ -56,7 +57,8 @@ import org.slf4j.LoggerFactory;
 public class StartupBean {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(StartupBean.class);
-    private static final int DB_VERSION = 4;
+    /** The schema version this EDS needs, see {@link SchemaMigrations}. */
+    private static final int DB_VERSION = SchemaMigrations.CURRENT_VERSION;
 
     private final EntityManager entityManager;
     private final SanitizerBean sanitizerBean;
@@ -166,7 +168,8 @@ public class StartupBean {
                 ready = true;
             } else if (!result.isEmpty()) {
                 LOGGER.error("The database has the schema version {}, but this EDS needs the version {}. "
-                        + "EDS 2.0 has no upgrade in place, so a fresh database is needed.", result.getFirst().getSchemaVersion(), DB_VERSION);
+                        + "The schema is upgraded at startup from version {} on; an older database "
+                        + "(a development build before EDS 2.0) must be created anew.", result.getFirst().getSchemaVersion(), DB_VERSION, SchemaMigrations.FIRST_VERSION);
             }
         } catch (EDSException e) {
             LOGGER.error("Problem with DB: {}", e.getMessage(), e);

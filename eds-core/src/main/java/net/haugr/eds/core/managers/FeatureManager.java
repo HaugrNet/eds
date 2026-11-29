@@ -881,16 +881,18 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
                 ReturnCode.INTEGRITY_ERROR, "No root folder could be found for the Circle '" + circleId + "', please contact the administrators.");
         final String name = FeatureDeclaration.folder(feature);
         // A folder of that name from before the stone offered the feature isn't
-        // taken over: what is in it isn't the feature's.
+        // taken over: what is in it isn't the feature's. The name is compared
+        // ignoring case, as the database holds names unique.
+        final String taken = "The Circle has something named '" + name + "' already, which the feature would need as its folder.";
         throwConditionalException(dao.checkIfNameIsUsed(-1L, name, root.getId()),
-                ReturnCode.ILLEGAL_ACTION, "The Circle has something named '" + name + "' already, which the feature would need as its folder.");
+                ReturnCode.ILLEGAL_ACTION, taken);
 
         final MetadataEntity folder = new MetadataEntity();
         folder.setCircle(root.getCircle());
         folder.setParentId(root.getId());
         folder.setType(dao.findDataTypeByName(Constants.FOLDER_TYPENAME));
         folder.setName(name);
-        dao.save(folder);
+        dao.saveChecked(folder, () -> new IllegalActionException(taken), null);
 
         return folder;
     }

@@ -32,6 +32,7 @@ import jakarta.persistence.EntityManager;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import net.haugr.eds.api.common.Constants;
+import net.haugr.eds.core.model.SchemaMigrations;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -93,7 +94,7 @@ final class EdsH2ApplicationTest {
 
         // The schema was created by the SchemaBootstrap, with the 2.0 version
         final Object schemaVersion = entityManager.createNativeQuery("SELECT schema_version FROM eds_versions").getSingleResult();
-        assertEquals(4, ((Number) schemaVersion).intValue());
+        assertEquals(SchemaMigrations.CURRENT_VERSION, ((Number) schemaVersion).intValue());
     }
 
     @Test

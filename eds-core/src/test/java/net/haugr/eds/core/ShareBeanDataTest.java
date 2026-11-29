@@ -285,18 +285,25 @@ final class ShareBeanDataTest extends DatabaseSetup {
         withKey.setAction(Action.COPY);
         withKey.setDataId(dataId);
         withKey.setTargetCircleId(CIRCLE_2_ID);
+        // Into a folder of its own: the name is taken in the root of the Circle by the copy before.
+        final String target = bean.processData(addWithNameKey(MEMBER_1, CIRCLE_2_ID, null, nameKey(), Constants.FOLDER_TYPENAME)).getDataId();
+        withKey.setTargetFolderId(target);
         withKey.setNameKey(targetKey);
         final ProcessDataResponse keyed = bean.processData(withKey);
         assertEquals(ReturnCode.SUCCESS.getCode(), keyed.getReturnCode(), keyed.getReturnMessage());
         assertEquals(targetKey, fetchNameKey(bean, keyed.getDataId()));
 
+        // Another object, of another name, cannot take the Name Key which is used in the target folder.
+        final String otherKey = nameKey();
+        final String otherId = bean.processData(addWithNameKey(MEMBER_1, CIRCLE_1_ID, null, otherKey, Constants.DATA_TYPENAME)).getDataId();
         final ProcessDataRequest moveSame = prepareRequest(ProcessDataRequest.class, MEMBER_1);
         moveSame.setAction(Action.MOVE);
-        moveSame.setDataId(dataId);
+        moveSame.setDataId(otherId);
         moveSame.setTargetCircleId(CIRCLE_2_ID);
+        moveSame.setTargetFolderId(target);
         moveSame.setNameKey(targetKey);
         assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), bean.processData(moveSame).getReturnCode());
-        assertEquals(key, fetchNameKey(bean, dataId));
+        assertEquals(otherKey, fetchNameKey(bean, otherId));
     }
 
     @Test

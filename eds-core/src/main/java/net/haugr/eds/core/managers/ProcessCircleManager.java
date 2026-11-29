@@ -185,9 +185,14 @@ public final class ProcessCircleManager extends AbstractManager<TrusteeDao, Proc
         final MetadataEntity entity = new MetadataEntity();
         entity.setCircle(circle);
         entity.setName("/");
-        entity.setParentId(0L);
         entity.setType(dataTypeEntity);
+        // The root is its own parent, which is known once the row is inserted
+        // (the ID is the database's), so it is set in this transaction, right
+        // after: the one row which has no parent for a moment.
         dao.save(entity);
+        entity.becomeRoot();
+        dao.save(entity);
+        dao.flushChecked(null, null);
     }
 
     private ProcessCircleResponse performNonCreateActions(final ProcessCircleRequest request) {

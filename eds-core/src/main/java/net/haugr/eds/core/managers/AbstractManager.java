@@ -119,6 +119,9 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
     /** The account was made by this request (claimStone), and isn't committed yet. */
     private boolean claimed = false;
 
+    /** The answer to a new account with a name which another has, before and after the database's own check. */
+    protected static final String ACCOUNT_EXISTS = "An Account with the requested AccountName already exist.";
+
     /** The answer to wrong credentials, and to a locked account, so a lock tells nothing more. */
     public static final String WRONG_CREDENTIALS = "Cannot authenticate the Account from the given Credentials.";
 
@@ -646,12 +649,17 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
         dao.removeSessions(member);
         session = null;
         final boolean existing = member.getId() != null;
-        dao.save(member);
         if (existing) {
+            dao.save(member);
             // A new passphrase ends a lock (#68): the attempts were at the
             // old one, e.g. at the name of an invitation before it was
             // accepted.
             dao.clearFailedLogins(member.getId());
+        } else {
+            // A new account is written at once: a name which another request took
+            // at the same moment (the database holds account names unique, ignoring
+            // case) is answered as the check of the name answers it.
+            dao.saveChecked(member, () -> new EDSException(ReturnCode.IDENTIFICATION_WARNING, ACCOUNT_EXISTS), null);
         }
 
         return pair;
@@ -1203,7 +1211,7 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
             entity.setChecksum(crypto.generateChecksum(entity.getData()));
             entity.setSanityStatus(SanityStatus.OK);
             entity.setSanityChecked(Utilities.newDate());
-            dataDao.save(entity);
+            dataDao.saveContent(entity);
         } finally {
             Arrays.fill(bytes, (byte) 0);
         }

@@ -28,6 +28,13 @@ import jakarta.persistence.Table;
 /**
  * <p>EDS Metadata Entity, maps the Metadata table from the Database.</p>
  *
+ * <p>The parent of a row is the folder it is in, the Data Object a thumbnail
+ * shows, and, for the root folder of a Circle, the root itself: so every row
+ * has a parent which is a row, and listings of the children of a folder leave
+ * the root out of its own (<code>m.id &lt;&gt; m.parentId</code>). Names are
+ * unique within the parent ignoring case, which the database enforces with
+ * {@code nameLower}, kept by {@link #setName(String)}.</p>
+ *
  * @author Kim Jensen
  * @since EDS 1.0
  */
@@ -54,7 +61,8 @@ import jakarta.persistence.Table;
                 "     TrusteeEntity t " +
                 "where m.circle.id = t.circle.id" +
                 "  and t.member = :member" +
-                "  and m.parentId = :parentId " +
+                "  and m.parentId = :parentId" +
+                "  and m.id <> m.parentId " +
                 "order by m.id desc")
 @NamedQuery(name = "metadata.findRootByMemberAndCircle",
         query = "select m " +
@@ -65,7 +73,7 @@ import jakarta.persistence.Table;
                 "  and m.circle.externalId = :cid" +
                 "  and m.type.name = 'folder'" +
                 "  and m.name = '/'" +
-                "  and m.parentId = 0 " +
+                "  and m.parentId = m.id " +
                 "order by m.id desc")
 @NamedQuery(name = "metadata.findVisibleByMemberAndFolder",
         query = "select m " +
@@ -74,26 +82,20 @@ import jakarta.persistence.Table;
                 "where m.circle.id = t.circle.id" +
                 "  and t.member = :member" +
                 "  and m.parentId = :parentId" +
+                "  and m.id <> m.parentId" +
                 "  and m.name not like '.%' " +
                 "order by m.id desc")
 @NamedQuery(name = "metadata.countVisibleFolderContent",
         query = "select count(m.id) " +
                 "from MetadataEntity m " +
                 "where m.parentId = :parentId" +
+                "  and m.id <> m.parentId" +
                 "  and m.name not like '.%'")
 @NamedQuery(name = "metadata.findThumbnails",
         query = "select m " +
                 "from MetadataEntity m " +
                 "where m.parentId in :parentIds" +
                 "  and m.type.name = 'thumbnail'")
-@NamedQuery(name = "metadata.findInFolder",
-        query = "select m " +
-                "from MetadataEntity m," +
-                "     TrusteeEntity t " +
-                "where m.circle.id = t.circle.id" +
-                "  and t.member = :member" +
-                "  and m.parentId = :parentId" +
-                "  and lower(m.name) = lower(:name)")
 @NamedQuery(name = "metadata.findByNameKeyInFolder",
         query = "select m " +
                 "from MetadataEntity m " +
@@ -104,12 +106,13 @@ import jakarta.persistence.Table;
         query = "select m " +
                 "from MetadataEntity m " +
                 "where m.id <> :id" +
-                "  and m.name = :name" +
+                "  and m.nameLower = :nameLower" +
                 "  and m.parentId = :parentId")
 @NamedQuery(name = "metadata.countFolderContent",
         query = "select count(m.id) " +
                 "from MetadataEntity m " +
-                "where m.parentId = :parentId")
+                "where m.parentId = :parentId" +
+                "  and m.id <> m.parentId")
 @Table(name = "eds_metadata")
 public class MetadataEntity extends Externable {
 
@@ -124,8 +127,15 @@ public class MetadataEntity extends Externable {
     @JoinColumn(name = "datatype_id", referencedColumnName = "id", nullable = false, updatable = false)
     private DataTypeEntity type = null;
 
-    @Column(name = "name", length = Constants.MAX_DATA_NAME_LENGTH)
+    @Column(name = "name", nullable = false, length = Constants.MAX_DATA_NAME_LENGTH)
     private String name = null;
+
+    /**
+     * The name in lower case, so two names which differ by case only are the
+     * same one for the unique constraint; set with the name.
+     */
+    @Column(name = "name_lower", nullable = false, length = Constants.MAX_DATA_NAME_LENGTH)
+    private String nameLower = null;
 
     /**
      * The keyed hash of the name a client of a chamber sends (E2E.md), as the
@@ -166,12 +176,46 @@ public class MetadataEntity extends Externable {
         return type;
     }
 
+    /**
+     * Sets the name, and its lower case form, which is what the database keeps
+     * unique within the folder.
+     *
+     * @param name The name, as it is shown
+     */
     public void setName(final String name) {
         this.name = name;
+        this.nameLower = CaseFolding.of(name);
     }
 
     public String getName() {
         return name;
+    }
+
+    /**
+     * The name in lower case, as stored for the unique constraint.
+     *
+     * @return The lower case form of the name
+     */
+    public String getNameLower() {
+        return nameLower;
+    }
+
+    /**
+     * Makes this row its own parent, as the root folder of a Circle is. The
+     * ID is known once the row is inserted, so it is set in the transaction
+     * which creates the root.
+     */
+    public void becomeRoot() {
+        this.parentId = getId();
+    }
+
+    /**
+     * Whether this row is the root folder of a Circle: its own parent.
+     *
+     * @return True for a root
+     */
+    public boolean isRoot() {
+        return (getId() != null) && getId().equals(parentId);
     }
 
     public void setNameKey(final String nameKey) {

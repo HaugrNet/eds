@@ -143,7 +143,8 @@ final class FeatureFolderTest extends DatabaseSetup {
     // =========================================================================
 
     private MetadataEntity root() {
-        return metadata("m.parentId = 0");
+        // The root of a Circle is its own parent.
+        return metadata("m.parentId = m.id");
     }
 
     private MetadataEntity metadata(final String condition) {

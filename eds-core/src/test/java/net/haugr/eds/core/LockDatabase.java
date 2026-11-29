@@ -69,12 +69,32 @@ interface LockDatabase {
     String blockedSessions();
 
     /**
+     * Whether the database locks the parent row when a row which names it by
+     * a foreign key is inserted (PostgreSQL does, with a key share lock; H2 only
+     * looks), so a parent which is deleted at that moment is waited for.
+     *
+     * @return True if the row is locked
+     */
+    boolean locksTheParentOfAForeignKey();
+
+    /**
      * H2 in memory, as the unit tests use, a database of its own.
      *
      * @return The database
      */
     static LockDatabase h2() {
-        final String url = "jdbc:h2:mem:delete-locks;DB_CLOSE_DELAY=-1;LOCK_TIMEOUT=20000";
+        return h2("delete-locks");
+    }
+
+    /**
+     * H2 in memory, with a name of its own, so a test class which commits has
+     * a database no other one shares.
+     *
+     * @param name Name of the in-memory database
+     * @return The database
+     */
+    static LockDatabase h2(final String name) {
+        final String url = "jdbc:h2:mem:" + name + ";DB_CLOSE_DELAY=-1;LOCK_TIMEOUT=20000";
         final JdbcDataSource dataSource = new JdbcDataSource();
         dataSource.setURL(url);
         dataSource.setUser("sa");
@@ -112,6 +132,11 @@ interface LockDatabase {
             @Override
             public String blockedSessions() {
                 return "SELECT COUNT(*) FROM INFORMATION_SCHEMA.SESSIONS WHERE BLOCKER_ID IS NOT NULL";
+            }
+
+            @Override
+            public boolean locksTheParentOfAForeignKey() {
+                return false;
             }
         };
     }
@@ -178,6 +203,11 @@ interface LockDatabase {
             @Override
             public String blockedSessions() {
                 return "SELECT COUNT(*) FROM pg_stat_activity WHERE application_name = 'eds-lock-order' AND wait_event_type = 'Lock'";
+            }
+
+            @Override
+            public boolean locksTheParentOfAForeignKey() {
+                return true;
             }
         };
     }

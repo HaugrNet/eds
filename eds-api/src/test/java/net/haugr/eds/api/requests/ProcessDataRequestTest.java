@@ -239,4 +239,32 @@ final class ProcessDataRequestTest {
         assertEquals(1, errors.size());
         assertEquals("The Data Id to delete is missing or invalid.", errors.get(Constants.FIELD_DATA_ID));
     }
+
+    /** The stone stores the trimmed name, and trimming takes control characters too: nothing left is no name. */
+    @Test
+    void testANameWithNothingLeftWhenTrimmedIsInvalid() {
+        for (final String name : new String[] { "\u0001", "\u0001\u0002\u001f", " \u0007 ", "  " }) {
+            final ProcessDataRequest add = new ProcessDataRequest();
+            add.setCredential(TestUtilities.convert(Constants.ADMIN_ACCOUNT));
+            add.setCircleId(UUID.randomUUID().toString());
+            add.setDataName(name);
+            add.setAction(Action.ADD);
+            assertEquals("The name of the new Data Object is invalid.", add.validate().get(Constants.FIELD_DATA_NAME), name);
+
+            final ProcessDataRequest update = new ProcessDataRequest();
+            update.setCredential(TestUtilities.convert(Constants.ADMIN_ACCOUNT));
+            update.setDataId(UUID.randomUUID().toString());
+            update.setDataName(name);
+            update.setAction(Action.UPDATE);
+            assertEquals("The new name of the Data Object is invalid.", update.validate().get(Constants.FIELD_DATA_NAME), name);
+        }
+        // Not giving a new name is fine, and so is a name with a character inside it.
+        final ProcessDataRequest keep = new ProcessDataRequest();
+        keep.setCredential(TestUtilities.convert(Constants.ADMIN_ACCOUNT));
+        keep.setDataId(UUID.randomUUID().toString());
+        keep.setAction(Action.UPDATE);
+        assertTrue(keep.validate().isEmpty());
+        keep.setDataName("\u0001a\u0002");
+        assertTrue(keep.validate().isEmpty());
+    }
 }

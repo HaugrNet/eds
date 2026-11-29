@@ -115,13 +115,20 @@ public final class StoreTestDatabases {
         try (PreparedStatement circle = connection.prepareStatement("INSERT INTO eds_circles (external_id, name) VALUES (?, ?)");
              PreparedStatement storage = connection.prepareStatement("INSERT INTO eds_circle_storage (circle_id) VALUES ((SELECT max(id) FROM eds_circles))");
              PreparedStatement key = connection.prepareStatement("INSERT INTO eds_keys (circle_id, algorithm, status) VALUES ((SELECT max(id) FROM eds_circles), 'AES_GCM_256', 'ACTIVE')");
-             PreparedStatement metadata = connection.prepareStatement("INSERT INTO eds_metadata (external_id, parent_id, circle_id, datatype_id, name) " +
-                     "VALUES (?, 0, (SELECT max(id) FROM eds_circles), 2, 'stream object')")) {
+             PreparedStatement root = connection.prepareStatement("INSERT INTO eds_metadata (external_id, circle_id, datatype_id, name, name_lower) " +
+                     "VALUES (?, (SELECT max(id) FROM eds_circles), 1, '/', '/')");
+             PreparedStatement rootParent = connection.prepareStatement("UPDATE eds_metadata SET parent_id = id WHERE id = (SELECT max(id) FROM eds_metadata)");
+             PreparedStatement metadata = connection.prepareStatement("INSERT INTO eds_metadata (external_id, parent_id, circle_id, datatype_id, name, name_lower) " +
+                     "VALUES (?, (SELECT max(id) FROM eds_metadata), (SELECT max(id) FROM eds_circles), 2, 'stream object', 'stream object')")) {
             circle.setString(1, unique);
             circle.setString(2, "circle " + unique);
             circle.executeUpdate();
             storage.executeUpdate();
             key.executeUpdate();
+            // The root of the Circle is its own parent, the object is in it.
+            root.setString(1, UUID.randomUUID().toString());
+            root.executeUpdate();
+            rootParent.executeUpdate();
             metadata.setString(1, unique);
             metadata.executeUpdate();
         }

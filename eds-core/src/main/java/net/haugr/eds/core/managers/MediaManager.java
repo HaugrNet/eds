@@ -28,6 +28,7 @@ import java.util.Arrays;
 import java.util.Base64;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.function.Supplier;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.CredentialType;
 import net.haugr.eds.api.common.ReturnCode;
@@ -211,6 +212,10 @@ public final class MediaManager extends AbstractManager<DataDao, EDSResponse, Au
         throwConditionalException(image.length > Constants.MAX_THUMBNAIL_SIZE,
                 ReturnCode.CONTENT_TOO_LARGE, "A thumbnail may have at most " + Constants.MAX_THUMBNAIL_SIZE + " bytes.");
 
+        // The row of the Data Object is held, so two thumbnails of it at the
+        // same moment come one after the other, the second replacing the
+        // first, and a Data Object deleted meanwhile is answered as gone.
+        dao.lockObject(metadata);
         dao.deleteThumbnails(metadata);
         final MetadataEntity thumbnail = new MetadataEntity();
         thumbnail.setCircle(metadata.getCircle());
@@ -218,7 +223,8 @@ public final class MediaManager extends AbstractManager<DataDao, EDSResponse, Au
         thumbnail.setType(dao.findDataTypeByName(Constants.THUMBNAIL_TYPENAME));
         thumbnail.setMediaType(type);
         thumbnail.setName(Constants.THUMBNAIL_PREFIX + metadata.getExternalId());
-        dao.save(thumbnail);
+        final Supplier<EDSException> gone = () -> new EDSException(ReturnCode.IDENTIFICATION_WARNING, "The Data Object could not be found, it was deleted meanwhile.");
+        dao.saveChecked(thumbnail, gone, gone);
         encryptAndSave(dao, trustee, thumbnail, image);
 
         final ProcessDataResponse response = new ProcessDataResponse("The thumbnail of '" + metadata.getName() + "' was stored.");

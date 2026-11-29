@@ -27,7 +27,6 @@ import net.haugr.eds.api.common.TrustLevel;
 import net.haugr.eds.api.common.Utilities;
 import net.haugr.eds.api.requests.ProcessDataRequest;
 import net.haugr.eds.api.responses.ProcessDataResponse;
-import net.haugr.eds.core.enums.KeyAlgorithm;
 import net.haugr.eds.core.enums.Permission;
 import net.haugr.eds.core.enums.SanityStatus;
 import net.haugr.eds.core.exceptions.EDSException;
@@ -56,6 +55,15 @@ public final class ProcessDataManager extends AbstractManager<DataDao, ProcessDa
 
     /** How often a copy looks again for content replaced while it waited for it. */
     private static final int MAX_REPLACED = 5;
+
+    /** The answer for a name which is taken in the folder: ADD, COPY and MOVE, before and after the database's own check. */
+    private static final String NAME_TAKEN = "Another record with the same name already exists.";
+
+    /** The answer for a folder which is gone, when something is made in it. */
+    private static final String NO_FOLDER = "The folder is gone, it was deleted meanwhile.";
+
+    /** The answer for the root folder of a Circle, which can't be renamed or deleted. */
+    private static final String ROOT_FIXED = "The root folder of a Circle can't be renamed or deleted.";
 
     private final ConnectionSource readers;
 
@@ -98,16 +106,12 @@ public final class ProcessDataManager extends AbstractManager<DataDao, ProcessDa
     }
 
     private ProcessDataResponse processAddData(final ProcessDataRequest request) {
-        // The request is verified by the trimmed name, so that is the name
-        // which is looked up, stored and answered, as UPDATE has it.
-        final String name = request.getDataName().trim();
+        // The name is trimmed once, and that is the name which is checked,
+        // stored and answered, as UPDATE has it.
+        final String name = trimmedName(request.getDataName());
         final MetadataEntity parent = findParent(request.getCircleId(), request.getFolderId());
         FeatureFolder.refuseIf(FeatureFolder.isFeatureFolder(dao, parent) || FeatureFolder.isReservedName(dao, parent, name));
-        final MetadataEntity existingName = dao.findInFolder(member, parent.getId(), name);
-
-        if (existingName != null) {
-            throw new EDSException(ReturnCode.IDENTIFICATION_WARNING, "Another record with the same name already exists.");
-        }
+        checkNameIsFree(name, parent.getId());
         checkNameKey(null, request.getNameKey(), parent.getId());
 
         final TrusteeEntity trustee = findTrustee(request.getCircleId());
@@ -133,11 +137,17 @@ public final class ProcessDataManager extends AbstractManager<DataDao, ProcessDa
         final MetadataEntity entity = findMetadataAndTrustee(request);
         FeatureFolder.refuseIf(FeatureFolder.isFeature(dao, entity));
         Thumbnails.refuseIf(Thumbnails.isThumbnail(entity));
+        if (request.getDataName() != null) {
+            refuseRoot(entity);
+        }
         if (request.getData() != null) {
             // The content and thumbnails are replaced; their rows are held
             // before the Data Object's own row changes, as a move or delete
             // takes them.
             dao.lockContentWithThumbnails(entity);
+            // The first content of an object: its row is held, so a second
+            // first write waits, and finds the content of this one.
+            dao.findContentInfoForWrite(entity);
         }
 
         // First, let's identify the folder if we're not updating it yet, only
@@ -154,21 +164,26 @@ public final class ProcessDataManager extends AbstractManager<DataDao, ProcessDa
             folder = dao.find(MetadataEntity.class, folderId);
         }
         FeatureFolder.refuseIf(FeatureFolder.isReservedName(dao, folder, (request.getDataName() != null) ? request.getDataName() : entity.getName()));
-        entity.setName(checkName(entity, request.getDataName(), folderId));
+        final String name = checkName(entity, request.getDataName(), folderId);
         // A new name comes with its own Name Key, or with none, so the old
         // one never outlives the name it was made from. A Name Key alone is
         // added to the present name, e.g. for an object stored before it.
-        // Checked before it is set, as the query flushes the managed entity.
+        // Checked before anything is set, as the query flushes the managed entity.
         final String nameKey = ((request.getDataName() != null) || (request.getNameKey() != null)) ? request.getNameKey() : entity.getNameKey();
         checkNameKey(entity.getId(), nameKey, folderId);
+        entity.setName(name);
         entity.setNameKey(nameKey);
         if (request.getMediaType() != null) {
             entity.setMediaType(request.getMediaType());
         }
-        checkInlineSize(request.getData());
-        checkData(entity, request.getData());
         entity.setParentId(folderId);
         dao.save(entity);
+        // Written here, before anything else is read: a name or Name Key which
+        // another request took at the same moment, or a folder which was deleted
+        // meanwhile, is answered as the checks before answer it.
+        dao.flushChecked(() -> nameUsed(name), () -> new EDSException(ReturnCode.IDENTIFICATION_WARNING, NO_FOLDER));
+        checkInlineSize(request.getData());
+        checkData(entity, request.getData());
 
         return buildProcessDataResponse(entity.getExternalId(), theDataObject(entity) + " was successfully updated.");
     }
@@ -225,17 +240,23 @@ public final class ProcessDataManager extends AbstractManager<DataDao, ProcessDa
     private ProcessDataResponse processDeleteData(final ProcessDataRequest request) {
         final MetadataEntity entity = findMetadataAndTrustee(request);
         FeatureFolder.refuseIf(FeatureFolder.isFeature(dao, entity));
+        refuseRoot(entity);
 
         if (Objects.equals(Constants.FOLDER_TYPENAME, entity.getType().getName())) {
             // If the Entity is a Folder, then we must check if it
-            // currently has content, if so - then we cannot delete it.
-            final long count = dao.countFolderContent(entity.getId());
-            if (count > 0) {
-                throw new EDSException(ReturnCode.INTEGRITY_WARNING, "The Folder cannot be removed as it is not empty.");
+            // currently has content, if so - then we cannot delete it. Its row
+            // is held first, so what is added to it at this moment is either
+            // seen by the count, or waits for the delete and finds the folder gone.
+            dao.lockMetadata(entity);
+            if (dao.countFolderContent(entity.getId()) > 0) {
+                throw notEmpty();
             }
         }
 
         deleteMetaDataAndDataEntities(entity);
+        // Written here, so what is added to the Data Object between the check
+        // and the delete (a thumbnail) is answered as the check answers it.
+        dao.flushChecked(null, ProcessDataManager::notEmpty);
         return new ProcessDataResponse(theDataObject(entity) + " has been removed from the Circle '" + entity.getCircle().getName() + "'.");
     }
 
@@ -284,6 +305,8 @@ public final class ProcessDataManager extends AbstractManager<DataDao, ProcessDa
     private String copyDataToTargetCircle(final TrusteeEntity trustee, final MetadataEntity oldMetadataEntity, final ProcessDataRequest request, final boolean addsContent) {
         final MetadataEntity folder = findParent(request.getTargetCircleId(), request.getTargetFolderId());
         FeatureFolder.refuseIf(FeatureFolder.isFeatureFolder(dao, folder) || FeatureFolder.isReservedName(dao, folder, oldMetadataEntity.getName()));
+        // A name which is taken in the target folder is refused as ADD refuses it.
+        checkNameIsFree(oldMetadataEntity.getName(), folder.getId());
         // The Name Key is made with a key of the Circle, so the old one is
         // meaningless in the target Circle; only the request can give one.
         checkNameKey(null, request.getNameKey(), folder.getId());
@@ -326,7 +349,7 @@ public final class ProcessDataManager extends AbstractManager<DataDao, ProcessDa
             target.setChecksum("pending");
             target.setSanityStatus(SanityStatus.OK);
             target.setSanityChecked(Utilities.newDate());
-            dao.save(target);
+            dao.saveContent(target);
             final long targetId = target.getId();
             final DataFormat.Context targetContext = dataContext(target);
             final SecretEDSKey targetSecret = unwrapCircleKey(trustee);
@@ -376,7 +399,7 @@ public final class ProcessDataManager extends AbstractManager<DataDao, ProcessDa
                 toSave.setChecksum(crypto.generateChecksum(toSave.getData()));
                 toSave.setSanityStatus(SanityStatus.OK);
                 toSave.setSanityChecked(Utilities.newDate());
-                dao.save(toSave);
+                dao.saveContent(toSave);
             } finally {
                 // Actively overwrite the raw Object bytes, so it no longer
                 // can be read unencrypted.
@@ -447,9 +470,53 @@ public final class ProcessDataManager extends AbstractManager<DataDao, ProcessDa
         entity.setNameKey(nameKey);
         entity.setParentId(parentId);
         entity.setType(dataType);
-        dao.save(entity);
+        // Written at once, so a name which another request took at the same
+        // moment, or a folder which was deleted meanwhile, is answered as the
+        // checks before answer it, and not as an error of the database.
+        dao.saveChecked(entity, () -> new EDSException(ReturnCode.IDENTIFICATION_WARNING, NAME_TAKEN),
+                () -> new EDSException(ReturnCode.IDENTIFICATION_WARNING, NO_FOLDER));
 
         return entity;
+    }
+
+    /**
+     * The name, trimmed once: what is stored is what was checked, and a
+     * name which has nothing but white space or control characters (all
+     * below U+0021 go) is no name.
+     *
+     * @param name The name of the request
+     * @return The name without what surrounds it
+     * @throws EDSException With VERIFICATION_WARNING if nothing is left
+     */
+    private static String trimmedName(final String name) {
+        final String trimmed = name.trim();
+        throwConditionalException(trimmed.isEmpty(),
+                ReturnCode.VERIFICATION_WARNING, "The name of the Data Object is invalid: it is empty.");
+
+        return trimmed;
+    }
+
+    /**
+     * Refuses a name which is taken in the folder, ignoring case, with the
+     * answer ADD, COPY and MOVE give, and the database's own check gives, to
+     * the request which loses a race for the name.
+     */
+    private void checkNameIsFree(final String name, final Long folderId) {
+        if (dao.checkIfNameIsUsed(null, name, folderId)) {
+            throw new EDSException(ReturnCode.IDENTIFICATION_WARNING, NAME_TAKEN);
+        }
+    }
+
+    private static EDSException nameUsed(final String name) {
+        return new EDSException(ReturnCode.IDENTIFICATION_WARNING, "The name '" + name + "' provided is already being used in the given folder.");
+    }
+
+    private static EDSException notEmpty() {
+        return new EDSException(ReturnCode.INTEGRITY_WARNING, "The Folder cannot be removed as it is not empty.");
+    }
+
+    private static void refuseRoot(final MetadataEntity entity) {
+        throwConditionalException(entity.isRoot(), ReturnCode.ILLEGAL_ACTION, ROOT_FIXED);
     }
 
     private void deleteMetaDataAndDataEntities(final MetadataEntity entity) {
@@ -492,10 +559,10 @@ public final class ProcessDataManager extends AbstractManager<DataDao, ProcessDa
     }
 
     private String checkName(final MetadataEntity entity, final String name, final Long folderId) {
-        final String theName = (name != null) ? name.trim() : entity.getName();
+        final String theName = (name != null) ? trimmedName(name) : entity.getName();
 
         if (dao.checkIfNameIsUsed(entity.getId(), theName, folderId)) {
-            throw new EDSException(ReturnCode.IDENTIFICATION_WARNING, "The name '" + theName + "' provided is already being used in the given folder.");
+            throw nameUsed(theName);
         }
 
         return theName;
@@ -514,7 +581,7 @@ public final class ProcessDataManager extends AbstractManager<DataDao, ProcessDa
      */
     private void checkNameKey(final Long metadataId, final String nameKey, final Long folderId) {
         if ((nameKey != null) && dao.checkIfNameKeyIsUsed(metadataId, nameKey, folderId)) {
-            throw new EDSException(ReturnCode.IDENTIFICATION_WARNING, "Another record with the same name already exists.");
+            throw new EDSException(ReturnCode.IDENTIFICATION_WARNING, NAME_TAKEN);
         }
     }
 

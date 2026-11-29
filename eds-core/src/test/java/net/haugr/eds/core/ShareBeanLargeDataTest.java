@@ -29,6 +29,7 @@ import java.sql.DriverManager;
 import java.util.ArrayList;
 import java.util.List;
 import net.haugr.eds.api.common.Action;
+import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.requests.FetchDataRequest;
 import net.haugr.eds.api.requests.ProcessDataRequest;
@@ -163,10 +164,14 @@ final class ShareBeanLargeDataTest extends DatabaseSetup {
             move.setAction(Action.MOVE);
             move.setDataId(copied.getDataId());
             move.setTargetCircleId(CIRCLE_1_ID);
-            move.setDataName("moved back");
+            // Into a folder of its own: the original, with the same name, is in the root of the Circle still.
+            final ProcessDataResponse folder = bean.processData(addFolder(CIRCLE_1_ID, "moved back to"));
+            assertTrue(folder.isOk(), folder.getReturnMessage());
+            move.setTargetFolderId(folder.getDataId());
             final ProcessDataResponse moved = bean.processData(move);
             assertTrue(moved.isOk(), moved.getReturnMessage());
             created.add(moved.getDataId());
+            created.add(folder.getDataId());
             assertArrayEquals(content, download(bean, token, moved.getDataId()));
             assertFalse(bean.prepareContent(token, copied.getDataId(), null, null).isOk());
             final FetchDataRequest gone = prepareRequest(FetchDataRequest.class, MEMBER_1);
@@ -241,8 +246,20 @@ final class ShareBeanLargeDataTest extends DatabaseSetup {
         move.setAction(Action.MOVE);
         move.setDataId(dataId);
         move.setTargetCircleId(CIRCLE_2_ID);
+        // Into a folder: the refused copy made its row in the root of the Circle, which a request which
+        // fails has rolled back, but this test's transaction goes on.
+        final ProcessDataResponse folder = bean.processData(addFolder(CIRCLE_2_ID, "moved to"));
+        assertTrue(folder.isOk(), folder.getReturnMessage());
+        move.setTargetFolderId(folder.getDataId());
         final ProcessDataResponse moved = bean.processData(move);
         assertTrue(moved.isOk(), moved.getReturnMessage());
+    }
+
+    private static ProcessDataRequest addFolder(final String circleId, final String name) {
+        final ProcessDataRequest request = prepareAddDataRequest(MEMBER_1, circleId, name, 0);
+        request.setTypeName(Constants.FOLDER_TYPENAME);
+
+        return request;
     }
 
     @Test

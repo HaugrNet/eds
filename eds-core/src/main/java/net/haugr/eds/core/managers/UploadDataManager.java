@@ -123,8 +123,10 @@ public final class UploadDataManager extends AbstractManager<DataDao, ProcessDat
         dao.lockContentWithThumbnails(metadata);
 
         // The existing content is never loaded, it may be large; only its
-        // Id, and the Key is switched to the current Circle Secret.
-        final Object[] existing = dao.findContentInfo(metadata);
+        // Id, and the Key is switched to the current Circle Secret. For the
+        // first content, the row of the Data Object is held while it is made,
+        // so a second upload at the same moment waits, and then finds it.
+        final Object[] existing = dao.findContentInfoForWrite(metadata);
         final long id;
         if (existing != null) {
             id = (Long) existing[0];
@@ -140,7 +142,7 @@ public final class UploadDataManager extends AbstractManager<DataDao, ProcessDat
             entity.setChecksum("pending");
             entity.setSanityStatus(SanityStatus.OK);
             entity.setSanityChecked(Utilities.newDate());
-            dao.save(entity);
+            dao.saveContent(entity);
             id = entity.getId();
             // Detached, so a later flush can't overwrite the streamed content.
             dao.withConnection(_ -> {

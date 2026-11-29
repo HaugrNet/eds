@@ -1,0 +1,379 @@
+/*
+ * EDS, Encrypted Data Share - open source Cryptographic Sharing system.
+ * Copyright (c) 2016-2026, haugr.net
+ * mailto: eds AT haugr DOT net
+ *
+ * EDS is free software; you can redistribute it and/or modify it under the
+ * terms of the Apache License, as published by the Apache Software Foundation.
+ *
+ * EDS is distributed in the hope that it will be useful, but WITHOUT ANY
+ * WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+ * FOR A PARTICULAR PURPOSE. See the Apache License for more details.
+ *
+ * You should have received a copy of the Apache License, version 2, along with
+ * this program; If not, you can download a copy of the License
+ * here: https://www.apache.org/licenses/
+ */
+package net.haugr.eds.core;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
+import java.util.List;
+import net.haugr.eds.api.common.Action;
+import net.haugr.eds.api.common.Constants;
+import net.haugr.eds.api.common.FeatureState;
+import net.haugr.eds.api.common.ReturnCode;
+import net.haugr.eds.api.dtos.Metadata;
+import net.haugr.eds.api.requests.EntryRequest;
+import net.haugr.eds.api.requests.FetchDataRequest;
+import net.haugr.eds.api.requests.ProcessCircleRequest;
+import net.haugr.eds.api.requests.ProcessDataRequest;
+import net.haugr.eds.api.requests.ProcessMemberRequest;
+import net.haugr.eds.api.responses.CircleFeatureResponse;
+import net.haugr.eds.api.responses.FetchDataResponse;
+import net.haugr.eds.api.responses.ProcessCircleResponse;
+import net.haugr.eds.api.responses.ProcessDataResponse;
+import net.haugr.eds.api.responses.ProcessMemberResponse;
+import net.haugr.eds.core.model.entities.MetadataEntity;
+import net.haugr.eds.core.setup.DatabaseSetup;
+import org.junit.jupiter.api.Test;
+
+/**
+ * <p>The names of the Data Objects and folders are unique within their folder,
+ * ignoring case, and the root folder of a Circle is a row like the others,
+ * which is its own parent: so the root is never listed in itself, never
+ * renamed or deleted, and every row has a parent which is a row.</p>
+ *
+ * <p>The races for a name, which the database decides, are in
+ * {@code AbstractNameRaceTest}; here are the answers the checks give.</p>
+ *
+ * @author Kim Jensen
+ * @since EDS 2.0
+ */
+final class DataNamesTest extends DatabaseSetup {
+
+    private static final String TAKEN = "Another record with the same name already exists.";
+    private static final String BOARD = "board";
+    private static final String DECLARATION = """
+            {"feature": "board", "version": 1, "kinds": {"note": {"add": "WRITE", "size": 100}}}""";
+
+    // =========================================================================
+    // Names which differ by case only
+    // =========================================================================
+
+    @Test
+    void testAddRefusesANameWhichDiffersByCaseOnly() {
+        final ShareBean bean = prepareShareBean();
+        assertTrue(add(bean, CIRCLE_1_ID, null, "Report.pdf", Constants.DATA_TYPENAME).isOk());
+
+        for (final String name : List.of("report.pdf", "REPORT.PDF", "  rEpOrT.pDf  ")) {
+            final ProcessDataResponse again = add(bean, CIRCLE_1_ID, null, name, Constants.DATA_TYPENAME);
+            assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), again.getReturnCode(), name);
+            assertEquals(TAKEN, again.getReturnMessage());
+        }
+        // The same for a folder, and in another folder or Circle it is a free name.
+        assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), add(bean, CIRCLE_1_ID, null, "REPORT.pdf", Constants.FOLDER_TYPENAME).getReturnCode());
+        final String folder = add(bean, CIRCLE_1_ID, null, "Folder", Constants.FOLDER_TYPENAME).getDataId();
+        assertTrue(add(bean, CIRCLE_1_ID, folder, "report.pdf", Constants.DATA_TYPENAME).isOk());
+        assertTrue(add(bean, CIRCLE_2_ID, null, "report.pdf", Constants.DATA_TYPENAME).isOk());
+    }
+
+    @Test
+    void testRenameRefusesANameWhichDiffersByCaseOnly() {
+        final ShareBean bean = prepareShareBean();
+        add(bean, CIRCLE_1_ID, null, "Alpha", Constants.DATA_TYPENAME);
+        final String beta = add(bean, CIRCLE_1_ID, null, "Beta", Constants.DATA_TYPENAME).getDataId();
+
+        final ProcessDataResponse refused = update(bean, beta, "ALPHA", null);
+        assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), refused.getReturnCode());
+        assertEquals("The name 'ALPHA' provided is already being used in the given folder.", refused.getReturnMessage());
+
+        // A new case of its own name is fine, and so is a free name.
+        assertTrue(update(bean, beta, "BETA", null).isOk());
+        assertTrue(update(bean, beta, "Gamma", null).isOk());
+    }
+
+    @Test
+    void testCopyAndMoveRefuseANameWhichIsTakenInTheTarget() {
+        final ShareBean bean = prepareShareBean();
+        final String source = add(bean, CIRCLE_1_ID, null, "Source.txt", Constants.DATA_TYPENAME).getDataId();
+        add(bean, CIRCLE_2_ID, null, "SOURCE.TXT", Constants.DATA_TYPENAME);
+
+        for (final Action action : List.of(Action.COPY, Action.MOVE)) {
+            final ProcessDataResponse refused = bean.processData(transfer(action, source, CIRCLE_2_ID, null));
+            // The answer of ADD for the same name.
+            assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), refused.getReturnCode(), action.name());
+            assertEquals(TAKEN, refused.getReturnMessage());
+        }
+        // Nothing was copied, and the source is where it was.
+        assertEquals(1, count("SELECT COUNT(*) FROM eds_metadata WHERE name_lower = 'source.txt' AND circle_id = 2"));
+        assertEquals(1, count("SELECT COUNT(*) FROM eds_metadata WHERE name_lower = 'source.txt' AND circle_id = 1"));
+
+        // Into the same folder it came from: the name is taken, by itself.
+        assertEquals(TAKEN, bean.processData(transfer(Action.COPY, source, CIRCLE_1_ID, null)).getReturnMessage());
+
+        // A folder of the target is a free place for it, once.
+        final String folder = add(bean, CIRCLE_2_ID, null, "Free", Constants.FOLDER_TYPENAME).getDataId();
+        final ProcessDataResponse copied = bean.processData(transfer(Action.COPY, source, CIRCLE_2_ID, folder));
+        assertTrue(copied.isOk(), copied.getReturnMessage());
+        assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), bean.processData(transfer(Action.MOVE, source, CIRCLE_2_ID, folder)).getReturnCode());
+    }
+
+    @Test
+    void testAMoveToAFolderRefusesANameWhichIsTakenThere() {
+        final ShareBean bean = prepareShareBean();
+        final String folder = add(bean, CIRCLE_1_ID, null, "Target", Constants.FOLDER_TYPENAME).getDataId();
+        add(bean, CIRCLE_1_ID, folder, "File.txt", Constants.DATA_TYPENAME);
+        final String file = add(bean, CIRCLE_1_ID, null, "FILE.TXT", Constants.DATA_TYPENAME).getDataId();
+
+        final ProcessDataResponse refused = update(bean, file, null, folder);
+
+        assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), refused.getReturnCode());
+        assertEquals("The name 'FILE.TXT' provided is already being used in the given folder.", refused.getReturnMessage());
+    }
+
+    @Test
+    void testAFeatureFolderIsRefusedWhereTheNameIsTakenByCaseOnly() {
+        final ShareBean bean = prepareShareBean();
+        final FeatureBean features = new FeatureBean(entityManager, settings);
+        // Before the stone offers the feature, the name is an ordinary one.
+        assertTrue(add(bean, CIRCLE_1_ID, null, ".BOARD", Constants.FOLDER_TYPENAME).isOk());
+        assertTrue(features.putFeature(session(Constants.ADMIN_ACCOUNT), BOARD, DECLARATION).isOk());
+
+        final CircleFeatureResponse refused = features.setCircleFeature(session(MEMBER_1), CIRCLE_1_ID, BOARD, FeatureState.ON);
+
+        assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), refused.getReturnCode());
+        assertTrue(refused.getReturnMessage().contains("'.board' already"), refused.getReturnMessage());
+        // Once it is offered, the reserved name is refused ignoring case, as before.
+        assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), add(bean, CIRCLE_1_ID, null, ".Board", Constants.FOLDER_TYPENAME).getReturnCode());
+        // In another Circle, it can be switched on.
+        assertTrue(features.setCircleFeature(session(MEMBER_1), CIRCLE_2_ID, BOARD, FeatureState.ON).isOk());
+        assertEquals(1, count("SELECT COUNT(*) FROM eds_metadata WHERE name_lower = '.board' AND circle_id = 2"));
+    }
+
+    // =========================================================================
+    // Names which are empty
+    // =========================================================================
+
+    @Test
+    void testAnAddedNameWithNothingButControlCharactersIsRefused() {
+        final ShareBean bean = prepareShareBean();
+
+        for (final String name : List.of("\u0001", "\u0001\u0002\u001f", " \t\u0000 ", " \u0007")) {
+            final ProcessDataResponse refused = add(bean, CIRCLE_1_ID, null, name, Constants.DATA_TYPENAME);
+            assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), refused.getReturnCode(), name);
+        }
+        assertEquals(0, count("SELECT COUNT(*) FROM eds_metadata WHERE name_lower = ''"));
+        // A control character inside a name stays, and one around it goes.
+        assertTrue(add(bean, CIRCLE_1_ID, null, "\u0001a\u0002", Constants.DATA_TYPENAME).isOk());
+        assertEquals(1, count("SELECT COUNT(*) FROM eds_metadata WHERE name = 'a'"));
+    }
+
+    @Test
+    void testARenameToABlankNameIsRefused() {
+        final ShareBean bean = prepareShareBean();
+        final String file = add(bean, CIRCLE_1_ID, null, "Named", Constants.DATA_TYPENAME).getDataId();
+
+        for (final String name : List.of("", "   ", "\t", "\u0001\u0002")) {
+            final ProcessDataResponse refused = update(bean, file, name, null);
+            assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), refused.getReturnCode(), name);
+        }
+        assertEquals(1, count("SELECT COUNT(*) FROM eds_metadata WHERE name = 'Named'"));
+        assertEquals(0, count("SELECT COUNT(*) FROM eds_metadata WHERE name_lower = ''"));
+    }
+
+    // =========================================================================
+    // The root folder
+    // =========================================================================
+
+    @Test
+    void testTheRootOfACircleIsItsOwnParent() {
+        final MetadataEntity root = rootOf(CIRCLE_1_ID);
+
+        assertEquals(root.getId(), root.getParentId());
+        assertTrue(root.isRoot());
+        assertEquals("/", root.getName());
+        assertEquals("/", root.getNameLower());
+        // A Circle which is made gets a root which is its own parent as well.
+        final String circleId = createCircle("A new Circle");
+        final MetadataEntity made = rootOf(circleId);
+        assertEquals(made.getId(), made.getParentId());
+        assertNotEquals(root.getId(), made.getId());
+    }
+
+    @Test
+    void testTheRootCanNeitherBeDeletedNorRenamed() {
+        final ShareBean bean = prepareShareBean();
+        final String rootId = rootOf(CIRCLE_1_ID).getExternalId();
+
+        // Whatever the trust: the Circle's administrator, and a Member with WRITE.
+        for (final String account : List.of(MEMBER_1, MEMBER_2)) {
+            final ProcessDataRequest delete = prepareRequest(ProcessDataRequest.class, account);
+            delete.setAction(Action.DELETE);
+            delete.setDataId(rootId);
+            final ProcessDataResponse deleted = bean.processData(delete);
+            assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), deleted.getReturnCode(), account);
+            assertEquals("The root folder of a Circle can't be renamed or deleted.", deleted.getReturnMessage());
+
+            final ProcessDataResponse renamed = update(bean, rootId, "Renamed", null, account);
+            assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), renamed.getReturnCode(), account);
+        }
+        assertEquals(1, count("SELECT COUNT(*) FROM eds_metadata WHERE external_id = '" + rootId + "' AND name = '/'"));
+        // Adding to the root works as before.
+        assertTrue(add(bean, CIRCLE_1_ID, null, "Still works", Constants.DATA_TYPENAME).isOk());
+    }
+
+    @Test
+    void testTheRootIsNotListedInItself() {
+        final ShareBean bean = prepareShareBean();
+        add(bean, CIRCLE_1_ID, null, "Listed", Constants.DATA_TYPENAME);
+        add(bean, CIRCLE_1_ID, null, "Folder", Constants.FOLDER_TYPENAME);
+        final String root = rootOf(CIRCLE_1_ID).getExternalId();
+
+        for (final boolean hidden : List.of(false, true)) {
+            final FetchDataRequest request = prepareRequest(FetchDataRequest.class, MEMBER_1);
+            request.setCircleId(CIRCLE_1_ID);
+            request.setIncludeHidden(hidden);
+            final FetchDataResponse listed = bean.fetchData(request);
+
+            assertTrue(listed.isOk(), listed.getReturnMessage());
+            final List<String> names = listed.getMetadata().stream().map(Metadata::getDataName).toList();
+            assertEquals(List.of("Folder", "Listed"), names.stream().sorted().toList());
+            assertFalse(names.contains("/"));
+            assertEquals(2, listed.getRecords());
+            assertTrue(listed.getMetadata().stream().allMatch(metadata -> root.equals(metadata.getFolderId())));
+        }
+        // An empty Circle has nothing in its root, and the root can be asked for by its ID.
+        final FetchDataRequest empty = prepareRequest(FetchDataRequest.class, MEMBER_1);
+        empty.setCircleId(CIRCLE_3_ID);
+        assertEquals(0, prepareShareBean().fetchData(empty).getRecords());
+        assertEquals(0, count("SELECT COUNT(*) FROM eds_metadata m WHERE m.parent_id = m.id AND m.circle_id = 3 AND m.name <> '/'"));
+    }
+
+    @Test
+    void testTheNameOfTheRootIsTakenInItself() {
+        // "/" is a name in the root, held by the root itself.
+        final ProcessDataResponse refused = add(prepareShareBean(), CIRCLE_1_ID, null, "/", Constants.FOLDER_TYPENAME);
+
+        assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), refused.getReturnCode());
+    }
+
+    // =========================================================================
+    // Every row has a parent which is a row
+    // =========================================================================
+
+    @Test
+    void testEveryRowHasAParentWhichIsARowAfterABroadScenario() {
+        final ShareBean bean = prepareShareBean();
+        final FeatureBean features = new FeatureBean(entityManager, settings);
+        assertTrue(features.putFeature(session(Constants.ADMIN_ACCOUNT), BOARD, DECLARATION).isOk());
+        assertTrue(features.setCircleFeature(session(MEMBER_1), CIRCLE_1_ID, BOARD, FeatureState.ON).isOk());
+        final EntryRequest note = new EntryRequest();
+        note.setKind("note");
+        note.setContent(Base64.getEncoder().encodeToString("a note".getBytes(StandardCharsets.UTF_8)));
+        assertTrue(features.addEntry(session(MEMBER_2), CIRCLE_1_ID, BOARD, note).isOk());
+
+        final String folder = add(bean, CIRCLE_1_ID, null, "Docs", Constants.FOLDER_TYPENAME).getDataId();
+        final String sub = add(bean, CIRCLE_1_ID, folder, "Sub", Constants.FOLDER_TYPENAME).getDataId();
+        final String file = add(bean, CIRCLE_1_ID, sub, "Deep.txt", Constants.DATA_TYPENAME).getDataId();
+        final String other = add(bean, CIRCLE_1_ID, null, "Other.txt", Constants.DATA_TYPENAME).getDataId();
+        assertTrue(update(bean, other, "Moved.txt", folder).isOk());
+        final ProcessDataRequest copy = prepareRequest(ProcessDataRequest.class, MEMBER_1);
+        copy.setAction(Action.COPY);
+        copy.setDataId(file);
+        copy.setTargetCircleId(CIRCLE_2_ID);
+        final ProcessDataResponse copied = prepareShareBean().processData(copy);
+        assertTrue(copied.isOk(), copied.getReturnMessage());
+        final ProcessDataRequest move = prepareRequest(ProcessDataRequest.class, MEMBER_1);
+        move.setAction(Action.MOVE);
+        move.setDataId(other);
+        move.setTargetCircleId(CIRCLE_2_ID);
+        final ProcessDataResponse moved = prepareShareBean().processData(move);
+        assertTrue(moved.isOk(), moved.getReturnMessage());
+        assertTrue(bean.storeThumbnail(session(MEMBER_1), file, "image/png", new byte[] { 1, 2, 3 }).isOk());
+        assertNotNull(createCircle("Another Circle"));
+
+        assertEquals(0, count("SELECT COUNT(*) FROM eds_metadata m LEFT JOIN eds_metadata p ON p.id = m.parent_id WHERE p.id IS NULL"),
+                "Every row of eds_metadata has a parent which is a row, and none has NULL.");
+        assertTrue(count("SELECT COUNT(*) FROM eds_metadata WHERE parent_id <> id") > 6, "Folders, files, thumbnails and the folders of features are there.");
+        // Thumbnails have the Data Object they show for parent, the others a folder of their own Circle.
+        assertEquals(0, count("SELECT COUNT(*) FROM eds_metadata m JOIN eds_metadata p ON p.id = m.parent_id WHERE p.circle_id <> m.circle_id"));
+    }
+
+    // =========================================================================
+    // Helpers
+    // =========================================================================
+
+    private ProcessDataResponse add(final ShareBean bean, final String circleId, final String folderId, final String name, final String typeName) {
+        final ProcessDataRequest request = prepareRequest(ProcessDataRequest.class, MEMBER_1);
+        request.setAction(Action.ADD);
+        request.setCircleId(circleId);
+        request.setFolderId(folderId);
+        request.setDataName(name);
+        request.setTypeName(typeName);
+        if (Constants.DATA_TYPENAME.equals(typeName)) {
+            request.setData(generateData(10));
+        }
+
+        return bean.processData(request);
+    }
+
+    private ProcessDataResponse update(final ShareBean bean, final String dataId, final String name, final String folderId) {
+        return update(bean, dataId, name, folderId, MEMBER_1);
+    }
+
+    private ProcessDataResponse update(final ShareBean bean, final String dataId, final String name, final String folderId, final String account) {
+        final ProcessDataRequest request = prepareRequest(ProcessDataRequest.class, account);
+        request.setAction(Action.UPDATE);
+        request.setDataId(dataId);
+        request.setDataName(name);
+        request.setFolderId(folderId);
+
+        return bean.processData(request);
+    }
+
+    private static ProcessDataRequest transfer(final Action action, final String dataId, final String circleId, final String folderId) {
+        final ProcessDataRequest request = prepareRequest(ProcessDataRequest.class, MEMBER_1);
+        request.setAction(action);
+        request.setDataId(dataId);
+        request.setTargetCircleId(circleId);
+        request.setTargetFolderId(folderId);
+
+        return request;
+    }
+
+    private String createCircle(final String name) {
+        final ProcessCircleRequest request = prepareRequest(ProcessCircleRequest.class, MEMBER_1);
+        request.setAction(Action.CREATE);
+        request.setCircleName(name);
+        final ProcessCircleResponse response = prepareManagementBean().processCircle(request);
+        assertTrue(response.isOk(), response.getReturnMessage());
+
+        return response.getCircleId();
+    }
+
+    private MetadataEntity rootOf(final String circleId) {
+        return entityManager.createQuery("select m from MetadataEntity m where m.circle.externalId = :circle and m.name = '/' and m.parentId = m.id", MetadataEntity.class)
+                .setParameter("circle", circleId)
+                .getSingleResult();
+    }
+
+    private long count(final String sql) {
+        return ((Number) entityManager.createNativeQuery(sql).getSingleResult()).longValue();
+    }
+
+    private byte[] session(final String account) {
+        final ProcessMemberRequest request = prepareRequest(ProcessMemberRequest.class, account);
+        request.setAction(Action.LOGIN);
+        final ProcessMemberResponse response = prepareManagementBean().processMember(request);
+        assertTrue(response.isOk(), response.getReturnMessage());
+
+        return response.getSession();
+    }
+}

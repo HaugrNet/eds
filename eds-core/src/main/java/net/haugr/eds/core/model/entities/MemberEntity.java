@@ -42,7 +42,7 @@ import jakarta.persistence.Transient;
 @NamedQuery(name = "member.findByName",
         query = "select m " +
                 "from MemberEntity m " +
-                "where lower(m.name) = lower(:name)")
+                "where m.nameLower = :nameLower")
 @NamedQuery(name = "member.findByRole",
         query = "select m " +
                 "from MemberEntity m " +
@@ -51,7 +51,7 @@ import jakarta.persistence.Transient;
 @NamedQuery(name = "member.findByNameAndCircle",
         query = "select e.member " +
                 "from TrusteeEntity e " +
-                "where lower(e.member.name) = lower(:name)" +
+                "where e.member.nameLower = :nameLower" +
                 "  and e.circle.externalId = :externalCircleId")
 @NamedQuery(name = "member.removeExpiredInvitations",
         query = "delete from MemberEntity " +
@@ -59,8 +59,16 @@ import jakarta.persistence.Transient;
 @Table(name = "eds_members")
 public class MemberEntity extends Externable {
 
-    @Column(name = "name", unique = true, nullable = false, length = Constants.MAX_NAME_LENGTH)
+    @Column(name = "name", nullable = false, length = Constants.MAX_NAME_LENGTH)
     private String name = null;
+
+    /**
+     * The account name in lower case: two accounts can't differ by case only,
+     * which the database enforces with a unique constraint on this column;
+     * set with the name.
+     */
+    @Column(name = "name_lower", unique = true, nullable = false, length = Constants.MAX_NAME_LENGTH)
+    private String nameLower = null;
 
     @Column(name = "salt", unique = true, nullable = false, length = 256)
     private String salt = null;
@@ -132,8 +140,15 @@ public class MemberEntity extends Externable {
     // Entity Setters & Getters
     // =========================================================================
 
+    /**
+     * Sets the account name, and its lower case form, which the database
+     * keeps unique.
+     *
+     * @param identifier The account name, as the Member knows it
+     */
     public void setName(final String identifier) {
         this.name = identifier;
+        this.nameLower = CaseFolding.of(identifier);
     }
 
     public String getName() {

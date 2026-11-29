@@ -42,6 +42,7 @@ import net.haugr.eds.api.common.TrustLevel;
 import net.haugr.eds.api.common.Utilities;
 import net.haugr.eds.core.enums.StandardSetting;
 import net.haugr.eds.core.exceptions.EDSException;
+import net.haugr.eds.core.model.entities.CaseFolding;
 import net.haugr.eds.core.model.entities.EDSEntity;
 import net.haugr.eds.core.model.entities.CircleEntity;
 import net.haugr.eds.core.model.entities.DataEntity;
@@ -147,6 +148,100 @@ public class CommonDao {
         }
 
         return saved;
+    }
+
+    /**
+     * The state of a violation of a unique constraint (SQL standard; PostgreSQL and H2).
+     */
+    private static final String UNIQUE_VIOLATION = "23505";
+
+    /**
+     * The states of a violation of a foreign key: PostgreSQL has one for a
+     * missing parent and for a child which is left; H2 has one for each.
+     */
+    private static final Set<String> REFERENCE_VIOLATIONS = Set.of("23503", "23506");
+
+    /** How deep the causes of an exception are searched for the SQL state. */
+    private static final int MAX_CAUSES = 10;
+
+    /**
+     * Saves an entity like {@link #save(EDSEntity)}, and writes it to the
+     * database at once, so a unique constraint or a foreign key which the
+     * database holds against the write is answered here, where the caller
+     * knows what it means: a name which another request took at the same
+     * moment is the same answer as the check of the name before it. The
+     * check before is the answer to almost every request; this is for the one
+     * which lost the race. Any other failure of the database goes on as it
+     * was.
+     *
+     * @param entity    The entity to save
+     * @param unique    The refusal for a unique constraint, or null to let it go on
+     * @param reference The refusal for a foreign key (a parent which is gone, or a child which exists), or null to let it go on
+     * @return The saved entity
+     */
+    public EDSEntity saveChecked(final EDSEntity entity, final Supplier<? extends RuntimeException> unique, final Supplier<? extends RuntimeException> reference) {
+        try {
+            final EDSEntity saved = save(entity);
+            entityManager.flush();
+            return saved;
+        } catch (PersistenceException e) {
+            throw refusal(e, unique, reference);
+        }
+    }
+
+    /**
+     * Writes what the transaction changed so far, and answers a violation of a
+     * unique constraint or a foreign key as {@link #saveChecked} does: for a
+     * name which is changed, or a row which is deleted.
+     *
+     * @param unique    The refusal for a unique constraint, or null to let it go on
+     * @param reference The refusal for a foreign key, or null to let it go on
+     */
+    public void flushChecked(final Supplier<? extends RuntimeException> unique, final Supplier<? extends RuntimeException> reference) {
+        try {
+            entityManager.flush();
+        } catch (PersistenceException e) {
+            throw refusal(e, unique, reference);
+        }
+    }
+
+    private static RuntimeException refusal(final PersistenceException failure, final Supplier<? extends RuntimeException> unique, final Supplier<? extends RuntimeException> reference) {
+        final String state = sqlState(failure);
+        if ((unique != null) && UNIQUE_VIOLATION.equals(state)) {
+            return unique.get();
+        }
+        if ((reference != null) && REFERENCE_VIOLATIONS.contains(state)) {
+            return reference.get();
+        }
+
+        return failure;
+    }
+
+    private static String sqlState(final Throwable failure) {
+        Throwable cause = failure;
+        for (int depth = 0; (cause != null) && (depth < MAX_CAUSES); depth++) {
+            if (cause instanceof java.sql.SQLException sql) {
+                return sql.getSQLState();
+            }
+            cause = cause.getCause();
+        }
+
+        return null;
+    }
+
+    /**
+     * Locks the row of a Data Object (or a folder) until the end of the
+     * transaction, as the row of its Circle is: for a request which writes what
+     * belongs to it, and must not run beside another which does the same.
+     *
+     * @param metadata The row
+     * @return Whether the row is there, and locked; false if it was deleted meanwhile
+     */
+    public boolean lockMetadata(final MetadataEntity metadata) {
+        return !entityManager.createNativeQuery("SELECT id FROM eds_metadata WHERE id = ? FOR UPDATE")
+                .setParameter(1, metadata.getId())
+                .getResultList()
+                .isEmpty();
     }
 
     /**
@@ -545,7 +640,7 @@ public class CommonDao {
     public MemberEntity findMemberByName(final String name) {
         final Query query = entityManager
                 .createNamedQuery("member.findByName")
-                .setParameter("name", name);
+                .setParameter("nameLower", CaseFolding.of(name));
 
         return findSingleRecord(query);
     }
@@ -577,7 +672,7 @@ public class CommonDao {
     public MemberEntity findMemberByNameAndCircleId(final String name, final String externalCircleId) {
         final Query query = entityManager
                 .createNamedQuery("member.findByNameAndCircle")
-                .setParameter("name", name)
+                .setParameter("nameLower", CaseFolding.of(name))
                 .setParameter("externalCircleId", externalCircleId);
         final List<MemberEntity> found = findList(query);
 

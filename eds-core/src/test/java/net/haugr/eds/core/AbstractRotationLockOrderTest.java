@@ -25,6 +25,7 @@ import static org.junit.jupiter.api.Assertions.fail;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -720,25 +721,7 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
                 awaitBlocked(1, copied);
 
                 // The update: a new content row of the same Data Object, the old one gone.
-                final long replacement;
-                try (PreparedStatement insert = holder.prepareStatement("INSERT INTO eds_data (metadata_id, key_id, checksum, sanity_status, sanity_checked, altered, added) "
-                        + "SELECT metadata_id, key_id, checksum, sanity_status, sanity_checked, altered, added FROM eds_data WHERE id = ?", new String[] { "id" })) {
-                    insert.setLong(1, dataId);
-                    insert.executeUpdate();
-                    try (ResultSet keys = insert.getGeneratedKeys()) {
-                        if (!keys.next()) {
-                            fail("No key of the new content row.");
-                        }
-                        replacement = keys.getLong(1);
-                    }
-                }
-                try (PreparedStatement parts = holder.prepareStatement("INSERT INTO eds_data_parts (data_id, part_offset, part_length, part) "
-                        + "SELECT ?, part_offset, part_length, part FROM eds_data_parts WHERE data_id = ?")) {
-                    parts.setLong(1, replacement);
-                    parts.setLong(2, dataId);
-                    parts.executeUpdate();
-                }
-                update(holder, "DELETE FROM eds_data WHERE id = ?", dataId);
+                replaceContentRow(holder, dataId);
                 holder.commit();
 
                 final ProcessDataResponse response = copied.get(30, TimeUnit.SECONDS);
@@ -905,13 +888,16 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
     private static long addThumbnail(final long dataId, final boolean lower) throws SQLException {
         final long id = lower ? -dataId : dataId + 1_000_000;
         try (Connection connection = database.dataSource().getConnection();
-             PreparedStatement metadata = connection.prepareStatement("INSERT INTO eds_metadata (external_id, parent_id, circle_id, datatype_id, name) "
-                     + "SELECT ?, m.id, m.circle_id, (SELECT id FROM eds_datatypes WHERE datatype_name = 'thumbnail'), 'thumbnail' "
+             PreparedStatement metadata = connection.prepareStatement("INSERT INTO eds_metadata (external_id, parent_id, circle_id, datatype_id, name, name_lower) "
+                     + "SELECT ?, m.id, m.circle_id, (SELECT id FROM eds_datatypes WHERE datatype_name = 'thumbnail'), ?, ? "
                      + "FROM eds_metadata m JOIN eds_data d ON d.metadata_id = m.id WHERE d.id = ?");
              PreparedStatement data = connection.prepareStatement("INSERT INTO eds_data (id, metadata_id, key_id, checksum) "
                      + "SELECT ?, (SELECT MAX(id) FROM eds_metadata), key_id, 'empty' FROM eds_data WHERE id = ?")) {
-            metadata.setString(1, UUID.randomUUID().toString());
-            metadata.setLong(2, dataId);
+            final String external = UUID.randomUUID().toString();
+            metadata.setString(1, external);
+            metadata.setString(2, "thumbnail " + external);
+            metadata.setString(3, "thumbnail " + external);
+            metadata.setLong(4, dataId);
             assertEquals(1, metadata.executeUpdate());
             data.setLong(1, id);
             data.setLong(2, dataId);
@@ -991,6 +977,57 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
         try (PreparedStatement statement = connection.prepareStatement(sql)) {
             statement.setLong(1, id);
             statement.executeUpdate();
+        }
+    }
+
+    /**
+     * What an update does to the content of an object: a new content row, with
+     * the same parts, and the old one gone. The database holds one content row
+     * for an object, so the old row is read, deleted (its parts go with it) and
+     * made anew, as a row of its own.
+     */
+    private static void replaceContentRow(final Connection connection, final long dataId) throws SQLException {
+        final long metadataId;
+        final long keyId;
+        final String checksum;
+        final List<Object[]> parts = new ArrayList<>();
+        try (PreparedStatement select = connection.prepareStatement("SELECT metadata_id, key_id, checksum FROM eds_data WHERE id = ?")) {
+            select.setLong(1, dataId);
+            try (ResultSet row = select.executeQuery()) {
+                assertTrue(row.next(), "The content row is there.");
+                metadataId = row.getLong(1);
+                keyId = row.getLong(2);
+                checksum = row.getString(3);
+            }
+        }
+        try (PreparedStatement select = connection.prepareStatement("SELECT part_offset, part_length, part FROM eds_data_parts WHERE data_id = ?")) {
+            select.setLong(1, dataId);
+            try (ResultSet rows = select.executeQuery()) {
+                while (rows.next()) {
+                    parts.add(new Object[] { rows.getLong(1), rows.getInt(2), rows.getBytes(3) });
+                }
+            }
+        }
+        update(connection, "DELETE FROM eds_data WHERE id = ?", dataId);
+        final long replacement;
+        try (PreparedStatement insert = connection.prepareStatement("INSERT INTO eds_data (metadata_id, key_id, checksum) VALUES (?, ?, ?)", new String[] { "id" })) {
+            insert.setLong(1, metadataId);
+            insert.setLong(2, keyId);
+            insert.setString(3, checksum);
+            insert.executeUpdate();
+            try (ResultSet keys = insert.getGeneratedKeys()) {
+                assertTrue(keys.next(), "The new content row has a key.");
+                replacement = keys.getLong(1);
+            }
+        }
+        for (final Object[] part : parts) {
+            try (PreparedStatement insert = connection.prepareStatement("INSERT INTO eds_data_parts (data_id, part_offset, part_length, part) VALUES (?, ?, ?, ?)")) {
+                insert.setLong(1, replacement);
+                insert.setLong(2, (Long) part[0]);
+                insert.setInt(3, (Integer) part[1]);
+                insert.setBytes(4, (byte[]) part[2]);
+                insert.executeUpdate();
+            }
         }
     }
 

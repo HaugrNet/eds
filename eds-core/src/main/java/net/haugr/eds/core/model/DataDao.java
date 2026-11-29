@@ -33,6 +33,9 @@ import org.hibernate.Session;
 import jakarta.persistence.Query;
 import net.haugr.eds.api.common.TrustLevel;
 import net.haugr.eds.api.dtos.Metadata;
+import net.haugr.eds.api.common.ReturnCode;
+import net.haugr.eds.core.exceptions.EDSException;
+import net.haugr.eds.core.model.entities.CaseFolding;
 import net.haugr.eds.core.model.entities.DataEntity;
 import net.haugr.eds.core.model.entities.MemberEntity;
 import net.haugr.eds.core.model.entities.MetadataEntity;
@@ -380,6 +383,60 @@ public class DataDao extends CommonDao {
             deleteContent(thumbnail);
             delete(thumbnail);
         }
+        // Written at once: a new thumbnail of the same name follows, and the
+        // insert of it comes before a delete which is only scheduled.
+        entityManager.flush();
+    }
+
+    /**
+     * Saves the content row of a Data Object which has none. The database
+     * holds one content row for an object, and a request which still made a
+     * second one at the same moment as another (it should have waited, see
+     * {@link #findContentInfoForWrite}) is answered with
+     * {@code PRECONDITION_FAILED}, so its client may read the object again and
+     * write anew, and not with an error of the database.
+     *
+     * @param content The content, new
+     */
+    public void saveContent(final DataEntity content) {
+        saveChecked(content, () -> new EDSException(ReturnCode.PRECONDITION_FAILED,
+                "The content of the Data Object was written by another request at the same moment; read it again and retry."), null);
+    }
+
+    /**
+     * The content of a Data Object which is about to be written: its internal
+     * Id and Key. Where it has none, the row of the Data Object is locked
+     * first and the content looked for again, so of two requests which write
+     * the first content of an object at once, the second waits, and then finds
+     * the row of the first, instead of making a second one (the database holds
+     * one content row for an object, and would refuse it).
+     *
+     * @param metadata The Data Object
+     * @return {@code [Long dataId, Long keyId]}, or null if it has none still
+     * @throws EDSException With IDENTIFICATION_WARNING if the Data Object was deleted meanwhile
+     */
+    public Object[] findContentInfoForWrite(final MetadataEntity metadata) {
+        Object[] info = findContentInfo(metadata);
+        if (info == null) {
+            lockObject(metadata);
+            info = findContentInfo(metadata);
+        }
+
+        return info;
+    }
+
+    /**
+     * Locks the row of a Data Object until the end of the transaction, for
+     * a request which must not write beside another to the same object (the
+     * first content, a thumbnail).
+     *
+     * @param metadata The Data Object
+     * @throws EDSException With IDENTIFICATION_WARNING if the Data Object was deleted meanwhile
+     */
+    public void lockObject(final MetadataEntity metadata) {
+        if (!lockMetadata(metadata)) {
+            throw new EDSException(ReturnCode.IDENTIFICATION_WARNING, "The Data Object could not be found, it was deleted meanwhile.");
+        }
     }
 
     public long countFolderContent(final Long parentId) {
@@ -390,11 +447,21 @@ public class DataDao extends CommonDao {
         return (long) query.getSingleResult();
     }
 
+    /**
+     * Checks if another row in the folder has the name, ignoring case, as the
+     * database holds names unique (the lower case form is what is compared). The
+     * root folder, which is its own child, counts, so "/" is taken in it.
+     *
+     * @param metadataId The row which may keep its own name, or null for a new one
+     * @param name       The name
+     * @param parentId   The folder
+     * @return True if another row in the folder has the name
+     */
     public boolean checkIfNameIsUsed(final Long metadataId, final String name, final Long parentId) {
         final Query query = entityManager
                 .createNamedQuery("metadata.findByNameAndFolder")
-                .setParameter("id", metadataId)
-                .setParameter(NAME, name)
+                .setParameter("id", (metadataId != null) ? metadataId : -1L)
+                .setParameter("nameLower", CaseFolding.of(name))
                 .setParameter(PARENT_ID, parentId);
 
         return findSingleRecord(query) != null;
@@ -418,16 +485,6 @@ public class DataDao extends CommonDao {
                 .setParameter(PARENT_ID, parentId);
 
         return findSingleRecord(query) != null;
-    }
-
-    public MetadataEntity findInFolder(final MemberEntity member, final Long parentId, final String name) {
-        final Query query = entityManager
-                .createNamedQuery("metadata.findInFolder")
-                .setParameter(MEMBER, member)
-                .setParameter(PARENT_ID, parentId)
-                .setParameter(NAME, name);
-
-        return findSingleRecord(query);
     }
 
     /**

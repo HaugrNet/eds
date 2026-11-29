@@ -56,7 +56,7 @@ public final class FeatureFolder {
      * @return True for a root folder
      */
     public static boolean isRoot(final MetadataEntity folder) {
-        return (folder != null) && Objects.equals(0L, folder.getParentId());
+        return (folder != null) && folder.isRoot();
     }
 
     /**

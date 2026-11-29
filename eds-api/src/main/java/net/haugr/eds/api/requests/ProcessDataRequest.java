@@ -372,11 +372,13 @@ public final class ProcessDataRequest extends Authentication implements CircleId
                     checkNotNullAndValidId(errors, Constants.FIELD_CIRCLE_ID, circleId, "The Circle Id is missing or invalid.");
                     checkValidId(errors, Constants.FIELD_FOLDER_ID, folderId, "The Folder Id is invalid.");
                     checkNotNullEmptyOrTooLong(errors, Constants.FIELD_DATA_NAME, dataName, Constants.MAX_DATA_NAME_LENGTH, "The name of the new Data Object is invalid.");
+                    checkNotEmptyWhenTrimmed(errors, dataName, "The name of the new Data Object is invalid.");
                     break;
                 case UPDATE:
                     checkNotNullAndValidId(errors, Constants.FIELD_DATA_ID, dataId, "The Data Id to update is missing or invalid.");
                     checkValidId(errors, Constants.FIELD_FOLDER_ID, folderId, "The Folder Id is invalid.");
                     checkNotTooLong(errors, Constants.FIELD_DATA_NAME, dataName, Constants.MAX_DATA_NAME_LENGTH, "The new name of the Data Object is invalid.");
+                    checkNotEmptyWhenTrimmed(errors, dataName, "The new name of the Data Object is invalid.");
                     break;
                 case COPY:
                     checkNotNullAndValidId(errors, Constants.FIELD_DATA_ID, dataId, "The Data Id to copy is missing or invalid.");
@@ -398,5 +400,18 @@ public final class ProcessDataRequest extends Authentication implements CircleId
         }
 
         return errors;
+    }
+
+    /**
+     * A name which has nothing left once it is trimmed is no name: the stone
+     * stores the trimmed name, and trimming takes every character up to a
+     * space, control characters among them, which {@link #isEmpty(String)}
+     * does not count as white space. A name which is not given is not
+     * checked.
+     */
+    private static void checkNotEmptyWhenTrimmed(final Map<String, String> errors, final String name, final String message) {
+        if ((name != null) && name.trim().isEmpty()) {
+            errors.put(Constants.FIELD_DATA_NAME, message);
+        }
     }
 }

@@ -42,7 +42,7 @@ final class VersionEntityTest extends DatabaseSetup {
         assertEquals(1, found.size());
         assertEquals(Long.valueOf(1L), found.getFirst().getId());
         assertEquals("2.0.0", found.getFirst().getEDSVersion());
-        assertEquals(Integer.valueOf(4), found.getFirst().getSchemaVersion());
+        assertEquals(Integer.valueOf(5), found.getFirst().getSchemaVersion());
         assertNotNull(found.getFirst().getInstalled());
 
         // Now adding a new Entity, this must fail.

@@ -64,7 +64,7 @@ public final class GenerateTestData {
         append(builder, "INSERT INTO eds_masterkey (version, kcv) VALUES");
         append(builder, "    (1, '" + MasterKey.getInstance().getKcv() + "');");
         append(builder, "");
-        append(builder, "INSERT INTO eds_members (external_id, name, salt, pbe_algorithm, pbe_iterations, key_algorithm, public_key, private_key, member_role, display_name) VALUES");
+        append(builder, "INSERT INTO eds_members (external_id, name, name_lower, salt, pbe_algorithm, pbe_iterations, key_algorithm, public_key, private_key, member_role, display_name) VALUES");
 
         final MemberKeyPair keyPair = MemberKeyPair.generate(settings.getAsymmetricAlgorithm());
         createAndAppendMember(builder, DatabaseSetup.ADMIN_ID, Constants.ADMIN_ACCOUNT, keyPair, MemberRole.ADMIN, ',');
@@ -97,11 +97,11 @@ public final class GenerateTestData {
         append(builder, "    (2, '" + settings.getSymmetricAlgorithm() + "', '" + Status.ACTIVE + "'),");
         append(builder, "    (3, '" + settings.getSymmetricAlgorithm() + "', '" + Status.ACTIVE + "');");
         append(builder, "");
-        append(builder, "-- For each Circle, we need to have root folder for all data.");
-        append(builder, "INSERT INTO eds_metadata (external_id, parent_id, circle_id, datatype_id, name) VALUES");
-        append(builder, "    ('" + UUID.randomUUID() + "', 0, " + 1 + ", 1, '/'),");
-        append(builder, "    ('" + UUID.randomUUID() + "', 0, " + 2 + ", 1, '/'),");
-        append(builder, "    ('" + UUID.randomUUID() + "', 0, " + 3 + ", 1, '/');");
+        append(builder, "-- For each Circle, we need to have root folder for all data. A root is its own parent.");
+        append(builder, "INSERT INTO eds_metadata (external_id, parent_id, circle_id, datatype_id, name, name_lower) VALUES");
+        append(builder, "    ('" + UUID.randomUUID() + "', 1, " + 1 + ", 1, '/', '/'),");
+        append(builder, "    ('" + UUID.randomUUID() + "', 2, " + 2 + ", 1, '/', '/'),");
+        append(builder, "    ('" + UUID.randomUUID() + "', 3, " + 3 + ", 1, '/', '/');");
         append(builder, "");
         append(builder, "-- With the Members created, and the Circles and Keys added, it is possible to");
         append(builder, "-- also create a number of Trustees, in this case we add Member 1-3 to Circle 1,");
@@ -152,7 +152,7 @@ public final class GenerateTestData {
         final String privateKey = crypto.protectPrivateKeys(secretKey, innerAad, outerAad, keyPair);
         final String encryptedSalt = crypto.sealWithMasterKey("eds/member/salt|" + externalId, salt);
 
-        append(builder, "    ('" + externalId + "', '" + name + "', '" + encryptedSalt + "', '" + settings.getPasswordAlgorithm() + "', "
+        append(builder, "    ('" + externalId + "', '" + name + "', '" + name.toLowerCase(java.util.Locale.ROOT) + "', '" + encryptedSalt + "', '" + settings.getPasswordAlgorithm() + "', "
                 + settings.getPasswordIterations() + ", '" + settings.getAsymmetricAlgorithm() + "', '" + publicKey + "', '" + privateKey + "', '"
                 + role + "', '" + name + "')" + delimiter);
     }

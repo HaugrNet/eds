@@ -129,8 +129,8 @@ final class PostgresLockModeTest {
     /** An account, a Circle and its key: the ids of the three. */
     private static long[] createRows(final DataSource database) throws SQLException {
         try (Connection connection = database.getConnection(); Statement statement = connection.createStatement()) {
-            statement.execute("INSERT INTO eds_members (external_id, name, salt, pbe_iterations, public_key, private_key, display_name) "
-                    + "VALUES ('lock-mode-member', 'lock mode member', 'a salt', 1, 'public', 'private', 'lock mode member')");
+            statement.execute("INSERT INTO eds_members (external_id, name, name_lower, salt, pbe_iterations, public_key, private_key, display_name) "
+                    + "VALUES ('lock-mode-member', 'lock mode member', 'lock mode member', 'a salt', 1, 'public', 'private', 'lock mode member')");
             statement.execute("INSERT INTO eds_circles (external_id, name) VALUES ('lock-mode-circle', 'lock mode circle')");
             statement.execute("INSERT INTO eds_keys (circle_id, algorithm, status) VALUES "
                     + "((SELECT id FROM eds_circles WHERE external_id = 'lock-mode-circle'), 'AES_GCM_256', 'ACTIVE')");

@@ -180,7 +180,7 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
         final String accountName = request.getNewAccountName().trim();
         final MemberEntity found = dao.findMemberByName(accountName);
         if (found != null) {
-            throw new EDSException(ReturnCode.IDENTIFICATION_WARNING, "An Account with the requested AccountName already exist.");
+            throw new EDSException(ReturnCode.IDENTIFICATION_WARNING, ACCOUNT_EXISTS);
         }
 
         final MemberRole role = whichRole(request);
@@ -297,7 +297,10 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
         entity.setPublicKey(INVITATION_MARKER);
         entity.setMemberRole(role);
         entity.setInvitationExpire(Utilities.newDate().plusHours(settings.getInvitationTimeout()));
-        dao.save(entity);
+        // Written at once: a name which another request took at the same moment
+        // is answered as the check before the invitation answers it (the same
+        // code; whether it is an account or an invitation can't be told).
+        dao.saveChecked(entity, () -> new EDSException(ReturnCode.CONSTRAINT_ERROR, "Cannot create an invitation, as an account or an invitation exists for the name."), null);
 
         return entity;
     }
@@ -587,14 +590,21 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
         }
     }
 
+    private static EDSException accountNameExists() {
+        return new EDSException(ReturnCode.CONSTRAINT_ERROR, "The new Account Name already exists.");
+    }
+
     private void updateOwnAccountName(final String newAccountName) {
         if (!isEmpty(newAccountName)) {
             final MemberEntity existing = dao.findMemberByName(newAccountName);
             if (existing != null) {
-                throw new EDSException(ReturnCode.CONSTRAINT_ERROR, "The new Account Name already exists.");
+                throw accountNameExists();
             }
 
             member.setName(newAccountName);
+            // Written at once: a name which another request took at the same
+            // moment is answered as the check above answers it.
+            dao.flushChecked(ProcessMemberManager::accountNameExists, null);
         }
     }
 

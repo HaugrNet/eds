@@ -736,13 +736,13 @@ eds-calendar.fills .feature-body { flex: 1 1 auto; display: flex; flex-direction
 .mini-cell.off .mini-day { font-weight: 700; text-decoration: underline dotted; text-underline-offset: 3px; }
 .mini-day.today { box-shadow: inset 0 0 0 2px var(--accent); }
 .mini-day.selected { background: var(--accent); color: var(--accent-text); }
-.mini-dot { position: absolute; bottom: 3px; left: 50%; width: 5px; height: 5px; margin-left: -2.5px; border-radius: 50%; background: currentColor; }
+.mini-dot { position: absolute; bottom: 1px; left: 50%; width: 4px; height: 4px; margin-left: -2px; border-radius: 50%; background: currentColor; }
 .family { flex: 1 1 0; min-height: 14rem; overflow-y: auto; position: relative; scrollbar-gutter: stable; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); }
 .family-head, .family-row { display: grid; grid-template-columns: var(--family-day-column, 4.5rem) repeat(var(--family-columns, 2), minmax(var(--family-column-min, 9rem), 1fr)); }
 .family-head { position: sticky; top: 0; z-index: 1; background: var(--surface); font-weight: 600; font-size: .85rem; border-bottom: 1px solid var(--border); }
 .family-head > * { padding: 6px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .family-head > * + * { border-left: 1px solid var(--border); }
-.family-row { min-height: 2.6rem; border-top: 1px solid var(--border); background: var(--day-workday); }
+.family-row { grid-template-rows: auto 1fr; min-height: 2.6rem; border-top: 1px solid var(--border); background: var(--day-workday); }
 
 .family-row.monday { border-top: 2px solid var(--border); }
 .family-row.weekend { background: var(--day-weekend); }
@@ -764,8 +764,15 @@ button.family-off { font-weight: 700; font-size: .75rem; text-align: left; }
 .family-head .family-cell { display: block; grid-row: auto; padding: 6px; }
 .family-row .family-cell { border-left: 1px solid var(--border); }
 .family-cell button.event { white-space: normal; overflow-wrap: anywhere; }
+.family-cell button.event:not(.whole-day) { box-shadow: inset 0 0 0 1px var(--border); }
 .event-who { color: var(--muted); }
 button.event.whole-day .event-who { color: inherit; opacity: .85; }
+/* On a phone the small month is lower, so the family view has room for more days. */
+@media (max-width: 600px) {
+  .mini-day { height: 1.65rem; }
+  .calendar-top { gap: 4px; }
+  .calendar-top .toolbar { gap: 6px; }
+}
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 fieldset.who-field { border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px 8px; margin: 0; }
 fieldset.who-field legend { padding: 0 4px; font-size: .85rem; color: var(--muted); }

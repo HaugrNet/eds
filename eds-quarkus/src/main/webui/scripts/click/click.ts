@@ -484,22 +484,41 @@ async function together(admin: Browser): Promise<void> {
     await anna.click('Calendar', 'header nav.tabs');
     await anna.click('New event', 'eds-calendar');
     await anna.fill('Title', 'Boat trip');
-    const day = new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 10);
+    // In two days, or today if that is in the next month: the family view shows one month.
+    const soon = new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 10);
+    const today = new Date().toISOString().slice(0, 10);
+    const day = soon.slice(0, 7) === today.slice(0, 7) ? soon : today;
     await anna.set('Starts', day);
     await anna.set('Ends', day);
     await anna.fill('Place', 'The harbour');
+    await anna.tick(ADMIN.name, true, 'dialog[open]');
     await anna.click('Add', 'dialog[open]');
     await anna.see(/Boat trip/, 'eds-calendar');
     await admin.click('Calendar', 'header nav.tabs');
     await admin.see(/Boat trip/, 'eds-calendar');
-    step('an event is added, and shows in the other calendar');
-    for (const view of ['Week', 'List', 'Month']) {
-      await anna.choose('View', view, 'eds-calendar');
-      await anna.see(/Boat trip/, 'eds-calendar');
-    }
+    step('an event for one person is added, and shows in the other calendar');
+    await anna.see(ADMIN.name, 'eds-calendar .family-head');
+    await anna.see('Other', 'eds-calendar .family-head');
+    step('the family view has a column for the person and one for Other');
+    await anna.click('New event', 'eds-calendar');
+    await anna.fill('Title', 'School holiday');
+    await anna.tick('All day', true, 'dialog[open]');
+    await anna.tick('Day off (school holiday, bridge day)', true, 'dialog[open]');
+    await anna.set('Starts', day);
+    await anna.set('Ends', day);
+    await anna.click('Add', 'dialog[open]');
+    await anna.see(/School holiday/, 'eds-calendar .family-label');
+    step('a whole-day event marked as a day off labels its day in the family view');
     await anna.click('Later', 'eds-calendar');
     await anna.click('Today', 'eds-calendar');
-    step('the month, week and list views, and paging through them');
+    await anna.see(/Boat trip/, 'eds-calendar');
+    step('the small month pages to the next month and back');
+    await anna.choose('View', 'List', 'eds-calendar');
+    await anna.see(/Boat trip/, 'eds-calendar');
+    await anna.choose('View', 'Family', 'eds-calendar');
+    await anna.choose('Public holidays', 'Holidays: Germany', 'eds-calendar');
+    await anna.see(/Boat trip/, 'eds-calendar');
+    step('the list and the family view, and the holidays of Germany');
     await anna.click(/Boat trip/, 'eds-calendar');
     await anna.fill('Title', 'Boat trip to the islands');
     await anna.click('Save', 'dialog[open]');

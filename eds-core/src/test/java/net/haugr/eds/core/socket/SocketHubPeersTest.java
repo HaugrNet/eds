@@ -17,7 +17,7 @@
 package net.haugr.eds.core.socket;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -38,6 +38,7 @@ import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 import net.haugr.eds.api.common.Action;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.FeatureState;
@@ -45,7 +46,6 @@ import net.haugr.eds.api.requests.EntryRequest;
 import net.haugr.eds.api.requests.ProcessMemberRequest;
 import net.haugr.eds.api.responses.ProcessMemberResponse;
 import net.haugr.eds.core.FeatureBean;
-import net.haugr.eds.core.peers.PeerTransport;
 import net.haugr.eds.core.peers.Peers;
 import net.haugr.eds.core.setup.DatabaseSetup;
 import net.haugr.eds.core.setup.SerializedEntityManager;
@@ -119,7 +119,7 @@ final class SocketHubPeersTest extends DatabaseSetup {
     private void connect(final Peers peers) {
         loopback.add(peers);
         connected.add(peers);
-        final PeerTransport transport = texts -> {
+        final Consumer<List<String>> transport = texts -> {
             for (final Peers member : loopback) {
                 texts.forEach(member::received);
             }
@@ -284,7 +284,7 @@ final class SocketHubPeersTest extends DatabaseSetup {
         final Client again = authenticated(hubA, MEMBER_1);
         again.tell(frame("JOIN", ""));
         assertTrue(present(again.expect("JOINED")).contains(MEMBER_3_ID));
-        assertFalse(hubB.connections() == 0);
+        assertNotEquals(0, hubB.connections());
     }
 
     // =========================================================================

@@ -35,6 +35,7 @@ import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Consumer;
 import net.haugr.eds.core.enums.KeyAlgorithm;
 import net.haugr.eds.core.exceptions.CryptoException;
 import net.haugr.eds.core.jce.Crypto;
@@ -68,7 +69,7 @@ final class PeersTest {
         private final List<String> pieces = new CopyOnWriteArrayList<>();
         private final AtomicBoolean cut = new AtomicBoolean(false);
 
-        PeerTransport join(final Peers peers) {
+        Consumer<List<String>> join(final Peers peers) {
             members.add(peers);
             return texts -> {
                 pieces.addAll(texts);

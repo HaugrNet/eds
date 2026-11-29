@@ -26,6 +26,8 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 import net.haugr.eds.core.model.ConnectionSource;
 import org.postgresql.PGConnection;
 import org.postgresql.PGNotification;
@@ -47,7 +49,7 @@ import org.slf4j.LoggerFactory;
  * @author Kim Jensen
  * @since EDS 2.0
  */
-public final class PostgresPeers implements PeerTransport, AutoCloseable {
+public final class PostgresPeers implements Consumer<List<String>>, AutoCloseable {
 
     /** The name of the channel. */
     public static final String CHANNEL = "eds_stones";
@@ -68,7 +70,7 @@ public final class PostgresPeers implements PeerTransport, AutoCloseable {
     private final long retryFirstMillis;
     private Thread listener = null;
     private Thread sender = null;
-    private volatile Connection listenConnection = null;
+    private final AtomicReference<Connection> listenConnection = new AtomicReference<>();
 
     /**
      * Makes the channel, which connects when it is started.
@@ -125,11 +127,19 @@ public final class PostgresPeers implements PeerTransport, AutoCloseable {
      * @return The connection, or null
      */
     Connection listeningConnection() {
-        return listenConnection;
+        return listenConnection.get();
     }
 
+    /**
+     * Sends the texts, in order, to every stone which listens, also to the
+     * sender, which drops what it sent itself. It doesn't wait for the sending
+     * and doesn't fail: what can't be sent is lost, as the channel is for
+     * telling, not for keeping.
+     *
+     * @param texts Each at most {@value Peers#PIECE} characters
+     */
     @Override
-    public void send(final List<String> texts) {
+    public void accept(final List<String> texts) {
         for (final String text : texts) {
             while (!outgoing.offer(text)) {
                 // The oldest is dropped: the channel tells, it doesn't keep.
@@ -150,7 +160,7 @@ public final class PostgresPeers implements PeerTransport, AutoCloseable {
         if (sender != null) {
             sender.interrupt();
         }
-        closeQuietly(listenConnection);
+        closeQuietly(listenConnection.get());
     }
 
     // =========================================================================
@@ -163,7 +173,7 @@ public final class PostgresPeers implements PeerTransport, AutoCloseable {
         boolean announced = false;
         while (running.get()) {
             try (Connection connection = source.open()) {
-                listenConnection = connection;
+                listenConnection.set(connection);
                 try (Statement statement = connection.createStatement()) {
                     statement.execute("LISTEN " + CHANNEL);
                 }
@@ -179,26 +189,15 @@ public final class PostgresPeers implements PeerTransport, AutoCloseable {
                 }
                 broken = false;
                 firstListening.countDown();
-                while (running.get()) {
-                    final PGNotification[] notifications = postgres.getNotifications((int) LISTEN_MILLIS);
-                    if (notifications != null) {
-                        for (final PGNotification notification : notifications) {
-                            peers.received(notification.getParameter());
-                        }
-                    }
-                }
+                hear(postgres);
             } catch (SQLException | RuntimeException e) {
                 if (running.get()) {
-                    if (!broken) {
-                        LOGGER.warn("The channel of the stones is cut off: {}. It is made again.", e.getMessage());
-                    } else {
-                        LOGGER.debug("The channel of the stones is still cut off: {}", e.getMessage());
-                    }
+                    logCutOff(broken, e);
                 }
                 broken = true;
             } finally {
                 listening.set(false);
-                listenConnection = null;
+                listenConnection.set(null);
             }
             if (running.get() && !pause(retry)) {
                 return;
@@ -207,11 +206,30 @@ public final class PostgresPeers implements PeerTransport, AutoCloseable {
         }
     }
 
+    private void hear(final PGConnection postgres) throws SQLException {
+        while (running.get()) {
+            final PGNotification[] notifications = postgres.getNotifications((int) LISTEN_MILLIS);
+            if (notifications != null) {
+                for (final PGNotification notification : notifications) {
+                    peers.received(notification.getParameter());
+                }
+            }
+        }
+    }
+
+    private static void logCutOff(final boolean broken, final Exception e) {
+        if (!broken) {
+            LOGGER.warn("The channel of the stones is cut off: {}. It is made again.", e.getMessage());
+        } else {
+            LOGGER.debug("The channel of the stones is still cut off: {}", e.getMessage());
+        }
+    }
+
     private static boolean pause(final long millis) {
         try {
             Thread.sleep(millis);
             return true;
-        } catch (InterruptedException e) {
+        } catch (InterruptedException _) {
             Thread.currentThread().interrupt();
             return false;
         }
@@ -222,42 +240,66 @@ public final class PostgresPeers implements PeerTransport, AutoCloseable {
     // =========================================================================
 
     private void send() {
-        Connection connection = null;
-        PreparedStatement statement = null;
-        long retry = retryFirstMillis;
-        while (running.get()) {
-            final String text;
-            try {
-                text = outgoing.poll(1, TimeUnit.SECONDS);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                break;
-            }
-            if (text == null) {
-                continue;
-            }
-            try {
-                if (connection == null) {
-                    connection = source.open();
-                    statement = connection.prepareStatement("SELECT pg_notify(?, ?)");
-                }
-                statement.setString(1, CHANNEL);
-                statement.setString(2, text);
-                statement.execute();
-                retry = retryFirstMillis;
-            } catch (SQLException | RuntimeException e) {
-                // What can't be sent is lost.
-                LOGGER.debug("A message to the other stones couldn't be sent: {}", e.getMessage());
-                closeQuietly(connection);
-                connection = null;
-                statement = null;
-                if (!pause(retry)) {
-                    break;
-                }
-                retry = Math.min(retry * 2, RETRY_LAST_MILLIS);
-            }
+        final Outbound outbound = new Outbound(retryFirstMillis);
+        while (running.get() && sendNext(outbound)) {
+            // Until stopped.
         }
-        closeQuietly(connection);
+        outbound.close();
+    }
+
+    /** Takes the next text and sends it; false when the sending is to end. */
+    private boolean sendNext(final Outbound outbound) {
+        final String text;
+        try {
+            text = outgoing.poll(1, TimeUnit.SECONDS);
+        } catch (InterruptedException _) {
+            Thread.currentThread().interrupt();
+            return false;
+        }
+        if (text == null) {
+            return true;
+        }
+        try {
+            outbound.execute(text);
+            outbound.retry = retryFirstMillis;
+        } catch (SQLException | RuntimeException e) {
+            // What can't be sent is lost.
+            LOGGER.debug("A message to the other stones couldn't be sent: {}", e.getMessage());
+            outbound.close();
+            if (!pause(outbound.retry)) {
+                return false;
+            }
+            outbound.retry = Math.min(outbound.retry * 2, RETRY_LAST_MILLIS);
+        }
+
+        return true;
+    }
+
+    /** The connection of the sending, opened when it is needed, and made again after a failure. */
+    private final class Outbound {
+        private Connection connection = null;
+        private PreparedStatement statement = null;
+        private long retry;
+
+        Outbound(final long retry) {
+            this.retry = retry;
+        }
+
+        void execute(final String text) throws SQLException {
+            if (connection == null) {
+                connection = source.open();
+                statement = connection.prepareStatement("SELECT pg_notify(?, ?)");
+                statement.setString(1, CHANNEL);
+            }
+            statement.setString(2, text);
+            statement.execute();
+        }
+
+        void close() {
+            closeQuietly(connection);
+            connection = null;
+            statement = null;
+        }
     }
 
     private static void closeQuietly(final Connection connection) {

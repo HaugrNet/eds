@@ -17,7 +17,7 @@
 package net.haugr.eds.core.peers;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
@@ -104,7 +104,7 @@ final class PostgresPeersTest {
             // It is made again, the gap is told, and the channel works.
             assertTrue(gap.await(WAIT_SECONDS, TimeUnit.SECONDS), "the gap of the listening connection is told");
             assertTrue(second.isListening());
-            assertFalse(second.listeningConnection().unwrap(PGConnection.class).getBackendPID() == backend, "a new connection");
+            assertNotEquals(backend, second.listeningConnection().unwrap(PGConnection.class).getBackendPID(), "a new connection");
             assertTrue(one.publish(NOTE, "after the break"));
             final Message after = heard.poll(WAIT_SECONDS, TimeUnit.SECONDS);
             assertNotNull(after);
@@ -117,7 +117,8 @@ final class PostgresPeersTest {
              PreparedStatement statement = connection.prepareStatement("SELECT pg_terminate_backend(?)")) {
             statement.setInt(1, backend);
             try (ResultSet result = statement.executeQuery()) {
-                assertTrue(result.next() && result.getBoolean(1), "the backend was ended");
+                assertTrue(result.next());
+                assertTrue(result.getBoolean(1), "the backend was ended");
             }
         }
     }

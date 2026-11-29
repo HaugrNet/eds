@@ -132,7 +132,7 @@ interface LockDatabase {
                 statement.execute(sql);
             }
         }
-        final Properties login = org.postgresql.Driver.parseURL(named, null);
+        final Properties login = Objects.requireNonNull(org.postgresql.Driver.parseURL(named, null), "The test database URL can be read");
         final EntityManagerFactory factory = Persistence.createEntityManagerFactory("net.haugr.jpa", Map.of(
                 "jakarta.persistence.jdbc.driver", "org.postgresql.Driver",
                 "jakarta.persistence.jdbc.url", named,

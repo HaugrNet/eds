@@ -117,7 +117,8 @@ final class PostgresPeersTest {
              PreparedStatement statement = connection.prepareStatement("SELECT pg_terminate_backend(?)")) {
             statement.setInt(1, backend);
             try (ResultSet result = statement.executeQuery()) {
-                assertTrue(result.next());
+                final boolean found = result.next();
+                assertTrue(found);
                 assertTrue(result.getBoolean(1), "the backend was ended");
             }
         }

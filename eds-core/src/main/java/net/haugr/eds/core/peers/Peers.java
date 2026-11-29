@@ -25,6 +25,7 @@ import java.security.SecureRandom;
 import java.time.Clock;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.Collections;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
@@ -107,29 +108,8 @@ public class Peers {
         byte[] open(byte[] aad, byte[] sealed);
     }
 
-    /** The pieces of a message which are here; a class, as it holds an array and is told apart by identity. */
-    private static final class Partial {
-        private final int count;
-        private final String[] pieces;
-        private final long created;
-
-        Partial(final int count, final String[] pieces, final long created) {
-            this.count = count;
-            this.pieces = pieces;
-            this.created = created;
-        }
-
-        int count() {
-            return count;
-        }
-
-        String[] pieces() {
-            return pieces;
-        }
-
-        long created() {
-            return created;
-        }
+    /** The pieces of a message which are here, in a list with a place for each; they are put in while the Partial is locked. */
+    private record Partial(int count, List<String> pieces, long created) {
 
         int filled() {
             int filled = 0;
@@ -390,6 +370,21 @@ public class Peers {
         }
     }
 
+    /** Whether the stone already has as many messages incomplete as are kept for one. */
+    private boolean hasTooManyIncomplete(final String sender) {
+        int incomplete = 0;
+        for (final String other : partials.keySet()) {
+            if (other.startsWith(sender + '.')) {
+                incomplete++;
+                if (incomplete >= MAX_INCOMPLETE) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
     /** The text of the message when its last piece is here, else null. */
     private String assemble(final String key, final String sender, final int count, final int index, final String data) {
         if (count == 1) {
@@ -397,16 +392,16 @@ public class Peers {
         }
         final long now = clock.millis();
         partials.values().removeIf(partial -> now - partial.created() > INCOMPLETE_MILLIS);
-        if (!partials.containsKey(key) && (partials.keySet().stream().filter(other -> other.startsWith(sender + '.')).limit(MAX_INCOMPLETE).count() >= MAX_INCOMPLETE)) {
+        if (!partials.containsKey(key) && hasTooManyIncomplete(sender)) {
             return null;
         }
-        final Partial partial = partials.computeIfAbsent(key, k -> new Partial(count, new String[count], now));
+        final Partial partial = partials.computeIfAbsent(key, k -> new Partial(count, new ArrayList<>(Collections.nCopies(count, (String) null)), now));
         if (partial.count() != count) {
             partials.remove(key);
             return null;
         }
         synchronized (partial) {
-            partial.pieces()[index] = data;
+            partial.pieces().set(index, data);
             if (partial.filled() < count) {
                 return null;
             }

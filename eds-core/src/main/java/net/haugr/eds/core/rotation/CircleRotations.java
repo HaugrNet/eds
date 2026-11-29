@@ -123,21 +123,29 @@ public final class CircleRotations {
         if ((underWay || circle.isRotationDue(now)) && !RUNNING.containsKey(circle.getId())) {
             final Handoff handoff = new Handoff(circle.getId(), circle.getExternalId(), trustee.getKey().getId(), current,
                     underWay ? trustee.getPreviousKey().getId() : null, underWay ? previous.get() : null);
-            if (RUNNING.putIfAbsent(circle.getId(), handoff) == null) {
-                // Another stone of the database may have the rotation: then it is left to it, for a while.
-                final Claims.Claim claim = Claims.tryClaim(Claims.ROTATION, circle.getId().intValue());
-                if (claim == null) {
-                    RUNNING.remove(circle.getId(), handoff);
-                    ELSEWHERE.put(circle.getId(), now.plusSeconds(ELSEWHERE_SECONDS));
-                    return;
-                }
-                CLAIMS.put(circle.getId(), claim);
+            if ((RUNNING.putIfAbsent(circle.getId(), handoff) == null) && claimed(circle.getId(), handoff, now)) {
                 final Consumer<Handoff> start = RUNNER.get();
                 if (start != null) {
                     start.accept(handoff);
                 }
             }
         }
+    }
+
+    /**
+     * Claims the rotation in the database, for this stone. Another stone of
+     * the database may have it: then it is left to it, for a while.
+     */
+    private static boolean claimed(final Long circleId, final Handoff handoff, final LocalDateTime now) {
+        final Claims.Claim claim = Claims.tryClaim(Claims.ROTATION, circleId.intValue());
+        if (claim == null) {
+            RUNNING.remove(circleId, handoff);
+            ELSEWHERE.put(circleId, now.plusSeconds(ELSEWHERE_SECONDS));
+            return false;
+        }
+        CLAIMS.put(circleId, claim);
+
+        return true;
     }
 
     /** Whether the Circle waits for its next try, or its rotation is left to another stone for a while. */

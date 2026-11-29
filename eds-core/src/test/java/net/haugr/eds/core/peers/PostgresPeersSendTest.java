@@ -29,9 +29,10 @@ import java.sql.Statement;
 import java.time.Clock;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.function.BooleanSupplier;
 import net.haugr.eds.core.enums.KeyAlgorithm;
 import net.haugr.eds.core.jce.Crypto;
 import net.haugr.eds.core.jce.SecretEDSKey;
@@ -55,6 +56,10 @@ final class PostgresPeersSendTest {
     private final SecretEDSKey key = Crypto.generateSymmetricKey(KeyAlgorithm.AES_GCM_256);
     /** The texts which were sent, of the connections which didn't fail. */
     private final List<String> sent = new CopyOnWriteArrayList<>();
+    /** One permit for each text which was sent: the tests wait for it, they don't poll. */
+    private final Semaphore sentSignal = new Semaphore(0);
+    /** Never released: what the fake of a listening connection waits on, as the real one waits for a notification. */
+    private final CountDownLatch quiet = new CountDownLatch(1);
     private final AtomicInteger executed = new AtomicInteger();
     private final AtomicInteger opened = new AtomicInteger();
 
@@ -86,6 +91,7 @@ final class PostgresPeersSendTest {
                     throw new SQLException("The connection is closed.");
                 }
                 sent.add(text[0]);
+                sentSignal.release();
                 yield true;
             }
             case "close" -> null;
@@ -97,17 +103,16 @@ final class PostgresPeersSendTest {
 
     private Connection connection(final int failures) {
         final PGConnection postgres = (PGConnection) Proxy.newProxyInstance(getClass().getClassLoader(), new Class<?>[]{PGConnection.class},
-                (_, method, _) -> {
+                (_, method, args) -> {
                     if ("getNotifications".equals(method.getName())) {
-                        Thread.sleep(20);
+                        // Nothing comes, for as long as the real one would wait.
+                        quiet.await(Math.min((Integer) args[0], 20L), TimeUnit.MILLISECONDS);
                         return null;
                     }
                     throw new UnsupportedOperationException(method.getName());
                 });
-        final Statement listen = (Statement) Proxy.newProxyInstance(getClass().getClassLoader(), new Class<?>[]{Statement.class},
-                (_, method, _) -> "execute".equals(method.getName()) ? Boolean.TRUE : null);
         final InvocationHandler handler = (_, method, args) -> switch (method.getName()) {
-            case "createStatement" -> listen;
+            case "createStatement" -> listenStatement();
             case "unwrap" -> postgres;
             case "prepareStatement" -> statement(failures);
             case "close" -> null;
@@ -117,13 +122,15 @@ final class PostgresPeersSendTest {
         return (Connection) Proxy.newProxyInstance(getClass().getClassLoader(), new Class<?>[]{Connection.class}, handler);
     }
 
-    private boolean waitFor(final BooleanSupplier done) throws InterruptedException {
-        final long end = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(WAIT_MILLIS);
-        while (!done.getAsBoolean() && (System.nanoTime() < end)) {
-            Thread.sleep(10);
-        }
+    /** The statement of the LISTEN, which a fake connection hands out and never needs to close. */
+    private Statement listenStatement() {
+        return (Statement) Proxy.newProxyInstance(getClass().getClassLoader(), new Class<?>[]{Statement.class},
+                (_, method, _) -> "execute".equals(method.getName()) ? Boolean.TRUE : null);
+    }
 
-        return done.getAsBoolean();
+    /** Waits for the next text which is sent. */
+    private boolean awaitSent() throws InterruptedException {
+        return sentSignal.tryAcquire(WAIT_MILLIS, TimeUnit.MILLISECONDS);
     }
 
     @Test
@@ -138,7 +145,7 @@ final class PostgresPeersSendTest {
             assertTrue(channel.awaitListening(WAIT_MILLIS));
 
             // The hello of the connecting is the first text: it was sent, by the second attempt.
-            assertTrue(waitFor(() -> !sent.isEmpty()), "the text which failed is sent on a fresh connection");
+            assertTrue(awaitSent(), "the text which failed is sent on a fresh connection");
             assertTrue(sent.getFirst().startsWith("1." + peers.stone() + ".1."), "it is the hello");
             // One connection for the listening, one which failed, one which sent.
             assertEquals(3, opened.get());
@@ -154,9 +161,10 @@ final class PostgresPeersSendTest {
             assertTrue(channel.awaitListening(WAIT_MILLIS));
             assertTrue(peers.publish(NOTE, "next"));
 
-            assertTrue(waitFor(() -> !sent.isEmpty()), "the next text is sent");
-            Thread.sleep(200);
-            assertEquals(1, sent.size(), "the hello was lost, and isn't sent again");
+            assertTrue(awaitSent(), "the next text is sent");
+            // The hello was lost: no other text is sent, however long it is waited for.
+            assertFalse(sentSignal.tryAcquire(200, TimeUnit.MILLISECONDS), "the hello isn't sent again");
+            assertEquals(1, sent.size(), "only the next text was sent");
             assertFalse(sent.getFirst().startsWith("1." + peers.stone() + ".1."), "what is sent is the note, not the hello");
         }
     }

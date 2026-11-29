@@ -527,10 +527,13 @@ final class PeersTest {
     @Test
     void testAStoneWhichIsLockedAgainLeavesNoHoleInItsNumbers() throws InterruptedException {
         final AtomicBoolean locked = new AtomicBoolean(false);
+        // Counts the attempts to seal while it is locked: the test waits for some, it doesn't wait for a time.
+        final CountDownLatch refused = new CountDownLatch(3);
         final Peers.Sealer sealer = new Peers.Sealer() {
             @Override
             public byte[] seal(final byte[] aad, final byte[] plain) {
                 if (locked.get()) {
+                    refused.countDown();
                     throw new CryptoException("EDS is locked.");
                 }
                 return Crypto.seal(key, aad, plain);
@@ -555,7 +558,7 @@ final class PeersTest {
         // Locked, it tries to say that it lives at every tick, and can't.
         locked.set(true);
         assertFalse(speaking.publish(NOTE, "can't"));
-        Thread.sleep(300);
+        assertTrue(refused.await(10, TimeUnit.SECONDS), "it tried at several ticks, and couldn't");
         locked.set(false);
         speaking.publish(NOTE, "two");
 

@@ -150,6 +150,46 @@ public abstract class AbstractRequest implements Serializable {
     }
 
     /**
+     * Checks a display name, if given: after trimming (leading and trailing
+     * white space removed, see {@link #trimmedDisplayName(String)}) it has 1
+     * to {@link Constants#MAX_DISPLAY_NAME_LENGTH} characters, none of them a
+     * control character (Unicode category Cc) or a format character (Cf, such
+     * as bidi overrides and zero-width joiners). Anything else is allowed. A name
+     * of nothing but space characters (such as no-break spaces, which trimming
+     * leaves) counts as empty.
+     *
+     * @param errors Map to add the error to
+     * @param value  The display name, may be null
+     */
+    protected static void checkValidDisplayName(final Map<String, String> errors, final String value) {
+        if (value == null) {
+            return;
+        }
+        final String trimmed = trimmedDisplayName(value);
+        if (trimmed.codePoints().allMatch(Character::isSpaceChar) || (trimmed.length() > Constants.MAX_DISPLAY_NAME_LENGTH)) {
+            errors.put(Constants.FIELD_DISPLAY_NAME, "The display name must have 1 to " + Constants.MAX_DISPLAY_NAME_LENGTH + " characters, not counting white space around it.");
+        } else if (trimmed.codePoints().anyMatch(AbstractRequest::isControlOrFormat)) {
+            errors.put(Constants.FIELD_DISPLAY_NAME, "The display name may not contain control or format characters.");
+        }
+    }
+
+    /**
+     * The display name as it is checked and as it must be stored: with the
+     * white space around it removed.
+     *
+     * @param value The display name, not null
+     * @return The trimmed display name
+     */
+    public static String trimmedDisplayName(final String value) {
+        return value.strip();
+    }
+
+    private static boolean isControlOrFormat(final int codePoint) {
+        final int type = Character.getType(codePoint);
+        return (type == Character.CONTROL) || (type == Character.FORMAT);
+    }
+
+    /**
      * Checks an avatar, if given: the ID of a picture the clients know, made
      * of lowercase letters, digits and hyphens; empty to remove it.
      *

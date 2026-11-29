@@ -99,6 +99,7 @@ import java.util.Map;
         Constants.FIELD_PUBLIC_KEY,
         Constants.FIELD_NEW_ACCOUNT_NAME,
         Constants.FIELD_NEW_CREDENTIAL,
+        Constants.FIELD_DISPLAY_NAME,
         Constants.FIELD_AVATAR,
         Constants.FIELD_SETTINGS,
         Constants.FIELD_VAULT,
@@ -151,6 +152,15 @@ public final class ProcessMemberRequest extends Authentication implements Action
     @JsonbTypeAdapter(ByteArrayAdapter.class)
     @JsonbNillable
     private byte[] newCredential = null;
+
+    /** The Display Name. */
+    @Schema(description = "The Member's display name, shown to the people who share a Circle with the Member; not unique, never empty. "
+            + "When creating an account (optional, the default is the account name), when updating the own account, and when accepting an invitation: "
+            + "1 to 100 characters after trimming, no control or format characters; null leaves it as it is.",
+            minLength = 1, maxLength = Constants.MAX_DISPLAY_NAME_LENGTH, examples = { "Alice Hansen" })
+    @JsonbProperty(value = Constants.FIELD_DISPLAY_NAME)
+    @JsonbNillable
+    private String displayName = null;
 
     /** The Avatar. */
     @Schema(description = "When updating the own account: the new avatar, the ID of a picture the clients know; an empty value removes it, null leaves it as it is.",
@@ -351,6 +361,7 @@ public final class ProcessMemberRequest extends Authentication implements Action
                     checkNotNullOrEmpty(errors, Constants.FIELD_NEW_ACCOUNT_NAME, newAccountName, "The New Account Name is missing.");
                     checkNotTooLong(errors, Constants.FIELD_NEW_ACCOUNT_NAME, newAccountName, Constants.MAX_NAME_LENGTH, newAccountErrorMessage);
                     checkNotNullOrEmpty(errors, Constants.FIELD_NEW_CREDENTIAL, newCredential, "The Credentials are required to create new Account.");
+                    checkValidDisplayName(errors, displayName);
                     break;
                 case INVITE:
                     checkNotNullOrEmpty(errors, Constants.FIELD_NEW_ACCOUNT_NAME, newAccountName, "The New Account Name is missing.");
@@ -367,6 +378,7 @@ public final class ProcessMemberRequest extends Authentication implements Action
                     break;
                 case UPDATE:
                     checkNotTooLong(errors, Constants.FIELD_NEW_ACCOUNT_NAME, newAccountName, Constants.MAX_NAME_LENGTH, newAccountErrorMessage);
+                    checkValidDisplayName(errors, displayName);
                     checkValidAvatar(errors, avatar);
                     checkNotTooLong(errors, Constants.FIELD_SETTINGS, settings, Constants.MAX_MEMBER_SETTINGS_LENGTH,
                             "The settings must be at most " + Constants.MAX_MEMBER_SETTINGS_LENGTH + CHARACTERS);
@@ -386,6 +398,24 @@ public final class ProcessMemberRequest extends Authentication implements Action
         }
 
         return errors;
+    }
+
+    /**
+     * The Display Name
+     *
+     * @param displayName The Display Name
+     */
+    public void setDisplayName(final String displayName) {
+        this.displayName = displayName;
+    }
+
+    /**
+     * The Display Name, as given: not trimmed.
+     *
+     * @return The Display Name
+     */
+    public String getDisplayName() {
+        return displayName;
     }
 
     /**

@@ -333,6 +333,9 @@ eds-circles { gap: 0; }
 .avatar .cut { fill: var(--avatar-bg); stroke: none; }
 .avatar .cut-line { stroke: var(--avatar-bg); }
 .avatar.large { width: 44px; height: 44px; font-size: 1.3rem; }
+/* Double: the picture is drawn at 48 px with finer lines (avatars.ts), the initial has its own size. */
+.avatar.double { width: 64px; height: 64px; font-size: 1.9rem; }
+.avatar.double svg { width: 48px; height: 48px; }
 .message .meta .avatar.author { vertical-align: middle; margin-right: 6px; }
 
 /* The own avatar in the header, and its menu */

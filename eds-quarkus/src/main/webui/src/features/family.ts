@@ -160,3 +160,60 @@ export function namesWithoutColumn(who: string[] | undefined, columns: Person[],
   const shown = new Set(columns.map((person) => person.memberId));
   return people.filter((person) => who?.includes(person.memberId) && !shown.has(person.memberId)).sort(byName).map((person) => person.accountName);
 }
+
+// --- Cells and chips ---------------------------------------------------------------------
+
+/** A column of the family view: the day (all columns together), "Other", or the column of a person. */
+export type Column = 'day' | 'other' | { person: string };
+
+/**
+ * Whether an event is in a cell of a day: the day holds all, a person's
+ * column those which concern the person (also where the person has no
+ * column), "Other" those the chips of "Other" show. A day off of the whole
+ * room, which names nobody, is in every cell of its day: it is a property of
+ * the day.
+ */
+export function inCell(event: Pick<CalendarEvent, 'who' | 'allDay' | 'dayOff'>, columns: Person[], column: Column): boolean {
+  if (column === 'day' || (event.allDay && event.dayOff && !event.who?.length)) {
+    return true;
+  }
+  const placed = columnsOf(event.who, columns);
+  if (column === 'other') {
+    return placed.includes(null);
+  }
+  return columns.some((person) => person.memberId === column.person) ? placed.includes(column.person) : !!event.who?.includes(column.person);
+}
+
+/** Whom a new event in a cell is for: the person of the column; "Other" and the day name nobody. */
+export function presetWho(column: Column): string[] {
+  return typeof column === 'object' ? [column.person] : [];
+}
+
+/**
+ * The day the family view scrolls to, at its top: a chosen day itself; today
+ * with the week before it (but not before the first of its month), so at the
+ * end of a month the view does not show only the last days.
+ */
+export function leadDay(anchor: string, today: string): string {
+  const first = `${anchor.slice(0, 7)}-01`;
+  return anchor === today ? [addDays(today, -7), first].sort().reverse()[0] : anchor;
+}
+
+const BIRTHDAY = /birthday|geburtstag|fødselsdag|bday/i;
+
+/**
+ * The title of a birthday for a chip in the column of the person it is
+ * about, without the name ("Anna's birthday" is "Birthday" in Anna's
+ * column); any other title, and any other column, keep the title as it is.
+ */
+export function chipTitle(title: string, ownName: string | undefined): string {
+  if (!ownName || !BIRTHDAY.test(title)) {
+    return title;
+  }
+  const name = ownName.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const rest = title
+    .replace(new RegExp(`^${name}(?:['’]s|s)?[\\s:,-]+`, 'iu'), '')
+    .replace(new RegExp(`[\\s:,-]+${name}$`, 'iu'), '')
+    .trim();
+  return rest !== title.trim() && BIRTHDAY.test(rest) ? rest.charAt(0).toUpperCase() + rest.slice(1) : title;
+}

@@ -7,8 +7,9 @@ import { amountText, balances, confirms, minor, parts, settle } from '../src/fea
 import { addDays, callsDue, entryName, instant, occurrences, parseCalendar, parseEvent, wallIn, writeCalendar, writeEvent, type CalendarEvent } from '../src/features/calendar.ts';
 import { easter, holidays, holidaySet } from '../src/features/holidays.ts';
 import {
-  activity, chooseColumns, columnsOf, dayInfo, familyLayout, monthCells, monthDays, namesWithoutColumn, offTitles, shiftMonth, weekNumber, weekday, type Person,
+  activity, chipTitle, chooseColumns, columnsOf, dayInfo, inCell, leadDay, presetWho, familyLayout, monthCells, monthDays, namesWithoutColumn, offTitles, shiftMonth, weekNumber, weekday, type Person,
 } from '../src/features/family.ts';
+import { PICTURE_SIZES, sizedPicture } from '../src/avatar-pictures.ts';
 import { coordinates, distance, geoLink, isPosition, positionBody } from '../src/features/location.ts';
 import { MAX_PEOPLE, ROOM_CALL, RoomCalls, offers, parseServers, readMessage, relayServers, writeMessage, writeServers } from '../src/features/calls.ts';
 import { apiAddress, busy, curve, fullAt, latest, level, merge } from '../src/status.ts';
@@ -331,6 +332,40 @@ same('an entry of nobody is passed over', gave.size, 0);
   same('an event of people without a column is in Other', [columnsOf(['m3'], shown), columnsOf(['unknown'], shown)], [[null], [null]]);
   same('the chip in Other names those without a column', namesWithoutColumn(['m3', 'm0', 'm6', 'gone'], shown, people), ['Anna', 'Dora']);
   same('nothing to name for those with a column', namesWithoutColumn(['m6'], shown, people), []);
+}
+// --- The cells of the family view, and its chips ----------------------------------------------
+{
+  const people: Person[] = ['Anna', 'Ben', 'Cleo'].map((accountName, i) => ({ memberId: `m${i}`, accountName }));
+  const columns = people.slice(0, 2);
+  const event = (who?: string[], extra: { allDay?: boolean; dayOff?: boolean } = {}) => ({ who, allDay: false, ...extra });
+  const where = (e: ReturnType<typeof event>) => (['day', 'other', { person: 'm0' }, { person: 'm1' }, { person: 'm2' }] as const).map((c) => inCell(e, columns, c));
+  same('the day holds every event', where(event(['m0']))[0], true);
+  same('an event of one person is in the column of that person only', where(event(['m0'])), [true, false, true, false, true === false]);
+  same('an event of two people is in both columns', where(event(['m0', 'm1'])), [true, false, true, true, false]);
+  same('an event of nobody is in Other', where(event()), [true, true, false, false, false]);
+  same('an event of a person without a column is in Other, and in the cell of that person', where(event(['m2'])), [true, true, false, false, true]);
+  same('a day off of the room is in every cell of its day', where(event(undefined, { allDay: true, dayOff: true })), [true, true, true, true, true]);
+  same('a day off of a person only in that column', where(event(['m1'], { allDay: true, dayOff: true })), [true, false, false, true, false]);
+  same('a new event in a column is for its person', presetWho({ person: 'm1' }), ['m1']);
+  same('a new event in Other or on the day is for nobody', [presetWho('other'), presetWho('day')], [[], []]);
+  same('a chosen day is where the view begins', leadDay('2026-11-12', '2026-11-29'), '2026-11-12');
+  same('today at the end of a month has the week before it', leadDay('2026-11-29', '2026-11-29'), '2026-11-22');
+  same('not before the first of the month', leadDay('2026-11-03', '2026-11-03'), '2026-11-01');
+  same('over the turn of a year', leadDay('2027-01-05', '2027-01-05'), '2027-01-01');
+  same('a birthday in the column of the person has no name', [chipTitle('Anna\'s birthday', 'Anna'), chipTitle('Birthday Anna', 'Anna'), chipTitle('Annas Geburtstag', 'Anna'), chipTitle('Anna: birthday', 'Anna')],
+    ['Birthday', 'Birthday', 'Geburtstag', 'Birthday']);
+  same('other titles stay as they are', [chipTitle('Anna book club', 'Anna'), chipTitle('Ben\'s birthday', 'Anna'), chipTitle('Anna birthday', undefined), chipTitle('Anna', 'Anna'), chipTitle('Anna\'s Birthday party', 'Ann')],
+    ['Anna book club', 'Ben\'s birthday', 'Anna birthday', 'Anna', 'Anna\'s Birthday party']);
+}
+// --- Avatars: two sizes, each drawn natively --------------------------------------------------
+{
+  const small = sizedPicture('user', 'wolf');
+  const large = sizedPicture('user', 'wolf', 'large');
+  same('a default call is the small size, markup untouched', [small?.px, small?.stroke, small === undefined ? '' : small.markup.includes("stroke-width='2.2'")], [24, 1.6, true]);
+  same('the large size has explicit pixels and a finer line', [large?.px, large?.stroke], [48, 0.8]);
+  same('the line is as thick in pixels at both sizes', PICTURE_SIZES.small.stroke * PICTURE_SIZES.small.px / 24, PICTURE_SIZES.large.stroke * PICTURE_SIZES.large.px / 24);
+  same('the dots of a picture are finer by the same factor', [large?.markup.includes("stroke-width='1.1'"), large?.markup.includes("stroke-width='2.2'")], [true, false]);
+  same('an unknown picture has no markup, at any size', [sizedPicture('room', 'wolf'), sizedPicture('user', undefined, 'large')], [undefined, undefined]);
 }
 
 if (failures.length > 0) {

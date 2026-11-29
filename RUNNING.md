@@ -203,7 +203,9 @@ answered `SERVICE_BUSY` (503) and may be sent again. With
 for a while; the lock heals itself, and a new passphrase clears it. The lock is off
 by default (`0`), and then nothing but the cost of the check slows down someone who
 guesses passphrases: **turn it on for a stone which is reachable from outside**, e.g.
-`eds.auth.max.failed.attempts=10`.
+set `eds.auth.max.failed.attempts` to 10. It is one of the settings kept in the database,
+which the System Administrator changes (Rune: Stone settings, Tolk: `tolk stone set`),
+not a property of the start.
 
 | Setting | Default | Description |
 |---------|---------|-------------|

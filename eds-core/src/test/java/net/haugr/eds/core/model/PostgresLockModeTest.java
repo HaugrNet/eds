@@ -18,7 +18,7 @@ package net.haugr.eds.core.model;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assertions.fail;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import jakarta.persistence.EntityManager;
@@ -26,9 +26,11 @@ import jakarta.persistence.EntityManagerFactory;
 import jakarta.persistence.Persistence;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Properties;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
@@ -78,7 +80,7 @@ final class PostgresLockModeTest {
 
             // The lock of a change of an account, as the stone takes it, through Hibernate on
             // PostgreSQL: the Trustee row is added at once.
-            final Properties login = org.postgresql.Driver.parseURL(url, null);
+            final Properties login = Objects.requireNonNull(org.postgresql.Driver.parseURL(url, null), "The URL of the PostgreSQL test database can't be parsed.");
             try (EntityManagerFactory factory = Persistence.createEntityManagerFactory("net.haugr.jpa", Map.of(
                     "jakarta.persistence.jdbc.driver", "org.postgresql.Driver",
                     "jakarta.persistence.jdbc.url", url,
@@ -95,9 +97,7 @@ final class PostgresLockModeTest {
             // A plain FOR UPDATE, which the stone doesn't take: the insert waits, and gives up.
             lockAccount(change, rows[0]);
             try {
-                insertTrustee(add, rows);
-                fail("The insert of the Trustee row should wait for FOR UPDATE.");
-            } catch (SQLException e) {
+                final SQLException e = assertThrows(SQLException.class, () -> insertTrustee(add, rows), "The insert of the Trustee row should wait for FOR UPDATE.");
                 assertEquals(LOCK_TIMEOUT, e.getSQLState(), e.getMessage());
             } finally {
                 add.rollback();
@@ -109,7 +109,10 @@ final class PostgresLockModeTest {
     private static void lockAccount(final Connection connection, final long member) throws SQLException {
         try (PreparedStatement statement = connection.prepareStatement("SELECT id FROM eds_members WHERE id = ? FOR UPDATE")) {
             statement.setLong(1, member);
-            assertTrue(statement.executeQuery().next());
+            try (ResultSet result = statement.executeQuery()) {
+                final boolean found = result.next();
+                assertTrue(found);
+            }
         }
     }
 
@@ -142,7 +145,8 @@ final class PostgresLockModeTest {
     @SuppressWarnings("findsecbugs:SQL_INJECTION_JDBC")
     private static long idOf(final Statement statement, final String sql) throws SQLException {
         try (var result = statement.executeQuery(sql)) {
-            assertTrue(result.next(), sql);
+            final boolean found = result.next();
+            assertTrue(found, sql);
             return result.getLong(1);
         }
     }

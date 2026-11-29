@@ -34,7 +34,6 @@ import net.haugr.eds.api.requests.EntryRequest;
 import net.haugr.eds.api.responses.EntryResponse;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityManagerFactory;
-import jakarta.persistence.Persistence;
 import java.io.ByteArrayInputStream;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -51,7 +50,6 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.function.Function;
-import javax.sql.DataSource;
 import net.haugr.eds.api.common.Action;
 import net.haugr.eds.api.requests.ProcessTrusteeRequest;
 import net.haugr.eds.api.common.TrustLevel;
@@ -179,7 +177,6 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
     static void closeOwnDatabase() {
         if (own != null) {
             own.close();
-            own = null;
         }
     }
 

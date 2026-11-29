@@ -34,6 +34,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.Base64;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Properties;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -65,7 +66,7 @@ final class PostgresSetupLockTest {
         final String url = StoreTestDatabases.postgresqlUrl("eds_setup_lock");
         assumeTrue(url != null, "No PostgreSQL test database configured");
         final DataSource database = StoreTestDatabases.postgresql(url);
-        final Properties login = org.postgresql.Driver.parseURL(url, null);
+        final Properties login = Objects.requireNonNull(org.postgresql.Driver.parseURL(url, null), "The URL of the PostgreSQL test database can't be parsed.");
         try (EntityManagerFactory factory = Persistence.createEntityManagerFactory("net.haugr.jpa", Map.of(
                 "jakarta.persistence.jdbc.driver", "org.postgresql.Driver",
                 "jakarta.persistence.jdbc.url", url,
@@ -98,7 +99,7 @@ final class PostgresSetupLockTest {
         final String property = StandardSetting.MASTERKEY_URL.getKey();
         final String before = System.getProperty(property);
         System.setProperty(property, source.toUri().toString());
-        final Properties login = org.postgresql.Driver.parseURL(url, null);
+        final Properties login = Objects.requireNonNull(org.postgresql.Driver.parseURL(url, null), "The URL of the PostgreSQL test database can't be parsed.");
         final ExecutorService stones = Executors.newSingleThreadExecutor();
         // What the manager logs, from any thread: it says why a setup didn't unlock.
         final ch.qos.logback.classic.Logger log = (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger(MasterKeyManager.class);
@@ -137,7 +138,8 @@ final class PostgresSetupLockTest {
                         + logged.list.stream().map(ch.qos.logback.classic.spi.ILoggingEvent::getFormattedMessage).toList());
                 try (Connection connection = database.getConnection(); PreparedStatement statement = connection.prepareStatement("SELECT count(*) FROM eds_masterkey");
                      ResultSet result = statement.executeQuery()) {
-                    assertTrue(result.next());
+                    final boolean found = result.next();
+                    assertTrue(found);
                     assertEquals(1, result.getInt(1));
                 }
             } finally {

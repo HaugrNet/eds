@@ -22,9 +22,11 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
+import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Properties;
 import javax.sql.DataSource;
 import net.haugr.eds.core.model.StoreTestDatabases;
@@ -162,8 +164,10 @@ interface LockDatabase {
 
             @Override
             public void giveUpOnLocks(final Connection connection, final int millis) throws SQLException {
-                try (Statement statement = connection.createStatement()) {
-                    statement.execute("SET lock_timeout = " + millis);
+                // set_config is SET, with a value which can be bound (a number is milliseconds).
+                try (PreparedStatement statement = connection.prepareStatement("SELECT set_config('lock_timeout', ?, false)")) {
+                    statement.setString(1, Integer.toString(millis));
+                    statement.execute();
                 }
             }
 
@@ -176,7 +180,7 @@ interface LockDatabase {
 
     /** The statements of the test data of the unit tests, which H2 loads with the persistence unit. */
     private static String[] testData() {
-        try (InputStream script = LockDatabase.class.getResourceAsStream("/META-INF/data.sql")) {
+        try (InputStream script = Objects.requireNonNull(LockDatabase.class.getResourceAsStream("/META-INF/data.sql"), "The test data is missing.")) {
             final String text = new String(script.readAllBytes(), StandardCharsets.UTF_8)
                     .replaceAll("(?s)/\\*.*?\\*/", "")
                     .replaceAll("(?m)^--.*$", "");

@@ -5,6 +5,10 @@
 import { readFileSync } from 'node:fs';
 import { amountText, balances, confirms, minor, parts, settle } from '../src/features/plans.ts';
 import { addDays, callsDue, entryName, instant, occurrences, parseCalendar, parseEvent, wallIn, writeCalendar, writeEvent, type CalendarEvent } from '../src/features/calendar.ts';
+import { easter, holidays, holidaySet } from '../src/features/holidays.ts';
+import {
+  activity, chooseColumns, columnsOf, dayInfo, familyLayout, monthCells, monthDays, namesWithoutColumn, offTitles, shiftMonth, weekNumber, weekday, type Person,
+} from '../src/features/family.ts';
 import { coordinates, distance, geoLink, isPosition, positionBody } from '../src/features/location.ts';
 import { MAX_PEOPLE, ROOM_CALL, RoomCalls, offers, parseServers, readMessage, relayServers, writeMessage, writeServers } from '../src/features/calls.ts';
 import { apiAddress, busy, curve, fullAt, latest, level, merge } from '../src/status.ts';
@@ -223,6 +227,110 @@ same('an entry of nobody is passed over', gave.size, 0);
   same('metadata of the room it was listed in', namesAnotherRoom({ circleId: 'room-a' }, 'room-a'), false);
   same('metadata without a room', namesAnotherRoom({}, 'room-a'), false);
   same('metadata of another room is refused', namesAnotherRoom({ circleId: 'room-b' }, 'room-a'), true);
+}
+
+// --- The calendar's family view: who an event concerns, and days off --------------------
+{
+  const base: CalendarEvent = { uid: 'u1', title: 'Football', allDay: false, start: '2026-12-01T16:00', end: '2026-12-01T17:00', zone: 'Europe/Berlin', other: [] };
+  const stamp = new Date('2026-11-01T00:00:00Z');
+  const written = writeEvent({ ...base, who: ['a1b2-c3', 'x,y;z\\'] }, stamp);
+  same('who is written as one line, escaped', written.includes('\r\nX-EDS-FOR:a1b2-c3,x\\,y\\;z\\\\\r\n'), true);
+  same('who round trips, with escapes', parseEvent(written)?.who, ['a1b2-c3', 'x,y;z\\']);
+  same('who is not kept in the unknown lines', parseEvent(written)?.other, []);
+  same('who stays stable over two writes', writeEvent(parseEvent(written) as CalendarEvent, stamp), written);
+  same('an event without who has none', parseEvent(writeEvent(base))?.who, undefined);
+  same('an empty list is kept as an unknown line', parseEvent(writeEvent({ ...base, other: ['X-EDS-FOR:'] }))?.other, ['X-EDS-FOR:']);
+  const folded = parseEvent(writeEvent({ ...base, who: Array.from({ length: 8 }, (_, i) => `00000000-0000-4000-8000-00000000000${i}`) }));
+  same('a long who line is folded and read again', folded?.who?.length, 8);
+  const bridge = { ...base, allDay: true, start: '2026-12-24', end: '2026-12-25', zone: undefined, title: 'Bridge day', dayOff: true };
+  const off = writeEvent(bridge, stamp);
+  same('day off is written', off.includes('\r\nX-EDS-DAY:off\r\n'), true);
+  same('day off round trips', parseEvent(off)?.dayOff, true);
+  same('day off is not kept in the unknown lines', parseEvent(off)?.other, []);
+  same('day off stays stable', writeEvent(parseEvent(off) as CalendarEvent, stamp), off);
+  same('day off is not written for an event with times', writeEvent({ ...base, dayOff: true }).includes('X-EDS-DAY'), false);
+  same('another value of X-EDS-DAY is kept as it is', parseEvent(writeEvent({ ...bridge, dayOff: false, other: ['X-EDS-DAY:maybe'] }))?.other, ['X-EDS-DAY:maybe']);
+  same('a line of another program is still kept', parseEvent(written.replace('END:VEVENT', 'X-FOO:bar\r\nEND:VEVENT'))?.other, ['X-FOO:bar']);
+}
+
+// --- Public holidays -----------------------------------------------------------------
+{
+  same('easter 2024', easter(2024), '2024-03-31');
+  same('easter 2025', easter(2025), '2025-04-20');
+  same('easter 2026', easter(2026), '2026-04-05');
+  same('easter 2038', easter(2038), '2038-04-25');
+  same('easter 1818', easter(1818), '1818-03-22');
+  same('no set, no holidays', holidays('none', 2026).size, 0);
+  const dk = holidays('DK', 2026);
+  same('Denmark has ten holidays', dk.size, 10);
+  same('Denmark 2026', [...dk].sort(([a], [b]) => (a < b ? -1 : 1)), [
+    ['2026-01-01', 'new-year'], ['2026-04-02', 'maundy-thursday'], ['2026-04-03', 'good-friday'], ['2026-04-05', 'easter-sunday'], ['2026-04-06', 'easter-monday'],
+    ['2026-05-14', 'ascension'], ['2026-05-24', 'whit-sunday'], ['2026-05-25', 'whit-monday'], ['2026-12-25', 'christmas'], ['2026-12-26', 'boxing-day']]);
+  same('Denmark has no Store Bededag (the fourth Friday after Easter) and no Grundlovsdag', [dk.has('2026-05-01'), dk.has('2026-06-05')], [false, false]);
+  same('Germany 2026', [...holidays('DE', 2026)].sort(([a], [b]) => (a < b ? -1 : 1)), [
+    ['2026-01-01', 'new-year'], ['2026-04-03', 'good-friday'], ['2026-04-06', 'easter-monday'], ['2026-05-01', 'labour-day'], ['2026-05-14', 'ascension'],
+    ['2026-05-25', 'whit-monday'], ['2026-10-03', 'german-unity'], ['2026-12-25', 'christmas'], ['2026-12-26', 'boxing-day']]);
+  same('the set by the language', [holidaySet(null, 'de'), holidaySet(null, 'en'), holidaySet('DK', 'de'), holidaySet('none', 'de'), holidaySet('xx', 'en')], ['DE', 'none', 'DK', 'none', 'none']);
+}
+
+// --- Days, weeks and the small month -------------------------------------------------
+{
+  same('weekday of a Monday and a Sunday', [weekday('2026-11-30'), weekday('2026-11-29')], [1, 7]);
+  same('ISO week of 2026-11-30', weekNumber('2026-11-30'), 49);
+  same('ISO week at the turn of the year', [weekNumber('2021-01-03'), weekNumber('2020-12-31'), weekNumber('2024-12-30'), weekNumber('2026-01-01')], [53, 53, 1, 1]);
+  same('a month later and earlier', [shiftMonth('2026-12', 1), shiftMonth('2026-01', -1), shiftMonth('2026-05', 0)], ['2027-01', '2025-12', '2026-05']);
+  same('days of February', [monthDays('2024-02').length, monthDays('2026-02').length, monthDays('2026-11')[29]], [29, 28, '2026-11-30']);
+  const cells = monthCells('2026-11', 1);
+  same('November 2026 from Monday: whole weeks', [cells.length, cells[0].date, cells[cells.length - 1].date], [42, '2026-10-26', '2026-12-06']);
+  same('the cells of the month itself', cells.filter((cell) => cell.inMonth).length, 30);
+  const sunday = monthCells('2026-11', 7);
+  same('from Sunday the week starts a day earlier', [sunday[0].date, sunday.length], ['2026-11-01', 35]);
+  same('a month of four weeks', monthCells('2027-02', 1).length, 28);
+}
+
+// --- Kinds of days -------------------------------------------------------------------
+{
+  const dk = holidays('DK', 2026);
+  const off = offTitles(new Map([
+    ['2026-12-04', [{ allDay: true, dayOff: true, title: 'Bridge day' }, { allDay: true, dayOff: true, title: 'Teachers' }]],
+    ['2026-12-07', [{ allDay: true, dayOff: false, title: 'Birthday' }, { allDay: false, dayOff: true, title: 'Dentist' }]],
+    ['2026-12-08', [{ allDay: true, dayOff: true, title: '' }]],
+  ]));
+  same('the room marks days off', [...off], [['2026-12-04', 'Bridge day, Teachers'], ['2026-12-08', '']]);
+  same('a workday', dayInfo('2026-12-02', dk, off), { type: 'workday' });
+  same('a weekend day', [dayInfo('2026-12-05', dk, off).type, dayInfo('2026-12-06', dk, off).type], ['weekend', 'weekend']);
+  same('a public holiday', dayInfo('2026-12-25', dk, off), { type: 'off', holiday: 'christmas' });
+  same('a day off of the room, with its title', dayInfo('2026-12-04', dk, off), { type: 'off', offTitle: 'Bridge day, Teachers' });
+  same('a day off of the room without a title', dayInfo('2026-12-08', dk, off), { type: 'off', offTitle: '' });
+  same('a holiday on a weekend is off', dayInfo('2026-12-26', dk, off).type, 'off');
+  same('an event which is not marked, or has times, is no day off', dayInfo('2026-12-07', dk, off).type, 'workday');
+}
+
+// --- The columns of the family view --------------------------------------------------
+{
+  const DAY = 4.5;
+  const names = ['Anna', 'Ben', 'Cleo', 'Dora', 'Emil', 'Finn', 'Gina'];
+  const people: Person[] = names.map((accountName, i) => ({ memberId: `m${i}`, accountName }));
+  same('a wide pane: five people and Other', familyLayout(80).people, 5);
+  same('a pane for three columns of content: two people', familyLayout(DAY + 3 * 9).people, 2);
+  same('a pane too narrow even for one: one person', familyLayout(20).people, 1);
+  same('and narrower columns there', familyLayout(20).columnMin < 9 && familyLayout(20).columnMin > 7, true);
+  same('the people which fit, in steps of a column', [familyLayout(DAY + 2 * 9).people, familyLayout(DAY + 2 * 9 - 0.1).people, familyLayout(DAY + 4 * 9).people, familyLayout(DAY + 6 * 9).people, familyLayout(DAY + 7 * 9).people], [1, 1, 3, 5, 5]);
+  same('a usual column is as wide as it is', familyLayout(DAY + 4 * 9).columnMin, 9);
+  const events = [{ who: ['m6'] }, { who: ['m6', 'm1'] }, { who: ['m6'] }, { who: ['m1'] }, { who: ['m3', 'm3'] }, {}, { who: ['gone'] }];
+  const counts = activity(people, events);
+  same('activity counts the events a person is in', [...counts].filter(([, n]) => n > 0), [['m1', 2], ['m3', 1], ['m6', 3]]);
+  same('the most active get the columns, shown by name', chooseColumns(people, counts, 2).map((p) => p.accountName), ['Ben', 'Gina']);
+  same('ties go by name, the idle fill what is left', chooseColumns(people, counts, 4).map((p) => p.accountName), ['Anna', 'Ben', 'Dora', 'Gina']);
+  same('all people when there is room', chooseColumns(people.slice(0, 4), activity(people.slice(0, 4), []), 5).map((p) => p.accountName), ['Anna', 'Ben', 'Cleo', 'Dora']);
+  same('no people, no columns', chooseColumns([], new Map(), 5), []);
+  same('one person is one column', chooseColumns(people.slice(0, 1), new Map(), 5).map((p) => p.accountName), ['Anna']);
+  const shown = chooseColumns(people, counts, 2);
+  same('an event of several people is in each column', columnsOf(['m6', 'm1', 'm3'], shown), ['m1', 'm6']);
+  same('an event of nobody is in Other', [columnsOf(undefined, shown), columnsOf([], shown)], [[null], [null]]);
+  same('an event of people without a column is in Other', [columnsOf(['m3'], shown), columnsOf(['unknown'], shown)], [[null], [null]]);
+  same('the chip in Other names those without a column', namesWithoutColumn(['m3', 'm0', 'm6', 'gone'], shown, people), ['Anna', 'Dora']);
+  same('nothing to name for those with a column', namesWithoutColumn(['m6'], shown, people), []);
 }
 
 if (failures.length > 0) {

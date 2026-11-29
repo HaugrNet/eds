@@ -41,6 +41,10 @@ export interface CalendarEvent {
   rule?: string;
   /** The event is a call of the room, with the voice or with video too (FEATURES.md, "Presence and calls"). */
   call?: 'audio' | 'video';
+  /** The members of the room the event concerns, by member id; none or empty: nobody in particular (FEATURES.md, "Calendar"). */
+  who?: string[];
+  /** A whole-day event which makes its days days off for everybody in the room (a school holiday, a bridge day). */
+  dayOff?: boolean;
   /** The lines of the event Rune doesn't know, kept so they survive a change. */
   other: string[];
 }
@@ -243,6 +247,28 @@ function writeRule(repeat: Repeat): string {
 const KNOWN = ['UID', 'DTSTAMP', 'DTSTART', 'DTEND', 'DURATION', 'SUMMARY', 'LOCATION', 'DESCRIPTION', 'RRULE'];
 /** The line which makes an event a call: `X-EDS-CALL:audio` or `X-EDS-CALL:video`. */
 const CALL = 'X-EDS-CALL';
+/** The line which tells whom an event concerns: `X-EDS-FOR:<memberId>[,<memberId>…]`, the ids escaped as text is. */
+const FOR = 'X-EDS-FOR';
+/** The line which makes the days of a whole-day event days off: `X-EDS-DAY:off`. */
+const DAY = 'X-EDS-DAY';
+
+/** The items of a list of texts, split at the commas which aren't escaped, and unescaped. */
+function readList(value: string): string[] {
+  const items: string[] = [];
+  let item = '';
+  for (let i = 0; i < value.length; i++) {
+    if (value[i] === '\\' && i + 1 < value.length) {
+      item += value[i] + value[++i];
+    } else if (value[i] === ',') {
+      items.push(item);
+      item = '';
+    } else {
+      item += value[i];
+    }
+  }
+  items.push(item);
+  return [...new Set(items.map((one) => unescapeText(one).trim()).filter(Boolean))];
+}
 
 /** Reads one event; null if the text isn't one, or has no start. */
 export function parseEvent(ics: string): CalendarEvent | null {
@@ -266,6 +292,10 @@ export function parseEvent(ics: string): CalendarEvent | null {
       found.set(read.name, read);
     } else if (read && (call === 'audio' || call === 'video')) {
       found.set(CALL, read);
+    } else if (read?.name === FOR && readList(read.value).length > 0) {
+      found.set(FOR, read);
+    } else if (read?.name === DAY && read.value.trim().toLowerCase() === 'off') {
+      found.set(DAY, read);
     } else {
       other.push(line);
     }
@@ -325,6 +355,13 @@ export function parseEvent(ics: string): CalendarEvent | null {
   if (call === 'audio' || call === 'video') {
     event.call = call;
   }
+  const who = found.has(FOR) ? readList(found.get(FOR)!.value) : [];
+  if (who.length > 0) {
+    event.who = who;
+  }
+  if (found.has(DAY) && start.allDay) {
+    event.dayOff = true;
+  }
   return event;
 }
 
@@ -364,6 +401,12 @@ export function writeEvent(event: CalendarEvent, stamp: Date = new Date()): stri
   }
   if (event.call) {
     lines.push(`${CALL}:${event.call}`);
+  }
+  if (event.who?.length) {
+    lines.push(`${FOR}:${event.who.map(escapeText).join(',')}`);
+  }
+  if (event.dayOff && event.allDay) {
+    lines.push(`${DAY}:off`);
   }
   lines.push(...event.other, 'END:VEVENT');
   return lines.map(fold).join('\r\n');

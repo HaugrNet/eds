@@ -1,5 +1,6 @@
 import { h } from '../dom';
 import { t } from '../i18n';
+import { openPopup, type OpenPopup, type PopupSpec } from './pane-popup';
 import { dockPane, isRooms, isSplit, loadLayout, movePane, PANES, paneName, panesIn, saveLayout, swapPanes, toggleRooms, type LayoutNode, type PaneId, type Side, type Split } from '../layout';
 
 /** The width of the dividers, in pixels: a thin line, the only border between two panes. */
@@ -17,6 +18,12 @@ type Zone = Side | 'center';
 /** Near the window's edge, a pane is put along the whole edge. */
 const EDGE = 28;
 type Drop = { target: PaneId | 'edge'; zone: Zone };
+/** A pane which has a pop-up with what can be changed in it (pane-popup.ts). */
+type WithMenu = HTMLElement & { paneMenu(): PopupSpec | null };
+
+function hasMenu(element: HTMLElement): element is WithMenu {
+  return typeof (element as Partial<WithMenu>).paneMenu === 'function';
+}
 
 /**
  * Places the panes as the layout says. The panes stay where they are in the
@@ -44,15 +51,17 @@ export class Workspace {
 
   constructor(panes: Record<PaneId, HTMLElement>) {
     for (const pane of PANES) {
-      const bar = h('div', { class: 'pane-bar', title: t('Drag onto another pane to move it') },
-        h('span', { class: 'grip', 'aria-hidden': 'true' }, '⠿'), h('span', { class: 'pane-name' }, paneName(pane)));
+      const menu = hasMenu(panes[pane]);
+      const bar = h('div', { class: `pane-bar${menu ? ' has-menu' : ''}`, title: t('Drag onto another pane to move it') },
+        menu ? this.gripButton(pane, panes[pane] as WithMenu) : h('span', { class: 'grip', 'aria-hidden': 'true' }, '⠿'),
+        h('span', { class: 'pane-name' }, paneName(pane)));
       if (pane !== 'rooms') {
         // Shows on the panes with the content of a chamber (styles.css).
         bar.append(h('span', { class: 'pane-mark', title: t('{name}: end-to-end encrypted in this chamber. Only its members can read the content, with the key of the chamber on their devices.', { name: paneName(pane) }) }, 'E2E'));
       }
       const frame = h('section', { class: `pane ${pane}-pane`, 'aria-label': paneName(pane) }, bar, panes[pane]);
       frame.dataset.pane = pane;
-      this.dragPane(bar, pane);
+      this.dragPane(bar, pane, hasMenu(panes[pane]) ? panes[pane] as WithMenu : null);
       if (pane === 'rooms') {
         // Taking hold of the button doesn't move the pane.
         this.minimize.addEventListener('pointerdown', (event) => event.stopPropagation());
@@ -64,6 +73,41 @@ export class Workspace {
     this.element.append(this.strip, this.hint);
     new ResizeObserver(() => this.place()).observe(this.element);
     PHONE.addEventListener('change', () => this.place());
+  }
+
+  /** The pop-up open now, and the grip it belongs to. */
+  private popup: { grip: HTMLElement; open: OpenPopup } | null = null;
+
+  /**
+   * The grip of a pane with a pop-up is a button: Enter or Space opens it (a
+   * keyboard click has no pointer), and so does a tap on a phone, where the
+   * bars cannot be dragged. With a mouse, a press without a drag opens it
+   * (dragPane); a drag moves the pane, as on every bar.
+   */
+  private gripButton(pane: PaneId, element: WithMenu): HTMLElement {
+    const grip = h('button', {
+      type: 'button', class: 'grip', 'aria-haspopup': 'menu', 'aria-expanded': 'false', title: t('Open the menu'),
+      'aria-label': t('Menu of {name}', { name: paneName(pane) }),
+    }, '⠿');
+    grip.addEventListener('click', (event) => {
+      if (event.detail === 0 || PHONE.matches) {
+        this.togglePopup(grip, element);
+      }
+    });
+    return grip;
+  }
+
+  /** Opens the pop-up of a pane at its grip, or closes it when it is open; nothing opens where the pane has nothing to offer. */
+  private togglePopup(grip: HTMLElement, element: WithMenu): void {
+    const opened = this.popup;
+    opened?.open.close(false);
+    if (opened?.grip === grip) {
+      return;
+    }
+    const spec = element.paneMenu();
+    if (spec && spec.items.length > 0) {
+      this.popup = { grip, open: openPopup(grip, spec, () => { this.popup = null; }) };
+    }
   }
 
   current(): LayoutNode {
@@ -239,11 +283,12 @@ export class Workspace {
   }
 
   /** Dragging a pane by its bar onto another pane. */
-  private dragPane(bar: HTMLElement, pane: PaneId): void {
+  private dragPane(bar: HTMLElement, pane: PaneId, withMenu: WithMenu | null): void {
     bar.addEventListener('pointerdown', (event) => {
       if (PHONE.matches || event.button !== 0) {
         return;
       }
+      const grip = withMenu && (event.target as Element).closest('.grip');
       const startX = event.clientX;
       const startY = event.clientY;
       let dragging = false;
@@ -263,6 +308,9 @@ export class Workspace {
         bar.removeEventListener('pointercancel', cancel);
         this.element.classList.remove('moving-pane');
         this.hint.hidden = true;
+        if (apply && !dragging && grip && withMenu) {
+          this.togglePopup(grip as HTMLElement, withMenu);
+        }
         if (apply && dragging && drop) {
           const { target, zone } = drop;
           this.set(target === 'edge'

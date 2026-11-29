@@ -93,7 +93,8 @@ EDS - Encrypted Data Share Control Script
                                  Optionally, start it with the MasterKey file
                                  as its source, so EDS is unlocked at startup
     stop [--remove]              Stop it, optionally also remove the container
-                                 and both images
+                                 and both images; fails, with a message, if
+                                 one of them cannot be removed
     restart                      Stop and start it, with the options of start;
                                  it stays what it was, with or without Rune,
                                  unless 'stone' or 'rune' is named
@@ -900,6 +901,15 @@ function waitForEds() {
     return 1
 }
 
+# Runs a removal, and says why if it fails.
+function removed() {
+    local output
+    output=$("$@" 2>&1) || {
+        echo "Error: '$*' failed: ${output}"
+        return 1
+    }
+}
+
 function stopContainer() {
     local remove=false
     for option in "$@"; do
@@ -911,9 +921,13 @@ function stopContainer() {
 
     if [[ "${remove}" == true ]]; then
         echo "Stopping and removing the EDS container and its images..."
-        podman rm -f "${containerName}" > /dev/null 2>&1
-        podman rmi "${containerImage}" "${stoneImage}" > /dev/null 2>&1
-        return 0
+        # Something which isn't there is no failure (--ignore); anything else is,
+        # for example an image which a container still uses, or no Podman.
+        local failed=false
+        removed podman rm --force --ignore "${containerName}" || failed=true
+        removed podman rmi --ignore "${containerImage}" || failed=true
+        removed podman rmi --ignore "${stoneImage}" || failed=true
+        [[ "${failed}" == false ]]
     elif isContainerRunning; then
         echo "Stopping the EDS container..."
         podman stop "${containerName}" > /dev/null

@@ -119,7 +119,7 @@ final class DisplayNameTest extends DatabaseSetup {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = { "", "   ", "\t\n", "  ", "a\u0007b", "a\nb", "a‮b", "a‍b", "a​b", "\u0000" })
+    @ValueSource(strings = { "", "   ", "\t\n", "\u00A0\u2003", "a\u0007b", "a\nb", "a\u202Eb", "a\u200Db", "a\u200Bb", "\u0000" })
     void testEmptyBlankControlAndFormatCharactersAreRefused(final String displayName) {
         final ManagementBean bean = prepareManagementBean();
 
@@ -168,7 +168,7 @@ final class DisplayNameTest extends DatabaseSetup {
         final ManagementBean bean = prepareManagementBean();
         final ProcessMemberResponse invited = invite(bean, "careful invitee");
 
-        final ProcessMemberResponse refused = accept(bean, "careful invitee", invited.getInvitation(), "bad‮name");
+        final ProcessMemberResponse refused = accept(bean, "careful invitee", invited.getInvitation(), "bad\u202Ename");
 
         assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), refused.getReturnCode());
         assertEquals("careful invitee", displayNameOf(bean, invited.getMemberId()));

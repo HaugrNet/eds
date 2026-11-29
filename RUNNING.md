@@ -95,7 +95,7 @@ java -Dquarkus.config.locations=/path/to/application.properties \
 | `EDS_INSECURE_REQUESTS` | `enabled` | Plain HTTP beside HTTPS: `enabled`, `redirect` or `disabled` |
 | (fixed in the code) | `/` and `/api/v1` | Rune is served at the root; the REST API and the WebSocket are below `/api/v1` (`Constants.REST_API`). There is no context path; put a reverse proxy in front for another layout |
 | `quarkus.management.port` | 9000 | Management port, with the health endpoints |
-| `quarkus.management.host` / `QUARKUS_MANAGEMENT_HOST` | `0.0.0.0` | The address the management port listens on; `127.0.0.1` is only the host itself, see Health Checks |
+| `quarkus.management.host` / `QUARKUS_MANAGEMENT_HOST` | `127.0.0.1` | The address the management port listens on: `127.0.0.1` is only the host itself, `0.0.0.0` every address. The container image sets `0.0.0.0`, see Network Exposure |
 
 ### Streaming of content
 
@@ -384,14 +384,9 @@ passphrase are sent through stdin, so they don't show in the process list.
 
 ### Health Checks
 
-The health endpoints are served on the management port `9000`. `eds.sh` and the
-`stone` script don't publish it to the host, so it is only on the container network.
-Started with `java -jar`, it listens on every address of the host (`0.0.0.0`) and
-tells anyone who reaches it the health of the stone and the counts of its sanity
-checks: set `QUARKUS_MANAGEMENT_HOST=127.0.0.1` for a host which others can reach.
-In Kubernetes the probes reach it through the address of the pod, so leave it on
-`0.0.0.0` there, and keep it off the outside with a network policy or a service which
-doesn't publish it:
+The health endpoints are served on the management port `9000`. It tells whoever
+reaches it the health of the stone and the counts of its sanity checks, so it is for
+the orchestrator and the operator only (see Network Exposure below):
 
 | Endpoint | Purpose |
 |----------|---------|
@@ -403,6 +398,27 @@ doesn't publish it:
 The container `HEALTHCHECK` uses the readiness endpoint, which is why the
 image is built in the Docker format; the OCI format doesn't support it. For
 Kubernetes, use the same endpoints for the probes, on port `9000`.
+
+### Network Exposure
+
+What is reachable from where, and who is meant to reach it. The management port is
+safe by default: outside a container it listens on the host itself only, and the
+container image opens it to the container's own network, which nothing outside
+reaches unless it is published.
+
+| Port | What | Who may reach it | Listens on, by default |
+|------|------|------------------|------------------------|
+| `8080`, `8443` | The API and Rune, plain HTTP and TLS | The users: put a reverse proxy or a load balancer in front, which holds the TLS certificate | `java -jar`: every address. `eds.sh`, `stone`: the host itself (`EDS_BIND`, `STONE_BIND`) |
+| `9000` | Health and the sanity counts | The orchestrator and the operator, never the users | `java -jar`: the host itself. Container: every address of the container, never published by `eds.sh` and `stone` |
+| PostgreSQL | The database of the stone | The stones, and the operator | Not the stone's to say: bind it and allow it in the database server |
+
+To change it, set `QUARKUS_MANAGEMENT_HOST` (the address the management port listens
+on) and `EDS_BIND` or `STONE_BIND` (the address the host publishes the container's
+ports on). In Kubernetes the probes reach port `9000` through the address of the pod,
+so leave the image's setting, and keep the port from the outside with a network
+policy and a service which doesn't publish it. A stone which is new has no System
+Administrator yet, and the first to reach it makes one: set it up before it can be
+reached from outside.
 
 ### Data Persistence
 

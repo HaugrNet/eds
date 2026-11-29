@@ -57,6 +57,10 @@ USER eds
 
 # Expose the application port, and the management port (health endpoints),
 # which must only be reachable by the orchestrator, not published publicly.
+# The management port listens on every address of the container (outside a
+# container it listens on the host itself only), so the probes of an
+# orchestrator can reach it through the address of the container.
+ENV QUARKUS_MANAGEMENT_HOST=0.0.0.0
 EXPOSE 8080
 EXPOSE 9000
 

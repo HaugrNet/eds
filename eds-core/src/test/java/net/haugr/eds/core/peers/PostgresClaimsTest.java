@@ -54,7 +54,7 @@ final class PostgresClaimsTest {
     }
 
     @Test
-    void testOneStoneHasTheWorkAndTheOtherGetsItWhenTheFirstLetsGoOrDies() throws SQLException {
+    void testOneStoneHasTheWorkAndTheOtherGetsItWhenTheFirstLetsGoOrDies() {
         final DataSource database = database();
         final PostgresClaims one = new PostgresClaims(database::getConnection);
         final PostgresClaims two = new PostgresClaims(database::getConnection);
@@ -97,7 +97,8 @@ final class PostgresClaimsTest {
              PreparedStatement statement = connection.prepareStatement("SELECT pg_terminate_backend(?)")) {
             statement.setInt(1, backend);
             try (ResultSet result = statement.executeQuery()) {
-                assertTrue(result.next() && result.getBoolean(1));
+                assertTrue(result.next());
+                assertTrue(result.getBoolean(1));
             }
         }
 
@@ -128,7 +129,7 @@ final class PostgresClaimsTest {
     }
 
     @Test
-    void testAStoneHoldsOnlyAFewClaimsAtOnce() throws SQLException {
+    void testAStoneHoldsOnlyAFewClaimsAtOnce() {
         final DataSource database = database();
         final PostgresClaims stone = new PostgresClaims(database::getConnection);
         final List<Claims.Claim> held = new ArrayList<>();

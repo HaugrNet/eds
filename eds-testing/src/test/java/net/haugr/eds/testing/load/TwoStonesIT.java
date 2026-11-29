@@ -48,7 +48,6 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
@@ -80,7 +79,6 @@ final class TwoStonesIT {
     private static final String PASSPHRASE = "A passphrase of twenty-odd words, for two stones 2026!";
 
     private final HttpClient client = HttpClient.newBuilder().proxy(HttpClient.Builder.NO_PROXY).connectTimeout(Duration.ofSeconds(10)).build();
-    private final AtomicInteger counter = new AtomicInteger();
 
     /** A connection of the socket: the frames it got, and how it was closed. */
     private static final class Wire implements WebSocket.Listener {

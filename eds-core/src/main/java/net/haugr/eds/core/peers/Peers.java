@@ -86,6 +86,8 @@ public class Peers {
     private static final long INCOMPLETE_MILLIS = 30_000;
     /** The least time between two gaps which a hole in the numbers of a sender tells: a sender which loses many doesn't make a storm. */
     private static final long GAP_MIN_MILLIS = 5_000;
+    /** The least time between two hellos which a stone met (first, or back after it was forgotten) makes: a stone which flaps doesn't make a storm. */
+    private static final long HELLO_MIN_MILLIS = GAP_MIN_MILLIS;
     private static final int MAX_BYTES = 2 * 1024 * 1024;
     private static final int MAX_INCOMPLETE = 64;
     private static final String FIELD_SEQUENCE = "s";
@@ -156,6 +158,9 @@ public class Peers {
     private final AtomicBoolean greeted = new AtomicBoolean(false);
     private final AtomicLong lastGap = new AtomicLong(0);
     private final AtomicBoolean gapPending = new AtomicBoolean(false);
+    /** When this stone last said hello, and whether a stone was met since which is still to be asked for what it holds. */
+    private final AtomicLong lastHello = new AtomicLong(0);
+    private final AtomicBoolean helloPending = new AtomicBoolean(false);
     /** When this stone connected: what was sent before it isn't heard, as a stone which has started has no memory of what it heard. */
     private volatile long connectedAt = Long.MIN_VALUE;
     private final AtomicReference<ExecutorService> delivery = new AtomicReference<>();
@@ -263,11 +268,12 @@ public class Peers {
         connectedAt = clock.millis();
         lastGap.set(0);
         gapPending.set(false);
+        helloPending.set(false);
         delivery.set(Executors.newSingleThreadExecutor(Thread.ofPlatform().name("eds-peers-delivery").daemon().factory()));
         timer = Executors.newSingleThreadScheduledExecutor(Thread.ofPlatform().name("eds-peers-timer").daemon().factory());
         transport.set(newTransport);
         timer.scheduleAtFixedRate(this::tick, aliveMillis, aliveMillis, TimeUnit.MILLISECONDS);
-        greeted.set(publish(HELLO, ""));
+        greet();
     }
 
     /** Disconnects the stone: it is alone again. */
@@ -308,7 +314,35 @@ public class Peers {
         lastGap.set(clock.millis());
         gapPending.set(false);
         runGaps();
+        greet();
+    }
+
+    /** Says hello to all: each of the others answers with what it holds. */
+    private void greet() {
+        lastHello.set(clock.millis());
+        helloPending.set(false);
         greeted.set(publish(HELLO, ""));
+    }
+
+    /**
+     * A message came from a stone which wasn't known: it is new, or it is back after it was forgotten, and what it
+     * holds was dropped with it (the others tell what they hold when they hear its messages; it tells what it holds
+     * only when it hears a hello). So this stone says hello, but not sooner than {@value #HELLO_MIN_MILLIS} ms after
+     * its last, then at the next tick. The answer to a hello is not a hello, so it doesn't go round.
+     */
+    private void met(final long now) {
+        if (now - lastHello.get() >= HELLO_MIN_MILLIS) {
+            helloLater();
+        } else {
+            helloPending.set(true);
+        }
+    }
+
+    /** Says the hello on the thread of the delivery, as the transport is the one which hears. */
+    private void helloLater() {
+        lastHello.set(clock.millis());
+        helloPending.set(false);
+        submit(() -> publish(HELLO, ""), "the hello to a stone which was met");
     }
 
     private void rebase() {
@@ -493,7 +527,9 @@ public class Peers {
             LOGGER.debug("A message of the stone {} is dropped: its number {} was heard.", sender, number);
             return;
         }
-        lastHeard.put(sender, now);
+        if (lastHeard.put(sender, now) == null) {
+            met(now);
+        }
         final String type = json.getString(FIELD_TYPE);
         if (!ALIVE.equals(type)) {
             deliver(new Message(sender, type, json.getString(FIELD_BODY)));
@@ -567,6 +603,9 @@ public class Peers {
             final long now = clock.millis();
             if (gapPending.get() && (now - lastGap.get() >= GAP_MIN_MILLIS)) {
                 gapLater();
+            }
+            if (helloPending.get() && (now - lastHello.get() >= HELLO_MIN_MILLIS)) {
+                helloLater();
             }
             lastSequence.values().removeIf(seen -> now > seen.until());
             for (final Map.Entry<String, Long> heard : lastHeard.entrySet()) {

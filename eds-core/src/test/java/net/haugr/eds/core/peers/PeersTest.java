@@ -639,4 +639,85 @@ final class PeersTest {
         assertEquals(waiting.stone(), next(hellos).stone());
         assertTrue(missed.await(WAIT_SECONDS, TimeUnit.SECONDS));
     }
+
+    /** A stone which listens only for hellos, and hears what the stone under test says; it is connected first, so it hears all of it. */
+    private Peers watcher(final SetClock clock, final BlockingQueue<Message> hellos) {
+        final Peers watching = stone(clock, key, 60_000, 120_000);
+        watching.on(Peers.HELLO, hellos::add);
+        watching.connect(_ -> { });
+
+        return watching;
+    }
+
+    @Test
+    void testAStoneWhichWasForgottenAndSpeaksAgainIsAskedForWhatItHolds() throws InterruptedException {
+        final SetClock clock = new SetClock();
+        final BlockingQueue<Message> hellos = new LinkedBlockingQueue<>();
+        final Peers watching = watcher(clock, hellos);
+        final BlockingQueue<String> gone = new LinkedBlockingQueue<>();
+        final Peers two = stone(clock, key, 50, 400);
+        two.onGone(gone::add);
+        two.connect(texts -> texts.forEach(watching::received));
+        assertEquals(two.stone(), next(hellos).stone());
+        final List<String> sent = new CopyOnWriteArrayList<>();
+        final Peers one = sending(clock, sent);
+        one.publish(NOTE, "first");
+        hear(two, sent);
+        // The hello which the first contact asks for waits for its time after the hello of the start; the stone is then forgotten.
+        clock.add(6_000);
+        assertEquals(one.stone(), gone.poll(WAIT_SECONDS, TimeUnit.SECONDS));
+        assertEquals(two.stone(), next(hellos).stone());
+
+        // It speaks again: it may have lost what it held, and it only tells that to a stone which says hello.
+        clock.add(6_000);
+        sent.clear();
+        one.publish(NOTE, "back");
+        hear(two, sent);
+
+        assertNotNull(next(hellos), "the stone which is back is asked for what it holds");
+    }
+
+    @Test
+    void testAStoneWhichFlapsIsAskedForWhatItHoldsOnceInAWhile() throws InterruptedException {
+        final SetClock clock = new SetClock();
+        final BlockingQueue<Message> hellos = new LinkedBlockingQueue<>();
+        final Peers watching = watcher(clock, hellos);
+        final BlockingQueue<String> gone = new LinkedBlockingQueue<>();
+        final Peers two = stone(clock, key, 50, 400);
+        two.onGone(gone::add);
+        two.connect(texts -> texts.forEach(watching::received));
+        assertEquals(two.stone(), next(hellos).stone());
+        final List<String> sent = new CopyOnWriteArrayList<>();
+        final Peers one = sending(clock, sent);
+
+        // It is forgotten and heard again three times within the time of a hello: the hellos wait, and one is said.
+        for (int flap = 0; flap < 3; flap++) {
+            one.publish(NOTE, "flap " + flap);
+            hear(two, sent);
+            sent.clear();
+            clock.add(1_000);
+            assertEquals(one.stone(), gone.poll(WAIT_SECONDS, TimeUnit.SECONDS));
+        }
+        assertNull(hellos.poll(300, TimeUnit.MILLISECONDS), "no storm of hellos");
+        clock.add(5_000);
+        assertEquals(two.stone(), next(hellos).stone(), "the hello is said at the next tick");
+        assertNull(hellos.poll(300, TimeUnit.MILLISECONDS), "and it is one");
+    }
+
+    @Test
+    void testTheHelloToAStoneWhichWasMetIsNotAnsweredWithHellosAndDoesNotGoRound() throws InterruptedException {
+        final SetClock clock = new SetClock();
+        final Peers one = stone(clock, key, 50, 120_000);
+        final Peers two = stone(clock, key, 50, 120_000);
+        final BlockingQueue<Message> hellos = listen(one, Peers.HELLO);
+        one.connect(bus.join(one));
+        two.connect(bus.join(two));
+        assertEquals(two.stone(), next(hellos).stone());
+
+        // Each has met the other: each says one more hello when its time has come, and those say nothing more.
+        clock.add(6_000);
+        assertEquals(two.stone(), next(hellos).stone());
+        clock.add(6_000);
+        assertNull(hellos.poll(500, TimeUnit.MILLISECONDS), "a hello is answered by what the stone holds, not by a hello");
+    }
 }

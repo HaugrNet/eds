@@ -521,8 +521,19 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
      * @return The refusal
      */
     private AuthenticationException unknownAccount(final byte[] credential) {
-        crypto.generatePasswordKey(settings.getPasswordAlgorithm(), credential, UNKNOWN_ACCOUNT_SALT, settings.getPasswordIterations());
+        spendThePassphraseCost(credential);
         return new AuthenticationException(WRONG_CREDENTIALS);
+    }
+
+    /**
+     * Does the work of checking a passphrase against an account which has
+     * none to check it against, so a refusal takes as long as a wrong
+     * passphrase of an account which exists, and the time tells nothing.
+     *
+     * @param credential The passphrase given, or null
+     */
+    protected final void spendThePassphraseCost(final byte[] credential) {
+        crypto.generatePasswordKey(settings.getPasswordAlgorithm(), (credential != null) ? credential : new byte[0], UNKNOWN_ACCOUNT_SALT, settings.getPasswordIterations());
     }
 
     /**

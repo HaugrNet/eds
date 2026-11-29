@@ -32,7 +32,6 @@ it. Numbers aren't reused; gaps are tickets which are done.
 | 17 | Pending accounts without a cap (name squatting) | low | analyse further |
 | 19 | HTTP and client hardening | info | put off (2026-11-26); proxy speaks plain HTTP to the stone |
 | 26 | A request which names a Circle tells whether an account name exists | low | — |
-| 33 | The MasterKey request tells the System Administrator's name before the passphrase | low | — |
 | 52 | Studies of integrity and availability | info | — |
 
 **The neutral review of 2026-11-29**
@@ -304,8 +303,9 @@ an unknown name gets the answer of a wrong passphrase after about 200 ms. So bot
 the answer and the time tell whether a name exists, to anyone, without a passphrase.
 It is the open item of SECURITY.md "Who is in which Circle can be found out without a
 passphrase" (2026-11-22, to decide), seen from the other side. The MasterKey request
-tells the System Administrator's name the same way (`checkPermitted` before the
-passphrase), which is known anyway.
+told the System Administrator's name the same way (`checkPermitted` before the
+passphrase); closed 2026-11-30 as ticket 33: a refused name is now answered and timed like a
+wrong passphrase.
 
 Since ticket 28 (2026-11-26), the check is in `AuthAttempts.findAccount`, in a
 transaction of its own before the passphrase. The answer is the same, so this is
@@ -314,28 +314,6 @@ unchanged.
 ## Expected
 To decide with the open item: check the passphrase before the Trustee, or answer
 "no such Trustee" for a name which isn't one only after the passphrase.
-
----
-
-# Ticket 33 — The MasterKey request tells the System Administrator's name before the passphrase
-
-**Labels:** security, backend · **Severity:** low · **Source:** the review of SECURITY.md against the code, 2026-11-25
-
-**Decision:** none yet; with 26.
-
-## Summary
-`MasterKeyManager.checkPermitted` refuses any name but the System Administrator's at
-once, "Given Account is not permitted to perform this request.", before PBKDF2; the
-System Administrator's own name gets the work and "wrong passphrase". So answer and
-time tell anyone the name. SECURITY.md, "The MasterKey source", "What stays", reasons
-about an attacker who knows the name, as if it were a hurdle; ticket 26 called it
-"known anyway". The two should agree. Also: the MasterKey request looks the System
-Administrator up (`findAdmin`, by role) before it takes its place of
-`PassphraseLimit`, unlike `AbstractManager`; minor, as no name is looked up.
-
-## Expected
-To decide with 26: answer a wrong name as a wrong passphrase after the same work (as
-ticket 21 does elsewhere), or write in SECURITY.md that the name is public.
 
 ---
 

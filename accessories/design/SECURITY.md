@@ -734,6 +734,11 @@ before anyone is authenticated, so the reading itself is held tight.
   log has a WARN with the kind, without the URL. Only the refusal of a third source
   is passed on as it is.
 
+The MasterKey request doesn't tell whose name the System Administrator's is: an account
+which isn't the System Administrator's is answered as a wrong passphrase (the same
+code and message, 401) after the work of checking one, so neither answer nor time
+tells it (2026-11-30, closing ticket 33).
+
 **What stays** (accepted for now, to discuss):
 - While locked, whoever knows the System Administrator's name can still make the
   stone try a `file:` path or an `https:` host. Nothing comes back but the time it

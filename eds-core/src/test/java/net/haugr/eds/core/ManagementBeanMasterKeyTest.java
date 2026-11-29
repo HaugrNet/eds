@@ -113,13 +113,40 @@ final class ManagementBeanMasterKeyTest extends DatabaseSetup {
         request.setSecret(bytes(NEW_MASTERKEY_SECRET));
 
         final MasterKeyResponse response = bean.masterKey(request);
-        assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), response.getReturnCode());
-        assertEquals("Given Account is not permitted to perform this request.", response.getReturnMessage());
+        assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), response.getReturnCode());
+        assertEquals("Invalid credentials.", response.getReturnMessage());
     }
 
     // =========================================================================
     // Unlocked EDS
     // =========================================================================
+
+    /**
+     * A refused account does the same work as a wrong passphrase of the
+     * System Administrator, and is answered the same way, so neither the
+     * answer nor the time tells whose name is the System Administrator's.
+     */
+    @Test
+    void testARefusedAccountIsAnsweredAndTimedLikeAWrongPassphrase() {
+        final ManagementBean bean = prepareManagementBean();
+        final MasterKeyRequest wrong = prepareRequest(MasterKeyRequest.class, Constants.ADMIN_ACCOUNT);
+        wrong.setCredential(bytes("root"));
+        wrong.setSecret(bytes(NEW_MASTERKEY_SECRET));
+        final long beforeWrong = net.haugr.eds.core.jce.Crypto.passwordKeyDerivations();
+        final MasterKeyResponse wrongResponse = bean.masterKey(wrong);
+        final long forWrong = net.haugr.eds.core.jce.Crypto.passwordKeyDerivations() - beforeWrong;
+
+        final MasterKeyRequest other = prepareRequest(MasterKeyRequest.class, MEMBER_1);
+        other.setSecret(bytes(NEW_MASTERKEY_SECRET));
+        final long beforeOther = net.haugr.eds.core.jce.Crypto.passwordKeyDerivations();
+        final MasterKeyResponse otherResponse = bean.masterKey(other);
+        final long forOther = net.haugr.eds.core.jce.Crypto.passwordKeyDerivations() - beforeOther;
+
+        assertEquals(wrongResponse.getReturnCode(), otherResponse.getReturnCode());
+        assertEquals(wrongResponse.getReturnMessage(), otherResponse.getReturnMessage());
+        assertEquals(1L, forWrong);
+        assertEquals(forWrong, forOther);
+    }
 
     @Test
     void testUpdateMasterKeyAsAdminWithWrongCredentials() {
@@ -572,8 +599,8 @@ final class ManagementBeanMasterKeyTest extends DatabaseSetup {
         final MasterKeyRequest other = prepareRequest(MasterKeyRequest.class, Constants.ADMIN_ACCOUNT);
         other.setSecret(bytes(NEW_MASTERKEY_SECRET));
         final MasterKeyResponse refused = bean.masterKey(other);
-        assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), refused.getReturnCode());
-        assertEquals("Given Account is not permitted to perform this request.", refused.getReturnMessage());
+        assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), refused.getReturnCode());
+        assertEquals("Invalid credentials.", refused.getReturnMessage());
         assertNull(dao.findMemberByName(Constants.ADMIN_ACCOUNT));
 
         // The one who became it may, again.
@@ -599,8 +626,8 @@ final class ManagementBeanMasterKeyTest extends DatabaseSetup {
         final MasterKeyRequest request = prepareRequest(MasterKeyRequest.class, "second admin");
         request.setSecret(bytes(NEW_MASTERKEY_SECRET));
         final MasterKeyResponse response = bean.masterKey(request);
-        assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), response.getReturnCode());
-        assertEquals("Given Account is not permitted to perform this request.", response.getReturnMessage());
+        assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), response.getReturnCode());
+        assertEquals("Invalid credentials.", response.getReturnMessage());
     }
 
     @Test

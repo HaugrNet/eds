@@ -24,7 +24,6 @@ import net.haugr.eds.api.requests.MasterKeyRequest;
 import net.haugr.eds.api.responses.MasterKeyResponse;
 import net.haugr.eds.core.enums.StandardSetting;
 import net.haugr.eds.core.exceptions.AuthenticationException;
-import net.haugr.eds.core.exceptions.AuthorizationException;
 import net.haugr.eds.core.exceptions.EDSException;
 import net.haugr.eds.core.exceptions.IllegalActionException;
 import net.haugr.eds.core.jce.MasterKey;
@@ -328,7 +327,11 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
      * Only the System Administrator may give the MasterKey: the first
      * account of the stone, whatever its name. On a stone without accounts
      * nobody is it yet, and who gives the first MasterKey becomes it. This
-     * is checked before anything is done with the secret.
+     * is checked before anything is done with the secret. Any other account
+     * is answered as a wrong credential, the same as a wrong passphrase of
+     * the System Administrator, so that the answer doesn't tell whose name it
+     * is (nothing is authenticated at this point); it also takes as long
+     * (the work of checking a passphrase is done), so the time doesn't tell.
      */
     private void checkPermitted(final Authentication authentication) {
         final MemberEntity admin = systemAdministrator();
@@ -336,7 +339,8 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
                 ? admin.getName().equalsIgnoreCase(trim(authentication.getAccountName()))
                 : (dao.countMembers() == 0);
         if (!permitted) {
-            throw new AuthorizationException("Given Account is not permitted to perform this request.");
+            spendThePassphraseCost(authentication.getCredential());
+            throw new AuthenticationException(INVALID_CREDENTIALS);
         }
     }
 

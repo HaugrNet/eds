@@ -534,6 +534,14 @@ same('an entry of nobody is passed over', gave.size, 0);
   same('an activity of a parent for a child stays an activity in place', savePlan({ kind: ACTIVITY, author: 'pia', who: [me] }, [me, 'ben'], 'pia'), { kind: ACTIVITY, steps: ['change'] });
   same('an activity turned into only the author becomes an event: add first, then remove', savePlan({ kind: ACTIVITY, author: 'pia', who: ['ben'] }, ['pia'], 'pia'), { kind: EVENT, steps: ['add', 'remove'] });
   same('an event of a child turned to the parent alone is added anew by the parent, as an event', savePlan({ kind: EVENT, author: me, who: [me] }, ['pia'], 'pia'), { kind: EVENT, steps: ['add', 'remove'] });
+  // What the stone says of the two kinds, in Rune's words (messages.json, which Tolk uses too).
+  const known = JSON.parse(readFileSync(new URL('../src/messages.json', import.meta.url), 'utf8')).messages as { pattern: string; text: string }[];
+  const friendly = (message: string) => known.find((entry) => new RegExp(entry.pattern).test(message))?.text;
+  same('a room whose stone still has the old declaration: a clear text', friendly("The feature 'calendar' declares no kind 'activity'."),
+    "This room's calendar doesn't allow events for others yet: ask the System Administrator of the stone to replace the calendar feature.");
+  same('adding an activity without being an administrator', friendly("Adding an entry of the kind 'activity' needs the trust level ADMIN in the Circle."), 'Only administrators of this room make events for others and for the family.');
+  same('changing or removing what one may not', [friendly('The requesting Account may not change this entry.'), friendly('The requesting Account may not remove this entry.')],
+    Array(2).fill('Only the author of an event and the administrators of this room can change or remove it.'));
   same('the add always comes before the remove', [savePlan({ kind: EVENT, author: me, who: [me] }, [], 'pia'), savePlan({ kind: ACTIVITY, author: 'pia', who: [] }, ['pia'], 'pia')].map((plan) => plan.steps), [['add', 'remove'], ['add', 'remove']]);
 }
 

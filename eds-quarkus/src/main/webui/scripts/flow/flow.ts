@@ -237,9 +237,18 @@ try {
   same('bob sees the first week of December', await december(bob), ['Choir 2026-12-07T17:00', 'Dinner 2026-12-04T18:00']);
   same('the stone holds names by month and content it cannot read', await alice.do('held', chamber, 'calendar', 'event'),
     [{ name: '2026-12/flow-dinner@rune', start: 'EDSE' }, { name: 'repeat/flow-choir@rune', start: 'EDSE' }]);
+  // An event is changed by its author and the administrators of the room (alice makes the room): bob, who may only write, can't move alice's dinner.
   const later = { ...dinner, start: '2026-12-05T19:00', end: '2026-12-05T21:00' };
-  await bob.do('changeIn', chamber, 'calendar', 'event', dinnerId, { v: 1, ics: writeEvent(later) }, entryName(later));
-  same('bob moved the dinner, and alice sees it', await december(alice), ['Choir 2026-12-07T17:00', 'Dinner 2026-12-05T18:00']);
+  await bob.refused('bob cannot move the dinner of alice', 'changeIn', chamber, 'calendar', 'event', dinnerId, { v: 1, ics: writeEvent(later) }, entryName(later));
+  await alice.do('changeIn', chamber, 'calendar', 'event', dinnerId, { v: 1, ics: writeEvent(later) }, entryName(later));
+  same('alice moved the dinner, and bob sees it', await december(bob), ['Choir 2026-12-07T17:00', 'Dinner 2026-12-05T18:00']);
+  // An activity is for others and the group, and made, changed and removed by administrators only.
+  const outing: CalendarEvent = { uid: 'flow-outing@rune', title: 'Outing', allDay: true, start: '2026-12-06', end: '2026-12-07', who: [bobsId], other: [] };
+  await bob.refused('bob cannot add an activity', 'addTo', chamber, 'calendar', 'activity', { v: 1, ics: writeEvent(outing) }, undefined, entryName(outing));
+  const outingId = await alice.do('addTo', chamber, 'calendar', 'activity', { v: 1, ics: writeEvent(outing) }, undefined, entryName(outing));
+  same('bob reads the activity of alice', (await bob.do('bodies', chamber, 'calendar', 'activity')).map((entry: any) => (parseEvent(entry.body.ics) as CalendarEvent).title), ['Outing']);
+  await bob.refused('bob cannot remove an activity', 'removeFrom', chamber, 'calendar', outingId);
+  await alice.do('removeFrom', chamber, 'calendar', outingId);
 
   step('a plan: costs shared by three, settled and closed');
   const A = `m:${alicesId}`;

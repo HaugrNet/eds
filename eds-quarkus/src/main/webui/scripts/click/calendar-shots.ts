@@ -5,6 +5,12 @@
 // takes the pictures in the light and the dark theme at three sizes, in
 // German, for a room of one member, and of the event dialog.
 //
+// The rules of the two kinds (FEATURES.md, "Calendar"): the administrator of the
+// room, a parent, sees all members in the For list and adds anywhere; anna, who
+// may write, sees only herself, can't add in another's cell, and reads a
+// parent's activity without Save and Remove (CHILD_ONLY=1 makes only those
+// pictures, against a stone which the whole script filled before).
+//
 //   CALENDAR_SHOTS=/some/folder node scripts/click/calendar-shots.ts http://localhost:8091
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -225,6 +231,10 @@ async function main(): Promise<void> {
     await reading();
     return;
   }
+  if (process.env.CHILD_ONLY) {
+    await children();
+    return;
+  }
   const b = await Browser.start('shots', base, problems, port);
   try {
     await run(b);
@@ -375,9 +385,18 @@ async function run(b: Browser): Promise<void> {
   await sleep(300);
   await b.screenshot(join(shots, 'family-birthday-year-1400-light.png'));
   say('family-birthday-year-1400-light');
+  // The For list of a parent: all members; an event for someone else is an activity.
+  await openForm(b);
+  await showInForm(b, '.who-field');
+  await b.screenshot(join(shots, 'form-for-list-parent-1400-light.png'));
+  say('form-for-list-parent-1400-light');
+  await closeDialog(b);
   // A new event from the cell closes the form and the focus with it.
   await focusCell(b, d(here, 8), 'anna');
   await b.click('Add an entry', 'dialog.cell-focus');
+  await showInForm(b, '.who-field');
+  await b.screenshot(join(shots, 'form-activity-parent-1400-light.png'));
+  say('form-activity-parent-1400-light');
   await b.type('Closing check');
   await b.press('Enter');
   await b.waitFor('document.querySelectorAll("dialog[open]").length === 0', 'the form and the focus to close after creating');
@@ -591,6 +610,7 @@ async function run(b: Browser): Promise<void> {
   await b.choose(/^Sprache/, /English|^en/);
   await b.see('Rooms', 'eds-circles', 30_000);
   await reading();
+  await children();
 }
 
 /** A member who may only read: the pop-up has no New event or Import, and the focus lists without Edit, Remove and Add. */
@@ -626,6 +646,76 @@ async function reading(): Promise<void> {
     throw failure;
   } finally {
     await r.close();
+  }
+}
+
+/** The passphrase of a user made through the page, and the one the user chooses first. */
+const made = (name: string) => `made ${name} walks the fjord in winter light`;
+
+/** A member who may write but isn't an administrator: the For list shows only her, another's cell has no Add, a parent's activity can only be read. */
+async function children(): Promise<void> {
+  const c = await Browser.start('child', base, problems, port + 2);
+  try {
+    await c.size(1400, 900);
+    await c.fill('Username', 'anna');
+    await c.fill('Password', made('anna'));
+    await c.click('Sign in');
+    const own = 'anna chose this passphrase for walks along the fjord';
+    await c.see('Choose your passphrase', 'eds-choose-passphrase');
+    await c.fill('The passphrase you were given', made('anna'));
+    await c.fill('New passphrase', own);
+    await c.fill('Repeat the new passphrase', own);
+    await c.click('Choose passphrase');
+    await c.see('Rooms', 'body');
+    await enter(c, 'Family');
+    await showCalendar(c);
+    const now = new Date();
+    const day = (n: number) => `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(n)}`;
+    // The cell of another person: the entries, no Add, and the quiet hint.
+    await focusCell(c, day(9), 'carla');
+    await c.screenshot(join(shots, 'child-focus-other-cell-1400-light.png'));
+    say('child-focus-other-cell-1400-light');
+    await c.click('Close', 'dialog.cell-focus');
+    // Her own cell: the activity of a parent for her has no Edit or Remove; Add is there.
+    await focusCell(c, day(7), 'anna');
+    await c.screenshot(join(shots, 'child-focus-own-cell-1400-light.png'));
+    say('child-focus-own-cell-1400-light');
+    await c.click('Close', 'dialog.cell-focus');
+    // The For list: only her, checked and disabled, with the hint.
+    await openForm(c);
+    await showInForm(c, '.who-field');
+    await c.screenshot(join(shots, 'child-for-list-1400-light.png'));
+    say('child-for-list-1400-light');
+    await closeDialog(c);
+    // An activity of a parent, opened: read-only, without Save and Remove.
+    await c.run(`() => document.querySelector('eds-calendar .family-row[data-day="${day(2)}"]')?.scrollIntoView({ block: 'center' })`);
+    await sleep(300);
+    await c.click('Football training', 'eds-calendar');
+    await c.waitFor(`rune.visible('dialog[open]').length > 0`, 'the entry to open');
+    await sleep(300);
+    await c.screenshot(join(shots, 'child-activity-read-only-1400-light.png'));
+    say('child-activity-read-only-1400-light');
+    await c.press('Escape');
+    // The same in German.
+    await menu(c, 'Language and clock…');
+    await c.choose('Language', /Deutsch|German|^de/);
+    await c.see(/Abmelden|Räume/, 'body', 30_000);
+    await enter(c, 'Family').catch(() => undefined);
+    await showCalendar(c);
+    await focusCell(c, day(9), 'carla');
+    await c.screenshot(join(shots, 'child-focus-other-cell-1400-light-german.png'));
+    say('child-focus-other-cell-1400-light-german');
+    await c.click(/^(Close|Schließen)/, 'dialog.cell-focus');
+    await openForm(c);
+    await showInForm(c, '.who-field');
+    await c.screenshot(join(shots, 'child-for-list-1400-light-german.png'));
+    say('child-for-list-1400-light-german');
+    await closeDialog(c);
+  } catch (failure) {
+    await c.screenshot(join(shots, 'FAILED-child.png')).catch(() => undefined);
+    throw failure;
+  } finally {
+    await c.close();
   }
 }
 

@@ -90,7 +90,8 @@ try {
   await anna.do('join', chamber);
   await anna.do('send', chamber, 'hello from Rune');
   const dinner: CalendarEvent = { uid: 'both-dinner@rune', title: 'Dinner', allDay: false, start: '2026-12-04T19:00', end: '2026-12-04T21:00', zone: 'Europe/Berlin', place: 'Hearth', other: [] };
-  await anna.do('addTo', chamber, 'calendar', 'event', { v: 1, ics: writeEvent(dinner) }, undefined, entryName(dinner));
+  // The dinner is for the group, so Rune makes it an activity (anna administers the room she made).
+  await anna.do('addTo', chamber, 'calendar', 'activity', { v: 1, ics: writeEvent(dinner) }, undefined, entryName(dinner));
   const runeFile = await anna.do('putFile', chamber, 'rune.bin', 2 * 65536 + 777);
 
   step('Tolk accepts her invitation: the link carries the key of the chamber');
@@ -106,6 +107,8 @@ try {
   const listed = result(tolk(['calendar', '--room', 'both:Both', '--from', '2026-12-01', '--to', '2026-12-07', '--output', 'json']));
   same('the calendar', listed.events.map((event: any) => `${event.title} ${event.start} ${event.place}`), ['Dinner 2026-12-04T18:00:00Z Hearth']);
   tolk(['calendar', 'add', 'Breakfast', '--room', 'both:Both', '--start', '2026-12-05 09:00', '--end', '2026-12-05 10:00', '--zone', 'Europe/Berlin', '--place', 'Kitchen']);
+  // Tolk's member only writes: what it adds is an event about itself, and it can't change the activity of anna.
+  tolkRefused('tom cannot change the activity of anna', ['calendar', 'change', 'both-dinner@rune', '--room', 'both:Both', '--title', 'Mine']);
   const fetched = join(home, 'rune.bin');
   tolk(['get', 'both:Both/rune.bin', '-o', fetched]);
   same('the file Rune encrypted, decrypted by Tolk', sha(readFileSync(fetched)), runeFile.sum);
@@ -118,7 +121,9 @@ try {
 
   step('Rune reads what Tolk wrote');
   same('the chat', (await anna.do('history', chamber)).map((m: any) => `${m.by}: ${m.text}`), ['both-anna: hello from Rune', 'both-tom: hello from Tolk']);
-  const events = (await anna.do('bodies', chamber, 'calendar', 'event')).map((entry: any) => parseEvent(entry.body.ics) as CalendarEvent);
+  const calendar = async () => [...await anna.do('bodies', chamber, 'calendar', 'event'), ...await anna.do('bodies', chamber, 'calendar', 'activity')];
+  same('Breakfast is an event about tom, the dinner an activity', [(await anna.do('bodies', chamber, 'calendar', 'event')).length, (await anna.do('bodies', chamber, 'calendar', 'activity')).length], [1, 1]);
+  const events = (await calendar()).map((entry: any) => parseEvent(entry.body.ics) as CalendarEvent);
   same('the calendar', events.map((event: CalendarEvent) => `${event.title} ${event.start} ${event.zone} ${event.place}`).sort(),
     ['Breakfast 2026-12-05T09:00 Europe/Berlin Kitchen', 'Dinner 2026-12-04T19:00 Europe/Berlin Hearth']);
   const tolkFile = await anna.do('getFile', chamber, sent.id);
@@ -132,7 +137,7 @@ try {
   same('and what', dues, ['15.00', '30.00'].map((amount) => amountText(Number(amount) * 100)));
   const seen = await anna.do('bodies', chamber, 'location', 'position');
   same('where Tolk said it is', seen.map((entry: any) => [entry.by, entry.body.lat, entry.body.lon, entry.body.note]), [['both-tom', 53.5511, 9.9937, 'at the harbour']]);
-  for (const [feature, kind] of [['chat', 'message'], ['calendar', 'event'], ['plans', 'expense'], ['location', 'position']]) {
+  for (const [feature, kind] of [['chat', 'message'], ['calendar', 'event'], ['calendar', 'activity'], ['plans', 'expense'], ['location', 'position']]) {
     yes(`the stone cannot read the ${kind}s`, (await anna.do('held', chamber, feature, kind)).every((entry: any) => entry.start === 'EDSE'));
   }
 
@@ -194,11 +199,11 @@ try {
   same('Tolk shows anna, whose Rune is open, as online, and itself not: a command joins unseen',
     online.map((member: any) => `${member.name}:${member.online}`).sort(), ['both-anna:true', 'both-tom:false']);
   const standup: CalendarEvent = { uid: 'standup@rune', title: 'Stand-up', allDay: false, start: '2026-12-07T09:00', end: '2026-12-07T09:15', zone: 'Europe/Berlin', call: 'video', other: [] };
-  await anna.do('addTo', chamber, 'calendar', 'event', { v: 1, ics: writeEvent(standup) }, undefined, entryName(standup));
+  await anna.do('addTo', chamber, 'calendar', 'activity', { v: 1, ics: writeEvent(standup) }, undefined, entryName(standup));
   tolk(['calendar', 'add', 'Check-in', '--room', 'both:Both', '--start', '2026-12-08 09:00', '--end', '2026-12-08 09:15', '--zone', 'Europe/Berlin', '--call', 'audio']);
   const week = result(tolk(['calendar', '--room', 'both:Both', '--from', '2026-12-07', '--to', '2026-12-09', '--output', 'json']));
   same('Tolk lists the call Rune set, and its own', week.events.map((event: any) => `${event.title}:${event.call}`), ['Stand-up:video', 'Check-in:audio']);
-  const calls = (await anna.do('bodies', chamber, 'calendar', 'event')).map((entry: any) => parseEvent(entry.body.ics) as CalendarEvent).filter((event: CalendarEvent) => event.call);
+  const calls = (await calendar()).map((entry: any) => parseEvent(entry.body.ics) as CalendarEvent).filter((event: CalendarEvent) => event.call);
   same('Rune reads both as calls', calls.map((event: CalendarEvent) => `${event.title}:${event.call}`).sort(), ['Check-in:audio', 'Stand-up:video']);
 
   console.log(`together: ${checks()} checks passed.`);

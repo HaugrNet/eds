@@ -644,8 +644,8 @@ There are 3 kinds of actions / requests which can be made for data Types
 |user1       |${PASSPHRASE_1}|UPDATE|circle2_id|status_id|null     |null          |null            |null            |updated content    |${SUCCESS}          |The Data Object 'status' was successfully updated.                          |
 |user1       |${PASSPHRASE_1}|ADD   |circle2_id|null     |data6    |null          |null            |null            |some more data     |${SUCCESS}          |The Data Object 'data6' was successfully added to the Circle 'circle2'.     |
 |user1       |${PASSPHRASE_1}|COPY  |circle2_id|data6_id |copied   |null          |null            |circle1_id      |null               |${SUCCESS}          |The Data Object 'data6' was successfully copied from 'circle2' to 'circle1'.|
-|user1       |${PASSPHRASE_1}|MOVE  |circle2_id|data6_id |moved    |null          |null            |circle1_id      |null               |${SUCCESS}          |The Data Object 'data6' was successfully moved from 'circle2' to 'circle1'. |
 |user1       |${PASSPHRASE_1}|UPDATE|circle1_id|copied_id|copied   |null          |null            |null            |null               |${SUCCESS}          |The Data Object 'copied' was successfully updated.                          |
+|user1       |${PASSPHRASE_1}|MOVE  |circle2_id|data6_id |moved    |null          |null            |circle1_id      |null               |${SUCCESS}          |The Data Object 'data6' was successfully moved from 'circle2' to 'circle1'. |
 |user1       |${PASSPHRASE_1}|UPDATE|circle1_id|moved_id |moved    |null          |null            |null            |null               |${SUCCESS}          |The Data Object 'moved' was successfully updated.                           |
 
 |fetch data                                                                                                                                                                                             |
@@ -861,7 +861,8 @@ may ask too, but isn't a Trustee, so that rotation would start at the next reque
 |user2       |${PASSPHRASE_2}|circle2_id|status_id|null     |null       |null     |1       |circle2_root_id|status_id|status   |data      |updated content  |${SUCCESS}  |
 
 Data Objects are added, listed with their size, fetched without their content, renamed, copied and moved to the other Circle,
-and deleted. A move gives the Data Object a new ID.
+and deleted. A move gives the Data Object a new ID. A copy or a move into a folder where the name is taken is refused, ignoring case,
+as an add is, so the copy is renamed before the Data Object is moved to the same place.
 
 |resources                                                                                                                                         |
 |credential   |operation     |circle id |data id |target circle id|name          |content     |new key|status?|return code?             |names?|size?|without content?|
@@ -870,9 +871,10 @@ and deleted. A move gives the Data Object a new ID.
 |user1_session|getDataById   |null      |rnote_id|null            |null          |null        |null   |200    |${SUCCESS}               |[rnote]|12  |true            |
 |user1_session|putDataById   |null      |rnote_id|null            |rnote renamed |null        |null   |200    |${SUCCESS}               |null|null|null|
 |user1_session|postDataCopy  |null      |rnote_id|rtarget_id      |null          |null        |rcopy  |200    |${SUCCESS}               |null|null|null|
+|user1_session|putDataById   |null      |rcopy_id|null            |rcopy         |null        |null   |200    |${SUCCESS}               |null|null|null|
 |user1_session|postDataMove  |null      |rnote_id|rtarget_id      |null          |null        |rmoved |200    |${SUCCESS}               |null|null|null|
-|user1_session|getData       |rtarget_id|null    |null            |null          |null        |null   |200    |${SUCCESS}               |[rnote renamed, rnote renamed]|12|true|
-|user1_session|getDataById   |null      |rcopy_id|null            |null          |null        |null   |200    |${SUCCESS}               |[rnote renamed]|12|true|
+|user1_session|getData       |rtarget_id|null    |null            |null          |null        |null   |200    |${SUCCESS}               |[rnote renamed, rcopy]|12|true|
+|user1_session|getDataById   |null      |rcopy_id|null            |null          |null        |null   |200    |${SUCCESS}               |[rcopy]|12|true|
 |user1_session|deleteDataById|null      |rcopy_id|null            |null          |null        |null   |200    |${SUCCESS}               |null|null|null|
 |user1_session|deleteDataById|null      |rmoved_id|null           |null          |null        |null   |200    |${SUCCESS}               |null|null|null|
 |user1_session|getData       |rtarget_id|null    |null            |null          |null        |null   |200    |${SUCCESS}               |[]    |null|true            |

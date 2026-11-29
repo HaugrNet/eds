@@ -118,7 +118,7 @@ public class RotationBean {
             while (next != null) {
                 next = rotateOnce(next);
             }
-        } catch (Interrupted e) {
+        } catch (Interrupted _) {
             // The stone stops: nothing is wrong. What was done is stored, and the
             // next job continues from it (CircleRotations).
             LOGGER.warn("The rotation of the Circle Secret of the Circle {} was interrupted, as the stone stops. It continues from what is stored.", handoff.externalId());

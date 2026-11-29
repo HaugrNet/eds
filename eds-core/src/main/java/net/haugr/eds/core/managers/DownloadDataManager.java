@@ -142,7 +142,6 @@ public final class DownloadDataManager extends AbstractManager<DataDao, EDSRespo
         @SuppressWarnings("java:S1941")
         final TrusteeEntity trustee = findTrustee(metadata.getCircle().getExternalId());
         final Located located = locate(dao, metadata);
-        final long id = located.id();
         final long storedLength = located.storedLength();
         final DataFormat.Header header = located.header();
         final String etag = located.etag();
@@ -164,6 +163,7 @@ public final class DownloadDataManager extends AbstractManager<DataDao, EDSRespo
 
         final long keyId = located.keyId();
         final DataFormat.Context context = new DataFormat.Context(metadata.getCircle().getExternalId(), metadata.getExternalId(), keyId);
+        final long id = located.id();
         final ContentDownload.Stored stored = new ContentDownload.Stored(id, header, storedLength, etag);
         final ContentDownload.Described described = new ContentDownload.Described(metadata.getExternalId(), metadata.getMediaType(), metadata.getName());
         if (grant != null) {

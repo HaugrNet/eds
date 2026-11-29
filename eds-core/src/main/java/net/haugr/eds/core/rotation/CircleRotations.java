@@ -21,6 +21,7 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
+import java.util.function.LongConsumer;
 import java.util.function.Supplier;
 import net.haugr.eds.api.common.Utilities;
 import net.haugr.eds.core.jce.SecretEDSKey;
@@ -58,8 +59,8 @@ public final class CircleRotations {
     /** How long this stone leaves a Circle's rotation to the stone which has it before it asks again. */
     private static final long ELSEWHERE_SECONDS = 30;
     private static final AtomicReference<Consumer<Handoff>> RUNNER = new AtomicReference<>();
-    private static final AtomicReference<Consumer<Long>> RETRY_TELLER = new AtomicReference<>();
-    private static final AtomicReference<Consumer<Long>> STOP_TELLER = new AtomicReference<>();
+    private static final AtomicReference<LongConsumer> RETRY_TELLER = new AtomicReference<>();
+    private static final AtomicReference<LongConsumer> STOP_TELLER = new AtomicReference<>();
 
     private CircleRotations() {
         // Utility class.
@@ -98,7 +99,7 @@ public final class CircleRotations {
      * @param retry Told the Circle whose rotation couldn't end, and waits
      * @param stop  Told the Circle which no longer waits, as it is deleted
      */
-    public static void installTellers(final Consumer<Long> retry, final Consumer<Long> stop) {
+    public static void installTellers(final LongConsumer retry, final LongConsumer stop) {
         RETRY_TELLER.set(retry);
         STOP_TELLER.set(stop);
     }
@@ -115,12 +116,7 @@ public final class CircleRotations {
     public static void offer(final TrusteeEntity trustee, final SecretEDSKey current, final Supplier<SecretEDSKey> previous) {
         final CircleEntity circle = trustee.getCircle();
         final LocalDateTime now = Utilities.newDate();
-        final LocalDateTime waiting = WAITING.get(circle.getId());
-        if ((waiting != null) && waiting.isAfter(now)) {
-            return;
-        }
-        final LocalDateTime elsewhere = ELSEWHERE.get(circle.getId());
-        if ((elsewhere != null) && elsewhere.isAfter(now)) {
+        if (isHeldBack(circle.getId(), now)) {
             return;
         }
         final boolean underWay = trustee.getPreviousKey() != null;
@@ -142,6 +138,16 @@ public final class CircleRotations {
                 }
             }
         }
+    }
+
+    /** Whether the Circle waits for its next try, or its rotation is left to another stone for a while. */
+    private static boolean isHeldBack(final Long circleId, final LocalDateTime now) {
+        final LocalDateTime waiting = WAITING.get(circleId);
+        if ((waiting != null) && waiting.isAfter(now)) {
+            return true;
+        }
+        final LocalDateTime elsewhere = ELSEWHERE.get(circleId);
+        return (elsewhere != null) && elsewhere.isAfter(now);
     }
 
     /**
@@ -185,7 +191,7 @@ public final class CircleRotations {
      */
     public static void retryLater(final long circleId) {
         waitHere(circleId);
-        final Consumer<Long> teller = RETRY_TELLER.get();
+        final LongConsumer teller = RETRY_TELLER.get();
         if (teller != null) {
             teller.accept(circleId);
         }
@@ -219,7 +225,7 @@ public final class CircleRotations {
      */
     public static void stopWaiting(final long circleId) {
         stopWaitingHere(circleId);
-        final Consumer<Long> teller = STOP_TELLER.get();
+        final LongConsumer teller = STOP_TELLER.get();
         if (teller != null) {
             teller.accept(circleId);
         }

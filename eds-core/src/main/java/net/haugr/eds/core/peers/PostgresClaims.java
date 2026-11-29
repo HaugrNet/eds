@@ -20,6 +20,9 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.atomic.AtomicBoolean;
 import net.haugr.eds.core.model.ConnectionSource;
@@ -36,6 +39,14 @@ import org.slf4j.LoggerFactory;
  * over that is refused, as if another stone had the work, and asked for again
  * with the next offer of the work.</p>
  *
+ * <p>The connection of a claim is taken on a thread of its own, which has no
+ * transaction: a claim is offered from a request, in its transaction, where
+ * the pool (Agroal, with JTA) hands out the connection of that transaction,
+ * which goes back to the pool when the request ends. A claim which was taken
+ * on it would later let go of, or abort, a connection which another request
+ * has by then. A connection taken on a thread without a transaction is the
+ * claim's own, until it is closed or aborted.</p>
+ *
  * @author Kim Jensen
  * @since EDS 2.0
  */
@@ -48,6 +59,8 @@ public final class PostgresClaims implements Claims.Source {
 
     private final ConnectionSource source;
     private final Semaphore held = new Semaphore(MAX_HELD);
+    /** Threads which have no transaction, for taking the connection of a claim. */
+    private final ExecutorService taking = Executors.newVirtualThreadPerTaskExecutor();
 
     /**
      * Makes the source of claims for a database.
@@ -63,18 +76,36 @@ public final class PostgresClaims implements Claims.Source {
         if (!held.tryAcquire()) {
             return null;
         }
+        // Not interruptible: a claim which is taken must reach its caller, as nothing else closes it.
+        final Claims.Claim claim = CompletableFuture.supplyAsync(() -> take(kind, id), taking).join();
+        if (claim == null) {
+            held.release();
+        }
+
+        return claim;
+    }
+
+    /** Takes the claim on a connection of its own; null if the work is not to be had. */
+    private Claims.Claim take(final int kind, final int id) {
         Connection connection = null;
+        boolean asked = false;
         try {
             connection = source.open();
+            asked = true;
             if (locked(connection, "SELECT pg_try_advisory_lock(?, ?)", kind, id)) {
                 return new Held(connection, kind, id);
             }
+            close(connection);
         } catch (SQLException | RuntimeException e) {
             // The database can't say: the work is left, and offered again.
             LOGGER.debug("The work {}/{} couldn't be claimed: {}", kind, id, e.getMessage());
+            if (asked) {
+                // The lock may have been taken although the answer didn't come: the session is ended, and the lock with it.
+                abort(connection, kind, id);
+            } else {
+                close(connection);
+            }
         }
-        close(connection);
-        held.release();
 
         return null;
     }

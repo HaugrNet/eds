@@ -17,7 +17,9 @@
 package net.haugr.eds.core.peers;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Proxy;
@@ -28,6 +30,7 @@ import java.sql.SQLException;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -146,5 +149,57 @@ final class PostgresClaimsUnlockTest {
 
             return null;
         });
+    }
+
+    @Test
+    void testTheConnectionOfAClaimIsTakenOnAThreadWhichIsNotTheCallers() {
+        // The caller is a request, in its transaction: the pool would hand it the connection of that transaction.
+        final AtomicReference<Thread> opener = new AtomicReference<>();
+        final Fake fake = new Fake(Unlock.LET_GO);
+        final PostgresClaims claims = new PostgresClaims(() -> {
+            opener.set(Thread.currentThread());
+            return fake.connection();
+        });
+        try (Claims.Claim claim = claims.tryClaim(KIND, 203)) {
+            assertNotNull(claim);
+        }
+
+        assertNotNull(opener.get());
+        assertNotEquals(Thread.currentThread(), opener.get());
+    }
+
+    @Test
+    void testAClaimWhoseAnswerDoesntComeEndsTheSessionAsTheLockMayBeTaken() {
+        final List<String> calls = new CopyOnWriteArrayList<>();
+        final PostgresClaims claims = new PostgresClaims(() -> Fake.proxy(Connection.class, (_, method, _) -> {
+            if ("prepareStatement".equals(method.getName())) {
+                throw new SQLException("canceling statement due to statement timeout");
+            }
+            calls.add(method.getName());
+
+            return null;
+        }));
+
+        assertNull(claims.tryClaim(KIND, 204));
+        assertEquals(List.of("abort"), calls);
+    }
+
+    @Test
+    void testAClaimWhichIsRefusedClosesItsConnectionAndLeavesRoomForOthers() {
+        final List<String> calls = new CopyOnWriteArrayList<>();
+        final PostgresClaims claims = new PostgresClaims(() -> Fake.proxy(Connection.class, (_, method, _) -> {
+            if ("prepareStatement".equals(method.getName())) {
+                return Fake.statementAnswering(false);
+            }
+            calls.add(method.getName());
+
+            return null;
+        }));
+
+        // More refusals than a stone may hold claims: a refused claim doesn't count as held.
+        for (int i = 0; i <= PostgresClaims.MAX_HELD; i++) {
+            assertNull(claims.tryClaim(KIND, 205));
+        }
+        assertEquals(PostgresClaims.MAX_HELD + 1, calls.size());
     }
 }

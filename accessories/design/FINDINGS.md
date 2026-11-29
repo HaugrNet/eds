@@ -44,6 +44,17 @@ it. Numbers aren't reused; gaps are tickets which are done.
 | 62 | Review: Rune | medium | — |
 | 63 | Review: Tolk | medium | — |
 
+**The second neutral review of 2026-11-29 (the Stone; priority: P1 before the release, P2 soon, P3 low; size: S an hour, M half a day, L needs design)**
+
+| # | Ticket | Severity | Decision |
+|---|---|---|---|
+| 64 | Review 2: the data path and the schema (D1 to D9) | P1 D1, D2 | — |
+| 65 | Review 2: the HTTP surface and configuration (H1 to H10) | P1 H1 | — |
+| 66 | Review 2: identity and crypto (I1 to I8) | P2 | — |
+| 67 | Review 2: several stones and sockets (M3 to M14) | P1 M3 | — |
+| 68 | Review 2: operations, documents and tests (O1 to O16) | P1 O1 | — |
+| 69 | `TwoStonesIT`: two intermittent failures (a read during a rotation answers 500; a signal doesn't arrive) | P1 | investigate |
+
 **The backend: performance**
 
 | # | Ticket | Severity | Decision |
@@ -1059,3 +1070,129 @@ and most of the socket closely.
 
 ## Expected
 1 to 3 first: they lose an account or crash on input.
+
+---
+
+# The second neutral review of 2026-11-29
+
+Five readers who had not written the code, read-only, one per area (the identity and crypto code; the data path and schema; the several stones and sockets; the HTTP surface and configuration; the scripts, documents and tests), after the first review's tickets 60 and 61 were worked. Findings are theirs, with their confidence, none reproduced by a test yet. Clean areas they named: the crypto primitives, nonces and key derivation, download tokens, the replay and sequence checks (`Seen`, `Verdict`), the authorization checks, request limits and parsing, sessions and tokens, secrets in the scripts, the locking order of the data path. Rune and Tolk are not part of it (tickets 62 and 63).
+
+# Ticket 64 — Review 2: the data path and the schema
+
+**Labels:** bug, backend, data · **Severity:** P1 (D1, D2) · **Source:** the second neutral review (2026-11-29)
+
+**Decision:** none yet.
+
+| ID | Finding | Pri | Size |
+|---|---|---|---|
+| D1 | A WRITE trustee can delete or rename the root folder of a Circle (`ProcessDataManager.processDeleteData`, `processUpdateData`; `FeatureFolder.isRoot` is only used by `isReservedName`). Then every add, copy, move and listing without a folder id fails for all members (INTEGRITY_ERROR); recovery is manual SQL. Fix: refuse delete and update of the root. | P1 | S |
+| D2 | The sanity check can mark healthy content FAILED: the stored checksum and the parts are read in separate statements without a lock (READ COMMITTED), while a rotation or an upload replaces them; the status is then written unconditionally, and FAILED is never rechecked. Fix: lock the `eds_data` row, or update only `WHERE checksum = :stored`. (`SanityManager.processEntity`, `digest`.) | P1 | M |
+| D3 | Damaged content (a missing or short part) is not marked FAILED but BLOCKED and retried every run; 100 or more such objects make `findNextBatch` see only seen ids, and the run never reaches the others. Fix: IOException of the stored stream is FAILED; the batch moves past blocked ids. | P2 | M |
+| D4 | No `UNIQUE(metadata_id)` on `eds_data`: two concurrent first writes (upload or update, thumbnails too) give an object two content rows, both counted in `eds_circle_storage`. | P2 | M |
+| D5 | No FK and no lock on `parent_id`: a concurrent folder delete and add leave an invisible orphan which still counts against the ceiling (also thumbnails against a deleted object). | P2 | M–L |
+| D6 | Name uniqueness is read-then-insert without a constraint; ADD uses `findInFolder` (case-insensitive), UPDATE `checkIfNameIsUsed` (case-sensitive); a user's `.CHAT` can coexist with the feature's `.chat`. | P2 | M |
+| D7 | UPDATE accepts an empty or blank name (`checkName` trims to ""); ADD with control characters below U+0021 can store "" (found by two readers). | P2 | S |
+| D8 | A large copy, move or rotation needs two pool connections (`ContentCopier.Reader.run`), so concurrent ones near the pool size stall each other. | P3 | M |
+| D9 | The schema version is pinned at 4 during 2.0, and only the number is checked, so an older 2.0 development database passes while lacking columns. Bump at the release. | P3 | S |
+
+Smaller (P3, S): UPDATE with data on a folder isn't refused; `FeatureManager.remove` stops at depth 16 and leaves dangling `about_id` children; `readCompleteDataObject` has a check-then-load race; `Range: bytes=--5` is unsatisfiable instead of ignored.
+
+# Ticket 65 — Review 2: the HTTP surface and configuration
+
+**Labels:** bug, backend, api, security · **Severity:** P1 (H1) · **Source:** the second neutral review (2026-11-29)
+
+**Decision:** none yet. H10 is ticket 16 (decided, kept).
+
+| ID | Finding | Pri | Size |
+|---|---|---|---|
+| H1 | The same bug class as the ADD name (fixed 6dbc3cde): a length check on the trimmed value, the untrimmed value stored. Shown for `settings` of `updateMember` (`VARCHAR(4096)`): `"{}"` plus 5000 spaces passes, then the write fails with the database's message. Every `checkNotTooLong` use needs checking against its column. | P1 | S–M |
+| H2 | Streams hold a pooled connection for their whole duration (upload transaction timeout 3600 s; downloads on the same data source); no pool maximum or acquisition timeout is set, no minimum rate: about 20 trickling streams of one Member block everyone for up to an hour. | P2 | M–L |
+| H3 | Anonymous endpoints (login, `/version`, `/masterKey`) accept 16 MiB bodies, parsed into strings before the gate; `credential` and `newCredential` have no maximum length; the thumbnail PUT is exempt from the limit although 256 KiB is enough. | P2 | S–M |
+| H4 | No `Cache-Control: no-store` and `X-Content-Type-Options` on the JSON API (login with the session key, the download token), no HSTS when TLS is on. | P2 | S |
+| H5 | With `EDS_TLS_CERT` set, `insecure-requests` still defaults to `enabled`: port 8080 serves the full API in the clear. Default to `redirect`, or document. | P3 | S |
+| H6 | `POST /version` is unauthenticated and shows the database product, the persistent flag and the storage ceiling. | P3 | S |
+| H7 | The OpenAPI contract omits 411 and 413 of `BodyLimit`; `eds.stream.max.object.size` is not checked against the build-time HTTP limit (raising it has no effect). | P3 | S |
+| H8 | `DatabaseHealthCheck` is always UP and named "EDS database" (it tests nothing); `DatabaseStartup.loggable()` would log part of a password containing an unencoded `?`. | P3 | S |
+| H9 | Names accept control and format characters (RTL overrides, zero-width, look-alikes): impersonation in lists. Needs a policy. | P3 | S–M |
+| H10 | Internal exception messages are returned: ticket 16. | — | — |
+
+# Ticket 66 — Review 2: identity and crypto
+
+**Labels:** security, backend · **Severity:** P2 · **Source:** the second neutral review (2026-11-29)
+
+**Decision:** none yet.
+
+| ID | Finding | Pri | Size |
+|---|---|---|---|
+| I1 | The invitation-accept path (`processInvitation`) answers differently for an unknown name, an account without an invitation, and a wrong token: an unauthenticated account-name oracle (ticket 21 closed it for passphrases). Fix: one AuthenticationException after a fixed-cost compare. | P2 | S |
+| I2 | `loginMember` doesn't lock and re-read the Member: a login at the moment of a passphrase change or invalidation inserts a Session with the old keys, which lives until the session timeout (480 min). Circle data stays safe (the unwrap fails), the role's non-crypto powers don't. Fix: `lockAndRereadMember`, refuse if the keys changed. | P2 | M |
+| I3 | An invitation into a Circle outlives its inviter's demotion or removal (the grant records no inviter); it is purged only when a rotation starts, which needs a later request. Fix: store the inviter, require ADMIN at acceptance, delete the Circle's invitations on removal or demotion. | P2 | M |
+| I4 | A pending invitation fails a wrong passphrase in about 1 ms instead of about 200 ms (the salt column holds an HMAC): a timing oracle for who is being onboarded. | P3 | S |
+| I5 | Two accounts differing only in case can coexist after a race (`UNIQUE(name)` is case-sensitive, the lookup is not): a unique index on `lower(name)`. | P3 | S–M |
+| I6 | The System Administrator, not a Trustee, updating a Circle's external key gets a 500 with a null message (`trustees.getFirst()`). | P3 | S |
+| I7 | Zeroing in the PBKDF2 path is partly ineffective (`PBEKeySpec` clones the chars, `clearPassword()` is never called). | P3 | S |
+| I8 | The active-accounts counter is bumped before the passphrase is checked. | P3 | S |
+
+Minor (P3, S): trust level checked before the lock in `inviteMember`, `removeTrustee`, `alterTrustee`; `updateCircle` has no key-version compare-and-set; the `deleteCircle` Javadoc says "only the System Administrator".
+
+# Ticket 67 — Review 2: several stones and sockets
+
+**Labels:** bug, backend, multi-stone · **Severity:** P1 (M3) · **Source:** the second neutral review (2026-11-29)
+
+**Decision:** none yet. M1 and M2 were fixed: the claim took the connection of the request's transaction and aborted it later after it had gone back to the pool (the cause of a failed FitNesse run, 2026-11-29); a claim now takes its connection on a thread without a transaction, and a failure after the lock statement ends the session (`bcf7e538`).
+
+| ID | Finding | Pri | Size |
+|---|---|---|---|
+| M1, M2 | The claim connection and the failure path of `tryClaim`. **Fixed** (`bcf7e538`). | done | — |
+| M3 | The listening and sending connections have no liveness check (no `tcpKeepAlive`, `socketTimeout`, `loginTimeout`; nothing uses the stone's own ALIVE as a watchdog): a half-open connection leaves a stone deaf (no ACCESS, SETTINGS) or mute. Fix: reconnect when nothing, its own ALIVE included, arrives within about three alive periods; keepalive and socket timeout on the sender. | P1 | M |
+| M4 | The first connect never runs the gap handlers, so a settings change made in the window before LISTEN starts is lost until the next gap. | P2 | S–M |
+| M5 | Gap handlers run on three threads (listener, timer, delivery), against the comment which says they must run on the delivery thread; `partials.clear()` in `resync()` can cut a message being assembled. | P2 | S–M |
+| M6 | A stone forgotten after 15 s silence stops flagging holes in its numbers (`contiguous=false`), while the sender's own backoff reaches 30 s: a lost ACCESS goes unnoticed. | P2 | S |
+| M7 | No server ping or idle timeout on the WebSocket: a client which vanishes without a FIN stays "present" and its sender can block in `sendText`. | P2 | M |
+| M8 | The answer to HELLO takes its snapshot outside `presenceLock` and can reorder against a PRESENCE, wiping a real seat for a moment. | P3 | S |
+| M9 | PRESENCE_ALL has no size cap on the sender; receivers drop over 2 MiB (about 14,000 seats), the number leaves a hole, a gap closes the connections, the next HELLO brings the same answer: a loop. Page the presence, or refuse with a log. | P3 | M |
+| M10 | The cap on incomplete messages is per sender, and the sender is any string of the piece: anyone who can NOTIFY can fill the heap. Fix: a global limit, before `computeIfAbsent`. | P3 | S |
+| M11 | `forget()` can remove a `lastHeard` entry `open()` has just refreshed (`remove(key, value)`). | P3 | S |
+| M12 | The LISTEN connection can go back to the pool still listening (unbounded buffering of notifications for the next borrower): abort it or `UNLISTEN *`. | P3 | S |
+| M13 | `SettingsSharing.afterCommit` acts at once for any status other than ACTIVE, MARKED_ROLLBACK included (latent). | P3 | S |
+| M14 | Settings change in memory before the commit (ticket 60 item 6). | P3 | M |
+
+# Ticket 68 — Review 2: operations, documents and tests
+
+**Labels:** operations, documents, tests · **Severity:** P1 (O1) · **Source:** the second neutral review (2026-11-29)
+
+**Decision:** none yet.
+
+| ID | Finding | Pri | Size |
+|---|---|---|---|
+| O1 | Settings are accepted without validation: `eds.session.timeout.minutes`, `eds.sanity.check.startup`, `eds.show.all.circles`, `eds.show.trustees`, `eds.system.locale` have no check in `SettingManager.checkAllowedValues`. `eds.session.timeout.minutes=abc` is stored, and every login throws (`Integer.valueOf`), the System Administrator's too: recovery needs a database edit. Zero or negative gives sessions expired at once. RUNNING.md also lacks the defaults of these and of `eds.crypto.*`, `eds.invitation.timeout.hours`. | P1 | S–M |
+| O2 | `eds.sh` checks readiness on `localhost` and ignores `EDS_BIND` (`edsVersion`, `masterkey load`, `waitForEds`): with another bind address `start` reports "did not start". The `stone` script has `localAddress()`. | P2 | S |
+| O3 | Stale wording that a stone without a database keeps everything in memory: `accessories/podman/stone` lines about 332, 462, 895 (written into every `stone.env`), 1015, 1252; RUNNING.md about 502 and 594. | P2 | S |
+| O4 | `stone enable`: the unit is `Type=oneshot` + `RemainAfterExit`, so a stone which dies later is never restarted (no `--restart` policy); `Restart=` on oneshot is refused by systemd before 244; errors are hidden; the docs don't say how to get a user session for a dedicated user. | P2 | M |
+| O5 | TLS-only stones (`EDS_INSECURE_REQUESTS=disabled`): `eds.sh` and `stone` probe plain HTTP on 8080, so start, status and `masterkey load` fail. | P2 | M |
+| O6 | Production documents: no backup before an upgrade, no rollback (`stone cleanup` removes the previous image), restore doesn't say to stop the stones or how to recreate the database, no list of what to monitor, the podman container log is unbounded (no `--log-opt max-size`). | P2 | M |
+| O7 | `EDS_DB_URL` exported in the shell leaks into the unit and FitNesse tests (no env clearing in surefire and failsafe): on an empty database it claims it with the test MasterKey. | P2 | S |
+| O8 | `masterkey generate --force` (eds.sh, stone) overwrites the only key with no copy and no confirmation. | P2 | S |
+| O9 | The `SocketHubTest` flake: the test's `readableCircles` counts its latch down before the query, `SocketHub.shutdown()` doesn't wait for the checker, `DatabaseSetup.tearDown()` rolls back through the raw entity manager, so Hibernate's resource registry is modified concurrently. Fix on the test side. | P2 | S |
+| O10 | `VersionEntityTest` cannot fail (assert in a catch, no flush); assertions in virtual threads (`MasterKeySourceTest`, `ManagementBeanMasterKeyTest`) are lost; wall-clock assertions there. | P3 | S–M |
+| O11 | CI never runs the stone-alone tests (`-DskipTests` in `build.yml`; `EdsStoneTest` and `checkStoneJar` are `eds.sh` only). | P3 | S |
+| O12 | A relative `EDS_MASTERKEY_FILE` or `EDS_CERTS_DIR` becomes an empty named volume. | P3 | S |
+| O13 | The load and rotation test stones listen on all interfaces (`--network host`, management 0.0.0.0). | P3 | S |
+| O14 | `eds.sh start` doesn't notice that the container died (it polls for 60 s). | P3 | S |
+| O15 | No shellcheck or bats for the 1629-line `stone` script. | P3 | M |
+| O16 | Smaller: TLS ports of several instances not checked; dead surefire `parallel` and `threadCount`; no container memory or capability limits; `eds.sh` without podman; the click run's readiness loop; coverage gaps (`getEntry`; WebSocket, TLS and https MasterKey not in FitNesse; the PostgreSQL-only tests only under `-Pit`). | P3 | S–M |
+
+# Ticket 69 — `TwoStonesIT`: two intermittent failures
+
+**Labels:** bug, backend, tests, multi-stone · **Severity:** P1, to be found · **Source:** repeated runs, 2026-11-29
+
+**Decision:** none yet. Not found.
+
+## Summary
+In a loop of about 45 runs of `TwoStonesIT` against PostgreSQL (the integration test with two stones on one database), two failures appeared, each a few times and in different runs:
+1. **A read during a rotation answers 500.** While stone A rotates a Circle, Bob reads the file through stone B (`GET /data/{id}/content`, up to four times); one read answers 500 with Quarkus's generic body (`{"details":"Error id …","stack":""}`). The stone's log has the line "GET /data/{dataId}/content prepared in … ms" and nothing else, no ERROR (checked at INFO). So the failure is after the download is prepared, while the response is built or written.
+2. **A signal doesn't arrive.** A SIGNAL sent by Alice on stone A is not heard by Bob's connection on stone B within the test's wait; neither stone logged an error. A spurious gap closes all the connections of a stone (`lostTheOthers`), which would explain it; not checked.
+The test now fails with the body of the 500, and the stones log at DEBUG, so the next failure shows more. The logs of the failures are in `.claude/scratch/run12` and `.claude/scratch/run19` (untracked). FitNesse failed once on the same tree with the Agroal error of finding M1 (fixed).
+
+## Expected
+The cause of both, and a test which fails without the fix; the first is a read of a rotating Circle, which the load test (7.5 million requests, 12 rotations in 4 hours earlier today) did not hit.

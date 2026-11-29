@@ -1189,7 +1189,7 @@ Minor (P3, S): trust level checked before the lock in `inviteMember`, `removeTru
 **Decision:** none yet. Not found.
 
 ## Summary
-In a loop of about 45 runs of `TwoStonesIT` against PostgreSQL (the integration test with two stones on one database), two failures appeared, each a few times and in different runs:
+In loops of about 40 runs of `TwoStonesIT` against PostgreSQL (the integration test with two stones on one database), two failures appeared, each a few times and in different runs:
 1. **A read during a rotation answers 500.** While stone A rotates a Circle, Bob reads the file through stone B (`GET /data/{id}/content`, up to four times); one read answers 500 with Quarkus's generic body (`{"details":"Error id …","stack":""}`). The stone's log has the line "GET /data/{dataId}/content prepared in … ms" and nothing else, no ERROR (checked at INFO). So the failure is after the download is prepared, while the response is built or written.
 2. **A signal doesn't arrive.** A SIGNAL sent by Alice on stone A is not heard by Bob's connection on stone B within the test's wait; neither stone logged an error. A spurious gap closes all the connections of a stone (`lostTheOthers`), which would explain it; not checked.
 The test now fails with the body of the 500, and the stones log at DEBUG, so the next failure shows more. The logs of the failures are in `.claude/scratch/run12` and `.claude/scratch/run19` (untracked). FitNesse failed once on the same tree with the Agroal error of finding M1 (fixed).

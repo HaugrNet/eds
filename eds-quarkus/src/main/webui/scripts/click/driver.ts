@@ -310,6 +310,15 @@ export class Browser {
     await this.mouse(point);
   }
 
+  /** Clicks near the bottom right corner of the element a selector finds first: where a cell has no entry on it. */
+  async clickCorner(selector: string): Promise<void> {
+    await this.settle();
+    const point = await this.waitFor<{ x: number; y: number }>(
+      `const e = rune.visible(${JSON.stringify(selector)})[0]; if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.right - 3, y: r.bottom - 3 };`,
+      `an element ${selector}`);
+    await this.mouse(point);
+  }
+
   /**
    * Waits until the page held still for a moment (at most a few seconds): a
    * pane which is drawn anew would otherwise take the click meant for what

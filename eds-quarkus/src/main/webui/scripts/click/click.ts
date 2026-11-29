@@ -481,8 +481,21 @@ async function together(admin: Browser): Promise<void> {
   });
 
   await part('Calendar', async () => {
+    /** Opens the pop-up of the calendar pane from its grip and chooses an item of it. */
+    const menu = async (who: typeof anna, item: string | RegExp) => {
+      await who.click('Menu of Calendar', '.calendar-pane .pane-bar');
+      await who.see(/./, '.pane-popup');
+      await who.click(item, '.pane-popup');
+    };
+    const form = 'dialog[open]:not(.cell-focus)';
+    /** Clicks Edit or Remove of the entry in the cell in the focus which has this title. */
+    const entry = async (title: string, button: 'Edit' | 'Remove') => {
+      await anna.waitFor(`[...document.querySelectorAll('dialog.cell-focus .cell-entry-title')].some((e) => e.textContent.trim() === ${JSON.stringify(title)})`, `the entry ${title} in the focus`);
+      const at = await anna.run<number>(`() => [...document.querySelectorAll('dialog.cell-focus .cell-entry-title')].findIndex((e) => e.textContent.trim() === ${JSON.stringify(title)})`);
+      await anna.clickAt(`dialog.cell-focus .cell-entry:nth-child(${at + 1}) .cell-entry-actions button:${button === 'Edit' ? 'first' : 'last'}-child`);
+    };
     await anna.click('Calendar', 'header nav.tabs');
-    await anna.click('New event', 'eds-calendar');
+    await menu(anna, 'New event…');
     await anna.fill('Title', 'Boat trip');
     // In two days, or today if that is in the next month: the family view shows one month.
     const soon = new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 10);
@@ -491,50 +504,94 @@ async function together(admin: Browser): Promise<void> {
     await anna.set('Starts', day);
     await anna.set('Ends', day);
     await anna.fill('Place', 'The harbour');
-    await anna.tick(ADMIN.name, true, 'dialog[open]');
-    await anna.click('Add', 'dialog[open]');
+    await anna.tick(ADMIN.name, true, form);
+    await anna.click('Add', form);
     await anna.see(/Boat trip/, 'eds-calendar');
     await admin.click('Calendar', 'header nav.tabs');
     await admin.see(/Boat trip/, 'eds-calendar');
-    step('an event for one person is added, and shows in the other calendar');
+    step('the pop-up of the grip adds an event for one person, and it shows in the other calendar');
     await anna.see(ADMIN.name, 'eds-calendar .family-head');
     await anna.see('Other', 'eds-calendar .family-head');
-    step('the family view has a column for the person and one for Other');
-    await anna.click('New event', 'eds-calendar');
+    step('the days have a column for the person and one for Other');
+    await menu(anna, 'New event…');
     await anna.fill('Title', 'School holiday');
-    await anna.tick('All day', true, 'dialog[open]');
-    await anna.tick('Day off (school holiday, bridge day)', true, 'dialog[open]');
+    await anna.tick('All day', true, form);
+    await anna.tick('Day off (school holiday, bridge day)', true, form);
     await anna.set('Starts', day);
     await anna.set('Ends', day);
-    await anna.click('Add', 'dialog[open]');
+    await anna.click('Add', form);
     await anna.see(/School holiday/, 'eds-calendar .family-label');
-    step('a whole-day event marked as a day off labels its day in the family view');
+    step('a whole-day event marked as a day off labels its day');
     await anna.click('Later', 'eds-calendar');
     await anna.click('Today', 'eds-calendar');
     await anna.see(/Boat trip/, 'eds-calendar');
-    step('the small month pages to the next month and back');
-    await anna.choose('View', 'List', 'eds-calendar');
+    step('the controls next to the month name page to the next month and back');
+    // The small month is closed, opens from the month's name and closes after a pick.
+    if (await anna.run<boolean>(`() => rune.visible('eds-calendar .month-pop').length > 0`)) {
+      throw new Error('the small month is open at the start');
+    }
+    await anna.click('Choose a day', 'eds-calendar');
+    await anna.waitFor(`rune.visible('eds-calendar .month-pop .mini-day[data-day="${day}"]').length > 0`, 'the small month open');
+    await anna.clickAt(`eds-calendar .month-pop .mini-day[data-day="${day}"]`);
+    await anna.waitFor(`rune.visible('eds-calendar .month-pop').length === 0`, 'the small month closed after a pick');
+    step('the small month opens from the month name and closes after picking a day');
+    await menu(anna, 'List');
     await anna.see(/Boat trip/, 'eds-calendar');
-    await anna.choose('View', 'Family', 'eds-calendar');
-    await anna.choose('Public holidays', 'Holidays: Germany', 'eds-calendar');
+    await menu(anna, 'Days');
+    await menu(anna, 'Germany');
     await anna.see(/Boat trip/, 'eds-calendar');
-    step('the list and the family view, and the holidays of Germany');
+    await menu(anna, 'Show key');
+    await anna.see(/day off/, 'eds-calendar .calendar-key');
+    await menu(anna, 'Show key');
+    step('the list and the days, the holidays of Germany and the key, from the pop-up');
+    // The cell focus: the day, a person's cell, adding, changing and removing in it.
+    await anna.run(`() => document.querySelector('eds-calendar .family-row[data-day="${day}"]')?.scrollIntoView({ block: 'center' })`);
+    await anna.clickAt(`eds-calendar .family-row[data-day="${day}"] .family-day-button`);
+    await anna.see(/Boat trip/, 'dialog.cell-focus');
+    await anna.see(/School holiday/, 'dialog.cell-focus');
+    await anna.click('Close', 'dialog.cell-focus');
+    const column = await anna.run<number>(`(name) => [...document.querySelectorAll('eds-calendar .family-head .family-cell')].findIndex((e) => e.textContent === name)`, ADMIN.name);
+    await anna.run(`() => document.querySelector('eds-calendar .family-row[data-day="${day}"]')?.scrollIntoView({ block: 'center' })`);
+    await anna.clickCorner(`eds-calendar .family-row[data-day="${day}"] [role=cell][data-col="${column}"]`);
+    await anna.see(new RegExp(ADMIN.name), 'dialog.cell-focus h2');
+    await anna.see(/Boat trip/, 'dialog.cell-focus');
+    await anna.click('Add an entry', 'dialog.cell-focus');
+    const preset = await anna.waitFor<boolean>(`return [...document.querySelectorAll('dialog[open] .who-choice')].some((l) => l.textContent === ${JSON.stringify(ADMIN.name)} && l.querySelector('input').checked)`, 'the person of the cell ticked');
+    if (!preset) {
+      throw new Error('the person of the cell is not preset');
+    }
+    await anna.fill('Title', 'Cell note');
+    await anna.click('Add', form);
+    await anna.see(/Cell note/, 'dialog.cell-focus');
+    await admin.see(/Cell note/, 'eds-calendar');
+    step('a click on the cell of a person focuses it; an entry added there is for that person and shows in the cell');
+    await entry('Cell note', 'Edit');
+    await anna.fill('Title', 'Cell note, changed');
+    await anna.click('Save', form);
+    await anna.waitFor(`[...document.querySelectorAll('dialog.cell-focus .cell-entry-title')].some((e) => e.textContent.trim() === 'Cell note, changed')`, 'the changed entry in the focus');
+    anna.answer(true);
+    await entry('Cell note, changed', 'Remove');
+    await anna.waitFor(`![...document.querySelectorAll('dialog.cell-focus .cell-entry-title')].some((e) => e.textContent.includes('Cell note'))`, 'the entry gone from the focus');
+    await anna.see(/Boat trip/, 'dialog.cell-focus');
+    await anna.press('Escape');
+    await anna.waitFor(`document.querySelectorAll('dialog.cell-focus').length === 0`, 'the focus to close with Escape');
+    step('an entry in the cell is changed and removed there, and Escape closes the focus');
     await anna.click(/Boat trip/, 'eds-calendar');
     await anna.fill('Title', 'Boat trip to the islands');
-    await anna.click('Save', 'dialog[open]');
+    await anna.click('Save', form);
     await admin.see(/Boat trip to the islands/, 'eds-calendar');
-    step('the event is changed, for both');
+    step('the event is changed through its chip, for both');
     const ics = file('events.ics', ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//click test//EN', 'BEGIN:VEVENT',
       `UID:click-${Date.now()}@test`, `DTSTART;VALUE=DATE:${day.replaceAll('-', '')}`, `SUMMARY:Imported walk`, 'END:VEVENT', 'END:VCALENDAR', ''].join('\r\n'));
     anna.answer(true);
     await anna.files('eds-calendar input[type=file]', [ics]);
     await anna.see(/Imported walk/, 'eds-calendar');
     step('an .ics file is imported');
-    await anna.click('Export', 'eds-calendar');
+    await menu(anna, 'Export…');
     step('the events are exported as an .ics file');
     await anna.click(/Imported walk/, 'eds-calendar');
     anna.answer(true);
-    await anna.click('Remove', 'dialog[open]');
+    await anna.click('Remove', form);
     await admin.gone(/Imported walk/, 'eds-calendar');
     step('an event is removed, for both');
     await anna.click('Calendar', 'header nav.tabs');

@@ -19,6 +19,8 @@ const problems: Problem[] = [];
 const ADMIN = { name: 'ingrid', passphrase: 'the click test claims this stone, 2026' };
 const USERS = ['anna', 'bjorn', 'carla', 'dagny'];
 const ALL = [ADMIN.name, ...USERS];
+/** A member of the room Family who may only read. */
+const READER = 'erik';
 
 function say(text: string): void {
   console.log(`  - ${text}`);
@@ -27,6 +29,42 @@ function say(text: string): void {
 async function menu(b: Browser, item: string): Promise<void> {
   await b.clickAt('.account-button');
   await b.click(item, '.account-menu');
+}
+
+/** Opens the pop-up of the calendar pane from its grip (the bar of the pane, or on a phone its slim bar), and chooses an item if there is one. */
+async function paneMenu(b: Browser, item?: string | RegExp): Promise<void> {
+  await b.click(/^(Menu of|Menü von) /, '.calendar-pane .pane-bar');
+  await b.see(/./, '.pane-popup');
+  if (item) {
+    await b.click(item, '.pane-popup');
+  }
+}
+
+/** Opens the small month from the month's name and picks a day by its label. */
+async function pickDay(b: Browser, label: RegExp): Promise<void> {
+  await b.click(/^(Choose a day|Tag wählen)/, 'eds-calendar');
+  await b.click(label, 'eds-calendar .month-pop .mini');
+  await b.waitFor(`rune.visible('eds-calendar .month-pop').length === 0`, 'the small month to close');
+}
+
+/** The number of the column of a person in the family view, 0 at the first person. */
+function columnOf(b: Browser, name: string): Promise<number> {
+  return b.run<number>(`(name) => [...document.querySelectorAll('eds-calendar .family-head .family-cell')].findIndex((e) => e.textContent === name)`, name);
+}
+
+/** Clicks the cell of a day in the column of a person ('Other' for the last column), or the date of the day. */
+async function focusCell(b: Browser, day: string, column: string | null): Promise<void> {
+  await b.run(`() => document.querySelector('eds-calendar .family-row[data-day="${day}"]')?.scrollIntoView({ block: 'center' })`);
+  await sleep(300);
+  if (column === null) {
+    await b.clickAt(`eds-calendar .family-row[data-day="${day}"] .family-day-button`);
+  } else {
+    const index = column === 'Other' ? -1 : await columnOf(b, column);
+    const cell = index < 0 ? '[role=cell]:last-child' : `[role=cell][data-col="${index}"]`;
+    await b.clickCorner(`eds-calendar .family-row[data-day="${day}"] ${cell}`);
+  }
+  await b.waitFor(`rune.visible('dialog.cell-focus').length > 0`, 'the cell in the focus');
+  await sleep(300);
 }
 
 async function closeDialog(b: Browser): Promise<void> {
@@ -76,13 +114,13 @@ async function members(b: Browser, room: string): Promise<void> {
   await b.waitFor(shown, `the members of ${room}`);
 }
 
-async function add(b: Browser, room: string, user: string): Promise<void> {
+async function add(b: Browser, room: string, user: string, access = /write/i): Promise<void> {
   const added = `rune.visible('eds-circles select[aria-label="Access of ${user}"]').length > 0`;
   for (let tries = 0; ; tries++) {
     try {
       await members(b, room);
       await b.choose(`User to add to ${room}`, user, 'eds-circles');
-      await b.choose(`Access in ${room}`, /write/i, 'eds-circles');
+      await b.choose(`Access in ${room}`, access, 'eds-circles');
       await b.click('Add', 'eds-circles');
       await b.waitFor(added, `${user} added to ${room}`, 5000);
       return;
@@ -107,7 +145,7 @@ async function time(b: Browser, index: number, value: string): Promise<void> {
 
 /** Adds an event through the form of the calendar, as a person would. */
 async function plan(b: Browser, event: Planned): Promise<void> {
-  await b.click('New event', 'eds-calendar');
+  await paneMenu(b, 'New event…');
   await b.fill('Title', event.title);
   if (event.allDay) {
     await b.tick('All day', true, 'dialog[open]');
@@ -137,6 +175,11 @@ async function plan(b: Browser, event: Planned): Promise<void> {
 const pad = (n: number) => String(n).padStart(2, '0');
 
 async function main(): Promise<void> {
+  // READER_ONLY=1: only the pictures of the read-only member, against a stone which the whole script filled before.
+  if (process.env.READER_ONLY) {
+    await reading();
+    return;
+  }
   const b = await Browser.start('shots', base, problems, port);
   try {
     await run(b);
@@ -168,7 +211,7 @@ async function run(b: Browser): Promise<void> {
   }
   await b.click('Close', 'dialog[open]');
 
-  for (const name of USERS) {
+  for (const name of [...USERS, READER]) {
     await b.click('New user');
     await b.fill('Name', name);
     await b.fill('Passphrase', `made ${name} walks the fjord in winter light`);
@@ -190,6 +233,9 @@ async function run(b: Browser): Promise<void> {
     for (const user of people) {
       await add(b, room, user);
     }
+    if (room === 'Family') {
+      await add(b, room, READER, /read/i);
+    }
   }
   say('the rooms Family (five people) and Solo (one) are made');
 
@@ -204,7 +250,7 @@ async function run(b: Browser): Promise<void> {
   const d = (month: string, day: number) => `${month}-${pad(day)}`;
   await enter(b, 'Family');
   await b.click('Calendar', 'header nav.tabs');
-  await b.see('New event', 'eds-calendar');
+  await b.see(/^Menu of/, '.calendar-pane .pane-bar');
   const events: Planned[] = [
     { title: 'Football training', day: d(here, 2), from: '17:00', to: '18:30', who: ['anna'], place: 'The pitch' },
     { title: 'Dentist', day: d(here, 4), from: '09:00', to: '09:45', who: ['bjorn'] },
@@ -228,7 +274,7 @@ async function run(b: Browser): Promise<void> {
     await plan(b, event);
   }
   say(`${events.length} events are added through the form`);
-  await b.choose('Public holidays', 'Holidays: Germany', 'eds-calendar');
+  await paneMenu(b, 'Germany');
 
   await enter(b, 'Solo');
   await showCalendar(b, false);
@@ -253,29 +299,67 @@ async function run(b: Browser): Promise<void> {
   await appearance('Light');
   await shot('family-1400-light-three-panes', false);
   await shot('family-1400-light');
-  // A click on a day of the small month scrolls the family view to it.
-  await b.click(/November 2, 2026/, 'eds-calendar .mini');
+  // The pop-up of the grip.
+  await paneMenu(b);
+  await sleep(300);
+  await b.screenshot(join(shots, 'menu-1400-light.png'));
+  say('menu-1400-light');
+  await b.press('Escape');
+  // The small month, open; a pick of a day scrolls the days to it and closes it.
+  await b.click(/^Choose a day/, 'eds-calendar');
+  await sleep(300);
+  await b.screenshot(join(shots, 'month-open-1400-light.png'));
+  say('month-open-1400-light');
+  await b.click(/November 2, 2026/, 'eds-calendar .month-pop .mini');
   await sleep(900);
   await b.screenshot(join(shots, 'family-1400-light-month-start.png'));
   say('family-1400-light-month-start');
+  // The cell in the focus: a person's cell with entries, an empty cell, the whole day.
+  await focusCell(b, d(here, 7), 'anna');
+  await b.screenshot(join(shots, 'focus-person-cell-1400-light.png'));
+  say('focus-person-cell-1400-light');
+  await b.click('Close', 'dialog.cell-focus');
+  await focusCell(b, d(here, 5), 'carla');
+  await b.screenshot(join(shots, 'focus-empty-cell-1400-light.png'));
+  say('focus-empty-cell-1400-light');
+  await b.click('Close', 'dialog.cell-focus');
+  await focusCell(b, d(here, 15), null);
+  await b.screenshot(join(shots, 'focus-day-1400-light.png'));
+  say('focus-day-1400-light');
+  await b.click('Close', 'dialog.cell-focus');
+  // The key to the tints.
+  await paneMenu(b, 'Show key');
+  await sleep(300);
+  await b.screenshot(join(shots, 'family-1400-light-key.png'));
+  say('family-1400-light-key');
+  await paneMenu(b, 'Show key');
   await b.click('Later', 'eds-calendar');
   await sleep(500);
   await b.screenshot(join(shots, 'family-1400-light-next-month.png'));
   say('family-1400-light-next-month');
-  await b.click(/December 23, 2026/, 'eds-calendar .mini');
+  await pickDay(b, /December 23, 2026/);
   await sleep(900);
   await b.screenshot(join(shots, 'family-1400-light-holidays.png'));
   say('family-1400-light-holidays');
   await b.click('Earlier', 'eds-calendar');
   await b.click('Today', 'eds-calendar');
-  await b.choose('View', 'List', 'eds-calendar');
+  await paneMenu(b, 'List');
   await sleep(500);
   await b.screenshot(join(shots, 'list-1400-light.png'));
   say('list-1400-light');
-  await b.choose('View', 'Family', 'eds-calendar');
+  await paneMenu(b, 'Days');
 
   await appearance('Dark');
   await shot('family-1400-dark');
+  await paneMenu(b);
+  await sleep(300);
+  await b.screenshot(join(shots, 'menu-1400-dark.png'));
+  say('menu-1400-dark');
+  await b.press('Escape');
+  await focusCell(b, d(here, 7), 'anna');
+  await b.screenshot(join(shots, 'focus-person-cell-1400-dark.png'));
+  say('focus-person-cell-1400-dark');
+  await b.click('Close', 'dialog.cell-focus');
   await b.size(900, 800);
   await shot('family-900-dark');
   await b.size(390, 800, true);
@@ -285,10 +369,30 @@ async function run(b: Browser): Promise<void> {
   await shot('family-900-light');
   await b.size(390, 800, true);
   await shot('family-390-light', false);
+  await paneMenu(b);
+  await sleep(300);
+  await b.screenshot(join(shots, 'menu-390-light.png'));
+  say('menu-390-light');
+  await b.press('Escape');
+  await focusCell(b, d(here, 7), 'anna');
+  await b.screenshot(join(shots, 'focus-person-cell-390-light.png'));
+  say('focus-person-cell-390-light');
+  await b.click('Add an entry', 'dialog.cell-focus');
+  await sleep(400);
+  await b.screenshot(join(shots, 'focus-add-390-light.png'));
+  say('focus-add-390-light');
+  await b.click('Close', 'dialog[open]:not(.cell-focus)');
+  await b.waitFor(`document.querySelectorAll('dialog[open]').length === 1`, 'the form to close');
+  await b.click('Close', 'dialog.cell-focus');
+  await b.click(/^Choose a day/, 'eds-calendar');
+  await sleep(300);
+  await b.screenshot(join(shots, 'month-open-390-light.png'));
+  say('month-open-390-light');
+  await b.press('Escape');
 
   // The event dialog, with the For field and the day off option.
   await b.size(1400, 900);
-  await b.click('New event', 'eds-calendar');
+  await paneMenu(b, 'New event…');
   await b.fill('Title', 'Bridge day');
   await b.tick('All day', true, 'dialog[open]');
   await b.tick('Day off (school holiday, bridge day)', true, 'dialog[open]');
@@ -302,13 +406,13 @@ async function run(b: Browser): Promise<void> {
   // A room of one member only.
   await enter(b, 'Solo');
   await showCalendar(b);
-  await b.click(/November 3, 2026/, 'eds-calendar .mini');
+  await pickDay(b, /November 3, 2026/);
   await sleep(900);
   await b.screenshot(join(shots, 'family-1400-light-one-member.png'));
   say('family-1400-light-one-member');
   await b.size(390, 800, true);
   await showCalendar(b, false);
-  await b.click(/November 3, 2026/, 'eds-calendar .mini');
+  await pickDay(b, /November 3, 2026/);
   await sleep(900);
   await b.screenshot(join(shots, 'family-390-light-one-member.png'));
   say('family-390-light-one-member');
@@ -323,10 +427,56 @@ async function run(b: Browser): Promise<void> {
   await showCalendar(b);
   await b.screenshot(join(shots, 'family-1400-light-german.png'));
   say('family-1400-light-german');
+  await paneMenu(b);
+  await sleep(300);
+  await b.screenshot(join(shots, 'menu-1400-light-german.png'));
+  say('menu-1400-light-german');
+  await b.press('Escape');
+  await focusCell(b, d(here, 7), 'anna');
+  await b.screenshot(join(shots, 'focus-person-cell-1400-light-german.png'));
+  say('focus-person-cell-1400-light-german');
+  await b.click(/^(Close|Schließen)/, 'dialog.cell-focus');
   await b.clickAt('.account-button');
   await b.click('Sprache und Uhrzeit …', '.account-menu');
   await b.choose(/^Sprache/, /English|^en/);
   await b.see('Rooms', 'eds-circles', 30_000);
+  await reading();
+}
+
+/** A member who may only read: the pop-up has no New event or Import, and the focus lists without Edit, Remove and Add. */
+async function reading(): Promise<void> {
+  const r = await Browser.start('reader', base, problems, port + 1);
+  try {
+    await r.size(1400, 900);
+    await r.fill('Username', READER);
+    await r.fill('Password', `made ${READER} walks the fjord in winter light`);
+    await r.click('Sign in');
+    // A new user chooses a passphrase of their own first.
+    const own = `${READER} chose this passphrase for walks along the fjord`;
+    await r.see('Choose your passphrase', 'eds-choose-passphrase');
+    await r.fill('The passphrase you were given', `made ${READER} walks the fjord in winter light`);
+    await r.fill('New passphrase', own);
+    await r.fill('Repeat the new passphrase', own);
+    await r.click('Choose passphrase');
+    await r.see('Rooms', 'body');
+    await enter(r, 'Family');
+    await showCalendar(r);
+    const now = new Date();
+    const day = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-07`;
+    await paneMenu(r);
+    await sleep(300);
+    await r.screenshot(join(shots, 'menu-1400-light-read-only.png'));
+    say('menu-1400-light-read-only');
+    await r.press('Escape');
+    await focusCell(r, day, 'anna');
+    await r.screenshot(join(shots, 'focus-person-cell-1400-light-read-only.png'));
+    say('focus-person-cell-1400-light-read-only');
+  } catch (failure) {
+    await r.screenshot(join(shots, 'FAILED-reader.png')).catch(() => undefined);
+    throw failure;
+  } finally {
+    await r.close();
+  }
 }
 
 try {

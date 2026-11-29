@@ -9,16 +9,17 @@ import {
 } from '../features/calendar';
 import { HOLIDAY_SETS, holidays, holidaySet, type HolidayId, type HolidaySet } from '../features/holidays';
 import {
-  activity, chooseColumns, columnsOf, dayInfo, DAY_COLUMN_REM, familyLayout, monthCells, monthDays, namesWithoutColumn, offTitles, shiftMonth, weekday, weekNumber,
-  type DayInfo, type Person,
+  activity, chipTitle, chooseColumns, columnsOf, dayInfo, DAY_COLUMN_REM, familyLayout, leadDay, monthCells, monthDays, namesWithoutColumn, offTitles, shiftMonth, weekday, weekNumber,
+  type DayInfo, type DayType, type Person,
 } from '../features/family';
 import { formDialog } from './form-dialog';
+import type { PopupEntry, PopupSpec } from './pane-popup';
 import { FeaturePane } from './feature-pane';
 import { calls } from '../calls';
 import { startRoomCall } from './call-panel';
 
 const FEATURE = 'calendar';
-/** The family view of a month, or a list of the next days. The small month is shown with the family view. */
+/** The days of a month with a column for each person, or a list of the next days. The small month is opened from the month's name. */
 type View = 'family' | 'list';
 /** Where the person's choice of public holidays is kept: on this device only. */
 const HOLIDAYS_KEY = 'rune.holidays';
@@ -90,8 +91,13 @@ export class EdsCalendar extends FeaturePane {
   private columnKey = '';
   /** Set while the family view is to scroll to the selected day, once it has a size: how. */
   private scrolling: 'now' | 'smooth' | null = 'now';
-  /** The small month's selected day takes the focus after the next render. */
-  private refocus = false;
+  /** After the next render the small month's selected day, or the month's name, takes the focus. */
+  private refocus: 'month' | 'title' | null = null;
+  /** The small month is open: a pop-over under the month's name, closed by default. */
+  private monthOpen = false;
+  private monthOutside: AbortController | null = null;
+  /** The key to the tints of the days is shown. */
+  private keyShown = false;
 
   protected leaving(): void {
     this.known = [];
@@ -168,7 +174,7 @@ export class EdsCalendar extends FeaturePane {
   }
 
   /** Selects a day: the family view scrolls to it; another month is loaded first. */
-  private select(date: string, focus = false): void {
+  private select(date: string, focus: 'month' | 'title' | null = null): void {
     const sameMonth = date.slice(0, 7) === this.anchor.slice(0, 7);
     this.anchor = date;
     this.scrolling = 'smooth';
@@ -180,13 +186,113 @@ export class EdsCalendar extends FeaturePane {
     }
   }
 
-  /** "‹ Today ›" and what is shown. */
-  private navigation(title: string): HTMLElement {
+  /** "‹ Today ›": the small controls next to the month's name. */
+  private controls(): HTMLElement {
     return h('div', { class: 'calendar-nav' },
       h('button', { type: 'button', class: 'icon', 'aria-label': t('Earlier'), onclick: () => this.move(-1) }, '‹'),
       h('button', { type: 'button', class: 'secondary small', onclick: () => this.goToday() }, t('Today')),
-      h('button', { type: 'button', class: 'icon', 'aria-label': t('Later'), onclick: () => this.move(1) }, '›'),
-      h('strong', { class: 'grow calendar-title', 'aria-live': 'polite' }, title));
+      h('button', { type: 'button', class: 'icon', 'aria-label': t('Later'), onclick: () => this.move(1) }, '›'));
+  }
+
+  /**
+   * The only line above the days: the name of the month, which opens and
+   * closes the small month under it, and "‹ Today ›". The small month is a
+   * pop-over, so it doesn't move the days.
+   */
+  private topLine(title: string, monthTitle: string): HTMLElement {
+    const name = h('button', {
+      type: 'button', class: 'calendar-title-button', 'aria-haspopup': 'dialog', 'aria-expanded': String(this.monthOpen), title: t('Choose a day'),
+      onclick: () => this.toggleMonth(),
+    }, h('strong', { 'aria-live': 'polite' }, title), h('span', { 'aria-hidden': 'true' }, ' ▾'));
+    const pop = h('div', { class: 'month-pop', role: 'dialog', 'aria-label': t('Choose a day'), hidden: !this.monthOpen }, this.smallMonth(monthTitle));
+    pop.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        this.toggleMonth(false, true);
+      }
+    });
+    return h('div', { class: 'calendar-top' }, h('div', { class: 'calendar-line' }, name, this.controls()), pop);
+  }
+
+  /** Opens or closes the small month; closed with Escape or after a pick, the focus goes back to the name. */
+  private toggleMonth(open = !this.monthOpen, focusName = false): void {
+    this.monthOpen = open;
+    this.monthOutside?.abort();
+    const pop = this.querySelector<HTMLElement>('.month-pop');
+    const name = this.querySelector<HTMLElement>('.calendar-title-button');
+    if (!pop || !name) {
+      return;
+    }
+    pop.hidden = !open;
+    name.setAttribute('aria-expanded', String(open));
+    if (open) {
+      this.monthOutside = new AbortController();
+      document.addEventListener('pointerdown', (event) => {
+        if (!pop.contains(event.target as Node) && !name.contains(event.target as Node)) {
+          this.toggleMonth(false);
+        }
+      }, { signal: this.monthOutside.signal, capture: true });
+      pop.querySelector<HTMLElement>('.mini button[tabindex="0"]')?.focus();
+    } else if (focusName) {
+      name.focus();
+    }
+  }
+
+  /** A day chosen in the small month: it closes, and the days go there. */
+  private pick(date: string): void {
+    this.monthOpen = false;
+    this.monthOutside?.abort();
+    this.select(date, 'title');
+  }
+
+  /** The key to the tints: quiet, a line under the month's name. */
+  private legend(): HTMLElement {
+    const swatch = (kind: DayType, label: string) => h('span', { class: 'key-item' }, h('span', { class: `key-swatch ${kind}`, 'aria-hidden': 'true' }), label);
+    return h('p', { class: 'calendar-key muted small' }, swatch('workday', t('workday')), swatch('weekend', t('weekend (in italics)')), swatch('off', t('day off (in bold): public holiday or marked in the room')));
+  }
+
+  /** What the pane offers for changing, in the pop-up of its grip (components/pane-popup.ts). */
+  paneMenu(): PopupSpec | null {
+    if (!this.circle || !this.usable()) {
+      return null;
+    }
+    const write = this.mayWrite();
+    const radios = <T extends string>(values: [T, string][], now: T, choose: (value: T) => void): PopupEntry[] =>
+      values.map(([value, label]) => ({ label, mark: 'radio' as const, checked: value === now, run: () => choose(value) }));
+    const items: PopupEntry[] = [
+      { heading: t('View') },
+      ...radios([['family', t('Days')], ['list', t('List')]] as [View, string][], this.view, (view) => {
+        this.view = view;
+        this.scrolling = 'now';
+        void this.run(() => this.load());
+      }),
+      { heading: t('Public holidays') },
+      ...radios(HOLIDAY_SETS.map((set) => [set, set === 'DK' ? t('Denmark') : set === 'DE' ? t('Germany') : t('None')] as [HolidaySet, string]), this.holidaySet, (set) => {
+        this.holidaySet = set;
+        writeLocal(HOLIDAYS_KEY, set);
+        this.render();
+      }),
+      { separator: true },
+      { label: t('Show month'), mark: 'check', checked: this.monthOpen, run: () => this.toggleMonth(true) },
+      { label: t('Show key'), mark: 'check', checked: this.keyShown, run: () => { this.keyShown = !this.keyShown; this.render(); } },
+      { separator: true },
+      ...(write ? [{ label: t('New event…'), run: () => this.edit(null, this.anchor) }, { label: t('Import…'), hint: '.ics', run: () => this.chooseFile() }] : []),
+      { label: t('Export…'), hint: '.ics', run: () => void this.run(() => this.takeOut()) },
+    ];
+    const count = this.shown.length;
+    const facts = [
+      this.view === 'list' ? tn(count, '{n} event in these days', '{n} events in these days') : tn(count, '{n} event in {month}', '{n} events in {month}', { month: dateOf(this.anchor).toLocaleDateString(language(), { month: 'long' }) }),
+      write ? '' : t('Read-only'),
+    ].filter(Boolean).join(' · ');
+    return { avatar: { kind: 'room', id: this.circle.avatar, name: this.circle.circleName ?? '' }, title: this.circle.circleName ?? t('Calendar'), subtitle: facts, items };
+  }
+
+  /** Asks for an `.ics` file and brings its events in. */
+  private chooseFile(): void {
+    const file = h('input', { type: 'file', accept: '.ics,text/calendar', hidden: true });
+    file.addEventListener('change', () => void this.bringIn(file.files?.[0]));
+    file.click();
   }
 
   private render(): void {
@@ -205,62 +311,42 @@ export class EdsCalendar extends FeaturePane {
     this.shown = shown;
     const kept = this.family?.scrollTop ?? 0;
 
-    const views = h('select', { 'aria-label': t('View') },
-      ...([['family', t('Family')], ['list', t('List')]] as [View, string][]).map(([value, label]) => h('option', { value, selected: value === this.view }, label)));
-    views.addEventListener('change', () => {
-      this.view = views.value as View;
-      this.scrolling = 'now';
-      void this.run(() => this.load());
-    });
-    const holidayChoice = h('select', { 'aria-label': t('Public holidays') },
-      ...HOLIDAY_SETS.map((set) => h('option', { value: set, selected: set === this.holidaySet },
-        set === 'DK' ? t('Holidays: Denmark') : set === 'DE' ? t('Holidays: Germany') : t('Holidays: none'))));
-    holidayChoice.addEventListener('change', () => {
-      this.holidaySet = holidayChoice.value as HolidaySet;
-      writeLocal(HOLIDAYS_KEY, this.holidaySet);
-      this.render();
-    });
-    const file = h('input', { type: 'file', accept: '.ics,text/calendar', hidden: true });
-    file.addEventListener('change', () => void this.bringIn(file.files?.[0]));
     const monthTitle = dateOf(this.anchor).toLocaleDateString(language(), { month: 'long', year: 'numeric' });
     const listTitle = `${dateOf(from).toLocaleDateString(language(), { dateStyle: 'medium' })} – ${dateOf(addDays(to, -1)).toLocaleDateString(language(), { dateStyle: 'medium' })}`;
-    const tools = h('div', { class: 'toolbar' },
-      this.view === 'list' ? this.navigation(listTitle) : null, views, holidayChoice,
-      this.mayWrite() ? h('button', { type: 'button', onclick: () => this.edit(null, this.anchor) }, t('New event')) : null,
-      this.mayWrite() ? h('button', { type: 'button', class: 'secondary small', title: t('Bring in events from an .ics file'), onclick: () => file.click() }, t('Import')) : null,
-      h('button', { type: 'button', class: 'secondary small', title: t('Take all events of this room out as an .ics file'), onclick: () => void this.run(() => this.takeOut()) }, t('Export')), file);
+    const top = this.topLine(this.view === 'list' ? listTitle : monthTitle, monthTitle);
+    const key = this.keyShown ? this.legend() : null;
 
     this.sized.disconnect();
     this.family = null;
     this.classList.toggle('fills', this.view === 'family');
     if (this.view === 'list') {
-      this.body.replaceChildren(tools, this.agenda(days));
-      return;
-    }
-    const family = h('div', { class: 'family', role: 'table', 'aria-label': monthTitle });
-    this.family = family;
-    this.body.replaceChildren(h('div', { class: 'calendar-top' }, this.smallMonth(monthTitle), tools), family);
-    this.columnKey = '';
-    this.fillFamily();
-    this.sized.observe(family);
-    if (this.scrolling) {
-      this.scrollToDay();
+      this.body.replaceChildren(...[top, key, this.agenda(days)].filter((node): node is HTMLElement => !!node));
     } else {
-      family.scrollTop = kept;
+      const family = h('div', { class: 'family', role: 'table', 'aria-label': monthTitle });
+      this.family = family;
+      this.body.replaceChildren(...[top, key, family].filter((node): node is HTMLElement => !!node));
+      this.columnKey = '';
+      this.fillFamily();
+      this.sized.observe(family);
+      if (this.scrolling) {
+        this.scrollToDay();
+      } else {
+        family.scrollTop = kept;
+      }
     }
     if (this.refocus) {
-      this.refocus = false;
-      this.querySelector<HTMLElement>('.mini button[tabindex="0"]')?.focus();
+      this.querySelector<HTMLElement>(this.refocus === 'title' ? '.calendar-title-button' : '.mini button[tabindex="0"]')?.focus();
+      this.refocus = null;
     }
   }
 
   /** An event of the family view or the list, opening its dialog. */
-  private chip(one: Shown, d: string, names: string[] = []): HTMLElement {
+  private chip(one: Shown, d: string, names: string[] = [], own?: string): HTMLElement {
     const event = one.known.event;
     const starts = dayOf(one.start) === d;
     return h('button', { type: 'button', class: `event${event.allDay ? ' whole-day' : ''}`, title: [event.title, event.place, ...names].filter(Boolean).join(' · '), onclick: (e: Event) => { e.stopPropagation(); this.edit(one.known); } },
       event.allDay || !starts ? null : h('span', { class: 'event-time' }, this.time(one.start)), ' ',
-      event.call ? h('span', { class: 'event-call', title: event.call === 'video' ? t('Video call') : t('Voice call') }, '☎ ') : null, event.title || t('(no title)'),
+      event.call ? h('span', { class: 'event-call', title: event.call === 'video' ? t('Video call') : t('Voice call') }, '☎ ') : null, chipTitle(event.title, own) || t('(no title)'),
       names.length > 0 ? h('span', { class: 'event-who' }, ` · ${names.join(', ')}`) : null);
   }
 
@@ -295,7 +381,7 @@ export class EdsCalendar extends FeaturePane {
         const label = [longDate(date), this.kindText(kind), date === today ? t('today') : '', events > 0 ? tn(events, '{n} event', '{n} events') : ''].filter(Boolean).join(', ');
         const button = h('button', {
           type: 'button', class: `mini-day${date === today ? ' today' : ''}${date === this.anchor ? ' selected' : ''}${events > 0 ? ' has-events' : ''}`,
-          'aria-label': label, title: label, tabindex: date === this.anchor ? '0' : '-1', 'data-day': date, onclick: () => this.select(date, true),
+          'aria-label': label, title: label, tabindex: date === this.anchor ? '0' : '-1', 'data-day': date, onclick: () => this.pick(date),
         }, String(Number(date.slice(8))), events > 0 ? h('span', { class: 'mini-dot', 'aria-hidden': 'true' }) : null);
         if (date === today) {
           button.setAttribute('aria-current', 'date');
@@ -313,10 +399,10 @@ export class EdsCalendar extends FeaturePane {
       const step = ({ ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 } as Record<string, number>)[e.key];
       if (step) {
         e.preventDefault();
-        this.select(addDays(this.anchor, step), true);
+        this.select(addDays(this.anchor, step), 'month');
       }
     });
-    return h('div', { class: 'small-month' }, this.navigation(title), grid);
+    return grid;
   }
 
   /** The kind of each of some days: weekend, a holiday of the set, or a day the room marked off. */
@@ -346,13 +432,17 @@ export class EdsCalendar extends FeaturePane {
   /** Scrolls the family view to the selected day, below its heading, unless it has no size yet. */
   private scrollToDay(): void {
     const family = this.family;
-    const row = family?.querySelector<HTMLElement>(`.family-row[data-day="${this.anchor}"]`);
-    if (!family || !row || family.clientHeight === 0) {
+    const today = dayOf(new Date());
+    const row = family?.querySelector<HTMLElement>(`.family-row[data-day="${leadDay(this.anchor, today)}"]`);
+    const anchored = family?.querySelector<HTMLElement>(`.family-row[data-day="${this.anchor}"]`);
+    if (!family || !row || !anchored || family.clientHeight === 0) {
       return;
     }
-    const heading = family.querySelector<HTMLElement>('.family-head');
+    const headingHeight = family.querySelector<HTMLElement>('.family-head')?.offsetHeight ?? 0;
+    // The week before today at the top, but never so far that the day itself falls below the view.
+    const top = Math.max(row.offsetTop - headingHeight, anchored.offsetTop + anchored.offsetHeight - family.clientHeight);
     const calm = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
-    family.scrollTo({ top: row.offsetTop - (heading?.offsetHeight ?? 0), behavior: this.scrolling === 'smooth' && !calm ? 'smooth' : 'auto' });
+    family.scrollTo({ top, behavior: this.scrolling === 'smooth' && !calm ? 'smooth' : 'auto' });
     this.scrolling = null;
   }
 
@@ -398,7 +488,7 @@ export class EdsCalendar extends FeaturePane {
     for (const one of events.filter((other) => !offEvents.includes(other))) {
       const who = one.known.event.who;
       for (const column of columnsOf(who, columns)) {
-        const chip = this.chip(one, date, column === null ? namesWithoutColumn(who, columns, people) : []);
+        const chip = this.chip(one, date, column === null ? namesWithoutColumn(who, columns, people) : [], columns.find((person) => person.memberId === column)?.accountName);
         placed.set(column, [...(placed.get(column) ?? []), chip]);
       }
     }
@@ -412,9 +502,8 @@ export class EdsCalendar extends FeaturePane {
     const monday = weekday(date) === 1;
     const text = [longDate(date), date === today ? t('today') : '', this.kindText(kind)].filter(Boolean).join(', ');
     const row = h('div', {
-      class: `family-row ${kind.type}${monday ? ' monday' : ''}${date === today ? ' today' : ''}${date === this.anchor ? ' selected' : ''}${this.mayWrite() ? ' addable' : ''}`,
+      class: `family-row ${kind.type}${monday ? ' monday' : ''}${date === today ? ' today' : ''}${date === this.anchor ? ' selected' : ''}`,
       role: 'row', 'aria-label': text, 'data-day': date,
-      onclick: this.mayWrite() ? () => { this.anchor = date; this.edit(null, date); } : undefined,
     },
     h('div', { role: 'rowheader', class: 'family-day' },
       h('span', { class: 'family-weekday' }, dateOf(date).toLocaleDateString(language(), { weekday: 'short' })), ' ',

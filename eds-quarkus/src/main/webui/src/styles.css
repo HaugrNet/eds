@@ -735,13 +735,27 @@ label.check input[type="checkbox"], label.check input[type="radio"] { margin-top
 eds-calendar.fills { display: flex !important; flex-direction: column; }
 eds-calendar.fills .feature-status { flex: none; }
 eds-calendar.fills .feature-body { flex: 1 1 auto; display: flex; flex-direction: column; min-height: 0; gap: 10px; }
-.calendar-top { flex: none; display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px 20px; }
-.calendar-top .toolbar { flex: 1 1 14rem; margin: 0; }
-.calendar-nav { display: flex; align-items: center; gap: 4px; min-width: 0; }
-.calendar-nav button.icon { padding: 2px 8px; }
-.toolbar > .calendar-nav { flex: 1 1 100%; }
-.small-month { flex: none; width: 17.5rem; max-width: 100%; display: grid; gap: 4px; }
-.small-month .calendar-title { font-size: .9rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.calendar-top { flex: none; position: relative; }
+/* The one quiet line: the month's name at the left, small controls next to it. */
+.calendar-line { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.calendar-title-button { background: transparent; color: var(--text); padding: 2px 6px; margin-left: -6px; border-radius: 6px; font-size: 1.05rem; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.calendar-title-button:hover, .calendar-title-button[aria-expanded="true"] { background: var(--surface-2); }
+.calendar-title-button span { color: var(--muted); font-size: .8em; }
+.calendar-nav { display: flex; align-items: center; gap: 2px; flex: none; }
+.calendar-nav button { background: transparent; color: var(--muted); border: 0; padding: 2px 8px; }
+.calendar-nav button:hover, .calendar-nav button:focus-visible { background: var(--surface-2); color: var(--text); }
+/* The small month: a pop-over over the days, so they don't move. */
+.month-pop {
+  position: absolute; left: 0; top: calc(100% + 4px); z-index: 4; width: 17.5rem; max-width: calc(100vw - 32px); padding: 8px;
+  background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: 0 8px 24px rgb(0 0 0 / .18);
+}
+.month-pop[hidden] { display: none; }
+/* The key to the tints of the days. */
+.calendar-key { flex: none; margin: 0; display: flex; flex-wrap: wrap; gap: 2px 14px; }
+.key-item { display: inline-flex; align-items: center; gap: 5px; }
+.key-swatch { width: 1.1em; height: .8em; border-radius: 2px; border: 1px solid var(--border); background: var(--day-workday); }
+.key-swatch.weekend { background: var(--day-weekend); }
+.key-swatch.off { background: var(--day-off); }
 .mini { display: grid; gap: 1px; }
 .mini-row { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 1px; }
 .mini-name { text-align: center; font-size: .72rem; color: var(--muted); padding: 2px 0; }
@@ -782,15 +796,13 @@ button.family-off { font-weight: 700; font-size: .75rem; text-align: left; }
 .family-cell { grid-row: 2; padding: 3px 4px; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .family-head .family-cell { display: block; grid-row: auto; padding: 6px; }
 .family-row .family-cell { border-left: 1px solid var(--border); }
-.family-cell button.event { white-space: normal; overflow-wrap: anywhere; }
+.family-cell button.event { white-space: normal; overflow-wrap: break-word; word-break: normal; hyphens: manual; }
 .family-cell button.event:not(.whole-day) { box-shadow: inset 0 0 0 1px var(--border); }
 .event-who { color: var(--muted); }
 button.event.whole-day .event-who { color: inherit; opacity: .85; }
 /* On a phone the small month is lower, so the family view has room for more days. */
 @media (max-width: 600px) {
   .mini-day { height: 1.65rem; }
-  .calendar-top { gap: 4px; }
-  .calendar-top .toolbar { gap: 6px; }
 }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 fieldset.who-field { border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px 8px; margin: 0; }
@@ -808,7 +820,6 @@ button.event.whole-day { background: var(--accent); color: var(--accent-text); }
 .report { margin: 0 0 14px; }
 .feature-pane .toolbar select { width: auto; }
 /* The month or the days shown: as wide as its words, so in a narrow pane what follows goes to the next line, not over it. */
-.feature-pane .toolbar .calendar-title { flex: 1 1 auto; min-width: min-content; }
 
 /* The stones a System Administrator looks after */
 .stones-body { flex: 1; min-height: 0; overflow: auto; padding: 14px 16px 18px; }

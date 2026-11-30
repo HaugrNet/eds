@@ -13,6 +13,9 @@
 scriptDir="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
 readonly scriptDir
 readonly podmanDir="${scriptDir}/accessories/podman"
+# Podman keeps its images and containers inside the project (.containers), see container-store.sh
+# shellcheck source=accessories/podman/container-store.sh
+source "${scriptDir}/accessories/podman/container-store.sh"
 readonly containerFile="${podmanDir}/Containerfile"
 readonly envFile="${podmanDir}/eds.env"
 readonly masterKeyFile="${EDS_MASTERKEY_FILE:-${podmanDir}/masterkey}"

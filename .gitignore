@@ -44,3 +44,6 @@ eds-quarkus/src/main/webui/dist/
 eds-quarkus/.quinoa/
 # The flow test of Rune builds one user for Node here (scripts/flow)
 eds-quarkus/src/main/webui/scripts/flow/dist/
+
+# Podman storage of the build and the tests (remove with accessories/podman/container-store.sh clean)
+/.containers/

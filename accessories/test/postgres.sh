@@ -21,6 +21,8 @@
 #   EDS_IT_PG_NAME       the container's name            (eds-it-pg)
 #   EDS_IT_PG_IMAGE      the image                       (docker.io/library/postgres:18)
 #   EDS_IT_PG_ENGINE     podman or docker                (podman if it exists)
+#   EDS_CONTAINER_STORE  where Podman keeps its storage (<project>/.containers, see
+#                        accessories/podman/container-store.sh; "default" = Podman's own)
 #   EDS_IT_PG_SKIP=true  do nothing: use a PostgreSQL you started yourself
 # ==============================================================================
 set -euo pipefail
@@ -45,6 +47,12 @@ if [[ -z "${engine}" ]]; then
         echo "postgres.sh: neither podman nor docker is installed" >&2
         exit 1
     fi
+fi
+
+if [[ "${engine}" == podman ]]; then
+    # The image and the container live in .containers of the project, not in ~/.local
+    # shellcheck source=../podman/container-store.sh
+    source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../podman/container-store.sh"
 fi
 
 start() {

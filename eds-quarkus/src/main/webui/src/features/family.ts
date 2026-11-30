@@ -4,7 +4,7 @@
  * kind of day a day is, and the cells of the small month. Nothing here
  * touches the page.
  */
-import { addDays, day, yearNumber, type CalendarEvent } from './calendar.ts';
+import { addDays, day, localWall, yearNumber, type CalendarEvent } from './calendar.ts';
 import type { HolidayId } from './holidays.ts';
 
 // --- Days ----------------------------------------------------------------------------
@@ -243,6 +243,109 @@ export function yearText(event: Pick<CalendarEvent, 'type' | 'year'>, occurrence
 /** The title of an event for a chip or a list: its own, with what its year says in brackets. */
 export function titleWithYear(title: string, text: string): string {
   return text ? `${title} (${text})` : title;
+}
+
+// --- Events over several days: bars and lanes -----------------------------------------------
+
+/** The days something covers, from the first to the last, both included ("YYYY-MM-DD"). */
+export interface DaySpan { first: string; last: string }
+
+/**
+ * The days an occurrence covers, on the wall of this device. A whole-day
+ * event ends on the day before its (exclusive) end, as iCalendar has it; a
+ * timed one on the day of its last instant, so one which ends at midnight
+ * sharp does not reach into the new day.
+ */
+export function spanOf(occurrence: { start: Date; end: Date }): DaySpan {
+  const last = new Date(Math.max(occurrence.start.getTime(), occurrence.end.getTime() - 1));
+  return { first: localWall(occurrence.start).slice(0, 10), last: localWall(last).slice(0, 10) };
+}
+
+/** An event over more than one day is drawn as a bar through its column, not as a chip on each day. */
+export function isBar(span: DaySpan): boolean {
+  return span.last > span.first;
+}
+
+/** What a bar is on one day: a cap with the title, a stretch of line, or the end; where the days shown begin or end inside it, the line comes in or goes on. */
+export type SegmentRole = 'single' | 'start' | 'middle' | 'end' | 'continues-in' | 'continues-out';
+
+/**
+ * The part of an event on a day, `view` being the first and the last day
+ * shown. A start or an end is always that; else the first day shown, where
+ * the event began before, is `continues-in`, the last one, where it goes on,
+ * `continues-out`, and any other day inside the event `middle`.
+ */
+export function segmentRole(span: DaySpan, date: string, view: DaySpan): SegmentRole {
+  if (!isBar(span)) {
+    return 'single';
+  }
+  if (date === span.first) {
+    return 'start';
+  }
+  if (date === span.last) {
+    return 'end';
+  }
+  if (date === view.first) {
+    return 'continues-in';
+  }
+  return date === view.last ? 'continues-out' : 'middle';
+}
+
+/** Whether the line of a bar on this day goes on beyond the last day shown (it has not ended there). */
+export function leavesView(span: DaySpan, date: string, view: DaySpan): boolean {
+  return date === view.last && span.last > date;
+}
+
+/** Whether the line of a bar on this day comes from before the first day shown (it began earlier). */
+export function entersView(span: DaySpan, date: string, view: DaySpan): boolean {
+  return date === view.first && span.first < date;
+}
+
+/**
+ * Whether a bar names itself on a day: where it starts, and, so the eye
+ * always finds its name, on the first day shown and on the first day of a
+ * month (the row after a month's separator) where it has begun earlier.
+ */
+export function showsTitle(span: DaySpan, date: string, view: DaySpan): boolean {
+  if (date === span.first) {
+    return true;
+  }
+  return date > span.first && date <= span.last && (date === view.first || date.endsWith('-01'));
+}
+
+/** Which day of the days of an event this is, counted from 1, and how many days it has. */
+export function dayOfSpan(span: DaySpan, date: string): { n: number; of: number } {
+  const days = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)) / 86400000);
+  return { n: days(span.first, date) + 1, of: days(span.first, span.last) + 1 };
+}
+
+/**
+ * The lane of each bar of a column (0 is the one next to the edge), so that
+ * bars which share a day have different lanes and a bar keeps its lane on all
+ * its days: interval scheduling, the longer of two bars which start on the
+ * same day first, each in the lowest lane which is free from its first day.
+ */
+export function assignLanes<T extends DaySpan>(bars: T[]): Map<T, number> {
+  const order = bars.map((bar, index) => ({ bar, index })).sort((a, b) => a.bar.first.localeCompare(b.bar.first) || b.bar.last.localeCompare(a.bar.last) || a.index - b.index);
+  const freeFrom: string[] = [];
+  const lanes = new Map<T, number>();
+  for (const { bar } of order) {
+    let lane = freeFrom.findIndex((last) => last < bar.first);
+    if (lane < 0) {
+      lane = freeFrom.length;
+    }
+    freeFrom[lane] = bar.last;
+    lanes.set(bar, lane);
+  }
+  return lanes;
+}
+
+/** The width of a lane in rem: a narrow gutter at the left of a cell. */
+export const LANE_REM = 0.9;
+
+/** How many lanes the chips of a row keep clear: up to the highest lane a bar runs in on that day, none where no bar runs. */
+export function lanesInUse(lanes: { span: DaySpan; lane: number }[], date: string): number {
+  return lanes.reduce((n, one) => (one.span.first <= date && date <= one.span.last ? Math.max(n, one.lane + 1) : n), 0);
 }
 
 // --- The flow of days ------------------------------------------------------------------------

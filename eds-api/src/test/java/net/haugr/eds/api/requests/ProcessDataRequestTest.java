@@ -23,6 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import net.haugr.eds.api.TestUtilities;
 import net.haugr.eds.api.common.Action;
 import net.haugr.eds.api.common.Constants;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -213,6 +214,29 @@ final class ProcessDataRequestTest {
         assertEquals(2, errors.size());
         assertEquals("The Data Id to move is missing or invalid.", errors.get(Constants.FIELD_DATA_ID));
         assertEquals("The target Circle Id is missing or invalid.", errors.get(Constants.FIELD_TARGET_CIRCLE_ID));
+    }
+
+    @Test
+    void testCopyAndMoveTakeAnOptionalNameWhichIsNotBlankOrTooLong() {
+        for (final Action action : List.of(Action.COPY, Action.MOVE)) {
+            final ProcessDataRequest request = new ProcessDataRequest();
+            request.setAccountName(Constants.ADMIN_ACCOUNT);
+            request.setCredential(TestUtilities.convert(Constants.ADMIN_ACCOUNT));
+            request.setDataId(UUID.randomUUID().toString());
+            request.setTargetCircleId(UUID.randomUUID().toString());
+            request.setAction(action);
+
+            request.setDataName("A name of its own");
+            assertTrue(request.validate().isEmpty(), action.name());
+            request.setDataName("  padded  ");
+            assertTrue(request.validate().isEmpty(), action.name());
+
+            request.setDataName("   ");
+            assertEquals(1, request.validate().size(), action.name() + " blank");
+            assertTrue(request.validate().containsKey(Constants.FIELD_DATA_NAME));
+            request.setDataName("x".repeat(Constants.MAX_DATA_NAME_LENGTH + 1));
+            assertTrue(request.validate().containsKey(Constants.FIELD_DATA_NAME), action.name() + " too long");
+        }
     }
 
     @Test

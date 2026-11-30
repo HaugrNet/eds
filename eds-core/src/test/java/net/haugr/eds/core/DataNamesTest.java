@@ -125,6 +125,40 @@ final class DataNamesTest extends DatabaseSetup {
         assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), bean.processData(transfer(Action.MOVE, source, CIRCLE_2_ID, folder)).getReturnCode());
     }
 
+    /**
+     * The way out of a name which is taken in the target: the request gives
+     * the copy or the moved Data Object a name of its own, and the source keeps
+     * its name.
+     */
+    @Test
+    void testCopyAndMoveWithANameOfTheirOwnGetAwayFromATakenName() {
+        final ShareBean bean = prepareShareBean();
+        final String source = add(bean, CIRCLE_1_ID, null, "Source.txt", Constants.DATA_TYPENAME).getDataId();
+        add(bean, CIRCLE_2_ID, null, "source.txt", Constants.DATA_TYPENAME);
+
+        // Into the same folder it came from, under another name.
+        final ProcessDataRequest sameFolder = transfer(Action.COPY, source, CIRCLE_1_ID, null);
+        sameFolder.setDataName("  Source copy.txt  ");
+        assertTrue(bean.processData(sameFolder).isOk());
+        assertEquals(1, count("SELECT COUNT(*) FROM eds_metadata WHERE name = 'Source copy.txt' AND circle_id = 1"), "The name is trimmed.");
+
+        // Into the other Circle, where the name is taken, and moved away from the source.
+        final ProcessDataRequest copy = transfer(Action.COPY, source, CIRCLE_2_ID, null);
+        copy.setDataName("Source in the other.txt");
+        assertTrue(bean.processData(copy).isOk());
+        final ProcessDataRequest move = transfer(Action.MOVE, source, CIRCLE_2_ID, null);
+        move.setDataName("Moved.txt");
+        final ProcessDataResponse moved = bean.processData(move);
+        assertTrue(moved.isOk(), moved.getReturnMessage());
+        assertEquals(0, count("SELECT COUNT(*) FROM eds_metadata WHERE name = 'Source.txt' AND circle_id = 1"), "A move leaves nothing behind.");
+        assertEquals(1, count("SELECT COUNT(*) FROM eds_metadata WHERE name = 'Moved.txt' AND circle_id = 2"));
+
+        // A name of their own which is taken is refused like any other.
+        final ProcessDataRequest taken = transfer(Action.COPY, moved.getDataId(), CIRCLE_2_ID, null);
+        taken.setDataName("SOURCE.TXT");
+        assertEquals(TAKEN, bean.processData(taken).getReturnMessage());
+    }
+
     @Test
     void testAMoveToAFolderRefusesANameWhichIsTakenThere() {
         final ShareBean bean = prepareShareBean();

@@ -304,13 +304,15 @@ public final class ProcessDataManager extends AbstractManager<DataDao, ProcessDa
      */
     private String copyDataToTargetCircle(final TrusteeEntity trustee, final MetadataEntity oldMetadataEntity, final ProcessDataRequest request, final boolean addsContent) {
         final MetadataEntity folder = findParent(request.getTargetCircleId(), request.getTargetFolderId());
-        FeatureFolder.refuseIf(FeatureFolder.isFeatureFolder(dao, folder) || FeatureFolder.isReservedName(dao, folder, oldMetadataEntity.getName()));
+        // The name it has, unless the request gives it another: the way out of a name which is taken in the target.
+        final String name = (request.getDataName() != null) ? trimmedName(request.getDataName()) : oldMetadataEntity.getName();
+        FeatureFolder.refuseIf(FeatureFolder.isFeatureFolder(dao, folder) || FeatureFolder.isReservedName(dao, folder, name));
         // A name which is taken in the target folder is refused as ADD refuses it.
-        checkNameIsFree(oldMetadataEntity.getName(), folder.getId());
+        checkNameIsFree(name, folder.getId());
         // The Name Key is made with a key of the Circle, so the old one is
         // meaningless in the target Circle; only the request can give one.
         checkNameKey(null, request.getNameKey(), folder.getId());
-        final MetadataEntity metadataEntity = createMetadata(trustee, oldMetadataEntity.getName(), request.getNameKey(), folder.getId(), oldMetadataEntity.getType(), oldMetadataEntity.getMediaType());
+        final MetadataEntity metadataEntity = createMetadata(trustee, name, request.getNameKey(), folder.getId(), oldMetadataEntity.getType(), oldMetadataEntity.getMediaType());
         Object[] info = dao.findContentInfo(oldMetadataEntity);
         if (info != null) {
             long sourceId = (Long) info[0];

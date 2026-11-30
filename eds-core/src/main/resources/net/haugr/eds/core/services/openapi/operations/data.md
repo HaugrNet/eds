@@ -55,8 +55,9 @@ permission: PROCESS_DATA
 | `dataId` | yes | The Data Object to copy. |
 | `targetCircleId` | yes | The Circle to copy it to. |
 | `targetFolderId` | no | Folder in the target Circle; default is its root folder. |
+| `dataName` | no | The name of the copy, up to 512 characters once trimmed, and not empty then; default is the name of the Data Object. |
 
-Requires `WRITE` in both Circles. A name which is taken in the target folder, ignoring case, refuses the copy, as it refuses an add; to copy into the same folder, copy it into another folder, or rename the original first. The copy is encrypted with the target Circle's
+Requires `WRITE` in both Circles. A name which is taken in the target folder, ignoring case, refuses the copy, as it refuses an add; to copy into the same folder, give the copy another `dataName`, or copy it into another folder; or rename the original first. The copy is encrypted with the target Circle's
 key, re-encrypted chunk by chunk while it is streamed from the source, so large
 content is never held in memory. Returns the copy's ID in `dataId`.
 
@@ -74,6 +75,7 @@ permission: PROCESS_DATA
 | `dataId` | yes | The Data Object to move. |
 | `targetCircleId` | yes | The Circle to move it to. |
 | `targetFolderId` | no | Folder in the target Circle; default is its root folder. |
+| `dataName` | no | The new name of the moved Data Object, up to 512 characters once trimmed, and not empty then; default is the name it has. |
 
 Requires `WRITE` in both Circles. Works like a copy followed by a delete, so the
 moved Data Object gets a **new ID**, returned in `dataId`. To move within a Circle,

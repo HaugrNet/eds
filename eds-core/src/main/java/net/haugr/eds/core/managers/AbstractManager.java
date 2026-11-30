@@ -690,9 +690,9 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
      * @param token  The Session token
      * @return Session key
      */
-    protected final SecretEDSKey sessionKey(final MemberEntity entity, final byte[] token) {
+    protected static SecretEDSKey sessionKey(final MemberEntity entity, final byte[] token) {
         final String info = "eds/session|" + entity.getExternalId() + '|' + sessionExpiry(entity);
-        return Crypto.deriveKey(token, crypto.stringToBytes(SESSION_KEY_SALT), crypto.stringToBytes(info));
+        return Crypto.deriveKey(token, Crypto.stringToBytes(SESSION_KEY_SALT), Crypto.stringToBytes(info));
     }
 
     private static long sessionExpiry(final MemberEntity entity) {
@@ -720,8 +720,8 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
     protected final String wrapCircleKey(final MemberKeyPair.Public recipientKeys, final MemberEntity recipient, final CircleEntity circle,
                                          final KeyEntity key, final SecretEDSKey circleKey) {
         final String binding = trusteeBinding(circle, recipient, key);
-        final String inner = Crypto.wrapCircleKey(recipientKeys, crypto.stringToBytes(TRUSTEE_AAD + binding), circleKey);
-        return crypto.sealWithMasterKey(TRUSTEE_OUTER_AAD + binding, crypto.stringToBytes(inner));
+        final String inner = Crypto.wrapCircleKey(recipientKeys, Crypto.stringToBytes(TRUSTEE_AAD + binding), circleKey);
+        return crypto.sealWithMasterKey(TRUSTEE_OUTER_AAD + binding, Crypto.stringToBytes(inner));
     }
 
     /**
@@ -807,8 +807,8 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
 
     private SecretEDSKey unwrap(final TrusteeEntity trustee, final KeyEntity key, final String wrapped) {
         final String binding = trusteeBinding(trustee.getCircle(), trustee.getMember(), key);
-        final String inner = crypto.bytesToString(crypto.openWithMasterKey(TRUSTEE_OUTER_AAD + binding, wrapped));
-        return Crypto.unwrapCircleKey(key.getAlgorithm(), keyPair, crypto.stringToBytes(TRUSTEE_AAD + binding), inner);
+        final String inner = Crypto.bytesToString(crypto.openWithMasterKey(TRUSTEE_OUTER_AAD + binding, wrapped));
+        return Crypto.unwrapCircleKey(key.getAlgorithm(), keyPair, Crypto.stringToBytes(TRUSTEE_AAD + binding), inner);
     }
 
     /**
@@ -852,16 +852,16 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
         return "eds/member/salt|" + entity.getExternalId();
     }
 
-    protected final byte[] memberKeyAad(final MemberEntity entity) {
-        return crypto.stringToBytes("eds/member/key|" + entity.getExternalId() + '|' + entity.getKeyAlgorithm());
+    protected static byte[] memberKeyAad(final MemberEntity entity) {
+        return Crypto.stringToBytes("eds/member/key|" + entity.getExternalId() + '|' + entity.getKeyAlgorithm());
     }
 
     protected static String memberOuterAad(final MemberEntity entity) {
         return "eds/member/key-outer|" + entity.getExternalId() + '|' + entity.getKeyAlgorithm();
     }
 
-    protected final byte[] sessionKeyAad(final MemberEntity entity) {
-        return crypto.stringToBytes("eds/member/session|" + entity.getExternalId() + '|' + sessionExpiry(entity) + '|' + entity.getKeyAlgorithm());
+    protected static byte[] sessionKeyAad(final MemberEntity entity) {
+        return Crypto.stringToBytes("eds/member/session|" + entity.getExternalId() + '|' + sessionExpiry(entity) + '|' + entity.getKeyAlgorithm());
     }
 
     protected static String sessionOuterAad(final MemberEntity entity) {
@@ -990,20 +990,20 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
         return new DataFormat.Context(metadata.getCircle().getExternalId(), metadata.getExternalId(), entity.getKey().getId());
     }
 
-    protected final byte[] encryptExternalKey(final SecretEDSKey circleKey, final CircleEntity circle, final String externalKey) {
+    protected static byte[] encryptExternalKey(final SecretEDSKey circleKey, final CircleEntity circle, final String externalKey) {
         byte[] encryptedKey = null;
 
         if (externalKey != null) {
-            final byte[] label = crypto.stringToBytes(EXTERNAL_KEY_LABEL + circle.getExternalId());
-            encryptedKey = Crypto.seal(externalKeySubkey(circleKey, label), label, crypto.stringToBytes(externalKey));
+            final byte[] label = Crypto.stringToBytes(EXTERNAL_KEY_LABEL + circle.getExternalId());
+            encryptedKey = Crypto.seal(externalKeySubkey(circleKey, label), label, Crypto.stringToBytes(externalKey));
         }
 
         return encryptedKey;
     }
 
-    private SecretEDSKey externalKeySubkey(final SecretEDSKey circleKey, final byte[] label) {
+    private static SecretEDSKey externalKeySubkey(final SecretEDSKey circleKey, final byte[] label) {
         final byte[] secret = circleKey.getEncoded();
-        final SecretEDSKey key = Crypto.deriveKey(secret, crypto.stringToBytes(CIRCLE_SUBKEY_SALT), label);
+        final SecretEDSKey key = Crypto.deriveKey(secret, Crypto.stringToBytes(CIRCLE_SUBKEY_SALT), label);
         Arrays.fill(secret, (byte) 0);
 
         return key;
@@ -1022,12 +1022,12 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
      * @param secret    The secret; null or empty for none
      * @return The sealed secret, or null for none
      */
-    protected final byte[] sealTrusteeSecret(final SecretEDSKey circleKey, final CircleEntity circle, final MemberEntity owner, final String secret) {
+    protected static byte[] sealTrusteeSecret(final SecretEDSKey circleKey, final CircleEntity circle, final MemberEntity owner, final String secret) {
         byte[] sealed = null;
 
         if ((secret != null) && !secret.isEmpty()) {
             final byte[] label = trusteeSecretLabel(circle, owner);
-            sealed = Crypto.seal(externalKeySubkey(circleKey, label), label, crypto.stringToBytes(secret));
+            sealed = Crypto.seal(externalKeySubkey(circleKey, label), label, Crypto.stringToBytes(secret));
         }
 
         return sealed;
@@ -1040,20 +1040,20 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
      * @param trustee   The Trustee whose secret it is
      * @return The secret, or null without one
      */
-    protected final String openTrusteeSecret(final SecretEDSKey circleKey, final TrusteeEntity trustee) {
+    protected static String openTrusteeSecret(final SecretEDSKey circleKey, final TrusteeEntity trustee) {
         final byte[] sealed = trustee.getExternalKey();
         String secret = null;
 
         if (sealed != null) {
             final byte[] label = trusteeSecretLabel(trustee.getCircle(), trustee.getMember());
-            secret = crypto.bytesToString(Crypto.open(externalKeySubkey(circleKey, label), label, sealed));
+            secret = Crypto.bytesToString(Crypto.open(externalKeySubkey(circleKey, label), label, sealed));
         }
 
         return secret;
     }
 
-    private byte[] trusteeSecretLabel(final CircleEntity circle, final MemberEntity owner) {
-        return crypto.stringToBytes(TRUSTEE_SECRET_LABEL + circle.getExternalId() + '|' + owner.getExternalId());
+    private static byte[] trusteeSecretLabel(final CircleEntity circle, final MemberEntity owner) {
+        return Crypto.stringToBytes(TRUSTEE_SECRET_LABEL + circle.getExternalId() + '|' + owner.getExternalId());
     }
 
     /**
@@ -1063,13 +1063,13 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
      * @param circle    The Circle
      * @return The external key, or null without one
      */
-    protected final String openExternalKey(final SecretEDSKey circleKey, final CircleEntity circle) {
+    protected static String openExternalKey(final SecretEDSKey circleKey, final CircleEntity circle) {
         final byte[] encryptedKey = circle.getCircleKey();
         String externalKey = null;
 
         if (encryptedKey != null) {
-            final byte[] label = crypto.stringToBytes(EXTERNAL_KEY_LABEL + circle.getExternalId());
-            externalKey = crypto.bytesToString(Crypto.open(externalKeySubkey(circleKey, label), label, encryptedKey));
+            final byte[] label = Crypto.stringToBytes(EXTERNAL_KEY_LABEL + circle.getExternalId());
+            externalKey = Crypto.bytesToString(Crypto.open(externalKeySubkey(circleKey, label), label, encryptedKey));
         }
 
         return externalKey;
@@ -1081,8 +1081,8 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
 
         if (encryptedKey != null) {
             final SecretEDSKey circleKey = unwrapCircleKey(trustee);
-            final byte[] label = crypto.stringToBytes(EXTERNAL_KEY_LABEL + trustee.getCircle().getExternalId());
-            externalKey = crypto.bytesToString(Crypto.open(externalKeySubkey(circleKey, label), label, encryptedKey));
+            final byte[] label = Crypto.stringToBytes(EXTERNAL_KEY_LABEL + trustee.getCircle().getExternalId());
+            externalKey = Crypto.bytesToString(Crypto.open(externalKeySubkey(circleKey, label), label, encryptedKey));
         }
 
         return externalKey;

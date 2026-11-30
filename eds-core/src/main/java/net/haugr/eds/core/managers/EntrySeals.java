@@ -42,16 +42,13 @@ final class EntrySeals {
     private static final String OWNER_LABEL = "eds/entry/owner|";
     private static final String AUTHOR_LABEL = "eds/entry/author|";
 
-    private final Crypto crypto;
-
-    EntrySeals(final Crypto crypto) {
-        this.crypto = crypto;
+    private EntrySeals() {
     }
 
-    private SecretEDSKey subkey(final SecretEDSKey circleSecret, final String label) {
+    private static SecretEDSKey subkey(final SecretEDSKey circleSecret, final String label) {
         final byte[] secret = circleSecret.getEncoded();
         try {
-            return Crypto.deriveKey(secret, crypto.stringToBytes(SUBKEY_SALT), crypto.stringToBytes(label));
+            return Crypto.deriveKey(secret, Crypto.stringToBytes(SUBKEY_SALT), Crypto.stringToBytes(label));
         } finally {
             Arrays.fill(secret, (byte) 0);
         }
@@ -66,7 +63,7 @@ final class EntrySeals {
      * @param memberId     The Member
      * @return The owner tag
      */
-    String ownerTag(final SecretEDSKey circleSecret, final String circleId, final String memberId) {
+    static String ownerTag(final SecretEDSKey circleSecret, final String circleId, final String memberId) {
         final byte[] tag = subkey(circleSecret, OWNER_LABEL + circleId + '|' + memberId).getEncoded();
         try {
             return Base64.getEncoder().encodeToString(tag);
@@ -75,9 +72,9 @@ final class EntrySeals {
         }
     }
 
-    byte[] sealAuthor(final SecretEDSKey circleSecret, final String circleId, final String memberId) {
-        final byte[] label = crypto.stringToBytes(AUTHOR_LABEL + circleId);
-        return Crypto.seal(subkey(circleSecret, AUTHOR_LABEL + circleId), label, crypto.stringToBytes(memberId));
+    static byte[] sealAuthor(final SecretEDSKey circleSecret, final String circleId, final String memberId) {
+        final byte[] label = Crypto.stringToBytes(AUTHOR_LABEL + circleId);
+        return Crypto.seal(subkey(circleSecret, AUTHOR_LABEL + circleId), label, Crypto.stringToBytes(memberId));
     }
 
     /**
@@ -88,7 +85,7 @@ final class EntrySeals {
      * @param entry        The entry
      * @return The Member's external ID, or null if it can't be opened
      */
-    String openAuthor(final SecretEDSKey circleSecret, final String circleId, final EntryEntity entry) {
+    static String openAuthor(final SecretEDSKey circleSecret, final String circleId, final EntryEntity entry) {
         final String author = tryOpenAuthor(circleSecret, circleId, entry);
         if ((author == null) && (entry.getAuthor() != null)) {
             LOGGER.warn("The author of the entry {} can't be read.", entry.getMetadata().getExternalId());
@@ -107,7 +104,7 @@ final class EntrySeals {
      * @param entry    The entry
      * @return The Member's external ID, or null if it can't be opened
      */
-    String openAuthor(final SecretEDSKey current, final Supplier<SecretEDSKey> previous, final String circleId, final EntryEntity entry) {
+    static String openAuthor(final SecretEDSKey current, final Supplier<SecretEDSKey> previous, final String circleId, final EntryEntity entry) {
         String author = tryOpenAuthor(current, circleId, entry);
         final SecretEDSKey retiring = ((author == null) && (entry.getAuthor() != null)) ? previous.get() : null;
         if (retiring != null) {
@@ -119,13 +116,13 @@ final class EntrySeals {
         return author;
     }
 
-    private String tryOpenAuthor(final SecretEDSKey circleSecret, final String circleId, final EntryEntity entry) {
+    private static String tryOpenAuthor(final SecretEDSKey circleSecret, final String circleId, final EntryEntity entry) {
         if (entry.getAuthor() == null) {
             return null;
         }
         try {
-            final byte[] label = crypto.stringToBytes(AUTHOR_LABEL + circleId);
-            return crypto.bytesToString(Crypto.open(subkey(circleSecret, AUTHOR_LABEL + circleId), label, entry.getAuthor()));
+            final byte[] label = Crypto.stringToBytes(AUTHOR_LABEL + circleId);
+            return Crypto.bytesToString(Crypto.open(subkey(circleSecret, AUTHOR_LABEL + circleId), label, entry.getAuthor()));
         } catch (RuntimeException e) {
             LOGGER.debug("The author of the entry {} doesn't open with this secret.", entry.getMetadata().getExternalId(), e);
             return null;
@@ -143,7 +140,7 @@ final class EntrySeals {
      * @param entry    The entry, which is changed
      * @return True if the entry was changed
      */
-    boolean reseal(final SecretEDSKey from, final SecretEDSKey to, final String circleId, final EntryEntity entry) {
+    static boolean reseal(final SecretEDSKey from, final SecretEDSKey to, final String circleId, final EntryEntity entry) {
         if (tryOpenAuthor(to, circleId, entry) != null) {
             return false;
         }

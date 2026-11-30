@@ -62,12 +62,12 @@ final class KeyHierarchyTest extends DatabaseSetup {
         final String binding = binding(trustee);
 
         // The outer layer opens with the MasterKey ...
-        final String inner = crypto.bytesToString(crypto.openWithMasterKey("eds/trustee-outer|" + binding, trustee.getCircleKey()));
+        final String inner = Crypto.bytesToString(crypto.openWithMasterKey("eds/trustee-outer|" + binding, trustee.getCircleKey()));
 
         // ... but the inner layer only opens with the Member's keys: other
         // keys fail, and the Member's keys can't be opened with a guess.
         final MemberKeyPair attackerKeys = MemberKeyPair.generate(KeyAlgorithm.MLKEM1024_P384);
-        final byte[] trusteeAad = crypto.stringToBytes("eds/trustee|" + binding);
+        final byte[] trusteeAad = Crypto.stringToBytes("eds/trustee|" + binding);
         assertThrows(EDSException.class, () -> Crypto.unwrapCircleKey(KeyAlgorithm.AES_GCM_256, attackerKeys, trusteeAad, inner));
         final byte[] guess = credentialOf("a wrong guess");
         assertThrows(EDSException.class, () -> memberKeys(member, guess));
@@ -82,7 +82,7 @@ final class KeyHierarchyTest extends DatabaseSetup {
     void testMemberKeysAloneCannotRecoverTheCircleSecret() {
         final TrusteeEntity trustee = trustee();
         final MemberKeyPair memberKeys = memberKeys(trustee.getMember(), credentialOf(MEMBER_1));
-        final byte[] trusteeAad = crypto.stringToBytes("eds/trustee|" + binding(trustee));
+        final byte[] trusteeAad = Crypto.stringToBytes("eds/trustee|" + binding(trustee));
 
         // The stored value is the MasterKey layer, not the hybrid KEM.
         final String stored = trustee.getCircleKey();
@@ -123,8 +123,8 @@ final class KeyHierarchyTest extends DatabaseSetup {
 
     private SecretEDSKey unwrap(final TrusteeEntity trustee, final MemberKeyPair memberKeys) {
         final String binding = binding(trustee);
-        final String inner = crypto.bytesToString(crypto.openWithMasterKey("eds/trustee-outer|" + binding, trustee.getCircleKey()));
-        return Crypto.unwrapCircleKey(KeyAlgorithm.AES_GCM_256, memberKeys, crypto.stringToBytes("eds/trustee|" + binding), inner);
+        final String inner = Crypto.bytesToString(crypto.openWithMasterKey("eds/trustee-outer|" + binding, trustee.getCircleKey()));
+        return Crypto.unwrapCircleKey(KeyAlgorithm.AES_GCM_256, memberKeys, Crypto.stringToBytes("eds/trustee|" + binding), inner);
     }
 
     private MemberKeyPair memberKeys(final MemberEntity member, final byte[] passphrase) {
@@ -134,6 +134,6 @@ final class KeyHierarchyTest extends DatabaseSetup {
         final SecretEDSKey key = crypto.generatePasswordKey(member.getPbeAlgorithm(), passphrase, salt, member.getPbeIterations());
         final MemberKeyPair.Public publicKeys = MemberKeyPair.Public.fromArmored(algorithm, member.getPublicKey());
 
-        return crypto.openPrivateKeys(key, crypto.stringToBytes("eds/member/key|" + id + '|' + algorithm), "eds/member/key-outer|" + id + '|' + algorithm, publicKeys, member.getPrivateKey());
+        return crypto.openPrivateKeys(key, Crypto.stringToBytes("eds/member/key|" + id + '|' + algorithm), "eds/member/key-outer|" + id + '|' + algorithm, publicKeys, member.getPrivateKey());
     }
 }

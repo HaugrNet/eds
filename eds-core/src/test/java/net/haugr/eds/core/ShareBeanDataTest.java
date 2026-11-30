@@ -33,6 +33,7 @@ import net.haugr.eds.api.requests.ProcessDataRequest;
 import net.haugr.eds.api.responses.FetchDataResponse;
 import net.haugr.eds.api.responses.ProcessDataResponse;
 import net.haugr.eds.core.enums.SanityStatus;
+import net.haugr.eds.core.jce.Crypto;
 import net.haugr.eds.core.setup.DatabaseSetup;
 import java.nio.charset.StandardCharsets;
 import java.util.UUID;
@@ -363,7 +364,7 @@ final class ShareBeanDataTest extends DatabaseSetup {
         // it means that the bytes from the request will be overwritten by
         // zeroes. To ensure that the check works, a String representing the
         // byte array is stored prior.
-        final String toSave = crypto.bytesToString(saveRequest.getData());
+        final String toSave = Crypto.bytesToString(saveRequest.getData());
         final ProcessDataResponse saveResponse = bean.processData(saveRequest);
         assertEquals(ReturnCode.SUCCESS.getCode(), saveResponse.getReturnCode());
 
@@ -371,7 +372,7 @@ final class ShareBeanDataTest extends DatabaseSetup {
         fetchRequest.setDataId(saveResponse.getDataId());
         final FetchDataResponse fetchResponse = bean.fetchData(fetchRequest);
         assertEquals(ReturnCode.SUCCESS.getCode(), fetchResponse.getReturnCode());
-        assertEquals(toSave, crypto.bytesToString(fetchResponse.getData()));
+        assertEquals(toSave, Crypto.bytesToString(fetchResponse.getData()));
     }
 
     @Test
@@ -380,7 +381,7 @@ final class ShareBeanDataTest extends DatabaseSetup {
         final String name = "My Data";
 
         final ProcessDataRequest saveRequest = prepareAddDataRequest(MEMBER_1, CIRCLE_1_ID, name, LARGE_SIZE_BYTES);
-        final String toSave = crypto.bytesToString(saveRequest.getData());
+        final String toSave = Crypto.bytesToString(saveRequest.getData());
         final ProcessDataResponse saveResponse = bean.processData(saveRequest);
         assertEquals(ReturnCode.SUCCESS.getCode(), saveResponse.getReturnCode());
 
@@ -388,7 +389,7 @@ final class ShareBeanDataTest extends DatabaseSetup {
         fetchRequest.setDataName(name);
         final FetchDataResponse fetchResponse = bean.fetchData(fetchRequest);
         assertEquals(ReturnCode.SUCCESS.getCode(), fetchResponse.getReturnCode());
-        assertEquals(toSave, crypto.bytesToString(fetchResponse.getData()));
+        assertEquals(toSave, Crypto.bytesToString(fetchResponse.getData()));
     }
 
     @Test

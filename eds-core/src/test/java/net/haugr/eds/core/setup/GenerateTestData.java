@@ -147,7 +147,7 @@ public final class GenerateTestData {
         final byte[] salt = DatabaseSetup.generateData(16);
         final SecretEDSKey secretKey = crypto.generatePasswordKey(settings.getPasswordAlgorithm(), DatabaseSetup.credentialOf(name), salt, settings.getPasswordIterations());
         final String publicKey = keyPair.getPublic().armored();
-        final byte[] innerAad = crypto.stringToBytes("eds/member/key|" + externalId + '|' + settings.getAsymmetricAlgorithm());
+        final byte[] innerAad = Crypto.stringToBytes("eds/member/key|" + externalId + '|' + settings.getAsymmetricAlgorithm());
         final String outerAad = "eds/member/key-outer|" + externalId + '|' + settings.getAsymmetricAlgorithm();
         final String privateKey = crypto.protectPrivateKeys(secretKey, innerAad, outerAad, keyPair);
         final String encryptedSalt = crypto.sealWithMasterKey("eds/member/salt|" + externalId, salt);
@@ -168,8 +168,8 @@ public final class GenerateTestData {
         // MasterKey outside, both bound to the Circle, the Member and the
         // version of the secret (its key row).
         final String binding = CIRCLE_IDS[circleId - 1] + '|' + MEMBER_IDS[memberId - 1] + '|' + keyId;
-        final String inner = Crypto.wrapCircleKey(keyPair.getPublic(), crypto.stringToBytes("eds/trustee|" + binding), circleKey);
-        final String armoredKey = crypto.sealWithMasterKey("eds/trustee-outer|" + binding, crypto.stringToBytes(inner));
+        final String inner = Crypto.wrapCircleKey(keyPair.getPublic(), Crypto.stringToBytes("eds/trustee|" + binding), circleKey);
+        final String armoredKey = crypto.sealWithMasterKey("eds/trustee-outer|" + binding, Crypto.stringToBytes(inner));
 
         append(builder, "    (" + memberId + ", " + circleId + ", " + keyId + ", '" + trustLevel + "', '" + armoredKey + "')" + delimiter);
     }

@@ -40,6 +40,7 @@ import net.haugr.eds.api.responses.FetchTrusteeResponse;
 import net.haugr.eds.api.responses.ProcessCircleResponse;
 import net.haugr.eds.api.responses.ProcessMemberResponse;
 import net.haugr.eds.api.responses.ProcessTrusteeResponse;
+import net.haugr.eds.core.jce.Crypto;
 import net.haugr.eds.core.model.entities.InvitationEntity;
 import net.haugr.eds.core.model.entities.TrusteeEntity;
 import net.haugr.eds.core.setup.DatabaseSetup;
@@ -436,12 +437,12 @@ final class SecretsTest extends DatabaseSetup {
 
         final ProcessMemberRequest update = prepareRequest(ProcessMemberRequest.class, MEMBER_2);
         update.setAction(Action.UPDATE);
-        update.setNewCredential(crypto.stringToBytes(NEW_PASSPHRASE));
+        update.setNewCredential(Crypto.stringToBytes(NEW_PASSPHRASE));
         assertTrue(bean.processMember(update).isOk());
 
         final FetchTrusteeRequest fetch = new FetchTrusteeRequest();
         fetch.setAccountName(MEMBER_2);
-        fetch.setCredential(crypto.stringToBytes(NEW_PASSPHRASE));
+        fetch.setCredential(Crypto.stringToBytes(NEW_PASSPHRASE));
         fetch.setCircleId(CIRCLE_1_ID);
         fetch.setMemberId(MEMBER_2_ID);
         assertEquals(SECRET_2, bean.fetchTrustees(fetch).getTrustees().getFirst().getSecret());

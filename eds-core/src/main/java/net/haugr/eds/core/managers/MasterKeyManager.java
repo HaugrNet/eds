@@ -26,6 +26,7 @@ import net.haugr.eds.core.enums.StandardSetting;
 import net.haugr.eds.core.exceptions.AuthenticationException;
 import net.haugr.eds.core.exceptions.EDSException;
 import net.haugr.eds.core.exceptions.IllegalActionException;
+import net.haugr.eds.core.jce.Crypto;
 import net.haugr.eds.core.jce.MasterKey;
 import net.haugr.eds.core.model.CommonDao;
 import net.haugr.eds.core.model.Settings;
@@ -231,7 +232,7 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
     private MasterKeyResponse processUnlocked(final MasterKeyRequest request, final byte[] rawSecret) {
         final MasterKey.Material material = MasterKey.derive(rawSecret);
 
-        if (!MessageDigest.isEqual(crypto.stringToBytes(material.kcv()), crypto.stringToBytes(masterKey.getKcv()))) {
+        if (!MessageDigest.isEqual(Crypto.stringToBytes(material.kcv()), Crypto.stringToBytes(masterKey.getKcv()))) {
             // The MasterKey stays what it is: a different secret, from a wrong
             // file or a source which answered wrongly, doesn't replace it, and
             // nothing is wrapped anew.
@@ -278,8 +279,8 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
         dao.save(entity);
     }
 
-    private boolean matches(final MasterKey.Material material, final MasterKeyEntity stored) {
-        return MessageDigest.isEqual(crypto.stringToBytes(material.kcv()), crypto.stringToBytes(stored.getKcv()));
+    private static boolean matches(final MasterKey.Material material, final MasterKeyEntity stored) {
+        return MessageDigest.isEqual(Crypto.stringToBytes(material.kcv()), Crypto.stringToBytes(stored.getKcv()));
     }
 
     private static byte[] readRawSecret(final MasterKeyRequest request) {

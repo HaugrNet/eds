@@ -60,6 +60,8 @@ public final class SanityRequest extends Authentication implements CircleIdReque
     @JsonbProperty(value = Constants.FIELD_SINCE)
     @JsonbDateFormat
     @JsonbNillable
+    // LocalDateTime is Serializable, and JSON-B skips transient fields, so the field can be neither: the rule is wrong here.
+    @SuppressWarnings("java:S3437")
     private LocalDateTime since = null;
 
     // =========================================================================

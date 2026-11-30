@@ -100,7 +100,6 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
     public static final int DEFAULT_PAGE = 50;
 
     private final List<FeatureEvent> events = new ArrayList<>();
-    private final EntrySeals seals;
     /** The Trustee row the request reads with, for content on a retiring secret. */
     private TrusteeEntity reader = null;
     /** The retiring Circle Secret of the reader, while it is rotated; unwrapped once. */
@@ -108,7 +107,6 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
 
     public FeatureManager(final Settings settings, final EntityManager entityManager) {
         super(settings, new FeatureDao(entityManager));
-        this.seals = new EntrySeals(crypto);
     }
 
     /**
@@ -428,8 +426,8 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
         entry.setKind(kind.name());
         entry.setPosition(nextPosition(circleFeature));
         entry.setAboutId((about != null) ? about.getId() : null);
-        entry.setOwnerTag(seals.ownerTag(circleSecret, circleId, member.getExternalId()));
-        entry.setAuthor(seals.sealAuthor(circleSecret, circleId, member.getExternalId()));
+        entry.setOwnerTag(EntrySeals.ownerTag(circleSecret, circleId, member.getExternalId()));
+        entry.setAuthor(EntrySeals.sealAuthor(circleSecret, circleId, member.getExternalId()));
         entry.setClosed(Boolean.FALSE);
         dao.save(entry);
 
@@ -994,9 +992,9 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
      * entries are sealed anew one by one.
      */
     private List<String> ownerTags(final SecretEDSKey circleSecret, final String circleId) {
-        final String current = seals.ownerTag(circleSecret, circleId, member.getExternalId());
+        final String current = EntrySeals.ownerTag(circleSecret, circleId, member.getExternalId());
         final SecretEDSKey previous = retiringSecret();
-        return (previous != null) ? List.of(current, seals.ownerTag(previous, circleId, member.getExternalId())) : List.of(current);
+        return (previous != null) ? List.of(current, EntrySeals.ownerTag(previous, circleId, member.getExternalId())) : List.of(current);
     }
 
     private Entry convert(final EntryEntity entity, final String circleId, final SecretEDSKey circleSecret, final boolean withContent) {
@@ -1023,7 +1021,7 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
                 .map(EntryEntity::getAboutId).filter(Objects::nonNull).collect(Collectors.toSet()));
         final List<String> authors = new ArrayList<>(entities.size());
         for (final EntryEntity entity : entities) {
-            authors.add(seals.openAuthor(circleSecret, this::retiringSecret, circleId, entity));
+            authors.add(EntrySeals.openAuthor(circleSecret, this::retiringSecret, circleId, entity));
         }
         final Map<String, String> names = dao.findMemberNames(authors.stream().filter(Objects::nonNull).collect(Collectors.toSet()));
         final Map<Long, DataEntity> contents = withContent

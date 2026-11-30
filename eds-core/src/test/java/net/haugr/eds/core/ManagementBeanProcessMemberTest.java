@@ -404,7 +404,7 @@ final class ManagementBeanProcessMemberTest extends DatabaseSetup {
 
         final ProcessMemberRequest passwordRequest = prepareSessionRequest(ProcessMemberRequest.class, loginResponse.getSession());
         passwordRequest.setAction(Action.UPDATE);
-        passwordRequest.setNewCredential(crypto.stringToBytes(NEW_PASSPHRASE));
+        passwordRequest.setNewCredential(Crypto.stringToBytes(NEW_PASSPHRASE));
 
         final ProcessMemberResponse response = bean.processMember(passwordRequest);
         assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), response.getReturnCode());
@@ -429,7 +429,7 @@ final class ManagementBeanProcessMemberTest extends DatabaseSetup {
         invitationRequest.setAction(Action.UPDATE);
         invitationRequest.setCredentialType(CredentialType.INVITATION);
         invitationRequest.setCredential(invitation);
-        invitationRequest.setNewCredential(crypto.stringToBytes(NEW_PASSPHRASE));
+        invitationRequest.setNewCredential(Crypto.stringToBytes(NEW_PASSPHRASE));
 
         final ProcessMemberResponse invitationResponse = bean.processMember(invitationRequest);
         assertNotNull(invitationResponse);
@@ -444,7 +444,7 @@ final class ManagementBeanProcessMemberTest extends DatabaseSetup {
         request.setAccountName("null Invitee");
         request.setAction(Action.UPDATE);
         request.setCredentialType(CredentialType.INVITATION);
-        request.setCredential(crypto.stringToBytes("Invitation"));
+        request.setCredential(Crypto.stringToBytes("Invitation"));
 
         final ProcessMemberResponse response = bean.processMember(request);
         assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), response.getReturnCode());
@@ -458,8 +458,8 @@ final class ManagementBeanProcessMemberTest extends DatabaseSetup {
         request.setAccountName("empty Invitee");
         request.setAction(Action.UPDATE);
         request.setCredentialType(CredentialType.INVITATION);
-        request.setCredential(crypto.stringToBytes("Invitation"));
-        request.setNewCredential(crypto.stringToBytes(""));
+        request.setCredential(Crypto.stringToBytes("Invitation"));
+        request.setNewCredential(Crypto.stringToBytes(""));
 
         final ProcessMemberResponse response = bean.processMember(request);
         assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), response.getReturnCode());
@@ -483,7 +483,7 @@ final class ManagementBeanProcessMemberTest extends DatabaseSetup {
         invitationRequest.setAction(Action.UPDATE);
         invitationRequest.setCredentialType(CredentialType.INVITATION);
         invitationRequest.setCredential(bogusToken);
-        invitationRequest.setNewCredential(crypto.stringToBytes(NEW_PASSPHRASE));
+        invitationRequest.setNewCredential(Crypto.stringToBytes(NEW_PASSPHRASE));
 
         final ProcessMemberResponse invitationResponse = bean.processMember(invitationRequest);
         assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), invitationResponse.getReturnCode());
@@ -510,7 +510,7 @@ final class ManagementBeanProcessMemberTest extends DatabaseSetup {
         invitationRequest.setAction(Action.UPDATE);
         invitationRequest.setCredentialType(CredentialType.INVITATION);
         invitationRequest.setCredential(response.getInvitation());
-        invitationRequest.setNewCredential(crypto.stringToBytes(NEW_PASSPHRASE));
+        invitationRequest.setNewCredential(Crypto.stringToBytes(NEW_PASSPHRASE));
 
         final ProcessMemberResponse invitationResponse = bean.processMember(invitationRequest);
         assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), invitationResponse.getReturnCode());
@@ -557,7 +557,7 @@ final class ManagementBeanProcessMemberTest extends DatabaseSetup {
         first.setAction(Action.UPDATE);
         first.setCredentialType(CredentialType.INVITATION);
         first.setCredential(Arrays.copyOf(token, token.length));
-        first.setNewCredential(crypto.stringToBytes(NEW_PASSPHRASE));
+        first.setNewCredential(Crypto.stringToBytes(NEW_PASSPHRASE));
         assertEquals(ReturnCode.SUCCESS.getCode(), bean.processMember(first).getReturnCode());
         assertNull(dao.findMemberByName(account).getInvitationExpire());
 
@@ -566,14 +566,14 @@ final class ManagementBeanProcessMemberTest extends DatabaseSetup {
         second.setAction(Action.UPDATE);
         second.setCredentialType(CredentialType.INVITATION);
         second.setCredential(token);
-        second.setNewCredential(crypto.stringToBytes(NEW_PASSPHRASE));
+        second.setNewCredential(Crypto.stringToBytes(NEW_PASSPHRASE));
         final ProcessMemberResponse secondResponse = bean.processMember(second);
         assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), secondResponse.getReturnCode());
         assertEquals("The given invitation is invalid.", secondResponse.getReturnMessage());
 
         // The new passphrase works for the account.
         final FetchMemberRequest fetchRequest = prepareRequest(FetchMemberRequest.class, account);
-        fetchRequest.setCredential(crypto.stringToBytes(NEW_PASSPHRASE));
+        fetchRequest.setCredential(Crypto.stringToBytes(NEW_PASSPHRASE));
         assertTrue(bean.fetchMembers(fetchRequest).isOk());
     }
 
@@ -584,8 +584,8 @@ final class ManagementBeanProcessMemberTest extends DatabaseSetup {
         request.setAccountName(MEMBER_1);
         request.setAction(Action.UPDATE);
         request.setCredentialType(CredentialType.INVITATION);
-        request.setCredential(crypto.stringToBytes(UUID.randomUUID().toString()));
-        request.setNewCredential(crypto.stringToBytes(UUID.randomUUID().toString()));
+        request.setCredential(Crypto.stringToBytes(UUID.randomUUID().toString()));
+        request.setNewCredential(Crypto.stringToBytes(UUID.randomUUID().toString()));
 
         final ProcessMemberResponse response = bean.processMember(request);
         assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), response.getReturnCode());
@@ -600,8 +600,8 @@ final class ManagementBeanProcessMemberTest extends DatabaseSetup {
         request.setNewAccountName("wannabe");
         request.setAction(Action.UPDATE);
         request.setCredentialType(CredentialType.INVITATION);
-        request.setCredential(crypto.stringToBytes(UUID.randomUUID().toString()));
-        request.setNewCredential(crypto.stringToBytes(UUID.randomUUID().toString()));
+        request.setCredential(Crypto.stringToBytes(UUID.randomUUID().toString()));
+        request.setNewCredential(Crypto.stringToBytes(UUID.randomUUID().toString()));
 
         final ProcessMemberResponse response = bean.processMember(request);
         assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), response.getReturnCode());
@@ -641,8 +641,8 @@ final class ManagementBeanProcessMemberTest extends DatabaseSetup {
         request.setAccountName(accountName);
         request.setAction(Action.UPDATE);
         request.setCredentialType(CredentialType.INVITATION);
-        request.setCredential(crypto.stringToBytes(UUID.randomUUID().toString()));
-        request.setNewCredential(crypto.stringToBytes(UUID.randomUUID().toString()));
+        request.setCredential(Crypto.stringToBytes(UUID.randomUUID().toString()));
+        request.setNewCredential(Crypto.stringToBytes(UUID.randomUUID().toString()));
 
         return request;
     }
@@ -662,7 +662,7 @@ final class ManagementBeanProcessMemberTest extends DatabaseSetup {
         assertTrue(bean.processMember(invite).isOk());
 
         final FetchMemberRequest pending = prepareRequest(FetchMemberRequest.class, "pending account");
-        pending.setCredential(crypto.stringToBytes("not the passphrase of anybody"));
+        pending.setCredential(Crypto.stringToBytes("not the passphrase of anybody"));
         final long before = Crypto.passwordKeyDerivations();
         final FetchMemberResponse response = bean.fetchMembers(pending);
         assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), response.getReturnCode());
@@ -670,7 +670,7 @@ final class ManagementBeanProcessMemberTest extends DatabaseSetup {
 
         // The same count as a wrong passphrase of an account without invitation.
         final FetchMemberRequest wrong = prepareRequest(FetchMemberRequest.class, MEMBER_1);
-        wrong.setCredential(crypto.stringToBytes("not the passphrase of member 1"));
+        wrong.setCredential(Crypto.stringToBytes("not the passphrase of member 1"));
         final long beforeWrong = Crypto.passwordKeyDerivations();
         assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), bean.fetchMembers(wrong).getReturnCode());
         assertEquals(beforeWrong + 1, Crypto.passwordKeyDerivations());
@@ -869,7 +869,7 @@ final class ManagementBeanProcessMemberTest extends DatabaseSetup {
 
         final ProcessMemberRequest update = prepareRequest(ProcessMemberRequest.class, MEMBER_1);
         update.setAction(Action.UPDATE);
-        update.setNewCredential(crypto.stringToBytes(NEW_PASSPHRASE));
+        update.setNewCredential(Crypto.stringToBytes(NEW_PASSPHRASE));
         assertTrue(bean.processMember(update).isOk());
 
         final FetchMemberResponse response = bean.fetchMembers(prepareSessionRequest(FetchMemberRequest.class, loginResponse.getSession()));
@@ -899,7 +899,7 @@ final class ManagementBeanProcessMemberTest extends DatabaseSetup {
         final ProcessMemberRequest request = prepareRequest(ProcessMemberRequest.class, MEMBER_1);
         request.setAction(Action.UPDATE);
         request.setNewAccountName(newName);
-        request.setNewCredential(crypto.stringToBytes(NEW_PASSPHRASE));
+        request.setNewCredential(Crypto.stringToBytes(NEW_PASSPHRASE));
 
         final ProcessMemberResponse response = bean.processMember(request);
         assertEquals(ReturnCode.SUCCESS.getCode(), response.getReturnCode());
@@ -912,7 +912,7 @@ final class ManagementBeanProcessMemberTest extends DatabaseSetup {
         final ProcessMemberRequest request = prepareRequest(ProcessMemberRequest.class, MEMBER_1);
         request.setAction(Action.UPDATE);
         request.setNewAccountName(MEMBER_2);
-        request.setNewCredential(crypto.stringToBytes(NEW_PASSPHRASE));
+        request.setNewCredential(Crypto.stringToBytes(NEW_PASSPHRASE));
 
         final ProcessMemberResponse response = bean.processMember(request);
         assertEquals(ReturnCode.CONSTRAINT_ERROR.getCode(), response.getReturnCode());
@@ -936,12 +936,12 @@ final class ManagementBeanProcessMemberTest extends DatabaseSetup {
 
         final ProcessMemberRequest request = prepareRequest(ProcessMemberRequest.class, MEMBER_1);
         request.setAction(Action.UPDATE);
-        request.setNewCredential(crypto.stringToBytes(NEW_PASSPHRASE));
+        request.setNewCredential(Crypto.stringToBytes(NEW_PASSPHRASE));
         final ProcessMemberResponse response = bean.processMember(request);
         assertTrue(response.isOk());
 
         final FetchDataRequest fetchRequest = prepareRequest(FetchDataRequest.class, MEMBER_1);
-        fetchRequest.setCredential(crypto.stringToBytes(NEW_PASSPHRASE));
+        fetchRequest.setCredential(Crypto.stringToBytes(NEW_PASSPHRASE));
         fetchRequest.setDataId(dataId);
 
         final FetchDataResponse dataResponse = shareBean.fetchData(fetchRequest);
@@ -963,7 +963,7 @@ final class ManagementBeanProcessMemberTest extends DatabaseSetup {
         // The request credential has been overwritten with zeros, which must
         // not unlock the invalidated account.
         request.setAction(Action.UPDATE);
-        request.setNewCredential(crypto.stringToBytes(NEW_PASSPHRASE));
+        request.setNewCredential(Crypto.stringToBytes(NEW_PASSPHRASE));
         final ProcessMemberResponse response2 = bean.processMember(request);
         assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), response2.getReturnCode());
     }
@@ -1182,7 +1182,7 @@ final class ManagementBeanProcessMemberTest extends DatabaseSetup {
         final ProcessMemberRequest request = prepareRequest(ProcessMemberRequest.class, Constants.ADMIN_ACCOUNT);
         request.setAction(Action.CREATE);
         request.setNewAccountName(account);
-        request.setNewCredential(crypto.stringToBytes("Password123!"));
+        request.setNewCredential(Crypto.stringToBytes("Password123!"));
 
         final ProcessMemberResponse response = bean.processMember(request);
         assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), response.getReturnCode());
@@ -1197,7 +1197,7 @@ final class ManagementBeanProcessMemberTest extends DatabaseSetup {
         final ProcessMemberRequest request = prepareRequest(ProcessMemberRequest.class, Constants.ADMIN_ACCOUNT);
         request.setAction(Action.CREATE);
         request.setNewAccountName(account);
-        request.setNewCredential(crypto.stringToBytes(account));
+        request.setNewCredential(Crypto.stringToBytes(account));
 
         final ProcessMemberResponse response = bean.processMember(request);
         assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), response.getReturnCode());
@@ -1212,7 +1212,7 @@ final class ManagementBeanProcessMemberTest extends DatabaseSetup {
         final ProcessMemberRequest request = prepareRequest(ProcessMemberRequest.class, MEMBER_1);
         request.setAction(Action.UPDATE);
         request.setNewAccountName(newName);
-        request.setNewCredential(crypto.stringToBytes("qwertzuiop123456"));
+        request.setNewCredential(Crypto.stringToBytes("qwertzuiop123456"));
 
         final ProcessMemberResponse response = bean.processMember(request);
         assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), response.getReturnCode());
@@ -1239,7 +1239,7 @@ final class ManagementBeanProcessMemberTest extends DatabaseSetup {
         invitationRequest.setAction(Action.UPDATE);
         invitationRequest.setCredentialType(CredentialType.INVITATION);
         invitationRequest.setCredential(response.getInvitation());
-        invitationRequest.setNewCredential(crypto.stringToBytes("weak invitee"));
+        invitationRequest.setNewCredential(Crypto.stringToBytes("weak invitee"));
 
         final ProcessMemberResponse invitationResponse = bean.processMember(invitationRequest);
         assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), invitationResponse.getReturnCode());
@@ -1255,7 +1255,7 @@ final class ManagementBeanProcessMemberTest extends DatabaseSetup {
 
         final ManagementBean bean = prepareManagementBean();
         final FetchMemberRequest request = prepareRequest(FetchMemberRequest.class, Constants.ADMIN_ACCOUNT);
-        request.setCredential(crypto.stringToBytes(Constants.ADMIN_ACCOUNT));
+        request.setCredential(Crypto.stringToBytes(Constants.ADMIN_ACCOUNT));
 
         final FetchMemberResponse response = bean.fetchMembers(request);
         assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), response.getReturnCode());

@@ -44,6 +44,7 @@ import net.haugr.eds.api.responses.ProcessCircleResponse;
 import net.haugr.eds.api.responses.ProcessDataResponse;
 import net.haugr.eds.api.responses.ProcessMemberResponse;
 import net.haugr.eds.api.responses.ProcessTrusteeResponse;
+import net.haugr.eds.core.jce.Crypto;
 import net.haugr.eds.core.setup.DatabaseSetup;
 import net.haugr.eds.core.enums.StandardSetting;
 import net.haugr.eds.core.model.Settings;
@@ -270,7 +271,7 @@ final class ManagementBeanCircleTest extends DatabaseSetup {
         assertTrue(createResponse.isOk());
 
         final byte[] bytes = generateData(512);
-        final String data = crypto.bytesToString(bytes);
+        final String data = Crypto.bytesToString(bytes);
         final ProcessDataRequest addRequest = prepareRequest(ProcessDataRequest.class, MEMBER_5);
         addRequest.setAction(Action.ADD);
         addRequest.setCircleId(createResponse.getCircleId());
@@ -294,7 +295,7 @@ final class ManagementBeanCircleTest extends DatabaseSetup {
         assertTrue(dataFileResponse.isOk());
         assertEquals(1, dataFileResponse.getMetadata().size());
         assertEquals("My Data Object", dataFileResponse.getMetadata().getFirst().getDataName());
-        assertEquals(data, crypto.bytesToString(dataFileResponse.getData()));
+        assertEquals(data, Crypto.bytesToString(dataFileResponse.getData()));
     }
 
     @Test

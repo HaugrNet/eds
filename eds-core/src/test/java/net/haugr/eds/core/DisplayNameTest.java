@@ -29,6 +29,7 @@ import net.haugr.eds.api.requests.ProcessMemberRequest;
 import net.haugr.eds.api.responses.FetchMemberResponse;
 import net.haugr.eds.api.responses.FetchTrusteeResponse;
 import net.haugr.eds.api.responses.ProcessMemberResponse;
+import net.haugr.eds.core.jce.Crypto;
 import net.haugr.eds.core.setup.DatabaseSetup;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -211,7 +212,7 @@ final class DisplayNameTest extends DatabaseSetup {
         request.setAction(Action.UPDATE);
         request.setCredentialType(CredentialType.INVITATION);
         request.setCredential(token);
-        request.setNewCredential(crypto.stringToBytes(NEW_PASSPHRASE));
+        request.setNewCredential(Crypto.stringToBytes(NEW_PASSPHRASE));
         request.setDisplayName(displayName);
         return bean.processMember(request);
     }

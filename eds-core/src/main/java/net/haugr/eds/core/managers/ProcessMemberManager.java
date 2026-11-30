@@ -363,7 +363,7 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
      */
     private String sealGrant(final byte[] token, final MemberEntity invited, final CircleEntity circle, final SecretEDSKey circleKey) {
         final String binding = grantBinding(invited, circle);
-        final byte[] aad = crypto.stringToBytes(GRANT_AAD + binding);
+        final byte[] aad = Crypto.stringToBytes(GRANT_AAD + binding);
         final byte[] encoded = circleKey.getEncoded();
         try {
             final byte[] inner = Crypto.seal(grantKey(token, binding), aad, encoded);
@@ -376,7 +376,7 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
     private SecretEDSKey openGrant(final byte[] token, final InvitationEntity grant) {
         final String binding = grantBinding(grant.getMember(), grant.getCircle());
         final byte[] inner = crypto.openWithMasterKey(GRANT_OUTER_AAD + binding, grant.getCircleKey());
-        final byte[] raw = Crypto.open(grantKey(token, binding), crypto.stringToBytes(GRANT_AAD + binding), inner);
+        final byte[] raw = Crypto.open(grantKey(token, binding), Crypto.stringToBytes(GRANT_AAD + binding), inner);
         try {
             final KeyAlgorithm algorithm = grant.getKey().getAlgorithm();
             return new SecretEDSKey(algorithm, new javax.crypto.spec.SecretKeySpec(raw, algorithm.getName()));
@@ -385,8 +385,8 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
         }
     }
 
-    private SecretEDSKey grantKey(final byte[] token, final String binding) {
-        return Crypto.deriveKey(token, crypto.stringToBytes(GRANT_SALT), crypto.stringToBytes(GRANT_AAD + binding));
+    private static SecretEDSKey grantKey(final byte[] token, final String binding) {
+        return Crypto.deriveKey(token, Crypto.stringToBytes(GRANT_SALT), Crypto.stringToBytes(GRANT_AAD + binding));
     }
 
     private static String grantBinding(final MemberEntity invited, final CircleEntity circle) {
@@ -808,9 +808,9 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
         final boolean pending = (account != null)
                 && Objects.equals(account.getPrivateKey(), INVITATION_MARKER)
                 && (account.getInvitationExpire() != null);
-        final byte[] given = crypto.stringToBytes(crypto.hmacWithMasterKey(INVITATION_LABEL, token));
-        final byte[] unknown = crypto.stringToBytes(crypto.hmacWithMasterKey(INVITATION_LABEL, NO_INVITATION_TOKEN));
-        final byte[] stored = pending ? crypto.stringToBytes(account.getSalt()) : unknown;
+        final byte[] given = Crypto.stringToBytes(crypto.hmacWithMasterKey(INVITATION_LABEL, token));
+        final byte[] unknown = Crypto.stringToBytes(crypto.hmacWithMasterKey(INVITATION_LABEL, NO_INVITATION_TOKEN));
+        final byte[] stored = pending ? Crypto.stringToBytes(account.getSalt()) : unknown;
 
         return MessageDigest.isEqual(stored, given) && pending;
     }

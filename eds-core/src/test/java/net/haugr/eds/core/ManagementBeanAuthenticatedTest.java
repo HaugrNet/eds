@@ -55,7 +55,7 @@ final class ManagementBeanAuthenticatedTest extends DatabaseSetup {
 
         final SettingRequest request = new SettingRequest();
         request.setAccountName(Constants.ADMIN_ACCOUNT);
-        request.setCredential(crypto.stringToBytes("Invalid Credentials"));
+        request.setCredential(Crypto.stringToBytes("Invalid Credentials"));
 
         final SettingResponse response = bean.settings(request);
         assertEquals(ReturnCode.DATABASE_ERROR.getCode(), response.getReturnCode());
@@ -125,7 +125,7 @@ final class ManagementBeanAuthenticatedTest extends DatabaseSetup {
         final ManagementBean bean = prepareManagementBean();
         final SettingRequest request = new SettingRequest();
         request.setAccountName(Constants.ADMIN_ACCOUNT);
-        request.setCredential(crypto.stringToBytes("Invalid Credentials"));
+        request.setCredential(Crypto.stringToBytes("Invalid Credentials"));
 
         final SettingResponse response = bean.settings(request);
         assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), response.getReturnCode());
@@ -146,7 +146,7 @@ final class ManagementBeanAuthenticatedTest extends DatabaseSetup {
     void testAuthorizationWithInvalidCredentials() {
         final ManagementBean bean = prepareManagementBean();
         final FetchCircleRequest request = prepareRequest(FetchCircleRequest.class, MEMBER_5);
-        request.setCredential(crypto.stringToBytes("something wrong"));
+        request.setCredential(Crypto.stringToBytes("something wrong"));
 
         final FetchCircleResponse response = bean.fetchCircles(request);
         assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), response.getReturnCode());

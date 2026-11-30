@@ -27,7 +27,6 @@ import java.util.function.Supplier;
 import net.haugr.eds.core.enums.KeyAlgorithm;
 import net.haugr.eds.core.jce.Crypto;
 import net.haugr.eds.core.jce.SecretEDSKey;
-import net.haugr.eds.core.model.Settings;
 import net.haugr.eds.core.model.entities.EntryEntity;
 import net.haugr.eds.core.model.entities.MetadataEntity;
 import org.junit.jupiter.api.Test;
@@ -44,7 +43,6 @@ final class EntrySealsTest {
     private static final String CIRCLE_ID = "d8838d7d-71e7-433d-8790-af7c080e9de9";
     private static final String MEMBER_ID = "d842fa67-5387-44e6-96e3-4e8a7ead4c8d";
 
-    private final EntrySeals seals = new EntrySeals(new Crypto(Settings.getInstance()));
     private final SecretEDSKey current = Crypto.generateSymmetricKey(KeyAlgorithm.AES_GCM_256);
     private final SecretEDSKey retiring = Crypto.generateSymmetricKey(KeyAlgorithm.AES_GCM_256);
     private final SecretEDSKey other = Crypto.generateSymmetricKey(KeyAlgorithm.AES_GCM_256);
@@ -54,17 +52,17 @@ final class EntrySealsTest {
     void testTheRetiringSecretIsReadOnlyIfTheCurrentOneFails() {
         final Supplier<SecretEDSKey> previous = previous(retiring);
 
-        assertEquals(MEMBER_ID, seals.openAuthor(current, previous, CIRCLE_ID, sealedWith(current)));
+        assertEquals(MEMBER_ID, EntrySeals.openAuthor(current, previous, CIRCLE_ID, sealedWith(current)));
         assertEquals(0, reads.get());
-        assertEquals(MEMBER_ID, seals.openAuthor(current, previous, CIRCLE_ID, sealedWith(retiring)));
+        assertEquals(MEMBER_ID, EntrySeals.openAuthor(current, previous, CIRCLE_ID, sealedWith(retiring)));
         assertEquals(1, reads.get());
     }
 
     @Test
     void testAnAuthorWhichOpensWithNeitherSecretIsNone() {
-        assertNull(seals.openAuthor(current, previous(retiring), CIRCLE_ID, sealedWith(other)));
+        assertNull(EntrySeals.openAuthor(current, previous(retiring), CIRCLE_ID, sealedWith(other)));
         // Without a rotation there is no retiring secret.
-        assertNull(seals.openAuthor(current, previous(null), CIRCLE_ID, sealedWith(retiring)));
+        assertNull(EntrySeals.openAuthor(current, previous(null), CIRCLE_ID, sealedWith(retiring)));
         assertEquals(2, reads.get());
     }
 
@@ -73,9 +71,9 @@ final class EntrySealsTest {
         final EntryEntity entry = sealedWith(current);
         entry.setAuthor(null);
 
-        assertNull(seals.openAuthor(current, previous(retiring), CIRCLE_ID, entry));
+        assertNull(EntrySeals.openAuthor(current, previous(retiring), CIRCLE_ID, entry));
         assertEquals(0, reads.get());
-        assertFalse(seals.reseal(retiring, current, CIRCLE_ID, entry));
+        assertFalse(EntrySeals.reseal(retiring, current, CIRCLE_ID, entry));
         assertNull(entry.getAuthor());
     }
 
@@ -83,13 +81,13 @@ final class EntrySealsTest {
     void testAnEntryIsSealedAnewWithTheNewSecret() {
         final EntryEntity entry = sealedWith(retiring);
 
-        assertTrue(seals.reseal(retiring, current, CIRCLE_ID, entry));
-        assertEquals(MEMBER_ID, seals.openAuthor(current, previous(null), CIRCLE_ID, entry));
-        assertEquals(seals.ownerTag(current, CIRCLE_ID, MEMBER_ID), entry.getOwnerTag());
+        assertTrue(EntrySeals.reseal(retiring, current, CIRCLE_ID, entry));
+        assertEquals(MEMBER_ID, EntrySeals.openAuthor(current, previous(null), CIRCLE_ID, entry));
+        assertEquals(EntrySeals.ownerTag(current, CIRCLE_ID, MEMBER_ID), entry.getOwnerTag());
 
         // Once is enough: an entry sealed with the new secret stays as it is.
         final byte[] author = entry.getAuthor();
-        assertFalse(seals.reseal(retiring, current, CIRCLE_ID, entry));
+        assertFalse(EntrySeals.reseal(retiring, current, CIRCLE_ID, entry));
         assertArrayEquals(author, entry.getAuthor());
     }
 
@@ -98,9 +96,9 @@ final class EntrySealsTest {
         final EntryEntity entry = sealedWith(other);
         final byte[] author = entry.getAuthor();
 
-        assertFalse(seals.reseal(retiring, current, CIRCLE_ID, entry));
+        assertFalse(EntrySeals.reseal(retiring, current, CIRCLE_ID, entry));
         assertArrayEquals(author, entry.getAuthor());
-        assertEquals(seals.ownerTag(other, CIRCLE_ID, MEMBER_ID), entry.getOwnerTag());
+        assertEquals(EntrySeals.ownerTag(other, CIRCLE_ID, MEMBER_ID), entry.getOwnerTag());
     }
 
     // =========================================================================
@@ -120,8 +118,8 @@ final class EntrySealsTest {
         metadata.setExternalId("8e9c7a10-6f0b-4d1e-9a51-3c2f4b6d7e81");
         final EntryEntity entry = new EntryEntity();
         entry.setMetadata(metadata);
-        entry.setAuthor(seals.sealAuthor(circleSecret, CIRCLE_ID, MEMBER_ID));
-        entry.setOwnerTag(seals.ownerTag(circleSecret, CIRCLE_ID, MEMBER_ID));
+        entry.setAuthor(EntrySeals.sealAuthor(circleSecret, CIRCLE_ID, MEMBER_ID));
+        entry.setOwnerTag(EntrySeals.ownerTag(circleSecret, CIRCLE_ID, MEMBER_ID));
         return entry;
     }
 }

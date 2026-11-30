@@ -90,7 +90,7 @@ final class PassphraseLimitTest extends DatabaseSetup {
         final PassphraseLimit limit = new PassphraseLimit();
         final Crypto crypto = new Crypto(settings, limit);
         final byte[] salt = new byte[16];
-        final byte[] passphrase = crypto.stringToBytes("a passphrase");
+        final byte[] passphrase = Crypto.stringToBytes("a passphrase");
 
         crypto.generatePasswordKey(settings.getPasswordAlgorithm(), passphrase, salt, 1000);
         assertEquals(0, limit.running(), "The place is given back.");

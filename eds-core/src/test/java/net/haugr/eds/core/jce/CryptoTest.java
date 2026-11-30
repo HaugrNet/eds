@@ -56,12 +56,12 @@ final class CryptoTest extends DatabaseSetup {
         final KeyAlgorithm algorithm = KeyAlgorithm.AES_GCM_256;
         final SecretEDSKey key = Crypto.generateSymmetricKey(algorithm);
         final Nonce nonce = Nonce.random();
-        final byte[] aad = crypto.stringToBytes("test/aad");
+        final byte[] aad = Crypto.stringToBytes("test/aad");
 
-        final byte[] clearTextBytes = crypto.stringToBytes(clearText);
+        final byte[] clearTextBytes = Crypto.stringToBytes(clearText);
         final byte[] encryptedBytes = Crypto.seal(key, nonce, aad, clearTextBytes);
         final byte[] decryptedBytes = Crypto.open(key, nonce, aad, encryptedBytes);
-        final String decrypted = crypto.bytesToString(decryptedBytes);
+        final String decrypted = Crypto.bytesToString(decryptedBytes);
 
         assertEquals(clearText, decrypted);
     }
@@ -69,8 +69,8 @@ final class CryptoTest extends DatabaseSetup {
     @Test
     void testSealingTwiceGivesDifferentResults() {
         final SecretEDSKey key = Crypto.generateSymmetricKey(KeyAlgorithm.AES_GCM_256);
-        final byte[] aad = crypto.stringToBytes("test/aad");
-        final byte[] plain = crypto.stringToBytes("The same value");
+        final byte[] aad = Crypto.stringToBytes("test/aad");
+        final byte[] plain = Crypto.stringToBytes("The same value");
 
         final byte[] first = Crypto.seal(key, aad, plain);
         final byte[] second = Crypto.seal(key, aad, plain);
@@ -82,8 +82,8 @@ final class CryptoTest extends DatabaseSetup {
     @Test
     void testOpenWithWrongAadFails() {
         final SecretEDSKey key = Crypto.generateSymmetricKey(KeyAlgorithm.AES_GCM_256);
-        final byte[] sealed = Crypto.seal(key, crypto.stringToBytes("member|1"), crypto.stringToBytes("secret"));
-        final byte[] otherAad = crypto.stringToBytes("member|2");
+        final byte[] sealed = Crypto.seal(key, Crypto.stringToBytes("member|1"), Crypto.stringToBytes("secret"));
+        final byte[] otherAad = Crypto.stringToBytes("member|2");
 
         final EDSException cause = assertThrows(EDSException.class, () -> Crypto.open(key, otherAad, sealed));
         assertEquals(ReturnCode.CRYPTO_ERROR, cause.getReturnCode());
@@ -92,8 +92,8 @@ final class CryptoTest extends DatabaseSetup {
     @Test
     void testOpenWithTamperedCiphertextFails() {
         final SecretEDSKey key = Crypto.generateSymmetricKey(KeyAlgorithm.AES_GCM_256);
-        final byte[] aad = crypto.stringToBytes("test/aad");
-        final byte[] sealed = Crypto.seal(key, aad, crypto.stringToBytes("secret"));
+        final byte[] aad = Crypto.stringToBytes("test/aad");
+        final byte[] sealed = Crypto.seal(key, aad, Crypto.stringToBytes("secret"));
         sealed[sealed.length - 1] ^= 1;
 
         assertThrows(EDSException.class, () -> Crypto.open(key, aad, sealed));
@@ -102,7 +102,7 @@ final class CryptoTest extends DatabaseSetup {
     @Test
     void testOpenTooShortValueFails() {
         final SecretEDSKey key = Crypto.generateSymmetricKey(KeyAlgorithm.AES_GCM_256);
-        final byte[] aad = crypto.stringToBytes("test/aad");
+        final byte[] aad = Crypto.stringToBytes("test/aad");
 
         final EDSException cause = assertThrows(EDSException.class, () -> Crypto.open(key, aad, new byte[5]));
         assertEquals("The sealed value is too short.", cause.getMessage());
@@ -130,7 +130,7 @@ final class CryptoTest extends DatabaseSetup {
      */
     @Test
     void testMasterKeyEncryptionsDiffer() {
-        final byte[] value = crypto.stringToBytes("member salt");
+        final byte[] value = Crypto.stringToBytes("member salt");
 
         final String first = crypto.sealWithMasterKey("eds/test", value);
         final String second = crypto.sealWithMasterKey("eds/test", value);
@@ -141,13 +141,13 @@ final class CryptoTest extends DatabaseSetup {
 
     @Test
     void testMasterKeyEncryptionIsBoundToAadAndVersion() {
-        final byte[] value = crypto.stringToBytes("member salt");
+        final byte[] value = Crypto.stringToBytes("member salt");
         final String sealed = crypto.sealWithMasterKey("eds/test|1", value);
 
         assertThrows(EDSException.class, () -> crypto.openWithMasterKey("eds/test|2", sealed));
 
         // The same MasterKey, but another version, can't open it either.
-        MasterKey.getInstance().install(MasterKey.derive(crypto.stringToBytes(TEST_MASTERKEY_SECRET)), 2);
+        MasterKey.getInstance().install(MasterKey.derive(Crypto.stringToBytes(TEST_MASTERKEY_SECRET)), 2);
         assertThrows(EDSException.class, () -> crypto.openWithMasterKey("eds/test|1", sealed));
     }
 
@@ -158,9 +158,9 @@ final class CryptoTest extends DatabaseSetup {
         // key and the version of one and the same MasterKey, else it can
         // never be opened again.
         final MasterKey masterKey = MasterKey.getInstance();
-        final MasterKey.Material first = MasterKey.derive(crypto.stringToBytes(TEST_MASTERKEY_SECRET));
-        final MasterKey.Material second = MasterKey.derive(crypto.stringToBytes(NEW_MASTERKEY_SECRET));
-        final byte[] value = crypto.stringToBytes("member salt");
+        final MasterKey.Material first = MasterKey.derive(Crypto.stringToBytes(TEST_MASTERKEY_SECRET));
+        final MasterKey.Material second = MasterKey.derive(Crypto.stringToBytes(NEW_MASTERKEY_SECRET));
+        final byte[] value = Crypto.stringToBytes("member salt");
         final Queue<String> sealed = new ConcurrentLinkedQueue<>();
         final AtomicBoolean running = new AtomicBoolean(true);
 
@@ -207,9 +207,9 @@ final class CryptoTest extends DatabaseSetup {
 
     @Test
     void testMasterKeyEncryptionWithOtherMasterKeyFails() {
-        final String sealed = crypto.sealWithMasterKey("eds/test", crypto.stringToBytes("member salt"));
+        final String sealed = crypto.sealWithMasterKey("eds/test", Crypto.stringToBytes("member salt"));
 
-        MasterKey.getInstance().install(MasterKey.derive(crypto.stringToBytes(NEW_MASTERKEY_SECRET)), 1);
+        MasterKey.getInstance().install(MasterKey.derive(Crypto.stringToBytes(NEW_MASTERKEY_SECRET)), 1);
         assertThrows(EDSException.class, () -> crypto.openWithMasterKey("eds/test", sealed));
     }
 
@@ -219,7 +219,7 @@ final class CryptoTest extends DatabaseSetup {
         mySettings.set(StandardSetting.PBE_ALGORITHM.getKey(), "MLKEM1024_P384");
         final Crypto myCrypto = new Crypto(mySettings);
         final byte[] salt = generateData(16);
-        final byte[] bytes = crypto.stringToBytes("my secret");
+        final byte[] bytes = Crypto.stringToBytes("my secret");
         final int iterations = settings.getPasswordIterations();
 
         final EDSException cause = assertThrows(EDSException.class, () -> myCrypto.generatePasswordKey(KeyAlgorithm.AES_GCM_256, bytes, salt, iterations));
@@ -280,16 +280,16 @@ final class CryptoTest extends DatabaseSetup {
     @Test
     void testObjectEncryption() {
         final SecretEDSKey key = Crypto.generateSymmetricKey(settings.getSymmetricAlgorithm());
-        final byte[] aad = crypto.stringToBytes("eds/data");
+        final byte[] aad = Crypto.stringToBytes("eds/data");
 
         // Now, we're going to encrypt some data
         final String clearText = "This is just an example";
-        final byte[] toEncrypt = crypto.stringToBytes(clearText);
+        final byte[] toEncrypt = Crypto.stringToBytes(clearText);
         final byte[] encrypted = Crypto.seal(key, aad, toEncrypt);
 
         // And decrypt it so we can verify it
         final byte[] decrypted = Crypto.open(key, aad, encrypted);
-        final String result = crypto.bytesToString(decrypted);
+        final String result = Crypto.bytesToString(decrypted);
 
         assertEquals(clearText, result);
     }
@@ -313,17 +313,17 @@ final class CryptoTest extends DatabaseSetup {
     @Test
     void testPasswordToKey() {
         final String password = "MySuperSecretPassword";
-        final byte[] salt = crypto.stringToBytes("MemberSpecificSalt");
-        final SecretEDSKey key = crypto.generatePasswordKey(settings.getPasswordAlgorithm(), crypto.stringToBytes(password), salt, settings.getPasswordIterations());
-        final byte[] aad = crypto.stringToBytes("test/aad");
+        final byte[] salt = Crypto.stringToBytes("MemberSpecificSalt");
+        final SecretEDSKey key = crypto.generatePasswordKey(settings.getPasswordAlgorithm(), Crypto.stringToBytes(password), salt, settings.getPasswordIterations());
+        final byte[] aad = Crypto.stringToBytes("test/aad");
 
         // Now, we're going to encrypt some data
         final String clearText = "This is just an example";
-        final byte[] encrypted = Crypto.seal(key, aad, crypto.stringToBytes(clearText));
+        final byte[] encrypted = Crypto.seal(key, aad, Crypto.stringToBytes(clearText));
 
         // And decrypt it so we can verify it
         final byte[] decrypted = Crypto.open(key, aad, encrypted);
-        final String result = crypto.bytesToString(decrypted);
+        final String result = Crypto.bytesToString(decrypted);
 
         assertEquals(clearText, result);
     }
@@ -333,13 +333,12 @@ final class CryptoTest extends DatabaseSetup {
         // Ticket 14: the character set was a setting, and another one made
         // every stored key unreadable.
         final Settings mySettings = newSettings();
-        final Crypto myCrypto = new Crypto(mySettings);
         final String str = "Alpha Beta æøåßöäÿ";
         mySettings.set("eds.system.charset", "UTF-16");
 
-        final byte[] bytes = myCrypto.stringToBytes(str);
+        final byte[] bytes = Crypto.stringToBytes(str);
         assertArrayEquals(str.getBytes(StandardCharsets.UTF_8), bytes);
-        assertEquals(str, myCrypto.bytesToString(bytes));
+        assertEquals(str, Crypto.bytesToString(bytes));
     }
 
     @Test
@@ -348,7 +347,7 @@ final class CryptoTest extends DatabaseSetup {
         final byte[] data = generateData(524288);
 
         final Nonce nonce = Nonce.random();
-        final byte[] aad = crypto.stringToBytes("test/aad");
+        final byte[] aad = Crypto.stringToBytes("test/aad");
 
         final EDSException cause = assertThrows(EDSException.class, () -> Crypto.seal(key, nonce, aad, data));
         assertEquals(ReturnCode.CRYPTO_ERROR, cause.getReturnCode());
@@ -361,7 +360,7 @@ final class CryptoTest extends DatabaseSetup {
         final byte[] data = generateData(524288);
 
         final Nonce nonce = Nonce.random();
-        final byte[] aad = crypto.stringToBytes("test/aad");
+        final byte[] aad = Crypto.stringToBytes("test/aad");
 
         final EDSException cause = assertThrows(EDSException.class, () -> Crypto.open(key, nonce, aad, data));
         assertEquals(ReturnCode.CRYPTO_ERROR, cause.getReturnCode());

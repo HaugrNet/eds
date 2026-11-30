@@ -58,6 +58,8 @@ public final class Sanity implements Serializable {
     @JsonbProperty(value = Constants.FIELD_CHANGED)
     @JsonbDateFormat
     @JsonbNillable
+    // LocalDateTime is Serializable, and JSON-B skips transient fields, so the field can be neither: the rule is wrong here.
+    @SuppressWarnings("java:S3437")
     private LocalDateTime changed = null;
 
     // =========================================================================

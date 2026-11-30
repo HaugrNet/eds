@@ -288,7 +288,7 @@ public final class Crypto {
         }
     }
 
-    private byte[] masterKeyAad(final String aad, final int version) {
+    private static byte[] masterKeyAad(final String aad, final int version) {
         return stringToBytes(aad + "|mk" + version + '|' + KeyAlgorithm.AES_GCM_256.name());
     }
 
@@ -486,11 +486,11 @@ public final class Crypto {
         }
     }
 
-    public byte[] stringToBytes(final String string) {
+    public static byte[] stringToBytes(final String string) {
         return string.getBytes(Settings.getCharset());
     }
 
-    public String bytesToString(final byte[] bytes) {
+    public static String bytesToString(final byte[] bytes) {
         return new String(bytes, Settings.getCharset());
     }
 }

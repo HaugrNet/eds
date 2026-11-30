@@ -26,6 +26,7 @@ import net.haugr.eds.api.requests.FetchMemberRequest;
 import net.haugr.eds.api.requests.ProcessMemberRequest;
 import net.haugr.eds.api.responses.ProcessMemberResponse;
 import net.haugr.eds.core.enums.StandardSetting;
+import net.haugr.eds.core.jce.Crypto;
 import net.haugr.eds.core.model.Settings;
 import net.haugr.eds.core.model.entities.SessionEntity;
 import net.haugr.eds.core.setup.DatabaseSetup;
@@ -101,7 +102,7 @@ final class SessionsTest extends DatabaseSetup {
 
         final ProcessMemberRequest update = prepareRequest(ProcessMemberRequest.class, MEMBER_1);
         update.setAction(Action.UPDATE);
-        update.setNewCredential(crypto.stringToBytes(NEW_PASSPHRASE));
+        update.setNewCredential(Crypto.stringToBytes(NEW_PASSPHRASE));
         assertTrue(bean.processMember(update).isOk());
 
         assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), fetch(bean, first));

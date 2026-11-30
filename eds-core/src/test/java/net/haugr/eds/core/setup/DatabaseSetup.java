@@ -237,7 +237,7 @@ public class DatabaseSetup {
      * @return Passphrase for the Account as bytes
      */
     protected static byte[] credentialOf(final String account) {
-        return new Crypto(Settings.getInstance()).stringToBytes(passphraseOf(account));
+        return Crypto.stringToBytes(passphraseOf(account));
     }
 
     protected static <T extends Authentication> T prepareRequest(final Class<T> clazz, final String account) {
@@ -282,7 +282,7 @@ public class DatabaseSetup {
         entity.setPbeAlgorithm(settings.getPasswordAlgorithm());
         entity.setPbeIterations(settings.getPasswordIterations());
         entity.setKeyAlgorithm(algorithm);
-        entity.setSalt(crypto.sealWithMasterKey("eds/member/salt|" + externalId, crypto.stringToBytes(externalId)));
+        entity.setSalt(crypto.sealWithMasterKey("eds/member/salt|" + externalId, Crypto.stringToBytes(externalId)));
         entity.setPublicKey(publicKey);
         entity.setPrivateKey(privateKey);
         entity.setMemberRole(DEFAULT_ROLE);
@@ -294,13 +294,13 @@ public class DatabaseSetup {
     protected MemberEntity prepareMember(final String externalId, final MemberKeyPair keyPair) {
         final KeyAlgorithm pbeAlgorithm = settings.getPasswordAlgorithm();
         final byte[] salt = generateData(16);
-        final SecretEDSKey secretKey = crypto.generatePasswordKey(pbeAlgorithm, crypto.stringToBytes(DEFAULT_SECRET), salt, settings.getPasswordIterations());
+        final SecretEDSKey secretKey = crypto.generatePasswordKey(pbeAlgorithm, Crypto.stringToBytes(DEFAULT_SECRET), salt, settings.getPasswordIterations());
 
         return prepareMember(externalId,
                 DEFAULT_ACCOUNT_NAME,
                 settings.getAsymmetricAlgorithm(),
                 keyPair.getPublic().armored(),
-                crypto.protectPrivateKeys(secretKey, crypto.stringToBytes("eds/member/key|" + externalId), "eds/member/key-outer|" + externalId, keyPair));
+                crypto.protectPrivateKeys(secretKey, Crypto.stringToBytes("eds/member/key|" + externalId), "eds/member/key-outer|" + externalId, keyPair));
     }
 
     protected static ProcessDataRequest prepareAddDataRequest(final String account, final String circleId, final String dataName, final int bytes) {

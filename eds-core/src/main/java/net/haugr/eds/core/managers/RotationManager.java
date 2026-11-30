@@ -74,7 +74,6 @@ public final class RotationManager extends AbstractManager<RotationDao, EDSRespo
     private static final Logger LOGGER = LoggerFactory.getLogger(RotationManager.class);
 
     private final ConnectionSource readers;
-    private final EntrySeals seals;
 
     /**
      * The rotation under way.
@@ -103,7 +102,6 @@ public final class RotationManager extends AbstractManager<RotationDao, EDSRespo
     public RotationManager(final Settings settings, final EntityManager entityManager, final ConnectionSource readers) {
         super(settings, new RotationDao(entityManager));
         this.readers = readers;
-        this.seals = new EntrySeals(crypto);
     }
 
     /**
@@ -242,7 +240,7 @@ public final class RotationManager extends AbstractManager<RotationDao, EDSRespo
         long last = -1;
         for (final EntryEntity entry : dao.findEntries(circle, afterId, limit)) {
             dao.refresh(entry);
-            if (seals.reseal(rotation.previous(), rotation.current(), rotation.externalId(), entry)) {
+            if (EntrySeals.reseal(rotation.previous(), rotation.current(), rotation.externalId(), entry)) {
                 dao.save(entry);
             }
             last = entry.getId();

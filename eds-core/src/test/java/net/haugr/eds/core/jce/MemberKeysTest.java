@@ -97,8 +97,8 @@ final class MemberKeysTest extends DatabaseSetup {
     @Test
     void testPrivateKeysAreDoubleWrapped() {
         final MemberKeyPair pair = MemberKeyPair.generate(ALGORITHM);
-        final SecretEDSKey passwordKey = crypto.generatePasswordKey(settings.getPasswordAlgorithm(), crypto.stringToBytes("My passphrase"), generateData(16), settings.getPasswordIterations());
-        final byte[] innerAad = crypto.stringToBytes("eds/member/key|test");
+        final SecretEDSKey passwordKey = crypto.generatePasswordKey(settings.getPasswordAlgorithm(), Crypto.stringToBytes("My passphrase"), generateData(16), settings.getPasswordIterations());
+        final byte[] innerAad = Crypto.stringToBytes("eds/member/key|test");
 
         final String stored = crypto.protectPrivateKeys(passwordKey, innerAad, "eds/member/key-outer|test", pair);
         final MemberKeyPair opened = crypto.openPrivateKeys(passwordKey, innerAad, "eds/member/key-outer|test", pair.getPublic(), stored);
@@ -119,8 +119,8 @@ final class MemberKeysTest extends DatabaseSetup {
     void testDatabaseCopyCannotTestPasswordGuesses() {
         final MemberKeyPair pair = MemberKeyPair.generate(ALGORITHM);
         final byte[] salt = generateData(16);
-        final SecretEDSKey passwordKey = crypto.generatePasswordKey(settings.getPasswordAlgorithm(), crypto.stringToBytes("My passphrase"), salt, settings.getPasswordIterations());
-        final byte[] innerAad = crypto.stringToBytes("eds/member/key|test");
+        final SecretEDSKey passwordKey = crypto.generatePasswordKey(settings.getPasswordAlgorithm(), Crypto.stringToBytes("My passphrase"), salt, settings.getPasswordIterations());
+        final byte[] innerAad = Crypto.stringToBytes("eds/member/key|test");
         final String stored = crypto.protectPrivateKeys(passwordKey, innerAad, "eds/member/key-outer|test", pair);
         final byte[] fromDatabase = Base64.getDecoder().decode(stored);
 
@@ -140,9 +140,9 @@ final class MemberKeysTest extends DatabaseSetup {
     void testWrongPasswordKeyFails() {
         final MemberKeyPair pair = MemberKeyPair.generate(ALGORITHM);
         final byte[] salt = generateData(16);
-        final SecretEDSKey right = crypto.generatePasswordKey(settings.getPasswordAlgorithm(), crypto.stringToBytes("My passphrase"), salt, settings.getPasswordIterations());
-        final SecretEDSKey wrong = crypto.generatePasswordKey(settings.getPasswordAlgorithm(), crypto.stringToBytes("My passphrasf"), salt, settings.getPasswordIterations());
-        final byte[] innerAad = crypto.stringToBytes("eds/member/key|test");
+        final SecretEDSKey right = crypto.generatePasswordKey(settings.getPasswordAlgorithm(), Crypto.stringToBytes("My passphrase"), salt, settings.getPasswordIterations());
+        final SecretEDSKey wrong = crypto.generatePasswordKey(settings.getPasswordAlgorithm(), Crypto.stringToBytes("My passphrasf"), salt, settings.getPasswordIterations());
+        final byte[] innerAad = Crypto.stringToBytes("eds/member/key|test");
         final String stored = crypto.protectPrivateKeys(right, innerAad, "outer", pair);
         final MemberKeyPair.Public publicKeys = pair.getPublic();
 
@@ -152,7 +152,7 @@ final class MemberKeysTest extends DatabaseSetup {
     @Test
     void testHybridKemRoundTrip() {
         final MemberKeyPair pair = MemberKeyPair.generate(ALGORITHM);
-        final byte[] aad = crypto.stringToBytes("eds/trustee");
+        final byte[] aad = Crypto.stringToBytes("eds/trustee");
         final byte[] secret = generateData(32);
 
         final byte[] first = HybridKem.wrap(pair.getPublic(), aad, secret);
@@ -167,7 +167,7 @@ final class MemberKeysTest extends DatabaseSetup {
     void testHybridKemWrongRecipientFails() {
         final MemberKeyPair recipient = MemberKeyPair.generate(ALGORITHM);
         final MemberKeyPair other = MemberKeyPair.generate(ALGORITHM);
-        final byte[] aad = crypto.stringToBytes("eds/trustee");
+        final byte[] aad = Crypto.stringToBytes("eds/trustee");
         final byte[] wrapped = HybridKem.wrap(recipient.getPublic(), aad, generateData(32));
 
         assertThrows(CryptoException.class, () -> HybridKem.unwrap(other, aad, wrapped));
@@ -176,8 +176,8 @@ final class MemberKeysTest extends DatabaseSetup {
     @Test
     void testHybridKemWrongAadFails() {
         final MemberKeyPair pair = MemberKeyPair.generate(ALGORITHM);
-        final byte[] wrapped = HybridKem.wrap(pair.getPublic(), crypto.stringToBytes("circle 1"), generateData(32));
-        final byte[] otherAad = crypto.stringToBytes("circle 2");
+        final byte[] wrapped = HybridKem.wrap(pair.getPublic(), Crypto.stringToBytes("circle 1"), generateData(32));
+        final byte[] otherAad = Crypto.stringToBytes("circle 2");
 
         assertThrows(EDSException.class, () -> HybridKem.unwrap(pair, otherAad, wrapped));
     }
@@ -189,7 +189,7 @@ final class MemberKeysTest extends DatabaseSetup {
     @Test
     void testHybridKemTamperingFails() {
         final MemberKeyPair pair = MemberKeyPair.generate(ALGORITHM);
-        final byte[] aad = crypto.stringToBytes("eds/trustee");
+        final byte[] aad = Crypto.stringToBytes("eds/trustee");
         final byte[] wrapped = HybridKem.wrap(pair.getPublic(), aad, generateData(32));
 
         // Layout: version (1) | len (4) | ct_kem (1568) | len (4) | epk (120) | nonce | ciphertext + tag
@@ -216,7 +216,7 @@ final class MemberKeysTest extends DatabaseSetup {
     void testCircleKeyRoundTrip() {
         final MemberKeyPair pair = MemberKeyPair.generate(ALGORITHM);
         final SecretEDSKey circleKey = Crypto.generateSymmetricKey(KeyAlgorithm.AES_GCM_256);
-        final byte[] aad = crypto.stringToBytes("eds/trustee");
+        final byte[] aad = Crypto.stringToBytes("eds/trustee");
 
         final String wrapped = Crypto.wrapCircleKey(pair.getPublic(), aad, circleKey);
         final SecretEDSKey unwrapped = Crypto.unwrapCircleKey(KeyAlgorithm.AES_GCM_256, pair, aad, wrapped);
@@ -227,7 +227,7 @@ final class MemberKeysTest extends DatabaseSetup {
     @Test
     void testAWrappedCircleKeyWhichIsntBase64IsRefused() {
         final MemberKeyPair pair = MemberKeyPair.generate(ALGORITHM);
-        final byte[] aad = crypto.stringToBytes("eds/trustee");
+        final byte[] aad = Crypto.stringToBytes("eds/trustee");
 
         final EDSException cause = assertThrows(EDSException.class, () -> Crypto.unwrapCircleKey(KeyAlgorithm.AES_GCM_256, pair, aad, "not base64 !"));
         assertEquals(ReturnCode.CRYPTO_ERROR, cause.getReturnCode());

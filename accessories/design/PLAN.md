@@ -3153,6 +3153,26 @@ together before, and the means for the migrations after.
   instead of `UNIQUE (name)`.
 - **One content row for an object**: `UNIQUE (metadata_id)` on `eds_data`, which is also
   the index of its foreign key.
+- **Circle names the same way** (decided 2026-11-30): `eds_circles.name_lower` with
+  `UNIQUE (name_lower)` instead of `UNIQUE (name)`. The scope is the one it always had:
+  a Circle name is unique in the whole stone. `CircleEntity.setName` sets it, the
+  pre-checks of create and rename compare it, and a lost race is answered as the
+  check answers it (`IDENTIFICATION_WARNING`, "A Circle with the requested name already
+  exists."). A rename which only changes the case of the Circle's own name is allowed.
+- **The folder of a feature is a foreign key** (decided 2026-11-30):
+  `eds_circle_features.folder_id` references `eds_metadata (id)` `ON DELETE CASCADE`, and
+  `UNIQUE (folder_id)` (one folder, one feature; also the index of the key). The
+  cascade, not `NO ACTION`: the delete of a Circle removes the folders and the features
+  in one statement, and PostgreSQL may run the cascade of the folders first, which a
+  `NO ACTION` check at its end would see as a feature naming a folder that is gone.
+  Removing a feature deletes the feature and then its folder; a folder with entries in it
+  can't be deleted alone (the entries' parent key), and an empty one takes its feature
+  with it. A feature whose folder is gone can no longer exist.
+- **Not a foreign key yet: `eds_entries.about_id`** (the entry this one is about). It is
+  an id of a row of the same table without a key. A `NO ACTION` key is right in
+  principle, but the removal of a feature deletes its entries in the order of their
+  position, parents first, so it would need the reverse order first, and the delete of a
+  Circle has to be checked on PostgreSQL. Open for the user.
 
 **The answer of a request which loses a race.** The check before the write is the answer
 to nearly every request; the constraint is the backstop for the one which was beside it. The

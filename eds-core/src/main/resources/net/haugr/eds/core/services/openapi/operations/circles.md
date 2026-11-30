@@ -1,12 +1,12 @@
 ## POST /circles/createCircle
 permission: PROCESS_CIRCLE
-- IDENTIFICATION_WARNING: A Circle with the name already exists, or the given `memberId` doesn't exist.
+- IDENTIFICATION_WARNING: A Circle with the name already exists, ignoring case (also one made by a request which was just before this one), or the given `memberId` doesn't exist.
 
 **Fields:**
 
 | Field | Required | Notes |
 |---|---|---|
-| `circleName` | yes | Up to 75 characters, unique. |
+| `circleName` | yes | Up to 75 characters, unique, ignoring case (`Family` and `family` are the same name). |
 | `memberId` | no | System Administrator only: the Member who becomes the Circle's first administrator. Ignored for other Members. |
 | `circleKey` | no | External key to store with the Circle, up to 32768 characters. |
 | `secret` | no | The secret of the Circle's first administrator in it, see `alterTrustee`. |
@@ -18,7 +18,7 @@ Any Member may create a Circle. The creator becomes its first administrator
 ## POST /circles/updateCircle
 permission: PROCESS_CIRCLE
 - AUTHORIZATION_WARNING: The requesting Member is neither the Circle's administrator nor the System Administrator.
-- IDENTIFICATION_WARNING: The Circle doesn't exist, or the new name is already used by another Circle.
+- IDENTIFICATION_WARNING: The Circle doesn't exist, or the new name is already used by another Circle, ignoring case (a change of the case of the Circle's own name is allowed).
 - ILLEGAL_ACTION: A `circleKey` is given, and the requesting Member isn't a Trustee of the Circle (the System Administrator needn't be one): the key is the Trustee's secret.
 
 **Fields:**
@@ -26,7 +26,7 @@ permission: PROCESS_CIRCLE
 | Field | Required | Notes |
 |---|---|---|
 | `circleId` | yes | The Circle to update. |
-| `circleName` | no | New name, up to 75 characters, unique. |
+| `circleName` | no | New name, up to 75 characters, unique, ignoring case. |
 | `circleKey` | no | The external key to store, up to 32768 characters. Omitting it keeps the stored key. |
 | `avatar` | no | The Circle's avatar, the ID of a picture the clients know. An empty value removes it, omitting it keeps it. |
 

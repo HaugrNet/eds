@@ -317,6 +317,15 @@ async function run(b: Browser): Promise<void> {
     { title: 'Plumber visits', day: d(here, 13), from: '10:00', to: '12:00', type: 'Visit' },
     { title: 'Family dinner', day: d(here, 15), from: '18:30', to: '20:00', who: ALL, place: 'Home', type: 'Party' },
     { title: 'Camping trip', day: d(here, 16), endDay: d(here, 18), allDay: true, who: ['anna', 'bjorn', 'dagny'], type: 'Travel' },
+    // Events over several days are bars: one person, overlapping bars in a column with chips beside them, a night over midnight, a bar over a month boundary, bars which go beyond the months of the flow.
+    { title: 'Ski school', day: d(here, 8), endDay: d(here, 12), allDay: true, who: ['anna'], type: 'Sport' },
+    { title: 'Exam week', day: d(here, 10), endDay: d(here, 14), allDay: true, who: ['anna'], type: 'School' },
+    { title: 'Maths test', day: d(here, 11), from: '09:00', to: '10:00', who: ['anna'], type: 'School' },
+    { title: 'Overnight train', day: d(here, 5), endDay: d(here, 6), from: '22:00', to: '06:30', who: ['bjorn'], type: 'Travel' },
+    { title: 'Exchange week', day: d(here, 20), endDay: d(here, 24), allDay: true, who: ['carla'], type: 'School' },
+    { title: 'Grandparents stay', day: d(here, 28), endDay: d(next, 3), allDay: true, who: ['dagny', 'carla'], type: 'Visit' },
+    { title: 'Autumn project', day: d(ym(-2), 20), endDay: d(ym(-1), 12), allDay: true, who: ['dagny'], type: 'School' },
+    { title: 'Semester abroad', day: d(next, 15), endDay: d(ym(2), 10), allDay: true, who: ['bjorn'], type: 'Travel' },
     { title: 'School holiday', day: d(here, 19), endDay: d(here, 21), allDay: true, dayOff: true },
     { title: 'Anna\'s birthday', day: d(here, 22), allDay: true, who: ['anna'], yearly: true, type: 'Birthday', year: '1985' },
     { title: 'Bjorn\'s birthday', day: d(here, 25), allDay: true, who: ['bjorn'], yearly: true, type: 'Birthday' },
@@ -352,9 +361,47 @@ async function run(b: Browser): Promise<void> {
     await closeDialog(b);
   };
 
+  // The flow across a month boundary: the end of this month and the start of the next, with the quiet row of the month's name.
+  const boundary = async (name: string) => {
+    await b.run(`() => { const f = document.querySelector('eds-calendar .family'); const sep = f.querySelector('.family-month[data-month="${next}"]'); f.scrollTop = sep.offsetTop - f.clientHeight / 3; }`);
+    await sleep(900);
+    await b.screenshot(join(shots, `${name}.png`));
+    say(name);
+  };
+  /** Centres the row of a day in the family view and takes a picture. */
+  const centred = async (name: string, day: string) => {
+    await b.run(`() => document.querySelector('eds-calendar .family-row[data-day="${day}"]')?.scrollIntoView({ block: 'center' })`);
+    await sleep(500);
+    await b.screenshot(join(shots, `${name}.png`));
+    say(name);
+  };
+  /** The pictures of bars and of the day labels, in the theme and size the window has now. */
+  const bars = async (suffix: string) => {
+    await centred(`bar-one-person-${suffix}`, d(here, 22));
+    await centred(`bar-three-people-${suffix}`, d(here, 17));
+    await centred(`bar-overlap-lanes-${suffix}`, d(here, 11));
+    await centred(`day-labels-${suffix}`, d(here, 9));
+    await boundary(`bar-month-boundary-${suffix}`);
+  };
+  /** The small month browsed to the next month with its button: the days stay where they are. */
+  const browsedMonth = async (suffix: string) => {
+    await b.click(/^(Choose a day|Tag wählen)/, 'eds-calendar');
+    await sleep(300);
+    await b.click(/^(Next month|Nächster Monat)/, 'eds-calendar .month-pop');
+    await sleep(900);
+    await b.screenshot(join(shots, `month-browsed-${suffix}.png`));
+    say(`month-browsed-${suffix}`);
+    await b.press('Escape');
+  };
   await appearance('Light');
   await shot('family-1400-light-three-panes', false);
   await shot('family-1400-light');
+  await bars('1400-light');
+  await browsedMonth('1400-light');
+  await focusCell(b, d(here, 17), 'bjorn');
+  await b.screenshot(join(shots, 'focus-bar-day-1400-light.png'));
+  say('focus-bar-day-1400-light');
+  await b.click('Close', 'dialog.cell-focus');
   // The pop-up of the grip.
   await paneMenu(b);
   await sleep(300);
@@ -437,13 +484,6 @@ async function run(b: Browser): Promise<void> {
   say('list-1400-light');
   await paneMenu(b, 'Days');
   await showCalendar(b);
-  // The flow across a month boundary: the end of this month and the start of the next, with the quiet row of the month's name.
-  const boundary = async (name: string) => {
-    await b.run(`() => { const f = document.querySelector('eds-calendar .family'); const sep = f.querySelector('.family-month[data-month="${next}"]'); f.scrollTop = sep.offsetTop - f.clientHeight / 3; }`);
-    await sleep(900);
-    await b.screenshot(join(shots, `${name}.png`));
-    say(name);
-  };
   await boundary('flow-month-boundary-1400-light');
   // Show times off: a quiet view.
   await paneMenu(b, 'Show times');
@@ -475,6 +515,8 @@ async function run(b: Browser): Promise<void> {
 
   await appearance('Dark');
   await shot('family-1400-dark');
+  await bars('1400-dark');
+  await browsedMonth('1400-dark');
   await boundary('flow-month-boundary-1400-dark');
   await openForm(b);
   await showInForm(b, 'fieldset.type-field');
@@ -499,6 +541,8 @@ async function run(b: Browser): Promise<void> {
   await shot('family-900-light');
   await b.size(390, 800, true);
   await shot('family-390-light', false);
+  await bars('390-light');
+  await browsedMonth('390-light');
   await paneMenu(b);
   await sleep(300);
   await b.screenshot(join(shots, 'menu-390-light.png'));
@@ -584,6 +628,7 @@ async function run(b: Browser): Promise<void> {
   await showCalendar(b);
   await b.screenshot(join(shots, 'family-1400-light-german.png'));
   say('family-1400-light-german');
+  await bars('1400-light-german');
   await paneMenu(b);
   await sleep(300);
   await b.screenshot(join(shots, 'menu-1400-light-german.png'));
@@ -609,8 +654,30 @@ async function run(b: Browser): Promise<void> {
   await b.click('Sprache und Uhrzeit …', '.account-menu');
   await b.choose(/^Sprache/, /English|^en/);
   await b.see('Rooms', 'eds-circles', 30_000);
+  await edges(b);
   await reading();
   await children();
+}
+
+/**
+ * Bars which go beyond the months of the flow: the first and the last row of the flow show the line coming in and going on, with the title. The flow
+ * is kept from growing meanwhile (the page's frames are stopped), and the page is loaded again afterwards.
+ */
+async function edges(b: Browser): Promise<void> {
+  await b.size(1400, 900);
+  await enter(b, 'Family').catch(() => undefined);
+  await showCalendar(b);
+  await b.run(`() => { window.requestAnimationFrame = () => 0; }`);
+  await b.run(`() => { document.querySelector('eds-calendar .family').scrollTop = 0; }`);
+  await sleep(500);
+  await b.screenshot(join(shots, 'bar-continues-in-1400-light.png'));
+  say('bar-continues-in-1400-light');
+  await b.run(`() => { const f = document.querySelector('eds-calendar .family'); f.scrollTop = f.scrollHeight; }`);
+  await sleep(500);
+  await b.screenshot(join(shots, 'bar-continues-out-1400-light.png'));
+  say('bar-continues-out-1400-light');
+  await b.run(`() => location.reload()`);
+  await b.see('Rooms', 'body', 30_000);
 }
 
 /** A member who may only read: the pop-up has no New event or Import, and the focus lists without Edit, Remove and Add. */

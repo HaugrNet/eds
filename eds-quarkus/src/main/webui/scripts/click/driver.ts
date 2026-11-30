@@ -403,7 +403,7 @@ export class Browser {
 
   /** Presses a key, e.g. Enter or Escape, where the focus is. */
   async press(key: string): Promise<void> {
-    const codes: Record<string, number> = { Enter: 13, Escape: 27, Tab: 9, ArrowDown: 40, ArrowUp: 38 };
+    const codes: Record<string, number> = { Enter: 13, Escape: 27, Tab: 9, ArrowDown: 40, ArrowUp: 38, PageUp: 33, PageDown: 34 };
     for (const type of ['keyDown', 'keyUp']) {
       await this.send('Input.dispatchKeyEvent', {
         type, key, code: key, windowsVirtualKeyCode: codes[key] ?? 0,

@@ -141,6 +141,8 @@ public final class FakeQuery implements Query {
      * {@inheritDoc}
      */
     @Override
+    // The JPA Query interface dictates the Calendar and Date types here.
+    @SuppressWarnings({"PMD.ReplaceJavaUtilCalendar", "PMD.ReplaceJavaUtilDate"})
     public Query setParameter(final Parameter<Calendar> param, final Calendar value, final TemporalType temporalType) {
         return query.setParameter(param, value, temporalType);
     }
@@ -149,6 +151,8 @@ public final class FakeQuery implements Query {
      * {@inheritDoc}
      */
     @Override
+    // The JPA Query interface dictates the Calendar and Date types here.
+    @SuppressWarnings({"PMD.ReplaceJavaUtilCalendar", "PMD.ReplaceJavaUtilDate"})
     public Query setParameter(final Parameter<Date> param, final Date value, final TemporalType temporalType) {
         return query.setParameter(param, value, temporalType);
     }
@@ -165,6 +169,8 @@ public final class FakeQuery implements Query {
      * {@inheritDoc}
      */
     @Override
+    // The JPA Query interface dictates the Calendar and Date types here.
+    @SuppressWarnings({"PMD.ReplaceJavaUtilCalendar", "PMD.ReplaceJavaUtilDate"})
     public Query setParameter(final String name, final Calendar value, final TemporalType temporalType) {
         return query.setParameter(name, value, temporalType);
     }
@@ -173,6 +179,8 @@ public final class FakeQuery implements Query {
      * {@inheritDoc}
      */
     @Override
+    // The JPA Query interface dictates the Calendar and Date types here.
+    @SuppressWarnings({"PMD.ReplaceJavaUtilCalendar", "PMD.ReplaceJavaUtilDate"})
     public Query setParameter(final String name, final Date value, final TemporalType temporalType) {
         return query.setParameter(name, value, temporalType);
     }
@@ -189,6 +197,8 @@ public final class FakeQuery implements Query {
      * {@inheritDoc}
      */
     @Override
+    // The JPA Query interface dictates the Calendar and Date types here.
+    @SuppressWarnings({"PMD.ReplaceJavaUtilCalendar", "PMD.ReplaceJavaUtilDate"})
     public Query setParameter(final int position, final Calendar value, final TemporalType temporalType) {
         return query.setParameter(position, value, temporalType);
     }
@@ -197,6 +207,8 @@ public final class FakeQuery implements Query {
      * {@inheritDoc}
      */
     @Override
+    // The JPA Query interface dictates the Calendar and Date types here.
+    @SuppressWarnings({"PMD.ReplaceJavaUtilCalendar", "PMD.ReplaceJavaUtilDate"})
     public Query setParameter(final int position, final Date value, final TemporalType temporalType) {
         return query.setParameter(position, value, temporalType);
     }

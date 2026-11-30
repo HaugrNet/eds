@@ -337,7 +337,12 @@ Signals: typing, at most once in 2 s.
   and the list. The family view is a continuous flow of days, scrolled over the months,
   with the month's name as a quiet row between them; the client reads the months as they
   come into view. The view is quiet: one line with the month's name (that of the day at
-  the top) and "‹ Today ›".
+  the top) and "‹ Today ›". An event over more than one day is one bar through the days
+  of its column (a cap with the title on its first day, a line, an end), not a chip on
+  each day; bars of one column keep a lane each, and the chips of a row stand to the right of them.
+  The small month has its own "‹" and "›" to browse to other months without moving
+  the days. The week starts on Monday everywhere (not by the locale), with ISO 8601
+  week numbers.
   Options (view, holidays, show month, key, new event, import, export) are in the
   pop-up of the pane's grip. A click on a cell (or on the date) focuses it: its
   entries, to change, remove and add, with "For" preset to the column's person. A day is a workday (Monday

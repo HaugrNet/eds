@@ -1,5 +1,5 @@
 import { h } from '../dom';
-import { formatClock, formatDate, language, locale, t, tn } from '../i18n';
+import { formatClock, formatDate, language, t, tn } from '../i18n';
 import { read, writeLocal } from '../settings';
 import { socket } from '../socket';
 import { errorMessage } from '../session';
@@ -12,9 +12,9 @@ import {
 } from '../features/calendar';
 import { HOLIDAY_SETS, holidayType, holidays, holidaySet, type HolidayId, type HolidaySet } from '../features/holidays';
 import {
-  activity, chipTitle, chooseColumns, columnsOf, dayInfo, DAY_COLUMN_REM, familyLayout, grow, inCell, inWindow, leadDay, monthCells, monthDays, monthInView, monthsOf, namesWithoutColumn, nearEdge, offTitles,
-  presetWho, shiftMonth, titleWithYear, weekday, weekNumber, windowAround, windowMonths, windowSpan, yearText,
-  type Column, type DayInfo, type DayType, type MonthWindow, type Person,
+  activity, assignLanes, chipTitle, chooseColumns, columnsOf, dayInfo, dayOfSpan, DAY_COLUMN_REM, entersView, familyLayout, grow, inCell, inWindow, isBar, lanesInUse, leadDay, leavesView, monthCells, monthDays, monthInView, monthsOf,
+  namesWithoutColumn, nearEdge, offTitles, presetWho, segmentRole, shiftMonth, showsTitle, spanOf, titleWithYear, weekday, weekNumber, windowAround, windowMonths, windowSpan, yearText,
+  type Column, type DayInfo, type DayType, type DaySpan, type MonthWindow, type Person,
 } from '../features/family';
 import { formDialog } from './form-dialog';
 import { timeField, type TimeField } from './time-field';
@@ -37,6 +37,8 @@ const SAY = { t, tn };
 
 interface Known { entry: FeatureEntry<EventBody>; event: CalendarEvent }
 interface Shown { known: Known; start: Date; end: Date }
+/** An event over more than one day in one column of the family view: its days, and its lane in the column. */
+interface Bar { one: Shown; span: DaySpan; lane: number }
 
 function dayOf(date: Date): string {
   return localWall(date).slice(0, 10);
@@ -44,17 +46,6 @@ function dayOf(date: Date): string {
 
 function dateOf(wall: string): Date {
   return instant(wall.slice(0, 10));
-}
-
-/** The first day of the week where the person's locale is used: 1 Monday to 7 Sunday. */
-function firstWeekday(): number {
-  try {
-    // By the locale with its region: the week begins on Sunday in en-US, on Monday in en-GB.
-    const info = new Intl.Locale(locale) as Intl.Locale & { getWeekInfo?: () => { firstDay: number }; weekInfo?: { firstDay: number } };
-    return info.getWeekInfo?.().firstDay ?? info.weekInfo?.firstDay ?? 1;
-  } catch {
-    return 1;
-  }
 }
 
 /** The name of the kind of call of an event. */
@@ -78,6 +69,11 @@ function holidayName(id: HolidayId): string {
     case 'christmas': return t('Christmas Day');
     case 'boxing-day': return t('Second Day of Christmas');
   }
+}
+
+/** The longest short weekday of the locale, in characters, so the weekdays of the day column have one width. */
+function weekdayChars(): number {
+  return Math.max(...Array.from({ length: 7 }, (_, i) => [...formatDate(dateOf(addDays('2026-11-02', i)), 'weekday')].length));
 }
 
 function longDate(date: string): string {
@@ -128,9 +124,17 @@ export class EdsCalendar extends FeaturePane {
   private refocus: 'month' | 'title' | null = null;
   /** The small month is open: a pop-over under the month's name, closed by default. */
   private monthOpen = false;
+  /** The month the open small month shows, browsed with its buttons; none: the month in view. The flow does not move with it. */
+  private browsed: string | null = null;
+  /** For a month browsed outside the days read: the number of events on each of its days, and the month they are for. */
+  private browsedDays = new Map<string, number>();
+  private browsedFor = '';
+  private browsedCache = new Map<string, FeatureEntry<EventBody>[]>();
   private monthOutside: AbortController | null = null;
   /** The people with a column in the family view now. */
   private shownColumns: Person[] = [];
+  /** The bars of each column of the family view, by member id; `null` is "Other". */
+  private bars = new Map<string | null, Bar[]>();
   /** The cell in the focus: a day, and one column or all; shown in a dialog which stays open until it is closed. */
   private cell: { date: string; column: Column } | null = null;
   private cellDialog: HTMLDialogElement | null = null;
@@ -142,6 +146,7 @@ export class EdsCalendar extends FeaturePane {
     this.known = [];
     this.window = null;
     this.cache.clear();
+    this.browsedCache.clear();
     this.scrolling = 'now';
   }
 
@@ -190,6 +195,7 @@ export class EdsCalendar extends FeaturePane {
     const prefixes = this.prefixes();
     if (fresh) {
       this.cache.clear();
+      this.browsedCache.clear();
     }
     const missing = prefixes.filter((prefix) => !this.cache.has(prefix));
     const pages = await Promise.all(missing.map((prefix) => this.readKinds(prefix)));
@@ -268,6 +274,7 @@ export class EdsCalendar extends FeaturePane {
     const month = date.slice(0, 7);
     this.anchor = date;
     this.viewMonth = month;
+    this.browsed = null;
     this.refocus = focus;
     if (this.view === 'family' && this.family && this.window && inWindow(this.window, month)) {
       this.scrolling = 'smooth';
@@ -305,12 +312,12 @@ export class EdsCalendar extends FeaturePane {
    * closes the small month under it, and "‹ Today ›". The small month is a
    * pop-over, so it doesn't move the days.
    */
-  private topLine(title: string, monthTitle: string): HTMLElement {
+  private topLine(title: string): HTMLElement {
     const name = h('button', {
       type: 'button', class: 'calendar-title-button', 'aria-haspopup': 'dialog', 'aria-expanded': String(this.monthOpen), title: t('Choose a day'),
       onclick: () => this.toggleMonth(),
     }, h('strong', { 'aria-live': 'polite' }, title), h('span', { 'aria-hidden': 'true' }, ' ▾'));
-    const pop = h('div', { class: 'month-pop', role: 'dialog', 'aria-label': t('Choose a day'), hidden: !this.monthOpen }, this.smallMonth(monthTitle));
+    const pop = h('div', { class: 'month-pop', role: 'dialog', 'aria-label': t('Choose a day'), hidden: !this.monthOpen }, this.smallMonth());
     pop.addEventListener('keydown', (event) => {
       if (event.key === 'Escape') {
         event.preventDefault();
@@ -324,6 +331,7 @@ export class EdsCalendar extends FeaturePane {
   /** Opens or closes the small month; closed with Escape or after a pick, the focus goes back to the name. */
   private toggleMonth(open = !this.monthOpen, focusName = false): void {
     this.monthOpen = open;
+    this.browsed = null;
     this.monthOutside?.abort();
     const pop = this.querySelector<HTMLElement>('.month-pop');
     const name = this.querySelector<HTMLElement>('.calendar-title-button');
@@ -334,6 +342,9 @@ export class EdsCalendar extends FeaturePane {
     name.setAttribute('aria-expanded', String(open));
     if (open) {
       this.refreshMonth();
+      if (!this.coversMonth(this.viewMonth)) {
+        void this.readBrowsed(this.viewMonth);
+      }
       this.monthOutside = new AbortController();
       document.addEventListener('pointerdown', (event) => {
         if (!pop.contains(event.target as Node) && !name.contains(event.target as Node)) {
@@ -363,7 +374,76 @@ export class EdsCalendar extends FeaturePane {
 
   /** The small month shows the month in view again. */
   private refreshMonth(): void {
-    this.querySelector('.month-pop')?.replaceChildren(this.smallMonth(this.monthName()));
+    this.querySelector('.month-pop')?.replaceChildren(this.smallMonth());
+  }
+
+  /** The month the small month shows. */
+  private miniMonth(): string {
+    return this.browsed ?? this.viewMonth;
+  }
+
+  /**
+   * Browses the small month to another month without moving the flow. A
+   * month beyond the days read has its entries read first (as the flow does,
+   * by month), so its dots are right; the focus stays on the grid where it was.
+   */
+  private browse(month: string, keepFocus = false): void {
+    this.browsed = month;
+    this.refreshMonth();
+    if (keepFocus) {
+      this.querySelector<HTMLElement>('.mini button[tabindex="0"]')?.focus();
+    }
+    if (!this.coversMonth(month)) {
+      void this.readBrowsed(month);
+    }
+  }
+
+  /** Whether the days read hold a whole month: then its events are known. */
+  private coversMonth(month: string): boolean {
+    const [from, to] = this.span();
+    return from <= `${month}-01` && `${shiftMonth(month, 1)}-01` <= to;
+  }
+
+  /** Reads the entries of a month outside the days shown (kept apart from the flow's cache, so the flow's window is not touched) and counts its events by day. */
+  private async readBrowsed(month: string): Promise<void> {
+    const circleId = this.circleId;
+    try {
+      const prefixes = [REPEATING, `${shiftMonth(month, -1)}/`, `${month}/`];
+      const missing = prefixes.filter((prefix) => !this.cache.has(prefix) && !this.browsedCache.has(prefix));
+      const pages = await Promise.all(missing.map((prefix) => this.readKinds(prefix)));
+      if (circleId !== this.circleId) {
+        return;
+      }
+      missing.forEach((prefix, index) => this.browsedCache.set(prefix, pages[index]));
+      const from = dateOf(`${month}-01`);
+      const to = dateOf(`${shiftMonth(month, 1)}-01`);
+      const counts = new Map<string, number>();
+      for (const entry of prefixes.flatMap((prefix) => this.cache.get(prefix) ?? this.browsedCache.get(prefix) ?? [])) {
+        const event = entry.body && typeof entry.body.ics === 'string' ? parseEvent(entry.body.ics) : null;
+        for (const one of event ? occurrences(event, from, to) : []) {
+          const span = spanOf(one);
+          for (let d = span.first < `${month}-01` ? `${month}-01` : span.first; d <= span.last && d.startsWith(month); d = addDays(d, 1)) {
+            counts.set(d, (counts.get(d) ?? 0) + 1);
+          }
+        }
+      }
+      this.browsedDays = counts;
+      this.browsedFor = month;
+      if (this.browsed === month) {
+        this.refreshMonth();
+      }
+    } catch (e) {
+      this.status.textContent = await errorMessage(e);
+    }
+  }
+
+  /** How many events a day of the small month has: from the days read, or for a month browsed beyond them, from its own reading. */
+  private eventsOn(date: string): number {
+    const month = date.slice(0, 7);
+    if (this.coversMonth(month)) {
+      return (this.days.get(date) ?? []).length;
+    }
+    return this.browsedFor === month ? (this.browsedDays.get(date) ?? 0) : (this.days.get(date) ?? []).length;
   }
 
   /** A day chosen in the small month: it closes, and the days go there. */
@@ -467,7 +547,7 @@ export class EdsCalendar extends FeaturePane {
 
     const monthTitle = this.monthName();
     const listTitle = `${formatDate(dateOf(from), 'medium')} – ${formatDate(dateOf(addDays(to, -1)), 'medium')}`;
-    const top = this.topLine(this.view === 'list' ? listTitle : monthTitle, monthTitle);
+    const top = this.topLine(this.view === 'list' ? listTitle : monthTitle);
     const key = this.keyShown ? this.legend() : null;
 
     this.sized.disconnect();
@@ -494,12 +574,14 @@ export class EdsCalendar extends FeaturePane {
   }
 
   /** An event of the family view or the list, opening its dialog. */
-  private chip(one: Shown, d: string, names: string[] = [], own?: string): HTMLElement {
+  private chip(one: Shown, d: string, names: string[] = [], own?: string, bar?: DaySpan): HTMLElement {
     const event = one.known.event;
     // A time only where the event has one (and starts this day); never an empty gap. With "Show times" off the chip is quiet, the time stays in its tooltip.
     const time = !event.allDay && dayOf(one.start) === d ? this.time(one.start) : '';
     const years = yearText(event, one.start.getFullYear(), SAY);
-    return h('button', { type: 'button', class: `event${event.allDay ? ' whole-day' : ''}`, title: [time, titleWithYear(event.title, years), event.place, ...names].filter(Boolean).join(' · '), onclick: (e: Event) => { e.stopPropagation(); this.edit(one.known); } },
+    // The cap of a bar says from which day to which it goes, as the rest of the bar is only a picture.
+    const range = bar ? { 'aria-label': `${titleWithYear(chipTitle(event.title, own) || t('(no title)'), years)}, ${t('from {from} to {to}', { from: formatDate(dateOf(bar.first), 'medium'), to: formatDate(dateOf(bar.last), 'medium') })}` } : {};
+    return h('button', { type: 'button', class: `event${event.allDay ? ' whole-day' : ''}${bar ? ' bar-cap' : ''}`, ...range, title: [time, titleWithYear(event.title, years), event.place, ...names].filter(Boolean).join(' · '), onclick: (e: Event) => { e.stopPropagation(); this.edit(one.known); } },
       time && this.showTimes ? h('span', { class: 'event-time' }, time) : null, time && this.showTimes ? ' ' : null,
       eventIcon(pictureType(event), 'small', event.call && !event.type ? callName(event.call) : undefined), titleWithYear(chipTitle(event.title, own) || t('(no title)'), years),
       names.length > 0 ? h('span', { class: 'event-who' }, ` · ${names.join(', ')}`) : null);
@@ -523,18 +605,19 @@ export class EdsCalendar extends FeaturePane {
    * dot on those which have events. One day is in the tab order; arrows move
    * the selection by a day or a week.
    */
-  private smallMonth(title: string): HTMLElement {
-    const month = this.viewMonth;
+  private smallMonth(): HTMLElement {
+    const month = this.miniMonth();
+    const title = formatDate(dateOf(`${month}-01`), 'month-year');
     const today = dayOf(new Date());
     // The day which is in the tab order: the selected one if this month has it, else today or the first.
     const tabbable = [this.anchor, today, `${month}-01`].find((date) => date.startsWith(month)) as string;
-    const cells = monthCells(month, firstWeekday());
+    const cells = monthCells(month);
     const info = this.dayInfos(cells.map((cell) => cell.date));
     const rows: HTMLElement[] = [];
     for (let i = 0; i < cells.length; i += 7) {
       rows.push(h('div', { role: 'row', class: 'mini-row' }, ...cells.slice(i, i + 7).map(({ date, inMonth }) => {
         const kind = info.get(date) as DayInfo;
-        const events = inMonth ? (this.days.get(date) ?? []).length : 0;
+        const events = inMonth ? this.eventsOn(date) : 0;
         const label = [longDate(date), this.kindText(kind), date === today ? t('today') : '', events > 0 ? tn(events, '{n} event', '{n} events') : ''].filter(Boolean).join(', ');
         const button = h('button', {
           type: 'button', class: `mini-day${date === today ? ' today' : ''}${date === this.anchor ? ' selected' : ''}${events > 0 ? ' has-events' : ''}`,
@@ -553,6 +636,11 @@ export class EdsCalendar extends FeaturePane {
     });
     const grid = h('div', { class: 'mini', role: 'grid', 'aria-label': title }, h('div', { role: 'row', class: 'mini-row' }, ...names), ...rows);
     grid.addEventListener('keydown', (e) => {
+      if (e.key === 'PageUp' || e.key === 'PageDown') {
+        e.preventDefault();
+        this.browse(shiftMonth(this.miniMonth(), e.key === 'PageUp' ? -1 : 1), true);
+        return;
+      }
       const step = ({ ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 } as Record<string, number>)[e.key];
       if (step) {
         e.preventDefault();
@@ -560,7 +648,18 @@ export class EdsCalendar extends FeaturePane {
         this.select(addDays(from, step), 'month');
       }
     });
-    return grid;
+    return h('div', { class: 'mini-box' }, this.miniHead(title), grid);
+  }
+
+  /** The head of the small month: the month it shows between "‹" and "›", and "Today" which brings it back to the current month. */
+  private miniHead(title: string): HTMLElement {
+    const month = this.miniMonth();
+    const now = dayOf(new Date()).slice(0, 7);
+    return h('div', { class: 'mini-head' },
+      h('button', { type: 'button', class: 'icon', 'aria-label': t('Previous month'), onclick: () => this.browse(shiftMonth(month, -1)) }, '‹'),
+      h('strong', { class: 'mini-title', 'aria-live': 'polite' }, title),
+      h('button', { type: 'button', class: 'icon', 'aria-label': t('Next month'), onclick: () => this.browse(shiftMonth(month, 1)) }, '›'),
+      h('button', { type: 'button', class: 'secondary small', disabled: month === now, onclick: () => this.browse(now) }, t('Today')));
   }
 
   /** The kind of each of some days: weekend, a holiday of the set, or a day the room marked off. */
@@ -727,6 +826,8 @@ export class EdsCalendar extends FeaturePane {
     const people = this.people();
     const columns = chooseColumns(people, activity(people, this.shown.map((one) => one.known.event)), layout.people);
     this.shownColumns = columns;
+    this.bars = this.columnBars(columns);
+    family.style.setProperty('--weekday-width', `${weekdayChars() * 0.7}em`);
     family.style.setProperty('--family-columns', String(columns.length + 1));
     family.style.setProperty('--family-column-min', `${layout.columnMin}rem`);
     family.style.setProperty('--family-day-column', `${DAY_COLUMN_REM}rem`);
@@ -754,16 +855,66 @@ export class EdsCalendar extends FeaturePane {
     return h('div', { class: 'family-month', role: 'row', 'data-month': month }, h('div', { role: 'rowheader', 'aria-colspan': String(this.shownColumns.length + 2) }, name));
   }
 
+  /** The bars of each column, with their lanes: an event over more than one day is one bar in the column of each person it concerns. */
+  private columnBars(columns: Person[]): Map<string | null, Bar[]> {
+    const found = new Map<string | null, Bar[]>();
+    for (const one of this.shown.filter((other) => !(other.known.event.allDay && other.known.event.dayOff))) {
+      const span = spanOf(one);
+      if (isBar(span)) {
+        for (const column of columnsOf(one.known.event.who, columns)) {
+          found.set(column, [...(found.get(column) ?? []), { one, span, lane: 0 }]);
+        }
+      }
+    }
+    for (const bars of found.values()) {
+      const lanes = assignLanes(bars.map((bar) => bar.span));
+      bars.forEach((bar) => { bar.lane = lanes.get(bar.span) as number; });
+    }
+    return found;
+  }
+
+  /**
+   * The piece of a bar on one day: items of the grid of the row, as wide as
+   * a lane, which draw the line (and the cap at a start or an end) and are
+   * only a picture. One is in the row of the cells; where the line comes from
+   * the row before, one is also in the row of the label of the day, so the
+   * line goes through it.
+   */
+  private segments(bar: Bar, date: string, view: DaySpan, index: number): HTMLElement[] {
+    const role = segmentRole(bar.span, date, view);
+    const entering = entersView(bar.span, date, view);
+    const classes = `bar-seg ${role}${bar.one.known.event.allDay ? '' : ' timed'}${entering ? ' open-in' : ''}${leavesView(bar.span, date, view) ? ' open-out' : ''}`;
+    const make = (part: 'above' | 'main') => {
+      const piece = h('div', { class: `${classes} bar-${part}`, 'aria-hidden': 'true' });
+      piece.style.gridColumn = String(index + 2);
+      piece.style.setProperty('--lane-index', String(bar.lane));
+      return piece;
+    };
+    return role === 'start' || entering ? [make('main')] : [make('above'), make('main')];
+  }
+
   private familyRow(date: string, kind: DayInfo, columns: Person[], people: Person[], today: string): HTMLElement {
     // The events marked as days off are the label of the day, not chips.
     const events = (this.days.get(date) ?? []);
     const offEvents = events.filter((one) => one.known.event.allDay && one.known.event.dayOff);
+    const [from, to] = windowSpan(this.flowWindow());
+    const view = { first: from, last: addDays(to, -1) };
+    const ids = [...columns.map((person) => person.memberId), null];
     const placed = new Map<string | null, HTMLElement[]>();
-    for (const one of events.filter((other) => !offEvents.includes(other))) {
+    const lines: HTMLElement[] = [];
+    const add = (id: string | null, chip: HTMLElement) => placed.set(id, [...(placed.get(id) ?? []), chip]);
+    const own = (id: string | null) => columns.find((person) => person.memberId === id)?.accountName;
+    // The caps of bars come first in a cell, then the chips of events of the day; a bar which is named on another day only runs here.
+    ids.forEach((id, index) => (this.bars.get(id) ?? []).filter((bar) => bar.span.first <= date && date <= bar.span.last).forEach((bar) => {
+      lines.push(...this.segments(bar, date, view, index));
+      if (showsTitle(bar.span, date, view)) {
+        add(id, this.chip(bar.one, date, id === null ? namesWithoutColumn(bar.one.known.event.who, columns, people) : [], own(id), bar.span));
+      }
+    }));
+    for (const one of events.filter((other) => !offEvents.includes(other) && !isBar(spanOf(other)))) {
       const who = one.known.event.who;
       for (const column of columnsOf(who, columns)) {
-        const chip = this.chip(one, date, column === null ? namesWithoutColumn(who, columns, people) : [], columns.find((person) => person.memberId === column)?.accountName);
-        placed.set(column, [...(placed.get(column) ?? []), chip]);
+        add(column, this.chip(one, date, column === null ? namesWithoutColumn(who, columns, people) : [], own(column)));
       }
     }
     const label = [
@@ -775,18 +926,26 @@ export class EdsCalendar extends FeaturePane {
     }
     const monday = weekday(date) === 1;
     const text = [longDate(date), date === today ? t('today') : '', this.kindText(kind)].filter(Boolean).join(', ');
+    const lanes = ids.map((id) => lanesInUse(this.bars.get(id) ?? [], date));
+    const labelBox = label.some(Boolean) ? h('div', { class: 'family-label' }, ...label) : null;
+    labelBox?.style.setProperty('--lanes', String(lanes[0]));
     const row = h('div', {
       class: `family-row ${kind.type}${monday ? ' monday' : ''}${date === today ? ' today' : ''}${date === this.anchor ? ' selected' : ''}`,
       role: 'row', 'aria-label': text, 'data-day': date,
     },
     h('div', { role: 'rowheader', class: 'family-day' }, h('button', { type: 'button', class: 'family-day-button', 'aria-label': text, title: t('The whole day'), onclick: () => this.openCell(date, 'day') },
-      h('span', { class: 'family-weekday' }, formatDate(dateOf(date), 'weekday')), ' ',
       h('span', { class: 'family-number' }, String(Number(date.slice(8)))),
+      h('span', { class: 'family-weekday' }, formatDate(dateOf(date), 'weekday')),
       monday ? h('span', { class: 'family-week', title: t('Week {n}', { n: weekNumber(date) }) }, t('wk {n}', { n: weekNumber(date) })) : null)),
-    label.some(Boolean) ? h('div', { class: 'family-label' }, ...label) : null,
-    ...[...columns.map((person) => person.memberId), null].map((id, index) => h('div', {
-      role: 'cell', class: 'family-cell', 'data-col': String(index), onclick: () => this.openCell(date, id === null ? 'other' : { person: id }),
-    }, ...(placed.get(id) ?? []))));
+    labelBox,
+    ...ids.map((id, index) => {
+      const cell = h('div', { role: 'cell', class: 'family-cell', 'data-col': String(index), onclick: () => this.openCell(date, id === null ? 'other' : { person: id }) }, ...(placed.get(id) ?? []));
+      cell.style.setProperty('--lanes', String(lanes[index]));
+      // Placed by hand: the pieces of bars sit in the grid too, and automatic placement would skip the slot a piece holds.
+      cell.style.gridColumn = String(index + 2);
+      return cell;
+    }),
+    ...lines);
     if (date === today) {
       row.setAttribute('aria-current', 'date');
     }
@@ -841,14 +1000,14 @@ export class EdsCalendar extends FeaturePane {
     dialog.querySelector('h2')!.textContent = this.cellTitle(cell);
     dialog.querySelector('.cell-list')!.replaceChildren(...(entries.length === 0
       ? [h('p', { class: 'muted' }, t('Nothing here yet.'))]
-      : entries.map((one) => this.cellEntry(one, this.mayChangeEntry(one.known.entry), cell.column === 'day'))));
+      : entries.map((one) => this.cellEntry(one, this.mayChangeEntry(one.known.entry), cell.column === 'day', cell.date))));
   }
 
   /** An entry of the cell in the focus: what it is, and, for those who may write, buttons to change and remove it. */
-  private cellEntry(one: Shown, write: boolean, withWho: boolean): HTMLElement {
+  private cellEntry(one: Shown, write: boolean, withWho: boolean, date: string): HTMLElement {
     const event = one.known.event;
     const meta = [
-      event.allDay ? '' : `${this.time(one.start)} – ${this.time(one.end)}`, event.place,
+      this.dayCount(one, date), event.allDay ? '' : `${this.time(one.start)} – ${this.time(one.end)}`, event.place,
       event.call ? callName(event.call) : event.type && event.type !== 'other' ? typeName(event.type) : '', yearText(event, one.start.getFullYear(), SAY), event.dayOff ? t('Day off') : '',
       withWho ? (event.who ?? []).map((id) => this.nameOf(id)).join(', ') : '',
     ].filter(Boolean).join(' · ');
@@ -860,6 +1019,16 @@ export class EdsCalendar extends FeaturePane {
       write ? h('span', { class: 'cell-entry-actions' },
         h('button', { type: 'button', class: 'secondary small', onclick: () => this.edit(one.known) }, t('Edit')),
         h('button', { type: 'button', class: 'link danger small', onclick: () => this.removeEvent(one.known) }, t('Remove'))) : null);
+  }
+
+  /** Where an event over several days is on a day: "day 2 of 3", with "starts" on the first day and "ends" on the last; empty for an event of one day. */
+  private dayCount(one: Shown, date: string): string {
+    const span = spanOf(one);
+    if (!isBar(span)) {
+      return '';
+    }
+    const { n, of } = dayOfSpan(span, date);
+    return [t('day {n} of {of}', { n, of }), n === 1 ? t('starts') : n === of ? t('ends') : ''].filter(Boolean).join(', ');
   }
 
   /** Removes an event, after asking; the cell in the focus shows the rest when the stone has told of it. */

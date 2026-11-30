@@ -868,5 +868,11 @@
   "Optional, four digits; leave empty if not known.": "Freiwillig, vier Ziffern; leer lassen, wenn unbekannt.",
   "Enter the year with four digits, such as 1985.": "Das Jahr mit vier Ziffern eingeben, zum Beispiel 1985.",
   "The year is before 1900.": "Das Jahr liegt vor 1900.",
-  "The year is in the future.": "Das Jahr liegt in der Zukunft."
+  "The year is in the future.": "Das Jahr liegt in der Zukunft.",
+  "from {from} to {to}": "vom {from} bis {to}",
+  "day {n} of {of}": "Tag {n} von {of}",
+  "starts": "beginnt",
+  "ends": "endet",
+  "Previous month": "Voriger Monat",
+  "Next month": "Nächster Monat"
 }

@@ -9,6 +9,7 @@ import { ACTIVITY, EVENT, KINDS, kindFor, mayAddInCell, mayAddKind, mayChange, s
 import { easter, holidays, holidaySet, holidayType, type HolidayId } from '../src/features/holidays.ts';
 import {
   activity, chipTitle, chooseColumns, columnsOf, dayInfo, inCell, leadDay, presetWho, familyLayout, monthCells, monthDays, namesWithoutColumn, offTitles, titleWithYear, yearText, type Say, shiftMonth, weekNumber, weekday, windowAround, windowMonths, windowSpan, grow, inWindow, monthsOf, monthInView, nearEdge, MAX_MONTHS, type Person,
+  assignLanes, dayOfSpan, entersView, isBar, lanesInUse, leavesView, segmentRole, showsTitle, spanOf, type DaySpan,
 } from '../src/features/family.ts';
 import { PICTURE_SIZES, sizedPicture } from '../src/avatar-pictures.ts';
 import { pictureTypes, sizedEventPicture } from '../src/event-icons.ts';
@@ -284,12 +285,24 @@ same('an entry of nobody is passed over', gave.size, 0);
   same('ISO week at the turn of the year', [weekNumber('2021-01-03'), weekNumber('2020-12-31'), weekNumber('2024-12-30'), weekNumber('2026-01-01')], [53, 53, 1, 1]);
   same('a month later and earlier', [shiftMonth('2026-12', 1), shiftMonth('2026-01', -1), shiftMonth('2026-05', 0)], ['2027-01', '2025-12', '2026-05']);
   same('days of February', [monthDays('2024-02').length, monthDays('2026-02').length, monthDays('2026-11')[29]], [29, 28, '2026-11-30']);
-  const cells = monthCells('2026-11', 1);
+  const cells = monthCells('2026-11');
   same('November 2026 from Monday: whole weeks', [cells.length, cells[0].date, cells[cells.length - 1].date], [42, '2026-10-26', '2026-12-06']);
   same('the cells of the month itself', cells.filter((cell) => cell.inMonth).length, 30);
-  const sunday = monthCells('2026-11', 7);
-  same('from Sunday the week starts a day earlier', [sunday[0].date, sunday.length], ['2026-11-01', 35]);
-  same('a month of four weeks', monthCells('2027-02', 1).length, 28);
+  same('a month of four weeks', monthCells('2027-02').length, 28);
+  // The week starts on Monday, whatever the weekday of the first of January (2023 Sunday ... 2029 Monday): every row of the small month starts on a Monday and ends on a Sunday.
+  for (const year of [2023, 2024, 2025, 2026, 2027, 2028, 2029]) {
+    const months = ['01', '02', '03', '04', '05', '06', '07', '08', '09', '10', '11', '12'].map((m) => monthCells(`${year}-${m}`));
+    same(`${year} (1 January is weekday ${weekday(`${year}-01-01`)}): every month's weeks run Monday to Sunday`, months.map((c) => [c.length % 7, weekday(c[0].date), weekday(c[c.length - 1].date)]), Array(12).fill([0, 1, 7]));
+    const first = monthCells(`${year}-01`)[0].date;
+    same(`${year}: the first row starts on the Monday of the week of 1 January`, [weekday(first), first <= `${year}-01-01`, addDays(first, 7) > `${year}-01-01`], [1, true, true]);
+  }
+  // ISO 8601 numbers: week 1 has the first Thursday of the year; a year has 52 or 53 weeks.
+  same('week 53 of 2026 runs from 28 December to 3 January, week 1 of 2027 starts on 4 January', [weekNumber('2026-12-28'), weekNumber('2027-01-03'), weekNumber('2027-01-04')], [53, 53, 1]);
+  same('Thursday decides: 1 January 2026 (Thursday) is in week 1, 1 January 2027 (Friday) in week 53 of 2026', [weekNumber('2026-01-01'), weekNumber('2027-01-01')], [1, 53]);
+  same('Monday 29 December 2025 starts week 1 of 2026', [weekNumber('2025-12-28'), weekNumber('2025-12-29')], [52, 1]);
+  same('1 January on a Monday, Tuesday, Wednesday starts week 1; on Thursday too', [weekNumber('2024-01-01'), weekNumber('2019-01-01'), weekNumber('2025-01-01'), weekNumber('2026-01-01')], [1, 1, 1, 1]);
+  same('1 January on Friday, Saturday, Sunday is in the last week of the year before', [weekNumber('2027-01-01'), weekNumber('2022-01-01'), weekNumber('2023-01-01')], [53, 52, 52]);
+  same('the week number is the same on all seven days', ['2026-11-30', '2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04', '2026-12-05', '2026-12-06'].map(weekNumber), Array(7).fill(49));
 }
 
 // --- Kinds of days -------------------------------------------------------------------
@@ -543,6 +556,55 @@ same('an entry of nobody is passed over', gave.size, 0);
   same('changing or removing what one may not', [friendly('The requesting Account may not change this entry.'), friendly('The requesting Account may not remove this entry.')],
     Array(2).fill('Only the author of an event and the administrators of this room can change or remove it.'));
   same('the add always comes before the remove', [savePlan({ kind: EVENT, author: me, who: [me] }, [], 'pia'), savePlan({ kind: ACTIVITY, author: 'pia', who: [] }, ['pia'], 'pia')].map((plan) => plan.steps), [['add', 'remove'], ['add', 'remove']]);
+}
+
+// --- Events over several days: bars, lanes, and where they are named ---------------------------
+{
+  const occurrence = (start: string, end: string, allDay: boolean, zone?: string) => ({ start: instant(start, zone), end: instant(end, zone) });
+  same('a whole-day event of one day is not a bar', isBar(spanOf(occurrence('2026-11-16', '2026-11-17', true))), false);
+  same('a whole-day event of three days: its end is exclusive', spanOf(occurrence('2026-11-16', '2026-11-19', true)), { first: '2026-11-16', last: '2026-11-18' });
+  same('a timed event within a day is not a bar', isBar(spanOf(occurrence('2026-11-16T10:00', '2026-11-16T12:00', false))), false);
+  same('a timed event ending at midnight sharp stays on its day', isBar(spanOf(occurrence('2026-11-16T20:00', '2026-11-17T00:00', false))), false);
+  same('a timed event over midnight is a bar', spanOf(occurrence('2026-11-16T22:00', '2026-11-17T02:00', false)), { first: '2026-11-16', last: '2026-11-17' });
+  same('an event without length is on its day', spanOf(occurrence('2026-11-16T10:00', '2026-11-16T10:00', false)), { first: '2026-11-16', last: '2026-11-16' });
+
+  const view: DaySpan = { first: '2026-10-01', last: '2026-12-31' };
+  const camping: DaySpan = { first: '2026-11-16', last: '2026-11-18' };
+  same('the roles of a bar day by day', ['2026-11-16', '2026-11-17', '2026-11-18'].map((d) => segmentRole(camping, d, view)), ['start', 'middle', 'end']);
+  same('a one-day event has the role single', segmentRole({ first: '2026-11-16', last: '2026-11-16' }, '2026-11-16', view), 'single');
+  // A bar through a month boundary: the middle days on both sides, and it names itself on the first of the month.
+  const across: DaySpan = { first: '2026-10-29', last: '2026-11-03' };
+  same('through a month boundary: roles', ['2026-10-29', '2026-10-31', '2026-11-01', '2026-11-03'].map((d) => segmentRole(across, d, view)), ['start', 'middle', 'middle', 'end']);
+  same('through a month boundary: named at the start and on the first of the month only', ['2026-10-29', '2026-10-30', '2026-10-31', '2026-11-01', '2026-11-02', '2026-11-03'].map((d) => showsTitle(across, d, view)), [true, false, false, true, false, false]);
+  // A bar through the edges of the window of months.
+  const window: DaySpan = { first: '2026-11-01', last: '2026-11-30' };
+  const long: DaySpan = { first: '2026-10-25', last: '2026-12-05' };
+  same('through the window: continues in at its first day, out at its last', [segmentRole(long, '2026-11-01', window), segmentRole(long, '2026-11-15', window), segmentRole(long, '2026-11-30', window)], ['continues-in', 'middle', 'continues-out']);
+  same('through the window: the line comes in and goes on', [entersView(long, '2026-11-01', window), entersView(long, '2026-11-02', window), leavesView(long, '2026-11-30', window), leavesView(long, '2026-11-29', window)], [true, false, true, false]);
+  same('through the window: named on its first day and on the first of the next month', [showsTitle(long, '2026-11-01', window), showsTitle(long, '2026-11-02', window), showsTitle(long, '2026-12-01', { first: '2026-11-01', last: '2026-12-31' })], [true, false, true]);
+  same('a bar which began before the window and ends on its first day is an end, not continues-in', [segmentRole({ first: '2026-10-30', last: '2026-11-01' }, '2026-11-01', window), entersView({ first: '2026-10-30', last: '2026-11-01' }, '2026-11-01', window)], ['end', true]);
+  same('a bar which starts on the last day of the window is named there', [segmentRole({ first: '2026-11-30', last: '2026-12-02' }, '2026-11-30', window), showsTitle({ first: '2026-11-30', last: '2026-12-02' }, '2026-11-30', window)], ['start', true]);
+  same('the day of an event of three days', [dayOfSpan(camping, '2026-11-16'), dayOfSpan(camping, '2026-11-18')], [{ n: 1, of: 3 }, { n: 3, of: 3 }]);
+  same('the day counts over a month boundary', dayOfSpan(across, '2026-11-01'), { n: 4, of: 6 });
+
+  // Lanes: overlapping bars get different lanes, a bar keeps its one, a freed lane is used again.
+  const a: DaySpan = { first: '2026-11-10', last: '2026-11-14' };
+  const b: DaySpan = { first: '2026-11-12', last: '2026-11-16' };
+  const d: DaySpan = { first: '2026-11-15', last: '2026-11-20' };
+  const lanes = assignLanes([a, b, { first: '2026-11-13', last: '2026-11-14' }, d]);
+  same('overlapping bars have different lanes', [lanes.get(a), lanes.get(b)], [0, 1]);
+  same('a third bar over both gets a third lane', lanes.get([...lanes.keys()][2]), 2);
+  same('a bar after another has ended takes its lane again', lanes.get(d), 0);
+  same('bars which meet on one day have different lanes', [...assignLanes([{ first: '2026-11-10', last: '2026-11-12' }, { first: '2026-11-12', last: '2026-11-13' }]).values()], [0, 1]);
+  same('the order of the bars does not change the lanes', [lanes.get(a), lanes.get(b)], [assignLanes([b, a]).get(a), assignLanes([b, a]).get(b)]);
+  const short: DaySpan = { first: '2026-11-10', last: '2026-11-11' };
+  const longer: DaySpan = { first: '2026-11-10', last: '2026-11-15' };
+  same('of two bars which start together the longer is in the lane at the edge', [assignLanes([short, longer]).get(short), assignLanes([short, longer]).get(longer)], [1, 0]);
+  same('a bar keeps its lane on every row: the lanes in use on its days never fall below it', ['2026-11-12', '2026-11-13', '2026-11-14', '2026-11-16'].map((date) => lanesInUse([{ span: b, lane: lanes.get(b) as number }], date)), [2, 2, 2, 2]);
+  // Lanes in use on a row decide how far right the chips go.
+  const placed = [{ span: a, lane: 0 }, { span: b, lane: 1 }, { span: d, lane: 0 }];
+  same('lanes in use per day: none, one, two, one again, none', ['2026-11-09', '2026-11-11', '2026-11-13', '2026-11-17', '2026-11-21'].map((date) => lanesInUse(placed, date)), [0, 1, 2, 1, 0]);
+  same('a bar in lane 1 alone keeps lane 0 clear too', lanesInUse([{ span: b, lane: 1 }], '2026-11-12'), 2);
 }
 
 if (failures.length > 0) {

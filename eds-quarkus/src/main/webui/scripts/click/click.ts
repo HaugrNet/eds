@@ -607,6 +607,69 @@ async function together(admin: Browser): Promise<void> {
       throw new Error('no picture on the chip of a typed event');
     }
     step('an event with a type shows its picture on the chip');
+    // An event over three days is one bar in the column, not a chip on each day: a cap with the title, a line, an end.
+    const last = new Date(new Date(`${day}T12:00`).getTime() + 2 * 86_400_000).toISOString().slice(0, 10);
+    await menu(parent, 'New event…');
+    await titleFocused(parent);
+    await parent.type('Camping trip');
+    await parent.set('Starts', day);
+    await parent.set('Ends', last);
+    await parent.tick(ADMIN.name, true, form);
+    await parent.click('Add', form);
+    await parent.see(/Camping trip/, 'eds-calendar');
+    const bar = await parent.waitFor<string>(`return (() => { const rows = [...document.querySelectorAll('eds-calendar .family-row')].filter((r) => r.dataset.day >= ${JSON.stringify(day)} && r.dataset.day <= ${JSON.stringify(last)});
+      const pieces = rows.map((r) => [...r.querySelectorAll('.bar-main')].map((p) => p.className.replace(/bar-seg|bar-main|\\s+/g, ' ').trim()).join('|'));
+      const caps = rows.flatMap((r) => [...r.querySelectorAll('button.bar-cap')]).filter((c) => c.textContent.includes('Camping trip'));
+      const chips = rows.flatMap((r) => [...r.querySelectorAll('button.event:not(.bar-cap)')]).filter((c) => c.textContent.includes('Camping trip'));
+      return pieces.length === 3 && caps.length === 1 + rows.filter((r) => r.dataset.day > ${JSON.stringify(day)} && r.dataset.day.endsWith('-01')).length && chips.length === 0 && /Camping trip, from/.test(caps[0].getAttribute('aria-label') ?? '') ? pieces.join(' / ') : false; })()`, 'the camping trip as one bar');
+    if (!/^start( timed)? \/ middle( timed)? \/ end/.test(bar)) {
+      throw new Error(`the camping trip is not a start, a middle and an end: ${bar}`);
+    }
+    step(`an event over three days is one bar with one cap with the title (${bar}; named again only on the first of a month), not a chip on each day`);
+    await parent.clickAt(`eds-calendar .family-row[data-day="${new Date(new Date(`${day}T12:00`).getTime() + 86_400_000).toISOString().slice(0, 10)}"] .family-day-button`);
+    await parent.see('day 2 of 3', 'dialog.cell-focus');
+    await parent.click('Close', 'dialog.cell-focus');
+    step('the cell focus of the middle day says: day 2 of 3');
+    await parent.click(/Camping trip/, 'eds-calendar');
+    parent.answer(true);
+    await parent.click('Remove', form);
+    await parent.gone(/Camping trip/, 'eds-calendar');
+    // The small month browses with its own buttons without moving the days; a pick moves them and closes it.
+    const flowTitle = () => parent.run<string>(`() => document.querySelector('eds-calendar .calendar-title-button strong').textContent`);
+    const miniTitle = () => parent.run<string>(`() => document.querySelector('eds-calendar .month-pop .mini-title').textContent`);
+    const flowBefore = await flowTitle();
+    await parent.click('Choose a day', 'eds-calendar');
+    await parent.waitFor(`rune.visible('eds-calendar .month-pop .mini-day').length > 0`, 'the small month open');
+    const miniBefore = await miniTitle();
+    await parent.click('Next month', 'eds-calendar .month-pop');
+    await parent.waitFor(`document.querySelector('eds-calendar .month-pop .mini-title').textContent !== ${JSON.stringify(miniBefore)}`, 'the small month to show the next month');
+    const browsedTitle = await miniTitle();
+    if ((await flowTitle()) !== flowBefore) {
+      throw new Error('browsing the small month moved the days');
+    }
+    const firstOfBrowsed = await parent.run<string>(`() => document.querySelectorAll('eds-calendar .month-pop .mini-cell:not(.outside) .mini-day')[0].dataset.day`);
+    if (firstOfBrowsed.endsWith('-01') === false) {
+      throw new Error(`the first day of the browsed month is ${firstOfBrowsed}`);
+    }
+    // The grid starts on Monday whatever the locale of the browser.
+    const columns = await parent.run<string>(`() => [...document.querySelectorAll('eds-calendar .month-pop .mini-name')].map((e) => e.getAttribute('aria-label')).join('|')`);
+    if (!/^(Monday|Montag)\|/.test(columns)) {
+      throw new Error(`the small month does not start on Monday: ${columns}`);
+    }
+    await parent.run(`() => document.querySelector('eds-calendar .month-pop .mini button[tabindex="0"]').focus()`);
+    await parent.press('PageUp');
+    await parent.waitFor(`document.querySelector('eds-calendar .month-pop .mini-title').textContent === ${JSON.stringify(miniBefore)}`, 'PageUp to browse back');
+    await parent.run(`() => document.querySelector('eds-calendar .month-pop .mini button[tabindex="0"]').focus()`);
+    await parent.press('PageDown');
+    await parent.waitFor(`document.querySelector('eds-calendar .month-pop .mini-title').textContent === ${JSON.stringify(browsedTitle)}`, 'PageDown to browse on');
+    const target = await parent.run<string>(`() => document.querySelectorAll('eds-calendar .month-pop .mini-cell:not(.outside) .mini-day')[14].dataset.day`);
+    await parent.clickAt(`eds-calendar .month-pop .mini-day[data-day="${target}"]`);
+    await parent.waitFor(`rune.visible('eds-calendar .month-pop').length === 0`, 'the small month to close after a pick');
+    await parent.waitFor(`document.querySelector('eds-calendar .family-row.selected')?.dataset.day === ${JSON.stringify(target)}`, 'the days to scroll to the picked day');
+    await parent.waitFor(`document.querySelector('eds-calendar .calendar-title-button strong').textContent === ${JSON.stringify(browsedTitle)}`, 'the month of the pick in the top line');
+    step(`the small month browses with its buttons and PageUp/PageDown without moving the days (${miniBefore} to ${browsedTitle}, Monday first); a pick of ${target} scrolls the days there`);
+    await parent.click('Today', 'eds-calendar');
+    await sleep(700);
     // The form's Escape cancels; Enter in the title saves (below, in the cell).
     await menu(parent, 'New event…');
     await titleFocused(parent);

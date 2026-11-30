@@ -301,8 +301,15 @@ As of 2026-11-17.
   the pop-up opens it too. It is of a fixed size (17.5 rem): its days, today (a
   ring), the selected day (filled), a dot on each day with events. A click on a day
   scrolls the days to it and closes it; the arrow keys move the selection while it
-  is open, Escape and a click outside close it, and the focus goes back to the
-  month's name. It is a grid with a label for each day (the date, its kind, the
+  is open (and move the days with it, also into the next month), Escape and a click
+  outside close it, and the focus goes back to the month's name. (2026-11-30, the
+  user) It has its own head: "‹" and "›" ("Previous month", "Next month"), the month
+  and year it shows, and "Today", which browses back to the current month; PageUp
+  and PageDown browse too. Browsing does not move the days (the flow moves only when a
+  day is picked) and a pick, a close or a move of the days sets it back to the month
+  in view. For a month beyond the days read, its entries are read by month, as the
+  flow does, into a cache of their own (`browsedCache`, so the flow's window and cache
+  are untouched), so the dots are right. It is a grid with a label for each day (the date, its kind, the
   number of events), and one day in the tab order. The *family view* is the month
   with a row for each day, scrolling in the pane, with today highlighted and
   scrolled into view when first shown (instantly with `prefers-reduced-motion`,
@@ -310,7 +317,11 @@ As of 2026-11-17.
   view shows more than the last days (`leadDay`; a day chosen in the small month is
   put at the top itself). The days are one continuous flow, not a month (see
   "The flow of days" below). Columns: a narrow one
-  for the day (the weekday, the number, and on Mondays the number of the week), a
+  for the day (the number, right-aligned in two digits with tabular figures, then the
+  short weekday in a width for the longest short weekday of the locale
+  (`--weekday-width`), so a column of days lines up whether 9 or 10; on Mondays the
+  number of the week on a line of its own, small; 2026-11-30, the user: the labels
+  had jumped, "Mon 2", "Tue 10"), a
   column for each of up to five people, and "Other". Each column is at least 9 rem
   wide (`--family-column-min`) and they share the width; a ResizeObserver recounts
   the columns when the pane changes, down to the day, one person and "Other" on a
@@ -353,6 +364,33 @@ As of 2026-11-17.
   button, so the focus is reachable by keyboard (the cells themselves are not in the
   tab order: 150 stops would be too many; "New event…" in the pop-up is the keyboard
   way to add).
+- **Events over several days are bars** (2026-11-30, the user: a chip on each day was
+  noise). In the column of each person it concerns (and in "Other") an event whose
+  last day is after its first (`spanOf`: a whole-day event ends the day before its
+  exclusive end; a timed one on the day of its last instant, so one ending at midnight
+  sharp stays on its day; a timed event over midnight is a bar) is drawn once: a cap
+  on its first day (the chip, with picture, time and title, which opens the same view as
+  any chip, and whose `aria-label` says "Camping trip, from 16 Nov to 18 Nov"), a thin
+  line through the rows between and a dot on the last day, no title there. The line and
+  the dots are only a picture (`aria-hidden`, no tab stop); the cap is the button.
+  *Lanes*: per column the bars get a lane by interval scheduling (`assignLanes`: by
+  first day, the longer first, each in the lowest lane free from its first day, so
+  bars which share a day differ and a bar keeps its lane on every row; a lane is
+  0.9 rem, `--lane-width`). The chips of a row are placed to the right of the lanes
+  in use on that row (`lanesInUse`, the `--lanes` of the cell), so none crosses a
+  line, and use the full width where no bar runs. The pieces are items of the grid of
+  the row (a piece in the row of the day's label too, so the line goes through a
+  holiday's label), coloured by the chip's rule (accent for whole days, the text colour
+  softened for timed). *Continues*: where the line comes from before the first day in
+  the DOM or goes on beyond the last, it fades out there (no cap, `open-in`/`open-out`),
+  and a bar names itself (shows its cap) on its first day, on the first day of the DOM
+  and on the first row after a month's separator (`showsTitle`), so it is named where the
+  eye lands. A month's separator row interrupts the line (it is a row of its own); the
+  line goes on in the row after it. Events which began in the month before the window
+  are read already (the flow reads the month before its first), so a bar which began
+  there is whole; one which began earlier is not read (a limit, as before). Days off
+  (X-EDS-DAY) stay the label of their days, never bars. The cell in the focus lists a
+  multi-day event on each of its days with "day 2 of 3" and "starts" or "ends".
 - **The flow of days** (2026-11-29, the user's trial; it replaces the month shown
   alone): the family view scrolls on into the next months and back into the earlier
   ones without paging. The name of a month is a quiet row in the flow (a heading
@@ -378,8 +416,12 @@ As of 2026-11-17.
   `formatDateTime` of `i18n.ts` (built on `src/clock.ts`, which takes locale and clock
   as arguments and is tested), using `locale`, the browser's own variant of the language
   with its region (en-GB, de-AT), and `hourCycle()`; "as the language" is thus resolved
-  by the region (en-US has 12 hours, en-GB 24). The first day of the week follows the
-  locale too. `language()` ('en' or 'de') is for texts only. The event form has no
+  by the region (en-US has 12 hours, en-GB 24). The first day of the week does not
+  follow the locale: **the week starts on Monday** everywhere in the calendar (the
+  small month's columns, the separator line and the week number on Mondays, ISO 8601
+  numbers: week 1 has the first Thursday of the year; decided 2026-11-30, the user:
+  the norm of most of the world; a setting may come later, none is built).
+  `language()` ('en' or 'de') is for texts only. The event form has no
   `<input type="time">`, which follows the browser: `components/time-field.ts` is a text
   field that shows "14:05" with 24 hours and "2:05 PM" with 12, reads "14", "1405",
   "14.05", "2pm", "2:05 pm" (`parseClock`; in the 12-hour clock an hour without am or pm

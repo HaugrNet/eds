@@ -36,8 +36,11 @@ if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
         where) echo "${EDS_CONTAINER_STORE_DIR:-the own storage of Podman}" ;;
         clean)
             [[ -n "${EDS_CONTAINER_STORE_DIR:-}" ]] || { echo "container-store.sh: nothing to clean" >&2; exit 1; }
-            podman rm -af >/dev/null 2>&1 || true
-            podman unshare rm -rf "${EDS_CONTAINER_STORE_DIR}"
+            podman system reset --force >/dev/null 2>&1 || true
+            # Inside the user namespace the folder overlay is a mount point: its content goes there, the
+            # empty folders afterwards
+            podman unshare rm -rf "${EDS_CONTAINER_STORE_DIR}" 2>/dev/null || true
+            rm -rf "${EDS_CONTAINER_STORE_DIR}"
             echo "container-store.sh: ${EDS_CONTAINER_STORE_DIR} removed"
             ;;
         *) echo "usage: container-store.sh where | clean" >&2; exit 2 ;;

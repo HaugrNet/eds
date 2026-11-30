@@ -21,6 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import jakarta.persistence.PersistenceException;
+import jakarta.persistence.Query;
 import net.haugr.eds.api.common.Action;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.requests.ProcessCircleRequest;
@@ -96,8 +97,10 @@ final class CircleNamesTest extends DatabaseSetup {
     void testTheDatabaseRefusesTwoCirclesWhichDifferByCaseOnly() {
         create("Database Held");
 
-        assertThrows(PersistenceException.class, () -> entityManager.createNativeQuery(
-                "INSERT INTO eds_circles (external_id, name, name_lower) VALUES ('raw-1', 'DATABASE HELD', 'database held')").executeUpdate());
+        final Query insert = entityManager.createNativeQuery(
+                "INSERT INTO eds_circles (external_id, name, name_lower) VALUES ('raw-1', 'DATABASE HELD', 'database held')");
+
+        assertThrows(PersistenceException.class, insert::executeUpdate);
     }
 
     private String create(final String name) {

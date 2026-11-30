@@ -18,7 +18,7 @@ package net.haugr.eds.core.model;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -47,12 +47,40 @@ final class SchemaUpgradeTest {
     private static final int FIRST = SchemaMigrations.FIRST_VERSION;
 
     /** The upgrade of the tests: a column, and a row which tells that it ran. */
-    private static final Migration ADD_COLUMN = Migration.sql(FIRST, "2.1.0", "adds a column",
-            "ALTER TABLE eds_settings ADD COLUMN marker VARCHAR(10)",
-            "UPDATE eds_settings SET marker = 'migrated'");
+    private static final Migration ADD_COLUMN = new Migration(FIRST, "2.1.0", "adds a column", connection -> {
+        try (Statement statement = connection.createStatement()) {
+            statement.execute("ALTER TABLE eds_settings ADD COLUMN marker VARCHAR(10)");
+            statement.execute("UPDATE eds_settings SET marker = 'migrated'");
+        }
+    });
 
-    private static final Migration SECOND = Migration.sql(FIRST + 1, "2.2.0", "adds a second column",
-            "ALTER TABLE eds_settings ADD COLUMN second_marker VARCHAR(10)");
+    private static final Migration SECOND = new Migration(FIRST + 1, "2.2.0", "adds a second column", connection -> {
+        try (Statement statement = connection.createStatement()) {
+            statement.execute("ALTER TABLE eds_settings ADD COLUMN second_marker VARCHAR(10)");
+        }
+    });
+
+    /** The statements of the checks, a closed set of constants: nothing is built from a string. */
+    private enum Sql {
+        MARKER_OF_SETTING, SETTING_OF_SETTING, LAST_EDS_VERSION, VERSION_ROWS, SECOND_MARKER_COLUMNS, MARKER_COLUMNS,
+        HALF_DONE_ROWS, SCHEMA_VERSION, INSERT_SETTING, OLD_VERSION, NEWER_VERSION
+    }
+
+    private static String sql(final Sql statement) {
+        return switch (statement) {
+            case MARKER_OF_SETTING -> "SELECT marker FROM eds_settings WHERE name = 'upgrade.marker'";
+            case SETTING_OF_SETTING -> "SELECT setting FROM eds_settings WHERE name = 'upgrade.marker'";
+            case LAST_EDS_VERSION -> "SELECT eds_version FROM eds_versions ORDER BY id DESC";
+            case VERSION_ROWS -> "SELECT COUNT(*) FROM eds_versions";
+            case SECOND_MARKER_COLUMNS -> "SELECT COUNT(*) FROM information_schema.columns WHERE table_name = 'EDS_SETTINGS' AND column_name = 'SECOND_MARKER'";
+            case MARKER_COLUMNS -> "SELECT COUNT(*) FROM information_schema.columns WHERE table_name = 'EDS_SETTINGS' AND column_name = 'MARKER'";
+            case HALF_DONE_ROWS -> "SELECT COUNT(*) FROM eds_settings WHERE name = 'half.done'";
+            case SCHEMA_VERSION -> "SELECT schema_version FROM eds_versions ORDER BY id DESC";
+            case INSERT_SETTING -> "INSERT INTO eds_settings (name, setting) VALUES ('upgrade.marker', 'kept')";
+            case OLD_VERSION -> "UPDATE eds_versions SET schema_version = ?";
+            case NEWER_VERSION -> "INSERT INTO eds_versions (schema_version, eds_version) VALUES (?, '9.9.9')";
+        };
+    }
 
     @Test
     void testTheStandardListHasNoUpgradeYet() {
@@ -76,20 +104,20 @@ final class SchemaUpgradeTest {
     void testADatabaseIsUpgradedThroughTheRealRunner() throws SQLException {
         final DataSource database = StoreTestDatabases.h2("upgrade-one-" + UUID.randomUUID());
         assertEquals(Outcome.READY, new SchemaManager(database).prepare());
-        execute(database, "INSERT INTO eds_settings (name, setting) VALUES ('upgrade.marker', 'kept')");
+        execute(database, Sql.INSERT_SETTING);
         assertEquals(FIRST, version(database));
 
         final SchemaManager upgrading = new SchemaManager(database, SchemaMigrations.of(FIRST, List.of(ADD_COLUMN)));
         assertEquals(Outcome.READY, upgrading.prepare());
 
         assertEquals(FIRST + 1, version(database));
-        assertEquals("migrated", text(database, "SELECT marker FROM eds_settings WHERE name = 'upgrade.marker'"));
-        assertEquals("2.1.0", text(database, "SELECT eds_version FROM eds_versions ORDER BY id DESC"));
-        assertEquals("kept", text(database, "SELECT setting FROM eds_settings WHERE name = 'upgrade.marker'"));
+        assertEquals("migrated", text(database, Sql.MARKER_OF_SETTING));
+        assertEquals("2.1.0", text(database, Sql.LAST_EDS_VERSION));
+        assertEquals("kept", text(database, Sql.SETTING_OF_SETTING));
 
         // A restart finds the version it needs, and runs nothing again.
         assertEquals(Outcome.READY, new SchemaManager(database, SchemaMigrations.of(FIRST, List.of(ADD_COLUMN))).prepare());
-        assertEquals(2, count(database, "SELECT COUNT(*) FROM eds_versions"));
+        assertEquals(2, count(database, Sql.VERSION_ROWS));
     }
 
     @Test
@@ -100,7 +128,7 @@ final class SchemaUpgradeTest {
         assertEquals(Outcome.READY, new SchemaManager(database, SchemaMigrations.of(FIRST, List.of(ADD_COLUMN, SECOND))).prepare());
 
         assertEquals(FIRST + 2, version(database));
-        assertEquals(1, count(database, "SELECT COUNT(*) FROM information_schema.columns WHERE table_name = 'EDS_SETTINGS' AND column_name = 'SECOND_MARKER'"));
+        assertEquals(1, count(database, Sql.SECOND_MARKER_COLUMNS));
         assertEquals(List.of("2.0.0", "2.1.0", "2.2.0"), versions(database));
     }
 
@@ -121,14 +149,17 @@ final class SchemaUpgradeTest {
     void testAFailedUpgradeLeavesTheVersionAndIsUndone() throws SQLException {
         final DataSource database = StoreTestDatabases.h2("upgrade-failed-" + UUID.randomUUID());
         assertEquals(Outcome.READY, new SchemaManager(database).prepare());
-        final Migration failing = Migration.sql(FIRST, "2.1.0", "fails halfway",
-                "INSERT INTO eds_settings (name, setting) VALUES ('half.done', 'x')",
-                "THIS IS NOT SQL");
+        final Migration failing = new Migration(FIRST, "2.1.0", "fails halfway", connection -> {
+            try (Statement statement = connection.createStatement()) {
+                statement.execute("INSERT INTO eds_settings (name, setting) VALUES ('half.done', 'x')");
+                statement.execute("THIS IS NOT SQL");
+            }
+        });
 
         assertEquals(Outcome.FAILED, new SchemaManager(database, SchemaMigrations.of(FIRST, List.of(failing))).prepare());
 
         assertEquals(FIRST, version(database));
-        assertEquals(0, count(database, "SELECT COUNT(*) FROM eds_settings WHERE name = 'half.done'"));
+        assertEquals(0, count(database, Sql.HALF_DONE_ROWS));
     }
 
     @Test
@@ -149,20 +180,20 @@ final class SchemaUpgradeTest {
     void testADatabaseOlderThanTheFirstSupportedVersionIsRefused() throws SQLException {
         final DataSource database = StoreTestDatabases.h2("upgrade-old-" + UUID.randomUUID());
         assertEquals(Outcome.READY, new SchemaManager(database).prepare());
-        execute(database, "UPDATE eds_versions SET schema_version = ?", FIRST - 1);
+        execute(database, Sql.OLD_VERSION, FIRST - 1);
 
         assertEquals(Outcome.FAILED, new SchemaManager(database).prepare());
         assertEquals(Outcome.FAILED, new SchemaManager(database, SchemaMigrations.of(FIRST, List.of(ADD_COLUMN))).prepare());
 
         assertEquals(FIRST - 1, version(database));
-        assertEquals(0, count(database, "SELECT COUNT(*) FROM information_schema.columns WHERE table_name = 'EDS_SETTINGS' AND column_name = 'MARKER'"));
+        assertEquals(0, count(database, Sql.MARKER_COLUMNS));
     }
 
     @Test
     void testADatabaseNewerThanTheCodeKnowsIsRefused() throws SQLException {
         final DataSource database = StoreTestDatabases.h2("upgrade-new-" + UUID.randomUUID());
         assertEquals(Outcome.READY, new SchemaManager(database).prepare());
-        execute(database, "INSERT INTO eds_versions (schema_version, eds_version) VALUES (?, '9.9.9')", FIRST + 1);
+        execute(database, Sql.NEWER_VERSION, FIRST + 1);
 
         assertEquals(Outcome.FAILED, new SchemaManager(database).prepare());
         // The one which knows the version is fine with it.
@@ -171,7 +202,7 @@ final class SchemaUpgradeTest {
 
     @Test
     void testTheUpgradesMustFollowEachOtherFromTheFirstVersion() {
-        final List<Migration> gap = List.of(ADD_COLUMN, Migration.sql(FIRST + 2, "2.3.0", "skips one"));
+        final List<Migration> gap = List.of(ADD_COLUMN, new Migration(FIRST + 2, "2.3.0", "skips one", connection -> { }));
         final List<Migration> late = List.of(SECOND);
 
         assertThrows(IllegalArgumentException.class, () -> SchemaMigrations.of(FIRST, gap));
@@ -190,7 +221,7 @@ final class SchemaUpgradeTest {
     }
 
     private static int version(final DataSource database) throws SQLException {
-        return (int) count(database, "SELECT schema_version FROM eds_versions ORDER BY id DESC");
+        return (int) count(database, Sql.SCHEMA_VERSION);
     }
 
     private static List<String> versions(final DataSource database) throws SQLException {
@@ -205,30 +236,34 @@ final class SchemaUpgradeTest {
         return found;
     }
 
-    private static String text(final DataSource database, final String sql) throws SQLException {
+    private static String text(final DataSource database, final Sql statement) throws SQLException {
         try (Connection connection = database.getConnection();
-             Statement statement = connection.createStatement();
-             ResultSet result = statement.executeQuery(sql)) {
-            assertTrue(result.next(), sql);
+             PreparedStatement prepared = connection.prepareStatement(sql(statement));
+             ResultSet result = prepared.executeQuery()) {
+            if (!result.next()) {
+                fail("No result of " + statement);
+            }
             return result.getString(1);
         }
     }
 
-    private static long count(final DataSource database, final String sql) throws SQLException {
+    private static long count(final DataSource database, final Sql statement) throws SQLException {
         try (Connection connection = database.getConnection();
-             Statement statement = connection.createStatement();
-             ResultSet result = statement.executeQuery(sql)) {
-            assertTrue(result.next(), sql);
+             PreparedStatement prepared = connection.prepareStatement(sql(statement));
+             ResultSet result = prepared.executeQuery()) {
+            if (!result.next()) {
+                fail("No result of " + statement);
+            }
             return result.getLong(1);
         }
     }
 
-    private static void execute(final DataSource database, final String sql, final Object... parameters) throws SQLException {
-        try (Connection connection = database.getConnection(); PreparedStatement statement = connection.prepareStatement(sql)) {
+    private static void execute(final DataSource database, final Sql statement, final Object... parameters) throws SQLException {
+        try (Connection connection = database.getConnection(); PreparedStatement prepared = connection.prepareStatement(sql(statement))) {
             for (int i = 0; i < parameters.length; i++) {
-                statement.setObject(i + 1, parameters[i]);
+                prepared.setObject(i + 1, parameters[i]);
             }
-            statement.executeUpdate();
+            prepared.executeUpdate();
         }
     }
 }

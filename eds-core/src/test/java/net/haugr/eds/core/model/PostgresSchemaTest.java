@@ -18,13 +18,14 @@ package net.haugr.eds.core.model;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Statement;
 import java.util.List;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutorService;
@@ -54,80 +55,159 @@ final class PostgresSchemaTest {
     private static final int FIRST = SchemaMigrations.FIRST_VERSION;
 
     @Test
-    void testTheConstraintsOfTheModelHold() throws SQLException {
-        final String url = StoreTestDatabases.postgresqlUrl("eds_schema_constraints");
-        assumeTrue(url != null, "No PostgreSQL test database configured");
-        final DataSource database = StoreTestDatabases.postgresql(url);
-        StoreTestDatabases.freshSchema(database);
+    void testNamesAreUniqueIgnoringCase() throws SQLException {
+        final DataSource database = fresh("eds_schema_names");
 
         try (Connection connection = database.getConnection()) {
-            execute(connection, "INSERT INTO eds_circles (external_id, name, name_lower) VALUES ('c1', 'circle', 'circle')");
-            final long circle = id(connection, "SELECT id FROM eds_circles WHERE external_id = 'c1'");
-            // The root is inserted without a parent, and is its own parent in the same transaction.
-            execute(connection, "INSERT INTO eds_metadata (external_id, circle_id, datatype_id, name, name_lower) VALUES ('root', " + circle + ", 1, '/', '/')");
-            execute(connection, "UPDATE eds_metadata SET parent_id = id WHERE external_id = 'root'");
-            final long root = id(connection, "SELECT id FROM eds_metadata WHERE external_id = 'root'");
-            execute(connection, "INSERT INTO eds_metadata (external_id, parent_id, circle_id, datatype_id, name, name_lower) VALUES ('first', " + root + ", " + circle + ", 2, 'Report', 'report')");
+            final long circle = circle(connection);
+            final long root = root(connection, circle);
+            execute(connection, Sql.INSERT_FIRST, root, circle);
 
             // The same name ignoring case, in the same folder.
-            assertEquals(UNIQUE_VIOLATION, stateOf(connection, "INSERT INTO eds_metadata (external_id, parent_id, circle_id, datatype_id, name, name_lower) VALUES ('second', "
-                    + root + ", " + circle + ", 2, 'REPORT', 'report')"));
+            assertEquals(UNIQUE_VIOLATION, stateOf(connection, Sql.INSERT_SAME_NAME, root, circle));
             // The name of the root is taken in the root, by the root.
-            assertEquals(UNIQUE_VIOLATION, stateOf(connection, "INSERT INTO eds_metadata (external_id, parent_id, circle_id, datatype_id, name, name_lower) VALUES ('slash', "
-                    + root + ", " + circle + ", 1, '/', '/')"));
-            // A parent which is no row.
-            assertEquals(FOREIGN_KEY_VIOLATION, stateOf(connection, "INSERT INTO eds_metadata (external_id, parent_id, circle_id, datatype_id, name, name_lower) VALUES ('orphan', "
-                    + (root + 1_000_000) + ", " + circle + ", 2, 'Orphan', 'orphan')"));
-            // A folder with something in it is not deleted.
-            assertEquals(FOREIGN_KEY_VIOLATION, stateOf(connection, "DELETE FROM eds_metadata WHERE external_id = 'root'"));
-
-            // One content row for an object.
-            execute(connection, "INSERT INTO eds_keys (circle_id, algorithm, status) VALUES (" + circle + ", 'AES_GCM_256', 'ACTIVE')");
-            final long key = id(connection, "SELECT id FROM eds_keys WHERE circle_id = " + circle);
-            final long object = id(connection, "SELECT id FROM eds_metadata WHERE external_id = 'first'");
-            execute(connection, "INSERT INTO eds_data (metadata_id, key_id, checksum) VALUES (" + object + ", " + key + ", 'one')");
-            assertEquals(UNIQUE_VIOLATION, stateOf(connection, "INSERT INTO eds_data (metadata_id, key_id, checksum) VALUES (" + object + ", " + key + ", 'two')"));
+            assertEquals(UNIQUE_VIOLATION, stateOf(connection, Sql.INSERT_SLASH, root, circle));
 
             // Two accounts by names which differ by case only.
-            execute(connection, "INSERT INTO eds_members (external_id, name, name_lower, salt, pbe_iterations, public_key, private_key, display_name) "
-                    + "VALUES ('m1', 'Member', 'member', 'salt 1', 1, 'public', 'private', 'Member')");
-            assertEquals(UNIQUE_VIOLATION, stateOf(connection, "INSERT INTO eds_members (external_id, name, name_lower, salt, pbe_iterations, public_key, private_key, display_name) "
-                    + "VALUES ('m2', 'MEMBER', 'member', 'salt 2', 1, 'public', 'private', 'MEMBER')"));
+            execute(connection, Sql.INSERT_MEMBER);
+            assertEquals(UNIQUE_VIOLATION, stateOf(connection, Sql.INSERT_MEMBER_AGAIN));
 
             // Two Circles by names which differ by case only.
-            assertEquals(UNIQUE_VIOLATION, stateOf(connection, "INSERT INTO eds_circles (external_id, name, name_lower) VALUES ('c2', 'CIRCLE', 'circle')"));
-
-            // A feature of the Circle names its folder: a row which exists, and one feature only.
-            execute(connection, "INSERT INTO eds_features (name, version, declaration) VALUES ('board', 1, '{}'), ('chat', 1, '{}')");
-            final long board = id(connection, "SELECT id FROM eds_features WHERE name = 'board'");
-            final long chat = id(connection, "SELECT id FROM eds_features WHERE name = 'chat'");
-            execute(connection, "INSERT INTO eds_metadata (external_id, parent_id, circle_id, datatype_id, name, name_lower) VALUES ('board-folder', " + root + ", " + circle + ", 1, '.board', '.board')");
-            final long folder = id(connection, "SELECT id FROM eds_metadata WHERE external_id = 'board-folder'");
-            assertEquals(FOREIGN_KEY_VIOLATION, stateOf(connection, "INSERT INTO eds_circle_features (circle_id, feature_id, folder_id) VALUES (" + circle + ", " + board + ", " + (folder + 1_000_000) + ")"));
-            execute(connection, "INSERT INTO eds_circle_features (circle_id, feature_id, folder_id) VALUES (" + circle + ", " + board + ", " + folder + ")");
-            assertEquals(UNIQUE_VIOLATION, stateOf(connection, "INSERT INTO eds_circle_features (circle_id, feature_id, folder_id) VALUES (" + circle + ", " + chat + ", " + folder + ")"));
-
-            // A thumbnail of the object: the Circle goes with all of it, the rows which name each other included.
-            execute(connection, "INSERT INTO eds_metadata (external_id, parent_id, circle_id, datatype_id, name, name_lower) VALUES ('thumb', " + object + ", " + circle + ", 3, 'thumb-first', 'thumb-first')");
-            execute(connection, "INSERT INTO eds_circle_storage (circle_id) VALUES (" + circle + ")");
-            // The content goes first, as the application does it: a key which an eds_data row still names can't be
-            // deleted, and PostgreSQL checks that when the key goes, which is before the cascade has removed the row.
-            execute(connection, "DELETE FROM eds_data WHERE metadata_id = " + object);
-            execute(connection, "DELETE FROM eds_circles WHERE id = " + circle);
-            assertEquals(0, id(connection, "SELECT COUNT(*) FROM eds_metadata"));
-            assertEquals(0, id(connection, "SELECT COUNT(*) FROM eds_data"));
-            // The feature and its folder went in the same statement, which the foreign key of the folder allows.
-            assertEquals(0, id(connection, "SELECT COUNT(*) FROM eds_circle_features"));
+            assertEquals(UNIQUE_VIOLATION, stateOf(connection, Sql.INSERT_CIRCLE_AGAIN));
         }
     }
 
     @Test
-    void testStonesWhichStartAtOnceUpgradeTheSchemaOnce() throws Exception {
-        final String url = StoreTestDatabases.postgresqlUrl("eds_schema_upgrade");
+    void testTheParentOfARowIsARowAndAFolderWithContentStays() throws SQLException {
+        final DataSource database = fresh("eds_schema_parents");
+
+        try (Connection connection = database.getConnection()) {
+            final long circle = circle(connection);
+            final long root = root(connection, circle);
+            execute(connection, Sql.INSERT_FIRST, root, circle);
+
+            // A parent which is no row.
+            assertEquals(FOREIGN_KEY_VIOLATION, stateOf(connection, Sql.INSERT_ORPHAN, root + 1_000_000, circle));
+            // A folder with something in it is not deleted.
+            assertEquals(FOREIGN_KEY_VIOLATION, stateOf(connection, Sql.DELETE_ROOT));
+        }
+    }
+
+    @Test
+    void testAnObjectHasOneContentRow() throws SQLException {
+        final DataSource database = fresh("eds_schema_content");
+
+        try (Connection connection = database.getConnection()) {
+            final long circle = circle(connection);
+            final long root = root(connection, circle);
+            execute(connection, Sql.INSERT_FIRST, root, circle);
+            final long object = object(connection);
+
+            execute(connection, Sql.INSERT_DATA_ONE, object, key(connection, circle));
+            assertEquals(UNIQUE_VIOLATION, stateOf(connection, Sql.INSERT_DATA_TWO, object, key(connection, circle)));
+        }
+    }
+
+    @Test
+    void testAFeatureOfTheCircleNamesItsFolderAndOneFeatureOnly() throws SQLException {
+        final DataSource database = fresh("eds_schema_features");
+
+        try (Connection connection = database.getConnection()) {
+            final long circle = circle(connection);
+            final long root = root(connection, circle);
+            final long board = features(connection);
+            final long chat = id(connection, Sql.CHAT_ID);
+            execute(connection, Sql.INSERT_FEATURE_FOLDER, root, circle);
+            final long folder = id(connection, Sql.FEATURE_FOLDER_ID);
+
+            // A folder which is no row.
+            assertEquals(FOREIGN_KEY_VIOLATION, stateOf(connection, Sql.INSERT_CIRCLE_FEATURE, circle, board, folder + 1_000_000));
+            execute(connection, Sql.INSERT_CIRCLE_FEATURE, circle, board, folder);
+            // A folder of one feature only.
+            assertEquals(UNIQUE_VIOLATION, stateOf(connection, Sql.INSERT_CIRCLE_FEATURE, circle, chat, folder));
+        }
+    }
+
+    /** A thumbnail of the object: the Circle goes with all of it, the rows which name each other included. */
+    @Test
+    void testTheDeleteOfACircleGoesWithAllOfIt() throws SQLException {
+        final DataSource database = fresh("eds_schema_delete");
+
+        try (Connection connection = database.getConnection()) {
+            final long circle = circle(connection);
+            final long root = root(connection, circle);
+            execute(connection, Sql.INSERT_FIRST, root, circle);
+            final long object = object(connection);
+            execute(connection, Sql.INSERT_DATA_ONE, object, key(connection, circle));
+            final long board = features(connection);
+            execute(connection, Sql.INSERT_FEATURE_FOLDER, root, circle);
+            execute(connection, Sql.INSERT_CIRCLE_FEATURE, circle, board, id(connection, Sql.FEATURE_FOLDER_ID));
+            execute(connection, Sql.INSERT_THUMB, object, circle);
+            execute(connection, Sql.INSERT_STORAGE, circle);
+
+            // The content goes first, as the application does it: a key which an eds_data row still names can't be
+            // deleted, and PostgreSQL checks that when the key goes, which is before the cascade has removed the row.
+            execute(connection, Sql.DELETE_DATA, object);
+            execute(connection, Sql.DELETE_CIRCLE, circle);
+            assertEquals(0, id(connection, Sql.COUNT_METADATA));
+            assertEquals(0, id(connection, Sql.COUNT_DATA));
+            // The feature and its folder went in the same statement, which the foreign key of the folder allows.
+            assertEquals(0, id(connection, Sql.COUNT_CIRCLE_FEATURES));
+        }
+    }
+
+    private static DataSource fresh(final String name) throws SQLException {
+        final String url = StoreTestDatabases.postgresqlUrl(name);
         assumeTrue(url != null, "No PostgreSQL test database configured");
         final DataSource database = StoreTestDatabases.postgresql(url);
         StoreTestDatabases.freshSchema(database);
-        final Migration migration = Migration.sql(FIRST, "2.1.0", "adds a column", "ALTER TABLE eds_settings ADD COLUMN marker VARCHAR(10)");
+
+        return database;
+    }
+
+    /** A Circle, and its id. */
+    private static long circle(final Connection connection) throws SQLException {
+        execute(connection, Sql.INSERT_CIRCLE);
+
+        return id(connection, Sql.CIRCLE_ID);
+    }
+
+    /** The root of the Circle: inserted without a parent, and its own parent in the same transaction. */
+    private static long root(final Connection connection, final long circle) throws SQLException {
+        execute(connection, Sql.INSERT_ROOT, circle);
+        execute(connection, Sql.ROOT_SELF_PARENT);
+
+        return id(connection, Sql.ROOT_ID);
+    }
+
+    private static long object(final Connection connection) throws SQLException {
+        return id(connection, Sql.OBJECT_ID);
+    }
+
+    /** A key of the Circle, and its id. */
+    private static long key(final Connection connection, final long circle) throws SQLException {
+        if (id(connection, Sql.COUNT_KEYS, circle) == 0) {
+            execute(connection, Sql.INSERT_KEY, circle);
+        }
+
+        return id(connection, Sql.KEY_ID, circle);
+    }
+
+    /** Two features, and the id of the board. */
+    private static long features(final Connection connection) throws SQLException {
+        execute(connection, Sql.INSERT_FEATURES);
+
+        return id(connection, Sql.BOARD_ID);
+    }
+
+    @Test
+    void testStonesWhichStartAtOnceUpgradeTheSchemaOnce() throws Exception {
+        final DataSource database = fresh("eds_schema_upgrade");
+        final Migration migration = new Migration(FIRST, "2.1.0", "adds a column", connection -> {
+            try (Statement statement = connection.createStatement()) {
+                statement.execute("ALTER TABLE eds_settings ADD COLUMN marker VARCHAR(10)");
+            }
+        });
         final CyclicBarrier together = new CyclicBarrier(3);
 
         try (ExecutorService stones = Executors.newFixedThreadPool(3)) {
@@ -141,8 +221,8 @@ final class PostgresSchemaTest {
         }
 
         // The first migrated, the others waited and found the new version: one row for it.
-        assertEquals(2, id(database, "SELECT COUNT(*) FROM eds_versions"));
-        assertEquals(FIRST + 1, id(database, "SELECT schema_version FROM eds_versions ORDER BY id DESC"));
+        assertEquals(2, id(database, Sql.COUNT_VERSIONS));
+        assertEquals(FIRST + 1, id(database, Sql.LAST_SCHEMA_VERSION));
     }
 
     private static Outcome startAfter(final CyclicBarrier together, final DataSource database, final Migration migration) throws Exception {
@@ -153,45 +233,111 @@ final class PostgresSchemaTest {
 
     @Test
     void testADatabaseOfAnotherVersionIsRefusedOnPostgreSql() throws SQLException {
-        final String url = StoreTestDatabases.postgresqlUrl("eds_schema_versions");
-        assumeTrue(url != null, "No PostgreSQL test database configured");
-        final DataSource database = StoreTestDatabases.postgresql(url);
-        StoreTestDatabases.freshSchema(database);
+        final DataSource database = fresh("eds_schema_versions");
 
         try (Connection connection = database.getConnection()) {
-            execute(connection, "UPDATE eds_versions SET schema_version = " + (FIRST - 1));
+            execute(connection, Sql.SET_VERSION, FIRST - 1);
         }
         assertEquals(Outcome.FAILED, new SchemaManager(database).prepare());
         try (Connection connection = database.getConnection()) {
-            execute(connection, "UPDATE eds_versions SET schema_version = " + (FIRST + 1));
+            execute(connection, Sql.SET_VERSION, FIRST + 1);
         }
         assertEquals(Outcome.FAILED, new SchemaManager(database).prepare());
-        assertEquals(1, id(database, "SELECT COUNT(*) FROM eds_versions"));
-        assertThrows(IllegalArgumentException.class, () -> SchemaMigrations.of(FIRST, List.of(Migration.sql(FIRST + 1, "2.1.0", "starts late"))));
+        assertEquals(1, id(database, Sql.COUNT_VERSIONS));
     }
 
-    private static long id(final DataSource database, final String sql) throws SQLException {
+    @Test
+    void testTheUpgradesMustStartAtTheFirstVersion() {
+        final List<Migration> late = List.of(new Migration(FIRST + 1, "2.1.0", "starts late", connection -> { }));
+
+        assertThrows(IllegalArgumentException.class, () -> SchemaMigrations.of(FIRST, late));
+    }
+
+    private static long id(final DataSource database, final Sql statement) throws SQLException {
         try (Connection connection = database.getConnection()) {
-            return id(connection, sql);
+            return id(connection, statement);
         }
     }
 
-    private static long id(final Connection connection, final String sql) throws SQLException {
-        try (PreparedStatement statement = connection.prepareStatement(sql); ResultSet result = statement.executeQuery()) {
-            assertTrue(result.next(), sql);
-            return result.getLong(1);
+    private static long id(final Connection connection, final Sql statement, final Object... parameters) throws SQLException {
+        try (PreparedStatement prepared = connection.prepareStatement(sql(statement))) {
+            bind(prepared, parameters);
+            try (ResultSet result = prepared.executeQuery()) {
+                if (!result.next()) {
+                    fail("No result of " + statement);
+                }
+                return result.getLong(1);
+            }
         }
     }
 
-    private static void execute(final Connection connection, final String sql) throws SQLException {
-        try (PreparedStatement statement = connection.prepareStatement(sql)) {
-            statement.executeUpdate();
+    private static void execute(final Connection connection, final Sql statement, final Object... parameters) throws SQLException {
+        try (PreparedStatement prepared = connection.prepareStatement(sql(statement))) {
+            bind(prepared, parameters);
+            prepared.executeUpdate();
+        }
+    }
+
+    private static void bind(final PreparedStatement statement, final Object... parameters) throws SQLException {
+        for (int i = 0; i < parameters.length; i++) {
+            statement.setObject(i + 1, parameters[i]);
         }
     }
 
     /** The SQL state of the failure of a statement; the connection is in auto-commit mode, so one failure doesn't end the others. */
-    private static String stateOf(final Connection connection, final String sql) {
-        final SQLException failure = assertThrows(SQLException.class, () -> execute(connection, sql), sql);
+    private static String stateOf(final Connection connection, final Sql statement, final Object... parameters) {
+        final SQLException failure = assertThrows(SQLException.class, () -> execute(connection, statement, parameters), statement.name());
         return failure.getSQLState();
+    }
+
+    /** The statements of the tests, a closed set of constants: nothing is built from a string, the ids are parameters. */
+    private enum Sql {
+        INSERT_CIRCLE, CIRCLE_ID, INSERT_ROOT, ROOT_SELF_PARENT, ROOT_ID, INSERT_FIRST, INSERT_SAME_NAME, INSERT_SLASH, INSERT_ORPHAN,
+        DELETE_ROOT, INSERT_KEY, COUNT_KEYS, KEY_ID, OBJECT_ID, INSERT_DATA_ONE, INSERT_DATA_TWO, INSERT_MEMBER, INSERT_MEMBER_AGAIN,
+        INSERT_CIRCLE_AGAIN, INSERT_FEATURES, BOARD_ID, CHAT_ID, INSERT_FEATURE_FOLDER, FEATURE_FOLDER_ID, INSERT_CIRCLE_FEATURE,
+        INSERT_THUMB, INSERT_STORAGE, DELETE_DATA, DELETE_CIRCLE, COUNT_METADATA, COUNT_DATA, COUNT_CIRCLE_FEATURES, COUNT_VERSIONS,
+        LAST_SCHEMA_VERSION, SET_VERSION
+    }
+
+    private static String sql(final Sql statement) {
+        return switch (statement) {
+            case INSERT_CIRCLE -> "INSERT INTO eds_circles (external_id, name, name_lower) VALUES ('c1', 'circle', 'circle')";
+            case CIRCLE_ID -> "SELECT id FROM eds_circles WHERE external_id = 'c1'";
+            case INSERT_ROOT -> "INSERT INTO eds_metadata (external_id, circle_id, datatype_id, name, name_lower) VALUES ('root', ?, 1, '/', '/')";
+            case ROOT_SELF_PARENT -> "UPDATE eds_metadata SET parent_id = id WHERE external_id = 'root'";
+            case ROOT_ID -> "SELECT id FROM eds_metadata WHERE external_id = 'root'";
+            case INSERT_FIRST -> "INSERT INTO eds_metadata (external_id, parent_id, circle_id, datatype_id, name, name_lower) VALUES ('first', ?, ?, 2, 'Report', 'report')";
+            case INSERT_SAME_NAME -> "INSERT INTO eds_metadata (external_id, parent_id, circle_id, datatype_id, name, name_lower) VALUES ('second', ?, ?, 2, 'REPORT', 'report')";
+            case INSERT_SLASH -> "INSERT INTO eds_metadata (external_id, parent_id, circle_id, datatype_id, name, name_lower) VALUES ('slash', ?, ?, 1, '/', '/')";
+            case INSERT_ORPHAN -> "INSERT INTO eds_metadata (external_id, parent_id, circle_id, datatype_id, name, name_lower) VALUES ('orphan', ?, ?, 2, 'Orphan', 'orphan')";
+            case DELETE_ROOT -> "DELETE FROM eds_metadata WHERE external_id = 'root'";
+            case INSERT_KEY -> "INSERT INTO eds_keys (circle_id, algorithm, status) VALUES (?, 'AES_GCM_256', 'ACTIVE')";
+            case COUNT_KEYS -> "SELECT COUNT(*) FROM eds_keys WHERE circle_id = ?";
+            case KEY_ID -> "SELECT id FROM eds_keys WHERE circle_id = ?";
+            case OBJECT_ID -> "SELECT id FROM eds_metadata WHERE external_id = 'first'";
+            case INSERT_DATA_ONE -> "INSERT INTO eds_data (metadata_id, key_id, checksum) VALUES (?, ?, 'one')";
+            case INSERT_DATA_TWO -> "INSERT INTO eds_data (metadata_id, key_id, checksum) VALUES (?, ?, 'two')";
+            case INSERT_MEMBER -> "INSERT INTO eds_members (external_id, name, name_lower, salt, pbe_iterations, public_key, private_key, display_name) "
+                    + "VALUES ('m1', 'Member', 'member', 'salt 1', 1, 'public', 'private', 'Member')";
+            case INSERT_MEMBER_AGAIN -> "INSERT INTO eds_members (external_id, name, name_lower, salt, pbe_iterations, public_key, private_key, display_name) "
+                    + "VALUES ('m2', 'MEMBER', 'member', 'salt 2', 1, 'public', 'private', 'MEMBER')";
+            case INSERT_CIRCLE_AGAIN -> "INSERT INTO eds_circles (external_id, name, name_lower) VALUES ('c2', 'CIRCLE', 'circle')";
+            case INSERT_FEATURES -> "INSERT INTO eds_features (name, version, declaration) VALUES ('board', 1, '{}'), ('chat', 1, '{}')";
+            case BOARD_ID -> "SELECT id FROM eds_features WHERE name = 'board'";
+            case CHAT_ID -> "SELECT id FROM eds_features WHERE name = 'chat'";
+            case INSERT_FEATURE_FOLDER -> "INSERT INTO eds_metadata (external_id, parent_id, circle_id, datatype_id, name, name_lower) VALUES ('board-folder', ?, ?, 1, '.board', '.board')";
+            case FEATURE_FOLDER_ID -> "SELECT id FROM eds_metadata WHERE external_id = 'board-folder'";
+            case INSERT_CIRCLE_FEATURE -> "INSERT INTO eds_circle_features (circle_id, feature_id, folder_id) VALUES (?, ?, ?)";
+            case INSERT_THUMB -> "INSERT INTO eds_metadata (external_id, parent_id, circle_id, datatype_id, name, name_lower) VALUES ('thumb', ?, ?, 3, 'thumb-first', 'thumb-first')";
+            case INSERT_STORAGE -> "INSERT INTO eds_circle_storage (circle_id) VALUES (?)";
+            case DELETE_DATA -> "DELETE FROM eds_data WHERE metadata_id = ?";
+            case DELETE_CIRCLE -> "DELETE FROM eds_circles WHERE id = ?";
+            case COUNT_METADATA -> "SELECT COUNT(*) FROM eds_metadata";
+            case COUNT_DATA -> "SELECT COUNT(*) FROM eds_data";
+            case COUNT_CIRCLE_FEATURES -> "SELECT COUNT(*) FROM eds_circle_features";
+            case COUNT_VERSIONS -> "SELECT COUNT(*) FROM eds_versions";
+            case LAST_SCHEMA_VERSION -> "SELECT schema_version FROM eds_versions ORDER BY id DESC";
+            case SET_VERSION -> "UPDATE eds_versions SET schema_version = ?";
+        };
     }
 }

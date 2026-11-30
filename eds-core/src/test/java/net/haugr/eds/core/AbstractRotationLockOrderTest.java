@@ -994,7 +994,9 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
         try (PreparedStatement select = connection.prepareStatement("SELECT metadata_id, key_id, checksum FROM eds_data WHERE id = ?")) {
             select.setLong(1, dataId);
             try (ResultSet row = select.executeQuery()) {
-                assertTrue(row.next(), "The content row is there.");
+                if (!row.next()) {
+                    fail("The content row is there.");
+                }
                 metadataId = row.getLong(1);
                 keyId = row.getLong(2);
                 checksum = row.getString(3);
@@ -1016,12 +1018,14 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
             insert.setString(3, checksum);
             insert.executeUpdate();
             try (ResultSet keys = insert.getGeneratedKeys()) {
-                assertTrue(keys.next(), "The new content row has a key.");
+                if (!keys.next()) {
+                    fail("The new content row has a key.");
+                }
                 replacement = keys.getLong(1);
             }
         }
-        for (final Object[] part : parts) {
-            try (PreparedStatement insert = connection.prepareStatement("INSERT INTO eds_data_parts (data_id, part_offset, part_length, part) VALUES (?, ?, ?, ?)")) {
+        try (PreparedStatement insert = connection.prepareStatement("INSERT INTO eds_data_parts (data_id, part_offset, part_length, part) VALUES (?, ?, ?, ?)")) {
+            for (final Object[] part : parts) {
                 insert.setLong(1, replacement);
                 insert.setLong(2, (Long) part[0]);
                 insert.setInt(3, (Integer) part[1]);

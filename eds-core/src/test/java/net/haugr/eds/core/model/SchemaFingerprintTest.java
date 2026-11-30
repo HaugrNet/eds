@@ -27,6 +27,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Objects;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
@@ -58,7 +59,7 @@ final class SchemaFingerprintTest {
         final String canonical = canonical(readSchema());
 
         if (Boolean.getBoolean(UPDATE)) {
-            Files.createDirectories(golden.getParent());
+            Files.createDirectories(Objects.requireNonNull(golden.getParent()));
             Files.writeString(golden, canonical, StandardCharsets.UTF_8);
             return;
         }
@@ -105,7 +106,7 @@ final class SchemaFingerprintTest {
     static String canonical(final String script) {
         final StringBuilder canonical = new StringBuilder();
         for (final String statement : SqlScript.split(script)) {
-            canonical.append(statement.replaceAll("\\s+", " ").replaceAll("\\s*([(),])\\s*", "$1").replace(",", ",\n").strip()).append(";\n");
+            canonical.append(statement.replaceAll("\\s+", " ").replaceAll(" ?([(),]) ?", "$1").replace(",", ",\n").strip()).append(";\n");
         }
 
         return canonical.toString();

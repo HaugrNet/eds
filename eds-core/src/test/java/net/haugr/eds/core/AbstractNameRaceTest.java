@@ -663,7 +663,9 @@ abstract class AbstractNameRaceTest extends DatabaseSetup {
         try (PreparedStatement statement = connection.prepareStatement("SELECT id FROM eds_metadata WHERE id = ? FOR UPDATE")) {
             statement.setLong(1, metadata);
             try (ResultSet result = statement.executeQuery()) {
-                assertTrue(result.next(), "The row to lock is there.");
+                if (!result.next()) {
+                    fail("The row to lock is there.");
+                }
             }
         }
     }

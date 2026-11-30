@@ -26,6 +26,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import jakarta.persistence.PersistenceException;
+import jakarta.persistence.Query;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.List;
@@ -913,7 +914,9 @@ final class FeaturesTest extends DatabaseSetup {
                 + "SELECT 2, feature_id, 'ON', %s FROM eds_circle_features WHERE circle_id = 1";
 
         // A folder which is no row.
-        assertThrows(PersistenceException.class, () -> entityManager.createNativeQuery(insert.formatted("2000000")).executeUpdate());
+        final Query query = entityManager.createNativeQuery(insert.formatted("2000000"));
+
+        assertThrows(PersistenceException.class, query::executeUpdate);
     }
 
     @Test
@@ -923,7 +926,9 @@ final class FeaturesTest extends DatabaseSetup {
         final String insert = "INSERT INTO eds_circle_features (circle_id, feature_id, state, folder_id) "
                 + "SELECT 2, feature_id, 'ON', folder_id FROM eds_circle_features WHERE circle_id = 1";
 
-        assertThrows(PersistenceException.class, () -> entityManager.createNativeQuery(insert).executeUpdate());
+        final Query query = entityManager.createNativeQuery(insert);
+
+        assertThrows(PersistenceException.class, query::executeUpdate);
     }
 
     @Test

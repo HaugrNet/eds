@@ -222,7 +222,7 @@ final class TwoStonesIT {
         final JsonNode loggedOut = json(expect(request(a, null, "POST", "/members/logout", object().put("credential", bob).put("credentialType", "SESSION")), "logout"));
         assertEquals(200, loggedOut.path("returnCode").asInt(), "the logout was accepted: " + loggedOut);
         // Closed; with which code is not asserted: a logout through the other stone closes it with 1013 (try again
-        // later) where 1008 is what the end of a Session gives on one stone (FINDINGS.md, ticket 59).
+        // later) where 1008 is what the end of a Session gives on one stone.
         assertTrue(onB.closed.get(WAIT_SECONDS, TimeUnit.SECONDS) > 0, "the connection of the other stone is closed");
 
         // The database ends the listening connections: they are made again, the sockets are told to try again, and it works.

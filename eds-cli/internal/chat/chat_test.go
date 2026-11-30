@@ -226,7 +226,7 @@ func TestChatInAChamber(t *testing.T) {
 	}
 }
 
-// R2.4: an entry which names another room than the one it is read in is not
+// An entry which names another room than the one it is read in is not
 // read: a stone could name a plain room, and its plain text would show in a
 // chamber as a member's.
 func TestAnEntryOfAnotherRoomIsNotRead(t *testing.T) {

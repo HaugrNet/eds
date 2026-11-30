@@ -79,7 +79,7 @@ public final class Crypto {
     // Session don't run PBKDF2 (PLAN.md, C3).
     private static final LongAdder PASSWORD_KEY_DERIVATIONS = new LongAdder();
     // The same, for the calling thread, as the tests of one JVM run beside
-    // each other (ticket 21: an unknown name derives a key too).
+    // each other (an unknown name derives a key too).
     private static final ThreadLocal<long[]> THREAD_DERIVATIONS = ThreadLocal.withInitial(() -> new long[1]);
     private static final byte LABEL_SEPARATOR = 0;
 
@@ -118,8 +118,8 @@ public final class Crypto {
      * @throws CryptoException if an error occurred
      */
     public SecretEDSKey generatePasswordKey(final KeyAlgorithm algorithm, final byte[] secret, final byte[] salt, final int iterations) {
-        // Only so many at once, as each costs about a fifth of a CPU-second
-        // (ticket 20); beyond them, the request is answered as busy. A request
+        // Only so many at once, as each costs about a fifth of a CPU-second;
+        // beyond them, the request is answered as busy. A request
         // which took its place already keeps it.
         try (var _ = passphrasePlace()) {
             return derivePasswordKey(algorithm, secret, salt, iterations);
@@ -145,7 +145,7 @@ public final class Crypto {
     }
 
     /**
-     * Takes a place to check a passphrase (ticket 20), for a request which
+     * Takes a place to check a passphrase, for a request which
      * looks the account up and checks the passphrase within it; the
      * derivation then takes no second one.
      *

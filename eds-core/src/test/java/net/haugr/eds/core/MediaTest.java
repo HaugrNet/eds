@@ -226,7 +226,7 @@ final class MediaTest extends DatabaseSetup {
         final byte[] session = login(MEMBER_1);
         final byte[] content = generateData(300);
         // A Circle of its own: the rotations offered are kept by the Circle's ID in the JVM, which the
-        // other tests of the shared database use as well (ticket 24).
+        // other tests of the shared database use as well.
         final ProcessCircleRequest create = prepareRequest(ProcessCircleRequest.class, MEMBER_1);
         create.setAction(Action.CREATE);
         create.setCircleName("rotated token");

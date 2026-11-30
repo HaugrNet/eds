@@ -73,7 +73,7 @@ final class ManagementBeanCircleTest extends DatabaseSetup {
         create.setCircleName("announced");
         final ProcessCircleResponse created = bean.processCircle(create);
         assertTrue(created.isOk(), created.getReturnMessage());
-        // A new Circle ends no access, so the socket isn't told (ticket 18).
+        // A new Circle ends no access, so the socket isn't told.
         assertEquals(List.of(), announced);
 
         // A change of it names it, so only its connections are checked.
@@ -108,7 +108,7 @@ final class ManagementBeanCircleTest extends DatabaseSetup {
         assertEquals(List.of(), announced);
 
         // A login may end another Session of the account, and of nobody
-        // else: it names its Member (ticket 54).
+        // else: it names its Member.
         final ProcessMemberRequest login = prepareRequest(ProcessMemberRequest.class, MEMBER_2);
         login.setAction(Action.LOGIN);
         assertTrue(bean.processMember(login).isOk());
@@ -126,7 +126,7 @@ final class ManagementBeanCircleTest extends DatabaseSetup {
 
     @Test
     void testAChangeOfAMemberNamesThatMember() {
-        // Ticket 54: who asks, or whom an administrator alters or deletes.
+        // Who asks, or whom an administrator alters or deletes.
         final List<Object> announced = new ArrayList<>();
         final ManagementBean bean = new ManagementBean(entityManager, settings, null, announcer(announced));
 
@@ -207,7 +207,7 @@ final class ManagementBeanCircleTest extends DatabaseSetup {
 
     @Test
     void testADeletedCircleIsNoLongerWaitedFor() {
-        // Ticket 2: a rotation put off for a Circle is forgotten with it.
+        // A rotation put off for a Circle is forgotten with it.
         final ManagementBean bean = prepareManagementBean();
         final ProcessCircleRequest create = prepareRequest(ProcessCircleRequest.class, MEMBER_1);
         create.setAction(Action.CREATE);

@@ -396,7 +396,7 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
         // the lock, so its next position may be stale: another request may
         // have taken it meanwhile. It is read again under the lock.
         // Unwrapped before the lock, so the other writers of the Circle
-        // don't wait for it (ticket 28); checked again under the lock.
+        // don't wait for it; checked again under the lock.
         final Early early = unwrapEarly(trustee);
         dao.lockCircle(trustee.getCircle());
         dao.entityManager().refresh(circleFeature);
@@ -459,7 +459,7 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
                 ReturnCode.VERIFICATION_WARNING, "Neither a new content nor a new name was given.");
 
         // Unwrapped before the lock, so the other writers of the Circle
-        // don't wait for it (ticket 28); checked again under the lock.
+        // don't wait for it; checked again under the lock.
         final Early early = unwrapEarly(trustee);
         dao.lockCircle(trustee.getCircle());
         final EntryEntity entry = entry(circleFeature, entryId);
@@ -505,7 +505,7 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
         final CircleFeatureEntity circleFeature = writable(trustee, feature);
 
         // Unwrapped before the lock, so the other writers of the Circle
-        // don't wait for it (ticket 28); checked again under the lock.
+        // don't wait for it; checked again under the lock.
         final Early early = unwrapEarly(trustee);
         dao.lockCircle(trustee.getCircle());
         final EntryEntity entry = entry(circleFeature, entryId);
@@ -543,7 +543,7 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
         final boolean close = closed;
 
         // Unwrapped before the lock, so the other writers of the Circle
-        // don't wait for it (ticket 28); checked again under the lock.
+        // don't wait for it; checked again under the lock.
         final Early early = unwrapEarly(trustee);
         dao.lockCircle(trustee.getCircle());
         final EntryEntity entry = entry(circleFeature, entryId);
@@ -619,7 +619,7 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
 
         // The page is read without a flush before each query, and with one
         // query for what all its entries are about, one for their authors and
-        // one for their content (ticket 28).
+        // one for their content.
         final boolean withContent = query.content();
         final EntryResponse response = new EntryResponse();
         dao.reading(() -> convert(dao.findEntries(circleFeature, query, aboutId, size), circleId, circleSecret, withContent, true))
@@ -939,7 +939,7 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
     }
 
     /**
-     * Unwraps the Circle Secret before the Circle is locked (ticket 28): the
+     * Unwraps the Circle Secret before the Circle is locked: the
      * unwrap (ECDH and ML-KEM) takes the longest of a write, and every other
      * writer of the Circle would wait for it under the lock.
      *
@@ -1004,7 +1004,7 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
     /**
      * The entries as the API gives them. What they are about, their authors'
      * names and their content are each read with one query for all of them,
-     * not one for each entry (ticket 28).
+     * not one for each entry.
      *
      * @param entities      The entries
      * @param circleId      ID of the Circle

@@ -32,7 +32,7 @@ try {
   await admin.do('createUser', 'flow-bob', PASS);
   same('alice has no keys yet', (await alice.do('login', 'flow-alice', PASS)).keys, 'none');
 
-  step('an account an administrator made: its member chooses their own passphrase before anything else (D9)');
+  step('an account an administrator made: its member chooses their own passphrase before anything else');
   const erin = new User('erin');
   users.push(erin);
   await admin.do('createUserMade', 'flow-erin', `made ${PASS}`);
@@ -351,7 +351,7 @@ try {
   yes('the stone cannot read it, the credential least of all', (await alice.do('held', chamber, 'calls', 'relay')).every((entry: any) => entry.start === 'EDSE'));
   await bob.refused('bob, no administrator, names no relay', 'addTo', chamber, 'calls', 'relay', relay);
 
-  step('keys made on another device are found, not replaced, by a page which was loaded before (R2.7)');
+  step('keys made on another device are found, not replaced, by a page which was loaded before');
   await admin.do('createUser', 'flow-dave', PASS);
   const dave = new User('dave, a page loaded before');
   const dave2 = new User('dave, another device');
@@ -365,7 +365,7 @@ try {
   yes('the first device makes no chamber from what it knew, and says why: the keys are not on it', /does not have your keys yet/.test(await dave.refused('the first device is refused', 'createRoom', 'Dave chamber', true)));
   same('the keys on the stone are still those of the other device', (await dave3.do('login', 'flow-dave', PASS), await dave3.do('fingerprint')), daves);
 
-  step('two administrators of one chamber: the one with an old key cannot overwrite the new one (R2.5)');
+  step('two administrators of one chamber: the one with an old key cannot overwrite the new one');
   const duo = (await alice.do('createRoom', 'Flow duo chamber', true)).circleId as string;
   await alice.do('addMember', duo, bobsId, 'READ');
   await alice.do('addMember', duo, carolId, 'READ');
@@ -382,21 +382,21 @@ try {
   same('the stone still has version 2', JSON.parse(await alice.do('sharedValue', duo)).version, 2);
   same('the second device has read the chamber again', await alice2.do('roomKind', duo), { kind: 'ready', versions: [1, 2], current: 2 });
 
-  step('a key which changed since this device saw it gets no room key when its owner is added (R2.2)');
+  step('a key which changed since this device saw it gets no room key when its owner is added');
   const trust = (await alice.do('createRoom', 'Flow trust chamber', true)).circleId as string;
   await alice.do('rememberKey', carolId, await alice.do('publicKeyOf', 'flow-bob'));
   await alice.do('addMember', trust, carolId, 'READ');
   await alice.do('addMember', trust, bobsId, 'READ');
   same('bob gets the key, carol, whose key is not the one alice saw, waits', await alice.do('members', trust), ['flow-alice:ADMIN:current', 'flow-bob:READ:current', 'flow-carol:READ:behind']);
 
-  step('an entry which names another room than the one it is read in is not read (R2.4)');
+  step('an entry which names another room than the one it is read in is not read');
   const plainJson = Buffer.from(JSON.stringify({ text: 'plain text of a room, shown as a chamber message' })).toString('base64');
   const foreign = await alice.do('decodeForeign', chamber, room, plainJson);
   same('the plain text of another room does not show in the chamber', foreign.text, null);
   yes('and says why', /another room/.test(foreign.problem ?? ''));
   same('in its own room the same entry is read', (await alice.do('decodeForeign', room, room, plainJson)).text, 'plain text of a room, shown as a chamber message');
 
-  step('a file which names another room than the one it was listed in is not opened (ticket 56)');
+  step('a file which names another room than the one it was listed in is not opened');
   yes('a file of the chamber, named as a file of a plain room', /another room/.test(await alice.do('viewForeign', chamber, room) ?? ''));
   yes('a file of a plain room, named as one of the chamber', /another room/.test(await alice.do('viewForeign', room, chamber) ?? ''));
   yes('named as the room it was listed in, it is not refused for that', !/another room/.test(await alice.do('viewForeign', chamber, chamber) ?? ''));

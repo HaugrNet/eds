@@ -395,7 +395,7 @@ final class Administrator implements Runnable {
 
     /**
      * The check after the load: the stone's stored bytes must equal the parts of
-     * its objects (R0.5). It waits for an inventory sample taken after the
+     * its objects. It waits for an inventory sample taken after the
      * load, and fails if that one, or any earlier sample, tells of a Circle
      * which differs.
      *

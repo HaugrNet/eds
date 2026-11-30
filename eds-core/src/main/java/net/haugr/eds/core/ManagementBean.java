@@ -133,8 +133,8 @@ public class ManagementBean {
      * committed (PLAN.md, L4): a change of Members, Circles, Trustees or
      * the MasterKey may end a Session or the access to a Circle. A change
      * of one Circle names it, so only the connections which joined it are
-     * checked (ticket 18), and a change of one Member names the Member, so
-     * only its connections are (ticket 54).
+     * checked, and a change of one Member names the Member, so
+     * only its connections are.
      *
      * @param response The response of the change
      * @param change   What changed, or null when nothing can end an access

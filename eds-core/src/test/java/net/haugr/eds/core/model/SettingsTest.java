@@ -101,7 +101,7 @@ final class SettingsTest extends DatabaseSetup {
         mySettings.set(StandardSetting.EDS_LOCALE, Locale.GERMAN.toString());
         assertEquals(Locale.GERMAN, mySettings.getLocale());
 
-        // Text is UTF-8, whatever is stored under the old key (ticket 14).
+        // Text is UTF-8, whatever is stored under the old key.
         mySettings.set("eds.system.charset", "UTF-16");
         assertEquals("UTF-8", Settings.getCharset().name());
 
@@ -121,7 +121,7 @@ final class SettingsTest extends DatabaseSetup {
     @Test
     void testShowOtherMemberInformation() {
         final Settings mySettings = newSettings();
-        // Off by default (ticket 10).
+        // Off by default.
         assertFalse(mySettings.hasShareTrustees());
         mySettings.set(StandardSetting.SHOW_TRUSTEES, "false");
         assertFalse(mySettings.hasShareTrustees());

@@ -84,7 +84,7 @@ final class CommonServiceLogTest {
         assertTrue(CommonService.isError(null));
         assertFalse(CommonService.isError(ReturnCode.INTEGRITY_WARNING));
         assertTrue(CommonService.isError(ReturnCode.INSUFFICIENT_STORAGE));
-        // A busy stone is summed up by its limit, not logged for each request (ticket 20).
+        // A busy stone is summed up by its limit, not logged for each request.
         assertFalse(CommonService.isError(ReturnCode.SERVICE_BUSY));
     }
 

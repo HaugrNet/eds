@@ -89,7 +89,7 @@ public final class MasterKey {
     private static final int KCV_BYTES = 32;
     private static final int BUFFER_SIZE = 512;
 
-    /** The most a MasterKey source may hold: a secret, not a file (ticket 6). */
+    /** The most a MasterKey source may hold: a secret, not a file. */
     public static final int MAX_SECRET_BYTES = 16 * 1024;
     /** Connect and read timeout of an https: source, in milliseconds. */
     public static final int TIMEOUT_MILLIS = 5_000;
@@ -290,7 +290,7 @@ public final class MasterKey {
     }
 
     /**
-     * <p>Reads the secret of the MasterKey from its source (ticket 6). The
+     * <p>Reads the secret of the MasterKey from its source. The
      * source may be given before anyone is authenticated (a locked stone
      * can't check a passphrase without the MasterKey), so it is held
      * tight:</p>
@@ -307,8 +307,8 @@ public final class MasterKey {
      * </ul>
      *
      * <p>A failure gives a fixed message, with the kind of the failure
-     * only: the message of the cause may hold the URL with its secret
-     * (ticket 5), so neither it nor the cause is passed on.</p>
+     * only: the message of the cause may hold the URL with its secret,
+     * so neither it nor the cause is passed on.</p>
      *
      * @param masterKeyUrl URL of the source
      * @return The secret
@@ -346,7 +346,7 @@ public final class MasterKey {
     }
 
     // java:S1166 - the cause is left out on purpose: its message may hold
-    // the URL, and with it the secret (ticket 5).
+    // the URL, and with it the secret.
     @SuppressWarnings("java:S1166")
     private static byte[] awaitFetch(final Future<byte[]> fetch) {
         try {
@@ -366,7 +366,7 @@ public final class MasterKey {
         }
     }
 
-    // java:S1166 - as above, the cause may hold the URL (ticket 5).
+    // java:S1166 - as above, the cause may hold the URL.
     @SuppressWarnings("java:S1166")
     private static URI sourceOf(final String masterKeyUrl) {
         final URI uri;
@@ -398,7 +398,7 @@ public final class MasterKey {
     }
 
     // What the URL gives only derives the MasterKey, it is never returned.
-    // Its scheme, size, time and number are limited (ticket 6).
+    // Its scheme, size, time and number are limited.
     @SuppressWarnings("findsecbugs:URLCONNECTION_SSRF_FD")
     private static byte[] readHttps(final URL url) throws IOException {
         final HttpURLConnection connection = (HttpURLConnection) url.openConnection();

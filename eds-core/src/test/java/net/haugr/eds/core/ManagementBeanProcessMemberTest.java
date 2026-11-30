@@ -767,7 +767,7 @@ final class ManagementBeanProcessMemberTest extends DatabaseSetup {
 
     @Test
     void testASessionCannotMakeAnotherSession() {
-        // Ticket 7: a stolen Session could renew itself for ever.
+        // A stolen Session could renew itself for ever.
         final ManagementBean bean = prepareManagementBean();
         // Counted against what the database held before: tests which commit
         // leave Sessions of this account, and only the one made here counts
@@ -786,7 +786,7 @@ final class ManagementBeanProcessMemberTest extends DatabaseSetup {
 
     @Test
     void testASessionCannotTakeTheAccountFromItsOwner() {
-        // Ticket 7: a Session alone could rename, invalidate or delete the account.
+        // A Session alone could rename, invalidate or delete the account.
         final ManagementBean bean = prepareManagementBean();
         final byte[] session = bean.processMember(prepareLoginRequest(MEMBER_1)).getSession();
 
@@ -811,7 +811,7 @@ final class ManagementBeanProcessMemberTest extends DatabaseSetup {
     void testASessionSetsTheFirstKeysButDoesNotReplaceThem() {
         // Rune and Tolk make the keys of E2E.md after a login with a Session,
         // when the account has none; replacing or removing them needs the
-        // passphrase (ticket 7).
+        // passphrase.
         final ManagementBean bean = prepareManagementBean();
         final byte[] session = bean.processMember(prepareLoginRequest(MEMBER_1)).getSession();
 

@@ -283,12 +283,12 @@ final class ManagementBeanMasterKeyTest extends DatabaseSetup {
 
         final MasterKeyResponse response = bean.masterKey(request);
         assertEquals(ReturnCode.NETWORK_ERROR.getCode(), response.getReturnCode());
-        // A fixed message, without the URL (ticket 5).
+        // A fixed message, without the URL.
         assertEquals("The MasterKey source could not be read (not a regular file).", response.getReturnMessage());
     }
 
     /**
-     * Without the passphrase, nothing is fetched (ticket 6): before, the URL
+     * Without the passphrase, nothing is fetched: before, the URL
      * was read first, so anyone who knew the name of the System
      * Administrator could make the stone fetch any URL.
      */
@@ -310,8 +310,8 @@ final class ManagementBeanMasterKeyTest extends DatabaseSetup {
     /**
      * While EDS is locked, the secret must be read before the passphrase can
      * be checked. A source which can't be read is answered as a wrong
-     * secret, so the answer tells nothing about files or hosts (ticket 6),
-     * and the log has the kind of failure, without the URL (ticket 5).
+     * secret, so the answer tells nothing about files or hosts,
+     * and the log has the kind of failure, without the URL.
      */
     @Test
     void testAnUnreadableSourceWhileLockedIsAnsweredAsAWrongSecret() throws IOException {

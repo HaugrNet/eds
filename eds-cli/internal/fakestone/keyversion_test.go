@@ -9,7 +9,7 @@ import (
 	"github.com/HaugrNet/eds/eds-cli/internal/exit"
 )
 
-// R2.5: the fake stone, like the stone, sets secrets for a key version only
+// The fake stone, like the stone, sets secrets for a key version only
 // if the room is at it, and takes a new key of that version or the next.
 func TestSecretsAreSetOnlyForTheKeyVersionTheRequestStandsOn(t *testing.T) {
 	stone := New("admin secret")

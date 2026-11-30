@@ -408,7 +408,7 @@ public final class EncryptedDataStore {
         }
 
         final int partSize = DataPart.size(wantedSize);
-        // No more room than the content needs (ticket 36): with a length, as
+        // No more room than the content needs: with a length, as
         // much as the largest of its parts; without, that of a smallest part,
         // which grows as the stream gives more.
         final PartBuffer buffer = new PartBuffer((length == TO_THE_END)
@@ -447,7 +447,7 @@ public final class EncryptedDataStore {
     /**
      * The bytes of one part, read from the stream. It starts as large as the
      * caller expects a part to need, and grows, up to the size of a part,
-     * only if the stream gives more (ticket 36): a buffer of a whole part
+     * only if the stream gives more: a buffer of a whole part
      * (4 MiB) for each write was most of what the stone allocated.
      */
     private static final class PartBuffer {

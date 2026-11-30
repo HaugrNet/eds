@@ -310,7 +310,7 @@ public final class SettingManager extends AbstractManager<CommonDao, SettingResp
         // Two settings may not be changed with this request: the MasterKey
         // URL, which only the MasterKey request changes, and whether EDS is
         // ready, which EDS sets itself; set to false, every request was
-        // refused until a restart (ticket 14).
+        // refused until a restart.
         if ((setting == StandardSetting.MASTERKEY_URL) || (setting == StandardSetting.IS_READY)) {
             throw new EDSException(ReturnCode.SETTING_WARNING, "The setting " + setting.getKey() + " may not be changed with this request.");
         }

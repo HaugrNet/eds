@@ -25,7 +25,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * <p>How many passphrases are checked at once (ticket 20). A check derives
+ * <p>How many passphrases are checked at once. A check derives
  * the passphrase's key with PBKDF2, about a fifth of a CPU-second, and it is
  * made whenever the named account exists, whether the passphrase is right or
  * not, and also for a locked account. So whoever knows one account's name

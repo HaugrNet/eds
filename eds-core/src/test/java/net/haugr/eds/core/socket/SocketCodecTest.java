@@ -43,7 +43,7 @@ final class SocketCodecTest {
 
     @Test
     void testTheJsonProviderIsLookedUpOnce() {
-        // Ticket 35: each frame looked the provider up again, reading the JAR.
+        // Each frame looked the provider up again, reading the JAR.
         final String property = jakarta.json.spi.JsonProvider.JSONP_PROVIDER_FACTORY;
         final String before = System.getProperty(property);
         System.setProperty(property, CountingJsonProvider.class.getName());

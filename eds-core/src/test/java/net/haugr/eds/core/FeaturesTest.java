@@ -319,7 +319,7 @@ final class FeaturesTest extends DatabaseSetup {
 
     @Test
     void testAPageIsReadWithTheSameQueriesWhateverItsSize() {
-        // Ticket 28: what each entry is about, its author and its content were
+        // What each entry is about, its author and its content were
         // read with a query for each entry, and each query first checked all
         // entities read so far for changes.
         final FeatureBean features = features();

@@ -65,8 +65,7 @@ public interface AuthAttempts {
     /**
      * The account a request with a passphrase names, read in a transaction
      * of its own: so the request's transaction has read nothing yet, and
-     * holds no connection of the database, while the passphrase is checked
-     * (ticket 28).
+     * holds no connection of the database, while the passphrase is checked.
      *
      * @param name     The name of the account
      * @param circleId The Circle the request names, or null
@@ -82,7 +81,7 @@ public interface AuthAttempts {
      *                         Circle named, it is a Trustee of it or an
      *                         administrator. If it is neither, findAccount
      *                         throws IDENTIFICATION_WARNING before the
-     *                         passphrase, as before (ticket 26)
+     *                         passphrase, as before
      * @param stoneHasAccounts Whether the stone has any account
      */
     record Account(MemberEntity byName, MemberEntity member, boolean stoneHasAccounts) {

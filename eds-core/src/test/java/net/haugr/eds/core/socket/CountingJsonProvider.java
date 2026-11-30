@@ -22,7 +22,7 @@ import org.eclipse.parsson.JsonProviderImpl;
 /**
  * The JSON provider of the tests, as Parsson's, which counts how often it is
  * made: {@code JsonProvider.provider()} makes one at each call, when the
- * system property {@code jakarta.json.provider} names it (ticket 35).
+ * system property {@code jakarta.json.provider} names it.
  *
  * @author Kim Jensen
  * @since EDS 2.0

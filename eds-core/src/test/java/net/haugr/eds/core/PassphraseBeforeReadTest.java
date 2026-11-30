@@ -36,8 +36,7 @@ import org.junit.jupiter.api.Test;
 /**
  * <p>A request with a passphrase reads its account in a transaction of its
  * own, and checks the passphrase (PBKDF2) before its own transaction reads
- * anything, so it holds no connection of the database meanwhile (ticket
- * 28). The Bean's own transactions are stood in for by an entity manager of
+ * anything, so it holds no connection of the database meanwhile. The Bean's own transactions are stood in for by an entity manager of
  * their own.</p>
  *
  * @author Kim Jensen

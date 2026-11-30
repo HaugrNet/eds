@@ -83,7 +83,7 @@ public enum Permission {
      * an Object represents, which may be needed if multiple clients are
      * accessing the same instance without sharing other information. Data
      * Types are of the whole stone, so only administrators may add, change
-     * or delete them, as with the settings (ticket 15).
+     * or delete them, as with the settings.
      */
     PROCESS_DATA_TYPE(TrustLevel.SYSOP, "Process Data Type."),
 

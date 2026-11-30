@@ -176,7 +176,7 @@ final class ManagementBeanAuthenticatedTest extends DatabaseSetup {
 
     @Test
     void testAnUnknownNameIsAnsweredAsAWrongPassphraseAfterTheSameWork() {
-        // Ticket 21: neither the answer nor the time may tell whether a name
+        // Neither the answer nor the time may tell whether a name
         // exists; an unknown name derives a key as a known one does.
         final ManagementBean bean = prepareManagementBean();
         final Authentication wrong = prepareRequest(Authentication.class, MEMBER_1);

@@ -135,7 +135,7 @@ final class LeaveRoomTest extends DatabaseSetup {
     /**
      * The account leaves its Circles, whose Circle Secret is rotated, and
      * only then is it invalidated. So of two Trustees only one can be
-     * invalidated: the other is then the last, and stays (R3.12).
+     * invalidated: the other is then the last, and stays.
      */
     @Test
     void testInvalidatedAccountLeavesItsCirclesAndTheLastOneStays() {

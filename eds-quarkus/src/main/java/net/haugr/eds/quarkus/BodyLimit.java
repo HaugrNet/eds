@@ -33,7 +33,7 @@ import net.haugr.eds.core.services.BodyCounter;
 
 /**
  * <p>Limits the body of every request but the two uploads of content, before
- * any of it is read (ticket 11). The HTTP layer has one limit for all routes,
+ * any of it is read. The HTTP layer has one limit for all routes,
  * {@code quarkus.http.limits.max-body-size}, which the content upload needs
  * to be above {@code eds.stream.max.object.size} (1100M). So every other
  * request, JSON which is parsed before anybody is authenticated, could carry
@@ -47,13 +47,13 @@ import net.haugr.eds.core.services.BodyCounter;
  * measured before it is read: chunked, in HTTP/1.1, is answered with 411; a
  * body of HTTP/2 without {@code content-length} passes here, as the headers
  * can't tell it from no body at all, and is counted while it is read
- * ({@link BodyCounter}, ticket 25).
+ * ({@link BodyCounter}).
  * Rune, Tolk and the generated clients always send the length.</p>
  *
  * <p>The uploads of content and of thumbnails ({@code PUT .../content},
  * {@code PUT .../thumbnail}) are streamed and limited by their endpoints.
  * They are told by the normalized path, the one requests are routed by, so
- * {@code /data/./content} is no upload (the review of 2026-11-23).</p>
+ * {@code /data/./content} is no upload.</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0
@@ -114,8 +114,7 @@ public class BodyLimit {
             // In HTTP/2 a body needs no length, and a request without a body
             // has none either (the generated Java client sends POST and PUT
             // so); the headers can't tell the two apart, so HTTP/2 passes,
-            // and its body is counted while it is read (BodyCounter, ticket
-            // 25).
+            // and its body is counted while it is read (BodyCounter).
             if (request.getHeader(HttpHeaders.TRANSFER_ENCODING) != null) {
                 refuse(context, 411, ReturnCode.VERIFICATION_WARNING, LENGTH_REQUIRED);
             } else {

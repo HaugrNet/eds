@@ -28,7 +28,7 @@ import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 /**
- * The load test asks as the clients do (ticket 38): it counts the messages
+ * The load test asks as the clients do: it counts the messages
  * after the position it read up to, and has a Circle Secret rotated once a
  * period, not all the time.
  *

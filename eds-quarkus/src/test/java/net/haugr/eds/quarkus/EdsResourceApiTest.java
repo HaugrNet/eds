@@ -185,8 +185,8 @@ final class EdsResourceApiTest {
     }
 
     private static void dataTypes(final String admin, final String owner) {
-        // Data Types: of the whole stone, so changed by an administrator only
-        // (ticket 15); everyone with a Circle reads them.
+        // Data Types: of the whole stone, so changed by an administrator only;
+        // everyone with a Circle reads them.
         as(owner).body("""
                         {"type": "Resource test type"}
                         """).when().put("/dataTypes/{typeName}", "resource-type")

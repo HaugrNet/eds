@@ -218,7 +218,7 @@ public final class ProcessTrusteeManager extends AbstractManager<TrusteeDao, Pro
     }
 
     /**
-     * The compare-and-set of the key of a chamber (R2.5): a request which says
+     * The compare-and-set of the key of a chamber: a request which says
      * which version it stands on is only carried out if the Circle is at it,
      * and a new key is of that version or the next, never lower. Two
      * administrators who act on one version can't both win: the Circle is

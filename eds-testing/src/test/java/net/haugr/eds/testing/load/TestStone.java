@@ -41,8 +41,7 @@ import java.util.stream.Stream;
  * of its own, with a fresh MasterKey file as its source, so it starts
  * unlocked (the MasterKey isn't what is tested here).</p>
  *
- * <p>With rootless Podman on the PATH the stone runs in a container (ticket
- * 29): an image built from the runner JAR with
+ * <p>With rootless Podman on the PATH the stone runs in a container: an image built from the runner JAR with
  * {@code accessories/podman/Containerfile}, as {@code eds.sh build stone}
  * builds it, run under the name {@code eds-<name>-stone} on the host's
  * network, so its ports and {@code EDS_DB_URL} are those of this host. A
@@ -295,7 +294,7 @@ final class TestStone implements AutoCloseable {
     }
 
     /**
-     * The Flight Recording of the whole run (ticket 37): JFR's default keeps
+     * The Flight Recording of the whole run: JFR's default keeps
      * at most 250 MB, which with {@code profile} and 160 users is only the
      * last 15 minutes. It keeps up to {@link #RECORDING_SIZE}; no age is set,
      * as {@code maxage=0} kept only the last chunk.

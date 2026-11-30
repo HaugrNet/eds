@@ -163,7 +163,7 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
         final MasterKeyResponse response;
         if (masterKey.isUnlocked()) {
             // The passphrase first: nothing is read from a URL for whoever
-            // doesn't know it (ticket 6).
+            // doesn't know it.
             checkPassphrase(findAdmin(request), request.getCredential(), INVALID_CREDENTIALS);
             response = processUnlocked(request, readRawSecret(request));
         } else {
@@ -177,8 +177,8 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
      * While EDS is locked, the passphrase can't be checked before the secret
      * is read: the keys of the accounts are wrapped with the MasterKey. A
      * source which can't be read is then answered as a wrong secret, so the
-     * answer tells nothing about files or hosts (ticket 6). The log tells
-     * the kind of the failure, without the URL (ticket 5). Only the refusal
+     * answer tells nothing about files or hosts. The log tells
+     * the kind of the failure, without the URL. Only the refusal
      * because other sources are being read is passed on as it is.
      */
     private static byte[] readSecretWhileLocked(final MasterKeyRequest request) {

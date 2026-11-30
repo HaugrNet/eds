@@ -118,7 +118,7 @@ func (s *Stone) AddUser(name, passphrase string) {
 
 // AddMadeUser makes an account as an administrator makes it: with a
 // passphrase the administrator knows, which the stone makes its Member change
-// before it allows anything else (D9).
+// before it allows anything else.
 func (s *Stone) AddMadeUser(name, passphrase string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

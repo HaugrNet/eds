@@ -31,7 +31,7 @@ import java.util.concurrent.CountDownLatch;
 import org.junit.jupiter.api.Test;
 
 /**
- * <p>The verdict of the load test on the stored bytes of the stone (R0.5):
+ * <p>The verdict of the load test on the stored bytes of the stone:
  * it must fail on a drift, and on a run which never compared after the
  * load.</p>
  *

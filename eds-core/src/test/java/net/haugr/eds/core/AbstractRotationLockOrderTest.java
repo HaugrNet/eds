@@ -105,7 +105,7 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
      * Opens the database the tests run on, and gives its Circles IDs of their
      * own: the rotations offered are kept by the Circle's internal ID, in the
      * JVM ({@link CircleRotations}), which the tests of the shared database use
-     * as well, so one of them is never taken for a Circle there (ticket 24).
+     * as well, so one of them is never taken for a Circle there.
      *
      * @param lockDatabase The database
      */
@@ -121,7 +121,7 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
 
     @Test
     void testAWriteOfAnEntryUnwrapsTheCircleSecretBeforeItWaitsForTheCircle() throws Exception {
-        // Ticket 28: the unwrap of the Circle Secret (ECDH and ML-KEM) is the
+        // The unwrap of the Circle Secret (ECDH and ML-KEM) is the
         // longest part of a write; under the lock of the Circle, every other
         // writer of the Circle waited for it.
         final String circleId = createCircle("entries written early");
@@ -258,7 +258,7 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
         // content; a write holds the rows of its object, and changes the
         // stored bytes of the Circle at its end. Those are a row of their own
         // (eds_circle_storage), so the write mustn't wait for the Circle's
-        // row, or the two would deadlock (ticket 23).
+        // row, or the two would deadlock.
         final String circleId = createCircleWithContent("written while the Circle goes");
         final long circle = circleIdOf(circleId);
         final long dataId = dataRowOf(circle);
@@ -384,7 +384,7 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
 
     @Test
     void testAMemberWhoBecameTheLastTrusteeMeanwhileIsNotDeleted() throws Exception {
-        // The review of ticket 1: the other Trustee leaves while the deletion
+        // The other Trustee leaves while the deletion
         // waits for the Circle; the deletion checks again under the lock.
         final String circleId = createCircle("its last trustee");
         final long circle = circleIdOf(circleId);
@@ -486,7 +486,7 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
     }
 
     /**
-     * R1.4: a save wrote every column of the account, so a small change which
+     * A save wrote every column of the account, so a small change which
      * overlapped a change of the passphrase wrote the old salt and keys back,
      * and the account opened with neither passphrase. Now the account is
      * locked and read again before any write of it. The holder is the change
@@ -581,7 +581,7 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
     }
 
     /**
-     * R1.4: the passphrase of a request which waited for the account is
+     * The passphrase of a request which waited for the account is
      * refused only if the keys it opens changed meanwhile. The public key a
      * client registers is not one of them (the passphrase doesn't open it), so
      * a small change with the passphrase isn't refused as "wrong credentials"
@@ -678,7 +678,7 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
 
     @Test
     void testASecondDeleteOfACircleIsToldItIsGone() throws Exception {
-        // Ticket 2: a delete which waited for another one finds the Circle gone.
+        // A delete which waited for another one finds the Circle gone.
         final String circleId = createCircle("deleted twice");
         final long circle = circleIdOf(circleId);
 
@@ -702,7 +702,7 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
 
     @Test
     void testACopyOfASourceReplacedMeanwhileCopiesTheNewContent() throws Exception {
-        // Ticket 3: an update replaces the content row while the copy waits for it.
+        // An update replaces the content row while the copy waits for it.
         final String from = createCircleWithContent("copied from");
         final String to = createCircle("copied to");
         final long dataId = dataRowOf(circleIdOf(from));

@@ -114,7 +114,7 @@ public final class ProcessDataTypeManager extends AbstractManager<CommonDao, Pro
         // The default types stay, as they can't be changed either: the
         // features and the thumbnail endpoint create their objects when
         // needed, and a Data Object or folder added without a type takes
-        // its default (ticket 15).
+        // its default.
         throwConditionalException(isDefault(entity),
                 ReturnCode.ILLEGAL_ACTION, "It is not permitted to delete the Data Type '" + entity.getName() + "'.");
 

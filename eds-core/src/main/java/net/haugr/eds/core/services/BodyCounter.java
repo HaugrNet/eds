@@ -31,9 +31,8 @@ import net.haugr.eds.core.model.Settings;
 
 /**
  * <p>Counts the body of a request while it is read, and stops reading it at
- * the limit (ticket 25). The stone of Quarkus refuses a body whose length is
- * over the limit from its headers, before any of it is read (BodyLimit, ticket
- * 11); a body which comes without a length, as HTTP/2 allows, can't be
+ * the limit. The stone of Quarkus refuses a body whose length is
+ * over the limit from its headers, before any of it is read (BodyLimit); a body which comes without a length, as HTTP/2 allows, can't be
  * measured so, and is counted here instead: once it passes the limit, the
  * reading stops, and the request is answered with 413. So at most the limit is
  * held of it, however long it is.</p>

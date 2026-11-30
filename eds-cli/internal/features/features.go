@@ -93,7 +93,7 @@ func EncodeRaw(ctx context.Context, sealer Sealer, circleID, feature, kind strin
 // Plain is the content of an entry as its people read it: decrypted in a
 // chamber, under the room it was asked for. An entry which names another room
 // isn't read: the stone could name a plain room, and its plain text would show
-// in a chamber as a member's (R2.4). An error says why it can't be read.
+// in a chamber as a member's. An error says why it can't be read.
 func Plain(ctx context.Context, sealer Sealer, circleID, feature string, entry *client.Entry) ([]byte, error) {
 	stored, err := base64.StdEncoding.DecodeString(entry.Content)
 	if err != nil {

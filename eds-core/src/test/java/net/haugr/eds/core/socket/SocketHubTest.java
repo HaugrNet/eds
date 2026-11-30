@@ -157,7 +157,7 @@ final class SocketHubTest extends DatabaseSetup {
         assertEquals(SocketConnection.POLICY_VIOLATION, first.code.get());
 
         // A token which isn't a Session's is answered, and the connection
-        // closed: the first frame must be a valid AUTH (tickets 18 and 22).
+        // closed: the first frame must be a valid AUTH.
         final Peer second = open();
         second.tell("{\"type\":\"AUTH\",\"token\":\"" + Base64.getEncoder().encodeToString(new byte[32]) + "\"}");
         assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), second.expect("ERROR").getInt("returnCode"));
@@ -172,7 +172,7 @@ final class SocketHubTest extends DatabaseSetup {
         assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), noToken.getInt("returnCode"));
         assertEquals("a", noToken.getString("ref"));
         assertTrue(third.closed.await(WAIT_SECONDS, TimeUnit.SECONDS));
-        // A first frame which isn't even one closes it too (ticket 22).
+        // A first frame which isn't even one closes it too.
         final Peer fourth = open();
         fourth.tell("not a frame");
         assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), fourth.expect("ERROR").getInt("returnCode"));
@@ -469,7 +469,7 @@ final class SocketHubTest extends DatabaseSetup {
 
         writer.tell(frame("ADD", "\"feature\":\"board\",\"kind\":\"big\",\"content\":\"" + large + "\""));
         // The announcement leaves the content out, the answer to the writer
-        // doesn't: it is built from the same entry (R4.16).
+        // doesn't: it is built from the same entry.
         final JsonObject answer = writer.answer("ADDED");
         assertEquals(large, answer.getJsonArray("entries").getJsonObject(0).getString("content"));
 
@@ -1145,7 +1145,7 @@ final class SocketHubTest extends DatabaseSetup {
 
 
     // =========================================================================
-    // Limits before AUTH, the access versions and the budgets (ticket 18)
+    // Limits before AUTH, the access versions and the budgets
     // =========================================================================
 
     @Test
@@ -1263,7 +1263,7 @@ final class SocketHubTest extends DatabaseSetup {
 
     @Test
     void testAChangeOfOneMemberHoldsOnlyItsConnections() throws InterruptedException {
-        // Ticket 54: a login or logout of one Member is no change of everyone.
+        // A login or logout of one Member is no change of everyone.
         final ManualWork work = manualWork();
         final Peer other = joinedBy(work, MEMBER_2);
         final Peer own = joinedBy(work, MEMBER_3);

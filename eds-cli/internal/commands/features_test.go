@@ -208,7 +208,7 @@ func TestFeaturesInAChamber(t *testing.T) {
 
 // A stone which names another room for an entry gets no reading of it: plans,
 // the calendar and 'tolk entry' open an entry in the room asked for, and refuse
-// one which names another (R2.4).
+// one which names another.
 func TestAnEntryOfAnotherRoomIsNotRead(t *testing.T) {
 	work, _ := world(t)
 	must(t, "", "room", "new", "work:Vault", "--chamber", "--features", "chat,calendar,plans")

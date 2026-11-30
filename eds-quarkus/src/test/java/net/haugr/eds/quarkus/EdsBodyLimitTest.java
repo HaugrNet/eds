@@ -56,8 +56,8 @@ import org.junit.jupiter.api.Test;
 
 /**
  * Every request but the uploads of content has a body limit which follows
- * the inline content, checked before the body is read (ticket 11), or, for a
- * body without a length, while it is read (ticket 25).
+ * the inline content, checked before the body is read, or, for a
+ * body without a length, while it is read.
  *
  * @author Kim Jensen
  * @since EDS 2.0
@@ -107,7 +107,7 @@ final class EdsBodyLimitTest {
     void testHttp2BodiesAreLimitedByTheirLength() throws Exception {
         // The review: the limit must hold in HTTP/2 as well. A length over it
         // is refused; a request without a body, which in HTTP/2 comes without
-        // a length, passes (a body without a length is counted, ticket 25).
+        // a length, passes (a body without a length is counted).
         final HttpClient client = vertx.createHttpClient(new HttpClientOptions()
                 .setProtocolVersion(HttpVersion.HTTP_2).setHttp2ClearTextUpgrade(false));
         try {
@@ -138,7 +138,7 @@ final class EdsBodyLimitTest {
 
     @Test
     void testAnHttp2BodyWithoutALengthIsCountedWhileRead() throws Exception {
-        // Ticket 25: in HTTP/2 a body needs no length; it is counted while it
+        // In HTTP/2 a body needs no length; it is counted while it
         // is read, and the request refused once the count passes the limit.
         final HttpClient client = vertx.createHttpClient(new HttpClientOptions()
                 .setProtocolVersion(HttpVersion.HTTP_2).setHttp2ClearTextUpgrade(false));

@@ -347,7 +347,7 @@ final class ManagementBeanFetchMemberTest extends DatabaseSetup {
 
     @Test
     void testByDefaultOnlySharedCirclesAreShown() {
-        // Ticket 10: the default showed every Circle of any Member, and so,
+        // The default showed every Circle of any Member, and so,
         // with the list of all Members, every Circle of the stone.
         final ManagementBean bean = prepareManagementBean(newSettings());
         final FetchMemberRequest request = prepareRequest(FetchMemberRequest.class, MEMBER_4);

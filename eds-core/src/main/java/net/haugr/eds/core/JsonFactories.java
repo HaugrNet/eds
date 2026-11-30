@@ -22,8 +22,7 @@ import jakarta.json.spi.JsonProvider;
 import java.util.Map;
 
 /**
- * <p>The factories of JSON objects, arrays and readers, made once (ticket
- * 35). {@code Json.createObjectBuilder()} and the like look the provider up
+ * <p>The factories of JSON objects, arrays and readers, made once. {@code Json.createObjectBuilder()} and the like look the provider up
  * again at each call: a {@code ServiceLoader}, which reads the stone's JAR,
  * for every socket frame and every declaration of a feature. The factories
  * may be used by many threads at once (Jakarta JSON Processing).</p>

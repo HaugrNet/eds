@@ -279,7 +279,7 @@ public final class ProcessDataManager extends AbstractManager<DataDao, ProcessDa
      * copying or moving it needs WRITE or ADMIN in its Circle, checked here
      * before anything else, whether it has content or not; before, a move of
      * an object without content deleted it from a Circle the Member could
-     * only read (ticket 8).
+     * only read.
      */
     private MetadataEntity findSourceEntity(final String externalDataId) {
         final MetadataEntity entity = dao.findMetadataByMemberAndExternalId(member.getId(), externalDataId);
@@ -320,7 +320,7 @@ public final class ProcessDataManager extends AbstractManager<DataDao, ProcessDa
             // without it, could do so between reading the secret and the content.
             Long sourceKeyId = dao.lockData(sourceId);
             // Replaced by an update while this waited: the new content of the
-            // same Data Object is copied (ticket 3).
+            // same Data Object is copied.
             for (int tries = 0; (sourceKeyId == null) && (info != null) && (tries < MAX_REPLACED); tries++) {
                 info = dao.findContentInfo(oldMetadataEntity);
                 if (info != null) {
@@ -333,7 +333,7 @@ public final class ProcessDataManager extends AbstractManager<DataDao, ProcessDa
             final TrusteeEntity sourceTrustee = findTrustee(oldMetadataEntity.getCircle().getExternalId());
             // Read again once the content is held: a rotation which began
             // while this waited gave the Trustee the secret the content may
-            // now be on (ticket 3).
+            // now be on.
             dao.refresh(sourceTrustee);
             final DataFormat.Context sourceContext = new DataFormat.Context(oldMetadataEntity.getCircle().getExternalId(), oldMetadataEntity.getExternalId(), sourceKeyId);
             final long lockedId = sourceId;
@@ -435,7 +435,7 @@ public final class ProcessDataManager extends AbstractManager<DataDao, ProcessDa
                 throw new EDSException(ReturnCode.IDENTIFICATION_WARNING, "Provided FolderId '" + folderId + "' is not a folder.");
             }
             // A folder of another Circle is never a parent, as UPDATE has it
-            // (checkFolder); before, ADD, COPY and MOVE took one (ticket 9).
+            // (checkFolder); before, ADD, COPY and MOVE took one.
             throwConditionalException(!Objects.equals(entity.getCircle().getExternalId(), circleId),
                     ReturnCode.ILLEGAL_ACTION, "The folder belongs to another Circle.");
         } else {

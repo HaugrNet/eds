@@ -190,7 +190,7 @@ final class CommonService {
      * status codes answer with a status of 5xx; unlike the warnings, they are
      * no fault of the request, and are logged as WARN. A busy stone isn't:
      * whoever sends many passphrases at once controls how many are answered
-     * so, and their limit logs a summary instead (ticket 20).
+     * so, and their limit logs a summary instead.
      *
      * @param returnCode The Return Code, or null if unknown
      * @return True for an error, or an unknown Return Code

@@ -114,7 +114,7 @@ final class ShareBeanDataTypeTest extends DatabaseSetup {
         final String name = "The Data Type";
 
         // Data Types are of the whole stone: an administrator of a Circle
-        // may not change them, only an administrator of the stone (ticket 15).
+        // may not change them, only an administrator of the stone.
         final ProcessDataTypeRequest byCircleAdmin = prepareRequest(ProcessDataTypeRequest.class, MEMBER_1);
         byCircleAdmin.setType(type);
         byCircleAdmin.setTypeName(name);
@@ -141,7 +141,7 @@ final class ShareBeanDataTypeTest extends DatabaseSetup {
         final ShareBean bean = prepareShareBean();
 
         // Unused on a new stone, but a Data Object or folder added without a
-        // type takes them (ticket 15, and O4 finding 4).
+        // type takes them.
         for (final String name : new String[] { Constants.DATA_TYPENAME, Constants.FOLDER_TYPENAME }) {
             final ProcessDataTypeRequest delete = prepareRequest(ProcessDataTypeRequest.class, Constants.ADMIN_ACCOUNT);
             delete.setAction(Action.DELETE);

@@ -945,7 +945,7 @@ final class CircleRotationTest extends DatabaseSetup {
     private boolean offered(final String circleId) {
         final CircleRotations.Handoff handoff = CircleRotations.pending(circle(circleId).getId());
         // The offers are kept by the internal ID, in the JVM: one of another
-        // test's database under the same ID isn't this Circle's (ticket 24).
+        // test's database under the same ID isn't this Circle's.
         if ((handoff != null) && !circleId.equals(handoff.externalId())) {
             throw new IllegalStateException("The offer is of another Circle under the same ID.");
         }

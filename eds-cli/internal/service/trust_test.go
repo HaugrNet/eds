@@ -16,7 +16,7 @@ func publicKeyOfANewPair(t *testing.T) (string, []byte) {
 	return e2e.PublicKeyText(pair.Point), pair.Point
 }
 
-// R2.2: a key which isn't the one this device has seen for a Member gets no
+// A key which isn't the one this device has seen for a Member gets no
 // room key, when the Member is added or invited as when a chamber is repaired.
 func TestAChangedKeyIsNotTrusted(t *testing.T) {
 	st := &Stone{}

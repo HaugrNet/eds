@@ -213,7 +213,7 @@ final class SecretsTest extends DatabaseSetup {
     }
 
     /**
-     * R2.5: a client which acts on a key version it read long ago (a second
+     * A client which acts on a key version it read long ago (a second
      * administrator's tab) must not set secrets, or change the key, over a
      * newer one. The request names the version it stands on; the stone
      * sets nothing if the chamber is at another.

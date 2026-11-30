@@ -39,7 +39,7 @@ import net.haugr.eds.core.setup.DatabaseSetup;
 import org.junit.jupiter.api.Test;
 
 /**
- * Only so many passphrases are checked at once (ticket 20); beyond them a
+ * Only so many passphrases are checked at once; beyond them a
  * request waits for a place, and is answered as busy if none comes free.
  *
  * @author Kim Jensen
@@ -105,7 +105,7 @@ final class PassphraseLimitTest extends DatabaseSetup {
 
     @Test
     void testABusyAnswerIsNoAttemptOfTheLock() throws Exception {
-        // The review of ticket 20: with the lock of #68 on, a request which
+        // With the lock of #68 on, a request which
         // is answered as busy mustn't count as an attempt, or a user whose
         // client retries in a busy moment is locked out.
         final Settings settings = newSettings();

@@ -397,7 +397,7 @@ func (st *Stone) Reveal(ctx context.Context, circleID, what string, stored []byt
 // setSecrets stores secrets standing on the version of the key this device
 // has (0 for a chamber without one). If another administrator changed the
 // key meanwhile, the stone sets nothing: what this device knew of the room
-// is forgotten, and the caller is told to try again (R2.5).
+// is forgotten, and the caller is told to try again.
 func (st *Stone) setSecrets(ctx context.Context, circleID string, keyVersion int, secrets []client.TrusteeSecret, circleKey *string) error {
 	err := st.Do(ctx, func(token string) error {
 		return st.Client.SetSecrets(ctx, token, circleID, keyVersion, secrets, circleKey)
@@ -536,7 +536,7 @@ func (st *Stone) keyToTrust(member client.Trustee) []byte {
 
 // trustedKey is the point of a Member's public key, or nil if they have none,
 // or it isn't the one this device has seen for them: such a key gets no room
-// key until it is accepted (R2.2). The first key seen is remembered.
+// key until it is accepted. The first key seen is remembered.
 func (st *Stone) trustedKey(memberID, publicKey string) []byte {
 	point := e2e.ParsePublicKey(publicKey)
 	if point == nil || memberID == "" {

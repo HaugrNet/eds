@@ -102,9 +102,9 @@ import org.slf4j.LoggerFactory;
  * touch are checked again, and when a Session has expired its connections
  * are closed. Until a connection is checked, nothing of the Circle is sent
  * to it: each Circle has an access version, raised right after the commit,
- * and a connection checked before it is checked again first (ticket 18). A
+ * and a connection checked before it is checked again first. A
  * change of one Member, such as a login, touches only the connections of
- * that Member (ticket 54).
+ * that Member.
  * What waits for a connection is limited, both ways; a connection over a
  * limit, whose client doesn't read or floods, is closed.</p>
  *
@@ -112,8 +112,7 @@ import org.slf4j.LoggerFactory;
  * {@link #MAX_WAITING_FOR_AUTH} wait for it at once, its first frame must
  * be a valid AUTH within {@link #AUTH_TIMEOUT_SECONDS} seconds, or it is
  * closed, and less may wait to be handled. After AUTH, its signals have a
- * budget of characters, and its changes of entries a budget of frames
- * (tickets 18 and 22).</p>
+ * budget of characters, and its changes of entries a budget of frames.</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0
@@ -374,7 +373,7 @@ public class SocketHub {
      * connections of that Member are held and checked. A stone in use has
      * logins all the time: were each a change of everyone, what is told to
      * every connection would wait behind a check, and behind the frames the
-     * connection itself sent, nearly always (ticket 54).</p>
+     * connection itself sent, nearly always.</p>
      *
      * @param change What changed, committed
      */
@@ -810,7 +809,7 @@ public class SocketHub {
 
     /**
      * The first frame of a connection must be a valid AUTH: anything else,
-     * or an AUTH which fails, closes the connection (tickets 18 and 22).
+     * or an AUTH which fails, closes the connection.
      * Nothing of it is logged above DEBUG: a locked stone fails every AUTH,
      * and an unknown client could fill the log.
      */

@@ -330,7 +330,7 @@ final class CryptoTest extends DatabaseSetup {
 
     @Test
     void testTextIsAlwaysUtf8() {
-        // Ticket 14: the character set was a setting, and another one made
+        // The character set was a setting, and another one made
         // every stored key unreadable.
         final Settings mySettings = newSettings();
         final String str = "Alpha Beta æøåßöäÿ";

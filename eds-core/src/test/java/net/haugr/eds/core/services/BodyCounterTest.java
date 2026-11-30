@@ -34,8 +34,8 @@ import net.haugr.eds.core.setup.DatabaseSetup;
 import org.junit.jupiter.api.Test;
 
 /**
- * A body is counted while it is read, and the reading stops at the limit
- * (ticket 25); the stone of Quarkus tests it over HTTP/2 (EdsBodyLimitTest).
+ * A body is counted while it is read, and the reading stops at the limit;
+ * the stone of Quarkus tests it over HTTP/2 (EdsBodyLimitTest).
  *
  * @author Kim Jensen
  * @since EDS 2.0

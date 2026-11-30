@@ -31,8 +31,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * The commands with which {@link TestStone} runs the stone in a container
- * (ticket 29), and when it does.
+ * The commands with which {@link TestStone} runs the stone in a container,
+ * and when it does.
  *
  * @author Kim Jensen
  * @since EDS 2.0
@@ -96,7 +96,7 @@ final class TestStoneTest {
 
     @Test
     void testTheRecordingKeepsTheWholeRun() {
-        // JFR's default would keep 250 MB, the last 15 minutes of a heavy run (ticket 37).
+        // JFR's default would keep 250 MB, the last 15 minutes of a heavy run.
         assertEquals("-XX:StartFlightRecording=filename=/eds/target/load-stone.jfr,settings=profile,maxsize=8g,dumponexit=true",
                 TestStone.recordingOption("/eds/target"));
     }

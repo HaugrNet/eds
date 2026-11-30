@@ -126,7 +126,7 @@ async function ownSecret(circleId: string): Promise<string | undefined> {
  * the key this device has (0 for a chamber which has no key yet). If the
  * stone's key is at another version, another administrator changed it
  * meanwhile: nothing was set, this device reads the room again, and the
- * administrator is told to try again (R2.5).
+ * administrator is told to try again.
  */
 async function setSecrets(circleId: string, keyVersion: number, secrets: { memberId: string; secret: string }[], circleKey?: string): Promise<void> {
   if (secrets.length === 0 && circleKey === undefined) {
@@ -257,7 +257,7 @@ export async function secretFor(circleId: string, memberId: string, publicKey: s
     return null;
   }
   // As a repair: a key which isn't the one this device has seen for the Member
-  // gets no room key until the Member's key is accepted (R2.2).
+  // gets no room key until the Member's key is accepted.
   const me = session()?.memberId;
   if (!me || (publicKey && checkKey(me, memberId, publicKey) === 'changed')) {
     return null;

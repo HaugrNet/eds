@@ -41,10 +41,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * The source of the MasterKey may be given before anyone is authenticated
- * (ticket 6), so it is read within limits: only {@code file:} (a regular
+ * The source of the MasterKey may be given before anyone is authenticated,
+ * so it is read within limits: only {@code file:} (a regular
  * file) and {@code https:}, a secret of a bounded size, within timeouts, and
- * a failure never repeats the URL (ticket 5).
+ * a failure never repeats the URL.
  *
  * @author Kim Jensen
  * @since EDS 2.0

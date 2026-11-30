@@ -261,7 +261,7 @@ public final class LoadRun {
                 log(String.format("  %s: %d objects, %d messages", room.name(), listed.size(), counted));
             }
         }
-        // The stone's stored bytes against the parts of its objects, in a sample taken after the load (R0.5).
+        // The stone's stored bytes against the parts of its objects, in a sample taken after the load.
         admin.checkStoredBytes(Duration.ofMinutes(3));
     }
 

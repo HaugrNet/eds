@@ -249,7 +249,7 @@ public class CommonDao {
 
     /**
      * <p>Runs a read of many rows without the flush Hibernate does before
-     * each query (ticket 28). That flush checks every entity of the
+     * each query. That flush checks every entity of the
      * persistence context for changes, the byte arrays of the content among
      * them, so a read which runs a query for each of the rows it shows grew
      * with the square of them. What was changed before is written first; the
@@ -412,7 +412,7 @@ public class CommonDao {
     /**
      * Locks the row of a Circle by its internal ID, if it is still there: a
      * Circle deleted while this waited for its lock gives false, so the
-     * request can say so (ticket 2).
+     * request can say so.
      *
      * @param id Internal ID of the Circle
      * @return Whether the Circle is there, and locked

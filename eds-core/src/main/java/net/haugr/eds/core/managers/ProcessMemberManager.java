@@ -97,7 +97,7 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
      * The Member whose Sessions or access the request may have ended: the
      * one who asked (a login, a logout, a change of the own account), or the
      * one an administrator altered or deleted. Nobody else's end with it, so
-     * the socket checks only the connections of this Member (ticket 54).
+     * the socket checks only the connections of this Member.
      *
      * @return The ID of the Member, or null if the request didn't get that far
      */
@@ -396,7 +396,7 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
     /**
      * <p>A Session lets a client act for the Member without the passphrase,
      * and can be stolen. So what would keep the account from its owner, or
-     * outlast the Session, needs the passphrase (ticket 7): a login, so a
+     * outlast the Session, needs the passphrase: a login, so a
      * Session can't make another with a new expiry, and a change of the
      * Account Name, invalidating or deleting the own account, and replacing
      * or removing the public key or the vault (E2E.md).</p>
@@ -545,7 +545,7 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
             throw new VerificationException("The new passphrase is the one the account was made with; choose another.");
         }
 
-        // Locked and read again before it is changed (R1.4): a change of the
+        // Locked and read again before it is changed: a change of the
         // passphrase which came first has given the account new keys, which
         // the passphrase of this request doesn't open, and a small change
         // (an avatar) mustn't write the old keys back.

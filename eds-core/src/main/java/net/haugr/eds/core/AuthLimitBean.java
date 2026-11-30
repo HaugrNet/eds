@@ -33,7 +33,7 @@ import net.haugr.eds.core.model.Settings;
  * <p>The count of an attempt and of a success each run in a transaction of
  * their own ({@link Transactional.TxType#REQUIRES_NEW}), committed before the
  * passphrase is checked, and right after it was accepted. So does the read of
- * the account before the passphrase is checked (ticket 28). So a request which
+ * the account before the passphrase is checked. So a request which
  * fails, and is rolled back, doesn't take its attempt or its success with
  * it, and attempts at the same moment see each other's count. The request
  * has written nothing to the row of its account at that point, so this

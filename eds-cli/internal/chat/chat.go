@@ -252,7 +252,7 @@ func (c *Client) encode(ctx context.Context, circleID, kind string, body any) (s
 // for; false if it can't be read (damaged, of another convention, or no key).
 // An entry which names another room than that one isn't read: the stone could
 // name a plain room, and its plain text would show in a chamber as a
-// member's (R2.4).
+// member's.
 func (c *Client) decode(ctx context.Context, circleID string, entry *client.Entry, body any) bool {
 	stored, err := base64.StdEncoding.DecodeString(entry.Content)
 	if err != nil || entry.Content == "" {

@@ -55,7 +55,7 @@ public final class Settings {
 
     /** The longest window and lock of the authentication attempt limits (#68), a day. */
     public static final int MAX_AUTH_MINUTES = 1440;
-    /** The most passphrases checked at once which may be set (ticket 20). */
+    /** The most passphrases checked at once which may be set. */
     public static final int MAX_CONCURRENT_PASSPHRASES = 1024;
     /** The longest wait for a place to check a passphrase which may be set. */
     public static final int MAX_PASSPHRASE_WAIT_MILLIS = 60_000;
@@ -164,7 +164,7 @@ public final class Settings {
      * Text becomes bytes as UTF-8, always: passphrases, and the associated
      * data of every key and object. It was a setting, but another character
      * set made every stored key unreadable, so nobody could log in to set it
-     * back (ticket 14).
+     * back.
      *
      * @return UTF-8
      */
@@ -300,7 +300,7 @@ public final class Settings {
     }
 
     /**
-     * How many passphrases are checked at once (ticket 20), 1 to
+     * How many passphrases are checked at once, 1 to
      * {@link #MAX_CONCURRENT_PASSPHRASES}; 0, the default, gives half the
      * processors, at least one.
      *
@@ -313,7 +313,7 @@ public final class Settings {
 
     /**
      * How long, in milliseconds, a request waits for a place to check its
-     * passphrase, before it is answered as busy (ticket 20), 0 to
+     * passphrase, before it is answered as busy, 0 to
      * {@link #MAX_PASSPHRASE_WAIT_MILLIS}.
      *
      * @return Milliseconds

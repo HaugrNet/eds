@@ -334,7 +334,7 @@ public final class ProcessCircleManager extends AbstractManager<TrusteeDao, Proc
         // lock would make such a request wait for this delete, while the
         // delete waits for the rows the request holds.
         // A Circle deleted by another request while this one waited for it
-        // is answered as one which isn't there (ticket 2).
+        // is answered as one which isn't there.
         throwConditionalException(!dao.lockCircleIfThere(entity.getId()),
                 ReturnCode.IDENTIFICATION_WARNING, NO_SUCH_CIRCLE);
 
@@ -347,7 +347,7 @@ public final class ProcessCircleManager extends AbstractManager<TrusteeDao, Proc
         // which go with the Circle.
         dao.deleteContentOfCircle(entity);
         dao.deleteCircle(entity);
-        // A rotation put off for the Circle is forgotten with it (ticket 2);
+        // A rotation put off for the Circle is forgotten with it;
         // a job which runs finds the Circle gone, and ends.
         CircleRotations.stopWaiting(entity.getId());
 

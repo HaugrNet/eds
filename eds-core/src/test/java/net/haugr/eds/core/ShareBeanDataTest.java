@@ -934,7 +934,7 @@ final class ShareBeanDataTest extends DatabaseSetup {
 
     @Test
     void testAReadTrusteeCannotMoveOrCopyAnObjectWithoutContent() {
-        // Ticket 8: the WRITE check of the source ran only for content, so a
+        // The WRITE check of the source ran only for content, so a
         // READ Trustee could move an object without it out of the Circle.
         final ShareBean bean = prepareShareBean();
         final ProcessDataRequest addRequest = prepareAddDataRequest(MEMBER_1, CIRCLE_1_ID, "metadataOnly", 0);
@@ -962,7 +962,7 @@ final class ShareBeanDataTest extends DatabaseSetup {
 
     @Test
     void testAFolderOfAnotherCircleIsNeverAParent() {
-        // Ticket 9: ADD, COPY and MOVE took a folder of another Circle as the
+        // ADD, COPY and MOVE took a folder of another Circle as the
         // parent; UPDATE already refused one.
         final ShareBean bean = prepareShareBean();
         final ProcessDataRequest folderRequest = prepareAddDataRequest(MEMBER_1, CIRCLE_2_ID, "foreignFolder", 0);

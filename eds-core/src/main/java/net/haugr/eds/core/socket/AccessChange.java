@@ -21,7 +21,7 @@ package net.haugr.eds.core.socket;
  * MasterKey may end the access of open connections of the socket. The
  * {@link SocketHub} checks them again, after the change is committed: the
  * connections which joined the Circle named, those of the Member named, or
- * all of them (tickets 18 and 54).</p>
+ * all of them.</p>
  *
  * @param circleId The Circle whose access changed, or null
  * @param memberId The Member whose Sessions or access changed (a login, a

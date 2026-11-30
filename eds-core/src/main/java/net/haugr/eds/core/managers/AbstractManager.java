@@ -209,13 +209,13 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
             //     searched and also allow the checks to end earlier.
             //     However, equally important, this check is a premature
             //     check and will *not* count in the final Business Logic!
-            //       The place to check a passphrase is taken first (ticket
-            //     20), so a request which waits for one holds no connection
-            //     of the database yet.
+            //       The place to check a passphrase is taken first, so a
+            //     request which waits for one holds no connection of the database
+            //     yet.
             //       The given Credentials must decrypt the Private Key of
             //     the Account, else an Exception is thrown. The account is
             //     read in a transaction of its own, so this request holds no
-            //     connection while the passphrase is checked (ticket 28).
+            //     connection while the passphrase is checked.
             try (var _ = crypto.passphrasePlace()) {
                 verifyAccount(authentication, circleId);
             }
@@ -389,8 +389,8 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
 
         // The account is read in a transaction of its own, and the
         // passphrase checked (PBKDF2) before this request's transaction reads
-        // anything: so it holds no connection of the database meanwhile
-        // (ticket 28). The answers stay as they were.
+        // anything: so it holds no connection of the database meanwhile.
+        // The answers stay as they were.
         final AuthAttempts.Account found = attempts.findAccount(account, circleId);
         if (found.byName() == null) {
             if (found.stoneHasAccounts()) {
@@ -419,7 +419,7 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
         return sameKeys(checked, current) ? opened : checkPassphrase(current, credential, WRONG_CREDENTIALS);
     }
 
-    /** The account read and its passphrase checked in this request's transaction, as before ticket 28. */
+    /** The account read and its passphrase checked in this request's transaction. */
     private void verifyAccountHere(final String account, final byte[] credential, final String circleId) {
         MemberEntity memberEntity = dao.findMemberByName(account);
         if (memberEntity == null) {
@@ -516,9 +516,9 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
     /**
      * An unknown name is answered as a wrong passphrase, and after the same
      * work: the passphrase's key is derived as for a new account, with a
-     * fixed salt, and thrown away (ticket 21). So neither the answer nor the
+     * fixed salt, and thrown away. So neither the answer nor the
      * time tells whether an account of the name exists. The derivation takes
-     * a place of the {@code PassphraseLimit} as any other (ticket 20).
+     * a place of the {@code PassphraseLimit} as any other.
      *
      * @param credential The passphrase given
      * @return The refusal
@@ -913,7 +913,7 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
 
         // The attempt is counted first, so no more are tried than the limit
         // allows; after the place to check it is taken, so a busy answer is
-        // no attempt (ticket 20).
+        // no attempt.
         try (var _ = crypto.passphrasePlace()) {
             return tryPassphrase(entity, credential, message, limited, !limited || attempts.begin(entity.getId()));
         }

@@ -62,7 +62,7 @@ final class EncryptedDataStoreTest {
 
     @Test
     void testASmallContentNeedsNoBufferOfAWholePart() throws Exception {
-        // Ticket 36: each write allocated a buffer of a whole part (4 MiB),
+        // Each write allocated a buffer of a whole part (4 MiB),
         // whatever the size of the content.
         final com.sun.management.ThreadMXBean threads = (com.sun.management.ThreadMXBean) java.lang.management.ManagementFactory.getThreadMXBean();
         assumeTrue(threads.isThreadAllocatedMemorySupported());

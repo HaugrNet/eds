@@ -87,7 +87,7 @@ final class ManagementBeanSettingsTest extends DatabaseSetup {
         final ManagementBean bean = prepareManagementBean(newSettings());
         final SettingResponse response = bean.settings(prepareRequest(SettingRequest.class, Constants.ADMIN_ACCOUNT));
         assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), response.getReturnCode());
-        // An unknown name is answered as a wrong passphrase (ticket 21).
+        // An unknown name is answered as a wrong passphrase.
         assertEquals("Cannot authenticate the Account from the given Credentials.", response.getReturnMessage());
     }
 
@@ -379,7 +379,7 @@ final class ManagementBeanSettingsTest extends DatabaseSetup {
 
     @Test
     void testTheCharacterSetIsNoLongerASetting() {
-        // Ticket 14: another character set made every stored key unreadable.
+        // Another character set made every stored key unreadable.
         // The old key is now a custom setting, which EDS doesn't read.
         final Settings settings = newSettings();
         final ManagementBean bean = prepareManagementBean(settings);
@@ -396,7 +396,7 @@ final class ManagementBeanSettingsTest extends DatabaseSetup {
 
     @Test
     void testReadinessIsNotChangedWithTheRequest() {
-        // Ticket 14: set to false, every request was refused until a restart.
+        // Set to false, every request was refused until a restart.
         final Settings settings = newSettings();
         final ManagementBean bean = prepareManagementBean(settings);
         final SettingRequest request = prepareRequest(SettingRequest.class, Constants.ADMIN_ACCOUNT);

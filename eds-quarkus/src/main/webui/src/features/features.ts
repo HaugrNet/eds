@@ -96,7 +96,7 @@ export async function encodeEntry(circleId: string, feature: string, kind: strin
  * for. An entry which can't be read keeps its place, without content. One
  * which names another room than the one being read is not read at all: the
  * stone could name a plain room, and its plain text would show in a chamber
- * as a Member's (R2.4).
+ * as a Member's.
  */
 export async function decodeEntry<T>(circleId: string, feature: string, entry: Entry): Promise<FeatureEntry<T>> {
   const decoded: FeatureEntry<T> = {

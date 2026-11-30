@@ -252,20 +252,42 @@ public class DataService {
         LOGGER.info("{} {} prepared in {} ms", withBody ? "GET" : "HEAD", Constants.REST_DATA_BASE + Constants.REST_DATA_CONTENT, (System.nanoTime() - start) / 1_000_000);
 
         if (!download.isOk()) {
-            final ReturnCode returnCode = ReturnCode.findReturnCode(download.error().getReturnCode());
-            if (CommonService.isError(returnCode)) {
-                LOGGER.warn("{} {} of the Data Object {} answered with {}: {}", withBody ? "GET" : "HEAD",
-                        Constants.REST_DATA_BASE + Constants.REST_DATA_CONTENT, dataId, returnCode, download.error().getReturnMessage());
-            }
-            final Response.ResponseBuilder builder = Response.status((returnCode != null) ? returnCode.getHttpCode() : 500)
-                    .type(CommonService.PRODUCES)
-                    .entity(download.error());
-            if (returnCode == ReturnCode.RANGE_NOT_SATISFIABLE) {
-                builder.header("Content-Range", download.contentRange());
-            }
-            return builder.build();
+            return contentError(download, dataId, withBody);
         }
 
+        final Response.ResponseBuilder builder = headersOf(download);
+        if (withBody) {
+            final StreamLimit.Place place;
+            try {
+                place = shareBean.reserveStream(download);
+            } catch (EDSException e) {
+                // Busy: told before the response starts, as any other refusal.
+                LOGGER.debug("Download of the Data Object {} refused as busy: {}", dataId, e.getMessage(), e);
+                return Response.status(e.getReturnCode().getHttpCode()).type(CommonService.PRODUCES)
+                        .entity(new EDSResponse(e.getReturnCode(), e.getMessage())).build();
+            }
+            builder.entity(streamOf(download, place));
+        }
+
+        return builder.build();
+    }
+
+    private static Response contentError(final ContentDownload download, final String dataId, final boolean withBody) {
+        final ReturnCode returnCode = ReturnCode.findReturnCode(download.error().getReturnCode());
+        if (CommonService.isError(returnCode)) {
+            LOGGER.warn("{} {} of the Data Object {} answered with {}: {}", withBody ? "GET" : "HEAD",
+                    Constants.REST_DATA_BASE + Constants.REST_DATA_CONTENT, dataId, returnCode, download.error().getReturnMessage());
+        }
+        final Response.ResponseBuilder builder = Response.status((returnCode != null) ? returnCode.getHttpCode() : 500)
+                .type(CommonService.PRODUCES)
+                .entity(download.error());
+        if (returnCode == ReturnCode.RANGE_NOT_SATISFIABLE) {
+            builder.header("Content-Range", download.contentRange());
+        }
+        return builder.build();
+    }
+
+    private static Response.ResponseBuilder headersOf(final ContentDownload download) {
         final Response.ResponseBuilder builder = Response.status(download.status())
                 .header("Accept-Ranges", "bytes")
                 .header(HttpHeaders.CONTENT_LENGTH, download.contentLength())
@@ -282,23 +304,15 @@ public class DataService {
         if (download.isPartial()) {
             builder.header("Content-Range", download.contentRange());
         }
-        if (withBody) {
-            final StreamLimit.Place place;
-            try {
-                place = shareBean.reserveStream(download);
-            } catch (EDSException e) {
-                // Busy: told before the response starts, as any other refusal.
-                return Response.status(e.getReturnCode().getHttpCode()).type(CommonService.PRODUCES)
-                        .entity(new EDSResponse(e.getReturnCode(), e.getMessage())).build();
-            }
-            builder.entity((StreamingOutput) output -> {
-                try (place) {
-                    shareBean.streamContent(download, output);
-                }
-            });
-        }
+        return builder;
+    }
 
-        return builder.build();
+    private StreamingOutput streamOf(final ContentDownload download, final StreamLimit.Place place) {
+        return output -> {
+            try (place) {
+                shareBean.streamContent(download, output);
+            }
+        };
     }
 
     /**

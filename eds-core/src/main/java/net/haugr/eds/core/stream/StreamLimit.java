@@ -19,7 +19,6 @@ package net.haugr.eds.core.stream;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.locks.ReentrantLock;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.core.exceptions.EDSException;
 import org.slf4j.Logger;
@@ -74,16 +73,12 @@ public final class StreamLimit {
 
         @Override
         public void close() {
-            lock.lock();
-            try {
+            synchronized (StreamLimit.this) {
                 places.remove(this);
-            } finally {
-                lock.unlock();
             }
         }
     }
 
-    private final ReentrantLock lock = new ReentrantLock();
     private final List<Place> places = new ArrayList<>();
     private long refused = 0;
     private long lastSummary = 0;
@@ -102,25 +97,20 @@ public final class StreamLimit {
      * @return The place, to close when the download ends
      * @throws EDSException with SERVICE_BUSY, if the Member or the stone has as many as allowed
      */
-    public Place take(final long memberId, final int perStone, final int perMember, final long lifetimeSeconds) {
-        lock.lock();
-        try {
-            final long now = System.nanoTime();
-            places.removeIf(place -> (now - place.expires) >= 0);
+    public synchronized Place take(final long memberId, final int perStone, final int perMember, final long lifetimeSeconds) {
+        final long now = System.nanoTime();
+        places.removeIf(place -> (now - place.expires) >= 0);
 
-            if ((perMember > 0) && (places.stream().filter(place -> place.memberId == memberId).count() >= perMember)) {
-                throw busy(MEMBER_BUSY, perStone, perMember);
-            }
-            if ((perStone > 0) && (places.size() >= perStone)) {
-                throw busy(STONE_BUSY, perStone, perMember);
-            }
-
-            final Place place = new Place(memberId, now + TimeUnit.SECONDS.toNanos(lifetimeSeconds));
-            places.add(place);
-            return place;
-        } finally {
-            lock.unlock();
+        if ((perMember > 0) && reached(memberId, perMember)) {
+            throw busy(MEMBER_BUSY, perStone, perMember);
         }
+        if ((perStone > 0) && (places.size() >= perStone)) {
+            throw busy(STONE_BUSY, perStone, perMember);
+        }
+
+        final Place place = new Place(memberId, now + TimeUnit.SECONDS.toNanos(lifetimeSeconds));
+        places.add(place);
+        return place;
     }
 
     /**
@@ -128,16 +118,22 @@ public final class StreamLimit {
      *
      * @return Places taken
      */
-    public int running() {
-        lock.lock();
-        try {
-            return places.size();
-        } finally {
-            lock.unlock();
-        }
+    public synchronized int running() {
+        return places.size();
     }
 
-    // Called with the lock held.
+    // Whether the Member holds as many places as allowed.
+    private boolean reached(final long memberId, final int perMember) {
+        int held = 0;
+        for (final Place place : places) {
+            if ((place.memberId == memberId) && (++held >= perMember)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // Called with the monitor held.
     private EDSException busy(final String message, final int perStone, final int perMember) {
         refused++;
         final long now = System.currentTimeMillis();

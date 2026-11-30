@@ -17,8 +17,7 @@
 package net.haugr.eds.core.stream;
 
 import java.io.IOException;
-import java.util.concurrent.ScheduledFuture;
-import java.util.concurrent.ScheduledThreadPoolExecutor;
+import java.time.Duration;
 import java.util.concurrent.TimeUnit;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -44,33 +43,17 @@ final class WriteDeadline {
     private static final Logger LOGGER = LoggerFactory.getLogger(WriteDeadline.class);
     private static final WriteDeadline NONE = new WriteDeadline(null, 0);
 
-    /** The thread which waits for the deadlines, as there is only ever need of one. */
-    private static final class Timer {
-        private static final ScheduledThreadPoolExecutor EXECUTOR = new ScheduledThreadPoolExecutor(1, task -> {
-            final Thread thread = new Thread(task, "eds-stream-write-deadline");
-            thread.setDaemon(true);
-            return thread;
-        });
-
-        static {
-            // A write which ends in time is the rule, and takes its deadline with it.
-            EXECUTOR.setRemoveOnCancelPolicy(true);
-        }
-
-        private Timer() {
-            // Holder of the executor.
-        }
-    }
-
     private final Thread thread;
+    /** Waits for the deadline, on a thread of its own, which ends the wait with the deadline; no pool to shut down. */
+    private final Thread watcher;
     private final long timeoutNanos;
-    private ScheduledFuture<?> future = null;
     private boolean ended = false;
     private boolean expired = false;
 
     private WriteDeadline(final Thread thread, final long timeoutNanos) {
         this.thread = thread;
         this.timeoutNanos = timeoutNanos;
+        this.watcher = (thread != null) ? Thread.ofVirtual().name("eds-stream-write-deadline").unstarted(this::watch) : null;
     }
 
     /**
@@ -85,8 +68,19 @@ final class WriteDeadline {
         }
 
         final WriteDeadline deadline = new WriteDeadline(Thread.currentThread(), timeoutNanos);
-        deadline.future = Timer.EXECUTOR.schedule(deadline::expire, timeoutNanos, TimeUnit.NANOSECONDS);
+        deadline.watcher.start();
         return deadline;
+    }
+
+    private void watch() {
+        try {
+            Thread.sleep(Duration.ofNanos(timeoutNanos));
+        } catch (InterruptedException _) {
+            // The write is over in time, and ended the wait.
+            Thread.currentThread().interrupt();
+            return;
+        }
+        expire();
     }
 
     private synchronized void expire() {
@@ -107,7 +101,7 @@ final class WriteDeadline {
             return false;
         }
         ended = true;
-        future.cancel(false);
+        watcher.interrupt();
         if (expired) {
             // Ours, and not for the database which follows.
             Thread.interrupted();

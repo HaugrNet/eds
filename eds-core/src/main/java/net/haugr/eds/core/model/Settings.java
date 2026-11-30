@@ -154,7 +154,7 @@ public final class Settings {
      *
      * @return UTF-8
      */
-    public Charset getCharset() {
+    public static Charset getCharset() {
         return StandardCharsets.UTF_8;
     }
 

@@ -173,7 +173,7 @@ public final class Trustee implements Serializable {
      *
      * @param accountName Account Name
      */
-    public void setAccountName(String accountName) {
+    public void setAccountName(final String accountName) {
         this.accountName = accountName;
     }
 
@@ -227,7 +227,7 @@ public final class Trustee implements Serializable {
      *
      * @param circleName Circle Name
      */
-    public void setCircleName(String circleName) {
+    public void setCircleName(final String circleName) {
         this.circleName = circleName;
     }
 

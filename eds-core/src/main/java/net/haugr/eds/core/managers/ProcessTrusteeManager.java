@@ -34,7 +34,6 @@ import net.haugr.eds.core.exceptions.AuthorizationException;
 import net.haugr.eds.core.exceptions.EDSException;
 import net.haugr.eds.core.exceptions.IdentificationException;
 import net.haugr.eds.core.exceptions.IllegalActionException;
-import net.haugr.eds.core.jce.Crypto;
 import net.haugr.eds.core.jce.SecretEDSKey;
 import net.haugr.eds.core.model.Settings;
 import net.haugr.eds.core.model.TrusteeDao;

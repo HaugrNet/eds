@@ -29,7 +29,6 @@ import net.haugr.eds.core.setup.DatabaseSetup;
 import net.haugr.eds.core.setup.GenerateTestData;
 import net.haugr.eds.core.enums.KeyAlgorithm;
 import net.haugr.eds.core.jce.MemberKeyPair;
-import net.haugr.eds.core.jce.Crypto;
 import net.haugr.eds.core.model.CommonDao;
 import java.time.LocalDateTime;
 import java.util.List;

@@ -22,6 +22,7 @@ import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.requests.MasterKeyRequest;
 import jakarta.ws.rs.core.Response;
+import net.haugr.eds.core.model.Settings;
 import net.haugr.eds.core.setup.DatabaseSetup;
 import org.junit.jupiter.api.Test;
 
@@ -35,7 +36,7 @@ final class MasterKeyServiceTest extends DatabaseSetup {
     void testMasterKey() {
         final MasterKeyService service = new MasterKeyService(prepareManagementBean());
         final MasterKeyRequest request = prepareRequest(MasterKeyRequest.class, Constants.ADMIN_ACCOUNT);
-        request.setSecret(Constants.ADMIN_ACCOUNT.getBytes(settings.getCharset()));
+        request.setSecret(Constants.ADMIN_ACCOUNT.getBytes(Settings.getCharset()));
 
         try (final Response response = service.masterKey(request)) {
             assertEquals(ReturnCode.SUCCESS.getHttpCode(), response.getStatus());
@@ -46,7 +47,7 @@ final class MasterKeyServiceTest extends DatabaseSetup {
     void testFlawedMasterKey() {
         final MasterKeyService service = new MasterKeyService();
         final MasterKeyRequest request = prepareRequest(MasterKeyRequest.class, Constants.ADMIN_ACCOUNT);
-        request.setSecret(Constants.ADMIN_ACCOUNT.getBytes(settings.getCharset()));
+        request.setSecret(Constants.ADMIN_ACCOUNT.getBytes(Settings.getCharset()));
 
         try (final Response response = service.masterKey(request)) {
             assertEquals(ReturnCode.SUCCESS.getHttpCode(), response.getStatus());

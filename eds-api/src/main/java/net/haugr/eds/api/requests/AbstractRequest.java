@@ -291,7 +291,7 @@ public abstract class AbstractRequest implements Serializable {
             // ResultOfMethodCallIgnored - ignored here, we only intend
             // to test it if a valid URL is provided.
             new URI(value).toURL();
-        } catch (MalformedURLException | URISyntaxException | IllegalArgumentException e) {
+        } catch (MalformedURLException | URISyntaxException | IllegalArgumentException _) {
             // SonarQube Warning java:S1166 - Ignored here
             // Neither the Exception nor its message is passed on or
             // logged: it repeats the URL, which may hold a secret.

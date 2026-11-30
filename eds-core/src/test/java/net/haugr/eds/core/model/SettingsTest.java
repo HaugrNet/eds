@@ -59,7 +59,7 @@ final class SettingsTest extends DatabaseSetup {
         assertTrue(aes.contains(mySettings.getSymmetricAlgorithm()));
         assertTrue(asymmetric.contains(mySettings.getAsymmetricAlgorithm()));
         assertTrue(pbe.contains(mySettings.getPasswordAlgorithm()));
-        assertEquals("UTF-8", mySettings.getCharset().name());
+        assertEquals("UTF-8", Settings.getCharset().name());
     }
 
     @Test
@@ -86,7 +86,7 @@ final class SettingsTest extends DatabaseSetup {
 
         // Text is UTF-8, whatever is stored under the old key (ticket 14).
         mySettings.set("eds.system.charset", "UTF-16");
-        assertEquals("UTF-8", mySettings.getCharset().name());
+        assertEquals("UTF-8", Settings.getCharset().name());
 
         mySettings.set(StandardSetting.SANITY_STARTUP, "false");
         assertFalse(mySettings.hasSanityStartup());

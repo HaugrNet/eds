@@ -389,7 +389,7 @@ final class ManagementBeanSettingsTest extends DatabaseSetup {
         request.setSettings(newSettings);
 
         assertTrue(bean.settings(request).isOk());
-        assertEquals("UTF-8", settings.getCharset().name());
+        assertEquals("UTF-8", Settings.getCharset().name());
         // The administrator still gets in, with the same passphrase.
         assertTrue(bean.settings(prepareRequest(SettingRequest.class, Constants.ADMIN_ACCOUNT)).isOk());
     }

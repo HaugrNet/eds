@@ -487,10 +487,10 @@ public final class Crypto {
     }
 
     public byte[] stringToBytes(final String string) {
-        return string.getBytes(settings.getCharset());
+        return string.getBytes(Settings.getCharset());
     }
 
     public String bytesToString(final byte[] bytes) {
-        return new String(bytes, settings.getCharset());
+        return new String(bytes, Settings.getCharset());
     }
 }

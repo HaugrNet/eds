@@ -159,11 +159,11 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
         return switch (request.getAction()) {
             case CREATE -> createMember(request);
             case INVITE -> inviteMember(request);
-            case LOGIN -> loginMember(request);
+            case LOGIN -> loginMember();
             case LOGOUT -> logoutMember();
             case ALTER -> alterMember(request);
             case UPDATE -> updateMember(request);
-            case INVALIDATE -> invalidate(request);
+            case INVALIDATE -> invalidate();
             case DELETE -> deleteMember(request);
             // Unreachable Code by design.
             default -> throw new IllegalActionException("Unsupported Action.");
@@ -440,7 +440,7 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
         return (request.getMemberRole() != null) ? request.getMemberRole() : MemberRole.STANDARD;
     }
 
-    private ProcessMemberResponse loginMember(final ProcessMemberRequest request) {
+    private ProcessMemberResponse loginMember() {
         // Step 1; A random Session token (PLAN.md, Crypto §2a), returned once. The
         // database only gets an HMAC of it for the lookup, which can't be
         // computed without the MasterKey.
@@ -651,7 +651,7 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
      * @param request Request Object
      * @return New Response Object
      */
-    private ProcessMemberResponse invalidate(final ProcessMemberRequest request) {
+    private ProcessMemberResponse invalidate() {
         // The System Administrator's account is the way back into the stone.
         if (member.getMemberRole() == MemberRole.ADMIN) {
             throw new IllegalActionException("The System Administrator Account may not be invalidated.");

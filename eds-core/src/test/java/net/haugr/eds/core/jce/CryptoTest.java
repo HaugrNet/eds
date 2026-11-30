@@ -251,7 +251,7 @@ final class CryptoTest extends DatabaseSetup {
         final Settings mySettings = newSettings();
         mySettings.set(StandardSetting.HASH_ALGORITHM.getKey(), "AES_128");
         final Crypto myCrypto = new Crypto(mySettings);
-        final byte[] bytes = "Bla bla bla".getBytes(settings.getCharset());
+        final byte[] bytes = "Bla bla bla".getBytes(Settings.getCharset());
 
         final EDSException cause = assertThrows(EDSException.class, () -> myCrypto.generateChecksum(bytes));
         assertEquals(ReturnCode.CRYPTO_ERROR, cause.getReturnCode());
@@ -260,8 +260,8 @@ final class CryptoTest extends DatabaseSetup {
 
     @Test
     void testHmacWithMasterKey() {
-        final byte[] value = "invitation token".getBytes(settings.getCharset());
-        final byte[] other = "another token".getBytes(settings.getCharset());
+        final byte[] value = "invitation token".getBytes(Settings.getCharset());
+        final byte[] other = "another token".getBytes(Settings.getCharset());
 
         final String hmac = crypto.hmacWithMasterKey("eds/test", value);
         assertEquals(hmac, crypto.hmacWithMasterKey("eds/test", value));

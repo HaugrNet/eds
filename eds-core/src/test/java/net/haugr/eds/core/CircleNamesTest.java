@@ -65,7 +65,7 @@ final class CircleNamesTest extends DatabaseSetup {
 
         assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), refused.getReturnCode());
         assertEquals(TAKEN, refused.getReturnMessage());
-        assertEquals(1, count(Sql.COUNT_SHARED_THINGS));
+        assertEquals(1, countSharedThings());
     }
 
     @Test
@@ -134,23 +134,10 @@ final class CircleNamesTest extends DatabaseSetup {
                 .setParameter(1, circleId).getSingleResult();
     }
 
-    /** The statements of the checks, a closed set of constants: the values are parameters. */
-    private enum Sql {
-        COUNT_SHARED_THINGS
-    }
-
-    private static String sql(final Sql statement) {
-        return switch (statement) {
-            case COUNT_SHARED_THINGS -> "SELECT COUNT(*) FROM eds_circles WHERE name_lower = 'shared things'";
-        };
-    }
-
-    private long count(final Sql statement, final Object... parameters) {
+    /** Counts the Circles with the name, a constant statement: nothing but this one is asked. */
+    private long countSharedThings() {
         entityManager.flush();
-        final jakarta.persistence.Query query = entityManager.createNativeQuery(sql(statement));
-        for (int i = 0; i < parameters.length; i++) {
-            query.setParameter(i + 1, parameters[i]);
-        }
+        final jakarta.persistence.Query query = entityManager.createNativeQuery("SELECT COUNT(*) FROM eds_circles WHERE name_lower = 'shared things'");
         return ((Number) query.getSingleResult()).longValue();
     }
 }

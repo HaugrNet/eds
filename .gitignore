@@ -12,11 +12,12 @@ eds.pid
 apt.conf
 wgetrc
 
-# IDEA IntellíJ & MS Code settings
+# IDEA IntellíJ & Claude Settings
 .classpath
 .idea
 .project
 .settings
+.claude
 *.iml
 target
 dependency-reduced-pom.xml

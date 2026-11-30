@@ -882,9 +882,21 @@ what it can know.
   and `activity`. What `add` makes is about the person himself: the event gets the line
   `X-EDS-FOR:<own member id>` and is an `event`; `change` keeps the kind of the entry (the
   content is sealed with it), and an entry whose `X-EDS-FOR` line is changed by an import
-  is made anew and the old one removed, as Rune does. Tolk has no option to put others in
-  an event; an imported event which names others is an `activity`, which the stone refuses
-  to anyone who isn't an Administrator of the room, and the refusal is shown in plain words.
+  is made anew and the old one removed, as Rune does. An imported event which names others
+  is an `activity`, which the stone refuses to anyone who isn't an Administrator of the
+  room, and the refusal is shown in plain words.
+  Decided 2026-11-30: `tolk calendar add` and `tolk calendar import` take `--for <member>`
+  (repeatable; the account name or ID, as `tolk add` names a user, and a member of the room
+  or the error says so) and `--family` (nobody in particular), not both. The kind follows
+  the rule of `FEATURES.md` and Rune's `calendar-kinds.ts`: for only oneself an `event`, for
+  anyone else or for the family an `activity`. Tolk doesn't check the trust level: a member
+  who isn't an Administrator gets the stone's answer ("Only administrators of this room make
+  events for others and for the family."). With neither option the event is about oneself,
+  as before. For `import`, the options apply to the events which have no `X-EDS-FOR` of
+  their own and aren't in the room already; one which has it, or is there, keeps whom it is
+  for. `change` has no such option: it keeps whom the entry is for, so its kind stays; the
+  only way to cross the boundary is an import whose file changes the line, which makes the
+  entry anew. `--for` and `--family` with any other verb are a usage error.
 - **The calendar** knows events which are calls: `tolk calendar list` marks
   them, and `tolk calendar add` and `change` take `--call audio|video|none`.
 - **The feature `calls`** is known by name and declaration (a copy of Rune's), so

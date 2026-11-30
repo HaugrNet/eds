@@ -100,10 +100,59 @@ func (c *command) storeEvent(ctx context.Context, t target, event *features.Even
 	return entry, nil
 }
 
-// mine puts an event which says nobody on its maker: what Tolk adds, and what
-// comes from other calendar programs, is about oneself, an event of the room.
-func (c *command) mine(ctx context.Context, t target, event *features.Event) error {
-	if len(event.For()) > 0 {
+// audience is whom the events which have no For of their own are for, as the
+// options --for and --family say: the members, or the family (nobody in
+// particular). Without either it is the person who makes them.
+type audience struct {
+	names  []string
+	family bool
+}
+
+// memberIDs resolves the names of --for to the members of the room: by account
+// name or by ID, as Tolk names members elsewhere. A person who is no member of
+// the room can't be in an event of it, so that is said at once.
+func (c *command) memberIDs(ctx context.Context, t target, names []string) ([]string, error) {
+	if len(names) == 0 {
+		return nil, nil
+	}
+	trustees, err := t.stone.Members(ctx, t.room)
+	if err != nil {
+		return nil, err
+	}
+	var ids []string
+	for _, name := range names {
+		user, err := t.stone.User(ctx, name)
+		if err != nil {
+			return nil, err
+		}
+		inRoom := false
+		for _, trustee := range trustees {
+			inRoom = inRoom || trustee.MemberID == user.MemberID
+		}
+		if !inRoom {
+			return nil, exit.New(exit.NotFound, "%s", i18n.T("%q is not a member of the room %s.", name, t.label))
+		}
+		if !contains(ids, user.MemberID) {
+			ids = append(ids, user.MemberID)
+		}
+	}
+	return ids, nil
+}
+
+// mine puts the audience on an event which says nobody: what Tolk adds, and
+// what comes from other calendar programs, is about oneself, an event of the
+// room, unless --for or --family says otherwise: for others, or for the family,
+// it is an activity, which only the administrators of the room make.
+func (c *command) mine(ctx context.Context, t target, event *features.Event, a audience) error {
+	if len(event.For()) > 0 || a.family {
+		return nil
+	}
+	who, err := c.memberIDs(ctx, t, a.names)
+	if err != nil {
+		return err
+	}
+	if len(who) > 0 {
+		event.SetFor(who)
 		return nil
 	}
 	me, err := t.stone.MemberID(ctx)
@@ -145,15 +194,25 @@ func (c *command) calendar(args []string) error {
 	zone := fs.String("zone", "", "")
 	call := fs.String("call", "", "")
 	output := fs.String("o", "", "")
+	who := &list{}
+	fs.Var(who, "for", "")
+	family := fs.Bool("family", false, "")
 	pos, err := parse(fs, args)
 	if err != nil {
 		return err
 	}
-	misuse := usage("Use 'tolk calendar [list] --room <room> [--from <day>] [--to <day>]', 'tolk calendar add <title> --room <room> --start <time> [--end <time>] [--all-day] [--place <place>] [--note <note>] [--repeat daily|weekly|monthly|yearly] [--every <n>] [--until <day>] [--call audio|video]', 'tolk calendar change <id> --room <room> [--title …] [--start …] …', 'tolk calendar remove <id> --room <room>', 'tolk calendar import <file.ics|-> --room <room>' or 'tolk calendar export --room <room> [-o <file>]'.")
+	misuse := usage("Use 'tolk calendar [list] --room <room> [--from <day>] [--to <day>]', 'tolk calendar add <title> --room <room> --start <time> [--end <time>] [--all-day] [--place <place>] [--note <note>] [--repeat daily|weekly|monthly|yearly] [--every <n>] [--until <day>] [--call audio|video] [--for <member>]… [--family]', 'tolk calendar change <id> --room <room> [--title …] [--start …] …', 'tolk calendar remove <id> --room <room>', 'tolk calendar import <file.ics|-> --room <room> [--for <member>]… [--family]' or 'tolk calendar export --room <room> [-o <file>]'.")
 	want := map[string]int{"list": 0, "add": 1, "change": 1, "remove": 1, "import": 1, "export": 0}[verb]
 	if len(pos) != want {
 		return misuse
 	}
+	if (len(*who) > 0 || *family) && verb != "add" && verb != "import" {
+		return usage("--for and --family say whom a new event is for: they belong to 'tolk calendar add' and 'tolk calendar import'.")
+	}
+	if len(*who) > 0 && *family {
+		return usage("An event is for the members of --for, or for the family: not both.")
+	}
+	people := audience{names: *who, family: *family}
 	if *repeat != "" && !contains([]string{"daily", "weekly", "monthly", "yearly", "none"}, *repeat) {
 		return usage("%q is not a way to repeat. Use daily, weekly, monthly or yearly.", *repeat)
 	}
@@ -255,7 +314,7 @@ func (c *command) calendar(args []string) error {
 			if err := apply(event); err != nil {
 				return nil, err
 			}
-			if err := c.mine(ctx, t, event); err != nil {
+			if err := c.mine(ctx, t, event, people); err != nil {
 				return nil, err
 			}
 			entry, err := c.storeEvent(ctx, t, event, nil)
@@ -319,7 +378,7 @@ func (c *command) calendar(args []string) error {
 				if old := here[event.UID]; old != nil && len(event.For()) == 0 {
 					event.SetFor(old.event.For())
 				}
-				if err := c.mine(ctx, t, event); err != nil {
+				if err := c.mine(ctx, t, event, people); err != nil {
 					return nil, err
 				}
 				if _, err := c.storeEvent(ctx, t, event, here[event.UID]); err != nil {

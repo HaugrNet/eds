@@ -253,12 +253,12 @@ func helpTopics() []helpTopic {
 				{i18n.T("Calendar"), []helpItem{
 					cmd("tolk calendar --room <room> [--from <day>] [--to <day>]",
 						i18n.T("What takes place, in the next 30 days unless told otherwise.")),
-					cmd("tolk calendar add <title> --room <room> --start <time> [--end <time>] [--all-day] [--place <place>] [--note <text>] [--repeat daily|weekly|monthly|yearly] [--every <n>] [--until <day>] [--zone <time zone>] [--call audio|video]",
-						i18n.T("Add an event. A time is written as 2026-12-04, or \"2026-12-04 19:00\"; a day alone makes an event of whole days. --call makes it a call of the room, with voice or with video too; calls are made with Rune.")),
+					cmd("tolk calendar add <title> --room <room> --start <time> [--end <time>] [--all-day] [--place <place>] [--note <text>] [--repeat daily|weekly|monthly|yearly] [--every <n>] [--until <day>] [--zone <time zone>] [--call audio|video] [--for <member>]… [--family]",
+						i18n.T("Add an event. A time is written as 2026-12-04, or \"2026-12-04 19:00\"; a day alone makes an event of whole days. --call makes it a call of the room, with voice or with video too; calls are made with Rune. Without --for and --family the event is about yourself. --for <member> (more than once for more people; the account name) makes an activity for them, --family one for the family, nobody in particular; only administrators of the room make activities.")),
 					cmd("tolk calendar change <id> --room <room> [--title <title>] [--start <time>] [--call audio|video|none] …\ntolk calendar remove <id> --room <room>",
 						i18n.T("Change or remove an event; everyone who may write in the room may.")),
-					cmd("tolk calendar import <file.ics|-> --room <room>\ntolk calendar export --room <room> [-o <file>]",
-						i18n.T("Bring events in from an .ics file of another calendar, or take all events of the room out as one.")),
+					cmd("tolk calendar import <file.ics|-> --room <room> [--for <member>]… [--family]\ntolk calendar export --room <room> [-o <file>]",
+						i18n.T("Bring events in from an .ics file of another calendar, or take all events of the room out as one. An event which names no one is about yourself, unless --for or --family says whom it is for, as with add; an event which is in the room already keeps whom it is for.")),
 				}},
 				{i18n.T("Plans"), []helpItem{
 					text(i18n.T("A plan is a trip or an event: what is to do, what was spent, who owes whom. A person is a member of the room by name, or anyone else as a guest.")),

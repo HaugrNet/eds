@@ -40,7 +40,7 @@ final class ClaimCodeStatesTest {
     @Test
     void testTheCodeIsComparedWithTheComparisonGiven() {
         final List<byte[]> compared = new ArrayList<>();
-        final ClaimCode gate = new ClaimCode((given, wanted) -> {
+        final ClaimCode gate = ClaimCode.withComparison((given, wanted) -> {
             compared.add(given);
             return MessageDigest.isEqual(given, wanted);
         });
@@ -72,7 +72,7 @@ final class ClaimCodeStatesTest {
 
     @Test
     void testTheStates() {
-        final ClaimCode gate = new ClaimCode(MessageDigest::isEqual);
+        final ClaimCode gate = ClaimCode.withComparison(MessageDigest::isEqual);
         assertFalse(gate.isRequired());
         assertTrue(gate.permits(null));
 
@@ -90,7 +90,7 @@ final class ClaimCodeStatesTest {
 
     @Test
     void testAClaimEndsTheCodeButLeavesAnOpenGateOpen() {
-        final ClaimCode gate = new ClaimCode(MessageDigest::isEqual);
+        final ClaimCode gate = ClaimCode.withComparison(MessageDigest::isEqual);
 
         gate.consume();
         assertFalse(gate.isRequired());

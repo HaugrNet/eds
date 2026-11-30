@@ -392,6 +392,10 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
         // anything: so it holds no connection of the database meanwhile.
         // The answers stay as they were.
         final AuthAttempts.Account found = attempts.findAccount(account, circleId);
+        if (found.stoneHasAccounts()) {
+            // A claim is committed: its code ends (a claim rolled back isn't seen here).
+            ClaimCode.getInstance().consume();
+        }
         if (found.byName() == null) {
             if (found.stoneHasAccounts()) {
                 throw unknownAccount(credential);
@@ -513,17 +517,19 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
         // Administrator can't be deleted): an unknown name then takes no
         // lock, so many of them aren't checked one at a time.
         if (dao.countMembers() != 0) {
+            ClaimCode.getInstance().consume();
             throw unknownAccount(credential);
         }
         dao.lockForTheFirstAccount();
         if (dao.countMembers() != 0) {
+            ClaimCode.getInstance().consume();
             throw unknownAccount(credential);
         }
 
+        // The code stays until the stone is seen to have an account (the other places which call ClaimCode.consume): a
+        // claim whose transaction is rolled back leaves it for the next. The lock lets no
+        // other claim in meanwhile, and one after the commit finds the account.
         final MemberEntity created = createNewAccount(accountName, MemberRole.ADMIN, credential);
-        // The claim is made: the code ends here, so it can't claim another stone's
-        // database or be tried again. (The lock lets no other claim in meanwhile.)
-        ClaimCode.getInstance().consume();
         claimed = true;
         return created;
     }

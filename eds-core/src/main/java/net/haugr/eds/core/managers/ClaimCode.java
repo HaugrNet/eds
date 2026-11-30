@@ -20,6 +20,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.util.Arrays;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiPredicate;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -36,7 +37,7 @@ import org.slf4j.LoggerFactory;
  * operator's ({@value #ENV}) or a random 128-bit code, printed once in the
  * log of the start. <b>Spent</b>: nothing claims the stone with a code any
  * more, because it was claimed, the stone had accounts when it started, or the
- * claim was made and then failed; a restart of a stone without accounts arms
+ * claim was made and seen committed; a restart of a stone without accounts arms
  * it again with a new code.</p>
  *
  * <p>The code is kept in memory only, is never logged again and never
@@ -62,27 +63,49 @@ public final class ClaimCode {
     public static final int MIN_LENGTH = 16;
 
     private static final Logger LOGGER = LoggerFactory.getLogger(ClaimCode.class);
-    private static final ClaimCode INSTANCE = new ClaimCode();
+    private static final ClaimCode INSTANCE = new ClaimCode(MessageDigest::isEqual);
     private static final String ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
     private static final int RANDOM_BYTES = 16;
     private static final int GROUP = 4;
 
     private enum State { OPEN, ARMED, SPENT }
 
-    private volatile State state = State.OPEN;
-    private volatile byte[] expected = null;
-    private volatile boolean typed = false;
+    /** What the gate is at a moment: the state, and for an armed gate the code and how it is read. Never changed. */
+    private static final class Gate {
+        private static final Gate OPEN = new Gate(State.OPEN, null, false);
+        private static final Gate SPENT = new Gate(State.SPENT, null, false);
+
+        private final State state;
+        private final byte[] code;
+        private final boolean typed;
+
+        private Gate(final State state, final byte[] code, final boolean typed) {
+            this.state = state;
+            this.code = code;
+            this.typed = typed;
+        }
+    }
+
+    private static final SecureRandom RANDOM = new SecureRandom();
+
+    private final AtomicReference<Gate> gate = new AtomicReference<>(Gate.OPEN);
 
     /** How the code is compared: in constant time. */
     private final BiPredicate<byte[], byte[]> comparison;
 
-    private ClaimCode() {
-        this(MessageDigest::isEqual);
+    private ClaimCode(final BiPredicate<byte[], byte[]> comparison) {
+        this.comparison = comparison;
     }
 
-    /** For the tests, which see that the comparison is the one given. */
-    ClaimCode(final BiPredicate<byte[], byte[]> comparison) {
-        this.comparison = comparison;
+    /**
+     * A gate of its own, which compares with the given function: for the tests,
+     * which see that the comparison is the one given.
+     *
+     * @param comparison How a code given is compared with the one wanted
+     * @return A gate, not the one of the stone
+     */
+    static ClaimCode withComparison(final BiPredicate<byte[], byte[]> comparison) {
+        return new ClaimCode(comparison);
     }
 
     /**
@@ -144,7 +167,7 @@ public final class ClaimCode {
      * @param configured  The operator's code, or null for a random one
      * @throws IllegalStateException if the operator's code is too short, see {@link #validate(String)}
      */
-    public synchronized void start(final boolean testStone, final boolean hasAccounts, final String configured) {
+    public void start(final boolean testStone, final boolean hasAccounts, final String configured) {
         if (testStone) {
             reset();
             return;
@@ -155,60 +178,56 @@ public final class ClaimCode {
             return;
         }
 
-        final byte[] code;
+        final Gate armed;
         if (configured != null) {
-            typed = false;
-            code = configured.trim().getBytes(StandardCharsets.UTF_8);
+            armed = new Gate(State.ARMED, configured.trim().getBytes(StandardCharsets.UTF_8), false);
             LOGGER.warn("This stone has no accounts. The first request which claims it needs the claim code the operator set as {}; "
                     + "the claim makes its account the System Administrator, and ends the claim code.", ENV);
         } else {
-            typed = true;
             final String generated = generate();
-            code = normalize(generated).getBytes(StandardCharsets.UTF_8);
+            armed = new Gate(State.ARMED, normalize(generated).getBytes(StandardCharsets.UTF_8), true);
             LOGGER.warn("""
-                    
+
                     ==============================================================================
                      THIS STONE HAS NOT BEEN CLAIMED YET.
                      The first account to claim it becomes its System Administrator, and the
                      request needs this one-time claim code (shown this once, kept in memory only):
-                    
+
                          {}
-                    
+
                      It ends at the claim, and a new one is made if the stone is started again
                      before it is claimed. To choose the code, set {} (16 characters or more).
                     ==============================================================================""", generated, ENV);
         }
-        expected = code;
-        state = State.ARMED;
+        clear(gate.getAndSet(armed));
     }
 
     /** Opens the claim, as it is on a test stone and where no stone was started. */
-    public synchronized void reset() {
-        clear();
-        state = State.OPEN;
+    public void reset() {
+        clear(gate.getAndSet(Gate.OPEN));
     }
 
     /** Ends the claim code: nothing claims the stone until it is started again. */
-    public synchronized void spend() {
-        clear();
-        state = State.SPENT;
+    public void spend() {
+        clear(gate.getAndSet(Gate.SPENT));
     }
 
     /**
-     * The claim is made: the code ends, if there was one. An open gate (a test
-     * stone) stays open.
+     * Ends the code, if there is one, because the stone is seen to have
+     * accounts: the claim was committed. A claim which was rolled back is not
+     * seen, so the code stays for the next. An open gate (a test stone) stays
+     * open.
      */
-    public synchronized void consume() {
-        if (state == State.ARMED) {
-            spend();
+    public void consume() {
+        final Gate seen = gate.get();
+        if ((seen.state == State.ARMED) && gate.compareAndSet(seen, Gate.SPENT)) {
+            clear(seen);
         }
     }
 
-    private void clear() {
-        final byte[] old = expected;
-        expected = null;
-        if (old != null) {
-            Arrays.fill(old, (byte) 0);
+    private static void clear(final Gate old) {
+        if (old.code != null) {
+            Arrays.fill(old.code, (byte) 0);
         }
     }
 
@@ -220,15 +239,15 @@ public final class ClaimCode {
      * @return True if the claim may go on
      */
     public boolean permits(final String presented) {
-        final State now = state;
-        if (now == State.OPEN) {
+        final Gate now = gate.get();
+        if (now.state == State.OPEN) {
             return true;
         }
-        final byte[] wanted = expected;
-        if ((now != State.ARMED) || (wanted == null) || (presented == null)) {
+        final byte[] wanted = now.code;
+        if ((now.state != State.ARMED) || (wanted == null) || (presented == null)) {
             return false;
         }
-        final String given = typed ? normalize(presented) : presented.trim();
+        final String given = now.typed ? normalize(presented) : presented.trim();
 
         return comparison.test(given.getBytes(StandardCharsets.UTF_8), wanted);
     }
@@ -239,7 +258,7 @@ public final class ClaimCode {
      * @return False on a test stone and where no stone was started
      */
     public boolean isRequired() {
-        return state != State.OPEN;
+        return gate.get().state != State.OPEN;
     }
 
     private static String normalize(final String code) {
@@ -255,7 +274,7 @@ public final class ClaimCode {
     /** A random 128-bit code as base32 in groups of four, which is easy to type. */
     private static String generate() {
         final byte[] bytes = new byte[RANDOM_BYTES];
-        new SecureRandom().nextBytes(bytes);
+        RANDOM.nextBytes(bytes);
         final StringBuilder builder = new StringBuilder();
         int buffer = 0;
         int bits = 0;

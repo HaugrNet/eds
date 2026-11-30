@@ -117,7 +117,8 @@ final class ClaimCodeTest extends DatabaseSetup {
         assertTrue(response.isOk(), response.getReturnMessage());
         assertEquals(1L, dao.countMembers());
         assertEquals(MemberRole.ADMIN, dao.findMemberByName(CLAIMER).getMemberRole());
-        assertFalse(ClaimCode.getInstance().permits(CODE), "The code is spent at the claim");
+        assertTrue(fetchMembers(CLAIMER, null).isOk());
+        assertFalse(ClaimCode.getInstance().permits(CODE), "The code is spent once the claim is seen");
         assertTrue(ClaimCode.getInstance().isRequired());
     }
 
@@ -181,7 +182,7 @@ final class ClaimCodeTest extends DatabaseSetup {
         final EDSResponse response = fetchMembers("a stranger", CODE);
 
         assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), response.getReturnCode());
-        assertTrue(dao.findMemberByName("a stranger") == null);
+        assertNull(dao.findMemberByName("a stranger"));
     }
 
     @Test
@@ -266,6 +267,7 @@ final class ClaimCodeTest extends DatabaseSetup {
             entry.apply(CLAIMER, CODE);
             assertTrue(dao.countMembers() >= 1L, "The right code claims the stone");
             assertEquals(MemberRole.ADMIN, dao.findMemberByName(CLAIMER).getMemberRole());
+            fetchMembers(CLAIMER, null);
             assertFalse(ClaimCode.getInstance().permits(CODE));
 
             entityManager.getTransaction().rollback();
@@ -301,6 +303,7 @@ final class ClaimCodeTest extends DatabaseSetup {
         assertTrue(MasterKey.getInstance().isUnlocked());
         assertNotNull(dao.findCurrentMasterKey());
         assertEquals(1L, dao.countMembers());
+        assertTrue(fetchMembers(CLAIMER, null).isOk());
         assertFalse(ClaimCode.getInstance().permits(CODE));
     }
 
@@ -354,6 +357,7 @@ final class ClaimCodeTest extends DatabaseSetup {
             assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), loser.getReturnCode(), loser.getReturnMessage());
         }
         assertEquals(1L, inOwnTransaction(own, em -> new Counted(new CommonDao(em).countMembers())).count());
+        inOwnTransaction(own, em -> prepareManagementBean(em, settings).fetchMembers(with(FetchMemberRequest.class, "nobody", null)));
         assertFalse(ClaimCode.getInstance().permits(CODE));
     }
 
@@ -370,7 +374,40 @@ final class ClaimCodeTest extends DatabaseSetup {
 
         assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), response.getReturnCode());
         assertNull(dao.findMemberByName("late claimer"));
-        assertTrue(ClaimCode.getInstance().permits(CODE), "This stone's code is untouched; it is spent when it claims, or the stone starts again");
+        assertFalse(ClaimCode.getInstance().permits(CODE), "This stone has seen the accounts of the other: its code ends");
+    }
+
+    /**
+     * A claim whose transaction is rolled back (a later step failed) leaves the
+     * code, and the next claim with it works; a committed claim ends it.
+     */
+    @Test
+    void testAClaimWhichIsRolledBackLeavesTheCodeAndACommittedOneEndsIt() {
+        final LockDatabase own = LockDatabase.h2("claim-rollback");
+        inOwnTransaction(own, em -> {
+            for (final MemberEntity member : new CommonDao(em).findAllAscending(MemberEntity.class, "id")) {
+                new CommonDao(em).delete(member);
+            }
+            return null;
+        });
+        armed();
+
+        try (EntityManager em = own.factory().createEntityManager()) {
+            em.getTransaction().begin();
+            assertTrue(prepareManagementBean(em, settings).fetchMembers(with(FetchMemberRequest.class, "first try", CODE)).isOk());
+            em.getTransaction().rollback();
+        }
+        assertEquals(0L, inOwnTransaction(own, em -> new Counted(new CommonDao(em).countMembers())).count());
+        assertTrue(ClaimCode.getInstance().permits(CODE), "The code is still there after the rollback");
+
+        final EDSResponse second = inOwnTransaction(own, em -> prepareManagementBean(em, settings).fetchMembers(with(FetchMemberRequest.class, "second try", CODE)));
+        assertTrue(second.isOk(), second.getReturnMessage());
+        assertEquals(1L, inOwnTransaction(own, em -> new Counted(new CommonDao(em).countMembers())).count());
+
+        // Committed: the next request sees the account, and the code ends.
+        final EDSResponse again = inOwnTransaction(own, em -> prepareManagementBean(em, settings).fetchMembers(with(FetchMemberRequest.class, "third try", CODE)));
+        assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), again.getReturnCode());
+        assertFalse(ClaimCode.getInstance().permits(CODE));
     }
 
     // =========================================================================

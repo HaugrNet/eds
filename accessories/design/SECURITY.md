@@ -237,7 +237,7 @@ reached a new stone before its owner owned it: the owner on an exposed address r
 everyone, and a monitoring script which logged in could claim it. So the claim needs a
 one-time code (the owner's decision, 2026-11-30): `EDS_CLAIM_CODE`, or a random 128-bit
 code printed once in the log at startup; kept in memory only, never logged again, never
-answered, compared in constant time, cleared at the claim. A test stone keeps the open
+answered, compared in constant time, cleared once the claim is seen committed. A test stone keeps the open
 claim. Without the right code a request which would claim the stone is answered as a
 login of an unknown account, with the same dummy passphrase cost, so the answer does not
 tell that the stone is unclaimed. The gate sits where every way in ends (`claimStone`,

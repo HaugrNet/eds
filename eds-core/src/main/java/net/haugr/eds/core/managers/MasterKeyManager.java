@@ -337,6 +337,9 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
      */
     private void checkPermitted(final Authentication authentication) {
         final MemberEntity admin = systemAdministrator();
+        if (admin != null) {
+            ClaimCode.getInstance().consume();
+        }
         final boolean permitted = (admin != null)
                 ? admin.getName().equalsIgnoreCase(trim(authentication.getAccountName()))
                 // Also the claim code, before the secret is read from anywhere: who

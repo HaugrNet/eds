@@ -72,7 +72,10 @@ public class Authentication extends AbstractRequest {
     private CredentialType credentialType = null;
 
     /** The one-time claim code of a fresh stone. */
-    @Schema(description = "Only for the request which claims a fresh stone, which has no accounts yet: the one-time claim code which the stone printed in its log at startup, or the operator set as EDS_CLAIM_CODE. Ignored by a stone which has accounts, and by a test stone. Without the right code, a request which would claim a fresh stone is answered as a login of an unknown account.",
+    @Schema(description = "Only for the request which claims a fresh stone, which has no accounts yet: the one-time claim code "
+            + "which the stone printed in its log at startup, or the operator set as EDS_CLAIM_CODE. Ignored by a stone which has "
+            + "accounts, and by a test stone. Without the right code, a request which would claim a fresh stone is answered as a "
+            + "login of an unknown account.",
             maxLength = Constants.MAX_CLAIM_CODE_LENGTH, examples = { "ABCD-EFGH-IJKL-MNOP-QRST-UVWX-YZ" })
     @JsonbProperty(value = Constants.FIELD_CLAIM_CODE)
     @JsonbNillable

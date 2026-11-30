@@ -331,15 +331,14 @@ chapter named first.
     stone (`EDS_TEST_STONE=true` keeps the open claim, as FitNesse and the H2 tests
     need). `ClaimCode` (eds-core, `managers`) has three states: open (test stone, or
     no stone started, as in the unit tests), armed, and spent (claimed, or the stone
-    had accounts when it started, or a claim which made the account failed
-    afterwards: nothing claims it until a restart, which makes a new code; it fails
-    closed).
+    had accounts when it started, or an account was seen: nothing claims it until a
+    restart, which makes a new code; it fails closed).
   - **The code.** `EDS_CLAIM_CODE` if the operator sets it (compose, `eds.sh`,
     automation; trimmed, at least 16 characters, else the stone does not start,
     checked in `DatabaseStartup.onStart` before the database is tried); otherwise a
     random 128-bit code, base32 in groups of four, printed once per start in the log
     as a WARN banner (`StartupBean.armClaim`, on READY). In memory only, never
-    logged again, never in a response, never stored; cleared at the claim.
+    logged again, never in a response, never stored; cleared once the claim is seen committed.
   - **The request.** `claimCode`, an optional string (at most 128 characters) of
     `Authentication`, so every request which carries an account name and passphrase
     can carry it. A request which would claim the stone without the right code is
@@ -358,11 +357,15 @@ chapter named first.
     stones on one database: one wins, and the others find an account. Each stone has
     its own code and none is shared; the code of a stone whose database another
     stone claimed is of no use.
-  - **Not done.** The code is not kept for a retry: a claim which creates the
-    account and then fails leaves the stone spent until it is restarted. Rune needs
-    a first-run field for the code (RUNE.md); Tolk takes `--claim-code` and
-    `EDS_CLAIM_CODE`, `eds.sh` shows the code after a start and gives it to
-    `masterkey load`.
+  - **A claim which fails.** The code is not cleared when the account is made, but
+    when a request sees that the stone has an account (`ClaimCode.consume`, in
+    `claimStone`, after the lookup of the account in `verifyAccount`, and in
+    `checkPermitted`). So a claim whose transaction is rolled back leaves the code, and
+    the next claim with it works; the code of a committed claim ends with the next
+    request, and meanwhile it can claim nothing, as the count under the lock finds the
+    account. Rune needs a first-run field for the code (RUNE.md); Tolk takes
+    `--claim-code` and `EDS_CLAIM_CODE`, `eds.sh` shows the code after a start and gives
+    it to `masterkey load`.
 - **Several administrators** (2026-11-18, decided by the user). A stone may have
   more than one System Administrator; the first (above) has a place no other has
   ("God-like", in the user's word): besides the MasterKey, it alone creates an

@@ -242,7 +242,7 @@ System Administrator, under that name and with that passphrase. `admin` is what 
     `eds.sh masterkey load` takes it from `EDS_CLAIM_CODE`, else from the log of the
     container, else asks; Tolk: `tolk register stone <name> --claim-code <code>` or
     `EDS_CLAIM_CODE`; Rune: not yet (RUNE.md).
-  - It ends at the claim and is never stored: a stone which has accounts ignores it.
+  - It ends when the claim is committed, and is never stored: a stone which has accounts ignores it.
     A stone started again without accounts makes a new one. A request without the
     right code is answered as the login of an unknown account, so it tells nothing.
   - A test stone (`EDS_TEST_STONE=true`, in-memory database) has no code: the first

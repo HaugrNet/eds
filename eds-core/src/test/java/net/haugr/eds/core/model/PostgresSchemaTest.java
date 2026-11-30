@@ -25,7 +25,6 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.sql.Statement;
 import java.util.List;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutorService;
@@ -204,8 +203,8 @@ final class PostgresSchemaTest {
     void testStonesWhichStartAtOnceUpgradeTheSchemaOnce() throws Exception {
         final DataSource database = fresh("eds_schema_upgrade");
         final Migration migration = new Migration(FIRST, "2.1.0", "adds a column", connection -> {
-            try (Statement statement = connection.createStatement()) {
-                statement.execute("ALTER TABLE eds_settings ADD COLUMN marker VARCHAR(10)");
+            try (PreparedStatement statement = connection.prepareStatement("ALTER TABLE eds_settings ADD COLUMN marker VARCHAR(10)")) {
+                statement.execute();
             }
         });
         final CyclicBarrier together = new CyclicBarrier(3);

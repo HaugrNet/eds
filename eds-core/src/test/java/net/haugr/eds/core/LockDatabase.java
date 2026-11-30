@@ -20,17 +20,19 @@ import jakarta.persistence.EntityManagerFactory;
 import jakarta.persistence.Persistence;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.Reader;
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
-import java.sql.Statement;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Properties;
 import javax.sql.DataSource;
 import net.haugr.eds.core.model.StoreTestDatabases;
 import org.h2.jdbcx.JdbcDataSource;
+import org.h2.tools.RunScript;
 
 /**
  * <p>The database of the lock order tests ({@link AbstractRotationLockOrderTest}),
@@ -50,23 +52,21 @@ interface LockDatabase {
     /** @return Connections of their own, for the rows a rotation holds */
     DataSource dataSource();
 
-    /** @return The clause of the lock which a Hibernate {@code PESSIMISTIC_WRITE} takes */
-    String forUpdate();
-
-    /** @return The SQL for a point in time a day ago */
-    String yesterday();
+    /** @return The database, for the statements of {@link LockSql} which differ between them */
+    LockSql.Dialect dialect();
 
     /**
      * Tells the session of a connection to give up on a lock after a while.
      *
      * @param connection The connection, before its first transaction
-     * @param millis     How long it waits
+     * @param statement  The statement which sets how long it waits
      * @throws SQLException if the database refuses
      */
-    void giveUpOnLocks(Connection connection, int millis) throws SQLException;
-
-    /** @return An SQL query for the number of this database's sessions which wait for a lock */
-    String blockedSessions();
+    default void giveUpOnLocks(final Connection connection, final LockSql statement) throws SQLException {
+        try (PreparedStatement prepared = connection.prepareStatement(statement.text(dialect()))) {
+            prepared.execute();
+        }
+    }
 
     /**
      * Whether the database locks the parent row when a row which names it by
@@ -111,27 +111,8 @@ interface LockDatabase {
             }
 
             @Override
-            public String forUpdate() {
-                return "FOR UPDATE";
-            }
-
-            @Override
-            public String yesterday() {
-                return "DATEADD('DAY', -1, CURRENT_TIMESTAMP)";
-            }
-
-            // H2's SET can't take a parameter; the value is an int.
-            @SuppressWarnings("findsecbugs:SQL_INJECTION_JDBC")
-            @Override
-            public void giveUpOnLocks(final Connection connection, final int millis) throws SQLException {
-                try (Statement statement = connection.createStatement()) {
-                    statement.execute("SET LOCK_TIMEOUT " + millis);
-                }
-            }
-
-            @Override
-            public String blockedSessions() {
-                return "SELECT COUNT(*) FROM INFORMATION_SCHEMA.SESSIONS WHERE BLOCKER_ID IS NOT NULL";
+            public LockSql.Dialect dialect() {
+                return LockSql.Dialect.H2;
             }
 
             @Override
@@ -150,16 +131,14 @@ interface LockDatabase {
      * @return The database
      * @throws SQLException if it can't be made
      */
-    // The statements are those of the test data resource (data.sql), which is the test's own.
-    @SuppressWarnings("findsecbugs:SQL_INJECTION_JDBC")
     static LockDatabase postgresql(final String url) throws SQLException {
         final String named = url + "&ApplicationName=eds-lock-order&options=-c%20lock_timeout%3D20000";
         final DataSource dataSource = StoreTestDatabases.postgresql(named);
         StoreTestDatabases.freshSchema(dataSource);
-        try (Connection connection = dataSource.getConnection(); Statement statement = connection.createStatement()) {
-            for (final String sql : testData()) {
-                statement.execute(sql);
-            }
+        try (Connection connection = dataSource.getConnection(); Reader script = testData()) {
+            RunScript.execute(connection, script);
+        } catch (IOException e) {
+            throw new IllegalStateException(e);
         }
         final Properties login = Objects.requireNonNull(org.postgresql.Driver.parseURL(named, null), "The test database URL can be read");
         final EntityManagerFactory factory = Persistence.createEntityManagerFactory("net.haugr.jpa", Map.of(
@@ -179,30 +158,11 @@ interface LockDatabase {
                 return dataSource;
             }
 
-            // Hibernate takes FOR NO KEY UPDATE on PostgreSQL, which doesn't wait for the key check of a
-            // row which names the locked one (PostgresLockModeTest), so this is the lock to hold.
+            // The locks of LockSql are FOR NO KEY UPDATE here, as Hibernate takes on PostgreSQL, which doesn't
+            // wait for the key check of a row which names the locked one (PostgresLockModeTest).
             @Override
-            public String forUpdate() {
-                return "FOR NO KEY UPDATE";
-            }
-
-            @Override
-            public String yesterday() {
-                return "CURRENT_TIMESTAMP - INTERVAL '1 day'";
-            }
-
-            @Override
-            public void giveUpOnLocks(final Connection connection, final int millis) throws SQLException {
-                // set_config is SET, with a value which can be bound (a number is milliseconds).
-                try (PreparedStatement statement = connection.prepareStatement("SELECT set_config('lock_timeout', ?, false)")) {
-                    statement.setString(1, Integer.toString(millis));
-                    statement.execute();
-                }
-            }
-
-            @Override
-            public String blockedSessions() {
-                return "SELECT COUNT(*) FROM pg_stat_activity WHERE application_name = 'eds-lock-order' AND wait_event_type = 'Lock'";
+            public LockSql.Dialect dialect() {
+                return LockSql.Dialect.POSTGRESQL;
             }
 
             @Override
@@ -213,14 +173,9 @@ interface LockDatabase {
     }
 
     /** The statements of the test data of the unit tests, which H2 loads with the persistence unit. */
-    private static String[] testData() {
-        try (InputStream script = Objects.requireNonNull(LockDatabase.class.getResourceAsStream("/META-INF/data.sql"), "The test data is missing.")) {
-            final String text = new String(script.readAllBytes(), StandardCharsets.UTF_8)
-                    .replaceAll("(?s)/\\*.*?\\*/", "")
-                    .replaceAll("(?m)^--.*$", "");
-            return java.util.Arrays.stream(text.split(";")).map(String::strip).filter(sql -> !sql.isEmpty()).toArray(String[]::new);
-        } catch (IOException e) {
-            throw new IllegalStateException(e);
-        }
+    private static Reader testData() {
+        final InputStream script = Objects.requireNonNull(LockDatabase.class.getResourceAsStream("/META-INF/data.sql"), "The test data is missing.");
+
+        return new InputStreamReader(script, StandardCharsets.UTF_8);
     }
 }

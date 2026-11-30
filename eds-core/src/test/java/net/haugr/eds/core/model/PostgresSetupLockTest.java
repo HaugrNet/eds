@@ -119,8 +119,8 @@ final class PostgresSetupLockTest {
                 "jakarta.persistence.jdbc.password", login.getProperty("password")));
              EntityManager first = factory.createEntityManager()) {
             // The persistence unit of the tests loads the test data, with a MasterKey: this stone is new.
-            try (Connection connection = database.getConnection(); java.sql.Statement statement = connection.createStatement()) {
-                statement.execute("DELETE FROM eds_masterkey");
+            try (Connection connection = database.getConnection(); PreparedStatement statement = connection.prepareStatement("DELETE FROM eds_masterkey")) {
+                statement.executeUpdate();
             }
             try {
                 // One stone is setting up, and holds the lock.

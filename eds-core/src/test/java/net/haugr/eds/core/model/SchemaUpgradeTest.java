@@ -24,7 +24,6 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.sql.Statement;
 import java.util.List;
 import java.util.UUID;
 import javax.sql.DataSource;
@@ -48,15 +47,18 @@ final class SchemaUpgradeTest {
 
     /** The upgrade of the tests: a column, and a row which tells that it ran. */
     private static final Migration ADD_COLUMN = new Migration(FIRST, "2.1.0", "adds a column", connection -> {
-        try (Statement statement = connection.createStatement()) {
-            statement.execute("ALTER TABLE eds_settings ADD COLUMN marker VARCHAR(10)");
-            statement.execute("UPDATE eds_settings SET marker = 'migrated'");
+        try (PreparedStatement add = connection.prepareStatement("ALTER TABLE eds_settings ADD COLUMN marker VARCHAR(10)")) {
+            add.execute();
+        }
+        // Prepared after the column is there.
+        try (PreparedStatement mark = connection.prepareStatement("UPDATE eds_settings SET marker = 'migrated'")) {
+            mark.execute();
         }
     });
 
     private static final Migration SECOND = new Migration(FIRST + 1, "2.2.0", "adds a second column", connection -> {
-        try (Statement statement = connection.createStatement()) {
-            statement.execute("ALTER TABLE eds_settings ADD COLUMN second_marker VARCHAR(10)");
+        try (PreparedStatement statement = connection.prepareStatement("ALTER TABLE eds_settings ADD COLUMN second_marker VARCHAR(10)")) {
+            statement.execute();
         }
     });
 
@@ -150,9 +152,12 @@ final class SchemaUpgradeTest {
         final DataSource database = StoreTestDatabases.h2("upgrade-failed-" + UUID.randomUUID());
         assertEquals(Outcome.READY, new SchemaManager(database).prepare());
         final Migration failing = new Migration(FIRST, "2.1.0", "fails halfway", connection -> {
-            try (Statement statement = connection.createStatement()) {
-                statement.execute("INSERT INTO eds_settings (name, setting) VALUES ('half.done', 'x')");
-                statement.execute("THIS IS NOT SQL");
+            try (PreparedStatement half = connection.prepareStatement("INSERT INTO eds_settings (name, setting) VALUES ('half.done', 'x')")) {
+                half.execute();
+            }
+            // The half is done: the statement which fails is prepared after it.
+            try (PreparedStatement bad = connection.prepareStatement("THIS IS NOT SQL")) {
+                bad.execute();
             }
         });
 
@@ -227,8 +232,8 @@ final class SchemaUpgradeTest {
     private static List<String> versions(final DataSource database) throws SQLException {
         final List<String> found = new java.util.ArrayList<>();
         try (Connection connection = database.getConnection();
-             Statement statement = connection.createStatement();
-             ResultSet result = statement.executeQuery("SELECT eds_version FROM eds_versions ORDER BY id")) {
+             PreparedStatement statement = connection.prepareStatement("SELECT eds_version FROM eds_versions ORDER BY id");
+             ResultSet result = statement.executeQuery()) {
             while (result.next()) {
                 found.add(result.getString(1));
             }

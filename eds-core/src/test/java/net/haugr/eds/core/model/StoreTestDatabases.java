@@ -22,7 +22,6 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.sql.Statement;
 import java.util.UUID;
 import javax.sql.DataSource;
 import org.h2.jdbcx.JdbcDataSource;
@@ -86,16 +85,24 @@ public final class StoreTestDatabases {
      * @param dataSource The test database
      * @throws SQLException if the database can't be prepared
      */
-    // The schema is the test database's own; DDL can't take it as a parameter.
-    @SuppressWarnings("findsecbugs:SQL_INJECTION_JDBC")
     public static void freshSchema(final DataSource dataSource) throws SQLException {
-        try (Connection connection = dataSource.getConnection(); Statement statement = connection.createStatement()) {
+        try (Connection connection = dataSource.getConnection()) {
             if ("PostgreSQL".equalsIgnoreCase(connection.getMetaData().getDatabaseProductName())) {
                 final String schema = (dataSource instanceof PGSimpleDataSource pg) && (pg.getCurrentSchema() != null) ? pg.getCurrentSchema() : "public";
-                statement.execute("DROP SCHEMA IF EXISTS " + schema + " CASCADE");
-                statement.execute("CREATE SCHEMA " + schema);
+                // DDL can't take the name of the schema as a parameter: a function of the session, which does, quoted with format().
+                try (PreparedStatement function = connection.prepareStatement(
+                        "CREATE FUNCTION pg_temp.eds_fresh_schema(schema_name text) RETURNS void LANGUAGE plpgsql AS $$ BEGIN "
+                                + "EXECUTE format('DROP SCHEMA IF EXISTS %I CASCADE', schema_name); "
+                                + "EXECUTE format('CREATE SCHEMA %I', schema_name); END $$");
+                     PreparedStatement fresh = connection.prepareStatement("SELECT pg_temp.eds_fresh_schema(?)")) {
+                    function.execute();
+                    fresh.setString(1, schema);
+                    fresh.execute();
+                }
             } else {
-                statement.execute("DROP ALL OBJECTS");
+                try (PreparedStatement dropAll = connection.prepareStatement("DROP ALL OBJECTS")) {
+                    dropAll.execute();
+                }
             }
         }
         if (new SchemaManager(dataSource).prepare() != SchemaManager.Outcome.READY) {

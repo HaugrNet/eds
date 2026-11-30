@@ -1,0 +1,146 @@
+/*
+ * EDS, Encrypted Data Share - open source Cryptographic Sharing system.
+ * Copyright (c) 2016-2026, haugr.net
+ * mailto: eds AT haugr DOT net
+ *
+ * EDS is free software; you can redistribute it and/or modify it under the
+ * terms of the Apache License, as published by the Apache Software Foundation.
+ *
+ * EDS is distributed in the hope that it will be useful, but WITHOUT ANY
+ * WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+ * FOR A PARTICULAR PURPOSE. See the Apache License for more details.
+ *
+ * You should have received a copy of the Apache License, version 2, along with
+ * this program; If not, you can download a copy of the License
+ * here: https://www.apache.org/licenses/
+ */
+package net.haugr.eds.core;
+
+/**
+ * <p>The statements of the lock order tests and the name race tests, a closed
+ * set of constants: no helper of the tests takes SQL text, and the ids and
+ * values are parameters ({@code ?}). A few statements differ between H2 and
+ * PostgreSQL (the lock mode, the date, how sessions are counted and told to
+ * give up on a lock); the rest is the same.</p>
+ *
+ * @author Kim Jensen
+ * @since EDS 2.0
+ */
+enum LockSql {
+    DUE_YESTERDAY, LOCK_CIRCLE, LOCK_DATA_KEY,
+    LOCK_MEMBER, LOCK_DATA, BLOCKED_SESSIONS,
+    GIVE_UP_AFTER_3S, GIVE_UP_AFTER_10S, RESTART_CIRCLE_IDS_NAME_RACE,
+    RESTART_CIRCLE_IDS_ROTATION, COUNT_RACED, COUNT_RENAMED,
+    COUNT_MOVED_UNDER_TARGET, COUNT_MOVED_IN_CIRCLE, DELETE_MOVED,
+    COUNT_BOARD, COUNT_METADATA_NAMED, METADATA_ID,
+    DELETE_METADATA, COUNT_CHILDREN, COUNT_DATA_OF_OBJECT,
+    COUNT_DATA_OF_METADATA, COUNT_PARTS_OF_METADATA, COUNT_CHILDREN_OF_OBJECT,
+    DELETE_DATA_OF_METADATA, COUNT_MEMBER3, COUNT_MEMBERS_NAMED,
+    COUNT_CIRCLES_NAMED, COUNT_CIRCLE_NAMED, ROOT_OF_CIRCLE,
+    STORED_BYTES_OF_EXTERNAL_CIRCLE, SUM_OF_PARTS_OF_CIRCLE, COUNT_CIRCLE_BY_ID,
+    COUNT_DATA_BY_ID, CLEAR_PREVIOUS_KEY, METADATA_OF_DATA,
+    COUNT_PARTS_OF_DATA, STORED_BYTES_OF_CIRCLE, FIRST_KEY,
+    DELETE_DATA_OF_CIRCLE, DELETE_TRUSTEES_OF_CIRCLE, DELETE_CIRCLE,
+    MEMBER_ID, DELETE_TRUSTEE_OF_MEMBER_NAMED, COUNT_TRUSTEES_OF_CIRCLE,
+    DELETE_MEMBER, DELETE_METADATA_OF_CIRCLE, COUNT_MEMBER_BY_EXTERNAL_ID,
+    SALT_OF_MEMBER, AVATAR_OF_MEMBER, ROLE_OF_MEMBER,
+    EXTERNAL_KEY_OF_MEMBER, COUNT_TRUSTEES_OF_MEMBER, LAST_DATA_OF_CIRCLE,
+    DELETE_DATA_BY_ID, DELETE_PARTS_OF_DATA;
+
+    /** The databases the tests run on. */
+    enum Dialect { H2, POSTGRESQL }
+
+    /**
+     * @param dialect The database
+     * @return The SQL of this statement for the database
+     */
+    String text(final Dialect dialect) {
+        return switch (dialect) {
+            case H2 -> h2();
+            case POSTGRESQL -> postgresql();
+        };
+    }
+
+    private String h2() {
+        return switch (this) {
+            case DUE_YESTERDAY -> "UPDATE eds_circles SET rotate_circle_key_due = DATEADD('DAY', -1, CURRENT_TIMESTAMP) WHERE id = ?";
+            case LOCK_CIRCLE -> "SELECT id FROM eds_circles WHERE id = ? FOR UPDATE";
+            case LOCK_DATA_KEY -> "SELECT key_id FROM eds_data WHERE id = ? FOR UPDATE";
+            case LOCK_MEMBER -> "SELECT id FROM eds_members WHERE id = ? FOR UPDATE";
+            case LOCK_DATA -> "SELECT id FROM eds_data WHERE id = ? FOR UPDATE";
+            case BLOCKED_SESSIONS -> "SELECT COUNT(*) FROM INFORMATION_SCHEMA.SESSIONS WHERE BLOCKER_ID IS NOT NULL";
+            case GIVE_UP_AFTER_3S -> "SET LOCK_TIMEOUT 3000";
+            case GIVE_UP_AFTER_10S -> "SET LOCK_TIMEOUT 10000";
+            default -> common();
+        };
+    }
+
+    private String postgresql() {
+        return switch (this) {
+            case DUE_YESTERDAY -> "UPDATE eds_circles SET rotate_circle_key_due = CURRENT_TIMESTAMP - INTERVAL '1 day' WHERE id = ?";
+            case LOCK_CIRCLE -> "SELECT id FROM eds_circles WHERE id = ? FOR NO KEY UPDATE";
+            case LOCK_DATA_KEY -> "SELECT key_id FROM eds_data WHERE id = ? FOR NO KEY UPDATE";
+            case LOCK_MEMBER -> "SELECT id FROM eds_members WHERE id = ? FOR NO KEY UPDATE";
+            case LOCK_DATA -> "SELECT id FROM eds_data WHERE id = ? FOR NO KEY UPDATE";
+            case BLOCKED_SESSIONS -> "SELECT COUNT(*) FROM pg_stat_activity WHERE application_name = 'eds-lock-order' AND wait_event_type = 'Lock'";
+            case GIVE_UP_AFTER_3S -> "SELECT set_config('lock_timeout', '3000', false)";
+            case GIVE_UP_AFTER_10S -> "SELECT set_config('lock_timeout', '10000', false)";
+            default -> common();
+        };
+    }
+
+    private String common() {
+        return switch (this) {
+            case RESTART_CIRCLE_IDS_NAME_RACE -> "ALTER TABLE eds_circles ALTER COLUMN id RESTART WITH 2000001";
+            case RESTART_CIRCLE_IDS_ROTATION -> "ALTER TABLE eds_circles ALTER COLUMN id RESTART WITH 1000001";
+            case COUNT_RACED -> "SELECT COUNT(*) FROM eds_metadata WHERE parent_id = ? AND name_lower = 'raced'";
+            case COUNT_RENAMED -> "SELECT COUNT(*) FROM eds_metadata WHERE parent_id = ? AND name = 'Renamed'";
+            case COUNT_MOVED_UNDER_TARGET -> "SELECT COUNT(*) FROM eds_metadata WHERE parent_id = ? AND name_lower = 'moved.txt'";
+            case COUNT_MOVED_IN_CIRCLE -> "SELECT COUNT(*) FROM eds_metadata WHERE name = 'Moved.txt' AND circle_id = (SELECT id FROM eds_circles WHERE external_id = ?)";
+            case DELETE_MOVED -> "DELETE FROM eds_metadata WHERE parent_id = ? AND name_lower = 'moved.txt'";
+            case COUNT_BOARD -> "SELECT COUNT(*) FROM eds_metadata WHERE parent_id = ? AND name_lower = '.board'";
+            case COUNT_METADATA_NAMED -> "SELECT COUNT(*) FROM eds_metadata WHERE parent_id = ? AND name_lower = ?";
+            case METADATA_ID -> "SELECT id FROM eds_metadata WHERE external_id = ?";
+            case DELETE_METADATA -> "DELETE FROM eds_metadata WHERE id = ?";
+            case COUNT_CHILDREN -> "SELECT COUNT(*) FROM eds_metadata WHERE parent_id = ? AND id <> parent_id";
+            case COUNT_DATA_OF_OBJECT -> "SELECT COUNT(*) FROM eds_data d JOIN eds_metadata m ON m.id = d.metadata_id WHERE m.external_id = ?";
+            case COUNT_DATA_OF_METADATA -> "SELECT COUNT(*) FROM eds_data WHERE metadata_id = ?";
+            case COUNT_PARTS_OF_METADATA -> "SELECT COUNT(*) FROM eds_data_parts p JOIN eds_data d ON d.id = p.data_id WHERE d.metadata_id = ?";
+            case COUNT_CHILDREN_OF_OBJECT -> "SELECT COUNT(*) FROM eds_metadata m JOIN eds_metadata p ON p.id = m.parent_id WHERE p.external_id = ? AND m.id <> p.id";
+            case DELETE_DATA_OF_METADATA -> "DELETE FROM eds_data WHERE metadata_id = ?";
+            case COUNT_MEMBER3 -> "SELECT COUNT(*) FROM eds_members WHERE name_lower = 'member3'";
+            case COUNT_MEMBERS_NAMED -> "SELECT COUNT(*) FROM eds_members WHERE name_lower = ?";
+            case COUNT_CIRCLES_NAMED -> "SELECT COUNT(*) FROM eds_circles WHERE name_lower = ?";
+            case COUNT_CIRCLE_NAMED -> "SELECT COUNT(*) FROM eds_circles WHERE external_id = ? AND name_lower = ?";
+            case ROOT_OF_CIRCLE -> "SELECT m.id FROM eds_metadata m JOIN eds_circles c ON c.id = m.circle_id WHERE c.external_id = ? AND m.id = m.parent_id";
+            case STORED_BYTES_OF_EXTERNAL_CIRCLE -> "SELECT s.stored_bytes FROM eds_circle_storage s JOIN eds_circles c ON c.id = s.circle_id WHERE c.external_id = ?";
+            case SUM_OF_PARTS_OF_CIRCLE -> "SELECT COALESCE(SUM(p.part_length), 0) FROM eds_data_parts p JOIN eds_data d ON d.id = p.data_id JOIN eds_metadata m ON m.id = d.metadata_id "
+                    + "JOIN eds_circles c ON c.id = m.circle_id WHERE c.external_id = ?";
+            case COUNT_CIRCLE_BY_ID -> "SELECT COUNT(*) FROM eds_circles WHERE id = ?";
+            case COUNT_DATA_BY_ID -> "SELECT COUNT(*) FROM eds_data WHERE id = ?";
+            case CLEAR_PREVIOUS_KEY -> "UPDATE eds_trustees SET previous_key_id = NULL WHERE circle_id = ?";
+            case METADATA_OF_DATA -> "SELECT metadata_id FROM eds_data WHERE id = ?";
+            case COUNT_PARTS_OF_DATA -> "SELECT COUNT(*) FROM eds_data_parts WHERE data_id = ?";
+            case STORED_BYTES_OF_CIRCLE -> "SELECT stored_bytes FROM eds_circle_storage WHERE circle_id = ?";
+            case FIRST_KEY -> "SELECT MIN(id) FROM eds_keys WHERE circle_id = ?";
+            case DELETE_DATA_OF_CIRCLE -> "DELETE FROM eds_data WHERE metadata_id IN (SELECT id FROM eds_metadata WHERE circle_id = ?)";
+            case DELETE_TRUSTEES_OF_CIRCLE -> "DELETE FROM eds_trustees WHERE circle_id = ?";
+            case DELETE_CIRCLE -> "DELETE FROM eds_circles WHERE id = ?";
+            case MEMBER_ID -> "SELECT id FROM eds_members WHERE external_id = ?";
+            case DELETE_TRUSTEE_OF_MEMBER_NAMED -> "DELETE FROM eds_trustees WHERE circle_id = ? AND member_id = (SELECT id FROM eds_members WHERE name = ?)";
+            case COUNT_TRUSTEES_OF_CIRCLE -> "SELECT COUNT(*) FROM eds_trustees WHERE circle_id = ?";
+            case DELETE_MEMBER -> "DELETE FROM eds_members WHERE id = ?";
+            case DELETE_METADATA_OF_CIRCLE -> "DELETE FROM eds_metadata WHERE circle_id = ?";
+            case COUNT_MEMBER_BY_EXTERNAL_ID -> "SELECT COUNT(*) FROM eds_members WHERE external_id = ?";
+            case SALT_OF_MEMBER -> "SELECT salt FROM eds_members WHERE id = ?";
+            case AVATAR_OF_MEMBER -> "SELECT avatar FROM eds_members WHERE id = ?";
+            case ROLE_OF_MEMBER -> "SELECT member_role FROM eds_members WHERE id = ?";
+            case EXTERNAL_KEY_OF_MEMBER -> "SELECT external_key FROM eds_members WHERE id = ?";
+            case COUNT_TRUSTEES_OF_MEMBER -> "SELECT COUNT(*) FROM eds_trustees WHERE member_id = ?";
+            case LAST_DATA_OF_CIRCLE -> "SELECT MAX(d.id) FROM eds_data d JOIN eds_metadata m ON m.id = d.metadata_id WHERE m.circle_id = ?";
+            case DELETE_DATA_BY_ID -> "DELETE FROM eds_data WHERE id = ?";
+            case DELETE_PARTS_OF_DATA -> "DELETE FROM eds_data_parts WHERE data_id = ?";
+            default -> throw new IllegalStateException("The statement is database specific: " + name());
+        };
+    }
+}

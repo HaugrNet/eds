@@ -28,7 +28,6 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.sql.Statement;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Properties;
@@ -72,8 +71,8 @@ final class PostgresLockModeTest {
         try (Connection change = database.getConnection(); Connection add = database.getConnection()) {
             change.setAutoCommit(false);
             add.setAutoCommit(false);
-            try (Statement statement = add.createStatement()) {
-                statement.execute("SET lock_timeout = '2s'");
+            try (PreparedStatement statement = add.prepareStatement("SET lock_timeout = '2s'")) {
+                statement.execute();
             }
             // A SET is part of the transaction: without the commit, the first rollback would undo it.
             add.commit();
@@ -128,25 +127,30 @@ final class PostgresLockModeTest {
 
     /** An account, a Circle and its key: the ids of the three. */
     private static long[] createRows(final DataSource database) throws SQLException {
-        try (Connection connection = database.getConnection(); Statement statement = connection.createStatement()) {
-            statement.execute("INSERT INTO eds_members (external_id, name, name_lower, salt, pbe_iterations, public_key, private_key, display_name) "
-                    + "VALUES ('lock-mode-member', 'lock mode member', 'lock mode member', 'a salt', 1, 'public', 'private', 'lock mode member')");
-            statement.execute("INSERT INTO eds_circles (external_id, name, name_lower) VALUES ('lock-mode-circle', 'lock mode circle', 'lock mode circle')");
-            statement.execute("INSERT INTO eds_keys (circle_id, algorithm, status) VALUES "
-                    + "((SELECT id FROM eds_circles WHERE external_id = 'lock-mode-circle'), 'AES_GCM_256', 'ACTIVE')");
-            final long member = idOf(statement, "SELECT id FROM eds_members WHERE external_id = 'lock-mode-member'");
-            final long circle = idOf(statement, "SELECT id FROM eds_circles WHERE external_id = 'lock-mode-circle'");
-            final long key = idOf(statement, "SELECT max(id) FROM eds_keys WHERE circle_id = " + circle);
-            return new long[] { member, circle, key };
+        try (Connection connection = database.getConnection();
+             PreparedStatement member = connection.prepareStatement("INSERT INTO eds_members (external_id, name, name_lower, salt, pbe_iterations, public_key, private_key, display_name) "
+                     + "VALUES ('lock-mode-member', 'lock mode member', 'lock mode member', 'a salt', 1, 'public', 'private', 'lock mode member')");
+             PreparedStatement circle = connection.prepareStatement("INSERT INTO eds_circles (external_id, name, name_lower) VALUES ('lock-mode-circle', 'lock mode circle', 'lock mode circle')");
+             PreparedStatement key = connection.prepareStatement("INSERT INTO eds_keys (circle_id, algorithm, status) VALUES "
+                     + "((SELECT id FROM eds_circles WHERE external_id = 'lock-mode-circle'), 'AES_GCM_256', 'ACTIVE')");
+             PreparedStatement memberId = connection.prepareStatement("SELECT id FROM eds_members WHERE external_id = 'lock-mode-member'");
+             PreparedStatement circleId = connection.prepareStatement("SELECT id FROM eds_circles WHERE external_id = 'lock-mode-circle'");
+             PreparedStatement keyId = connection.prepareStatement("SELECT max(id) FROM eds_keys WHERE circle_id = ?")) {
+            member.executeUpdate();
+            circle.executeUpdate();
+            key.executeUpdate();
+            final long memberRow = idOf(memberId);
+            final long circleRow = idOf(circleId);
+            keyId.setLong(1, circleRow);
+
+            return new long[] { memberRow, circleRow, idOf(keyId) };
         }
     }
 
-    // Test data with ids the test has just read.
-    @SuppressWarnings("findsecbugs:SQL_INJECTION_JDBC")
-    private static long idOf(final Statement statement, final String sql) throws SQLException {
-        try (var result = statement.executeQuery(sql)) {
+    private static long idOf(final PreparedStatement statement) throws SQLException {
+        try (ResultSet result = statement.executeQuery()) {
             final boolean found = result.next();
-            assertTrue(found, sql);
+            assertTrue(found);
             return result.getLong(1);
         }
     }

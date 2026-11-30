@@ -28,9 +28,9 @@ import java.net.URLClassLoader;
 import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.DatabaseMetaData;
+import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.sql.Statement;
 import java.util.UUID;
 import java.util.function.Supplier;
 import javax.sql.DataSource;
@@ -57,21 +57,21 @@ final class SchemaManagerTest {
 
         assertEquals(Outcome.READY, manager.prepare());
         assertNull(manager.getLastConnectionError());
-        assertEquals(18, count(dataSource, "SELECT count(*) FROM information_schema.tables WHERE table_schema = 'PUBLIC'"));
-        assertEquals(1, count(dataSource, "SELECT count(*) FROM eds_versions"));
-        assertEquals(4, count(dataSource, "SELECT count(*) FROM eds_datatypes"));
+        assertEquals(18, count(dataSource, Sql.COUNT_TABLES));
+        assertEquals(1, count(dataSource, Sql.COUNT_VERSIONS));
+        assertEquals(4, count(dataSource, Sql.COUNT_DATATYPES));
     }
 
     @Test
     void testExistingSchemaIsLeftUnchanged() throws SQLException {
         final DataSource dataSource = newDatabase();
         assertEquals(Outcome.READY, new SchemaManager(dataSource).prepare());
-        execute(dataSource, "INSERT INTO eds_settings (name, setting) VALUES ('test.marker', 'kept')");
+        execute(dataSource, Sql.INSERT_MARKER);
 
         // A second instance, or a restart, finds the schema and keeps the data
         assertEquals(Outcome.READY, new SchemaManager(dataSource).prepare());
-        assertEquals(1, count(dataSource, "SELECT count(*) FROM eds_versions"));
-        assertEquals(1, count(dataSource, "SELECT count(*) FROM eds_settings WHERE name = 'test.marker'"));
+        assertEquals(1, count(dataSource, Sql.COUNT_VERSIONS));
+        assertEquals(1, count(dataSource, Sql.COUNT_MARKERS));
     }
 
     @Test
@@ -87,7 +87,7 @@ final class SchemaManagerTest {
         // A view named like the version table makes the creation fail, while
         // the version table itself still does not exist afterwards.
         final DataSource dataSource = newDatabase();
-        execute(dataSource, "CREATE VIEW eds_versions AS SELECT 1 AS id");
+        execute(dataSource, Sql.CREATE_VERSIONS_VIEW);
 
         assertEquals(Outcome.FAILED, new SchemaManager(dataSource).prepare());
     }
@@ -132,7 +132,7 @@ final class SchemaManagerTest {
         final DataSource dataSource = newDatabase();
 
         assertEquals(Outcome.READY, withContextClassLoader(null, () -> new SchemaManager(dataSource).prepare()));
-        assertEquals(1, count(dataSource, "SELECT count(*) FROM eds_versions"));
+        assertEquals(1, count(dataSource, Sql.COUNT_VERSIONS));
     }
 
     /** A missing schema script fails the preparation, and creates nothing. */
@@ -143,7 +143,7 @@ final class SchemaManagerTest {
         try (URLClassLoader empty = new URLClassLoader(new URL[0], null)) {
             assertEquals(Outcome.FAILED, withContextClassLoader(empty, () -> new SchemaManager(dataSource).prepare()));
         }
-        assertEquals(0, count(dataSource, "SELECT count(*) FROM information_schema.tables WHERE table_schema = 'PUBLIC'"));
+        assertEquals(0, count(dataSource, Sql.COUNT_TABLES));
     }
 
     private static <T> T withContextClassLoader(final ClassLoader loader, final Supplier<T> work) {
@@ -176,22 +176,34 @@ final class SchemaManagerTest {
         return dataSource;
     }
 
-    // Runs the constant SQL of the tests in this class.
-    @SuppressWarnings("findsecbugs:SQL_INJECTION_JDBC")
-    private static void execute(final DataSource dataSource, final String sql) throws SQLException {
-        try (Connection connection = dataSource.getConnection(); Statement statement = connection.createStatement()) {
-            statement.execute(sql);
+    /** The statements of the tests, a closed set of constants. */
+    private enum Sql {
+        COUNT_TABLES, COUNT_VERSIONS, COUNT_DATATYPES, INSERT_MARKER, COUNT_MARKERS, CREATE_VERSIONS_VIEW
+    }
+
+    private static String sql(final Sql statement) {
+        return switch (statement) {
+            case COUNT_TABLES -> "SELECT count(*) FROM information_schema.tables WHERE table_schema = 'PUBLIC'";
+            case COUNT_VERSIONS -> "SELECT count(*) FROM eds_versions";
+            case COUNT_DATATYPES -> "SELECT count(*) FROM eds_datatypes";
+            case INSERT_MARKER -> "INSERT INTO eds_settings (name, setting) VALUES ('test.marker', 'kept')";
+            case COUNT_MARKERS -> "SELECT count(*) FROM eds_settings WHERE name = 'test.marker'";
+            case CREATE_VERSIONS_VIEW -> "CREATE VIEW eds_versions AS SELECT 1 AS id";
+        };
+    }
+
+    private static void execute(final DataSource dataSource, final Sql statement) throws SQLException {
+        try (Connection connection = dataSource.getConnection(); PreparedStatement prepared = connection.prepareStatement(sql(statement))) {
+            prepared.execute();
         }
     }
 
-    // Runs the constant SQL of the tests in this class.
-    @SuppressWarnings("findsecbugs:SQL_INJECTION_JDBC")
-    private static long count(final DataSource dataSource, final String sql) throws SQLException {
+    private static long count(final DataSource dataSource, final Sql statement) throws SQLException {
         try (Connection connection = dataSource.getConnection();
-             Statement statement = connection.createStatement();
-             ResultSet result = statement.executeQuery(sql)) {
+             PreparedStatement prepared = connection.prepareStatement(sql(statement));
+             ResultSet result = prepared.executeQuery()) {
             if (!result.next()) {
-                return fail("No row from: " + sql);
+                return fail("No row from: " + statement);
             }
             return result.getLong(1);
         }

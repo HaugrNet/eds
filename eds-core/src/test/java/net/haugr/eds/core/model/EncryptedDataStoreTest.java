@@ -239,8 +239,8 @@ final class EncryptedDataStoreTest {
             writer.commit();
 
             // With the snapshot: the rest still comes from the first content.
-            try (var statement = reader.createStatement()) {
-                statement.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY");
+            try (PreparedStatement statement = reader.prepareStatement("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")) {
+                statement.execute();
             }
             final byte[] snapshotHead = EncryptedDataStore.read(reader, id, 0, MB);
             EncryptedDataStore.write(writer, id, new ByteArrayInputStream(second), size, "SHA-512");

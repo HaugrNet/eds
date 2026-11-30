@@ -29,7 +29,6 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.sql.Statement;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
@@ -77,7 +76,6 @@ abstract class AbstractNameRaceTest extends DatabaseSetup {
     private static final String TAKEN = "Another record with the same name already exists.";
     private static final String CIRCLE_TAKEN = "A Circle with the requested name already exists.";
     private static final String ACCOUNT_TAKEN = "An Account with the requested AccountName already exist.";
-    private static final int HOLDER_TIMEOUT_MILLIS = 10_000;
     private static final long UNIQUE_KEY_WAIT_MILLIS = 2_000;
     private static final int DATA_TYPE = 2;
     private static final String DECLARATION = """
@@ -96,8 +94,8 @@ abstract class AbstractNameRaceTest extends DatabaseSetup {
         database = lockDatabase;
         own = lockDatabase.factory();
         // The Circles of this class get IDs of their own: the rotations offered are kept by the Circle's ID in the JVM.
-        try (Connection connection = lockDatabase.dataSource().getConnection(); Statement statement = connection.createStatement()) {
-            statement.execute("ALTER TABLE eds_circles ALTER COLUMN id RESTART WITH 2000001");
+        try (Connection connection = lockDatabase.dataSource().getConnection(); PreparedStatement statement = connection.prepareStatement(LockSql.RESTART_CIRCLE_IDS_NAME_RACE.text(lockDatabase.dialect()))) {
+            statement.execute();
         } catch (SQLException e) {
             throw new IllegalStateException(e);
         }
@@ -118,7 +116,7 @@ abstract class AbstractNameRaceTest extends DatabaseSetup {
 
         assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), lost.getReturnCode(), lost.getReturnMessage());
         assertEquals(TAKEN, lost.getReturnMessage());
-        assertEquals(1, count("SELECT COUNT(*) FROM eds_metadata WHERE parent_id = ? AND name_lower = 'raced'", root));
+        assertEquals(1, count(LockSql.COUNT_RACED, root));
     }
 
     @Test
@@ -133,7 +131,7 @@ abstract class AbstractNameRaceTest extends DatabaseSetup {
 
         assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), lost.getReturnCode(), lost.getReturnMessage());
         assertEquals("The name 'TAKEN' provided is already being used in the given folder.", lost.getReturnMessage());
-        assertEquals(1, count("SELECT COUNT(*) FROM eds_metadata WHERE parent_id = ? AND name = 'Renamed'", root));
+        assertEquals(1, count(LockSql.COUNT_RENAMED, root));
     }
 
     @Test
@@ -151,9 +149,9 @@ abstract class AbstractNameRaceTest extends DatabaseSetup {
             assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), lost.getReturnCode(), action + ": " + lost.getReturnMessage());
             assertEquals(TAKEN, lost.getReturnMessage(), action.name());
             // The holder's row was committed: one in the target, and the source is where it was.
-            assertEquals(1, count("SELECT COUNT(*) FROM eds_metadata WHERE parent_id = ? AND name_lower = 'moved.txt'", target));
-            assertEquals(1, count("SELECT COUNT(*) FROM eds_metadata WHERE name = 'Moved.txt' AND circle_id = (SELECT id FROM eds_circles WHERE external_id = ?)", from));
-            update("DELETE FROM eds_metadata WHERE parent_id = ? AND name_lower = 'moved.txt'", target);
+            assertEquals(1, count(LockSql.COUNT_MOVED_UNDER_TARGET, target));
+            assertEquals(1, count(LockSql.COUNT_MOVED_IN_CIRCLE, from));
+            update(LockSql.DELETE_MOVED, target);
         }
     }
 
@@ -171,7 +169,7 @@ abstract class AbstractNameRaceTest extends DatabaseSetup {
 
         assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), lost.getReturnCode(), lost.getReturnMessage());
         assertTrue(lost.getReturnMessage().contains("'.board' already"), lost.getReturnMessage());
-        assertEquals(1, count("SELECT COUNT(*) FROM eds_metadata WHERE parent_id = ? AND name_lower = '.board'", root));
+        assertEquals(1, count(LockSql.COUNT_BOARD, root));
     }
 
     @Test
@@ -192,7 +190,7 @@ abstract class AbstractNameRaceTest extends DatabaseSetup {
                 assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), loser.getReturnCode(), loser.getReturnMessage());
                 assertEquals(TAKEN, loser.getReturnMessage());
             }
-            assertEquals(1, count("SELECT COUNT(*) FROM eds_metadata WHERE parent_id = ? AND name_lower = ?", root, name.toLowerCase(Locale.ROOT)));
+            assertEquals(1, count(LockSql.COUNT_METADATA_NAMED, root, name.toLowerCase(Locale.ROOT)));
         }
     }
 
@@ -206,15 +204,15 @@ abstract class AbstractNameRaceTest extends DatabaseSetup {
         assumeTrue(database.locksTheParentOfAForeignKey(), "The database doesn't lock the parent row of a foreign key");
         final String circle = createCircle("folder race");
         final String folder = addCommitted(circle, "Doomed", Constants.FOLDER_TYPENAME);
-        final long folderRow = single("SELECT id FROM eds_metadata WHERE external_id = ?", folder);
+        final long folderRow = single(LockSql.METADATA_ID, folder);
 
         // The delete of the folder, not committed: the folder is there for the request, until it is committed.
         final ProcessDataResponse lost = againstARowHeld(
-                holder -> update(holder, "DELETE FROM eds_metadata WHERE id = ?", folderRow),
+                holder -> update(holder, LockSql.DELETE_METADATA, folderRow),
                 () -> inOwnTransaction(em -> prepareShareBean(em, settings).processData(addTo(circle, folder, "Late"))));
 
         assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), lost.getReturnCode(), lost.getReturnMessage());
-        assertEquals(0, count("SELECT COUNT(*) FROM eds_metadata WHERE parent_id = ? AND id <> parent_id", folderRow));
+        assertEquals(0, count(LockSql.COUNT_CHILDREN, folderRow));
     }
 
     // =========================================================================
@@ -225,8 +223,8 @@ abstract class AbstractNameRaceTest extends DatabaseSetup {
     void testTheFirstContentOfAnObjectWaitsForTheWriterWhichIsMakingIt() throws Exception {
         final String circle = createCircle("first content");
         final String file = addCommitted(circle, "Empty", Constants.DATA_TYPENAME, 0);
-        assertEquals(0, count("SELECT COUNT(*) FROM eds_data d JOIN eds_metadata m ON m.id = d.metadata_id WHERE m.external_id = ?", file));
-        final long metadata = single("SELECT id FROM eds_metadata WHERE external_id = ?", file);
+        assertEquals(0, count(LockSql.COUNT_DATA_OF_OBJECT, file));
+        final long metadata = single(LockSql.METADATA_ID, file);
         final byte[] token = token(MEMBER_1);
 
         // Another writer holds the row of the object, as the first of two writers does while it makes the content.
@@ -239,8 +237,8 @@ abstract class AbstractNameRaceTest extends DatabaseSetup {
 
         // It waited, found the content of the first, and replaced it: one row, with the content of the second.
         assertTrue(second.isOk(), second.getReturnMessage());
-        assertEquals(1, count("SELECT COUNT(*) FROM eds_data WHERE metadata_id = ?", metadata));
-        assertTrue(count("SELECT COUNT(*) FROM eds_data_parts p JOIN eds_data d ON d.id = p.data_id WHERE d.metadata_id = ?", metadata) >= 1);
+        assertEquals(1, count(LockSql.COUNT_DATA_OF_METADATA, metadata));
+        assertTrue(count(LockSql.COUNT_PARTS_OF_METADATA, metadata) >= 1);
     }
 
     @Test
@@ -261,7 +259,7 @@ abstract class AbstractNameRaceTest extends DatabaseSetup {
                     assertTrue(response.isOk(), response.getReturnMessage());
                 }
             }
-            assertEquals(1, count("SELECT COUNT(*) FROM eds_data d JOIN eds_metadata m ON m.id = d.metadata_id WHERE m.external_id = ?", file));
+            assertEquals(1, count(LockSql.COUNT_DATA_OF_OBJECT, file));
         }
         assertStoredBytesAreTheSumOfTheParts(circle);
     }
@@ -284,7 +282,7 @@ abstract class AbstractNameRaceTest extends DatabaseSetup {
                     assertTrue(response.isOk(), response.getReturnMessage());
                 }
             }
-            assertEquals(1, count("SELECT COUNT(*) FROM eds_metadata m JOIN eds_metadata p ON p.id = m.parent_id WHERE p.external_id = ? AND m.id <> p.id", file));
+            assertEquals(1, count(LockSql.COUNT_CHILDREN_OF_OBJECT, file));
         }
     }
 
@@ -292,18 +290,18 @@ abstract class AbstractNameRaceTest extends DatabaseSetup {
     void testAThumbnailOfAnObjectDeletedMeanwhileIsAnsweredAsAnObjectWhichIsGone() throws Exception {
         final String circle = createCircle("thumbnail race");
         final String file = addCommitted(circle, "Gone.png");
-        final long row = single("SELECT id FROM eds_metadata WHERE external_id = ?", file);
+        final long row = single(LockSql.METADATA_ID, file);
         final byte[] token = token(MEMBER_1);
 
         final ProcessDataResponse lost = againstARowHeld(
                 holder -> {
-                    update(holder, "DELETE FROM eds_data WHERE metadata_id = ?", row);
-                    update(holder, "DELETE FROM eds_metadata WHERE id = ?", row);
+                    update(holder, LockSql.DELETE_DATA_OF_METADATA, row);
+                    update(holder, LockSql.DELETE_METADATA, row);
                 },
                 () -> inOwnTransaction(em -> prepareShareBean(em, settings).storeThumbnail(token.clone(), file, "image/png", new byte[] { 1, 2, 3 })));
 
         assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), lost.getReturnCode(), lost.getReturnMessage());
-        assertEquals(0, count("SELECT COUNT(*) FROM eds_metadata WHERE parent_id = ? AND id <> parent_id", row));
+        assertEquals(0, count(LockSql.COUNT_CHILDREN, row));
     }
 
     // =========================================================================
@@ -320,7 +318,7 @@ abstract class AbstractNameRaceTest extends DatabaseSetup {
 
         assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), lost.getReturnCode(), lost.getReturnMessage());
         assertEquals(ACCOUNT_TAKEN, lost.getReturnMessage());
-        assertEquals(1, count("SELECT COUNT(*) FROM eds_members WHERE name_lower = ?", name.toLowerCase(Locale.ROOT)));
+        assertEquals(1, count(LockSql.COUNT_MEMBERS_NAMED, name.toLowerCase(Locale.ROOT)));
     }
 
     @Test
@@ -333,7 +331,7 @@ abstract class AbstractNameRaceTest extends DatabaseSetup {
 
         assertEquals(ReturnCode.CONSTRAINT_ERROR.getCode(), lost.getReturnCode(), lost.getReturnMessage());
         assertEquals("The new Account Name already exists.", lost.getReturnMessage());
-        assertEquals(1, count("SELECT COUNT(*) FROM eds_members WHERE name_lower = 'member3'"));
+        assertEquals(1, count(LockSql.COUNT_MEMBER3));
     }
 
     @Test
@@ -346,7 +344,7 @@ abstract class AbstractNameRaceTest extends DatabaseSetup {
 
         // The check answers CONSTRAINT_ERROR for a name which is taken, by an account or an invitation.
         assertEquals(ReturnCode.CONSTRAINT_ERROR.getCode(), lost.getReturnCode(), lost.getReturnMessage());
-        assertEquals(1, count("SELECT COUNT(*) FROM eds_members WHERE name_lower = ?", name.toLowerCase(Locale.ROOT)));
+        assertEquals(1, count(LockSql.COUNT_MEMBERS_NAMED, name.toLowerCase(Locale.ROOT)));
     }
 
     @Test
@@ -364,7 +362,7 @@ abstract class AbstractNameRaceTest extends DatabaseSetup {
                 assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), loser.getReturnCode(), loser.getReturnMessage());
                 assertEquals(ACCOUNT_TAKEN, loser.getReturnMessage());
             }
-            assertEquals(1, count("SELECT COUNT(*) FROM eds_members WHERE name_lower = ?", name.toLowerCase(Locale.ROOT)));
+            assertEquals(1, count(LockSql.COUNT_MEMBERS_NAMED, name.toLowerCase(Locale.ROOT)));
         }
     }
 
@@ -382,7 +380,7 @@ abstract class AbstractNameRaceTest extends DatabaseSetup {
 
         assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), lost.getReturnCode(), lost.getReturnMessage());
         assertEquals(CIRCLE_TAKEN, lost.getReturnMessage());
-        assertEquals(1, count("SELECT COUNT(*) FROM eds_circles WHERE name_lower = ?", name.toLowerCase(Locale.ROOT)));
+        assertEquals(1, count(LockSql.COUNT_CIRCLES_NAMED, name.toLowerCase(Locale.ROOT)));
     }
 
     @Test
@@ -396,8 +394,8 @@ abstract class AbstractNameRaceTest extends DatabaseSetup {
 
         assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), lost.getReturnCode(), lost.getReturnMessage());
         assertEquals(CIRCLE_TAKEN, lost.getReturnMessage());
-        assertEquals(1, count("SELECT COUNT(*) FROM eds_circles WHERE name_lower = ?", name.toLowerCase(Locale.ROOT)));
-        assertEquals(0, count("SELECT COUNT(*) FROM eds_circles WHERE external_id = ? AND name_lower = ?", circle, name.toLowerCase(Locale.ROOT)));
+        assertEquals(1, count(LockSql.COUNT_CIRCLES_NAMED, name.toLowerCase(Locale.ROOT)));
+        assertEquals(0, count(LockSql.COUNT_CIRCLE_NAMED, circle, name.toLowerCase(Locale.ROOT)));
     }
 
     @Test
@@ -415,7 +413,7 @@ abstract class AbstractNameRaceTest extends DatabaseSetup {
                 assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), loser.getReturnCode(), loser.getReturnMessage());
                 assertEquals(CIRCLE_TAKEN, loser.getReturnMessage());
             }
-            assertEquals(1, count("SELECT COUNT(*) FROM eds_circles WHERE name_lower = ?", name.toLowerCase(Locale.ROOT)));
+            assertEquals(1, count(LockSql.COUNT_CIRCLES_NAMED, name.toLowerCase(Locale.ROOT)));
         }
     }
 
@@ -609,7 +607,7 @@ abstract class AbstractNameRaceTest extends DatabaseSetup {
 
     private static Connection holder() throws SQLException {
         final Connection connection = database.dataSource().getConnection();
-        database.giveUpOnLocks(connection, HOLDER_TIMEOUT_MILLIS);
+        database.giveUpOnLocks(connection, LockSql.GIVE_UP_AFTER_10S);
         connection.setAutoCommit(false);
 
         return connection;
@@ -670,47 +668,50 @@ abstract class AbstractNameRaceTest extends DatabaseSetup {
         }
     }
 
-    private static void update(final Connection connection, final String sql, final long id) throws SQLException {
-        try (PreparedStatement statement = connection.prepareStatement(sql)) {
-            statement.setLong(1, id);
-            statement.executeUpdate();
+    private static void update(final Connection connection, final LockSql statement, final Object... parameters) throws SQLException {
+        try (PreparedStatement prepared = connection.prepareStatement(statement.text(database.dialect()))) {
+            bind(prepared, parameters);
+            prepared.executeUpdate();
         }
     }
 
-    private static void update(final String sql, final long id) throws SQLException {
+    private static void update(final LockSql statement, final Object... parameters) throws SQLException {
         try (Connection connection = database.dataSource().getConnection()) {
-            update(connection, sql, id);
+            update(connection, statement, parameters);
         }
     }
 
     private static long rootOf(final String circleId) throws SQLException {
-        return single("SELECT m.id FROM eds_metadata m JOIN eds_circles c ON c.id = m.circle_id WHERE c.external_id = ? AND m.id = m.parent_id", circleId);
+        return count(LockSql.ROOT_OF_CIRCLE, circleId);
     }
 
-    private static long single(final String sql, final String parameter) throws SQLException {
-        return count(sql, parameter);
+    private static long single(final LockSql statement, final String parameter) throws SQLException {
+        return count(statement, parameter);
     }
 
-    private static long count(final String sql, final Object... parameters) throws SQLException {
+    private static long count(final LockSql statement, final Object... parameters) throws SQLException {
         try (Connection connection = database.dataSource().getConnection();
-             PreparedStatement statement = connection.prepareStatement(sql)) {
-            for (int i = 0; i < parameters.length; i++) {
-                statement.setObject(i + 1, parameters[i]);
-            }
-            try (ResultSet result = statement.executeQuery()) {
+             PreparedStatement prepared = connection.prepareStatement(statement.text(database.dialect()))) {
+            bind(prepared, parameters);
+            try (ResultSet result = prepared.executeQuery()) {
                 if (!result.next()) {
-                    fail("No result of " + sql);
+                    fail("No result of " + statement);
                 }
                 return result.getLong(1);
             }
         }
     }
 
+    private static void bind(final PreparedStatement statement, final Object... parameters) throws SQLException {
+        for (int i = 0; i < parameters.length; i++) {
+            statement.setObject(i + 1, parameters[i]);
+        }
+    }
+
     /** The stored bytes of the Circle are what its parts add up to: no content row was counted twice. */
     private static void assertStoredBytesAreTheSumOfTheParts(final String circleId) throws SQLException {
-        final long stored = count("SELECT s.stored_bytes FROM eds_circle_storage s JOIN eds_circles c ON c.id = s.circle_id WHERE c.external_id = ?", circleId);
-        final long parts = count("SELECT COALESCE(SUM(p.part_length), 0) FROM eds_data_parts p JOIN eds_data d ON d.id = p.data_id JOIN eds_metadata m ON m.id = d.metadata_id "
-                + "JOIN eds_circles c ON c.id = m.circle_id WHERE c.external_id = ?", circleId);
+        final long stored = count(LockSql.STORED_BYTES_OF_EXTERNAL_CIRCLE, circleId);
+        final long parts = count(LockSql.SUM_OF_PARTS_OF_CIRCLE, circleId);
         assertEquals(parts, stored);
     }
 
@@ -721,7 +722,7 @@ abstract class AbstractNameRaceTest extends DatabaseSetup {
         final long start = System.currentTimeMillis();
         final long until = start + 20_000;
         try (Connection connection = database.dataSource().getConnection();
-             PreparedStatement statement = connection.prepareStatement(database.blockedSessions())) {
+             PreparedStatement statement = connection.prepareStatement(LockSql.BLOCKED_SESSIONS.text(database.dialect()))) {
             while (System.currentTimeMillis() < until) {
                 try (ResultSet result = statement.executeQuery()) {
                     if (result.next() && (result.getLong(1) >= 1)) {

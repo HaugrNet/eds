@@ -216,9 +216,13 @@ final class TwoStonesIT {
         assertEquals(0, count(two, "is run by this stone"), "the second stone left the rotation to the first");
 
         // The end of a Session on one stone ends the connection on the other.
-        expect(request(a, bob, "POST", "/members/logout", object()), "logout");
-        // Closed; with which code is not asserted: the run saw 1013 where 1008 is what the end of a Session gives
-        // on one stone (see FINDINGS.md).
+        // The logout is a request of its own kind: the Session is in its body, as the RPC requests have it; a
+        // Bearer header alone is a request without credential, which is refused in the body of an answer with 200
+        // (it was sent that way before, and the connection was closed by something else).
+        final JsonNode loggedOut = json(expect(request(a, null, "POST", "/members/logout", object().put("credential", bob).put("credentialType", "SESSION")), "logout"));
+        assertEquals(200, loggedOut.path("returnCode").asInt(), "the logout was accepted: " + loggedOut);
+        // Closed; with which code is not asserted: a logout through the other stone closes it with 1013 (try again
+        // later) where 1008 is what the end of a Session gives on one stone (FINDINGS.md, ticket 59).
         assertTrue(onB.closed.get(WAIT_SECONDS, TimeUnit.SECONDS) > 0, "the connection of the other stone is closed");
 
         // The database ends the listening connections: they are made again, the sockets are told to try again, and it works.

@@ -27,6 +27,7 @@ import java.time.Duration;
  *   <caption>Properties</caption>
  *   <tr><td>eds.load.url</td><td>A running stone to load, e.g. {@code http://localhost:8080/api/v1}; without it, a stone is started</td></tr>
  *   <tr><td>eds.load.admin, eds.load.passphrase</td><td>Its System Administrator; on an empty stone the test claims it with these</td></tr>
+ *   <tr><td>eds.load.claim.code</td><td>The claim code of a running, unclaimed stone (default: the environment variable EDS_CLAIM_CODE); a stone the test starts has its own</td></tr>
  *   <tr><td>eds.load.users</td><td>Users working at once (default 16)</td></tr>
  *   <tr><td>eds.load.rooms</td><td>Rooms they share (default 6); each user is in up to three</td></tr>
  *   <tr><td>eds.load.duration</td><td>How long the load lasts, ISO-8601 (default PT2M)</td></tr>
@@ -47,7 +48,8 @@ import java.time.Duration;
  * @since EDS 2.0
  */
 record LoadSettings(String url, String admin, String passphrase, int users, int rooms, Duration duration, Duration rampUp,
-                    int thinkMillis, int contentMax, long heldMax, Duration rotateEvery, boolean churn, boolean cleanup, long seed, long maxFailures) {
+                    int thinkMillis, int contentMax, long heldMax, Duration rotateEvery, boolean churn, boolean cleanup, long seed, long maxFailures,
+                    String claimCode) {
 
     static LoadSettings fromSystemProperties() {
         return new LoadSettings(
@@ -65,11 +67,23 @@ record LoadSettings(String url, String admin, String passphrase, int users, int 
                 Boolean.parseBoolean(System.getProperty("eds.load.churn", "true")),
                 Boolean.parseBoolean(System.getProperty("eds.load.cleanup", "true")),
                 Long.getLong("eds.load.seed", System.nanoTime()),
-                Long.getLong("eds.load.max.failures", 0));
+                Long.getLong("eds.load.max.failures", 0),
+                claimCodeGiven());
     }
 
     LoadSettings withUrl(final String stoneUrl) {
-        return new LoadSettings(stoneUrl, admin, passphrase, users, rooms, duration, rampUp, thinkMillis, contentMax, heldMax, rotateEvery, churn, cleanup, seed, maxFailures);
+        return new LoadSettings(stoneUrl, admin, passphrase, users, rooms, duration, rampUp, thinkMillis, contentMax, heldMax, rotateEvery, churn, cleanup, seed, maxFailures, claimCode);
+    }
+
+    /** The same, for the stone which was started with this claim code. */
+    LoadSettings withClaimCode(final String code) {
+        return new LoadSettings(url, admin, passphrase, users, rooms, duration, rampUp, thinkMillis, contentMax, heldMax, rotateEvery, churn, cleanup, seed, maxFailures, code);
+    }
+
+    /** The claim code of a running stone which the test is to claim: the property, else EDS_CLAIM_CODE; null if none. */
+    private static String claimCodeGiven() {
+        final String given = System.getProperty("eds.load.claim.code", System.getenv("EDS_CLAIM_CODE"));
+        return ((given == null) || given.isBlank()) ? null : given.trim();
     }
 
     String describe() {

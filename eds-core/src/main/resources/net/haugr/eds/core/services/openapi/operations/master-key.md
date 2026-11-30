@@ -12,7 +12,10 @@ permission: MASTER_KEY
 | `secret` | one of the two | The MasterKey secret, Base64-encoded. |
 | `url` | one of the two | URL to read the secret from: `file:` without a host (a regular file) or `https:` (200, no redirects); at most 16 KiB, within 10 seconds. |
 
-Only the account `admin` may call this. The MasterKey is derived from the secret with
+Only the System Administrator may call this. On a stone without accounts which is not a
+test stone, the request must carry the one-time `claimCode` of the stone (see
+`Authentication`), or it is answered as any request of an account which isn't the System
+Administrator's; this is decided before the secret or its URL is read. The MasterKey is derived from the secret with
 HKDF-SHA512; EDS stores only its version and a key check value (KCV), never the key
 or the secret. The request has these outcomes:
 

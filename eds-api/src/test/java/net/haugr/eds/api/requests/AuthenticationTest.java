@@ -18,6 +18,7 @@ package net.haugr.eds.api.requests;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import net.haugr.eds.api.TestUtilities;
@@ -54,6 +55,27 @@ final class AuthenticationTest {
 
         final Map<String, String> errors = authentication.validate();
         assertTrue(errors.isEmpty());
+    }
+
+    @Test
+    void testClaimCode() {
+        final Authentication authentication = new Authentication();
+        authentication.setAccountName("claimer");
+        authentication.setCredential(TestUtilities.convert("Member Passphrase"));
+        assertNull(authentication.getClaimCode());
+        assertTrue(authentication.validate().isEmpty());
+
+        authentication.setClaimCode("ABCD-EFGH-IJKL-MNOP-QRST-UVWX-YZ");
+        assertEquals("ABCD-EFGH-IJKL-MNOP-QRST-UVWX-YZ", authentication.getClaimCode());
+        assertTrue(authentication.validate().isEmpty());
+
+        authentication.setClaimCode("x".repeat(Constants.MAX_CLAIM_CODE_LENGTH));
+        assertTrue(authentication.validate().isEmpty());
+
+        authentication.setClaimCode("x".repeat(Constants.MAX_CLAIM_CODE_LENGTH + 1));
+        final Map<String, String> errors = authentication.validate();
+        assertEquals(1, errors.size());
+        assertEquals("The ClaimCode is too long.", errors.get(Constants.FIELD_CLAIM_CODE));
     }
 
     @Test

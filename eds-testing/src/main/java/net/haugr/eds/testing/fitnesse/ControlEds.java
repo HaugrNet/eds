@@ -145,6 +145,10 @@ public final class ControlEds extends EDSRequest<FetchMemberResponse> {
             request.setAccountName(Constants.ADMIN_ACCOUNT);
             request.setCredential(ADMIN_PASSPHRASE.getBytes(Charset.defaultCharset()));
             request.setCredentialType(CredentialType.PASSPHRASE);
+            // A fresh stone which isn't a test stone is claimed only with its claim code, which the
+            // runner of the suites was given (FitNesseSuiteIT); a test stone and a stone with accounts ignore it.
+            final String claimCode = System.getenv("EDS_CLAIM_CODE");
+            request.setClaimCode(((claimCode == null) || claimCode.isBlank()) ? null : claimCode.trim());
 
             return request;
         } catch (InstantiationException | IllegalAccessException | NoSuchMethodException | InvocationTargetException e) {

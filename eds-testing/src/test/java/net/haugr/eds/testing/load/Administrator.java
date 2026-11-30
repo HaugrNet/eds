@@ -70,8 +70,12 @@ final class Administrator implements Runnable {
 
     /** Logs in; on an empty stone this claims it. */
     void login() {
-        final Http.Reply reply = http.post("admin.login", "/members/login", Http.object()
-                .put("accountName", world.settings.admin()).put("credential", World.base64(world.settings.passphrase())));
+        final com.fasterxml.jackson.databind.node.ObjectNode body = Http.object()
+                .put("accountName", world.settings.admin()).put("credential", World.base64(world.settings.passphrase()));
+        if (world.settings.claimCode() != null) {
+            body.put("claimCode", world.settings.claimCode());
+        }
+        final Http.Reply reply = http.post("admin.login", "/members/login", body);
         if (!reply.ok()) {
             throw new IllegalStateException("The System Administrator '" + world.settings.admin() + "' can't log in: " + reply.describe());
         }

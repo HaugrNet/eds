@@ -72,6 +72,14 @@ Starts a session for the Member. **Fields:** only the authentication fields. A
 login needs the passphrase: a session can't make another session, so one that is
 stolen ends when it expires.
 
+**Claiming a new stone.** On a stone without accounts, a login (as any request with an
+account name and a passphrase) makes that account the System Administrator, if the
+request carries the stone's one-time `claimCode`: the code the stone printed in its log at
+startup, or the operator set as `EDS_CLAIM_CODE`. Without the right code the request is
+answered exactly as a login of an unknown account (AUTHENTICATION_WARNING, the same message),
+so the answer doesn't tell that the stone has no accounts. The code is used up by the claim;
+a stone which has accounts, and a test stone, ignore it.
+
 EDS generates a random 256-bit session token and returns it once in `session`;
 it stores only a keyed hash of it (HMAC with a MasterKey-derived key) and a copy of
 the Member's private keys protected by a key derived from the token (HKDF-SHA512)

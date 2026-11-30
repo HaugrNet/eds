@@ -19,6 +19,7 @@ package net.haugr.eds.quarkus;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
+import net.haugr.eds.core.managers.ClaimCode;
 import org.eclipse.microprofile.config.spi.ConfigSource;
 
 /**
@@ -117,12 +118,8 @@ public final class DatabaseSelection implements ConfigSource {
      * @return True if it is a test stone
      */
     public static boolean isTestStone() {
-        String value = System.getProperty(TEST_PROPERTY);
-        if (value == null || value.isBlank()) {
-            value = System.getenv(TEST_VARIABLE);
-        }
-
-        return value != null && Boolean.parseBoolean(value.trim());
+        // The claim of a fresh stone asks the same question, in the core.
+        return ClaimCode.isTestStone();
     }
 
     /**

@@ -24,6 +24,7 @@ import jakarta.inject.Inject;
 import net.haugr.eds.core.ManagementBean;
 import net.haugr.eds.core.StartupBean;
 import net.haugr.eds.core.enums.StandardSetting;
+import net.haugr.eds.core.managers.ClaimCode;
 import net.haugr.eds.core.model.SchemaManager.Outcome;
 import net.haugr.eds.core.model.Settings;
 import net.haugr.eds.quarkus.DatabaseSelection.Database;
@@ -112,6 +113,10 @@ public class DatabaseStartup {
      * @param event Quarkus Startup Event
      */
     void onStart(@Observes final StartupEvent event) {
+        if (!DatabaseSelection.isTestStone()) {
+            // A claim code which is too short stops the stone, before anything is done.
+            ClaimCode.validate(ClaimCode.configuredCode());
+        }
         if (database == Database.POSTGRESQL) {
             LOGGER.infof("Using the PostgreSQL database at %s", loggable(DatabaseSelection.configuredUrl()));
         } else {
@@ -159,6 +164,7 @@ public class DatabaseStartup {
                 if (attempts > 1) {
                     LOGGER.infof("The database is reachable, after %d attempts.", attempts);
                 }
+                startupBean.armClaim(DatabaseSelection.isTestStone());
                 state = State.STARTED;
                 if (managementBean != null) {
                     // Without a valid MasterKey source, EDS stays locked.

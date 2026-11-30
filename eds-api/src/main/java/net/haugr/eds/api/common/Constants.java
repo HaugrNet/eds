@@ -181,6 +181,10 @@ public final class Constants {
     public static final String FIELD_NEW_ACCOUNT_NAME = "newAccountName";
     /** Field :: Credential. */
     public static final String FIELD_CREDENTIAL = "credential";
+    /** Field :: the one-time claim code of a fresh stone. */
+    public static final String FIELD_CLAIM_CODE = "claimCode";
+    /** The most characters of a claim code in a request. */
+    public static final int MAX_CLAIM_CODE_LENGTH = 128;
     /** Field :: New Credential. */
     public static final String FIELD_NEW_CREDENTIAL = "newCredential";
     /** Field :: MemberRole. */

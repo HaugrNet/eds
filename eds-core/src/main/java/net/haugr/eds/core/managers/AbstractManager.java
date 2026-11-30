@@ -383,7 +383,7 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
         if (attempts == null) {
             // Without the Bean's transactions of their own, as before;
             // checkPassphrase refuses it.
-            verifyAccountHere(account, credential, circleId);
+            verifyAccountHere(account, credential, circleId, authentication.getClaimCode());
             return;
         }
 
@@ -397,7 +397,7 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
                 throw unknownAccount(credential);
             }
             // A stone's first account, claimed in this transaction.
-            verifyAccountHere(account, credential, circleId);
+            verifyAccountHere(account, credential, circleId, authentication.getClaimCode());
             return;
         }
         StatusCollector.getInstance().active(found.byName().getId());
@@ -420,10 +420,10 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
     }
 
     /** The account read and its passphrase checked in this request's transaction. */
-    private void verifyAccountHere(final String account, final byte[] credential, final String circleId) {
+    private void verifyAccountHere(final String account, final byte[] credential, final String circleId, final String claimCode) {
         MemberEntity memberEntity = dao.findMemberByName(account);
         if (memberEntity == null) {
-            memberEntity = claimStone(account, credential);
+            memberEntity = claimStone(account, credential, claimCode);
         }
         checkMemberAccount(memberEntity, circleId);
         checkCredentials(member, credential);
@@ -492,12 +492,23 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
      * they are let in one at a time: the row of the version is locked until
      * the transaction of the first has ended.</p>
      *
+     * <p>Not by everyone: the stone's claim code (see {@link ClaimCode}) is
+     * needed, so someone who reaches a new stone before its owner can't take
+     * it. A request without the right code is answered as a login of an
+     * unknown account, so nothing tells that the stone has no accounts. The
+     * code is checked before the lock is taken, so a wrong one takes no
+     * place in the queue of the claims.</p>
+     *
      * @param accountName The name given, which is not the name of an account
      * @param credential  The passphrase given
+     * @param claimCode   The claim code given, or null
      * @return The new System Administrator
-     * @throws AuthenticationException if the stone has an account already
+     * @throws AuthenticationException if the stone has an account already, or the claim code isn't right
      */
-    protected final MemberEntity claimStone(final String accountName, final byte[] credential) {
+    protected final MemberEntity claimStone(final String accountName, final byte[] credential, final String claimCode) {
+        if (!ClaimCode.getInstance().permits(claimCode)) {
+            throw unknownAccount(credential);
+        }
         // Once the stone has an account, it keeps one (its System
         // Administrator can't be deleted): an unknown name then takes no
         // lock, so many of them aren't checked one at a time.
@@ -509,8 +520,12 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
             throw unknownAccount(credential);
         }
 
+        final MemberEntity created = createNewAccount(accountName, MemberRole.ADMIN, credential);
+        // The claim is made: the code ends here, so it can't claim another stone's
+        // database or be tried again. (The lock lets no other claim in meanwhile.)
+        ClaimCode.getInstance().consume();
         claimed = true;
-        return createNewAccount(accountName, MemberRole.ADMIN, credential);
+        return created;
     }
 
     /**

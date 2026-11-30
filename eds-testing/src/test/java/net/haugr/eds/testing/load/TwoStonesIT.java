@@ -166,8 +166,25 @@ final class TwoStonesIT {
         final String a = one.url();
         final String b = two.url();
 
-        // The first to come is the System Administrator; the Session is good on both stones.
-        final String admin = login(a, "admin", PASSPHRASE);
+        // Nobody claims a fresh stone without its code: not without one, not with the code of the other stone, and the
+        // refusal is that of a login of an unknown account.
+        final HttpResponse<byte[]> unknown = request(a, null, "POST", "/members/login",
+                object().put("accountName", "nobody").put("credential", Base64.getEncoder().encodeToString(PASSPHRASE.getBytes(StandardCharsets.UTF_8))));
+        for (final String code : new String[] { null, two.claimCode(), "not the code of this stone" }) {
+            final ObjectNode claim = object().put("accountName", "admin").put("credential", Base64.getEncoder().encodeToString(PASSPHRASE.getBytes(StandardCharsets.UTF_8)));
+            if (code != null) {
+                claim.put("claimCode", code);
+            }
+            final HttpResponse<byte[]> refused = request(a, null, "POST", "/members/login", claim);
+            assertEquals(401, json(refused).path("returnCode").asInt(), new String(refused.body(), StandardCharsets.UTF_8));
+            assertEquals(json(unknown).path("returnMessage").asText(), json(refused).path("returnMessage").asText());
+        }
+
+        // The first to come with the code is the System Administrator; the Session is good on both stones.
+        final String admin = login(a, "admin", PASSPHRASE, one.claimCode());
+        // The code of the other stone is of no use now: the database has an account.
+        assertEquals(401, json(request(b, null, "POST", "/members/login", object().put("accountName", "intruder")
+                .put("credential", Base64.getEncoder().encodeToString(PASSPHRASE.getBytes(StandardCharsets.UTF_8))).put("claimCode", two.claimCode()))).path("returnCode").asInt());
         assertEquals(200, request(b, admin, "GET", "/circles", null).statusCode(), "a Session made on one stone is good on the other");
 
         // Two Members, a room, a feature, and a file.
@@ -306,8 +323,15 @@ final class TwoStonesIT {
     }
 
     private String login(final String api, final String account, final String passphrase) {
+        return login(api, account, passphrase, null);
+    }
+
+    private String login(final String api, final String account, final String passphrase, final String claimCode) {
         final ObjectNode body = object().put("accountName", account)
                 .put("credential", Base64.getEncoder().encodeToString(passphrase.getBytes(StandardCharsets.UTF_8)));
+        if (claimCode != null) {
+            body.put("claimCode", claimCode);
+        }
         return json(expect(request(api, null, "POST", "/members/login", body), "login")).path("session").asText();
     }
 

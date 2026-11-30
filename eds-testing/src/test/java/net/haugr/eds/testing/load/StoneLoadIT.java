@@ -63,7 +63,7 @@ final class StoneLoadIT {
 
         // The observer first, as the settings it gives the database apply to connections opened after.
         try (PostgresObserver database = PostgresObserver.start(TARGET); TestStone stone = TestStone.start(TARGET)) {
-            final LoadRun run = new LoadRun(settings.withUrl(stone.url()));
+            final LoadRun run = new LoadRun(settings.withUrl(stone.url()).withClaimCode(stone.claimCode()));
             final LoadRun.Result result = run.run();
             final List<String> errors = stone.errors();
             final StringBuilder report = new StringBuilder(result.report());

@@ -128,7 +128,10 @@ stone runs on that PostgreSQL database instead of the in-memory H2 (without it, 
 test starts the stone as a test stone, -Deds.test.stone=true, as a stone without
 a database refuses to start); it must be
 empty, as the test claims the stone as its first account (a stone which
-finds an earlier run's MasterKey stays locked). With
+finds an earlier run's MasterKey stays locked). A stone on PostgreSQL is not a
+test stone, so its first request needs the stone's one-time claim code: the test
+gives a stone it starts a random code of its own (-Deds.claim.code), and for a
+running stone -Deds.load.claim.code (or EDS_CLAIM_CODE) names the code of that stone. With
 -Deds.load.url=http://host:port/api/v1 the test loads a stone which is already
 running instead of starting one: an empty test stone, or one whose System
 Administrator is given with -Deds.load.admin and -Deds.load.passphrase. It

@@ -328,7 +328,8 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
      * Only the System Administrator may give the MasterKey: the first
      * account of the stone, whatever its name. On a stone without accounts
      * nobody is it yet, and who gives the first MasterKey becomes it. This
-     * is checked before anything is done with the secret. Any other account
+     * is checked before anything is done with the secret, and needs the claim
+     * code of the stone (see {@link ClaimCode}). Any other account
      * is answered as a wrong credential, the same as a wrong passphrase of
      * the System Administrator, so that the answer doesn't tell whose name it
      * is (nothing is authenticated at this point); it also takes as long
@@ -338,7 +339,9 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
         final MemberEntity admin = systemAdministrator();
         final boolean permitted = (admin != null)
                 ? admin.getName().equalsIgnoreCase(trim(authentication.getAccountName()))
-                : (dao.countMembers() == 0);
+                // Also the claim code, before the secret is read from anywhere: who
+                // doesn't have it has no say in the key protection of a fresh stone.
+                : ((dao.countMembers() == 0) && ClaimCode.getInstance().permits(authentication.getClaimCode()));
         if (!permitted) {
             spendThePassphraseCost(authentication.getCredential());
             throw new AuthenticationException(INVALID_CREDENTIALS);
@@ -348,6 +351,6 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
     private MemberEntity findAdmin(final Authentication authentication) {
         final MemberEntity admin = systemAdministrator();
 
-        return (admin != null) ? admin : claimStone(trim(authentication.getAccountName()), authentication.getCredential());
+        return (admin != null) ? admin : claimStone(trim(authentication.getAccountName()), authentication.getCredential(), authentication.getClaimCode());
     }
 }

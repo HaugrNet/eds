@@ -23,6 +23,7 @@ import jakarta.persistence.EntityManager;
 import jakarta.persistence.Query;
 import net.haugr.eds.core.enums.StandardSetting;
 import net.haugr.eds.core.exceptions.EDSException;
+import net.haugr.eds.core.managers.ClaimCode;
 import net.haugr.eds.core.model.CommonDao;
 import net.haugr.eds.core.model.SchemaManager;
 import net.haugr.eds.core.model.SchemaManager.Outcome;
@@ -142,6 +143,19 @@ public class StartupBean {
         }
 
         return Outcome.READY;
+    }
+
+    /**
+     * Sets the claim code of a stone without accounts, once the database is
+     * ready (see {@link ClaimCode}): a random code is printed in the log, or
+     * the operator's code is used. A test stone keeps the open claim.
+     *
+     * @param testStone True for a test stone
+     * @throws IllegalStateException if the operator's code is too short
+     */
+    public void armClaim(final boolean testStone) {
+        final boolean hasAccounts = !testStone && (new CommonDao(entityManager).countMembers() != 0);
+        ClaimCode.getInstance().start(testStone, hasAccounts, ClaimCode.configuredCode());
     }
 
     /**

@@ -29,8 +29,10 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.SecureRandom;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
@@ -47,6 +49,9 @@ import org.junit.jupiter.api.Test;
  * as it would otherwise refuse to start; with it, the given PostgreSQL database, which the
  * suites leave as they found it (their setup removes all Circles, Members and
  * DataTypes).</p>
+ *
+ * <p>The runner gets a claim code of its own ({@code -Deds.claim.code}), which
+ * the suites' set-up sends as {@code EDS_CLAIM_CODE} when it claims the stone.</p>
  *
  * <p>System properties: {@code eds.runner} (the runner JAR),
  * {@code eds.it.http.port} and {@code eds.it.management.port}, and
@@ -80,6 +85,11 @@ final class FitNesseSuiteIT {
         if (database == null || database.isBlank()) {
             command.add("-Deds.test.stone=true");
         }
+        // A stone on PostgreSQL isn't a test stone: its first request, the suites' set-up, claims it with this code.
+        final byte[] random = new byte[18];
+        new SecureRandom().nextBytes(random);
+        final String claimCode = Base64.getUrlEncoder().withoutPadding().encodeToString(random);
+        command.add("-Deds.claim.code=" + claimCode);
         command.addAll(List.of("-jar", runner.toString()));
         final Process server = new ProcessBuilder(command)
                 .redirectErrorStream(true)
@@ -97,6 +107,7 @@ final class FitNesseSuiteIT {
                     "-c", suite + "?suite&format=text")
                     .redirectErrorStream(true)
                     .redirectOutput(results.toFile());
+            builder.environment().put("EDS_CLAIM_CODE", claimCode);
             builder.environment().put("EDS_URL", "http://localhost:" + httpPort + "/api/v1");
             final Process fitnesse = builder.start();
             if (!fitnesse.waitFor(30, TimeUnit.MINUTES)) {

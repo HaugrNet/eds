@@ -95,8 +95,15 @@ final class TestStone implements AutoCloseable {
     private final int httpPort;
     private final int managementPort;
     private final Thread hook;
+    /** The claim code of the stone, which a fresh stone which isn't a test stone needs for its first request; null if none was given. */
+    private final String claimCode;
 
     TestStone(final Process process, final String container, final Path log, final int httpPort, final int managementPort) {
+        this(process, container, log, httpPort, managementPort, null);
+    }
+
+    TestStone(final Process process, final String container, final Path log, final int httpPort, final int managementPort, final String claimCode) {
+        this.claimCode = claimCode;
         this.process = process;
         this.container = container;
         this.log = log;
@@ -104,6 +111,23 @@ final class TestStone implements AutoCloseable {
         this.managementPort = managementPort;
         this.hook = Thread.ofPlatform().name("test-stone-shutdown").unstarted(this::stopQuietly);
         Runtime.getRuntime().addShutdownHook(hook);
+    }
+
+    /**
+     * The claim code the stone was started with: the one which claims it (a stone on PostgreSQL is not a test stone, and
+     * needs it for its first account).
+     *
+     * @return The code
+     */
+    String claimCode() {
+        return claimCode;
+    }
+
+    /** A random claim code for a stone of a test, of the length a stone asks for. */
+    static String newClaimCode() {
+        final byte[] bytes = new byte[18];
+        RANDOM.nextBytes(bytes);
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
     }
 
     static TestStone start(final Path target) throws IOException, InterruptedException {
@@ -157,6 +181,9 @@ final class TestStone implements AutoCloseable {
             options.add(recordingOption(files));
         }
         options.addAll(moreOptions);
+        // The claim code of a fresh stone: the test claims it with this (a test stone ignores it).
+        final String claimCode = newClaimCode();
+        options.add("-Deds.claim.code=" + claimCode);
         options.addAll(databaseOptions(System.getenv("EDS_DB_URL"), moreOptions));
         options.add("-Dquarkus.http.port=" + httpPort);
         options.add("-Dquarkus.http.ssl-port=" + (httpPort + 1));
@@ -167,8 +194,8 @@ final class TestStone implements AutoCloseable {
 
         final Path log = target.resolve(name + "-stone.log");
         final TestStone stone = inContainer
-                ? inContainer(target, name, runner, options, masterKeyUrl, log, httpPort, managementPort)
-                : asProcess(runner, options, masterKeyUrl, log, httpPort, managementPort);
+                ? inContainer(target, name, runner, options, masterKeyUrl, log, httpPort, managementPort, claimCode)
+                : asProcess(runner, options, masterKeyUrl, log, httpPort, managementPort, claimCode);
         try {
             stone.awaitReady();
         } catch (IllegalStateException | InterruptedException e) {
@@ -197,7 +224,7 @@ final class TestStone implements AutoCloseable {
     // (see above), which is their purpose.
     @SuppressWarnings("findsecbugs:COMMAND_INJECTION")
     private static TestStone asProcess(final Path runner, final List<String> options, final String masterKeyUrl, final Path log,
-                                       final int httpPort, final int managementPort) throws IOException {
+                                       final int httpPort, final int managementPort, final String claimCode) throws IOException {
         final List<String> command = new ArrayList<>();
         command.add(Path.of(System.getProperty("java.home"), "bin", "java").toString());
         command.addAll(options);
@@ -207,13 +234,13 @@ final class TestStone implements AutoCloseable {
                 .redirectErrorStream(true)
                 .redirectOutput(log.toFile());
         builder.environment().put(MASTERKEY_VARIABLE, masterKeyUrl);
-        return new TestStone(builder.start(), null, log, httpPort, managementPort);
+        return new TestStone(builder.start(), null, log, httpPort, managementPort, claimCode);
     }
 
     // As above, and the container's name is made here.
     @SuppressWarnings("findsecbugs:COMMAND_INJECTION")
     private static TestStone inContainer(final Path target, final String name, final Path runner, final List<String> options,
-                                         final String masterKeyUrl, final Path log, final int httpPort, final int managementPort)
+                                         final String masterKeyUrl, final Path log, final int httpPort, final int managementPort, final String claimCode)
             throws IOException, InterruptedException {
         final String container = "eds-" + name + "-stone";
         final Path containerFile = Path.of(System.getProperty("eds.containerfile", "../accessories/podman/Containerfile"));
@@ -226,7 +253,7 @@ final class TestStone implements AutoCloseable {
                 .redirectErrorStream(true)
                 .redirectOutput(log.toFile())
                 .start();
-        return new TestStone(follower, container, log, httpPort, managementPort);
+        return new TestStone(follower, container, log, httpPort, managementPort, claimCode);
     }
 
     /**

@@ -100,6 +100,8 @@ final class CircleRotationIT {
     private final List<String> problems = Collections.synchronizedList(new ArrayList<>());
     private HttpClient client = null;
     private String api = null;
+    /** The claim code of the stone, which the first login needs. */
+    private String claimCode = null;
 
     /** An object of the Circle: its content is generated from the seed. */
     private record Stored(String dataId, long seed, long size) {
@@ -118,6 +120,7 @@ final class CircleRotationIT {
              HttpClient http = HttpClient.newBuilder().proxy(HttpClient.Builder.NO_PROXY).connectTimeout(Duration.ofSeconds(10)).build()) {
             client = http;
             api = stone.url();
+            claimCode = stone.claimCode();
             run(settings, database);
             assertTrue(stone.alive(), "The stone stopped.");
             final List<String> errors = stone.errors();
@@ -483,6 +486,10 @@ final class CircleRotationIT {
     private String login(final String account, final String passphrase) {
         final ObjectNode body = object().put("accountName", account)
                 .put("credential", Base64.getEncoder().encodeToString(passphrase.getBytes(StandardCharsets.UTF_8)));
+        if (claimCode != null) {
+            // The first login claims the stone, which needs the code; a stone with accounts ignores it.
+            body.put("claimCode", claimCode);
+        }
         final JsonNode reply = json(expect(request(null, "POST", "/members/login", body), "login"));
         return reply.path("session").asText();
     }

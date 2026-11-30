@@ -42,7 +42,8 @@ import java.util.concurrent.ConcurrentHashMap;
 @JsonbPropertyOrder({
         Constants.FIELD_ACCOUNT_NAME,
         Constants.FIELD_CREDENTIAL,
-        Constants.FIELD_CREDENTIALTYPE })
+        Constants.FIELD_CREDENTIALTYPE,
+        Constants.FIELD_CLAIM_CODE })
 @Schema(description = "Credentials identifying the requesting Member; part of every request that needs one. With credentialType SESSION, accountName is omitted and credential holds the session key.")
 public class Authentication extends AbstractRequest {
 
@@ -69,6 +70,13 @@ public class Authentication extends AbstractRequest {
     @JsonbProperty(value = Constants.FIELD_CREDENTIALTYPE)
     @JsonbNillable
     private CredentialType credentialType = null;
+
+    /** The one-time claim code of a fresh stone. */
+    @Schema(description = "Only for the request which claims a fresh stone, which has no accounts yet: the one-time claim code which the stone printed in its log at startup, or the operator set as EDS_CLAIM_CODE. Ignored by a stone which has accounts, and by a test stone. Without the right code, a request which would claim a fresh stone is answered as a login of an unknown account.",
+            maxLength = Constants.MAX_CLAIM_CODE_LENGTH, examples = { "ABCD-EFGH-IJKL-MNOP-QRST-UVWX-YZ" })
+    @JsonbProperty(value = Constants.FIELD_CLAIM_CODE)
+    @JsonbNillable
+    private String claimCode = null;
 
     // =========================================================================
     // Standard Methods (Constructor, Setters & Getters)
@@ -137,6 +145,25 @@ public class Authentication extends AbstractRequest {
         return credentialType;
     }
 
+    /**
+     * Sets the claim code, which only the request that claims a fresh stone
+     * needs.
+     *
+     * @param claimCode The claim code, or null
+     */
+    public final void setClaimCode(final String claimCode) {
+        this.claimCode = claimCode;
+    }
+
+    /**
+     * Retrieves the claim code.
+     *
+     * @return The claim code, or null
+     */
+    public final String getClaimCode() {
+        return claimCode;
+    }
+
     // =========================================================================
     // Standard Methods
     // =========================================================================
@@ -161,6 +188,9 @@ public class Authentication extends AbstractRequest {
                 credentialType = CredentialType.SESSION;
             }
         }
+
+        // Bounded, whatever the stone's state: the check tells nothing about it.
+        checkNotTooLong(errors, Constants.FIELD_CLAIM_CODE, claimCode, Constants.MAX_CLAIM_CODE_LENGTH, "The ClaimCode is too long.");
 
         // With a defined CredentialType, it is possible to perform additional
         // checks to ensure that the required information is present.

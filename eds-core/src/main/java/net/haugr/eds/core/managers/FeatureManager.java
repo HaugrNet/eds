@@ -358,11 +358,11 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
             dao.delete(metadata);
             removed++;
         }
+        // The feature goes first, then its folder, which the feature's foreign
+        // key names (the database would delete the feature with its folder).
         final MetadataEntity folder = dao.find(MetadataEntity.class, entity.getFolderId());
         dao.delete(entity);
-        if (folder != null) {
-            dao.delete(folder);
-        }
+        dao.delete(folder);
         events.add(new FeatureEvent(FeatureEvent.Change.FEATURE, circleId, name, null));
 
         return new CircleFeatureResponse(featureNamed(name) + " was removed from the Circle '" + circle.getName() + "', with " + removed + " entries.");

@@ -34,11 +34,19 @@ import jakarta.persistence.Table;
 @Table(name = "eds_circles")
 @NamedQuery(name = "circle.findByName",
         query = "select c from CircleEntity c " +
-                "where lower(c.name) = lower(:name)")
+                "where c.nameLower = :nameLower")
 public class CircleEntity extends Externable {
 
-    @Column(name = "name", unique = true, nullable = false, length = Constants.MAX_NAME_LENGTH)
+    @Column(name = "name", nullable = false, length = Constants.MAX_NAME_LENGTH)
     private String name = null;
+
+    /**
+     * The Circle name in lower case: two Circles can't differ by case only,
+     * which the database enforces with a unique constraint on this column;
+     * set with the name.
+     */
+    @Column(name = "name_lower", unique = true, nullable = false, length = Constants.MAX_NAME_LENGTH)
+    private String nameLower = null;
 
     @Column(name = "avatar", length = Constants.MAX_AVATAR_LENGTH)
     private String avatar = null;
@@ -57,8 +65,14 @@ public class CircleEntity extends Externable {
     // Entity Setters & Getters
     // =========================================================================
 
+    /**
+     * Sets the name, and with it the lower case form the database holds unique.
+     *
+     * @param name The Circle name
+     */
     public void setName(final String name) {
         this.name = name;
+        this.nameLower = CaseFolding.of(name);
     }
 
     public String getName() {

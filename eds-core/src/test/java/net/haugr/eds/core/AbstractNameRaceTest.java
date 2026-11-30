@@ -75,6 +75,7 @@ import org.junit.jupiter.api.Test;
 abstract class AbstractNameRaceTest extends DatabaseSetup {
 
     private static final String TAKEN = "Another record with the same name already exists.";
+    private static final String CIRCLE_TAKEN = "A Circle with the requested name already exists.";
     private static final String ACCOUNT_TAKEN = "An Account with the requested AccountName already exist.";
     private static final int HOLDER_TIMEOUT_MILLIS = 10_000;
     private static final long UNIQUE_KEY_WAIT_MILLIS = 2_000;
@@ -368,6 +369,57 @@ abstract class AbstractNameRaceTest extends DatabaseSetup {
     }
 
     // =========================================================================
+    // Circles
+    // =========================================================================
+
+    @Test
+    void testACircleWhichLosesTheRaceForANameIsAnsweredAsTheCheckAnswers() throws Exception {
+        final String name = "Racing circle " + UUID.randomUUID();
+
+        final ProcessCircleResponse lost = againstARowHeld(
+                holder -> insertCircle(holder, name),
+                () -> inOwnTransaction(em -> prepareManagementBean(em, settings).processCircle(createCircleNamed(name.toUpperCase(Locale.ROOT)))));
+
+        assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), lost.getReturnCode(), lost.getReturnMessage());
+        assertEquals(CIRCLE_TAKEN, lost.getReturnMessage());
+        assertEquals(1, count("SELECT COUNT(*) FROM eds_circles WHERE name_lower = ?", name.toLowerCase(Locale.ROOT)));
+    }
+
+    @Test
+    void testARenameOfACircleWhichLosesTheRaceForANameIsAnsweredAsTheCheckAnswers() throws Exception {
+        final String name = "Renamed circle " + UUID.randomUUID();
+        final String circle = createCircle("rename circle race");
+
+        final ProcessCircleResponse lost = againstARowHeld(
+                holder -> insertCircle(holder, name),
+                () -> inOwnTransaction(em -> prepareManagementBean(em, settings).processCircle(renameCircle(circle, name.toUpperCase(Locale.ROOT)))));
+
+        assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), lost.getReturnCode(), lost.getReturnMessage());
+        assertEquals(CIRCLE_TAKEN, lost.getReturnMessage());
+        assertEquals(1, count("SELECT COUNT(*) FROM eds_circles WHERE name_lower = ?", name.toLowerCase(Locale.ROOT)));
+        assertEquals(0, count("SELECT COUNT(*) FROM eds_circles WHERE external_id = ? AND name_lower = ?", circle, name.toLowerCase(Locale.ROOT)));
+    }
+
+    @Test
+    void testTwoCirclesOfNamesWhichDifferByCaseAtOnceGiveOneSuccess() throws Exception {
+        for (int round = 0; round < 3; round++) {
+            final String name = "Twin circle " + round + ' ' + UUID.randomUUID();
+            final CyclicBarrier together = new CyclicBarrier(2);
+            try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
+                final Future<ProcessCircleResponse> first = executor.submit(() -> atTheSameTime(together, em -> prepareManagementBean(em, settings).processCircle(createCircleNamed(name))));
+                final Future<ProcessCircleResponse> second = executor.submit(() -> atTheSameTime(together, em -> prepareManagementBean(em, settings).processCircle(createCircleNamed(name.toLowerCase(Locale.ROOT)))));
+                final List<ProcessCircleResponse> answers = List.of(first.get(60, TimeUnit.SECONDS), second.get(60, TimeUnit.SECONDS));
+
+                assertEquals(1, answers.stream().filter(ProcessCircleResponse::isOk).count(), answers.toString());
+                final ProcessCircleResponse loser = answers.stream().filter(answer -> !answer.isOk()).findFirst().orElseThrow();
+                assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), loser.getReturnCode(), loser.getReturnMessage());
+                assertEquals(CIRCLE_TAKEN, loser.getReturnMessage());
+            }
+            assertEquals(1, count("SELECT COUNT(*) FROM eds_circles WHERE name_lower = ?", name.toLowerCase(Locale.ROOT)));
+        }
+    }
+
+    // =========================================================================
     // The race itself
     // =========================================================================
 
@@ -448,6 +500,23 @@ abstract class AbstractNameRaceTest extends DatabaseSetup {
         assertTrue(response.isOk(), response.getReturnMessage());
 
         return response.getCircleId();
+    }
+
+    private static ProcessCircleRequest createCircleNamed(final String name) {
+        final ProcessCircleRequest request = prepareRequest(ProcessCircleRequest.class, MEMBER_1);
+        request.setAction(Action.CREATE);
+        request.setCircleName(name);
+
+        return request;
+    }
+
+    private static ProcessCircleRequest renameCircle(final String circleId, final String name) {
+        final ProcessCircleRequest request = prepareRequest(ProcessCircleRequest.class, MEMBER_1);
+        request.setAction(Action.UPDATE);
+        request.setCircleId(circleId);
+        request.setCircleName(name);
+
+        return request;
     }
 
     private static ProcessDataRequest add(final String circleId, final String folderId, final String name) {
@@ -555,6 +624,15 @@ abstract class AbstractNameRaceTest extends DatabaseSetup {
             statement.setInt(4, DATA_TYPE);
             statement.setString(5, name);
             statement.setString(6, name.toLowerCase(Locale.ROOT));
+            statement.executeUpdate();
+        }
+    }
+
+    private static void insertCircle(final Connection connection, final String name) throws SQLException {
+        try (PreparedStatement statement = connection.prepareStatement("INSERT INTO eds_circles (external_id, name, name_lower) VALUES (?, ?, ?)")) {
+            statement.setString(1, UUID.randomUUID().toString());
+            statement.setString(2, name);
+            statement.setString(3, name.toLowerCase(Locale.ROOT));
             statement.executeUpdate();
         }
     }

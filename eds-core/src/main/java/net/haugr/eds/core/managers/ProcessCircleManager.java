@@ -30,6 +30,7 @@ import net.haugr.eds.core.enums.KeyAlgorithm;
 import net.haugr.eds.core.enums.Permission;
 import net.haugr.eds.core.enums.Status;
 import net.haugr.eds.core.exceptions.AuthorizationException;
+import net.haugr.eds.core.exceptions.EDSException;
 import net.haugr.eds.core.exceptions.IllegalActionException;
 import net.haugr.eds.core.jce.Crypto;
 import net.haugr.eds.core.jce.SecretEDSKey;
@@ -109,8 +110,9 @@ public final class ProcessCircleManager extends AbstractManager<TrusteeDao, Proc
         final String name = trim(request.getCircleName());
         final CircleEntity existing = dao.findCircleByName(name);
 
-        throwConditionalException(existing != null,
-                ReturnCode.IDENTIFICATION_WARNING, "A Circle with the requested name already exists.");
+        if (existing != null) {
+            throw circleNameExists();
+        }
 
         final String memberId = request.getMemberId();
         final ProcessCircleResponse response;
@@ -151,7 +153,10 @@ public final class ProcessCircleManager extends AbstractManager<TrusteeDao, Proc
         // The first rotation of the Circle Secret is due a period from now
         // (PLAN.md, Crypto C6).
         circle.setRotateCircleKeyDue(settings.nextCircleSecretRotation());
-        dao.save(circle);
+        // Written at once: a name which another request took at the same
+        // moment (the database holds Circle names unique, ignoring case) is
+        // answered as the check of the name answers it.
+        dao.saveChecked(circle, ProcessCircleManager::circleNameExists, null);
         circle.setCircleKey(encryptExternalKey(key, circle, externalCircleKey));
 
         createRootFolder(circle);
@@ -264,11 +269,20 @@ public final class ProcessCircleManager extends AbstractManager<TrusteeDao, Proc
 
         if (!isEmpty(trimmedNamed) && !Objects.equals(entity.getName(), trimmedNamed)) {
             final CircleEntity existing = dao.findCircleByName(trimmedNamed);
-            throwConditionalException(existing != null,
-                    ReturnCode.IDENTIFICATION_WARNING, "A Circle with the requested name already exists.");
+            // The Circle itself is found too when only the case of its name changes.
+            if ((existing != null) && !Objects.equals(existing.getId(), entity.getId())) {
+                throw circleNameExists();
+            }
 
             entity.setName(trimmedNamed);
+            // Written at once: a name which another request took at the same
+            // moment is answered as the check above answers it.
+            dao.flushChecked(ProcessCircleManager::circleNameExists, null);
         }
+    }
+
+    private static EDSException circleNameExists() {
+        return new EDSException(ReturnCode.IDENTIFICATION_WARNING, "A Circle with the requested name already exists.");
     }
 
     /**

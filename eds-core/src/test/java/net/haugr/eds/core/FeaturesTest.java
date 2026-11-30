@@ -22,8 +22,10 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import jakarta.persistence.PersistenceException;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.List;
@@ -249,6 +251,8 @@ final class FeaturesTest extends DatabaseSetup {
         entityManager.clear();
         assertTrue(features.circleFeatures(session(MEMBER_1), CIRCLE_1_ID).getFeatures().isEmpty());
         assertNull(folder());
+        assertEquals(0, count("SELECT COUNT(*) FROM eds_circle_features"));
+        assertEquals(0, count("SELECT COUNT(*) FROM eds_metadata WHERE name = '.board'"));
         assertTrue(entityManager.createQuery("select e from EntryEntity e", EntryEntity.class).getResultList().isEmpty());
         assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), features.removeCircleFeature(session(MEMBER_1), CIRCLE_1_ID, BOARD).getReturnCode());
 
@@ -887,16 +891,59 @@ final class FeaturesTest extends DatabaseSetup {
     }
 
     @Test
-    void testAFeatureWhoseFolderIsGoneIsRemovedAllTheSame() {
+    void testDeletingTheFolderOfAFeatureTakesTheFeatureWithIt() {
         final FeatureBean features = features();
         on(features);
+        assertEquals(1, count("SELECT COUNT(*) FROM eds_circle_features"));
         entityManager.remove(folder());
         entityManager.flush();
+        entityManager.clear();
 
-        final CircleFeatureResponse removed = features.removeCircleFeature(session(MEMBER_1), CIRCLE_1_ID, BOARD);
-        assertTrue(removed.isOk(), removed.getReturnMessage());
-        assertEquals("The feature 'board' was removed from the Circle 'circle1', with 0 entries.", removed.getReturnMessage());
+        // The folder is the feature's: the database doesn't leave a feature which names a folder that is gone.
+        assertEquals(0, count("SELECT COUNT(*) FROM eds_circle_features"));
         assertTrue(features.circleFeatures(session(MEMBER_1), CIRCLE_1_ID).getFeatures().isEmpty());
+        assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), features.removeCircleFeature(session(MEMBER_1), CIRCLE_1_ID, BOARD).getReturnCode());
+    }
+
+    @Test
+    void testAFeatureNeedsItsOwnExistingFolder() {
+        final FeatureBean features = features();
+        on(features);
+        final String insert = "INSERT INTO eds_circle_features (circle_id, feature_id, state, folder_id) "
+                + "SELECT 2, feature_id, 'ON', %s FROM eds_circle_features WHERE circle_id = 1";
+
+        // A folder which is no row.
+        assertThrows(PersistenceException.class, () -> entityManager.createNativeQuery(insert.formatted("2000000")).executeUpdate());
+    }
+
+    @Test
+    void testAFolderIsTheFolderOfOneFeatureOnly() {
+        final FeatureBean features = features();
+        on(features);
+        final String insert = "INSERT INTO eds_circle_features (circle_id, feature_id, state, folder_id) "
+                + "SELECT 2, feature_id, 'ON', folder_id FROM eds_circle_features WHERE circle_id = 1";
+
+        assertThrows(PersistenceException.class, () -> entityManager.createNativeQuery(insert).executeUpdate());
+    }
+
+    @Test
+    void testSwitchingAFeatureOffAndOnKeepsItsFolderAndEntries() {
+        final FeatureBean features = features();
+        on(features);
+        final Entry note = add(features, MEMBER_2, "note", null, null, "a note").getEntries().getFirst();
+        final long folder = count("SELECT folder_id FROM eds_circle_features");
+
+        assertTrue(features.setCircleFeature(session(MEMBER_1), CIRCLE_1_ID, BOARD, FeatureState.OFF).isOk());
+        assertEquals(1, count("SELECT COUNT(*) FROM eds_circle_features"));
+        assertEquals(folder, count("SELECT folder_id FROM eds_circle_features"));
+        assertEquals(1, count("SELECT COUNT(*) FROM eds_entries"));
+
+        assertTrue(features.setCircleFeature(session(MEMBER_1), CIRCLE_1_ID, BOARD, FeatureState.ON).isOk());
+        assertEquals(1, count("SELECT COUNT(*) FROM eds_circle_features"));
+        assertEquals(folder, count("SELECT folder_id FROM eds_circle_features"));
+        assertEquals(1, count("SELECT COUNT(*) FROM eds_metadata WHERE id = " + folder));
+        assertEquals(1, features.entries(session(MEMBER_1), CIRCLE_1_ID, BOARD, EntryQuery.all()).getEntries().size());
+        assertEquals(note.getEntryId(), features.entries(session(MEMBER_1), CIRCLE_1_ID, BOARD, EntryQuery.all()).getEntries().getFirst().getEntryId());
     }
 
     // =========================================================================
@@ -967,6 +1014,11 @@ final class FeaturesTest extends DatabaseSetup {
     private DataEntity data(final Entry entry) {
         return entityManager.createQuery("select d from DataEntity d where d.metadata.externalId = :id", DataEntity.class)
                 .setParameter("id", entry.getEntryId()).getSingleResult();
+    }
+
+    private long count(final String sql) {
+        entityManager.flush();
+        return ((Number) entityManager.createNativeQuery(sql).getSingleResult()).longValue();
     }
 
     private MetadataEntity folder() {

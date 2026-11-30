@@ -706,7 +706,7 @@ public class CommonDao {
     public CircleEntity findCircleByName(final String name) {
         final Query query = entityManager
                 .createNamedQuery("circle.findByName")
-                .setParameter("name", name);
+                .setParameter("nameLower", CaseFolding.of(name));
 
         return findSingleRecord(query);
     }

@@ -61,7 +61,7 @@ final class PostgresSchemaTest {
         StoreTestDatabases.freshSchema(database);
 
         try (Connection connection = database.getConnection()) {
-            execute(connection, "INSERT INTO eds_circles (external_id, name) VALUES ('c1', 'circle')");
+            execute(connection, "INSERT INTO eds_circles (external_id, name, name_lower) VALUES ('c1', 'circle', 'circle')");
             final long circle = id(connection, "SELECT id FROM eds_circles WHERE external_id = 'c1'");
             // The root is inserted without a parent, and is its own parent in the same transaction.
             execute(connection, "INSERT INTO eds_metadata (external_id, circle_id, datatype_id, name, name_lower) VALUES ('root', " + circle + ", 1, '/', '/')");
@@ -94,6 +94,19 @@ final class PostgresSchemaTest {
             assertEquals(UNIQUE_VIOLATION, stateOf(connection, "INSERT INTO eds_members (external_id, name, name_lower, salt, pbe_iterations, public_key, private_key, display_name) "
                     + "VALUES ('m2', 'MEMBER', 'member', 'salt 2', 1, 'public', 'private', 'MEMBER')"));
 
+            // Two Circles by names which differ by case only.
+            assertEquals(UNIQUE_VIOLATION, stateOf(connection, "INSERT INTO eds_circles (external_id, name, name_lower) VALUES ('c2', 'CIRCLE', 'circle')"));
+
+            // A feature of the Circle names its folder: a row which exists, and one feature only.
+            execute(connection, "INSERT INTO eds_features (name, version, declaration) VALUES ('board', 1, '{}'), ('chat', 1, '{}')");
+            final long board = id(connection, "SELECT id FROM eds_features WHERE name = 'board'");
+            final long chat = id(connection, "SELECT id FROM eds_features WHERE name = 'chat'");
+            execute(connection, "INSERT INTO eds_metadata (external_id, parent_id, circle_id, datatype_id, name, name_lower) VALUES ('board-folder', " + root + ", " + circle + ", 1, '.board', '.board')");
+            final long folder = id(connection, "SELECT id FROM eds_metadata WHERE external_id = 'board-folder'");
+            assertEquals(FOREIGN_KEY_VIOLATION, stateOf(connection, "INSERT INTO eds_circle_features (circle_id, feature_id, folder_id) VALUES (" + circle + ", " + board + ", " + (folder + 1_000_000) + ")"));
+            execute(connection, "INSERT INTO eds_circle_features (circle_id, feature_id, folder_id) VALUES (" + circle + ", " + board + ", " + folder + ")");
+            assertEquals(UNIQUE_VIOLATION, stateOf(connection, "INSERT INTO eds_circle_features (circle_id, feature_id, folder_id) VALUES (" + circle + ", " + chat + ", " + folder + ")"));
+
             // A thumbnail of the object: the Circle goes with all of it, the rows which name each other included.
             execute(connection, "INSERT INTO eds_metadata (external_id, parent_id, circle_id, datatype_id, name, name_lower) VALUES ('thumb', " + object + ", " + circle + ", 3, 'thumb-first', 'thumb-first')");
             execute(connection, "INSERT INTO eds_circle_storage (circle_id) VALUES (" + circle + ")");
@@ -103,6 +116,8 @@ final class PostgresSchemaTest {
             execute(connection, "DELETE FROM eds_circles WHERE id = " + circle);
             assertEquals(0, id(connection, "SELECT COUNT(*) FROM eds_metadata"));
             assertEquals(0, id(connection, "SELECT COUNT(*) FROM eds_data"));
+            // The feature and its folder went in the same statement, which the foreign key of the folder allows.
+            assertEquals(0, id(connection, "SELECT COUNT(*) FROM eds_circle_features"));
         }
     }
 

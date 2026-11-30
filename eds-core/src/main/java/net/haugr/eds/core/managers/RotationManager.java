@@ -123,7 +123,6 @@ public final class RotationManager extends AbstractManager<RotationDao, EDSRespo
         if (circle == null) {
             return null;
         }
-        dao.refresh(circle);
         final KeyEntity active = dao.findKey(circle, Status.ACTIVE);
         if ((active == null) || !Objects.equals(active.getId(), handoff.keyId())) {
             // The secret was rotated since the request read it.
@@ -273,7 +272,6 @@ public final class RotationManager extends AbstractManager<RotationDao, EDSRespo
         if (retiring == null) {
             return Outcome.DONE;
         }
-        dao.refresh(circle);
         if (dao.countDataOnKey(retiring) > 0) {
             return Outcome.MORE;
         }

@@ -45,7 +45,8 @@ enum LockSql {
     DELETE_MEMBER, DELETE_METADATA_OF_CIRCLE, COUNT_MEMBER_BY_EXTERNAL_ID,
     SALT_OF_MEMBER, AVATAR_OF_MEMBER, ROLE_OF_MEMBER,
     EXTERNAL_KEY_OF_MEMBER, COUNT_TRUSTEES_OF_MEMBER, LAST_DATA_OF_CIRCLE,
-    DELETE_DATA_BY_ID, DELETE_PARTS_OF_DATA;
+    DELETE_DATA_BY_ID, DELETE_PARTS_OF_DATA, EXTERNAL_KEY_OF_CIRCLE,
+    STORE_EXTERNAL_KEY_OF_CIRCLE, AVATAR_OF_CIRCLE;
 
     /** The databases the tests run on. */
     enum Dialect { H2, POSTGRESQL }
@@ -140,6 +141,9 @@ enum LockSql {
             case LAST_DATA_OF_CIRCLE -> "SELECT MAX(d.id) FROM eds_data d JOIN eds_metadata m ON m.id = d.metadata_id WHERE m.circle_id = ?";
             case DELETE_DATA_BY_ID -> "DELETE FROM eds_data WHERE id = ?";
             case DELETE_PARTS_OF_DATA -> "DELETE FROM eds_data_parts WHERE data_id = ?";
+            case EXTERNAL_KEY_OF_CIRCLE -> "SELECT external_key FROM eds_circles WHERE id = ?";
+            case AVATAR_OF_CIRCLE -> "SELECT avatar FROM eds_circles WHERE id = ?";
+            case STORE_EXTERNAL_KEY_OF_CIRCLE -> "UPDATE eds_circles SET external_key = ? WHERE id = ?";
             default -> throw new IllegalStateException("The statement is database specific: " + name());
         };
     }

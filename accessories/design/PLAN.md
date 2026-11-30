@@ -1590,6 +1590,38 @@ Done 2026-11-21. What differs from the plan above, and details:
       has no `FOR SHARE`); a delete of the Circle waits for a large copy;
     - a Trustee added to a Circle while the deletion of its Member waits for another
       Circle goes with the Member, and its Circle isn't marked for a rotation.
+- **Locking and stale writes** (2026-12-01, finding DATA-1): a lock takes the row, it
+  doesn't reload an entity which the persistence context holds already, and Hibernate
+  writes every column of an entity it saves. A request which read the Circle, waited
+  for a lock the rotation held, and then saved, wrote the rotation's work back to
+  what it had read: the new external key was lost, `fetchCircles` answered "Tag
+  mismatch" for all Circles of the Members who write the Circle, and the Circle could
+  not be rotated again. `updateCircle` (a rename or an avatar; it did not even lock
+  unless a new key came with it), `rotateCircle` and `removeTrustee` did it, found
+  with a test which holds the start of a rotation open while each request waits
+  (`AbstractRotationLockOrderTest`, on H2 in every build). The rule:
+  - **Lock, then read, then change.** A row which is written whole is locked and read
+    anew before it is changed; what was read before the lock isn't used for what is
+    written. `CommonDao.lockCircle` does it (`refresh(circle, PESSIMISTIC_WRITE)`), as
+    does `findAndLockCircle`, so no caller can forget the refresh. A change made
+    to the entity before the call is written first (only its changed columns, see
+    below), then read over: lock first. The queries which lock
+    (`lockCircleIfThere`, `lockMemberIfThere`) leave the entity as it is, and their
+    callers read it with `dao.refresh` before they write it.
+  - **A second line: `@DynamicUpdate` on the Circle**, so a save of one column
+    (the name) writes that column only, and never the external key which a rotation
+    stored. It does not replace the lock: two requests which change the same column
+    still need the order the lock gives.
+  - **No `@Version`** on the Circle (decided, not done): it would add a column (a
+    migration from go-live on), a lost update would fail the request which waited
+    correctly (a rename racing a rotation would answer an error and not wait), and
+    every place that writes the row would have to retry. The lock already serializes
+    the writers; a version only turns a missed refresh into an error, which the test
+    of each writer catches in the build instead. It can be added later, with its
+    migration, if the owner wants the check in the database.
+  - The writes of the Circle's `external_key`: creation (`createCircle`), a new key
+    (`updateCircle`, `alterSecrets`), and the rotation (`RotationManager.start`);
+    all under the Circle's lock now. Bulk statements don't touch the column.
 - **The ETag stays**: a rotation keeps the header of the stored content (chunk size,
   salt, nonce prefix; `DataStreams.rotate`), as the content doesn't change. The key
   still does, as it comes from the new secret and its version. Without it, a client's

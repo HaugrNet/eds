@@ -20,7 +20,10 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.fail;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -49,13 +52,17 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.function.BiFunction;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import net.haugr.eds.api.common.Action;
 import net.haugr.eds.api.requests.ProcessTrusteeRequest;
 import net.haugr.eds.api.common.TrustLevel;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.common.MemberRole;
+import net.haugr.eds.api.requests.FetchCircleRequest;
 import net.haugr.eds.api.requests.FetchDataRequest;
+import net.haugr.eds.api.responses.FetchCircleResponse;
 import net.haugr.eds.api.requests.ProcessCircleRequest;
 import net.haugr.eds.api.requests.ProcessDataRequest;
 import net.haugr.eds.api.requests.ProcessMemberRequest;
@@ -520,6 +527,180 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
         }
         assertEquals("changed by the passphrase (avatar)", stringOf(LockSql.SALT_OF_MEMBER, member));
         assertEquals("hearth", stringOf(LockSql.AVATAR_OF_MEMBER, member));
+    }
+
+    /**
+     * A rename, a request to rotate and the removal of a Trustee wrote every
+     * column of the Circle from what they had read before they waited for its
+     * row, so a rotation which started meanwhile lost its new external key:
+     * the key stayed sealed under the retiring secret, the Members who write
+     * the Circle got "Tag mismatch" from fetchCircles for all their Circles,
+     * and the Circle could not be rotated again. The holder is the start of
+     * the rotation: it holds the row and stores the new key, in a transaction
+     * of its own which commits while the request waits.
+     */
+    @Test
+    void testARenameDoesNotWriteBackTheKeyOfARotationWhichStartedMeanwhile() throws Exception {
+        checkAgainstTheStartOfARotation("rename racing", (circleId, memberId) -> em -> {
+            final ProcessCircleRequest request = prepareRequest(ProcessCircleRequest.class, MEMBER_1);
+            request.setAction(Action.UPDATE);
+            request.setCircleId(circleId);
+            request.setCircleName("renamed racing");
+            request.setAvatar("hearth");
+            final ProcessCircleResponse response = prepareManagementBean(em, settings).processCircle(request);
+            assertTrue(response.isOk(), response.getReturnMessage());
+        });
+    }
+
+    @Test
+    void testARotateRequestDoesNotWriteBackTheKeyOfARotationWhichStartedMeanwhile() throws Exception {
+        checkAgainstTheStartOfARotation("rotate racing", (circleId, memberId) -> em -> {
+            final ProcessCircleRequest request = prepareRequest(ProcessCircleRequest.class, MEMBER_1);
+            request.setAction(Action.ROTATE);
+            request.setCircleId(circleId);
+            final ProcessCircleResponse response = new ManagementBean(em, null, settings, null, null).processCircle(request);
+            assertTrue(response.isOk(), response.getReturnMessage());
+        });
+    }
+
+    @Test
+    void testRemovingATrusteeDoesNotWriteBackTheKeyOfARotationWhichStartedMeanwhile() throws Exception {
+        checkAgainstTheStartOfARotation("removal racing", (circleId, memberId) -> em -> {
+            final ProcessTrusteeRequest request = prepareRequest(ProcessTrusteeRequest.class, MEMBER_1);
+            request.setAction(Action.REMOVE);
+            request.setCircleId(circleId);
+            request.setMemberId(memberId);
+            final var response = prepareManagementBean(em, settings).processTrustee(request);
+            assertTrue(response.isOk(), response.getReturnMessage());
+        });
+    }
+
+    private void checkAgainstTheStartOfARotation(final String name, final BiFunction<String, String, Consumer<EntityManager>> change) throws Exception {
+        CircleRotations.install(null);
+        final String circleId = inOwnTransaction(em -> {
+            final ProcessCircleRequest request = prepareRequest(ProcessCircleRequest.class, MEMBER_1);
+            request.setAction(Action.CREATE);
+            request.setCircleName(name);
+            request.setCircleKey("the external key of " + name);
+            final ProcessCircleResponse response = prepareManagementBean(em, settings).processCircle(request);
+            assertTrue(response.isOk(), response.getReturnMessage());
+            return response.getCircleId();
+        });
+        final long circle = circleIdOf(circleId);
+        final String memberId = memberIn(circleId, name + " member");
+        final byte[] before = externalKeyOf(circle);
+        assertNotNull(before);
+
+        // A rotation which is due, and the secrets a Trustee's request offered it.
+        final ProcessCircleRequest rotate = prepareRequest(ProcessCircleRequest.class, MEMBER_1);
+        rotate.setAction(Action.ROTATE);
+        rotate.setCircleId(circleId);
+        assertTrue(inOwnTransaction(em -> new ManagementBean(em, null, settings, null, null).processCircle(rotate)).isOk());
+        final CircleRotations.Handoff handoff = CircleRotations.pending(circle);
+        assertNotNull(handoff);
+
+        final Future<?> requested;
+        final byte[] stored;
+        final RotationManager.Rotation rotation;
+        try (ExecutorService executor = Executors.newSingleThreadExecutor(); EntityManager starting = own.createEntityManager()) {
+            starting.getTransaction().begin();
+            rotation = new RotationManager(settings, starting, null).begin(handoff);
+            assertNotNull(rotation, "The rotation did not start");
+            stored = starting.find(CircleEntity.class, circle).getCircleKey();
+            assertFalse(Arrays.equals(before, stored), "The rotation stored a new external key");
+
+            final Consumer<EntityManager> work = change.apply(circleId, memberId);
+            requested = executor.submit(() -> inOwnTransaction(em -> {
+                work.accept(em);
+                return null;
+            }));
+            awaitBlocked(1, requested);
+            assertFalse(requested.isDone(), "The request didn't wait for the Circle");
+            starting.getTransaction().commit();
+            requested.get(30, TimeUnit.SECONDS);
+        } finally {
+            CircleRotations.finished(handoff);
+            CircleRotations.forget(circle);
+        }
+
+        assertArrayEquals(stored, externalKeyOf(circle), "The request wrote back the external key it had read before the rotation");
+        final FetchCircleRequest fetch = prepareRequest(FetchCircleRequest.class, MEMBER_1);
+        final FetchCircleResponse fetched = inOwnTransaction(em -> prepareManagementBean(em, settings).fetchCircles(fetch));
+        assertTrue(fetched.isOk(), fetched.getReturnMessage());
+        assertEquals("the external key of " + name, fetched.getCircles().stream()
+                .filter(c -> circleId.equals(c.getCircleId())).findFirst().orElseThrow().getCircleKey());
+
+        // The Circle can be rotated again.
+        // (AGAIN is the end of a rotation after which another is due, as a rotate request or a removal made it.)
+        assertNotEquals(RotationManager.Outcome.MORE, inOwnTransaction(em -> new RotationManager(settings, em, null).end(rotation)));
+        assertNotNull(beginRotation(circleId, circle, settings));
+        CircleRotations.forget(circle);
+    }
+
+    @Test
+    void testLockingACircleReadsItAnewAndAChangeOfOneColumnWritesOnlyThatColumn() throws Exception {
+        final String circleId = createCircle("locked and read anew");
+        final long circle = circleIdOf(circleId);
+        final byte[] stored = { 9, 9, 9 };
+
+        try (EntityManager em = own.createEntityManager()) {
+            em.getTransaction().begin();
+            final CommonDao dao = new CommonDao(em);
+            final CircleEntity read = dao.find(CircleEntity.class, circleId);
+            assertNull(read.getCircleKey());
+            // What a rotation stores while this has read the Circle.
+            try (Connection other = holder()) {
+                update(other, LockSql.STORE_EXTERNAL_KEY_OF_CIRCLE, stored, circle);
+                other.commit();
+            }
+            assertNull(read.getCircleKey(), "The persistence context still holds what it read");
+
+            dao.lockCircle(read);
+            assertArrayEquals(stored, read.getCircleKey(), "A locked Circle shows the committed row");
+            em.getTransaction().rollback();
+        }
+
+        try (EntityManager em = own.createEntityManager()) {
+            em.getTransaction().begin();
+            final CommonDao dao = new CommonDao(em);
+            final CircleEntity read = dao.find(CircleEntity.class, circleId);
+            try (Connection other = holder()) {
+                update(other, LockSql.STORE_EXTERNAL_KEY_OF_CIRCLE, new byte[] { 7 }, circle);
+                other.commit();
+            }
+            assertArrayEquals(stored, read.getCircleKey());
+            final CircleEntity locked = dao.findAndLockCircle(circle);
+            assertSame(read, locked);
+            assertArrayEquals(new byte[] { 7 }, locked.getCircleKey(), "A Circle found and locked shows the committed row");
+            em.getTransaction().rollback();
+        }
+
+        // Without a lock, a save writes the column it changed and no other.
+        try (EntityManager em = own.createEntityManager()) {
+            em.getTransaction().begin();
+            final CommonDao dao = new CommonDao(em);
+            final CircleEntity read = dao.find(CircleEntity.class, circleId);
+            try (Connection other = holder()) {
+                update(other, LockSql.STORE_EXTERNAL_KEY_OF_CIRCLE, new byte[] { 5, 5 }, circle);
+                other.commit();
+            }
+            read.setAvatar("hearth");
+            dao.save(read);
+            em.getTransaction().commit();
+        }
+        assertArrayEquals(new byte[] { 5, 5 }, externalKeyOf(circle));
+        assertEquals("hearth", stringOf(LockSql.AVATAR_OF_CIRCLE, circle));
+    }
+
+    private static byte[] externalKeyOf(final long circle) throws SQLException {
+        try (Connection connection = database.dataSource().getConnection();
+             PreparedStatement prepared = connection.prepareStatement(LockSql.EXTERNAL_KEY_OF_CIRCLE.text(database.dialect()))) {
+            prepared.setLong(1, circle);
+            try (ResultSet result = prepared.executeQuery()) {
+                assertTrue(result.next());
+                return result.getBytes(1);
+            }
+        }
     }
 
     @Test

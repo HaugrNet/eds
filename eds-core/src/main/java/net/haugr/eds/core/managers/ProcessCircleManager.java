@@ -230,6 +230,10 @@ public final class ProcessCircleManager extends AbstractManager<TrusteeDao, Proc
         throwConditionalException(entity == null,
                 ReturnCode.IDENTIFICATION_WARNING, NO_SUCH_CIRCLE);
 
+        // The whole row is written, so the Circle is locked and read anew
+        // first: a rotation of the Circle Secret which started meanwhile has
+        // stored a new external key, which must not be written back.
+        dao.lockCircle(entity);
         // Without a new external key, the stored one stays, as the name does.
         if (request.getCircleKey() != null) {
             entity.setCircleKey(updateExternalCircleKey(request.getCircleKey()));
@@ -299,11 +303,15 @@ public final class ProcessCircleManager extends AbstractManager<TrusteeDao, Proc
         throwConditionalException(entity == null,
                 ReturnCode.IDENTIFICATION_WARNING, NO_SUCH_CIRCLE);
 
+        // Locked and read anew, as a rotation which started meanwhile has
+        // stored a new external key, which the whole row written must keep.
         dao.lockCircle(entity);
         entity.setRotateCircleKeyDue(Utilities.newDate());
         dao.save(entity);
         for (final TrusteeEntity trustee : trustees) {
             if (Objects.equals(trustee.getCircle().getId(), entity.getId())) {
+                // Read anew too: a rotation re-wrapped the secret for it.
+                dao.refresh(trustee);
                 // Unwrapping hands the secret to the rotation.
                 unwrapCircleKey(trustee);
             }

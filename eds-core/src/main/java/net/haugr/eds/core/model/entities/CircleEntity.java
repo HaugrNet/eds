@@ -23,14 +23,22 @@ import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.NamedQuery;
 import jakarta.persistence.Table;
+import org.hibernate.annotations.DynamicUpdate;
 
 /**
  * <p>EDS Circle Entity maps the Circle table from the Database.</p>
+ *
+ * <p>An update writes the changed columns only ({@code @DynamicUpdate}), so
+ * a change of one column, e.g. the name, never writes back another which a
+ * rotation of the Circle Secret stored (the external key) in the meantime;
+ * the row lock and its reload are the rule (PLAN.md, Locking and stale
+ * writes), this is the second line behind it.</p>
  *
  * @author Kim Jensen
  * @since EDS 1.0
  */
 @Entity
+@DynamicUpdate
 @Table(name = "eds_circles")
 @NamedQuery(name = "circle.findByName",
         query = "select c from CircleEntity c " +

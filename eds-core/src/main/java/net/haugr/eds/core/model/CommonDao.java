@@ -352,12 +352,22 @@ public class CommonDao {
 
     /**
      * Locks the row of a Circle until the end of the transaction, so writes
-     * which must not run in parallel for one Circle are serialized.
+     * which must not run in parallel for one Circle are serialized, and reads
+     * it anew under the lock. The lock alone doesn't reload an entity which is
+     * in the persistence context already, and a request which waited for the
+     * lock holds what it read before: a save of it would write the whole row
+     * back, and undo what the holder of the lock committed (the external key
+     * a rotation stored; PLAN.md, Locking and stale writes). So whatever is
+     * changed on the Circle after this call is changed on the committed row.
+     * The Circle is locked before it is changed; what was changed before this
+     * call is written first (only the columns changed, see
+     * {@link CircleEntity}), so it isn't lost.
      *
      * @param circle The Circle
      */
     public void lockCircle(final CircleEntity circle) {
-        entityManager.lock(circle, LockModeType.PESSIMISTIC_WRITE);
+        entityManager.flush();
+        entityManager.refresh(circle, LockModeType.PESSIMISTIC_WRITE);
     }
 
     /**
@@ -366,13 +376,19 @@ public class CommonDao {
      * waited for the lock, so work which runs beside the requests (e.g. the
      * rotation of its Circle Secret) can leave it alone. This holds for a
      * Circle which isn't in the persistence context yet; one which is gets
-     * its lock there, which fails if its row is gone.
+     * its lock there, which fails if its row is gone. The Circle is read
+     * anew under the lock, as {@link #lockCircle} does, so it is never what
+     * an earlier read left in the persistence context.
      *
      * @param id Internal ID of the Circle
-     * @return The locked Circle, or null if it is gone
+     * @return The locked Circle, as committed, or null if it is gone
      */
     public CircleEntity findAndLockCircle(final long id) {
-        return entityManager.find(CircleEntity.class, id, LockModeType.PESSIMISTIC_WRITE);
+        final CircleEntity circle = entityManager.find(CircleEntity.class, id, LockModeType.PESSIMISTIC_WRITE);
+        if (circle != null) {
+            refresh(circle);
+        }
+        return circle;
     }
 
     /**

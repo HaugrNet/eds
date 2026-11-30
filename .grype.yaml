@@ -20,3 +20,40 @@ ignore:
     package:
       name: opentelemetry-api
       version: 1.62.0
+
+  # The five OpenSSL 3.5.9-r1 findings of the Alpine base image (libcrypto3,
+  # libssl3, openssl), for which Alpine has no fixed version. They need an
+  # application which calls OpenSSL: a QUIC server (CVE-2026-124709,
+  # CVE-2026-107494), a DANE-enabled TLS client (CVE-2026-84786), the
+  # verification of CMS or PKCS#7 messages with CRL checking (CVE-2026-121482)
+  # or a direct call of PEM_X509_INFO_read_bio_ex (CVE-2026-107493). EDS runs
+  # on the JRE, which does its TLS, certificates and cryptography in Java and
+  # has no libssl or libcrypto; the app has no OpenSSL provider (the native
+  # library of netty-tcnative is not in the JAR, and nothing selects OpenSSL).
+  # The image starts only `java -jar`; its healthcheck is `wget` over plain
+  # HTTP, which doesn't use ssl_client. What links the library are the package
+  # tools (apk), coreutils, ca-certificates and ssl_client, none of which runs
+  # in the service. Checked by inspecting the image (apk dependencies, the JRE
+  # libraries, the JAR), not by tracing a running stone. The entries name the
+  # version, so they stop applying when the base image moves to another
+  # OpenSSL: look again then, and remove them once Alpine has a fix.
+  - vulnerability: CVE-2026-124709
+    package:
+      type: apk
+      version: 3.5.9-r1
+  - vulnerability: CVE-2026-107494
+    package:
+      type: apk
+      version: 3.5.9-r1
+  - vulnerability: CVE-2026-84786
+    package:
+      type: apk
+      version: 3.5.9-r1
+  - vulnerability: CVE-2026-121482
+    package:
+      type: apk
+      version: 3.5.9-r1
+  - vulnerability: CVE-2026-107493
+    package:
+      type: apk
+      version: 3.5.9-r1

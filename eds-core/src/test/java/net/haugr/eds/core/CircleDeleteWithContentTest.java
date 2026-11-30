@@ -70,9 +70,9 @@ final class CircleDeleteWithContentTest extends DatabaseSetup {
         note.setContent(Base64.getEncoder().encodeToString("a note".getBytes(StandardCharsets.UTF_8)));
         assertTrue(features.addEntry(session(MEMBER_1), circleId, BOARD, note).isOk());
         // The root, three folders (one is the feature's), three objects, an entry and a thumbnail.
-        assertEquals(9, count("SELECT COUNT(*) FROM eds_metadata m JOIN eds_circles c ON c.id = m.circle_id WHERE c.external_id = '" + circleId + "'"));
-        assertTrue(count("SELECT COUNT(*) FROM eds_data d JOIN eds_metadata m ON m.id = d.metadata_id JOIN eds_circles c ON c.id = m.circle_id WHERE c.external_id = '" + circleId + "'") >= 5);
-        final long rowsOfOthers = count("SELECT COUNT(*) FROM eds_metadata m JOIN eds_circles c ON c.id = m.circle_id WHERE c.external_id <> '" + circleId + "'");
+        assertEquals(9, count(Sql.COUNT_METADATA_OF_CIRCLE, circleId));
+        assertTrue(count(Sql.COUNT_DATA_OF_CIRCLE, circleId) >= 5);
+        final long rowsOfOthers = count(Sql.COUNT_METADATA_OF_OTHERS, circleId);
 
         final ProcessCircleRequest delete = prepareRequest(ProcessCircleRequest.class, MEMBER_1);
         delete.setAction(Action.DELETE);
@@ -80,11 +80,11 @@ final class CircleDeleteWithContentTest extends DatabaseSetup {
         final ProcessCircleResponse deleted = management.processCircle(delete);
 
         assertTrue(deleted.isOk(), deleted.getReturnMessage());
-        assertEquals(0, count("SELECT COUNT(*) FROM eds_circles WHERE external_id = '" + circleId + "'"));
-        assertEquals(rowsOfOthers, count("SELECT COUNT(*) FROM eds_metadata"), "Only the rows of the Circle went.");
-        assertEquals(0, count("SELECT COUNT(*) FROM eds_metadata m LEFT JOIN eds_metadata p ON p.id = m.parent_id WHERE p.id IS NULL"));
-        assertEquals(0, count("SELECT COUNT(*) FROM eds_data d LEFT JOIN eds_metadata m ON m.id = d.metadata_id WHERE m.id IS NULL"));
-        assertEquals(0, count("SELECT COUNT(*) FROM eds_data_parts p LEFT JOIN eds_data d ON d.id = p.data_id WHERE d.id IS NULL"));
+        assertEquals(0, count(Sql.COUNT_CIRCLE, circleId));
+        assertEquals(rowsOfOthers, count(Sql.COUNT_METADATA), "Only the rows of the Circle went.");
+        assertEquals(0, count(Sql.COUNT_ORPHAN_METADATA));
+        assertEquals(0, count(Sql.COUNT_ORPHAN_DATA));
+        assertEquals(0, count(Sql.COUNT_ORPHAN_PARTS));
     }
 
     @Test
@@ -94,10 +94,10 @@ final class CircleDeleteWithContentTest extends DatabaseSetup {
         final String file = add(bean, CIRCLE_1_ID, folder, "In.txt", Constants.DATA_TYPENAME);
 
         assertEquals("The Folder cannot be removed as it is not empty.", delete(bean, folder).getReturnMessage());
-        assertEquals(1, count("SELECT COUNT(*) FROM eds_metadata WHERE external_id = '" + folder + "'"));
+        assertEquals(1, count(Sql.COUNT_FOLDER, folder));
         assertTrue(delete(bean, file).isOk());
         assertTrue(delete(bean, folder).isOk());
-        assertEquals(0, count("SELECT COUNT(*) FROM eds_metadata WHERE name_lower IN ('full', 'in.txt')"));
+        assertEquals(0, count(Sql.COUNT_FULL_AND_IN));
     }
 
     @Test
@@ -105,12 +105,12 @@ final class CircleDeleteWithContentTest extends DatabaseSetup {
         final ShareBean bean = prepareShareBean();
         final String file = add(bean, CIRCLE_1_ID, null, "Shown.png", Constants.DATA_TYPENAME);
         assertTrue(bean.storeThumbnail(session(MEMBER_1), file, "image/png", new byte[] { 1, 2, 3 }).isOk());
-        assertEquals(1, count("SELECT COUNT(*) FROM eds_metadata m JOIN eds_metadata p ON p.id = m.parent_id WHERE p.external_id = '" + file + "' AND m.id <> p.id"));
+        assertEquals(1, count(Sql.COUNT_CHILDREN_OF_FILE, file));
 
         assertTrue(delete(bean, file).isOk());
 
-        assertEquals(0, count("SELECT COUNT(*) FROM eds_metadata m JOIN eds_datatypes t ON t.id = m.datatype_id WHERE t.datatype_name = 'thumbnail' OR m.name_lower = 'shown.png'"));
-        assertEquals(0, count("SELECT COUNT(*) FROM eds_metadata m LEFT JOIN eds_metadata p ON p.id = m.parent_id WHERE p.id IS NULL"));
+        assertEquals(0, count(Sql.COUNT_THUMBNAILS));
+        assertEquals(0, count(Sql.COUNT_ORPHAN_METADATA));
     }
 
     private ProcessDataResponse delete(final ShareBean bean, final String dataId) {
@@ -147,9 +147,35 @@ final class CircleDeleteWithContentTest extends DatabaseSetup {
         return response.getCircleId();
     }
 
-    private long count(final String sql) {
+    /** The statements of the checks, a closed set of constants: the values are parameters. */
+    private enum Sql {
+        COUNT_METADATA_OF_CIRCLE, COUNT_DATA_OF_CIRCLE, COUNT_METADATA_OF_OTHERS, COUNT_CIRCLE, COUNT_METADATA, COUNT_ORPHAN_METADATA, COUNT_ORPHAN_DATA, COUNT_ORPHAN_PARTS, COUNT_FOLDER, COUNT_FULL_AND_IN, COUNT_CHILDREN_OF_FILE, COUNT_THUMBNAILS
+    }
+
+    private static String sql(final Sql statement) {
+        return switch (statement) {
+            case COUNT_METADATA_OF_CIRCLE -> "SELECT COUNT(*) FROM eds_metadata m JOIN eds_circles c ON c.id = m.circle_id WHERE c.external_id = ?";
+            case COUNT_DATA_OF_CIRCLE -> "SELECT COUNT(*) FROM eds_data d JOIN eds_metadata m ON m.id = d.metadata_id JOIN eds_circles c ON c.id = m.circle_id WHERE c.external_id = ?";
+            case COUNT_METADATA_OF_OTHERS -> "SELECT COUNT(*) FROM eds_metadata m JOIN eds_circles c ON c.id = m.circle_id WHERE c.external_id <> ?";
+            case COUNT_CIRCLE -> "SELECT COUNT(*) FROM eds_circles WHERE external_id = ?";
+            case COUNT_METADATA -> "SELECT COUNT(*) FROM eds_metadata";
+            case COUNT_ORPHAN_METADATA -> "SELECT COUNT(*) FROM eds_metadata m LEFT JOIN eds_metadata p ON p.id = m.parent_id WHERE p.id IS NULL";
+            case COUNT_ORPHAN_DATA -> "SELECT COUNT(*) FROM eds_data d LEFT JOIN eds_metadata m ON m.id = d.metadata_id WHERE m.id IS NULL";
+            case COUNT_ORPHAN_PARTS -> "SELECT COUNT(*) FROM eds_data_parts p LEFT JOIN eds_data d ON d.id = p.data_id WHERE d.id IS NULL";
+            case COUNT_FOLDER -> "SELECT COUNT(*) FROM eds_metadata WHERE external_id = ?";
+            case COUNT_FULL_AND_IN -> "SELECT COUNT(*) FROM eds_metadata WHERE name_lower IN ('full', 'in.txt')";
+            case COUNT_CHILDREN_OF_FILE -> "SELECT COUNT(*) FROM eds_metadata m JOIN eds_metadata p ON p.id = m.parent_id WHERE p.external_id = ? AND m.id <> p.id";
+            case COUNT_THUMBNAILS -> "SELECT COUNT(*) FROM eds_metadata m JOIN eds_datatypes t ON t.id = m.datatype_id WHERE t.datatype_name = 'thumbnail' OR m.name_lower = 'shown.png'";
+        };
+    }
+
+    private long count(final Sql statement, final Object... parameters) {
         entityManager.flush();
-        return ((Number) entityManager.createNativeQuery(sql).getSingleResult()).longValue();
+        final jakarta.persistence.Query query = entityManager.createNativeQuery(sql(statement));
+        for (int i = 0; i < parameters.length; i++) {
+            query.setParameter(i + 1, parameters[i]);
+        }
+        return ((Number) query.getSingleResult()).longValue();
     }
 
     private byte[] session(final String account) {

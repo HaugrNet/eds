@@ -112,8 +112,8 @@ final class DataNamesTest extends DatabaseSetup {
             assertEquals(TAKEN, refused.getReturnMessage());
         }
         // Nothing was copied, and the source is where it was.
-        assertEquals(1, count("SELECT COUNT(*) FROM eds_metadata WHERE name_lower = 'source.txt' AND circle_id = 2"));
-        assertEquals(1, count("SELECT COUNT(*) FROM eds_metadata WHERE name_lower = 'source.txt' AND circle_id = 1"));
+        assertEquals(1, count(Sql.COUNT_SOURCE_IN_2));
+        assertEquals(1, count(Sql.COUNT_SOURCE_IN_1));
 
         // Into the same folder it came from: the name is taken, by itself.
         assertEquals(TAKEN, bean.processData(transfer(Action.COPY, source, CIRCLE_1_ID, null)).getReturnMessage());
@@ -140,7 +140,7 @@ final class DataNamesTest extends DatabaseSetup {
         final ProcessDataRequest sameFolder = transfer(Action.COPY, source, CIRCLE_1_ID, null);
         sameFolder.setDataName("  Source copy.txt  ");
         assertTrue(bean.processData(sameFolder).isOk());
-        assertEquals(1, count("SELECT COUNT(*) FROM eds_metadata WHERE name = 'Source copy.txt' AND circle_id = 1"), "The name is trimmed.");
+        assertEquals(1, count(Sql.COUNT_SOURCE_COPY), "The name is trimmed.");
 
         // Into the other Circle, where the name is taken, and moved away from the source.
         final ProcessDataRequest copy = transfer(Action.COPY, source, CIRCLE_2_ID, null);
@@ -150,8 +150,8 @@ final class DataNamesTest extends DatabaseSetup {
         move.setDataName("Moved.txt");
         final ProcessDataResponse moved = bean.processData(move);
         assertTrue(moved.isOk(), moved.getReturnMessage());
-        assertEquals(0, count("SELECT COUNT(*) FROM eds_metadata WHERE name = 'Source.txt' AND circle_id = 1"), "A move leaves nothing behind.");
-        assertEquals(1, count("SELECT COUNT(*) FROM eds_metadata WHERE name = 'Moved.txt' AND circle_id = 2"));
+        assertEquals(0, count(Sql.COUNT_SOURCE_CASE_IN_1), "A move leaves nothing behind.");
+        assertEquals(1, count(Sql.COUNT_MOVED_IN_2));
 
         // A name of their own which is taken is refused like any other.
         final ProcessDataRequest taken = transfer(Action.COPY, moved.getDataId(), CIRCLE_2_ID, null);
@@ -188,7 +188,7 @@ final class DataNamesTest extends DatabaseSetup {
         assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), add(bean, CIRCLE_1_ID, null, ".Board", Constants.FOLDER_TYPENAME).getReturnCode());
         // In another Circle, it can be switched on.
         assertTrue(features.setCircleFeature(session(MEMBER_1), CIRCLE_2_ID, BOARD, FeatureState.ON).isOk());
-        assertEquals(1, count("SELECT COUNT(*) FROM eds_metadata WHERE name_lower = '.board' AND circle_id = 2"));
+        assertEquals(1, count(Sql.COUNT_BOARD_IN_2));
     }
 
     // =========================================================================
@@ -203,10 +203,10 @@ final class DataNamesTest extends DatabaseSetup {
             final ProcessDataResponse refused = add(bean, CIRCLE_1_ID, null, name, Constants.DATA_TYPENAME);
             assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), refused.getReturnCode(), name);
         }
-        assertEquals(0, count("SELECT COUNT(*) FROM eds_metadata WHERE name_lower = ''"));
+        assertEquals(0, count(Sql.COUNT_EMPTY_NAMES));
         // A control character inside a name stays, and one around it goes.
         assertTrue(add(bean, CIRCLE_1_ID, null, "\u0001a\u0002", Constants.DATA_TYPENAME).isOk());
-        assertEquals(1, count("SELECT COUNT(*) FROM eds_metadata WHERE name = 'a'"));
+        assertEquals(1, count(Sql.COUNT_NAME_A));
     }
 
     @Test
@@ -218,8 +218,8 @@ final class DataNamesTest extends DatabaseSetup {
             final ProcessDataResponse refused = update(bean, file, name, null);
             assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), refused.getReturnCode(), name);
         }
-        assertEquals(1, count("SELECT COUNT(*) FROM eds_metadata WHERE name = 'Named'"));
-        assertEquals(0, count("SELECT COUNT(*) FROM eds_metadata WHERE name_lower = ''"));
+        assertEquals(1, count(Sql.COUNT_NAME_NAMED));
+        assertEquals(0, count(Sql.COUNT_EMPTY_NAMES));
     }
 
     // =========================================================================
@@ -258,7 +258,7 @@ final class DataNamesTest extends DatabaseSetup {
             final ProcessDataResponse renamed = update(bean, rootId, "Renamed", null, account);
             assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), renamed.getReturnCode(), account);
         }
-        assertEquals(1, count("SELECT COUNT(*) FROM eds_metadata WHERE external_id = '" + rootId + "' AND name = '/'"));
+        assertEquals(1, count(Sql.COUNT_ROOT_NAMED_SLASH, rootId));
         // Adding to the root works as before.
         assertTrue(add(bean, CIRCLE_1_ID, null, "Still works", Constants.DATA_TYPENAME).isOk());
     }
@@ -287,7 +287,7 @@ final class DataNamesTest extends DatabaseSetup {
         final FetchDataRequest empty = prepareRequest(FetchDataRequest.class, MEMBER_1);
         empty.setCircleId(CIRCLE_3_ID);
         assertEquals(0, prepareShareBean().fetchData(empty).getRecords());
-        assertEquals(0, count("SELECT COUNT(*) FROM eds_metadata m WHERE m.parent_id = m.id AND m.circle_id = 3 AND m.name <> '/'"));
+        assertEquals(0, count(Sql.COUNT_FOLDER_PARENTS_IN_3));
     }
 
     @Test
@@ -333,11 +333,11 @@ final class DataNamesTest extends DatabaseSetup {
         assertTrue(bean.storeThumbnail(session(MEMBER_1), file, "image/png", new byte[] { 1, 2, 3 }).isOk());
         assertNotNull(createCircle("Another Circle"));
 
-        assertEquals(0, count("SELECT COUNT(*) FROM eds_metadata m LEFT JOIN eds_metadata p ON p.id = m.parent_id WHERE p.id IS NULL"),
+        assertEquals(0, count(Sql.COUNT_ORPHANS),
                 "Every row of eds_metadata has a parent which is a row, and none has NULL.");
-        assertTrue(count("SELECT COUNT(*) FROM eds_metadata WHERE parent_id <> id") > 6, "Folders, files, thumbnails and the folders of features are there.");
+        assertTrue(count(Sql.COUNT_CHILDREN_ROWS) > 6, "Folders, files, thumbnails and the folders of features are there.");
         // Thumbnails have the Data Object they show for parent, the others a folder of their own Circle.
-        assertEquals(0, count("SELECT COUNT(*) FROM eds_metadata m JOIN eds_metadata p ON p.id = m.parent_id WHERE p.circle_id <> m.circle_id"));
+        assertEquals(0, count(Sql.COUNT_PARENT_OF_OTHER_CIRCLE));
     }
 
     // =========================================================================
@@ -398,8 +398,42 @@ final class DataNamesTest extends DatabaseSetup {
                 .getSingleResult();
     }
 
-    private long count(final String sql) {
-        return ((Number) entityManager.createNativeQuery(sql).getSingleResult()).longValue();
+    /** The statements of the checks, a closed set of constants: the values are parameters. */
+    private enum Sql {
+        COUNT_SOURCE_IN_2, COUNT_SOURCE_IN_1,
+        COUNT_SOURCE_COPY, COUNT_SOURCE_CASE_IN_1,
+        COUNT_MOVED_IN_2, COUNT_BOARD_IN_2,
+        COUNT_EMPTY_NAMES, COUNT_NAME_A,
+        COUNT_NAME_NAMED, COUNT_ROOT_NAMED_SLASH,
+        COUNT_FOLDER_PARENTS_IN_3, COUNT_ORPHANS,
+        COUNT_CHILDREN_ROWS, COUNT_PARENT_OF_OTHER_CIRCLE
+    }
+
+    private static String sql(final Sql statement) {
+        return switch (statement) {
+            case COUNT_SOURCE_IN_2 -> "SELECT COUNT(*) FROM eds_metadata WHERE name_lower = 'source.txt' AND circle_id = 2";
+            case COUNT_SOURCE_IN_1 -> "SELECT COUNT(*) FROM eds_metadata WHERE name_lower = 'source.txt' AND circle_id = 1";
+            case COUNT_SOURCE_COPY -> "SELECT COUNT(*) FROM eds_metadata WHERE name = 'Source copy.txt' AND circle_id = 1";
+            case COUNT_SOURCE_CASE_IN_1 -> "SELECT COUNT(*) FROM eds_metadata WHERE name = 'Source.txt' AND circle_id = 1";
+            case COUNT_MOVED_IN_2 -> "SELECT COUNT(*) FROM eds_metadata WHERE name = 'Moved.txt' AND circle_id = 2";
+            case COUNT_BOARD_IN_2 -> "SELECT COUNT(*) FROM eds_metadata WHERE name_lower = '.board' AND circle_id = 2";
+            case COUNT_EMPTY_NAMES -> "SELECT COUNT(*) FROM eds_metadata WHERE name_lower = ''";
+            case COUNT_NAME_A -> "SELECT COUNT(*) FROM eds_metadata WHERE name = 'a'";
+            case COUNT_NAME_NAMED -> "SELECT COUNT(*) FROM eds_metadata WHERE name = 'Named'";
+            case COUNT_ROOT_NAMED_SLASH -> "SELECT COUNT(*) FROM eds_metadata WHERE external_id = ? AND name = '/'";
+            case COUNT_FOLDER_PARENTS_IN_3 -> "SELECT COUNT(*) FROM eds_metadata m WHERE m.parent_id = m.id AND m.circle_id = 3 AND m.name <> '/'";
+            case COUNT_ORPHANS -> "SELECT COUNT(*) FROM eds_metadata m LEFT JOIN eds_metadata p ON p.id = m.parent_id WHERE p.id IS NULL";
+            case COUNT_CHILDREN_ROWS -> "SELECT COUNT(*) FROM eds_metadata WHERE parent_id <> id";
+            case COUNT_PARENT_OF_OTHER_CIRCLE -> "SELECT COUNT(*) FROM eds_metadata m JOIN eds_metadata p ON p.id = m.parent_id WHERE p.circle_id <> m.circle_id";
+        };
+    }
+
+    private long count(final Sql statement, final Object... parameters) {
+        final jakarta.persistence.Query query = entityManager.createNativeQuery(sql(statement));
+        for (int i = 0; i < parameters.length; i++) {
+            query.setParameter(i + 1, parameters[i]);
+        }
+        return ((Number) query.getSingleResult()).longValue();
     }
 
     private byte[] session(final String account) {

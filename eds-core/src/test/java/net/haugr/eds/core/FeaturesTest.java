@@ -252,8 +252,8 @@ final class FeaturesTest extends DatabaseSetup {
         entityManager.clear();
         assertTrue(features.circleFeatures(session(MEMBER_1), CIRCLE_1_ID).getFeatures().isEmpty());
         assertNull(folder());
-        assertEquals(0, count("SELECT COUNT(*) FROM eds_circle_features"));
-        assertEquals(0, count("SELECT COUNT(*) FROM eds_metadata WHERE name = '.board'"));
+        assertEquals(0, count(Sql.COUNT_CIRCLE_FEATURES));
+        assertEquals(0, count(Sql.COUNT_BOARDS));
         assertTrue(entityManager.createQuery("select e from EntryEntity e", EntryEntity.class).getResultList().isEmpty());
         assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), features.removeCircleFeature(session(MEMBER_1), CIRCLE_1_ID, BOARD).getReturnCode());
 
@@ -895,13 +895,13 @@ final class FeaturesTest extends DatabaseSetup {
     void testDeletingTheFolderOfAFeatureTakesTheFeatureWithIt() {
         final FeatureBean features = features();
         on(features);
-        assertEquals(1, count("SELECT COUNT(*) FROM eds_circle_features"));
+        assertEquals(1, count(Sql.COUNT_CIRCLE_FEATURES));
         entityManager.remove(folder());
         entityManager.flush();
         entityManager.clear();
 
         // The folder is the feature's: the database doesn't leave a feature which names a folder that is gone.
-        assertEquals(0, count("SELECT COUNT(*) FROM eds_circle_features"));
+        assertEquals(0, count(Sql.COUNT_CIRCLE_FEATURES));
         assertTrue(features.circleFeatures(session(MEMBER_1), CIRCLE_1_ID).getFeatures().isEmpty());
         assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), features.removeCircleFeature(session(MEMBER_1), CIRCLE_1_ID, BOARD).getReturnCode());
     }
@@ -936,17 +936,17 @@ final class FeaturesTest extends DatabaseSetup {
         final FeatureBean features = features();
         on(features);
         final Entry note = add(features, MEMBER_2, "note", null, null, "a note").getEntries().getFirst();
-        final long folder = count("SELECT folder_id FROM eds_circle_features");
+        final long folder = count(Sql.FEATURE_FOLDER);
 
         assertTrue(features.setCircleFeature(session(MEMBER_1), CIRCLE_1_ID, BOARD, FeatureState.OFF).isOk());
-        assertEquals(1, count("SELECT COUNT(*) FROM eds_circle_features"));
-        assertEquals(folder, count("SELECT folder_id FROM eds_circle_features"));
-        assertEquals(1, count("SELECT COUNT(*) FROM eds_entries"));
+        assertEquals(1, count(Sql.COUNT_CIRCLE_FEATURES));
+        assertEquals(folder, count(Sql.FEATURE_FOLDER));
+        assertEquals(1, count(Sql.COUNT_ENTRIES));
 
         assertTrue(features.setCircleFeature(session(MEMBER_1), CIRCLE_1_ID, BOARD, FeatureState.ON).isOk());
-        assertEquals(1, count("SELECT COUNT(*) FROM eds_circle_features"));
-        assertEquals(folder, count("SELECT folder_id FROM eds_circle_features"));
-        assertEquals(1, count("SELECT COUNT(*) FROM eds_metadata WHERE id = " + folder));
+        assertEquals(1, count(Sql.COUNT_CIRCLE_FEATURES));
+        assertEquals(folder, count(Sql.FEATURE_FOLDER));
+        assertEquals(1, count(Sql.COUNT_METADATA_BY_ID, folder));
         assertEquals(1, features.entries(session(MEMBER_1), CIRCLE_1_ID, BOARD, EntryQuery.all()).getEntries().size());
         assertEquals(note.getEntryId(), features.entries(session(MEMBER_1), CIRCLE_1_ID, BOARD, EntryQuery.all()).getEntries().getFirst().getEntryId());
     }
@@ -1021,9 +1021,30 @@ final class FeaturesTest extends DatabaseSetup {
                 .setParameter("id", entry.getEntryId()).getSingleResult();
     }
 
-    private long count(final String sql) {
+    /** The statements of the checks, a closed set of constants: the values are parameters. */
+    private enum Sql {
+        COUNT_CIRCLE_FEATURES, COUNT_BOARDS,
+        FEATURE_FOLDER, COUNT_ENTRIES,
+        COUNT_METADATA_BY_ID
+    }
+
+    private static String sql(final Sql statement) {
+        return switch (statement) {
+            case COUNT_CIRCLE_FEATURES -> "SELECT COUNT(*) FROM eds_circle_features";
+            case COUNT_BOARDS -> "SELECT COUNT(*) FROM eds_metadata WHERE name = '.board'";
+            case FEATURE_FOLDER -> "SELECT folder_id FROM eds_circle_features";
+            case COUNT_ENTRIES -> "SELECT COUNT(*) FROM eds_entries";
+            case COUNT_METADATA_BY_ID -> "SELECT COUNT(*) FROM eds_metadata WHERE id = ?";
+        };
+    }
+
+    private long count(final Sql statement, final Object... parameters) {
         entityManager.flush();
-        return ((Number) entityManager.createNativeQuery(sql).getSingleResult()).longValue();
+        final jakarta.persistence.Query query = entityManager.createNativeQuery(sql(statement));
+        for (int i = 0; i < parameters.length; i++) {
+            query.setParameter(i + 1, parameters[i]);
+        }
+        return ((Number) query.getSingleResult()).longValue();
     }
 
     private MetadataEntity folder() {

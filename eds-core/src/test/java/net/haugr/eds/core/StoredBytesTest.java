@@ -197,7 +197,7 @@ final class StoredBytesTest extends DatabaseSetup {
 
         dataDao.delete(metadata);
         entityManager.flush();
-        assertEquals(0L, count("SELECT COUNT(*) FROM eds_metadata WHERE external_id = '" + added.getDataId() + '\''));
+        assertEquals(0L, count(Sql.COUNT_METADATA_OF_DATA, added.getDataId()));
         assertTotalsMatchTheParts();
     }
 
@@ -294,7 +294,7 @@ final class StoredBytesTest extends DatabaseSetup {
         new RotationBean(entityManager, settings, null).rotate(new CircleRotations.Handoff(rotation.circleId(), rotation.externalId(),
                 rotation.keyId(), rotation.current(), rotation.previousKeyId(), rotation.previous()));
 
-        assertEquals(0L, count("SELECT COUNT(*) FROM eds_data d JOIN eds_keys k ON k.id = d.key_id WHERE k.id = " + rotation.previousKeyId()));
+        assertEquals(0L, count(Sql.COUNT_DATA_OF_KEY, rotation.previousKeyId()));
         // The rotation keeps the stored length.
         assertEquals(before, storedBytesOf(circleId));
         assertTotalsMatchTheParts();
@@ -437,11 +437,30 @@ final class StoredBytesTest extends DatabaseSetup {
     }
 
     private long storedBytesOfAll() {
-        return count("SELECT COALESCE(SUM(stored_bytes), 0) FROM eds_circle_storage");
+        return count(Sql.SUM_OF_STORED_BYTES);
     }
 
-    private long count(final String sql) {
-        return ((Number) entityManager.createNativeQuery(sql).getSingleResult()).longValue();
+    /** The statements of the checks, a closed set of constants: the values are parameters. */
+    private enum Sql {
+        COUNT_METADATA_OF_DATA, COUNT_DATA_OF_KEY,
+        SUM_OF_STORED_BYTES, DATA_OF_OBJECT
+    }
+
+    private static String sql(final Sql statement) {
+        return switch (statement) {
+            case COUNT_METADATA_OF_DATA -> "SELECT COUNT(*) FROM eds_metadata WHERE external_id = ?";
+            case COUNT_DATA_OF_KEY -> "SELECT COUNT(*) FROM eds_data d JOIN eds_keys k ON k.id = d.key_id WHERE k.id = ?";
+            case SUM_OF_STORED_BYTES -> "SELECT COALESCE(SUM(stored_bytes), 0) FROM eds_circle_storage";
+            case DATA_OF_OBJECT -> "SELECT d.id FROM eds_data d JOIN eds_metadata m ON m.id = d.metadata_id WHERE m.external_id = ?";
+        };
+    }
+
+    private long count(final Sql statement, final Object... parameters) {
+        final jakarta.persistence.Query query = entityManager.createNativeQuery(sql(statement));
+        for (int i = 0; i < parameters.length; i++) {
+            query.setParameter(i + 1, parameters[i]);
+        }
+        return ((Number) query.getSingleResult()).longValue();
     }
 
     /**
@@ -450,7 +469,7 @@ final class StoredBytesTest extends DatabaseSetup {
      * as only part_length is summed.
      */
     private void addUncountedParts(final String dataId, final int parts) {
-        final long id = count("SELECT d.id FROM eds_data d JOIN eds_metadata m ON m.id = d.metadata_id WHERE m.external_id = '" + dataId + '\'');
+        final long id = count(Sql.DATA_OF_OBJECT, dataId);
         for (int i = 1; i <= parts; i++) {
             entityManager.createNativeQuery("INSERT INTO eds_data_parts (data_id, part_offset, part_length, part) VALUES (?, ?, ?, ?)")
                     .setParameter(1, id)

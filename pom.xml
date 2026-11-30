@@ -84,10 +84,12 @@
         <!-- A false positive: eds.it.db.password is the password of the
              throwaway PostgreSQL container of the tests (accessories/test/
              postgres.sh, 127.0.0.1 only, removed after each run), not a
-             secret. Only this rule, only this file. -->
+             secret. Only this rule, in the pom files (the pattern is the same for the project
+             and for the modules, which silences the deprecation warning of Sonar about
+             module-relative paths; only the root pom holds the password). -->
         <sonar.issue.ignore.multicriteria>e1</sonar.issue.ignore.multicriteria>
         <sonar.issue.ignore.multicriteria.e1.ruleKey>xml:S2068</sonar.issue.ignore.multicriteria.e1.ruleKey>
-        <sonar.issue.ignore.multicriteria.e1.resourceKey>pom.xml</sonar.issue.ignore.multicriteria.e1.resourceKey>
+        <sonar.issue.ignore.multicriteria.e1.resourceKey>**/pom.xml</sonar.issue.ignore.multicriteria.e1.resourceKey>
 
         <!-- Dependency versions -->
         <version.jakartaee-api>11.0.0</version.jakartaee-api>

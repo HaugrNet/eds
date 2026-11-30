@@ -39,15 +39,16 @@ export function monthDays(month: string): string[] {
 export interface Cell { date: string; inMonth: boolean }
 
 /**
- * The cells of the small month: whole weeks, from the week of the first day
- * to the week of the last; `firstDay` is the first day of the week, 1
- * Monday to 7 Sunday. The days of the neighbouring months are not `inMonth`.
+ * The cells of the small month: whole weeks, from the Monday of the week of
+ * the first day to the Sunday of the week of the last. The week starts on
+ * Monday everywhere in the calendar (ISO 8601), whatever the locale says.
+ * The days of the neighbouring months are not `inMonth`.
  */
-export function monthCells(month: string, firstDay: number): Cell[] {
+export function monthCells(month: string): Cell[] {
   const days = monthDays(month);
-  const from = addDays(days[0], -((weekday(days[0]) - firstDay + 7) % 7));
+  const from = addDays(days[0], 1 - weekday(days[0]));
   const last = days[days.length - 1];
-  const to = addDays(last, 6 - ((weekday(last) - firstDay + 7) % 7));
+  const to = addDays(last, 7 - weekday(last));
   const cells: Cell[] = [];
   for (let date = from; date <= to; date = addDays(date, 1)) {
     cells.push({ date, inMonth: date.startsWith(month) });

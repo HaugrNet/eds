@@ -773,6 +773,12 @@ dialog.cell-focus { width: min(460px, calc(100vw - 32px)); }
 .key-swatch { width: 1.1em; height: .8em; border-radius: 2px; border: 1px solid var(--border); background: var(--day-workday); }
 .key-swatch.weekend { background: var(--day-weekend); }
 .key-swatch.off { background: var(--day-off); }
+/* The head of the small month: the month it shows between its arrows, and Today; browsing it does not move the days. */
+.mini-head { display: flex; align-items: center; gap: 2px; margin-bottom: 4px; }
+.mini-head .mini-title { flex: 1 1 auto; min-width: 0; text-align: center; font-size: .9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mini-head button.icon { background: transparent; color: var(--muted); border: 0; padding: 2px 10px; font-size: 1.1rem; }
+.mini-head button.icon:hover, .mini-head button.icon:focus-visible { background: var(--surface-2); color: var(--text); }
+.mini-head button.small { flex: none; }
 .mini { display: grid; gap: 1px; }
 .mini-row { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 1px; }
 .mini-name { text-align: center; font-size: .72rem; color: var(--muted); padding: 2px 0; }
@@ -798,11 +804,13 @@ dialog.cell-focus { width: min(460px, calc(100vw - 32px)); }
 .family-row.weekend { background: var(--day-weekend); }
 .family-row.off { background: var(--day-off); }
 .family-row .family-cell { cursor: pointer; }
-.family-day-button { display: flex; flex-wrap: wrap; align-content: flex-start; gap: 0 4px; width: 100%; height: 100%; padding: 0; border: 0; border-radius: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.family-day-button { display: flex; flex-wrap: wrap; align-items: baseline; align-content: flex-start; gap: 0 4px; width: 100%; height: 100%; padding: 0; border: 0; border-radius: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .family-day-button:focus-visible { outline-offset: 2px; }
 .family-day { grid-column: 1; grid-row: 1 / span 2; padding: 4px 6px; font-size: .8rem; line-height: 1.25; display: flex; flex-wrap: wrap; align-content: flex-start; gap: 0 4px; }
 .family-head .family-day { grid-row: auto; }
-.family-weekday { color: var(--muted); }
+/* The day: its number right-aligned in two digits, then the weekday in a width for the longest short weekday of the locale (--weekday-width, set by the pane), so a column of days lines up; the week number is a line of its own. */
+.family-number { flex: none; width: 2ch; text-align: right; font-variant-numeric: tabular-nums; }
+.family-weekday { flex: none; width: var(--weekday-width, 2.1em); white-space: nowrap; color: var(--muted); }
 .family-row.weekend .family-weekday { font-style: italic; }
 .family-row.off .family-weekday { font-weight: 700; color: var(--text); }
 .family-number { font-size: 1rem; font-weight: 600; }
@@ -810,10 +818,34 @@ dialog.cell-focus { width: min(460px, calc(100vw - 32px)); }
 .family-row.today .family-day { box-shadow: inset 4px 0 0 var(--accent); padding-left: 10px; }
 .family-row.today .family-number { color: var(--accent); }
 .family-row.selected .family-day { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 4px; }
-.family-label { grid-column: 2 / -1; grid-row: 1; padding: 3px 6px 0; font-size: .75rem; font-weight: 700; display: flex; flex-wrap: wrap; gap: 2px 10px; }
+.family-label { grid-column: 2 / -1; grid-row: 1; padding: 3px 6px 0 calc(6px + var(--lanes, 0) * var(--lane-width)); font-size: .75rem; font-weight: 700; display: flex; flex-wrap: wrap; gap: 2px 10px; }
 button.family-off { font-weight: 700; font-size: .75rem; text-align: left; }
-.family-cell { grid-row: 2; padding: 3px 4px; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.family-cell { grid-row: 2; padding: 3px 4px 3px calc(4px + var(--lanes, 0) * var(--lane-width)); min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .family-head .family-cell { display: block; grid-row: auto; padding: 6px; }
+/*
+ * Events over several days: a bar through the rows of a column. Each day it
+ * covers has pieces in the grid of its row (calendar-pane.ts, segments), a
+ * lane wide at the left of the column: a line, a dot at its start (beside
+ * the cap, the chip with the title) and at its end, and a fading line where
+ * it comes from before or goes on beyond the days in the DOM. The chips of
+ * the row keep clear of the lanes in use (--lanes of the cell).
+ */
+.family { --lane-width: .9rem; --cap-centre: .75rem; }
+.bar-seg { --bar: var(--accent); position: relative; justify-self: start; width: var(--lane-width); margin-left: calc(1px + var(--lane-index, 0) * var(--lane-width)); pointer-events: none; }
+.bar-seg.timed { --bar: color-mix(in srgb, var(--text) 60%, var(--bg)); }
+.bar-above { grid-row: 1; }
+.bar-main { grid-row: 2; }
+.family-row.monday { --row-border: 2px; }
+.bar-seg::before { content: ""; position: absolute; left: 50%; width: 2px; margin-left: -1px; top: calc(-1 * var(--row-border, 1px)); bottom: 0; background: var(--bar); border-radius: 1px; }
+.bar-main.start::before { top: var(--cap-centre); }
+.bar-main.end::before { bottom: auto; height: calc(var(--cap-centre) + var(--row-border, 1px)); }
+.bar-main.start::after, .bar-main.end::after { content: ""; position: absolute; left: 50%; top: calc(var(--cap-centre) - .275rem); width: .55rem; height: .55rem; margin-left: -.275rem; border-radius: 50%; background: var(--bar); box-shadow: 0 0 0 2px var(--day-workday); }
+.family-row.weekend .bar-main::after { box-shadow: 0 0 0 2px var(--day-weekend); }
+.family-row.off .bar-main::after { box-shadow: 0 0 0 2px var(--day-off); }
+/* The open ends: the line fades where it continues beyond the days shown. */
+.bar-seg.open-in::before { -webkit-mask-image: linear-gradient(to bottom, transparent, #000 1.4rem); mask-image: linear-gradient(to bottom, transparent, #000 1.4rem); }
+.bar-seg.open-out::before { -webkit-mask-image: linear-gradient(to top, transparent, #000 1.4rem); mask-image: linear-gradient(to top, transparent, #000 1.4rem); }
+.bar-seg.open-in.open-out::before { -webkit-mask-image: linear-gradient(to bottom, transparent, #000 1.4rem, #000 calc(100% - 1.4rem), transparent); mask-image: linear-gradient(to bottom, transparent, #000 1.4rem, #000 calc(100% - 1.4rem), transparent); }
 .family-row .family-cell { border-left: 1px solid var(--border); }
 .family-cell button.event { white-space: normal; overflow-wrap: break-word; word-break: normal; hyphens: manual; }
 .family-cell button.event:not(.whole-day) { box-shadow: inset 0 0 0 1px var(--border); }

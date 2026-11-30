@@ -98,6 +98,7 @@ type ProcessMemberRequest struct {
 	PublicKey      string  `json:"publicKey,omitempty"`
 	Vault          string  `json:"vault,omitempty"`
 	Secret         string  `json:"secret,omitempty"`
+	ClaimCode      string  `json:"claimCode,omitempty"`
 }
 
 // ProcessMemberResponse is the answer to it.
@@ -307,7 +308,7 @@ func (c *Client) Login(ctx context.Context, account, passphrase string) (string,
 
 // LoginAs is Login, and also returns the ID of the account.
 func (c *Client) LoginAs(ctx context.Context, account, passphrase string) (token, memberID string, err error) {
-	in := ProcessMemberRequest{AccountName: account, Credential: b64(passphrase), CredentialType: CredentialPassphrase}
+	in := ProcessMemberRequest{AccountName: account, Credential: b64(passphrase), CredentialType: CredentialPassphrase, ClaimCode: c.ClaimCode}
 	out := &ProcessMemberResponse{}
 	if err := c.call(ctx, OpLogin, "", in, out, &out.Envelope); err != nil {
 		return "", "", err

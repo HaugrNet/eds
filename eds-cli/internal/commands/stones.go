@@ -119,7 +119,7 @@ func (c *command) checkAndChoose(stone *config.Stone) error {
 func (c *command) checkAccount(stone config.Stone) (bool, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
-	cl := client.New(stone.URL)
+	cl := client.New(stone.URL).WithClaimCode(c.claimCode)
 	if _, err := cl.Version(ctx); err != nil {
 		var e *exit.Error
 		if errors.As(err, &e) && e.Code == exit.NotFound && !strings.HasSuffix(stone.URL, apiRoot) {
@@ -131,7 +131,7 @@ func (c *command) checkAccount(stone config.Stone) (bool, error) {
 	if err != nil {
 		var e *exit.Error
 		if errors.As(err, &e) && e.Code == exit.Auth {
-			return false, exit.New(exit.Auth, "%s", i18n.T("The stone refused the account or the passphrase."))
+			return false, exit.New(exit.Auth, "%s", i18n.T("The stone refused the account or the passphrase. A stone which has no account yet needs its claim code for the first login: --claim-code or EDS_CLAIM_CODE."))
 		}
 		return false, err
 	}
@@ -185,10 +185,12 @@ func (c *command) registerStone(args []string) error {
 	noCheck := fs.Bool("no-check", false, "")
 	statusKey := fs.Bool("status-key", false, "")
 	statusKeyStdin := fs.Bool("status-key-stdin", false, "")
+	claimCode := fs.String("claim-code", "", "")
 	pos, err := parse(fs, args)
 	if err != nil {
 		return err
 	}
+	c.claimCode = strings.TrimSpace(*claimCode)
 	if len(pos) != 1 {
 		return usage("Use 'tolk register stone <name>'.")
 	}
@@ -272,10 +274,12 @@ func (c *command) updateStone(args []string) error {
 	statusKey := fs.Bool("status-key", false, "")
 	statusKeyStdin := fs.Bool("status-key-stdin", false, "")
 	noStatusKey := fs.Bool("no-status-key", false, "")
+	claimCode := fs.String("claim-code", "", "")
 	pos, err := parse(fs, args)
 	if err != nil {
 		return err
 	}
+	c.claimCode = strings.TrimSpace(*claimCode)
 	if len(pos) != 1 {
 		return usage("Use 'tolk update stone <name>'.")
 	}

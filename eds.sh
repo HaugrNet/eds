@@ -88,7 +88,9 @@ EDS - Encrypted Data Share Control Script
   alone only the API:
     start [stone] [--masterkey]  Start it, and wait until EDS is ready (a test
                                  stone, with an in-memory database, if
-                                 EDS_DB_URL is not set); the
+                                 EDS_DB_URL is not set); a new stone, which is
+                                 not a test stone, prints its one-time claim
+                                 code (from its log, or EDS_CLAIM_CODE); the
                                  image is built first, if it is missing or
                                  not built from the present JAR
                                  Optionally, start the stone alone, without
@@ -117,7 +119,10 @@ EDS - Encrypted Data Share Control Script
                                  Administrator: asks for
                                  its account name and passphrase, or takes
                                  EDS_ADMIN_ACCOUNT and EDS_ADMIN_PASSPHRASE.
-                                 On a new EDS, the name given becomes it
+                                 On a new EDS, the name given becomes it, and
+                                 its one-time claim code is needed: taken
+                                 from EDS_CLAIM_CODE, else from the log of the
+                                 container, else asked for
 
   FitNesse:
     fitnesse start               Start the FitNesse test suite in the
@@ -845,7 +850,7 @@ function startContainer() {
     # process list.
     local variable
     for variable in EDS_DB_URL EDS_DB_USERNAME EDS_DB_PASSWORD EDS_DB_RETRY_INTERVAL \
-                    EDS_TLS_CERT EDS_TLS_KEY EDS_INSECURE_REQUESTS; do
+                    EDS_TLS_CERT EDS_TLS_KEY EDS_INSECURE_REQUESTS EDS_CLAIM_CODE; do
         [[ -n "${!variable+set}" ]] && args+=(-e "${variable}")
     done
     # Without a database, the container is a test stone (it refuses to start
@@ -868,7 +873,46 @@ function startContainer() {
     echo "Starting the EDS container: $(kindName "${kind}")..."
     podman "${args[@]}" "${image}" > /dev/null || return 1
 
-    waitForEds "${kind}"
+    waitForEds "${kind}" || return 1
+    tellClaimCode
+}
+
+# The claim code of a new stone: a stone without accounts, which is not a test
+# stone, is claimed only by the request which has its one-time code. The stone
+# prints it once in its log at startup (a random code), or uses the code of
+# EDS_CLAIM_CODE. Prints the code which the log of the container has, if any.
+function claimCodeFromLog() {
+    containerExists || return 0
+    podman logs "${containerName}" 2>&1 \
+        | grep -oE '(^|[^A-Z2-7-])[A-Z2-7]{4}(-[A-Z2-7]{4}){5}-[A-Z2-7]{2}([^A-Z2-7-]|$)' \
+        | grep -oE '[A-Z2-7]{4}(-[A-Z2-7]{4}){5}-[A-Z2-7]{2}' | tail -n 1
+}
+
+# Whether the log of the container says that the stone waits to be claimed with
+# the code the operator gave (EDS_CLAIM_CODE).
+function claimCodeIsOperators() {
+    containerExists || return 1
+    podman logs "${containerName}" 2>&1 | grep -q "needs the claim code the operator set as EDS_CLAIM_CODE"
+}
+
+# After a start: says how a new stone is claimed, so its owner is the first.
+function tellClaimCode() {
+    local code
+    code=$(claimCodeFromLog)
+    if [[ -n "${code}" ]]; then
+        echo
+        echo "This stone has no accounts yet: whoever claims it first becomes its System Administrator,"
+        echo "and the claim needs this one-time claim code (also in the log, once):"
+        echo
+        echo "    ${code}"
+        echo
+        echo "'${script} masterkey load' takes it from the log itself; Tolk: 'tolk register stone <name> --claim-code <code>';"
+        echo "it ends at the claim, and a new one is made if the stone is started before. See RUNNING.md."
+    elif claimCodeIsOperators; then
+        echo
+        echo "This stone has no accounts yet: the claim needs the claim code you set as EDS_CLAIM_CODE."
+        echo "'${script} masterkey load' and Tolk ('--claim-code' or EDS_CLAIM_CODE) take it from there. See RUNNING.md."
+    fi
 }
 
 # Where the container is reached: the stone alone has no Rune
@@ -1076,8 +1120,25 @@ function loadMasterKey() {
         return 1
     fi
 
+    # A new stone is claimed with its one-time claim code: EDS_CLAIM_CODE, else the one
+    # in the log of the container, else asked for, unless the log shows that
+    # this stone waits for none. A stone which has accounts ignores it.
+    local claimCode="${EDS_CLAIM_CODE:-}"
+    [[ -z "${claimCode}" ]] && claimCode=$(claimCodeFromLog)
+    if [[ -z "${claimCode}" ]] && ! isContainerRunning && [[ -t 0 ]]; then
+        read -r -p "Claim code of a new stone (Enter if it has accounts already): " claimCode
+    fi
+    claimCode="${claimCode//[[:space:]]/}"
+    if [[ "${claimCode}" == *'"'* || "${claimCode}" == *'\'* ]]; then
+        echo "The claim code can't hold a quote or a backslash here."
+        return 1
+    fi
+    local claim=""
+    [[ -n "${claimCode}" ]] && claim=$(printf ',"claimCode":"%s"' "${claimCode}")
+
     local response returnCode message
-    response=$(printf '{"accountName":"%s","credential":"%s","secret":"%s"}' "${account}"             "$(printf '%s' "${passphrase}" | base64 -w0)" "$(base64 -w0 < "${masterKeyFile}")"         | curl -s -X POST -H "Content-Type: application/json" --data-binary @- "http://localhost:${PORT}/api/v1/masterKey")
+    response=$(printf '{"accountName":"%s","credential":"%s","secret":"%s"%s}' "${account}" "$(printf '%s' "${passphrase}" | base64 -w0)" "$(base64 -w0 < "${masterKeyFile}")" "${claim}" \
+        | curl -s -X POST -H "Content-Type: application/json" --data-binary @- "http://localhost:${PORT}/api/v1/masterKey")
     returnCode=$(echo "${response}" | grep -o '"returnCode":[0-9]*' | cut -d: -f2)
     message=$(echo "${response}" | grep -o '"returnMessage":"[^"]*"' | cut -d'"' -f4)
 

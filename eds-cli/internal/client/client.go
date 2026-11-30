@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 
@@ -38,6 +39,26 @@ type Client struct {
 	BaseURL string
 	HTTP    *http.Client // JSON operations
 	Content *http.Client // uploads and downloads
+	// ClaimCode is the one-time code of a fresh stone, which the first login
+	// to it needs (it claims the stone). It starts as EDS_CLAIM_CODE; a stone
+	// which has accounts ignores it. It is never kept.
+	ClaimCode string
+}
+
+// EnvClaimCode is the environment variable with the claim code of a fresh stone.
+const EnvClaimCode = "EDS_CLAIM_CODE"
+
+// ClaimCodeFromEnv is the claim code in the environment, trimmed; empty if there is none.
+func ClaimCodeFromEnv() string {
+	return strings.TrimSpace(os.Getenv(EnvClaimCode))
+}
+
+// WithClaimCode sets the claim code, if one is given, and returns the client.
+func (c *Client) WithClaimCode(code string) *Client {
+	if code = strings.TrimSpace(code); code != "" {
+		c.ClaimCode = code
+	}
+	return c
 }
 
 // New makes a client for a stone's API root.
@@ -47,7 +68,8 @@ func New(baseURL string) *Client {
 		HTTP:    &http.Client{Timeout: 60 * time.Second},
 		// Content may take long: no limit on the whole transfer, only the
 		// caller's context.
-		Content: &http.Client{},
+		Content:   &http.Client{},
+		ClaimCode: ClaimCodeFromEnv(),
 	}
 }
 

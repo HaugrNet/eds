@@ -181,3 +181,35 @@ func TestLoginVersionLogout(t *testing.T) {
 		t.Errorf("stone down: %+v", err)
 	}
 }
+
+func TestLoginCarriesTheClaimCode(t *testing.T) {
+	var seen []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var in ProcessMemberRequest
+		_ = json.NewDecoder(r.Body).Decode(&in)
+		seen = append(seen, in.ClaimCode)
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(`{"returnCode":200,"returnMessage":"Ok","memberId":"m1","session":"dG9rZW4="}`))
+	}))
+	defer srv.Close()
+	ctx := context.Background()
+
+	t.Setenv(EnvClaimCode, "")
+	if _, err := New(srv.URL+"/api/v1").Login(ctx, "kim", "secret"); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(EnvClaimCode, "  from-the-environment  ")
+	if _, err := New(srv.URL+"/api/v1").Login(ctx, "kim", "secret"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := New(srv.URL+"/api/v1").WithClaimCode(" from-the-flag ").Login(ctx, "kim", "secret"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := New(srv.URL+"/api/v1").WithClaimCode("  ").Login(ctx, "kim", "secret"); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"", "from-the-environment", "from-the-flag", "from-the-environment"}
+	if strings.Join(seen, "|") != strings.Join(want, "|") {
+		t.Errorf("claim codes sent %q, want %q", seen, want)
+	}
+}

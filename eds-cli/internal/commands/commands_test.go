@@ -283,3 +283,78 @@ func TestManPage(t *testing.T) {
 		t.Errorf("man in German: %s", german)
 	}
 }
+
+// A fresh stone: the first login claims it, and needs its claim code.
+func freshStone(t *testing.T, code string) *httptest.Server {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var in struct{ AccountName, Credential, ClaimCode string }
+		_ = json.NewDecoder(r.Body).Decode(&in)
+		switch r.URL.Path {
+		case "/api/v1/version":
+			w.Write([]byte(`{"returnCode":200,"returnMessage":"Ok","version":"2.0-SNAPSHOT","database":"PostgreSQL","persistent":true}`))
+		case "/api/v1/members/login":
+			if in.ClaimCode != code || in.Credential != "c2VjcmV0" {
+				w.Write([]byte(`{"returnCode":401,"returnMessage":"Cannot authenticate the Account from the given Credentials."}`))
+				return
+			}
+			w.Write([]byte(`{"returnCode":200,"returnMessage":"Ok","session":"dG9rZW4="}`))
+		case "/api/v1/members/logout":
+			w.Write([]byte(`{"returnCode":200,"returnMessage":"Ok"}`))
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func TestRegisterStoneClaimsAFreshStoneWithTheClaimCode(t *testing.T) {
+	dir := setup(t)
+	t.Setenv("EDS_CLAIM_CODE", "")
+	srv := freshStone(t, "ABCD-EFGH-IJKL-MNOP")
+	if code, _, errOut := run("", "init"); code != exit.OK {
+		t.Fatalf("init: code %d, %s", code, errOut)
+	}
+
+	// Without the code the stone refuses, and Tolk says what is missing.
+	code, _, errOut := run("secret\n", "register", "stone", "new", "--url", srv.URL, "--account", "admin", "--passphrase-stdin")
+	if code != exit.Auth || !strings.Contains(errOut, "--claim-code") {
+		t.Fatalf("without the code: code %d, %s", code, errOut)
+	}
+	if code, _, _ := run("secret\n", "register", "stone", "new", "--url", srv.URL, "--account", "admin", "--passphrase-stdin", "--claim-code", "wrong"); code != exit.Auth {
+		t.Errorf("wrong code: code %d, want auth", code)
+	}
+	// With the flag.
+	if code, _, errOut := run("secret\n", "register", "stone", "new", "--url", srv.URL, "--account", "admin", "--passphrase-stdin", "--claim-code", " ABCD-EFGH-IJKL-MNOP "); code != exit.OK {
+		t.Fatalf("with --claim-code: code %d, %s", code, errOut)
+	}
+	// With the environment variable.
+	t.Setenv("EDS_CLAIM_CODE", "ABCD-EFGH-IJKL-MNOP")
+	if code, _, errOut := run("secret\n", "register", "stone", "again", "--url", srv.URL, "--account", "admin", "--passphrase-stdin"); code != exit.OK {
+		t.Fatalf("with EDS_CLAIM_CODE: code %d, %s", code, errOut)
+	}
+	// The flag wins over the environment.
+	if code, _, _ := run("secret\n", "register", "stone", "third", "--url", srv.URL, "--account", "admin", "--passphrase-stdin", "--claim-code", "wrong"); code != exit.Auth {
+		t.Errorf("a wrong flag with a right environment: code %d, want auth", code)
+	}
+
+	// Never kept in the container's file.
+	raw, _ := os.ReadFile(filepath.Join(dir, "config.json"))
+	if strings.Contains(string(raw), "ABCD") {
+		t.Errorf("config.json holds the claim code")
+	}
+}
+
+func TestHelpTellsTheClaimCode(t *testing.T) {
+	setup(t)
+	_, out, _ := run("", "--lang", "en", "help", "stones")
+	for _, want := range []string{"--claim-code", "EDS_CLAIM_CODE"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the help of stones lacks %q", want)
+		}
+	}
+	_, out, _ = run("", "--lang", "en", "help", "scripts")
+	if !strings.Contains(out, "EDS_CLAIM_CODE") {
+		t.Errorf("the help of the environment lacks EDS_CLAIM_CODE")
+	}
+}

@@ -782,7 +782,7 @@ final class VirtualUser implements Runnable {
         final Stored object = anyStored();
         final String target = (object != null) ? otherRoom(object.circleId()) : null;
         if ((target != null) && (object.size() >= 0)) {
-            final Http.Reply reply = http.post("data.copy", "/data/" + object.dataId() + "/copy", Http.object().put("targetCircleId", target));
+            final Http.Reply reply = http.post("data.copy", "/data/" + object.dataId() + "/copy", Http.object().put("targetCircleId", target).put("dataName", name + "-copy-" + (++counter) + ".bin"));
             if (reply.ok()) {
                 keep(new Stored(reply.text("dataId"), target, null, object.seed(), object.size(), null));
             }
@@ -793,7 +793,7 @@ final class VirtualUser implements Runnable {
         final Stored object = anyStored();
         final String target = (object != null) ? otherRoom(object.circleId()) : null;
         if ((target != null) && (object.size() >= 0)) {
-            final Http.Reply reply = http.post("data.move", "/data/" + object.dataId() + "/move", Http.object().put("targetCircleId", target));
+            final Http.Reply reply = http.post("data.move", "/data/" + object.dataId() + "/move", Http.object().put("targetCircleId", target).put("dataName", name + "-moved-" + (++counter) + ".bin"));
             if (reply.ok()) {
                 forget(object);
                 final String dataId = (reply.text("dataId") != null) ? reply.text("dataId") : object.dataId();

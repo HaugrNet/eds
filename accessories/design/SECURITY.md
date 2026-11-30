@@ -230,6 +230,24 @@ wrong logins, 30 at once, took 185 CPU-seconds on 16 cores).
 The user chose this over a limit for each client address, which needs the proxy's
 headers to be trusted and doesn't bound the CPU.
 
+**The claim of a fresh stone.** A stone without accounts is claimed by the first
+request which carries credentials, and that account becomes the System Administrator
+(and on a locked stone the claimer chooses the MasterKey source). Without more, whoever
+reached a new stone before its owner owned it: the owner on an exposed address raced
+everyone, and a monitoring script which logged in could claim it. So the claim needs a
+one-time code (the owner's decision, 2026-11-30): `EDS_CLAIM_CODE`, or a random 128-bit
+code printed once in the log at startup; kept in memory only, never logged again, never
+answered, compared in constant time, cleared at the claim. A test stone keeps the open
+claim. Without the right code a request which would claim the stone is answered as a
+login of an unknown account, with the same dummy passphrase cost, so the answer does not
+tell that the stone is unclaimed. The gate sits where every way in ends (`claimStone`,
+and the MasterKey request before the secret is read), and the claim itself stays atomic
+under the lock, also for several stones on one database (one winner, each with its own
+code). What remains: whoever can read the log or the environment of the stone has the
+code; the code is not rate limited beyond the cost of the passphrase work, which every
+refusal takes, and 128 bits cannot be guessed; the code of an operator is as strong as
+the operator makes it (16 characters at least).
+
 **Unknown names.** An unknown name was refused before PBKDF2, "Could not
 uniquely identify an account", so both the answer and the time (7 ms against 212 ms)
 told whether a name exists. Now it gets the answer of a wrong passphrase, "Cannot

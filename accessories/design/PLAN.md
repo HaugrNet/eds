@@ -322,6 +322,47 @@ chapter named first.
   Nothing changed in the API or the schema, and Rune and Tolk know the System
   Administrator by its role, not its name. `eds.sh` and `stone` ask for the name
   for `masterkey load`.
+- **A one-time claim code for a fresh stone** (2026-11-30, decided by the owner;
+  finding ACCESS-4 of the review). The rule stays: whoever claims a stone without
+  accounts is its System Administrator. But the claim needs a code, so someone who
+  reaches a new stone before its owner can't take it (nor, on a locked fresh stone,
+  choose its MasterKey source through `POST /masterKey`).
+  - **When.** The gate is on while the stone has no accounts and it is not a test
+    stone (`EDS_TEST_STONE=true` keeps the open claim, as FitNesse and the H2 tests
+    need). `ClaimCode` (eds-core, `managers`) has three states: open (test stone, or
+    no stone started, as in the unit tests), armed, and spent (claimed, or the stone
+    had accounts when it started, or a claim which made the account failed
+    afterwards: nothing claims it until a restart, which makes a new code; it fails
+    closed).
+  - **The code.** `EDS_CLAIM_CODE` if the operator sets it (compose, `eds.sh`,
+    automation; trimmed, at least 16 characters, else the stone does not start,
+    checked in `DatabaseStartup.onStart` before the database is tried); otherwise a
+    random 128-bit code, base32 in groups of four, printed once per start in the log
+    as a WARN banner (`StartupBean.armClaim`, on READY). In memory only, never
+    logged again, never in a response, never stored; cleared at the claim.
+  - **The request.** `claimCode`, an optional string (at most 128 characters) of
+    `Authentication`, so every request which carries an account name and passphrase
+    can carry it. A request which would claim the stone without the right code is
+    answered exactly as a login of an unknown account (`unknownAccount`: same
+    return code and message, same dummy passphrase cost), so nothing tells that the
+    stone is unclaimed. The code is compared with `MessageDigest.isEqual`; the
+    generated code is forgiving to type (case, dashes and spaces ignored), the
+    operator's is compared as given (trimmed).
+  - **Where.** `AbstractManager.claimStone`, which every way into the stone ends
+    in (every request with credentials: `verifyAccount` and `verifyAccountHere`,
+    also without the Bean's attempt count), and `MasterKeyManager.checkPermitted`,
+    which decides before the secret or its URL is read, so a stranger can't make the
+    stone read a URL or choose the key protection. The code is checked before the
+    lock of the first account, so wrong codes take no place in the queue; the count
+    is checked again under the lock, so the claim stays atomic, also with several
+    stones on one database: one wins, and the others find an account. Each stone has
+    its own code and none is shared; the code of a stone whose database another
+    stone claimed is of no use.
+  - **Not done.** The code is not kept for a retry: a claim which creates the
+    account and then fails leaves the stone spent until it is restarted. Rune needs
+    a first-run field for the code (RUNE.md); Tolk takes `--claim-code` and
+    `EDS_CLAIM_CODE`, `eds.sh` shows the code after a start and gives it to
+    `masterkey load`.
 - **Several administrators** (2026-11-18, decided by the user). A stone may have
   more than one System Administrator; the first (above) has a place no other has
   ("God-like", in the user's word): besides the MasterKey, it alone creates an

@@ -4,7 +4,7 @@ Date: 2026-11-30. Branch feature/refactor. Merged from seven independent review 
 
 ## Method
 
-Seven independent reviewers each attacked EDS 2.0 from a position (anonymous network client, low-privilege Member, Member of another Circle, Circle versus System Administrator, a stone or database user on the peers channel, hostile content in a browser, a local user or someone with the disk, logs or container) with the brief in `BRIEF.md`. Every finding was proved by reproduction on a throwaway stone (H2, and PostgreSQL 18 with two stones for the data review) with PoCs kept in the per-area folders; a finding only from reading is marked SUSPECTED and says what would confirm it. About 25,000 requests were sent by the blackbox fuzzer alone, 2178 more by the HTTP fuzzer. This file merges the 83 original findings into 67, one per underlying issue, with the highest justified severity (changes explained in each finding), CONFIRMED if any report confirmed it, and the original ids and PoC folders in `Found by`. Findings which need different fixes were kept apart even when related. I read the code in four places only, to settle disagreements between the reports (the download token default, the content-response headers, the null `pageSize`, the same-passphrase rule); all other `Where` references are quoted from the reports as written. All findings start Open except the one the owner decided (ACCESS-4, By design).
+Seven independent reviewers each attacked EDS 2.0 from a position (anonymous network client, low-privilege Member, Member of another Circle, Circle versus System Administrator, a stone or database user on the peers channel, hostile content in a browser, a local user or someone with the disk, logs or container) with the brief in `BRIEF.md`. Every finding was proved by reproduction on a throwaway stone (H2, and PostgreSQL 18 with two stones for the data review) with PoCs kept in the per-area folders; a finding only from reading is marked SUSPECTED and says what would confirm it. About 25,000 requests were sent by the blackbox fuzzer alone, 2178 more by the HTTP fuzzer. This file merges the 83 original findings into 67, one per underlying issue, with the highest justified severity (changes explained in each finding), CONFIRMED if any report confirmed it, and the original ids and PoC folders in `Found by`. Findings which need different fixes were kept apart even when related. I read the code in four places only, to settle disagreements between the reports (the download token default, the content-response headers, the null `pageSize`, the same-passphrase rule); all other `Where` references are quoted from the reports as written. All findings start Open except the one the owner decided (ACCESS-4, By design), which was then fixed in the way the owner chose (a one-time claim code).
 
 ### Not covered (merged from the reports)
 
@@ -18,14 +18,14 @@ Seven independent reviewers each attacked EDS 2.0 from a position (anonymous net
 
 ## Summary
 
-| Severity | Open | By design | Not an issue | Total |
-|---|---|---|---|---|
-| Critical | 0 | 0 | 0 | 0 |
-| High | 2 | 0 | 0 | 2 |
-| Medium | 21 | 0 | 0 | 21 |
-| Low | 29 | 1 | 0 | 30 |
-| Info | 13 | 1 | 0 | 14 |
-| **Total** | 65 | 2 | 0 | 67 |
+| Severity | Open | Fixed | By design | Not an issue | Total |
+|---|---|---|---|---|---|
+| Critical | 0 | 0 | 0 | 0 | 0 |
+| High | 2 | 0 | 0 | 0 | 2 |
+| Medium | 21 | 0 | 0 | 0 | 21 |
+| Low | 29 | 1 | 0 | 0 | 30 |
+| Info | 13 | 0 | 1 | 0 | 14 |
+| **Total** | 65 | 1 | 1 | 0 | 67 |
 
 ## Overview
 
@@ -56,7 +56,7 @@ Seven independent reviewers each attacked EDS 2.0 from a position (anonymous net
 | CLI-2 | Medium | Open | Plain `http://` stone URLs to any host are accepted silently; the passphrase then crosses the network in clear | eds-cli/internal/commands/stones.go:25-45 (`normaliseURL` accepts `http` for every host) |
 | AUTH-9 | Low | Open | Pending invitations reserve a name for 7 days, are unlimited, and block the System Administrator | ProcessMemberManager.java:231-243, 278-305 (`invitedAccount` stores a Member row per pending invitation |
 | ACCESS-3 | Low | Open | Every Member sees every account, including pending invitations, the first administrator and who must still change the passphrase | eds-core/.../managers/FetchMemberManager.java:perform (~70-95, branch without `memberId`): returns every accou... |
-| ACCESS-4 | Low | By design | A fresh stone is claimed by the first request that carries credentials, and that account becomes the System Administrator | AbstractManager.claimStone / verifyAccountHere |
+| ACCESS-4 | Low | Fixed (04298471) | A fresh stone is claimed by the first request that carries credentials, and that account becomes the System Administrator | AbstractManager.claimStone / verifyAccountHere |
 | ACCESS-5 | Low | Open | A Member can inject "files changed" notifications into any Circle whose id he knows | eds-core/.../ShareBean.java `circlesOf` (~380-395) and `processData` (~300-320): collects `request.getCircleId... |
 | CRYPTO-4 | Low | Open | The sealed author of a feature entry is not bound to the entry | managers/EntrySeals.java:sealAuthor/tryOpenAuthor (AAD = `eds/entry/author\|` + circleId only) |
 | CRYPTO-5 | Low | Open | One MasterKey wrap key with random 96-bit nonces for everything, and no way to rotate the MasterKey | Crypto.java:sealWithMasterKey (random nonce, one AES-256-GCM key), MasterKey.java (`version` stored and in the... |
@@ -376,7 +376,7 @@ The original ids (AUTHZ, CRYPTO, HTTP, DATA, RUNE, OPS, BLACKBOX) are those of t
 ### CRYPTO-2: POST /masterKey reads its source URL before any passphrase check while the stone is locked or unclaimed: blind SSRF, timing oracle, and a block of the unlock path
 
 - Severity: Medium (see note)
-- Status: Open
+- Status: Open (the fresh, unclaimed stone is closed by the claim code of ACCESS-4 (04298471): `checkPermitted` asks for it before anything is read from the source; the locked stone which has accounts stays as described)
 - Confirmation: CONFIRMED (PoC) on a fresh locked stone; SUSPECTED for a locked stone which already has accounts (the attacker must then name the System Administrator, e.g. "admin"; cannot be reproduced on in-memory H2 because it loses the MasterKey row on restart; confirm on PostgreSQL by starting without EDS_MASTERKEY_URL)
 - Found by: HTTP-3, CRYPTO-14, CRYPTO-21 (partly); PoC folders: `.claude/scratch/review/http/`, `.claude/scratch/review/crypto/`
 - Severity note: HTTP-3 Medium, CRYPTO-14 Low (suspected). Kept Medium (the confirmed case).
@@ -544,7 +544,7 @@ The original ids (AUTHZ, CRYPTO, HTTP, DATA, RUNE, OPS, BLACKBOX) are those of t
 ### ACCESS-4: A fresh stone is claimed by the first request that carries credentials, and that account becomes the System Administrator
 
 - Severity: Low (see note)
-- Status: By design
+- Status: Fixed (04298471): the claim needs a one-time claim code (`PLAN.md`, "A one-time claim code for a fresh stone"; `SECURITY.md`; `RUNNING.md`, "The System Administrator"). The rule stays that the first to claim is the System Administrator. A stone which isn't a test stone and has no accounts takes `EDS_CLAIM_CODE`, or prints a random 128-bit code once in its log; the request carries it as `claimCode`; without it the answer is that of an unknown account. The gate is in `AbstractManager.claimStone` (every request with credentials) and `MasterKeyManager.checkPermitted` (before the MasterKey source is read). The text below is the finding as it was found.
 - Confirmation: CONFIRMED (PoC)
 - Found by: AUTHZ-9, CRYPTO-21, BLACKBOX-11; PoC folders: `.claude/scratch/review/authz/`, `.claude/scratch/review/crypto/`, `.claude/scratch/review/blackbox/`
 - Severity note: Info (AUTHZ-9, CRYPTO-21), Low (BLACKBOX-11); kept at the range the reports gave, Low as the highest. Owner decision: the first to claim a fresh stone is the System Administrator, documented. Flagged for these reasons: (1) the owner who starts a stone on a reachable address races everyone who can reach it, and there is no bootstrap secret; (2) any request carrying credentials claims it, including a health probe or a monitoring script that logs in; (3) on a locked fresh stone the claimant also chooses the MasterKey source through /masterKey (a file: or https: URL), so they decide the key protection of everything, not only who administers; (4) the claim itself is sound: 8 parallel claims gave exactly one winner (also over two stones on one database) and a weak passphrase is refused (406), so (1) to (3) are the only gaps.

@@ -223,13 +223,33 @@ not a property of the start.
 A stone comes with no account: there is neither a default passphrase nor a
 default account name which someone could have left as it was. Whoever first
 comes to a stone without accounts, with a login or any other request which names
-an account and a passphrase, becomes its System Administrator, under that name
-and with that passphrase. `admin` is what the tests and the examples here use;
+an account and a passphrase, and with the stone's claim code (below), becomes its
+System Administrator, under that name and with that passphrase. `admin` is what the tests and the examples here use;
 `sysop`, `dude` or any other name is as good.
 
-- **Be the first.** Until someone has come, the stone is anybody's who reaches it.
-  Make the first request right after the first start, before the stone is
-  reachable from outside. The passphrase must meet the strength rules.
+- **The claim code.** A new stone which is not a test stone claims nobody without its
+  one-time code, so someone who reaches it before you can't take it. Where it is:
+  - Without more, the stone makes a random code at each start while it has no
+    accounts, and prints it once in its log, in a banner "THIS STONE HAS NOT BEEN
+    CLAIMED YET" (`eds.sh logs`, or `podman logs`). `eds.sh start` and `restart` show
+    it after the start.
+  - Or you choose it: set `EDS_CLAIM_CODE` (16 characters or more; a shorter one stops
+    the stone with a message) in the environment of the stone, e.g. in `eds.env`, the
+    compose file or your automation. Then the log does not print it. Take a long random
+    value, e.g. `openssl rand -base64 24`.
+  - The code goes in the first request, as the field `claimCode` (`POST /members/login`
+    or any request with an account name and passphrase, also `POST /masterKey`).
+    `eds.sh masterkey load` takes it from `EDS_CLAIM_CODE`, else from the log of the
+    container, else asks; Tolk: `tolk register stone <name> --claim-code <code>` or
+    `EDS_CLAIM_CODE`; Rune: not yet (RUNE.md).
+  - It ends at the claim and is never stored: a stone which has accounts ignores it.
+    A stone started again without accounts makes a new one. A request without the
+    right code is answered as the login of an unknown account, so it tells nothing.
+  - A test stone (`EDS_TEST_STONE=true`, in-memory database) has no code: the first
+    request claims it.
+- **Be the first with the code.** Until the code is used, the stone is the property
+  of whoever has it: read it from the log yourself and make the first request
+  at once. The passphrase must meet the strength rules.
 - **Only the first.** Once the stone has an account, an unknown name is refused,
   whatever it is; `admin` has no meaning of its own, and may be any member's name.
 - **The System Administrator stays the first account**, whatever its name becomes:

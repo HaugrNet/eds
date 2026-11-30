@@ -1161,6 +1161,19 @@ Design questions for the user.
     about.
 - **Staged downloads** stay on the device when a session expires or the tab is
   closed; only a logout removes them. To decide whether an ended session should too.
+- **The claim code of a new stone** (decided 2026-11-30, `PLAN.md`, "A one-time claim
+  code for a fresh stone"). Rune is not changed yet; its frontend round needs:
+  - a first-run field for the code on the login page, for a stone which has no
+    accounts: the page can't ask the stone whether it is unclaimed (the answer to a
+    claim without the code is that of an unknown account, on purpose), so the field is
+    an optional "Claim code of a new stone" under the passphrase, or a first-run link
+    which shows it, sent as `claimCode` in the login request;
+  - the code is never stored by Rune (not in web storage), and the field is cleared
+    after the request;
+  - a clear message when the login of a stone fails and the code might be why (the
+    answer is the one of a wrong passphrase).
+  Until then a new stone is claimed with `eds.sh masterkey load`, Tolk
+  (`tolk register stone ... --claim-code`) or a plain request.
 - **A room one was added to** shows after up to 20 seconds. Showing it at once would
   need the stone to tell the member, which it doesn't. Accepted for now.
 - **Decided, for the record:**

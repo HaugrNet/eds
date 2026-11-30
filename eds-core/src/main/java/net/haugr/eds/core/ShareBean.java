@@ -58,6 +58,7 @@ import net.haugr.eds.core.model.ConnectionSource;
 import net.haugr.eds.core.model.DataDao;
 import net.haugr.eds.core.stream.ContentDownload;
 import net.haugr.eds.core.stream.ContentStreamer;
+import net.haugr.eds.core.stream.StreamLimit;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -233,6 +234,20 @@ public class ShareBean {
     }
 
     /**
+     * Takes the place of a download in the limits of the stone and of the
+     * Member (AVAIL-1), before its response starts, so a refusal is a clean
+     * answer. The place is given back by closing it, when the download ends.
+     *
+     * @param download The prepared download
+     * @return The place
+     * @throws EDSException with SERVICE_BUSY, if the stone or the Member has as many downloads as allowed
+     */
+    public StreamLimit.Place reserveStream(final ContentDownload download) {
+        return StreamLimit.SHARED.take(download.memberId(), settings.getStreamMaxDownloads(), settings.getStreamMaxDownloadsPerMember(),
+                settings.getStreamTransactionTimeout());
+    }
+
+    /**
      * <p>Streams a prepared download to the response (PLAN.md, S3), in
      * a read-only transaction of its own with the stream timeout. If a chunk
      * fails its check, the object is marked as failed and an IOException is
@@ -265,7 +280,7 @@ public class ShareBean {
     /** Streams within the transaction; an IOException is carried out of it unchecked, and unwrapped above. */
     private Void stream(final Connection connection, final ContentDownload download, final OutputStream output) {
         try {
-            ContentStreamer.stream(connection, download, output, settings.getStreamReadBatchSize());
+            ContentStreamer.stream(connection, download, output, settings.getStreamReadBatchSize(), settings.getStreamWriteTimeoutSeconds());
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }

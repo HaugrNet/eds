@@ -156,6 +156,7 @@ permission: FETCH_DATA
 - ILLEGAL_ACTION: The Data Object is a folder.
 - RANGE_NOT_SATISFIABLE: The `Range` is outside the content; `Content-Range: bytes */<size>` gives the size.
 - INTEGRITY_ERROR: The stored content is damaged.
+- SERVICE_BUSY: The Member has as many downloads at once as `eds.stream.max.downloads.per.member` allows, or the stone as `eds.stream.max.downloads` allows; answered before the response starts, try again shortly.
 
 **Headers:**
 

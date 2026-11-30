@@ -21,6 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -34,6 +35,7 @@ import java.lang.reflect.Proxy;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.Arrays;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import net.haugr.eds.api.common.Action;
 import net.haugr.eds.api.common.Constants;
@@ -43,6 +45,7 @@ import net.haugr.eds.api.requests.ProcessDataRequest;
 import net.haugr.eds.api.requests.ProcessMemberRequest;
 import net.haugr.eds.api.responses.ProcessDataResponse;
 import net.haugr.eds.core.enums.SanityStatus;
+import net.haugr.eds.core.enums.StandardSetting;
 import net.haugr.eds.core.exceptions.EDSException;
 import net.haugr.eds.core.jce.DataFormat;
 import net.haugr.eds.core.managers.DownloadDataManager;
@@ -51,6 +54,7 @@ import net.haugr.eds.core.model.EncryptedDataStore;
 import net.haugr.eds.core.model.entities.DataEntity;
 import net.haugr.eds.core.stream.ContentDownload;
 import net.haugr.eds.core.stream.ContentStreamer;
+import net.haugr.eds.core.stream.StreamLimit;
 import net.haugr.eds.core.setup.DatabaseSetup;
 import org.junit.jupiter.api.Test;
 
@@ -291,6 +295,93 @@ final class ShareBeanDownloadTest extends DatabaseSetup {
             assertThrows(ContentStreamer.ClientAbortException.class, () -> bean.streamContent(download, gone));
         }
         assertNotEquals(SanityStatus.FAILED, statusOf(download.dataId()));
+    }
+
+    /**
+     * A client which doesn't take what is written to it (AVAIL-1) is ended
+     * after the write timeout, instead of holding the connection of the
+     * database for good. It is no damage of the content, the interrupt
+     * which ended the write doesn't stay with the thread, and the next
+     * download runs as before.
+     */
+    @Test
+    void testClientWhichDoesNotReadIsEnded() throws IOException {
+        final ShareBean bean = prepareShareBean();
+        final byte[] token = login(MEMBER_1);
+        final byte[] content = generateData(SIZE);
+        final String dataId = upload(bean, token, "stuck", null, content);
+        final ContentDownload download = bean.prepareContent(token, dataId, null, null);
+
+        final OutputStream stuck = new OutputStream() {
+            @Override
+            public void write(final int value) throws IOException {
+                block();
+            }
+
+            @Override
+            public void write(final byte[] bytes, final int offset, final int length) throws IOException {
+                block();
+            }
+
+            private void block() throws IOException {
+                try {
+                    Thread.sleep(60_000);
+                } catch (InterruptedException e) {
+                    throw new java.io.InterruptedIOException("Interrupted while writing");
+                }
+            }
+        };
+        final String key = StandardSetting.STREAM_WRITE_TIMEOUT.getKey();
+        settings.set(key, "1");
+        try {
+            final long start = System.nanoTime();
+            final ContentStreamer.ClientAbortException aborted = assertThrows(ContentStreamer.ClientAbortException.class, () -> bean.streamContent(download, stuck));
+            final long seconds = TimeUnit.NANOSECONDS.toSeconds(System.nanoTime() - start);
+            assertTrue(seconds < 30, "Ended after " + seconds + " s.");
+            assertTrue(aborted.getMessage().contains("did not take the content within 1 seconds"), aborted.getMessage());
+            assertFalse(Thread.currentThread().isInterrupted(), "The interrupt of the deadline is cleared.");
+            assertNotEquals(SanityStatus.FAILED, statusOf(download.dataId()));
+
+            assertArrayEquals(content, stream(bean, bean.prepareContent(token, dataId, null, null)));
+        } finally {
+            settings.set(key, StandardSetting.STREAM_WRITE_TIMEOUT.getValue());
+        }
+    }
+
+    /**
+     * The places of the downloads (AVAIL-1) are taken for the Member who
+     * downloads, as many as the limits allow, and come back when they are closed.
+     */
+    @Test
+    void testDownloadsAtOnceAreLimited() {
+        final ShareBean bean = prepareShareBean();
+        final byte[] token = login(MEMBER_1);
+        final String dataId = upload(bean, token, "limited", null, generateData(1000));
+        final ContentDownload download = bean.prepareContent(token, dataId, null, null);
+        assertNotEquals(0, download.memberId());
+        final ContentDownload byToken = bean.prepareContentWithToken(bean.downloadToken(token, dataId).getToken(), dataId, null, null);
+        assertEquals(download.memberId(), byToken.memberId());
+
+        final String member = StandardSetting.STREAM_MAX_DOWNLOADS_PER_MEMBER.getKey();
+        final String stone = StandardSetting.STREAM_MAX_DOWNLOADS.getKey();
+        settings.set(member, "2");
+        settings.set(stone, "3");
+        try (StreamLimit.Place first = bean.reserveStream(download)) {
+            try (StreamLimit.Place second = bean.reserveStream(byToken)) {
+                final EDSException refused = assertThrows(EDSException.class, () -> bean.reserveStream(download));
+                assertEquals(ReturnCode.SERVICE_BUSY, refused.getReturnCode());
+                assertEquals(2, StreamLimit.SHARED.running());
+                assertNotNull(second);
+            }
+            assertNotNull(first);
+            assertEquals(1, StreamLimit.SHARED.running());
+            // The place of the second is back.
+            bean.reserveStream(download).close();
+        } finally {
+            settings.set(member, StandardSetting.STREAM_MAX_DOWNLOADS_PER_MEMBER.getValue());
+            settings.set(stone, StandardSetting.STREAM_MAX_DOWNLOADS.getValue());
+        }
+        assertEquals(0, StreamLimit.SHARED.running());
     }
 
     /**

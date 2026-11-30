@@ -465,7 +465,11 @@ public enum ReturnCode {
      * <b>HTTP Status Code 503 - Service Unavailable</b>.<br>
      * <i>The stone is too busy to check a passphrase now: as many are checked
      * at once as it allows ({@code eds.auth.concurrent.passphrases}), and no
-     * place came free in time. The request may be sent again shortly.</i>
+     * place came free in time; or a content download would exceed the
+     * downloads at once of the Member or the stone
+     * ({@code eds.stream.max.downloads.per.member},
+     * {@code eds.stream.max.downloads}). The request may be sent again
+     * shortly.</i>
      */
     SERVICE_BUSY(Classification.CLASS_ERROR, 3, "The stone is busy, try again shortly."),
 

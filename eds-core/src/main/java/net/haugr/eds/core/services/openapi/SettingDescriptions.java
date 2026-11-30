@@ -69,6 +69,13 @@ final class SettingDescriptions {
         DESCRIPTIONS.put(StandardSetting.SANITY_MAX_OBJECTS, "Most Data Objects checked by one hourly sanity run; 0 for no limit. A number.");
         DESCRIPTIONS.put(StandardSetting.STREAM_READ_BATCH_SIZE, "Bytes of a part which content is stored in, and so written or read per query "
                 + "when streaming content; kept within 64 KiB and 16 MiB, and used for content written after a change. A number.");
+        DESCRIPTIONS.put(StandardSetting.STREAM_MAX_DOWNLOADS, "Content downloads the stone streams at once, 0 to 1000; 0 for no limit. A download holds a connection of the database "
+                + "and a thread while it is written, so this stays below the pool of connections (EDS_DB_POOL_SIZE, default 30), which keeps the rest for everything else. "
+                + "A download beyond it is answered 503.");
+        DESCRIPTIONS.put(StandardSetting.STREAM_MAX_DOWNLOADS_PER_MEMBER, "Content downloads one Member has at once, 0 to 1000; 0 for no limit. A browser reads six at once. "
+                + "A download beyond it is answered 503.");
+        DESCRIPTIONS.put(StandardSetting.STREAM_WRITE_TIMEOUT, "Seconds a download waits for the client to take what is written to it, 1 to 3600, before it is ended "
+                + "and its connection of the database is given back.");
         DESCRIPTIONS.put(StandardSetting.MASTERKEY_URL, "URL the MasterKey secret was read from. Can't be changed with this request; use the MasterKey operation.");
         DESCRIPTIONS.put(StandardSetting.STONE_NAME, "The name of the stone, at most 64 characters, for those who look after several stones; it is told with the status only. Empty for none.");
         DESCRIPTIONS.put(StandardSetting.STATUS_LOAD_INTERVAL, "Seconds between two samples of the load for the status, 0 to 3600; 0 switches the gathering off.");

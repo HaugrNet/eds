@@ -20,6 +20,7 @@ import org.eclipse.microprofile.openapi.annotations.security.SecurityRequirement
 import jakarta.ws.rs.DELETE;
 import jakarta.ws.rs.QueryParam;
 import net.haugr.eds.api.responses.EDSResponse;
+import net.haugr.eds.core.exceptions.EDSException;
 import org.eclipse.microprofile.openapi.annotations.Operation;
 import org.eclipse.microprofile.openapi.annotations.responses.APIResponse;
 import org.eclipse.microprofile.openapi.annotations.media.Content;
@@ -51,6 +52,7 @@ import java.io.UncheckedIOException;
 import net.haugr.eds.api.requests.Authentication;
 import net.haugr.eds.api.responses.DownloadTokenResponse;
 import net.haugr.eds.core.stream.ContentPolicy;
+import net.haugr.eds.core.stream.StreamLimit;
 import net.haugr.eds.api.responses.ProcessDataResponse;
 import net.haugr.eds.api.common.Action;
 import net.haugr.eds.api.common.Constants;
@@ -281,7 +283,19 @@ public class DataService {
             builder.header("Content-Range", download.contentRange());
         }
         if (withBody) {
-            builder.entity((StreamingOutput) output -> shareBean.streamContent(download, output));
+            final StreamLimit.Place place;
+            try {
+                place = shareBean.reserveStream(download);
+            } catch (EDSException e) {
+                // Busy: told before the response starts, as any other refusal.
+                return Response.status(e.getReturnCode().getHttpCode()).type(CommonService.PRODUCES)
+                        .entity(new EDSResponse(e.getReturnCode(), e.getMessage())).build();
+            }
+            builder.entity((StreamingOutput) output -> {
+                try (place) {
+                    shareBean.streamContent(download, output);
+                }
+            });
         }
 
         return builder.build();

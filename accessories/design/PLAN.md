@@ -1900,6 +1900,58 @@ This is how it was built in S1, with the data of an object as one value. Since
   The batches are separate queries; without a snapshot, an upload that commits
   mid-download could make later batches come from different content. The same
   stream timeout applies.
+- **Clients which don't read (AVAIL-1, decided 2026-12-01)**. The download holds a
+  worker thread and its transaction's connection for as long as the response is
+  written, so a Member who opened enough downloads and read nothing took the whole
+  pool (the default of 20; about 60 idle sockets) and every login and database call of
+  the stone failed with 594. What must stay true, and so why the transaction stays:
+  - *One snapshot for the whole response* (above): the batches of a download come
+    from one content. A rotation replaces the content *in place* and keeps its header
+    (the ETag stays), so on H2, or on PostgreSQL with a connection per batch, a
+    download which crossed it would read chunks of two secrets and fail its check
+    which is told apart from damage only by the header, which is unchanged: a
+    sound content would be marked as failed. Releasing the connection between batches
+    needs the secret of each batch chosen again, and a plan per batch; that is a
+    rewrite of the streamer and of its tests, which only closes the connection and
+    still holds the thread (a Quarkus worker pool of 200 is as easy to take).
+  - *No unverified byte* is written (a chunk is checked before it is written), and
+    the *download token path* reads with the token's object key; both are untouched by
+    what follows.
+  - Range requests are planned before the response starts and are one download like any other.
+
+  So the cause is closed by limits, not by a new way of reading, in three parts,
+  with no change of what a download reads:
+  1. **Downloads at once** are limited for the stone and for a Member
+     (`eds.stream.max.downloads` 16, `eds.stream.max.downloads.per.member` 6; 0 for no
+     limit), `StreamLimit`. A place is taken when the download is prepared and given
+     back when its response ends, however it ends, and is lost to nothing: one whose
+     response was never written ends with the stream transaction timeout. The next
+     download is refused *before the response starts* with a clean answer: 503
+     `SERVICE_BUSY` (the code for a passphrase check which finds the stone busy; a
+     new code would be a change of the contract for the same meaning, and 429 isn't
+     in the Return Code scheme), the message tells whether the Member or the stone is
+     at the limit, and the refusals are logged as one WARN a minute, as for the passphrase limit.
+     6 is what a browser reads at once from one origin (a gallery of Rune), so a
+     user doesn't meet it. Uploads are not counted (AVAIL-4 is the matching hole
+     for slow requests).
+  2. **A write timeout** (`eds.stream.write.timeout.seconds`, 60): a write or flush of
+     the response which the client doesn't take in that time is ended (`WriteDeadline`:
+     an interrupt of the writing thread, which Quarkus REST answers with an
+     `IOException`; it is only sent while the thread is in the write, and cleared
+     before the database follows), the transaction is rolled back, the connection and
+     the place come back. The content is not marked as failed: it is the client
+     which went away (`ClientAbortException`).
+  3. **A pool with a reserve**: `EDS_DB_POOL_SIZE` (default 30) for both databases,
+     where Agroal's default of 20 is a number nobody chose. With the limits, the
+     downloads can hold 16 of 30; 14 are always there for everything else. The limit
+     of the stone and the pool must be set together (RUNNING.md): the setting says
+     it, as a stone with a pool made smaller than the limit is open again.
+
+  What this doesn't do: Members who together fill the 16 places deny each other
+  downloads (not logins) for up to the write timeout, from as many accounts as they
+  have, which is what a limit does. Tested over HTTP (`EdsSlowReaderTest`: a Member
+  with 100 sockets which don't read; the others log in at once) and in
+  `StreamLimitTest`, `StreamSettingsTest` and `ShareBeanDownloadTest`.
 - Long transactions hold back VACUUM on PostgreSQL. That's acceptable at the expected
   object sizes, but keep the timeout configurable and document it.
 - Fixed in Step 0: `ShareBean`/`ManagementBean` caught `EDSException` without
@@ -1935,6 +1987,10 @@ This is how it was built in S1, with the data of an object as one value. Since
 | `eds.stream.max.object.size` | `1048576000` (1000 MiB) | Upload limit |
 | `eds.stream.transaction.timeout.seconds` | `3600` | Upload/download transaction timeout |
 | `eds.stream.read.batch.size` | `4194304` (4 MiB, 64 KiB–16 MiB) | The size of a stored part |
+| `eds.stream.max.downloads` | `16` (0–1000, 0: none) | Downloads at once in the stone; above it 503 |
+| `eds.stream.max.downloads.per.member` | `6` (0–1000, 0: none) | Downloads at once of a Member; above it 503 |
+| `eds.stream.write.timeout.seconds` | `60` (1–3600) | How long a write may wait for the client |
+| `EDS_DB_POOL_SIZE` (environment) | `30` | Connections of the pool, with a reserve over the downloads |
 | `eds.data.max.inline.size` | `10485760` (10 MiB) | Limit for the JSON `byte[] data` path |
 | `eds.data.max.total.size` | `0` (none) | The storage ceiling |
 | `quarkus.http.limits.max-body-size` | `1100M`, ≥ max object size | HTTP layer limit |

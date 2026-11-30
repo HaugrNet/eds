@@ -8,7 +8,7 @@
 #
 #   postgres.sh start    removes an earlier container of the same name, starts a
 #                        new one and waits until it accepts connections
-#   postgres.sh stop     removes the container, and its data
+#   postgres.sh stop     removes the container and its anonymous data volume (rm -fv)
 #   postgres.sh status   says whether it runs
 #
 # The database listens on 127.0.0.1 only. Its user, password and database are
@@ -56,7 +56,7 @@ if [[ "${engine}" == podman ]]; then
 fi
 
 start() {
-    "${engine}" rm -f "${name}" >/dev/null 2>&1 || true
+    "${engine}" rm -fv "${name}" >/dev/null 2>&1 || true
     "${engine}" run -d --name "${name}" \
         -p "127.0.0.1:${port}:5432" \
         -e POSTGRES_USER="${user}" -e POSTGRES_PASSWORD="${user}" -e POSTGRES_DB="${user}" \
@@ -77,7 +77,7 @@ start() {
     if ((ok < 2)); then
         echo "postgres.sh: ${name} did not accept connections within two minutes" >&2
         "${engine}" logs "${name}" 2>&1 | tail -20 >&2 || true
-        "${engine}" rm -f "${name}" >/dev/null 2>&1 || true
+        "${engine}" rm -fv "${name}" >/dev/null 2>&1 || true
         exit 1
     fi
     echo "postgres.sh: ${name} is ready, jdbc:postgresql://127.0.0.1:${port}/${user}"
@@ -86,7 +86,7 @@ start() {
 case "${1:-}" in
     start) start ;;
     stop)
-        "${engine}" rm -f "${name}" >/dev/null 2>&1 || true
+        "${engine}" rm -fv "${name}" >/dev/null 2>&1 || true
         echo "postgres.sh: ${name} removed"
         ;;
     status)

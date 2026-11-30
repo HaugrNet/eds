@@ -60,6 +60,11 @@ public final class Settings {
     /** The longest wait for a place to check a passphrase which may be set. */
     public static final int MAX_PASSPHRASE_WAIT_MILLIS = 60_000;
 
+    /** The most downloads at once which may be set, for the stone and for a Member. */
+    public static final int MAX_STREAMS = 1000;
+    /** The longest wait for a client to take what is written to it which may be set, an hour. */
+    public static final int MAX_STREAM_WRITE_TIMEOUT_SECONDS = 3600;
+
     private static Settings instance = null;
     private static final Object LOCK = new Object();
 
@@ -256,7 +261,7 @@ public final class Settings {
      * @return Maximum failed attempts, or 0 when the lock is off
      */
     public int getAuthMaxFailedAttempts() {
-        return authSetting(StandardSetting.AUTH_MAX_FAILED_ATTEMPTS, 0, MAX_AUTH_FAILED_ATTEMPTS);
+        return boundedSetting(StandardSetting.AUTH_MAX_FAILED_ATTEMPTS, 0, MAX_AUTH_FAILED_ATTEMPTS);
     }
 
     /**
@@ -266,7 +271,7 @@ public final class Settings {
      * @return Failed-attempt window in minutes
      */
     public int getAuthFailedWindowMinutes() {
-        return authSetting(StandardSetting.AUTH_FAILED_WINDOW_MINUTES, 1, MAX_AUTH_MINUTES);
+        return boundedSetting(StandardSetting.AUTH_FAILED_WINDOW_MINUTES, 1, MAX_AUTH_MINUTES);
     }
 
     /**
@@ -277,17 +282,17 @@ public final class Settings {
      * @return Lockout time in minutes
      */
     public int getAuthLockoutMinutes() {
-        return authSetting(StandardSetting.AUTH_LOCKOUT_MINUTES, 1, MAX_AUTH_MINUTES);
+        return boundedSetting(StandardSetting.AUTH_LOCKOUT_MINUTES, 1, MAX_AUTH_MINUTES);
     }
 
     /**
-     * Reads a setting of the lock (#68), which every check of a passphrase
-     * reads: a stored value which isn't a number gives the default, and one
-     * out of range the nearest limit, so no stored value can stop the
-     * logins with a passphrase, or lock an account for good. A new value is
-     * checked when it is set (SettingManager).
+     * Reads a setting of a limit, which every check of a passphrase or
+     * download reads: a stored value which isn't a number gives the default,
+     * and one out of range the nearest limit, so no stored value can stop the
+     * logins with a passphrase, lock an account for good, or stop all
+     * downloads. A new value is checked when it is set (SettingManager).
      */
-    private int authSetting(final StandardSetting setting, final int min, final int max) {
+    private int boundedSetting(final StandardSetting setting, final int min, final int max) {
         final String value = get(setting.getKey());
         int number;
         try {
@@ -307,7 +312,7 @@ public final class Settings {
      * @return Passphrases checked at once
      */
     public int getAuthConcurrentPassphrases() {
-        final int configured = authSetting(StandardSetting.AUTH_CONCURRENT_PASSPHRASES, 0, MAX_CONCURRENT_PASSPHRASES);
+        final int configured = boundedSetting(StandardSetting.AUTH_CONCURRENT_PASSPHRASES, 0, MAX_CONCURRENT_PASSPHRASES);
         return (configured > 0) ? configured : Math.max(1, Runtime.getRuntime().availableProcessors() / 2);
     }
 
@@ -319,7 +324,39 @@ public final class Settings {
      * @return Milliseconds
      */
     public int getAuthPassphraseWaitMillis() {
-        return authSetting(StandardSetting.AUTH_PASSPHRASE_WAIT_MILLIS, 0, MAX_PASSPHRASE_WAIT_MILLIS);
+        return boundedSetting(StandardSetting.AUTH_PASSPHRASE_WAIT_MILLIS, 0, MAX_PASSPHRASE_WAIT_MILLIS);
+    }
+
+    /**
+     * How many content downloads the stone streams at once, 0 to
+     * {@link #MAX_STREAMS}; 0 for no limit. A download holds a connection of
+     * the database and a thread while it is written.
+     *
+     * @return Downloads at once
+     */
+    public int getStreamMaxDownloads() {
+        return boundedSetting(StandardSetting.STREAM_MAX_DOWNLOADS, 0, MAX_STREAMS);
+    }
+
+    /**
+     * How many content downloads a Member has at once, 0 to
+     * {@link #MAX_STREAMS}; 0 for no limit.
+     *
+     * @return Downloads at once of one Member
+     */
+    public int getStreamMaxDownloadsPerMember() {
+        return boundedSetting(StandardSetting.STREAM_MAX_DOWNLOADS_PER_MEMBER, 0, MAX_STREAMS);
+    }
+
+    /**
+     * How long, in seconds, a download waits for the client to take what is
+     * written to it, before it is ended, 1 to
+     * {@link #MAX_STREAM_WRITE_TIMEOUT_SECONDS}.
+     *
+     * @return Seconds
+     */
+    public int getStreamWriteTimeoutSeconds() {
+        return boundedSetting(StandardSetting.STREAM_WRITE_TIMEOUT, 1, MAX_STREAM_WRITE_TIMEOUT_SECONDS);
     }
 
     public String getStoneName() {

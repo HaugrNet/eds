@@ -24,6 +24,7 @@ import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.Arrays;
+import java.util.concurrent.TimeUnit;
 import net.haugr.eds.core.exceptions.CryptoException;
 import net.haugr.eds.core.exceptions.EDSException;
 import net.haugr.eds.core.jce.DataFormat;
@@ -96,7 +97,25 @@ public final class ContentStreamer {
      * @throws IOException ClientAbortException if writing or flushing failed, else ContentException
      */
     public static void stream(final Connection connection, final ContentDownload download, final OutputStream output, final int batchSize) throws IOException {
-        final OutputStream out = new ClientOutput(output);
+        stream(connection, download, output, batchSize, 0);
+    }
+
+    /**
+     * Streams the download to the output, in the connection's transaction,
+     * and ends it if the client takes too long to accept what is written
+     * (AVAIL-1): a client which doesn't read would hold the connection, and
+     * the transaction, for good.
+     *
+     * @param connection     JDBC Connection, in a transaction of its own
+     * @param download       The prepared download
+     * @param output         The response body
+     * @param batchSize      Bytes per database query
+     * @param writeTimeoutSeconds How long a write or flush may take, 0 for no limit
+     * @throws IOException ClientAbortException if writing or flushing failed or took too long, else ContentException
+     */
+    public static void stream(final Connection connection, final ContentDownload download, final OutputStream output, final int batchSize,
+                              final int writeTimeoutSeconds) throws IOException {
+        final OutputStream out = new ClientOutput(output, TimeUnit.SECONDS.toNanos(writeTimeoutSeconds));
 
         try {
             snapshot(connection);
@@ -217,29 +236,40 @@ public final class ContentStreamer {
 
     /**
      * The response body, where a failed write or flush means that the client
-     * went away, which is told apart from a failure of the content.
+     * went away, which is told apart from a failure of the content. A write
+     * which the client doesn't take within the timeout is ended, and counts
+     * as the client going away.
      */
     private static final class ClientOutput extends FilterOutputStream {
 
-        private ClientOutput(final OutputStream output) {
+        private final long timeoutNanos;
+
+        private ClientOutput(final OutputStream output, final long timeoutNanos) {
             super(output);
+            this.timeoutNanos = timeoutNanos;
         }
 
         @Override
         public void write(final byte[] bytes, final int offset, final int length) throws IOException {
+            final WriteDeadline deadline = WriteDeadline.start(timeoutNanos);
             try {
                 out.write(bytes, offset, length);
             } catch (IOException e) {
-                throw new ClientAbortException(e);
+                throw deadline.failed(e);
+            } finally {
+                deadline.end();
             }
         }
 
         @Override
         public void write(final int value) throws IOException {
+            final WriteDeadline deadline = WriteDeadline.start(timeoutNanos);
             try {
                 out.write(value);
             } catch (IOException e) {
-                throw new ClientAbortException(e);
+                throw deadline.failed(e);
+            } finally {
+                deadline.end();
             }
         }
 
@@ -247,10 +277,13 @@ public final class ContentStreamer {
         // went away is first seen here.
         @Override
         public void flush() throws IOException {
+            final WriteDeadline deadline = WriteDeadline.start(timeoutNanos);
             try {
                 out.flush();
             } catch (IOException e) {
-                throw new ClientAbortException(e);
+                throw deadline.failed(e);
+            } finally {
+                deadline.end();
             }
         }
     }

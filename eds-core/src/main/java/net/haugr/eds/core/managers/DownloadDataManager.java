@@ -169,9 +169,9 @@ public final class DownloadDataManager extends AbstractManager<DataDao, EDSRespo
         final ContentDownload.Stored stored = new ContentDownload.Stored(id, header, storedLength, etag);
         final ContentDownload.Described described = new ContentDownload.Described(metadata.getExternalId(), metadata.getMediaType(), metadata.getName());
         if (grant != null) {
-            return ContentDownload.preparedWithObjectKey(stored, described, context, range, grant.objectKey());
+            return ContentDownload.preparedWithObjectKey(stored, described, context, range, grant.objectKey()).byMember(member.getId());
         }
-        final ContentDownload download = ContentDownload.prepared(stored, described, context, range, unwrapCircleKey(trustee, keyId));
+        final ContentDownload download = ContentDownload.prepared(stored, described, context, range, unwrapCircleKey(trustee, keyId)).byMember(member.getId());
         // Content on the retiring secret may be re-encrypted before it is
         // streamed (PLAN.md, Crypto C6), so the new secret goes with it.
         return (trustee.getKey().getId() == keyId) ? download : download.rotating(new ContentDownload.Rotated(trustee.getKey().getId(), unwrapCircleKey(trustee)));

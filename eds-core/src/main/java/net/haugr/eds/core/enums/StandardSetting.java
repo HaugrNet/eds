@@ -72,6 +72,14 @@ public enum StandardSetting {
     STREAM_MAX_OBJECT_SIZE("eds.stream.max.object.size", "1048576000"),
     STREAM_TRANSACTION_TIMEOUT("eds.stream.transaction.timeout.seconds", "3600"),
     STREAM_READ_BATCH_SIZE("eds.stream.read.batch.size", "4194304"),
+    // A download holds a connection of the database and a thread while it is
+    // written, so a client which doesn't read could hold them for good. The
+    // downloads at once of the stone and of one Member (0: no limit), kept
+    // well below the pool of connections (EDS_DB_POOL_SIZE, 30), and how long
+    // a client may take to accept what is written to it (PLAN.md, Streaming).
+    STREAM_MAX_DOWNLOADS("eds.stream.max.downloads", "16"),
+    STREAM_MAX_DOWNLOADS_PER_MEMBER("eds.stream.max.downloads.per.member", "6"),
+    STREAM_WRITE_TIMEOUT("eds.stream.write.timeout.seconds", "60"),
     // Largest content for the JSON "data" field; larger content must use the
     // content endpoints (PLAN.md, S4).
     DATA_MAX_INLINE_SIZE("eds.data.max.inline.size", "10485760"),

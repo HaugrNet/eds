@@ -91,6 +91,7 @@ java -Dquarkus.config.locations=/path/to/application.properties \
 | `EDS_DB_USERNAME` | eds_user | PostgreSQL user |
 | `EDS_DB_PASSWORD` | (empty) | PostgreSQL password |
 | `EDS_DB_RETRY_INTERVAL` | 10s | How often to retry, while PostgreSQL cannot be reached |
+| `EDS_DB_POOL_SIZE` | 30 | Connections in the pool of the database. A content download holds one while it is written, at most `eds.stream.max.downloads` (16) at once, so the rest is for every other request. PostgreSQL's `max_connections` must allow this for each stone which uses it; if the pool is made smaller than the downloads at once, lower `eds.stream.max.downloads` below it |
 | `EDS_MASTERKEY_URL` / `eds.masterkey.url` | (none, locked) | URL of the MasterKey source (e.g. `file:///run/secrets/eds-masterkey`), read at startup: a `file:` URL without a host, or `https:` (no redirects), of at most 16 KiB, read within 10 s. Without it, EDS stays locked until it is unlocked with the MasterKey request; see below |
 | `quarkus.http.port` | 8080 | HTTP port |
 | `EDS_TLS_CERT`, `EDS_TLS_KEY` | (none) | The certificate and its key, as files; with them, EDS serves HTTPS |
@@ -125,10 +126,21 @@ The streaming settings are EDS settings, changed with the settings request:
 | `eds.stream.max.object.size` | 1048576000 | Largest content upload, in bytes |
 | `eds.stream.transaction.timeout.seconds` | 3600 | Transaction timeout of a content upload, download, or sanity check of one object |
 | `eds.stream.read.batch.size` | 4194304 | The size of the parts content is stored in, which is what one query writes or reads; kept within 64 KiB and 16 MiB. A change is for content written after it |
+| `eds.stream.max.downloads` | 16 | Content downloads the stone streams at once, 0 to 1000; `0` for no limit, which leaves nothing for the other requests if enough clients don't read. A download beyond it is answered `503` (`SERVICE_BUSY`) before it starts. Keep it below `EDS_DB_POOL_SIZE` |
+| `eds.stream.max.downloads.per.member` | 6 | Content downloads one Member has at once, 0 to 1000; `0` for no limit. A browser reads six at once, so a lower value breaks a page with many images. Beyond it: `503` |
+| `eds.stream.write.timeout.seconds` | 60 | How long a download waits for the client to take what is written to it, 1 to 3600, before it is ended and gives back its connection of the database |
 | `eds.data.max.inline.size` | 10485760 | Largest content in the JSON `data` field |
 | `eds.data.max.total.size` | 0 | Ceiling for all stored content together, in bytes of encrypted content. `0` means the default for the kind of system: 2 GiB on a test system (in-memory H2), 250 GiB on a production system. A positive value sets it explicitly, as the opt-in to allow more |
 | `eds.sanity.check.interval.days` | 180 | Days between checks of a Data Object; `0` switches the checks off |
 | `eds.sanity.check.max.objects` | 1000 | Most Data Objects checked by one hourly run; `0` for no limit |
+
+A download holds a thread and, as it reads from one snapshot of the content, a
+connection of the database while it is written. A client which doesn't read would
+hold both, so the downloads at once are limited for the stone and for each Member
+(the 503 above, which a client may repeat shortly), and a download which the client
+doesn't take for `eds.stream.write.timeout.seconds` is ended. Uploads are not part
+of that limit. With the defaults, a Member can hold six connections and the stone
+sixteen of the thirty, however many requests are made.
 
 Content is stored in parts (`eds_data_parts`), a row for each, so no row and no
 statement carries more than a part, and memory stays bounded by one, on PostgreSQL

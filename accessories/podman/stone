@@ -461,6 +461,7 @@ The settings file
     EDS_DB_PASSWORD=...      See 'help postgresql'. Without EDS_DB_URL the
                              stone keeps everything in memory
     EDS_DB_RETRY_INTERVAL=10s
+    EDS_DB_POOL_SIZE=30      Connections of the database pool, see RUNNING.md
     EDS_MASTERKEY_URL=...    Another source of the MasterKey than the file
     EDS_TLS_CERT, EDS_TLS_KEY, EDS_INSECURE_REQUESTS
                              See 'help tls'
@@ -1153,7 +1154,7 @@ function doStart() {
     # by name, so the values, like the password, are not in the process list.
     [[ -f "${envFile}" ]] && args+=(--env-file "${envFile}")
     local variable
-    for variable in EDS_DB_URL EDS_DB_USERNAME EDS_DB_PASSWORD EDS_DB_RETRY_INTERVAL \
+    for variable in EDS_DB_URL EDS_DB_USERNAME EDS_DB_PASSWORD EDS_DB_RETRY_INTERVAL EDS_DB_POOL_SIZE \
                     EDS_MASTERKEY_URL EDS_TLS_CERT EDS_TLS_KEY EDS_INSECURE_REQUESTS; do
         [[ -n "${!variable+set}" ]] && args+=(-e "${variable}")
     done

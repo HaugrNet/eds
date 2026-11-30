@@ -54,6 +54,8 @@ public final class ContentDownload {
     // be re-encrypted with the new secret between the two transactions of a
     // download; then it is read with this one.
     private Rotated rotated = null;
+    // The Member who downloads, for the limit of downloads at once.
+    private long memberId = 0;
 
     /**
      * The new Circle Secret, for content prepared on the retiring one.
@@ -224,6 +226,22 @@ public final class ContentDownload {
     public ContentDownload rotating(final Rotated next) {
         this.rotated = next;
         return this;
+    }
+
+    /**
+     * Tells who downloads.
+     *
+     * @param id Internal ID of the Member
+     * @return This download
+     */
+    public ContentDownload byMember(final long id) {
+        this.memberId = id;
+        return this;
+    }
+
+    /** Internal ID of the Member who downloads. */
+    public long memberId() {
+        return memberId;
     }
 
     /**

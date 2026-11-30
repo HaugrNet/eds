@@ -239,6 +239,12 @@ public final class SettingManager extends AbstractManager<CommonDao, SettingResp
             case AUTH_CONCURRENT_PASSPHRASES:
                 checkRange(setting, value, 0, Settings.MAX_CONCURRENT_PASSPHRASES);
                 break;
+            case STREAM_MAX_DOWNLOADS, STREAM_MAX_DOWNLOADS_PER_MEMBER:
+                checkRange(setting, value, 0, Settings.MAX_STREAMS);
+                break;
+            case STREAM_WRITE_TIMEOUT:
+                checkRange(setting, value, 1, Settings.MAX_STREAM_WRITE_TIMEOUT_SECONDS);
+                break;
             case AUTH_PASSPHRASE_WAIT_MILLIS:
                 checkRange(setting, value, 0, Settings.MAX_PASSPHRASE_WAIT_MILLIS);
                 break;

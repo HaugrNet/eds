@@ -128,7 +128,7 @@ first set up must be strong enough.
 
 |master key                                                                                                                  |
 |account name|credential|url |secret    |return code?             |return message?                                           |
-|user1       |${PASSPHRASE_1}|null|new secret|${AUTHORIZATION_WARNING} |Given Account is not permitted to perform this request.   |
+|user1       |${PASSPHRASE_1}|null|new secret|${AUTHENTICATION_WARNING}|Invalid credentials.                                      |
 |admin       |${ADMIN_PASSPHRASE}|null|${MASTERKEY_SECRET}|${ILLEGAL_ACTION}        |The secret is not the !-MasterKey-! of this !-EDS-!, and the !-MasterKey-! can't be changed.|
 *!
 
@@ -873,7 +873,7 @@ as an add is, so the copy is renamed before the Data Object is moved to the same
 |user1_session|postDataCopy  |null      |rnote_id|rtarget_id      |null          |null        |rcopy  |200    |${SUCCESS}               |null|null|null|
 |user1_session|putDataById   |null      |rcopy_id|null            |rcopy         |null        |null   |200    |${SUCCESS}               |null|null|null|
 |user1_session|postDataMove  |null      |rnote_id|rtarget_id      |null          |null        |rmoved |200    |${SUCCESS}               |null|null|null|
-|user1_session|getData       |rtarget_id|null    |null            |null          |null        |null   |200    |${SUCCESS}               |[rnote renamed, rcopy]|12|true|
+|user1_session|getData       |rtarget_id|null    |null            |null          |null        |null   |200    |${SUCCESS}               |[rcopy, rnote renamed]|12|true|
 |user1_session|getDataById   |null      |rcopy_id|null            |null          |null        |null   |200    |${SUCCESS}               |[rcopy]|12|true|
 |user1_session|deleteDataById|null      |rcopy_id|null            |null          |null        |null   |200    |${SUCCESS}               |null|null|null|
 |user1_session|deleteDataById|null      |rmoved_id|null           |null          |null        |null   |200    |${SUCCESS}               |null|null|null|

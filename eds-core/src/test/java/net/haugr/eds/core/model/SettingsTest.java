@@ -18,6 +18,8 @@ package net.haugr.eds.core.model;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import net.haugr.eds.core.setup.DatabaseSetup;
@@ -46,6 +48,21 @@ final class SettingsTest extends DatabaseSetup {
 
         final Map<String, String> updated = mySettings.get();
         assertEquals(existing.size() + 1, updated.size());
+    }
+
+    @Test
+    void testAnIndependentSettingsHasTheDefaultsAndIsItsOwn() {
+        final Settings own = Settings.independent();
+        final String key = StandardSetting.PBE_ITERATIONS.getKey();
+        final String shared = Settings.getInstance().get(key);
+
+        assertNotSame(Settings.getInstance(), own);
+        assertSame(Settings.getInstance(), Settings.getInstance());
+        assertEquals(StandardSetting.PBE_ITERATIONS.getValue(), own.get(key));
+
+        own.set(key, "12345");
+        assertEquals("12345", own.get(key));
+        assertEquals(shared, Settings.getInstance().get(key));
     }
 
     @Test

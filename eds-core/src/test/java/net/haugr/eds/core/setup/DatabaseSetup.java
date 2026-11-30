@@ -16,7 +16,6 @@
  */
 package net.haugr.eds.core.setup;
 
-import java.lang.reflect.Constructor;
 import java.nio.charset.StandardCharsets;
 import javax.sql.DataSource;
 import java.util.Map;
@@ -327,15 +326,6 @@ public class DatabaseSetup {
     }
 
     /**
-     * Some of our tests require that we change the Settings, but as changing
-     * the settings may affect other tests, hence for those - a new Settings
-     * instance is enforced, which has to be done via Reflection.
-     *
-     * @return New Settings instance
-     */
-    // Reflection reaches what the test checks; it is not the contract.
-    @SuppressWarnings("fb-contrib:RFI_SET_ACCESSIBLE")
-    /**
      * An EntityManager which is closed already, as one whose database is
      * gone: every use of it fails.
      *
@@ -347,17 +337,18 @@ public class DatabaseSetup {
         }
     }
 
+    /**
+     * Some of our tests require that we change the Settings, but as changing
+     * the settings may affect other tests, hence for those - a new Settings
+     * instance is enforced.
+     *
+     * @return New Settings instance
+     */
     protected Settings newSettings() {
-        try {
-            final Constructor<Settings> constructor = Settings.class.getDeclaredConstructor();
-            constructor.setAccessible(true);
-            final Settings mySettings = constructor.newInstance();
-            mySettings.set(StandardSetting.PBE_ITERATIONS.getKey(), TEST_PBE_ITERATIONS);
+        final Settings mySettings = Settings.independent();
+        mySettings.set(StandardSetting.PBE_ITERATIONS.getKey(), TEST_PBE_ITERATIONS);
 
-            return mySettings;
-        } catch (NoSuchMethodException | IllegalAccessException | InstantiationException | InvocationTargetException e) {
-            throw new EDSException(ReturnCode.ERROR, "Cannot instantiate Service Object", e);
-        }
+        return mySettings;
     }
 
     protected KeyEntity prepareKey() {

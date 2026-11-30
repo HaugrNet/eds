@@ -21,7 +21,6 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
-import java.lang.reflect.Constructor;
 import java.lang.reflect.Proxy;
 import java.net.URL;
 import java.net.URLClassLoader;
@@ -97,7 +96,7 @@ final class SchemaManagerTest {
      * larger ceiling; an in-memory one is a test system.
      */
     @Test
-    void testPersistentDatabaseHasTheProductionCeiling(@TempDir final Path directory) throws SQLException, ReflectiveOperationException {
+    void testPersistentDatabaseHasTheProductionCeiling(@TempDir final Path directory) throws SQLException {
         final JdbcDataSource persistent = new JdbcDataSource();
         persistent.setURL("jdbc:h2:file:" + directory.resolve("eds").toAbsolutePath());
         persistent.setUser("sa");
@@ -158,12 +157,8 @@ final class SchemaManagerTest {
     }
 
     /** Settings of the test's own, with the defaults, as the shared ones may be changed by other tests. */
-    // Reflection reaches what the test checks; it is not the contract.
-    @SuppressWarnings("fb-contrib:RFI_SET_ACCESSIBLE")
-    private static Settings newSettings() throws ReflectiveOperationException {
-        final Constructor<Settings> constructor = Settings.class.getDeclaredConstructor();
-        constructor.setAccessible(true);
-        return constructor.newInstance();
+    private static Settings newSettings() {
+        return Settings.independent();
     }
 
     // The in-memory test database has H2's default account.

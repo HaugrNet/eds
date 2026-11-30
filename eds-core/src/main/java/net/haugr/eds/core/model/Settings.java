@@ -66,12 +66,26 @@ public final class Settings {
     private final Properties properties = new Properties();
 
     /**
-     * Private Constructor, this is a Singleton.
+     * Private Constructor, EDS uses one shared instance ({@link #getInstance()});
+     * {@link #independent()} makes another for the tests.
      */
     private Settings() {
         for (final StandardSetting setting : StandardSetting.values()) {
             set(setting, setting.getValue());
         }
+    }
+
+    /**
+     * A Settings of its own, with the default values, which is not the one of
+     * {@link #getInstance()}: changing it changes nothing for the rest of EDS.
+     * It is for the tests, which must change settings without affecting the
+     * others, and for the code which compares settings. EDS itself always
+     * uses {@link #getInstance()}.
+     *
+     * @return A new Settings with the defaults
+     */
+    public static Settings independent() {
+        return new Settings();
     }
 
     public static Settings getInstance() {

@@ -23,6 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.io.OutputStream;
+import java.util.concurrent.CountDownLatch;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.core.LogCapture;
 import net.haugr.eds.core.exceptions.EDSException;
@@ -42,19 +43,20 @@ final class StreamLimitTest {
     @Test
     void testAMemberHasOnlySomePlaces() {
         final StreamLimit limit = new StreamLimit();
-        final StreamLimit.Place first = limit.take(1, 10, 2, HOUR);
-        limit.take(1, 10, 2, HOUR);
+        try (StreamLimit.Place first = limit.take(1, 10, 2, HOUR)) {
+            limit.take(1, 10, 2, HOUR);
 
-        final EDSException refused = assertThrows(EDSException.class, () -> limit.take(1, 10, 2, HOUR));
-        assertEquals(ReturnCode.SERVICE_BUSY, refused.getReturnCode());
-        assertEquals(StreamLimit.MEMBER_BUSY, refused.getMessage());
-        assertEquals(2, limit.running());
+            final EDSException refused = assertThrows(EDSException.class, () -> limit.take(1, 10, 2, HOUR));
+            assertEquals(ReturnCode.SERVICE_BUSY, refused.getReturnCode());
+            assertEquals(StreamLimit.MEMBER_BUSY, refused.getMessage());
+            assertEquals(2, limit.running());
 
-        // Others are not held up by that Member, and the place which comes back is given again.
-        limit.take(2, 10, 2, HOUR);
-        first.close();
-        limit.take(1, 10, 2, HOUR);
-        assertEquals(3, limit.running());
+            // Others are not held up by that Member, and the place which comes back is given again.
+            limit.take(2, 10, 2, HOUR);
+            first.close();
+            limit.take(1, 10, 2, HOUR);
+            assertEquals(3, limit.running());
+        }
     }
 
     @Test
@@ -62,15 +64,15 @@ final class StreamLimitTest {
         final StreamLimit limit = new StreamLimit();
         limit.take(1, 3, 0, HOUR);
         limit.take(2, 3, 0, HOUR);
-        final StreamLimit.Place third = limit.take(3, 3, 0, HOUR);
+        try (StreamLimit.Place third = limit.take(3, 3, 0, HOUR)) {
+            final EDSException refused = assertThrows(EDSException.class, () -> limit.take(4, 3, 0, HOUR));
+            assertEquals(ReturnCode.SERVICE_BUSY, refused.getReturnCode());
+            assertEquals(StreamLimit.STONE_BUSY, refused.getMessage());
 
-        final EDSException refused = assertThrows(EDSException.class, () -> limit.take(4, 3, 0, HOUR));
-        assertEquals(ReturnCode.SERVICE_BUSY, refused.getReturnCode());
-        assertEquals(StreamLimit.STONE_BUSY, refused.getMessage());
-
-        third.close();
-        limit.take(4, 3, 0, HOUR);
-        assertEquals(3, limit.running());
+            third.close();
+            limit.take(4, 3, 0, HOUR);
+            assertEquals(3, limit.running());
+        }
     }
 
     @Test
@@ -85,11 +87,12 @@ final class StreamLimitTest {
     @Test
     void testAPlaceIsGivenBackOnce() {
         final StreamLimit limit = new StreamLimit();
-        final StreamLimit.Place place = limit.take(1, 1, 1, HOUR);
-        limit.take(2, 0, 0, HOUR);
-        place.close();
-        place.close();
-        assertEquals(1, limit.running(), "Closing twice gives back one place only.");
+        try (StreamLimit.Place place = limit.take(1, 1, 1, HOUR)) {
+            limit.take(2, 0, 0, HOUR);
+            place.close();
+            place.close();
+            assertEquals(1, limit.running(), "Closing twice gives back one place only.");
+        }
     }
 
     @Test
@@ -117,7 +120,7 @@ final class StreamLimitTest {
     }
 
     @Test
-    void testAWriteWhichIsInTimeIsLeftAlone() throws IOException {
+    void testAWriteWhichIsInTimeIsLeftAlone() {
         final WriteDeadline deadline = WriteDeadline.start(10_000_000_000L);
         assertFalse(deadline.end());
         assertFalse(Thread.currentThread().isInterrupted());
@@ -158,20 +161,23 @@ final class StreamLimitTest {
     }
 
     @Test
-    void testTheOutputOfAStuckClientIsEnded() {
-        final OutputStream stuck = new OutputStream() {
+    void testTheOutputOfAStuckClientIsEnded() throws IOException {
+        // A client which doesn't read: the write waits for something which never comes, until it is interrupted.
+        final CountDownLatch never = new CountDownLatch(1);
+        try (OutputStream stuck = new OutputStream() {
             @Override
             public void write(final int value) throws IOException {
                 try {
-                    Thread.sleep(60_000);
+                    never.await();
                 } catch (InterruptedException e) {
                     throw new IOException("Interrupted", e);
                 }
             }
-        };
-        final WriteDeadline deadline = WriteDeadline.start(100_000_000L);
-        final IOException thrown = assertThrows(IOException.class, () -> stuck.write(1));
-        assertTrue(deadline.failed(thrown).getMessage().contains("did not take the content"));
-        assertFalse(Thread.currentThread().isInterrupted());
+        }) {
+            final WriteDeadline deadline = WriteDeadline.start(100_000_000L);
+            final IOException thrown = assertThrows(IOException.class, () -> stuck.write(1));
+            assertTrue(deadline.failed(thrown).getMessage().contains("did not take the content"));
+            assertFalse(Thread.currentThread().isInterrupted());
+        }
     }
 }

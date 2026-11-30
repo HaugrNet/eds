@@ -25,11 +25,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import io.quarkus.test.junit.QuarkusTest;
 import io.restassured.RestAssured;
 import io.restassured.http.ContentType;
-import java.io.BufferedReader;
 import java.io.IOException;
-import java.io.InputStreamReader;
-import java.net.InetSocketAddress;
-import java.net.Socket;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Base64;
@@ -37,7 +38,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.SplittableRandom;
 import java.util.TreeMap;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Flow;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.locks.LockSupport;
+import java.util.function.BooleanSupplier;
 import java.util.stream.Collectors;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.core.stream.StreamLimit;
@@ -62,15 +70,16 @@ final class EdsSlowReaderTest {
     private static final String MEMBER_CREDENTIAL = encode("slow reader member lkjhg.qwert-82i23.8kq4h_9s");
     private static final String OTHER_CREDENTIAL = encode("another member of the stone mnbvc.asdfg-31u92.7jp3g_8r");
     private static final String CONTENT = "/data/{dataId}/content";
-    private static final String OK = "HTTP/1.1 200 OK";
-    private static final String BUSY = "HTTP/1.1 503 Service Unavailable";
+    private static final int OK = 200;
+    private static final int BUSY = 503;
     // More than any pool of the database, and a content too large for the buffers of the sockets.
     private static final int SLOW_READERS = 100;
     private static final int CONTENT_SIZE = 24_000_000;
 
     private static String dataId = null;
 
-    private final List<Socket> sockets = new ArrayList<>();
+    private final HttpClient client = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build();
+    private final List<Download> downloads = new ArrayList<>();
 
     @BeforeEach
     void apiRoot() {
@@ -78,22 +87,24 @@ final class EdsSlowReaderTest {
     }
 
     @AfterEach
-    void closeSocketsAndRestoreSettings() throws IOException {
-        for (final Socket socket : sockets) {
-            socket.close();
-        }
-        sockets.clear();
+    void endDownloadsAndRestoreSettings() {
+        // Cancelled, so the connections of the clients which don't read are closed.
+        downloads.forEach(Download::cancel);
+        downloads.clear();
+        client.shutdownNow();
         settings(Map.of("eds.stream.max.downloads", "16", "eds.stream.max.downloads.per.member", "6", "eds.stream.write.timeout.seconds", "60"));
     }
 
     @Test
-    void testSlowReadersDoNotStarveTheStone() throws IOException, InterruptedException {
+    void testSlowReadersDoNotStarveTheStone() throws ExecutionException, TimeoutException, InterruptedException {
         final String session = fixture();
 
         for (int i = 0; i < SLOW_READERS; i++) {
-            sockets.add(slowDownload(session));
+            slowDownload(session);
         }
-        Thread.sleep(2000);
+        // Each is answered (with its headers, or as busy), and those which got a place are streaming.
+        answers();
+        assertTrue(await(() -> StreamLimit.SHARED.running() > 0, 30), "No download is streaming.");
 
         // Whatever the stone does with the downloads, the others are served at once.
         final long start = System.nanoTime();
@@ -115,11 +126,11 @@ final class EdsSlowReaderTest {
     }
 
     @Test
-    void testAMemberHasOnlySomeDownloadsAtOnce() throws IOException {
+    void testAMemberHasOnlySomeDownloadsAtOnce() throws ExecutionException, TimeoutException, InterruptedException {
         final String session = fixture();
 
         for (int i = 0; i < 10; i++) {
-            sockets.add(slowDownload(session));
+            slowDownload(session);
         }
 
         // The sixth is the last the Member is given, the others are told at once.
@@ -127,12 +138,12 @@ final class EdsSlowReaderTest {
     }
 
     @Test
-    void testTheStoneHasOnlySomeDownloadsAtOnce() throws IOException {
+    void testTheStoneHasOnlySomeDownloadsAtOnce() throws ExecutionException, TimeoutException, InterruptedException {
         final String session = fixture();
         settings(Map.of("eds.stream.max.downloads", "4", "eds.stream.max.downloads.per.member", "0"));
 
         for (int i = 0; i < 9; i++) {
-            sockets.add(slowDownload(session));
+            slowDownload(session);
         }
         assertEquals(Map.of(OK, 4, BUSY, 5), answers());
 
@@ -141,21 +152,17 @@ final class EdsSlowReaderTest {
     }
 
     @Test
-    void testAClientWhichDoesNotReadIsEnded() throws IOException, InterruptedException {
+    void testAClientWhichDoesNotReadIsEnded() throws ExecutionException, TimeoutException, InterruptedException {
         final String session = fixture();
         settings(Map.of("eds.stream.write.timeout.seconds", "2"));
 
         for (int i = 0; i < 6; i++) {
-            sockets.add(slowDownload(session));
+            slowDownload(session);
         }
         assertEquals(Map.of(OK, 6), answers());
 
         // Not read, so each is held until it is ended; then the places are back.
-        final long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
-        while ((StreamLimit.SHARED.running() > 0) && (System.nanoTime() < deadline)) {
-            Thread.sleep(100);
-        }
-        assertEquals(0, StreamLimit.SHARED.running());
+        assertTrue(await(() -> StreamLimit.SHARED.running() == 0, 30), "Places are still taken: " + StreamLimit.SHARED.running());
 
         // And a client which reads gets all of it.
         final byte[] downloaded = given().header("Authorization", "Bearer " + session).when().get(CONTENT, dataId)
@@ -197,25 +204,76 @@ final class EdsSlowReaderTest {
                 .then().statusCode(200).body("returnCode", equalTo(200));
     }
 
-    /** What the stone answered each of the sockets, counted by status line. */
-    private Map<String, Integer> answers() throws IOException {
-        final Map<String, Integer> answers = new TreeMap<>();
-        for (final Socket socket : sockets) {
-            socket.setSoTimeout(10_000);
-            answers.merge(new BufferedReader(new InputStreamReader(socket.getInputStream(), StandardCharsets.US_ASCII)).readLine(), 1, Integer::sum);
+    /** What the stone answered each of the downloads, counted by status. */
+    private Map<Integer, Integer> answers() throws ExecutionException, TimeoutException, InterruptedException {
+        final Map<Integer, Integer> answers = new TreeMap<>();
+        for (final Download download : downloads) {
+            answers.merge(download.response.get(10, TimeUnit.SECONDS).statusCode(), 1, Integer::sum);
         }
         return answers;
     }
 
-    private static Socket slowDownload(final String session) throws IOException {
-        final Socket socket = new Socket();
-        // Before connecting, so the window which is offered stays small.
-        socket.setReceiveBufferSize(4096);
-        socket.connect(new InetSocketAddress("localhost", RestAssured.port));
-        final String request = "GET " + Constants.REST_API + "/data/" + dataId + "/content HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer " + session + "\r\n\r\n";
-        socket.getOutputStream().write(request.getBytes(StandardCharsets.US_ASCII));
-        socket.getOutputStream().flush();
-        return socket;
+    /** Waits for the condition, polling until the deadline. */
+    private static boolean await(final BooleanSupplier condition, final long seconds) {
+        final long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(seconds);
+        while (!condition.getAsBoolean()) {
+            if (System.nanoTime() >= deadline) {
+                return false;
+            }
+            LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(50));
+        }
+        return true;
+    }
+
+    /**
+     * A download of a client which reads nothing: the headers are taken, the
+     * body never asked for, so the stone's writes wait for a client which
+     * doesn't take them.
+     */
+    private void slowDownload(final String session) {
+        final Download download = new Download();
+        download.response = client.sendAsync(HttpRequest.newBuilder(URI.create("http://localhost:" + RestAssured.port + Constants.REST_API + "/data/" + dataId + "/content"))
+                .header("Authorization", "Bearer " + session).GET().build(), info -> download);
+        downloads.add(download);
+    }
+
+    private static final class Download implements HttpResponse.BodySubscriber<Void> {
+
+        private volatile Flow.Subscription subscription = null;
+        private CompletableFuture<HttpResponse<Void>> response = null;
+
+        void cancel() {
+            final Flow.Subscription taken = subscription;
+            if (taken != null) {
+                taken.cancel();
+            }
+        }
+
+        @Override
+        public void onSubscribe(final Flow.Subscription taken) {
+            // Nothing is requested.
+            subscription = taken;
+        }
+
+        @Override
+        public void onNext(final List<ByteBuffer> item) {
+            // Not asked for.
+        }
+
+        @Override
+        public void onError(final Throwable throwable) {
+            // The test ends the download itself.
+        }
+
+        @Override
+        public void onComplete() {
+            // Never reached: the body is not read.
+        }
+
+        @Override
+        public CompletionStage<Void> getBody() {
+            return CompletableFuture.completedFuture(null);
+        }
     }
 
     private static String prepare(final String member, final String credential, final String circle) {

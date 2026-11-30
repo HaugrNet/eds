@@ -697,7 +697,9 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
              PreparedStatement prepared = connection.prepareStatement(LockSql.EXTERNAL_KEY_OF_CIRCLE.text(database.dialect()))) {
             prepared.setLong(1, circle);
             try (ResultSet result = prepared.executeQuery()) {
-                assertTrue(result.next());
+                if (!result.next()) {
+                    fail("No Circle " + circle);
+                }
                 return result.getBytes(1);
             }
         }

@@ -35,6 +35,7 @@ import java.lang.reflect.Proxy;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.Arrays;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import net.haugr.eds.api.common.Action;
@@ -292,59 +293,61 @@ final class ShareBeanDownloadTest extends DatabaseSetup {
                 throw new IOException("Connection reset by peer");
             }
         }) {
-            assertThrows(ContentStreamer.ClientAbortException.class, () -> bean.streamContent(download, gone));
-        }
-        assertNotEquals(SanityStatus.FAILED, statusOf(download.dataId()));
-    }
-
-    /**
-     * A client which doesn't take what is written to it (AVAIL-1) is ended
-     * after the write timeout, instead of holding the connection of the
-     * database for good. It is no damage of the content, the interrupt
-     * which ended the write doesn't stay with the thread, and the next
-     * download runs as before.
-     */
-    @Test
-    void testClientWhichDoesNotReadIsEnded() throws IOException {
-        final ShareBean bean = prepareShareBean();
-        final byte[] token = login(MEMBER_1);
-        final byte[] content = generateData(SIZE);
-        final String dataId = upload(bean, token, "stuck", null, content);
-        final ContentDownload download = bean.prepareContent(token, dataId, null, null);
-
-        final OutputStream stuck = new OutputStream() {
-            @Override
-            public void write(final int value) throws IOException {
-                block();
+                assertThrows(ContentStreamer.ClientAbortException.class, () -> bean.streamContent(download, gone));
             }
-
-            @Override
-            public void write(final byte[] bytes, final int offset, final int length) throws IOException {
-                block();
-            }
-
-            private void block() throws IOException {
-                try {
-                    Thread.sleep(60_000);
-                } catch (InterruptedException e) {
-                    throw new java.io.InterruptedIOException("Interrupted while writing");
-                }
-            }
-        };
-        final String key = StandardSetting.STREAM_WRITE_TIMEOUT.getKey();
-        settings.set(key, "1");
-        try {
-            final long start = System.nanoTime();
-            final ContentStreamer.ClientAbortException aborted = assertThrows(ContentStreamer.ClientAbortException.class, () -> bean.streamContent(download, stuck));
-            final long seconds = TimeUnit.NANOSECONDS.toSeconds(System.nanoTime() - start);
-            assertTrue(seconds < 30, "Ended after " + seconds + " s.");
-            assertTrue(aborted.getMessage().contains("did not take the content within 1 seconds"), aborted.getMessage());
-            assertFalse(Thread.currentThread().isInterrupted(), "The interrupt of the deadline is cleared.");
             assertNotEquals(SanityStatus.FAILED, statusOf(download.dataId()));
+        }
 
-            assertArrayEquals(content, stream(bean, bean.prepareContent(token, dataId, null, null)));
-        } finally {
-            settings.set(key, StandardSetting.STREAM_WRITE_TIMEOUT.getValue());
+        /**
+         * A client which doesn't take what is written to it (AVAIL-1) is ended
+         * after the write timeout, instead of holding the connection of the
+         * database for good. It is no damage of the content, the interrupt
+         * which ended the write doesn't stay with the thread, and the next
+         * download runs as before.
+         */
+        @Test
+        void testClientWhichDoesNotReadIsEnded() throws IOException {
+            final ShareBean bean = prepareShareBean();
+            final byte[] token = login(MEMBER_1);
+            final byte[] content = generateData(SIZE);
+            final String dataId = upload(bean, token, "stuck", null, content);
+            final ContentDownload download = bean.prepareContent(token, dataId, null, null);
+
+            final CountDownLatch never = new CountDownLatch(1);
+            try (OutputStream stuck = new OutputStream() {
+                @Override
+                public void write(final int value) throws IOException {
+                    block();
+                }
+
+                @Override
+                public void write(final byte[] bytes, final int offset, final int length) throws IOException {
+                    block();
+                }
+
+                private void block() throws IOException {
+                    try {
+                        never.await();
+                    } catch (InterruptedException e) {
+                        throw new java.io.InterruptedIOException("Interrupted while writing");
+                    }
+                }
+            }) {
+            final String key = StandardSetting.STREAM_WRITE_TIMEOUT.getKey();
+            settings.set(key, "1");
+            try {
+                final long start = System.nanoTime();
+                final ContentStreamer.ClientAbortException aborted = assertThrows(ContentStreamer.ClientAbortException.class, () -> bean.streamContent(download, stuck));
+                final long seconds = TimeUnit.NANOSECONDS.toSeconds(System.nanoTime() - start);
+                assertTrue(seconds < 30, "Ended after " + seconds + " s.");
+                assertTrue(aborted.getMessage().contains("did not take the content within 1 seconds"), aborted.getMessage());
+                assertFalse(Thread.currentThread().isInterrupted(), "The interrupt of the deadline is cleared.");
+                assertNotEquals(SanityStatus.FAILED, statusOf(download.dataId()));
+
+                assertArrayEquals(content, stream(bean, bean.prepareContent(token, dataId, null, null)));
+            } finally {
+                settings.set(key, StandardSetting.STREAM_WRITE_TIMEOUT.getValue());
+            }
         }
     }
 

@@ -1150,8 +1150,7 @@ never loaded (`loading: 'eager'`), and an invitation link in an open tab
 
 ## Open
 
-Design questions for the user. Bugs, improvements and what isn't tested in a
-browser yet are tickets in `FINDINGS.md`.
+Design questions for the user.
 
 - **The access rule** (own access, the only administrator) is in the clients only.
   The stone accepts such a change, `tolk access` makes it, and the only

@@ -5,7 +5,7 @@ Base package: `net.haugr.eds`
 
 Status: done. OpenAPI 2026-11-01, Crypto and Streaming 2026-11-02, Clients API
 2026-11-04 to 2026-11-08, the server changes made while the clients were built until
-2026-11-11, and the fixes of the review of 2026-11-13. What is still open is listed
+2026-11-11, and the fixes of a review on 2026-11-13. What is still open is listed
 at the end of each chapter. *Crypto* C6, rotating a Circle Secret, was added and
 built on 2026-11-21; the corrections after the load and security tests followed
 2026-11-22 to 2026-11-24 (*Streaming*, "The storage ceiling: a total for each
@@ -66,8 +66,8 @@ and Tolk, each as its plan and what was built from it, and what operates all thr
 | 6 | API: REST | `eds-core`: the services, the managers behind them, streaming (`stream`), the status, the declarations of features |
 | 7 | API: the socket | `eds-core`: the package `socket`, and its frames in `eds-api` |
 | 8 | Tests | the tests of `eds-api`, `eds-core` and `eds-quarkus`, and `eds-fitnesse`; `eds-client`, the Java client FitNesse used, goes |
-| 9 | The backend after the slices | #68 (the lock of an account after too many failed passphrase attempts); the corrections after the load and security tests of 2026-11-22/23 (tickets 5–11, 14, 20, 21, 23–25); `eds-fitnesse` renamed `eds-testing`, with the load test's PostgreSQL observer and its stone in a container (ticket 29); the throughput under load (tickets 28, 35–37); the load test as the clients ask (38); the socket's limits before AUTH and its checks of access (18, 22), Data Types by administrators only (15), a new MasterKey installed after its commit (13), and one lock order for the whole stone (1–3); the stone alone in operation (`eds.sh`, `accessories/podman/stone`, CI); the documents checked against the code, and `FINDINGS.md` |
-| 10 | The socket checks a Member's connections | ticket 54: a change of one Member (a login, a logout, a new passphrase, a role, a deleted account) holds and checks only the connections of that Member, not all of them; the load runs which found it (*Streaming*, "The socket's checks by Member"; `SECURITY.md`, "The socket before and after AUTH") |
+| 9 | The backend after the slices | #68 (the lock of an account after too many failed passphrase attempts); the corrections after the load and security tests of 2026-11-22/23 (the MasterKey source, Sessions, copies, folders, visibility, settings, the cost of a passphrase, the size of a request); `eds-fitnesse` renamed `eds-testing`, with the load test's PostgreSQL observer and its stone in a container; the throughput under load (no database connection held while a passphrase is checked, the JSON provider, the buffer of a stored content, the Flight Recording); the load test as the clients ask (38); the socket's limits before AUTH and its checks of access (18, 22), Data Types by administrators only (15), a new MasterKey installed after its commit (13), and one lock order for the whole stone (1–3); the stone alone in operation (`eds.sh`, `accessories/podman/stone`, CI); the documents checked against the code, and `FINDINGS.md` |
+| 10 | The socket checks a Member's connections | a change of one Member (a login, a logout, a new passphrase, a role, a deleted account) holds and checks only the connections of that Member, not all of them; the load runs which found it (*Streaming*, "The socket's checks by Member"; `SECURITY.md`, "The socket before and after AUTH") |
 | 11 | The plan of Rune | `RUNE.md`, with Rune's parts of the three crossing plans |
 | 12 | Rune | `eds-quarkus/src/main/webui`, its build (Quinoa) and headers, its test, the brand; and `EdsStoneTest`, which checks that the stone alone (`-Dstone`) leaves it out |
 | 13 | The plan of Tolk | `TOLK.md`, with Tolk's parts of the three crossing plans and the runs of both together |
@@ -683,8 +683,7 @@ Done 2026-11-01 (0 gaps):
   documented.
 
 Findings that change behaviour, left for later (most touch code that
-*Crypto* rewrites anyway). Two are fixed since, as marked, and 10 is gone; the open
-bugs among them are tickets in `FINDINGS.md`, and 7 and 11 are decisions recorded
+*Crypto* rewrites anyway). Two are fixed since, as marked, and 10 is gone; 7 and 11 are decisions recorded
 here:
 
 | # | Finding | Where |
@@ -692,7 +691,7 @@ here:
 | 1 | `alterMember` with an unknown `memberId` throws a `NullPointerException`, returned as `ERROR` instead of `IDENTIFICATION_WARNING`. **Fixed 2026-11-13.** | `ProcessMemberManager.alterMember` |
 | 2 | An administrator who isn't a Trustee of the Circle and sets a `circleKey` calls `trustees.getFirst()` on an empty list, returned as `ERROR`. (A Member without a Trustee record is refused before.) **Fixed 2026-11-29**: `ILLEGAL_ACTION` with a message. | `ProcessCircleManager.updateExternalCircleKey` |
 | 3 | `updateCircle` removes the stored external key whenever `circleKey` is omitted. Documented, but surprising; renaming a Circle shouldn't drop its key. **Fixed 2026-11-10**: an omitted `circleKey` keeps the stored key. | `ProcessCircleManager.updateCircle` |
-| 4 | The default Data Types `data` and `folder` could be deleted when unused, although they can't be updated. **Fixed 2026-11-26** with ticket 15 (`SECURITY.md`, "Data Types"). | `ProcessDataTypeManager.doDelete` |
+| 4 | The default Data Types `data` and `folder` could be deleted when unused, although they can't be updated. **Fixed 2026-11-26** (`SECURITY.md`, "Data Types"). | `ProcessDataTypeManager.doDelete` |
 | 5 | Inconsistent codes for duplicates: duplicate Circle, Member or Data Object names give `IDENTIFICATION_WARNING`; duplicate names on invite or rename give `CONSTRAINT_ERROR`. | several managers |
 | 6 | Changing a default Data Type gives `AUTHORIZATION_WARNING` (should be `ILLEGAL_ACTION`); a non-admin calling the MasterKey operation gets `AUTHENTICATION_WARNING` (should be `AUTHORIZATION_WARNING`); inviting as a non-admin without a Circle gives `ILLEGAL_ACTION`, into a Circle not administered `AUTHORIZATION_WARNING`, while creating gives `AUTHORIZATION_WARNING`. **Fixed 2026-11-29**: a default Data Type is `ILLEGAL_ACTION` (changing and deleting), the MasterKey operation of another account is `AUTHORIZATION_WARNING`, and inviting without being allowed is `AUTHORIZATION_WARNING` with and without a Circle (as creating a Member is: a known Member who may not). | `ProcessDataTypeManager`, `MasterKeyManager`, `ProcessMemberManager` |
 | 7 | `ReturnCode` uses 401 for `AUTHORIZATION_WARNING` and 403 for `AUTHENTICATION_WARNING`, the reverse of the HTTP meaning of those numbers. Changing it changes the wire values; decide with the HTTP-status question in *Clients API* L1. **Done 2026-11-29**: `AUTHENTICATION_WARNING` is 401 and `AUTHORIZATION_WARNING` 403, in the JSON API (the code in the body) and the ID-based resource API (the HTTP status). | `ReturnCode` |
@@ -766,10 +765,9 @@ All decided since:
   MasterKey is `AUTHORIZATION_WARNING`. Accepting an invitation answers alike for an
   unknown name, an account without an invitation and a wrong token (401, 'The given
   invitation is invalid.'), and a wrong passphrase of an account with a pending
-  invitation derives a key as for any account (review 2, I1 and I4).
+  invitation derives a key as for any account.
 - Still open: finding 5 (duplicate names, with the uniqueness of names) and finding 9
-  (`invalidate` ignores `memberId`: change the endpoint, or keep it and say so), both
-  in ticket 39 of `FINDINGS.md`.
+  (`invalidate` ignores `memberId`: change the endpoint, or keep it and say so).
 
 ## Crypto
 
@@ -1499,9 +1497,8 @@ Done 2026-11-21. What differs from the plan above, and details:
   and after the content's, and fails without each part (the move with the same "Tag
   mismatch").
   The review found lock orders which were there before, and consequences of holding
-  the source row (tickets 1, 2 and 3; decided 2026-11-22: legit, but not worked on
-  then). Done 2026-11-26, see "One lock order for the whole stone" below; what is
-  left of ticket 3 is in `FINDINGS.md`. Seen in the load
+  the source row (decided 2026-11-22: legit, but not worked on
+  then). Done 2026-11-26, see "One lock order for the whole stone" below. Seen in the load
   runs: the stone logged nothing for a request it answered with 500 (the failed
   move), and on a new database a query met `eds_data_parts` before the schema was
   there (one WARN at the start). Decided and done 2026-11-22: a request answered with
@@ -1511,7 +1508,7 @@ Done 2026-11-21. What differs from the plan above, and details:
   frame in `SocketHub`, there only after AUTH: a locked stone fails every AUTH, and
   an unknown client could fill the log). A warning (4xx) is not. `CONSTRAINT_ERROR`
   (a name which is taken) answers 500 and is logged so, though it is the request's
-  fault (ticket 4 in `FINDINGS.md`). The inventory of the stone's status (`StatusBean.tick(boolean)`)
+  fault (open). The inventory of the stone's status (`StatusBean.tick(boolean)`)
   waits until `DatabaseStartup` has started, and logs the wait once as INFO; it was
   the inventory which queried the tables while the startup created them. The load is
   sampled meanwhile. `DatabaseStartup.getState` no longer waits for an attempt in
@@ -1519,7 +1516,7 @@ Done 2026-11-21. What differs from the plan above, and details:
   logback, still off by `logback-test.xml`, is the provider of SLF4J, named by the
   tests' `META-INF/services`, as its jar names none for the class path, and
   `slf4j-nop` goes. Reviewed by a reviewer which didn't write it.
-- **One lock order for the whole stone** (2026-11-26, tickets 1–3, the user asked
+- **One lock order for the whole stone** (2026-11-26, the user asked
   for the five worst findings to be fixed). Members before Circles, each in the
   order of their IDs, and Circles before the rows in them:
   - **The deletion of a Member** (`ProcessMemberManager.rotateAfterLeaving`) locks
@@ -1545,7 +1542,7 @@ Done 2026-11-21. What differs from the plan above, and details:
     copy, for which no test can make the rotation win the row. Reviewed by a
     reviewer which didn't write it; its findings are fixed, or listed below.
   - What stays:
-    - of ticket 3 (`FINDINGS.md`): copies of one object run one after the other (H2
+    - copies of one object run one after the other (H2
       has no `FOR SHARE`); a delete of the Circle waits for a large copy;
     - a Trustee added to a Circle while the deletion of its Member waits for another
       Circle goes with the Member, and its Circle isn't marked for a rotation.
@@ -1590,8 +1587,7 @@ Done 2026-11-21. What differs from the plan above, and details:
   `started`, `objects`, `objectsDone`); the socket frames `ROTATING` and `ROTATED`; the
   inventory's `rotationsDue`, `rotationsRunning` and `rotationObjects`; the settings
   `eds.circle.secret.rotation.days` (0 to 36500) and `.threads` (1 to 64). Rune and
-  Tolk don't show a rotation yet; they ignore the two frames (a ticket in
-  `FINDINGS.md`).
+  Tolk don't show a rotation yet; they ignore the two frames.
 - **Tests**: `CircleRotationTest` (29, eds-core, H2, each in a room of its own and with
   settings of its own, as the other tests of the module share the test data and the
   settings): due after creation, removal and
@@ -1643,7 +1639,7 @@ Done 2026-11-21. What differs from the plan above, and details:
   by default, which is what this plan names, or SHA-384. The sanity job checks
   content with the algorithm its checksum was stored with, told by the checksum's
   length (2026-11-13), so the setting can change while content exists.
-- Bugs and improvements found along the way are tickets in `FINDINGS.md`.
+
 ## Streaming
 
 Status: done (S1–S5, 2026-11-02); see the "Done" notes under each phase. Changed
@@ -2168,7 +2164,7 @@ are plain JPA and go with any of them, but the stored content did not.
 
 ### The storage ceiling: a total for each Circle (2026-11-23)
 
-Status: done 2026-11-24 (ticket 23, which has left `FINDINGS.md`).
+Status: done 2026-11-24.
 
 - **Why.** Before every write, also of every chat message, the ceiling check summed
   `part_length` over all of `eds_data_parts` (`EncryptedDataStore.totalLength`). The
@@ -2231,7 +2227,7 @@ Status: done 2026-11-24 (ticket 23, which has left `FINDINGS.md`).
   `StatusManager.checkStoredBytes` compares in one statement each Circle's total
   with the sum of its parts, logging a WARN with the internal id and both numbers
   (-1 for a Circle without its row). It corrects nothing, as that would race the
-  writers; a difference is a path above that was missed. Its cost: ticket 27.
+  writers; a difference is a path above that was missed. Its cost on a large stone is open.
 - **Schema.** The version was 4 then (see "Schema version"); a database of an earlier
   2.0 build is created anew. Found by the same load runs and changed with it:
   indexes `data_key_idx` on `eds_data (key_id, id)` (the rotation takes the next
@@ -2260,14 +2256,15 @@ Status: done 2026-11-24 (ticket 23, which has left `FINDINGS.md`).
   104,000 full scans). Statements over 250 ms: 22,442 instead of 628,531, of which
   22,222 wait for the lock of a Circle's row (each a few hundred ms) and 105 for
   the row of totals. The inventory's comparison took 0.5 s in the first hour and
-  2.1 s in the fifth (ticket 27). Why the first hours are slower: see "Connections
+  2.1 s in the fifth. Why the first hours are slower: see "Connections
   and locks held for less" below.
 
 ### Connections and locks held for less (2026-11-25)
 
-Status: done 2026-11-26 (tickets 28, steps 1, 2 and 4; 35; 36; 37), commit
-"Throughput under load". What is left of 28, and ticket 38, are in
-`FINDINGS.md`.
+Status: done 2026-11-26 (steps 1, 2 and 4 of the connections held, the JSON
+provider, the buffer of a stored content and the Flight Recording), commit
+"Throughput under load". What is left of the connections held, and the load test's
+counts, is open.
 
 - **Why.** In the 4-hour load run of 2026-11-25 (160 users in 40 rooms, a pool of
   60), the requests a second fell from 2,458 to 1,682 in four hours. All 60
@@ -2300,10 +2297,10 @@ Status: done 2026-11-26 (tickets 28, steps 1, 2 and 4; 35; 36; 37), commit
     - A stone's first account is still claimed in the request's transaction.
   - **Option 3, a cache of Circle keys:** the last option. The user isn't fond
     of caching secrets.
-- **The JSON provider (ticket 35, option 2).** `JsonFactories` holds one
+- **The JSON provider (option 2).** `JsonFactories` holds one
   `JsonBuilderFactory` and one `JsonReaderFactory`. Before, each
   `Json.create*` call ran a `ServiceLoader` lookup that read the stone's JAR.
-- **The buffer of a stored content (ticket 36).**
+- **The buffer of a stored content.**
   - The decision: stream the parts when the length is known, and use a buffer
     from 64 KiB that grows when it isn't.
   - Done otherwise for a known length, accepted by the user (2026-11-26). If the
@@ -2313,7 +2310,7 @@ Status: done 2026-11-26 (tickets 28, steps 1, 2 and 4; 35; 36; 37), commit
     the size of the content's largest part, no longer 4 MiB for every write.
   - Without a length, the buffer starts at 64 KiB and doubles up to the part
     size (`PartBuffer`).
-- **The load test's Flight Recording (ticket 37):** `maxsize=8g` and no
+- **The load test's Flight Recording:** `maxsize=8g` and no
   `maxage`, so it keeps the whole run (`TestStone`). `maxage=0` kept only the
   last chunk.
 - **Tests, each failing without its part:**
@@ -2348,15 +2345,15 @@ Status: done 2026-11-26 (tickets 28, steps 1, 2 and 4; 35; 36; 37), commit
     percentile, before 48–69 and 419–566 ms.
   - **GC:** about 285 s an hour, before about 690.
   - **Still a fall of 24 %:** that is the database's own work, which grows with
-    the history. Two counts are ticket 38, and the buffer cache is ticket 32.
+    the history. Two of the counts, and the buffer cache, are open.
     ECDH is now the largest CPU cost (23 %). The runs' files are in
     `/home/kim/projects/eds-runs/results/`.
 
 ### The socket's checks by Member (2026-11-27)
 
-Status: done 2026-11-27 (ticket 54), commit "The socket checks a Member's
+Status: done 2026-11-27, commit "The socket checks a Member's
 connections". The rule itself is in `SECURITY.md`, "The socket before and after
-AUTH"; what is left is ticket 55 in `FINDINGS.md`.
+AUTH"; what is left is the loss of what is told while a check runs.
 
 - **Why.** The 5-hour run of 2026-11-27 against the 4-hour run of 2026-11-25: the
   requests of the resource API were about a quarter faster (`chat.send.rest`, mean
@@ -2364,11 +2361,11 @@ AUTH"; what is left is ticket 55 in `FINDINGS.md`.
   and a message took 1,745 ms to reach the others instead of 742 ms. Two changes
   lay between them, and a 30-minute run of each state told them apart:
   - **The resource API was faster by the load test, not by the stone.** Since
-    ticket 38 the load test has a Circle Secret rotated every 20 minutes, not about
+    the load test asks as the clients do, it has a Circle Secret rotated every 20 minutes, not about
     once a minute (2 rotations in 30 minutes, before 32), and counts the messages
     after a position. The stone of 2026-11-25 with that load test already answered
     `chat.send.rest` in 204 ms, before 376 ms.
-  - **The socket was slower by ticket 18.** "Access ends before anything more is
+  - **The socket was slower by the access check.** "Access ends before anything more is
     sent" made every change of a Member one of everyone: a login, a logout, a new
     passphrase. The load test makes 2.7 of them a second, and a stone in use has
     them all the time. So every connection was nearly always held: what it was
@@ -2384,7 +2381,7 @@ AUTH"; what is left is ticket 55 in `FINDINGS.md`.
   of the resource API since the first load runs (`chat.send` 859 ms against 376 ms
   for `chat.send.rest` on 2026-11-25). That, too, was the check of every connection
   at each login, which ran on the queue of the connection's frames already before
-  ticket 18: a frame waited behind the checks. Now both take the same.
+  that check: a frame waited behind the checks. Now both take the same.
 - **Measured (2026-11-27):** 30 minutes each, the load of the runs above (160 users
   in 40 rooms, no pauses, a pool of 60, PostgreSQL 18), none failed in any, no WARN
   or ERROR in the stone's log.
@@ -2392,8 +2389,8 @@ AUTH"; what is left is ticket 55 in `FINDINGS.md`.
   | Run (30 min) | operations/s | `chat.send.rest` | `chat.send` (socket) | `socket.LEAVE` | a message delivered | lock waits over 200 ms |
   |---|---|---|---|---|---|---|
   | 2026-11-25, step 4 (rotations all the time) | 3,287 | 295 ms | 688 ms | 786 ms | 557 ms | 982 |
-  | + the load test of ticket 38 (`x-f9210e4c`) | 5,165 | 188 ms | 623 ms | 426 ms | 508 ms | 712 |
-  | + ticket 18 (`t18`) | 4,458 | 164 ms | 754 ms | 590 ms | 1,442 ms | 163 |
+  | + the load test as the clients ask (`x-f9210e4c`) | 5,165 | 188 ms | 623 ms | 426 ms | 508 ms | 712 |
+  | + the access check (`t18`) | 4,458 | 164 ms | 754 ms | 590 ms | 1,442 ms | 163 |
   | before this change (`t123`) | 4,417 | 172 ms | 754 ms | 590 ms | 1,442 ms | 135 |
   | with it (`t54`) | 8,560 | 213 ms | 205 ms | 3.6 ms | 205 ms | 2,191 |
 
@@ -2404,7 +2401,7 @@ AUTH"; what is left is ticket 55 in `FINDINGS.md`.
     longer waiting the stone does twice the work at once, and waits more often for
     a Circle's lock (the last column).
   - **Not measured:** a run of hours with it. The 5-hour run before it fell from
-    the first hour to the last as the 4-hour run did (ticket 28).
+    the first hour to the last as the 4-hour run did.
   - The runs' files are in `/home/kim/projects/eds-runs/results/`, by the names
     above.
 
@@ -2419,7 +2416,7 @@ AUTH"; what is left is ticket 55 in `FINDINGS.md`.
   parts" (2026-11-18) no field holds more than a part, so PostgreSQL's 1 GB field
   limit is no longer the bound, and large objects (`lo_*`) aren't needed. The
   limits are `eds.stream.max.object.size` (1000 MiB; the settings request checks
-  no upper bound, ticket 34) and `quarkus.http.limits.max-body-size` (1100M).
+  no upper bound, open) and `quarkus.http.limits.max-body-size` (1100M).
 - PWA media access: decided in *Clients API* L5, a download token per object
   (`POST /data/{dataId}/token`, then `?token=` on the content URL); no cookie.
 - ~~Server-side spool for uploads without `Content-Length`~~: decided 2026-11-10
@@ -2578,10 +2575,10 @@ Baseline: Java 25, Quarkus 3.x (current LTS).
   user's ID and `target/` as a mount, and gets the set `EDS_*` and `QUARKUS_*`
   variables by name. A container left by a killed run is removed by name at the
   next start, and a shutdown hook stops it when the JVM is stopped. Without
-  Podman, or with `-Deds.stone.container=false`, it runs `java -jar`. This was
-  ticket 29 in `FINDINGS.md`: a killed test left its stone holding the ports.
+  Podman, or with `-Deds.stone.container=false`, it runs `java -jar`. This fixed
+  a killed test leaving its stone holding the ports.
 - `TestStone` records the stone with JFR (`-Deds.load.jfr`) with `maxsize=8g` and
-  no `maxage`, so the recording keeps a whole run (ticket 37, 2026-11-25).
+  no `maxage`, so the recording keeps a whole run (2026-11-25).
 
 ### Cross-cutting requirements
 
@@ -2975,7 +2972,7 @@ protocol in its overview:
   `fitnesse start|stop`, `completion`, `install`. The parts for Rune and Tolk come
   with their plans.
 - `.github/workflows/build.yml` builds EDS with Rune and the stone, with the tests
-  skipped; Tolk (`-Pcli`) isn't built in CI (a ticket in `FINDINGS.md`).
+  skipped; Tolk (`-Pcli`) isn't built in CI.
 
 ### Open
 
@@ -3038,7 +3035,7 @@ Done 2026-11-15:
   untouched, new passphrase, invalidate, the limit, expiry). The contract changed
   only in the texts of login, logout and the new setting.
 - Not done: a list of a Member's sessions and "log out everywhere" as requests of
-  their own (a ticket in `FINDINGS.md`).
+  their own.
 
 ## Several stones on one database
 

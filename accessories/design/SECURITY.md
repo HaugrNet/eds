@@ -103,7 +103,7 @@ names unique; it never learns the name.
 - **Done:** Rune hides file and folder names in chambers, verified in a real
   browser (both members see the real name; the stone's own API returns only
   ciphertext).
-- **Not done:** Tolk doesn't hide names yet (a ticket in `FINDINGS.md`).
+- **Not done:** Tolk doesn't hide names yet.
 
 ## What the stone still sees
 
@@ -179,7 +179,7 @@ of Rune's "About" stop at what the table says.
     wrong attempts made at the same moment;
   - the account is read, and with the lock on the attempt counted, each in a
     transaction of its own, before the request's own transaction reads anything
-    (ticket 28). So the request holds no second connection meanwhile. There are two
+   . So the request holds no second connection meanwhile. There are two
     exceptions: a data request (`ShareBean.processData` reads its Circles first) and
     the MasterKey request (it finds the System Administrator first). Those can still
     wait for each other at as many at once as the pool has connections, and fail,
@@ -190,9 +190,9 @@ of Rune's "About" stop at what the table says.
 
 ## The cost of a passphrase, and unknown names
 
-Decided and built 2026-11-24 (tickets 20 and 21 of the assessment below).
+Decided and built 2026-11-24.
 
-**The cost** (ticket 20). A passphrase is checked by deriving its key with PBKDF2,
+**The cost.** A passphrase is checked by deriving its key with PBKDF2,
 about a fifth of a CPU-second, whenever the named account exists: right or wrong,
 locked or not. So one known name could keep every processor busy (measured: 500
 wrong logins, 30 at once, took 185 CPU-seconds on 16 cores).
@@ -212,7 +212,7 @@ wrong logins, 30 at once, took 185 CPU-seconds on 16 cores).
   `AbstractManager`); the derivation within takes no second one. So a waiting
   request holds no database connection yet (except the MasterKey request and a data
   request, which read before they take the place), and a busy answer is no attempt for the
-  lock of #68. The review of 2026-11-24 found both: waiting requests holding the 20
+  lock of #68. A review found both: waiting requests holding the 20
   connections of the pool, and a user locked out by the retries of a busy moment.
 - The busy answers aren't logged one by one, as the sender decides how many there
   are: the first is logged as WARN, then at most one WARN a minute, with how many
@@ -222,7 +222,7 @@ wrong logins, 30 at once, took 185 CPU-seconds on 16 cores).
 The user chose this over a limit for each client address, which needs the proxy's
 headers to be trusted and doesn't bound the CPU.
 
-**Unknown names** (ticket 21). An unknown name was refused before PBKDF2, "Could not
+**Unknown names.** An unknown name was refused before PBKDF2, "Could not
 uniquely identify an account", so both the answer and the time (7 ms against 212 ms)
 told whether a name exists. Now it gets the answer of a wrong passphrase, "Cannot
 authenticate the Account from the given Credentials.", after the same work: a key
@@ -235,12 +235,11 @@ What stays:
 - A request which names a Circle still tells a known name from an unknown one: a
   known name which isn't a Trustee of the Circle is answered "No Trustee information
   found" at once, before the passphrase; an unknown one as a wrong passphrase after
-  the derivation. It is the item "Who is in which Circle" under Open (the review of
-  2026-11-24; ticket 26).
+  the derivation. It is the item "Who is in which Circle" under Open.
 - The times still differ a little: a known account derives with its own iterations,
   an unknown name with the current setting; a known one then opens its keys and,
   with the lock of #68 on, counts the attempt in a transaction of its own; then it
-  reads its account again in the request's transaction (ticket 28).
+  reads its account again in the request's transaction.
 - Under such a load, real users get the busy answer as well; the stone stays
   responsive for everything else, and requests with a Session (no PBKDF2) aren't
   held.
@@ -253,67 +252,56 @@ What stays:
 
 At the user's request, after the 2-hour load test: a white-box read of the stone,
 Rune and Tolk by a reviewer which didn't write them, and a black-box attack on a
-local stone (H2). Each finding became a ticket; the numbers are those of
-`FINDINGS.md` (1–3 are the lock orders in `PLAN.md`, Crypto C6), which also holds
-the user's decision on each.
+local stone (H2).
 
-Decided (the user, 2026-11-22): 6 is a blocker, fixed first; 7, 8, 5, 9, 14 and the
-default of 10 are to be fixed; 20 and 21 go with #68; 12 is Tolk's, for when Tolk gets
-its focus; the rest are flagged.
+Decided (the user, 2026-11-22): the fetch of the MasterKey URL is a blocker, fixed
+first; the Sessions, the copy checks, the folders, the secret in the log, the settings
+and the default of `eds.show.trustees` are to be fixed; the cost of a passphrase and
+the unknown names go with #68; Tolk's escape sequences are for when Tolk gets its
+focus; the rest are flagged.
 
-Fixed:
-- 5 and 6, 2026-11-23: "The MasterKey source".
-- 7, 8, 9, 10 and 14, 2026-11-23: "Sessions, copies, folders, visibility and
-  settings".
-- 11, 2026-11-23, and 25 (an HTTP/2 body without a length), 2026-11-24: "The size
-  of a request".
-- 20 and 21, 2026-11-24, as a follow-up of #68: "The cost of a passphrase, and
-  unknown names".
-
-Fixed since: 18 and 22, 2026-11-26: "The socket before and after AUTH"; 15,
-2026-11-26: "Data Types"; 13 is gone with the rotation of the MasterKey (see "The
-MasterKey is never changed").
-
-Open: 12 (Tolk's), and 17 and 19 (flagged); 16, kept for the
-record; 26, found by the review of 20 and 21; and 33, found by the review of this
-file (2026-11-25). All are in `FINDINGS.md`.
+Fixed: see "The MasterKey source", "Sessions, copies, folders, visibility and
+settings", "The size of a request", "The cost of a passphrase, and unknown names",
+"The socket before and after AUTH" and "Data Types". The rotation of the MasterKey
+is gone (see "The MasterKey is never changed"). Still open: Tolk's escape sequences;
+the flagged ones (internal exception texts reaching the client, pending accounts
+without a limit, and the Info items below).
 
 - **High:** the MasterKey request fetched the URL it was given *before* the
   passphrase was checked, by any scheme (`file:` too), without timeouts or a size
   limit, inside the transaction; only the first administrator's name was needed.
   Request forgery, probing local files, a stone out of memory or out of
-  connections (6). The suppressed finding of find-sec-bugs said the URL is the
+  connections. The suppressed finding of find-sec-bugs said the URL is the
   System Administrator's; it is the request's. Fixed.
 - **Medium:**
   - a Session could make new Sessions, and rename, invalidate or delete its
-    account, or replace its public key, without the passphrase (7; fixed);
-  - a READ Trustee could delete a Data Object without content by moving it (8;
-    fixed);
+    account, or replace its public key, without the passphrase (fixed);
+  - a READ Trustee could delete a Data Object without content by moving it
+    (fixed);
   - at the then default `eds.show.trustees=true`, every account saw every Circle of
     any member, so the table above ("the Circle isn't even visible") holds only
-    with it off (10; the default is now off);
-  - bodies of up to 1100 MB on every endpoint, parsed before authentication (11;
-    confirmed and fixed; 25, an HTTP/2 body without a length, fixed);
-  - Tolk prints remote text with its escape sequences (12, not tried);
+    with it off (the default is now off);
+  - bodies of up to 1100 MB on every endpoint, parsed before authentication (confirmed
+    and fixed, also an HTTP/2 body without a length);
+  - Tolk prints remote text with its escape sequences (not tried);
   - one known name let anybody spend 0.37 CPU-seconds of the stone per request on
     PBKDF2; 500 requests pinned 16 cores; a locked account cost the same, so #68
-    didn't help (20, measured; fixed).
+    didn't help (measured; fixed).
 - **Low:**
-  - a parent folder could be of another Circle (9; fixed);
-  - the MasterKey rotation installs the key before its commit (13; gone, as the
+  - a parent folder could be of another Circle (fixed);
+  - the MasterKey rotation installs the key before its commit (gone, as the
     MasterKey is never changed);
   - administrators could break the stone by `eds.system.charset` or `eds.is.ready`
-    (14; fixed);
-  - Data Types are stone-wide and any WRITE Trustee changes them (15);
-  - internal exception texts reach the client (16);
-  - pending accounts can be made without a limit (17);
-  - socket details (18, 22);
-  - the secret of a MasterKey URL could reach the log (5; fixed);
-  - which names exist showed in the response time too: 6.7 ms against 212 ms (21;
-    fixed).
+    (fixed);
+  - Data Types are stone-wide and any WRITE Trustee changes them (fixed);
+  - internal exception texts reach the client;
+  - pending accounts can be made without a limit;
+  - socket details (fixed);
+  - the secret of a MasterKey URL could reach the log (fixed);
+  - which names exist showed in the response time too: 6.7 ms against 212 ms (fixed).
 - **Info:** HSTS, plain HTTP beside TLS, the management port on all interfaces,
   `/version` without a session, Tolk following redirects across hosts, passphrases
-  not normalised (19).
+  not normalised.
 - **Held** (black box): authorization by ID and by trust level, the boundaries of
   administrators, sessions and tokens, invitations, the claim of a new stone (15 at
   once, one won), the socket's checks, malformed and deep input, Range,
@@ -351,16 +339,15 @@ file (2026-11-25). All are in `FINDINGS.md`.
 - Downloads are served as attachments with nosniff and a sandbox CSP.
 - 0 ERROR lines in the stone's log.
 
-**Not tested dynamically:** ticket 11 (large JSON bodies), since confirmed and fixed,
-also for HTTP/2 (SECURITY.md, "The size of a request"). Ticket 6 (the MasterKey URL
-fetch) wasn't either; it is fixed (SECURITY.md, "The MasterKey source").
+**Not tested dynamically:** large JSON bodies, since confirmed and fixed, also for
+HTTP/2 ("The size of a request"). The MasterKey URL fetch wasn't either; it is
+fixed ("The MasterKey source").
 
 ## Sessions, copies, folders, visibility and settings
 
-Decided by the user 2026-11-22 and built 2026-11-23 (tickets 7, 8, 9, 10 and 14 of
-the assessment above).
+Decided by the user 2026-11-22 and built 2026-11-23, after the assessment above.
 
-**Sessions (7).** A Session lets a client act for a Member without the passphrase,
+**Sessions.** A Session lets a client act for a Member without the passphrase,
 and can be stolen. So what would keep the account from its owner, or outlast the
 Session, needs the passphrase (`ProcessMemberManager`):
 - a login, so a Session can't make another one with a new expiry, and a stolen one
@@ -381,18 +368,17 @@ What stays: a stolen Session can do everything else until it expires
 (`eds.session.timeout.minutes`, 480 by default): read and write in the Member's
 Circles, and an administrator's Session the administrator's work. On an account
 without a vault, it can set the first keys; the owner's client then finds keys it
-didn't make, and replacing them needs the passphrase (Rune has no form for it yet,
-a ticket in `FINDINGS.md`).
+didn't make, and replacing them needs the passphrase (Rune has no form for it yet).
 
-**Copy and move (8).** Both need WRITE or ADMIN in the source Circle, checked first,
+**Copy and move.** Both need WRITE or ADMIN in the source Circle, checked first,
 whether the Data Object has content or not. Before, the check sat with the content,
 so a READ Trustee could move an object without content out of a Circle, which
 deleted it there.
 
-**Parent folders (9).** ADD, COPY and MOVE refuse a folder of another Circle as the
+**Parent folders.** ADD, COPY and MOVE refuse a folder of another Circle as the
 parent, as UPDATE did ("The folder belongs to another Circle.", `ILLEGAL_ACTION`).
 
-**Visibility (10).** `eds.show.trustees` is off by default: of another Member, a
+**Visibility.** `eds.show.trustees` is off by default: of another Member, a
 Member sees only the Circles both share. On, any Member sees every Circle of any
 other Member, and as any Member can list all Members, every Circle of the stone and
 who is in it, though not its data; the setting's description, the API documentation
@@ -400,20 +386,20 @@ and Rune say so, and Rune asks before it is changed. Administrators see all Circ
 of a Member either way. EDS is made for small groups where everybody knows
 everybody, so it stays a choice; a finer model is left open.
 
-**Settings (14).** Text becomes bytes as UTF-8, always: `eds.system.charset` is no
+**Settings.** Text becomes bytes as UTF-8, always: `eds.system.charset` is no
 longer a setting, as another character set made every stored key unreadable and
 nobody could log in to set it back. A value stored under the old key is a custom
 setting, which EDS doesn't read. `eds.is.ready` is set by EDS only, and refused
 through the API, as `eds.masterkey.url` is. A setting's key is trimmed before it is
-checked, as it is stored trimmed; the review of 2026-11-23 found that a blank around
-the key passed all checks of the standard settings, these two included. What stays:
+checked, as it is stored trimmed; a blank around
+the key once passed all checks of the standard settings, these two included. What stays:
 every administrator, not only the System Administrator, may change the other
 settings; the algorithms and iterations count for new keys only.
 
 ## The size of a request
 
-Confirmed and built 2026-11-23 (ticket 11 of the assessment above); a body without
-a length, 2026-11-24 (ticket 25). The HTTP layer has one body limit for all routes,
+Confirmed and built 2026-11-23; a body without
+a length, 2026-11-24. The HTTP layer has one body limit for all routes,
 `quarkus.http.limits.max-body-size`, which the upload of content needs to be 1100M.
 So every request could carry as much, and JSON is parsed before anybody is
 authenticated: on a stone with a heap of 512 MB, one anonymous body of 300 MB was
@@ -433,11 +419,11 @@ before any of the body is read:
 - a body with a `Transfer-Encoding` (chunked, HTTP/1.1) is answered with 411, as it
   can't be measured first. Rune, Tolk and the generated clients send the length of
   a body;
-- the uploads are told by the normalized path, the one requests are routed by; the
-  review of 2026-11-23 found `PUT /data/./content` reaching the JSON
-  `PUT /data/{dataId}` as an upload.
+- the uploads are told by the normalized path, the one requests are routed by, as
+  otherwise `PUT /data/./content` would reach the JSON `PUT /data/{dataId}` as an
+  upload.
 
-**While it is read** (`BodyCounter`, eds-core, a reader interceptor; ticket 25). In
+**While it is read** (`BodyCounter`, eds-core, a reader interceptor). In
 HTTP/2, which the stone speaks on both ports, a body needs no length, and a request
 without a body has none either: the generated Java client sends POST and PUT
 without a body so, and FitNesse failed when they were refused. The headers can't
@@ -461,8 +447,7 @@ What stays:
 
 ## The socket before and after AUTH
 
-Built 2026-11-26 (tickets 18 and 22 of the assessment above, decided by the user the
-same day). The socket (`SocketHub`, FEATURES.md) authenticates with its first frame,
+Built 2026-11-26, decided by the user the same day. The socket (`SocketHub`, FEATURES.md) authenticates with its first frame,
 as a browser can't send an Authorization header on a WebSocket, so anyone who
 reaches the stone could open connections and hold them until their AUTH.
 
@@ -474,7 +459,7 @@ reaches the stone could open connections and hold them until their AUTH.
   Anything else closes the connection: another frame, a frame which isn't one, a
   token which isn't Base64 or names no Session. Before, only a well-formed frame of
   another type did; the others were answered and the connection could try again
-  (ticket 22). The answer names the frame it answers (`ref`), so Rune and Tolk
+ . The answer names the frame it answers (`ref`), so Rune and Tolk
   still learn why.
 - The close code tells whose failure it was: 1008 for the client's (Rune and Tolk
   take it for an ended Session), 1013 for the stone's, such as a locked stone or
@@ -504,9 +489,9 @@ could still reach a Member who was removed. Now:
   can't fill the stone's memory with the IDs it tries to join.
 - `AccessChange` names the Circle of a change of Trustees or of a Circle, so only
   the connections which joined it are checked. Before, every change checked every
-  connection (ticket 28). A new Circle, a new account and an invitation end no
+  connection. A new Circle, a new account and an invitation end no
   access and aren't told.
-- **A change of one Member names the Member** (ticket 54, 2026-11-27): a login
+- **A change of one Member names the Member** (2026-11-27): a login
   (which may end the oldest Session of the account), a logout, a change of the own
   account (a new passphrase ends its Sessions), an invalidated or deleted account, a
   role an administrator alters, an accepted invitation. None of them ends a Session
@@ -579,17 +564,17 @@ What stays:
   again, its answer (DONE) may come before the announcement of its own change.
   Rune and Tolk match answers by `ref`.
 - **A change of the MasterKey** still checks every connection.
-- **A Member's connections aren't marked at once together** (ticket 54): the hub
+- **A Member's connections aren't marked at once together**: the hub
   marks them one after the other, where "everyone" was one number. It widens the
   small gap above by the time of that loop, for the Member's later connections.
 - **A change of a Member which can end nothing** (an avatar, the settings) is told
-  like one which can, and what is told while a check runs can be lost: ticket 55.
+  like one which can, and what is told while a check runs can be lost; open.
 
 ## Data Types
 
-Built 2026-11-26 (ticket 15 of the assessment above).
+Built 2026-11-26.
 
-**Data Types** (ticket 15). They are of the whole stone, but any Member with WRITE in
+**Data Types.** They are of the whole stone, but any Member with WRITE in
 a Circle could add, change or delete them, and anyone can make a Circle. So any
 account could change the types other Circles' clients rely on, fill the table, or
 delete `data` or `folder` while they were unused, after which adding without a type
@@ -598,7 +583,7 @@ failed for everyone.
   (`Permission.PROCESS_DATA_TYPE`, `SYSOP`), as with the settings. Rune and Tolk
   don't change Data Types.
 - The default types (`data`, `folder`, `thumbnail`, `entry`) can be deleted no more
-  than they can be changed (also O4 finding 4).
+  than they can be changed.
 - Tested: `ShareBeanDataTypeTest` (a Circle's administrator refused, an
   administrator not; the defaults kept) and FitNesse; each fails without its part.
 - What stays: Data Types aren't per Circle.
@@ -694,7 +679,7 @@ database's own tables are held to:
 
 ## The MasterKey source
 
-Decided and built 2026-11-23 (tickets 6 and 5 of the assessment above).
+Decided and built 2026-11-23.
 
 **The order** (`MasterKeyManager`). While EDS is unlocked, the System
 Administrator's passphrase is checked before anything is read from the request's
@@ -720,7 +705,7 @@ before anyone is authenticated, so the reading itself is held tight.
   sources can't hold the stone's database connections, which a request holds while
   it waits.
 
-**The answer and the log** (ticket 5):
+**The answer and the log:**
 - A failure gives a fixed message that names only its kind, for example "not a
   regular file", "HTTP 403" or "SocketTimeoutException". It never gives the URL.
 - The caught exception is deliberately neither chained nor logged, because its
@@ -737,7 +722,7 @@ before anyone is authenticated, so the reading itself is held tight.
 The MasterKey request doesn't tell whose name the System Administrator's is: an account
 which isn't the System Administrator's is answered as a wrong passphrase (the same
 code and message, 401) after the work of checking one, so neither answer nor time
-tells it (2026-11-30, closing ticket 33).
+tells it (2026-11-30).
 
 **What stays** (accepted for now, to discuss):
 - While locked, whoever knows the System Administrator's name can still make the
@@ -767,10 +752,10 @@ tells it (2026-11-30, closing ticket 33).
   names a Circle looks the account up as a Trustee of it before the passphrase is
   checked, and answers "No Trustee information found" for a name which isn't one.
   Older than #68, found by its tests (2026-11-22); to decide. It also tells whether
-  a name exists, as fast as before ticket 21 (ticket 26).
+  a name exists, as fast as before the derivation for unknown names.
 - An administrator can't end the lock of another account (#68); it ends by itself
   after `eds.auth.lockout.minutes`. To decide whether one should.
 - Decide whether to hide room names, and if so how the uniqueness check adapts.
 - Work on the clients (Tolk hiding chamber names, Rune and Tolk sending the Name
   Key) and the further studies (an active operator, the rotation's concurrency) are
-  tickets in `FINDINGS.md`.
+  open.

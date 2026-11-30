@@ -60,7 +60,7 @@ they describe is already built.
   one weak spot (names were readable), which is fixed; the second (2026-11-22, white
   and black hat) found more, most of them fixed and recorded there.
 
-- **`FINDINGS.md` — the open tickets.** Bugs, improvements and checks still to do,
+- **`FINDINGS.md` — the open findings.** Bugs, improvements and checks still to do,
   with the decisions taken on them. Temporary: an entry leaves when its work is
   done, and its decision goes into the plan it belongs to.
 

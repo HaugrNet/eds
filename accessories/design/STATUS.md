@@ -145,8 +145,7 @@ says how old the inventory is.
 | The database: its kind, and a mark for its server | the connection |
 
 Each inventory also compares the Circles' totals with their stored parts, and logs a
-WARN for each Circle that differs (`PLAN.md`, "The storage ceiling"; its cost is
-ticket 27 in `FINDINGS.md`).
+WARN for each Circle that differs (`PLAN.md`, "The storage ceiling").
 
 The mark is a hash of the database server's address: two stones on one database
 server show the same mark, and the address itself isn't given away.

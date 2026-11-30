@@ -624,8 +624,7 @@ All 2026-11-15, the user:
   another's: not in 2.0; the limits above say what the stone can do until then.
 - **Whether the stone should refuse** its own copy between Circles when one has a
   shared value: decided no for now, as EDS doesn't interpret.
-- Improvements (playing a video while it is fetched, certificate pinning) are
-  tickets in `FINDINGS.md`.
+- Improvements (playing a video while it is fetched, certificate pinning) are open.
 
 ## Follow-up: features
 

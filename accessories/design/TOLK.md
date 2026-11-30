@@ -1088,4 +1088,3 @@ Done 2026-11-15:
   access, or of the only administrator's, for every client (see `RUNE.md`, "Open").
 - Later, a goal: replacing Bubble Tea and Lip Gloss with code on the standard
   library.
-- Bugs and improvements of Tolk are tickets in `FINDINGS.md`.

@@ -24,8 +24,8 @@ Seven independent reviewers each attacked EDS 2.0 from a position (anonymous net
 | High | 2 | 0 | 0 | 2 |
 | Medium | 21 | 0 | 0 | 21 |
 | Low | 29 | 1 | 0 | 30 |
-| Info | 14 | 0 | 0 | 14 |
-| **Total** | 66 | 1 | 0 | 67 |
+| Info | 13 | 1 | 0 | 14 |
+| **Total** | 65 | 2 | 0 | 67 |
 
 ## Overview
 
@@ -86,7 +86,7 @@ Seven independent reviewers each attacked EDS 2.0 from a position (anonymous net
 | OPS-6 | Low | Open | Failed logins, locks and busy answers leave no audit trail | services/CommonService.java:runRequest (a refused login is `INFO ... completed in N ms`, no name, no result), ... |
 | CRYPTO-6 | Info | Open | Secrets are not wiped from the heap | jce/Crypto.java:derivePasswordKey (PBEKeySpec not cleared |
 | CRYPTO-7 | Info | Open | Key derivation details deviate from common practice | Crypto.java:generateSecretChars (each byte cast to a char: bytes at or above 0x80 become U+FF80..U+FFFF, which... |
-| CRYPTO-8 | Info | Open | What the database shows without the MasterKey: names and exact sizes in clear | eds-core/src/main/resources/META-INF/eds-schema.sql: eds_metadata.name/name_lower (clear except in "chambers")... |
+| CRYPTO-8 | Info | By design | What the database shows without the MasterKey: names and exact sizes in clear | eds-core/src/main/resources/META-INF/eds-schema.sql: eds_metadata.name/name_lower (clear except in "chambers")... |
 | CRYPTO-9 | Info | Open | Download token is a bearer secret in the URL query, valid 60 minutes by default | managers/MediaManager.java:downloadToken/openDownloadToken, services/DataService (GET /data/{id}/content?token... |
 | INPUT-8 | Info | Open | Display names can copy another Member's name | ProcessMemberManager.applyDisplayName, AbstractRequest.checkValidDisplayName (not unique by decision) |
 | INPUT-9 | Info | Open | Adding a pending-invitation account as Trustee (or Circle administrator) ends in HTTP 500 with an internal message | ProcessTrusteeManager.addTrustee (`dao.find(MemberEntity.class, memberId)` accepts the marker row of an invita... |
@@ -964,7 +964,8 @@ The original ids (AUTHZ, CRYPTO, HTTP, DATA, RUNE, OPS, BLACKBOX) are those of t
 ### CRYPTO-8: What the database shows without the MasterKey: names and exact sizes in clear
 
 - Severity: Info
-- Status: Open
+- Status: By design
+- Decision (owner, 2026-11-30): a certain level of unencrypted metadata is allowed. Content must be encrypted; names may stay as they are, as that is feature dependent. A feature which needs more privacy adds a dot folder at the root holding encrypted metadata and shows an anonymised file name, which the view replaces with the real one (the idea for a secured file exchange and for a ticket feature with files and a chat per ticket). Exact sizes were not discussed: padding to chunk or bucket sizes stays an optional hardening, owner decides. SECURITY.md should state which metadata is in clear.
 - Confirmation: SUSPECTED (schema reading)
 - Found by: CRYPTO-22; PoC folders: `.claude/scratch/review/crypto/`
 - Severity note: Single report.

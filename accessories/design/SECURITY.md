@@ -119,6 +119,14 @@ Hiding these is a non-goal of `E2E.md`. Hiding a *room's* name is possible with 
 same technique, but a room name is unique on the stone and shown in lists, so it is
 a separate decision, not yet made.
 
+A certain level of unencrypted metadata is allowed (decided 2026-11-30): the content
+must be encrypted, but names may stay as they are, as how much more is hidden depends
+on the feature. A feature which needs more adds a dot folder at the root which holds
+its encrypted metadata, and stores the files under anonymised names, which the view
+replaces with the real ones. That is the idea for a secured file exchange, and for a
+ticket feature in which files are shared per ticket and discussed in the chat of that
+ticket; it could also extend the file share. None of this is built.
+
 ## What a chamber protects against
 
 A room and a chamber differ in who holds the keys, and so in what an attacker needs.

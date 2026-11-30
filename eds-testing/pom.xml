@@ -18,6 +18,8 @@
          here (decided 2026-11-05). The fixtures use a Java client generated from
          the API contract in eds-api, and nothing else of EDS. -->
     <properties>
+        <!-- Written by accessories/podman/container-store.sh; -Deds.containers.storage.conf= (empty) for Podman's own storage -->
+        <eds.containers.storage.conf>${maven.multiModuleProjectDirectory}/.containers/storage.conf</eds.containers.storage.conf>
         <version.jackson>2.22.3</version.jackson>
         <version.jakarta.annotation-api>3.0.0</version.jakarta.annotation-api>
         <version.fitnesse>20260313</version.fitnesse>
@@ -255,6 +257,8 @@
                                 <EDS_DB_URL>${eds.it.db.url}</EDS_DB_URL>
                                 <EDS_DB_USERNAME>${eds.it.db.username}</EDS_DB_USERNAME>
                                 <EDS_DB_PASSWORD>${eds.it.db.password}</EDS_DB_PASSWORD>
+                                <!-- The tests run podman themselves: in the storage of the project, as postgres.sh does -->
+                                <CONTAINERS_STORAGE_CONF>${eds.containers.storage.conf}</CONTAINERS_STORAGE_CONF>
                             </environmentVariables>
                         </configuration>
                     </plugin>
@@ -351,6 +355,8 @@
                                 <EDS_DB_URL>${eds.it.db.url}</EDS_DB_URL>
                                 <EDS_DB_USERNAME>${eds.it.db.username}</EDS_DB_USERNAME>
                                 <EDS_DB_PASSWORD>${eds.it.db.password}</EDS_DB_PASSWORD>
+                                <!-- The tests run podman themselves: in the storage of the project, as postgres.sh does -->
+                                <CONTAINERS_STORAGE_CONF>${eds.containers.storage.conf}</CONTAINERS_STORAGE_CONF>
                             </environmentVariables>
                             <systemPropertyVariables>
                                 <eds.load.duration>${eds.load.duration}</eds.load.duration>

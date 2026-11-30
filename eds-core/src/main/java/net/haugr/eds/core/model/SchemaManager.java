@@ -319,8 +319,7 @@ public class SchemaManager {
             LOGGER.info("The EDS schema has the version {}.", migrations.currentVersion());
         } catch (SQLException e) {
             connection.rollback();
-            LOGGER.error("The upgrade of the EDS schema failed, and is undone as far as the database can: {}", e.getMessage());
-            throw e;
+            throw new SQLException("The upgrade of the EDS schema failed, and is undone as far as the database can: " + e.getMessage(), e);
         } catch (RuntimeException e) {
             connection.rollback();
             throw new SQLException("The upgrade of the EDS schema failed: " + e.getMessage(), e);

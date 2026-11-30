@@ -18,7 +18,6 @@ package net.haugr.eds.core.model;
 
 import java.sql.Connection;
 import java.sql.SQLException;
-import java.sql.Statement;
 import java.util.List;
 
 /**
@@ -83,25 +82,6 @@ public final class SchemaMigrations {
     public record Migration(int from, String edsVersion, String description, Step step) {
 
         /**
-         * A migration made of SQL statements, run in order.
-         *
-         * @param from        The schema version it upgrades from
-         * @param edsVersion  The EDS release which needs the new schema
-         * @param description What it does, for the log
-         * @param statements  The statements, without a closing semicolon
-         * @return The migration
-         */
-        public static Migration sql(final int from, final String edsVersion, final String description, final String... statements) {
-            return new Migration(from, edsVersion, description, connection -> {
-                try (Statement statement = connection.createStatement()) {
-                    for (final String sql : statements) {
-                        statement.execute(sql);
-                    }
-                }
-            });
-        }
-
-        /**
          * The schema version it makes.
          *
          * @return {@code from + 1}
@@ -112,11 +92,11 @@ public final class SchemaMigrations {
     }
 
     private final int first;
-    private final List<Migration> migrations;
+    private final List<Migration> upgrades;
 
-    private SchemaMigrations(final int first, final List<Migration> migrations) {
+    private SchemaMigrations(final int first, final List<Migration> upgrades) {
         this.first = first;
-        this.migrations = migrations;
+        this.upgrades = upgrades;
     }
 
     /**
@@ -164,7 +144,7 @@ public final class SchemaMigrations {
      * @return The version
      */
     public int currentVersion() {
-        return first + migrations.size();
+        return first + upgrades.size();
     }
 
     /**
@@ -175,6 +155,6 @@ public final class SchemaMigrations {
      * @return The upgrades in order, empty if the version is the current one
      */
     public List<Migration> from(final int version) {
-        return migrations.subList(Math.max(0, version - first), migrations.size());
+        return upgrades.subList(Math.max(0, version - first), upgrades.size());
     }
 }

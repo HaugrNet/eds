@@ -164,6 +164,9 @@ public class CommonDao {
     /** How deep the causes of an exception are searched for the SQL state. */
     private static final int MAX_CAUSES = 10;
 
+    /** The parameter of the named queries which find by the case folded name. */
+    private static final String NAME_LOWER = "nameLower";
+
     /**
      * Saves an entity like {@link #save(EDSEntity)}, and writes it to the
      * database at once, so a unique constraint or a foreign key which the
@@ -640,7 +643,7 @@ public class CommonDao {
     public MemberEntity findMemberByName(final String name) {
         final Query query = entityManager
                 .createNamedQuery("member.findByName")
-                .setParameter("nameLower", CaseFolding.of(name));
+                .setParameter(NAME_LOWER, CaseFolding.of(name));
 
         return findSingleRecord(query);
     }
@@ -672,7 +675,7 @@ public class CommonDao {
     public MemberEntity findMemberByNameAndCircleId(final String name, final String externalCircleId) {
         final Query query = entityManager
                 .createNamedQuery("member.findByNameAndCircle")
-                .setParameter("nameLower", CaseFolding.of(name))
+                .setParameter(NAME_LOWER, CaseFolding.of(name))
                 .setParameter("externalCircleId", externalCircleId);
         final List<MemberEntity> found = findList(query);
 
@@ -706,7 +709,7 @@ public class CommonDao {
     public CircleEntity findCircleByName(final String name) {
         final Query query = entityManager
                 .createNamedQuery("circle.findByName")
-                .setParameter("nameLower", CaseFolding.of(name));
+                .setParameter(NAME_LOWER, CaseFolding.of(name));
 
         return findSingleRecord(query);
     }

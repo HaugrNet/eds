@@ -21,18 +21,18 @@ Seven independent reviewers each attacked EDS 2.0 from a position (anonymous net
 | Severity | Open | Fixed | By design | Not an issue | Total |
 |---|---|---|---|---|---|
 | Critical | 0 | 0 | 0 | 0 | 0 |
-| High | 2 | 0 | 0 | 0 | 2 |
+| High | 0 | 2 | 0 | 0 | 2 |
 | Medium | 21 | 0 | 0 | 0 | 21 |
 | Low | 29 | 1 | 0 | 0 | 30 |
 | Info | 13 | 0 | 1 | 0 | 14 |
-| **Total** | 65 | 1 | 1 | 0 | 67 |
+| **Total** | 63 | 3 | 1 | 0 | 67 |
 
 ## Overview
 
 | ID | Severity | Status | Title | Where |
 |---|---|---|---|---|
-| AVAIL-1 | High | Open | Any Member can starve the whole stone with slow-reading downloads (DB pool and workers held by streaming) | GET /api/v1/data/{id}/content (DataService.downloadContent/content, eds-core/.../services/DataService.java:187... |
-| DATA-1 | High | Open | A stale CircleEntity is written back after the row lock: a rotation racing a rename, a rotate request or a Trustee removal destroys the Circle's external key; the Members of the Circle then get "Tag mismatch" from fetchCircles for ALL their Circles | eds-core/.../managers/ProcessCircleManager.java:226-244 (updateCircle: `dao.find` without lock, then `dao.save... |
+| AVAIL-1 | High | Fixed (95e790fe) | Any Member can starve the whole stone with slow-reading downloads (DB pool and workers held by streaming) | GET /api/v1/data/{id}/content (DataService.downloadContent/content, eds-core/.../services/DataService.java:187... |
+| DATA-1 | High | Fixed (4b9cc97a) | A stale CircleEntity is written back after the row lock: a rotation racing a rename, a rotate request or a Trustee removal destroys the Circle's external key; the Members of the Circle then get "Tag mismatch" from fetchCircles for ALL their Circles | eds-core/.../managers/ProcessCircleManager.java:226-244 (updateCircle: `dao.find` without lock, then `dao.save... |
 | AUTH-1 | Medium | Open | Brute-force lock is off by default (eds.auth.max.failed.attempts = 0) | eds-core/.../enums/StandardSetting.java:50 (`AUTH_MAX_FAILED_ATTEMPTS`, "0" |
 | AUTH-2 | Medium | Open | With the lock enabled, anyone can lock out any account, including the System Administrator | eds-core/.../model/CommonDao.java:822-848 (beginAttempt), AbstractManager.checkPassphrase (counts also for a l... |
 | AUTH-3 | Medium | Open | Unauthenticated oracle for account names, pending invitations and Circle membership (a request with a circleId answers before the passphrase is checked) | eds-core/.../managers/AuthAttempts.java:100-108 (findAccount), model/CommonDao.java:675-688 (findMemberByNameA... |
@@ -194,7 +194,7 @@ The original ids (AUTHZ, CRYPTO, HTTP, DATA, RUNE, OPS, BLACKBOX) are those of t
 ### AVAIL-1: Any Member can starve the whole stone with slow-reading downloads (DB pool and workers held by streaming)
 
 - Severity: High
-- Status: Open
+- Status: Fixed (95e790fe): concurrent downloads are limited per stone (`eds.stream.max.downloads`, 16) and per Member (`eds.stream.max.downloads.per.member`, 6) with a clean SERVICE_BUSY refusal, a download the client does not read is ended after `eds.stream.write.timeout.seconds` (60), and the pool is 30 (`EDS_DB_POOL_SIZE`). The download keeps its one transaction: it reads all batches in one snapshot, as a rotation re-encrypts in place under an unchanged header (`PLAN.md`, Streaming and Transactions; `RUNNING.md`). A test with 100 sockets which read nothing fails on the old code (594) and passes.
 - Confirmation: CONFIRMED (PoC)
 - Found by: HTTP-1; PoC folders: `.claude/scratch/review/http/`
 - Severity note: Single report.
@@ -208,8 +208,8 @@ The original ids (AUTHZ, CRYPTO, HTTP, DATA, RUNE, OPS, BLACKBOX) are those of t
 ### DATA-1: A stale CircleEntity is written back after the row lock: a rotation racing a rename, a rotate request or a Trustee removal destroys the Circle's external key; the Members of the Circle then get "Tag mismatch" from fetchCircles for ALL their Circles
 
 - Severity: High
-- Status: Open
-- Confirmation: CONFIRMED (PoC) for updateCircle and rotateCircle; SUSPECTED for removeTrustee (same pattern, not run)
+- Status: Fixed (4b9cc97a): `lockCircle` and `findAndLockCircle` read the Circle anew under the lock, `CircleEntity` writes only changed columns (`@DynamicUpdate`); `updateCircle` now locks first. The removeTrustee variant was real too (confirmed by a test), and so was `alterSecrets`. Deterministic race tests for rename, rotate request and Trustee removal fail without the fix. No `@Version` (reasons in `PLAN.md`, "Locking and stale writes").
+- Confirmation: CONFIRMED (PoC) for updateCircle and rotateCircle, and by a failing test for removeTrustee
 - Found by: DATA-1; PoC folders: `.claude/scratch/review/data/`
 - Severity note: Single report.
 - Where: eds-core/.../managers/ProcessCircleManager.java:226-244 (updateCircle: `dao.find` without lock, then `dao.save(entity)`, whole row written), :297-312 (rotateCircle: `dao.find`, then `dao.lockCircle(entity)` which does not refresh, then `setRotateCircleKeyDue` + `save`); ProcessTrusteeManager.java:~307-320 (removeTrustee: `lockCircle(trustee.getCircle())` without refresh, then `setRotateCircleKeyDue` + `save`); CommonDao.java:359 (lockCircle = `entityManager.lock(PESSIMISTIC_WRITE)`, no reload of a managed entity); RotationManager.java:166-168 (start() writes a new `external_key` under the lock). Other paths (lockAndMarkCircles, alterTrustee, lockedOwnTrustee) refresh after the lock; these three miss it. CircleEntity has no @DynamicUpdate or version

@@ -51,6 +51,7 @@ public final class ProcessDataTypeRequest extends Authentication implements Acti
     /** {@link Constants#SERIAL_VERSION_UID}. */
     @Serial
     private static final long serialVersionUID = Constants.SERIAL_VERSION_UID;
+    private static final String TYPE_NAME_INVALID = "The name of the DataType is missing or invalid.";
 
     /** The Action. */
     @Schema(description = "Set by the endpoint; a value sent in the request is ignored.")
@@ -151,12 +152,12 @@ public final class ProcessDataTypeRequest extends Authentication implements Acti
         } else {
             switch (action) {
                 case PROCESS:
-                    checkNotNullOrEmpty(errors, Constants.FIELD_TYPENAME, typeName, "The name of the DataType is missing or invalid.");
-                    checkValidName(errors, Constants.FIELD_TYPENAME, typeName, Constants.MAX_NAME_LENGTH, "The name of the DataType is missing or invalid.");
+                    checkNotNullOrEmpty(errors, Constants.FIELD_TYPENAME, typeName, TYPE_NAME_INVALID);
+                    checkValidName(errors, Constants.FIELD_TYPENAME, typeName, Constants.MAX_NAME_LENGTH, TYPE_NAME_INVALID);
                     checkNotNullEmptyOrTooLong(errors, Constants.FIELD_TYPE, type, Constants.MAX_STRING_LENGTH, "The type of the DataType is missing or invalid.");
                     break;
                 case DELETE:
-                    checkNotNullOrEmpty(errors, Constants.FIELD_TYPENAME, typeName, "The name of the DataType is missing or invalid.");
+                    checkNotNullOrEmpty(errors, Constants.FIELD_TYPENAME, typeName, TYPE_NAME_INVALID);
                     break;
                 default:
                     errors.put(Constants.FIELD_ACTION, "Not supported Action has been provided.");

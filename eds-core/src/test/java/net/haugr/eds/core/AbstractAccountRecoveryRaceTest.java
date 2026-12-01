@@ -17,6 +17,7 @@
 package net.haugr.eds.core;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -152,7 +153,7 @@ abstract class AbstractAccountRecoveryRaceTest extends DatabaseSetup {
 
             final ProcessMemberResponse winner = one.isOk() ? one : two;
             final ProcessMemberResponse loser = one.isOk() ? two : one;
-            assertTrue(one.isOk() != two.isOk(), "round " + round + ": " + one.getReturnMessage() + " | " + two.getReturnMessage());
+            assertNotEquals(one.isOk(), two.isOk(), "round " + round + ": " + one.getReturnMessage() + " | " + two.getReturnMessage());
             assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), loser.getReturnCode(), loser.getReturnMessage());
             assertEquals(AbstractManager.INVALID_RECOVERY, loser.getReturnMessage());
             assertNotNull(winner.getRecoveryKey());
@@ -181,7 +182,7 @@ abstract class AbstractAccountRecoveryRaceTest extends DatabaseSetup {
                 regeneration = b.get(WAIT_SECONDS, TimeUnit.SECONDS);
             }
 
-            assertTrue(recovery.isOk() != regeneration.isOk(), "round " + round + ": " + recovery.getReturnMessage() + " | " + regeneration.getReturnMessage());
+            assertNotEquals(recovery.isOk(), regeneration.isOk(), "round " + round + ": " + recovery.getReturnMessage() + " | " + regeneration.getReturnMessage());
             if (recovery.isOk()) {
                 account.passphrase = newPassphrase;
                 account.code = recovery.getRecoveryKey();

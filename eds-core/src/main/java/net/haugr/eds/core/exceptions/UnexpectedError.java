@@ -16,7 +16,8 @@
  */
 package net.haugr.eds.core.exceptions;
 
-import java.util.UUID;
+import java.security.SecureRandom;
+import java.util.HexFormat;
 
 /**
  * <p>What a client is told when something unexpected failed: a fixed text and
@@ -29,7 +30,9 @@ import java.util.UUID;
  */
 public final class UnexpectedError {
 
-    private static final int REFERENCE_LENGTH = 8;
+    // Four random bytes: eight hexadecimal characters.
+    private static final int REFERENCE_BYTES = 4;
+    private static final SecureRandom RANDOM = new SecureRandom();
 
     private UnexpectedError() {
         // Utility class.
@@ -41,7 +44,9 @@ public final class UnexpectedError {
      * @return A short random text
      */
     public static String newReference() {
-        return UUID.randomUUID().toString().substring(0, REFERENCE_LENGTH);
+        final byte[] bytes = new byte[REFERENCE_BYTES];
+        RANDOM.nextBytes(bytes);
+        return HexFormat.of().formatHex(bytes);
     }
 
     /**

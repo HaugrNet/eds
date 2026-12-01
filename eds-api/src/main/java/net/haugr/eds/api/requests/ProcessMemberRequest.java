@@ -422,20 +422,7 @@ public final class ProcessMemberRequest extends Authentication implements Action
                     checkNotNull(errors, Constants.FIELD_MEMBER_ROLE, memberRole, "The Role is missing.");
                     break;
                 case UPDATE:
-                    checkValidNewName(errors, Constants.FIELD_NEW_ACCOUNT_NAME, newAccountName, Constants.MAX_NAME_LENGTH, newAccountErrorMessage);
-                    checkValidDisplayName(errors, displayName);
-                    checkValidAvatar(errors, avatar);
-                    checkNotTooLong(errors, Constants.FIELD_SETTINGS, settings, Constants.MAX_MEMBER_SETTINGS_LENGTH,
-                            "The settings must be at most " + Constants.MAX_MEMBER_SETTINGS_LENGTH + CHARACTERS);
-                    checkNotTooLong(errors, Constants.FIELD_VAULT, vault, Constants.MAX_VAULT_LENGTH, "The vault must be at most " + Constants.MAX_VAULT_LENGTH + CHARACTERS);
-                    checkNotTooLong(errors, Constants.FIELD_PUBLIC_KEY, publicKey, Constants.MAX_PUBLIC_KEY_LENGTH,
-                            "The publicKey must be at most " + Constants.MAX_PUBLIC_KEY_LENGTH + CHARACTERS);
-                    if ((publicKey != null) && !Constants.PUBLIC_KEY_PATTERN.matcher(publicKey).matches()) {
-                        errors.put(Constants.FIELD_PUBLIC_KEY, "The publicKey may only hold letters, digits and the characters . _ : + / = -");
-                    }
-                    if ((getCredentialType() == CredentialType.RECOVERY) && ((newCredential == null) || (newCredential.length == 0))) {
-                        errors.put(Constants.FIELD_NEW_CREDENTIAL, "The new passphrase is required to recover an account.");
-                    }
+                    validateUpdate(errors);
                     break;
                 case DELETE:
                     checkValidId(errors, Constants.FIELD_MEMBER_ID, memberId, "The given memberId is invalid.");
@@ -452,6 +439,24 @@ public final class ProcessMemberRequest extends Authentication implements Action
         }
 
         return errors;
+    }
+
+    private void validateUpdate(final Map<String, String> errors) {
+        final String newAccountErrorMessage = "The " + Constants.FIELD_NEW_ACCOUNT_NAME + " may not exceed " + Constants.MAX_NAME_LENGTH + CHARACTERS;
+        checkValidNewName(errors, Constants.FIELD_NEW_ACCOUNT_NAME, newAccountName, Constants.MAX_NAME_LENGTH, newAccountErrorMessage);
+        checkValidDisplayName(errors, displayName);
+        checkValidAvatar(errors, avatar);
+        checkNotTooLong(errors, Constants.FIELD_SETTINGS, settings, Constants.MAX_MEMBER_SETTINGS_LENGTH,
+                "The settings must be at most " + Constants.MAX_MEMBER_SETTINGS_LENGTH + CHARACTERS);
+        checkNotTooLong(errors, Constants.FIELD_VAULT, vault, Constants.MAX_VAULT_LENGTH, "The vault must be at most " + Constants.MAX_VAULT_LENGTH + CHARACTERS);
+        checkNotTooLong(errors, Constants.FIELD_PUBLIC_KEY, publicKey, Constants.MAX_PUBLIC_KEY_LENGTH,
+                "The publicKey must be at most " + Constants.MAX_PUBLIC_KEY_LENGTH + CHARACTERS);
+        if ((publicKey != null) && !Constants.PUBLIC_KEY_PATTERN.matcher(publicKey).matches()) {
+            errors.put(Constants.FIELD_PUBLIC_KEY, "The publicKey may only hold letters, digits and the characters . _ : + / = -");
+        }
+        if ((getCredentialType() == CredentialType.RECOVERY) && ((newCredential == null) || (newCredential.length == 0))) {
+            errors.put(Constants.FIELD_NEW_CREDENTIAL, "The new passphrase is required to recover an account.");
+        }
     }
 
     /**

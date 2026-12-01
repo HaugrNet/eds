@@ -77,7 +77,7 @@ public final class SettingManager extends AbstractManager<CommonDao, SettingResp
     /** The length of a setting key and of its value: the columns of the table. */
     private static final int MAX_SETTING_LENGTH = 256;
     private static final int MAX_DIGITS_OF_LONG = 18;
-    private static final String MUST_BE_FROM = "The value for '";
+    private static final String THE_VALUE_FOR = "The value for '";
 
     public SettingManager(final Settings settings, final EntityManager entityManager) {
         super(settings, new CommonDao(entityManager));
@@ -277,12 +277,12 @@ public final class SettingManager extends AbstractManager<CommonDao, SettingResp
                 break;
             case RECOVERY_ENABLED:
                 if (!"true".equals(value) && !"false".equals(value)) {
-                    throw new EDSException(ReturnCode.SETTING_WARNING, "The value for '" + setting.getKey() + "' must be true or false.");
+                    throw new EDSException(ReturnCode.SETTING_WARNING, THE_VALUE_FOR + setting.getKey() + "' must be true or false.");
                 }
                 break;
             case STONE_NAME:
                 if (value.trim().length() > Constants.MAX_STONE_NAME_LENGTH) {
-                    throw new EDSException(ReturnCode.SETTING_WARNING, "The value for '" + setting.getKey() + "' has at most " + Constants.MAX_STONE_NAME_LENGTH + " characters.");
+                    throw new EDSException(ReturnCode.SETTING_WARNING, THE_VALUE_FOR + setting.getKey() + "' has at most " + Constants.MAX_STONE_NAME_LENGTH + " characters.");
                 }
                 break;
             case STATUS_LOAD_INTERVAL:
@@ -336,14 +336,14 @@ public final class SettingManager extends AbstractManager<CommonDao, SettingResp
     private static void checkRange(final StandardSetting setting, final String value, final int min, final int max) {
         checkNumber(setting, value);
         if ((value.length() > 9) || (Integer.parseInt(value) < min) || (Integer.parseInt(value) > max)) {
-            throw new EDSException(ReturnCode.SETTING_WARNING, MUST_BE_FROM + setting.getKey() + "' must be from " + min + " to " + max + '.');
+            throw new EDSException(ReturnCode.SETTING_WARNING, THE_VALUE_FOR + setting.getKey() + "' must be from " + min + " to " + max + '.');
         }
     }
 
     private static void checkLongRange(final StandardSetting setting, final String value, final long min, final long max) {
         checkNumber(setting, value);
         if ((value.length() > MAX_DIGITS_OF_LONG) || (Long.parseLong(value) < min) || (Long.parseLong(value) > max)) {
-            throw new EDSException(ReturnCode.SETTING_WARNING, MUST_BE_FROM + setting.getKey() + "' must be from " + min + " to " + max + '.');
+            throw new EDSException(ReturnCode.SETTING_WARNING, THE_VALUE_FOR + setting.getKey() + "' must be from " + min + " to " + max + '.');
         }
     }
 
@@ -394,7 +394,7 @@ public final class SettingManager extends AbstractManager<CommonDao, SettingResp
         checkNumber(setting, value);
         // Fewer make the passphrases easy to guess; more take seconds of CPU for each login and each unknown name.
         if ((value.length() > 9) || (Integer.parseInt(value) < MIN_PBE_ITERATIONS) || (Integer.parseInt(value) > MAX_PBE_ITERATIONS)) {
-            throw new EDSException(ReturnCode.SETTING_WARNING, MUST_BE_FROM + setting.getKey() + "' must be from " + MIN_PBE_ITERATIONS + " to " + MAX_PBE_ITERATIONS + '.');
+            throw new EDSException(ReturnCode.SETTING_WARNING, THE_VALUE_FOR + setting.getKey() + "' must be from " + MIN_PBE_ITERATIONS + " to " + MAX_PBE_ITERATIONS + '.');
         }
     }
 

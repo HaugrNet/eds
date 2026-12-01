@@ -116,7 +116,7 @@ final class LoginDelayTest {
         int admitted = 0;
         int refused = 0;
         // None of them has been waited for yet to end: the clock stands still.
-        final LoginDelay still = new LoginDelay(now::get, nanos -> waited.add(nanos));
+        final LoginDelay still = new LoginDelay(now::get, waited::add);
         for (int i = 0; i < 20; i++) {
             if (still.admit("alice", settings)) {
                 admitted++;

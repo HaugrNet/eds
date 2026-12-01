@@ -367,7 +367,7 @@ final class AccountRecoveryTest extends DatabaseSetup {
         assertEquals(wrapperTwo, dao.findMemberByName(MEMBER_2).getRecoveryKey());
         assertTrue(works(MEMBER_2, passphraseOf(MEMBER_2)));
         assertTrue(login(MEMBER_3).isOk());
-        assertTrue(dao.findMemberByName("pending").getPrivateKey().equals("INVITATION"));
+        assertEquals("INVITATION", dao.findMemberByName("pending").getPrivateKey());
         // And the code of the account still recovers it.
         assertTrue(recoverWith(MEMBER_1, codeOfOne, FORGOTTEN_NEW).isOk());
     }

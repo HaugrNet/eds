@@ -786,6 +786,26 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
     /** What a new passphrase is turned into before the account is locked, as it takes long: the salt and the key. */
     protected record PreparedPassphrase(byte[] salt, SecretEDSKey key, KeyAlgorithm algorithm, int iterations) {
         // A holder of what PBKDF2 made.
+
+        @Override
+        public boolean equals(final Object other) {
+            return (other instanceof PreparedPassphrase that)
+                    && Arrays.equals(salt, that.salt)
+                    && Objects.equals(key, that.key)
+                    && (algorithm == that.algorithm)
+                    && (iterations == that.iterations);
+        }
+
+        @Override
+        public int hashCode() {
+            return Objects.hash(Arrays.hashCode(salt), key, algorithm, iterations);
+        }
+
+        /** The key is left out, so it never reaches a log. */
+        @Override
+        public String toString() {
+            return "PreparedPassphrase[salt=" + Arrays.toString(salt) + ", algorithm=" + algorithm + ", iterations=" + iterations + ']';
+        }
     }
 
     /**
@@ -916,10 +936,10 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
      * @throws AuthenticationException with {@link #INVALID_RECOVERY}, if the code was ended meanwhile
      */
     protected final byte[] recoverAccount(final MemberEntity account, final MemberKeyPair pair, final byte[] newPassphrase) {
-        final String openedWrapper = account.getRecoveryKey();
-        final String openedKeys = account.getPublicKey();
         verifyEntropy("Credential", newPassphrase, account.getName());
         final PreparedPassphrase prepared = preparePassphrase(newPassphrase);
+        final String openedWrapper = account.getRecoveryKey();
+        final String openedKeys = account.getPublicKey();
 
         if (!dao.lockMemberIfThere(account.getId())) {
             RecoveryAttempts.refused();

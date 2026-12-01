@@ -23,8 +23,7 @@ import io.vertx.ext.web.RoutingContext;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.event.Observes;
 import jakarta.inject.Inject;
-import java.util.Optional;
-import org.eclipse.microprofile.config.inject.ConfigProperty;
+import org.eclipse.microprofile.config.Config;
 
 /**
  * <p>Redirects the requests which come over plain HTTP to HTTPS, and adds
@@ -51,18 +50,19 @@ public class SecureTransport {
     /**
      * CDI Constructor.
      *
-     * @param insecureRequests {@code EDS_INSECURE_REQUESTS}, or empty
-     * @param publicHost       {@code EDS_PUBLIC_HOST}, or empty
-     * @param certificates     The TLS certificate files of the configuration, if any
-     * @param keyStore         The TLS key store of the configuration, if any
+     * @param config The configuration: {@code eds.insecure.requests} ({@code EDS_INSECURE_REQUESTS}),
+     *               {@code eds.public.host} ({@code EDS_PUBLIC_HOST}) and the TLS certificate files or key store, if any
      */
     @Inject
-    public SecureTransport(@ConfigProperty(name = "eds.insecure.requests") final Optional<String> insecureRequests,
-                           @ConfigProperty(name = "eds.public.host") final Optional<String> publicHost,
-                           @ConfigProperty(name = "quarkus.http.ssl.certificate.files") final Optional<String> certificates,
-                           @ConfigProperty(name = "quarkus.http.ssl.certificate.key-store-file") final Optional<String> keyStore) {
-        this(TransportPolicy.of(insecureRequests.orElse(null), certificates.filter(files -> !files.isBlank()).isPresent()
-                || keyStore.filter(file -> !file.isBlank()).isPresent(), publicHost.orElse(null)));
+    public SecureTransport(final Config config) {
+        this(TransportPolicy.of(valueOf(config, "eds.insecure.requests"),
+                (valueOf(config, "quarkus.http.ssl.certificate.files") != null) || (valueOf(config, "quarkus.http.ssl.certificate.key-store-file") != null),
+                valueOf(config, "eds.public.host")));
+    }
+
+    /** The value of the property, null if it is absent or blank. */
+    private static String valueOf(final Config config, final String name) {
+        return config.getOptionalValue(name, String.class).filter(value -> !value.isBlank()).orElse(null);
     }
 
     SecureTransport(final TransportPolicy policy) {

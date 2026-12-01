@@ -23,9 +23,10 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
 import java.util.Arrays;
 import java.util.Base64;
-import java.util.HexFormat;
+import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import net.haugr.eds.core.enums.KeyAlgorithm;
 import net.haugr.eds.core.exceptions.CryptoException;
@@ -80,7 +81,8 @@ final class RecoveryKeysTest extends DatabaseSetup {
         final String wrapper = keys.seal(code, ACCOUNT, ALGORITHM, armored, pair);
 
         // Another code.
-        assertThrows(CryptoException.class, () -> keys.open(RecoveryKeys.newCode(), ACCOUNT, ALGORITHM, armored, wrapper));
+        final byte[] otherCode = RecoveryKeys.newCode();
+        assertThrows(CryptoException.class, () -> keys.open(otherCode, ACCOUNT, ALGORITHM, armored, wrapper));
         // Another account's identity: a wrapper copied from one row to another.
         assertThrows(CryptoException.class, () -> keys.open(code, OTHER_ACCOUNT, ALGORITHM, armored, wrapper));
         // Other public keys: a wrapper made for other keys.
@@ -97,7 +99,8 @@ final class RecoveryKeysTest extends DatabaseSetup {
         assertThrows(CryptoException.class, () -> keys.open(code, ACCOUNT, ALGORITHM, armored, truncated));
         assertThrows(CryptoException.class, () -> keys.open(code, ACCOUNT, ALGORITHM, armored, "not base64 !"));
         // A code of the wrong length is no code.
-        assertThrows(CryptoException.class, () -> keys.open(Arrays.copyOf(code, 31), ACCOUNT, ALGORITHM, armored, wrapper));
+        final byte[] shortCode = Arrays.copyOf(code, 31);
+        assertThrows(CryptoException.class, () -> keys.open(shortCode, ACCOUNT, ALGORITHM, armored, wrapper));
     }
 
     @Test
@@ -110,20 +113,22 @@ final class RecoveryKeysTest extends DatabaseSetup {
         // The labels of the passphrase wrapper don't open it, whatever the key.
         final SecretEDSKey key = Crypto.deriveKey(code, Crypto.stringToBytes("eds/recovery/salt"), Crypto.stringToBytes("eds/member/recovery-key|" + ACCOUNT + '|' + ALGORITHM));
         final String passphraseOuter = "eds/member/key-outer|" + ACCOUNT + '|' + ALGORITHM;
-        assertThrows(CryptoException.class, () -> crypto.openPrivateKeys(key, Crypto.stringToBytes("eds/member/key|" + ACCOUNT + '|' + ALGORITHM),
+        final byte[] passphraseAad = Crypto.stringToBytes("eds/member/key|" + ACCOUNT + '|' + ALGORITHM);
+        assertThrows(CryptoException.class, () -> crypto.openPrivateKeys(key, passphraseAad,
                 passphraseOuter, pair.getPublic(), wrapper));
     }
 
     @Test
     void testTheLayoutIsFixed() {
-        // The key of a fixed code and account, computed apart from this code (HKDF-SHA512, salt eds/recovery/salt, info eds/member/recovery-key|account|algorithm, with Python's hmac):
-        // a change of the layout must be a decision, as it makes every wrapper of a stone unreadable.
+        // The key of a fixed code and account, computed apart from the code under test (HKDF-SHA512, salt eds/recovery/salt, info
+        // eds/member/recovery-key|account|algorithm, here with the JCE's HmacSHA512 alone): a change of the layout must be a decision,
+        // as it makes every wrapper of a stone unreadable.
         final byte[] code = new byte[RecoveryKeys.CODE_BYTES];
         for (int i = 0; i < code.length; i++) {
             code[i] = (byte) i;
         }
         final SecretEDSKey expected = new SecretEDSKey(KeyAlgorithm.AES_GCM_256, new SecretKeySpec(
-                HexFormat.of().parseHex("9350677585adaed84eee6a7fd91444b4534a8e951d7bac6dc83595e05b70dba7"), "AES"));
+                hkdfSha512(code, "eds/recovery/salt", "eds/member/recovery-key|" + ACCOUNT + '|' + ALGORITHM, 32), "AES"));
 
         final MemberKeyPair pair = MemberKeyPair.generate(ALGORITHM);
         final String armored = pair.getPublic().armored();
@@ -133,6 +138,22 @@ final class RecoveryKeysTest extends DatabaseSetup {
         final byte[] inner = crypto.openWithMasterKey("eds/member/recovery-outer|" + ACCOUNT + '|' + ALGORITHM, wrapper);
         final byte[] aad = Crypto.stringToBytes("eds/member/recovery|" + ACCOUNT + '|' + ALGORITHM + '|' + Crypto.fingerprint(armored));
         assertArrayEquals(pair.privateBytes(), Crypto.open(expected, aad, inner));
+    }
+
+    /** HKDF (RFC 5869) with HMAC-SHA512, for a length up to one block. */
+    private static byte[] hkdfSha512(final byte[] ikm, final String salt, final String info, final int length) {
+        try {
+            final Mac mac = Mac.getInstance("HmacSHA512");
+            mac.init(new SecretKeySpec(salt.getBytes(StandardCharsets.UTF_8), "HmacSHA512"));
+            final byte[] prk = mac.doFinal(ikm);
+            mac.init(new SecretKeySpec(prk, "HmacSHA512"));
+            mac.update(info.getBytes(StandardCharsets.UTF_8));
+            mac.update((byte) 1);
+
+            return Arrays.copyOf(mac.doFinal(), length);
+        } catch (GeneralSecurityException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     @Test
@@ -147,9 +168,12 @@ final class RecoveryKeysTest extends DatabaseSetup {
         final String armored = pair.getPublic().armored();
         final String wrapper = keys.seal(RecoveryKeys.newCode(), ACCOUNT, ALGORITHM, armored, pair);
 
-        final CryptoException wrong = assertThrows(CryptoException.class, () -> keys.open(RecoveryKeys.newCode(), ACCOUNT, ALGORITHM, armored, wrapper));
-        final CryptoException nothing = assertThrows(CryptoException.class, () -> keys.openNothing(RecoveryKeys.newCode()));
-        final CryptoException fixed = assertThrows(CryptoException.class, () -> keys.openNothing(new byte[RecoveryKeys.CODE_BYTES]));
+        final byte[] wrongCode = RecoveryKeys.newCode();
+        final byte[] nothingCode = RecoveryKeys.newCode();
+        final byte[] fixedCode = new byte[RecoveryKeys.CODE_BYTES];
+        final CryptoException wrong = assertThrows(CryptoException.class, () -> keys.open(wrongCode, ACCOUNT, ALGORITHM, armored, wrapper));
+        final CryptoException nothing = assertThrows(CryptoException.class, () -> keys.openNothing(nothingCode));
+        final CryptoException fixed = assertThrows(CryptoException.class, () -> keys.openNothing(fixedCode));
 
         // The same kind of failure, in the same step, and no text which carries the code or an account.
         assertEquals(wrong.getClass(), nothing.getClass());

@@ -103,7 +103,7 @@ final class NamesAndRulesTest extends DatabaseSetup {
 
     @Test
     void testAccountNamesWithHiddenCharactersAreRefused() {
-        for (final String name : List.of("bob​", "bo‮b", "admin1\u0000", "a\uD800", "x\nFORGED", "\u0000", "   ", " ")) {
+        for (final String name : List.of("bob\u200B", "bo\u202Eb", "admin1\u0000", "a\uD800", "x\nFORGED", "\u0000", "   ", " ")) {
             final ProcessMemberResponse response = create(name);
             assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), response.getReturnCode(), name);
         }
@@ -129,7 +129,7 @@ final class NamesAndRulesTest extends DatabaseSetup {
         final ManagementBean bean = prepareManagementBean();
         final ProcessCircleRequest bad = prepareRequest(ProcessCircleRequest.class, MEMBER_1);
         bad.setAction(Action.CREATE);
-        bad.setCircleName("‮Circ<script>");
+        bad.setCircleName("\u202ECirc<script>");
         assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), bean.processCircle(bad).getReturnCode());
 
         final String composed = "Café room";
@@ -143,7 +143,7 @@ final class NamesAndRulesTest extends DatabaseSetup {
         second.setCircleName(Normalizer.normalize(composed, Normalizer.Form.NFD));
         assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), bean.processCircle(second).getReturnCode());
 
-        final ProcessDataRequest data = prepareAddDataRequest(MEMBER_1, CIRCLE_1_ID, "evil‮gnp.exe", 1);
+        final ProcessDataRequest data = prepareAddDataRequest(MEMBER_1, CIRCLE_1_ID, "evil\u202Egnp.exe", 1);
         assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), prepareShareBean().processData(data).getReturnCode());
     }
 

@@ -67,6 +67,7 @@ import net.haugr.eds.core.model.entities.TrusteeEntity;
 public final class ProcessMemberManager extends AbstractManager<MemberDao, ProcessMemberResponse, ProcessMemberRequest> {
 
     private static final String RESERVED_ACCOUNT_NAME = "admin";
+    private static final String CREDENTIAL = "Credential";
     private static final int INVALIDATED_PASSWORD_LENGTH = 64;
     // 256 bits, PLAN.md, Crypto "Invitations".
     private static final int INVITATION_TOKEN_LENGTH = 32;
@@ -560,15 +561,12 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
         // The new Credential is verified before anything is changed, so a
         // weak Credential doesn't leave the Account partially updated.
         if ((request.getNewCredential() != null) && (request.getCredentialType() == CredentialType.PASSPHRASE)) {
-            verifyEntropy("Credential", request.getNewCredential(), member.getName(), newAccountName);
+            verifyEntropy(CREDENTIAL, request.getNewCredential(), member.getName(), newAccountName);
         }
 
         if (sameAsTheOneToReplace) {
             throw new VerificationException("The new passphrase is the one the account was made with; choose another.");
         }
-        // The first passphrase the Member chooses for an account an administrator made: only now is a recovery code made
-        // for it, as the administrator knew the passphrase before, and must never see the code.
-        final boolean firstChoice = (request.getNewCredential() != null) && member.isMustChangePassphrase();
 
         // Locked and read again before it is changed: a change of the
         // passphrase which came first has given the account new keys, which
@@ -579,12 +577,27 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
         }
         updateOwnAccountName(newAccountName);
         updateOwnCredential(request);
+        // The first passphrase the Member chooses for an account an administrator made: only now is a recovery code made
+        // for it, as the administrator knew the passphrase before, and must never see the code.
+        final boolean firstChoice = (request.getNewCredential() != null) && member.isMustChangePassphrase();
         if (request.getNewCredential() != null) {
             // The Member has chosen their own passphrase.
             member.setMustChangePassphrase(false);
         }
         updateOwnPublicKey(request);
         applyDisplayName(member, request);
+        updateOwnClientData(request);
+        final byte[] recoveryCode = firstChoice ? issueRecoveryKeyIfEnabled(member, keyPair) : null;
+        dao.save(member);
+
+        final ProcessMemberResponse response = new ProcessMemberResponse(theMember(member) + " was successfully updated.");
+        response.setMemberId(member.getExternalId());
+        response.setRecoveryKey(recoveryCode);
+        return response;
+    }
+
+    /** The avatar, the settings and the vault of the request, those it has. */
+    private void updateOwnClientData(final ProcessMemberRequest request) {
         if (request.getAvatar() != null) {
             // An empty avatar removes it.
             member.setAvatar(request.getAvatar().isEmpty() ? null : request.getAvatar());
@@ -597,13 +610,6 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
             // The vault (E2E.md) is stored as given; an empty one removes it.
             member.setVault(request.getVault().isEmpty() ? null : request.getVault());
         }
-        final byte[] recoveryCode = firstChoice ? issueRecoveryKeyIfEnabled(member, keyPair) : null;
-        dao.save(member);
-
-        final ProcessMemberResponse response = new ProcessMemberResponse(theMember(member) + " was successfully updated.");
-        response.setMemberId(member.getExternalId());
-        response.setRecoveryKey(recoveryCode);
-        return response;
     }
 
     /**
@@ -668,7 +674,7 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
         final byte[] fresh = (request.getNewCredential() != null) ? request.getNewCredential() : passphraseOfTheRequest;
         try {
             if (request.getNewCredential() != null) {
-                verifyEntropy("Credential", fresh, member.getName());
+                verifyEntropy(CREDENTIAL, fresh, member.getName());
             }
             // Locked and read again before it is changed, as for any change of the keys.
             if (!lockAndRereadMember(member)) {
@@ -995,7 +1001,7 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
             }
 
             final byte[] newSecret = request.getNewCredential();
-            verifyEntropy("Credential", newSecret, account.getName());
+            verifyEntropy(CREDENTIAL, newSecret, account.getName());
 
             account.setMemberKey(request.getPublicKey());
             applyDisplayName(account, request);

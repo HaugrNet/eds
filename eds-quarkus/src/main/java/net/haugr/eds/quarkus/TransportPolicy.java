@@ -61,8 +61,11 @@ final class TransportPolicy {
     /** How long a browser is told to use HTTPS only: a year. */
     static final String STRICT_TRANSPORT_SECURITY = "max-age=31536000";
 
-    // A host name, an IPv4 address or an IPv6 address in brackets, with an optional port: nothing a header or a URL could be broken by.
-    private static final Pattern HOST = Pattern.compile("[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?(:\\d{1,5})?|\\[[0-9A-Fa-f:.]{2,45}](:\\d{1,5})?");
+    // A host name or an IPv4 address; nothing a header or a URL could be broken by.
+    private static final Pattern HOST_NAME = Pattern.compile("[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?");
+    // An IPv6 address, which stands in brackets in a host.
+    private static final Pattern IPV6 = Pattern.compile("\\[[0-9A-Fa-f:.]{2,45}]");
+    private static final Pattern PORT = Pattern.compile("\\d{1,5}");
     // The path and query of a request, as the client sent them, which go into the Location unchanged.
     private static final Pattern TARGET = Pattern.compile("/[\\x21-\\x7E]*");
 
@@ -85,7 +88,7 @@ final class TransportPolicy {
      */
     static TransportPolicy of(final String insecureRequests, final boolean certificate, final String publicHost) {
         final String host = (publicHost != null) ? publicHost.trim() : "";
-        if (!host.isEmpty() && !HOST.matcher(host).matches()) {
+        if (!host.isEmpty() && !isHost(host)) {
             throw new IllegalStateException("EDS_PUBLIC_HOST is a host name, an IP address or an IPv6 address in brackets, with a port if it isn't 443; no scheme and no path.");
         }
         final String mode = (insecureRequests != null) ? insecureRequests.trim().toLowerCase(Locale.ROOT) : "";
@@ -108,6 +111,21 @@ final class TransportPolicy {
         }
 
         return new TransportPolicy(redirects, host);
+    }
+
+    /** True for a host name, an IPv4 address or an IPv6 address in brackets, with an optional port. */
+    private static boolean isHost(final String host) {
+        final boolean bracketed = host.startsWith("[");
+        // Where the address ends, and the port, if any, begins.
+        final int end = bracketed ? (host.indexOf(']') + 1) : host.indexOf(':');
+        if (bracketed && (end == 0)) {
+            return false;
+        }
+        final String address = (end >= 0) ? host.substring(0, end) : host;
+        final String rest = (end >= 0) ? host.substring(end) : "";
+        final boolean addressIsValid = bracketed ? IPV6.matcher(address).matches() : HOST_NAME.matcher(address).matches();
+
+        return addressIsValid && (rest.isEmpty() || ((rest.charAt(0) == ':') && PORT.matcher(rest.substring(1)).matches()));
     }
 
     /**

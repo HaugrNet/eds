@@ -43,10 +43,10 @@ final class NameValidationTest {
 
     private static Stream<Arguments> forbidden() {
         return Stream.of(
-                Arguments.of("zero-width space", "bob​"),
-                Arguments.of("zero-width joiner inside", "bo‍b"),
-                Arguments.of("right-to-left override", "bo‮b"),
-                Arguments.of("bidi isolate", "bo⁦b"),
+                Arguments.of("zero-width space", "bob\u200B"),
+                Arguments.of("zero-width joiner inside", "bo\u200Db"),
+                Arguments.of("right-to-left override", "bo\u202Eb"),
+                Arguments.of("bidi isolate", "bo\u2066b"),
                 Arguments.of("NUL", "bob\u0000"),
                 Arguments.of("newline", "x\nFORGED-CREATE"),
                 Arguments.of("tab inside", "a\tb"),
@@ -141,7 +141,7 @@ final class NameValidationTest {
 
         assertTrue(request.validate().isEmpty());
 
-        request.setNewAccountName("bob​");
+        request.setNewAccountName("bob\u200B");
         assertTrue(request.validate().containsKey(Constants.FIELD_NEW_ACCOUNT_NAME));
     }
 

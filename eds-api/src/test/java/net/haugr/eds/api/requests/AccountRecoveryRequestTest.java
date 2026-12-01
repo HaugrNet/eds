@@ -22,6 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import net.haugr.eds.api.common.Action;
 import net.haugr.eds.api.common.Constants;
@@ -42,7 +43,7 @@ import org.junit.jupiter.api.Test;
  */
 final class AccountRecoveryRequestTest {
 
-    private static final byte[] NEW_PASSPHRASE = { 1, 2, 3 };
+    private static final byte[] NEW_PASSPHRASE = "a new passphrase".getBytes(StandardCharsets.UTF_8);
 
     @Test
     void testRecoveryNeedsTheNameAndExactlyTheBytesOfACode() {

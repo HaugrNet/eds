@@ -276,17 +276,21 @@ public final class ProcessTrusteeRequest extends Authentication implements Circl
             }
             final Set<String> members = new HashSet<>();
             for (final TrusteeSecret entry : secrets) {
-                if ((entry != null) && (entry.getMemberId() != null) && !members.add(entry.getMemberId().toLowerCase(Locale.ROOT))) {
-                    errors.put(Constants.FIELD_SECRETS, "The secret of a Member may be given once only.");
-                }
-                if (entry == null) {
-                    errors.put(Constants.FIELD_SECRETS, "An entry of the secrets is missing.");
-                } else {
-                    checkNotNullAndValidId(errors, Constants.FIELD_SECRETS, entry.getMemberId(), "Every secret needs a valid Member Id.");
-                    checkNotNull(errors, Constants.FIELD_SECRETS, entry.getSecret(), "Every entry needs a secret; an empty one removes it.");
-                    checkSecret(errors, Constants.FIELD_SECRETS, entry.getSecret());
-                }
+                validateSecretEntry(errors, members, entry);
             }
+        }
+    }
+
+    private static void validateSecretEntry(final Map<String, String> errors, final Set<String> members, final TrusteeSecret entry) {
+        if ((entry != null) && (entry.getMemberId() != null) && !members.add(entry.getMemberId().toLowerCase(Locale.ROOT))) {
+            errors.put(Constants.FIELD_SECRETS, "The secret of a Member may be given once only.");
+        }
+        if (entry == null) {
+            errors.put(Constants.FIELD_SECRETS, "An entry of the secrets is missing.");
+        } else {
+            checkNotNullAndValidId(errors, Constants.FIELD_SECRETS, entry.getMemberId(), "Every secret needs a valid Member Id.");
+            checkNotNull(errors, Constants.FIELD_SECRETS, entry.getSecret(), "Every entry needs a secret; an empty one removes it.");
+            checkSecret(errors, Constants.FIELD_SECRETS, entry.getSecret());
         }
     }
 

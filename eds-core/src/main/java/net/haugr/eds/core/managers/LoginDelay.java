@@ -74,6 +74,33 @@ public final class LoginDelay {
         private int attempts;
         private long nextFree;
         private long touched;
+
+        Name(final long now) {
+            this.nextFree = now;
+            this.touched = now;
+        }
+
+        /** The time this attempt is tried at: the next free one, or now if that has passed. */
+        long slotAt(final long now) {
+            return (nextFree - now > 0) ? nextFree : now;
+        }
+
+        int attempts() {
+            return attempts;
+        }
+
+        void delayNextUntil(final long time) {
+            nextFree = time;
+        }
+
+        void attempted(final long now) {
+            attempts = Math.min(attempts + 1, Integer.MAX_VALUE - 1);
+            touched = now;
+        }
+
+        long touched() {
+            return touched;
+        }
     }
 
     private final LongSupplier clock;
@@ -87,7 +114,7 @@ public final class LoginDelay {
      * The delay of the stone.
      */
     public LoginDelay() {
-        this(System::nanoTime, nanos -> TimeUnit.NANOSECONDS.sleep(nanos));
+        this(System::nanoTime, TimeUnit.NANOSECONDS::sleep);
     }
 
     LoginDelay(final LongSupplier clock, final Sleeper sleeper) {
@@ -114,7 +141,7 @@ public final class LoginDelay {
             final long now = clock.getAsLong();
             final String key = CaseFolding.of((account != null) ? account.trim() : "");
             final Name name = nameOf(key, now, TimeUnit.MINUTES.toNanos(settings.getAuthFailedWindowMinutes()));
-            final long slot = (name.nextFree - now > 0) ? name.nextFree : now;
+            final long slot = name.slotAt(now);
             wait = slot - now;
             if ((wait > capNanos) || ((wait > 0) && (waiting >= settings.getAuthDelayMaxWaiting()))) {
                 return false;
@@ -122,12 +149,11 @@ public final class LoginDelay {
 
             // The attempt after the free ones waits for the one before it for
             // the base time, which doubles with each, up to the ceiling.
-            final int doublings = name.attempts + 1 - settings.getAuthDelayFreeAttempts();
+            final int doublings = name.attempts() + 1 - settings.getAuthDelayFreeAttempts();
             if (doublings >= 0) {
-                name.nextFree = slot + Math.min(capNanos, TimeUnit.MILLISECONDS.toNanos(baseMillis) << Math.min(doublings, MAX_DOUBLINGS));
+                name.delayNextUntil(slot + Math.min(capNanos, TimeUnit.MILLISECONDS.toNanos(baseMillis) << Math.min(doublings, MAX_DOUBLINGS)));
             }
-            name.attempts = Math.min(name.attempts + 1, Integer.MAX_VALUE - 1);
-            name.touched = now;
+            name.attempted(now);
             if (wait > 0) {
                 waiting++;
             }
@@ -165,14 +191,13 @@ public final class LoginDelay {
     /** The state of the name, a new one if it is not known or was forgotten; to call within the lock. */
     private Name nameOf(final String key, final long now, final long forgetNanos) {
         Name name = names.get(key);
-        if ((name != null) && (now - name.touched > forgetNanos)) {
+        if ((name != null) && (now - name.touched() > forgetNanos)) {
             names.remove(key);
             name = null;
         }
         if (name == null) {
             makeRoom(now, forgetNanos);
-            name = new Name();
-            name.nextFree = now;
+            name = new Name(now);
             names.put(key, name);
         }
 
@@ -184,7 +209,7 @@ public final class LoginDelay {
             return;
         }
         final Iterator<Name> oldest = names.values().iterator();
-        while (oldest.hasNext() && (now - oldest.next().touched > forgetNanos)) {
+        while (oldest.hasNext() && (now - oldest.next().touched() > forgetNanos)) {
             oldest.remove();
         }
         if (names.size() >= MAX_NAMES) {

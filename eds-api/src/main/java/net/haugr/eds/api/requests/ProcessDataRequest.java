@@ -77,6 +77,7 @@ public final class ProcessDataRequest extends Authentication implements CircleId
     /** {@link Constants#SERIAL_VERSION_UID}. */
     @Serial
     private static final long serialVersionUID = Constants.SERIAL_VERSION_UID;
+    private static final String NEW_NAME_INVALID = "The name of the new Data Object is invalid.";
 
     /** The Action. */
     @Schema(description = "Set by the endpoint; a value sent in the request is ignored.")
@@ -371,9 +372,9 @@ public final class ProcessDataRequest extends Authentication implements CircleId
                 case ADD:
                     checkNotNullAndValidId(errors, Constants.FIELD_CIRCLE_ID, circleId, "The Circle Id is missing or invalid.");
                     checkValidId(errors, Constants.FIELD_FOLDER_ID, folderId, "The Folder Id is invalid.");
-                    checkNotNullOrEmpty(errors, Constants.FIELD_DATA_NAME, dataName, "The name of the new Data Object is invalid.");
-                    checkValidName(errors, Constants.FIELD_DATA_NAME, dataName, Constants.MAX_DATA_NAME_LENGTH, "The name of the new Data Object is invalid.");
-                    checkNotEmptyWhenTrimmed(errors, dataName, "The name of the new Data Object is invalid.");
+                    checkNotNullOrEmpty(errors, Constants.FIELD_DATA_NAME, dataName, NEW_NAME_INVALID);
+                    checkValidName(errors, Constants.FIELD_DATA_NAME, dataName, Constants.MAX_DATA_NAME_LENGTH, NEW_NAME_INVALID);
+                    checkNotEmptyWhenTrimmed(errors, dataName, NEW_NAME_INVALID);
                     break;
                 case UPDATE:
                     checkNotNullAndValidId(errors, Constants.FIELD_DATA_ID, dataId, "The Data Id to update is missing or invalid.");

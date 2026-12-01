@@ -79,7 +79,7 @@ final class EdsAuthLimitTest {
     private void setMaxFailedAttempts(final String value) {
         given().contentType(ContentType.JSON)
                 .body("""
-                        {"accountName": "admin", "credential": "%s", "settings": {"eds.auth.max.failed.attempts": "%s", "eds.auth.failed.window.minutes": "15", "eds.auth.lockout.minutes": "15", "eds.auth.delay.base.millis": "0"}}
+                        {"accountName": "admin", "credential": "%s", "settings": {"eds.auth.max.failed.attempts": "%s", "eds.auth.failed.window.minutes": "15", "eds.auth.lockout.minutes": "15", "eds.auth.delay.base.millis": "0", "eds.auth.source.share.percent": "100"}}
                         """.formatted(ADMIN_CREDENTIAL, value))
                 .when().post("/settings")
                 .then().statusCode(200)
@@ -90,11 +90,13 @@ final class EdsAuthLimitTest {
     void disableFeature() {
         // Restore the default, so the shared application's global settings do
         // not affect any other test. (The progressive delay is off in these
-        // tests, which are about the lock: its refusals would not be counted.)
+        // tests, which are about the lock: its refusals would not be counted;
+        // and one source may hold all the places, as all requests come from
+        // this one address, and a busy answer would not be counted either.)
         setMaxFailedAttempts("0");
         given().contentType(ContentType.JSON)
                 .body("""
-                        {"accountName": "admin", "credential": "%s", "settings": {"eds.auth.delay.base.millis": "100"}}
+                        {"accountName": "admin", "credential": "%s", "settings": {"eds.auth.delay.base.millis": "100", "eds.auth.source.share.percent": "25"}}
                         """.formatted(ADMIN_CREDENTIAL))
                 .when().post("/settings")
                 .then().statusCode(200)

@@ -1193,6 +1193,8 @@ final class SocketHubTest extends DatabaseSetup {
         final Peer real = openFrom("198.51.100.4");
         assertEquals(1L, real.closed.getCount());
         assertEquals(SocketHub.MAX_WAITING_PER_SOURCE + 1, hub.connections());
+        flood.forEach(peer -> hub.closed(peer.id()));
+        hub.closed(real.id());
     }
 
     @Test
@@ -1208,13 +1210,24 @@ final class SocketHubTest extends DatabaseSetup {
 
         final Peer real = openFrom("198.51.100.4");
         // The oldest connection of a source which holds many was closed for it, at once and not by the timeout of the AUTH.
-        final List<Peer> evicted = held.stream().filter(peer -> peer.code.get() == SocketConnection.TRY_AGAIN_LATER).toList();
+        final long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(WAIT_SECONDS);
+        List<Peer> evicted = evicted(held);
+        while (evicted.isEmpty() && (System.nanoTime() < until)) {
+            Thread.onSpinWait();
+            evicted = evicted(held);
+        }
         assertEquals(1, evicted.size());
         assertEquals(0L, evicted.getFirst().closed.getCount());
         assertEquals(1L, real.closed.getCount());
         assertEquals(SocketHub.MAX_WAITING_FOR_AUTH, hub.connections());
         real.tell("{\"type\":\"AUTH\",\"token\":\"" + Base64.getEncoder().encodeToString(session(MEMBER_3)) + "\"}");
         real.expect("READY");
+        // None is left to the timers of the AUTH, which would run in the tests which follow.
+        held.forEach(peer -> hub.closed(peer.id()));
+    }
+
+    private static List<Peer> evicted(final List<Peer> held) {
+        return held.stream().filter(peer -> peer.code.get() == SocketConnection.TRY_AGAIN_LATER).toList();
     }
 
     @Test

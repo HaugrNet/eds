@@ -731,16 +731,35 @@ final class VirtualUser implements Runnable {
         }
     }
 
-    /** A download token, and the download with it instead of the Session, as a browser's media element does. */
+    /** The refusal of a token for content which was replaced or re-encrypted (a rotation of the Circle) since the token was made. */
+    private static final String TOKEN_STALE = "content which has changed";
+
+    /**
+     * A download token, and the download with it instead of the Session, as a browser's media element does. A token
+     * ends when the content is re-encrypted by a rotation, which can come between the token and its use: the refusal
+     * is expected then, and a browser asks for a new token, as this does, once.
+     */
     private void token() {
         final Stored object = anyStored();
         if ((object != null) && (object.size() >= 0)) {
-            final Http.Reply reply = http.post("data.token", "/data/" + object.dataId() + "/token", null);
-            if (reply.ok()) {
-                verify(object, http.bytes("data.download.token", "GET", "/data/" + object.dataId() + "/content?token=" + Http.query(reply.text("token")),
-                        null, null, Map.of(), Set.of(), false), "check.download.token");
+            Http.Reply download = downloadWithToken(object);
+            if ((download != null) && !download.ok() && download.describe().contains(TOKEN_STALE)) {
+                download = downloadWithToken(object);
+            }
+            if (download != null) {
+                verify(object, download, "check.download.token");
             }
         }
+    }
+
+    // Null if no token was made.
+    private Http.Reply downloadWithToken(final Stored object) {
+        final Http.Reply reply = http.post("data.token", "/data/" + object.dataId() + "/token", null);
+        if (!reply.ok()) {
+            return null;
+        }
+        return http.bytes("data.download.token", "GET", "/data/" + object.dataId() + "/content?token=" + Http.query(reply.text("token")),
+                null, null, Map.of(), Set.of(), TOKEN_STALE, false);
     }
 
     private void thumbnail() {

@@ -142,26 +142,36 @@ final class Http implements AutoCloseable {
         if (bytes != null) {
             builder.header("Content-Type", "application/json");
         }
-        return send(operation, builder, (bytes != null) ? bytes.length : 0, expected, true);
+        return send(operation, builder, (bytes != null) ? bytes.length : 0, expected, null, true);
     }
 
     /** Content: a body of bytes up, or a download; the JSON body of an answer is read for an error. */
     Reply bytes(final String operation, final String method, final String path, final byte[] body, final String contentType,
                 final Map<String, String> headers, final Set<Integer> expected, final boolean authorized) {
+        return bytes(operation, method, path, body, contentType, headers, expected, null, authorized);
+    }
+
+    /**
+     * As above, and an answer whose text contains {@code expectedText} is an expected outcome too: for a refusal
+     * which is right in a state the test cannot rule out, like a download token for content which was re-encrypted.
+     */
+    Reply bytes(final String operation, final String method, final String path, final byte[] body, final String contentType,
+                final Map<String, String> headers, final Set<Integer> expected, final String expectedText, final boolean authorized) {
         final HttpRequest.Builder builder = request(path)
                 .method(method, (body != null) ? HttpRequest.BodyPublishers.ofByteArray(body) : HttpRequest.BodyPublishers.noBody());
         if (contentType != null) {
             builder.header("Content-Type", contentType);
         }
         headers.forEach(builder::header);
-        return send(operation, builder, (body != null) ? body.length : 0, expected, authorized);
+        return send(operation, builder, (body != null) ? body.length : 0, expected, expectedText, authorized);
     }
 
     private HttpRequest.Builder request(final String path) {
         return HttpRequest.newBuilder(URI.create(base + path)).timeout(TIMEOUT);
     }
 
-    private Reply send(final String operation, final HttpRequest.Builder builder, final long sent, final Set<Integer> expected, final boolean authorized) {
+    private Reply send(final String operation, final HttpRequest.Builder builder, final long sent, final Set<Integer> expected,
+                       final String expectedText, final boolean authorized) {
         final String token = session;
         if (authorized && (token != null)) {
             builder.header("Authorization", "Bearer " + token);
@@ -182,8 +192,9 @@ final class Http implements AutoCloseable {
                 code = json.get("returnCode").asInt();
             }
             final Reply reply = new Reply(code, json, body, response, null);
+            final boolean expectedAnswer = expected.contains(code) || ((expectedText != null) && reply.describe().contains(expectedText));
             final Metrics.Outcome outcome = reply.ok() ? Metrics.Outcome.OK
-                    : expected.contains(code) ? Metrics.Outcome.EXPECTED : Metrics.Outcome.FAILED;
+                    : expectedAnswer ? Metrics.Outcome.EXPECTED : Metrics.Outcome.FAILED;
             metrics.tally(Metrics.Kind.REST, operation, outcome, time, sent, body.length, reply.ok() ? null : reply.describe());
             return reply;
         } catch (IOException e) {

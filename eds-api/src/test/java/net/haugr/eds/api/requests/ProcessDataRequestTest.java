@@ -282,13 +282,15 @@ final class ProcessDataRequestTest {
             update.setAction(Action.UPDATE);
             assertEquals("The new name of the Data Object is invalid.", update.validate().get(Constants.FIELD_DATA_NAME), name);
         }
-        // Not giving a new name is fine, and so is a name with a character inside it.
+        // Not giving a new name is fine, a name with a control character inside it is not.
         final ProcessDataRequest keep = new ProcessDataRequest();
         keep.setCredential(TestUtilities.convert(Constants.ADMIN_ACCOUNT));
         keep.setDataId(UUID.randomUUID().toString());
         keep.setAction(Action.UPDATE);
         assertTrue(keep.validate().isEmpty());
         keep.setDataName("\u0001a\u0002");
+        assertTrue(keep.validate().containsKey(Constants.FIELD_DATA_NAME));
+        keep.setDataName("a b");
         assertTrue(keep.validate().isEmpty());
     }
 }

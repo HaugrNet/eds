@@ -83,8 +83,10 @@ public interface AuthAttempts {
      *                         throws IDENTIFICATION_WARNING before the
      *                         passphrase, as before
      * @param stoneHasAccounts Whether the stone has any account
+     * @param costly           For an unknown name: the account whose passphrase costs most to check (the algorithm and
+     *                         iterations an unknown name takes), or null
      */
-    record Account(MemberEntity byName, MemberEntity member, boolean stoneHasAccounts) {
+    record Account(MemberEntity byName, MemberEntity member, boolean stoneHasAccounts, MemberEntity costly) {
     }
 
     /**
@@ -98,12 +100,12 @@ public interface AuthAttempts {
     static Account findAccount(final CommonDao dao, final String name, final String circleId) {
         final MemberEntity byName = dao.findMemberByName(name);
         if (byName == null) {
-            return new Account(null, null, dao.countMembers() != 0);
+            return new Account(null, null, dao.countMembers() != 0, dao.findMemberOfHighestPasswordCost());
         }
         final MemberEntity member = ((circleId == null) || (byName.getMemberRole() == MemberRole.ADMIN))
                 ? byName
                 : dao.findMemberByNameAndCircleId(byName.getName(), circleId);
-        return new Account(byName, member, true);
+        return new Account(byName, member, true, null);
     }
 
     /**

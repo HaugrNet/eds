@@ -8,7 +8,7 @@ permission: PROCESS_MEMBER
 
 | Field | Required | Notes |
 |---|---|---|
-| `newAccountName` | yes | Up to 75 characters, unique (case-insensitive). |
+| `newAccountName` | yes | Up to 75 characters (after trimming and Unicode normalisation to NFC), unique (case-insensitive); no control, format, unassigned, private-use or surrogate characters. |
 | `newCredential` | yes | The new Member's passphrase, Base64-encoded; must meet the entropy rules. |
 | `memberRole` | no | `STANDARD` (default) or `ADMIN`. |
 | `displayName` | no | The name shown to others, 1 to 100 characters after trimming, no control or format characters; the default is the account name. The person can change it afterwards. |
@@ -34,7 +34,7 @@ permission: PROCESS_MEMBER
 
 | Field | Required | Notes |
 |---|---|---|
-| `newAccountName` | yes | Up to 75 characters, unique. |
+| `newAccountName` | yes | Up to 75 characters (after trimming and Unicode normalisation to NFC), unique; no control, format, unassigned, private-use or surrogate characters. |
 | `circleId` | for Members | The Circle the invited Member joins. Required unless the System Administrator invites. |
 | `trustLevel` | no | `READ`, `WRITE` (default) or `ADMIN`, in the Circle. |
 | `memberRole` | no | System Administrator only: `STANDARD` (default) or `ADMIN`. |
@@ -113,9 +113,9 @@ System Administrator only.
 
 ## POST /members/updateMember
 permission: PROCESS_MEMBER
-- ILLEGAL_ACTION: The System Administrator account is renamed, or the new name is `admin`.
+- ILLEGAL_ACTION: The new name is `admin` (ignoring case): the name is reserved and can't be taken by a rename.
 - CONSTRAINT_ERROR: The new account name already exists.
-- VERIFICATION_WARNING: The new name is too long, or the new credential is too weak, or it is the passphrase an administrator made the account with. With a session: the credential or the account name is changed, or a public key or vault is replaced or removed, which need the passphrase. When accepting an invitation: `newCredential` is missing, or too weak.
+- VERIFICATION_WARNING: The new name is too long, or holds control, format (zero-width, bidi), unassigned, private-use or unpaired surrogate characters, or the new credential is too weak, or it is the passphrase an administrator made the account with. With a session: the credential or the account name is changed, or a public key or vault is replaced or removed, which need the passphrase. When accepting an invitation: `newCredential` is missing, or too weak.
 - AUTHENTICATION_WARNING: When accepting an invitation: the name is unknown, the account has no invitation pending, or the token is wrong (all answered alike, `The given invitation is invalid.`, so the answer doesn't tell which accounts exist); or the token is right, but the invitation has expired.
 
 **Fields** (all optional; only the given ones change):
@@ -138,7 +138,7 @@ accept an invitation, see `inviteMember`.
 
 ## POST /members/invalidate
 permission: PROCESS_MEMBER
-- ILLEGAL_ACTION: The requesting Member is the System Administrator, or the last Trustee of a Circle.
+- ILLEGAL_ACTION: The requesting Member is the System Administrator, the last Trustee of a Circle, or the last Administrator of a Circle.
 - VERIFICATION_WARNING: The request is invalid (required fields are missing, values are too long or IDs are invalid), or it comes with a session; invalidating needs the passphrase.
 
 Invalidates the **requesting** Member's own credentials: the passphrase is replaced
@@ -152,7 +152,7 @@ can't be invalidated, as it can't be deleted: nobody could unlock the Circle aga
 
 ## POST /members/deleteMember
 permission: PROCESS_MEMBER
-- ILLEGAL_ACTION: A Member other than the System Administrator deletes another account, the System Administrator deletes their own account, the System Administrator account is to be deleted, or the account is the last Trustee of a Circle.
+- ILLEGAL_ACTION: A Member other than the System Administrator deletes another account, the System Administrator deletes their own account, the System Administrator account is to be deleted, or the account is the last Trustee, or the last Administrator, of a Circle.
 - IDENTIFICATION_WARNING: No Member with the given `memberId` exists.
 - VERIFICATION_WARNING: The request is invalid (required fields are missing, values are too long or IDs are invalid), or the requester's own account is deleted with a session, which needs the passphrase.
 

@@ -239,7 +239,7 @@ public final class ProcessCircleRequest extends Authentication implements Circle
             switch (action) {
                 case CREATE:
                     checkNotNullOrEmpty(errors, Constants.FIELD_CIRCLE_NAME, circleName, "Cannot create a new Circle, without the Circle Name.");
-                    checkNotTooLong(errors, Constants.FIELD_CIRCLE_NAME, circleName, Constants.MAX_NAME_LENGTH,
+                    checkValidName(errors, Constants.FIELD_CIRCLE_NAME, circleName, Constants.MAX_NAME_LENGTH,
                             "The " + Constants.FIELD_CIRCLE_NAME + " may not exceed " + Constants.MAX_NAME_LENGTH + CHARACTERS);
                     checkValidAvatar(errors, avatar);
                     checkNotTooLong(errors, Constants.FIELD_SECRET, secret, Constants.MAX_SECRET_LENGTH, "The secret must be at most " + Constants.MAX_SECRET_LENGTH + CHARACTERS);
@@ -247,7 +247,7 @@ public final class ProcessCircleRequest extends Authentication implements Circle
                     break;
                 case UPDATE:
                     checkNotNullAndValidId(errors, Constants.FIELD_CIRCLE_ID, circleId, "Cannot update the Circle Name, without knowing the Circle Id.");
-                    checkNotTooLong(errors, Constants.FIELD_CIRCLE_NAME, circleName, Constants.MAX_NAME_LENGTH,
+                    checkValidNewName(errors, Constants.FIELD_CIRCLE_NAME, circleName, Constants.MAX_NAME_LENGTH,
                             "The " + Constants.FIELD_CIRCLE_NAME + " may not exceed " + Constants.MAX_NAME_LENGTH + CHARACTERS);
                     checkValidAvatar(errors, avatar);
                     checkCircleKey(errors);

@@ -85,6 +85,17 @@ import jakarta.persistence.Table;
                 "                  where o.circle = t.circle" +
                 "                    and o.member <> t.member) " +
                 "order by lower(t.circle.name) asc")
+@NamedQuery(name = "trustee.findCircleNamesOfLastAdministrator",
+        query = "select t.circle.name " +
+                "from TrusteeEntity t " +
+                "where t.member = :member" +
+                "  and t.trustLevel in :levels" +
+                "  and not exists (select o.id" +
+                "                  from TrusteeEntity o" +
+                "                  where o.circle = t.circle" +
+                "                    and o.member <> t.member" +
+                "                    and o.trustLevel in :levels) " +
+                "order by lower(t.circle.name) asc")
 @NamedQuery(name = "trustee.findByCircle",
         query = "select t " +
                 "from TrusteeEntity t " +

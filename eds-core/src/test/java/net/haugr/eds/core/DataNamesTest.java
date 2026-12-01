@@ -204,9 +204,9 @@ final class DataNamesTest extends DatabaseSetup {
             assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), refused.getReturnCode(), name);
         }
         assertEquals(0, count(Sql.COUNT_EMPTY_NAMES));
-        // A control character inside a name stays, and one around it goes.
-        assertTrue(add(bean, CIRCLE_1_ID, null, "\u0001a\u0002", Constants.DATA_TYPENAME).isOk());
-        assertEquals(1, count(Sql.COUNT_NAME_A));
+        // A control character inside a name is refused as well: no name holds one.
+        assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), add(bean, CIRCLE_1_ID, null, "\u0001a\u0002", Constants.DATA_TYPENAME).getReturnCode());
+        assertEquals(0, count(Sql.COUNT_NAME_A));
     }
 
     @Test

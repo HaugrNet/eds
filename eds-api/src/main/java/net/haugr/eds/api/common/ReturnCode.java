@@ -468,7 +468,9 @@ public enum ReturnCode {
      * place came free in time; or a content download would exceed the
      * downloads at once of the Member or the stone
      * ({@code eds.stream.max.downloads.per.member},
-     * {@code eds.stream.max.downloads}). The request may be sent again
+     * {@code eds.stream.max.downloads}); or the request changed the same
+     * data as another request at the same moment and was refused by the
+     * database, which changed nothing. The request may be sent again
      * shortly.</i>
      */
     SERVICE_BUSY(Classification.CLASS_ERROR, 3, "The stone is busy, try again shortly."),

@@ -21,6 +21,7 @@ import java.io.Serializable;
 import java.net.MalformedURLException;
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.text.Normalizer;
 import java.util.Map;
 import net.haugr.eds.api.common.Constants;
 import org.eclipse.microprofile.openapi.annotations.media.Schema;
@@ -187,6 +188,75 @@ public abstract class AbstractRequest implements Serializable {
     private static boolean isControlOrFormat(final int codePoint) {
         final int type = Character.getType(codePoint);
         return (type == Character.CONTROL) || (type == Character.FORMAT);
+    }
+
+    /**
+     * Checks a name, if given (the account, Circle, Data Object and DataType
+     * names): after {@link #normalisedName(String)} (trimmed, in Unicode
+     * normal form C) it has 1 to maxLength characters, none of them a
+     * control character (Cc, which includes NUL), a format character (Cf:
+     * zero-width and bidi controls), an unassigned, private-use or
+     * surrogate code point (a lone surrogate included), and nothing but
+     * space characters (such as no-break spaces) counts as empty. Look-alike
+     * letters of different scripts are not detected.
+     *
+     * @param errors    Map to add the error to
+     * @param field     Key for the Error Map
+     * @param value     The name, may be null
+     * @param maxLength The maximum length of the normalised name
+     * @param message   Message to add to Error Map if the name is empty or too long
+     */
+    protected static void checkValidName(final Map<String, String> errors, final String field, final String value, final int maxLength, final String message) {
+        checkName(errors, field, value, maxLength, message, false);
+    }
+
+    /**
+     * As {@link #checkValidName(Map, String, String, int, String)}, but for
+     * a new name of something which exists: an empty one (nothing but white
+     * space) is allowed, as it means that the name is not changed.
+     *
+     * @param errors    Map to add the error to
+     * @param field     Key for the Error Map
+     * @param value     The name, may be null
+     * @param maxLength The maximum length of the normalised name
+     * @param message   Message to add to Error Map if the name is too long
+     */
+    protected static void checkValidNewName(final Map<String, String> errors, final String field, final String value, final int maxLength, final String message) {
+        checkName(errors, field, value, maxLength, message, true);
+    }
+
+    private static void checkName(final Map<String, String> errors, final String field, final String value, final int maxLength, final String message,
+                                  final boolean blankMeansUnchanged) {
+        if (value == null) {
+            return;
+        }
+        final String name = normalisedName(value);
+        if (blankMeansUnchanged && name.codePoints().allMatch(Character::isSpaceChar) && name.codePoints().noneMatch(AbstractRequest::isForbiddenInName)) {
+            return;
+        }
+        if (name.codePoints().allMatch(Character::isSpaceChar) || (name.length() > maxLength)) {
+            errors.putIfAbsent(field, message);
+        } else if (name.codePoints().anyMatch(AbstractRequest::isForbiddenInName)) {
+            errors.put(field, "The name may not contain control, format, unassigned, private-use or unpaired surrogate characters.");
+        }
+    }
+
+    /**
+     * A name as it is checked, compared and stored: with the white space
+     * around it removed, and in Unicode normal form C, so the same name
+     * written with precomposed or combining characters is one name.
+     *
+     * @param value The name, not null
+     * @return The normalised name
+     */
+    public static String normalisedName(final String value) {
+        return Normalizer.normalize(value.strip(), Normalizer.Form.NFC);
+    }
+
+    private static boolean isForbiddenInName(final int codePoint) {
+        final int type = Character.getType(codePoint);
+        return (type == Character.CONTROL) || (type == Character.FORMAT) || (type == Character.UNASSIGNED)
+                || (type == Character.PRIVATE_USE) || (type == Character.SURROGATE);
     }
 
     /**

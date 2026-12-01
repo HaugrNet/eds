@@ -61,7 +61,8 @@ final class ReturnCodeCauses {
                 + "updateMember with a new passphrase, fetchMember of the own account and logout are allowed until then.");
         CAUSES.put(ReturnCode.SERVICE_BUSY, "As many passphrases are being checked as eds.auth.concurrent.passphrases allows, "
                 + "and no place came free within eds.auth.passphrase.wait.millis; or a content download would exceed the downloads at once "
-                + "of the Member or the stone (eds.stream.max.downloads.per.member, eds.stream.max.downloads). The request may be sent again shortly.");
+                + "of the Member or the stone (eds.stream.max.downloads.per.member, eds.stream.max.downloads); or the request changed the same data as another request at "
+                + "the same moment, and the database refused one of them (nothing was changed). The request may be sent again shortly.");
         CAUSES.put(ReturnCode.INSUFFICIENT_STORAGE, "Storing the content would exceed eds.data.max.total.size, the ceiling for all stored content.");
         CAUSES.put(ReturnCode.CRYPTO_ERROR, "A cryptographic operation failed, e.g. a key could not be unlocked, or EDS is locked because the MasterKey is not loaded.");
         CAUSES.put(ReturnCode.INTEGRITY_ERROR, "Stored data failed its integrity check (corrupted), or the Circle's " +

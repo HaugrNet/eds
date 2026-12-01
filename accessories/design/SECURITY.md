@@ -252,8 +252,8 @@ the operator makes it (16 characters at least).
 uniquely identify an account", so both the answer and the time (7 ms against 212 ms)
 told whether a name exists. Now it gets the answer of a wrong passphrase, "Cannot
 authenticate the Account from the given Credentials.", after the same work: a key
-is derived from the passphrase given, with the current algorithm and iterations and
-a fixed salt, and thrown away. It takes a place of the limit as any other. Once the
+is derived from the passphrase given, with the algorithm and iterations of the account
+which costs most to check (see below), and a fixed salt, and thrown away. It takes a place of the limit as any other. Once the
 stone has an account, an unknown name no longer takes the lock of the first account
 (the row of the version), so unknown names aren't checked one at a time.
 
@@ -262,8 +262,15 @@ What stays:
   known name which isn't a Trustee of the Circle is answered "No Trustee information
   found" at once, before the passphrase; an unknown one as a wrong passphrase after
   the derivation. It is the item "Who is in which Circle" under Open.
-- The times still differ a little: a known account derives with its own iterations,
-  an unknown name with the current setting; a known one then opens its keys and,
+- The times still differ a little: an account derives with the iterations it was made
+  with (a new passphrase gets the setting of the day, and a login never raises them), an
+  unknown name with those of the costliest account (the most iterations among the accounts
+  which have no invitation pending; the setting only on a stone without accounts). So after
+  the setting was raised, and as long as every account is older than that, an unknown name
+  costs what an account costs and the time tells nothing. Once an account has the new
+  setting beside older ones, the older ones are cheaper than an unknown name, and their
+  names can be found by timing until their passphrases are changed; the stone doesn't raise
+  the iterations of an account by itself, as that would mean new keys for it. A known one then opens its keys and,
   with the lock of #68 on, counts the attempt in a transaction of its own; then it
   reads its account again in the request's transaction.
 - Under such a load, real users get the busy answer as well; the stone stays
@@ -368,6 +375,60 @@ without a limit, and the Info items below).
 **Not tested dynamically:** large JSON bodies, since confirmed and fixed, also for
 HTTP/2 ("The size of a request"). The MasterKey URL fetch wasn't either; it is
 fixed ("The MasterKey source").
+
+## Names, invitations and Circle Administrators
+
+**Names.** Account, Circle, Data Object and DataType names go through one rule
+(`AbstractRequest.normalisedName` and `checkValidName`, used by every request which
+carries a name, and again where the stone stores or compares it): the name is trimmed
+and put in Unicode normal form C, so `e` with a combining accent and the precomposed
+letter are one name; it is refused when nothing visible is left (a name of white space
+or no-break spaces, or nothing) or when it holds a control character (Cc, so NUL, newline
+and tab), a format character (Cf: zero-width and bidi controls such as U+202E), an
+unassigned or private-use code point or a surrogate (a lone one included); the length is
+that of the normalised name. The case-insensitive uniqueness (`name_lower`) is made of the
+normalised name too (`CaseFolding`), so a login in either form finds the account. A
+display name already had the Cc and Cf rule and keeps its own (it need not be unique and
+may be changed freely). What isn't solved: look-alike letters of different scripts
+(Cyrillic `о` for Latin `o`) and compatibility forms (full-width letters, the Kelvin
+sign) are different names, so a name can still be taken which looks like another one.
+Every client therefore shows the account name beside the display name where a person is
+chosen, and the System Administrator doesn't rely on the look of a name. The name `admin`
+can't be taken by a rename (the System Administrator is the first account, known by being
+first, not by a name, and may choose any other name).
+
+A Member's `publicKey` belongs to the clients: the stone never uses it. It is stored as
+text of the characters of an encoded key only (letters, digits and `. _ : + / = -`, at
+most 32768), so markup, white space and control characters never reach the lists of
+Members and Trustees; what it says is the client's to check.
+
+**An invitation is used once.** Accepting one locks the account and reads it again before
+anything is changed, so of many requests with the same token only the first finds the
+invitation pending; the others, which waited for the lock, are answered as for an unknown or
+used one ("The given invitation is invalid."). An account whose invitation is not accepted
+has no keys and can't be made a Trustee or the owner of a new Circle (`ILLEGAL_ACTION`).
+
+**A Circle keeps an Administrator.** The last Member of a Circle with the trust level
+`ADMIN` or above can't leave it, be removed, be given a lower level, or have their account
+deleted or invalidated; another Member is made Administrator first. The check is made under
+the lock of the Circle, as the last-Trustee rule is, so two Administrators who leave at the
+same moment don't both go. The System Administrator can still delete the Circle. The
+System Administrator can't remove the last Administrator either: they would leave a Circle
+which nobody manages, which was the way such a Circle came to be.
+
+**Changes told to a Circle.** The socket tells those who joined a Circle that its files
+changed. Which Circles a data request announces follows from its action, not from the ids it
+carries: the Circle of the object it names, the Circle it adds to, and the target of a copy or
+move, and only after the request succeeded (which needs the trust level in each). A
+`targetCircleId` on any other action, or a `dataId` on an add, announces nothing.
+
+**Concurrent changes.** When two requests change the same rows at the same moment, the
+database may refuse one (a deadlock, a serialization failure, a row changed or deleted
+meanwhile, a foreign key of a row which is gone). The request is answered as a busy stone
+(`SERVICE_BUSY`, HTTP 503) with a fixed message, and nothing of it was written; the
+message of the database, which names its tables and rows, is no longer returned.
+The stone doesn't repeat the request itself: the credentials of a request are cleared as
+soon as they are verified, so the request can't be run twice, and the client may send it again.
 
 ## Sessions, copies, folders, visibility and settings
 

@@ -63,8 +63,13 @@ final class LeaveRoomTest extends DatabaseSetup {
     }
 
     @Test
-    void testLastAdministratorMayLeave() {
+    void testLastAdministratorStaysButMayLeaveWhenAnotherIsOne() {
         final ManagementBean bean = prepareManagementBean();
+        final ProcessTrusteeResponse refused = bean.processTrustee(remove(MEMBER_1, MEMBER_1_ID));
+        assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), refused.getReturnCode(), refused.getReturnMessage());
+        assertEquals(1, trustees(MEMBER_1_ID).size());
+
+        makeAdministratorOf(CIRCLE_1_ID, MEMBER_2_ID);
         assertEquals(ReturnCode.SUCCESS.getCode(), bean.processTrustee(remove(MEMBER_1, MEMBER_1_ID)).getReturnCode());
         assertTrue(trustees(MEMBER_1_ID).isEmpty());
     }
@@ -142,6 +147,7 @@ final class LeaveRoomTest extends DatabaseSetup {
         final ManagementBean bean = prepareManagementBean();
         assertEquals(ReturnCode.SUCCESS.getCode(), bean.processTrustee(remove(MEMBER_1, MEMBER_3_ID)).getReturnCode());
         assertEquals(2, allTrustees().size(), "The test needs member1 and member2 in circle1.");
+        makeAdministratorOf(CIRCLE_1_ID, MEMBER_2_ID);
 
         final ProcessMemberRequest first = prepareRequest(ProcessMemberRequest.class, MEMBER_1);
         first.setAction(Action.INVALIDATE);

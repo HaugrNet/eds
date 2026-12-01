@@ -174,8 +174,15 @@ final class CommonService {
             }
         } catch (RuntimeException e) {
             final String duration = calculateDuration(settings.getLocale(), startTime);
-            LOGGER.error("{} completed in {} ms with error: {}", endpoint, duration, e.getMessage(), e);
-            response = new EDSResponse(ReturnCode.ERROR, e.getMessage());
+            if (ConflictFailures.isConflict(e)) {
+                // Another request changed the same data at the same moment, and the database rolled this one back.
+                LOGGER.info("{} completed in {} ms and conflicted with another request: {}", endpoint, duration, e.getClass().getSimpleName());
+                LOGGER.debug("The request conflicted.", e);
+                response = new EDSResponse(ReturnCode.SERVICE_BUSY, ConflictFailures.MESSAGE);
+            } else {
+                LOGGER.error("{} completed in {} ms with error: {}", endpoint, duration, e.getMessage(), e);
+                response = new EDSResponse(ReturnCode.ERROR, e.getMessage());
+            }
         }
 
         return Response

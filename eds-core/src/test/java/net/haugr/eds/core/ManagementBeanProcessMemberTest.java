@@ -815,10 +815,10 @@ final class ManagementBeanProcessMemberTest extends DatabaseSetup {
         final ManagementBean bean = prepareManagementBean();
         final byte[] session = bean.processMember(prepareLoginRequest(MEMBER_1)).getSession();
 
-        assertTrue(bean.processMember(keysRequest(session, "first public key", "first vault")).isOk());
-        assertRefusedWithoutPassphrase(bean.processMember(keysRequest(session, "planted public key", null)), "replace or remove the public key or the vault");
+        assertTrue(bean.processMember(keysRequest(session, "first-public-key", "first vault")).isOk());
+        assertRefusedWithoutPassphrase(bean.processMember(keysRequest(session, "planted-public-key", null)), "replace or remove the public key or the vault");
         assertRefusedWithoutPassphrase(bean.processMember(keysRequest(session, null, "")), "replace or remove the public key or the vault");
-        assertEquals("first public key", memberEntity(MEMBER_1).getMemberKey());
+        assertEquals("first-public-key", memberEntity(MEMBER_1).getMemberKey());
         assertEquals("first vault", memberEntity(MEMBER_1).getVault());
 
         // Other changes still go with the Session.
@@ -830,10 +830,10 @@ final class ManagementBeanProcessMemberTest extends DatabaseSetup {
         // With the passphrase, they are replaced.
         final ProcessMemberRequest replace = prepareRequest(ProcessMemberRequest.class, MEMBER_1);
         replace.setAction(Action.UPDATE);
-        replace.setPublicKey("new public key");
+        replace.setPublicKey("new-public-key");
         replace.setVault("new vault");
         assertTrue(bean.processMember(replace).isOk());
-        assertEquals("new public key", memberEntity(MEMBER_1).getMemberKey());
+        assertEquals("new-public-key", memberEntity(MEMBER_1).getMemberKey());
         assertEquals("new vault", memberEntity(MEMBER_1).getVault());
     }
 
@@ -844,13 +844,13 @@ final class ManagementBeanProcessMemberTest extends DatabaseSetup {
         final ManagementBean bean = prepareManagementBean();
         final ProcessMemberRequest publicKeyOnly = prepareRequest(ProcessMemberRequest.class, MEMBER_1);
         publicKeyOnly.setAction(Action.UPDATE);
-        publicKeyOnly.setPublicKey("an older public key");
+        publicKeyOnly.setPublicKey("an-older-public-key");
         assertTrue(bean.processMember(publicKeyOnly).isOk());
 
         final byte[] session = bean.processMember(prepareLoginRequest(MEMBER_1)).getSession();
-        assertTrue(bean.processMember(keysRequest(session, "public key", "vault")).isOk());
-        assertEquals("public key", memberEntity(MEMBER_1).getMemberKey());
-        assertRefusedWithoutPassphrase(bean.processMember(keysRequest(session, "another public key", null)), "replace or remove the public key or the vault");
+        assertTrue(bean.processMember(keysRequest(session, "public-key", "vault")).isOk());
+        assertEquals("public-key", memberEntity(MEMBER_1).getMemberKey());
+        assertRefusedWithoutPassphrase(bean.processMember(keysRequest(session, "another-public-key", null)), "replace or remove the public key or the vault");
     }
 
     @Test
@@ -952,6 +952,7 @@ final class ManagementBeanProcessMemberTest extends DatabaseSetup {
 
     @Test
     void testInvalidateSelf() {
+        makeAdministratorOf(CIRCLE_3_ID, MEMBER_2_ID);
         final ManagementBean bean = prepareManagementBean();
         final ProcessMemberRequest request = prepareRequest(ProcessMemberRequest.class, MEMBER_4);
         request.setAction(Action.INVALIDATE);
@@ -1042,6 +1043,7 @@ final class ManagementBeanProcessMemberTest extends DatabaseSetup {
 
     @Test
     void testInvalidatedAccountCannotUseZeroedCredential() {
+        makeAdministratorOf(CIRCLE_3_ID, MEMBER_2_ID);
         final ManagementBean bean = prepareManagementBean();
         final ProcessMemberRequest request = prepareRequest(ProcessMemberRequest.class, MEMBER_4);
         final int credentialLength = request.getCredential().length;
@@ -1161,11 +1163,10 @@ final class ManagementBeanProcessMemberTest extends DatabaseSetup {
         request.setAction(Action.UPDATE);
         request.setNewAccountName("ADMIN");
 
-        // No name is reserved; this one is taken, as the System
-        // Administrator of the tests has it.
+        // The name admin is reserved: it can't be taken by a rename.
         final ProcessMemberResponse response = bean.processMember(request);
-        assertEquals(ReturnCode.CONSTRAINT_ERROR.getCode(), response.getReturnCode());
-        assertEquals("The new Account Name already exists.", response.getReturnMessage());
+        assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), response.getReturnCode());
+        assertEquals("The account name admin is reserved and can't be taken by a rename.", response.getReturnMessage());
         assertNotNull(dao.findMemberByName(MEMBER_1));
     }
 

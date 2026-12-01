@@ -107,7 +107,7 @@ public final class ProcessCircleManager extends AbstractManager<TrusteeDao, Proc
      * @return Response from the creation.
      */
     private ProcessCircleResponse createCircle(final ProcessCircleRequest request) {
-        final String name = trim(request.getCircleName());
+        final String name = nameOf(request.getCircleName());
         final CircleEntity existing = dao.findCircleByName(name);
 
         if (existing != null) {
@@ -121,6 +121,7 @@ public final class ProcessCircleManager extends AbstractManager<TrusteeDao, Proc
             final MemberEntity owner = dao.find(MemberEntity.class, memberId);
             throwConditionalException(owner == null,
                     ReturnCode.IDENTIFICATION_WARNING, "Cannot create a new Circle with a non-existing Circle Administrator.");
+            refusePendingInvitation(owner);
             response = createCircle(owner, name, request.getCircleKey(), request.getAvatar(), request.getSecret());
         } else {
             response = createCircle(member, name, request.getCircleKey(), request.getAvatar(), request.getSecret());
@@ -269,7 +270,7 @@ public final class ProcessCircleManager extends AbstractManager<TrusteeDao, Proc
     }
 
     private void checkAndUpdateCircleName(final CircleEntity entity, final String name) {
-        final String trimmedNamed = trim(name);
+        final String trimmedNamed = nameOf(name);
 
         if (!isEmpty(trimmedNamed) && !Objects.equals(entity.getName(), trimmedNamed)) {
             final CircleEntity existing = dao.findCircleByName(trimmedNamed);

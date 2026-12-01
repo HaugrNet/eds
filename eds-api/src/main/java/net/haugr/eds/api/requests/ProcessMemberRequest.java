@@ -359,13 +359,13 @@ public final class ProcessMemberRequest extends Authentication implements Action
             switch (action) {
                 case CREATE:
                     checkNotNullOrEmpty(errors, Constants.FIELD_NEW_ACCOUNT_NAME, newAccountName, "The New Account Name is missing.");
-                    checkNotTooLong(errors, Constants.FIELD_NEW_ACCOUNT_NAME, newAccountName, Constants.MAX_NAME_LENGTH, newAccountErrorMessage);
+                    checkValidName(errors, Constants.FIELD_NEW_ACCOUNT_NAME, newAccountName, Constants.MAX_NAME_LENGTH, newAccountErrorMessage);
                     checkNotNullOrEmpty(errors, Constants.FIELD_NEW_CREDENTIAL, newCredential, "The Credentials are required to create new Account.");
                     checkValidDisplayName(errors, displayName);
                     break;
                 case INVITE:
                     checkNotNullOrEmpty(errors, Constants.FIELD_NEW_ACCOUNT_NAME, newAccountName, "The New Account Name is missing.");
-                    checkNotTooLong(errors, Constants.FIELD_NEW_ACCOUNT_NAME, newAccountName, Constants.MAX_NAME_LENGTH, newAccountErrorMessage);
+                    checkValidName(errors, Constants.FIELD_NEW_ACCOUNT_NAME, newAccountName, Constants.MAX_NAME_LENGTH, newAccountErrorMessage);
                     checkValidId(errors, Constants.FIELD_CIRCLE_ID, circleId, "The given circleId is invalid.");
                     checkNotTooLong(errors, Constants.FIELD_SECRET, secret, Constants.MAX_SECRET_LENGTH, "The secret must be at most " + Constants.MAX_SECRET_LENGTH + CHARACTERS);
                     if ((secret != null) && (circleId == null)) {
@@ -377,7 +377,7 @@ public final class ProcessMemberRequest extends Authentication implements Action
                     checkNotNull(errors, Constants.FIELD_MEMBER_ROLE, memberRole, "The Role is missing.");
                     break;
                 case UPDATE:
-                    checkNotTooLong(errors, Constants.FIELD_NEW_ACCOUNT_NAME, newAccountName, Constants.MAX_NAME_LENGTH, newAccountErrorMessage);
+                    checkValidNewName(errors, Constants.FIELD_NEW_ACCOUNT_NAME, newAccountName, Constants.MAX_NAME_LENGTH, newAccountErrorMessage);
                     checkValidDisplayName(errors, displayName);
                     checkValidAvatar(errors, avatar);
                     checkNotTooLong(errors, Constants.FIELD_SETTINGS, settings, Constants.MAX_MEMBER_SETTINGS_LENGTH,
@@ -385,6 +385,9 @@ public final class ProcessMemberRequest extends Authentication implements Action
                     checkNotTooLong(errors, Constants.FIELD_VAULT, vault, Constants.MAX_VAULT_LENGTH, "The vault must be at most " + Constants.MAX_VAULT_LENGTH + CHARACTERS);
                     checkNotTooLong(errors, Constants.FIELD_PUBLIC_KEY, publicKey, Constants.MAX_PUBLIC_KEY_LENGTH,
                             "The publicKey must be at most " + Constants.MAX_PUBLIC_KEY_LENGTH + CHARACTERS);
+                    if ((publicKey != null) && !Constants.PUBLIC_KEY_PATTERN.matcher(publicKey).matches()) {
+                        errors.put(Constants.FIELD_PUBLIC_KEY, "The publicKey may only hold letters, digits and the characters . _ : + / = -");
+                    }
                     break;
                 case DELETE:
                     checkValidId(errors, Constants.FIELD_MEMBER_ID, memberId, "The given memberId is invalid.");

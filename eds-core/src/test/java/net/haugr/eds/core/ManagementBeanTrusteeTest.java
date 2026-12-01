@@ -637,20 +637,25 @@ final class ManagementBeanTrusteeTest extends DatabaseSetup {
         addRequest.setMemberId(MEMBER_2_ID);
         assertEquals(ReturnCode.SUCCESS.getCode(), bean.processTrustee(addRequest).getReturnCode());
 
-        // Step 3; Remove self
+        // Step 3; Removing self is refused, as member 1 is the only Administrator of the Circle
         final ProcessTrusteeRequest removeRequest = prepareRequest(ProcessTrusteeRequest.class, MEMBER_1);
         removeRequest.setAction(Action.REMOVE);
         removeRequest.setCircleId(circleId);
         removeRequest.setMemberId(MEMBER_1_ID);
-        assertEquals(ReturnCode.SUCCESS.getCode(), bean.processTrustee(removeRequest).getReturnCode());
+        assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), bean.processTrustee(removeRequest).getReturnCode());
 
-        // Step 4; As Admin, make the remaining user Circle Admin
+        // Step 4; As Admin, make the other user Circle Admin, so member 1 may leave
         final ProcessTrusteeRequest alterRequest = prepareRequest(ProcessTrusteeRequest.class, Constants.ADMIN_ACCOUNT);
         alterRequest.setAction(Action.ALTER);
         alterRequest.setCircleId(circleId);
         alterRequest.setMemberId(MEMBER_2_ID);
         alterRequest.setTrustLevel(TrustLevel.ADMIN);
         assertEquals(ReturnCode.SUCCESS.getCode(), bean.processTrustee(alterRequest).getReturnCode());
+        final ProcessTrusteeRequest leaveRequest = prepareRequest(ProcessTrusteeRequest.class, MEMBER_1);
+        leaveRequest.setAction(Action.REMOVE);
+        leaveRequest.setCircleId(circleId);
+        leaveRequest.setMemberId(MEMBER_1_ID);
+        assertEquals(ReturnCode.SUCCESS.getCode(), bean.processTrustee(leaveRequest).getReturnCode());
 
         // Step 5; As member 2, I'm fetching the list of Trustees for the circle
         final FetchTrusteeRequest fetchRequest = prepareRequest(FetchTrusteeRequest.class, MEMBER_2);

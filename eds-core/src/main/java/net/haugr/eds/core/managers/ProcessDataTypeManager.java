@@ -68,7 +68,7 @@ public final class ProcessDataTypeManager extends AbstractManager<CommonDao, Pro
      * @return Response with the newly processed DataType
      */
     private ProcessDataTypeResponse doProcess(final ProcessDataTypeRequest request) {
-        final String name = request.getTypeName().trim();
+        final String name = nameOf(request.getTypeName());
         final String type = request.getType().trim();
         final DataTypeEntity found = dao.findDataTypeByName(name);
         final DataTypeEntity entity;
@@ -106,7 +106,7 @@ public final class ProcessDataTypeManager extends AbstractManager<CommonDao, Pro
     }
 
     private ProcessDataTypeResponse doDelete(final ProcessDataTypeRequest request) {
-        final String name = request.getTypeName().trim();
+        final String name = nameOf(request.getTypeName());
         final DataTypeEntity entity = dao.findDataTypeByName(name);
 
         throwConditionalNullException(entity,

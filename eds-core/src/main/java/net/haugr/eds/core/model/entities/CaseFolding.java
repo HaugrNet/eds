@@ -16,6 +16,8 @@
  */
 package net.haugr.eds.core.model.entities;
 
+import java.text.Normalizer;
+
 /**
  * <p>The form of a name which is compared when two names must not differ by
  * case only: the name in lower case. It is stored with the name (columns
@@ -25,8 +27,9 @@ package net.haugr.eds.core.model.entities;
  * where an index on {@code lower(name)} does not.</p>
  *
  * <p>The form is made in Java, one character at a time, and so the same on
- * every database and every locale. A character is never turned into more than
- * one, so the form is as long as the name, and fits the column of the name.</p>
+ * every database and every locale. The name is put in Unicode normal form C first, so a name written
+ * with combining characters is the same name as the precomposed one. A character is never turned into more than
+ * one, so the form is as long as the (normalised) name, and fits the column of the name.</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0
@@ -48,8 +51,9 @@ public final class CaseFolding {
             return null;
         }
 
-        final StringBuilder lower = new StringBuilder(name.length());
-        name.codePoints().forEach(codePoint -> lower.appendCodePoint(Character.toLowerCase(codePoint)));
+        final String composed = Normalizer.normalize(name, Normalizer.Form.NFC);
+        final StringBuilder lower = new StringBuilder(composed.length());
+        composed.codePoints().forEach(codePoint -> lower.appendCodePoint(Character.toLowerCase(codePoint)));
 
         return lower.toString();
     }

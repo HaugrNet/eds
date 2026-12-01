@@ -143,6 +143,18 @@ public final class Constants {
     /** {@link #AVATAR_PATTERN_REGEX} compiled. */
     public static final Pattern AVATAR_PATTERN = Pattern.compile(AVATAR_PATTERN_REGEX);
 
+    /**
+     * A Member's public key: it belongs to the clients (the stone never uses
+     * it), written as a convention name, version and suite followed by Base64
+     * or Base64url (for example {@code eds-e2e:1:1:...}). So only the
+     * characters of such a text are allowed: letters, digits and
+     * {@code . _ : + / = -}, no white space and no markup. Empty removes it.
+     */
+    public static final String PUBLIC_KEY_PATTERN_REGEX = "^[A-Za-z0-9._:+/=-]*$";
+
+    /** {@link #PUBLIC_KEY_PATTERN_REGEX} compiled. */
+    public static final Pattern PUBLIC_KEY_PATTERN = Pattern.compile(PUBLIC_KEY_PATTERN_REGEX);
+
     /** Max Avatar Length. */
     public static final int MAX_AVATAR_LENGTH = 32;
 

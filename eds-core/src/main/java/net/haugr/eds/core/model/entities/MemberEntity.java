@@ -39,6 +39,11 @@ import jakarta.persistence.Transient;
 @NamedQuery(name = "member.countMembers",
         query = "select count(m.id) " +
                 "from MemberEntity m")
+@NamedQuery(name = "member.findOfHighestPasswordCost",
+        query = "select m " +
+                "from MemberEntity m " +
+                "where m.invitationExpire is null " +
+                "order by m.pbeIterations desc, m.id asc")
 @NamedQuery(name = "member.findByName",
         query = "select m " +
                 "from MemberEntity m " +

@@ -378,7 +378,7 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
      * @param circleId       Optional Circle ID
      */
     private void verifyAccount(final A authentication, final String circleId) {
-        final String account = trim(authentication.getAccountName());
+        final String account = nameOf(authentication.getAccountName());
         final byte[] credential = authentication.getCredential();
         if (attempts == null) {
             // Without the Bean's transactions of their own, as before;
@@ -398,7 +398,7 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
         }
         if (found.byName() == null) {
             if (found.stoneHasAccounts()) {
-                throw unknownAccount(credential);
+                throw unknownAccount(credential, found.costly());
             }
             // A stone's first account, claimed in this transaction.
             verifyAccountHere(account, credential, circleId, authentication.getClaimCode());
@@ -545,7 +545,11 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
      * @return The refusal
      */
     private AuthenticationException unknownAccount(final byte[] credential) {
-        spendThePassphraseCost(credential);
+        return unknownAccount(credential, dao.findMemberOfHighestPasswordCost());
+    }
+
+    private AuthenticationException unknownAccount(final byte[] credential, final MemberEntity costly) {
+        spendThePassphraseCost(credential, costly);
         return new AuthenticationException(WRONG_CREDENTIALS);
     }
 
@@ -557,7 +561,27 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
      * @param credential The passphrase given, or null
      */
     protected final void spendThePassphraseCost(final byte[] credential) {
-        crypto.generatePasswordKey(settings.getPasswordAlgorithm(), (credential != null) ? credential : new byte[0], UNKNOWN_ACCOUNT_SALT, settings.getPasswordIterations());
+        spendThePassphraseCost(credential, dao.findMemberOfHighestPasswordCost());
+    }
+
+    /**
+     * As {@link #spendThePassphraseCost(byte[])}, with the account which
+     * has been read for its cost already. An account keeps the algorithm and
+     * iterations it was made with (a new passphrase gets the current
+     * ones), so the work of an unknown name is that of the account which
+     * costs most, and not the setting of now: a change of the setting then
+     * leaves no difference between a name which is an account and one which
+     * is not (as long as all accounts have the same cost; those older than a
+     * change of the setting are cheaper until their passphrase is changed).
+     * On a stone without accounts the setting is used.
+     *
+     * @param credential The passphrase given, or null
+     * @param costly     The account with the highest cost, or null if there is none
+     */
+    protected final void spendThePassphraseCost(final byte[] credential, final MemberEntity costly) {
+        final KeyAlgorithm algorithm = (costly != null) ? costly.getPbeAlgorithm() : settings.getPasswordAlgorithm();
+        final int iterations = (costly != null) ? costly.getPbeIterations() : settings.getPasswordIterations();
+        crypto.generatePasswordKey(algorithm, (credential != null) ? credential : new byte[0], UNKNOWN_ACCOUNT_SALT, iterations);
     }
 
     /**
@@ -1156,6 +1180,41 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
         }
 
         return found;
+    }
+
+    /**
+     * A name from a request as it is compared and stored: trimmed and in
+     * Unicode normal form C, empty for null.
+     *
+     * @param value The name, or null
+     * @return The normalised name
+     */
+    protected static String nameOf(final String value) {
+        return (value != null) ? AbstractRequest.normalisedName(value) : "";
+    }
+
+    /**
+     * Whether the account is the marker row of an invitation which has not
+     * been accepted: it has no keys of its own yet, so nothing can be
+     * wrapped to it.
+     *
+     * @param account The account
+     * @return True if the invitation is pending
+     */
+    protected static boolean hasPendingInvitation(final MemberEntity account) {
+        return Objects.equals(account.getPrivateKey(), ProcessMemberManager.INVITATION_MARKER);
+    }
+
+    /**
+     * Refuses an account which can't be a Trustee yet, as its invitation is pending.
+     *
+     * @param account The account which is to be a Trustee
+     * @throws EDSException With ILLEGAL_ACTION if the invitation is pending
+     */
+    protected static void refusePendingInvitation(final MemberEntity account) {
+        if (hasPendingInvitation(account)) {
+            throw new EDSException(ReturnCode.ILLEGAL_ACTION, "The Member has not accepted the invitation yet, so can't be a Trustee.");
+        }
     }
 
     protected static String trim(final String value) {

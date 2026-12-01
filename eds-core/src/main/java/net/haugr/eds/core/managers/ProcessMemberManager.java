@@ -51,6 +51,7 @@ import net.haugr.eds.core.model.MemberDao;
 import net.haugr.eds.core.model.Settings;
 import net.haugr.eds.core.model.entities.CircleEntity;
 import net.haugr.eds.core.model.entities.InvitationEntity;
+import net.haugr.eds.core.model.entities.CaseFolding;
 import net.haugr.eds.core.model.entities.MemberEntity;
 import net.haugr.eds.core.model.entities.SessionEntity;
 import net.haugr.eds.core.model.entities.TrusteeEntity;
@@ -63,6 +64,7 @@ import net.haugr.eds.core.model.entities.TrusteeEntity;
  */
 public final class ProcessMemberManager extends AbstractManager<MemberDao, ProcessMemberResponse, ProcessMemberRequest> {
 
+    private static final String RESERVED_ACCOUNT_NAME = "admin";
     private static final int INVALIDATED_PASSWORD_LENGTH = 64;
     // 256 bits, PLAN.md, Crypto "Invitations".
     private static final int INVITATION_TOKEN_LENGTH = 32;
@@ -177,7 +179,7 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
             throw new AuthorizationException("Members are not permitted to create new Accounts.");
         }
 
-        final String accountName = request.getNewAccountName().trim();
+        final String accountName = nameOf(request.getNewAccountName());
         final MemberEntity found = dao.findMemberByName(accountName);
         if (found != null) {
             throw new EDSException(ReturnCode.IDENTIFICATION_WARNING, ACCOUNT_EXISTS);
@@ -228,7 +230,7 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
         }
         final TrustLevel trustLevel = invitedTrustLevel(request);
 
-        final String memberName = request.getNewAccountName().trim();
+        final String memberName = nameOf(request.getNewAccountName());
         final MemberEntity found = dao.findMemberByName(memberName);
         final boolean expired = (found != null) && hasExpiredInvitation(found);
         if ((found != null) && !expired) {
@@ -426,7 +428,7 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
 
     private String whatUpdateNeedsThePassphrase(final ProcessMemberRequest request) {
         final String what;
-        if (!isEmpty(trim(request.getNewAccountName()))) {
+        if (!isEmpty(nameOf(request.getNewAccountName()))) {
             what = "change the Account Name";
         } else if (((request.getPublicKey() != null) || (request.getVault() != null)) && (member.getVault() != null)) {
             what = "replace or remove the public key or the vault";
@@ -533,7 +535,7 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
     }
 
     private ProcessMemberResponse updateMember(final ProcessMemberRequest request) {
-        final String newAccountName = trim(request.getNewAccountName());
+        final String newAccountName = nameOf(request.getNewAccountName());
 
         // The new Credential is verified before anything is changed, so a
         // weak Credential doesn't leave the Account partially updated.
@@ -596,6 +598,9 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
 
     private void updateOwnAccountName(final String newAccountName) {
         if (!isEmpty(newAccountName)) {
+            if (RESERVED_ACCOUNT_NAME.equals(CaseFolding.of(newAccountName))) {
+                throw new EDSException(ReturnCode.ILLEGAL_ACTION, "The account name " + RESERVED_ACCOUNT_NAME + " is reserved and can't be taken by a rename.");
+            }
             final MemberEntity existing = dao.findMemberByName(newAccountName);
             if (existing != null) {
                 throw accountNameExists();
@@ -792,6 +797,11 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
             throw new IllegalActionException(theMember(account) + " is the last Member of '" + String.join("', '", circles)
                     + "', whose data nobody could read again. Delete these Circles or add another Member to them first.");
         }
+        final List<String> unmanaged = dao.findCircleNamesOfLastAdministrator(account);
+        if (!unmanaged.isEmpty()) {
+            throw new IllegalActionException(theMember(account) + " is the last Administrator of '" + String.join("', '", unmanaged)
+                    + "', which nobody could manage then. Make another Member an Administrator of these Circles, or delete them, first.");
+        }
     }
 
     /**
@@ -827,6 +837,17 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
 
         final byte[] token = request.getCredential();
         try {
+            if (!invitationMatches(account, token)) {
+                throw new AuthenticationException(INVALID_INVITATION);
+            }
+            // One token is one use: the account is locked and read again, so
+            // of many requests with the same token only the first finds the
+            // invitation pending; the others, which waited for the lock, are
+            // answered as for a used or unknown invitation.
+            if (!dao.lockMemberIfThere(account.getId())) {
+                throw new AuthenticationException(INVALID_INVITATION);
+            }
+            dao.refresh(account);
             if (!invitationMatches(account, token)) {
                 throw new AuthenticationException(INVALID_INVITATION);
             }

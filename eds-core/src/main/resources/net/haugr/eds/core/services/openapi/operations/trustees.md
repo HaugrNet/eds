@@ -2,6 +2,7 @@
 permission: PROCESS_TRUSTEE
 - ILLEGAL_ACTION: The requesting Member isn't a Trustee of the Circle (e.g. the System Administrator without membership).
 - IDENTIFICATION_WARNING: The Member doesn't exist, or is already a Trustee of the Circle.
+- ILLEGAL_ACTION: The Member has an invitation which is not accepted yet; such an account has no keys to wrap the Circle's secret to.
 
 **Fields:**
 
@@ -19,7 +20,7 @@ Circle's key, so they can read (and, with `WRITE` or `ADMIN`, write) its data.
 permission: PROCESS_TRUSTEE
 - IDENTIFICATION_WARNING: The Member isn't a Trustee of the Circle.
 - AUTHORIZATION_WARNING: Only a secret is given, and the requesting Member is neither the Trustee nor an administrator of the Circle, or isn't a Trustee of it at all.
-- ILLEGAL_ACTION: A secret is given with a trust level, and the requesting Member isn't a Trustee of the Circle (e.g. the System Administrator without membership).
+- ILLEGAL_ACTION: A secret is given with a trust level, and the requesting Member isn't a Trustee of the Circle (e.g. the System Administrator without membership); or the Trustee is the last Administrator of the Circle and is given a lower level.
 
 **Fields:**
 
@@ -64,7 +65,7 @@ the old key and some on the new. Trustees not named keep their secret.
 permission: FETCH_TRUSTEE
 - IDENTIFICATION_WARNING: The Member isn't a Trustee of the Circle.
 - AUTHORIZATION_WARNING: Another Member is removed, and the requesting Member isn't an administrator of the Circle.
-- ILLEGAL_ACTION: The Member is the last Trustee of the Circle.
+- ILLEGAL_ACTION: The Member is the last Trustee of the Circle, or its last Administrator (trust level `ADMIN` or above): a Circle always keeps one. Make another Member an administrator first, or delete the Circle (the System Administrator can).
 
 **Fields:**
 

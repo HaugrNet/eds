@@ -341,7 +341,7 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
             ClaimCode.getInstance().consume();
         }
         final boolean permitted = (admin != null)
-                ? admin.getName().equalsIgnoreCase(trim(authentication.getAccountName()))
+                ? admin.getName().equalsIgnoreCase(nameOf(authentication.getAccountName()))
                 // Also the claim code, before the secret is read from anywhere: who
                 // doesn't have it has no say in the key protection of a fresh stone.
                 : ((dao.countMembers() == 0) && ClaimCode.getInstance().permits(authentication.getClaimCode()));
@@ -354,6 +354,6 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
     private MemberEntity findAdmin(final Authentication authentication) {
         final MemberEntity admin = systemAdministrator();
 
-        return (admin != null) ? admin : claimStone(trim(authentication.getAccountName()), authentication.getCredential(), authentication.getClaimCode());
+        return (admin != null) ? admin : claimStone(nameOf(authentication.getAccountName()), authentication.getCredential(), authentication.getClaimCode());
     }
 }

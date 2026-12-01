@@ -20,6 +20,7 @@ import java.util.Arrays;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import jakarta.persistence.EntityManager;
 import net.haugr.eds.api.common.Action;
 import net.haugr.eds.api.common.MemberRole;
@@ -99,6 +100,7 @@ public final class ProcessTrusteeManager extends AbstractManager<TrusteeDao, Pro
         if (newTrusteeMember == null) {
             throw new EDSException(ReturnCode.IDENTIFICATION_WARNING, "No Member could be found with the given Id.");
         }
+        refusePendingInvitation(newTrusteeMember);
 
         final List<TrusteeEntity> existing = dao.findTrusteesByMemberAndCircle(newTrusteeMember, request.getCircleId(), TrustLevel.getLevels(TrustLevel.ALL));
 
@@ -140,6 +142,7 @@ public final class ProcessTrusteeManager extends AbstractManager<TrusteeDao, Pro
             final TrusteeEntity admin = lockedOwnTrustee(trustees.getFirst());
             trustee.setExternalKey(sealTrusteeSecret(unwrapCircleKey(admin), admin.getCircle(), trustee.getMember(), request.getSecret()));
         }
+        refuseLastAdministrator(trustee, request.getTrustLevel(), "be demoted");
         trustee.setTrustLevel(request.getTrustLevel());
         dao.save(trustee);
 
@@ -308,6 +311,7 @@ public final class ProcessTrusteeManager extends AbstractManager<TrusteeDao, Pro
         if (dao.findTrusteesByCircle(trustee.getCircle().getExternalId()).size() <= 1) {
             throw new IllegalActionException("The last Member of the Circle '" + trustee.getCircle().getName() + "' can't leave it, as nobody could read its data again. Delete the Circle instead.");
         }
+        refuseLastAdministrator(trustee, null, "leave");
         dao.delete(trustee);
         // The Circle Secret is rotated now, so the one who left can't use
         // what they may have kept of it (PLAN.md, Crypto C6).
@@ -316,6 +320,33 @@ public final class ProcessTrusteeManager extends AbstractManager<TrusteeDao, Pro
         dao.save(circle);
 
         return new ProcessTrusteeResponse("The Trustee '" + trustee.getMember().getName() + "' was successfully removed from the Circle '" + trustee.getCircle().getName() + "'.");
+    }
+
+    /**
+     * A Circle keeps an Administrator (trust level ADMIN or above): the one
+     * who is the last may neither leave nor be given a lower level, as
+     * nobody could add or remove Members, change levels or delete the
+     * Circle then (but the System Administrator, who may delete it). The
+     * Circle is locked by the caller, so two Administrators who leave at the
+     * same moment don't both find the other.
+     *
+     * @param trustee  The Trustee who leaves, or is given a level
+     * @param newLevel The new level, null if the Trustee leaves
+     * @param what     What the Trustee is about to do, for the message
+     */
+    private void refuseLastAdministrator(final TrusteeEntity trustee, final TrustLevel newLevel, final String what) {
+        final Set<TrustLevel> administrators = TrustLevel.getLevels(TrustLevel.ADMIN);
+        if (!administrators.contains(trustee.getTrustLevel()) || ((newLevel != null) && administrators.contains(newLevel))) {
+            return;
+        }
+        final long others = dao.findTrusteesByCircle(trustee.getCircle().getExternalId()).stream()
+                .filter(other -> !Objects.equals(other.getId(), trustee.getId()))
+                .filter(other -> administrators.contains(other.getTrustLevel()))
+                .count();
+        if (others == 0) {
+            throw new IllegalActionException("The last Administrator of the Circle '" + trustee.getCircle().getName() + "' can't " + what
+                    + ": nobody could manage it then. Make another Member an Administrator first, or delete the Circle.");
+        }
     }
 
     /**

@@ -80,7 +80,7 @@ public final class Crypto {
     private static final LongAdder PASSWORD_KEY_DERIVATIONS = new LongAdder();
     // The same, for the calling thread, as the tests of one JVM run beside
     // each other (an unknown name derives a key too).
-    private static final ThreadLocal<long[]> THREAD_DERIVATIONS = ThreadLocal.withInitial(() -> new long[1]);
+    private static final ThreadLocal<long[]> THREAD_DERIVATIONS = ThreadLocal.withInitial(() -> new long[2]);
     private static final byte LABEL_SEPARATOR = 0;
 
     private final MasterKey masterKey;
@@ -130,6 +130,7 @@ public final class Crypto {
         try {
             PASSWORD_KEY_DERIVATIONS.increment();
             THREAD_DERIVATIONS.get()[0]++;
+            THREAD_DERIVATIONS.get()[1] += iterations;
             final char[] extendedSecret = generateSecretChars(secret);
 
             final SecretKeyFactory factory = SecretKeyFactory.getInstance(algorithm.getTransformationValue());
@@ -188,6 +189,20 @@ public final class Crypto {
         final long derived = THREAD_DERIVATIONS.get()[0];
         THREAD_DERIVATIONS.remove();
         return derived;
+    }
+
+    /**
+     * Returns the PBKDF2 iterations of all derivations made by the calling
+     * thread since the last call of this or of
+     * {@link #takePasswordKeyDerivationsOfThisThread()}, and starts the
+     * count anew.
+     *
+     * @return Sum of the iterations of this thread's derivations
+     */
+    public static long takePasswordIterationsOfThisThread() {
+        final long iterations = THREAD_DERIVATIONS.get()[1];
+        THREAD_DERIVATIONS.remove();
+        return iterations;
     }
 
     public static SecretEDSKey generateSymmetricKey(final KeyAlgorithm algorithm) {

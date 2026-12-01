@@ -371,27 +371,28 @@ public final class ProcessDataRequest extends Authentication implements CircleId
                 case ADD:
                     checkNotNullAndValidId(errors, Constants.FIELD_CIRCLE_ID, circleId, "The Circle Id is missing or invalid.");
                     checkValidId(errors, Constants.FIELD_FOLDER_ID, folderId, "The Folder Id is invalid.");
-                    checkNotNullEmptyOrTooLong(errors, Constants.FIELD_DATA_NAME, dataName, Constants.MAX_DATA_NAME_LENGTH, "The name of the new Data Object is invalid.");
+                    checkNotNullOrEmpty(errors, Constants.FIELD_DATA_NAME, dataName, "The name of the new Data Object is invalid.");
+                    checkValidName(errors, Constants.FIELD_DATA_NAME, dataName, Constants.MAX_DATA_NAME_LENGTH, "The name of the new Data Object is invalid.");
                     checkNotEmptyWhenTrimmed(errors, dataName, "The name of the new Data Object is invalid.");
                     break;
                 case UPDATE:
                     checkNotNullAndValidId(errors, Constants.FIELD_DATA_ID, dataId, "The Data Id to update is missing or invalid.");
                     checkValidId(errors, Constants.FIELD_FOLDER_ID, folderId, "The Folder Id is invalid.");
-                    checkNotTooLong(errors, Constants.FIELD_DATA_NAME, dataName, Constants.MAX_DATA_NAME_LENGTH, "The new name of the Data Object is invalid.");
+                    checkValidName(errors, Constants.FIELD_DATA_NAME, dataName, Constants.MAX_DATA_NAME_LENGTH, "The new name of the Data Object is invalid.");
                     checkNotEmptyWhenTrimmed(errors, dataName, "The new name of the Data Object is invalid.");
                     break;
                 case COPY:
                     checkNotNullAndValidId(errors, Constants.FIELD_DATA_ID, dataId, "The Data Id to copy is missing or invalid.");
                     checkNotNullAndValidId(errors, Constants.FIELD_TARGET_CIRCLE_ID, targetCircleId, "The target Circle Id is missing or invalid.");
                     checkValidId(errors, Constants.FIELD_TARGET_FOLDER_ID, targetFolderId, "The target Folder Id is invalid.");
-                    checkNotTooLong(errors, Constants.FIELD_DATA_NAME, dataName, Constants.MAX_DATA_NAME_LENGTH, "The name of the copy is invalid.");
+                    checkValidName(errors, Constants.FIELD_DATA_NAME, dataName, Constants.MAX_DATA_NAME_LENGTH, "The name of the copy is invalid.");
                     checkNotEmptyWhenTrimmed(errors, dataName, "The name of the copy is invalid.");
                     break;
                 case MOVE:
                     checkNotNullAndValidId(errors, Constants.FIELD_DATA_ID, dataId, "The Data Id to move is missing or invalid.");
                     checkNotNullAndValidId(errors, Constants.FIELD_TARGET_CIRCLE_ID, targetCircleId, "The target Circle Id is missing or invalid.");
                     checkValidId(errors, Constants.FIELD_TARGET_FOLDER_ID, targetFolderId, "The target Folder Id is invalid.");
-                    checkNotTooLong(errors, Constants.FIELD_DATA_NAME, dataName, Constants.MAX_DATA_NAME_LENGTH, "The new name of the moved Data Object is invalid.");
+                    checkValidName(errors, Constants.FIELD_DATA_NAME, dataName, Constants.MAX_DATA_NAME_LENGTH, "The new name of the moved Data Object is invalid.");
                     checkNotEmptyWhenTrimmed(errors, dataName, "The new name of the moved Data Object is invalid.");
                     break;
                 case DELETE:

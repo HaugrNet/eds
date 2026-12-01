@@ -1,12 +1,13 @@
 ## POST /circles/createCircle
 permission: PROCESS_CIRCLE
 - IDENTIFICATION_WARNING: A Circle with the name already exists, ignoring case (also one made by a request which was just before this one), or the given `memberId` doesn't exist.
+- ILLEGAL_ACTION: The given `memberId` is an account whose invitation is not accepted yet.
 
 **Fields:**
 
 | Field | Required | Notes |
 |---|---|---|
-| `circleName` | yes | Up to 75 characters, unique, ignoring case (`Family` and `family` are the same name). |
+| `circleName` | yes | Up to 75 characters after trimming and Unicode normalisation to NFC, unique, ignoring case (`Family` and `family` are the same name); no control, format, unassigned, private-use or surrogate characters. |
 | `memberId` | no | System Administrator only: the Member who becomes the Circle's first administrator. Ignored for other Members. |
 | `circleKey` | no | External key to store with the Circle, up to 32768 characters. |
 | `secret` | no | The secret of the Circle's first administrator in it, see `alterTrustee`. |

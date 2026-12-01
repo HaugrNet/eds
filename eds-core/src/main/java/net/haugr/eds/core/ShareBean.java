@@ -23,6 +23,7 @@ import java.io.InputStream;
 import jakarta.transaction.TransactionSynchronizationRegistry;
 import jakarta.transaction.Transactional;
 import jakarta.transaction.UserTransaction;
+import net.haugr.eds.api.common.Action;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.requests.FetchDataRequest;
 import net.haugr.eds.api.requests.FetchDataTypeRequest;
@@ -416,18 +417,29 @@ public class ShareBean {
     // Changes of the files of a Circle, for the socket (Rune, Tolk)
     // =========================================================================
 
+    /**
+     * The Circles a request changes, which those who joined them are told:
+     * the Circle of the Data Object it names, the one it adds to, and the one
+     * a copy or move goes to. A Circle id which the request carries without
+     * the action using it (the {@code circleId} of an update, the target of
+     * an update, the Data Object of an add) is left out, so a Member can't
+     * make the stone tell the members of a Circle he has no access to that
+     * its files changed. Only a request which succeeded is told, and it
+     * succeeds only in Circles its Member has the trust level for.
+     */
     private Set<String> circlesOf(final ProcessDataRequest request) {
         final Set<String> circles = new LinkedHashSet<>();
-        if (request.getCircleId() != null) {
+        final Action action = request.getAction();
+        if ((action == Action.ADD) && (request.getCircleId() != null)) {
             circles.add(request.getCircleId());
         }
-        if (request.getDataId() != null) {
+        if ((action != Action.ADD) && (request.getDataId() != null)) {
             final String circleId = new DataDao(entityManager).findCircleIdOfData(request.getDataId());
             if (circleId != null) {
                 circles.add(circleId);
             }
         }
-        if (request.getTargetCircleId() != null) {
+        if (((action == Action.COPY) || (action == Action.MOVE)) && (request.getTargetCircleId() != null)) {
             circles.add(request.getTargetCircleId());
         }
         return circles;

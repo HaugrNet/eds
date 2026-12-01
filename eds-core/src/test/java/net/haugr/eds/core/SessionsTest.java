@@ -113,6 +113,7 @@ final class SessionsTest extends DatabaseSetup {
     @Test
     void testInvalidatingEndsAllSessions() {
         final ManagementBean bean = prepareManagementBean();
+        makeAdministratorOf(CIRCLE_1_ID, MEMBER_2_ID);
         final byte[] first = login(bean, MEMBER_1);
         final byte[] second = login(bean, MEMBER_1);
 

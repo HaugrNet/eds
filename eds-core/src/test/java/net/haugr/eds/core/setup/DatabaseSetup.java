@@ -38,9 +38,12 @@ import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.CredentialType;
 import net.haugr.eds.api.common.MemberRole;
 import net.haugr.eds.api.common.ReturnCode;
+import net.haugr.eds.api.common.TrustLevel;
 import net.haugr.eds.api.requests.Authentication;
 import net.haugr.eds.api.requests.ProcessDataRequest;
+import net.haugr.eds.api.requests.ProcessTrusteeRequest;
 import net.haugr.eds.api.responses.ProcessDataResponse;
+import net.haugr.eds.api.responses.ProcessTrusteeResponse;
 import net.haugr.eds.core.ManagementBean;
 import net.haugr.eds.core.SanitizerBean;
 import net.haugr.eds.core.ShareBean;
@@ -349,6 +352,26 @@ public class DatabaseSetup {
         mySettings.set(StandardSetting.PBE_ITERATIONS.getKey(), TEST_PBE_ITERATIONS);
 
         return mySettings;
+    }
+
+    /**
+     * Makes another Member an Administrator of a Circle, as the System
+     * Administrator does, so the Circle's only Administrator may leave it,
+     * be invalidated or deleted (a Circle keeps an Administrator).
+     *
+     * @param circleId The external ID of the Circle
+     * @param memberId The external ID of the Member, who is a Trustee of it
+     */
+    protected void makeAdministratorOf(final String circleId, final String memberId) {
+        final ProcessTrusteeRequest request = prepareRequest(ProcessTrusteeRequest.class, Constants.ADMIN_ACCOUNT);
+        request.setAction(Action.ALTER);
+        request.setCircleId(circleId);
+        request.setMemberId(memberId);
+        request.setTrustLevel(TrustLevel.ADMIN);
+        final ProcessTrusteeResponse response = prepareManagementBean().processTrustee(request);
+        if (!response.isOk()) {
+            throw new IllegalStateException(response.getReturnMessage());
+        }
     }
 
     protected KeyEntity prepareKey() {

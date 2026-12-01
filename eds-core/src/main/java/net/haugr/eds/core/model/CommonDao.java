@@ -891,6 +891,24 @@ public class CommonDao {
                 .getResultList();
     }
 
+    /**
+     * The account whose passphrase costs most to check: the most PBKDF2
+     * iterations. A name which has no account takes as much work as that,
+     * so what an account costs is no way to tell whether a name is one,
+     * also after the setting of the iterations was changed (older accounts
+     * keep the iterations they were made with). An account with an
+     * invitation pending is not one: its row is made with the setting of the day.
+     *
+     * @return The account, null on a stone without accounts
+     */
+    public MemberEntity findMemberOfHighestPasswordCost() {
+        final Query query = entityManager
+                .createNamedQuery("member.findOfHighestPasswordCost")
+                .setMaxResults(1);
+
+        return findSingleRecord(query);
+    }
+
     public Long countMembers() {
         final Query query = entityManager.createNamedQuery("member.countMembers");
         final Object obj = findSingleRecord(query);

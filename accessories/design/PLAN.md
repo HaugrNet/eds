@@ -3280,6 +3280,20 @@ together before, and the means for the migrations after.
   beside it: in a chamber the name is ciphertext, so the Name Key is what repeats.
 - **Accounts the same way**: `eds_members.name_lower` with `UNIQUE (name_lower)`
   instead of `UNIQUE (name)`.
+- **Names are put in normal form C and checked** (decided 2026-12-01): every name of an
+  account, a Circle, a Data Object or a DataType is trimmed, put in NFC, and refused when
+  empty or holding control, format, unassigned, private-use or surrogate code points
+  (`AbstractRequest.checkValidName`, `normalisedName`); `CaseFolding` normalises before it
+  lower-cases, so `name_lower` and the stored name agree and a precomposed and a combined
+  spelling are one name. Look-alikes of different scripts aren't detected (SECURITY.md,
+  "Names, invitations and Circle Administrators"). The name `admin` can't be taken by a
+  rename; the System Administrator may be renamed to any other name.
+- **A Circle keeps an Administrator** (decided 2026-12-01): the last Member with trust
+  level `ADMIN` or above can't leave, be removed, be demoted, be deleted or be
+  invalidated (`ILLEGAL_ACTION`). The System Administrator deletes the Circle instead.
+- **Concurrent changes** answer `SERVICE_BUSY` (503) with a fixed message, not 500
+  (`ConflictFailures`, used by `CommonService`); the stone doesn't repeat a request,
+  as its credentials are cleared once verified.
 - **One content row for an object**: `UNIQUE (metadata_id)` on `eds_data`, which is also
   the index of its foreign key.
 - **Circle names the same way** (decided 2026-11-30): `eds_circles.name_lower` with

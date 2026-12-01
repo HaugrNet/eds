@@ -25,10 +25,12 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityManagerFactory;
 import java.io.ByteArrayInputStream;
+import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
@@ -43,6 +45,7 @@ import java.util.concurrent.TimeoutException;
 import java.util.function.Function;
 import net.haugr.eds.api.common.Action;
 import net.haugr.eds.api.common.Constants;
+import net.haugr.eds.api.common.CredentialType;
 import net.haugr.eds.api.common.FeatureState;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.requests.ProcessCircleRequest;
@@ -366,6 +369,32 @@ abstract class AbstractNameRaceTest extends DatabaseSetup {
         }
     }
 
+    @Test
+    void testManyAcceptancesOfOneInvitationAtOnceGiveOneWinner() throws Exception {
+        final int accepters = 4;
+        final String name = "Once " + UUID.randomUUID();
+        final byte[] token = inOwnTransaction(em -> prepareManagementBean(em, settings).processMember(invite(name))).getInvitation();
+        final CyclicBarrier together = new CyclicBarrier(accepters);
+
+        final List<ProcessMemberResponse> answers = new ArrayList<>();
+        try (ExecutorService executor = Executors.newFixedThreadPool(accepters)) {
+            final List<Future<ProcessMemberResponse>> running = new ArrayList<>();
+            for (int i = 0; i < accepters; i++) {
+                final String passphrase = "Accepter " + i + " passphrase " + UUID.randomUUID();
+                running.add(executor.submit(() -> atTheSameTime(together, em -> prepareManagementBean(em, settings).processMember(accept(name, token.clone(), passphrase)))));
+            }
+            for (final Future<ProcessMemberResponse> answer : running) {
+                answers.add(answer.get(120, TimeUnit.SECONDS));
+            }
+        }
+
+        assertEquals(1, answers.stream().filter(ProcessMemberResponse::isOk).count(), answers.toString());
+        for (final ProcessMemberResponse lost : answers.stream().filter(answer -> !answer.isOk()).toList()) {
+            assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), lost.getReturnCode(), lost.getReturnMessage());
+            assertEquals("The given invitation is invalid.", lost.getReturnMessage());
+        }
+    }
+
     // =========================================================================
     // Circles
     // =========================================================================
@@ -586,6 +615,17 @@ abstract class AbstractNameRaceTest extends DatabaseSetup {
         final ProcessMemberRequest request = prepareRequest(ProcessMemberRequest.class, Constants.ADMIN_ACCOUNT);
         request.setAction(Action.INVITE);
         request.setNewAccountName(name);
+
+        return request;
+    }
+
+    private static ProcessMemberRequest accept(final String name, final byte[] token, final String passphrase) {
+        final ProcessMemberRequest request = new ProcessMemberRequest();
+        request.setAccountName(name);
+        request.setAction(Action.UPDATE);
+        request.setCredentialType(CredentialType.INVITATION);
+        request.setCredential(token);
+        request.setNewCredential(passphrase.getBytes(StandardCharsets.UTF_8));
 
         return request;
     }

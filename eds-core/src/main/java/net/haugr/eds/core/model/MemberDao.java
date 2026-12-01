@@ -19,6 +19,7 @@ package net.haugr.eds.core.model;
 import java.util.List;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.Query;
+import net.haugr.eds.api.common.TrustLevel;
 import net.haugr.eds.core.model.entities.CircleEntity;
 import net.haugr.eds.core.model.entities.MemberEntity;
 import net.haugr.eds.core.model.entities.TrusteeEntity;
@@ -47,6 +48,21 @@ public final class MemberDao extends CommonDao {
         return entityManager
                 .createNamedQuery("trustee.findCircleNamesOfLastTrustee", String.class)
                 .setParameter(MEMBER, member)
+                .getResultList();
+    }
+
+    /**
+     * The Circles which the Member is the last Administrator (trust level
+     * ADMIN or above) of: without the Member nobody could manage them.
+     *
+     * @param member The Member
+     * @return Names of the Circles
+     */
+    public List<String> findCircleNamesOfLastAdministrator(final MemberEntity member) {
+        return entityManager
+                .createNamedQuery("trustee.findCircleNamesOfLastAdministrator", String.class)
+                .setParameter(MEMBER, member)
+                .setParameter("levels", TrustLevel.getLevels(TrustLevel.ADMIN))
                 .getResultList();
     }
 

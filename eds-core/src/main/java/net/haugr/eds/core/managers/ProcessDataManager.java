@@ -490,7 +490,7 @@ public final class ProcessDataManager extends AbstractManager<DataDao, ProcessDa
      * @throws EDSException With VERIFICATION_WARNING if nothing is left
      */
     private static String trimmedName(final String name) {
-        final String trimmed = name.trim();
+        final String trimmed = nameOf(name);
         throwConditionalException(trimmed.isEmpty(),
                 ReturnCode.VERIFICATION_WARNING, "The name of the Data Object is invalid: it is empty.");
 

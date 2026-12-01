@@ -373,7 +373,7 @@ final class SecretsTest extends DatabaseSetup {
 
         // Accepting needs nobody else, and brings the vault along.
         final ProcessMemberRequest accept = accept("chamber guest", invited.getInvitation());
-        accept.setPublicKey("the guest's public key");
+        accept.setPublicKey("the-guests-public-key");
         accept.setVault("the guest's wrapped private key");
         assertTrue(bean.processMember(accept).isOk());
 
@@ -385,7 +385,7 @@ final class SecretsTest extends DatabaseSetup {
         final FetchTrusteeResponse fetched = bean.fetchTrustees(fetch);
         assertTrue(fetched.isOk(), fetched.getReturnMessage());
         assertEquals("wrapped-under-the-invite-secret", fetched.getTrustees().getFirst().getSecret());
-        assertEquals("the guest's public key", fetched.getTrustees().getFirst().getPublicKey());
+        assertEquals("the-guests-public-key", fetched.getTrustees().getFirst().getPublicKey());
         assertTrue(entityManager.createQuery("select i from InvitationEntity i where i.member.name = 'chamber guest'", InvitationEntity.class).getResultList().isEmpty());
 
         // The guest then replaces it with one wrapped to their own key.
@@ -475,7 +475,7 @@ final class SecretsTest extends DatabaseSetup {
         // An update without a vault leaves it.
         final ProcessMemberRequest other = prepareRequest(ProcessMemberRequest.class, MEMBER_1);
         other.setAction(Action.UPDATE);
-        other.setPublicKey("a public key");
+        other.setPublicKey("a-public-key");
         assertTrue(bean.processMember(other).isOk());
         assertEquals("my wrapped private key", vaultOf(bean, MEMBER_1, MEMBER_1_ID));
 

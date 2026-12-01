@@ -253,6 +253,50 @@ final class PeersTest {
     }
 
     @Test
+    void testAFloodOfPiecesOfInventedSendersDoesNotStallTheChannelOrFillMemory() throws InterruptedException {
+        final Peers one = stone();
+        final Peers two = stone();
+        final BlockingQueue<Message> byTwo = listen(two, NOTE);
+        final BlockingQueue<Message> flushed = listen(two, "flush");
+        one.connect(bus.join(one));
+        two.connect(bus.join(two));
+        // Two has heard of one.
+        one.publish("flush", "");
+        assertNotNull(next(flushed));
+
+        // Every piece is of another sender with a message of 299 pieces, which no seal can say is false before it is complete.
+        final String data = "A".repeat(Peers.PIECE);
+        final long started = System.nanoTime();
+        for (int i = 0; i < 100_000; i++) {
+            two.received("1." + String.format("%032x", i) + ".1.299.0." + data);
+        }
+        final long millis = (System.nanoTime() - started) / 1_000_000;
+        assertTrue(two.incomplete() <= Peers.INCOMPLETE.messages(), "kept: " + two.incomplete());
+        assertTrue(millis < 10_000, "100000 pieces took " + millis + " ms");
+
+        // The channel is as before: a long message of a stone which is known is assembled and handled.
+        final String body = "x".repeat(Peers.PIECE * 3);
+        one.publish(NOTE, body);
+        assertEquals(body, next(byTwo).body());
+    }
+
+    @Test
+    void testPiecesOfTheWrongLengthOrSenderAreDroppedBeforeAnythingIsKept() {
+        final Peers two = stone();
+        final String whole = "A".repeat(Peers.PIECE);
+        final String sender = "0".repeat(32);
+        // A piece which isn't the last is whole; the last has something, and not more than a piece.
+        two.received("1." + sender + ".1.3.0." + whole.substring(1));
+        two.received("1." + sender + ".1.3.0." + whole + "A");
+        two.received("1." + sender + ".1.3.2." + whole + "A");
+        two.received("1." + sender + ".1.3.2.");
+        two.received("1." + "0".repeat(31) + ".1.3.0." + whole);
+        assertEquals(0, two.incomplete());
+        two.received("1." + sender + ".1.3.0." + whole);
+        assertEquals(1, two.incomplete());
+    }
+
+    @Test
     void testWhatIsNotSealedWithTheSameKeyIsDropped() throws InterruptedException {
         final Peers one = stone();
         final Peers friend = stone();

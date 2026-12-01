@@ -1002,7 +1002,15 @@ database's own tables are held to:
   tell late, until the next break of their connection, and every access still ends by
   the check against the database), or fill the channel (what isn't sealed is dropped
   at once, before anything is read of it). He can't make a stone tell something, and
-  he can't read what the stones tell.
+  he can't read what the stones tell. The pieces of messages which aren't complete are
+  kept before a seal can be checked, so they are bounded (`PartialStore`): 512
+  messages and 32 MiB in all, 64 messages and 8 MiB for one sender, 30 seconds each,
+  every piece costs a constant time (a flood of 100,000 pieces of invented senders
+  takes about a second and keeps at most the bound), and the invented senders push out
+  only each other, not the messages of the stones which have been heard. Not solved:
+  while such a flood lasts, a new multi-piece message of a stone which has not been
+  heard yet may be dropped (it is sent again at the next hello or gap); the CPU of
+  reading the notifications themselves is the database's and the driver's.
 - **The MasterKey is the same on every stone.** A stone whose secret differs has a key
   check value which doesn't match, and stays locked: it does not read the database.
   The kill switch ends one stone or all of them: remove the source of the MasterKey

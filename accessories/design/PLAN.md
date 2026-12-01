@@ -3298,9 +3298,18 @@ order by one thread of the stone, which batches what has waited meanwhile.
   two minutes, is dropped. The clocks of the stones must be right within a minute.
 - *A message is cut to the size of a notification* (under 8,000 bytes): a sealed
   message is sent in pieces of at most 7,000 characters, each naming the message
-  and its number, and put together by the receiver; what isn't complete in 30
-  seconds is dropped, and so is what is larger than 2 MiB or from more than 64
-  incomplete messages of one stone.
+  and its number, and put together by the receiver. What is kept of incomplete
+  messages is bounded (`PartialStore`): 512 messages and 32 MiB in all, 64 messages
+  and 8 MiB for one sender, 30 seconds each; a message is found by its key in
+  constant time and what has expired is taken from the front of a list in the order
+  the messages were begun, so a piece costs the same whatever is kept. A piece of the
+  wrong length (all but the last are whole, the last has something and no more than a
+  piece), a sender which isn't 32 characters and a message over 2 MiB are dropped
+  before anything is kept. When the store is full a new message takes the place of
+  the oldest message of a sender which has not been heard (none of its messages was
+  opened), and is dropped if only known senders are kept: a flood of invented
+  senders pushes out only itself. What is dropped is counted and logged as one WARN a
+  minute with the count and the last reason.
 - *A message names no secret.* It holds IDs, the frames the socket tells (which are
   what the clients would be told anyway) and names of settings. No key, token or
   passphrase is sent.

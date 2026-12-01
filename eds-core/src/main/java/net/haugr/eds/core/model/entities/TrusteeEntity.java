@@ -21,7 +21,6 @@ import net.haugr.eds.api.common.Utilities;
 import net.haugr.eds.core.jce.RowSeal;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
-import jakarta.persistence.EntityListeners;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.FetchType;
@@ -29,6 +28,9 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.NamedQuery;
 import jakarta.persistence.Table;
+import jakarta.persistence.PostLoad;
+import jakarta.persistence.PrePersist;
+import jakarta.persistence.PreUpdate;
 
 /**
  * <p>EDS Trustee Entity maps the Trustee table from the Database.</p>
@@ -118,7 +120,6 @@ import jakarta.persistence.Table;
                 "where t.circle = :circle " +
                 "order by lower(t.member.name) asc")
 @Table(name = "eds_trustees")
-@EntityListeners(RowSealListener.class)
 public class TrusteeEntity extends EDSEntity implements Sealed {
 
     /** The table, as the seal names it. */
@@ -265,5 +266,18 @@ public class TrusteeEntity extends EDSEntity implements Sealed {
     @Override
     public void setRowMac(final String rowMac) {
         this.rowMac = rowMac;
+    }
+
+    /** Seals the row as it is written; see {@link RowSealListener}. */
+    @PrePersist
+    @PreUpdate
+    void sealBeforeWrite() {
+        RowSealListener.sign(this);
+    }
+
+    /** Checks the seal of the row as it is loaded; see {@link RowSealListener}. */
+    @PostLoad
+    void checkSealAfterLoad() {
+        RowSealListener.check(this);
     }
 }

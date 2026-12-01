@@ -370,11 +370,11 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
         if (request.getSecret() != null) {
             return;
         }
-        final String url = request.getUrl();
         if (!settingsHold()) {
             // The names are sealed anew with this change: a row which was taken away must not be forgotten with it.
             throw new RecordIntegrityException();
         }
+        final String url = request.getUrl();
         SettingEntity entity = dao.findSettingByKey(StandardSetting.MASTERKEY_URL);
 
         if (entity == null) {
@@ -409,7 +409,7 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
         }
         final String adminName = claimed ? dao.findFirstAdministratorName() : null;
         final boolean permitted = claimed
-                ? (adminName != null) && adminName.equalsIgnoreCase(nameOf(authentication.getAccountName()))
+                ? ((adminName != null) && adminName.equalsIgnoreCase(nameOf(authentication.getAccountName())))
                 // Also the claim code, before the secret is read from anywhere: who
                 // doesn't have it has no say in the key protection of a fresh stone.
                 : ClaimCode.getInstance().permits(authentication.getClaimCode());

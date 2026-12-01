@@ -268,7 +268,8 @@ final class RowSealAttackTest extends DatabaseSetup {
     void testTheForcedChangeOfAPassphraseCanNotBeClearedWithSql() {
         sql("UPDATE eds_members SET must_change_passphrase = TRUE WHERE name_lower = ?", MEMBER_5);
         // Honest or not, the flag is covered: the row now fails.
-        assertThrows(RecordIntegrityException.class, () -> entityManager.find(MemberEntity.class, memberId(MEMBER_5)));
+        final long id = memberId(MEMBER_5);
+        assertThrows(RecordIntegrityException.class, () -> entityManager.find(MemberEntity.class, id));
     }
 
     // -------------------------------------------------------------------------
@@ -300,13 +301,15 @@ final class RowSealAttackTest extends DatabaseSetup {
             entityManager.clear();
             assertThrows(RecordIntegrityException.class, () -> data.findMetadataByMemberAndName(member, "/"));
             entityManager.clear();
-            assertThrows(RecordIntegrityException.class, () -> data.findMetadataByMemberAndExternalId(member, rootOf(CIRCLE_3)));
+            final String root = rootOf(CIRCLE_3);
+            assertThrows(RecordIntegrityException.class, () -> data.findMetadataByMemberAndExternalId(member, root));
             entityManager.clear();
             final MemberEntity again = entityManager.find(MemberEntity.class, forged.getId());
-            assertThrows(RecordIntegrityException.class, () -> data.findMetadataByMemberAndFolder(again, rootIdOf(CIRCLE_3), 1, 10));
+            final long rootId = rootIdOf(CIRCLE_3);
+            assertThrows(RecordIntegrityException.class, () -> data.findMetadataByMemberAndFolder(again, rootId, 1, 10));
             entityManager.clear();
             final MemberEntity third = entityManager.find(MemberEntity.class, forged.getId());
-            assertThrows(RecordIntegrityException.class, () -> data.findVisibleMetadataByMemberAndFolder(third, rootIdOf(CIRCLE_3), 1, 10));
+            assertThrows(RecordIntegrityException.class, () -> data.findVisibleMetadataByMemberAndFolder(third, rootId, 1, 10));
             entityManager.clear();
             entityManager.createNativeQuery("DELETE FROM eds_trustees WHERE member_id = ? AND circle_id = ?").setParameter(1, member).setParameter(2, CIRCLE_3).executeUpdate();
             entityManager.clear();
@@ -357,12 +360,14 @@ final class RowSealAttackTest extends DatabaseSetup {
         // The seal of member2 put on member1 (the same role and values would not help: the identity is sealed too).
         final String seal = stored("SELECT row_mac FROM eds_members WHERE name_lower = ?", MEMBER_2);
         sql("UPDATE eds_members SET row_mac = ? WHERE name_lower = ?", seal, MEMBER_1);
-        assertThrows(RecordIntegrityException.class, () -> entityManager.find(MemberEntity.class, memberId(MEMBER_1)));
+        final long memberOne = memberId(MEMBER_1);
+        assertThrows(RecordIntegrityException.class, () -> entityManager.find(MemberEntity.class, memberOne));
 
         // The seal of one Trustee on another.
         final String trusteeSeal = stored("SELECT row_mac FROM eds_trustees WHERE member_id = ? AND circle_id = ?", memberId(MEMBER_2), CIRCLE_1);
         sql("UPDATE eds_trustees SET row_mac = ? WHERE member_id = ? AND circle_id = ?", trusteeSeal, memberId(MEMBER_3), CIRCLE_1);
-        assertThrows(RecordIntegrityException.class, () -> entityManager.createQuery("select t from TrusteeEntity t where t.circle.id = 1", TrusteeEntity.class).getResultList());
+        final jakarta.persistence.TypedQuery<TrusteeEntity> trustees = entityManager.createQuery("select t from TrusteeEntity t where t.circle.id = 1", TrusteeEntity.class);
+        assertThrows(RecordIntegrityException.class, trustees::getResultList);
     }
 
     @Test

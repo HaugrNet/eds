@@ -25,8 +25,9 @@ import net.haugr.eds.core.jce.RowSeal;
  * the row in the database without the MasterKey is found out.</p>
  *
  * <p>An entity which is sealed has the column {@code row_mac} (a field of
- * type String, which starts as the empty text), names the listener with
- * {@code @EntityListeners(RowSealListener.class)}, and gives the table, the
+ * type String, which starts as the empty text), calls
+ * {@link RowSealListener} from its callbacks (before it is written, and after
+ * it is loaded), and gives the table, the
  * key which names the row in the log, and the covered fields in the order of
  * the format. A covered column is only ever changed by a flush of the entity:
  * a native statement which changes one leaves the row with a seal which

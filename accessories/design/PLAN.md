@@ -3455,7 +3455,8 @@ Decided 2026-11-30 and 2026-12-01 (the owner), built in the order below. The stu
 - One column `row_mac VARCHAR(64) DEFAULT '' NOT NULL` for each sealed table; an empty seal never verifies.
   The schema is version 6 (`FIRST_VERSION = 6`, golden file `eds-schema-v6.golden.sql`, no migration: 2.0
   isn't out; a database of an earlier version is refused with the message that it must be created anew).
-- The listener of the entity writes and checks (`Sealed`, `RowSealListener`): `Sealed` is an interface
+- The entity writes and checks through `RowSealListener`, from its own callbacks (`Sealed`): JPA forbids static
+  callbacks, so a listener class with instance methods would hold none of the state; `Sealed` is an interface
   with the column in each entity (a `Member` is an `Externable`, so a superclass doesn't fit). The input
   is `"EDSROW" | format | table | the covered fields`, each field as a type tag, a length of four bytes
   and the payload; null and empty, `("ab","c")` and `("a","bc")`, a number and its text differ. A time is
@@ -3486,7 +3487,7 @@ Decided 2026-11-30 and 2026-12-01 (the owner), built in the order below. The stu
 **What Hibernate does (the spike, proven by `RowSealListenerTest` on the real persistence unit).** A field
 which `@PreUpdate` changes is written in the same flush. `@PostLoad` runs for a query, a `find`, a
 `refresh` and for an entity which comes through an association (a Session's Member, a Trustee's Member), and
-what it throws reaches the caller as it is (not wrapped). A mapped entity listener on each entity works in
+what it throws reaches the caller as it is (not wrapped). The callbacks of each entity work in
 the test persistence unit and in Quarkus. Two things to hold to: a query which returns a column or a count
 loads no entity and is not checked, and an entity which is in the persistence context isn't loaded again, so
 what it holds isn't checked a second time. The second matters for an entity whose load failed: it stays in

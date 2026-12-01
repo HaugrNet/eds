@@ -62,7 +62,8 @@ final class RowResealerTest extends DatabaseSetup {
         entityManager.createNativeQuery("UPDATE eds_trustees SET trust_level = 'READ' WHERE member_id = 2 AND circle_id = 1").executeUpdate();
         entityManager.flush();
         entityManager.clear();
-        assertThrows(RecordIntegrityException.class, () -> entityManager.createQuery("select m from MemberEntity m", MemberEntity.class).getResultList());
+        final jakarta.persistence.TypedQuery<MemberEntity> everyMember = entityManager.createQuery("select m from MemberEntity m", MemberEntity.class);
+        assertThrows(RecordIntegrityException.class, everyMember::getResultList);
         entityManager.clear();
 
         final List<RowResealer.Count> counts;

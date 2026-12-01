@@ -159,12 +159,13 @@ final class RowSealTest extends DatabaseSetup {
 
     @Test
     void testALockedStoneCanNotSealOrCheck() {
-        final String sealed = RowSeal.sign(row("a", "b"));
+        final RowSeal.Fields fields = row("a", "b");
+        final String sealed = RowSeal.sign(fields);
         MasterKey.getInstance().lock();
         try {
-            final EDSException signing = assertThrows(EDSException.class, () -> RowSeal.sign(row("a", "b")));
+            final EDSException signing = assertThrows(EDSException.class, () -> RowSeal.sign(fields));
             assertEquals(ReturnCode.CRYPTO_ERROR, signing.getReturnCode());
-            assertEquals(ReturnCode.CRYPTO_ERROR, assertThrows(EDSException.class, () -> RowSeal.verify(row("a", "b"), sealed)).getReturnCode());
+            assertEquals(ReturnCode.CRYPTO_ERROR, assertThrows(EDSException.class, () -> RowSeal.verify(fields, sealed)).getReturnCode());
         } finally {
             installTestMasterKey();
         }

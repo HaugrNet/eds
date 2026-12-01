@@ -221,7 +221,7 @@ final class SealedEntitiesTest extends DatabaseSetup {
         int statements = 0;
         try (Stream<Path> files = Files.walk(main)) {
             for (final Path file : files.filter(path -> path.toString().endsWith(".java")).toList()) {
-                final String source = Files.readString(file).replaceAll("\"\\s*\\+\\s*\n?\\s*\"", "");
+                final String source = Files.readString(file).replaceAll("\"\\s*\\+\\s*\"", "");
                 final Matcher matcher = STATEMENT.matcher(source);
                 while (matcher.find()) {
                     statements++;

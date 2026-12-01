@@ -17,7 +17,7 @@
 package net.haugr.eds.core.model.entities;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import net.haugr.eds.core.LogCapture;
@@ -92,6 +92,6 @@ final class RowSealAlarmTest {
         RowSealAlarm.failed("eds_members", "a");
         assertEquals(2, told.get());
         assertEquals(3, RowSealAlarm.failures());
-        assertFalse(RowSealAlarm.failures() == 0);
+        assertNotEquals(0, RowSealAlarm.failures());
     }
 }

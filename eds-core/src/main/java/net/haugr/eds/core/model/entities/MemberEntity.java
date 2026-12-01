@@ -24,13 +24,14 @@ import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
-import jakarta.persistence.EntityListeners;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.NamedQuery;
-import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
 import jakarta.persistence.Transient;
+import jakarta.persistence.PostLoad;
+import jakarta.persistence.PrePersist;
+import jakarta.persistence.PreUpdate;
 
 /**
  * <p>EDS Member Entity, maps the Member table from the Database.</p>
@@ -63,7 +64,6 @@ import jakarta.persistence.Transient;
         query = "delete from MemberEntity " +
                 "where invitationExpire <= current_timestamp")
 @Table(name = "eds_members")
-@EntityListeners(RowSealListener.class)
 public class MemberEntity extends Externable implements Sealed {
 
     /** The table, as the seal names it. */
@@ -263,8 +263,7 @@ public class MemberEntity extends Externable implements Sealed {
     }
 
     /** An account which was given no display name gets its account name. */
-    @PrePersist
-    void defaultDisplayName() {
+    private void defaultDisplayName() {
         if (displayName == null) {
             displayName = name;
         }
@@ -367,5 +366,24 @@ public class MemberEntity extends Externable implements Sealed {
     @Override
     public void setRowMac(final String rowMac) {
         this.rowMac = rowMac;
+    }
+
+    /** Seals the row as it is written; see {@link RowSealListener}. */
+    @PreUpdate
+    void sealBeforeUpdate() {
+        RowSealListener.sign(this);
+    }
+
+    /** The seal comes first, as the listener of the seal always ran before the callbacks of the entity. */
+    @PrePersist
+    void sealBeforePersist() {
+        RowSealListener.sign(this);
+        defaultDisplayName();
+    }
+
+    /** Checks the seal of the row as it is loaded; see {@link RowSealListener}. */
+    @PostLoad
+    void checkSealAfterLoad() {
+        RowSealListener.check(this);
     }
 }

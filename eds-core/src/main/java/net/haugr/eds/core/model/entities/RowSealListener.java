@@ -18,10 +18,6 @@ package net.haugr.eds.core.model.entities;
 
 import net.haugr.eds.core.exceptions.RecordIntegrityException;
 
-import jakarta.persistence.PostLoad;
-import jakarta.persistence.PrePersist;
-import jakarta.persistence.PreUpdate;
-
 /**
  * <p>Seals a {@link Sealed} when it is written and checks the seal when
  * it is loaded. A row which fails answers with a
@@ -37,6 +33,10 @@ import jakarta.persistence.PreUpdate;
  * @since EDS 2.0
  */
 public final class RowSealListener {
+
+    private RowSealListener() {
+        // The entities call it from their callbacks.
+    }
 
     /** Set while the rows are being sealed anew, which loads them without the check. */
     private static final ThreadLocal<Boolean> SEALING = new ThreadLocal<>();
@@ -56,14 +56,11 @@ public final class RowSealListener {
         }
     }
 
-    @PrePersist
-    @PreUpdate
-    void sign(final Sealed entity) {
+    static void sign(final Sealed entity) {
         entity.reseal();
     }
 
-    @PostLoad
-    void check(final Sealed entity) {
+    static void check(final Sealed entity) {
         if (!entity.checkedOnLoad() || (SEALING.get() != null)) {
             return;
         }

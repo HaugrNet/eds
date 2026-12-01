@@ -172,6 +172,14 @@ public final class RowSeal {
         public byte[] input() {
             return out.toByteArray();
         }
+
+        private static byte[] bigEndian(final long value, final int length) {
+            final byte[] bytes = new byte[length];
+            for (int i = 0; i < length; i++) {
+                bytes[length - 1 - i] = (byte) (value >>> (BITS_PER_BYTE * i));
+            }
+            return bytes;
+        }
     }
 
     /**
@@ -206,17 +214,21 @@ public final class RowSeal {
      */
     public static boolean verify(final Fields fields, final String stored) {
         final byte[] expected = mac(fields.input());
-        if ((stored == null) || !stored.startsWith(PREFIX)) {
-            return false;
-        }
-        final byte[] found;
-        try {
-            found = Base64.getDecoder().decode(stored.substring(PREFIX.length()));
-        } catch (IllegalArgumentException _) {
-            return false;
-        }
+        final byte[] found = decode(stored);
 
-        return MessageDigest.isEqual(expected, found);
+        return (found != null) && MessageDigest.isEqual(expected, found);
+    }
+
+    /** The MAC bytes of a stored seal, null if it is empty, of another format, or not Base64. */
+    private static byte[] decode(final String stored) {
+        if ((stored == null) || !stored.startsWith(PREFIX)) {
+            return null;
+        }
+        try {
+            return Base64.getDecoder().decode(stored.substring(PREFIX.length()));
+        } catch (IllegalArgumentException _) {
+            return null;
+        }
     }
 
     private static byte[] mac(final byte[] input) {
@@ -228,13 +240,5 @@ public final class RowSeal {
         } catch (NoSuchAlgorithmException | InvalidKeyException e) {
             throw new CryptoException(e.getMessage(), e);
         }
-    }
-
-    private static byte[] bigEndian(final long value, final int length) {
-        final byte[] bytes = new byte[length];
-        for (int i = 0; i < length; i++) {
-            bytes[length - 1 - i] = (byte) (value >>> (BITS_PER_BYTE * i));
-        }
-        return bytes;
     }
 }

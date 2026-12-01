@@ -20,9 +20,11 @@ import jakarta.persistence.Column;
 import net.haugr.eds.core.jce.RowSeal;
 
 import jakarta.persistence.Entity;
-import jakarta.persistence.EntityListeners;
 import jakarta.persistence.NamedQuery;
 import jakarta.persistence.Table;
+import jakarta.persistence.PostLoad;
+import jakarta.persistence.PrePersist;
+import jakarta.persistence.PreUpdate;
 
 /**
  * <p>EDS Setting Entity, maps the Setting table from the Database.</p>
@@ -38,7 +40,6 @@ import jakarta.persistence.Table;
         query = "select s from SettingEntity s " +
                 "where s.name = :name")
 @Table(name = "eds_settings")
-@EntityListeners(RowSealListener.class)
 public class SettingEntity extends EDSEntity implements Sealed {
 
     /** The table, as the seal names it. */
@@ -107,5 +108,18 @@ public class SettingEntity extends EDSEntity implements Sealed {
     @Override
     public void setRowMac(final String rowMac) {
         this.rowMac = rowMac;
+    }
+
+    /** Seals the row as it is written; see {@link RowSealListener}. */
+    @PrePersist
+    @PreUpdate
+    void sealBeforeWrite() {
+        RowSealListener.sign(this);
+    }
+
+    /** Checks the seal of the row as it is loaded; see {@link RowSealListener}. */
+    @PostLoad
+    void checkSealAfterLoad() {
+        RowSealListener.check(this);
     }
 }

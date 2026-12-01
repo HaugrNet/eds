@@ -138,7 +138,9 @@ public final class RowResealer {
             for (final E row : batch) {
                 if (!row.isSealed()) {
                     wrong++;
-                    LOGGER.warn("The seal was wrong, it is made anew: table={} key={}", table, row.sealKey());
+                    if (LOGGER.isWarnEnabled()) {
+                        LOGGER.warn("The seal was wrong, it is made anew: table={} key={}", table, row.sealKey());
+                    }
                 }
                 row.reseal();
                 sealed++;

@@ -32,6 +32,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Properties;
 import javax.sql.DataSource;
+import net.haugr.eds.core.model.entities.RowSealListener;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -87,7 +88,10 @@ final class PostgresLockModeTest {
                     "jakarta.persistence.jdbc.password", login.getProperty("password")));
                  EntityManager em = factory.createEntityManager()) {
                 em.getTransaction().begin();
-                assertTrue(new CommonDao(em).lockMemberIfThere(rows[0]));
+                // The account was inserted with SQL, with no seal: this test is about the lock, not the seal of the row.
+                final boolean[] locked = new boolean[1];
+                RowSealListener.withoutCheck(() -> locked[0] = new CommonDao(em).lockMemberIfThere(rows[0]));
+                assertTrue(locked[0]);
                 insertTrustee(add, rows);
                 add.rollback();
                 em.getTransaction().rollback();

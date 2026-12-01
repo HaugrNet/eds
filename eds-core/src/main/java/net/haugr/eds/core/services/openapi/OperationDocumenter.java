@@ -208,14 +208,14 @@ final class OperationDocumenter {
 
     private static String permissionText(final String trustLevel) {
         final String inCircle = " in the Circle of the request; without a Circle, in at least one Circle. "
-                + "The System Administrator passes this check, but operations using a Circle's key also require being its Trustee.";
+                + "The Stone Administrator passes this check, but operations using a Circle's key also require being its Trustee.";
         final String text = switch (trustLevel) {
             case NO_AUTHENTICATION -> "none, no authentication needed.";
             case "ALL" -> "any authenticated Member.";
             case "READ" -> "trust level `READ` or higher" + inCircle;
             case "WRITE" -> "trust level `WRITE` or higher" + inCircle;
             case "ADMIN" -> "trust level `ADMIN`" + inCircle;
-            case "SYSOP" -> "the System Administrator only.";
+            case "SYSOP" -> "the Stone Administrator only.";
             default -> "trust level `" + trustLevel + "`.";
         };
         return NO_AUTHENTICATION.equals(trustLevel) ? text : (text + " The rules above may restrict it further.");

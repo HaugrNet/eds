@@ -294,7 +294,7 @@ final class NamesAndRulesTest extends DatabaseSetup {
         assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), refused.getReturnCode(), refused.getReturnMessage());
         assertTrue(refused.getReturnMessage().contains("last Administrator of"), refused.getReturnMessage());
 
-        // The Circle can still be deleted by the System Administrator, and then so can the account.
+        // The Circle can still be deleted by the Stone Administrator, and then so can the account.
         assertTrue(alter(MEMBER_1, MEMBER_2_ID, TrustLevel.ADMIN).isOk());
         final ProcessMemberRequest again = prepareRequest(ProcessMemberRequest.class, Constants.ADMIN_ACCOUNT);
         again.setAction(Action.DELETE);

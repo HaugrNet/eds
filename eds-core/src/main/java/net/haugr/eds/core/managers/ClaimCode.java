@@ -27,7 +27,7 @@ import org.slf4j.LoggerFactory;
 
 /**
  * <p>The one-time claim code of a fresh stone (PLAN.md, "Claiming a fresh
- * stone"). The first who claims a stone without accounts becomes its System
+ * stone"). The first who claims a stone without accounts becomes its Stone
  * Administrator; with the code, only who has it can: whoever reaches a new
  * stone before its owner can't take it.</p>
  *
@@ -182,7 +182,7 @@ public final class ClaimCode {
         if (configured != null) {
             armed = new Gate(State.ARMED, configured.trim().getBytes(StandardCharsets.UTF_8), false);
             LOGGER.warn("This stone has no accounts. The first request which claims it needs the claim code the operator set as {}; "
-                    + "the claim makes its account the System Administrator, and ends the claim code.", ENV);
+                    + "the claim makes its account the Stone Administrator, and ends the claim code.", ENV);
         } else {
             final String generated = generate();
             armed = new Gate(State.ARMED, normalize(generated).getBytes(StandardCharsets.UTF_8), true);
@@ -190,7 +190,7 @@ public final class ClaimCode {
 
                     ==============================================================================
                      THIS STONE HAS NOT BEEN CLAIMED YET.
-                     The first account to claim it becomes its System Administrator, and the
+                     The first account to claim it becomes its Stone Administrator, and the
                      request needs this one-time claim code (shown this once, kept in memory only):
 
                          {}

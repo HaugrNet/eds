@@ -31,9 +31,9 @@ export function openMembersDialog(circle: Circle, administrator: boolean): void 
     const others = members.filter((m) => m !== me);
     const lastAdministrator = isAdministrator(me) && others.every((m) => !isAdministrator(m));
     const warning = others.length === 0
-      ? t('You are the only member. The room and its files stay, but nobody can open them until the System Administrator deletes the room or adds someone.')
+      ? t('You are the only member. The room and its files stay, but nobody can open them until the Stone Administrator deletes the room or adds someone.')
       : lastAdministrator
-        ? t('You are the last administrator. Without one, only the System Administrator can manage the room.')
+        ? t('You are the last administrator. Without one, only the Stone Administrator can manage the room.')
         : t('You lose access to its chat and files, until someone invites you again.');
     if (!confirm(`${t('Leave {room}?', { room: circle.circleName ?? t('the room') })} ${warning}`)) {
       return;

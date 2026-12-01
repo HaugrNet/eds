@@ -202,7 +202,7 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
             return readRawSecret(request);
         } catch (EDSException e) {
             if (MasterKey.SOURCES_BUSY.equals(e.getMessage())) {
-                // Depends on no URL, so it tells nothing; and the System
+                // Depends on no URL, so it tells nothing; and the Stone
                 // Administrator must see why, not a wrong secret.
                 throw e;
             }
@@ -230,12 +230,12 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
             throw new AuthenticationException(INVALID_CREDENTIALS);
         }
 
-        // The MasterKey is correct; the System Administrator must still
+        // The MasterKey is correct; the Stone Administrator must still
         // authenticate, otherwise EDS stays locked. It is locked again on any
         // failure from here on, also one which isn't an EDS Exception (the
         // count runs in transactions of its own), and also when the first
         // account of a stone can't be made, so EDS is never left unlocked
-        // without the System Administrator's passphrase.
+        // without the Stone Administrator's passphrase.
         boolean authenticated = false;
         final byte[] recoveryCode;
         try {
@@ -256,8 +256,8 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
 
     // The passphrase is checked before the secret is read, see perform.
     /**
-     * The System Administrator proves who they are, with the passphrase or,
-     * for a System Administrator who forgot it, with the account recovery
+     * The Stone Administrator proves who they are, with the passphrase or,
+     * for a Stone Administrator who forgot it, with the account recovery
      * code and a new passphrase: the same recovery as the update request
      * does, so a stone which restarts locked is not lost with the passphrase.
      * The first account of a stone is made here, and gets its code.
@@ -356,7 +356,7 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
     /**
      * Stores the URL of the MasterKey, so it is used after a restart, and
      * sets it in the memory of this stone; the Bean tells the others, see
-     * {@link #urlChanged()}. It must only be invoked once the System
+     * {@link #urlChanged()}. It must only be invoked once the Stone
      * Administrator credentials have been verified, as the URL is otherwise
      * open for anyone to change.
      *
@@ -390,13 +390,13 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
     }
 
     /**
-     * Only the System Administrator may give the MasterKey: the first
+     * Only the Stone Administrator may give the MasterKey: the first
      * account of the stone, whatever its name. On a stone without accounts
      * nobody is it yet, and who gives the first MasterKey becomes it. This
      * is checked before anything is done with the secret, and needs the claim
      * code of the stone (see {@link ClaimCode}). Any other account
      * is answered as a wrong credential, the same as a wrong passphrase of
-     * the System Administrator, so that the answer doesn't tell whose name it
+     * the Stone Administrator, so that the answer doesn't tell whose name it
      * is (nothing is authenticated at this point); it also takes as long
      * (the work of checking a passphrase is done), so the time doesn't tell.
      */
@@ -426,7 +426,7 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
     }
 
     /**
-     * A recovery code for a name which isn't the System Administrator's:
+     * A recovery code for a name which isn't the Stone Administrator's:
      * refused as any other, after the work of opening a wrapper where the stone
      * can (it can't while locked, and so counts the refusal only).
      */
@@ -440,7 +440,7 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
     }
 
     private MemberEntity findAdmin(final Authentication authentication) {
-        final MemberEntity admin = systemAdministrator();
+        final MemberEntity admin = stoneAdministrator();
 
         return (admin != null) ? admin : claimStone(nameOf(authentication.getAccountName()), authentication.getCredential(), authentication.getClaimCode());
     }

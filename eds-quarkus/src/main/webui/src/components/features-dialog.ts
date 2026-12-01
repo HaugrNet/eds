@@ -40,7 +40,7 @@ export function openFeaturesDialog(circle: Circle, administrator: boolean): void
       const [offered, features] = await Promise.all([offeredFeatures(), roomFeatures(circleId)]);
       const names = [...FEATURES.filter((name) => offered.has(name)), ...features.map((feature) => feature.name ?? '').filter((name) => !(FEATURES as readonly string[]).includes(name))];
       if (names.length === 0) {
-        list.replaceChildren(h('p', { class: 'muted' }, t('This stone offers no features. Its System Administrator can offer them in the stone settings.')));
+        list.replaceChildren(h('p', { class: 'muted' }, t('This stone offers no features. Its Stone Administrator can offer them in the stone settings.')));
         return;
       }
       list.replaceChildren(...names.map((name) => {

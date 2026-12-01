@@ -267,7 +267,7 @@ func (c *Client) Features(ctx context.Context, token string) ([]Feature, error) 
 	return out.Features, err
 }
 
-// OfferFeature lets the stone offer a feature, by its declaration; System
+// OfferFeature lets the stone offer a feature, by its declaration; Stone
 // Administrator only.
 func (c *Client) OfferFeature(ctx context.Context, token, name, declaration string) error {
 	out := &FeatureResponse{}
@@ -422,7 +422,7 @@ func (c *Client) CountEntries(ctx context.Context, token, circleID, feature, kin
 // --- Status ---------------------------------------------------------------------
 
 // Status asks a stone for its status. The bearer is a status key, or the
-// session of the System Administrator. since is the last sample of the load
+// session of the Stone Administrator. since is the last sample of the load
 // which the caller has (0 for all); history asks for the day and all kept
 // inventories.
 func (c *Client) Status(ctx context.Context, bearer string, since int64, history bool) (*StatusResponse, error) {

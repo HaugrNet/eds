@@ -242,7 +242,7 @@ final class OpenApiFilterTest {
         assertTrue(stricter.getDescription().startsWith("A copy which asks for more.\n\nThe rules and fields of `POST /test/original`"), stricter.getDescription());
         // The description of the annotation comes first.
         assertEquals("SYSOP", plain.getExtensions().get(OperationDocumenter.TRUST_LEVEL));
-        assertTrue(plain.getDescription().startsWith("From the annotation.\n\n**Base permission:** the System Administrator only."), plain.getDescription());
+        assertTrue(plain.getDescription().startsWith("From the annotation.\n\n**Base permission:** the Stone Administrator only."), plain.getDescription());
         assertNull(deprecated.getDescription());
         assertNull(deprecated.getExtensions());
         assertNull(untagged.getExtensions());

@@ -5,7 +5,7 @@ import { t } from './i18n';
 
 /**
  * The server: its version (for everyone) and its settings, which only the
- * System Administrator may read and change. Rune knows the standard
+ * Stone Administrator may read and change. Rune knows the standard
  * settings of EDS (StandardSetting), to name and group them; others show as
  * they are.
  */
@@ -129,7 +129,7 @@ export function rememberedPersistent(): boolean | undefined {
   }
 }
 
-/** Reads the settings, after storing the given changes (all or none). Only the System Administrator may. */
+/** Reads the settings, after storing the given changes (all or none). Only the Stone Administrator may. */
 export async function serverSettings(changes: Record<string, string> = {}): Promise<ServerSettings> {
   const response = await api.settings.settings({ settingRequest: {
     credentialType: CredentialType.Session,

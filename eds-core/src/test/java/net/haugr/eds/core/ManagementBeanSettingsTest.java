@@ -54,9 +54,9 @@ final class ManagementBeanSettingsTest extends DatabaseSetup {
 
     @Test
     void testCreatingAdmin() {
-        // For most tests the System Administrator is present, so by default
+        // For most tests the Stone Administrator is present, so by default
         // it already exists. To test that a stone without accounts takes
-        // the first who comes as its System Administrator, all accounts are
+        // the first who comes as its Stone Administrator, all accounts are
         // deleted first. Each test runs in a transaction which is rolled
         // back, so this doesn't disturb other tests.
         entityManager.createQuery("delete from MemberEntity m").executeUpdate();
@@ -73,7 +73,7 @@ final class ManagementBeanSettingsTest extends DatabaseSetup {
     }
 
     /**
-     * Only a stone without accounts takes a first one. With the System
+     * Only a stone without accounts takes a first one. With the Stone
      * Administrator gone but other accounts left, which the stone itself
      * never lets happen, nobody becomes it by using a name: the name
      * "admin" was made anew by whoever used it first, before 2026-11-18.
@@ -101,7 +101,7 @@ final class ManagementBeanSettingsTest extends DatabaseSetup {
 
         final SettingResponse response = bean.settings(request);
         assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), response.getReturnCode());
-        assertEquals("Cannot complete this request, as it is only allowed for the System Administrator.", response.getReturnMessage());
+        assertEquals("Cannot complete this request, as it is only allowed for the Stone Administrator.", response.getReturnMessage());
     }
 
     @Test
@@ -156,7 +156,7 @@ final class ManagementBeanSettingsTest extends DatabaseSetup {
 
     /**
      * <p>Certain values in the EDS Settings are considered critical, meaning
-     * that they can only be updated if no accounts, except the system
+     * that they can only be updated if no accounts, except the stone
      * administrator, exist. However, the problem with these tests is that they
      * need to alter existing data, meaning that the underlying database may
      * have a lock set, which will affect other tests.</p>
@@ -182,7 +182,7 @@ final class ManagementBeanSettingsTest extends DatabaseSetup {
         final SettingResponse update = bean.settings(request);
         assertEquals(ReturnCode.SUCCESS.getCode(), update.getReturnCode());
 
-        // Running a verification check to ensure that the System Administrator
+        // Running a verification check to ensure that the Stone Administrator
         // can still access the system, after the iterations were updated.
         final SettingRequest checkRequest = prepareRequest(SettingRequest.class, Constants.ADMIN_ACCOUNT);
         final SettingResponse checkResponse = bean.settings(checkRequest);
@@ -255,7 +255,7 @@ final class ManagementBeanSettingsTest extends DatabaseSetup {
         assertEquals(ReturnCode.SUCCESS.getCode(), response.getReturnCode());
         assertEquals("2048", response.getSettings().get("eds.crypto.pbe.iterations"));
 
-        // The System Administrator still logs in, with the iterations of the account.
+        // The Stone Administrator still logs in, with the iterations of the account.
         final SettingResponse again = bean.settings(prepareRequest(SettingRequest.class, Constants.ADMIN_ACCOUNT));
         assertTrue(again.isOk());
 

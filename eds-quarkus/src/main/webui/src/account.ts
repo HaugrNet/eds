@@ -294,7 +294,7 @@ export async function renameRoom(circleId: string, name: string): Promise<void> 
   document.dispatchEvent(new CustomEvent('room-renamed'));
 }
 
-/** Every room in EDS; only for the System Administrator. */
+/** Every room in EDS; only for the Stone Administrator. */
 export async function allRooms(): Promise<Circle[]> {
   return (await api.circles.getCircles()).circles ?? [];
 }
@@ -305,12 +305,12 @@ export async function listUsers(): Promise<Member[]> {
   return (response.members ?? []).sort((a, b) => (a.accountName ?? '').localeCompare(b.accountName ?? ''));
 }
 
-export function isSystemAdministrator(member: Member | undefined): boolean {
+export function isStoneAdministrator(member: Member | undefined): boolean {
   return member?.memberRole === MemberRole.Admin;
 }
 
 /**
- * The first System Administrator: the account which claimed the stone. A
+ * The first Stone Administrator: the account which claimed the stone. A
  * stone may have several administrators; only this one makes, unmakes or
  * deletes them, and it can't lose its role or be deleted.
  */
@@ -318,7 +318,7 @@ export function isFirstAdministrator(member: Member | undefined): boolean {
   return member?.firstAdministrator === true;
 }
 
-/** Makes a user an administrator or an administrator a user; only the first System Administrator may. */
+/** Makes a user an administrator or an administrator a user; only the first Stone Administrator may. */
 export async function setRole(memberId: string, role: MemberRole): Promise<void> {
   await api.members.putMemberById({ memberId, processMemberRequest: { memberRole: role } });
 }
@@ -333,7 +333,7 @@ export async function roomsOf(memberId: string): Promise<Circle[]> {
 }
 
 /**
- * Creates a user with a passphrase, without invitation; only a System
+ * Creates a user with a passphrase, without invitation; only a Stone
  * Administrator may, and only the first may make it an administrator. (An
  * invitation always makes a user.)
  */
@@ -346,7 +346,7 @@ export async function createUser(name: string, passphrase: string, role: MemberR
   return response.memberId;
 }
 
-/** Deletes a user; only the System Administrator may. */
+/** Deletes a user; only the Stone Administrator may. */
 export async function deleteUser(memberId: string): Promise<void> {
   await api.members.deleteMemberById({ memberId });
 }

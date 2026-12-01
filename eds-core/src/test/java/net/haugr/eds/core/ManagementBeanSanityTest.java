@@ -39,7 +39,7 @@ import org.junit.jupiter.api.Test;
 final class ManagementBeanSanityTest extends DatabaseSetup {
 
     @Test
-    void testRequestAsSystemAdministrator() {
+    void testRequestAsStoneAdministrator() {
         prepareInvalidData();
         final SanityRequest request = prepareRequest(SanityRequest.class, Constants.ADMIN_ACCOUNT);
         final ManagementBean bean = prepareManagementBean();
@@ -49,7 +49,7 @@ final class ManagementBeanSanityTest extends DatabaseSetup {
     }
 
     @Test
-    void testRequestAsSystemAdministratorForCircle() {
+    void testRequestAsStoneAdministratorForCircle() {
         prepareInvalidData();
         final SanityRequest request = prepareRequest(SanityRequest.class, Constants.ADMIN_ACCOUNT);
         request.setCircleId(CIRCLE_3_ID);

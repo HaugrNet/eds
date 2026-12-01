@@ -84,7 +84,7 @@ func TestRoomsAndMembers(t *testing.T) {
 	if code != exit.NotFound || len(got) != 2 || !got[0].OK || got[1].OK || got[1].Error.Code != exit.NotFound {
 		t.Errorf("add to two rooms: code %d, %+v", code, got)
 	}
-	// Only the System Administrator makes users.
+	// Only the Stone Administrator makes users.
 	if code, _, errOut := run("some passphrase\n", "user", "new", "olaf", "--stone", "home", "--passphrase-stdin"); code != exit.NotPermitted {
 		t.Errorf("user new as birgit: code %d, %s", code, errOut)
 	}
@@ -93,16 +93,16 @@ func TestRoomsAndMembers(t *testing.T) {
 		t.Errorf("users:\n%s", out)
 	}
 	must(t, "", "user", "rm", "olaf")
-	// The first System Administrator makes an administrator, and a user of it again.
+	// The first Stone Administrator makes an administrator, and a user of it again.
 	must(t, "some passphrase\n", "user", "new", "olga", "--admin", "--passphrase-stdin")
 	if out = must(t, "", "users"); !strings.Contains(out, "olga") || !strings.Contains(out, "(first admin)") {
 		t.Errorf("users with two administrators:\n%s", out)
 	}
-	if out = must(t, "", "user", "olga", "--output", "json"); !strings.Contains(out, `"systemAdministrator": true`) || !strings.Contains(out, `"firstAdministrator": false`) {
+	if out = must(t, "", "user", "olga", "--output", "json"); !strings.Contains(out, `"stoneAdministrator": true`) || !strings.Contains(out, `"firstAdministrator": false`) {
 		t.Errorf("olga as an administrator:\n%s", out)
 	}
 	must(t, "", "user", "role", "olga", "user")
-	if out = must(t, "", "user", "olga", "--output", "json"); !strings.Contains(out, `"systemAdministrator": false`) {
+	if out = must(t, "", "user", "olga", "--output", "json"); !strings.Contains(out, `"stoneAdministrator": false`) {
 		t.Errorf("olga as a user again:\n%s", out)
 	}
 	if code, _, _ := run("", "user", "role", "olga", "boss"); code != exit.Usage {

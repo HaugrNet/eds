@@ -55,7 +55,7 @@ import org.slf4j.LoggerFactory;
  * who may read the status, and the queries of the inventory.</p>
  *
  * <p>A status key reads the status and nothing else. It is 256 random
- * bits, returned once; the stone keeps its SHA-512 hash. The System
+ * bits, returned once; the stone keeps its SHA-512 hash. The Stone
  * Administrator creates keys, each with a label, lists the labels and
  * withdraws a key.</p>
  *
@@ -112,14 +112,14 @@ public final class StatusManager extends AbstractManager<DataDao, EDSResponse, A
     // =========================================================================
 
     /**
-     * Authenticates the Session of the System Administrator.
+     * Authenticates the Session of the Stone Administrator.
      *
      * @param token Session token
      */
     public void administrator(final byte[] token) {
         verifyRequest(request(token), Permission.SETTING);
         if (member.getMemberRole() != MemberRole.ADMIN) {
-            throw new AuthorizationException("The status is read by the System Administrator, or with a status key.");
+            throw new AuthorizationException("The status is read by the Stone Administrator, or with a status key.");
         }
     }
 
@@ -190,7 +190,7 @@ public final class StatusManager extends AbstractManager<DataDao, EDSResponse, A
     /**
      * Withdraws a status key.
      *
-     * @param token Session token of the System Administrator
+     * @param token Session token of the Stone Administrator
      * @param label The label of the key
      * @return The labels which are left, and in the message the hash which is no longer valid
      */

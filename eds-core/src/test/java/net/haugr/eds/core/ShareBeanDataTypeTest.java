@@ -41,7 +41,7 @@ import org.junit.jupiter.api.Test;
  */
 final class ShareBeanDataTypeTest extends DatabaseSetup {
 
-    private static final String ONLY_ADMINISTRATORS = "Cannot complete this request, as it is only allowed for the System Administrator.";
+    private static final String ONLY_ADMINISTRATORS = "Cannot complete this request, as it is only allowed for the Stone Administrator.";
 
     @Test
     void testEmptyFetchRequest() {

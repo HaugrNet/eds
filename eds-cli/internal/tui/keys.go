@@ -275,7 +275,7 @@ func (m *model) accountMenu() {
 	if m.admin {
 		items = append(items, item{label: i18n.Rune("Stone settings…"), do: func(m *model) tea.Cmd { return m.loadStoneSettings(nil) }})
 	}
-	// The status of the stones of the container: told to their System
+	// The status of the stones of the container: told to their Stone
 	// Administrators, and to who has a status key.
 	items = append(items, item{label: i18n.Rune("Stones…"), do: func(m *model) tea.Cmd { return m.openStones() }})
 	items = append(items,
@@ -435,8 +435,8 @@ Rooms and users
   i                  invite someone    a   add a user
   c                  change access     x   remove the member
   L                  leave the room
-  N, x on a user     new user, delete user (System Administrator)
-  r on a user        make administrator or user (first System Administrator)
+  N, x on a user     new user, delete user (Stone Administrator)
+  r on a user        make administrator or user (first Stone Administrator)
 
 Chat
   Enter              send

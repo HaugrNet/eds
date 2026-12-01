@@ -24,7 +24,7 @@ import net.haugr.eds.api.common.Constants;
 /**
  * <p>A status key (STATUS.md): a key which reads the status of the stone
  * and nothing else. Only its SHA-512 hash is kept, with a label by which
- * the System Administrator tells the keys apart and withdraws one. The hash
+ * the Stone Administrator tells the keys apart and withdraws one. The hash
  * is plain, not keyed with the MasterKey, so the status is answered while
  * the stone is locked, and a key survives a change of the MasterKey; the
  * key is 256 random bits, so the hash can't be turned back.</p>

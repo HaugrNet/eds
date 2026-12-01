@@ -54,7 +54,7 @@ public enum Permission {
     FETCH_DATA_TYPE(TrustLevel.READ, "Fetch Data Types."),
 
     /**
-     * Processing of Members is limited to the System Administrator. However,
+     * Processing of Members is limited to the Stone Administrator. However,
      * any given Member may update their own settings, which include accountName
      * and Passphrase.
      */
@@ -88,13 +88,13 @@ public enum Permission {
     PROCESS_DATA_TYPE(TrustLevel.SYSOP, "Process Data Type."),
 
     /**
-     * Altering the settings is only allowed to be performed by a System
+     * Altering the settings is only allowed to be performed by a Stone
      * Administrator, as part of the setup or later altering the system.
      */
     SETTING(TrustLevel.SYSOP, "Process Settings."),
 
     /**
-     * Changing the Master Key is only allowed to be performed by the System
+     * Changing the Master Key is only allowed to be performed by the Stone
      * Administrator, and it must be done upon startup, as the system may
      * otherwise be useless.
      */
@@ -102,7 +102,7 @@ public enum Permission {
 
     /**
      * The Sanity checks are something limited to the System or Circle
-     * Administrators, the System Administrator may read the information for all
+     * Administrators, the Stone Administrator may read the information for all
      * Circles, but Circle Administrators are only allowed to read the data for
      * their own Circle(s).
      */

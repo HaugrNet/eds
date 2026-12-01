@@ -316,24 +316,24 @@ chapter named first.
   encrypted as a child of their Data Object.
 - **Path layout**: *Clients API* (2026-11-10). Rune at `/`, the REST API and the socket
   (`/api/v1/socket`, the chat and the other features) below `/api/v1`, health at `/q/health` on the management port.
-- **The System Administrator has no set name** (2026-11-18, asked for by the
+- **The Stone Administrator has no set name** (2026-11-18, asked for by the
   user: a default name is left as it is as a default passphrase is). The account
   `admin` was made by whoever first used that name, and was known by the name: it
   could not be renamed, the name was reserved, and only it could give the
-  MasterKey. Now a stone without accounts makes whoever comes first its System
+  MasterKey. Now a stone without accounts makes whoever comes first its Stone
   Administrator, under the name given (`AbstractManager.claimStone`; those who
   come at the same moment are let in one at a time). It is known by being the
   first account, the one with the lowest Id of its role
-  (`systemAdministrator()`): that one can't be deleted or lose its role, and only
+  (`stoneAdministrator()`): that one can't be deleted or lose its role, and only
   it gives the MasterKey, as before; it may change its name, and no name is
   reserved. Once a stone has an account, an unknown name is refused, `admin` as
   any other. `Constants.ADMIN_ACCOUNT` is only what the tests and examples use.
-  Nothing changed in the API or the schema, and Rune and Tolk know the System
+  Nothing changed in the API or the schema, and Rune and Tolk know the Stone
   Administrator by its role, not its name. `eds.sh` and `stone` ask for the name
   for `masterkey load`.
 - **A one-time claim code for a fresh stone** (2026-11-30, decided by the owner;
   finding ACCESS-4 of the review). The rule stays: whoever claims a stone without
-  accounts is its System Administrator. But the claim needs a code, so someone who
+  accounts is its Stone Administrator. But the claim needs a code, so someone who
   reaches a new stone before its owner can't take it (nor, on a locked fresh stone,
   choose its MasterKey source through `POST /masterKey`).
   - **When.** The gate is on while the stone has no accounts and it is not a test
@@ -376,7 +376,7 @@ chapter named first.
     `--claim-code` and `EDS_CLAIM_CODE`, `eds.sh` shows the code after a start and gives
     it to `masterkey load`.
 - **Several administrators** (2026-11-18, decided by the user). A stone may have
-  more than one System Administrator; the first (above) has a place no other has
+  more than one Stone Administrator; the first (above) has a place no other has
   ("God-like", in the user's word): besides the MasterKey, it alone creates an
   administrator, changes a role and deletes an administrator
   (`ProcessMemberManager`, `ONLY_FIRST_ADMINISTRATOR`). Other administrators create
@@ -394,7 +394,7 @@ chapter named first.
   chooses the kind from the For field; a modified client could label an event about
   someone else as `event`, which still shows its author and which Administrators
   can remove. A stone keeps the declaration it was given, so one with the old
-  calendar answers an `activity` with "declares no kind" until its System
+  calendar answers an `activity` with "declares no kind" until its Stone
   Administrator replaces it (`FEATURES.md`, Calendar).
 - **Schema version**: 5, the version of EDS 2.0, the first release of this model
   (the user decided 2026-11-29; it was 4 while 2.0 was made, however the tables
@@ -471,7 +471,7 @@ Where the missing information lives today:
     `AUTHENTICATION_WARNING`, `CryptoException` → `CRYPTO_ERROR`, …); any other
     runtime exception becomes `ERROR`.
   - `Permission`: the trust level each action requires; actions with
-    `TrustLevel.SYSOP` are restricted to the System Administrator.
+    `TrustLevel.SYSOP` are restricted to the Stone Administrator.
   - `StandardSetting`: the setting keys and defaults handled by the settings
     endpoint (no descriptions in the code yet).
 
@@ -554,7 +554,7 @@ For each operation:
   endpoints and the endpoint sets `action`. The description lists which fields this
   endpoint reads, which are required (from `validate()`), and that `action` is set by
   the endpoint and ignored in the body.
-- **Permissions**: required role (System Administrator only, for `SYSOP` actions) and
+- **Permissions**: required role (Stone Administrator only, for `SYSOP` actions) and
   trust level in the circle (from `Permission`), as text and as `x-eds-trust-level`.
 - **Return codes**: the codes this operation can return, with the condition for each,
   as text and as `x-eds-return-codes`. Found by reading the manager behind the
@@ -946,7 +946,7 @@ External source (eds.masterkey.url)
   never by `createMember`. `rotateKeys` and an invalidation end it (the wrapper holds the
   old keys), a change of the passphrase doesn't. `eds.recovery.enabled` (default true) is the
   switch of the stone. Recovery is the unauthenticated `updateMember` with
-  `credentialType` RECOVERY (and the MasterKey request, for the System Administrator): one
+  `credentialType` RECOVERY (and the MasterKey request, for the Stone Administrator): one
   refusal, after the same work, for every failure; no lock on the account; the new
   passphrase is checked and derived only once the code opened the wrapper; under the row
   lock the wrapper is compared with the one opened, so a second recovery or a new code
@@ -980,7 +980,7 @@ External source (eds.masterkey.url)
   when the stone is first set up, and given again at each start. An unlocked stone
   takes only its own secret again (the same KCV) and refuses another with
   `ILLEGAL_ACTION`: nothing is wrapped anew, no Session or invitation ends. A
-  rotation would need every Circle opened, and the System Administrator needn't have
+  rotation would need every Circle opened, and the Stone Administrator needn't have
   access to the individual Circles; and a stone which doesn't get its MasterKey is a
   stone whose data can't be read, which is the kill switch. The AAD of every
   MasterKey layer includes `mkVersion` (the stored version, 1), so a layer of
@@ -1147,7 +1147,7 @@ storage format to maintain.
 
 ### Invitations
 
-- Today an invitation is a signature issued by the System Administrator. This goes away
+- Today an invitation is a signature issued by the Stone Administrator. This goes away
   with signatures.
 - New design: a random token (≥ 256 bits) is returned once to the inviter; the DB stores
   only `HMAC-SHA512(MasterKey hmac subkey, token)` plus expiry.
@@ -1229,7 +1229,7 @@ Done 2026-11-02. Deviations and details:
 - **Startup without a source leaves EDS locked** (the "or stays locked" option of
   §1), instead of failing the start. Every request except the MasterKey request then
   fails with CRYPTO_ERROR. The MasterKey request unlocks EDS (KCV match plus the
-  System Administrator's credentials), or sets up version 1 on a fresh database.
+  Stone Administrator's credentials), or sets up version 1 on a fresh database.
   Source order: `EDS_MASTERKEY_URL`, system property `eds.masterkey.url`, setting.
   Quarkus loads it after the database is ready (`ManagementBean.loadMasterKey`, so
   the first setup is written in a transaction).
@@ -1238,7 +1238,7 @@ Done 2026-11-02. Deviations and details:
   the KCV itself). New table `eds_masterkey (version, kcv)`.
   MasterKey-wrapped values are `nonce | ciphertext`, with the AAD extended by
   `|mk<version>|AES_GCM_256`.
-- Changing the MasterKey is still only allowed while the System Administrator is
+- Changing the MasterKey is still only allowed while the Stone Administrator is
   the only Member; full rotation (re-wrapping) stays in C4.
 - Sessions: `session_checksum` = HMAC(`eds/session/lookup`, token); the session copy
   of the private key is protected by a PBKDF2 key from HMAC(`eds/session/secret`,
@@ -1414,7 +1414,7 @@ data one Circle Secret protects over the years.
 that time has passed.
 - A new Circle sets it to now + `eds.circle.secret.rotation.days` (default 365).
 - A Trustee who leaves or is removed sets it to now, whoever removes them (also the
-  System Administrator, who needn't be a Trustee).
+  Stone Administrator, who needn't be a Trustee).
 - The end of a rotation sets it to now + the period again, as the last step.
 - With the period 0 the periodic rotation is off: the timestamp is null except after
   a removal. A changed period applies to a Circle from its next rotation on; the
@@ -1517,7 +1517,7 @@ this changes the format in place.
   can show it.
 
 **Tests in the normal build** (H2, small data, in `eds-core`): due after a removal
-and after the period; started by a Trustee's request and not by the System
+and after the period; started by a Trustee's request and not by the Stone
 Administrator's; reads, writes, copies and moves into and out of the Circle during a
 rotation; an object rewritten or deleted while the job reaches it; the job
 interrupted and continued; a second removal during a rotation; external key and
@@ -1742,7 +1742,7 @@ Done 2026-11-21. What differs from the plan above, and details:
   content before it. Three indexes (`key_circle_idx`, `trustee_previous_key_idx`,
   `circle_rotate_due_idx`).
 - **API**: `POST /circles/rotateCircle` and `PUT /circles/{circleId}/rotation` (the
-  action `ROTATE`; a Circle administrator or the System Administrator, who sets it due
+  action `ROTATE`; a Circle administrator or the Stone Administrator, who sets it due
   only); the Circle's `secretRotated`, `rotationDue` and `rotation` (`CircleRotation`:
   `started`, `objects`, `objectsDone`); the socket frames `ROTATING` and `ROTATED`; the
   inventory's `rotationsDue`, `rotationsRunning` and `rotationObjects`; the settings
@@ -1752,7 +1752,7 @@ Done 2026-11-21. What differs from the plan above, and details:
   settings of its own, as the other tests of the module share the test data and the
   settings): due after creation, removal and
   the period, and when the account is deleted; started by a Trustee's read and not by
-  the System Administrator's; asked for by a Circle administrator; reads, writes, a
+  the Stone Administrator's; asked for by a Circle administrator; reads, writes, a
   move out and a new Trustee during the rotation; entries read and changed by their
   author during it; interrupted and continued; a second removal during it; a
   a rotation of the Member's keys during it; pending invitations deleted;
@@ -3071,11 +3071,11 @@ came in small steps; this is what they add up to.
   The last Trustee of a Circle can't leave or be removed (since 2026-11-13): the
   Circle Secret would be lost with them, so the Circle is deleted instead. For the
   same reason an account which is the last Trustee of a Circle can't be deleted.
-  Removing others stays with the Circle's administrators and the System
+  Removing others stays with the Circle's administrators and the Stone
   Administrator.
 - `eds.show.all.circles` defaults to `false` (was `true`): a Member's Circle list
-  holds their own Circles, sorted by name. The System Administrator sees all.
-- Used by the clients, but not new: the System Administrator creating a Member with
+  holds their own Circles, sorted by name. The Stone Administrator sees all.
+- Used by the clients, but not new: the Stone Administrator creating a Member with
   a passphrase and deleting Members, and changing or removing Trustees where not a
   Trustee; adding a Trustee needs an administrator of the Circle, as the Circle
   Secret has to be wrapped for the new one. READ-only Trustees are refused what
@@ -3124,7 +3124,7 @@ protocol in its overview:
 - No system salt any more. The PBE iterations are kept per Member
   (`eds_members.pbe_iterations`), so `eds.crypto.pbe.iterations` only counts for new
   passphrases. It may change while Members exist, within 1000 to 999999999, and is
-  no longer written at MasterKey setup; changing it doesn't re-key the System
+  no longer written at MasterKey setup; changing it doesn't re-key the Stone
   Administrator.
 - `Member.settings` (`eds_members.settings`): a JSON object as text of at most 4096
   characters that EDS stores as it is, for the clients' settings; only the Member
@@ -3372,10 +3372,10 @@ together before, and the means for the migrations after.
   lower-cases, so `name_lower` and the stored name agree and a precomposed and a combined
   spelling are one name. Look-alikes of different scripts aren't detected (SECURITY.md,
   "Names, invitations and Circle Administrators"). The name `admin` can't be taken by a
-  rename; the System Administrator may be renamed to any other name.
+  rename; the Stone Administrator may be renamed to any other name.
 - **A Circle keeps an Administrator** (decided 2026-12-01): the last Member with trust
   level `ADMIN` or above can't leave, be removed, be demoted, be deleted or be
-  invalidated (`ILLEGAL_ACTION`). The System Administrator deletes the Circle instead.
+  invalidated (`ILLEGAL_ACTION`). The Stone Administrator deletes the Circle instead.
 - **Concurrent changes** answer `SERVICE_BUSY` (503) with a fixed message, not 500
   (`ConflictFailures`, used by `CommonService`); the stone doesn't repeat a request,
   as its credentials are cleared once verified.
@@ -3511,7 +3511,7 @@ Decided 2026-11-30 and 2026-12-01 (the owner), built in the order below. The stu
 - Rollback of a valid old row, deletion of rows and a restore of a whole database are not covered; no
   counter, no anchor (a counter needs a trusted value to compare with; an anchor serializes every authority
   write on one row and a consistent old snapshot passes it). Stated in `SECURITY.md`.
-- Two hardenings: a claim is refused while Circles exist, and the System Administrator is the first account
+- Two hardenings: a claim is refused while Circles exist, and the Stone Administrator is the first account
   and must be an Administrator, or the stone stops with `INTEGRITY_ERROR`.
 - A MasterKey rotation is not part of this. The MasterKey is stable; the seals are made so that a later
   re-seal of all rows (the start mode is its engine) is possible.

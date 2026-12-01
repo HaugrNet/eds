@@ -1,5 +1,5 @@
 /**
- * The stones a System Administrator looks after (STATUS.md): the own one,
+ * The stones a Stone Administrator looks after (STATUS.md): the own one,
  * read with the session, and further ones by their address and a status
  * key, which reads the status and nothing else. The keys are kept in the
  * browser of this device. Here: the list, asking a stone, and what is

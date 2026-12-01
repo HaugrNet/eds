@@ -413,7 +413,7 @@ export class ChatClient extends EventTarget {
 export const chat = new ChatClient();
 
 /**
- * A stone which doesn't offer the chat yet gets it when its System
+ * A stone which doesn't offer the chat yet gets it when its Stone
  * Administrator uses Rune: rooms always had a chat. The other features are
  * offered in the stone settings.
  */
@@ -423,7 +423,7 @@ export async function offerChat(): Promise<void> {
       await offerFeature(FEATURE);
     }
   } catch {
-    // Not the System Administrator, or the stone refuses: the rooms tell that they have no chat.
+    // Not the Stone Administrator, or the stone refuses: the rooms tell that they have no chat.
   }
 }
 

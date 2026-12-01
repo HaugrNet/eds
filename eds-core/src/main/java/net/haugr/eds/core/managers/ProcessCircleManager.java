@@ -95,9 +95,9 @@ public final class ProcessCircleManager extends AbstractManager<TrusteeDao, Proc
     }
 
     /**
-     * <p>Creation of Circles can be made by the System Administrator provided
-     * that the System Administrator has set the Id of the initial Circle
-     * Administrator, which cannot be the System Administrator.</p>
+     * <p>Creation of Circles can be made by the Stone Administrator provided
+     * that the Stone Administrator has set the Id of the initial Circle
+     * Administrator, which cannot be the Stone Administrator.</p>
      *
      * <p>Creation of Circles can also be made by other members, and if that
      * is the case, then they will be set themselves as the initial Circle
@@ -213,7 +213,7 @@ public final class ProcessCircleManager extends AbstractManager<TrusteeDao, Proc
 
     /**
      * <p>Updating a Circle means changing the name of it, as this is the only
-     * valid information it has. Both the System Administrator and Circle
+     * valid information it has. Both the Stone Administrator and Circle
      * Administrator are allowed to perform this action. And as the initial
      * checks already have verified that it is either of the Administrators,
      * there are no other permission checks required.</p>
@@ -253,7 +253,7 @@ public final class ProcessCircleManager extends AbstractManager<TrusteeDao, Proc
         byte[] encryptedKey = null;
 
         if (externalKey != null) {
-            // The System Administrator needn't be a Trustee, and the key of a
+            // The Stone Administrator needn't be a Trustee, and the key of a
             // Circle is the secret of a Trustee: there is none to set.
             throwConditionalException(trustees.isEmpty(),
                     ReturnCode.ILLEGAL_ACTION, "The requesting Account is not a Trustee of the Circle, so it has no Circle key to set.");
@@ -293,7 +293,7 @@ public final class ProcessCircleManager extends AbstractManager<TrusteeDao, Proc
     /**
      * <p>Rotates the Circle Secret now (PLAN.md, Crypto C6): the rotation is
      * set due, and starts in the background with the secret of the
-     * requesting Circle administrator; for the System Administrator, who
+     * requesting Circle administrator; for the Stone Administrator, who
      * needn't be a Trustee, at the next request of a Trustee.</p>
      *
      * @param request Request Object with the ID of the Circle
@@ -325,7 +325,7 @@ public final class ProcessCircleManager extends AbstractManager<TrusteeDao, Proc
      * <p>Deleting an existing Circle is an irreversible process, by which all
      * the data, keys, and trustees will also be deleted alongside the Circle.</p>
      *
-     * <p>The operation can only be performed by the System Administrator, due
+     * <p>The operation can only be performed by the Stone Administrator, due
      * to the nature of it.</p>
      *
      * @param request Request Object with the ID of the Circle to delete

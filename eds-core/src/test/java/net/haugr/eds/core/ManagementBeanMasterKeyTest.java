@@ -124,8 +124,8 @@ final class ManagementBeanMasterKeyTest extends DatabaseSetup {
 
     /**
      * A refused account does the same work as a wrong passphrase of the
-     * System Administrator, and is answered the same way, so neither the
-     * answer nor the time tells whose name is the System Administrator's.
+     * Stone Administrator, and is answered the same way, so neither the
+     * answer nor the time tells whose name is the Stone Administrator's.
      */
     @Test
     void testARefusedAccountIsAnsweredAndTimedLikeAWrongPassphrase() {
@@ -293,7 +293,7 @@ final class ManagementBeanMasterKeyTest extends DatabaseSetup {
 
     /**
      * Without the passphrase, nothing is fetched: before, the URL
-     * was read first, so anyone who knew the name of the System
+     * was read first, so anyone who knew the name of the Stone
      * Administrator could make the stone fetch any URL.
      */
     @Test
@@ -335,7 +335,7 @@ final class ManagementBeanMasterKeyTest extends DatabaseSetup {
     }
 
     /**
-     * While others hold both slots for reading a source, the System
+     * While others hold both slots for reading a source, the Stone
      * Administrator is told so, not that the secret is wrong; the refusal
      * depends on no URL, so it tells an attacker nothing.
      */
@@ -579,7 +579,7 @@ final class ManagementBeanMasterKeyTest extends DatabaseSetup {
     }
 
     /**
-     * The name of the System Administrator is not given by the stone: who
+     * The name of the Stone Administrator is not given by the stone: who
      * gives a stone without accounts its first MasterKey becomes it, under
      * the name given. After that, the name "admin" is a name like any other.
      */
@@ -614,7 +614,7 @@ final class ManagementBeanMasterKeyTest extends DatabaseSetup {
     }
 
     /**
-     * Another account with the role of an administrator is not the System
+     * Another account with the role of an administrator is not the Stone
      * Administrator, and may not give the MasterKey.
      */
     @Test

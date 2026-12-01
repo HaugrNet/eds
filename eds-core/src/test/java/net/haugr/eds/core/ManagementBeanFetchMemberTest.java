@@ -138,7 +138,7 @@ final class ManagementBeanFetchMemberTest extends DatabaseSetup {
     // =========================================================================
 
     /**
-     * This test expects a list of All Members, including the System
+     * This test expects a list of All Members, including the Stone
      * Administrator, which should be 6 in total. No Circles are fetched,
      * as we're not looking at a specific Member Account.
      */
@@ -164,7 +164,7 @@ final class ManagementBeanFetchMemberTest extends DatabaseSetup {
     }
 
     /**
-     * This test expects a list of All Members, excluding the System
+     * This test expects a list of All Members, excluding the Stone
      * Administrator, which should be 5 in total. No Circles are fetched,
      * as we're not looking at a specific Member Account.
      */
@@ -208,8 +208,8 @@ final class ManagementBeanFetchMemberTest extends DatabaseSetup {
     //==========================================================================
 
     /**
-     * <p>The System Administrator should always be able to find all Accounts,
-     * regardless of the Settings. The System Administrator is not and cannot
+     * <p>The Stone Administrator should always be able to find all Accounts,
+     * regardless of the Settings. The Stone Administrator is not and cannot
      * be part of any Circles.</p>
      */
     @Test
@@ -234,7 +234,7 @@ final class ManagementBeanFetchMemberTest extends DatabaseSetup {
     }
 
     /**
-     * <p>The System Administrator should always be able to find all Accounts,
+     * <p>The Stone Administrator should always be able to find all Accounts,
      * regardless of the Settings.</p>
      */
     @Test
@@ -260,7 +260,7 @@ final class ManagementBeanFetchMemberTest extends DatabaseSetup {
     }
 
     /**
-     * <p>The System Administrator should always be able to find all Accounts,
+     * <p>The Stone Administrator should always be able to find all Accounts,
      * regardless of the Settings.</p>
      */
     @Test

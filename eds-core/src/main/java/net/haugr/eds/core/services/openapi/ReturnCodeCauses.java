@@ -36,8 +36,8 @@ final class ReturnCodeCauses {
     static {
         CAUSES.put(ReturnCode.SUCCESS, "The request was completed.");
         CAUSES.put(ReturnCode.WARNING, "Never raised; the code is kept in the contract, and every problem has a more specific code.");
-        CAUSES.put(ReturnCode.AUTHORIZATION_WARNING, "The Member is known, but lacks the required role (System Administrator) or trust " +
-                "level in the Circle for the operation, e.g. a Member who invites without being an administrator, or any account other than the System Administrator's " +
+        CAUSES.put(ReturnCode.AUTHORIZATION_WARNING, "The Member is known, but lacks the required role (Stone Administrator) or trust " +
+                "level in the Circle for the operation, e.g. a Member who invites without being an administrator, or any account other than the Stone Administrator's " +
                 "calling the MasterKey operation. Authenticating again does not help.");
         CAUSES.put(ReturnCode.AUTHENTICATION_WARNING, "The account is unknown, the credentials are wrong, or the session " +
                 "is unknown or has expired, or an invitation is invalid. Authenticating again may help.");
@@ -45,7 +45,7 @@ final class ReturnCodeCauses {
                 "Type does not exist or is not visible to the Member, or a name is already in use (new Member, Circle " +
                 "or Data Object).");
         CAUSES.put(ReturnCode.ILLEGAL_ACTION, "The operation is not allowed in this situation, e.g. copying or " +
-                "moving folders, changing the System Administrator account, changing or deleting a default Data Type, or giving an unlocked EDS a MasterKey other than its own.");
+                "moving folders, changing the Stone Administrator account, changing or deleting a default Data Type, or giving an unlocked EDS a MasterKey other than its own.");
         CAUSES.put(ReturnCode.VERIFICATION_WARNING, "The request failed validation: required fields are missing, values " +
                 "are too long or IDs are invalid. returnMessage lists the fields.");
         CAUSES.put(ReturnCode.INTEGRITY_WARNING, "The operation would break the data structure, e.g. deleting a folder " +

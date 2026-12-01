@@ -517,7 +517,7 @@ dialog.sheet .stack button { justify-content: center; }
 .thumb .play { position: absolute; color: #fff; text-shadow: 0 1px 4px #000; font-size: 1.2rem; }
 
 /*
- * The settings of EDS, for the System Administrator, in a window that floats
+ * The settings of EDS, for the Stone Administrator, in a window that floats
  * over the panes: the knot (components/knot.ts) goes around it as a frame
  * with round corners, on the background colour, which shows in its gaps.
  */
@@ -902,7 +902,7 @@ fieldset.type-field legend { padding: 0 4px; font-size: .85rem; color: var(--mut
 .feature-pane .toolbar select { width: auto; }
 /* The month or the days shown: as wide as its words, so in a narrow pane what follows goes to the next line, not over it. */
 
-/* The stones a System Administrator looks after */
+/* The stones a Stone Administrator looks after */
 .stones-body { flex: 1; min-height: 0; overflow: auto; padding: 14px 16px 18px; }
 .stones { display: grid; gap: 14px; }
 .stone-card { border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; background: var(--bg); }

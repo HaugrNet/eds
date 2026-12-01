@@ -106,7 +106,7 @@ final class SecretsTest extends DatabaseSetup {
         // member4 isn't in circle1 at all.
         assertFalse(bean.processTrustee(secretRequest(MEMBER_4, CIRCLE_1_ID, MEMBER_3_ID, SECRET_3)).isOk());
         assertNull(trustee(MEMBER_3, CIRCLE_1_ID).getExternalKey());
-        // The System Administrator isn't either, and has no key to seal with.
+        // The Stone Administrator isn't either, and has no key to seal with.
         assertFalse(bean.processTrustee(secretRequest(Constants.ADMIN_ACCOUNT, CIRCLE_1_ID, MEMBER_3_ID, SECRET_3)).isOk());
         assertNull(trustee(MEMBER_3, CIRCLE_1_ID).getExternalKey());
 
@@ -128,7 +128,7 @@ final class SecretsTest extends DatabaseSetup {
         assertEquals(SECRET_2, secretOf(bean, MEMBER_2, CIRCLE_1_ID, MEMBER_2_ID));
         assertNull(secretOf(bean, MEMBER_2, CIRCLE_1_ID, MEMBER_3_ID));
         assertNull(secretOf(bean, MEMBER_3, CIRCLE_1_ID, MEMBER_2_ID));
-        // The System Administrator sees the Trustees, without their secrets.
+        // The Stone Administrator sees the Trustees, without their secrets.
         assertNull(secretOf(bean, Constants.ADMIN_ACCOUNT, CIRCLE_1_ID, MEMBER_2_ID));
     }
 
@@ -460,7 +460,7 @@ final class SecretsTest extends DatabaseSetup {
         assertTrue(bean.processMember(vaultRequest(MEMBER_1, "my wrapped private key")).isOk());
 
         assertEquals("my wrapped private key", vaultOf(bean, MEMBER_1, MEMBER_1_ID));
-        // Neither another Member nor the System Administrator gets it.
+        // Neither another Member nor the Stone Administrator gets it.
         assertNull(vaultOf(bean, MEMBER_2, MEMBER_1_ID));
         assertNull(vaultOf(bean, Constants.ADMIN_ACCOUNT, MEMBER_1_ID));
         final FetchMemberResponse all = bean.fetchMembers(prepareRequest(FetchMemberRequest.class, Constants.ADMIN_ACCOUNT));

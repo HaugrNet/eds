@@ -3,7 +3,7 @@ import { api, errorMessage } from '../session';
 import { t } from '../i18n';
 
 /**
- * The status keys of this stone (STATUS.md), for the System Administrator:
+ * The status keys of this stone (STATUS.md), for the Stone Administrator:
  * a key reads the status of the stone and nothing else, so whoever looks
  * after several stones needs no account on each. A new key is shown once;
  * the stone keeps only its hash.

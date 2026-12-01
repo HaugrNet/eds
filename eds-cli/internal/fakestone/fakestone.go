@@ -51,7 +51,7 @@ type Stone struct {
 type account struct {
 	id, name, passphrase, avatar string
 	admin                        bool
-	first                        bool // the first System Administrator, who claimed the stone
+	first                        bool // the first Stone Administrator, who claimed the stone
 	// An administrator made the account: its passphrase must be chosen anew
 	// before anything but the logout, the own account and that choice is allowed.
 	mustChange bool
@@ -82,7 +82,7 @@ type Entry struct {
 	ETag    string
 }
 
-// New starts a fake stone with the System Administrator "admin".
+// New starts a fake stone with the Stone Administrator "admin".
 func New(adminPassphrase string) *Stone {
 	s := &Stone{
 		accounts: map[string]*account{}, sessions: map[string]string{}, rooms: map[string]*room{},
@@ -92,7 +92,7 @@ func New(adminPassphrase string) *Stone {
 	}
 	s.accounts["admin"] = &account{id: s.id("m"), name: "admin", passphrase: adminPassphrase, admin: true, first: true}
 	s.Server = httptest.NewServer(http.HandlerFunc(s.serve))
-	// As a stone which Rune's System Administrator set up: it offers the
+	// As a stone which Rune's Stone Administrator set up: it offers the
 	// features Rune and Tolk know.
 	s.OfferAll()
 	return s
@@ -394,11 +394,11 @@ func (s *Stone) serve(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 		if !me.admin {
-			fail(403, "Cannot complete this request, as it is only allowed for the System Administrator.")
+			fail(403, "Cannot complete this request, as it is only allowed for the Stone Administrator.")
 			break
 		}
 		if str("memberRole") == "ADMIN" && !me.first {
-			fail(403, "Only the first System Administrator may make, unmake or delete administrators.")
+			fail(403, "Only the first Stone Administrator may make, unmake or delete administrators.")
 			break
 		}
 		a := &account{id: s.id("m"), name: str("newAccountName"), passphrase: unb64(str("newCredential")), admin: str("memberRole") == "ADMIN", mustChange: true}
@@ -413,7 +413,7 @@ func (s *Stone) serve(w http.ResponseWriter, r *http.Request) {
 		case !me.admin:
 			fail(403, "Only Administrators may update the Role of a member.")
 		case !me.first:
-			fail(403, "Only the first System Administrator may make, unmake or delete administrators.")
+			fail(403, "Only the first Stone Administrator may make, unmake or delete administrators.")
 		case a == nil:
 			fail(404, "The requested Member cannot be found.")
 		case a == me:
@@ -431,11 +431,11 @@ func (s *Stone) serve(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 		if a.first {
-			fail(405, "The System Administrator Account may not be deleted.")
+			fail(405, "The Stone Administrator Account may not be deleted.")
 			break
 		}
 		if a.admin && !me.first {
-			fail(403, "Only the first System Administrator may make, unmake or delete administrators.")
+			fail(403, "Only the first Stone Administrator may make, unmake or delete administrators.")
 			break
 		}
 		delete(s.accounts, a.name)
@@ -511,7 +511,7 @@ func (s *Stone) serve(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 		if !me.admin {
-			fail(403, "Cannot complete this request, as it is only allowed for the System Administrator.")
+			fail(403, "Cannot complete this request, as it is only allowed for the Stone Administrator.")
 			break
 		}
 		if changes, ok := in["settings"].(map[string]any); ok {

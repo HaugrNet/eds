@@ -189,7 +189,7 @@ type Member struct {
 	MemberID    string `json:"memberId"`
 	AccountName string `json:"accountName"`
 	MemberRole  string `json:"memberRole"`
-	// The first System Administrator: it claimed the stone, and alone makes,
+	// The first Stone Administrator: it claimed the stone, and alone makes,
 	// unmakes or deletes administrators.
 	FirstAdministrator bool `json:"firstAdministrator"`
 	// An administrator made the account and knows its passphrase: the stone
@@ -337,7 +337,7 @@ func (c *Client) MyTrustees(ctx context.Context, token string) ([]Trustee, error
 	return out.Trustees, err
 }
 
-// Circles lists the rooms the account may see; the System Administrator
+// Circles lists the rooms the account may see; the Stone Administrator
 // sees all.
 func (c *Client) Circles(ctx context.Context, token string) ([]Circle, error) {
 	out := &FetchCircleResponse{}
@@ -399,7 +399,7 @@ func (c *Client) Member(ctx context.Context, token, memberID string) (*FetchMemb
 }
 
 // CreateMember makes an account with a passphrase: role is RoleStandard
-// for a user or RoleAdmin for an administrator. Only a System
+// for a user or RoleAdmin for an administrator. Only a Stone
 // Administrator may, and only the first may make an administrator.
 func (c *Client) CreateMember(ctx context.Context, token, name, passphrase, role string) (string, error) {
 	out := &ProcessMemberResponse{}
@@ -409,7 +409,7 @@ func (c *Client) CreateMember(ctx context.Context, token, name, passphrase, role
 }
 
 // SetRole makes a user an administrator (RoleAdmin) or an administrator a
-// user (RoleStandard); only the first System Administrator may.
+// user (RoleStandard); only the first Stone Administrator may.
 func (c *Client) SetRole(ctx context.Context, token, memberID, role string) error {
 	out := &ProcessMemberResponse{}
 	return c.callAt(ctx, OpAlterMember, "/members/"+id(memberID), token, ProcessMemberRequest{MemberRole: role}, out, &out.Envelope)
@@ -504,7 +504,7 @@ func (c *Client) MoveData(ctx context.Context, token, dataID string, target Proc
 }
 
 // Settings reads the stone's settings after storing the changes (all or
-// none); only the System Administrator may.
+// none); only the Stone Administrator may.
 func (c *Client) Settings(ctx context.Context, token string, changes map[string]string) (*SettingResponse, error) {
 	out := &SettingResponse{}
 	in := SettingRequest{Credential: token, CredentialType: CredentialSession, Settings: changes}

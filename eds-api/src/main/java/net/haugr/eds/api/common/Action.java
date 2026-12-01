@@ -54,7 +54,7 @@ public enum Action {
     UPDATE,
 
     /**
-     * <p>For Invitations, which will allow the System Administrator to create
+     * <p>For Invitations, which will allow the Stone Administrator to create
      * new Accounts by issuing a signed invitation.</p>
      */
     INVITE,
@@ -101,8 +101,8 @@ public enum Action {
      * the request was ProcessTrustee, then it is possible for a Circle
      * Administrator to change the Trust Level for another Trustee.</p>
      *
-     * <p>Note; it is not possible for a System Administrator to grant someone
-     * access to a Circle of Trust, unless the System Administrator is part of
+     * <p>Note; it is not possible for a Stone Administrator to grant someone
+     * access to a Circle of Trust, unless the Stone Administrator is part of
      * the Circle.</p>
      */
     ALTER,
@@ -114,7 +114,7 @@ public enum Action {
     INVALIDATE,
 
     /**
-     * <p>This Action allows a Circle or System Administrator to remove a Member
+     * <p>This Action allows a Circle or Stone Administrator to remove a Member
      * from a Circle. A Circle Administrator cannot remove themselves from a
      * Circle.</p>
      */

@@ -34,7 +34,7 @@ export async function offeredFeatures(): Promise<Map<string, number>> {
   return new Map((response.features ?? []).map((feature) => [feature.name ?? '', feature.version ?? 0]));
 }
 
-/** Lets the stone offer a feature Rune knows, or brings its declaration up to Rune's; System Administrator only. */
+/** Lets the stone offer a feature Rune knows, or brings its declaration up to Rune's; Stone Administrator only. */
 export async function offerFeature(name: FeatureName): Promise<void> {
   await api.features.putFeature({ feature: name, featureRequest: { declaration: JSON.stringify(DECLARATIONS[name]) } });
 }

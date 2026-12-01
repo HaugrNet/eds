@@ -76,7 +76,7 @@ final class LeaveRoomTest extends DatabaseSetup {
 
     /**
      * The last Trustee holds the last copy of the Circle Secret which can be
-     * unwrapped, so they stay, also when the System Administrator asks.
+     * unwrapped, so they stay, also when the Stone Administrator asks.
      */
     @Test
     void testLastTrusteeStays() {
@@ -94,7 +94,7 @@ final class LeaveRoomTest extends DatabaseSetup {
     /**
      * Deleting the account of the last Trustee would lose the Circle Secret
      * just as leaving would, so it is refused too, for the Member and for
-     * the System Administrator.
+     * the Stone Administrator.
      */
     @Test
     void testAccountOfLastTrusteeStays() {

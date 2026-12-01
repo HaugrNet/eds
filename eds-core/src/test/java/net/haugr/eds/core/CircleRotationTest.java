@@ -182,14 +182,14 @@ final class CircleRotationTest extends DatabaseSetup {
     }
 
     @Test
-    void testTheSystemAdministratorMakesItDueButCantStartIt() {
-        final String room = room("testTheSystemAdministratorMakesItDueButCantStartIt");
-        final String other = room("testTheSystemAdministratorMakesItDueButCantStartIt, the other");
+    void testTheStoneAdministratorMakesItDueButCantStartIt() {
+        final String room = room("testTheStoneAdministratorMakesItDueButCantStartIt");
+        final String other = room("testTheStoneAdministratorMakesItDueButCantStartIt, the other");
         final ManagementBean bean = bean();
         assertTrue(bean.processTrustee(remove(Constants.ADMIN_ACCOUNT, room, MEMBER_3_ID)).isOk());
         assertTrue(circle(room).isRotationDue(Utilities.newDate()));
 
-        // The System Administrator isn't a Trustee, and can't read the secret.
+        // The Stone Administrator isn't a Trustee, and can't read the secret.
         assertTrue(bean.fetchCircles(prepareRequest(FetchCircleRequest.class, Constants.ADMIN_ACCOUNT)).isOk());
         assertFalse(offered(room));
 

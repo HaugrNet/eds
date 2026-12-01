@@ -78,9 +78,9 @@ public class MemberService {
      */
     @Operation(
             summary = "Create member",
-            description = "Creates a Member account with a passphrase (System Administrator only; only the first System Administrator "
-                    + "may give it the role ADMIN). The System Administrator is not created by anyone: a stone has no account to begin "
-                    + "with, and whoever first comes to it becomes its System Administrator, under the account name and with the "
+            description = "Creates a Member account with a passphrase (Stone Administrator only; only the first Stone Administrator "
+                    + "may give it the role ADMIN). The Stone Administrator is not created by anyone: a stone has no account to begin "
+                    + "with, and whoever first comes to it becomes its Stone Administrator, under the account name and with the "
                     + "passphrase given. No name is set for it.")
     @APIResponse(responseCode = "200", description = "The outcome of the request; see returnCode.",
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = ProcessMemberResponse.class)))
@@ -163,7 +163,7 @@ public class MemberService {
      */
     @Operation(
             summary = "Alter member",
-            description = "Changes another Member's role. Only the first System Administrator may, and its own role can't be changed.")
+            description = "Changes another Member's role. Only the first Stone Administrator may, and its own role can't be changed.")
     @APIResponse(responseCode = "200", description = "The outcome of the request; see returnCode.",
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = ProcessMemberResponse.class)))
     @POST
@@ -254,7 +254,7 @@ public class MemberService {
 
     @Operation(
             summary = "Delete member",
-            description = "Deletes the requesting Member's own account, or (System Administrator only) another account.")
+            description = "Deletes the requesting Member's own account, or (Stone Administrator only) another account.")
     @APIResponse(responseCode = "200", description = "The outcome of the request; see returnCode.",
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = ProcessMemberResponse.class)))
     @POST
@@ -345,7 +345,7 @@ public class MemberService {
      * @return ProcessMemberResponse
      */
     @Operation(operationId = "postMembers", summary = "Create member", description = "Creates a new Member; as createMember. "
-            + "Any administrator may create a user (STANDARD); only the first System Administrator may create an administrator (ADMIN).")
+            + "Any administrator may create a user (STANDARD); only the first Stone Administrator may create an administrator (ADMIN).")
     @APIResponse(responseCode = "200", description = CommonService.RESOURCE_SUCCESS,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = ProcessMemberResponse.class)))
     @APIResponse(responseCode = "4xx", description = CommonService.RESOURCE_WARNING,
@@ -373,7 +373,7 @@ public class MemberService {
      * @return ProcessMemberResponse
      */
     @Operation(operationId = "putMemberById", summary = "Alter member role",
-            description = "Changes the role of a Member; as alterMember. Only the first System Administrator may, and its own role can't be changed.")
+            description = "Changes the role of a Member; as alterMember. Only the first Stone Administrator may, and its own role can't be changed.")
     @APIResponse(responseCode = "200", description = CommonService.RESOURCE_SUCCESS,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = ProcessMemberResponse.class)))
     @APIResponse(responseCode = "4xx", description = CommonService.RESOURCE_WARNING,

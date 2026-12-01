@@ -97,8 +97,8 @@ type model struct {
 	// chamber whether the open room is one.
 	blocked string
 	chamber bool
-	admin   bool // the account is a System Administrator
-	first   bool // the account is the first System Administrator, who rules the others
+	admin   bool // the account is a Stone Administrator
+	first   bool // the account is the first Stone Administrator, who rules the others
 
 	layout *node
 	focus  string

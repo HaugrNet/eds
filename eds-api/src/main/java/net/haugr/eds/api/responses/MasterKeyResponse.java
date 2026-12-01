@@ -47,8 +47,8 @@ public final class MasterKeyResponse extends EDSResponse {
     private static final long serialVersionUID = Constants.SERIAL_VERSION_UID;
 
     /** The account recovery code. */
-    @Schema(description = "The account recovery code of the System Administrator, Base64-encoded, 32 bytes: returned when the stone made a new one, "
-            + "when the request claimed a fresh stone, or when the System Administrator gave the MasterKey with the old code "
+    @Schema(description = "The account recovery code of the Stone Administrator, Base64-encoded, 32 bytes: returned when the stone made a new one, "
+            + "when the request claimed a fresh stone, or when the Stone Administrator gave the MasterKey with the old code "
             + "(credential type RECOVERY), which burns it. Shown only here; the stone keeps no copy.",
             type = SchemaType.STRING, format = "byte")
     @JsonbProperty(Constants.FIELD_RECOVERY_KEY)

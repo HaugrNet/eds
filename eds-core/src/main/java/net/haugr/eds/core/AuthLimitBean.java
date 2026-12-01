@@ -40,7 +40,7 @@ import net.haugr.eds.core.model.Settings;
  * has written nothing to the row of its account at that point, so this
  * transaction never waits for the request's.</p>
  *
- * <p>The lock is time-based and heals itself, so no account, the System
+ * <p>The lock is time-based and heals itself, so no account, the Stone
  * Administrator included, can be locked out for good; a new passphrase, as
  * when an invitation is accepted, clears it at once. The lock is off when
  * {@code eds.auth.max.failed.attempts} is 0 (the default).</p>

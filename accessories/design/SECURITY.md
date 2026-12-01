@@ -36,8 +36,24 @@ read, and the honest answer to "nobody" matters.
     target Circle, which may have scraped the IDs.
   - **A database thief:** full read of the stored data (a dump, a backup, a stolen
     disk), without the MasterKey.
-  - **The operator:** the System Administrator of the stone, driving the live API,
+  - **The operator:** the Stone Administrator of the stone, driving the live API,
     trying to grant themselves access.
+- **The three administrators** are three different people or roles, and the words
+  are never mixed:
+  - **The System Administrator** is the person, or the people, responsible for the
+    *host* where a stone runs. They have the machine, the container and the
+    database. In a cloud they are the main adversary of the users: they hold the
+    database, but not the raw MasterKey if it comes from a temporary URL which is
+    removed after the start.
+  - **The Stone Administrator** administers the stone: the account which claimed a
+    fresh stone, and any account with the member role `ADMIN`. They run the users,
+    the rooms and the settings, through the API.
+  - **The Circle Administrator** is a Member with the trust level `ADMIN` in a
+    Circle (a room), who runs that one Circle.
+
+  The Stone Administrators and the Circle Administrators share an interest in
+  keeping things safe: they use the stone for protection. The System Administrator
+  of the host is the one the stone is built to withstand.
 - **Marker data:** harmless unique text stored by a "victim" account, which the
   assessment tries to read from each vantage. Reading it would break the claim.
 
@@ -191,7 +207,7 @@ of Rune's "About" stop at what the table says.
     transaction of its own, before the request's own transaction reads anything
    . So the request holds no second connection meanwhile. There are two
     exceptions: a data request (`ShareBean.processData` reads its Circles first) and
-    the MasterKey request (it finds the System Administrator first). Those can still
+    the MasterKey request (it finds the Stone Administrator first). Those can still
     wait for each other at as many at once as the pool has connections, and fail,
     closed, with an error. PBKDF2 makes such a load cost the CPU first;
   - as with any lock, someone who knows a name can keep its account locked; it heals
@@ -233,7 +249,7 @@ The user chose this over a limit for each client address, which needs the proxy'
 headers to be trusted and doesn't bound the CPU.
 
 **The claim of a fresh stone.** A stone without accounts is claimed by the first
-request which carries credentials, and that account becomes the System Administrator
+request which carries credentials, and that account becomes the Stone Administrator
 (and on a locked stone the claimer chooses the MasterKey source). Without more, whoever
 reached a new stone before its owner owned it: the owner on an exposed address raced
 everyone, and a monitoring script which logged in could claim it. So the claim needs a
@@ -307,7 +323,7 @@ without a limit, and the Info items below).
   limit, inside the transaction; only the first administrator's name was needed.
   Request forgery, probing local files, a stone out of memory or out of
   connections. The suppressed finding of find-sec-bugs said the URL is the
-  System Administrator's; it is the request's. Fixed.
+  Stone Administrator's; it is the request's. Fixed.
 - **Medium:**
   - a Session could make new Sessions, and rename, invalidate or delete its
     account, or replace its public key, without the passphrase (fixed);
@@ -350,11 +366,11 @@ without a limit, and the Info items below).
 - The management port shows only health counts.
 - Rune's CSP and headers are strict.
 - CORS answers only the configured origin.
-- 15 parallel claims of the stone made exactly one System Administrator.
+- 15 parallel claims of the stone made exactly one Stone Administrator.
 
 **Authorization**
 - IDOR on data, circles, trustees, tokens and copy was refused, with no ID oracle.
-- Trust levels and the admin vs System Administrator boundaries held.
+- Trust levels and the admin vs Stone Administrator boundaries held.
 
 **Sessions and tokens**
 - A session ends at logout and at a passphrase change.
@@ -395,8 +411,8 @@ may be changed freely). What isn't solved: look-alike letters of different scrip
 (Cyrillic `о` for Latin `o`) and compatibility forms (full-width letters, the Kelvin
 sign) are different names, so a name can still be taken which looks like another one.
 Every client therefore shows the account name beside the display name where a person is
-chosen, and the System Administrator doesn't rely on the look of a name. The name `admin`
-can't be taken by a rename (the System Administrator is the first account, known by being
+chosen, and the Stone Administrator doesn't rely on the look of a name. The name `admin`
+can't be taken by a rename (the Stone Administrator is the first account, known by being
 first, not by a name, and may choose any other name).
 
 A Member's `publicKey` belongs to the clients: the stone never uses it. It is stored as
@@ -414,8 +430,8 @@ has no keys and can't be made a Trustee or the owner of a new Circle (`ILLEGAL_A
 `ADMIN` or above can't leave it, be removed, be given a lower level, or have their account
 deleted or invalidated; another Member is made Administrator first. The check is made under
 the lock of the Circle, as the last-Trustee rule is, so two Administrators who leave at the
-same moment don't both go. The System Administrator can still delete the Circle. The
-System Administrator can't remove the last Administrator either: they would leave a Circle
+same moment don't both go. The Stone Administrator can still delete the Circle. The
+Stone Administrator can't remove the last Administrator either: they would leave a Circle
 which nobody manages, which was the way such a Circle came to be.
 
 **Changes told to a Circle.** The socket tells those who joined a Circle that its files
@@ -482,7 +498,7 @@ setting, which EDS doesn't read. `eds.is.ready` is set by EDS only, and refused
 through the API, as `eds.masterkey.url` is. A setting's key is trimmed before it is
 checked, as it is stored trimmed; a blank around
 the key once passed all checks of the standard settings, these two included. What stays:
-every administrator, not only the System Administrator, may change the other
+every administrator, not only the Stone Administrator, may change the other
 settings; the algorithms and iterations count for new keys only.
 
 ## The size of a request
@@ -803,7 +819,7 @@ random passphrase of that strength costs, and nothing more.
 Decided 2026-11-30 (the user), after the study of two mechanisms. A Member who forgets
 the passphrase has one way back, and only one: a code the stone made when the Member
 had chosen the passphrase, which the Member keeps on paper. A reset by an
-administrator is not built and is not to be: any form of it gives the System
+administrator is not built and is not to be: any form of it gives the Stone
 Administrator a path to the Circles of an ordinary Member (a Circle Administrator's
 client repairs "a Trustee with an outdated secret" without asking, E2E.md), which is
 what this document says no operator has. A reset by e-mail or SMS is out too: the stone
@@ -859,9 +875,9 @@ string.
   touched and the public key is the same; the Member's chambers (E2E.md) are
   unaffected, and the code does not recover an E2E account key, which must never be
   made to pass through the stone.
-- **The System Administrator.** The MasterKey request takes the code too
+- **The Stone Administrator.** The MasterKey request takes the code too
   (`credentialType` RECOVERY, a new passphrase), so a stone which restarts locked is
-  not lost with the passphrase of its System Administrator. It recovers the account as
+  not lost with the passphrase of its Stone Administrator. It recovers the account as
   above, then unlocks.
 - **Who sees what.** `hasRecoveryKey` and `recoveryIssued` are in the own record of the
   Member and nobody else's (null elsewhere, not false). The stone logs one INFO line
@@ -876,7 +892,7 @@ string.
   the account. Keep it as the passphrase is kept; a Member who dislikes the risk
   removes it.
 - **What stays unrecoverable.** The passphrase and the code both lost: the keys stay
-  closed. The last resort is the one which exists without a code: the System
+  closed. The last resort is the one which exists without a code: the Stone
   Administrator deletes the account and invites the name again, and each Circle
   Administrator adds the new account (a new identity, the Circles rotated by the
   deletion); a Circle in which the Member was the only Trustee, or the only
@@ -900,7 +916,7 @@ string.
   code of another account or other keys copied in by a database writer; the stone locked
   or not ready; the code made at claim, invitation and first choice and never by the
   administrator; an administrator who made the account can neither make a code nor
-  recover with a made-up one; invalidate and delete; the switch; the System
+  recover with a made-up one; invalidate and delete; the switch; the Stone
   Administrator in the MasterKey request, locked and unlocked; a lock ended; ten
   Sessions ended; the Circles open to the same keys), and `AbstractAccountRecoveryRaceTest`
   (a recovery against a login of the old passphrase, two recoveries with one code, a
@@ -911,7 +927,7 @@ string.
 Decided 2026-11-28 (the user). The MasterKey is the secret which unlocks the stone
 and the stone's kill switch; it is set when the stone is first set up and given again
 at each start. A rotation of it would wrap every Member's keys and every Trustee's
-Circle Secret anew, which needs every Circle opened, and the System Administrator
+Circle Secret anew, which needs every Circle opened, and the Stone Administrator
 needn't have access to the individual Circles.
 
 - An unlocked stone takes its own secret again (`MasterKeyManager`: the same key
@@ -920,7 +936,7 @@ needn't have access to the individual Circles.
   source which answers wrongly once, or a file with a trailing newline, can't
   replace the MasterKey of a running stone.
 - A locked stone is unlocked only by a secret which passes the key check value; the
-  System Administrator's passphrase is then checked too.
+  Stone Administrator's passphrase is then checked too.
 - What stays: the stored version and the check value, and the version in the AAD of
   every layer wrapped with the MasterKey (it is 1).
 - Tested: `ManagementBeanMasterKeyTest` (a different secret refused with the
@@ -958,7 +974,7 @@ database's own tables are held to:
 
 Decided and built 2026-11-23.
 
-**The order** (`MasterKeyManager`). While EDS is unlocked, the System
+**The order** (`MasterKeyManager`). While EDS is unlocked, the Stone
 Administrator's passphrase is checked before anything is read from the request's
 URL: without it, nothing is fetched, and a wrong passphrase counts towards the #68
 lock as any other. While EDS is locked, the passphrase can't be checked first,
@@ -996,13 +1012,13 @@ before anyone is authenticated, so the reading itself is held tight.
   log has a WARN with the kind, without the URL. Only the refusal of a third source
   is passed on as it is.
 
-The MasterKey request doesn't tell whose name the System Administrator's is: an account
-which isn't the System Administrator's is answered as a wrong passphrase (the same
+The MasterKey request doesn't tell whose name the Stone Administrator's is: an account
+which isn't the Stone Administrator's is answered as a wrong passphrase (the same
 code and message, 401) after the work of checking one, so neither answer nor time
 tells it (2026-11-30).
 
 **What stays** (accepted for now, to discuss):
-- While locked, whoever knows the System Administrator's name can still make the
+- While locked, whoever knows the Stone Administrator's name can still make the
   stone try a `file:` path or an `https:` host. Nothing comes back but the time it
   took: a refused port answers at once, a silent one after 5 s, so blind probing of
   ports stays possible, at two at a time.
@@ -1016,7 +1032,7 @@ tells it (2026-11-30).
   reads, every URL source is refused until then; a secret sent inline still works.
   The swap needs local write access.
 - While locked, whoever knows the name can keep both slots busy (two requests to a
-  silent host every 5 s). The System Administrator's unlock by URL is then refused
+  silent host every 5 s). The Stone Administrator's unlock by URL is then refused
   at once, with "other sources are being read" (NETWORK_ERROR). That refusal depends
   on no URL, so it is passed on, not answered as a wrong secret. A secret sent
   inline still unlocks.
@@ -1030,7 +1046,7 @@ stone does with nothing set must be safe, and a setting must not be able to brea
 
 **Guessing at an account: a delay, not a lock** (`LoginDelay`, eds-core). The lock of
 #68 stays as it was (`eds.auth.max.failed.attempts`, off by default): whoever knows a
-name can keep its account locked, the System Administrator's included. The default
+name can keep its account locked, the Stone Administrator's included. The default
 is a delay, which no one can turn against the owner:
 
 - After `eds.auth.delay.free.attempts` (3) attempts at the same account name in a row,
@@ -1114,7 +1130,7 @@ the top, also for each unknown name), the sizes and the counts, each with the ra
 RUNNING.md, and a key or value of at most 256 characters, the columns of the
 database. A stored value out of range, put there by other means, is read as it is,
 except the iterations, which are cut to the ceiling. The floor of the iterations stays
-1000: the tests of the stone use 1024, and the System Administrator may weigh the speed
+1000: the tests of the stone use 1024, and the Stone Administrator may weigh the speed
 of a small stone against it.
 
 **Errors tell nothing of their cause** (`UnexpectedError`). An unexpected error of a
@@ -1167,7 +1183,7 @@ of the row (never a value), at most once a minute for each row; the status count
 (`integrityFailures`). Where the caller isn't authenticated yet (a passphrase, an invitation) the
 answer is that of a wrong passphrase, after the same work, so it doesn't tell which account was
 changed. A caller with a valid Session is told. A stone with a first account which isn't an
-Administrator (the first account is the System Administrator, and can't lose the role) stops the same
+Administrator (the first account is the Stone Administrator, and can't lose the role) stops the same
 way, and a stone which has Circles but no accounts refuses a claim: whoever took the accounts out
 doesn't get the stone with the claim code.
 
@@ -1182,7 +1198,7 @@ if what is stored doesn't hold, so a change doesn't bless what somebody else cha
 and a request can't name it.
 
 **A locked stone** can't check a row (the key isn't there): the one request which reads rows while
-the stone is locked, the MasterKey request, reads the name of the System Administrator as a column,
+the stone is locked, the MasterKey request, reads the name of the Stone Administrator as a column,
 and the account which is then authenticated is loaded after the key is installed, so it is checked.
 
 **What someone with only the database can do now.** He can't make a role, a trust level, a key, a

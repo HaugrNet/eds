@@ -5,7 +5,7 @@ import { DECLARATIONS, offeredFeatures, offerFeature, FEATURES, withdrawFeature 
 import { featureLabel } from './features-dialog';
 
 /**
- * The features this stone offers to its rooms (FEATURES.md), for the System
+ * The features this stone offers to its rooms (FEATURES.md), for the Stone
  * Administrator: each feature Rune knows can be offered, brought up to Rune's
  * version, or withdrawn once no room has it.
  */

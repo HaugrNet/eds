@@ -18,7 +18,7 @@ stone under load early, so it can be moved to another server, or the stones of o
 database be spread out.
 
 This was first thought of as a feature. It isn't one (`FEATURES.md`): it belongs to a
-stone, not to a room, it is for System Administrators only, and it needs no
+stone, not to a room, it is for Stone Administrators only, and it needs no
 declaration, folder or entries. A stone answers one request about itself, its
 **status**, and Rune and Tolk show the statuses of several stones together.
 
@@ -35,7 +35,7 @@ declaration, folder or entries. A stone answers one request about itself, its
 
 ## Goals
 
-- One request gives the status of a stone, to a System Administrator or to the
+- One request gives the status of a stone, to a Stone Administrator or to the
   holder of a status key.
 - Asking is cheap however often it is done and however many ask.
 - A live view at steps of seconds, and a look back over a day, without anything
@@ -86,7 +86,7 @@ gives general numbers instead, and the word "inventory" is free for its part.
 
 ### The stone's name
 
-A new setting, set by the System Administrator: a name for the stone, which may be
+A new setting, set by the Stone Administrator: a name for the stone, which may be
 a technical one. The status reports it, so every overview shows the same name for
 the same stone. The version request, which needs no authentication, doesn't: a
 stone shouldn't tell its name to everyone who asks. The address stays what a client connects
@@ -94,8 +94,8 @@ to; two stones may share a host and differ in the port.
 
 ### Who may ask
 
-- **A System Administrator** of the stone, with their session, for their own stone.
-- **The holder of a status key.** The System Administrator creates keys, each with
+- **A Stone Administrator** of the stone, with their session, for their own stone.
+- **The holder of a status key.** The Stone Administrator creates keys, each with
   a label, sees a key once, lists the labels and withdraws a key. A key is 256
   random bits; the stone keeps only its SHA-512 hash.
 
@@ -110,7 +110,7 @@ the MasterKey.
 
 ### Load
 
-Gathered at an interval the System Administrator sets, in seconds; zero switches
+Gathered at an interval the Stone Administrator sets, in seconds; zero switches
 it off. Everything is read from memory or from the JDK, so a step of one second is
 affordable.
 
@@ -219,10 +219,10 @@ Done 2026-11-15:
   `eds.status.load.interval.seconds` (0 to 3600, default 5, 0 for off) and
   `eds.status.inventory.interval.minutes` (1 to 10080, default 60).
 - **Status keys**: `eds_status_keys` with a label and the SHA-512 hash of the key;
-  `GET` and `POST /status/keys`, `DELETE /status/keys/{label}`, System
+  `GET` and `POST /status/keys`, `DELETE /status/keys/{label}`, Stone
   Administrator only. A key is 256 random bits, returned once as Base64
   (URL-safe).
-- **The status**: `GET /status`, with a status key or the Session of the System
+- **The status**: `GET /status`, with a status key or the Session of the Stone
   Administrator in the `Authorization: Bearer` header; `since` gives only the
   samples of the load after a sequence, `history` adds the day and all kept
   samples of the inventory. Each series is a list of samples with named numbers;
@@ -242,7 +242,7 @@ Done 2026-11-15:
 - **A valid status key is remembered for a minute**, so a watcher which asks every
   second costs no query each time; a withdrawn key is refused at once.
 - **Asleep**: a status key reads the status of a locked stone, with `awake` false.
-  The Session of the System Administrator can't be read without the MasterKey.
+  The Session of the Stone Administrator can't be read without the MasterKey.
 - **Calls from another address** (CORS): the filter is a filter of the REST API
   now and registered. `eds.cors.value` holds the allowed origins, several
   separated by commas, `*` for all; the `Authorization` header and all methods of
@@ -274,9 +274,9 @@ In `TOLK.md`, "The status of stones".
 
 All 2026-11-15, the user:
 
-- The view of the stones is not a feature: it is per stone and for System
+- The view of the stones is not a feature: it is per stone and for Stone
   Administrators only, and planned apart from `FEATURES.md`.
-- A System Administrator sets up Rune or Tolk to show several stones.
+- A Stone Administrator sets up Rune or Tolk to show several stones.
 - A status key instead of the administrator's login.
 - History in the stone's memory, with a configurable interval, so the view can be
   used like `btop`, provided gathering is cheap.

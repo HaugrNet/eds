@@ -1,0 +1,114 @@
+/*
+ * EDS, Encrypted Data Share - open source Cryptographic Sharing system.
+ * Copyright (c) 2016-2026, haugr.net
+ * mailto: eds AT haugr DOT net
+ *
+ * EDS is free software; you can redistribute it and/or modify it under the
+ * terms of the Apache License, as published by the Apache Software Foundation.
+ *
+ * EDS is distributed in the hope that it will be useful, but WITHOUT ANY
+ * WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+ * FOR A PARTICULAR PURPOSE. See the Apache License for more details.
+ *
+ * You should have received a copy of the Apache License, version 2, along with
+ * this program; If not, you can download a copy of the License
+ * here: https://www.apache.org/licenses/
+ */
+package net.haugr.eds.quarkus;
+
+import io.quarkus.arc.Arc;
+import io.quarkus.runtime.StartupEvent;
+import io.quarkus.vertx.http.runtime.CurrentVertxRequest;
+import io.quarkus.vertx.http.runtime.filters.Filters;
+import io.vertx.core.http.HttpHeaders;
+import io.vertx.core.http.HttpServerRequest;
+import io.vertx.core.net.SocketAddress;
+import io.vertx.ext.web.RoutingContext;
+import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.enterprise.event.Observes;
+import jakarta.inject.Inject;
+import net.haugr.eds.core.source.RequestSource;
+import net.haugr.eds.core.source.TrustedProxies;
+import org.eclipse.microprofile.config.Config;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/**
+ * <p>Tells the core where each request comes from (see
+ * {@link RequestSource}): the address of the connection, or, if the connection
+ * comes from one of the {@code eds.proxy.trusted} proxies
+ * ({@code EDS_TRUSTED_PROXIES}, empty by default: nobody), the client address
+ * which the proxy wrote at the end of {@code X-Forwarded-For}
+ * ({@link TrustedProxies}). The source is kept with the request, so the
+ * threads which handle it can read it, and for a WebSocket it is set as the
+ * request parameter {@value RequestSource#PARAMETER}, replacing whatever the
+ * client sent under that name, where the endpoint reads it.</p>
+ *
+ * <p>A list which holds an entry that is no address or range stops the start,
+ * as a proxy which silently isn't trusted would put every client in one
+ * source.</p>
+ *
+ * @author Kim Jensen
+ * @since EDS 2.0
+ */
+@ApplicationScoped
+public class SourceFilter {
+
+    private static final Logger LOGGER = LoggerFactory.getLogger(SourceFilter.class);
+    // Before every other filter, so nothing of a request is handled without its source.
+    private static final int PRIORITY = 2500;
+    private static final String FORWARDED_FOR = "X-Forwarded-For";
+
+    private final TrustedProxies proxies;
+
+    /**
+     * CDI Constructor.
+     *
+     * @param config The configuration: {@code eds.proxy.trusted} ({@code EDS_TRUSTED_PROXIES})
+     */
+    @Inject
+    public SourceFilter(final Config config) {
+        this(TrustedProxies.parse(config.getOptionalValue("eds.proxy.trusted", String.class).orElse(null)));
+    }
+
+    SourceFilter(final TrustedProxies proxies) {
+        this.proxies = proxies;
+    }
+
+    /**
+     * Puts the filter in front of all routes.
+     *
+     * @param filters The filters of the HTTP layer
+     */
+    void register(@Observes final Filters filters) {
+        filters.register(this::check, PRIORITY);
+    }
+
+    /** At the start: the core reads the source of the request at hand from the HTTP layer. */
+    void start(@Observes final StartupEvent event) {
+        RequestSource.install(SourceFilter::current);
+        LOGGER.info("The source of a request is the address of its connection{}.",
+                proxies.isEmpty() ? " (no proxy is trusted: eds.proxy.trusted)" : ", or the client which a trusted proxy names (eds.proxy.trusted)");
+    }
+
+    private static String current() {
+        if (!Arc.container().requestContext().isActive()) {
+            return null;
+        }
+        final RoutingContext context = Arc.container().instance(CurrentVertxRequest.class).get().getCurrent();
+
+        return (context != null) ? context.get(RequestSource.PARAMETER) : null;
+    }
+
+    void check(final RoutingContext context) {
+        final HttpServerRequest request = context.request();
+        final SocketAddress remote = request.remoteAddress();
+        final String source = proxies.sourceOf((remote != null) ? remote.hostAddress() : null, request.headers().getAll(FORWARDED_FOR));
+        context.put(RequestSource.PARAMETER, source);
+        if (request.getHeader(HttpHeaders.UPGRADE) != null) {
+            // The client can't choose it: a parameter of the same name is replaced.
+            request.params().set(RequestSource.PARAMETER, source);
+        }
+        context.next();
+    }
+}

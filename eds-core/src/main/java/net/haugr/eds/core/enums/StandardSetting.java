@@ -67,6 +67,10 @@ public enum StandardSetting {
     // request waits for a place before it is answered as busy.
     AUTH_CONCURRENT_PASSPHRASES("eds.auth.concurrent.passphrases", "0"),
     AUTH_PASSPHRASE_WAIT_MILLIS("eds.auth.passphrase.wait.millis", "2000"),
+    // The share of those places one source (the address a request comes from)
+    // holds at most, in percent, at least one place: so one source can't take
+    // them all (PassphraseLimit).
+    AUTH_SOURCE_SHARE_PERCENT("eds.auth.source.share.percent", "25"),
     // Lifetime of a download token for one Data Object (PLAN.md, L5), at
     // most the rest of the Session.
     DOWNLOAD_TOKEN_LIFETIME("eds.download.token.lifetime.minutes", "60"),

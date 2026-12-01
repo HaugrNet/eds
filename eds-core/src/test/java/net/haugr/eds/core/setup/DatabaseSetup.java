@@ -362,7 +362,7 @@ public class DatabaseSetup {
     }
 
     /**
-     * Makes another Member an Administrator of a Circle, as the System
+     * Makes another Member an Administrator of a Circle, as the Stone
      * Administrator does, so the Circle's only Administrator may leave it,
      * be invalidated or deleted (a Circle keeps an Administrator).
      *

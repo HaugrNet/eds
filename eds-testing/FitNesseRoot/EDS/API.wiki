@@ -61,7 +61,7 @@ the Circles.
 
 '''Important'''; ''A new EDS has no account at all, and so no default name or
 passphrase which someone could forget to change. The very first request claims it:
-its account name and passphrase become the System Administrator. The passphrase
+its account name and passphrase become the Stone Administrator. The passphrase
 must be strong enough, like every passphrase in EDS. For this test, the setup claims
 the instance as '''admin''', with the passphrase ${ADMIN_PASSPHRASE}.''
 
@@ -97,7 +97,7 @@ the first request sets the !-MasterKey-! up. The Setup page does this.
 The !-MasterKey-! is never changed. An unlocked !-EDS-! accepts its own !-MasterKey-! again, and refuses any other.
 
  * !-MasterKey-! - Unlock & Set !-MasterKey-!
-   * Only '''System Administrators''' may perform this
+   * Only '''Stone Administrators''' may perform this
    * REST (POST) request is: ${REST_ROOT}/masterKey
 
 |master key                                                                                              |
@@ -136,12 +136,12 @@ first set up must be strong enough.
 [[ Top ][#content]]
 !anchor settings
 !4 '''Settings'''
-The !-EDS-! Settings request can only be performed by the System
+The !-EDS-! Settings request can only be performed by the Stone
 Administrator, i.e. the system super user. It is a way to both extract the
 current settings, and update existing values.
 
  * Settings - Read & Update Settings
-   * Only '''System Administrators''' may perform this
+   * Only '''Stone Administrators''' may perform this
    * REST (POST) request is: ${REST_ROOT}/settings
 
 |script|Settings     |admin                          |${ADMIN_PASSPHRASE}|
@@ -280,17 +280,17 @@ Managing Members is a core part of the Management. The following features can be
 performed with the current API:
 
  * Create Member - Creates a new Account with a given password
-   * Only '''System Administrators''' may perform this
+   * Only '''Stone Administrators''' may perform this
    * REST (POST) request is: ${REST_ROOT}/members/createMember
  * Invite Member - Creates an invitation, so a Member can update themselves
-   * Only '''System Administrators''' may perform this
+   * Only '''Stone Administrators''' may perform this
    * REST (POST) request is: ${REST_ROOT}/members/inviteMember
  * Login - Simple way to temporarily assign a !-SessionKey-! to an account
    * REST (POST) request is: ${REST_ROOT}/members/login
  * Logout - Remove the temporary !-SessionKey-! from accessing the account
    * REST (POST) request is: ${REST_ROOT}/members/logout
  * Alter Member Roles - Allows an Administrator to change a Members permissions
-   * Only '''System Administrators''' may perform this
+   * Only '''Stone Administrators''' may perform this
    * REST (POST) request is: ${REST_ROOT}/members/alterMember
  * Update Member - Allows a member to update their account & credentials
    * REST (POST) request is: ${REST_ROOT}/members/updateMember
@@ -305,7 +305,7 @@ performed with the current API:
  * Fetch Members - Retrieve a list of one or more Members
    * REST (POST) request is: ${REST_ROOT}/members/fetchMembers
 
-Firstly, there are 2 ways to create accounts, both require system administrative
+Firstly, there are 2 ways to create accounts, both require stone administrative
 permissions. The first way is to run the CREATE action the second is to use the
 INVITE action. The CREATE action requires that the new account is completely defined,
 i.e. that the account name and credentials. The INVITE will just require the account
@@ -432,7 +432,7 @@ Key, which means a shared Key that can be used by Trustees from a Client system.
 |user2       |${PASSPHRASE_2}|DELETE|circle5_id|null           |null     |null            |null      |${SUCCESS}               |The Circle 'new Circle Name' has successfully been removed from EDS.|
 
 
-The Fetch Circles request lists the Circles a Member is a Trustee of; the System Administrator gets all Circles. With the setting
+The Fetch Circles request lists the Circles a Member is a Trustee of; the Stone Administrator gets all Circles. With the setting
 !-eds.show.all.circles-! (default false), every Member gets all Circles. Only a Trustee of a Circle can retrieve its Circle Key.
 
 |fetch circles                                                                                                                                                                                                                                                                         |
@@ -472,7 +472,7 @@ If a Fetch Members for a given User is invoked now, then the list of Circles whi
 |user2       |${PASSPHRASE_2}|user3_id |[Member{memberId='user3_id', accountName='user3', memberRole='STANDARD', publicKey='null'}]|[Circle{circleId='circle2_id', circleName='circle2', circleKey='null'}]|${SUCCESS}  |Ok             |
 
 However, the Fetch Members request with the Circle listing is limited, and instead the fetch Trustees should be used, as it will
-return a more accurate depiction of the relations. Note, that this request is more stringent in the results returned. System
+return a more accurate depiction of the relations. Note, that this request is more stringent in the results returned. Stone
 Administrators are allowed to retrieve most information but members are only allowed to retrieve information if a relation between
 the Member & Circle already exists.
 
@@ -493,7 +493,7 @@ of the Circle may set that of any Trustee.
 |user1       |${PASSPHRASE_1}|ALTER |circle3_id|user2_id |not-mine-to-set  |${AUTHORIZATION_WARNING}|Only an administrator of the Circle may set the secret of another Trustee.    |
 |user2       |${PASSPHRASE_2}|ALTER |circle3_id|user2_id |wrapped-for-user2|${SUCCESS}              |The secret of the Trustee 'user2' in the Circle 'circle3' was successfully set.|
 
-A secret is returned to its Member and to the administrators of the Circle, and to nobody else, also not to the System Administrator.
+A secret is returned to its Member and to the administrators of the Circle, and to nobody else, also not to the Stone Administrator.
 
 |fetch trustees                                                                                         |
 |account name|credential         |circle id |secrets?                                                   |return code?|
@@ -560,8 +560,8 @@ Circle, ${REST_ROOT}/circles/rotateCircle.
 !4 '''Status'''
 The Status tells those who look after a stone how it is doing: its load, how busy it is, and its inventory, what it holds,
 in general numbers only (see STATUS.md). Like the Resource API, it takes the ''Authorization: Bearer'' header and answers
-with the return code as HTTP status. The header carries either the Session of the System Administrator, or a status key:
-a key which reads the status and nothing else, also while the stone is locked. The System Administrator creates the
+with the return code as HTTP status. The header carries either the Session of the Stone Administrator, or a status key:
+a key which reads the status and nothing else, also while the stone is locked. The Stone Administrator creates the
 status keys, each with a label; a key is returned once, as EDS keeps only its hash.
 
  * Status - ${REST_ROOT}/status (GET)
@@ -615,8 +615,8 @@ has the unique feature that Data Objects can have a folder as parent. All Circle
 folder as their root, and it is used transparently within EDS.
 
 Working with data types requires administrative permissions, the request must be made
-as either system administrator or circle administrator. In the example below, admin is
-a system administrator, user1 is a circle administrator and user2 is neither.
+as either stone administrator or circle administrator. In the example below, admin is
+a stone administrator, user1 is a circle administrator and user2 is neither.
 
 !-<img src="files/note.png" align="left">-! Contrary to all other entities in EDS, data types do not have any id's, they
 only have a name and a custom definition. The name is therefore unique, and is used to change or delete the Data Type.
@@ -633,10 +633,10 @@ There are 3 kinds of actions / requests which can be made for data Types
 |account name|credential|action |name          |type                         |return code?            |return message?                                              |
 |admin       |${ADMIN_PASSPHRASE}|PROCESS|MIMEType PDF  |application/pdf              |${SUCCESS}              |The Data Type 'MIMEType PDF' was successfully processed.     |
 |admin       |${ADMIN_PASSPHRASE}|PROCESS|jsonObject    |{"a":"b","c":"d"}            |${SUCCESS}              |The Data Type 'jsonObject' was successfully processed.       |
-|user1       |${PASSPHRASE_1}|PROCESS|Circle Type   |{"a":"b"}                    |${AUTHORIZATION_WARNING}|Cannot complete this request, as it is only allowed for the System Administrator.|
+|user1       |${PASSPHRASE_1}|PROCESS|Circle Type   |{"a":"b"}                    |${AUTHORIZATION_WARNING}|Cannot complete this request, as it is only allowed for the Stone Administrator.|
 |admin       |${ADMIN_PASSPHRASE}|PROCESS|Object42      |com.company.object.ObjectName|${SUCCESS}              |The Data Type 'Object42' was successfully processed.         |
-|user3       |${PASSPHRASE_3}|PROCESS|Awesome Object|Cool                         |${AUTHORIZATION_WARNING}|Cannot complete this request, as it is only allowed for the System Administrator.|
-|user3       |${PASSPHRASE_3}|DELETE |MIMEType PDF  |                             |${AUTHORIZATION_WARNING}|Cannot complete this request, as it is only allowed for the System Administrator.|
+|user3       |${PASSPHRASE_3}|PROCESS|Awesome Object|Cool                         |${AUTHORIZATION_WARNING}|Cannot complete this request, as it is only allowed for the Stone Administrator.|
+|user3       |${PASSPHRASE_3}|DELETE |MIMEType PDF  |                             |${AUTHORIZATION_WARNING}|Cannot complete this request, as it is only allowed for the Stone Administrator.|
 |admin       |${ADMIN_PASSPHRASE}|DELETE |data          |                             |${ILLEGAL_ACTION}        |It is not permitted to delete the Data Type 'data'.          |
 |admin       |${ADMIN_PASSPHRASE}|DELETE |MIMEType PDF  |null                         |${SUCCESS}              |The Data Type 'MIMEType PDF' was successfully deleted.       |
 
@@ -833,7 +833,7 @@ operations are named by their operationId in the API contract (''openapi.json'')
 |account name|credential         |action|new credential|return code?|
 |admin       |${ADMIN_PASSPHRASE}|LOGIN |admin_session |${SUCCESS}  |
 
-The System Administrator creates a Member, and changes its role; a standard Member may not create Members.
+The Stone Administrator creates a Member, and changes its role; a standard Member may not create Members.
 
 |resources                                                                                                                  |
 |credential   |operation       |member id  |name    |new credential |role |new key|status?|return code?             |names?|
@@ -876,7 +876,7 @@ The secrets of several Trustees are set at once, all or none, as with Set Secret
 
 The rotation of the Circle Secret of circle1, which user1 started in the Data section, runs in the background; the Circle tells it
 (''secretRotated'', ''rotationDue'' and ''rotation'' with its progress). When it has ended, the Data Objects read as before. A Circle
-administrator has the secret of circle2 rotated now: ${REST_ROOT}/circles/{circleId}/rotation (PUT). The System Administrator
+administrator has the secret of circle2 rotated now: ${REST_ROOT}/circles/{circleId}/rotation (PUT). The Stone Administrator
 may ask too, but isn't a Trustee, so that rotation would start at the next request of a Trustee.
 
 |resources                                                                                        |
@@ -961,7 +961,7 @@ Resource API, and are named by their operationId in the API contract.
 |user2       |${PASSPHRASE_2}    |LOGIN |t2_session    |${SUCCESS}  |
 |user3       |${PASSPHRASE_3}    |LOGIN |t3_session    |${SUCCESS}  |
 
-The System Administrator decides which features the stone offers. This one keeps notes, which their author changes and the
+The Stone Administrator decides which features the stone offers. This one keeps notes, which their author changes and the
 administrators of a Circle close, and votes about notes, of which every Member has one per note. Every Member may read
 what the stone offers.
 

@@ -15,7 +15,7 @@ import (
 	"github.com/HaugrNet/eds/eds-cli/internal/status"
 )
 
-// The status of stones (STATUS.md), for a System Administrator who looks
+// The status of stones (STATUS.md), for a Stone Administrator who looks
 // after several: status keys, the name of a stone, a table of the stones,
 // and the live view.
 

@@ -551,7 +551,7 @@ same('an entry of nobody is passed over', gave.size, 0);
   const known = JSON.parse(readFileSync(new URL('../src/messages.json', import.meta.url), 'utf8')).messages as { pattern: string; text: string }[];
   const friendly = (message: string) => known.find((entry) => new RegExp(entry.pattern).test(message))?.text;
   same('a room whose stone still has the old declaration: a clear text', friendly("The feature 'calendar' declares no kind 'activity'."),
-    "This room's calendar doesn't allow events for others yet: ask the System Administrator of the stone to replace the calendar feature.");
+    "This room's calendar doesn't allow events for others yet: ask the Stone Administrator of the stone to replace the calendar feature.");
   same('adding an activity without being an administrator', friendly("Adding an entry of the kind 'activity' needs the trust level ADMIN in the Circle."), 'Only administrators of this room make events for others and for the family.');
   same('changing or removing what one may not', [friendly('The requesting Account may not change this entry.'), friendly('The requesting Account may not remove this entry.')],
     Array(2).fill('Only the author of an event and the administrators of this room can change or remove it.'));

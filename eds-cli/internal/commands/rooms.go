@@ -381,9 +381,9 @@ func (c *command) members(args []string) error {
 // adminText names an administrator's role, and says if it is the first.
 func adminText(user client.Member) string {
 	if user.FirstAdministrator {
-		return i18n.Rune("System Administrator") + " (" + i18n.Rune("first admin") + ")"
+		return i18n.Rune("Stone Administrator") + " (" + i18n.Rune("first admin") + ")"
 	}
-	return i18n.Rune("System Administrator")
+	return i18n.Rune("Stone Administrator")
 }
 
 // users lists all users of a stone.
@@ -722,9 +722,9 @@ func (c *command) leave(args []string) error {
 		}
 		warning := i18n.Rune("You lose access to its chat and files, until someone invites you again.")
 		if others == 0 {
-			warning = i18n.Rune("You are the only member. The room and its files stay, but nobody can open them until the System Administrator deletes the room or adds someone.")
+			warning = i18n.Rune("You are the only member. The room and its files stay, but nobody can open them until the Stone Administrator deletes the room or adds someone.")
 		} else if t.room.Administers() && otherAdmins == 0 {
-			warning = i18n.Rune("You are the last administrator. Without one, only the System Administrator can manage the room.")
+			warning = i18n.Rune("You are the last administrator. Without one, only the Stone Administrator can manage the room.")
 		}
 		ok, err := c.confirm(*yes, i18n.Rune("Leave {room}?", "room", t.room.Name)+" "+warning)
 		if err != nil {

@@ -134,7 +134,7 @@ public final class ProcessTrusteeManager extends AbstractManager<TrusteeDao, Pro
         dao.lockCircle(trustee.getCircle());
         dao.refresh(trustee);
         if (request.getSecret() != null) {
-            // Sealing needs the Circle Secret, which the System Administrator
+            // Sealing needs the Circle Secret, which the Stone Administrator
             // doesn't have without being a Trustee.
             if (trustees.isEmpty()) {
                 throw new IllegalActionException("It is not possible to set a secret in a Circle, without membership.");
@@ -275,8 +275,8 @@ public final class ProcessTrusteeManager extends AbstractManager<TrusteeDao, Pro
     /**
      * Every Trustee may leave a Circle, i.e. remove themselves, which only
      * needs the membership; removing someone else needs the trust level ADMIN
-     * (or the System Administrator), as before. Even the last administrator
-     * may leave; the System Administrator can then make another Trustee an
+     * (or the Stone Administrator), as before. Even the last administrator
+     * may leave; the Stone Administrator can then make another Trustee an
      * administrator. The last Trustee can't: see {@link #removeTrustee}.
      */
     private ProcessTrusteeResponse removeOrLeave(final ProcessTrusteeRequest request) {
@@ -298,10 +298,10 @@ public final class ProcessTrusteeManager extends AbstractManager<TrusteeDao, Pro
 
     /**
      * The last Trustee of a Circle holds the only copy of the Circle Secret
-     * which can be unwrapped. Without it nobody, not even the System
+     * which can be unwrapped. Without it nobody, not even the Stone
      * Administrator, could read the Circle's data again, while it still
      * counts against the storage ceiling. So the last Trustee stays, also
-     * when the System Administrator asks; the Circle is deleted instead.
+     * when the Stone Administrator asks; the Circle is deleted instead.
      */
     private ProcessTrusteeResponse removeTrustee(final ProcessTrusteeRequest request) {
         final TrusteeEntity trustee = findTrusteeForCircleAndMember(request);
@@ -326,7 +326,7 @@ public final class ProcessTrusteeManager extends AbstractManager<TrusteeDao, Pro
      * A Circle keeps an Administrator (trust level ADMIN or above): the one
      * who is the last may neither leave nor be given a lower level, as
      * nobody could add or remove Members, change levels or delete the
-     * Circle then (but the System Administrator, who may delete it). The
+     * Circle then (but the Stone Administrator, who may delete it). The
      * Circle is locked by the caller, so two Administrators who leave at the
      * same moment don't both find the other.
      *

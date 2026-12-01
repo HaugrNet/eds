@@ -23,7 +23,7 @@ import net.haugr.eds.api.common.Constants;
 
 /**
  * <p>A feature which the stone offers (FEATURES.md): its name, and the declaration
- * of the kinds of its entries and their rules, as the System Administrator
+ * of the kinds of its entries and their rules, as the Stone Administrator
  * gave it. The stone doesn't know what a feature is for.</p>
  *
  * @author Kim Jensen

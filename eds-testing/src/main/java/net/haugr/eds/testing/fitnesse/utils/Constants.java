@@ -25,7 +25,7 @@ package net.haugr.eds.testing.fitnesse.utils;
  */
 public final class Constants {
 
-    /** Account name of the System Administrator. */
+    /** Account name of the Stone Administrator. */
     public static final String ADMIN_ACCOUNT = "admin";
     /** Name of the built-in DataType for folders. */
     public static final String FOLDER_TYPENAME = "folder";

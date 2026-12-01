@@ -115,7 +115,7 @@ EDS - Encrypted Data Share Control Script
                                  be opened
     masterkey load               Send the MasterKey file to a running, locked
                                  EDS (an unlocked one takes only its own
-                                 MasterKey, and never another), as the System
+                                 MasterKey, and never another), as the Stone
                                  Administrator: asks for
                                  its account name and passphrase, or takes
                                  EDS_ADMIN_ACCOUNT and EDS_ADMIN_PASSPHRASE.
@@ -902,7 +902,7 @@ function tellClaimCode() {
     code=$(claimCodeFromLog)
     if [[ -n "${code}" ]]; then
         echo
-        echo "This stone has no accounts yet: whoever claims it first becomes its System Administrator,"
+        echo "This stone has no accounts yet: whoever claims it first becomes its Stone Administrator,"
         echo "and the claim needs this one-time claim code (also in the log, once):"
         echo
         echo "    ${code}"
@@ -1100,11 +1100,11 @@ function loadMasterKey() {
         return 1
     fi
 
-    # A stone sets no name for its System Administrator: on a new stone the
+    # A stone sets no name for its Stone Administrator: on a new stone the
     # name given here becomes it, later it is the name it has.
     local account="${EDS_ADMIN_ACCOUNT:-}"
     if [[ -z "${account}" ]]; then
-        read -r -p "Account name of the System Administrator (a new stone gives it this name) [admin]: " account
+        read -r -p "Account name of the Stone Administrator (a new stone gives it this name) [admin]: " account
         account="${account:-admin}"
     fi
     if [[ "${account}" == *'"'* || "${account}" == *'\'* ]]; then

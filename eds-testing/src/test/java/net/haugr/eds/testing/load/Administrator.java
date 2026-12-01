@@ -27,7 +27,7 @@ import java.util.SplittableRandom;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * <p>The System Administrator of the test: it claims the stone (or logs in
+ * <p>The Stone Administrator of the test: it claims the stone (or logs in
  * to it), offers the features, and during the load keeps changing who is on
  * the stone, which is the part the users can't do: accounts and rooms come
  * and go, access is given, lowered and taken, invitations are accepted.</p>
@@ -77,7 +77,7 @@ final class Administrator implements Runnable {
         }
         final Http.Reply reply = http.post("admin.login", "/members/login", body);
         if (!reply.ok()) {
-            throw new IllegalStateException("The System Administrator '" + world.settings.admin() + "' can't log in: " + reply.describe());
+            throw new IllegalStateException("The Stone Administrator '" + world.settings.admin() + "' can't log in: " + reply.describe());
         }
         http.session(reply.text("session"));
     }
@@ -165,7 +165,7 @@ final class Administrator implements Runnable {
 
     /**
      * The Circle Secret of a shared room is rotated (PLAN.md, Crypto C6): the
-     * System Administrator sets it due, and the next request of a user in
+     * Stone Administrator sets it due, and the next request of a user in
      * the room starts it, so its content is re-encrypted under the load.
      * What the users keep is compared byte for byte at the end, as always.
      * One at once, then one each {@code eds.load.rotate.every}: a stone

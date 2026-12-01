@@ -36,12 +36,12 @@ import net.haugr.eds.core.enums.StandardSetting;
  * with more values if Client Systems need certain information shared.</p>
  *
  * <p>By starting the EDS, the Settings are loaded from the Database, and
- * invoking the Settings Request will allow the System Administrator to change
+ * invoking the Settings Request will allow the Stone Administrator to change
  * the Settings. It is not possible for Circle Administrators to make any
  * Updates, since this may have impacts on the System.</p>
  *
  * <p>Once an EDS system is being actively used, i.e., there exist Member Accounts
- * other than the System Administrator, then the rules regarding the
+ * other than the Stone Administrator, then the rules regarding the
  * non-updatable values will be enforced. Updatable fields may be changed, but
  * the EDS will only use them after a restart.</p>
  *

@@ -21,7 +21,7 @@ import org.eclipse.microprofile.openapi.annotations.media.Schema;
 /**
  * <p>This is the types of credentials allowed for the Authentication Process.
  * It can be a Passphrase, a Session, or an Invitation token issued by the
- * System Administrator.</p>
+ * Stone Administrator.</p>
  *
  * <p>Regardless of the type, the information given will be used to decrypt the
  * Asymmetric Key, which was generated and stored with the Account. The Private
@@ -35,7 +35,7 @@ import org.eclipse.microprofile.openapi.annotations.media.Schema;
         + "passphrase), SESSION (the credential is a session key from a login; the account name is omitted), "
         + "INVITATION (the credential is the invitation token from an invite; used once to set the new Member's passphrase), "
         + "RECOVERY (the credential is the Member's account recovery code, 32 bytes; used with the update request to choose a new passphrase "
-        + "when the old one is forgotten, and in the MasterKey request by the System Administrator).")
+        + "when the old one is forgotten, and in the MasterKey request by the Stone Administrator).")
 public enum CredentialType {
 
     /**
@@ -62,7 +62,7 @@ public enum CredentialType {
     /**
      * If the Invitation is chosen, it is because a Member has been invited to
      * create their own Account. The invitation token is returned once to the
-     * System Administrator, who passes it on to the potential Member. The
+     * Stone Administrator, who passes it on to the potential Member. The
      * Member then uses it once to set their own Credentials.
      */
     INVITATION,

@@ -29,7 +29,7 @@ import java.util.Set;
  */
 @Schema(description = "A Member's trust level in a Circle; each level includes the ones before it. Values: READ (read the Circle's data), "
         + "WRITE (also add, change and delete data), ADMIN (also manage the Circle and its Trustees). ALL and SYSOP are used internally for permission checks: "
-        + "ALL means any Member, SYSOP means the System Administrator; they can't be granted to a Trustee.")
+        + "ALL means any Member, SYSOP means the Stone Administrator; they can't be granted to a Trustee.")
 public enum TrustLevel {
 
     /** All Trust Levels. */

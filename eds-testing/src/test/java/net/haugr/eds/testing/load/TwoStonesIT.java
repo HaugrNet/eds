@@ -180,7 +180,7 @@ final class TwoStonesIT {
             assertEquals(json(unknown).path("returnMessage").asText(), json(refused).path("returnMessage").asText());
         }
 
-        // The first to come with the code is the System Administrator; the Session is good on both stones.
+        // The first to come with the code is the Stone Administrator; the Session is good on both stones.
         final String admin = login(a, "admin", PASSPHRASE, one.claimCode());
         // The code of the other stone is of no use now: the database has an account.
         assertEquals(401, json(request(b, null, "POST", "/members/login", object().put("accountName", "intruder")

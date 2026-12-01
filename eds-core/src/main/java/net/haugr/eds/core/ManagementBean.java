@@ -76,7 +76,7 @@ import org.slf4j.LoggerFactory;
  * layer. This is also the layer where transactions are controlled: every
  * business method runs in a transaction (REQUIRED). Even reading requests
  * may write, as the first who comes to a stone without accounts becomes its
- * System Administrator.</p>
+ * Stone Administrator.</p>
  *
  * @author Kim Jensen
  * @since EDS 1.0

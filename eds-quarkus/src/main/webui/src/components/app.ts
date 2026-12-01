@@ -4,7 +4,7 @@ import { chat, offerChat, type ChatMessage } from '../chat';
 import { forgetKeys, KEYS_CHANGED, loadKeys } from '../e2e/identity';
 import { forgetRooms, isChamberRoom } from '../e2e/rooms';
 import { h } from '../dom';
-import { accessIn, isSystemAdministrator, myAccount, tendChamber } from '../account';
+import { accessIn, isStoneAdministrator, myAccount, tendChamber } from '../account';
 import { forgetRoom, startNotifications } from '../notifications';
 import { restoreDownloads } from '../downloads';
 import { brandMark } from './brand';
@@ -42,7 +42,7 @@ type View = PaneId;
  * The signed-in app: on a desktop the panes (rooms and users, chat, files)
  * as each person arranges them (see Workspace), on a phone one pane at a
  * time, switched in the header. With the rooms pane hidden, the header has
- * a choice of the room. The System Administrator also gets the settings of
+ * a choice of the room. The Stone Administrator also gets the settings of
  * EDS, in a window over the panes; a line at the bottom tells about the server.
  */
 /** What a room has, each with a pane and a tab: the chat, the files and the further features. */
@@ -211,7 +211,7 @@ export class EdsApp extends HTMLElement {
     // The member's keys for chambers, as far as this device has them; and a
     // stone which doesn't offer the chat yet gets it from its administrator.
     void loadKeys().catch(() => undefined);
-    void myAccount().then((account) => (isSystemAdministrator(account) ? offerChat() : undefined)).catch(() => undefined);
+    void myAccount().then((account) => (isStoneAdministrator(account) ? offerChat() : undefined)).catch(() => undefined);
   }
 
   /**
@@ -278,11 +278,11 @@ export class EdsApp extends HTMLElement {
     })();
   }
 
-  /** The System Administrator gets more in the status line, from the settings of EDS. */
+  /** The Stone Administrator gets more in the status line, from the settings of EDS. */
   private async checkAdministrator(): Promise<void> {
     let administrator = false;
     try {
-      administrator = isSystemAdministrator(await myAccount());
+      administrator = isStoneAdministrator(await myAccount());
     } catch {
       // Without the account, there are no settings of EDS.
     }

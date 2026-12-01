@@ -26,7 +26,7 @@ import java.time.Duration;
  * <table>
  *   <caption>Properties</caption>
  *   <tr><td>eds.load.url</td><td>A running stone to load, e.g. {@code http://localhost:8080/api/v1}; without it, a stone is started</td></tr>
- *   <tr><td>eds.load.admin, eds.load.passphrase</td><td>Its System Administrator; on an empty stone the test claims it with these</td></tr>
+ *   <tr><td>eds.load.admin, eds.load.passphrase</td><td>Its Stone Administrator; on an empty stone the test claims it with these</td></tr>
  *   <tr><td>eds.load.claim.code</td><td>The claim code of a running, unclaimed stone (default: the environment variable EDS_CLAIM_CODE); a stone the test starts has its own</td></tr>
  *   <tr><td>eds.load.users</td><td>Users working at once (default 16)</td></tr>
  *   <tr><td>eds.load.rooms</td><td>Rooms they share (default 6); each user is in up to three</td></tr>

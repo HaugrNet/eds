@@ -81,7 +81,7 @@ public class CircleService {
      */
     @Operation(
             summary = "Create circle",
-            description = "Creates a new Circle, with the creator (or a Member named by the System Administrator) as its first administrator.")
+            description = "Creates a new Circle, with the creator (or a Member named by the Stone Administrator) as its first administrator.")
     @APIResponse(responseCode = "200", description = "The outcome of the request; see returnCode.",
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = ProcessCircleResponse.class)))
     @POST

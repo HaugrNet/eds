@@ -12,7 +12,7 @@ import (
 	"github.com/HaugrNet/eds/eds-cli/internal/status"
 )
 
-// The stones of the container as a System Administrator watches them
+// The stones of the container as a Stone Administrator watches them
 // (STATUS.md): a window over the panes with each stone's status, its bars
 // and small curves, asked again every five seconds while it is open.
 

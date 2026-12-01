@@ -79,13 +79,13 @@ public final class Member implements Serializable {
     private String displayName = null;
 
     /** The Member Role. */
-    @Schema(description = "The Member's role in EDS: ADMIN (System Administrator) or STANDARD.")
+    @Schema(description = "The Member's role in EDS: ADMIN (Stone Administrator) or STANDARD.")
     @JsonbProperty(value = Constants.FIELD_MEMBER_ROLE)
     @JsonbNillable
     private MemberRole memberRole = null;
 
-    /** Whether the Member is the first System Administrator. */
-    @Schema(description = "True for the first System Administrator: the account which claimed the stone. "
+    /** Whether the Member is the first Stone Administrator. */
+    @Schema(description = "True for the first Stone Administrator: the account which claimed the stone. "
             + "It can't lose its role or be deleted, only it gives the MasterKey, and only it makes, unmakes "
             + "or deletes other administrators. False for every other Member.")
     @JsonbProperty(value = Constants.FIELD_FIRST_ADMINISTRATOR)
@@ -224,18 +224,18 @@ public final class Member implements Serializable {
     }
 
     /**
-     * Sets whether the Member is the first System Administrator.
+     * Sets whether the Member is the first Stone Administrator.
      *
-     * @param firstAdministrator True for the first System Administrator
+     * @param firstAdministrator True for the first Stone Administrator
      */
     public void setFirstAdministrator(final boolean firstAdministrator) {
         this.firstAdministrator = firstAdministrator;
     }
 
     /**
-     * Whether the Member is the first System Administrator.
+     * Whether the Member is the first Stone Administrator.
      *
-     * @return True for the first System Administrator
+     * @return True for the first Stone Administrator
      */
     public boolean isFirstAdministrator() {
         return firstAdministrator;

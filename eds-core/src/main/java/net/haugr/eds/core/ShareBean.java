@@ -67,7 +67,7 @@ import org.slf4j.LoggerFactory;
  * <p>CDI Bean for the Share functionality and final Error handling layer.
  * This is also the layer where transactions are controlled: every business
  * method runs in a transaction (REQUIRED). Even reading requests may write,
- * as the first who comes to a stone without accounts becomes its System
+ * as the first who comes to a stone without accounts becomes its Stone
  * Administrator.</p>
  *
  * @author Kim Jensen

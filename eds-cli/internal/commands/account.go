@@ -449,7 +449,7 @@ func wrap(text string, width int) string {
 // Settings of a stone that are EDS's own business, and not shown.
 var internalSettings = map[string]bool{"eds.is.ready": true}
 
-// stoneSettings lists the settings of a stone; only the System
+// stoneSettings lists the settings of a stone; only the Stone
 // Administrator may.
 func (c *command) stoneSettings(args []string) error {
 	pos, err := parse(c.flags("stone settings"), args)

@@ -6,10 +6,10 @@ import { t } from '../i18n';
 
 /**
  * Creates a user with a name and a passphrase, without an invitation; only
- * the System Administrator may. The passphrase is then given to the person
+ * the Stone Administrator may. The passphrase is then given to the person
  * by other means, who must choose their own at the first login (the stone
  * allows nothing else until then). `created` gets
- * the new user's ID. The first System Administrator also chooses whether
+ * the new user's ID. The first Stone Administrator also chooses whether
  * the account is a user or an administrator; for other administrators it
  * is a user.
  */

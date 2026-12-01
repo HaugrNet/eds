@@ -62,7 +62,7 @@ public final class FetchTrusteeManager extends AbstractManager<TrusteeDao, Fetch
         final String circleId = request.getCircleId();
 
         // Let the check-hell begin. Three factors are important, the
-        // MemberId, CircleId and if the Member is also a System Administrator.
+        // MemberId, CircleId and if the Member is also a Stone Administrator.
         if (circleId != null) {
             trustees = checkTrusteesForSpecificCircle(memberId, circleId);
         } else if (memberId != null) {
@@ -96,7 +96,7 @@ public final class FetchTrusteeManager extends AbstractManager<TrusteeDao, Fetch
     private List<TrusteeEntity> checkTrusteesForSpecificCircle(final String memberId, final String circleId) {
         final List<TrusteeEntity> trustees;
 
-        // The pre-checks will prevent that a non-System Administrator
+        // The pre-checks will prevent that a non-Stone Administrator
         // can access information about Circles of Trust for Circles
         // where there is no relation.
         if (memberId != null) {
@@ -118,7 +118,7 @@ public final class FetchTrusteeManager extends AbstractManager<TrusteeDao, Fetch
         if (member.getMemberRole() == MemberRole.ADMIN) {
             // If information about a specific member is inquired,
             // then it is normally only permitted to be made by a
-            // System Administrator.
+            // Stone Administrator.
             trustees = dao.findTrusteesByMember(memberId);
             throwConditionalException(trustees.isEmpty(),
                     ReturnCode.IDENTIFICATION_WARNING, "Unable to find any Trustee information for the given Member Id.");

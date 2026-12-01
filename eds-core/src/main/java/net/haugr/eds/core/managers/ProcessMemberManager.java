@@ -85,8 +85,8 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
     private static final String GRANT_OUTER_AAD = "eds/invitation/grant-outer|";
     // A stone may have several administrators; only the first, which claimed
     // it, makes, unmakes or deletes them, as it alone gives the MasterKey.
-    private static final String ONLY_FIRST_ADMINISTRATOR = "Only the first System Administrator may make, unmake or delete administrators.";
-    private static final String SYSTEM_ADMINISTRATOR_NOT_DELETABLE = "The System Administrator Account may not be deleted.";
+    private static final String ONLY_FIRST_ADMINISTRATOR = "Only the first Stone Administrator may make, unmake or delete administrators.";
+    private static final String STONE_ADMINISTRATOR_NOT_DELETABLE = "The Stone Administrator Account may not be deleted.";
 
     /** The Member whose Sessions or access the request may have ended, by ID. */
     private String touchedMemberId = null;
@@ -188,7 +188,7 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
     }
 
     private ProcessMemberResponse createMember(final ProcessMemberRequest request) {
-        // Creating new Members can only be performed by the System
+        // Creating new Members can only be performed by the Stone
         // Administrator, not by anyone else.
         if (member.getMemberRole() != MemberRole.ADMIN) {
             throw new AuthorizationException("Members are not permitted to create new Accounts.");
@@ -201,7 +201,7 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
         }
 
         final MemberRole role = whichRole(request);
-        if ((role == MemberRole.ADMIN) && !isSystemAdministrator(member)) {
+        if ((role == MemberRole.ADMIN) && !isStoneAdministrator(member)) {
             throw new AuthorizationException(ONLY_FIRST_ADMINISTRATOR);
         }
         final MemberEntity created = createNewAccount(accountName, role, request.getNewCredential());
@@ -217,7 +217,7 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
     }
 
     /**
-     * <p>Invites a new Member. The System Administrator may invite anyone;
+     * <p>Invites a new Member. The Stone Administrator may invite anyone;
      * other Members only into a Circle they administer (PLAN.md, Crypto,
      * Invitations). With a Circle, the invited Member gets access to it when
      * accepting: the Circle Secret is sealed with a key derived from the
@@ -235,8 +235,8 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
         if (request.getMemberRole() == MemberRole.ADMIN) {
             throw new IllegalActionException("An invitation makes a user; an administrator is made by creating the account, or by changing the role afterwards.");
         }
-        final boolean systemAdministrator = member.getMemberRole() == MemberRole.ADMIN;
-        final TrusteeEntity inviter = findInvitingTrustee(request.getCircleId(), systemAdministrator);
+        final boolean stoneAdministrator = member.getMemberRole() == MemberRole.ADMIN;
+        final TrusteeEntity inviter = findInvitingTrustee(request.getCircleId(), stoneAdministrator);
         if (inviter != null) {
             // The current Circle Secret is given, also if a rotation started
             // meanwhile; see PLAN.md, Crypto C6.
@@ -328,9 +328,9 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
                 && account.getInvitationExpire().isBefore(Utilities.newDate());
     }
 
-    private TrusteeEntity findInvitingTrustee(final String circleId, final boolean systemAdministrator) {
+    private TrusteeEntity findInvitingTrustee(final String circleId, final boolean stoneAdministrator) {
         if (circleId == null) {
-            if (!systemAdministrator) {
+            if (!stoneAdministrator) {
                 throw new AuthorizationException("Members may only invite into a Circle which they administer.");
             }
             return null;
@@ -515,7 +515,7 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
         if (member.getMemberRole() != MemberRole.ADMIN) {
             throw new AuthorizationException("Only Administrators may update the Role of a member.");
         }
-        if (!isSystemAdministrator(member)) {
+        if (!isStoneAdministrator(member)) {
             throw new AuthorizationException(ONLY_FIRST_ADMINISTRATOR);
         }
 
@@ -528,8 +528,8 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
         if (entity == null) {
             throw new EDSException(ReturnCode.IDENTIFICATION_WARNING, "The requested Member cannot be found.");
         }
-        if (isSystemAdministrator(entity)) {
-            throw new IllegalActionException("The role of the System Administrator Account may not be altered.");
+        if (isStoneAdministrator(entity)) {
+            throw new IllegalActionException("The role of the Stone Administrator Account may not be altered.");
         }
         // Read again once locked, so a passphrase changed meanwhile isn't undone.
         lockAndRereadMember(entity);
@@ -754,9 +754,9 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
      * @return New Response Object
      */
     private ProcessMemberResponse invalidate() {
-        // The System Administrator's account is the way back into the stone.
+        // The Stone Administrator's account is the way back into the stone.
         if (member.getMemberRole() == MemberRole.ADMIN) {
-            throw new IllegalActionException("The System Administrator Account may not be invalidated.");
+            throw new IllegalActionException("The Stone Administrator Account may not be invalidated.");
         }
         // The account leaves its Circles first, as it does when it is deleted:
         // the Circle Secret is rotated, so what an intruder may have kept of
@@ -798,8 +798,8 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
             response = processDeleteAsAdmin(request);
         } else {
             // Deleting self
-            if (isSystemAdministrator(member)) {
-                throw new IllegalActionException(SYSTEM_ADMINISTRATOR_NOT_DELETABLE);
+            if (isStoneAdministrator(member)) {
+                throw new IllegalActionException(STONE_ADMINISTRATOR_NOT_DELETABLE);
             }
             checkNotLastTrustee(member);
             rotateAfterLeaving(member);
@@ -868,10 +868,10 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
         if (Objects.equals(member.getId(), found.getId())) {
             throw new IllegalActionException("It is not permitted to delete yourself.");
         }
-        if (isSystemAdministrator(found)) {
-            throw new IllegalActionException(SYSTEM_ADMINISTRATOR_NOT_DELETABLE);
+        if (isStoneAdministrator(found)) {
+            throw new IllegalActionException(STONE_ADMINISTRATOR_NOT_DELETABLE);
         }
-        if ((found.getMemberRole() == MemberRole.ADMIN) && !isSystemAdministrator(member)) {
+        if ((found.getMemberRole() == MemberRole.ADMIN) && !isStoneAdministrator(member)) {
             throw new AuthorizationException(ONLY_FIRST_ADMINISTRATOR);
         }
         checkNotLastTrustee(found);
@@ -1047,14 +1047,14 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
     }
 
     /**
-     * The System Administrator is the first account of the stone, see
-     * {@link #systemAdministrator()}. A stone only takes a first account
+     * The Stone Administrator is the first account of the stone, see
+     * {@link #stoneAdministrator()}. A stone only takes a first account
      * while it has none, so there must always be this one: it may neither
      * be deleted nor have its role altered. It is not known by its name,
      * which it chose and may change like any other account.
      */
-    private boolean isSystemAdministrator(final MemberEntity entity) {
-        final MemberEntity first = systemAdministrator();
+    private boolean isStoneAdministrator(final MemberEntity entity) {
+        final MemberEntity first = stoneAdministrator();
         return (entity != null) && (first != null) && Objects.equals(first.getId(), entity.getId());
     }
 

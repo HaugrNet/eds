@@ -55,7 +55,7 @@ import java.util.Map;
  * @since EDS 1.0
  */
 @JsonbPropertyOrder({ Constants.FIELD_SECRET, Constants.FIELD_URL, Constants.FIELD_NEW_CREDENTIAL })
-@Schema(description = "Request to set the MasterKey from a secret or a URL (System Administrator only). The MasterKey protects the stored keys; without it, EDS can't read any data.")
+@Schema(description = "Request to set the MasterKey from a secret or a URL (Stone Administrator only). The MasterKey protects the stored keys; without it, EDS can't read any data.")
 public final class MasterKeyRequest extends Authentication {
 
     /** {@link Constants#SERIAL_VERSION_UID}. */
@@ -79,8 +79,8 @@ public final class MasterKeyRequest extends Authentication {
     @JsonbNillable
     private String url = null;
 
-    /** The new passphrase of a System Administrator who gives the account recovery code. */
-    @Schema(description = "Only with credential type RECOVERY: the new passphrase of the System Administrator, Base64-encoded, "
+    /** The new passphrase of a Stone Administrator who gives the account recovery code. */
+    @Schema(description = "Only with credential type RECOVERY: the new passphrase of the Stone Administrator, Base64-encoded, "
             + "which must meet the entropy rules. The request then recovers the account, as the update request with the account "
             + "recovery code does, and gives the MasterKey.",
             type = SchemaType.STRING, format = "byte")

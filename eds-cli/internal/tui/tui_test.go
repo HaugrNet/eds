@@ -144,7 +144,7 @@ func (d *driver) hides(texts ...string) {
 	}
 }
 
-// world is a stone with the System Administrator, birgit and olaf, and
+// world is a stone with the Stone Administrator, birgit and olaf, and
 // three rooms.
 func world(t *testing.T, account, passphrase string, width, height int) (*driver, *fakestone.Stone) {
 	t.Helper()
@@ -190,7 +190,7 @@ func TestStartScreenAndPanes(t *testing.T) {
 	// test system marked.
 	d.shows("Rooms and users", "Chat", "Files", "Archive", "Hall", "Projects", "Users", "birgit", "first admin",
 		"Haugr EDS 2.0-TEST", "Test system", "Connected", "admin@work", "Choose a room.")
-	// The System Administrator sees every room, and which they aren't in.
+	// The Stone Administrator sees every room, and which they aren't in.
 	d.shows("Hall  not in it")
 	for _, line := range strings.Split(d.screen(), "\n") {
 		if w := width(line); w != 120 {
@@ -383,7 +383,7 @@ func TestRoomsAndMembers(t *testing.T) {
 	d.until("the member gone", func() bool { return !strings.Contains(d.screen(), name+"  Can read") })
 }
 
-// The first System Administrator chooses the role of a new account, and
+// The first Stone Administrator chooses the role of a new account, and
 // changes it later with r; it is marked as the first.
 func TestUsersAndRoles(t *testing.T) {
 	d, _ := connect(t, "admin", "admin secret", 120, 34)

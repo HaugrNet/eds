@@ -40,7 +40,7 @@ import java.util.concurrent.Semaphore;
  *
  * <p>Started by {@link StoneLoadIT} against a stone of its own, or with
  * {@link #main} against a running one (an empty test stone, or one whose
- * System Administrator is given; the test makes its own users and rooms
+ * Stone Administrator is given; the test makes its own users and rooms
  * and deletes them at the end):</p>
  *
  * <pre>

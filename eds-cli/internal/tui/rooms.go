@@ -258,7 +258,7 @@ func (m *model) roomsKey(key string) tea.Cmd {
 			m.changeAccess(*r.room, *r.member)
 		}
 	case "r":
-		// Only the first System Administrator changes roles, and not its own.
+		// Only the first Stone Administrator changes roles, and not its own.
 		if r.kind == rowUser && m.first && !r.user.FirstAdministrator {
 			m.changeRole(*r.user)
 		}
@@ -395,7 +395,7 @@ func (m *model) lastAdministrator(room service.Room, memberID string) bool {
 func (m *model) removeMember(room service.Room, member client.Trustee) {
 	question := i18n.Rune("Remove {name} from {room}? They lose access to its chat and files.", "name", member.AccountName, "room", room.Name)
 	if m.lastAdministrator(room, member.MemberID) {
-		question = i18n.Rune("{name} is the last administrator of this room. Without one, only the System Administrator can manage the room. Continue?", "name", member.AccountName)
+		question = i18n.Rune("{name} is the last administrator of this room. Without one, only the Stone Administrator can manage the room. Continue?", "name", member.AccountName)
 	}
 	m.confirm(i18n.Rune("Remove {name}", "name", member.AccountName), question, func(m *model) tea.Cmd {
 		return m.act(i18n.T("%s: removed %s.", room.Name, member.AccountName), "members", func(ctx context.Context, stone *service.Stone) error {
@@ -414,9 +414,9 @@ func (m *model) leave(room service.Room) {
 	}
 	warning := i18n.Rune("You lose access to its chat and files, until someone invites you again.")
 	if len(members) == 1 {
-		warning = i18n.Rune("You are the only member. The room and its files stay, but nobody can open them until the System Administrator deletes the room or adds someone.")
+		warning = i18n.Rune("You are the only member. The room and its files stay, but nobody can open them until the Stone Administrator deletes the room or adds someone.")
 	} else if len(members) > 1 && m.lastAdministrator(room, myID) {
-		warning = i18n.Rune("You are the last administrator. Without one, only the System Administrator can manage the room.")
+		warning = i18n.Rune("You are the last administrator. Without one, only the Stone Administrator can manage the room.")
 	}
 	m.confirm(i18n.Rune("Leave room"), i18n.Rune("Leave {room}?", "room", room.Name)+" "+warning, func(m *model) tea.Cmd {
 		return m.act(i18n.T("%s: you left the room.", room.Name), "rooms", func(ctx context.Context, stone *service.Stone) error {
@@ -453,7 +453,7 @@ func (m *model) newUser() {
 						})
 					}
 				}
-				// The first System Administrator chooses the role; for the
+				// The first Stone Administrator chooses the role; for the
 				// others it is a user. (An invitation always makes a user.)
 				if !m.first {
 					return create(client.RoleStandard)(m)

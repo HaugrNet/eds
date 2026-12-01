@@ -26,7 +26,7 @@ import java.util.HashMap;
 import java.util.Map;
 
 /**
- * <p>This request Object may only be used by the System Administrator to alter
+ * <p>This request Object may only be used by the Stone Administrator to alter
  * or add/delete custom settings. Existing settings cannot be deleted, and some
  * may only be altered before Members exist. This is to prevent that changing
  * of values that are used to derive the internal Keys can still be properly
@@ -41,7 +41,7 @@ import java.util.Map;
  * @since EDS 1.0
  */
 @JsonbPropertyOrder(Constants.FIELD_SETTINGS)
-@Schema(description = "Request to read or change settings (System Administrator only). An empty map only reads them.")
+@Schema(description = "Request to read or change settings (Stone Administrator only). An empty map only reads them.")
 public final class SettingRequest extends Authentication {
 
     /** {@link Constants#SERIAL_VERSION_UID}. */

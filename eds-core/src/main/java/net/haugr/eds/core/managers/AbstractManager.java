@@ -530,7 +530,7 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
     /**
      * <p>A stone has no account to begin with, and so no name and no
      * passphrase which someone could have left as they were: the first who
-     * comes to a stone without accounts becomes its System Administrator,
+     * comes to a stone without accounts becomes its Stone Administrator,
      * under the name and with the passphrase given. Once there is an
      * account, an unknown name is an unknown name, whatever it is.</p>
      *
@@ -548,14 +548,14 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
      * @param accountName The name given, which is not the name of an account
      * @param credential  The passphrase given
      * @param claimCode   The claim code given, or null
-     * @return The new System Administrator
+     * @return The new Stone Administrator
      * @throws AuthenticationException if the stone has an account already, or the claim code isn't right
      */
     protected final MemberEntity claimStone(final String accountName, final byte[] credential, final String claimCode) {
         if (!ClaimCode.getInstance().permits(claimCode)) {
             throw unknownAccount(credential);
         }
-        // Once the stone has an account, it keeps one (its System
+        // Once the stone has an account, it keeps one (its Stone
         // Administrator can't be deleted): an unknown name then takes no
         // lock, so many of them aren't checked one at a time.
         if (dao.countMembers() != 0) {
@@ -632,14 +632,14 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
     }
 
     /**
-     * The System Administrator of the stone: its first account, which has
+     * The Stone Administrator of the stone: its first account, which has
      * the lowest Id of those with the role. Others may be given the role;
      * this one can't lose it, can't be deleted, and is the one who may give
      * the MasterKey. It is known by being the first, not by a name.
      *
-     * @return The System Administrator, or null on a stone without accounts
+     * @return The Stone Administrator, or null on a stone without accounts
      */
-    protected final MemberEntity systemAdministrator() {
+    protected final MemberEntity stoneAdministrator() {
         final MemberEntity first = dao.findFirstMember();
         if ((first != null) && (first.getMemberRole() != MemberRole.ADMIN)) {
             // Its role can't change through the stone: this is a change in the database, and the stone stops.
@@ -1286,14 +1286,14 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
      */
     private void checkAuthorization(final Permission action, final String circleId) {
         // There is a couple of requests, which is only allowed to be made by
-        // the System Administrator.
+        // the Stone Administrator.
         if ((action.getTrustLevel() == TrustLevel.SYSOP) && (member.getMemberRole() != MemberRole.ADMIN)) {
-            throw new AuthorizationException("Cannot complete this request, as it is only allowed for the System Administrator.");
+            throw new AuthorizationException("Cannot complete this request, as it is only allowed for the Stone Administrator.");
         }
 
         trustees = findTrustees(member, circleId, TrustLevel.getLevels(action.getTrustLevel()));
 
-        // The System Admin is automatically permitted to perform a number of
+        // The Stone Admin is automatically permitted to perform a number of
         // Actions, without being part of a Circle. So these checks must be
         // made separately based on the actual Request.
         if ((member.getMemberRole() != MemberRole.ADMIN) && (action.getTrustLevel() != TrustLevel.ALL) && trustees.isEmpty()) {

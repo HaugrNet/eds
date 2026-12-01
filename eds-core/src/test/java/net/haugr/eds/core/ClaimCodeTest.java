@@ -297,7 +297,7 @@ final class ClaimCodeTest extends DatabaseSetup {
         assertNull(dao.findCurrentMasterKey());
         assertEquals(0L, dao.countMembers());
 
-        // The same answer as an account which isn't the System Administrator gets, after the claim.
+        // The same answer as an account which isn't the Stone Administrator gets, after the claim.
         final EDSResponse right = bean.masterKey(masterKeyRequest(CODE));
         assertTrue(right.isOk(), right.getReturnMessage());
         assertTrue(MasterKey.getInstance().isUnlocked());

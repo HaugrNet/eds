@@ -56,13 +56,13 @@ async function login(b: Browser, who: { name: string; passphrase: string }): Pro
   await b.waitFor('document.querySelector("eds-app") !== null', 'the app');
 }
 
-/** The passphrase the System Administrator makes an account with: the person chooses their own at the first login. */
+/** The passphrase the Stone Administrator makes an account with: the person chooses their own at the first login. */
 function made(who: { passphrase: string }): string {
   return `made ${who.passphrase}`;
 }
 
 /**
- * The first login of an account the System Administrator made: the stone
+ * The first login of an account the Stone Administrator made: the stone
  * allows nothing until the person has chosen their own passphrase, and Rune
  * asks for it before anything else.
  */
@@ -163,14 +163,14 @@ async function main(): Promise<void> {
     step('logged in again');
   });
 
-  await part('The account menu of the System Administrator', async () => {
+  await part('The account menu of the Stone Administrator', async () => {
     await admin.clickAt('.account-button');
     for (const item of ['Change avatar…', 'Change passphrase…', 'Keys for chambers…', 'Language and clock…', 'Theme…',
       'Panes…', 'Notifications…', 'Online status…', 'Stone settings…', 'Stones…', 'About Rune…', 'Log out']) {
       await admin.see(item, '.account-menu');
     }
     await admin.press('Escape');
-    step('the menu has every item, also those of the System Administrator');
+    step('the menu has every item, also those of the Stone Administrator');
     await menu(admin, 'About Rune…');
     await admin.see('About Rune');
     await admin.see('The MasterKey');
@@ -242,7 +242,7 @@ async function main(): Promise<void> {
       await admin.gone('Create user');
       await admin.see(who.name, 'eds-circles');
     }
-    step('three users are created by the System Administrator');
+    step('three users are created by the Stone Administrator');
     admin.answer(true);
     await admin.click('Make administrator', 'eds-circles');
     await admin.see('admin', 'eds-circles');

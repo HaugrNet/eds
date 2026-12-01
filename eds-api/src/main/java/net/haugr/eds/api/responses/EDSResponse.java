@@ -35,7 +35,7 @@ import java.io.Serializable;
  * <p>If a problem occurred, either a warning (problem which can be corrected by
  * the invoking system/member), or an error (internal problem, most likely a
  * resource issue). The return code &amp; message should hopefully provide
- * enough information for the System Administrator to correct the problem.</p>
+ * enough information for the Stone Administrator to correct the problem.</p>
  *
  * <p>The class {@link ReturnCode} for more information, and clarification of
  * the individual warnings or errors which may occur.</p>

@@ -1448,9 +1448,31 @@ unwrapped secret to the job.
 (`eds_data.key_id`), and a Trustee's row holds each secret in use, so a read picks
 the one of the object. A move or copy out of the Circle reads with the old
 or the new secret, whichever the object is on. A download that runs while its object
-is switched over finishes on its snapshot (PostgreSQL, `REPEATABLE READ`); the ETag
-comes from the header, so it changes, and a client which resumes with `If-Range`
-gets the whole content again. That is correct, as the stored bytes did change.
+is switched over finishes on its snapshot (PostgreSQL, `REPEATABLE READ`). The
+re-encryption keeps the header of the content, so the ETag stays and a client which
+resumes with `If-Range` is served the range.
+
+**A download prepared before a rotation ended.** The response is built from the
+preparation, a place is taken, and the stream starts later in a snapshot of its own;
+a rotation may have re-encrypted the content in between (the preparation then had no
+new secret to read it with). The streamer sees that the content or its key changed,
+before a single byte is written, and the content is not the one prepared: it raises a
+`ContentException` which is *retryable* (`isRetryable`: changed, not damaged, nothing
+written). `DataService` then prepares the download again from the same request (the
+Session or the download token, the range and `If-Range`), at most twice, and streams
+the new one under the same place, which is released once at the end whatever happens.
+The headers already built are only right if the new preparation answers the same:
+the same ETag, status, length, range, type and disposition (always so after a
+rotation, which keeps the plaintext). Otherwise, content which was replaced meanwhile
+is refused with 503 `SERVICE_BUSY` ("try again"), never answered with other bytes
+than the headers tell. A download token ends when the content is re-encrypted (it
+holds the key of the content under the old secret): the new preparation fails as for
+any token of changed content, and that is answered 401; no new token is made. Both
+refusals are thrown from the `StreamingOutput` as a `WebApplicationException` with an
+`EDSResponse` (nothing is written yet, so it is a clean answer, logged at INFO, not a
+500 with an error id). A failure after bytes were written is not retried and aborts
+the stream as before; a rotation cannot start that in the middle of a stream, as all
+batches come from one snapshot on PostgreSQL.
 
 **Interruptions.** Nothing about the job is held only in memory except the
 unwrapped secrets. If the stone stops, the state is in the database: the `ACTIVE`

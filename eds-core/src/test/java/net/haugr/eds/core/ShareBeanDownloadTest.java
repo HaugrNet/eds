@@ -223,6 +223,7 @@ final class ShareBeanDownloadTest extends DatabaseSetup {
         final ByteArrayOutputStream output = new ByteArrayOutputStream();
         final ContentStreamer.ContentException cause = assertThrows(ContentStreamer.ContentException.class, () -> bean.streamContent(download, output));
         assertTrue(cause.isDamaged());
+        assertFalse(cause.isRetryable(), "Damage is never retried.");
         assertTrue(output.size() <= 2 * CHUNK, "Only verified chunks were written: " + output.size());
         assertArrayEquals(Arrays.copyOf(content, output.size()), output.toByteArray());
 
@@ -245,6 +246,7 @@ final class ShareBeanDownloadTest extends DatabaseSetup {
 
         final ContentStreamer.ContentException cause = assertThrows(ContentStreamer.ContentException.class, () -> bean.streamContent(download, new ByteArrayOutputStream()));
         assertFalse(cause.isDamaged());
+        assertTrue(cause.isRetryable(), "Nothing was written, so the download may be prepared again.");
         assertNotEquals(SanityStatus.FAILED, statusOf(download.dataId()));
     }
 

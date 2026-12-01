@@ -78,6 +78,11 @@ import net.haugr.eds.core.rotation.CircleRotations;
 import net.haugr.eds.core.setup.DatabaseSetup;
 import net.haugr.eds.core.setup.fakes.FakeUserTransaction;
 import net.haugr.eds.core.stream.ContentDownload;
+import net.haugr.eds.core.stream.StreamLimit;
+import net.haugr.eds.core.services.DataService;
+import jakarta.ws.rs.WebApplicationException;
+import jakarta.ws.rs.core.Response;
+import jakarta.ws.rs.core.StreamingOutput;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -537,6 +542,135 @@ final class CircleRotationTest extends DatabaseSetup {
         final ByteArrayOutputStream output = new ByteArrayOutputStream();
         share().streamContent(download, output);
         assertArrayEquals(content, output.toByteArray());
+    }
+
+    /**
+     * A download which the service prepared before a rotation started, and
+     * which streams after the rotation re-encrypted the content, succeeds:
+     * the service prepares it again, and the bytes are those uploaded. The
+     * place of the download is given back once.
+     */
+    @Test
+    void testServiceDownloadPreparedBeforeARotationEnds() throws IOException {
+        final String room = room("testServiceDownloadPreparedBeforeARotationEnds");
+        final Stored stored = uploaded(room, "service", 70_000);
+        final int places = StreamLimit.SHARED.running();
+
+        final Response response = service().downloadContent(stored.dataId(), authorization(MEMBER_3), null, null, null);
+        assertEquals(200, response.getStatus());
+        assertEquals(places + 1, StreamLimit.SHARED.running());
+        assertTrue(bean().processCircle(rotateRequest(MEMBER_1, room)).isOk());
+        rotate(room);
+
+        final ByteArrayOutputStream output = new ByteArrayOutputStream();
+        ((StreamingOutput) response.getEntity()).write(output);
+        assertArrayEquals(stored.bytes(), output.toByteArray());
+        assertEquals(places, StreamLimit.SHARED.running(), "The place is given back.");
+    }
+
+    /** The same for a range, and for a rotation which ran twice between the preparation and the stream. */
+    @Test
+    void testServiceRangePreparedBeforeTwoRotationsEnd() throws IOException {
+        final String room = room("testServiceRangePreparedBeforeTwoRotationsEnd");
+        final Stored stored = uploaded(room, "range", 70_000);
+        final int places = StreamLimit.SHARED.running();
+
+        final Response response = service().downloadContent(stored.dataId(), authorization(MEMBER_3), "bytes=65000-65999", null, null);
+        assertEquals(206, response.getStatus());
+        for (int i = 0; i < 2; i++) {
+            assertTrue(bean().processCircle(rotateRequest(MEMBER_1, room)).isOk());
+            rotate(room);
+        }
+
+        final ByteArrayOutputStream output = new ByteArrayOutputStream();
+        ((StreamingOutput) response.getEntity()).write(output);
+        assertArrayEquals(Arrays.copyOfRange(stored.bytes(), 65_000, 66_000), output.toByteArray());
+        assertEquals(places, StreamLimit.SHARED.running());
+    }
+
+    /**
+     * Content which was replaced after the download was prepared is not
+     * answered with the new bytes under the headers of the old: the answer is
+     * a refusal, written before any byte, and the place is given back.
+     */
+    @Test
+    void testServiceDownloadOfContentReplacedAfterThePreparation() throws IOException {
+        final String room = room("testServiceDownloadOfContentReplacedAfterThePreparation");
+        final Stored stored = uploaded(room, "replaced", 5_000);
+        final int places = StreamLimit.SHARED.running();
+
+        final Response response = service().downloadContent(stored.dataId(), authorization(MEMBER_3), null, null, null);
+        assertEquals(200, response.getStatus());
+        final byte[] next = generateData(5_000);
+        assertTrue(share().uploadContent(session(MEMBER_1), stored.dataId(), new ByteArrayInputStream(next), next.length, null).isOk());
+
+        final ByteArrayOutputStream output = new ByteArrayOutputStream();
+        final WebApplicationException refused = assertThrows(WebApplicationException.class, () -> ((StreamingOutput) response.getEntity()).write(output));
+        assertEquals(ReturnCode.SERVICE_BUSY.getHttpCode(), refused.getResponse().getStatus());
+        assertEquals(0, output.size());
+        assertEquals(places, StreamLimit.SHARED.running());
+    }
+
+    /**
+     * A download token ends when the content is re-encrypted: the download
+     * which was prepared with it before the rotation is refused as any token
+     * of changed content is (401), and no new token is made.
+     */
+    @Test
+    void testServiceDownloadWithATokenEndsWithTheRotation() throws IOException {
+        final String room = room("testServiceDownloadWithATokenEndsWithTheRotation");
+        final Stored stored = uploaded(room, "token", 5_000);
+        final String token = share().downloadToken(session(MEMBER_3), stored.dataId()).getToken();
+        final int places = StreamLimit.SHARED.running();
+
+        final Response response = service().downloadContent(stored.dataId(), null, null, null, token);
+        assertEquals(200, response.getStatus());
+        assertTrue(bean().processCircle(rotateRequest(MEMBER_1, room)).isOk());
+        rotate(room);
+
+        final ByteArrayOutputStream output = new ByteArrayOutputStream();
+        final WebApplicationException refused = assertThrows(WebApplicationException.class, () -> ((StreamingOutput) response.getEntity()).write(output));
+        assertEquals(ReturnCode.AUTHENTICATION_WARNING.getHttpCode(), refused.getResponse().getStatus());
+        assertEquals(0, output.size());
+        assertEquals(places, StreamLimit.SHARED.running());
+        assertEquals(ReturnCode.AUTHENTICATION_WARNING.getHttpCode(), service().downloadContent(stored.dataId(), null, null, null, token).getStatus(),
+                "The token stays ended.");
+    }
+
+    /** A download which was streamed unchanged gives its place back once, and a refused one at the start too. */
+    @Test
+    void testServicePlaceIsGivenBackOnEveryPath() throws IOException {
+        final String room = room("testServicePlaceIsGivenBackOnEveryPath");
+        final Stored stored = uploaded(room, "places", 1_000);
+        final int places = StreamLimit.SHARED.running();
+
+        final Response plain = service().downloadContent(stored.dataId(), authorization(MEMBER_3), null, null, null);
+        assertEquals(places + 1, StreamLimit.SHARED.running());
+        final ByteArrayOutputStream output = new ByteArrayOutputStream();
+        ((StreamingOutput) plain.getEntity()).write(output);
+        assertArrayEquals(stored.bytes(), output.toByteArray());
+        assertEquals(places, StreamLimit.SHARED.running());
+
+        // A refusal before the response takes no place.
+        assertEquals(ReturnCode.AUTHENTICATION_WARNING.getHttpCode(), service().downloadContent(stored.dataId(), null, null, null, null).getStatus());
+        assertEquals(places, StreamLimit.SHARED.running());
+    }
+
+    private DataService service() {
+        return new DataService(share());
+    }
+
+    private String authorization(final String account) {
+        return "Bearer " + Base64.getEncoder().encodeToString(session(account));
+    }
+
+    /** Content of the Data Object of a room, as uploaded by member1. */
+    private Stored uploaded(final String room, final String name, final int bytes) {
+        final Stored stored = add(MEMBER_1, room, name, 10);
+        final byte[] content = generateData(bytes);
+        final ProcessDataResponse uploaded = share().uploadContent(session(MEMBER_1), stored.dataId(), new ByteArrayInputStream(content), content.length, null);
+        assertTrue(uploaded.isOk(), uploaded.getReturnMessage());
+        return new Stored(stored.dataId(), content);
     }
 
     @Test

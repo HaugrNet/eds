@@ -48,6 +48,10 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
+import java.util.Objects;
+import jakarta.ws.rs.WebApplicationException;
+import net.haugr.eds.core.stream.ContentStreamer;
 import java.io.UncheckedIOException;
 import net.haugr.eds.api.requests.Authentication;
 import net.haugr.eds.api.responses.DownloadTokenResponse;
@@ -242,13 +246,25 @@ public class DataService {
         return content(dataId, authorization, token, range, ifRange, false);
     }
 
-    private Response content(final String dataId, final String authorization, final String token, final String range, final String ifRange, final boolean withBody) {
-        final long start = System.nanoTime();
+    /** What a content request asks for; the download is prepared again from it, if the content changed before the stream started. */
+    private record ContentRequest(String dataId, String authorization, String token, String range, String ifRange) {
+    }
+
+    /** How often a download is prepared again, after the content changed between its preparation and the start of its stream. */
+    private static final int REPREPARATIONS = 2;
+
+    private ContentDownload prepare(final ContentRequest request) {
         // The Authorization header wins; the download token is for clients
         // which can't send it (PLAN.md, L5).
-        final ContentDownload download = ((authorization == null) && (token != null))
-                ? shareBean.prepareContentWithToken(token, dataId, range, ifRange)
-                : shareBean.prepareContent(CommonService.bearerToken(authorization), dataId, range, ifRange);
+        return ((request.authorization() == null) && (request.token() != null))
+                ? shareBean.prepareContentWithToken(request.token(), request.dataId(), request.range(), request.ifRange())
+                : shareBean.prepareContent(CommonService.bearerToken(request.authorization()), request.dataId(), request.range(), request.ifRange());
+    }
+
+    private Response content(final String dataId, final String authorization, final String token, final String range, final String ifRange, final boolean withBody) {
+        final long start = System.nanoTime();
+        final ContentRequest request = new ContentRequest(dataId, authorization, token, range, ifRange);
+        final ContentDownload download = prepare(request);
         LOGGER.info("{} {} prepared in {} ms", withBody ? "GET" : "HEAD", Constants.REST_DATA_BASE + Constants.REST_DATA_CONTENT, (System.nanoTime() - start) / 1_000_000);
 
         if (!download.isOk()) {
@@ -266,7 +282,7 @@ public class DataService {
                 return Response.status(e.getReturnCode().getHttpCode()).type(CommonService.PRODUCES)
                         .entity(new EDSResponse(e.getReturnCode(), e.getMessage())).build();
             }
-            builder.entity(streamOf(download, place));
+            builder.entity(streamOf(download, place, request));
         }
 
         return builder.build();
@@ -307,14 +323,68 @@ public class DataService {
         return builder;
     }
 
-    private StreamingOutput streamOf(final ContentDownload download, final StreamLimit.Place place) {
+    private StreamingOutput streamOf(final ContentDownload download, final StreamLimit.Place place, final ContentRequest request) {
         return output -> {
             try {
-                shareBean.streamContent(download, output);
+                streamPrepared(download, request, output);
             } finally {
                 place.release();
             }
         };
+    }
+
+    /**
+     * Streams the download. The response was built from the preparation, and
+     * a Circle Secret may be rotated between the two: if the content changed
+     * before a byte was written, the download is prepared again, as often as
+     * {@link #REPREPARATIONS}, and streamed if it still answers the same
+     * (a rotation keeps the plaintext, hence the ETag, the length and the
+     * headers). Content which is not the same any more, or a download token
+     * which ended with the change, is refused cleanly, never answered with
+     * other bytes than the headers tell. The place of the download is held
+     * throughout; the caller releases it.
+     */
+    private void streamPrepared(final ContentDownload first, final ContentRequest request, final OutputStream output) throws IOException {
+        ContentDownload download = first;
+        int prepared = 0;
+        while (true) {
+            try {
+                shareBean.streamContent(download, output);
+                return;
+            } catch (ContentStreamer.ContentException e) {
+                if (!e.isRetryable()) {
+                    throw e;
+                }
+                if (prepared == REPREPARATIONS) {
+                    throw refused(request, ReturnCode.SERVICE_BUSY, "The content kept changing while the download started, try again.");
+                }
+                final ContentDownload next = prepare(request);
+                prepared++;
+                if (!next.isOk()) {
+                    // E.g. a download token ends with the re-encryption.
+                    throw refused(request, ReturnCode.findReturnCode(next.error().getReturnCode()), next.error().getReturnMessage());
+                }
+                if (!sameAnswer(first, next)) {
+                    throw refused(request, ReturnCode.SERVICE_BUSY, "The content was replaced while the download started, try again.");
+                }
+                LOGGER.info("The content of the Data Object {} changed after the download was prepared; it is prepared again.", request.dataId());
+                download = next;
+            }
+        }
+    }
+
+    /** Whether the response, which is built from the first preparation, is right for the new one. */
+    private static boolean sameAnswer(final ContentDownload first, final ContentDownload next) {
+        return Objects.equals(first.etag(), next.etag()) && (first.status() == next.status()) && (first.contentLength() == next.contentLength())
+                && Objects.equals(first.contentRange(), next.contentRange()) && Objects.equals(first.contentType(), next.contentType())
+                && Objects.equals(first.contentDisposition(), next.contentDisposition());
+    }
+
+    private static WebApplicationException refused(final ContentRequest request, final ReturnCode returnCode, final String message) {
+        LOGGER.info("The download of the Data Object {} is refused with {}: {}", request.dataId(), returnCode, message);
+        final ReturnCode code = (returnCode != null) ? returnCode : ReturnCode.ERROR;
+        return new WebApplicationException(message, Response.status(code.getHttpCode()).type(CommonService.PRODUCES)
+                .entity(new EDSResponse(code, message)).build());
     }
 
     /**

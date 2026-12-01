@@ -45,6 +45,11 @@ import net.haugr.eds.core.model.EncryptedDataStore;
  * is aborted. Before that counts as damage, the content is compared with
  * what was prepared once more: content which changed is not damaged.)</p>
  *
+ * <p>A change which is found before a byte was written (a rotation, which
+ * re-encrypted the content after it was prepared, or a replace) is told by a
+ * retryable {@link ContentException}: the caller may prepare the download
+ * again.</p>
+ *
  * @author Kim Jensen
  * @since EDS 2.0
  */
@@ -71,10 +76,25 @@ public final class ContentStreamer {
 
         private static final long serialVersionUID = 1L;
         private final boolean damaged;
+        private final boolean retryable;
 
         ContentException(final String message, final Throwable cause, final boolean damaged) {
+            this(message, cause, damaged, false);
+        }
+
+        ContentException(final String message, final Throwable cause, final boolean damaged, final boolean retryable) {
             super(message, cause);
             this.damaged = damaged;
+            this.retryable = retryable;
+        }
+
+        /**
+         * True if the content changed (not damaged) before a single byte was
+         * written to the client: the download may be prepared again for the
+         * content as it is now.
+         */
+        public boolean isRetryable() {
+            return retryable;
         }
 
         /** True if the stored content is damaged, not just changed. */
@@ -115,13 +135,13 @@ public final class ContentStreamer {
      */
     public static void stream(final Connection connection, final ContentDownload download, final OutputStream output, final int batchSize,
                               final int writeTimeoutSeconds) throws IOException {
-        final OutputStream out = new ClientOutput(output, TimeUnit.SECONDS.toNanos(writeTimeoutSeconds));
+        final ClientOutput out = new ClientOutput(output, TimeUnit.SECONDS.toNanos(writeTimeoutSeconds));
 
         try {
             snapshot(connection);
             final ContentDownload.Reading reading = changed(connection, download) ? null : download.reading(storedKey(connection, download.dataId()));
             if (reading == null) {
-                throw new ContentException("The content changed while the download started.", null, false);
+                throw new ContentException("The content changed while the download started.", null, false, true);
             }
 
             final InputStream plain = plain(connection, download, reading, batchSize);
@@ -140,9 +160,9 @@ public final class ContentStreamer {
             if (causedByTheDatabase(e)) {
                 throw unreadable(e);
             }
-            throw failedCheck(connection, download, e);
+            throw failedCheck(connection, download, e, out.written());
         } catch (CryptoException e) {
-            throw failedCheck(connection, download, e);
+            throw failedCheck(connection, download, e, out.written());
         } catch (SQLException | EDSException e) {
             // The database failed, or e.g. the content was deleted meanwhile;
             // a CryptoException, which is an EDSException too, is caught above.
@@ -156,7 +176,8 @@ public final class ContentStreamer {
      * streamed, which the snapshot rules out on PostgreSQL only. If that
      * can't be told, as the database fails now, it isn't called damage.
      */
-    private static ContentException failedCheck(final Connection connection, final ContentDownload download, final Exception cause) {
+    private static ContentException failedCheck(final Connection connection, final ContentDownload download, final Exception cause,
+                                                final long written) {
         boolean changed;
         try {
             changed = changed(connection, download);
@@ -165,7 +186,7 @@ public final class ContentStreamer {
             changed = true;
         }
         if (changed) {
-            return new ContentException("The content changed while it was streamed: " + cause.getMessage(), cause, false);
+            return new ContentException("The content changed while it was streamed: " + cause.getMessage(), cause, false, written == 0);
         }
         return new ContentException("The stored content failed its check: " + cause.getMessage(), cause, true);
     }
@@ -243,15 +264,22 @@ public final class ContentStreamer {
     private static final class ClientOutput extends FilterOutputStream {
 
         private final long timeoutNanos;
+        private long written = 0;
 
         private ClientOutput(final OutputStream output, final long timeoutNanos) {
             super(output);
             this.timeoutNanos = timeoutNanos;
         }
 
+        /** The bytes handed to the client so far; a failed write may have sent some of them. */
+        private long written() {
+            return written;
+        }
+
         @Override
         public void write(final byte[] bytes, final int offset, final int length) throws IOException {
             final WriteDeadline deadline = WriteDeadline.start(timeoutNanos);
+            written += length;
             try {
                 out.write(bytes, offset, length);
             } catch (IOException e) {
@@ -264,6 +292,7 @@ public final class ContentStreamer {
         @Override
         public void write(final int value) throws IOException {
             final WriteDeadline deadline = WriteDeadline.start(timeoutNanos);
+            written++;
             try {
                 out.write(value);
             } catch (IOException e) {

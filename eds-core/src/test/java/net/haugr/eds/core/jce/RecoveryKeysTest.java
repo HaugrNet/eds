@@ -197,7 +197,7 @@ final class RecoveryKeysTest extends DatabaseSetup {
         final byte[] code = RecoveryKeys.newCode();
         final String wrapper = keys.seal(code, ACCOUNT, ALGORITHM, armored, pair);
 
-        MasterKey.getInstance().install(MasterKey.derive(NEW_MASTERKEY_SECRET.getBytes(StandardCharsets.UTF_8)), 1);
+        MasterKey.getInstance().install(deriveTestKey(NEW_MASTERKEY_SECRET.getBytes(StandardCharsets.UTF_8)), 1);
         assertThrows(CryptoException.class, () -> keys.open(code, ACCOUNT, ALGORITHM, armored, wrapper));
         // The work for nothing is done with whatever MasterKey is installed.
         assertThrows(CryptoException.class, () -> keys.openNothing(code));

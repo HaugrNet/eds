@@ -970,6 +970,42 @@ database's own tables are held to:
   The kill switch ends one stone or all of them: remove the source of the MasterKey
   from the stones, and each is locked at its next start.
 
+## The key schedule of the MasterKey
+
+Built 2026-12-02. The MasterKey is the one secret a database thief doesn't have. Before, it was
+only run through HKDF, and the key check value in the database was a guess oracle for any source
+which a person could write; and one AES-GCM key sealed every value with a random 96-bit nonce.
+
+- **The source is stretched once**, when it is given (start, MasterKey request): PBKDF2-HMAC-SHA512 over its
+  raw bytes, 600,000 iterations, a random 32 byte salt of the database (`eds_masterkey.kdf_salt`, with
+  `kdf_iterations`). Then HKDF-SHA512 expands a key for each purpose from that root: the sealed values,
+  the lookup tokens, the seals of rows, the channel of the stones, the check value. The cost is paid at
+  the start, never per record.
+- **What it gives against the thief of the database:** every guess of the source costs one stretch (about
+  0.6 s of one core), instead of microseconds. A source of 32 random bytes can't be guessed at that rate
+  or any other; a chosen phrase is only slowed. So the requirement is stated for the operator (`RUNNING.md`):
+  32 random bytes, which `eds.sh masterkey generate` makes. `EntropyVerifier` (128 estimated bits) stays
+  as a check against a mistake, not as a defence against a person who chooses.
+- **Every sealed value has a subkey of its own** (`ValueSeal`): HKDF of the purpose key, a random 16 byte salt
+  stored in the value, and as info the label, the version of the MasterKey and the place of the value (the
+  AAD: member, Circle, key, account). So no key sees more than one value (the limit of random nonces
+  of AES-GCM is out of reach for any number of values), and a value which a writer moves to another row or
+  account does not open. The value starts with the format and the version (three bytes), then the salt,
+  the ciphertext and the tag. A value of an unknown format, or of a version which isn't loaded, is refused.
+- **Where the MasterKey seals:** the outer layer of the Member's private keys, the Member's salt, the account
+  recovery wrapper, the Circle Secret of each Trustee (current and previous), the grant of an invitation,
+  the copy of the private keys in a Session, the download tokens, the messages between stones, and (with an
+  HMAC key of its own) the lookup tokens of sessions and invitations and the seals of rows. Each has its own
+  label and its place in the AAD, which are those it had before.
+- **Tested** (`ValueSealTest`, `RowSealTest`, `MasterKeyTest`): the whole schedule against values
+  computed in Python (PBKDF2, HKDF, AES-GCM layout), every byte of a sealed value changed, a value moved to
+  another place, two seals of one value differing, an old or unknown format, a version which isn't
+  loaded. A seal and an open of a value of 3,000 bytes with its own subkey take about 26 microseconds
+  together on the development machine.
+- **What it does not give:** a source which leaks gives everything the database holds to whoever has
+  both; that is what replacing the MasterKey is for (below). The check value is still in the
+  database, the stretch makes it dear to test, not impossible.
+
 ## The MasterKey source
 
 Decided and built 2026-11-23.
@@ -1150,9 +1186,9 @@ single `update`, and the stone believed it. Now the rows which grant authority a
 **The seal** (`RowSeal`, `Sealed`, `RowSealListener`). Each such row has a column `row_mac`: the
 HMAC-SHA-512 (cut to 32 bytes) of the table and the covered columns of the row, with a key which
 the stone derives from the MasterKey for this purpose alone (HKDF label `eds/mk/rows`, next to
-the keys of the wrap, the lookup tokens and the key check value). The stored text is `1.` and the
-Base64 of the bytes: the `1` is the version of the format, so a later format, which covers more
-columns, can be told from this one while the rows are sealed anew. Each covered field is
+the keys of the wrap, the lookup tokens and the key check value). The stored text is `1.`, the version
+of the MasterKey which made it, a dot and the Base64 of the bytes: the `1` is the version of the format,
+so a later format, which covers more columns, can be told from this one while the rows are sealed anew. Each covered field is
 sealed with its type and length, so no two rows have the same input, and the identity of the row
 is part of it, so the seal of one row is no seal of another.
 
@@ -1214,7 +1250,7 @@ read. He can still:
 Whoever has the MasterKey, and the database, can make any row. That is the position: a database-only
 attacker can't raise rights, a MasterKey holder can do what the MasterKey is for.
 
-**The MasterKey source and the key check value** are read before the key exists, so they are not sealed.
+**The MasterKey source and the key check value** (and the salt and iterations of its stretch) are read before the key exists, so they are not sealed.
 Whoever replaces both (the stored URL and the check value) and serves his own secret unlocks the stone
 with a key which opens nothing: every wrapped key fails, every seal fails. That is a denial of service
 and not an escalation; whoever replaces the MasterKey source takes the stone down, whoever has the real

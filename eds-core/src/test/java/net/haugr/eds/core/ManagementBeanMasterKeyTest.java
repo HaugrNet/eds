@@ -552,7 +552,10 @@ final class ManagementBeanMasterKeyTest extends DatabaseSetup {
         final MasterKeyEntity stored = dao.findCurrentMasterKey();
         assertNotNull(stored);
         assertEquals(1, stored.getVersion());
-        assertEquals(MasterKey.derive(bytes(NEW_MASTERKEY_SECRET)).kcv(), stored.getKcv());
+        // A new database: its own random salt, stretched 600,000 times.
+        assertEquals(MasterKey.DEFAULT_ITERATIONS, stored.getKdfIterations());
+        assertEquals(MasterKey.derive(bytes(NEW_MASTERKEY_SECRET), java.util.Base64.getDecoder().decode(stored.getKdfSalt()),
+                stored.getKdfIterations()).kcv(), stored.getKcv());
         assertNotNull(dao.findMemberByName(Constants.ADMIN_ACCOUNT));
     }
 
@@ -706,12 +709,49 @@ final class ManagementBeanMasterKeyTest extends DatabaseSetup {
         mySettings.set(StandardSetting.MASTERKEY_URL.getKey(), writeMasterKeyFile("new_master_key.bin", NEW_MASTERKEY_SECRET));
 
         assertTrue(new MasterKeyManager(mySettings, entityManager).loadAtStartup());
-        assertEquals(1, dao.findCurrentMasterKey().getVersion());
+        final MasterKeyEntity stored = dao.findCurrentMasterKey();
+        assertEquals(1, stored.getVersion());
+        // The salt is random for each database, and the iterations are those of a real stretch.
+        assertEquals(MasterKey.DEFAULT_ITERATIONS, stored.getKdfIterations());
+        assertEquals(MasterKey.SALT_BYTES, java.util.Base64.getDecoder().decode(stored.getKdfSalt()).length);
+    }
+
+    /**
+     * The salt and the iterations of the stretch are what the database names: with another salt, or a number of
+     * iterations which isn't acceptable, the right source gives another key, or none, and EDS stays locked.
+     */
+    @Test
+    void testStartupWithAStretchWhichIsNotTheStoredOneStaysLocked() throws IOException {
+        final Settings mySettings = newSettings();
+        mySettings.set(StandardSetting.MASTERKEY_URL.getKey(), writeMasterKeyFile("test_master_key.bin", TEST_MASTERKEY_SECRET));
+        final String salt = dao.findCurrentMasterKey().getKdfSalt();
+
+        for (final Object[] altered : new Object[][] {
+                { "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", TEST_KDF_ITERATIONS, "another salt" },
+                { "not base64 !", TEST_KDF_ITERATIONS, "a salt which is not Base64" },
+                { "AAAA", TEST_KDF_ITERATIONS, "a salt which is too short" },
+                { salt, TEST_KDF_ITERATIONS + 1, "other iterations" },
+                { salt, MasterKey.MIN_ITERATIONS - 1, "too few iterations" } }) {
+            MasterKey.getInstance().lock();
+            storeStretch((String) altered[0], (Integer) altered[1]);
+
+            assertFalse(new MasterKeyManager(mySettings, entityManager).loadAtStartup(), String.valueOf(altered[2]));
+            assertFalse(MasterKey.getInstance().isUnlocked(), String.valueOf(altered[2]));
+        }
+        storeStretch(salt, TEST_KDF_ITERATIONS);
+
+        assertTrue(new MasterKeyManager(mySettings, entityManager).loadAtStartup());
     }
 
     // =========================================================================
     // Internal helper methods
     // =========================================================================
+
+    private void storeStretch(final String salt, final int iterations) {
+        entityManager.createNativeQuery("UPDATE eds_masterkey SET kdf_salt = ?1, kdf_iterations = ?2")
+                .setParameter(1, salt).setParameter(2, iterations).executeUpdate();
+        entityManager.clear();
+    }
 
     private static byte[] bytes(final String value) {
         return value.getBytes(StandardCharsets.UTF_8);

@@ -22,10 +22,10 @@ import jakarta.persistence.NamedQuery;
 import jakarta.persistence.Table;
 
 /**
- * <p>EDS MasterKey Entity, maps the MasterKey table. Only the version and
- * the key check value (KCV) of a MasterKey are stored, never the key or its
- * source (PLAN.md, Crypto §1). The row with the highest version is the current
- * MasterKey.</p>
+ * <p>EDS MasterKey Entity, maps the MasterKey table. Only the version, the
+ * key check value (KCV) and the salt and iterations of the stretch of a
+ * MasterKey are stored, never the key or its source (PLAN.md, Crypto §1). The
+ * row with the highest version is the current MasterKey.</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0
@@ -42,6 +42,12 @@ public class MasterKeyEntity extends EDSEntity {
 
     @Column(name = "kcv", nullable = false, length = 256)
     private String kcv = null;
+
+    @Column(name = "kdf_salt", nullable = false, length = 64)
+    private String kdfSalt = null;
+
+    @Column(name = "kdf_iterations", nullable = false)
+    private Integer kdfIterations = null;
 
     // =========================================================================
     // Entity Setters & Getters
@@ -61,5 +67,31 @@ public class MasterKeyEntity extends EDSEntity {
 
     public String getKcv() {
         return kcv;
+    }
+
+    public void setKdfSalt(final String kdfSalt) {
+        this.kdfSalt = kdfSalt;
+    }
+
+    /**
+     * The random salt of the stretch of the MasterKey source.
+     *
+     * @return The salt, Base64 encoded
+     */
+    public String getKdfSalt() {
+        return kdfSalt;
+    }
+
+    public void setKdfIterations(final Integer kdfIterations) {
+        this.kdfIterations = kdfIterations;
+    }
+
+    /**
+     * The iterations of the stretch of the MasterKey source.
+     *
+     * @return The iterations
+     */
+    public Integer getKdfIterations() {
+        return kdfIterations;
     }
 }

@@ -53,21 +53,21 @@ final class MasterKeyTest extends DatabaseSetup {
     @Test
     void testDerivationIsDeterministicAndSeparated() {
         final byte[] secret = TEST_MASTERKEY_SECRET.getBytes(StandardCharsets.UTF_8);
-        final MasterKey.Material first = MasterKey.derive(secret);
-        final MasterKey.Material second = MasterKey.derive(secret);
-        final MasterKey.Material other = MasterKey.derive(NEW_MASTERKEY_SECRET.getBytes(StandardCharsets.UTF_8));
+        final MasterKey.Material first = deriveTestKey(secret);
+        final MasterKey.Material second = deriveTestKey(secret);
+        final MasterKey.Material other = deriveTestKey(NEW_MASTERKEY_SECRET.getBytes(StandardCharsets.UTF_8));
 
         assertEquals(first.kcv(), second.kcv());
-        assertArrayEquals(first.wrapKey().getEncoded(), second.wrapKey().getEncoded());
+        assertArrayEquals(first.valueKey(), second.valueKey());
         assertArrayEquals(first.hmacKey(), second.hmacKey());
         assertNotEquals(first.kcv(), other.kcv());
 
         // The subkeys are independent: the raw secret, the wrap key and the
         // HMAC key all differ.
-        assertEquals(32, first.wrapKey().getEncoded().length);
+        assertEquals(32, first.valueKey().length);
         assertEquals(64, first.hmacKey().length);
-        assertFalse(java.util.Arrays.equals(first.wrapKey().getEncoded(), java.util.Arrays.copyOf(first.hmacKey(), 32)));
-        assertFalse(java.util.Arrays.equals(secret, first.wrapKey().getEncoded()));
+        assertFalse(java.util.Arrays.equals(first.valueKey(), java.util.Arrays.copyOf(first.hmacKey(), 32)));
+        assertFalse(java.util.Arrays.equals(secret, first.valueKey()));
     }
 
     // The Material is given as the expected value on purpose: only so does
@@ -77,9 +77,9 @@ final class MasterKeyTest extends DatabaseSetup {
     @Test
     void testMaterialIsEqualByItsKeysAndNeverShowsThem() {
         final byte[] secret = TEST_MASTERKEY_SECRET.getBytes(StandardCharsets.UTF_8);
-        final MasterKey.Material first = MasterKey.derive(secret);
-        final MasterKey.Material second = MasterKey.derive(secret);
-        final MasterKey.Material other = MasterKey.derive(NEW_MASTERKEY_SECRET.getBytes(StandardCharsets.UTF_8));
+        final MasterKey.Material first = deriveTestKey(secret);
+        final MasterKey.Material second = deriveTestKey(secret);
+        final MasterKey.Material other = deriveTestKey(NEW_MASTERKEY_SECRET.getBytes(StandardCharsets.UTF_8));
 
         assertEquals(first, second);
         assertEquals(first.hashCode(), second.hashCode());
@@ -92,8 +92,8 @@ final class MasterKeyTest extends DatabaseSetup {
 
     @Test
     void testEmptySecretIsRejected() {
-        assertThrows(CryptoException.class, () -> MasterKey.derive(new byte[0]));
-        assertThrows(CryptoException.class, () -> MasterKey.derive(null));
+        assertThrows(CryptoException.class, () -> MasterKey.derive(new byte[0], TEST_KDF_SALT, TEST_KDF_ITERATIONS));
+        assertThrows(CryptoException.class, () -> MasterKey.derive(null, TEST_KDF_SALT, TEST_KDF_ITERATIONS));
     }
 
     @Test
@@ -130,11 +130,11 @@ final class MasterKeyTest extends DatabaseSetup {
         assertThrows(CryptoException.class, () -> masterKey.openFromPeers(aad, changed));
 
         // The key is its own: what the MasterKey seals for itself (the wrap key) can't be opened as a message.
-        final byte[] wrapped = Crypto.seal(MasterKey.derive(TEST_MASTERKEY_SECRET.getBytes(StandardCharsets.UTF_8)).wrapKey(), aad, plain);
+        final byte[] wrapped = masterKey.seal(MasterKey.Purpose.VALUES, aad, plain);
         assertThrows(CryptoException.class, () -> masterKey.openFromPeers(aad, wrapped));
 
         // Another MasterKey reads nothing of it, and a locked stone neither says nor reads.
-        masterKey.install(MasterKey.derive(NEW_MASTERKEY_SECRET.getBytes(StandardCharsets.UTF_8)), 1);
+        masterKey.install(deriveTestKey(NEW_MASTERKEY_SECRET.getBytes(StandardCharsets.UTF_8)), 1);
         assertThrows(CryptoException.class, () -> masterKey.openFromPeers(aad, sealed));
         masterKey.lock();
         assertEquals(ReturnCode.CRYPTO_ERROR, assertThrows(EDSException.class, () -> masterKey.sealForPeers(aad, plain)).getReturnCode());

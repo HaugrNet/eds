@@ -106,11 +106,12 @@ final class RowSealTest extends DatabaseSetup {
     }
 
     @Test
-    void testASealIsTheFormatAndThirtyTwoBytes() {
+    void testASealIsTheFormatTheVersionAndThirtyTwoBytes() {
         final String sealed = RowSeal.sign(row("a", "b"));
 
-        assertTrue(sealed.startsWith("1."));
-        assertEquals(32, Base64.getDecoder().decode(sealed.substring(2)).length);
+        assertTrue(sealed.startsWith("1.1."));
+        assertEquals(1, RowSeal.versionOf(sealed));
+        assertEquals(32, Base64.getDecoder().decode(sealed.substring(4)).length);
         assertEquals(sealed, RowSeal.sign(row("a", "b")));
         assertTrue(RowSeal.verify(row("a", "b"), sealed));
     }
@@ -128,7 +129,7 @@ final class RowSealTest extends DatabaseSetup {
     @Test
     void testASealWhichIsNotOneFails() {
         final String sealed = RowSeal.sign(row("a", "b"));
-        final String body = sealed.substring(2);
+        final String body = sealed.substring(4);
         final byte[] bytes = Base64.getDecoder().decode(body);
         final byte[] flipped = bytes.clone();
         flipped[0] ^= 1;
@@ -136,18 +137,48 @@ final class RowSealTest extends DatabaseSetup {
         assertFalse(RowSeal.verify(row("a", "b"), null));
         assertFalse(RowSeal.verify(row("a", "b"), ""));
         assertFalse(RowSeal.verify(row("a", "b"), body));
-        assertFalse(RowSeal.verify(row("a", "b"), "2." + body));
-        assertFalse(RowSeal.verify(row("a", "b"), "1." + Base64.getEncoder().encodeToString(flipped)));
-        assertFalse(RowSeal.verify(row("a", "b"), "1." + Base64.getEncoder().encodeToString(Arrays.copyOf(bytes, 31))));
-        assertFalse(RowSeal.verify(row("a", "b"), "1." + Base64.getEncoder().encodeToString(Arrays.copyOf(bytes, 33))));
-        assertFalse(RowSeal.verify(row("a", "b"), "1.not base64 !"));
-        assertFalse(RowSeal.verify(row("a", "b"), "1."));
+        assertFalse(RowSeal.verify(row("a", "b"), "1." + body));
+        assertFalse(RowSeal.verify(row("a", "b"), "2.1." + body));
+        assertFalse(RowSeal.verify(row("a", "b"), "1.1." + Base64.getEncoder().encodeToString(flipped)));
+        assertFalse(RowSeal.verify(row("a", "b"), "1.1." + Base64.getEncoder().encodeToString(Arrays.copyOf(bytes, 31))));
+        assertFalse(RowSeal.verify(row("a", "b"), "1.1." + Base64.getEncoder().encodeToString(Arrays.copyOf(bytes, 33))));
+        assertFalse(RowSeal.verify(row("a", "b"), "1.1.not base64 !"));
+        assertFalse(RowSeal.verify(row("a", "b"), "1.1."));
+        assertFalse(RowSeal.verify(row("a", "b"), "1.1"));
+        // A version which isn't loaded, or isn't a number, has no key to be checked with.
+        assertFalse(RowSeal.verify(row("a", "b"), "1.2." + body));
+        assertFalse(RowSeal.verify(row("a", "b"), "1.x." + body));
+        assertFalse(RowSeal.verify(row("a", "b"), "1.." + body));
+        assertFalse(RowSeal.verify(row("a", "b"), "1.1000000." + body));
+    }
+
+    @Test
+    void testTheVersionOfASealIsTheVersionOfTheMasterKeyWhichMadeIt() {
+        final MasterKey masterKey = MasterKey.getInstance();
+        final String first = RowSeal.sign(row("a", "b"));
+        masterKey.install(deriveTestKey(TEST_MASTERKEY_SECRET.getBytes(StandardCharsets.UTF_8)), 7);
+        try {
+            final String seventh = RowSeal.sign(row("a", "b"));
+            assertTrue(seventh.startsWith("1.7."));
+            assertEquals(7, RowSeal.versionOf(seventh));
+            // The same key and the same row: the same MAC under another version in the text; only the key which the text names
+            // is tried, and this one is loaded as 7 alone.
+            assertTrue(RowSeal.verify(row("a", "b"), seventh));
+            assertFalse(RowSeal.verify(row("a", "b"), first));
+        } finally {
+            installTestMasterKey();
+        }
+        assertEquals(-1, RowSeal.versionOf(null));
+        assertEquals(-1, RowSeal.versionOf("2.1.abc"));
+        assertEquals(-1, RowSeal.versionOf("1.1abc"));
+        assertEquals(-1, RowSeal.versionOf("1.123456.abc"));
+        assertEquals(65535, RowSeal.versionOf("1.65535.abc"));
     }
 
     @Test
     void testASealOfAnotherMasterKeyFails() {
         final String sealed = RowSeal.sign(row("a", "b"));
-        MasterKey.getInstance().install(MasterKey.derive(NEW_MASTERKEY_SECRET.getBytes(StandardCharsets.UTF_8)), 1);
+        MasterKey.getInstance().install(deriveTestKey(NEW_MASTERKEY_SECRET.getBytes(StandardCharsets.UTF_8)), 1);
         try {
             assertFalse(RowSeal.verify(row("a", "b"), sealed));
             assertNotEquals(sealed, RowSeal.sign(row("a", "b")));
@@ -174,20 +205,21 @@ final class RowSealTest extends DatabaseSetup {
     @Test
     void testTheSealsOfTheTestMasterKeyAreFixed() {
         // The test data (data.sql) is sealed with this key: if this changes, so must the data. The value was made
-        // independently of this code: HKDF-SHA512 of the test secret (salt eds/masterkey, info eds/mk/rows), then
-        // HMAC-SHA512 over the input of the format, cut to 32 bytes.
-        assertEquals("1.+AWl80Ri1HIlmdIrBDcLtD3eEKwM63VohYvu3i71EsY=", RowSeal.sign(row("a", "b")));
+        // independently of this code, in Python: PBKDF2-HMAC-SHA512 of the test secret (the salt and the 1000
+        // iterations of the tests), HKDF-SHA512 (salt eds/masterkey, info eds/mk/rows), then HMAC-SHA512 over the
+        // input of the format, cut to 32 bytes.
+        assertEquals("1.1.Y66O9/CJh1WY2H6de5d3RnVsdZZFK09qcXqm/dWgASg=", RowSeal.sign(row("a", "b")));
     }
 
     @Test
     void testTheRowKeyIsOfItsOwn() {
-        final MasterKey.Material material = MasterKey.derive(TEST_MASTERKEY_SECRET.getBytes(StandardCharsets.UTF_8));
+        final MasterKey.Material material = deriveTestKey(TEST_MASTERKEY_SECRET.getBytes(StandardCharsets.UTF_8));
 
         assertEquals(32, material.rowKey().length);
-        assertFalse(Arrays.equals(material.rowKey(), material.wrapKey().getEncoded()));
+        assertFalse(Arrays.equals(material.rowKey(), material.valueKey()));
         assertFalse(Arrays.equals(material.rowKey(), Arrays.copyOf(material.hmacKey(), 32)));
-        assertArrayEquals(material.rowKey(), MasterKey.derive(TEST_MASTERKEY_SECRET.getBytes(StandardCharsets.UTF_8)).rowKey());
-        assertFalse(Arrays.equals(material.rowKey(), MasterKey.derive(NEW_MASTERKEY_SECRET.getBytes(StandardCharsets.UTF_8)).rowKey()));
+        assertArrayEquals(material.rowKey(), deriveTestKey(TEST_MASTERKEY_SECRET.getBytes(StandardCharsets.UTF_8)).rowKey());
+        assertFalse(Arrays.equals(material.rowKey(), deriveTestKey(NEW_MASTERKEY_SECRET.getBytes(StandardCharsets.UTF_8)).rowKey()));
         assertFalse(material.toString().contains(Base64.getEncoder().encodeToString(material.rowKey())));
     }
 }

@@ -874,6 +874,8 @@ the clients refer to it.
 | Purpose                         | Algorithm                                         |
 |---------------------------------|---------------------------------------------------|
 | Symmetric encryption (keys)     | AES-256-GCM, random 96-bit IV per encryption, AAD |
+| Values sealed under the MasterKey | AES-256-GCM, a subkey of its own for each value (HKDF, random 16 byte salt), AAD |
+| Stretch of the MasterKey source | PBKDF2-HMAC-SHA512, 600,000 iterations, random salt per database, once per start |
 | Data object encryption          | Chunked AES-256-GCM (STREAM construction), AAD    |
 | KDF for high-entropy input      | HKDF-SHA512 (`javax.crypto.KDF`)                  |
 | KDF for user passwords          | PBKDF2-HMAC-SHA512 (iterations configurable)      |
@@ -967,12 +969,38 @@ External source (eds.masterkey.url)
 
 - Input comes from the external source only. **No `ADMIN_ACCOUNT` / `"admin"`
   fallback**: if the source is missing or empty, EDS refuses to start (or stays locked).
-- Input must pass `EntropyVerifier` (same rules as passwords, see below).
-- Derived with HKDF-SHA512; separate subkeys per purpose via `info` labels
-  (`eds/mk/wrap`, `eds/mk/hmac`, …). The raw input is never used directly.
-- Stored in the DB: only a **version** and a **key check value** (KCV, e.g. HMAC of a
-  fixed label with a dedicated subkey), so a wrong MasterKey is detected at startup
-  without decrypting anything.
+- Input must pass `EntropyVerifier` (same rules as passwords, see below), which is 128 estimated bits at
+  least. The requirement on the source, stated in `RUNNING.md`: at least 32 random bytes from a CSPRNG
+  (`eds.sh masterkey generate` makes 48, as Base64 text). A source which a person could remember is not a
+  MasterKey: the estimate lets some through, and the stretch below only makes each guess cost.
+- **Stretched once, then derived.** The raw input is never used directly. When it is given (the start of a
+  stone, the MasterKey request) it is stretched with PBKDF2-HMAC-SHA512 over its raw bytes (not through a
+  char array: CRYPTO-style conversions of bytes to characters are avoided), 600,000 iterations, a random 32
+  byte salt made when the database is set up. The salt and the iterations are columns of `eds_masterkey`
+  (`kdf_salt`, `kdf_iterations`), so every stone of a database derives the same root; a stored count below
+  1,000 is refused (the unit tests use 1,000). The cost (about 0.6 s on the development machine) is paid
+  at the start and at the MasterKey request, never per record. HKDF-SHA512 then extracts a PRK from the root
+  (salt `eds/masterkey`) and expands one key per purpose with separate `info` labels: `eds/mk/wrap` (the
+  key of the sealed values), `eds/mk/hmac` (lookup tokens), `eds/mk/rows` (seals of rows), `eds/mk/peers`
+  (the stones' channel) and `eds/mk/kcv`. The peers key is an expansion of the PRK like the others.
+  Rejected: Argon2id (not in the JCE, and no new library), `PBKDF2WithHmacSHA512` through a `char[]`
+  (a source of arbitrary bytes has no faithful text form; the conversion is what makes other
+  implementations unable to reproduce a key), a stretch for each record (the cost would be paid per request).
+- **Every sealed value has a subkey of its own** (`ValueSeal`). The key and the nonce of a value are 44
+  bytes of `HKDF-SHA512(ikm = purpose key, salt = random 16 bytes, info = label | 0 | version | 0 | aad)`,
+  so no key meets the limit of random 96-bit nonces, and a value which is moved to another row or account
+  has another subkey and does not open. The AAD strings of the old seals are kept as they were (they name the
+  purpose and the place: member, circle, key, account), and GCM holds to them and to the header too. The
+  sealed value is `format (1 byte, 1) | key version (2 bytes) | salt (16) | ciphertext | tag (16)`, Base64
+  in the database for the wraps. Format and version are the first three bytes, which is four Base64
+  characters, so the database can find the values of a version with `LIKE`; an unknown format or a version
+  which is not loaded is refused. The two-byte version limits the MasterKeys of a database to 65,535.
+  Rejected: a random nonce under a shared key with a counter (a counter needs state which several stones
+  don't share); XChaCha or AES-GCM-SIV (not in the JCE).
+- Stored in the DB: a **version**, the stretch parameters and a **key check value** (HKDF of the PRK with its
+  own label), so a wrong MasterKey is detected at startup without decrypting anything. The KCV stays a
+  verifier a database thief can test guesses against, but each guess now costs a stretch (about 0.6 s a core),
+  which with a source of 32 random bytes is out of reach, and with a weak source is slowed, not stopped.
 - **Fixes the fixed-IV nonce reuse** (finding 2026-10-22): every MasterKey encryption
   uses a random IV. Values that today are encrypted deterministically for lookup
   (e.g. `session_checksum`) become HMAC-SHA512 tokens with the `hmac` subkey instead.
@@ -3479,7 +3507,7 @@ Decided 2026-11-30 and 2026-12-01 (the owner), built in the order below. The stu
 **Decisions.**
 - A seal is an HMAC-SHA-512 cut to 32 bytes, key `HKDF-Expand(PRK, "eds/mk/rows", 32)` of the MasterKey
   (`MasterKey.Material.rowKey`, which never leaves the `jce` package; `RowSeal` is the one user). Text
-  `"1." + Base64`; the `1` is the format, and a later column is a new format with its own number, sealed
+  `"1." + version of the MasterKey + "." + Base64`; the `1` is the format, and a later column is a new format with its own number, sealed
   anew by the start mode. The Member's covered columns include `recovery_key` (the wrapper of the account
   recovery code; NULL is sealed as absent, which differs from an empty text), not `recovery_issued` (shown
   to the Member only, it grants nothing). A request for recovery whose account fails its seal is answered

@@ -38,9 +38,12 @@ import javax.crypto.spec.SecretKeySpec;
  * MasterKey can't make a seal, so he can't raise a role, a trust level or a
  * setting, nor move the seal of one row to another.</p>
  *
- * <p>The seal is stored as text, {@code "1."} and the Base64 of the 32 bytes;
- * the {@code 1} is the version of the format, so a later format (more fields
- * covered) can be told from this one while the rows are sealed anew.</p>
+ * <p>The seal is stored as text: {@code "1."}, the version of the MasterKey
+ * which made it, a dot, and the Base64 of the 32 bytes. The {@code 1} is the
+ * version of the format, so a later format (more fields covered) can be told
+ * from this one while the rows are sealed anew; the version of the MasterKey
+ * is there so the rows which a replacement of the MasterKey has not reached
+ * can be found by the database itself.</p>
  *
  * <p>What is sealed is the input of {@link Fields}: the table, then the
  * covered fields of the row in an order which the format fixes, each with its
@@ -59,6 +62,8 @@ public final class RowSeal {
     private static final String ALGORITHM = "HmacSHA512";
     private static final byte[] MAGIC = "EDSROW".getBytes(StandardCharsets.US_ASCII);
     private static final int SEAL_BYTES = 32;
+    // A version is two bytes: five digits.
+    private static final int MAX_VERSION_DIGITS = 5;
     private static final byte TAG_NULL = 0;
     private static final byte TAG_TEXT = 1;
     private static final byte TAG_NUMBER = 2;
@@ -200,12 +205,16 @@ public final class RowSeal {
      * @throws net.haugr.eds.core.exceptions.EDSException if EDS is locked
      */
     public static String sign(final Fields fields) {
-        return PREFIX + Base64.getEncoder().encodeToString(mac(fields.input()));
+        final MasterKey.Installed keys = MasterKey.getInstance().current();
+
+        return PREFIX + keys.current() + '.' + Base64.getEncoder().encodeToString(mac(keys.material().rowKey(), fields.input()));
     }
 
     /**
-     * Checks the stored seal of a row, in constant time. A seal which is
-     * empty, of another format, or not Base64 is a seal which fails.
+     * Checks the stored seal of a row, in constant time, with the key of
+     * the MasterKey version which the seal names. A seal which is empty, of
+     * another format, of a version which isn't loaded, or not Base64 is a seal
+     * which fails.
      *
      * @param fields The covered fields of the row as they are stored
      * @param stored The stored seal
@@ -213,26 +222,52 @@ public final class RowSeal {
      * @throws net.haugr.eds.core.exceptions.EDSException if EDS is locked
      */
     public static boolean verify(final Fields fields, final String stored) {
-        final byte[] expected = mac(fields.input());
-        final byte[] found = decode(stored);
+        final MasterKey.Installed keys = MasterKey.getInstance().current();
+        final int version = versionOf(stored);
+        final MasterKey.Material material = (version < 0) ? null : keys.material(version);
+        // A seal with no key to check it is computed all the same, with the current one, so it fails after the same work.
+        final byte[] key = (material != null) ? material.rowKey() : keys.material().rowKey();
+        final byte[] expected = mac(key, fields.input());
 
-        return MessageDigest.isEqual(expected, found);
+        return (material != null) && MessageDigest.isEqual(expected, decode(stored));
     }
 
-    /** The MAC bytes of a stored seal; none if it is empty, of another format, or not Base64, which no MAC equals. */
-    private static byte[] decode(final String stored) {
+    /**
+     * The version of the MasterKey which made a stored seal.
+     *
+     * @param stored The stored seal
+     * @return The version, or -1 if the text is not a seal of this format
+     */
+    public static int versionOf(final String stored) {
         if ((stored == null) || !stored.startsWith(PREFIX)) {
-            return new byte[0];
+            return -1;
         }
+        final int dot = stored.indexOf('.', PREFIX.length());
+        if ((dot <= PREFIX.length()) || (dot > PREFIX.length() + MAX_VERSION_DIGITS)) {
+            return -1;
+        }
+        int version = 0;
+        for (int i = PREFIX.length(); i < dot; i++) {
+            final char digit = stored.charAt(i);
+            if ((digit < '0') || (digit > '9')) {
+                return -1;
+            }
+            version = version * 10 + (digit - '0');
+        }
+
+        return version;
+    }
+
+    /** The MAC bytes of a stored seal which names a version; none if they are not Base64, which no MAC equals. */
+    private static byte[] decode(final String stored) {
         try {
-            return Base64.getDecoder().decode(stored.substring(PREFIX.length()));
+            return Base64.getDecoder().decode(stored.substring(stored.indexOf('.', PREFIX.length()) + 1));
         } catch (IllegalArgumentException _) {
             return new byte[0];
         }
     }
 
-    private static byte[] mac(final byte[] input) {
-        final byte[] key = MasterKey.getInstance().getRowKey();
+    private static byte[] mac(final byte[] key, final byte[] input) {
         try {
             final Mac mac = Mac.getInstance(ALGORITHM);
             mac.init(new SecretKeySpec(key, ALGORITHM));

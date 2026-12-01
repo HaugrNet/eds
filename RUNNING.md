@@ -181,14 +181,21 @@ and is rolled back.
 The MasterKey is the kill-switch of EDS: everything stored is protected by it,
 and it is never stored. EDS derives it at startup from the content of
 `EDS_MASTERKEY_URL` (environment), the system property `eds.masterkey.url`, or the
-`eds.masterkey.url` setting, in that order. The content must be a high-entropy
-secret (at least 15 characters, an estimated 128 bits or more). The source is a
+`eds.masterkey.url` setting, in that order. The content must be a random secret of at
+least 32 bytes from a CSPRNG: what `eds.sh masterkey generate` makes (48 random bytes as
+Base64 text) is right, a passphrase is not. EDS refuses a source which it estimates at less than 128 bits, but
+the estimate can't tell a chosen phrase from a random one, so the source must be generated, not
+written. The source is a
 `file:` URL without a host (a regular file, not a device or a pipe; symbolic links
 are followed), or an `https:` URL, whose answer must be 200 without a redirect. It
 may hold at most 16 KiB and must be read within 10 seconds, the TLS handshake
 included; at most two sources are read at the same time. A source which doesn't
-meet this leaves EDS locked, and the log says why, without the URL. The database only
-holds a key check value, so a wrong source is detected at startup. There is no
+meet this leaves EDS locked, and the log says why, without the URL. The source is stretched once (PBKDF2-HMAC-SHA512, 600,000 iterations, a random salt
+of the database, which the database holds with the iterations), so every stone of a database derives the same
+keys, and each guess against the stored key check value costs a stretch. That costs
+about half a second of one core at each start and at each MasterKey request, nothing per request
+or record. The database only
+holds the key check value, the salt and the iterations, so a wrong source is detected at startup. There is no
 default MasterKey: without a valid source, EDS stays locked, and requests fail with
 CRYPTO_ERROR (591) until the Stone Administrator unlocks it with the MasterKey
 request. On a fresh database, the first MasterKey (from the source or the request)

@@ -18,6 +18,7 @@ package net.haugr.eds.core.managers;
 
 import java.security.MessageDigest;
 import java.util.Arrays;
+import java.util.Base64;
 import jakarta.persistence.EntityManager;
 import net.haugr.eds.api.common.CredentialType;
 import net.haugr.eds.api.common.ReturnCode;
@@ -26,6 +27,7 @@ import net.haugr.eds.api.requests.MasterKeyRequest;
 import net.haugr.eds.api.responses.MasterKeyResponse;
 import net.haugr.eds.core.enums.StandardSetting;
 import net.haugr.eds.core.exceptions.AuthenticationException;
+import net.haugr.eds.core.exceptions.CryptoException;
 import net.haugr.eds.core.exceptions.EDSException;
 import net.haugr.eds.core.exceptions.IllegalActionException;
 import net.haugr.eds.core.jce.Crypto;
@@ -124,12 +126,16 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
                     setupMasterKey(secret);
                     LOGGER.info("The MasterKey was set up, version 1.");
                     unlocked = true;
-                } else if (matches(MasterKey.derive(secret), stored)) {
-                    masterKey.install(MasterKey.derive(secret), stored.getVersion());
-                    LOGGER.info("The MasterKey was loaded, version {}.", stored.getVersion());
-                    unlocked = true;
                 } else {
-                    LOGGER.error("The MasterKey from the configured source doesn't match the stored key check value, EDS is locked.");
+                    // One stretch: the cost of the start.
+                    final MasterKey.Material material = derive(secret, stored);
+                    if (matches(material, stored)) {
+                        masterKey.install(material, stored.getVersion());
+                        LOGGER.info("The MasterKey was loaded, version {}.", stored.getVersion());
+                        unlocked = true;
+                    } else {
+                        LOGGER.error("The MasterKey from the configured source doesn't match the stored key check value, EDS is locked.");
+                    }
                 }
             } catch (EDSException e) {
                 LOGGER.error("The MasterKey could not be loaded, EDS is locked: {}", e.getMessage(), e);
@@ -212,13 +218,16 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
     }
 
     private MasterKeyResponse processLocked(final MasterKeyRequest request, final byte[] rawSecret) {
-        final MasterKey.Material material = MasterKey.derive(rawSecret);
         final MasterKeyEntity stored = findOrLockFirstSetup();
 
         if (stored == null) {
             // First setup of this instance, under the lock.
             setupMasterKey(rawSecret);
-        } else if (matches(material, stored)) {
+        } else {
+            final MasterKey.Material material = derive(rawSecret, stored);
+            if (!matches(material, stored)) {
+                throw new AuthenticationException(INVALID_CREDENTIALS);
+            }
             masterKey.install(material, stored.getVersion());
             if (!settingsHold()) {
                 // The settings were read before the key was there; they are not what the stone sealed.
@@ -226,8 +235,6 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
                 settings.set(StandardSetting.IS_READY, "false");
                 throw new RecordIntegrityException();
             }
-        } else {
-            throw new AuthenticationException(INVALID_CREDENTIALS);
         }
 
         // The MasterKey is correct; the Stone Administrator must still
@@ -288,9 +295,11 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
     }
 
     private MasterKeyResponse processUnlocked(final MasterKeyRequest request, final byte[] rawSecret) {
-        final MasterKey.Material material = MasterKey.derive(rawSecret);
+        final MasterKeyEntity stored = dao.findCurrentMasterKey();
+        // The same stretch as of the start: a request is paid for like it.
+        final MasterKey.Material material = (stored == null) ? null : derive(rawSecret, stored);
 
-        if (!MessageDigest.isEqual(Crypto.stringToBytes(material.kcv()), Crypto.stringToBytes(masterKey.getKcv()))) {
+        if ((material == null) || !MessageDigest.isEqual(Crypto.stringToBytes(material.kcv()), Crypto.stringToBytes(masterKey.getKcv()))) {
             // The MasterKey stays what it is: a different secret, from a wrong
             // file or a source which answered wrongly, doesn't replace it, and
             // nothing is wrapped anew.
@@ -325,18 +334,34 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
 
     private void setupMasterKey(final byte[] secret) {
         verifyEntropy("MasterKey secret", secret);
-        final MasterKey.Material material = MasterKey.derive(secret);
+        final byte[] salt = MasterKey.newSalt();
+        final int iterations = MasterKey.DEFAULT_ITERATIONS;
+        final MasterKey.Material material = MasterKey.derive(secret, salt, iterations);
         masterKey.install(material, 1);
-        saveMasterKey(1, material.kcv());
+        saveMasterKey(1, material.kcv(), salt, iterations);
         // The first rows of the settings are sealed, and the names with them: from now on a row which is missing is seen.
         SettingsSeal.renew(dao);
     }
 
-    private void saveMasterKey(final int version, final String kcv) {
+    private void saveMasterKey(final int version, final String kcv, final byte[] salt, final int iterations) {
         final MasterKeyEntity entity = new MasterKeyEntity();
         entity.setVersion(version);
         entity.setKcv(kcv);
+        entity.setKdfSalt(Base64.getEncoder().encodeToString(salt));
+        entity.setKdfIterations(iterations);
         dao.save(entity);
+    }
+
+    /** Stretches the secret with the salt and the iterations the database names. */
+    private static MasterKey.Material derive(final byte[] secret, final MasterKeyEntity stored) {
+        final byte[] salt;
+        try {
+            salt = Base64.getDecoder().decode(stored.getKdfSalt());
+        } catch (IllegalArgumentException e) {
+            throw new CryptoException("The salt of the MasterKey in the database is not Base64.", e);
+        }
+
+        return MasterKey.derive(secret, salt, stored.getKdfIterations());
     }
 
     private static boolean matches(final MasterKey.Material material, final MasterKeyEntity stored) {

@@ -65,6 +65,10 @@ final class SettingDescriptions {
         DESCRIPTIONS.put(StandardSetting.RECOVERY_ENABLED, "If true (the default), every account gets an account recovery code, shown once to its Member, "
                 + "with which a forgotten passphrase is replaced, and a Member may ask for a new one. If false, no code is made and none is accepted, "
                 + "so the passphrase is the only way into an account; codes made before stay dormant, and work again if the setting is switched on.");
+        DESCRIPTIONS.put(StandardSetting.PASSPHRASE_MIN_LENGTH, "Fewest characters of a new passphrase of an account, 15 to 128; 15 (the default) is the NIST minimum. "
+                + "A Stone Administrator may raise it; it never applies to an account which exists, only to a passphrase chosen afterwards.");
+        DESCRIPTIONS.put(StandardSetting.PASSPHRASE_MIN_ENTROPY_BITS, "Lowest estimated entropy, in bits, of a new passphrase of an account, 64 to 128; 64 is the default. "
+                + "A Stone Administrator may raise it; it never applies to an account which exists, only to a passphrase chosen afterwards. The MasterKey source always needs 128 bits.");
         DESCRIPTIONS.put(StandardSetting.INVITATION_TIMEOUT, "Lifetime of an invitation, in hours, 1 to 720.");
         DESCRIPTIONS.put(StandardSetting.CIRCLE_SECRET_ROTATION_DAYS, "Days from a new Circle, or the end of a rotation, until the Circle Secret is rotated again, 0 to 36500; "
                 + "0 rotates only after a Trustee left or was removed, or when a Circle administrator asks. A changed value applies from a Circle's next rotation on.");

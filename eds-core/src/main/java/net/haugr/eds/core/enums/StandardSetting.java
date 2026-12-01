@@ -76,6 +76,11 @@ public enum StandardSetting {
     // new account and any Member may ask for a new one. Off: the passphrase is
     // the only way into an account, and a code which exists is not accepted.
     RECOVERY_ENABLED("eds.recovery.enabled", "true"),
+    // The floor for the passphrases of accounts (SECURITY.md): the NIST minimum
+    // length and an estimated entropy of 64 bits. A Stone Administrator may
+    // only raise them; the MasterKey source keeps its own, higher bar.
+    PASSPHRASE_MIN_LENGTH("eds.passphrase.min.length", "15"),
+    PASSPHRASE_MIN_ENTROPY_BITS("eds.passphrase.min.entropy.bits", "64"),
     // Rotating a Circle Secret (PLAN.md, Crypto C6): the days until the next
     // rotation of a Circle, 0 for none but those a removal asks for, and the
     // objects re-encrypted at a time by the job of a Circle.

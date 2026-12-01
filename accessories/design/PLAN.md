@@ -1112,9 +1112,18 @@ storage format to maintain.
 
 #### 5. Passwords and EntropyVerifier
 
-- `EntropyVerifier` (`eds-core` `jce`) applies the same rules to passwords and MasterKey
-  input: at least 15 symbols, not on the blocklist, estimated ≥ 128 bits (zxcvbn-style
-  dynamic programming).
+- `EntropyVerifier` (`eds-core` `jce`) applies the same estimate (zxcvbn-style dynamic
+  programming) with two bars. The MasterKey source, which a machine generates: at least
+  15 symbols, not on the blocklist, estimated ≥ 128 bits. The passphrases of accounts
+  (decided 2026-12-01, the owner): the floor of the stone, `eds.passphrase.min.length`
+  (default 15, the NIST minimum) and `eds.passphrase.min.entropy.bits` (default 64),
+  which each Stone Administrator may only raise (ranges 15..128 and 64..128). The reasons
+  are in SECURITY.md: longer passphrases tend to be re-used patterns, so the floor is the
+  NIST minimum and the advice is longer; EDS never forces a periodic change. A raised
+  floor counts for passphrases chosen afterwards and never forces an account which exists.
+  The refusal states the stone's own numbers; Rune cannot know a raised floor and shows the
+  stone's message, and Tolk's `internal/strength` follows the defaults, with a test which
+  keeps the Java and Go bars in step.
 - Enable it on every new secret: account creation, password change, invitation accept,
   MasterKey setup.
 - Known gap: word-based passphrases are rated per character. Accepted for now (see
@@ -3071,8 +3080,9 @@ came in small steps; this is what they add up to.
   Trustee; adding a Trustee needs an administrator of the Circle, as the Circle
   Secret has to be wrapped for the new one. READ-only Trustees are refused what
   needs WRITE.
-- The message for a secret that is too weak advises "at least 20 random characters";
-  the rule is unchanged (*Crypto* §5). The clients' message table matches on EDS's
+- The message for a passphrase that is too weak states the stone's floor, "at least N
+  characters and an estimated entropy of M bits", the numbers being its settings
+  (*Crypto* §5). The clients' message table matches on EDS's
   texts, so a change of such a text needs their table to follow
   (`messages.json`, `RUNE.md`).
 

@@ -1,6 +1,8 @@
 // Package strength decides whether a secret which a person chose is strong
-// enough, by the rule the stone applies to the passphrase of an account: at
-// least 15 symbols and an estimated 128 bits of entropy, the estimate being a
+// enough, by the floor the stone sets for the passphrase of an account: by
+// default at least 15 symbols and an estimated 64 bits of entropy (a Stone
+// Administrator may raise both; the MasterKey source of a stone needs 128
+// bits, which a person's passphrase here does not), the estimate being a
 // conservative one (the cheapest way an attacker who knows the common
 // patterns would guess it: repeats, sequences, keyboard runs, dictionary
 // words with their capitals and leetspeak, else the symbols one by one). It
@@ -20,10 +22,12 @@ import (
 )
 
 const (
-	// MinimumLength is the least number of symbols (NIST SP 800-63B).
+	// MinimumLength is the default least number of symbols (NIST SP 800-63B),
+	// the stone's eds.passphrase.min.length.
 	MinimumLength = 15
-	// MinimumBits is the least estimated entropy: the 128-bit security level.
-	MinimumBits = 128.0
+	// MinimumBits is the default least estimated entropy, the stone's
+	// eds.passphrase.min.entropy.bits.
+	MinimumBits = 64.0
 	// maxAnalysed bounds the cost: only the first symbols are analysed, so a
 	// secret is never rated higher than its prefix warrants.
 	maxAnalysed = 512
@@ -162,12 +166,17 @@ func New(entries []string) *Verifier {
 // Verify checks a secret, as UTF-8 text or as binary data. The context terms
 // are what an attacker can guess from where the secret is used.
 func (v *Verifier) Verify(secret []byte, context ...string) Result {
+	return v.VerifyWith(secret, MinimumLength, MinimumBits, context...)
+}
+
+// VerifyWith is Verify against the given bars instead of the default floor.
+func (v *Verifier) VerifyWith(secret []byte, minLength int, minBits float64, context ...string) Result {
 	if len(secret) == 0 {
 		return Result{Violations: []Violation{Empty}}
 	}
 	symbols, binary := decode(secret)
 	defer clear(symbols)
-	return v.analyse(symbols, binary, buildContext(context))
+	return v.analyse(symbols, binary, buildContext(context), minLength, minBits)
 }
 
 // Check is Verify with the default blocklist, for a passphrase.
@@ -177,7 +186,7 @@ func Check(passphrase string, context ...string) Result {
 	return Default().Verify(secret, context...)
 }
 
-func (v *Verifier) analyse(all []rune, binary bool, context *trie) Result {
+func (v *Verifier) analyse(all []rune, binary bool, context *trie, minLength int, minBits float64) Result {
 	length := min(len(all), maxAnalysed)
 	original := append([]rune{}, all[:length]...)
 	defer clear(original)
@@ -212,13 +221,13 @@ func (v *Verifier) analyse(all []rune, binary bool, context *trie) Result {
 	}
 
 	var violations []Violation
-	if len(all) < MinimumLength {
+	if len(all) < minLength {
 		violations = append(violations, TooShort)
 	}
 	if !binary && len(all) == length && (v.words.contains(normalised) || context.contains(normalised)) {
 		violations = append(violations, Blocklisted)
 	}
-	if cost[length] < MinimumBits {
+	if cost[length] < minBits {
 		violations = append(violations, LowEntropy)
 	}
 	return Result{Bits: cost[length], Binary: binary, Violations: violations}

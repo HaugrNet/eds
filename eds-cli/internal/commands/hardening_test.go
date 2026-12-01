@@ -225,7 +225,7 @@ func TestInvitationLinkOnStdinAndInTheEnvironment(t *testing.T) {
 
 func TestContainerPassphraseMustBeStrong(t *testing.T) {
 	dir := setup(t)
-	for _, weak := range []string{"a", "container passphrase", "password12345678", "qwertzuiopasdfghjkl", "aaaaaaaaaaaaaaaaaaaaaaaa", "tolktolktolktolktolk"} {
+	for _, weak := range []string{"a", "abcdefghijklmnop", "password12345678", "qwertzuiopasdfghjkl", "aaaaaaaaaaaaaaaaaaaaaaaa", "tolktolktolktolktolk"} {
 		if err := os.WriteFile(filepath.Join(dir, "pass"), []byte(weak+"\n"), 0o600); err != nil {
 			t.Fatal(err)
 		}

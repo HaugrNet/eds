@@ -362,12 +362,33 @@ columns of the database. What was stored before stays as it is, and is read as i
 | `eds.data.max.total.size` | 0 | 0 to 1125899906842624 bytes (1 PiB); 0 for the default of the kind of system |
 | `eds.stream.transaction.timeout.seconds` | 3600 | 1 to 86400 |
 | `eds.stream.read.batch.size` | 4194304 | 1 to 16777216 bytes |
+| `eds.passphrase.min.length` | 15 | 15 to 128 characters; may only raise the floor, see [The passphrase floor](#the-passphrase-floor) |
+| `eds.passphrase.min.entropy.bits` | 64 | 64 to 128 bits of estimated entropy; may only raise the floor |
 | `eds.cors.value` | (empty) | The origins of pages which may call the stone from a browser, see [The Status of a Stone](#the-status-of-a-stone); empty allows none |
 
 A request carries a credential (passphrase, session key or invitation) of at most 1024
 bytes, and a request which sets the secrets of Trustees at most 500 of them, one for each
 Member: larger ones are refused as an invalid request before anything is derived or
 written.
+
+### The passphrase floor
+
+A new passphrase of an account (a new account, an accepted invitation, the first
+passphrase of an account an administrator made, a change, a recovery, a rotation of the
+keys) must have at least `eds.passphrase.min.length` characters (default 15, the NIST
+minimum) and an estimated entropy of `eds.passphrase.min.entropy.bits` (default 64), and
+must not be a blocklisted word, an account name or a keyboard run. Each Stone
+Administrator may raise both settings (to at most 128 characters and 128 bits) and never
+lower them below the default. A new value counts at once for every passphrase chosen
+afterwards; an account which exists is not forced to change, and a Member who changes
+the passphrase later meets the raised floor. The refusal tells the numbers of the stone.
+
+Advice to give your Members: the floor is a minimum. A longer passphrase is better, and
+several random words work well; a long passphrase which follows a pattern is not
+better than a short random one, as people repeat patterns. EDS never forces a periodic
+change of a passphrase; the only change it asks for is the first one, of an account an
+administrator made. The MasterKey source of a stone keeps its own bar of 128 bits (a
+machine generates it) and no setting lowers it.
 
 ### The System Administrator
 
@@ -561,7 +582,8 @@ read-only into the container and sets `EDS_MASTERKEY_URL` to it. `masterkey load
 asks for the System Administrator's account name and passphrase (or takes
 `EDS_ADMIN_ACCOUNT` and `EDS_ADMIN_PASSPHRASE`); on a new EDS, the name and the
 passphrase given become those of the System Administrator (see below), and the
-passphrase must meet the strength rules (e.g. 20 random characters). The secret and the
+passphrase must meet the floor of an account (see "The passphrase floor"); the MasterKey secret
+needs an estimated 128 bits (e.g. 20 random characters). The secret and the
 passphrase are sent through stdin, so they don't show in the process list.
 
 ### Health Checks
@@ -1565,8 +1587,8 @@ it shows one pane at a time.
   container's passphrase (PBKDF2-HMAC-SHA256, 600,000 iterations, which nothing in
   the environment or the file can lower: Tolk refuses a container with fewer). The
   passphrase of a new container must be as strong as that of an account on the stone
-  (at least 15 symbols and an estimated 128 bits: 20 random characters, or several
-  random words); a weaker one is refused. Nothing in the file tells which stones are used.
+  (by default at least 15 characters and an estimated 64 bits; longer is better, and several
+  random words work well); a weaker one is refused. Nothing in the file tells which stones are used.
 - **The agent:** `tolk login` asks for the container's passphrase once and starts an
   agent, like `ssh-agent`, which keeps the opened container and the sessions in
   memory until `tolk logout` (or `--lifetime 8h`). Nothing decrypted is written to

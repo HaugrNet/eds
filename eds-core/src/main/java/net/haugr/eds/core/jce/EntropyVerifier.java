@@ -69,7 +69,10 @@ import org.slf4j.LoggerFactory;
  *       only.</li>
  * </ul>
  *
- * <p>A secret is accepted when all of the following hold. The rules follow
+ * <p>A secret is accepted when all of the following hold, with the bars of
+ * the MasterKey source (the passphrases of accounts use the bars of the
+ * stone, which are lower, see {@link #verify(byte[], int, double, String...)}).
+ * The rules follow
  * NIST SP 800-63B (length over composition, blocklist checks, no character
  * class requirements):</p>
  *
@@ -259,6 +262,22 @@ public final class EntropyVerifier {
      * @return The verification result
      */
     public Result verify(final byte[] secret, final String... context) {
+        return verify(secret, MINIMUM_LENGTH, MINIMUM_ENTROPY_BITS, context);
+    }
+
+    /**
+     * Verifies the given secret against the given bars, instead of the
+     * {@link #MINIMUM_LENGTH} and {@link #MINIMUM_ENTROPY_BITS} of the
+     * MasterKey source: a stone sets its own for the passphrases of accounts.
+     * The estimate is the same; only what it is compared with differs.
+     *
+     * @param secret    The secret to verify, as UTF-8 text or binary data
+     * @param minLength Fewest symbols the secret must have
+     * @param minBits   Lowest estimated entropy, in bits
+     * @param context   Terms an attacker can guess from the context
+     * @return The verification result
+     */
+    public Result verify(final byte[] secret, final int minLength, final double minBits, final String... context) {
         if (secret == null || secret.length == 0) {
             return new Result(0.0, false, EnumSet.of(Violation.EMPTY));
         }
@@ -268,7 +287,7 @@ public final class EntropyVerifier {
         final int[] symbols = binary ? toUnsigned(secret) : text;
 
         try {
-            return analyse(symbols, binary, buildContext(context));
+            return analyse(symbols, binary, buildContext(context), minLength, minBits);
         } finally {
             Arrays.fill(symbols, 0);
         }
@@ -278,7 +297,7 @@ public final class EntropyVerifier {
     // Internal Logic
     // =========================================================================
 
-    private Result analyse(final int[] all, final boolean binary, final Trie context) {
+    private Result analyse(final int[] all, final boolean binary, final Trie context, final int minLength, final double minBits) {
         final int length = Math.min(all.length, MAX_ANALYZED_SYMBOLS);
         final int[] original = Arrays.copyOf(all, length);
         final int[] lowered = binary ? original : lowerCase(original);
@@ -306,13 +325,13 @@ public final class EntropyVerifier {
             }
 
             final Set<Violation> violations = EnumSet.noneOf(Violation.class);
-            if (all.length < MINIMUM_LENGTH) {
+            if (all.length < minLength) {
                 violations.add(Violation.TOO_SHORT);
             }
             if (!binary && all.length == length && (words.contains(normalized) || context.contains(normalized))) {
                 violations.add(Violation.BLOCKLISTED);
             }
-            if (cost[length] < MINIMUM_ENTROPY_BITS) {
+            if (cost[length] < minBits) {
                 violations.add(Violation.INSUFFICIENT_ENTROPY);
             }
 

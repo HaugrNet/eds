@@ -108,7 +108,7 @@ func helpTopics() []helpTopic {
 					text(i18n.T("A stone is a server instance; \"server\" and \"haugr\" mean the same. The first stone you add is the default stone, the one meant when none is named.")),
 					cmd("tolk init",
 						i18n.T("Create the encrypted container for the stones. It is kept in the file config.json in Tolk's configuration directory, on Linux ~/.config/tolk; 'tolk help scripts' tells more.")),
-					text(i18n.T("The container holds the passphrase of every stone, so its own passphrase must be as strong as a stone's: at least 20 random characters, or several random words. A weaker one is refused.")),
+					text(i18n.T("The container holds the passphrase of every stone, so choose a long passphrase for it: at least 15 characters, longer is better, and several random words work well. A weaker one is refused.")),
 					cmd("tolk register stone <name> [--url <url>] [--account <name>] [--default] [--no-check] [--claim-code <code>] [--insecure-http]",
 						i18n.T("Add a stone: its URL, your account and your passphrase there. Tolk asks for what is not given, and logs in once to check it unless --no-check is given. --default makes it the default stone.")),
 					text(i18n.T("A new stone has no accounts, and the first login claims it: that account becomes the System Administrator. For this the stone needs its one-time claim code, which it prints in its log at the first start (or which the operator set as EDS_CLAIM_CODE): give it with --claim-code, or in the environment variable EDS_CLAIM_CODE. The code is used once and never saved.")),

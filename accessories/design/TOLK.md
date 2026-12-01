@@ -164,10 +164,11 @@ Maintaining the container: `tolk init` creates it (asks for its passphrase twice
 check them; `tolk update stone <name>`, `tolk remove stone <name>`;
 `tolk list stones` never shows passphrases. The container is encrypted with
 AES-256-GCM under a key derived from its passphrase with PBKDF2, both from Go's
-standard library. The passphrase of a new container must pass the rule which the
+standard library. The passphrase of a new container must pass the default floor which the
 stone applies to the passphrase of an account (at least 15 symbols and an estimated
-128 bits of entropy, `internal/strength`, a port of the stone's `EntropyVerifier` with
-a copy of its blocklist, which a test keeps in step); a weaker one is refused. The
+64 bits of entropy, `internal/strength`, a port of the stone's `EntropyVerifier` with
+a copy of its blocklist, which a test keeps in step with the stone's bars); a weaker one
+is refused. A stone whose Stone Administrator raised the floor says so in its refusal. The
 PBKDF2 count of a new container is 600,000, and no environment variable or file
 lowers it: `Seal` and `Open` refuse a container with fewer iterations (only the
 tests lower it, in code). A container which an earlier test build made with fewer is

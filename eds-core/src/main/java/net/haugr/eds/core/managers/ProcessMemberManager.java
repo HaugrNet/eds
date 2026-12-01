@@ -561,7 +561,7 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
         // The new Credential is verified before anything is changed, so a
         // weak Credential doesn't leave the Account partially updated.
         if ((request.getNewCredential() != null) && (request.getCredentialType() == CredentialType.PASSPHRASE)) {
-            verifyEntropy(CREDENTIAL, request.getNewCredential(), member.getName(), newAccountName);
+            verifyPassphrase(CREDENTIAL, request.getNewCredential(), member.getName(), newAccountName);
         }
 
         if (sameAsTheOneToReplace) {
@@ -674,7 +674,7 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
         final byte[] fresh = (request.getNewCredential() != null) ? request.getNewCredential() : passphraseOfTheRequest;
         try {
             if (request.getNewCredential() != null) {
-                verifyEntropy(CREDENTIAL, fresh, member.getName());
+                verifyPassphrase(CREDENTIAL, fresh, member.getName());
             }
             // Locked and read again before it is changed, as for any change of the keys.
             if (!lockAndRereadMember(member)) {
@@ -1001,7 +1001,7 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
             }
 
             final byte[] newSecret = request.getNewCredential();
-            verifyEntropy(CREDENTIAL, newSecret, account.getName());
+            verifyPassphrase(CREDENTIAL, newSecret, account.getName());
 
             account.setMemberKey(request.getPublicKey());
             applyDisplayName(account, request);

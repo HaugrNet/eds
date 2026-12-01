@@ -679,7 +679,7 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
     }
 
     protected final MemberEntity createNewAccount(final String accountName, final MemberRole role, final byte[] credential) {
-        verifyEntropy("Credential", credential, accountName);
+        verifyPassphrase("Credential", credential, accountName);
 
         final MemberEntity account = new MemberEntity();
         account.setName(accountName);
@@ -692,23 +692,41 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
     }
 
     /**
-     * Verifies that a new secret, chosen by the caller, is strong enough to
-     * be used, see {@link EntropyVerifier}. It must only be invoked for new
-     * secrets, not for existing secrets used to unlock something, as these
-     * may have been set before the verification was introduced.
+     * Verifies that a new passphrase of an account, chosen by the caller, is
+     * strong enough, see {@link EntropyVerifier}, by the bars of the stone:
+     * the settings {@code eds.passphrase.min.length} and
+     * {@code eds.passphrase.min.entropy.bits}. It must only be invoked for
+     * new passphrases, not for existing ones used to unlock something, as
+     * these may have been set under a lower bar.
      *
-     * @param name    Name of the secret, used in the error message
-     * @param secret  The new secret to verify
-     * @param context Terms an attacker can guess, such as the account name
-     * @throws VerificationException if the secret is too weak
+     * @param name       Name of the secret, used in the error message
+     * @param passphrase The new passphrase to verify
+     * @param context    Terms an attacker can guess, such as the account name
+     * @throws VerificationException if the passphrase is too weak
      */
-    protected static void verifyEntropy(final String name, final byte[] secret, final String... context) {
-        final EntropyVerifier.Result result = ENTROPY_VERIFIER.verify(secret, context);
+    protected final void verifyPassphrase(final String name, final byte[] passphrase, final String... context) {
+        final int minLength = settings.getPassphraseMinLength();
+        final int minBits = settings.getPassphraseMinEntropyBits();
+        final EntropyVerifier.Result result = ENTROPY_VERIFIER.verify(passphrase, minLength, minBits, context);
 
         if (!result.isAcceptable()) {
-            // The real bar is the estimated entropy (128 bits), not the
-            // minimum length, so the advice is about that: 20 random
-            // characters of all classes give about 131 bits.
+            throw new VerificationException("The " + name + " is too weak. Use at least " + minLength + " characters"
+                    + " and an estimated entropy of " + minBits + " bits; longer is better, and several random words work well.");
+        }
+    }
+
+    /**
+     * Verifies a secret which a machine makes, the MasterKey source, which
+     * keeps the 128 bit bar of {@link EntropyVerifier}.
+     *
+     * @param name   Name of the secret, used in the error message
+     * @param secret The new secret to verify
+     * @throws VerificationException if the secret is too weak
+     */
+    protected static void verifyEntropy(final String name, final byte[] secret) {
+        if (!ENTROPY_VERIFIER.verify(secret).isAcceptable()) {
+            // The bar is the estimated entropy (128 bits), not the minimum
+            // length: 20 random characters of all classes give about 131 bits.
             throw new VerificationException("The " + name + " is too weak. Use at least 20 random characters"
                     + " (letters, digits and symbols), or a passphrase of several random words.");
         }
@@ -935,7 +953,7 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
      * @throws AuthenticationException with {@link #INVALID_RECOVERY}, if the code was ended meanwhile
      */
     protected final byte[] recoverAccount(final MemberEntity account, final MemberKeyPair pair, final byte[] newPassphrase) {
-        verifyEntropy("Credential", newPassphrase, account.getName());
+        verifyPassphrase("Credential", newPassphrase, account.getName());
 
         return finishRecovery(account, pair, preparePassphrase(newPassphrase));
     }

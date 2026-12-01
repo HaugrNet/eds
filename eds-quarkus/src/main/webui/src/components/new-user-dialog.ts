@@ -33,7 +33,7 @@ export function openNewUserDialog(created: (memberId: string | undefined) => voi
     h('label', {}, t('Passphrase'), passphrase),
     h('label', {}, t('Repeat the passphrase'), repeat),
     roleChoice,
-    h('p', { class: 'muted small' }, t('Use at least 20 random characters, or several random words. Give it to the person in a safe way; they must choose their own at the first login, and you can\'t reset it for them. Add them to rooms afterwards, under Users.')),
+    h('p', { class: 'muted small' }, t('Use at least 15 characters; longer is better. Several random words work well. Your Stone Administrator may require more. Give it to the person in a safe way; they must choose their own at the first login, and you can\'t reset it for them. Add them to rooms afterwards, under Users.')),
     error,
     h('div', { class: 'actions' }, submit));
   const dialog = h('dialog', { class: 'modal' }, h('header', {}, h('h2', {}, t('New user')), close), form);

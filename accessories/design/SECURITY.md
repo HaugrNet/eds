@@ -165,7 +165,8 @@ of Rune's "About" stop at what the table says.
 ## Deferred, at the user's steer (2026-11-21)
 
 - **Argon2 for passwords** (issue #85): skipped for now. The `EntropyVerifier`
-  already refuses weak passphrases (at least 15 symbols, an estimated 128 bits),
+  already refuses weak passphrases (at least 15 symbols, an estimated 64 bits, which a Stone
+  Administrator may raise; see "Who the administrators are, and the passphrase floor"),
   which was judged enough for the moment. PBKDF2 stays (`PLAN.md`, Crypto §2a).
 - **Authentication checks with limitations** (issue #68): built 2026-11-22, after
   all. After `eds.auth.max.failed.attempts` attempts at the passphrase of an
@@ -754,6 +755,48 @@ the Member to it again.
   written. Tested: `AccountRecoveryTest` (the row put back after a change opens
   nothing; it opened without the salt in the AAD) and the races of
   `AbstractAccountRecoveryRaceTest`.
+
+## Who the administrators are, and the passphrase floor
+
+Decided 2026-12-01 (the owner). Three kinds of administrator are named in this design, and
+they are not alike.
+
+- **The System Administrator**, the person responsible for the host which runs the stone.
+  In a cloud this is the main adversary: they have the database, and with it every wrapped
+  key and sealed row. They do not have the raw MasterKey, as the MasterKey can come from a
+  temporary URL which is removed after the start (`eds.masterkey.url`, "The MasterKey
+  source"), so the disk and the database alone open nothing.
+- **The Stone Administrator**, who looks after the stone's settings and accounts.
+- **The Circle Administrator**, who looks after a Circle.
+
+The last two share an interest in safety: they want the data of the group to stay private.
+The first is the one the passphrase of an account is chosen against, as what a person
+chooses is all that stands between the database and that person's keys, once somebody who
+holds the database can try passphrases offline at the speed of their own hardware.
+
+**The floor.** A passphrase of an account has at least `eds.passphrase.min.length`
+characters (default 15, the NIST SP 800-63B minimum) and an estimated entropy of
+`eds.passphrase.min.entropy.bits` (default 64), by the estimate of the `EntropyVerifier`
+(repeats, sequences, keyboard runs, the blocklist and the account name are priced low). Each
+Stone Administrator may raise either (ranges 15..128 and 64..128), never lower them; a new
+value counts at once for each passphrase chosen afterwards, and no account which exists is
+forced to change. The MasterKey source is another matter: a machine generates it, so it
+keeps its bar of an estimated 128 bits, which no setting moves.
+
+**Why the floor is low and the advice is high.** A long passphrase which a person must
+remember tends to be a pattern the person re-uses (a phrase, a date, a name with a
+number), and a rule which demands more drives people to such patterns and to writing it
+down. So the floor is the NIST minimum, which a person can honestly keep, and the advice,
+in Rune, in Tolk and in the refusal, is to use more: longer is better, and several random
+words work well. EDS never forces a periodic change of a passphrase: the only change it
+asks for is the first one of an account which an administrator made, as that administrator
+knows the passphrase it was made with ("A passphrase is the Member's alone").
+
+**What it does not defend against.** The running stone holds the MasterKey in memory, so a
+System Administrator with root on the host could read it from there; the temporary URL
+protects against the disk and the database, not against access to memory. The floor makes
+the offline guessing of a passphrase, by someone who holds the database, cost what a
+random passphrase of that strength costs, and nothing more.
 
 ## The account recovery code
 

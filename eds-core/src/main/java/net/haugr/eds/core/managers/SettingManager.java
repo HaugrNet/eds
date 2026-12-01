@@ -280,6 +280,12 @@ public final class SettingManager extends AbstractManager<CommonDao, SettingResp
                     throw new EDSException(ReturnCode.SETTING_WARNING, THE_VALUE_FOR + setting.getKey() + "' must be true or false.");
                 }
                 break;
+            case PASSPHRASE_MIN_LENGTH:
+                checkRange(setting, value, Settings.MIN_PASSPHRASE_LENGTH, Settings.MAX_PASSPHRASE_LENGTH);
+                break;
+            case PASSPHRASE_MIN_ENTROPY_BITS:
+                checkRange(setting, value, Settings.MIN_PASSPHRASE_ENTROPY_BITS, Settings.MAX_PASSPHRASE_ENTROPY_BITS);
+                break;
             case STONE_NAME:
                 if (value.trim().length() > Constants.MAX_STONE_NAME_LENGTH) {
                     throw new EDSException(ReturnCode.SETTING_WARNING, THE_VALUE_FOR + setting.getKey() + "' has at most " + Constants.MAX_STONE_NAME_LENGTH + " characters.");

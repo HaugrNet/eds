@@ -48,3 +48,6 @@ eds-quarkus/src/main/webui/scripts/flow/dist/
 
 # Podman storage of the build and the tests (remove with accessories/podman/container-store.sh clean)
 /.containers/
+
+# FitNesse writes this page itself at every run
+/eds-testing/FitNesseRoot/RerunLastFailures_EDS.wiki

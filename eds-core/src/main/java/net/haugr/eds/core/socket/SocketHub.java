@@ -110,7 +110,11 @@ import org.slf4j.LoggerFactory;
  * limit, whose client doesn't read or floods, is closed.</p>
  *
  * <p>Before AUTH a connection may do little: at most
- * {@link #MAX_WAITING_FOR_AUTH} wait for it at once, its first frame must
+ * {@link #MAX_WAITING_FOR_AUTH} wait for it at once, of one source (the
+ * address they come from) at most {@link #MAX_WAITING_PER_SOURCE}, and when
+ * all places are taken a connection of a source which holds fewer takes the
+ * place of the oldest of the source which holds most ({@link PreAuthSlots}),
+ * so anonymous connections cannot keep a real user out; its first frame must
  * be a valid AUTH within {@link #AUTH_TIMEOUT_SECONDS} seconds, or it is
  * closed, and less may wait to be handled. After AUTH, its signals have a
  * budget of characters, and its changes of entries a budget of frames.</p>
@@ -139,9 +143,11 @@ public class SocketHub {
      */
     public static final String WORK = "eds-socket-work";
     /** The first frame, AUTH, must come within this time. */
-    static final long AUTH_TIMEOUT_SECONDS = 10;
-    /** The most connections which may wait for their AUTH at once; one more is closed at once. */
+    static final long AUTH_TIMEOUT_SECONDS = 5;
+    /** The most connections which may wait for their AUTH at once; one more is closed at once, unless it takes the place of one of a source which holds many. */
     static final int MAX_WAITING_FOR_AUTH = 256;
+    /** The most connections of one source (the address they come from) which may wait for their AUTH at once. */
+    static final int MAX_WAITING_PER_SOURCE = 8;
     /** The most characters which may wait to be handled before AUTH: the AUTH frame is small. */
     static final long MAX_PENDING_RECEIVED_BEFORE_AUTH = 64L * 1024;
     /** The characters of signals a connection may send at once, and how many come back a second. */
@@ -170,7 +176,7 @@ public class SocketHub {
     private final ExecutorService checker;
     private final AtomicBoolean checkPending = new AtomicBoolean(false);
     /** The connections which wait for their AUTH. */
-    private final AtomicInteger waiting = new AtomicInteger(0);
+    private final PreAuthSlots waiting = new PreAuthSlots(MAX_WAITING_FOR_AUTH, MAX_WAITING_PER_SOURCE);
     /** The access version of everyone: raised by a change which may touch every connection, of the MasterKey. */
     private final AtomicLong everyoneVersion = new AtomicLong(0);
     /** The changes of single Members so far: a connection which authenticated while one came is checked. */
@@ -277,8 +283,9 @@ public class SocketHub {
     // =========================================================================
 
     public void open(final SocketConnection connection) {
-        if (waiting.incrementAndGet() > MAX_WAITING_FOR_AUTH) {
-            waiting.decrementAndGet();
+        final String source = connection.source();
+        final PreAuthSlots.Admission admission = waiting.admit(source, connection.id());
+        if (!admission.admitted()) {
             if (LOGGER.isDebugEnabled()) {
                 LOGGER.debug("Socket connection {} refused: {}.", connection.id(), TOO_MANY_WAITING);
             }
@@ -287,6 +294,13 @@ public class SocketHub {
         }
         final Client client = new Client(connection, this::overloaded, frameWork, clock);
         clients.put(connection.id(), client);
+        if (admission.evicted() != null) {
+            // The place of the connection of a source which holds many: it is closed, and the one which came is let in.
+            final Client evicted = clients.get(admission.evicted());
+            if (evicted != null) {
+                overloaded(evicted);
+            }
+        }
         timer.schedule(() -> {
             if ((client.identity() == null) && clients.containsKey(connection.id())) {
                 drop(client, ReturnCode.AUTHENTICATION_WARNING, "No AUTH frame within " + (authTimeoutMillis / 1000) + " seconds.");
@@ -1236,7 +1250,7 @@ public class SocketHub {
     /** The connection no longer waits for its AUTH: it has it, or it is gone. */
     private void stopWaiting(final Client client) {
         if (client.waiting.compareAndSet(true, false)) {
-            waiting.decrementAndGet();
+            waiting.release(client.connection.source(), client.connection.id());
         }
     }
 

@@ -93,12 +93,14 @@ java -Dquarkus.config.locations=/path/to/application.properties \
 | `EDS_DB_RETRY_INTERVAL` | 10s | How often to retry, while PostgreSQL cannot be reached |
 | `EDS_DB_POOL_SIZE` | 30 | Connections in the pool of the database. A content download holds one while it is written, at most `eds.stream.max.downloads` (16) at once, so the rest is for every other request. PostgreSQL's `max_connections` must allow this for each stone which uses it; if the pool is made smaller than the downloads at once, lower `eds.stream.max.downloads` below it |
 | `EDS_MASTERKEY_URL` / `eds.masterkey.url` | (none, locked) | URL of the MasterKey source (e.g. `file:///run/secrets/eds-masterkey`), read at startup: a `file:` URL without a host, or `https:` (no redirects), of at most 16 KiB, read within 10 s. Without it, EDS stays locked until it is unlocked with the MasterKey request; see below |
+| `EDS_MASTERKEY_PRIVATE_SOURCES` / `eds.masterkey.private.sources` | (none) | `true` lets a MasterKey request on a new stone, without accounts, name an `https:` source at a loopback, private or link-local address; see *MasterKey* below. Not needed for `EDS_MASTERKEY_URL`, which is read wherever it is |
 | `EDS_RESEAL_ON_START` / `eds.reseal.on.start` | (none) | `true` seals the rows which grant authority anew at this start, once: for a repair of the database with SQL, see *Sealed rows and repairs* below. Remove it again afterwards |
 | `quarkus.http.port` | 8080 | HTTP port |
 | `EDS_TLS_CERT`, `EDS_TLS_KEY` | (none) | The certificate and its key, as files; with them, EDS serves HTTPS, and every answer over it carries `Strict-Transport-Security` (a year). Without them the stone is plain HTTP, for a quick start, the tests, or behind a proxy which does the TLS |
 | `quarkus.http.ssl-port` | 8443 | HTTPS port |
 | `EDS_INSECURE_REQUESTS` | `redirect` with a certificate, otherwise `enabled` | Plain HTTP beside HTTPS: `redirect` sends it to HTTPS (status 308), `enabled` answers it as before (credentials and sessions then cross the network readable), `disabled` opens no plain port. `redirect` needs a certificate |
 | `EDS_PUBLIC_HOST` | (none) | Where `redirect` sends to: the name of the stone as the users reach it, with `:port` unless it is 443, e.g. `stone.example.com:8443`. Never the `Host` header of the request, which the client chooses. With a certificate and no public host, plain HTTP is refused with 426, as there is nowhere to send it. Only a host name or an address, no scheme and no path; anything else stops the start |
+| `EDS_TRUSTED_PROXIES` / `eds.proxy.trusted` | (empty, nobody) | The reverse proxies the stone trusts to tell the client address in `X-Forwarded-For`: addresses and CIDR ranges, separated by commas, IPv4 or IPv6, e.g. `127.0.0.1, ::1` for a proxy on the host. The limits for requests nobody has authenticated (the places to check passphrases, the WebSockets which wait for their AUTH) are kept by the source of a request: the address of its connection, or, if that is a trusted proxy, the client it names. A name is not accepted, only addresses; a wrong entry stops the start. Leave it empty if no proxy is in front of the stone: the header is then never read |
 | `EDS_HTTP_IDLE_TIMEOUT` | `5M` | A connection which sends and receives nothing for this long is closed (Rune connects its chat again). A client which opens connections and sends nothing holds each for at most this |
 | `EDS_HTTP_READ_TIMEOUT` | `60S` | How long a blocking read of a request waits for data |
 | `quarkus.http.limits.max-header-size`, `max-initial-line-length` | 20K, 4096 | The size of the headers and of the first line of a request, written down in `application.properties` at the values of the HTTP layer; the body is limited by `BodyLimit` (16 MiB, or what `eds.data.max.inline.size` needs, except the uploads of content) |
@@ -201,6 +203,16 @@ CRYPTO_ERROR (591) until the Stone Administrator unlocks it with the MasterKey
 request. On a fresh database, the first MasterKey (from the source or the request)
 is set up as version 1.
 
+**A locked stone with accounts reads only its own source.** While EDS is locked the Stone
+Administrator's passphrase can't be checked before the MasterKey is known, so a request with a
+`url` doesn't make the stone read that URL: the stone reads the source it is configured with
+(`EDS_MASTERKEY_URL`, `eds.masterkey.url`), once in ten seconds at most, and a failure is
+answered as "Invalid credentials." after ten seconds, whatever went wrong. To unlock a stone
+without a configured source, send the secret itself (`eds.sh masterkey load`). A new stone, without
+accounts, reads the URL its claimer names, but not at a loopback or private address (an internal
+secret server) unless the stone is started with `EDS_MASTERKEY_PRIVATE_SOURCES=true`; give such a
+source as `EDS_MASTERKEY_URL`, which is read wherever it is.
+
 The MasterKey is never changed. An unlocked EDS takes its own secret again, and
 refuses another with `ILLEGAL_ACTION` (405): nothing is wrapped anew, and no Session
 or invitation ends. To use another MasterKey, set up a new stone. Taking the source
@@ -264,6 +276,21 @@ A passphrase is checked with PBKDF2, which costs about a fifth of a CPU-second.
 The stone checks only so many at once; a request which finds no place in time is
 answered `SERVICE_BUSY` (503) and may be sent again.
 
+**Shared out by source.** Anybody can send wrong passphrases, for names which exist or not,
+and each costs a place. So a single source (the address a request comes from) holds at most a
+quarter of the places (`eds.auth.source.share.percent`); the others still find theirs, and
+what waits is served first come first served in a short queue, a source over its share
+being answered `503` at once. The source is the address of the connection. With a reverse
+proxy in front, every request comes from the proxy, so the stone must be told which proxies
+to trust (`EDS_TRUSTED_PROXIES`, e.g. `127.0.0.1, ::1`): it then takes the client from the end
+of `X-Forwarded-For`, where the proxy writes it (Caddy does; with nginx add
+`proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`). If the proxy isn't listed, all clients are
+one source and share one quarter; if the proxy is listed but doesn't write the header, the
+same. What this does not stop: many sources at once, a botnet, can still take all places;
+that is for a rate limit by address in the proxy (Caddy needs a plugin for it, nginx has
+`limit_req`), which is advised for a stone on the internet. The WebSockets which wait for
+their first frame (AUTH, within 5 seconds) are limited the same way: at most 8 for one source.
+
 **The delay, on by default.** Guessing at an account is slowed down without locking
 anybody out: after `eds.auth.delay.free.attempts` (3) attempts at the same account
 name in a row, each further attempt is tried only a growing time after the one before
@@ -299,6 +326,7 @@ properties of the start.
 |---------|---------|-------------|
 | `eds.auth.concurrent.passphrases` | 0 | Passphrases checked at once, 0 to 1024; `0` is half the processors, at least one |
 | `eds.auth.passphrase.wait.millis` | 2000 | How long a request waits for a place, 0 to 60000 ms |
+| `eds.auth.source.share.percent` | 25 | The share of the places one source (the address a request comes from) holds at most, 1 to 100 percent, at least one place; a source over it waits in a short queue or is answered `503` |
 | `eds.auth.delay.free.attempts` | 3 | Attempts at the same account name tried without delay, 0 to 1000 |
 | `eds.auth.delay.base.millis` | 100 | The delay of the first attempt after them, which doubles with each further, 0 to 60000 ms; `0` switches the delay off |
 | `eds.auth.delay.max.millis` | 5000 | The longest delay, 1 to 60000 ms; the longest an owner waits |
@@ -834,6 +862,12 @@ Whichever proxy it is, it must:
   them on while they arrive, without storing them first
 - allow a request to last as long as a large file takes
 - never pass on the port 9000 (health), which the host doesn't publish
+- write the client address at the end of `X-Forwarded-For` (Caddy does, nginx needs
+  `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`) and be listed in
+  `EDS_TRUSTED_PROXIES` (`127.0.0.1, ::1` for a proxy on the host): without it the stone
+  sees every client as the proxy and shares the places to check passphrases between all
+- limit the requests by client address, if the stone is on the internet: the stone shares
+  its places out by source, but a flood from many addresses is for the proxy to stop
 - add `Strict-Transport-Security` to its answers itself: the stone speaks plain HTTP to
   the proxy, and only tells browsers to use HTTPS where it serves HTTPS itself
 
@@ -984,6 +1018,24 @@ runs and one while it runs the sanity job, at most four. Size the pool of the st
 and `max_connections` of the server for that, on top of the requests. The status of
 a stone (`/status`) tells its own connections, requests and memory; the figures of the
 database are the database's, the same for every stone.
+
+**A claim which stays refused.** A claim is an advisory lock, and an advisory lock is of
+the whole database: any session which can connect, with any role, can hold the lock of
+a rotation or of the sanity job, and then no stone does that work (a removed Member's
+rotation among it). A stone never waits for such a lock (it only tries it), and each
+statement and the answer of the database are limited in time (10 and 20 seconds), so
+the stone goes on with everything else. A claim which is refused every time it is asked
+for, for more than two hours (longer than a long rotation), is overdue: the stone's
+status counts it (`claimsOverdue` in its load samples), and the log has a line (WARN, once an
+hour for each) with the holder from `pg_locks` and `pg_stat_activity`: process, role,
+application name, address and since when. A session of a stone which holds a claim has
+the application name `eds-claim`; that name is a hint, as anybody can set it. If the holder
+isn't a stone which is doing the work, end it with `SELECT pg_terminate_backend(<pid>)`
+(as a role which may), and give only the roles of the stones and the owner the right to
+connect to the database. To read the holders yourself:
+`SELECT a.pid, a.usename, a.application_name, a.client_addr, a.backend_start FROM pg_locks l JOIN pg_stat_activity a USING (pid) WHERE l.locktype = 'advisory' AND l.granted;`
+(a role sees all of it only with `pg_read_all_stats`). After the session ends the next
+request or hour does the work.
 
 **In front of the stones**, a load balancer or reverse proxy passes requests on to any of
 them. No stickiness is needed: a request is complete in itself, and a socket may be on

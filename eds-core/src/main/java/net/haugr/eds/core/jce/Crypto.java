@@ -43,6 +43,7 @@ import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.core.enums.KeyAlgorithm;
 import net.haugr.eds.core.exceptions.CryptoException;
 import net.haugr.eds.core.model.Settings;
+import net.haugr.eds.core.source.RequestSource;
 
 /**
  * <p>This library contains all the Cryptographic Operations, needed for EDS to
@@ -154,7 +155,8 @@ public final class Crypto {
      * @throws net.haugr.eds.core.exceptions.EDSException with SERVICE_BUSY, if no place came free in time
      */
     public PassphraseLimit.Place passphrasePlace() {
-        return passphraseLimit.take(settings.getAuthConcurrentPassphrases(), settings.getAuthPassphraseWaitMillis());
+        return passphraseLimit.take(settings.getAuthConcurrentPassphrases(), settings.getAuthPassphraseWaitMillis(), RequestSource.current(),
+                settings.getAuthSourceShare());
     }
 
     /**

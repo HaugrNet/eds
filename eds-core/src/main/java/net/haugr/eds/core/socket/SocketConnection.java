@@ -42,6 +42,15 @@ public interface SocketConnection {
     String id();
 
     /**
+     * Where the connection comes from, as {@link net.haugr.eds.core.source.RequestSource} says; the pre-AUTH places are kept by it.
+     *
+     * @return The source, or null if it isn't known
+     */
+    default String source() {
+        return null;
+    }
+
+    /**
      * Sends a text frame; it may block while the peer doesn't read.
      *
      * @param text The frame

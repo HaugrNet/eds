@@ -3300,7 +3300,7 @@ held for itself, and what is done with it:
 | The connections of the socket, and what is told to them | A change is told at once to the connections of the stone which made it, and sent to the others, which tell theirs (the *channel*, below) |
 | The access version of each Circle, and of everyone, which makes a connection be checked again | The change of the access is sent as well; each stone raises its own versions |
 | Who is present in a Circle, and the signals | Presence is told by each stone for its connections, and the others add it to theirs; a signal is sent as it is |
-| The rotations running (`CircleRotations`) | A stone claims a Circle's rotation in the database with an advisory lock before it starts one; one which fails to get the lock leaves it to the stone which has it. The wait of an hour after a rotation which couldn't end is sent to the others |
+| The rotations running (`CircleRotations`) | A stone claims a Circle's rotation in the database with an advisory lock before it starts one; one which fails to get the lock leaves it to the stone which has it. The wait of an hour after a rotation which couldn't end is sent to the others. A claim which is refused for two hours is overdue: counted in the status, and the holder of the lock is written to the log (`ClaimWatch`, `PostgresClaims`) |
 | The settings (`Settings`) | A change of a setting is sent; the others read the settings again |
 | The status keys found valid (`StatusBean`, kept 60 s) | A withdrawn key is dropped at once from the cache of the stone which withdraws it, and its hash (not the key) is sent after the commit, so the others drop it; a stone which was cut off drops the whole cache. The database has the truth |
 | The MasterKey | Each stone loads it from its own source, which must hold the same secret; a stone with another secret finds the key check value in the database not matching and stays locked. The first setup of the key runs under an advisory lock, so two stones starting on an empty database set it up once |
@@ -3326,9 +3326,18 @@ order by one thread of the stone, which batches what has waited meanwhile.
   two minutes, is dropped. The clocks of the stones must be right within a minute.
 - *A message is cut to the size of a notification* (under 8,000 bytes): a sealed
   message is sent in pieces of at most 7,000 characters, each naming the message
-  and its number, and put together by the receiver; what isn't complete in 30
-  seconds is dropped, and so is what is larger than 2 MiB or from more than 64
-  incomplete messages of one stone.
+  and its number, and put together by the receiver. What is kept of incomplete
+  messages is bounded (`PartialStore`): 512 messages and 32 MiB in all, 64 messages
+  and 8 MiB for one sender, 30 seconds each; a message is found by its key in
+  constant time and what has expired is taken from the front of a list in the order
+  the messages were begun, so a piece costs the same whatever is kept. A piece of the
+  wrong length (all but the last are whole, the last has something and no more than a
+  piece), a sender which isn't 32 characters and a message over 2 MiB are dropped
+  before anything is kept. When the store is full a new message takes the place of
+  the oldest message of a sender which has not been heard (none of its messages was
+  opened), and is dropped if only known senders are kept: a flood of invented
+  senders pushes out only itself. What is dropped is counted and logged as one WARN a
+  minute with the count and the last reason.
 - *A message names no secret.* It holds IDs, the frames the socket tells (which are
   what the clients would be told anyway) and names of settings. No key, token or
   passphrase is sent.
@@ -3599,3 +3608,14 @@ four more tables, each with its own `row_mac`:
   the author given to another entry with the seal made anew, the kind, the place, the owner tag, what the entry is
   about and the closed flag changed), `EntrySealsTest` (the binding of the author).
 
+
+## Limits against anonymous load
+
+Built 2026-12-02. What anybody can ask of a stone without a Session costs the stone something, so each such path has a bound which one source cannot use up. SECURITY.md has the reasons and what is not solved; RUNNING.md the settings.
+
+- **The source of a request** (`core.source`). `RequestSource` holds it for the thread, as the core is independent of the HTTP layer: `SourceFilter` (eds-quarkus) installs the reader and keeps the source with the request (the address of the connection, or, behind a trusted proxy of `eds.proxy.trusted` / `EDS_TRUSTED_PROXIES`, the rightmost address of `X-Forwarded-For` which is no trusted proxy: `TrustedProxies`), and puts it as the request parameter `eds.source` of a WebSocket, which `SocketEndpoint` reads. A thread without a source (the stone's own jobs, the tests) is limited by the global bounds only.
+- **Places to check passphrases** (`PassphraseLimit`). The global places stay the bound of the CPU. A source holds at most `eds.auth.source.share.percent` (25) of them; what waits is in a first-come queue bounded at four times the places, a source with at most twice as many waiting as it may hold; beyond that the answer is `SERVICE_BUSY` at once. The delay of each account name (`LoginDelay`) is unchanged.
+- **WebSockets before AUTH** (`PreAuthSlots`, `SocketHub`). 256 places, 8 for one source, 5 seconds for the AUTH frame; when the places are taken a source which holds fewer takes the oldest place of the source which holds most.
+- **Incomplete messages of the peers channel** (`PartialStore`). Bounded in count, characters, sender and age, found by key, expired from the front of the list in the order of beginning; unknown senders push out only each other.
+- **Claims** (`PostgresClaims`, `ClaimWatch`). The advisory lock is tried and never waited for, every statement is limited in time, and a claim refused each time for two hours is counted (`claimsOverdue` of the status) and the holder of the lock is logged.
+- **The MasterKey request while the stone is locked** (`MasterKeyManager`). A stone with accounts reads only its configured source, once in ten seconds; a stone without accounts reads the URL of its claimer unless the address is not a public one; every failure is the same answer after the same time.

@@ -41,6 +41,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import net.haugr.eds.api.common.ReturnCode;
+import net.haugr.eds.core.source.RequestSource;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -99,6 +100,23 @@ final class SocketEndpointTest {
     }
 
     @Test
+    void testASessionWithOrWithoutASourceIsAConnectionOfTheHub() throws InterruptedException, IOException {
+        for (final java.util.Map<String, java.util.List<String>> parameters : java.util.List.of(
+                java.util.Map.<String, java.util.List<String>>of(),
+                java.util.Map.of(RequestSource.PARAMETER, java.util.List.<String>of()),
+                java.util.Map.of(RequestSource.PARAMETER, java.util.List.of("203.0.113.9")))) {
+            final SocketEndpoint endpoint = new SocketEndpoint();
+            final FakeSession fake = new FakeSession(true, false);
+            fake.parameters.set(parameters);
+            try (Session session = fake.session()) {
+                endpoint.open(session);
+                endpoint.message(session, NOT_AUTH);
+                assertTrue(fake.closing.await(WAIT_SECONDS, TimeUnit.SECONDS));
+            }
+        }
+    }
+
+    @Test
     void testAClosedSessionIsSentNothing() throws InterruptedException, IOException {
         final SocketEndpoint endpoint = new SocketEndpoint();
         final FakeSession fake = new FakeSession(false, false);
@@ -151,6 +169,7 @@ final class SocketEndpointTest {
         private final BlockingQueue<String> sent = new LinkedBlockingQueue<>();
         private final AtomicInteger maxTextMessageBufferSize = new AtomicInteger();
         private final AtomicReference<CloseReason> closeReason = new AtomicReference<>();
+        private final AtomicReference<java.util.Map<String, java.util.List<String>>> parameters = new AtomicReference<>(java.util.Map.of());
         private final CountDownLatch closing = new CountDownLatch(1);
         private final CountDownLatch asked = new CountDownLatch(2);
 
@@ -174,6 +193,7 @@ final class SocketEndpointTest {
                     asked.countDown();
                     yield open;
                 }
+                case "getRequestParameterMap" -> parameters.get();
                 case "getBasicRemote" -> remote;
                 case "setMaxTextMessageBufferSize" -> {
                     maxTextMessageBufferSize.set((Integer) arguments[0]);

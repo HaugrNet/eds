@@ -79,6 +79,7 @@ public final class StatusCollector {
     private static final String KEY_DATABASE_MILLIS = "databaseMillis";
     private static final String KEY_ACCOUNTS = "accounts";
     private static final String KEY_CONNECTIONS = "connections";
+    private static final String KEY_CLAIMS_OVERDUE = "claimsOverdue";
     private static final String KEY_PROCESS_SHARE = "processShare";
     private static final String KEY_SYSTEM_LOAD = "systemLoad";
     private static final String KEY_MEMORY_USED = "memoryUsed";
@@ -112,6 +113,7 @@ public final class StatusCollector {
     private long lastProcessorAt = 0;
     private volatile double databaseMillis = Double.NaN;
     private final AtomicReference<IntSupplier> connections = new AtomicReference<>(() -> 0);
+    private final AtomicReference<IntSupplier> claimsOverdue = new AtomicReference<>(() -> 0);
     private Step step = null;
 
     private StatusCollector() {
@@ -203,6 +205,16 @@ public final class StatusCollector {
         connections.set((supplier != null) ? supplier : () -> 0);
     }
 
+    /**
+     * Where the number of claims which are overdue is read: the work (the rotation of a Circle's
+     * secret, the sanity check) which a session of the database keeps every stone from.
+     *
+     * @param supplier Gives the number of overdue claims
+     */
+    public void claimsOverdue(final IntSupplier supplier) {
+        claimsOverdue.set((supplier != null) ? supplier : () -> 0);
+    }
+
     // =========================================================================
     // Gathering
     // =========================================================================
@@ -267,6 +279,7 @@ public final class StatusCollector {
             }
             values.put(KEY_ACCOUNTS, (double) active);
             values.put(KEY_CONNECTIONS, (double) connections.get().getAsInt());
+            values.put(KEY_CLAIMS_OVERDUE, (double) claimsOverdue.get().getAsInt());
 
             final int processors = Runtime.getRuntime().availableProcessors();
             values.put("processors", (double) processors);
@@ -472,7 +485,7 @@ public final class StatusCollector {
 
         private static final Set<String> SUMMED = Set.of(KEY_REQUESTS, KEY_FAILED, KEY_BYTES_IN, KEY_BYTES_OUT);
         private static final Set<String> AVERAGED = Set.of(KEY_DATABASE_MILLIS, KEY_PROCESS_SHARE, KEY_SYSTEM_LOAD);
-        private static final Set<String> HIGHEST = Set.of(KEY_ACCOUNTS, KEY_CONNECTIONS, KEY_MEMORY_USED, KEY_THREADS, KEY_REQUEST_MILLIS_MAX);
+        private static final Set<String> HIGHEST = Set.of(KEY_ACCOUNTS, KEY_CONNECTIONS, KEY_CLAIMS_OVERDUE, KEY_MEMORY_USED, KEY_THREADS, KEY_REQUEST_MILLIS_MAX);
 
         private final long key;
         private final Map<String, Double> sums = new LinkedHashMap<>();
@@ -517,6 +530,7 @@ public final class StatusCollector {
             }
             putPeak(values, KEY_ACCOUNTS, KEY_ACCOUNTS);
             putPeak(values, KEY_CONNECTIONS, KEY_CONNECTIONS);
+            putPeak(values, KEY_CLAIMS_OVERDUE, KEY_CLAIMS_OVERDUE);
             putPeak(values, KEY_MEMORY_USED, KEY_MEMORY_USED);
             putPeak(values, KEY_THREADS, KEY_THREADS);
             values.put("samples", (double) samples);

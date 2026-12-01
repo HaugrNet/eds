@@ -31,6 +31,7 @@ import net.haugr.eds.core.peers.SettingsSharing;
 import net.haugr.eds.core.rotation.CircleRotations;
 import net.haugr.eds.core.socket.PeerBodies;
 import net.haugr.eds.core.socket.SocketHub;
+import net.haugr.eds.core.status.StatusCollector;
 import net.haugr.eds.quarkus.DatabaseSelection.Database;
 import org.jboss.logging.Logger;
 
@@ -89,7 +90,9 @@ public class PeerStartup {
         peers.on(ROTATION_WAIT, message -> PeerBodies.withId(message, CircleRotations::waitHere));
         peers.on(ROTATION_STOP, message -> PeerBodies.withId(message, CircleRotations::stopWaitingHere));
         CircleRotations.installTellers(id -> peers.publish(ROTATION_WAIT, String.valueOf(id)), id -> peers.publish(ROTATION_STOP, String.valueOf(id)));
-        Claims.install(new PostgresClaims(connections));
+        final PostgresClaims claims = new PostgresClaims(connections);
+        Claims.install(claims);
+        StatusCollector.getInstance().claimsOverdue(claims::overdue);
 
         channel = new PostgresPeers(connections, peers);
         channel.start();
@@ -104,5 +107,6 @@ public class PeerStartup {
         SettingsSharing.install(null);
         CircleRotations.installTellers(null, null);
         Claims.install(null);
+        StatusCollector.getInstance().claimsOverdue(null);
     }
 }

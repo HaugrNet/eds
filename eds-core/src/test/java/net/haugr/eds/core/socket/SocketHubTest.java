@@ -1152,7 +1152,7 @@ final class SocketHubTest extends DatabaseSetup {
 
     @Test
     void testOnlySoManyConnectionsWaitForTheirAuth() throws InterruptedException {
-        assertEquals(10, SocketHub.AUTH_TIMEOUT_SECONDS);
+        assertEquals(5, SocketHub.AUTH_TIMEOUT_SECONDS);
         final List<Peer> waiting = new java.util.ArrayList<>();
         for (int i = 0; i < SocketHub.MAX_WAITING_FOR_AUTH; i++) {
             waiting.add(open());
@@ -1176,6 +1176,58 @@ final class SocketHubTest extends DatabaseSetup {
         assertEquals(1L, next.closed.getCount());
         assertEquals(1L, last.closed.getCount());
         assertEquals(SocketHub.MAX_WAITING_FOR_AUTH + 1, hub.connections());
+    }
+
+    @Test
+    void testOneSourceHoldsOnlyAFewPlacesBeforeAuthAndAnotherStillGetsIn() throws InterruptedException {
+        final List<Peer> flood = new java.util.ArrayList<>();
+        for (int i = 0; i < SocketHub.MAX_WAITING_PER_SOURCE; i++) {
+            flood.add(openFrom("203.0.113.9"));
+        }
+        // The next one of the same source is refused at once, though the stone is far from full.
+        final Peer over = openFrom("203.0.113.9");
+        assertTrue(over.closed.await(WAIT_SECONDS, TimeUnit.SECONDS));
+        assertEquals(SocketConnection.TRY_AGAIN_LATER, over.code.get());
+        assertEquals(SocketHub.MAX_WAITING_PER_SOURCE, hub.connections());
+
+        final Peer real = openFrom("198.51.100.4");
+        assertEquals(1L, real.closed.getCount());
+        assertEquals(SocketHub.MAX_WAITING_PER_SOURCE + 1, hub.connections());
+        flood.forEach(peer -> hub.closed(peer.id()));
+        hub.closed(real.id());
+    }
+
+    @Test
+    void testARealUserIsNotRefusedWhenAnonymousSourcesHoldAllTheSlots() throws InterruptedException {
+        // 32 sources hold 8 each: every place.
+        final List<Peer> held = new java.util.ArrayList<>();
+        for (int source = 0; source < SocketHub.MAX_WAITING_FOR_AUTH / SocketHub.MAX_WAITING_PER_SOURCE; source++) {
+            for (int i = 0; i < SocketHub.MAX_WAITING_PER_SOURCE; i++) {
+                held.add(openFrom("10.0.0." + source));
+            }
+        }
+        assertEquals(SocketHub.MAX_WAITING_FOR_AUTH, hub.connections());
+
+        final Peer real = openFrom("198.51.100.4");
+        // The oldest connection of a source which holds many was closed for it, at once and not by the timeout of the AUTH.
+        final long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(WAIT_SECONDS);
+        List<Peer> evicted = evicted(held);
+        while (evicted.isEmpty() && (System.nanoTime() < until)) {
+            Thread.onSpinWait();
+            evicted = evicted(held);
+        }
+        assertEquals(1, evicted.size());
+        assertEquals(0L, evicted.getFirst().closed.getCount());
+        assertEquals(1L, real.closed.getCount());
+        assertEquals(SocketHub.MAX_WAITING_FOR_AUTH, hub.connections());
+        real.tell("{\"type\":\"AUTH\",\"token\":\"" + Base64.getEncoder().encodeToString(session(MEMBER_3)) + "\"}");
+        real.expect("READY");
+        // None is left to the timers of the AUTH, which would run in the tests which follow.
+        held.forEach(peer -> hub.closed(peer.id()));
+    }
+
+    private static List<Peer> evicted(final List<Peer> held) {
+        return held.stream().filter(peer -> peer.code.get() == SocketConnection.TRY_AGAIN_LATER).toList();
     }
 
     @Test
@@ -1551,6 +1603,13 @@ final class SocketHubTest extends DatabaseSetup {
         return peer;
     }
 
+    private Peer openFrom(final String source) {
+        final Peer peer = new Peer(true);
+        peer.source = source;
+        hub.open(peer);
+        return peer;
+    }
+
     private Peer authenticated(final String account) {
         final Peer peer = open();
         peer.token = session(account);
@@ -1625,6 +1684,7 @@ final class SocketHubTest extends DatabaseSetup {
         private final CountDownLatch closed = new CountDownLatch(1);
         private final AtomicInteger code = new AtomicInteger();
         private byte[] token = null;
+        private String source = null;
 
         private Peer(final boolean reads) {
             this(reads, false);
@@ -1689,6 +1749,11 @@ final class SocketHubTest extends DatabaseSetup {
         @Override
         public String id() {
             return id;
+        }
+
+        @Override
+        public String source() {
+            return source;
         }
 
         @Override

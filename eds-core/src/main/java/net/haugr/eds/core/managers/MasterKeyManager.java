@@ -19,6 +19,7 @@ package net.haugr.eds.core.managers;
 import java.security.MessageDigest;
 import java.util.Arrays;
 import java.util.Base64;
+import java.util.concurrent.TimeUnit;
 import jakarta.persistence.EntityManager;
 import net.haugr.eds.api.common.CredentialType;
 import net.haugr.eds.api.common.ReturnCode;
@@ -61,6 +62,10 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
 
     /** Environment variable, which overrides the {@code eds.masterkey.url} setting. */
     public static final String MASTERKEY_URL_ENV = "EDS_MASTERKEY_URL";
+    /** The variable which lets a request read a MasterKey source at an address which isn't a public one. */
+    public static final String PRIVATE_SOURCES_ENV = "EDS_MASTERKEY_PRIVATE_SOURCES";
+    /** The system property of the same. */
+    public static final String PRIVATE_SOURCES_PROPERTY = "eds.masterkey.private.sources";
 
     private static final Logger LOGGER = LoggerFactory.getLogger(MasterKeyManager.class);
     private static final String INVALID_CREDENTIALS = "Invalid credentials.";
@@ -196,16 +201,36 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
     }
 
     /**
-     * While EDS is locked, the passphrase can't be checked before the secret
-     * is read: the keys of the accounts are wrapped with the MasterKey. A
-     * source which can't be read is then answered as a wrong secret, so the
-     * answer tells nothing about files or hosts. The log tells
-     * the kind of the failure, without the URL. Only the refusal
-     * because other sources are being read is passed on as it is.
+     * <p>While EDS is locked, the passphrase can't be checked before the secret
+     * is read: the keys of the accounts are wrapped with the MasterKey, so
+     * nobody is authenticated yet, and what the request may make the stone do
+     * is limited to what harms no one:</p>
+     * <ul>
+     *   <li>a secret in the request is only compared with the key check value;</li>
+     *   <li>on a stone which has accounts, a URL in the request is never read: the
+     *   stone reads the source it is configured with, whatever the request names, so
+     *   the request chooses no address, and the time and the answer don't tell whether it named
+     *   the configured one; at most one such read starts in {@value MasterKey#DEADLINE_MILLIS} ms,
+     *   so nobody keeps the places to read sources from the Stone Administrator, who has the secret to
+     *   send instead (Tolk, {@code eds.sh masterkey load});</li>
+     *   <li>on a stone without accounts, which the claim code has opened for the one who claims it,
+     *   a URL of the request is read, with the limits of {@link MasterKey} and, for {@code https:},
+     *   not at an address which isn't a public one, unless {@code eds.masterkey.private.sources}
+     *   ({@code EDS_MASTERKEY_PRIVATE_SOURCES}) is {@code true};</li>
+     *   <li>whatever fails is answered as a wrong secret, and not before
+     *   {@link MasterKey#unauthenticatedFailureMillis()} have passed, so neither the answer nor its
+     *   time tells about files or hosts. The log tells the kind of the failure, without
+     *   the URL. Only the refusal because other sources are being read is passed on as it is.</li>
+     * </ul>
      */
-    private static byte[] readSecretWhileLocked(final MasterKeyRequest request) {
+    private byte[] readSecretWhileLocked(final MasterKeyRequest request) {
+        final byte[] secret = request.getSecret();
+        if (secret != null) {
+            return secret;
+        }
+        final long started = System.nanoTime();
         try {
-            return readRawSecret(request);
+            return readLockedSource(request);
         } catch (EDSException e) {
             if (MasterKey.SOURCES_BUSY.equals(e.getMessage())) {
                 // Depends on no URL, so it tells nothing; and the Stone
@@ -213,7 +238,45 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
                 throw e;
             }
             LOGGER.warn("The MasterKey request's source could not be read while EDS is locked: {}", e.getMessage());
+            waitOutTheFailure(started);
             throw new AuthenticationException(INVALID_CREDENTIALS);
+        }
+    }
+
+    private byte[] readLockedSource(final MasterKeyRequest request) {
+        if (dao.countMembers() == 0) {
+            return MasterKey.readMasterKeySecretFromUrl(request.getUrl(), allowPrivateSources());
+        }
+        final String configured = findMasterKeyUrl();
+        if (configured.isEmpty()) {
+            throw new EDSException(ReturnCode.NETWORK_ERROR, "The MasterKey source is not read: none is configured, and a request names none while EDS is locked.");
+        }
+        if (!MasterKey.startUnauthenticatedRead()) {
+            throw new EDSException(ReturnCode.NETWORK_ERROR, "The MasterKey source is not read: it was read a moment ago for a request which was not authenticated.");
+        }
+
+        return MasterKey.readMasterKeySecretFromUrl(configured);
+    }
+
+    /** Whether the stone may read a source of a request at an address which isn't a public one. */
+    private static boolean allowPrivateSources() {
+        String allowed = System.getenv(PRIVATE_SOURCES_ENV);
+        if ((allowed == null) || allowed.isBlank()) {
+            allowed = System.getProperty(PRIVATE_SOURCES_PROPERTY);
+        }
+
+        return (allowed != null) && "true".equalsIgnoreCase(allowed.trim());
+    }
+
+    /** A failure is answered when the longest read would have ended, as who asks can't be told from the time which address or file it was. */
+    private static void waitOutTheFailure(final long started) {
+        final long left = TimeUnit.MILLISECONDS.toNanos(MasterKey.unauthenticatedFailureMillis()) - (System.nanoTime() - started);
+        if (left > 0) {
+            try {
+                TimeUnit.NANOSECONDS.sleep(left);
+            } catch (InterruptedException _) {
+                Thread.currentThread().interrupt();
+            }
         }
     }
 

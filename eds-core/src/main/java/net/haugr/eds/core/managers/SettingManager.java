@@ -330,6 +330,9 @@ public final class SettingManager extends AbstractManager<CommonDao, SettingResp
             case AUTH_DELAY_MAX_WAITING:
                 checkRange(setting, value, 1, Settings.MAX_AUTH_DELAY_WAITING);
                 break;
+            case AUTH_SOURCE_SHARE_PERCENT:
+                checkRange(setting, value, 1, Settings.MAX_SOURCE_SHARE_PERCENT);
+                break;
             case AUTH_PASSPHRASE_WAIT_MILLIS:
                 checkRange(setting, value, 0, Settings.MAX_PASSPHRASE_WAIT_MILLIS);
                 break;

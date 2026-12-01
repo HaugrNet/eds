@@ -25,7 +25,6 @@ import java.security.SecureRandom;
 import java.time.Clock;
 import java.util.ArrayList;
 import java.util.Base64;
-import java.util.Collections;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
@@ -84,12 +83,13 @@ public class Peers {
     private static final long GONE_MILLIS = 15_000;
     private static final long MAX_AGE_MILLIS = 120_000;
     private static final long INCOMPLETE_MILLIS = 30_000;
+    /** The bounds of what is kept of messages which are not complete: anybody who can write to the database can send pieces. */
+    static final PartialStore.Limits INCOMPLETE = new PartialStore.Limits(512, 64, 32L * 1024 * 1024, 8L * 1024 * 1024, INCOMPLETE_MILLIS);
     /** The least time between two gaps which a hole in the numbers of a sender tells: a sender which loses many doesn't make a storm. */
     private static final long GAP_MIN_MILLIS = 5_000;
     /** The least time between two hellos which a stone met (first, or back after it was forgotten) makes: a stone which flaps doesn't make a storm. */
     private static final long HELLO_MIN_MILLIS = GAP_MIN_MILLIS;
     private static final int MAX_BYTES = 2 * 1024 * 1024;
-    private static final int MAX_INCOMPLETE = 64;
     private static final String FIELD_SEQUENCE = "s";
     private static final String FIELD_TIME = "t";
     private static final String FIELD_TYPE = "y";
@@ -127,18 +127,6 @@ public class Peers {
     /** What the check of a number says: it was heard, it is next or the first, or it leaves a hole. */
     private enum Verdict { HEARD, FRESH, LOST }
 
-    /** The pieces of a message which are here, in a list with a place for each; they are put in while the Partial is locked. */
-    private record Partial(int count, List<String> pieces, long created) {
-
-        int filled() {
-            int filled = 0;
-            for (final String piece : pieces) {
-                filled += (piece != null) ? 1 : 0;
-            }
-            return filled;
-        }
-    }
-
     private final String stone;
     private final Clock clock;
     private final Sealer sealer;
@@ -152,7 +140,7 @@ public class Peers {
     /** The last number seen from each stone, kept for the greatest age of a message, and when the stone was last heard. */
     private final Map<String, Seen> lastSequence = new ConcurrentHashMap<>();
     private final Map<String, Long> lastHeard = new ConcurrentHashMap<>();
-    private final Map<String, Partial> partials = new ConcurrentHashMap<>();
+    private final PartialStore partials;
     private final Object ordering = new Object();
     /** Whether the hello was said: a locked stone has no key to say it with, and says it when it is unlocked. */
     private final AtomicBoolean greeted = new AtomicBoolean(false);
@@ -186,6 +174,7 @@ public class Peers {
         new SecureRandom().nextBytes(random);
         this.stone = HexFormat.of().formatHex(random);
         this.clock = clock;
+        this.partials = new PartialStore(INCOMPLETE, clock::millis);
         this.sealer = sealer;
         this.aliveMillis = aliveMillis;
         this.goneMillis = goneMillis;
@@ -450,10 +439,11 @@ public class Peers {
             final String sender = parts[1];
             final int count = Integer.parseInt(parts[3]);
             final int index = Integer.parseInt(parts[4]);
-            if ((sender.length() != 32) || (count < 1) || (index < 0) || (index >= count) || ((long) count * PIECE > MAX_BYTES)) {
+            if ((sender.length() != 32) || (count < 1) || (index < 0) || (index >= count) || ((long) count * PIECE > MAX_BYTES)
+                    || !fits(parts[5], index, count)) {
                 return;
             }
-            final String text = assemble(sender + '.' + parts[2], sender, count, index, parts[5]);
+            final String text = (count == 1) ? parts[5] : partials.add(sender + '.' + parts[2], sender, lastHeard.containsKey(sender), count, index, parts[5]);
             if (text != null) {
                 open(sender, text);
             }
@@ -462,45 +452,18 @@ public class Peers {
         }
     }
 
-    /** Whether the stone already has as many messages incomplete as are kept for one. */
-    private boolean hasTooManyIncomplete(final String sender) {
-        int incomplete = 0;
-        for (final String other : partials.keySet()) {
-            if (other.startsWith(sender + '.')) {
-                incomplete++;
-                if (incomplete >= MAX_INCOMPLETE) {
-                    return true;
-                }
-            }
-        }
-
-        return false;
+    /** A piece is as long as a piece of this stone is: all but the last of a message are whole, the last has something. */
+    private static boolean fits(final String data, final int index, final int count) {
+        return (index < count - 1) ? (data.length() == PIECE) : ((data.length() >= 1) && (data.length() <= PIECE));
     }
 
-    /** The text of the message when its last piece is here, else null. */
-    private String assemble(final String key, final String sender, final int count, final int index, final String data) {
-        if (count == 1) {
-            return data;
-        }
-        final long now = clock.millis();
-        partials.values().removeIf(partial -> now - partial.created() > INCOMPLETE_MILLIS);
-        if (!partials.containsKey(key) && hasTooManyIncomplete(sender)) {
-            return null;
-        }
-        final Partial partial = partials.computeIfAbsent(key, k -> new Partial(count, new ArrayList<>(Collections.nCopies(count, (String) null)), now));
-        if (partial.count() != count) {
-            partials.remove(key);
-            return null;
-        }
-        synchronized (partial) {
-            partial.pieces().set(index, data);
-            if (partial.filled() < count) {
-                return null;
-            }
-        }
-        partials.remove(key);
-
-        return String.join("", partial.pieces());
+    /**
+     * How many messages are incomplete now, for the tests.
+     *
+     * @return Messages of which not all pieces are here
+     */
+    int incomplete() {
+        return partials.size();
     }
 
     private void open(final String sender, final String text) {
@@ -613,7 +576,7 @@ public class Peers {
                     forget(heard.getKey());
                 }
             }
-            partials.values().removeIf(partial -> now - partial.created() > INCOMPLETE_MILLIS);
+            partials.expire();
         } catch (RuntimeException e) {
             LOGGER.warn("The message of life of the stone failed: {}", e.getMessage(), e);
         }

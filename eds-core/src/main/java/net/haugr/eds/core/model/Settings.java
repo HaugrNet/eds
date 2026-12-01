@@ -65,6 +65,8 @@ public final class Settings {
     public static final int MAX_AUTH_MINUTES = 1440;
     /** The most passphrases checked at once which may be set. */
     public static final int MAX_CONCURRENT_PASSPHRASES = 1024;
+    /** The most percent of the places to check passphrases which one source may hold. */
+    public static final int MAX_SOURCE_SHARE_PERCENT = 100;
     /** The longest wait for a place to check a passphrase which may be set. */
     public static final int MAX_PASSPHRASE_WAIT_MILLIS = 60_000;
 
@@ -419,6 +421,20 @@ public final class Settings {
     public int getAuthConcurrentPassphrases() {
         final int configured = boundedSetting(StandardSetting.AUTH_CONCURRENT_PASSPHRASES, 0, MAX_CONCURRENT_PASSPHRASES);
         return (configured > 0) ? configured : Math.max(1, Runtime.getRuntime().availableProcessors() / 2);
+    }
+
+    /**
+     * How many of the places to check passphrases one source holds at most:
+     * {@code eds.auth.source.share.percent} of them, 1 to 100 percent,
+     * rounded up, so at least one.
+     *
+     * @return Places a source holds at most
+     */
+    public int getAuthSourceShare() {
+        final int percent = boundedSetting(StandardSetting.AUTH_SOURCE_SHARE_PERCENT, 1, MAX_SOURCE_SHARE_PERCENT);
+        final int places = getAuthConcurrentPassphrases();
+
+        return Math.clamp((long) Math.ceil(places * percent / 100.0), 1, places);
     }
 
     /**

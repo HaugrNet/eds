@@ -245,8 +245,38 @@ wrong logins, 30 at once, took 185 CPU-seconds on 16 cores).
   were answered so since the one before. `CommonService` leaves `SERVICE_BUSY` out
   of its WARN for each error.
 
-The user chose this over a limit for each client address, which needs the proxy's
-headers to be trusted and doesn't bound the CPU.
+The user chose a limit of the CPU over a limit for each client address alone, which needs
+the proxy's headers to be trusted and doesn't bound the CPU. The places stay the bound; the
+address only shares them out (next).
+
+**Fair shares by source.** An anonymous flood of wrong passphrases (any name, known or not,
+costs one derivation) took every place, so real logins were answered busy. Now the places
+are shared out by the source of the request (`RequestSource`, set for every request by
+`SourceFilter` in eds-quarkus, and by the socket's connection):
+- The source is the address of the connection; an IPv6 address counts as its /64 network and
+  an IPv4-mapped one as IPv4. Only if the connection comes from a trusted proxy
+  (`eds.proxy.trusted`, `EDS_TRUSTED_PROXIES`, a list of addresses and CIDR ranges, empty by
+  default: nobody) is the source the client which `X-Forwarded-For` names, read from the
+  right: the first address which is no trusted proxy; what stands left of it was written by
+  the client and is not looked at. An entry of the header which is no address makes the proxy
+  the source; names are never resolved; an entry of the list which is no address or range
+  stops the start. Without the list the header is never read, so it can't be used to pick a
+  source.
+- A source holds at most `eds.auth.source.share.percent` (25) of the places at once, at least
+  one. A request which finds no free place waits in a queue served first come first served,
+  for at most `eds.auth.passphrase.wait.millis`; a source has at most twice as many requests
+  waiting as it may hold, and the queue holds at most four times the places, so a request
+  beyond them is answered `SERVICE_BUSY` at once and holds nothing. The busy answer is given
+  before the account is looked up, so it tells nothing of accounts; the wrong credential
+  answers and the delay for each account name (`LoginDelay`) are unchanged.
+- A request without a source (the stone's own work, the tests) is limited by the places only.
+
+What is not solved: many sources at once (a botnet, or an IPv6 range of many /64) can still
+take every place, as each source holds its share; and everybody behind one address (a family
+or an office behind one NAT, or any client when the stone sits behind a proxy which isn't
+listed as trusted) shares one source, so such an address can get itself busy answers. A
+reverse proxy with a rate limit by address in front of the stone is advised
+(RUNNING.md), and the proxy must be listed as trusted for the stone to see the clients.
 
 **The claim of a fresh stone.** A stone without accounts is claimed by the first
 request which carries credentials, and that account becomes the Stone Administrator
@@ -558,9 +588,17 @@ reaches the stone could open connections and hold them until their AUTH.
 
 **Before AUTH:**
 - At most 256 connections wait for their AUTH at once
-  (`MAX_WAITING_FOR_AUTH`). One more is closed at once (1013, try again later)
-  and never kept.
-- The first frame must be a valid AUTH within 10 seconds, not 30 as before.
+  (`MAX_WAITING_FOR_AUTH`), and one source (the address of the connection, or the client of a
+  trusted proxy: see "Fair shares by source") at most 8 (`MAX_WAITING_PER_SOURCE`); one more
+  of a source is closed at once (1013, try again later) and never kept. When all 256 are
+  taken, a connection of a source which holds fewer takes the place of the oldest waiting
+  connection of the source which holds most, which is closed with 1013 (`PreAuthSlots`), so
+  anonymous connections cannot keep a real user out; a connection of a source which holds as
+  many is refused. Not solved: 32 sources with 8 each fill the places, and then only a source
+  which holds fewer gets in; a botnet is for a proxy in front of the stone. An
+  authenticated connection no longer counts, and the authenticated ones are not limited by
+  these places.
+- The first frame must be a valid AUTH within 5 seconds, not 30 as before.
   Anything else closes the connection: another frame, a frame which isn't one, a
   token which isn't Base64 or names no Session. Before, only a well-formed frame of
   another type did; the others were answered and the connection could try again
@@ -964,7 +1002,32 @@ database's own tables are held to:
   tell late, until the next break of their connection, and every access still ends by
   the check against the database), or fill the channel (what isn't sealed is dropped
   at once, before anything is read of it). He can't make a stone tell something, and
-  he can't read what the stones tell.
+  he can't read what the stones tell. The pieces of messages which aren't complete are
+  kept before a seal can be checked, so they are bounded (`PartialStore`): 512
+  messages and 32 MiB in all, 64 messages and 8 MiB for one sender, 30 seconds each,
+  every piece costs a constant time (a flood of 100,000 pieces of invented senders
+  is kept to the bound and handled in seconds, where the quadratic scan took minutes), and the invented senders push out
+  only each other, not the messages of the stones which have been heard. Not solved:
+  while such a flood lasts, a new multi-piece message of a stone which has not been
+  heard yet may be dropped (it is sent again at the next hello or gap); the CPU of
+  reading the notifications themselves is the database's and the driver's.
+- **The claims.** The rotation of a Circle's secret and the sanity job are claimed with
+  advisory locks, which are of the whole database: anybody who can connect can hold one
+  and so keep every stone from the work, among it the rotation which a removed Member
+  needs, with nothing in the log but a debug line. A stone cannot tell such a session from
+  a stone which is doing a long job, and it cannot end it (the role of a stone has no right
+  to). So: the claim is tried, never waited for, each statement has a time limit
+  and the answer of the database is waited for 20 seconds (a claim which comes late is let
+  go of), so the stone goes on with the rest. A claim refused every time for two hours is
+  overdue (`ClaimWatch`): the status counts it (`claimsOverdue`) and the log tells,
+  once an hour, who holds the lock (process, role, application name, address). The sessions
+  of the claims of a stone have the application name `eds-claim`. Not solved: the work
+  stays undone for as long as the session is there, until the owner ends it
+  (`pg_terminate_backend`) and takes the right to connect from whoever it was; the
+  application name can be forged, so it only helps the eye. Rejected: a key space of the locks
+  derived from the MasterKey (`pg_locks` shows every lock to every role, so the key shows
+  itself at the first claim), and a lease row in the database (a schema change, and the
+  same person can write it).
 - **The MasterKey is the same on every stone.** A stone whose secret differs has a key
   check value which doesn't match, and stays locked: it does not read the database.
   The kill switch ends one stone or all of them: remove the source of the MasterKey
@@ -1043,10 +1106,51 @@ before anyone is authenticated, so the reading itself is held tight.
   it with that reason.
 - The validation of the request's URL answers "The URL field is invalid.", without
   the exception's text, for the same reason.
-- While EDS is locked, a source that can't be read is answered as a wrong secret
+- While locked, a source that can't be read is answered as a wrong secret
   ("Invalid credentials."), so the answer tells nothing about files or hosts; the
   log has a WARN with the kind, without the URL. Only the refusal of a third source
   is passed on as it is.
+
+**What a request may make a locked stone read** (decided 2026-12-02). A locked stone can't check the
+Stone Administrator's passphrase before it has the MasterKey: the accounts' keys are
+wrapped with it, and a verifier of the passphrase kept in the database would be the
+offline guess oracle the kill switch is meant to prevent. So nothing can be verified
+at that point but the claim code of a stone without accounts, and the request, which
+anybody who knows the name `admin` could send, may do no more than harms nobody:
+- *A secret* in the request is only compared with the key check value (no outbound
+  request, no oracle but "right or wrong").
+- *A stone which has accounts reads no URL of the request.* It reads the source it is
+  configured with (`EDS_MASTERKEY_URL`, the property, or the setting), whatever the request
+  names: the request chooses no address, and neither the answer nor the time tells whether
+  it named the configured one. One such read starts in ten seconds at most, so nobody
+  can keep both places for sources from the Stone Administrator, who sends the secret
+  instead (Tolk and `eds.sh masterkey load` do). Without a configured source the stone
+  reads nothing and answers as for a wrong secret. This
+  replaces the order of reading the request's URL first, which made the stone fetch any `file:` path or
+  `https:` host for whoever knew the name.
+- *A stone without accounts* (the claim code has been checked) reads the URL of the one who claims
+  it, with the limits above, and an `https:` URL is refused when the host resolves to
+  a loopback, private (RFC 1918), unique local (fc00::/7), carrier grade NAT, link-local,
+  any-local or multicast address, unless the operator sets
+  `EDS_MASTERKEY_PRIVATE_SOURCES=true` (property `eds.masterkey.private.sources`): the stone
+  is then not made to knock on the doors of its own network. The source the operator
+  configures himself, at start or as the source a locked stone reads again, is read wherever it is.
+- *Every failure is the same answer:* "Invalid credentials.", and a failed read of
+  such a source is answered not before the longest read would have ended
+  (`MasterKey.unauthenticatedFailureMillis()`, 10 seconds): a closed port, a silent address, a missing file and a
+  refused address can't be told apart by the time.
+- Once the Stone Administrator is authenticated (the stone is unlocked), the URL of the request is read
+  as before, wherever it is: the passphrase has been checked first.
+
+Not solved: the name resolved to check the address is resolved again when the connection is made, so
+a name which answers differently the second time (DNS rebinding) passes the check;
+it is only open to the one who holds the claim code of a stone without accounts, or, with
+the setting, anybody who operates the host's DNS. The request which re-reads the configured source
+still costs a read of the owner's own source, once in ten seconds, and can keep the Stone
+Administrator's own re-read from starting for that time. Rejected: reading the URL
+of the request when it is the configured one (the time would tell the configured URL, which
+may hold a secret); a lower floor than the deadline (it would still tell which of a closed and a
+silent address it was).
 
 The MasterKey request doesn't tell whose name the Stone Administrator's is: an account
 which isn't the Stone Administrator's is answered as a wrong passphrase (the same
@@ -1054,12 +1158,8 @@ code and message, 401) after the work of checking one, so neither answer nor tim
 tells it (2026-11-30).
 
 **What stays** (accepted for now, to discuss):
-- While locked, whoever knows the Stone Administrator's name can still make the
-  stone try a `file:` path or an `https:` host. Nothing comes back but the time it
-  took: a refused port answers at once, a silent one after 5 s, so blind probing of
-  ports stays possible, at two at a time.
-- While locked, each such request logs a WARN, so the log can be filled. It is only
-  possible while locked, and only with the name.
+- While locked, each failed read logs a WARN, so the log can be filled; the reads which
+  are started are now limited (above), the refusals are logged too.
 - DNS lookups have no timeout of their own. The caller still stops at the deadline,
   but the lookup takes its permit with it until it ends.
 - A file read can't be interrupted. A file swapped for a pipe between the check and
@@ -1067,11 +1167,9 @@ tells it (2026-11-30).
   caller stops at the deadline, but the slot is lost until a restart. After two such
   reads, every URL source is refused until then; a secret sent inline still works.
   The swap needs local write access.
-- While locked, whoever knows the name can keep both slots busy (two requests to a
-  silent host every 5 s). The Stone Administrator's unlock by URL is then refused
-  at once, with "other sources are being read" (NETWORK_ERROR). That refusal depends
-  on no URL, so it is passed on, not answered as a wrong secret. A secret sent
-  inline still unlocks.
+- While locked, a read for an unauthenticated request starts once in ten seconds, so one
+  slot of the two stays free; the refusal "other sources are being read" (NETWORK_ERROR)
+  depends on no URL, so it is passed on. A secret sent inline always unlocks.
 - Upgrading: a configured source that is now refused (`http:`, a redirect, more than
   16 KiB, `file://host/…`) leaves the stone locked, and the log says why.
 

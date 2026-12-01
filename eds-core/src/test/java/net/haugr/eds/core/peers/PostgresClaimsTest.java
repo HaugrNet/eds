@@ -16,6 +16,7 @@
  */
 package net.haugr.eds.core.peers;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -28,7 +29,9 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicLong;
 import javax.sql.DataSource;
+import net.haugr.eds.core.LogCapture;
 import net.haugr.eds.core.model.StoreTestDatabases;
 import org.junit.jupiter.api.Test;
 import org.postgresql.PGConnection;
@@ -155,5 +158,51 @@ final class PostgresClaimsTest {
         held.add(again);
         held.forEach(Claims.Claim::close);
         assertNotNull(stone.tryClaim(KIND, 121));
+    }
+
+    @Test
+    void testASessionWhichHoldsTheLockForTooLongIsToldWithItsNameAndASessionOfAClaimIsNamed() throws SQLException {
+        final DataSource database = database();
+        final AtomicLong clock = new AtomicLong(1_000_000);
+        final PostgresClaims stone = new PostgresClaims(database::getConnection, 20_000, clock::get, Runnable::run);
+        final int id = 130;
+
+        try (Connection intruder = database.getConnection(); LogCapture log = LogCapture.of(PostgresClaims.class)) {
+            try (PreparedStatement name = intruder.prepareStatement("SELECT set_config('application_name', 'intruder-session', false)")) {
+                assertTrue(name.execute());
+            }
+            try (PreparedStatement lock = intruder.prepareStatement("SELECT pg_advisory_lock(?, ?)")) {
+                lock.setInt(1, KIND);
+                lock.setInt(2, id);
+                assertTrue(lock.execute());
+            }
+
+            assertNull(stone.tryClaim(KIND, id));
+            clock.addAndGet(ClaimWatch.OVERDUE_MILLIS + 1);
+            assertNull(stone.tryClaim(KIND, id));
+            assertEquals(1, stone.overdue());
+            assertEquals(1, log.warnings().size(), log.warnings().toString());
+            assertTrue(log.warnings().getFirst().contains("intruder-session"), log.warnings().getFirst());
+
+            try (PreparedStatement unlock = intruder.prepareStatement("SELECT pg_advisory_unlock(?, ?)")) {
+                unlock.setInt(1, KIND);
+                unlock.setInt(2, id);
+                assertTrue(unlock.execute());
+            }
+        }
+
+        final Claims.Claim claim = stone.tryClaim(KIND, id);
+        assertNotNull(claim);
+        try (Connection connection = database.getConnection();
+             PreparedStatement statement = connection.prepareStatement("SELECT count(*) FROM pg_stat_activity WHERE application_name = ?")) {
+            statement.setString(1, PostgresClaims.CLAIM_NAME);
+            try (ResultSet result = statement.executeQuery()) {
+                assertTrue(result.next());
+                assertTrue(result.getInt(1) >= 1, "the session of a claim is named");
+            }
+        } finally {
+            claim.close();
+        }
+        assertEquals(0, stone.overdue());
     }
 }

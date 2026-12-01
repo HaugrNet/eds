@@ -58,6 +58,7 @@ import net.haugr.eds.core.model.entities.MemberEntity;
 import net.haugr.eds.core.model.entities.SettingEntity;
 import net.haugr.eds.core.setup.DatabaseSetup;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -73,9 +74,18 @@ final class ManagementBeanMasterKeyTest extends DatabaseSetup {
 
     private static final String LOCKED_MESSAGE = "EDS is locked, the MasterKey is not loaded.";
 
+    @BeforeEach
+    void quickFailures() {
+        // The time a failed read of a source for an unauthenticated request lasts at least is the full deadline in the stone.
+        MasterKey.setUnauthenticatedFailureMillis(0);
+        MasterKey.forgetUnauthenticatedRead();
+    }
+
     @AfterEach
     void alone() {
         SettingsSharing.install(null);
+        MasterKey.setUnauthenticatedFailureMillis(MasterKey.DEADLINE_MILLIS);
+        MasterKey.forgetUnauthenticatedRead();
     }
 
     // =========================================================================
@@ -357,10 +367,17 @@ final class ManagementBeanMasterKeyTest extends DatabaseSetup {
             }
 
             final MasterKeyRequest request = prepareRequest(MasterKeyRequest.class, Constants.ADMIN_ACCOUNT);
-            request.setUrl(url);
-            final MasterKeyResponse response = bean.masterKey(request);
-            assertEquals(ReturnCode.NETWORK_ERROR.getCode(), response.getReturnCode());
-            assertEquals(MasterKey.SOURCES_BUSY, response.getReturnMessage());
+            request.setUrl("file:///anything");
+            final String configured = settings.getMasterKeyURL();
+            settings.set(StandardSetting.MASTERKEY_URL.getKey(), url);
+            MasterKey.forgetUnauthenticatedRead();
+            try {
+                final MasterKeyResponse response = bean.masterKey(request);
+                assertEquals(ReturnCode.NETWORK_ERROR.getCode(), response.getReturnCode());
+                assertEquals(MasterKey.SOURCES_BUSY, response.getReturnMessage());
+            } finally {
+                settings.set(StandardSetting.MASTERKEY_URL.getKey(), configured);
+            }
             assertFalse(MasterKey.getInstance().isUnlocked());
 
             for (final Thread reader : readers) {
@@ -369,9 +386,13 @@ final class ManagementBeanMasterKeyTest extends DatabaseSetup {
         }
     }
 
+    /** A request which names a URL, to a stone which is configured with that source (a locked stone with accounts reads only its own). */
     private void assertAnsweredAsAWrongSecret(final ManagementBean bean, final String url) {
         final MasterKeyRequest request = prepareRequest(MasterKeyRequest.class, Constants.ADMIN_ACCOUNT);
         request.setUrl(url);
+        final String configured = settings.getMasterKeyURL();
+        settings.set(StandardSetting.MASTERKEY_URL.getKey(), url);
+        MasterKey.forgetUnauthenticatedRead();
 
         try (LogCapture log = LogCapture.of(MasterKeyManager.class)) {
             final MasterKeyResponse response = bean.masterKey(request);
@@ -380,6 +401,8 @@ final class ManagementBeanMasterKeyTest extends DatabaseSetup {
             assertThat(log.warnings()).singleElement().asString()
                     .startsWith("The MasterKey request's source could not be read while EDS is locked: The MasterKey source ")
                     .doesNotContain("no-such-file-x7").doesNotContain("s3cr3t").doesNotContain("127.0.0.1");
+        } finally {
+            settings.set(StandardSetting.MASTERKEY_URL.getKey(), configured);
         }
         assertFalse(MasterKey.getInstance().isUnlocked(), url);
     }
@@ -741,6 +764,149 @@ final class ManagementBeanMasterKeyTest extends DatabaseSetup {
         storeStretch(salt, TEST_KDF_ITERATIONS);
 
         assertTrue(new MasterKeyManager(mySettings, entityManager).loadAtStartup());
+    }
+
+
+    // =========================================================================
+    // What an unauthenticated request may make a locked stone read
+    // =========================================================================
+
+    /**
+     * A locked stone which has accounts can't check the passphrase before the secret is read, so a request
+     * which names a URL reads none of its own choosing: it was fetched, at any address, by whoever knew the
+     * name of the Stone Administrator. Fails without the fix, as the listener is then connected to.
+     */
+    @Test
+    void testALockedStoneWithAccountsNeverReadsTheUrlOfARequest() throws IOException {
+        MasterKey.getInstance().lock();
+        MasterKey.setUnauthenticatedFailureMillis(0);
+        final ManagementBean bean = prepareManagementBean();
+        final String configured = settings.getMasterKeyURL();
+        try (LocalListener listener = LocalListener.answering()) {
+            settings.set(StandardSetting.MASTERKEY_URL.getKey(), "");
+            for (final String url : List.of("https://127.0.0.1:" + listener.port() + "/secret", "https://localhost:" + listener.port() + "/secret",
+                    "file://" + tempDir() + "any-file", "http://127.0.0.1:" + listener.port())) {
+                final MasterKeyRequest request = prepareRequest(MasterKeyRequest.class, Constants.ADMIN_ACCOUNT);
+                request.setUrl(url);
+                try (LogCapture log = LogCapture.of(MasterKeyManager.class)) {
+                    final MasterKeyResponse response = bean.masterKey(request);
+                    assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), response.getReturnCode(), url);
+                    assertEquals("Invalid credentials.", response.getReturnMessage(), url);
+                    assertThat(log.warnings()).singleElement().asString().contains("none is configured").doesNotContain("127.0.0.1");
+                }
+            }
+            assertEquals(0, listener.accepted(), "The URL of an unauthenticated request is never fetched.");
+        } finally {
+            settings.set(StandardSetting.MASTERKEY_URL.getKey(), configured);
+            MasterKey.setUnauthenticatedFailureMillis(MasterKey.DEADLINE_MILLIS);
+        }
+        assertFalse(MasterKey.getInstance().isUnlocked());
+    }
+
+    /** The stone reads the source it is configured with, whatever the request names, and not again at once for another request. */
+    @Test
+    void testALockedStoneWithAccountsReadsItsOwnSourceAtMostOnceInAWhile() throws IOException {
+        MasterKey.getInstance().lock();
+        MasterKey.setUnauthenticatedFailureMillis(0);
+        MasterKey.forgetUnauthenticatedRead();
+        final ManagementBean bean = prepareManagementBean();
+        final String configured = settings.getMasterKeyURL();
+        try (LocalListener own = LocalListener.answering(); LocalListener named = LocalListener.answering()) {
+            settings.set(StandardSetting.MASTERKEY_URL.getKey(), "https://127.0.0.1:" + own.port() + "/own");
+            final MasterKeyRequest request = prepareRequest(MasterKeyRequest.class, Constants.ADMIN_ACCOUNT);
+            request.setUrl("https://127.0.0.1:" + named.port() + "/named");
+
+            for (int i = 0; i < 3; i++) {
+                final MasterKeyResponse response = bean.masterKey(request);
+                assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), response.getReturnCode());
+                assertEquals("Invalid credentials.", response.getReturnMessage());
+            }
+            assertEquals(1, own.accepted(), "its own source, and once: the next requests are refused without a read");
+            assertEquals(0, named.accepted(), "the source the request names is not read");
+        } finally {
+            settings.set(StandardSetting.MASTERKEY_URL.getKey(), configured);
+            MasterKey.setUnauthenticatedFailureMillis(MasterKey.DEADLINE_MILLIS);
+            MasterKey.forgetUnauthenticatedRead();
+        }
+    }
+
+    /** The configured source unlocks the stone, as it does at startup, when the Stone Administrator's passphrase is right. */
+    @Test
+    void testALockedStoneIsUnlockedFromItsConfiguredSourceByTheStoneAdministrator() throws IOException {
+        MasterKey.getInstance().lock();
+        MasterKey.forgetUnauthenticatedRead();
+        final ManagementBean bean = prepareManagementBean();
+        final String configured = settings.getMasterKeyURL();
+        try {
+            settings.set(StandardSetting.MASTERKEY_URL.getKey(), writeMasterKeyFile("configured_master_key.bin", TEST_MASTERKEY_SECRET));
+            final MasterKeyRequest request = prepareRequest(MasterKeyRequest.class, Constants.ADMIN_ACCOUNT);
+            request.setUrl("file:///whatever-the-request-names");
+            final MasterKeyResponse response = bean.masterKey(request);
+            assertEquals(ReturnCode.SUCCESS.getCode(), response.getReturnCode(), response.getReturnMessage());
+            assertTrue(MasterKey.getInstance().isUnlocked());
+        } finally {
+            settings.set(StandardSetting.MASTERKEY_URL.getKey(), configured);
+            MasterKey.forgetUnauthenticatedRead();
+        }
+    }
+
+    /** Whatever fails is answered as a wrong secret, and not sooner than the floor, so the time tells nothing of the address or file. */
+    @Test
+    void testAFailedReadWhileLockedTakesAtLeastTheFloorWhateverTheFailure() throws IOException {
+        MasterKey.getInstance().lock();
+        MasterKey.setUnauthenticatedFailureMillis(400);
+        final ManagementBean bean = prepareManagementBean();
+        final String configured = settings.getMasterKeyURL();
+        try (LocalListener closing = LocalListener.answering()) {
+            // A closed port, a file which isn't there, a listener which closes at once, nothing configured.
+            for (final String source : List.of("https://127.0.0.1:1/x", "file://" + tempDir() + "no-such-file-x8", "https://127.0.0.1:" + closing.port() + "/x", "")) {
+                settings.set(StandardSetting.MASTERKEY_URL.getKey(), source);
+                MasterKey.forgetUnauthenticatedRead();
+                final MasterKeyRequest request = prepareRequest(MasterKeyRequest.class, Constants.ADMIN_ACCOUNT);
+                request.setUrl("file:///x");
+                final long started = System.nanoTime();
+                final MasterKeyResponse response = bean.masterKey(request);
+                final long millis = (System.nanoTime() - started) / 1_000_000;
+                assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), response.getReturnCode());
+                assertTrue(millis >= 400, "'" + source + "' answered after " + millis + " ms");
+            }
+        } finally {
+            settings.set(StandardSetting.MASTERKEY_URL.getKey(), configured);
+            MasterKey.setUnauthenticatedFailureMillis(MasterKey.DEADLINE_MILLIS);
+            MasterKey.forgetUnauthenticatedRead();
+        }
+    }
+
+    /**
+     * A stone without accounts reads the URL its claimer names, but not at a loopback or private address, unless
+     * the operator allows it.
+     */
+    @Test
+    void testAFreshLockedStoneReadsNoUrlAtAPrivateAddressUnlessAllowed() throws IOException {
+        deleteAllMembers();
+        deleteMasterKeyRecords();
+        MasterKey.getInstance().lock();
+        MasterKey.setUnauthenticatedFailureMillis(0);
+        final ManagementBean bean = prepareManagementBean();
+        try (LocalListener listener = LocalListener.answering()) {
+            final MasterKeyRequest request = prepareRequest(MasterKeyRequest.class, Constants.ADMIN_ACCOUNT);
+            request.setUrl("https://127.0.0.1:" + listener.port() + "/secret");
+            final MasterKeyResponse refused = bean.masterKey(request);
+            assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), refused.getReturnCode());
+            assertEquals("Invalid credentials.", refused.getReturnMessage());
+            assertEquals(0, listener.accepted(), "no connection to a loopback address");
+
+            System.setProperty(MasterKeyManager.PRIVATE_SOURCES_PROPERTY, "true");
+            try {
+                final MasterKeyResponse allowed = bean.masterKey(request);
+                assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), allowed.getReturnCode(), "the listener gives no secret");
+                assertEquals(1, listener.accepted(), "allowed by the operator, it is read");
+            } finally {
+                System.clearProperty(MasterKeyManager.PRIVATE_SOURCES_PROPERTY);
+            }
+        } finally {
+            MasterKey.setUnauthenticatedFailureMillis(MasterKey.DEADLINE_MILLIS);
+        }
     }
 
     // =========================================================================

@@ -59,9 +59,11 @@ public final class StreamLimit {
     public static final StreamLimit SHARED = new StreamLimit();
 
     /**
-     * A place of a download; closing it gives it back, once.
+     * A place of a download; releasing it gives it back, once. It is not a
+     * resource to close where it is taken: the download which holds it releases
+     * it when it ends, in another place of the code.
      */
-    public final class Place implements AutoCloseable {
+    public final class Place {
 
         private final long memberId;
         private final long expires;
@@ -71,14 +73,17 @@ public final class StreamLimit {
             this.expires = expires;
         }
 
-        @Override
-        public void close() {
-            synchronized (StreamLimit.this) {
+        /**
+         * Gives the place back; a place which is already given back, or has expired, stays so.
+         */
+        public void release() {
+            synchronized (lock) {
                 places.remove(this);
             }
         }
     }
 
+    private final Object lock = new Object();
     private final List<Place> places = new ArrayList<>();
     private long refused = 0;
     private long lastSummary = 0;
@@ -94,23 +99,25 @@ public final class StreamLimit {
      * @param perStone         Downloads at once in the stone, 0 for any number
      * @param perMember        Downloads at once of one Member, 0 for any number
      * @param lifetimeSeconds  The longest time a download can take, after which a place which is still taken is given back
-     * @return The place, to close when the download ends
+     * @return The place, to release when the download ends
      * @throws EDSException with SERVICE_BUSY, if the Member or the stone has as many as allowed
      */
-    public synchronized Place take(final long memberId, final int perStone, final int perMember, final long lifetimeSeconds) {
-        final long now = System.nanoTime();
-        places.removeIf(place -> (now - place.expires) >= 0);
+    public Place take(final long memberId, final int perStone, final int perMember, final long lifetimeSeconds) {
+        synchronized (lock) {
+            final long now = System.nanoTime();
+            places.removeIf(place -> (now - place.expires) >= 0);
 
-        if ((perMember > 0) && reached(memberId, perMember)) {
-            throw busy(MEMBER_BUSY, perStone, perMember);
-        }
-        if ((perStone > 0) && (places.size() >= perStone)) {
-            throw busy(STONE_BUSY, perStone, perMember);
-        }
+            if ((perMember > 0) && reached(memberId, perMember)) {
+                throw busy(MEMBER_BUSY, perStone, perMember);
+            }
+            if ((perStone > 0) && (places.size() >= perStone)) {
+                throw busy(STONE_BUSY, perStone, perMember);
+            }
 
-        final Place place = new Place(memberId, now + TimeUnit.SECONDS.toNanos(lifetimeSeconds));
-        places.add(place);
-        return place;
+            final Place place = new Place(memberId, now + TimeUnit.SECONDS.toNanos(lifetimeSeconds));
+            places.add(place);
+            return place;
+        }
     }
 
     /**
@@ -118,8 +125,10 @@ public final class StreamLimit {
      *
      * @return Places taken
      */
-    public synchronized int running() {
-        return places.size();
+    public int running() {
+        synchronized (lock) {
+            return places.size();
+        }
     }
 
     // Whether the Member holds as many places as allowed.
@@ -133,7 +142,7 @@ public final class StreamLimit {
         return false;
     }
 
-    // Called with the monitor held.
+    // Called with the lock held.
     private EDSException busy(final String message, final int perStone, final int perMember) {
         refused++;
         final long now = System.currentTimeMillis();

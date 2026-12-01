@@ -309,8 +309,10 @@ public class DataService {
 
     private StreamingOutput streamOf(final ContentDownload download, final StreamLimit.Place place) {
         return output -> {
-            try (place) {
+            try {
                 shareBean.streamContent(download, output);
+            } finally {
+                place.release();
             }
         };
     }

@@ -21,7 +21,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -328,7 +327,7 @@ final class ShareBeanDownloadTest extends DatabaseSetup {
                 private void block() throws IOException {
                     try {
                         never.await();
-                    } catch (InterruptedException e) {
+                    } catch (InterruptedException _) {
                         throw new java.io.InterruptedIOException("Interrupted while writing");
                     }
                 }
@@ -369,17 +368,18 @@ final class ShareBeanDownloadTest extends DatabaseSetup {
         final String stone = StandardSetting.STREAM_MAX_DOWNLOADS.getKey();
         settings.set(member, "2");
         settings.set(stone, "3");
-        try (StreamLimit.Place first = bean.reserveStream(download)) {
-            try (StreamLimit.Place second = bean.reserveStream(byToken)) {
-                final EDSException refused = assertThrows(EDSException.class, () -> bean.reserveStream(download));
-                assertEquals(ReturnCode.SERVICE_BUSY, refused.getReturnCode());
-                assertEquals(2, StreamLimit.SHARED.running());
-                assertNotNull(second);
-            }
-            assertNotNull(first);
+        try {
+            final StreamLimit.Place first = bean.reserveStream(download);
+            final StreamLimit.Place second = bean.reserveStream(byToken);
+            final EDSException refused = assertThrows(EDSException.class, () -> bean.reserveStream(download));
+            assertEquals(ReturnCode.SERVICE_BUSY, refused.getReturnCode());
+            assertEquals(2, StreamLimit.SHARED.running());
+
+            second.release();
             assertEquals(1, StreamLimit.SHARED.running());
             // The place of the second is back.
-            bean.reserveStream(download).close();
+            bean.reserveStream(download).release();
+            first.release();
         } finally {
             settings.set(member, StandardSetting.STREAM_MAX_DOWNLOADS_PER_MEMBER.getValue());
             settings.set(stone, StandardSetting.STREAM_MAX_DOWNLOADS.getValue());

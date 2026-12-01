@@ -236,7 +236,7 @@ public class ShareBean {
     /**
      * Takes the place of a download in the limits of the stone and of the
      * Member (AVAIL-1), before its response starts, so a refusal is a clean
-     * answer. The place is given back by closing it, when the download ends.
+     * answer. The place is given back by releasing it, when the download ends.
      *
      * @param download The prepared download
      * @return The place

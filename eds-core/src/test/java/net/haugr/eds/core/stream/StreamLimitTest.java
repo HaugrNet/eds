@@ -43,20 +43,19 @@ final class StreamLimitTest {
     @Test
     void testAMemberHasOnlySomePlaces() {
         final StreamLimit limit = new StreamLimit();
-        try (StreamLimit.Place first = limit.take(1, 10, 2, HOUR)) {
-            limit.take(1, 10, 2, HOUR);
+        final StreamLimit.Place first = limit.take(1, 10, 2, HOUR);
+        limit.take(1, 10, 2, HOUR);
 
-            final EDSException refused = assertThrows(EDSException.class, () -> limit.take(1, 10, 2, HOUR));
-            assertEquals(ReturnCode.SERVICE_BUSY, refused.getReturnCode());
-            assertEquals(StreamLimit.MEMBER_BUSY, refused.getMessage());
-            assertEquals(2, limit.running());
+        final EDSException refused = assertThrows(EDSException.class, () -> limit.take(1, 10, 2, HOUR));
+        assertEquals(ReturnCode.SERVICE_BUSY, refused.getReturnCode());
+        assertEquals(StreamLimit.MEMBER_BUSY, refused.getMessage());
+        assertEquals(2, limit.running());
 
-            // Others are not held up by that Member, and the place which comes back is given again.
-            limit.take(2, 10, 2, HOUR);
-            first.close();
-            limit.take(1, 10, 2, HOUR);
-            assertEquals(3, limit.running());
-        }
+        // Others are not held up by that Member, and the place which comes back is given again.
+        limit.take(2, 10, 2, HOUR);
+        first.release();
+        limit.take(1, 10, 2, HOUR);
+        assertEquals(3, limit.running());
     }
 
     @Test
@@ -64,15 +63,14 @@ final class StreamLimitTest {
         final StreamLimit limit = new StreamLimit();
         limit.take(1, 3, 0, HOUR);
         limit.take(2, 3, 0, HOUR);
-        try (StreamLimit.Place third = limit.take(3, 3, 0, HOUR)) {
-            final EDSException refused = assertThrows(EDSException.class, () -> limit.take(4, 3, 0, HOUR));
-            assertEquals(ReturnCode.SERVICE_BUSY, refused.getReturnCode());
-            assertEquals(StreamLimit.STONE_BUSY, refused.getMessage());
+        final StreamLimit.Place third = limit.take(3, 3, 0, HOUR);
+        final EDSException refused = assertThrows(EDSException.class, () -> limit.take(4, 3, 0, HOUR));
+        assertEquals(ReturnCode.SERVICE_BUSY, refused.getReturnCode());
+        assertEquals(StreamLimit.STONE_BUSY, refused.getMessage());
 
-            third.close();
-            limit.take(4, 3, 0, HOUR);
-            assertEquals(3, limit.running());
-        }
+        third.release();
+        limit.take(4, 3, 0, HOUR);
+        assertEquals(3, limit.running());
     }
 
     @Test
@@ -87,12 +85,11 @@ final class StreamLimitTest {
     @Test
     void testAPlaceIsGivenBackOnce() {
         final StreamLimit limit = new StreamLimit();
-        try (StreamLimit.Place place = limit.take(1, 1, 1, HOUR)) {
-            limit.take(2, 0, 0, HOUR);
-            place.close();
-            place.close();
-            assertEquals(1, limit.running(), "Closing twice gives back one place only.");
-        }
+        final StreamLimit.Place place = limit.take(1, 1, 1, HOUR);
+        limit.take(2, 0, 0, HOUR);
+        place.release();
+        place.release();
+        assertEquals(1, limit.running(), "Releasing twice gives back one place only.");
     }
 
     @Test

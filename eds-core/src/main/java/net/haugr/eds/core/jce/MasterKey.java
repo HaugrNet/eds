@@ -20,6 +20,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
+import java.net.InetAddress;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.net.URL;
@@ -40,6 +41,7 @@ import java.util.concurrent.FutureTask;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import javax.crypto.KDF;
 import javax.crypto.Mac;
@@ -106,6 +108,15 @@ public final class MasterKey {
     private static final String UNREADABLE = "The MasterKey source could not be read";
     /** The answer when {@value #MAX_FETCHES} sources are being read already; it depends on no URL. */
     public static final String SOURCES_BUSY = UNREADABLE + " (other sources are being read).";
+    private static final AtomicLong FAILURE_MILLIS = new AtomicLong(DEADLINE_MILLIS);
+    private static final AtomicLong LAST_UNAUTHENTICATED = new AtomicLong(0);
+    private static final int IPV4_BYTES = 4;
+    private static final int BYTE_MASK = 0xFF;
+    private static final int CGNAT_FIRST = 100;
+    private static final int CGNAT_MASK = 0xC0;
+    private static final int CGNAT_SECOND = 64;
+    private static final int ULA_MASK = 0xFE;
+    private static final int ULA_PREFIX = 0xFC;
     private static final MasterKey INSTANCE = new MasterKey();
 
     /**
@@ -327,7 +338,95 @@ public final class MasterKey {
      * @throws EDSException with NETWORK_ERROR, if it can't be read
      */
     public static byte[] readMasterKeySecretFromUrl(final String masterKeyUrl) {
-        return awaitFetch(startFetch(sourceOf(masterKeyUrl)));
+        return awaitFetch(startFetch(sourceOf(masterKeyUrl), true));
+    }
+
+    /**
+     * Reads the secret as {@link #readMasterKeySecretFromUrl(String)} does, for a source
+     * which somebody who isn't yet authenticated named: unless private
+     * addresses are allowed, an {@code https:} source must not be at a
+     * loopback, private (RFC 1918, unique local, carrier grade NAT), link-local, any-local or multicast address, so
+     * the stone can't be made to knock on the doors of its own network. Every address the name
+     * resolves to is checked.
+     *
+     * @param masterKeyUrl     URL of the source
+     * @param allowPrivate     True to read from the addresses which are not public too
+     * @return The secret
+     * @throws EDSException with NETWORK_ERROR, if it can't be read
+     */
+    public static byte[] readMasterKeySecretFromUrl(final String masterKeyUrl, final boolean allowPrivate) {
+        return awaitFetch(startFetch(sourceOf(masterKeyUrl), allowPrivate));
+    }
+
+    /**
+     * How long a failed read of a source which somebody not yet authenticated named lasts at least, in
+     * milliseconds: the time of the read which takes longest, so that the time of the answer tells nothing of
+     * the address, the port or the file (a closed port answers at once, a silent address after the
+     * deadline). For the tests, which shorten it.
+     *
+     * @param millis The time
+     */
+    public static void setUnauthenticatedFailureMillis(final long millis) {
+        FAILURE_MILLIS.set(millis);
+    }
+
+    /**
+     * The time a failed read of a source which somebody not yet authenticated named lasts at least.
+     *
+     * @return Milliseconds
+     */
+    public static long unauthenticatedFailureMillis() {
+        return FAILURE_MILLIS.get();
+    }
+
+    /**
+     * Whether a read of a source for somebody not yet authenticated may start now: one at most in each
+     * {@link #DEADLINE_MILLIS}, so nobody can keep the places to read sources from the Stone
+     * Administrator who has the same source to read, which they do with the secret itself.
+     *
+     * @return True if it may
+     */
+    public static boolean startUnauthenticatedRead() {
+        final long now = System.nanoTime();
+        final long last = LAST_UNAUTHENTICATED.get();
+
+        return ((last == 0) || (now - last >= TimeUnit.MILLISECONDS.toNanos(DEADLINE_MILLIS))) && LAST_UNAUTHENTICATED.compareAndSet(last, now);
+    }
+
+    /** Forgets the last read for somebody not yet authenticated, for the tests. */
+    public static void forgetUnauthenticatedRead() {
+        LAST_UNAUTHENTICATED.set(0);
+    }
+
+    /**
+     * Whether an address is one of the public internet: not a loopback, any-local, link-local, private, unique local
+     * (fc00::/7), carrier grade NAT (100.64.0.0/10), this-network (0.0.0.0/8) or multicast address.
+     *
+     * @param address The address
+     * @return True if it is public
+     */
+    static boolean isPublic(final InetAddress address) {
+        if (address.isAnyLocalAddress() || address.isLoopbackAddress() || address.isLinkLocalAddress() || address.isSiteLocalAddress()
+                || address.isMulticastAddress()) {
+            return false;
+        }
+        final byte[] bytes = address.getAddress();
+        if (bytes.length == IPV4_BYTES) {
+            final int first = bytes[0] & BYTE_MASK;
+            final int second = bytes[1] & BYTE_MASK;
+
+            return (first != 0) && !((first == CGNAT_FIRST) && ((second & CGNAT_MASK) == CGNAT_SECOND));
+        }
+
+        return (bytes[0] & ULA_MASK) != ULA_PREFIX;
+    }
+
+    private static void checkPublic(final String host) throws IOException {
+        for (final InetAddress address : InetAddress.getAllByName(host)) {
+            if (!isPublic(address)) {
+                throw new EDSException(ReturnCode.NETWORK_ERROR, UNREADABLE + " (the address is not a public one).");
+            }
+        }
     }
 
     /**
@@ -335,12 +434,12 @@ public final class MasterKey {
      * {@value #MAX_FETCHES} are read; the thread gives its permit back when
      * it ends, also if it is cancelled before it ran.
      */
-    private static Future<byte[]> startFetch(final URI uri) {
+    private static Future<byte[]> startFetch(final URI uri, final boolean allowPrivate) {
         if (!FETCHES.tryAcquire()) {
             throw new EDSException(ReturnCode.NETWORK_ERROR, SOURCES_BUSY);
         }
         final FutureTask<byte[]> task = new FutureTask<>(() ->
-                "file".equals(uri.getScheme().toLowerCase(Locale.ROOT)) ? readFile(Path.of(uri)) : readHttps(uri.toURL()));
+                "file".equals(uri.getScheme().toLowerCase(Locale.ROOT)) ? readFile(Path.of(uri)) : readHttps(uri.toURL(), allowPrivate));
         try {
             Thread.ofVirtual().name("masterkey-source").start(() -> {
                 try {
@@ -412,7 +511,10 @@ public final class MasterKey {
     // What the URL gives only derives the MasterKey, it is never returned.
     // Its scheme, size, time and number are limited.
     @SuppressWarnings("findsecbugs:URLCONNECTION_SSRF_FD")
-    private static byte[] readHttps(final URL url) throws IOException {
+    private static byte[] readHttps(final URL url, final boolean allowPrivate) throws IOException {
+        if (!allowPrivate) {
+            checkPublic(url.getHost());
+        }
         final HttpURLConnection connection = (HttpURLConnection) url.openConnection();
         try {
             connection.setConnectTimeout(TIMEOUT_MILLIS);

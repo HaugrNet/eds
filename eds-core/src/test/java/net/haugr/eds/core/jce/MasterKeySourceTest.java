@@ -26,6 +26,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.net.InetAddress;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -60,6 +61,48 @@ final class MasterKeySourceTest {
         final String url = Files.write(directory.resolve("secret"), secret).toUri().toString();
 
         assertArrayEquals(secret, MasterKey.readMasterKeySecretFromUrl(url));
+    }
+
+    @Test
+    void testOnlyPublicAddressesAreAllowedForASourceOfARequest() throws IOException {
+        for (final String address : List.of("127.0.0.1", "127.1.2.3", "::1", "0.0.0.0", "::", "10.0.0.1", "172.16.5.4", "172.31.255.255", "192.168.1.1",
+                "169.254.169.254", "100.64.0.1", "100.127.255.255", "224.0.0.1", "fc00::1", "fd12:3456::1", "fe80::1", "ff02::1", "0.1.2.3", "::ffff:10.0.0.1")) {
+            assertFalse(MasterKey.isPublic(InetAddress.getByName(address)), address);
+        }
+        for (final String address : List.of("8.8.8.8", "93.184.216.34", "100.63.255.255", "100.128.0.1", "172.32.0.1", "192.169.0.1", "2606:4700::1111",
+                "2001:db8::1")) {
+            assertTrue(MasterKey.isPublic(InetAddress.getByName(address)), address);
+        }
+    }
+
+    @Test
+    void testASourceOfARequestAtAPrivateAddressIsRefusedWithoutAConnection() throws IOException {
+        try (LocalListener listener = LocalListener.answering()) {
+            for (final String host : List.of("127.0.0.1", "localhost", "[::1]", "0.0.0.0")) {
+                final String url = "https://" + host + ":" + listener.port() + "/secret";
+                final EDSException e = assertThrows(EDSException.class, () -> MasterKey.readMasterKeySecretFromUrl(url, false), host);
+                assertEquals(ReturnCode.NETWORK_ERROR, e.getReturnCode());
+                assertEquals("The MasterKey source could not be read (the address is not a public one).", e.getMessage());
+            }
+            assertEquals(0, listener.accepted());
+
+            // The source of the operator is read wherever it is, and so is one which an operator allows.
+            assertThrows(EDSException.class, () -> MasterKey.readMasterKeySecretFromUrl("https://127.0.0.1:" + listener.port() + "/secret"));
+            assertThrows(EDSException.class, () -> MasterKey.readMasterKeySecretFromUrl("https://127.0.0.1:" + listener.port() + "/secret", true));
+            assertEquals(2, listener.accepted());
+        }
+    }
+
+    @Test
+    void testOnlyOneReadForAnUnauthenticatedRequestStartsInAWhile() {
+        MasterKey.forgetUnauthenticatedRead();
+        assertTrue(MasterKey.startUnauthenticatedRead());
+        assertFalse(MasterKey.startUnauthenticatedRead());
+        assertFalse(MasterKey.startUnauthenticatedRead());
+        MasterKey.forgetUnauthenticatedRead();
+        assertTrue(MasterKey.startUnauthenticatedRead());
+        MasterKey.forgetUnauthenticatedRead();
+        assertEquals(MasterKey.DEADLINE_MILLIS, MasterKey.unauthenticatedFailureMillis());
     }
 
     @Test

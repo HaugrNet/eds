@@ -93,6 +93,7 @@ java -Dquarkus.config.locations=/path/to/application.properties \
 | `EDS_DB_RETRY_INTERVAL` | 10s | How often to retry, while PostgreSQL cannot be reached |
 | `EDS_DB_POOL_SIZE` | 30 | Connections in the pool of the database. A content download holds one while it is written, at most `eds.stream.max.downloads` (16) at once, so the rest is for every other request. PostgreSQL's `max_connections` must allow this for each stone which uses it; if the pool is made smaller than the downloads at once, lower `eds.stream.max.downloads` below it |
 | `EDS_MASTERKEY_URL` / `eds.masterkey.url` | (none, locked) | URL of the MasterKey source (e.g. `file:///run/secrets/eds-masterkey`), read at startup: a `file:` URL without a host, or `https:` (no redirects), of at most 16 KiB, read within 10 s. Without it, EDS stays locked until it is unlocked with the MasterKey request; see below |
+| `EDS_MASTERKEY_PRIVATE_SOURCES` / `eds.masterkey.private.sources` | (none) | `true` lets a MasterKey request on a new stone, without accounts, name an `https:` source at a loopback, private or link-local address; see *MasterKey* below. Not needed for `EDS_MASTERKEY_URL`, which is read wherever it is |
 | `EDS_RESEAL_ON_START` / `eds.reseal.on.start` | (none) | `true` seals the rows which grant authority anew at this start, once: for a repair of the database with SQL, see *Sealed rows and repairs* below. Remove it again afterwards |
 | `quarkus.http.port` | 8080 | HTTP port |
 | `EDS_TLS_CERT`, `EDS_TLS_KEY` | (none) | The certificate and its key, as files; with them, EDS serves HTTPS, and every answer over it carries `Strict-Transport-Security` (a year). Without them the stone is plain HTTP, for a quick start, the tests, or behind a proxy which does the TLS |
@@ -194,6 +195,16 @@ default MasterKey: without a valid source, EDS stays locked, and requests fail w
 CRYPTO_ERROR (591) until the Stone Administrator unlocks it with the MasterKey
 request. On a fresh database, the first MasterKey (from the source or the request)
 is set up as version 1.
+
+**A locked stone with accounts reads only its own source.** While EDS is locked the Stone
+Administrator's passphrase can't be checked before the MasterKey is known, so a request with a
+`url` doesn't make the stone read that URL: the stone reads the source it is configured with
+(`EDS_MASTERKEY_URL`, `eds.masterkey.url`), once in ten seconds at most, and a failure is
+answered as "Invalid credentials." after ten seconds, whatever went wrong. To unlock a stone
+without a configured source, send the secret itself (`eds.sh masterkey load`). A new stone, without
+accounts, reads the URL its claimer names, but not at a loopback or private address (an internal
+secret server) unless the stone is started with `EDS_MASTERKEY_PRIVATE_SOURCES=true`; give such a
+source as `EDS_MASTERKEY_URL`, which is read wherever it is.
 
 The MasterKey is never changed. An unlocked EDS takes its own secret again, and
 refuses another with `ILLEGAL_ACTION` (405): nothing is wrapped anew, and no Session

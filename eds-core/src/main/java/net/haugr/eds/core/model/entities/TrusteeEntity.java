@@ -18,8 +18,10 @@ package net.haugr.eds.core.model.entities;
 
 import net.haugr.eds.api.common.TrustLevel;
 import net.haugr.eds.api.common.Utilities;
+import net.haugr.eds.core.jce.RowSeal;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EntityListeners;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.FetchType;
@@ -35,6 +37,20 @@ import jakarta.persistence.Table;
  * @since EDS 1.0
  */
 @Entity
+@NamedQuery(name = "trustee.findByMemberIdAndCircleId",
+        query = "select t " +
+                "from TrusteeEntity t " +
+                "where t.member.id = :mid" +
+                "  and t.circle.id = :cid")
+@NamedQuery(name = "trustee.findByNameAndCircle",
+        query = "select t " +
+                "from TrusteeEntity t " +
+                "where t.member.nameLower = :nameLower" +
+                "  and t.circle.externalId = :externalCircleId")
+@NamedQuery(name = "trustee.findByMemberId",
+        query = "select t " +
+                "from TrusteeEntity t " +
+                "where t.member.id = :mid")
 @NamedQuery(name = "trust.findByMember",
         query = "select t " +
                 "from TrusteeEntity t " +
@@ -64,7 +80,7 @@ import jakarta.persistence.Table;
                 "where t.circle.externalId = :externalCircleId " +
                 "order by lower(t.member.name) asc")
 @NamedQuery(name = "trustee.findCirclesByMember",
-        query = "select t.circle " +
+        query = "select t " +
                 "from TrusteeEntity t " +
                 "where t.member = :member " +
                 "order by lower(t.circle.name) asc")
@@ -91,7 +107,11 @@ import jakarta.persistence.Table;
                 "where t.circle = :circle " +
                 "order by lower(t.member.name) asc")
 @Table(name = "eds_trustees")
-public class TrusteeEntity extends EDSEntity {
+@EntityListeners(RowSealListener.class)
+public class TrusteeEntity extends EDSEntity implements Sealed {
+
+    /** The table, as the seal names it. */
+    public static final String TABLE = "eds_trustees";
 
     @ManyToOne(targetEntity = MemberEntity.class, fetch = FetchType.EAGER, optional = false)
     @JoinColumn(name = "member_id", referencedColumnName = "id", nullable = false, updatable = false)
@@ -130,6 +150,10 @@ public class TrusteeEntity extends EDSEntity {
     /** The retiring Circle Secret, wrapped as {@link #circleKey}. */
     @Column(name = "previous_circle_key")
     private String previousCircleKey = null;
+
+    /** The seal of the Member, the Circle, the key and the trust level: what grants access. */
+    @Column(name = "row_mac", nullable = false, length = SEAL_LENGTH)
+    private String rowMac = "";
 
     // =========================================================================
     // Entity Setters & Getters
@@ -197,5 +221,38 @@ public class TrusteeEntity extends EDSEntity {
 
     public byte[] getExternalKey() {
         return Utilities.copy(externalKey);
+    }
+
+    @Override
+    public String sealTable() {
+        return TABLE;
+    }
+
+    @Override
+    public String sealKey() {
+        return idOf(member) + "/" + idOf(circle);
+    }
+
+    @Override
+    public RowSeal.Fields sealFields() {
+        return RowSeal.of(TABLE)
+                .number(idOf(member))
+                .number(idOf(circle))
+                .number(idOf(key))
+                .name(trustLevel);
+    }
+
+    private static Long idOf(final EDSEntity entity) {
+        return (entity == null) ? null : entity.getId();
+    }
+
+    @Override
+    public String getRowMac() {
+        return rowMac;
+    }
+
+    @Override
+    public void setRowMac(final String rowMac) {
+        this.rowMac = rowMac;
     }
 }

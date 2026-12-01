@@ -37,9 +37,13 @@ import net.haugr.eds.core.enums.KeyAlgorithm;
 import net.haugr.eds.core.enums.Permission;
 import net.haugr.eds.core.enums.StandardSetting;
 import net.haugr.eds.core.exceptions.EDSException;
+import net.haugr.eds.core.exceptions.RecordIntegrityException;
 import net.haugr.eds.core.model.CommonDao;
 import net.haugr.eds.core.model.Settings;
+import net.haugr.eds.core.model.SettingsSeal;
 import net.haugr.eds.core.model.entities.SettingEntity;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * <p>The Setting Service allows for checking and updating existing Settings
@@ -65,6 +69,7 @@ import net.haugr.eds.core.model.entities.SettingEntity;
  */
 public final class SettingManager extends AbstractManager<CommonDao, SettingResponse, SettingRequest> {
 
+    private static final Logger LOGGER = LoggerFactory.getLogger(SettingManager.class);
     private static final Pattern PATTERN_NUMBER = Pattern.compile("\\d+");
     private static final int MIN_PBE_ITERATIONS = 1000;
 
@@ -80,6 +85,12 @@ public final class SettingManager extends AbstractManager<CommonDao, SettingResp
         // Pre-checks, postponing destruction of credentials
         verifyRequest(request, Permission.SETTING);
 
+        // What is stored must be what the stone sealed, before anything is written on top of it: a change
+        // would seal the rows of somebody else's change.
+        if (!SettingsSeal.holds(dao.findAllAscending(SettingEntity.class, "id"))) {
+            throw new RecordIntegrityException();
+        }
+
         // Updating the Settings should be all or nothing. If only partially
         // updated, it may be impossible for the System Administrator to know if
         // the system behaves as expected. This means that the pre-checks must
@@ -93,6 +104,10 @@ public final class SettingManager extends AbstractManager<CommonDao, SettingResp
         // All issues should've been covered, meaning that we can now safely
         // update the settings in the DB & the Settings Object.
         processCheckedSettings(changedEntries);
+        if (!changedEntries.isEmpty()) {
+            // A row added or taken away changes the names which are sealed.
+            SettingsSeal.renew(dao);
+        }
 
         // All corrections have been made, now we can destroy the credentials
         Arrays.fill(request.getCredential(), (byte) 0);
@@ -112,7 +127,13 @@ public final class SettingManager extends AbstractManager<CommonDao, SettingResp
      * the stone's own, and stays.
      */
     public void reload() {
-        final Map<String, SettingEntity> stored = convertSettings(dao.findAllAscending(SettingEntity.class, "id"));
+        final List<SettingEntity> rows = dao.findAllAscending(SettingEntity.class, "id");
+        if (!SettingsSeal.holds(rows)) {
+            // A running stone is never made weaker by what somebody wrote to the database: it keeps what it has.
+            LOGGER.error("The settings in the database failed their seal, the stone keeps the settings it has.");
+            return;
+        }
+        final Map<String, SettingEntity> stored = convertSettings(rows);
         for (final StandardSetting setting : StandardSetting.values()) {
             if ((setting != StandardSetting.IS_READY) && !stored.containsKey(setting.getKey())) {
                 settings.set(setting, setting.getValue());
@@ -137,6 +158,9 @@ public final class SettingManager extends AbstractManager<CommonDao, SettingResp
             final String key = trim(entry.getKey());
             if (isEmpty(key)) {
                 throw new EDSException(ReturnCode.SETTING_WARNING, "Setting Keys may neither be null nor empty.");
+            }
+            if (SettingsSeal.isManifest(key)) {
+                throw new EDSException(ReturnCode.SETTING_WARNING, "The key '" + key + "' is reserved.");
             }
 
             final String value = trim(entry.getValue());
@@ -339,7 +363,9 @@ public final class SettingManager extends AbstractManager<CommonDao, SettingResp
         final Map<String, SettingEntity> map = new ConcurrentHashMap<>(16);
 
         for (final SettingEntity setting : list) {
-            map.put(setting.getName(), setting);
+            if (!SettingsSeal.isManifest(setting.getName())) {
+                map.put(setting.getName(), setting);
+            }
         }
 
         return map;

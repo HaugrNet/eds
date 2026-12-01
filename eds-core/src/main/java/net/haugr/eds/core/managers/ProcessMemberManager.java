@@ -43,6 +43,7 @@ import net.haugr.eds.core.exceptions.AuthorizationException;
 import net.haugr.eds.core.exceptions.EDSException;
 import net.haugr.eds.core.exceptions.IdentificationException;
 import net.haugr.eds.core.exceptions.IllegalActionException;
+import net.haugr.eds.core.exceptions.RecordIntegrityException;
 import net.haugr.eds.core.exceptions.VerificationException;
 import net.haugr.eds.core.jce.MemberKeyPair;
 import net.haugr.eds.core.jce.Crypto;
@@ -816,6 +817,20 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
     }
 
     /**
+     * The account of the name, for a request which isn't authenticated: an
+     * account which fails its seal is answered as an account which doesn't
+     * exist, so neither the answer nor the time tells that it was changed.
+     */
+    private MemberEntity findAccountOfInvitation(final String name) {
+        try {
+            return dao.findMemberByName(name);
+        } catch (RecordIntegrityException _) {
+            dao.clear();
+            return null;
+        }
+    }
+
+    /**
      * <p>Accepts an invitation. The request is not authenticated, so it must
      * not tell who has an account: an unknown name, an account without a
      * pending invitation and a wrong token all give the same refusal, after
@@ -823,7 +838,7 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
      * token is an expired invitation told.</p>
      */
     private ProcessMemberResponse processInvitation(final ProcessMemberRequest request) {
-        final MemberEntity account = dao.findMemberByName(request.getAccountName());
+        final MemberEntity account = findAccountOfInvitation(request.getAccountName());
 
         final byte[] token = request.getCredential();
         try {

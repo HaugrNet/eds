@@ -1,0 +1,240 @@
+/*
+ * EDS, Encrypted Data Share - open source Cryptographic Sharing system.
+ * Copyright (c) 2016-2026, haugr.net
+ * mailto: eds AT haugr DOT net
+ *
+ * EDS is free software; you can redistribute it and/or modify it under the
+ * terms of the Apache License, as published by the Apache Software Foundation.
+ *
+ * EDS is distributed in the hope that it will be useful, but WITHOUT ANY
+ * WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+ * FOR A PARTICULAR PURPOSE. See the Apache License for more details.
+ *
+ * You should have received a copy of the Apache License, version 2, along with
+ * this program; If not, you can download a copy of the License
+ * here: https://www.apache.org/licenses/
+ */
+package net.haugr.eds.core.jce;
+
+import net.haugr.eds.core.exceptions.CryptoException;
+
+import java.io.ByteArrayOutputStream;
+import java.nio.charset.StandardCharsets;
+import java.security.InvalidKeyException;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
+import java.util.Arrays;
+import java.util.Base64;
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
+
+/**
+ * <p>The seal of a row of the database which grants authority (a Member's role,
+ * a Trustee's trust level, a setting): an HMAC-SHA512, cut to 32 bytes, with a
+ * key which is derived from the MasterKey for this purpose alone
+ * ({@link MasterKey#ROWS_LABEL}). Whoever writes to the database without the
+ * MasterKey can't make a seal, so he can't raise a role, a trust level or a
+ * setting, nor move the seal of one row to another.</p>
+ *
+ * <p>The seal is stored as text, {@code "1."} and the Base64 of the 32 bytes;
+ * the {@code 1} is the version of the format, so a later format (more fields
+ * covered) can be told from this one while the rows are sealed anew.</p>
+ *
+ * <p>What is sealed is the input of {@link Fields}: the table, then the
+ * covered fields of the row in an order which the format fixes, each with its
+ * type and length, so that two different rows never have the same input.</p>
+ *
+ * @author Kim Jensen
+ * @since EDS 2.0
+ */
+public final class RowSeal {
+
+    /** The version of the format, the first part of a stored seal. */
+    public static final int FORMAT = 1;
+    /** What a stored seal starts with. */
+    public static final String PREFIX = FORMAT + ".";
+
+    private static final String ALGORITHM = "HmacSHA512";
+    private static final byte[] MAGIC = "EDSROW".getBytes(StandardCharsets.US_ASCII);
+    private static final int SEAL_BYTES = 32;
+    private static final byte TAG_NULL = 0;
+    private static final byte TAG_TEXT = 1;
+    private static final byte TAG_NUMBER = 2;
+    private static final byte TAG_BYTES = 3;
+    private static final byte TAG_TIME = 4;
+    private static final byte TAG_FLAG = 5;
+    private static final int LONG_BYTES = 8;
+    private static final int BITS_PER_BYTE = 8;
+
+    private RowSeal() {
+        // Utility class
+    }
+
+    /**
+     * The covered fields of one row, in the order which the format fixes.
+     */
+    public static final class Fields {
+
+        private final ByteArrayOutputStream out = new ByteArrayOutputStream(256);
+
+        private Fields(final String table) {
+            out.writeBytes(MAGIC);
+            out.write(FORMAT);
+            text(table);
+        }
+
+        private Fields put(final byte tag, final byte[] payload) {
+            out.write(tag);
+            out.writeBytes(bigEndian(payload.length, Integer.BYTES));
+            out.writeBytes(payload);
+            return this;
+        }
+
+        private Fields absent() {
+            return put(TAG_NULL, new byte[0]);
+        }
+
+        /**
+         * Adds a text, as stored: no trimming, no case folding.
+         *
+         * @param value The text, or null
+         * @return These fields
+         */
+        public Fields text(final String value) {
+            return (value == null) ? absent() : put(TAG_TEXT, value.getBytes(StandardCharsets.UTF_8));
+        }
+
+        /**
+         * Adds the name of an enumeration value.
+         *
+         * @param value The value, or null
+         * @return These fields
+         */
+        public Fields name(final Enum<?> value) {
+            return text((value == null) ? null : value.name());
+        }
+
+        /**
+         * Adds a whole number.
+         *
+         * @param value The number, or null
+         * @return These fields
+         */
+        public Fields number(final Long value) {
+            return (value == null) ? absent() : put(TAG_NUMBER, bigEndian(value, LONG_BYTES));
+        }
+
+        /**
+         * Adds bytes.
+         *
+         * @param value The bytes, or null
+         * @return These fields
+         */
+        public Fields bytes(final byte[] value) {
+            return (value == null) ? absent() : put(TAG_BYTES, value);
+        }
+
+        /**
+         * Adds a point in time, as UTC seconds and nanoseconds: what is
+         * stored is whole seconds, which is what every database keeps
+         * exactly.
+         *
+         * @param value The time, or null
+         * @return These fields
+         */
+        public Fields time(final LocalDateTime value) {
+            if (value == null) {
+                return absent();
+            }
+            final byte[] payload = new byte[LONG_BYTES + Integer.BYTES];
+            System.arraycopy(bigEndian(value.toEpochSecond(ZoneOffset.UTC), LONG_BYTES), 0, payload, 0, LONG_BYTES);
+            System.arraycopy(bigEndian(value.getNano(), Integer.BYTES), 0, payload, LONG_BYTES, Integer.BYTES);
+            return put(TAG_TIME, payload);
+        }
+
+        /**
+         * Adds a flag.
+         *
+         * @param value The flag
+         * @return These fields
+         */
+        public Fields flag(final boolean value) {
+            return put(TAG_FLAG, new byte[] { (byte) (value ? 1 : 0) });
+        }
+
+        /**
+         * The input of the seal, as the format defines it.
+         *
+         * @return A copy of the input
+         */
+        public byte[] input() {
+            return out.toByteArray();
+        }
+    }
+
+    /**
+     * Starts the fields of a row of a table.
+     *
+     * @param table The name of the table
+     * @return The fields of the row, to be filled in the order of the format
+     */
+    public static Fields of(final String table) {
+        return new Fields(table);
+    }
+
+    /**
+     * Seals a row.
+     *
+     * @param fields The covered fields of the row
+     * @return The seal, to be stored with the row
+     * @throws net.haugr.eds.core.exceptions.EDSException if EDS is locked
+     */
+    public static String sign(final Fields fields) {
+        return PREFIX + Base64.getEncoder().encodeToString(mac(fields.input()));
+    }
+
+    /**
+     * Checks the stored seal of a row, in constant time. A seal which is
+     * empty, of another format, or not Base64 is a seal which fails.
+     *
+     * @param fields The covered fields of the row as they are stored
+     * @param stored The stored seal
+     * @return True if the seal is the seal of these fields
+     * @throws net.haugr.eds.core.exceptions.EDSException if EDS is locked
+     */
+    public static boolean verify(final Fields fields, final String stored) {
+        final byte[] expected = mac(fields.input());
+        if ((stored == null) || !stored.startsWith(PREFIX)) {
+            return false;
+        }
+        final byte[] found;
+        try {
+            found = Base64.getDecoder().decode(stored.substring(PREFIX.length()));
+        } catch (IllegalArgumentException _) {
+            return false;
+        }
+
+        return MessageDigest.isEqual(expected, found);
+    }
+
+    private static byte[] mac(final byte[] input) {
+        final byte[] key = MasterKey.getInstance().getRowKey();
+        try {
+            final Mac mac = Mac.getInstance(ALGORITHM);
+            mac.init(new SecretKeySpec(key, ALGORITHM));
+            return Arrays.copyOf(mac.doFinal(input), SEAL_BYTES);
+        } catch (NoSuchAlgorithmException | InvalidKeyException e) {
+            throw new CryptoException(e.getMessage(), e);
+        }
+    }
+
+    private static byte[] bigEndian(final long value, final int length) {
+        final byte[] bytes = new byte[length];
+        for (int i = 0; i < length; i++) {
+            bytes[length - 1 - i] = (byte) (value >>> (BITS_PER_BYTE * i));
+        }
+        return bytes;
+    }
+}

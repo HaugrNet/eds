@@ -51,6 +51,7 @@ import net.haugr.eds.core.exceptions.EDSException;
 import net.haugr.eds.core.jce.MasterKey;
 import net.haugr.eds.core.managers.MasterKeyManager;
 import net.haugr.eds.core.model.Settings;
+import net.haugr.eds.core.model.SettingsSeal;
 import net.haugr.eds.core.peers.SettingsSharing;
 import net.haugr.eds.core.model.entities.MasterKeyEntity;
 import net.haugr.eds.core.model.entities.MemberEntity;
@@ -216,6 +217,9 @@ final class ManagementBeanMasterKeyTest extends DatabaseSetup {
         setting.setName(StandardSetting.MASTERKEY_URL.getKey());
         setting.setSetting(stored);
         dao.save(setting);
+        SettingsSeal.renew(dao);
+        // Written while the key is there: the seals are made at the flush.
+        entityManager.flush();
         settings.set(StandardSetting.MASTERKEY_URL, stored);
         MasterKey.getInstance().lock();
         final AtomicInteger told = new AtomicInteger();
@@ -743,6 +747,7 @@ final class ManagementBeanMasterKeyTest extends DatabaseSetup {
         for (final MemberEntity member : dao.findAllAscending(MemberEntity.class, "id")) {
             dao.delete(member);
         }
+        deleteCircles(entityManager);
     }
 
     private byte[] storedData(final String dataId) {

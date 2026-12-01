@@ -271,8 +271,12 @@ public class DataDao extends CommonDao {
                 .setParameter(MEMBER, member)
                 .setParameter(EXTERNAL_ID, externalId)
                 .setParameter("trustLevels", EnumSet.of(TrustLevel.ADMIN, TrustLevel.WRITE, TrustLevel.READ));
+        final DataEntity found = findSingleRecord(query);
+        if (found != null) {
+            verifyMembership(member.getId(), found.getMetadata().getCircle().getId());
+        }
 
-        return findSingleRecord(query);
+        return found;
     }
 
     public MetadataEntity findMetadataByMemberAndExternalId(final Long memberId, final String externalId) {
@@ -281,7 +285,7 @@ public class DataDao extends CommonDao {
                 .setParameter("mid", memberId)
                 .setParameter("eid", externalId);
 
-        return findSingleRecord(query);
+        return membershipChecked(memberId, findSingleRecord(query));
     }
 
     public MetadataEntity findMetadataByMemberAndName(final Long memberId, final String name) {
@@ -290,7 +294,7 @@ public class DataDao extends CommonDao {
                 .setParameter("mid", memberId)
                 .setParameter("name", name);
 
-        return findSingleRecord(query);
+        return membershipChecked(memberId, findSingleRecord(query));
     }
 
     public MetadataEntity findRootByMemberCircle(final Long memberId, final String circleId) {
@@ -299,7 +303,20 @@ public class DataDao extends CommonDao {
                 .setParameter("mid", memberId)
                 .setParameter("cid", circleId);
 
-        return findSingleRecord(query);
+        return membershipChecked(memberId, findSingleRecord(query));
+    }
+
+    /**
+     * The queries of this class which find by Member join the Trustee rows to
+     * say that the Member belongs to the Circle, so the Trustee row is
+     * checked here, for the Circle of what was found.
+     */
+    private MetadataEntity membershipChecked(final Long memberId, final MetadataEntity found) {
+        if (found != null) {
+            verifyMembership(memberId, found.getCircle().getId());
+        }
+
+        return found;
     }
 
     public List<MetadataEntity> findMetadataByMemberAndFolder(final MemberEntity member, final Long parentId, final int pageNumber, final int pageSize) {
@@ -337,8 +354,13 @@ public class DataDao extends CommonDao {
                 .setParameter(PARENT_ID, parentId)
                 .setMaxResults(pageSize)
                 .setFirstResult((int) firstResult);
+        final List<MetadataEntity> found = findList(query);
+        if (!found.isEmpty()) {
+            // A folder is in one Circle, so is its content.
+            verifyMembership(member.getId(), found.getFirst().getCircle().getId());
+        }
 
-        return findList(query);
+        return found;
     }
 
     /**

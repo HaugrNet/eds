@@ -45,6 +45,7 @@ import net.haugr.eds.core.exceptions.EDSException;
 import net.haugr.eds.core.model.DataDao;
 import net.haugr.eds.core.model.SchemaManager;
 import net.haugr.eds.core.model.Settings;
+import net.haugr.eds.core.model.entities.RowSealAlarm;
 import net.haugr.eds.core.model.entities.StatusKeyEntity;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -272,6 +273,8 @@ public final class StatusManager extends AbstractManager<DataDao, EDSResponse, A
                 .createQuery("select count(k.id) from KeyEntity k where k.status = :retiring", Long.class)
                 .setParameter(RETIRING, Status.RETIRING)
                 .getSingleResult());
+        // The rows which failed their seal since the start (SECURITY.md): it should always be 0.
+        values.put("integrityFailures", (double) RowSealAlarm.failures());
         values.put("rotationObjects", (double) dao.entityManager()
                 .createQuery("select count(d.id) from DataEntity d where d.key.status = :retiring", Long.class)
                 .setParameter(RETIRING, Status.RETIRING)

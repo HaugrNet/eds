@@ -176,6 +176,13 @@ public class DatabaseSetup {
      * version 1. Tests may change or lock the MasterKey, so it is installed
      * again before each test.
      */
+    protected static void deleteCircles(final EntityManager entityManager) {
+        // A stone which has had accounts has Circles (a claim is refused then); the rows go with their keys and folders.
+        entityManager.flush();
+        entityManager.createNativeQuery("DELETE FROM eds_circles").executeUpdate();
+        entityManager.clear();
+    }
+
     protected static void installTestMasterKey() {
         MasterKey.getInstance().install(MasterKey.derive(TEST_MASTERKEY_SECRET.getBytes(StandardCharsets.UTF_8)), 1);
     }

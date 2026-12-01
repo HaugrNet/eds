@@ -30,6 +30,8 @@ import net.haugr.eds.core.jce.Crypto;
 import net.haugr.eds.core.jce.MasterKey;
 import net.haugr.eds.core.model.CommonDao;
 import net.haugr.eds.core.model.Settings;
+import net.haugr.eds.core.model.SettingsSeal;
+import net.haugr.eds.core.exceptions.RecordIntegrityException;
 import net.haugr.eds.core.model.entities.MasterKeyEntity;
 import net.haugr.eds.core.model.entities.MemberEntity;
 import net.haugr.eds.core.model.entities.SettingEntity;
@@ -135,6 +137,16 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
         return unlocked;
     }
 
+    /**
+     * Whether the settings of the database are what the stone sealed: every row, and the names (a row which is
+     * missing is seen). The MasterKey must be loaded.
+     *
+     * @return True if they are
+     */
+    public boolean settingsHold() {
+        return SettingsSeal.holds(dao.findAllAscending(SettingEntity.class, "id"));
+    }
+
     private String findMasterKeyUrl() {
         String url = System.getenv(MASTERKEY_URL_ENV);
         if ((url == null) || url.isBlank()) {
@@ -204,6 +216,12 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
             setupMasterKey(rawSecret);
         } else if (matches(material, stored)) {
             masterKey.install(material, stored.getVersion());
+            if (!settingsHold()) {
+                // The settings were read before the key was there; they are not what the stone sealed.
+                masterKey.lock();
+                settings.set(StandardSetting.IS_READY, "false");
+                throw new RecordIntegrityException();
+            }
         } else {
             throw new AuthenticationException(INVALID_CREDENTIALS);
         }
@@ -270,6 +288,8 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
         final MasterKey.Material material = MasterKey.derive(secret);
         masterKey.install(material, 1);
         saveMasterKey(1, material.kcv());
+        // The first rows of the settings are sealed, and the names with them: from now on a row which is missing is seen.
+        SettingsSeal.renew(dao);
     }
 
     private void saveMasterKey(final int version, final String kcv) {
@@ -311,6 +331,10 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
             return;
         }
         final String url = request.getUrl();
+        if (!settingsHold()) {
+            // The names are sealed anew with this change: a row which was taken away must not be forgotten with it.
+            throw new RecordIntegrityException();
+        }
         SettingEntity entity = dao.findSettingByKey(StandardSetting.MASTERKEY_URL);
 
         if (entity == null) {
@@ -321,6 +345,7 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
         urlChanged = !url.equals(entity.getSetting());
         entity.setSetting(url);
         dao.save(entity);
+        SettingsSeal.renew(dao);
         settings.set(StandardSetting.MASTERKEY_URL, url);
     }
 
@@ -336,15 +361,18 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
      * (the work of checking a passphrase is done), so the time doesn't tell.
      */
     private void checkPermitted(final Authentication authentication) {
-        final MemberEntity admin = systemAdministrator();
-        if (admin != null) {
+        // Read as columns, not as an entity: the stone may be locked, and the seal of a row can't be checked without
+        // the MasterKey. The account which is authenticated afterwards is loaded, so its seal is checked then.
+        final boolean claimed = dao.countMembers() != 0;
+        if (claimed) {
             ClaimCode.getInstance().consume();
         }
-        final boolean permitted = (admin != null)
-                ? admin.getName().equalsIgnoreCase(trim(authentication.getAccountName()))
+        final String adminName = claimed ? dao.findFirstAdministratorName() : null;
+        final boolean permitted = claimed
+                ? (adminName != null) && adminName.equalsIgnoreCase(trim(authentication.getAccountName()))
                 // Also the claim code, before the secret is read from anywhere: who
                 // doesn't have it has no say in the key protection of a fresh stone.
-                : ((dao.countMembers() == 0) && ClaimCode.getInstance().permits(authentication.getClaimCode()));
+                : ClaimCode.getInstance().permits(authentication.getClaimCode());
         if (!permitted) {
             spendThePassphraseCost(authentication.getCredential());
             throw new AuthenticationException(INVALID_CREDENTIALS);

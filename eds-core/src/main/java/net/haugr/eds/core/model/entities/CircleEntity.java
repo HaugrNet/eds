@@ -40,6 +40,8 @@ import org.hibernate.annotations.DynamicUpdate;
 @Entity
 @DynamicUpdate
 @Table(name = "eds_circles")
+@NamedQuery(name = "circle.countCircles",
+        query = "select count(c.id) from CircleEntity c")
 @NamedQuery(name = "circle.findByName",
         query = "select c from CircleEntity c " +
                 "where c.nameLower = :nameLower")

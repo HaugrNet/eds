@@ -48,7 +48,7 @@ import java.util.List;
 public final class SchemaMigrations {
 
     /** The first schema version which is supported: the schema of EDS 2.0. */
-    public static final int FIRST_VERSION = 5;
+    public static final int FIRST_VERSION = 6;
 
     /** The upgrades, each from the version before it. EDS 2.0 has none: there is nothing older to upgrade. */
     private static final List<Migration> MIGRATIONS = List.of();

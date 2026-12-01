@@ -1252,6 +1252,7 @@ final class ManagementBeanProcessMemberTest extends DatabaseSetup {
         for (final MemberEntity entity : dao.findAllAscending(MemberEntity.class, "id")) {
             dao.delete(entity);
         }
+        deleteCircles(entityManager);
 
         final ManagementBean bean = prepareManagementBean();
         final FetchMemberRequest request = prepareRequest(FetchMemberRequest.class, Constants.ADMIN_ACCOUNT);

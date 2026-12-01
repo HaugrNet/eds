@@ -93,6 +93,7 @@ java -Dquarkus.config.locations=/path/to/application.properties \
 | `EDS_DB_RETRY_INTERVAL` | 10s | How often to retry, while PostgreSQL cannot be reached |
 | `EDS_DB_POOL_SIZE` | 30 | Connections in the pool of the database. A content download holds one while it is written, at most `eds.stream.max.downloads` (16) at once, so the rest is for every other request. PostgreSQL's `max_connections` must allow this for each stone which uses it; if the pool is made smaller than the downloads at once, lower `eds.stream.max.downloads` below it |
 | `EDS_MASTERKEY_URL` / `eds.masterkey.url` | (none, locked) | URL of the MasterKey source (e.g. `file:///run/secrets/eds-masterkey`), read at startup: a `file:` URL without a host, or `https:` (no redirects), of at most 16 KiB, read within 10 s. Without it, EDS stays locked until it is unlocked with the MasterKey request; see below |
+| `EDS_RESEAL_ON_START` / `eds.reseal.on.start` | (none) | `true` seals the rows which grant authority anew at this start, once: for a repair of the database with SQL, see *Sealed rows and repairs* below. Remove it again afterwards |
 | `quarkus.http.port` | 8080 | HTTP port |
 | `EDS_TLS_CERT`, `EDS_TLS_KEY` | (none) | The certificate and its key, as files; with them, EDS serves HTTPS |
 | `quarkus.http.ssl-port` | 8443 | HTTPS port |
@@ -185,6 +186,31 @@ refuses another with `ILLEGAL_ACTION` (405): nothing is wrapped anew, and no Ses
 or invitation ends. To use another MasterKey, set up a new stone. Taking the source
 away, or losing the secret, leaves the stored data unreadable for good, which is
 what makes it the kill switch; keep a safe copy of the secret.
+
+### Sealed rows and repairs
+
+What grants authority in the database (a Member's role, keys and salt, the trust level of a Trustee, the
+trust level of a pending invitation, every setting) is sealed with a key which the stone derives from the
+MasterKey (`SECURITY.md`, *What the database holds*). A row which someone changed with SQL, without the
+MasterKey, fails its check when the stone loads it: the request is answered with `INTEGRITY_ERROR`
+(a login with a passphrase, and an invitation, are answered as a wrong passphrase), the log has one
+`row seal mismatch table=... key=...` line for the row (at most once a minute per row, never a value), and the
+status counts the failures. A request which finds such a row fails as a whole, also a list. Settings which fail
+(also a setting which was deleted) are not used: the stone is not ready at the start, and keeps what it has if it
+reads them again while it runs.
+
+So the columns of the rows which are sealed (`eds_members`: external_id, name_lower, member_role,
+key_algorithm, public_key, external_key, salt, invitation_expire, must_change_passphrase;
+`eds_trustees`: member_id, circle_id, key_id, trust_level; `eds_invitations`: the same; `eds_settings`: all
+of it, with the row `eds.seal.manifest` which holds the names) are not changed with SQL. Change settings with the
+settings request, which keeps the names. If you must (a repair, or a restore into a database whose ids differ), start the stone once
+with `EDS_RESEAL_ON_START=true` (or `-Deds.reseal.on.start=true`): when the MasterKey is loaded it seals every such
+row anew (and the names of the settings), and the log tells how many rows there are in each table and which rows had a seal which was wrong
+(`The seal was wrong, it is made anew: table=... key=...`), so you see what your repair changed, and what somebody
+else did. Then restart without it. The mode is the start of the stone alone, there is no request for it: whoever can
+start the stone with it can give it a MasterKey source too. Without the MasterKey, nothing is sealed.
+
+The columns for failed logins, the lock and the display of a Member are not sealed, and change as before.
 
 ### Rotating Circle Secrets
 

@@ -51,8 +51,13 @@ public final class SanityDao extends CommonDao {
                 .setParameter(STATUS, SanityStatus.FAILED)
                 .setParameter(SINCE, since)
                 .setParameter(MEMBER, circleAdministrator);
+        final List<DataEntity> found = findList(query);
+        if (!found.isEmpty()) {
+            // The Trustee rows only say which Circles the Member belongs to: they are checked.
+            verifyMemberships(circleAdministrator.getId());
+        }
 
-        return findList(query);
+        return found;
     }
 
     public List<DataEntity> findFailedRecords(final String circleId, final LocalDateTime since) {

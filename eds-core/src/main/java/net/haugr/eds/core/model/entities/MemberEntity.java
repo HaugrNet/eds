@@ -19,9 +19,12 @@ package net.haugr.eds.core.model.entities;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.MemberRole;
 import net.haugr.eds.core.enums.KeyAlgorithm;
+import net.haugr.eds.core.jce.RowSeal;
 import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EntityListeners;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.NamedQuery;
@@ -43,21 +46,23 @@ import jakarta.persistence.Transient;
         query = "select m " +
                 "from MemberEntity m " +
                 "where m.nameLower = :nameLower")
-@NamedQuery(name = "member.findByRole",
+@NamedQuery(name = "member.findFirst",
         query = "select m " +
                 "from MemberEntity m " +
-                "where m.memberRole = :role " +
                 "order by m.id asc")
-@NamedQuery(name = "member.findByNameAndCircle",
-        query = "select e.member " +
-                "from TrusteeEntity e " +
-                "where e.member.nameLower = :nameLower" +
-                "  and e.circle.externalId = :externalCircleId")
+@NamedQuery(name = "member.firstAccount",
+        query = "select m.name, m.memberRole " +
+                "from MemberEntity m " +
+                "where m.id = (select min(f.id) from MemberEntity f)")
 @NamedQuery(name = "member.removeExpiredInvitations",
         query = "delete from MemberEntity " +
                 "where invitationExpire <= current_timestamp")
 @Table(name = "eds_members")
-public class MemberEntity extends Externable {
+@EntityListeners(RowSealListener.class)
+public class MemberEntity extends Externable implements Sealed {
+
+    /** The table, as the seal names it. */
+    public static final String TABLE = "eds_members";
 
     @Column(name = "name", nullable = false, length = Constants.MAX_NAME_LENGTH)
     private String name = null;
@@ -135,6 +140,13 @@ public class MemberEntity extends Externable {
 
     @Column(name = "invitation_expire")
     private LocalDateTime invitationExpire = null;
+
+    /**
+     * The seal of what grants authority: the identity, the role, the keys,
+     * the salt, the expiry of an invitation and the flag of a forced change.
+     */
+    @Column(name = "row_mac", nullable = false, length = SEAL_LENGTH)
+    private String rowMac = "";
 
     // =========================================================================
     // Entity Setters & Getters
@@ -281,5 +293,47 @@ public class MemberEntity extends Externable {
 
     public String getVault() {
         return vault;
+    }
+
+    @Override
+    public String sealTable() {
+        return TABLE;
+    }
+
+    @Override
+    public String sealKey() {
+        return getExternalId();
+    }
+
+    @Override
+    public RowSeal.Fields sealFields() {
+        return RowSeal.of(TABLE)
+                .text(getExternalId())
+                .text(nameLower)
+                .name(memberRole)
+                .name(keyAlgorithm)
+                .text(publicKey)
+                .text(memberKey)
+                .text(salt)
+                .time(invitationExpire)
+                .flag(mustChangePassphrase);
+    }
+
+    /** The database keeps whole seconds of the expiry, so that is what is sealed. */
+    @Override
+    public void normalise() {
+        if (invitationExpire != null) {
+            invitationExpire = invitationExpire.truncatedTo(ChronoUnit.SECONDS);
+        }
+    }
+
+    @Override
+    public String getRowMac() {
+        return rowMac;
+    }
+
+    @Override
+    public void setRowMac(final String rowMac) {
+        this.rowMac = rowMac;
     }
 }

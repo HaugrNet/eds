@@ -59,6 +59,7 @@ final class ManagementBeanSettingsTest extends DatabaseSetup {
         // deleted first. Each test runs in a transaction which is rolled
         // back, so this doesn't disturb other tests.
         entityManager.createQuery("delete from MemberEntity m").executeUpdate();
+        deleteCircles(entityManager);
 
         // The name is the choice of whoever comes; the stone sets none.
         final ManagementBean bean = prepareManagementBean(newSettings());
@@ -166,6 +167,7 @@ final class ManagementBeanSettingsTest extends DatabaseSetup {
         for (final MemberEntity member : members) {
             dao.delete(member);
         }
+        deleteCircles(entityManager);
 
         final ManagementBean bean = prepareManagementBean(newSettings());
         final SettingRequest request = prepareRequest(SettingRequest.class, Constants.ADMIN_ACCOUNT);

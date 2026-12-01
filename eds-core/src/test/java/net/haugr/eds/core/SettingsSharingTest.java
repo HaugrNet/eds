@@ -30,6 +30,7 @@ import net.haugr.eds.api.requests.SettingRequest;
 import net.haugr.eds.api.responses.SettingResponse;
 import net.haugr.eds.core.enums.StandardSetting;
 import net.haugr.eds.core.model.Settings;
+import net.haugr.eds.core.model.SettingsSeal;
 import net.haugr.eds.core.peers.SettingsSharing;
 import net.haugr.eds.core.setup.DatabaseSetup;
 import org.junit.jupiter.api.AfterEach;
@@ -91,6 +92,9 @@ final class SettingsSharingTest extends DatabaseSetup {
         final String key = StandardSetting.INVITATION_TIMEOUT.getKey();
         // The test data stores it; another stone has removed it.
         assertEquals(1, entityManager.createQuery("delete from SettingEntity s where s.name = :name").setParameter("name", key).executeUpdate());
+        entityManager.clear();
+        // As the stone did which removed it: the names are sealed anew with the change.
+        SettingsSeal.renew(dao);
         there.set(key, "1");
 
         prepareManagementBean(there).reloadSettings();

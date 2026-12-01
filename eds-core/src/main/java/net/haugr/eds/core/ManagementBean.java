@@ -64,6 +64,9 @@ import net.haugr.eds.core.managers.SanityManager;
 import net.haugr.eds.core.model.SchemaManager;
 import net.haugr.eds.core.peers.SettingsSharing;
 import net.haugr.eds.core.managers.SettingManager;
+import net.haugr.eds.core.enums.StandardSetting;
+import net.haugr.eds.core.jce.MasterKey;
+import net.haugr.eds.core.model.RowResealer;
 import net.haugr.eds.core.model.Settings;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -247,7 +250,20 @@ public class ManagementBean {
         boolean unlocked = false;
 
         try {
-            unlocked = new MasterKeyManager(settings, entityManager).loadAtStartup();
+            final MasterKeyManager manager = new MasterKeyManager(settings, entityManager);
+            unlocked = manager.loadAtStartup();
+            if (unlocked && RowResealer.requested()) {
+                // The operator asked for it (RUNNING.md): once, at this start, with the MasterKey just loaded.
+                RowResealer.reseal(entityManager);
+            }
+            if (unlocked && !manager.settingsHold()) {
+                // The settings were read before the MasterKey was there. Not the defaults: the stone is not ready.
+                LOGGER.error("The settings in the database failed their seal, EDS is not ready. Look into the rows named in the log, "
+                        + "and seal them anew with the start mode in RUNNING.md if the change is yours.");
+                settings.set(StandardSetting.IS_READY, "false");
+                MasterKey.getInstance().lock();
+                unlocked = false;
+            }
         } catch (EDSException e) {
             Transactions.markRollbackOnly(transactions);
             LOGGER.error("Loading the MasterKey failed: {}", e.getMessage(), e);

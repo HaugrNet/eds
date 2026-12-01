@@ -3341,7 +3341,7 @@ a rename. A name which only a control character
 separated from another stays another name.
 
 **Versions.** The schema version (`eds_versions`, the row with the highest id) is
-the number of the schema, not of the release: 5 is the schema of EDS 2.0, and it rises by one
+the number of the schema, not of the release: 6 is the schema of EDS 2.0, and it rises by one
 with each change of `eds-schema.sql` after 2.0 is out, which creates a new database at
 `SchemaMigrations.CURRENT_VERSION`. A version below `FIRST_VERSION` (a development build before 2.0)
 is refused with a message that the database must be created anew; a version above the one the
@@ -3359,7 +3359,7 @@ once, so a step is written to be run again), and the stone stays down with the r
 The database is never taken back: the way back is the backup (`RUNNING.md`, *A New Version*).
 
 **The fingerprint.** `SchemaFingerprintTest` keeps the schema of the current version as a golden
-file (`src/test/resources/schema/eds-schema-v5.golden.sql`: comments and white space left out, one
+file (`src/test/resources/schema/eds-schema-v6.golden.sql`: comments and white space left out, one
 item to a line) and fails when the script differs. A change of the schema is made
 with a migration from the version before, the version raised, and the golden file made anew
 (`-Deds.schema.golden.update=true`) in one change.
@@ -3371,3 +3371,66 @@ race: add, rename, copy, move, feature folder, accounts; two requests at once; t
 thumbnails; on PostgreSQL also a folder deleted meanwhile), `SchemaUpgradeTest` (the real runner on H2
 with a list of its own), `SchemaFingerprintTest`, and for PostgreSQL only (`-Pit`) `PostgresSchemaTest`
 (the constraints, the delete of a Circle, stones which start at once) and `NameRacePostgresTest`.
+
+## Authenticated rows
+
+Decided 2026-11-30 and 2026-12-01 (the owner), built in the order below. The study is the section
+*What the database holds* of `SECURITY.md`; this is what was decided and how it is built.
+
+**Decisions.**
+- A seal is an HMAC-SHA-512 cut to 32 bytes, key `HKDF-Expand(PRK, "eds/mk/rows", 32)` of the MasterKey
+  (`MasterKey.Material.rowKey`, which never leaves the `jce` package; `RowSeal` is the one user). Text
+  `"1." + Base64`; the `1` is the format, and a later column (a recovery key) is a new format with its
+  own number, sealed anew by the start mode.
+- One column `row_mac VARCHAR(64) DEFAULT '' NOT NULL` for each sealed table; an empty seal never verifies.
+  The schema is version 6 (`FIRST_VERSION = 6`, golden file `eds-schema-v6.golden.sql`, no migration: 2.0
+  isn't out; a database of an earlier version is refused with the message that it must be created anew).
+- The listener of the entity writes and checks (`Sealed`, `RowSealListener`): `Sealed` is an interface
+  with the column in each entity (a `Member` is an `Externable`, so a superclass doesn't fit). The input
+  is `"EDSROW" | format | table | the covered fields`, each field as a type tag, a length of four bytes
+  and the payload; null and empty, `("ab","c")` and `("a","bc")`, a number and its text differ. A time is
+  sealed as seconds and nanoseconds, and the entity makes it whole seconds before it seals (what a database
+  keeps exactly).
+- The identity in the input is the natural one for rows which have it (`external_id`, `name_lower`) and the
+  internal ids for the Trustee and the Invitation (`member_id`, `circle_id`, `key_id`), as the identity column
+  isn't known when a row is inserted. A tool which renumbers must seal anew.
+- A bad row fails the whole call, also a listing. At login (passphrase, invitation) it is answered as a
+  wrong passphrase; a caller with a Session is told `INTEGRITY_ERROR`.
+- The whole settings table is sealed, not a list, and a row `eds.seal.manifest` holds the seal of the sorted
+  names, rewritten in the transaction which adds or removes a setting (`SettingsSeal`, called by `SettingManager`
+  and by the MasterKey request); the first setup of the MasterKey writes it first, so a stone which has been set
+  up and lacks it fails. A tampered table makes the stone not ready, never the defaults. The settings are read
+  before the MasterKey is loaded, so `SettingEntity` isn't checked at its load: `SettingsSeal.holds` checks all
+  rows together right after the key is loaded (start, and the unlock by request, which locks again on a failure),
+  before a change of the settings or of the stored URL, and when the settings are read again (a running stone
+  keeps what it has).
+- The reseal is a start mode alone (`eds.reseal.on.start`, `EDS_RESEAL_ON_START`): no request, no setting.
+- Rollback of a valid old row, deletion of rows and a restore of a whole database are not covered; no
+  counter, no anchor (a counter needs a trusted value to compare with; an anchor serializes every authority
+  write on one row and a consistent old snapshot passes it). Stated in `SECURITY.md`.
+- Two hardenings: a claim is refused while Circles exist, and the System Administrator is the first account
+  and must be an Administrator, or the stone stops with `INTEGRITY_ERROR`.
+- A MasterKey rotation is not part of this. The MasterKey is stable; the seals are made so that a later
+  re-seal of all rows (the start mode is its engine) is possible.
+
+**What Hibernate does (the spike, proven by `RowSealListenerTest` on the real persistence unit).** A field
+which `@PreUpdate` changes is written in the same flush. `@PostLoad` runs for a query, a `find`, a
+`refresh` and for an entity which comes through an association (a Session's Member, a Trustee's Member), and
+what it throws reaches the caller as it is (not wrapped). A mapped entity listener on each entity works in
+the test persistence unit and in Quarkus. Two things to hold to: a query which returns a column or a count
+loads no entity and is not checked, and an entity which is in the persistence context isn't loaded again, so
+what it holds isn't checked a second time. The second matters for an entity whose load failed: it stays in
+the context and a second `find` returns it unchecked. A failing request is rolled back and its context
+is dropped (the container), and the one place which goes on after the failure (the login, which answers
+as a wrong passphrase) clears the context first (`CommonDao.clear`).
+
+**Rules which follow.** A decision which reads authority loads the entity; a column query (the name of the
+first account while the stone is locked) is only for whom to spend the cost on. A covered column changes by a
+flush of the entity, never by a statement; `SealedEntitiesTest` scans the sources of the main code for it. The
+tests which write a covered column with SQL seal the row anew (`Seals`), and the test data is made with the
+same entities (`GenerateTestData`; `SealedEntitiesTest` checks every row of it).
+
+**Built.** The rows of the Members, Trustees, Invitations and Settings; the start mode; the failure counter in
+the status; the reading of the Trustee rows behind the queries which use them as a filter. **Not yet:** the due
+date of the rotation of a Circle, features, circle features and entries (a second wave of the same kind).
+

@@ -59,6 +59,7 @@ default 60), and the last 720 are kept.
 | `accounts`, `circles` | Accounts without the pending invitations, and Circles. |
 | `files`, `entries` | Files, and entries of features. |
 | `sessions` | Sessions which haven't expired. |
+| `integrityFailures` | The rows which grant authority (a role, a trust level) which failed their seal since the stone started, because someone changed them in the database without the MasterKey. It should always be 0; the log names each row once a minute at most. |
 | `rotationsDue`, `rotationsRunning`, `rotationObjects` | Circles whose Circle Secret is due to be rotated and waits for a Trustee's request, those being rotated, and the Data Objects they still have to re-encrypt. |
 
 All series are kept in memory and start anew with the stone.

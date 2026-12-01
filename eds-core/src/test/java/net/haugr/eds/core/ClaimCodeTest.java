@@ -331,6 +331,7 @@ final class ClaimCodeTest extends DatabaseSetup {
             for (final MemberEntity member : new CommonDao(em).findAllAscending(MemberEntity.class, "id")) {
                 new CommonDao(em).delete(member);
             }
+            deleteCircles(em);
             return null;
         });
         armed();
@@ -388,6 +389,7 @@ final class ClaimCodeTest extends DatabaseSetup {
             for (final MemberEntity member : new CommonDao(em).findAllAscending(MemberEntity.class, "id")) {
                 new CommonDao(em).delete(member);
             }
+            deleteCircles(em);
             return null;
         });
         armed();
@@ -524,6 +526,7 @@ final class ClaimCodeTest extends DatabaseSetup {
         for (final MemberEntity member : dao.findAllAscending(MemberEntity.class, "id")) {
             dao.delete(member);
         }
+        deleteCircles(entityManager);
         assertEquals(0L, dao.countMembers());
     }
 

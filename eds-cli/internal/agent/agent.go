@@ -22,6 +22,7 @@ import (
 	"github.com/HaugrNet/eds/eds-cli/internal/client"
 	"github.com/HaugrNet/eds/eds-cli/internal/config"
 	"github.com/HaugrNet/eds/eds-cli/internal/exit"
+	"github.com/HaugrNet/eds/eds-cli/internal/secureurl"
 )
 
 // Request is what a command asks the agent.
@@ -70,6 +71,7 @@ type Server struct {
 // makes it stop by itself after that time.
 func NewServer(container *config.Container, lifetime time.Duration) *Server {
 	s := &Server{container: container, tokens: map[string]string{}, done: make(chan struct{})}
+	secureurl.Allow(container.InsecureURLs()...)
 	if lifetime > 0 {
 		s.expires = time.Now().Add(lifetime)
 		time.AfterFunc(lifetime, s.Stop)
@@ -110,6 +112,12 @@ func (s *Server) Serve(listener net.Listener) error {
 			default:
 				return err
 			}
+		}
+		// Only a process of the same user is answered, whatever the
+		// permissions of the directory and the socket say.
+		if !peerAllowed(conn) {
+			conn.Close()
+			continue
 		}
 		go s.handle(conn)
 	}
@@ -199,6 +207,7 @@ func (s *Server) answer(req Request) Response {
 			}
 		}
 		s.container = req.Container
+		secureurl.Allow(s.container.InsecureURLs()...)
 	default:
 		return fail(exit.New(exit.Usage, "unknown request %q", req.Op))
 	}
@@ -218,11 +227,17 @@ func Listen() (net.Listener, error) {
 		return nil, fmt.Errorf("an agent is already running")
 	}
 	_ = os.Remove(path)
-	listener, err := net.Listen("unix", path)
+	// The socket is made with the mode 0600 from the start, not made open
+	// and closed after.
+	listener, err := listenPrivate(path)
 	if err != nil {
 		return nil, err
 	}
-	_ = os.Chmod(path, 0o600)
+	if err := verifySocket(path); err != nil {
+		listener.Close()
+		_ = os.Remove(path)
+		return nil, err
+	}
 	return listener, nil
 }
 

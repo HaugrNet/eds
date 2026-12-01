@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 
+	"github.com/HaugrNet/eds/eds-cli/internal/clean"
 	"github.com/HaugrNet/eds/eds-cli/internal/client"
 	"github.com/HaugrNet/eds/eds-cli/internal/i18n"
 	"github.com/HaugrNet/eds/eds-cli/internal/i18n/rune"
@@ -110,5 +111,9 @@ func Plain(ctx context.Context, sealer Sealer, circleID, feature string, entry *
 // room, or no key).
 func Decode(ctx context.Context, sealer Sealer, circleID, feature string, entry *client.Entry, body any) bool {
 	plain, err := Plain(ctx, sealer, circleID, feature, entry)
-	return err == nil && json.Unmarshal(plain, body) == nil
+	if err != nil || json.Unmarshal(plain, body) != nil {
+		return false
+	}
+	clean.Walk(body)
+	return true
 }

@@ -242,3 +242,17 @@ func TestDeclarations(t *testing.T) {
 		t.Error("a feature Tolk doesn't know")
 	}
 }
+
+// An event comes from another member: what a terminal would obey in its
+// texts is gone, and its note keeps its lines.
+func TestEventsFromOthersAreMadeSafe(t *testing.T) {
+	ics := "BEGIN:VEVENT\r\nUID:x@tolk\r\nDTSTART:20261204T090000Z\r\nDTEND:20261204T100000Z\r\n" +
+		"SUMMARY:Stand-up\x1b]0;PWNED\x07\x1b[2J\r\nLOCATION:Room \x1b[31m1\u202e\r\nDESCRIPTION:one\\n\x1b]8;;http://evil.example/\x07two\r\nEND:VEVENT\r\n"
+	event := ParseEvent(ics)
+	if event == nil {
+		t.Fatal("no event")
+	}
+	if event.Title != "Stand-up" || event.Place != "Room 1" || event.Note != "one\ntwo" {
+		t.Errorf("title %q, place %q, note %q", event.Title, event.Place, event.Note)
+	}
+}

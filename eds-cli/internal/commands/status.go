@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/HaugrNet/eds/eds-cli/internal/clean"
 	"github.com/HaugrNet/eds/eds-cli/internal/client"
 	"github.com/HaugrNet/eds/eds-cli/internal/config"
 	"github.com/HaugrNet/eds/eds-cli/internal/exit"
@@ -287,7 +288,7 @@ func (c *command) statusCommand(args []string) error {
 		out.WriteString(i18n.T("The stones, asked every %s s · %s · Ctrl-C ends", c.locale().Number(*interval, 0), c.locale().Time(time.Now())) + "\n\n")
 		for _, stone := range stones {
 			for _, line := range stone.Lines(c.locale()) {
-				out.WriteString(line + "\n")
+				out.WriteString(clean.Line(line) + "\n")
 			}
 		}
 		fmt.Fprint(c.env.Out, out.String())

@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/HaugrNet/eds/eds-cli/internal/agent"
+	"github.com/HaugrNet/eds/eds-cli/internal/clean"
 	"github.com/HaugrNet/eds/eds-cli/internal/features"
 	"github.com/HaugrNet/eds/eds-cli/internal/i18n"
 	"github.com/HaugrNet/eds/eds-cli/internal/service"
@@ -83,7 +84,7 @@ func (c *command) complete(words []string) error {
 		words = []string{""}
 	}
 	for _, candidate := range completeWords(words, completeStones) {
-		if _, err := fmt.Fprintln(c.env.Out, candidate); err != nil {
+		if _, err := fmt.Fprintln(c.env.Out, clean.Line(candidate)); err != nil {
 			return err
 		}
 	}

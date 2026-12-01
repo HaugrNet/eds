@@ -13,6 +13,7 @@ import (
 	"github.com/HaugrNet/eds/eds-cli/internal/config"
 	"github.com/HaugrNet/eds/eds-cli/internal/exit"
 	"github.com/HaugrNet/eds/eds-cli/internal/i18n"
+	"github.com/HaugrNet/eds/eds-cli/internal/secureurl"
 	"github.com/HaugrNet/eds/eds-cli/internal/service"
 )
 
@@ -41,6 +42,31 @@ func normaliseURL(raw string) (string, error) {
 	}
 	u.RawQuery, u.Fragment = "", ""
 	return u.String(), nil
+}
+
+// stoneURL is normaliseURL for a stone which is registered or changed: an
+// address of plain http which isn't this computer's is refused, unless the
+// person chose it with --insecure-http (or TOLK_ALLOW_HTTP=true); the choice
+// is then kept with the stone.
+//
+// The second result says whether the stone is kept with that choice.
+func (c *command) stoneURL(raw string, insecure bool) (string, bool, error) {
+	normal, err := normaliseURL(raw)
+	if err != nil {
+		return "", false, err
+	}
+	if insecure {
+		secureurl.Allow(normal)
+	}
+	if err := secureurl.Check(normal); err != nil {
+		return "", false, err
+	}
+	u, _ := url.Parse(normal)
+	if u == nil || !secureurl.Plain(u) || secureurl.Loopback(u.Hostname()) {
+		return normal, false, nil
+	}
+	c.note("%s", i18n.T("Warning: %s is plain http. The passphrase and everything which is said cross the network readable and changeable.", secureurl.Redact(u)))
+	return normal, insecure, nil
 }
 
 // ask gets a value from a flag, or from the person.
@@ -161,7 +187,7 @@ func (c *command) change(apply func(*config.Container) error) error {
 	if err != nil {
 		return exit.New(exit.Other, "%v", err)
 	}
-	file.Container, err = config.Seal(container, passphrase, file.Container.Iterations)
+	file.Container, err = config.Seal(container, passphrase, max(file.Container.Iterations, config.NewIterations()))
 	if err != nil {
 		return exit.New(exit.Other, "%v", err)
 	}
@@ -186,6 +212,7 @@ func (c *command) registerStone(args []string) error {
 	statusKey := fs.Bool("status-key", false, "")
 	statusKeyStdin := fs.Bool("status-key-stdin", false, "")
 	claimCode := fs.String("claim-code", "", "")
+	insecure := fs.Bool("insecure-http", false, "")
 	pos, err := parse(fs, args)
 	if err != nil {
 		return err
@@ -202,7 +229,7 @@ func (c *command) registerStone(args []string) error {
 	if stone.URL, err = c.ask(*rawURL, i18n.T("URL of the stone"), "url"); err != nil {
 		return err
 	}
-	if stone.URL, err = normaliseURL(stone.URL); err != nil {
+	if stone.URL, stone.InsecureHTTP, err = c.stoneURL(stone.URL, *insecure); err != nil {
 		return err
 	}
 	if *statusKey || *statusKeyStdin {
@@ -275,6 +302,7 @@ func (c *command) updateStone(args []string) error {
 	statusKeyStdin := fs.Bool("status-key-stdin", false, "")
 	noStatusKey := fs.Bool("no-status-key", false, "")
 	claimCode := fs.String("claim-code", "", "")
+	insecure := fs.Bool("insecure-http", false, "")
 	pos, err := parse(fs, args)
 	if err != nil {
 		return err
@@ -299,11 +327,11 @@ func (c *command) updateStone(args []string) error {
 			return exit.New(exit.NotFound, "%s", i18n.T("No stone named %q.", name))
 		}
 		if *rawURL != "" {
-			u, err := normaliseURL(*rawURL)
+			u, kept, err := c.stoneURL(*rawURL, *insecure)
 			if err != nil {
 				return err
 			}
-			stone.URL = u
+			stone.URL, stone.InsecureHTTP = u, kept
 		}
 		if *account != "" {
 			stone.Account = *account

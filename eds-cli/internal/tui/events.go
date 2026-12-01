@@ -9,6 +9,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/HaugrNet/eds/eds-cli/internal/chat"
+	"github.com/HaugrNet/eds/eds-cli/internal/clean"
 	"github.com/HaugrNet/eds/eds-cli/internal/client"
 	"github.com/HaugrNet/eds/eds-cli/internal/i18n"
 	"github.com/HaugrNet/eds/eds-cli/internal/service"
@@ -16,7 +17,7 @@ import (
 
 // arrived takes what a command brought back.
 func (m *model) arrived(msg tea.Msg) tea.Cmd {
-	switch msg := msg.(type) {
+	switch msg := safe(msg).(type) {
 	case connectedMsg:
 		return m.connected(msg)
 	case roomsMsg:
@@ -103,6 +104,58 @@ func (m *model) arrived(msg tea.Msg) tea.Cmd {
 		return m.reload("members")
 	}
 	return nil
+}
+
+// safe makes what the stone or other members wrote, in what a command brought
+// back, safe for the screen: no control characters and no escape sequences
+// get into the buffer, where a terminal would obey them (a link which hides
+// its target, colours which make a name look like a system line). It is done
+// once, here, rather than in every pane.
+func safe(msg tea.Msg) tea.Msg {
+	switch msg := msg.(type) {
+	case connectedMsg:
+		clean.Walk(&msg.rooms)
+		clean.Walk(&msg.users)
+		clean.Walk(msg.info)
+		return msg
+	case roomsMsg:
+		clean.Walk(&msg.rooms)
+		clean.Walk(&msg.users)
+		return msg
+	case membersMsg:
+		clean.Walk(&msg.members)
+		return msg
+	case userRoomsMsg:
+		clean.Walk(&msg.rooms)
+		return msg
+	case historyMsg:
+		clean.Walk(&msg.messages)
+		clean.Walk(&msg.receipts)
+		clean.Walk(&msg.blocked)
+		return msg
+	case frameMsg:
+		clean.Walk(&msg.frame)
+		return msg
+	case filesMsg:
+		clean.Walk(&msg.entries)
+		return msg
+	case stonesMsg:
+		clean.Walk(&msg.views)
+		return msg
+	case settingsMsg:
+		clean.Walk(msg.settings)
+		return msg
+	case doneMsg:
+		msg.note = clean.Line(msg.note)
+		return msg
+	case transferMsg:
+		msg.note = clean.Line(msg.note)
+		return msg
+	case inviteMsg:
+		msg.name = clean.Line(msg.name)
+		return msg
+	}
+	return msg
 }
 
 // waitFrameIfEvent waits for the next chat event, after one that came from

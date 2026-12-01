@@ -213,3 +213,45 @@ func TestLoginCarriesTheClaimCode(t *testing.T) {
 		t.Errorf("claim codes sent %q, want %q", seen, want)
 	}
 }
+
+// What a stone answers is made safe for a terminal where it enters, and plain
+// http to another computer is refused before a request is made.
+func TestAnswersAreMadeSafeAndPlainHTTPIsRefused(t *testing.T) {
+	t.Setenv("TOLK_ALLOW_HTTP", "")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"returnCode":404,"returnMessage":"no \u001b]8;;http://evil.example\u0007link\u001b]8;;\u0007 \u001b[31mred"}`))
+	}))
+	defer srv.Close()
+	err := New(srv.URL).Logout(context.Background(), "token")
+	var e *exit.Error
+	if !errors.As(err, &e) || e.Message != "no link red" || e.ReturnMessage != "no link red" {
+		t.Errorf("the error is %+v", err)
+	}
+	for _, base := range []string{"http://203.0.113.9/api/v1", "http://stone.example.com:8080/api/v1"} {
+		_, err := New(base).Version(context.Background())
+		if err == nil || !strings.Contains(err.Error(), "plain http") {
+			t.Errorf("%s: %v", base, err)
+		}
+		if _, err := New(base).Upload(context.Background(), "t", "d", strings.NewReader("x"), 1); err == nil || !strings.Contains(err.Error(), "plain http") {
+			t.Errorf("upload to %s: %v", base, err)
+		}
+		if _, err := New(base).Download(context.Background(), "t", "d", 0, ""); err == nil || !strings.Contains(err.Error(), "plain http") {
+			t.Errorf("download from %s: %v", base, err)
+		}
+	}
+	// A redirect from https to plain http isn't followed.
+	plain := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Error("the redirect was followed")
+	}))
+	defer plain.Close()
+	secure := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, plain.URL, http.StatusTemporaryRedirect)
+	}))
+	defer secure.Close()
+	c := New(secure.URL)
+	c.HTTP = secure.Client()
+	c.HTTP.CheckRedirect = New("").HTTP.CheckRedirect
+	if _, err := c.Version(context.Background()); err == nil || !strings.Contains(err.Error(), "plain http") {
+		t.Errorf("a redirect to plain http: %v", err)
+	}
+}

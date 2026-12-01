@@ -164,7 +164,14 @@ Maintaining the container: `tolk init` creates it (asks for its passphrase twice
 check them; `tolk update stone <name>`, `tolk remove stone <name>`;
 `tolk list stones` never shows passphrases. The container is encrypted with
 AES-256-GCM under a key derived from its passphrase with PBKDF2, both from Go's
-standard library.
+standard library. The passphrase of a new container must pass the rule which the
+stone applies to the passphrase of an account (at least 15 symbols and an estimated
+128 bits of entropy, `internal/strength`, a port of the stone's `EntropyVerifier` with
+a copy of its blocklist, which a test keeps in step); a weaker one is refused. The
+PBKDF2 count of a new container is 600,000, and no environment variable or file
+lowers it: `Seal` and `Open` refuse a container with fewer iterations (only the
+tests lower it, in code). A container which an earlier test build made with fewer is
+made again with `tolk init`.
 
 Interactive vs. non-interactive is decided by `stdin` and `stdout` both being TTYs,
 `CI` unset, and no `--no-input` flag.
@@ -251,7 +258,7 @@ Rune's text for it.
 | While EDS doesn't answer (no answer, or 502–504 from a proxy, twice in a row on the version operation): one page instead of the login or the panes, saying so in plain words; it says the rooms and files are safe only if EDS last reported a persistent database, and warns that the data won't survive a restart on a test system. Rune asks every 5 s and continues by itself, the session kept | a full-screen notice, retrying the same way | the error `cannot reach <url>: <cause>` (English only), exit code 5 |
 | The status line at the bottom: version of EDS, "Test system" if its data doesn't survive a restart, the live connection, who is logged in; for the System Administrator also the encryption in use and a warning while EDS isn't ready | the same, as the last line | `tolk stone info`: version, the URL the stone was registered with, `database` and test or production (`persistent`) from the version operation, needs no login; the same keys with `--output json` |
 | Change passphrase; choose one for an account an administrator made | yes (the page "Choose your passphrase" after the login) | `tolk passphrase` (asks for the new one twice, or `--passphrase-stdin`; the current one is in the container, which gets the new one); `tolk register stone` asks for it at once |
-| Accept an invitation | first start with a link | `tolk accept <link> [--stone <name>]` (asks twice, or `--passphrase-stdin`; registers the link's stone in the container and logs in once to check) |
+| Accept an invitation | first start with a link | `tolk accept [<link>] [--link-stdin] [--stone <name>]` (the link on standard input, in `TOLK_INVITE_LINK`, or asked for; as an argument it works but warns; asks for the passphrase twice, or `--passphrase-stdin`, the second line after the link; registers the link's stone in the container and logs in once to check) |
 
 **Rooms and users** (Rune's rooms pane: rooms over users)
 
@@ -417,7 +424,9 @@ container or asks a stone. `eds.sh install` puts it, with Tolk, in place.
 | `TOLK_PASSPHRASE_FILE` | a file with the container's passphrase, for unattended scripts; `tolk init` takes a new container's passphrase from it too, without asking |
 | `TOLK_CONFIG_DIR` | where `config.json` is, instead of the system's config directory (`~/.config/tolk` on Linux; `os.UserConfigDir()` elsewhere) |
 | `TOLK_AGENT_DIR` | the directory of the agent's socket |
-| `TOLK_KDF_ITERATIONS` | the PBKDF2 count for a new container; for the tests, see "Open decisions" |
+| `TOLK_ALLOW_HTTP` | `true` allows plain `http://` to stones which are not on this computer, for one run (see "Text, addresses and files from outside") |
+| `TOLK_INVITE_LINK` | the invitation link for `tolk accept`, so it isn't in the command line |
+| `TOLK_MAX_DOWNLOAD` | the largest download, in bytes or with KB, MB, GB, KiB, MiB, GiB; 0 is no limit; default 8 GiB |
 | `CI`, `NO_COLOR`, `TERM`, `COLORTERM` | no prompts; no colour; the colours a terminal has |
 | `LC_ALL`, `LC_MESSAGES`, `LANG`, `LC_TIME` | language; the region for dates |
 | `TZ` | the time zone of the calendar |
@@ -442,7 +451,14 @@ registered is the default. `register stone` takes `--url`, `--account`, `--defau
 `tolk stone list`.
 
 **Agent**: the socket is `agent.sock` in its directory (on Windows below the user's
-cache directory); a path over 100 bytes is refused. `tolk __agent` is the hidden
+cache directory); a path over 100 bytes is refused. The directory must be of the user
+and mode 0700, the socket is made 0600 (the umask is closed while it is made) and
+verified, and on Linux and macOS the kernel's answer about the process at the other
+end (SO_PEERCRED, LOCAL_PEERCRED) must be the user's own, or the connection is closed
+unanswered. On Linux the agent is made non-dumpable (`PR_SET_DUMPABLE 0`), so other
+processes of the user can't read its memory with ptrace or `/proc/<pid>/mem`. What this
+does not do, as with `ssh-agent`: a process of the same user which can act as the user
+(run Tolk, or change its environment or the user's files) gets what the user gets. `tolk __agent` is the hidden
 command that runs it. `login --lifetime` defaults to 0, until logout; when a
 lifetime passes, the agent logs out of the stones and stops. When the container is
 loaded again, the sessions of changed stones are dropped. 90 s per connection, 2 s
@@ -1047,6 +1063,56 @@ Done 2026-11-15:
 - Tests, 2026-11-17: `go vet` and `go test ./...` pass, with the copy of Rune's
   catalog renewed by `go generate`. The changes of the TUI weren't run in a
   terminal.
+
+## Text, addresses and files from outside
+
+What a stone or another member sends is data, not instructions to the terminal.
+
+- **Text for the terminal.** One sanitiser, `internal/clean`, takes everything out of
+  a string which a terminal would obey and keeps what is printable: C0 and C1
+  control characters, escape sequences (CSI, OSC including OSC 8 links, DCS, SOS, PM,
+  APC, two-character escapes), the bidirectional controls and other characters which
+  hide or reorder (zero-width joiners excepted: emoji need them), and a carriage
+  return. A line feed and a tab stay only where text has lines (the text of a chat
+  message, the note of an event); a name or title is one line. It is applied where
+  remote data enters Tolk, once: every answer of the stone (names, messages, errors),
+  every frame of the socket, every decrypted entry of a chamber (messages, events),
+  the reason of a closing socket. The output of the commands (`say`, `note`, the
+  error line, completion, the live status) makes its arguments safe again, and the
+  interactive mode does it for everything a command brings back and for its notes
+  and errors, so the text on the screen can't carry a hidden link, a colour which
+  makes a name look like Tolk's own line, a title or a clear-screen. `--output json`
+  is escaped by its encoder and keeps what the stone said. A name is shown without
+  its control characters, so a file whose name holds some is addressed by the name as
+  shown.
+- **The stone's address.** `https://` (and `wss://`) only. A plain `http://` or `ws://`
+  address of another computer than this one is refused before anything is sent: the
+  passphrase and every answer would cross the network readable and changeable. The
+  computer itself (`localhost`, `*.localhost`, `127.0.0.0/8`, `::1`) is allowed for
+  development. A person who trusts a stone on a network they trust chooses it with
+  `--insecure-http` on `register stone`, `update stone` or `accept`, which is kept
+  with the stone in the container and warns each time it is used; `TOLK_ALLOW_HTTP=true`
+  allows it for one run. A redirect from https to http is never followed, and none to a
+  plain address which is not allowed.
+- **A file's name.** The name which a member gave a file is made a local name by
+  `safefile.Name`: control characters and escape sequences and bidirectional
+  controls out, `/ \ : * ? " < > |` and NUL become `_`, Windows device names (`CON`,
+  `NUL`, `COM1` …, with any extension) get a `_` in front, trailing dots and spaces
+  go, leading dots become `_` (a download is never a hidden file such as `.bashrc`), and
+  the name is at most 200 bytes with a short extension kept. A file or link which is
+  already there is not replaced without `--force` (or a yes), a link is not followed.
+- **A download.** It is written to `name.eds-part` (and its `.etag`, and in a chamber
+  `.eds-plain`), made new with `O_EXCL|O_NOFOLLOW` and mode 0600: what was there, a
+  file or a link, is removed first, and a link which appears meanwhile makes the open
+  fail, so nothing is written through a link. A part is continued only if it is an
+  ordinary file. It is bounded by what the stone announced (`Content-Length`) and by
+  8 GiB, or `--max-size` or `TOLK_MAX_DOWNLOAD` (0 is no limit): a stone which announces
+  more is not asked for it, and one which sends on is stopped, the part removed. An
+  interruption of the network leaves the part, to be continued.
+- **The invitation link.** It holds the token (which works once) and, for a chamber,
+  the room's key, so it is better not in a command line: `tolk accept` takes it on
+  standard input (`--link-stdin`), from `TOLK_INVITE_LINK`, or asks; as an argument it
+  works and warns that the process list and the shell's history show it.
 
 ## Open decisions
 

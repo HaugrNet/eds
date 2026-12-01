@@ -50,15 +50,18 @@ func run(stdin string, args ...string) (int, string, string) {
 	return code, out.String(), errOut.String()
 }
 
+// testPassphrase is a passphrase the container accepts.
+const testPassphrase = "Ferry-Lantern-Quietly-Orbits-Vintage-Pebble"
+
 func setup(t *testing.T) string {
 	dir := t.TempDir()
 	t.Setenv(config.EnvDir, dir)
 	t.Setenv(agent.EnvDir, filepath.Join(dir, "agent"))
-	t.Setenv("TOLK_KDF_ITERATIONS", "1000")
+	t.Cleanup(config.UseIterationsForTests(1000))
 	t.Setenv("LC_ALL", "C")
 	t.Setenv("LANG", "")
 	passFile := filepath.Join(dir, "pass")
-	if err := os.WriteFile(passFile, []byte("container passphrase\n"), 0o600); err != nil {
+	if err := os.WriteFile(passFile, []byte(testPassphrase+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv(service.EnvPassphraseFile, passFile)

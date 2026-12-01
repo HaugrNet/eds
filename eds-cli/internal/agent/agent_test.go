@@ -3,9 +3,12 @@ package agent
 import (
 	"encoding/json"
 	"errors"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
+	"runtime"
 	"sync/atomic"
 	"testing"
 
@@ -120,4 +123,67 @@ func contains(s, sub string) bool {
 		}
 	}
 	return false
+}
+
+// The socket is only for its user: made 0600, and a process of another user
+// is not answered, as the kernel says who it is.
+func TestSocketIsPrivateAndPeersAreChecked(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no user check on Windows")
+	}
+	t.Setenv(EnvDir, filepath.Join(t.TempDir(), "agent"))
+	listener, err := Listen()
+	if err != nil {
+		t.Fatal(err)
+	}
+	path, _ := SocketPath()
+	info, err := os.Lstat(path)
+	if err != nil || info.Mode().Perm() != 0o600 || info.Mode()&os.ModeSocket == 0 {
+		t.Fatalf("the socket: %v, %v", info, err)
+	}
+	server := NewServer(config.NewContainer(), 0)
+	served := make(chan error, 1)
+	go func() { served <- server.Serve(listener) }()
+	if _, err := Ask(Request{Op: "ping"}); err != nil {
+		t.Fatalf("the user is not answered: %v", err)
+	}
+	server.Stop()
+	<-served
+}
+
+// A socket which is not the user's own, or is open to others, is refused at
+// the start.
+func TestVerifySocketRefusesWhatIsOpen(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no modes on Windows")
+	}
+	dir := t.TempDir()
+	open := filepath.Join(dir, "open.sock")
+	listener, err := net.Listen("unix", open)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	if err := os.Chmod(open, 0o666); err != nil {
+		t.Fatal(err)
+	}
+	if err := verifySocket(open); err == nil {
+		t.Error("a socket open to all was accepted")
+	}
+	if err := os.Chmod(open, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := verifySocket(open); err != nil {
+		t.Errorf("a private socket was refused: %v", err)
+	}
+	plain := filepath.Join(dir, "plain")
+	if err := os.WriteFile(plain, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := verifySocket(plain); err == nil {
+		t.Error("a file was accepted as the socket")
+	}
+	if err := verifySocket(filepath.Join(dir, "missing")); err == nil {
+		t.Error("a missing socket was accepted")
+	}
 }

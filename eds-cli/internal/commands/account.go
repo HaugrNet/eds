@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"net/url"
+	"os"
 	"regexp"
 	"sort"
 	"strings"
@@ -165,6 +166,46 @@ func (c *command) invite(args []string) error {
 	return nil
 }
 
+// invitationLink is the invitation link of 'tolk accept'. It holds the
+// single-use token, and for a chamber its key, so it is better not given as
+// an argument: that shows in the process list and in the shell's history.
+// From the environment variable TOLK_INVITE_LINK or from standard input
+// (--link-stdin; with --passphrase-stdin the link is the first line and the
+// passphrase the second) it doesn't. At a terminal, with nothing given,
+// Tolk asks.
+func (c *command) invitationLink(args []string, fromStdin bool) (string, error) {
+	switch {
+	case len(args) > 1:
+		return "", usage("Use 'tolk accept [<invitation link>] [--stone <name>]'.")
+	case len(args) == 1:
+		c.note("%s", i18n.T("Warning: the invitation link is in the command line, where other users of this computer can read it (process list) and the shell keeps it (history). Give it on standard input with --link-stdin, or in TOLK_INVITE_LINK."))
+		return args[0], nil
+	case fromStdin:
+		link, err := service.ReadSecret(c.env.In)
+		if err != nil || strings.TrimSpace(link) == "" {
+			return "", usage("No invitation link on standard input.")
+		}
+		return link, nil
+	}
+	if link := strings.TrimSpace(os.Getenv(EnvInviteLink)); link != "" {
+		return link, nil
+	}
+	if c.interactive() && c.env.ReadPassword != nil {
+		link, err := c.env.ReadPassword(i18n.T("Invitation link"))
+		if err != nil {
+			return "", exit.New(exit.Usage, "%v", err)
+		}
+		if strings.TrimSpace(link) != "" {
+			return link, nil
+		}
+	}
+	return "", usage("Give the invitation link on standard input with --link-stdin, or in TOLK_INVITE_LINK; nobody is at the terminal to ask.")
+}
+
+// EnvInviteLink is the environment variable which carries the invitation
+// link for 'tolk accept'.
+const EnvInviteLink = "TOLK_INVITE_LINK"
+
 // accept takes an invitation: it sets the passphrase of the invited account
 // and registers the stone in the container.
 func (c *command) accept(args []string) error {
@@ -172,14 +213,22 @@ func (c *command) accept(args []string) error {
 	stoneName := fs.String("stone", "", "")
 	fromStdin := fs.Bool("passphrase-stdin", false, "")
 	makeDefault := fs.Bool("default", false, "")
+	linkStdin := fs.Bool("link-stdin", false, "")
+	insecure := fs.Bool("insecure-http", false, "")
 	pos, err := parse(fs, args)
 	if err != nil {
 		return err
 	}
-	if len(pos) != 1 {
-		return usage("Use 'tolk accept <invitation link> [--stone <name>]'.")
+	link, err := c.invitationLink(pos, *linkStdin)
+	if err != nil {
+		return err
 	}
-	apiURL, inv, err := parseInvitation(pos[0])
+	apiURL, inv, err := parseInvitation(link)
+	if err != nil {
+		return err
+	}
+	// A link to a stone over plain http is refused like a registration is.
+	_, insecureStone, err := c.stoneURL(apiURL, *insecure)
 	if err != nil {
 		return err
 	}
@@ -222,7 +271,7 @@ func (c *command) accept(args []string) error {
 			}
 			return err
 		}
-		stone := config.Stone{URL: apiURL, Account: inv.Name, Passphrase: passphrase}
+		stone := config.Stone{URL: apiURL, Account: inv.Name, Passphrase: passphrase, InsecureHTTP: insecureStone}
 		if err := c.check(stone); err != nil {
 			return err
 		}

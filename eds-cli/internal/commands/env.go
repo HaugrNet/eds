@@ -11,6 +11,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/HaugrNet/eds/eds-cli/internal/clean"
 	"github.com/HaugrNet/eds/eds-cli/internal/config"
 	"github.com/HaugrNet/eds/eds-cli/internal/exit"
 	"github.com/HaugrNet/eds/eds-cli/internal/format"
@@ -97,15 +98,42 @@ func (c *command) printJSON(v any) error {
 	return enc.Encode(v)
 }
 
+// say writes a line of data to standard output. The arguments may hold what a
+// stone or a member wrote, so they are made safe for a terminal first: see
+// package clean.
 func (c *command) say(format string, args ...any) {
-	fmt.Fprintf(c.env.Out, format+"\n", args...)
+	fmt.Fprintf(c.env.Out, format+"\n", safeArgs(args)...)
+}
+
+// sayText is say for an argument which is several lines of text on purpose.
+func (c *command) sayText(text string) {
+	fmt.Fprintln(c.env.Out, clean.Text(text))
+}
+
+// safeArgs makes the strings, errors and texts among the arguments of a
+// format safe for a terminal; numbers and the like pass as they are.
+func safeArgs(args []any) []any {
+	out := make([]any, len(args))
+	for i, arg := range args {
+		switch v := arg.(type) {
+		case string:
+			out[i] = clean.Line(v)
+		case error:
+			out[i] = clean.Line(v.Error())
+		case fmt.Stringer:
+			out[i] = clean.Line(v.String())
+		default:
+			out[i] = arg
+		}
+	}
+	return out
 }
 
 // note writes a message for the person, on standard error, so that standard
 // output stays data.
 func (c *command) note(format string, args ...any) {
 	if !c.json() {
-		fmt.Fprintf(c.env.Err, format+"\n", args...)
+		fmt.Fprintf(c.env.Err, format+"\n", safeArgs(args)...)
 	}
 }
 
@@ -164,7 +192,7 @@ func (c *command) fail(err error) int {
 			"code": e.Code, "message": e.Message, "returnCode": e.ReturnCode, "returnMessage": e.ReturnMessage,
 		}})
 	} else {
-		fmt.Fprintf(c.env.Err, "tolk: %s\n", e.Message)
+		fmt.Fprintf(c.env.Err, "tolk: %s\n", clean.Line(e.Message))
 	}
 	return e.Code
 }

@@ -2,7 +2,6 @@ package commands
 
 import (
 	"os"
-	"strconv"
 	"time"
 
 	"github.com/HaugrNet/eds/eds-cli/internal/agent"
@@ -10,15 +9,8 @@ import (
 	"github.com/HaugrNet/eds/eds-cli/internal/exit"
 	"github.com/HaugrNet/eds/eds-cli/internal/i18n"
 	"github.com/HaugrNet/eds/eds-cli/internal/service"
+	"github.com/HaugrNet/eds/eds-cli/internal/strength"
 )
-
-// iterations is the PBKDF2 count for a new container; tests lower it.
-func iterations() int {
-	if n, err := strconv.Atoi(os.Getenv("TOLK_KDF_ITERATIONS")); err == nil && n > 0 {
-		return n
-	}
-	return config.Iterations
-}
 
 // init creates the encrypted container.
 func (c *command) init(args []string) error {
@@ -63,7 +55,13 @@ func (c *command) init(args []string) error {
 	if passphrase == "" {
 		return exit.New(exit.Usage, "%s", i18n.T("The passphrase must not be empty."))
 	}
-	file.Container, err = config.Seal(config.NewContainer(), passphrase, iterations())
+	// The container holds the passphrase and key of every stone, so it gets
+	// the rule of the stone's own accounts. "tolk" and "rune" are what an
+	// attacker guesses first.
+	if !strength.Check(passphrase, "tolk", "rune").Acceptable() {
+		return exit.New(exit.Usage, "%s", i18n.T("The container passphrase is too weak. Use at least 20 random characters (letters, digits and symbols), or a passphrase of several random words."))
+	}
+	file.Container, err = config.Seal(config.NewContainer(), passphrase, config.NewIterations())
 	if err != nil {
 		return exit.New(exit.Other, "%v", err)
 	}
@@ -81,9 +79,9 @@ func (c *command) save(container *config.Container, passphrase string) error {
 	if err != nil {
 		return exit.New(exit.Other, "%v", err)
 	}
-	n := iterations()
+	n := config.NewIterations()
 	if file.Container != nil {
-		n = file.Container.Iterations
+		n = max(file.Container.Iterations, n)
 	}
 	file.Container, err = config.Seal(container, passphrase, n)
 	if err != nil {

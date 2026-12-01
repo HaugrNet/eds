@@ -291,12 +291,12 @@ Decided (the user, 2026-11-22): the fetch of the MasterKey URL is a blocker, fix
 first; the Sessions, the copy checks, the folders, the secret in the log, the settings
 and the default of `eds.show.trustees` are to be fixed; the cost of a passphrase and
 the unknown names go with #68; Tolk's escape sequences are for when Tolk gets its
-focus; the rest are flagged.
+focus (done: see TOLK.md, "Text, addresses and files from outside"); the rest are flagged.
 
 Fixed: see "The MasterKey source", "Sessions, copies, folders, visibility and
 settings", "The size of a request", "The cost of a passphrase, and unknown names",
 "The socket before and after AUTH" and "Data Types". The rotation of the MasterKey
-is gone (see "The MasterKey is never changed"). Still open: Tolk's escape sequences;
+is gone (see "The MasterKey is never changed"). Tolk's escape sequences are fixed too. Still open:
 the flagged ones (internal exception texts reaching the client, pending accounts
 without a limit, and the Info items below).
 
@@ -316,7 +316,7 @@ without a limit, and the Info items below).
     with it off (the default is now off);
   - bodies of up to 1100 MB on every endpoint, parsed before authentication (confirmed
     and fixed, also an HTTP/2 body without a length);
-  - Tolk prints remote text with its escape sequences (not tried);
+  - Tolk printed remote text with its escape sequences (fixed: one sanitiser for all remote text);
   - one known name let anybody spend 0.37 CPU-seconds of the stone per request on
     PBKDF2; 500 requests pinned 16 cores; a locked account cost the same, so #68
     didn't help (measured; fixed).
@@ -333,8 +333,8 @@ without a limit, and the Info items below).
   - the secret of a MasterKey URL could reach the log (fixed);
   - which names exist showed in the response time too: 6.7 ms against 212 ms (fixed).
 - **Info:** HSTS, plain HTTP beside TLS, the management port on all interfaces,
-  `/version` without a session, Tolk following redirects across hosts, passphrases
-  not normalised.
+  `/version` without a session, Tolk following redirects across hosts (Tolk now refuses
+  plain http to other computers and never follows https to http), passphrases not normalised.
 - **Held** (black box): authorization by ID and by trust level, the boundaries of
   administrators, sessions and tokens, invitations, the claim of a new stone (15 at
   once, one won), the socket's checks, malformed and deep input, Range,

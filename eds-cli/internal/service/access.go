@@ -16,6 +16,7 @@ import (
 	"github.com/HaugrNet/eds/eds-cli/internal/config"
 	"github.com/HaugrNet/eds/eds-cli/internal/exit"
 	"github.com/HaugrNet/eds/eds-cli/internal/i18n"
+	"github.com/HaugrNet/eds/eds-cli/internal/secureurl"
 )
 
 // EnvPassphraseFile names a protected file with the container's passphrase,
@@ -58,6 +59,7 @@ func Open(prompt Prompt) (Access, error) {
 // without an agent: it logs in to the stones a command uses, and logs out
 // at the end.
 func Direct(container *config.Container) Access {
+	secureurl.Allow(container.InsecureURLs()...)
 	return &directAccess{container: container, tokens: map[string]string{}}
 }
 
@@ -88,6 +90,7 @@ func UnlockWithPassphrase(prompt Prompt) (*config.Container, string, error) {
 	if err != nil {
 		return nil, "", exit.New(exit.Other, "%v", err)
 	}
+	secureurl.Allow(container.InsecureURLs()...)
 	return container, passphrase, nil
 }
 

@@ -197,6 +197,14 @@ public final class Constants {
     public static final String FIELD_CLAIM_CODE = "claimCode";
     /** The most characters of a claim code in a request. */
     public static final int MAX_CLAIM_CODE_LENGTH = 128;
+    /**
+     * The longest credential of a request, in bytes once decoded: a
+     * passphrase, a session key or an invitation. A passphrase of more than a
+     * kilobyte is no more guessable than one of a few hundred bytes; the limit
+     * only keeps a request without authentication from carrying megabytes
+     * to be held and derived.
+     */
+    public static final int MAX_CREDENTIAL_LENGTH = 1024;
     /** Field :: New Credential. */
     public static final String FIELD_NEW_CREDENTIAL = "newCredential";
     /** Field :: MemberRole. */
@@ -381,6 +389,9 @@ public final class Constants {
 
     /** Field :: Secrets, the secrets of several Trustees (E2E.md). */
     public static final String FIELD_SECRETS = "secrets";
+
+    /** The most secrets which one request sets (E2E.md); a Circle has no more Trustees than a group of people can be. */
+    public static final int MAX_SECRETS_PER_REQUEST = 500;
 
     /** Max length of a Trustee's secret (E2E.md): room for hybrid post-quantum wraps and several device keys. */
     public static final int MAX_SECRET_LENGTH = 65536;

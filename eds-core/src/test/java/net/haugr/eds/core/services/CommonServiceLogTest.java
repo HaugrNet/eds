@@ -67,6 +67,24 @@ final class CommonServiceLogTest {
     }
 
     @Test
+    void testAnUnexpectedErrorTellsTheClientNothingOfItsCause() {
+        final String secret = "could not execute statement [insert into eds_settings (name) values (?)] java.lang.NullPointerException";
+        try (LogCapture log = LogCapture.of(CommonService.class);
+             Response response = CommonService.runRequest(settings, () -> {
+                 throw new IllegalStateException(secret);
+             }, "POST /test")) {
+            final EDSResponse body = (EDSResponse) response.getEntity();
+
+            assertEquals(ReturnCode.ERROR.getCode(), body.getReturnCode());
+            assertThat(body.getReturnMessage()).startsWith("An unexpected error occurred;").doesNotContain("statement").doesNotContain("NullPointer");
+            // The log has the details, under the reference the client was told.
+            final String reference = body.getReturnMessage().replaceAll("^.*reference (\\w+)\\.$", "$1");
+            assertThat(reference).hasSize(8);
+            assertThat(log.errors()).singleElement().asString().contains(reference);
+        }
+    }
+
+    @Test
     void testAWarningOrSuccessIsNotLoggedAsWarn() {
         try (LogCapture log = LogCapture.of(CommonService.class);
              Response warning = CommonService.runStreamRequest(settings,

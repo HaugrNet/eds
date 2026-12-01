@@ -29,7 +29,9 @@ import jakarta.json.bind.annotation.JsonbPropertyOrder;
 import java.io.Serial;
 import java.util.ArrayList;
 import java.util.EnumSet;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
@@ -123,7 +125,8 @@ public final class ProcessTrusteeRequest extends Authentication implements Circl
     private Integer keyVersion = null;
 
     /** The secrets of several Trustees. */
-    @Schema(description = "When setting secrets: the secrets of Trustees of the Circle. Either all are set or none.")
+    @Schema(description = "When setting secrets: the secrets of Trustees of the Circle, at most 500, one for each Member. Either all are set or none.",
+            maxItems = Constants.MAX_SECRETS_PER_REQUEST)
     @JsonbProperty(value = Constants.FIELD_SECRETS)
     @JsonbNillable
     private List<TrusteeSecret> secrets = null;
@@ -268,7 +271,14 @@ public final class ProcessTrusteeRequest extends Authentication implements Circl
         checkNotTooLong(errors, Constants.FIELD_CIRCLE_KEY, circleKey, Constants.MAX_CIRCLE_KEY_LENGTH,
                 "The circleKey must be at most " + Constants.MAX_CIRCLE_KEY_LENGTH + " characters.");
         if (secrets != null) {
+            if (secrets.size() > Constants.MAX_SECRETS_PER_REQUEST) {
+                errors.put(Constants.FIELD_SECRETS, "At most " + Constants.MAX_SECRETS_PER_REQUEST + " secrets may be set by one request.");
+            }
+            final Set<String> members = new HashSet<>();
             for (final TrusteeSecret entry : secrets) {
+                if ((entry != null) && (entry.getMemberId() != null) && !members.add(entry.getMemberId().toLowerCase(Locale.ROOT))) {
+                    errors.put(Constants.FIELD_SECRETS, "The secret of a Member may be given once only.");
+                }
                 if (entry == null) {
                     errors.put(Constants.FIELD_SECRETS, "An entry of the secrets is missing.");
                 } else {

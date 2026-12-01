@@ -182,4 +182,42 @@ final class ProcessTrusteeRequestTest {
         assertEquals(1, errors.size());
         assertEquals("The TrustLevel must be one of [READ, WRITE, ADMIN].", errors.get(Constants.FIELD_TRUSTLEVEL));
     }
+
+    private static ProcessTrusteeRequest secretsRequest() {
+        final ProcessTrusteeRequest request = new ProcessTrusteeRequest();
+        request.setAccountName(Constants.ADMIN_ACCOUNT);
+        request.setCredential(TestUtilities.convert(Constants.ADMIN_ACCOUNT));
+        request.setAction(Action.SECRETS);
+        request.setCircleId(UUID.randomUUID().toString());
+        return request;
+    }
+
+    @Test
+    void testSecretsAreCountedAndUnique() {
+        final ProcessTrusteeRequest request = secretsRequest();
+        final java.util.List<net.haugr.eds.api.dtos.TrusteeSecret> entries = new java.util.ArrayList<>();
+        for (int i = 0; i < Constants.MAX_SECRETS_PER_REQUEST; i++) {
+            entries.add(new net.haugr.eds.api.dtos.TrusteeSecret(UUID.randomUUID().toString(), "s"));
+        }
+        request.setSecrets(entries);
+        assertTrue(request.validate().isEmpty());
+
+        entries.add(new net.haugr.eds.api.dtos.TrusteeSecret(UUID.randomUUID().toString(), "s"));
+        request.setSecrets(entries);
+        assertEquals("At most " + Constants.MAX_SECRETS_PER_REQUEST + " secrets may be set by one request.", request.validate().get(Constants.FIELD_SECRETS));
+    }
+
+    @Test
+    void testSecretsRefuseTheSameMemberTwice() {
+        final ProcessTrusteeRequest request = secretsRequest();
+        final String memberId = UUID.randomUUID().toString();
+        request.setSecrets(java.util.List.of(new net.haugr.eds.api.dtos.TrusteeSecret(memberId, "a"),
+                new net.haugr.eds.api.dtos.TrusteeSecret(UUID.randomUUID().toString(), "b")));
+        assertTrue(request.validate().isEmpty());
+
+        // Also when the second spells the ID in other letters.
+        request.setSecrets(java.util.List.of(new net.haugr.eds.api.dtos.TrusteeSecret(memberId, "a"),
+                new net.haugr.eds.api.dtos.TrusteeSecret(memberId.toUpperCase(java.util.Locale.ROOT), "b")));
+        assertEquals("The secret of a Member may be given once only.", request.validate().get(Constants.FIELD_SECRETS));
+    }
 }

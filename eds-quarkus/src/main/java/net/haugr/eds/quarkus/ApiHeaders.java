@@ -1,0 +1,81 @@
+/*
+ * EDS, Encrypted Data Share - open source Cryptographic Sharing system.
+ * Copyright (c) 2016-2026, haugr.net
+ * mailto: eds AT haugr DOT net
+ *
+ * EDS is free software; you can redistribute it and/or modify it under the
+ * terms of the Apache License, as published by the Apache Software Foundation.
+ *
+ * EDS is distributed in the hope that it will be useful, but WITHOUT ANY
+ * WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+ * FOR A PARTICULAR PURPOSE. See the Apache License for more details.
+ *
+ * You should have received a copy of the Apache License, version 2, along with
+ * this program; If not, you can download a copy of the License
+ * here: https://www.apache.org/licenses/
+ */
+package net.haugr.eds.quarkus;
+
+import io.quarkus.vertx.http.runtime.filters.Filters;
+import io.vertx.core.MultiMap;
+import io.vertx.core.http.HttpHeaders;
+import io.vertx.ext.web.RoutingContext;
+import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.enterprise.event.Observes;
+import java.util.Map;
+import net.haugr.eds.api.common.Constants;
+
+/**
+ * <p>The security headers of every answer under {@code /api}, the errors of
+ * the HTTP layer (404, 413) included: the answers hold session tokens, public
+ * keys and vaults, so no cache keeps them, nothing sniffs them for another
+ * type, and no page frames them or sends the address they came from.</p>
+ *
+ * <p>A header is only set where the endpoint set none, so the content
+ * endpoints keep their own ({@code Cache-Control: private, no-store}, a
+ * policy which locks the content down, {@code Referrer-Policy}), and an
+ * answer is never given a header twice. The headers of the PWA are of its own
+ * paths (application.properties).</p>
+ *
+ * @author Kim Jensen
+ * @since EDS 2.0
+ */
+@ApplicationScoped
+public class ApiHeaders {
+
+    // After the transport (which refuses plain requests first), before the body limit, which answers some of them.
+    private static final int PRIORITY = 1500;
+    private static final String PREFIX = Constants.REST_API + '/';
+    private static final Map<String, String> HEADERS = Map.of(
+            "Cache-Control", "no-store",
+            "X-Content-Type-Options", "nosniff",
+            "Referrer-Policy", "no-referrer",
+            "X-Frame-Options", "DENY",
+            // JSON is no page: nothing of it is loaded or run, and it can't be framed.
+            "Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'");
+
+    /**
+     * Puts the filter in front of all routes.
+     *
+     * @param filters The filters of the HTTP layer
+     */
+    void register(@Observes final Filters filters) {
+        filters.register(this::check, PRIORITY);
+    }
+
+    void check(final RoutingContext context) {
+        if (context.request().path().startsWith(PREFIX) && (context.request().getHeader(HttpHeaders.UPGRADE) == null)) {
+            // When the headers are written, which is after the endpoint chose its own.
+            context.addHeadersEndHandler(_ -> add(context.response().headers()));
+        }
+        context.next();
+    }
+
+    static void add(final MultiMap headers) {
+        for (final Map.Entry<String, String> header : HEADERS.entrySet()) {
+            if (!headers.contains(header.getKey())) {
+                headers.set(header.getKey(), header.getValue());
+            }
+        }
+    }
+}

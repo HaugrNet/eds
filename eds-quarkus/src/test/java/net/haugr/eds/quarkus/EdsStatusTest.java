@@ -220,7 +220,15 @@ final class EdsStatusTest {
 
     @Test
     void testAPageFromAnAllowedOriginMayCall() {
-        // By default only a page from http://localhost is allowed.
+        // By default no page of another origin is allowed, not even one from localhost.
+        given().header("Origin", "http://localhost").contentType(ContentType.JSON).body("{}").when().post("/version")
+                .then().statusCode(200).header("Access-Control-Allow-Origin", nullValue());
+        given().header("Origin", "http://localhost").header("Access-Control-Request-Method", "GET")
+                .when().options("/status")
+                .then().header("Access-Control-Allow-Origin", nullValue());
+
+        // Until the setting names it.
+        settings("{\"eds.cors.value\": \"http://localhost\"}");
         given().header("Origin", "http://localhost").contentType(ContentType.JSON).body("{}").when().post("/version")
                 .then().statusCode(200)
                 .header("Access-Control-Allow-Origin", "http://localhost")
@@ -242,6 +250,11 @@ final class EdsStatusTest {
         given().header("Origin", "https://elsewhere.example").header("Access-Control-Request-Method", "GET")
                 .when().options("/status")
                 .then().header("Access-Control-Allow-Origin", nullValue());
+
+        // Cleared again, no origin is allowed.
+        settings("{\"eds.cors.value\": \"\"}");
+        given().header("Origin", "http://localhost").contentType(ContentType.JSON).body("{}").when().post("/version")
+                .then().statusCode(200).header("Access-Control-Allow-Origin", nullValue());
     }
 
     // =========================================================================

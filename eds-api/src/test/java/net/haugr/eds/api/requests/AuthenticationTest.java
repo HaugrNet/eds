@@ -133,4 +133,22 @@ final class AuthenticationTest {
         assertEquals("The Session (Credential) is missing.", errors.get(Constants.FIELD_CREDENTIAL));
         assertEquals(CredentialType.SESSION, authentication.getCredentialType());
     }
+
+    @Test
+    void testCredentialIsBounded() {
+        final Authentication authentication = new Authentication();
+        authentication.setAccountName("alice");
+        authentication.setCredential(new byte[Constants.MAX_CREDENTIAL_LENGTH]);
+        assertTrue(authentication.validate().isEmpty());
+
+        authentication.setCredential(new byte[Constants.MAX_CREDENTIAL_LENGTH + 1]);
+        assertEquals("The Credential must be at most " + Constants.MAX_CREDENTIAL_LENGTH + " bytes.", authentication.validate().get(Constants.FIELD_CREDENTIAL));
+
+        // Also a session and an invitation, and the huge one of an attack.
+        authentication.setCredentialType(CredentialType.SESSION);
+        assertEquals(1, authentication.validate().size());
+        authentication.setCredentialType(CredentialType.INVITATION);
+        authentication.setCredential(new byte[8 * 1024 * 1024]);
+        assertEquals(1, authentication.validate().size());
+    }
 }

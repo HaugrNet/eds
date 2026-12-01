@@ -463,8 +463,10 @@ The settings file
     EDS_DB_RETRY_INTERVAL=10s
     EDS_DB_POOL_SIZE=30      Connections of the database pool, see RUNNING.md
     EDS_MASTERKEY_URL=...    Another source of the MasterKey than the file
-    EDS_TLS_CERT, EDS_TLS_KEY, EDS_INSECURE_REQUESTS
+    EDS_TLS_CERT, EDS_TLS_KEY, EDS_INSECURE_REQUESTS, EDS_PUBLIC_HOST
                              See 'help tls'
+    EDS_HTTP_IDLE_TIMEOUT=5M, EDS_HTTP_READ_TIMEOUT=60S, EDS_HTTP_MAX_CONNECTIONS=500
+                             Idle and slow connections, see RUNNING.md
 
   A variable of the environment takes precedence over the file, for one
   call: STONE_PORT=8090 @SCRIPT@ start. The directory of the settings is
@@ -590,11 +592,15 @@ HTTPS by the stone itself
        STONE_TLS_PORT=8443
        EDS_TLS_CERT=/app/certs/tls.crt
        EDS_TLS_KEY=/app/certs/tls.key
-       EDS_INSECURE_REQUESTS=redirect
+       EDS_PUBLIC_HOST=stone.example.com:8443
 
      The two paths are those in the container, where the directory is
-     mounted read-only. EDS_INSECURE_REQUESTS tells what happens to plain
-     HTTP: enabled (answered), redirect (sent to HTTPS) or disabled.
+     mounted read-only. Plain HTTP is sent to HTTPS by default when a
+     certificate is set, to EDS_PUBLIC_HOST (the name of the stone as the
+     users reach it, with :port unless it is 443), never to the address the
+     request names; without EDS_PUBLIC_HOST, plain HTTP is refused (426).
+     EDS_INSECURE_REQUESTS=enabled answers plain HTTP as before, disabled
+     opens no plain port. HTTPS answers tell browsers to use HTTPS only.
 
   3.  $ @SCRIPT@ restart
 
@@ -683,8 +689,8 @@ HTTPS by a reverse proxy                                                [ROOT]
       # firewall-cmd --permanent --add-service=http --add-service=https
       # firewall-cmd --reload                                    (Fedora, RHEL)
 
-  AS YOU - nothing changes; the stone keeps EDS_INSECURE_REQUESTS=enabled, as
-  the proxy speaks plain HTTP to it on this host only.
+  AS YOU - nothing changes; the stone has no certificate and so answers plain HTTP,
+  as the proxy speaks plain HTTP to it on this host only.
 
       $ @SCRIPT@ status
 
@@ -902,7 +908,7 @@ STONE_MASTERKEY=file
 #STONE_TLS_PORT=8443
 #EDS_TLS_CERT=/app/certs/tls.crt
 #EDS_TLS_KEY=/app/certs/tls.key
-#EDS_INSECURE_REQUESTS=redirect
+#EDS_PUBLIC_HOST=stone.example.com:8443
 EOF
     ) || return 1
     echo "Created ${envFile} for $(kindName "${what}"), on port ${free}."
@@ -1155,7 +1161,8 @@ function doStart() {
     [[ -f "${envFile}" ]] && args+=(--env-file "${envFile}")
     local variable
     for variable in EDS_DB_URL EDS_DB_USERNAME EDS_DB_PASSWORD EDS_DB_RETRY_INTERVAL EDS_DB_POOL_SIZE \
-                    EDS_MASTERKEY_URL EDS_TLS_CERT EDS_TLS_KEY EDS_INSECURE_REQUESTS; do
+                    EDS_MASTERKEY_URL EDS_TLS_CERT EDS_TLS_KEY EDS_INSECURE_REQUESTS EDS_PUBLIC_HOST \
+                    EDS_HTTP_IDLE_TIMEOUT EDS_HTTP_READ_TIMEOUT EDS_HTTP_MAX_CONNECTIONS; do
         [[ -n "${!variable+set}" ]] && args+=(-e "${variable}")
     done
     if [[ -n "$(setting EDS_TLS_CERT)" ]]; then

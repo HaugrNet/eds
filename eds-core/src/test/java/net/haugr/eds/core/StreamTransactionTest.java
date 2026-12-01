@@ -111,7 +111,7 @@ final class StreamTransactionTest {
         final EDSException thrown = assertThrows(EDSException.class, () -> StreamTransaction.run(transaction, TIMEOUT, () -> ran.getAndSet(true)));
 
         assertEquals(ReturnCode.DATABASE_ERROR, thrown.getReturnCode());
-        assertEquals("Cannot start the transaction: Nested transactions are not supported.", thrown.getMessage());
+        assertEquals("Cannot start the transaction.", thrown.getMessage());
         assertFalse(ran.get());
     }
 
@@ -122,7 +122,7 @@ final class StreamTransactionTest {
         final EDSException thrown = assertThrows(EDSException.class, () -> StreamTransaction.run(transaction, TIMEOUT, () -> "done"));
 
         assertEquals(ReturnCode.DATABASE_ERROR, thrown.getReturnCode());
-        assertEquals("The transaction failed: Timed out.", thrown.getMessage());
+        assertEquals("The transaction failed.", thrown.getMessage());
         // The transaction is over already, so there is nothing to roll back.
         assertEquals(0, transaction.rollbacks());
     }
@@ -134,7 +134,7 @@ final class StreamTransactionTest {
         final EDSException thrown = assertThrows(EDSException.class, () -> StreamTransaction.run(transaction, TIMEOUT, () -> "done"));
 
         assertEquals(ReturnCode.DATABASE_ERROR, thrown.getReturnCode());
-        assertEquals("The transaction failed: Partly committed.", thrown.getMessage());
+        assertEquals("The transaction failed.", thrown.getMessage());
         assertEquals(1, transaction.rollbacks());
     }
 

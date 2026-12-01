@@ -90,6 +90,10 @@ final class EdsBodyLimitTest {
                 "Content-Type: application/json\r\nContent-Length: 314572800\r\n");
         assertTrue(answer.startsWith("HTTP/1.1 413"), answer);
         assertTrue(answer.contains("\"returnCode\":" + ReturnCode.CONTENT_TOO_LARGE.getCode()), answer);
+        // The refusal is the HTTP layer's, and has the headers of every answer of the API all the same.
+        final String lower = answer.toLowerCase(Locale.ROOT);
+        assertTrue(lower.contains("\ncache-control: no-store\n"), answer);
+        assertTrue(lower.contains("\nx-content-type-options: nosniff\n"), answer);
     }
 
     @Test
@@ -181,8 +185,9 @@ final class EdsBodyLimitTest {
         final long limit = bodyLimit.limit();
         assertEquals(BodyCounter.MIN_LIMIT, limit);
 
-        // The largest inline content, in Base64, fits: the endpoint answers it
-        // as it answers the same request when it is small.
+        // The largest inline content, in Base64, fits: it is read and answered by
+        // the endpoint, not refused for its size. A login with it is answered as an
+        // invalid request, as no credential is that long (and the small one is not).
         final int small = given().contentType(ContentType.JSON).body(loginOfLength(200))
                 .when().post("/members/login")
                 .then().statusCode(200)
@@ -191,7 +196,7 @@ final class EdsBodyLimitTest {
         given().contentType(ContentType.JSON).body(loginOfLength(limit))
                 .when().post("/members/login")
                 .then().statusCode(200)
-                .body("returnCode", equalTo(small));
+                .body("returnCode", equalTo(ReturnCode.VERIFICATION_WARNING.getCode()));
         // One byte more is answered from the headers, and the connection closed.
         final String answer = headersOnly("POST", Constants.REST_API + "/members/login",
                 "Content-Type: application/json\r\nContent-Length: " + (limit + 1) + "\r\n");

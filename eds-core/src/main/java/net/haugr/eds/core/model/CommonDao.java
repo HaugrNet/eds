@@ -966,7 +966,7 @@ public class CommonDao {
             return (list != null) ? list : new ArrayList<>(0);
         } catch (IllegalStateException | PersistenceException e) {
             // This should be and will hopefully remain unreachable code.
-            throw new EDSException(ReturnCode.DATABASE_ERROR, e.getMessage(), e);
+            throw new EDSException(ReturnCode.DATABASE_ERROR, "The database could not answer the query.", e);
         }
     }
 }

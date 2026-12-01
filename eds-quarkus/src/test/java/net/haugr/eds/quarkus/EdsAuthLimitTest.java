@@ -79,7 +79,7 @@ final class EdsAuthLimitTest {
     private void setMaxFailedAttempts(final String value) {
         given().contentType(ContentType.JSON)
                 .body("""
-                        {"accountName": "admin", "credential": "%s", "settings": {"eds.auth.max.failed.attempts": "%s", "eds.auth.failed.window.minutes": "15", "eds.auth.lockout.minutes": "15"}}
+                        {"accountName": "admin", "credential": "%s", "settings": {"eds.auth.max.failed.attempts": "%s", "eds.auth.failed.window.minutes": "15", "eds.auth.lockout.minutes": "15", "eds.auth.delay.base.millis": "0"}}
                         """.formatted(ADMIN_CREDENTIAL, value))
                 .when().post("/settings")
                 .then().statusCode(200)
@@ -89,8 +89,16 @@ final class EdsAuthLimitTest {
     @AfterEach
     void disableFeature() {
         // Restore the default, so the shared application's global settings do
-        // not affect any other test.
+        // not affect any other test. (The progressive delay is off in these
+        // tests, which are about the lock: its refusals would not be counted.)
         setMaxFailedAttempts("0");
+        given().contentType(ContentType.JSON)
+                .body("""
+                        {"accountName": "admin", "credential": "%s", "settings": {"eds.auth.delay.base.millis": "100"}}
+                        """.formatted(ADMIN_CREDENTIAL))
+                .when().post("/settings")
+                .then().statusCode(200)
+                .body("returnCode", equalTo(ReturnCode.SUCCESS.getCode()));
     }
 
     private void createVictim(final String name) {

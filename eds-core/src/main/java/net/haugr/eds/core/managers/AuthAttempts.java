@@ -56,6 +56,26 @@ public interface AuthAttempts {
     boolean begin(long memberId);
 
     /**
+     * Takes the turn of an attempt at the passphrase of an account name, and
+     * waits for it, if the attempts at the name are being delayed
+     * ({@link LoginDelay}); called before a place to check a passphrase is
+     * taken, so the wait holds none. It is no database work.
+     *
+     * @param account The name the attempt was made for, as given
+     * @return True if the passphrase may be checked, false if the attempt is
+     * refused, which is answered as a wrong passphrase
+     */
+    boolean admit(String account);
+
+    /**
+     * Ends the delay of the attempts at a name, after its passphrase was
+     * accepted.
+     *
+     * @param account The name, as given
+     */
+    void accepted(String account);
+
+    /**
      * Clears the count after the passphrase was accepted.
      *
      * @param memberId The internal Id of the account

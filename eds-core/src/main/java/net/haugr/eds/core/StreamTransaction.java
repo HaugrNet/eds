@@ -58,7 +58,7 @@ final class StreamTransaction {
             transaction.setTransactionTimeout(timeoutSeconds);
             transaction.begin();
         } catch (NotSupportedException | SystemException e) {
-            throw new EDSException(ReturnCode.DATABASE_ERROR, "Cannot start the transaction: " + e.getMessage(), e);
+            throw new EDSException(ReturnCode.DATABASE_ERROR, "Cannot start the transaction.", e);
         }
 
         try {
@@ -74,7 +74,7 @@ final class StreamTransaction {
             throw e;
         } catch (SystemException | RollbackException | HeuristicMixedException | HeuristicRollbackException e) {
             rollbackQuietly(transaction);
-            throw new EDSException(ReturnCode.DATABASE_ERROR, "The transaction failed: " + e.getMessage(), e);
+            throw new EDSException(ReturnCode.DATABASE_ERROR, "The transaction failed.", e);
         } finally {
             try {
                 transaction.setTransactionTimeout(0);

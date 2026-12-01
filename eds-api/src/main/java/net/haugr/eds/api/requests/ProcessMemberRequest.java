@@ -394,6 +394,8 @@ public final class ProcessMemberRequest extends Authentication implements Action
     @Override
     public Map<String, String> validate() {
         final Map<String, String> errors = super.validate();
+        checkNotTooLong(errors, Constants.FIELD_NEW_CREDENTIAL, newCredential, Constants.MAX_CREDENTIAL_LENGTH,
+                "The new Credential must be at most " + Constants.MAX_CREDENTIAL_LENGTH + " bytes.");
 
         if (action == null) {
             errors.put(Constants.FIELD_ACTION, "No action has been provided.");

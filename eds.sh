@@ -850,7 +850,8 @@ function startContainer() {
     # process list.
     local variable
     for variable in EDS_DB_URL EDS_DB_USERNAME EDS_DB_PASSWORD EDS_DB_RETRY_INTERVAL EDS_DB_POOL_SIZE \
-                    EDS_TLS_CERT EDS_TLS_KEY EDS_INSECURE_REQUESTS EDS_CLAIM_CODE; do
+                    EDS_TLS_CERT EDS_TLS_KEY EDS_INSECURE_REQUESTS EDS_PUBLIC_HOST EDS_HTTP_IDLE_TIMEOUT EDS_HTTP_READ_TIMEOUT \
+                    EDS_HTTP_MAX_CONNECTIONS EDS_CLAIM_CODE; do
         [[ -n "${!variable+set}" ]] && args+=(-e "${variable}")
     done
     # Without a database, the container is a test stone (it refuses to start

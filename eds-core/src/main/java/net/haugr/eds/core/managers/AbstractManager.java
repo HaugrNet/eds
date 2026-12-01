@@ -55,6 +55,7 @@ import net.haugr.eds.core.jce.Crypto;
 import net.haugr.eds.core.jce.SecretEDSKey;
 import net.haugr.eds.core.model.CommonDao;
 import net.haugr.eds.core.model.Settings;
+import net.haugr.eds.core.model.entities.CaseFolding;
 import net.haugr.eds.core.model.entities.CircleEntity;
 import net.haugr.eds.core.model.entities.DataEntity;
 import net.haugr.eds.core.model.entities.KeyEntity;
@@ -119,6 +120,8 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
     private AuthAttempts attempts = null;
     /** The account was made by this request (claimStone), and isn't committed yet. */
     private boolean claimed = false;
+    /** The account name (case folded) whose turn in the login delay this request took, or null. */
+    private String admitted = null;
 
     /** The answer to a new account with a name which another has, before and after the database's own check. */
     protected static final String ACCOUNT_EXISTS = "An Account with the requested AccountName already exist.";
@@ -224,6 +227,10 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
             //     the Account, else an Exception is thrown. The account is
             //     read in a transaction of its own, so this request holds no
             //     connection while the passphrase is checked.
+            //       The turn in the delay of the attempts at the name comes
+            //     before the place, so a request which waits for its turn
+            //     holds none.
+            admit(trim(authentication.getAccountName()));
             try (var _ = crypto.passphrasePlace()) {
                 verifyAccount(authentication, circleId);
             }
@@ -1108,6 +1115,26 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
     }
 
     /**
+     * Takes the turn of an attempt at the account name in the progressive
+     * delay of the attempts, and waits for it. A manager without the Bean has
+     * no delay: it refuses to check a passphrase ({@link #checkPassphrase}).
+     */
+    private void admit(final String account) {
+        if (attempts == null) {
+            return;
+        }
+        if (!attempts.admit(account)) {
+            // The answer of a wrong passphrase, which tells nothing of the name.
+            throw new AuthenticationException(WRONG_CREDENTIALS);
+        }
+        admitted = foldedName(account);
+    }
+
+    private static String foldedName(final String account) {
+        return CaseFolding.of((account != null) ? account.trim() : "");
+    }
+
+    /**
      * Gives the manager the count of the attempts at a passphrase (#68),
      * which the Bean keeps in transactions of their own.
      *
@@ -1145,6 +1172,10 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
             throw new IllegalStateException("A passphrase is checked without the count of its attempts, see limitAttempts.");
         }
         final boolean limited = !claimed && (settings.getAuthMaxFailedAttempts() > 0);
+        if (!Objects.equals(admitted, foldedName(entity.getName()))) {
+            // Not an account of the name this request came with (the MasterKey request, a passphrase asked for again).
+            admit(entity.getName());
+        }
 
         // The attempt is counted first, so no more are tried than the limit
         // allows; after the place to check it is taken, so a busy answer is
@@ -1174,6 +1205,7 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
         if (limited) {
             attempts.succeeded(entity.getId());
         }
+        attempts.accepted(entity.getName());
 
         return opened;
     }

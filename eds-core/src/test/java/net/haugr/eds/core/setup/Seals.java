@@ -18,6 +18,10 @@ package net.haugr.eds.core.setup;
 
 import net.haugr.eds.api.common.MemberRole;
 import net.haugr.eds.core.enums.KeyAlgorithm;
+import net.haugr.eds.core.model.entities.CircleEntity;
+import net.haugr.eds.core.model.entities.CircleFeatureEntity;
+import net.haugr.eds.core.model.entities.EntryEntity;
+import net.haugr.eds.core.model.entities.FeatureEntity;
 import net.haugr.eds.core.model.entities.InvitationEntity;
 import net.haugr.eds.core.model.entities.MemberEntity;
 import net.haugr.eds.core.model.entities.RowSealListener;
@@ -77,7 +81,7 @@ public final class Seals {
     }
 
     /**
-     * Seals every member, trustee and invitation anew, whatever they hold.
+     * Seals every member, trustee, invitation, circle, feature, circle feature and entry anew, whatever they hold.
      *
      * @param entityManager The entity manager
      */
@@ -88,6 +92,10 @@ public final class Seals {
             resealAll(entityManager.createQuery("select m from MemberEntity m", MemberEntity.class).getResultList());
             resealAll(entityManager.createQuery("select t from TrusteeEntity t", TrusteeEntity.class).getResultList());
             resealAll(entityManager.createQuery("select i from InvitationEntity i", InvitationEntity.class).getResultList());
+            resealAll(entityManager.createQuery("select c from CircleEntity c", CircleEntity.class).getResultList());
+            resealAll(entityManager.createQuery("select f from FeatureEntity f", FeatureEntity.class).getResultList());
+            resealAll(entityManager.createQuery("select c from CircleFeatureEntity c", CircleFeatureEntity.class).getResultList());
+            resealAll(entityManager.createQuery("select e from EntryEntity e", EntryEntity.class).getResultList());
         });
         entityManager.flush();
         entityManager.clear();
@@ -147,6 +155,55 @@ public final class Seals {
                     throw new SQLException("No Member " + externalId);
                 }
                 resealMember(connection, row.getLong(1));
+            }
+        }
+    }
+
+    /**
+     * Seals one Circle anew on a connection of its own, in the transaction of the connection, for the tests which write
+     * the date of the rotation with SQL. The date is brought to whole seconds in the row too, as the entity does, so
+     * the stored value is the sealed one on every database.
+     *
+     * @param connection The connection, of the transaction which wrote the row
+     * @param id         The ID of the Circle
+     * @throws SQLException if the row can't be read or written
+     */
+    public static void resealCircle(final Connection connection, final long id) throws SQLException {
+        final CircleEntity circle = new CircleEntity();
+        try (PreparedStatement select = connection.prepareStatement("SELECT external_id, rotate_circle_key_due FROM eds_circles WHERE id = ?")) {
+            select.setLong(1, id);
+            try (ResultSet row = select.executeQuery()) {
+                if (!row.next()) {
+                    throw new SQLException("No Circle " + id);
+                }
+                circle.setExternalId(row.getString(1));
+                circle.setRotateCircleKeyDue((row.getTimestamp(2) == null) ? null : row.getTimestamp(2).toLocalDateTime());
+            }
+        }
+        circle.reseal();
+        try (PreparedStatement update = connection.prepareStatement("UPDATE eds_circles SET rotate_circle_key_due = ?, row_mac = ? WHERE id = ?")) {
+            update.setTimestamp(1, (circle.getRotateCircleKeyDue() == null) ? null : java.sql.Timestamp.valueOf(circle.getRotateCircleKeyDue()));
+            update.setString(2, circle.getRowMac());
+            update.setLong(3, id);
+            update.executeUpdate();
+        }
+    }
+
+    /**
+     * Seals one Circle anew, as {@link #resealCircle(Connection, long)}, for a Circle which a test just inserted with SQL.
+     *
+     * @param connection The connection, of the transaction which wrote the row
+     * @param externalId The external ID of the Circle
+     * @throws SQLException if the row can't be read or written
+     */
+    public static void resealCircle(final Connection connection, final String externalId) throws SQLException {
+        try (PreparedStatement select = connection.prepareStatement("SELECT id FROM eds_circles WHERE external_id = ?")) {
+            select.setString(1, externalId);
+            try (ResultSet row = select.executeQuery()) {
+                if (!row.next()) {
+                    throw new SQLException("No Circle " + externalId);
+                }
+                resealCircle(connection, row.getLong(1));
             }
         }
     }

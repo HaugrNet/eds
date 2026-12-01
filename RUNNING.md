@@ -210,7 +210,8 @@ what makes it the kill switch; keep a safe copy of the secret.
 ### Sealed rows and repairs
 
 What grants authority in the database (a Member's role, keys and salt, the trust level of a Trustee, the
-trust level of a pending invitation, every setting) is sealed with a key which the stone derives from the
+trust level of a pending invitation, every setting, the date a Circle's secret is due to be rotated, the rules of the features,
+which features a Circle has and what an entry is) is sealed with a key which the stone derives from the
 MasterKey (`SECURITY.md`, *What the database holds*). A row which someone changed with SQL, without the
 MasterKey, fails its check when the stone loads it: the request is answered with `INTEGRITY_ERROR`
 (a login with a passphrase, and an invitation, are answered as a wrong passphrase), the log has one
@@ -221,7 +222,9 @@ reads them again while it runs.
 
 So the columns of the rows which are sealed (`eds_members`: external_id, name_lower, member_role,
 key_algorithm, public_key, recovery_key, external_key, salt, invitation_expire, must_change_passphrase;
-`eds_trustees`: member_id, circle_id, key_id, trust_level; `eds_invitations`: the same; `eds_settings`: all
+`eds_trustees`: member_id, circle_id, key_id, trust_level; `eds_invitations`: the same; `eds_circles`: external_id and
+rotate_circle_key_due; `eds_features`: name, version, declaration; `eds_circle_features`: circle_id, feature_id, state, folder_id;
+`eds_entries`: metadata_id, circle_feature_id, kind, position, about_id, owner_tag, author, closed; `eds_settings`: all
 of it, with the row `eds.seal.manifest` which holds the names) are not changed with SQL. Change settings with the
 settings request, which keeps the names. If you must (a repair, or a restore into a database whose ids differ), start the stone once
 with `EDS_RESEAL_ON_START=true` (or `-Deds.reseal.on.start=true`): when the MasterKey is loaded it seals every such

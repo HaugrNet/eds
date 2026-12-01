@@ -669,10 +669,12 @@ abstract class AbstractNameRaceTest extends DatabaseSetup {
 
     private static void insertCircle(final Connection connection, final String name) throws SQLException {
         try (PreparedStatement statement = connection.prepareStatement("INSERT INTO eds_circles (external_id, name, name_lower) VALUES (?, ?, ?)")) {
-            statement.setString(1, UUID.randomUUID().toString());
+            final String external = UUID.randomUUID().toString();
+            statement.setString(1, external);
             statement.setString(2, name);
             statement.setString(3, name.toLowerCase(Locale.ROOT));
             statement.executeUpdate();
+            Seals.resealCircle(connection, external);
         }
     }
 

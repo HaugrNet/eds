@@ -92,10 +92,10 @@ public final class GenerateTestData {
         append(builder, "-- Default, we have 3 Circles as part of the test setup, using the very");
         append(builder, "-- imaginative names, 'circle1' to 'circle3'.");
         append(builder, "");
-        append(builder, "INSERT INTO eds_circles (external_id, name, name_lower) VALUES");
-        append(builder, "    ('" + DatabaseSetup.CIRCLE_1_ID + "', '" + DatabaseSetup.CIRCLE_1 + "', '" + DatabaseSetup.CIRCLE_1 + "'),");
-        append(builder, "    ('" + DatabaseSetup.CIRCLE_2_ID + "', '" + DatabaseSetup.CIRCLE_2 + "', '" + DatabaseSetup.CIRCLE_2 + "'),");
-        append(builder, "    ('" + DatabaseSetup.CIRCLE_3_ID + "', '" + DatabaseSetup.CIRCLE_3 + "', '" + DatabaseSetup.CIRCLE_3 + "');");
+        append(builder, "INSERT INTO eds_circles (external_id, name, name_lower, row_mac) VALUES");
+        append(builder, "    " + circleRow(DatabaseSetup.CIRCLE_1_ID, DatabaseSetup.CIRCLE_1) + ",");
+        append(builder, "    " + circleRow(DatabaseSetup.CIRCLE_2_ID, DatabaseSetup.CIRCLE_2) + ",");
+        append(builder, "    " + circleRow(DatabaseSetup.CIRCLE_3_ID, DatabaseSetup.CIRCLE_3) + ";");
         append(builder, "");
         append(builder, "-- Each Circle has its row of stored bytes.");
         append(builder, "INSERT INTO eds_circle_storage (circle_id) VALUES (1), (2), (3);");
@@ -196,6 +196,15 @@ public final class GenerateTestData {
         trustee.reseal();
 
         append(builder, "    (" + memberId + ", " + circleId + ", " + keyId + ", '" + trustLevel + "', '" + armoredKey + "', '" + trustee.getRowMac() + "')" + delimiter);
+    }
+
+    private static String circleRow(final String externalId, final String name) {
+        final CircleEntity entity = new CircleEntity();
+        entity.setExternalId(externalId);
+        entity.setName(name);
+        entity.reseal();
+
+        return "('" + externalId + "', '" + name + "', '" + name + "', '" + entity.getRowMac() + "')";
     }
 
     private static String settingRow(final String name, final String value) {

@@ -427,7 +427,7 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
         entry.setPosition(nextPosition(circleFeature));
         entry.setAboutId((about != null) ? about.getId() : null);
         entry.setOwnerTag(EntrySeals.ownerTag(circleSecret, circleId, member.getExternalId()));
-        entry.setAuthor(EntrySeals.sealAuthor(circleSecret, circleId, member.getExternalId()));
+        entry.setAuthor(EntrySeals.sealAuthor(circleSecret, circleId, entry, member.getExternalId()));
         entry.setClosed(Boolean.FALSE);
         dao.save(entry);
 

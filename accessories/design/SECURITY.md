@@ -1198,8 +1198,12 @@ is part of it, so the seal of one row is no seal of another.
 | `eds_trustees` | member_id, circle_id, key_id, trust_level |
 | `eds_invitations` | member_id, circle_id, key_id, trust_level |
 | `eds_settings` | name, setting; every row, and one row more, `eds.seal.manifest`, which holds the seal of the sorted names of the others |
+| `eds_circles` | external_id, rotate_circle_key_due (whole seconds) |
+| `eds_features` | name, version, declaration |
+| `eds_circle_features` | circle_id, feature_id, state, folder_id |
+| `eds_entries` | metadata_id, circle_feature_id, kind, position, about_id, owner_tag, author, closed |
 
-Not covered: the private key, the wrapped Circle Secrets and the data (they are encrypted and
+Not covered: the next position of a feature in a Circle (it changes with every entry), the time an entry was changed, the private key, the wrapped Circle Secrets and the data (they are encrypted and
 authenticated already), the failed logins and the lock (they change in a statement of their own at
 every attempt), names, display names, avatars, settings and vaults (no authority), and the sessions
 (their key and associated data hold the expiry and the Member).
@@ -1260,9 +1264,28 @@ MasterKey wins.
 start mode `EDS_RESEAL_ON_START=true` (`RUNNING.md`) seals the rows anew once, and tells which
 rows had a wrong seal. There is no request for it.
 
-**Not sealed yet:** the Circle's due date of rotation, features, circle features and entries (PLAN.md,
-*Authenticated rows*): someone with the database can still null the date a removed Trustee's Circle Secret is due
-to be rotated, rewrite who may add or change what in a feature, or the author of an entry.
+**The second wave.** The Circle's due date of rotation, the declarations of features, the features of a Circle
+and the entries are sealed too. Someone with the database can no longer null the date a removed Trustee's Circle
+Secret is due to be rotated, rewrite who may add or change what in a feature, switch a feature of a Circle on, or
+give an entry another author, owner tag, kind, place or state: the row fails its seal when it is loaded, and
+the request is refused with `INTEGRITY_ERROR`, as for the first rows. Some things to know:
+
+- The sealed author of an entry is bound to the entry. It is sealed with a subkey of the Circle Secret whose label and
+  associated data hold the Circle, the feature and the entry's own ID, so the sealed author of one entry opens
+  for no other. That alone does not stop a Member who writes to the database: every Member holds the Circle Secret
+  and can seal any author. It is the seal of the row, made under the MasterKey which the Member does not have, which
+  stops him, and the two together make an author and an owner tag which cannot be moved.
+- The Circle is read when a request unwraps its Circle Secret, and again at the login of its Members: a Circle whose
+  row fails its seal stops those requests for its Members, as a missing row would. The listing of the Circles, which
+  reads the name and the rotation as columns, doesn't load the row and is not stopped.
+- The date is sealed in whole seconds; the stone brings it to whole seconds when it writes it, and the end of a
+  rotation compares it with the start in whole seconds, so a Trustee who leaves while a rotation runs still starts the
+  next one.
+- On PostgreSQL the same holds; what to look at: the rounding of timestamps (it stores microseconds, the date is made
+  whole seconds before it is sealed), `BYTEA` for the author (compared as bytes), and that nothing writes a covered
+  column with a statement (`SealedEntitiesTest` scans the main sources for it).
+- Rolling an old valid row back (a feature declaration from before a change, an entry as it was), deleting rows and
+  restoring a whole old database are not covered, as for the first rows.
 
 ## Open
 

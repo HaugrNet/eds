@@ -299,7 +299,8 @@ public final class RotationManager extends AbstractManager<RotationDao, EDSRespo
         final CircleEntity rotated = dao.find(CircleEntity.class, rotation.circleId());
         final LocalDateTime due = rotated.getRotateCircleKeyDue();
         // An extra rotation is better than one too few, so the same moment counts.
-        final boolean again = (due != null) && !due.isBefore(rotation.started());
+        // The date is sealed in whole seconds, so it is compared with the start in whole seconds.
+        final boolean again = (due != null) && !due.isBefore(rotation.started().truncatedTo(java.time.temporal.ChronoUnit.SECONDS));
         if (!again) {
             rotated.setRotateCircleKeyDue(settings.nextCircleSecretRotation());
         }

@@ -16,6 +16,11 @@
  */
 package net.haugr.eds.core.model.entities;
 
+import net.haugr.eds.core.jce.RowSeal;
+import java.time.temporal.ChronoUnit;
+import jakarta.persistence.PreUpdate;
+import jakarta.persistence.PrePersist;
+import jakarta.persistence.PostLoad;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.Utilities;
 import java.time.LocalDateTime;
@@ -45,7 +50,10 @@ import org.hibernate.annotations.DynamicUpdate;
 @NamedQuery(name = "circle.findByName",
         query = "select c from CircleEntity c " +
                 "where c.nameLower = :nameLower")
-public class CircleEntity extends Externable {
+public class CircleEntity extends Externable implements Sealed {
+
+    /** The name of the table, which is part of the seal. */
+    public static final String TABLE = "eds_circles";
 
     @Column(name = "name", nullable = false, length = Constants.MAX_NAME_LENGTH)
     private String name = null;
@@ -70,6 +78,10 @@ public class CircleEntity extends Externable {
      */
     @Column(name = "rotate_circle_key_due")
     private LocalDateTime rotateCircleKeyDue = null;
+
+    /** The seal of the identity and the date the Circle Secret is due to be rotated: whoever removed a Trustee relies on it. */
+    @Column(name = "row_mac", nullable = false, length = SEAL_LENGTH)
+    private String rowMac = "";
 
     // =========================================================================
     // Entity Setters & Getters
@@ -121,5 +133,53 @@ public class CircleEntity extends Externable {
 
     public byte[] getCircleKey() {
         return Utilities.copy(circleKey);
+    }
+
+    @Override
+    public String sealTable() {
+        return TABLE;
+    }
+
+    @Override
+    public String sealKey() {
+        return getExternalId();
+    }
+
+    @Override
+    public RowSeal.Fields sealFields() {
+        return RowSeal.of(TABLE)
+                .text(getExternalId())
+                .time(rotateCircleKeyDue);
+    }
+
+    /** The database keeps whole seconds of the date, so that is what is sealed. */
+    @Override
+    public void normalise() {
+        if (rotateCircleKeyDue != null) {
+            rotateCircleKeyDue = rotateCircleKeyDue.truncatedTo(ChronoUnit.SECONDS);
+        }
+    }
+
+    @Override
+    public String getRowMac() {
+        return rowMac;
+    }
+
+    @Override
+    public void setRowMac(final String rowMac) {
+        this.rowMac = rowMac;
+    }
+
+    /** Seals the row as it is written; see {@link RowSealListener}. */
+    @PrePersist
+    @PreUpdate
+    void sealBeforeWrite() {
+        RowSealListener.sign(this);
+    }
+
+    /** Checks the seal of the row as it is loaded; see {@link RowSealListener}. */
+    @PostLoad
+    void checkSealAfterLoad() {
+        RowSealListener.check(this);
     }
 }

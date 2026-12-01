@@ -16,6 +16,10 @@
  */
 package net.haugr.eds.core.model.entities;
 
+import net.haugr.eds.core.jce.RowSeal;
+import jakarta.persistence.PreUpdate;
+import jakarta.persistence.PrePersist;
+import jakarta.persistence.PostLoad;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.FetchType;
@@ -39,7 +43,10 @@ import net.haugr.eds.api.common.Utilities;
  */
 @Entity
 @Table(name = "eds_entries")
-public class EntryEntity extends EDSEntity {
+public class EntryEntity extends EDSEntity implements Sealed {
+
+    /** The name of the table, which is part of the seal. */
+    public static final String TABLE = "eds_entries";
 
     @ManyToOne(targetEntity = MetadataEntity.class, fetch = FetchType.EAGER, optional = false)
     @JoinColumn(name = "metadata_id", referencedColumnName = "id", nullable = false, updatable = false)
@@ -72,6 +79,10 @@ public class EntryEntity extends EDSEntity {
     /** When the content or the name was last changed, or null if never. */
     @Column(name = "changed")
     private java.time.LocalDateTime changed = null;
+
+    /** The seal of what the entry is: its content row, its feature, its kind, its place, what it is about, its owner tag, its author and whether it is closed. */
+    @Column(name = "row_mac", nullable = false, length = SEAL_LENGTH)
+    private String rowMac = "";
 
     // =========================================================================
     // Entity Setters & Getters
@@ -147,5 +158,55 @@ public class EntryEntity extends EDSEntity {
 
     public java.time.LocalDateTime getChanged() {
         return changed;
+    }
+
+    @Override
+    public String sealTable() {
+        return TABLE;
+    }
+
+    @Override
+    public String sealKey() {
+        return (metadata == null) ? null : metadata.getExternalId();
+    }
+
+    @Override
+    public RowSeal.Fields sealFields() {
+        return RowSeal.of(TABLE)
+                .number(idOf(metadata))
+                .number(idOf(circleFeature))
+                .text(kind)
+                .number(position)
+                .number(aboutId)
+                .text(ownerTag)
+                .bytes(author)
+                .flag(getClosed());
+    }
+
+    private static Long idOf(final EDSEntity entity) {
+        return (entity == null) ? null : entity.getId();
+    }
+
+    @Override
+    public String getRowMac() {
+        return rowMac;
+    }
+
+    @Override
+    public void setRowMac(final String rowMac) {
+        this.rowMac = rowMac;
+    }
+
+    /** Seals the row as it is written; see {@link RowSealListener}. */
+    @PrePersist
+    @PreUpdate
+    void sealBeforeWrite() {
+        RowSealListener.sign(this);
+    }
+
+    /** Checks the seal of the row as it is loaded; see {@link RowSealListener}. */
+    @PostLoad
+    void checkSealAfterLoad() {
+        RowSealListener.check(this);
     }
 }

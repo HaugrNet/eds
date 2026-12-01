@@ -28,9 +28,13 @@ import org.slf4j.LoggerFactory;
 /**
  * <p>What the stone keeps about the author of an entry of a feature
  * (FEATURES.md), without the database showing it: the author, sealed with
- * a subkey of the Circle Secret, and the owner tag, a keyed value of the
+ * a subkey of the Circle Secret which is also of the entry (its Circle, its
+ * feature and its own ID), and the owner tag, a keyed value of the
  * Circle Secret by which a Member's own entries are found. Both are made
- * anew when the Circle Secret is rotated (PLAN.md, Crypto C6).</p>
+ * anew when the Circle Secret is rotated (PLAN.md, Crypto C6). The row of the
+ * entry is sealed under the MasterKey as well (<code>row_mac</code>), which
+ * is what stops a Member who can write the database from giving an entry
+ * an author: he has the Circle Secret, not the MasterKey.</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0
@@ -72,9 +76,27 @@ final class EntrySeals {
         }
     }
 
-    static byte[] sealAuthor(final SecretEDSKey circleSecret, final String circleId, final String memberId) {
-        final byte[] label = Crypto.stringToBytes(AUTHOR_LABEL + circleId);
-        return Crypto.seal(subkey(circleSecret, AUTHOR_LABEL + circleId), label, Crypto.stringToBytes(memberId));
+    /**
+     * What the sealed author of an entry holds to: the Circle, the feature and the entry itself (the external ID
+     * of its content row, which never changes), so the sealed author of one entry opens for no other.
+     */
+    private static String authorLabel(final String circleId, final EntryEntity entry) {
+        return AUTHOR_LABEL + circleId + '|' + entry.getCircleFeature().getFeature().getName() + '|' + entry.getMetadata().getExternalId();
+    }
+
+    /**
+     * Seals the author of an entry, to the entry: its Circle, its feature and its own ID are part of the
+     * subkey and of the associated data. The entry must have its content row and its feature.
+     *
+     * @param circleSecret The Circle Secret
+     * @param circleId     The Circle
+     * @param entry        The entry, not yet written
+     * @param memberId     The author
+     * @return The sealed author
+     */
+    static byte[] sealAuthor(final SecretEDSKey circleSecret, final String circleId, final EntryEntity entry, final String memberId) {
+        final String label = authorLabel(circleId, entry);
+        return Crypto.seal(subkey(circleSecret, label), Crypto.stringToBytes(label), Crypto.stringToBytes(memberId));
     }
 
     /**
@@ -121,8 +143,8 @@ final class EntrySeals {
             return null;
         }
         try {
-            final byte[] label = Crypto.stringToBytes(AUTHOR_LABEL + circleId);
-            return Crypto.bytesToString(Crypto.open(subkey(circleSecret, AUTHOR_LABEL + circleId), label, entry.getAuthor()));
+            final String label = authorLabel(circleId, entry);
+            return Crypto.bytesToString(Crypto.open(subkey(circleSecret, label), Crypto.stringToBytes(label), entry.getAuthor()));
         } catch (RuntimeException e) {
             LOGGER.debug("The author of the entry {} doesn't open with this secret.", entry.getMetadata().getExternalId(), e);
             return null;
@@ -148,7 +170,7 @@ final class EntrySeals {
         if (memberId == null) {
             return false;
         }
-        entry.setAuthor(sealAuthor(to, circleId, memberId));
+        entry.setAuthor(sealAuthor(to, circleId, entry, memberId));
         entry.setOwnerTag(ownerTag(to, circleId, memberId));
         return true;
     }

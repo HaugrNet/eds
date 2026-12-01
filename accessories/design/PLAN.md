@@ -3562,6 +3562,40 @@ tests which write a covered column with SQL seal the row anew (`Seals`), and the
 same entities (`GenerateTestData`; `SealedEntitiesTest` checks every row of it).
 
 **Built.** The rows of the Members, Trustees, Invitations and Settings; the start mode; the failure counter in
-the status; the reading of the Trustee rows behind the queries which use them as a filter. **Not yet:** the due
-date of the rotation of a Circle, features, circle features and entries (a second wave of the same kind).
+the status; the reading of the Trustee rows behind the queries which use them as a filter.
+
+**The second wave** (decided 2026-12-02, built). The same seal, the same listener and the same failure behaviour, for
+four more tables, each with its own `row_mac`:
+
+| Table | Covered, in this order |
+|---|---|
+| `eds_circles` | external_id, rotate_circle_key_due |
+| `eds_features` | name, version, declaration |
+| `eds_circle_features` | circle_id, feature_id, state, folder_id (not next_position, which changes with every entry) |
+| `eds_entries` | metadata_id, circle_feature_id, kind, position, about_id, owner_tag, author, closed (not `changed`, `added`) |
+
+- The identity is the external ID where there is one (a Circle), the internal IDs of the rows the entry names
+  otherwise (they are known when the row is written, as the Trustee's are). An entry's own ID in the seal is its
+  content row, which exists before the entry does.
+- The date of the rotation is made whole seconds before it is sealed (`normalise`), as the invitation expiry is,
+  by truncation, not by rounding up: a date which moved later would delay a rotation which is due now. The end of a
+  rotation (`RotationManager.end`) compares the date with the start of the rotation in whole seconds too, so a due
+  date which was set after the start is still after it once both are whole seconds. `CircleEntity` updates only the
+  columns which changed (`@DynamicUpdate`): the seal is written with the covered column which changed, and a change
+  of the name alone leaves it as it is.
+- The sealed author is bound to its entry: subkey label and associated data are
+  `eds/entry/author|circle|feature|entry` (the external ID of the entry's content row, which never changes), so
+  copying the sealed author of one entry to another gives no author. Rotation seals it anew under the new Circle
+  Secret with the same binding. Rejected: binding it to the internal ID (not known when the entry is made, and
+  the entry is saved after it is sealed) and to a hash of the content (the author changes the content, and the
+  author would have to be sealed anew with every change). The binding alone does not stop a Member who writes the
+  database, as he has the Circle Secret; the seal of the row does.
+- A listing, or a request which loads a Circle, a feature, a feature of a Circle or an entry which fails its seal, fails
+  whole, as for the other tables. The login of a Member of a Circle whose row fails also fails, as it reads the Circle.
+- The start mode seals these rows anew too; the test helper `Seals` and `GenerateTestData` do, and
+  `SealedEntitiesTest` scans the main sources for a statement which writes a covered column of these tables.
+- Tests of the attacks: `RowSealSecondWaveTest` (the date taken away or put off, a declaration rewritten, a version
+  changed, a feature switched on, a feature without a seal, the author and the owner tag of one entry given to another,
+  the author given to another entry with the seal made anew, the kind, the place, the owner tag, what the entry is
+  about and the closed flag changed), `EntrySealsTest` (the binding of the author).
 

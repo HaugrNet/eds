@@ -60,6 +60,7 @@ final class RowResealerTest extends DatabaseSetup {
     void testRowsWhichAnOperatorChangedAreSealedAnewAndSaidInTheLog() {
         entityManager.createNativeQuery("UPDATE eds_members SET member_role = 'ADMIN' WHERE name_lower = ?").setParameter(1, MEMBER_1).executeUpdate();
         entityManager.createNativeQuery("UPDATE eds_trustees SET trust_level = 'READ' WHERE member_id = 2 AND circle_id = 1").executeUpdate();
+        entityManager.createNativeQuery("UPDATE eds_circles SET rotate_circle_key_due = DATEADD('DAY', 1, CURRENT_TIMESTAMP) WHERE id = 3").executeUpdate();
         entityManager.flush();
         entityManager.clear();
         final jakarta.persistence.TypedQuery<MemberEntity> everyMember = entityManager.createQuery("select m from MemberEntity m", MemberEntity.class);
@@ -71,11 +72,13 @@ final class RowResealerTest extends DatabaseSetup {
             counts = RowResealer.reseal(entityManager);
             assertEquals(1, log.warnings().stream().filter(line -> line.contains("table=eds_members")).count(), log.warnings().toString());
             assertEquals(1, log.warnings().stream().filter(line -> line.contains("table=eds_trustees")).count(), log.warnings().toString());
+            assertEquals(1, log.warnings().stream().filter(line -> line.contains("table=eds_circles")).count(), log.warnings().toString());
             assertFalse(log.warnings().toString().contains("ADMIN"));
         }
 
         assertEquals(List.of(new RowResealer.Count("eds_members", 6, 1), new RowResealer.Count("eds_trustees", 11, 1),
-                new RowResealer.Count("eds_invitations", 0, 0), new RowResealer.Count("eds_settings", StandardSetting.values().length + 1, 0)), counts);
+                new RowResealer.Count("eds_invitations", 0, 0), new RowResealer.Count("eds_circles", 3, 1), new RowResealer.Count("eds_features", 0, 0),
+                new RowResealer.Count("eds_circle_features", 0, 0), new RowResealer.Count("eds_entries", 0, 0), new RowResealer.Count("eds_settings", StandardSetting.values().length + 1, 0)), counts);
         entityManager.clear();
         assertEquals(MemberRole.ADMIN, entityManager.createQuery("select m from MemberEntity m where m.nameLower = :n", MemberEntity.class)
                 .setParameter("n", MEMBER_1).getSingleResult().getMemberRole());

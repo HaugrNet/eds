@@ -185,7 +185,8 @@ CREATE TABLE eds_masterkey (
 
 -- =============================================================================
 -- What grants authority is sealed (SECURITY.md): the members, the trustees and
--- the invitations and the settings each have row_mac, an HMAC with a key which is derived from
+-- the invitations, the settings, the circles (the due date of the rotation), the features, the features of
+-- the circles and the entries each have row_mac, an HMAC with a key which is derived from
 -- the MasterKey for this purpose, over the covered columns of the row. A row
 -- which someone changed in the database without the MasterKey (a role, a trust
 -- level, a key) fails its seal when it is loaded. The seal is written by the
@@ -277,6 +278,7 @@ CREATE TABLE eds_circles (
   avatar           VARCHAR(32),    -- ID of a picture the clients know, e.g. 'longship'
   external_key     BYTEA,          -- External Circle Key, with unknown length
   rotate_circle_key_due TIMESTAMP, -- When the Circle Secret is to be rotated next
+  row_mac          VARCHAR(64) DEFAULT '' NOT NULL, -- Seal of the external ID and the due date of the rotation, made with a key of the MasterKey
   altered          TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL,
   added            TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL,
 
@@ -606,6 +608,7 @@ CREATE TABLE eds_features (
   name             VARCHAR(32) NOT NULL,
   version          INTEGER NOT NULL,
   declaration      TEXT NOT NULL,           -- A JSON object, as the Stone Administrator gave it
+  row_mac          VARCHAR(64) DEFAULT '' NOT NULL, -- Seal of the name, the version and the declaration, made with a key of the MasterKey
   altered          TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL,
   added            TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL,
 
@@ -638,7 +641,8 @@ CREATE TABLE eds_circle_features (
   feature_id          INTEGER NOT NULL,
   state            VARCHAR(10) DEFAULT 'ON' NOT NULL,
   folder_id        INTEGER NOT NULL,        -- The folder (eds_metadata) with the entries
-  next_position    BIGINT DEFAULT 1 NOT NULL,
+  next_position    BIGINT DEFAULT 1 NOT NULL,  -- Not sealed: it changes with every entry
+  row_mac          VARCHAR(64) DEFAULT '' NOT NULL, -- Seal of the Circle, the feature, the state and the folder, made with a key of the MasterKey
   altered          TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL,
   added            TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL,
 
@@ -671,6 +675,7 @@ CREATE TABLE eds_entries (
   owner_tag        VARCHAR(64) NOT NULL,
   author           BYTEA NOT NULL,
   closed           INTEGER DEFAULT 0 NOT NULL,  -- 1 if the entry is closed; not every database has BOOLEAN
+  row_mac          VARCHAR(64) DEFAULT '' NOT NULL, -- Seal of the content row, the feature, the kind, the place, what it is about, the owner tag, the author and the closed flag, made with a key of the MasterKey
   changed          TIMESTAMP,
   altered          TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL,
   added            TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL,

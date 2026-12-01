@@ -122,6 +122,7 @@ affordable.
 | Time a trivial query takes | measured by the stone, at most every 10 seconds |
 | Accounts with a request in the step | counted by the stone, without keeping who |
 | Open socket connections | the socket's own list |
+| Claims which are overdue (`claimsOverdue`): the work which one stone at a time does, refused to this stone for hours by a session of the database | the claims of the stone, see SECURITY.md |
 | The stone's share of the processors | the processor time of its own process |
 | Load of the host, and its processors | the JDK |
 | Memory used and available to the stone, threads | the JDK |

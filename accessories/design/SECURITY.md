@@ -1006,11 +1006,28 @@ database's own tables are held to:
   kept before a seal can be checked, so they are bounded (`PartialStore`): 512
   messages and 32 MiB in all, 64 messages and 8 MiB for one sender, 30 seconds each,
   every piece costs a constant time (a flood of 100,000 pieces of invented senders
-  takes about a second and keeps at most the bound), and the invented senders push out
+  is kept to the bound and handled in seconds, where the quadratic scan took minutes), and the invented senders push out
   only each other, not the messages of the stones which have been heard. Not solved:
   while such a flood lasts, a new multi-piece message of a stone which has not been
   heard yet may be dropped (it is sent again at the next hello or gap); the CPU of
   reading the notifications themselves is the database's and the driver's.
+- **The claims.** The rotation of a Circle's secret and the sanity job are claimed with
+  advisory locks, which are of the whole database: anybody who can connect can hold one
+  and so keep every stone from the work, among it the rotation which a removed Member
+  needs, with nothing in the log but a debug line. A stone cannot tell such a session from
+  a stone which is doing a long job, and it cannot end it (the role of a stone has no right
+  to). So: the claim is tried, never waited for, each statement has a time limit
+  and the answer of the database is waited for 20 seconds (a claim which comes late is let
+  go of), so the stone goes on with the rest. A claim refused every time for two hours is
+  overdue (`ClaimWatch`): the status counts it (`claimsOverdue`) and the log tells,
+  once an hour, who holds the lock (process, role, application name, address). The sessions
+  of the claims of a stone have the application name `eds-claim`. Not solved: the work
+  stays undone for as long as the session is there, until the owner ends it
+  (`pg_terminate_backend`) and takes the right to connect from whoever it was; the
+  application name can be forged, so it only helps the eye. Rejected: a key space of the locks
+  derived from the MasterKey (`pg_locks` shows every lock to every role, so the key shows
+  itself at the first claim), and a lease row in the database (a schema change, and the
+  same person can write it).
 - **The MasterKey is the same on every stone.** A stone whose secret differs has a key
   check value which doesn't match, and stays locked: it does not read the database.
   The kill switch ends one stone or all of them: remove the source of the MasterKey

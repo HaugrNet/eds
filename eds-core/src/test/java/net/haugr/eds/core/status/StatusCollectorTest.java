@@ -60,6 +60,7 @@ final class StatusCollectorTest {
         collector.active(null);
         collector.database(1.5);
         collector.connections(() -> 3);
+        collector.claimsOverdue(() -> 2);
 
         final Map<String, Double> values = collector.sampleLoad(SECOND).getValues();
 
@@ -72,6 +73,7 @@ final class StatusCollectorTest {
         assertEquals(1.5, values.get("databaseMillis"));
         assertEquals(2.0, values.get("accounts"));
         assertEquals(3.0, values.get("connections"));
+        assertEquals(2.0, values.get("claimsOverdue"), "the claims which a session of the database keeps from every stone");
         assertTrue(values.get("processors") >= 1);
         assertTrue(values.get("memoryUsed") > 0);
         assertTrue(values.get("memoryMax") >= values.get("memoryUsed"));
@@ -158,6 +160,7 @@ final class StatusCollectorTest {
     void testTheDayAddsUpItsSamples() {
         collector.loadDue(SECOND, 1);
         collector.connections(() -> 2);
+        collector.claimsOverdue(() -> 1);
         collector.request(2_000_000, false, 10, 20);
         collector.request(6_000_000, true, 10, 20);
         collector.active(1L);
@@ -180,12 +183,14 @@ final class StatusCollectorTest {
             sum.merge("failed", step.getValues().get("failed"), Double::sum);
             sum.merge("bytesOut", step.getValues().get("bytesOut"), Double::sum);
             sum.merge("connections", step.getValues().get("connections"), Math::max);
+            sum.merge("claimsOverdue", step.getValues().get("claimsOverdue"), Math::max);
             sum.merge("requestMillisMax", step.getValues().get("requestMillisMax"), Math::max);
             sum.merge("databaseMillisMax", step.getValues().get("databaseMillisMax"), Math::max);
         }
         // A count of whole samples, which a double holds exactly.
         assertEquals(2.0, samples, 0.0);
         assertEquals(3.0, sum.get("requests"));
+        assertEquals(1.0, sum.get("claimsOverdue"));
         assertEquals(1.0, sum.get("failed"));
         assertEquals(60.0, sum.get("bytesOut"));
         assertEquals(5.0, sum.get("connections"));

@@ -998,6 +998,24 @@ and `max_connections` of the server for that, on top of the requests. The status
 a stone (`/status`) tells its own connections, requests and memory; the figures of the
 database are the database's, the same for every stone.
 
+**A claim which stays refused.** A claim is an advisory lock, and an advisory lock is of
+the whole database: any session which can connect, with any role, can hold the lock of
+a rotation or of the sanity job, and then no stone does that work (a removed Member's
+rotation among it). A stone never waits for such a lock (it only tries it), and each
+statement and the answer of the database are limited in time (10 and 20 seconds), so
+the stone goes on with everything else. A claim which is refused every time it is asked
+for, for more than two hours (longer than a long rotation), is overdue: the stone's
+status counts it (`claimsOverdue` in its load samples), and the log has a line (WARN, once an
+hour for each) with the holder from `pg_locks` and `pg_stat_activity`: process, role,
+application name, address and since when. A session of a stone which holds a claim has
+the application name `eds-claim`; that name is a hint, as anybody can set it. If the holder
+isn't a stone which is doing the work, end it with `SELECT pg_terminate_backend(<pid>)`
+(as a role which may), and give only the roles of the stones and the owner the right to
+connect to the database. To read the holders yourself:
+`SELECT a.pid, a.usename, a.application_name, a.client_addr, a.backend_start FROM pg_locks l JOIN pg_stat_activity a USING (pid) WHERE l.locktype = 'advisory' AND l.granted;`
+(a role sees all of it only with `pg_read_all_stats`). After the session ends the next
+request or hour does the work.
+
 **In front of the stones**, a load balancer or reverse proxy passes requests on to any of
 them. No stickiness is needed: a request is complete in itself, and a socket may be on
 any stone, as everything a socket is told reaches it from whichever stone made the

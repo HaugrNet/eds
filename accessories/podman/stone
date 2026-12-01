@@ -465,7 +465,7 @@ The settings file
     EDS_MASTERKEY_URL=...    Another source of the MasterKey than the file
     EDS_TLS_CERT, EDS_TLS_KEY, EDS_INSECURE_REQUESTS, EDS_PUBLIC_HOST
                              See 'help tls'
-    EDS_HTTP_IDLE_TIMEOUT=5M, EDS_HTTP_READ_TIMEOUT=60S, EDS_HTTP_MAX_CONNECTIONS=500
+    EDS_HTTP_IDLE_TIMEOUT=5M, EDS_HTTP_READ_TIMEOUT=60S
                              Idle and slow connections, see RUNNING.md
 
   A variable of the environment takes precedence over the file, for one
@@ -1162,7 +1162,7 @@ function doStart() {
     local variable
     for variable in EDS_DB_URL EDS_DB_USERNAME EDS_DB_PASSWORD EDS_DB_RETRY_INTERVAL EDS_DB_POOL_SIZE \
                     EDS_MASTERKEY_URL EDS_TLS_CERT EDS_TLS_KEY EDS_INSECURE_REQUESTS EDS_PUBLIC_HOST \
-                    EDS_HTTP_IDLE_TIMEOUT EDS_HTTP_READ_TIMEOUT EDS_HTTP_MAX_CONNECTIONS; do
+                    EDS_HTTP_IDLE_TIMEOUT EDS_HTTP_READ_TIMEOUT; do
         [[ -n "${!variable+set}" ]] && args+=(-e "${variable}")
     done
     if [[ -n "$(setting EDS_TLS_CERT)" ]]; then

@@ -101,11 +101,19 @@ java -Dquarkus.config.locations=/path/to/application.properties \
 | `EDS_PUBLIC_HOST` | (none) | Where `redirect` sends to: the name of the stone as the users reach it, with `:port` unless it is 443, e.g. `stone.example.com:8443`. Never the `Host` header of the request, which the client chooses. With a certificate and no public host, plain HTTP is refused with 426, as there is nowhere to send it. Only a host name or an address, no scheme and no path; anything else stops the start |
 | `EDS_HTTP_IDLE_TIMEOUT` | `5M` | A connection which sends and receives nothing for this long is closed (Rune connects its chat again). A client which opens connections and sends nothing holds each for at most this |
 | `EDS_HTTP_READ_TIMEOUT` | `60S` | How long a blocking read of a request waits for data |
-| `EDS_HTTP_MAX_CONNECTIONS` | 500 | Connections open at once; a further one waits to be accepted. Keep it below the limit of open files of the process (`ulimit -n`, in a container often 1024) and raise it for a stone with many users and no proxy in front. A reverse proxy keeps its own connections few |
 | `quarkus.http.limits.max-header-size`, `max-initial-line-length` | 20K, 4096 | The size of the headers and of the first line of a request, written down in `application.properties` at the values of the HTTP layer; the body is limited by `BodyLimit` (16 MiB, or what `eds.data.max.inline.size` needs, except the uploads of content) |
 | (fixed in the code) | `/` and `/api/v1` | Rune is served at the root; the REST API and the WebSocket are below `/api/v1` (`Constants.REST_API`). There is no context path; put a reverse proxy in front for another layout |
 | `quarkus.management.port` | 9000 | Management port, with the health endpoints |
 | `quarkus.management.host` / `QUARKUS_MANAGEMENT_HOST` | `127.0.0.1` | The address the management port listens on: `127.0.0.1` is only the host itself, `0.0.0.0` every address. The container image sets `0.0.0.0`, see Network Exposure |
+
+There is no setting for the number of connections open at once. The limit of the HTTP
+layer (`quarkus.http.limits.max-connections`) was tried at 500 and left out: a load test
+which kept about 36 connections open at a time (some 2 new ones a second) stopped being
+answered after about five minutes, and ran for seven minutes without a failure with the
+limit lifted. Why the limit was reached with so few open is not understood. The
+idle timeout lets go of connections which do nothing, and a reverse proxy in front of the
+stone keeps its own connections few and bounds the clients; without one, keep the process
+limit of open files (`ulimit -n`) high.
 
 ### Streaming of content
 

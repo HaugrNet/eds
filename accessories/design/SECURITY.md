@@ -1046,13 +1046,16 @@ vaults. A header the endpoint set itself is kept (the content endpoints' policy 
 bind the pages which are allowed by `eds.cors.value`.
 
 **Slow and idle connections.** `quarkus.http.idle-timeout` is 5 minutes (the HTTP
-layer's 30), `quarkus.http.read-timeout` 60 seconds, `quarkus.http.limits.max-connections`
-500, the headers 20K and the first line 4096, in `application.properties`, each
-overridable by the environment (RUNNING.md). Connections without traffic are let go; the chat
-of Rune connects again. Not decided: a limit of the time a client may take to send its
-headers (the HTTP layer has none), so a client which sends a byte now and then keeps
-a connection until the cap; the proxy which the design puts in front of the stone
-absorbs it, and the cap bounds the descriptors.
+layer's 30), `quarkus.http.read-timeout` 60 seconds, the headers 20K and the first line
+4096, in `application.properties`, each overridable by the environment (RUNNING.md).
+Connections without traffic are let go; the chat of Rune connects again. There is no
+limit of the connections open at once: the limit of the HTTP layer, set to 500, stopped
+a stone in a load test after about five minutes, with some 36 connections open at a time,
+so it is left out; why it was reached with so few open is not understood, and only a load
+test of more than five minutes shows it. Not decided: a limit of the time a client may take to send its
+headers (the HTTP layer has none), so a client which sends a byte now and then keeps a
+connection until the idle timeout; the proxy which the design puts in front of the stone
+absorbs it and bounds the descriptors.
 
 **What an unauthenticated request can carry.** A credential (passphrase, session key,
 invitation) is at most 1024 bytes, and the new credential of an account too; the

@@ -60,7 +60,7 @@ Seven independent reviewers each attacked EDS 2.0 from a position (anonymous net
 | ACCESS-5 | Low | Fixed (b4007a18) | A Member can inject "files changed" notifications into any Circle whose id he knows | eds-core/.../ShareBean.java `circlesOf` (~380-395) and `processData` (~300-320): collects `request.getCircleId... |
 | CRYPTO-4 | Low | Open | The sealed author of a feature entry is not bound to the entry | managers/EntrySeals.java:sealAuthor/tryOpenAuthor (AAD = `eds/entry/author\|` + circleId only) |
 | CRYPTO-5 | Low | Open | One MasterKey wrap key with random 96-bit nonces for everything, and no way to rotate the MasterKey | Crypto.java:sealWithMasterKey (random nonce, one AES-256-GCM key), MasterKey.java (`version` stored and in the... |
-| AVAIL-4 | Low | Fixed (703ce1c1), with a gap | No read/idle timeout and no connection cap: slow-request (slowloris) connections stay open indefinitely | eds-quarkus/src/main/resources/application.properties (no quarkus.http.idle-timeout, read-timeout, quarkus.htt... |
+| AVAIL-4 | Low | Fixed (703ce1c1), with gaps | No read/idle timeout and no connection cap: slow-request (slowloris) connections stay open indefinitely | eds-quarkus/src/main/resources/application.properties (no quarkus.http.idle-timeout, read-timeout, quarkus.htt... |
 | AVAIL-5 | Low | Fixed (703ce1c1) | Unauthenticated requests may carry a credential of up to the body limit (about 16 MiB) | eds-api/.../requests/Authentication.java:validate (`checkNotNullOrEmpty` only), Crypto.generateSecretChars (a ... |
 | AVAIL-6 | Low | Fixed (703ce1c1) | No limit on the number of entries in `secrets` (10,000 accepted, duplicates accepted) | eds-core/.../managers/ProcessTrusteeManager.java:193-217 (`PUT /circles/{id}/secrets`) |
 | INPUT-2 | Low | Fixed (703ce1c1) | Settings are not validated: session and invitation values break every login or make Sessions endless; PBKDF2 iterations may be 1000 to 999,999,999 | managers/SettingManager.java:checkAllowedValues (:193-247 |
@@ -601,7 +601,7 @@ The original ids (AUTHZ, CRYPTO, HTTP, DATA, RUNE, OPS, BLACKBOX) are those of t
 ### AVAIL-4: No read/idle timeout and no connection cap: slow-request (slowloris) connections stay open indefinitely
 
 - Severity: Low
-- Status: Fixed (703ce1c1), with a gap: idle, read and connection limits are set; Vert.x has no header-read timeout, so a drip-fed client keeps a connection until the cap.
+- Status: Fixed (703ce1c1), with gaps: idle (5 minutes) and read timeouts are set; there is NO limit of the connections open at once (the limit of 500 which was set stopped a stone in a load test after about five minutes with some 36 open, so it was removed: the reason is not understood), and Vert.x has no header-read timeout, so a drip-fed client keeps a connection until the idle timeout.
 - Confirmation: CONFIRMED (PoC)
 - Found by: HTTP-4; PoC folders: `.claude/scratch/review/http/`
 - Severity note: Single report.

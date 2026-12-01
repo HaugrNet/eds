@@ -100,7 +100,8 @@ final class EdsApiHeadersTest {
         // Not the half hour of the HTTP layer; a client which sends nothing is let go.
         assertEquals(Duration.ofMinutes(5), config.getValue("quarkus.http.idle-timeout", Duration.class));
         assertEquals(Duration.ofSeconds(60), config.getValue("quarkus.http.read-timeout", Duration.class));
-        assertEquals(500, config.getValue("quarkus.http.limits.max-connections", Integer.class));
+        // No limit of the connections open at once: at 500 it stopped a stone in a load test after five minutes; only a load test of more than five minutes shows it.
+        assertTrue(config.getOptionalValue("quarkus.http.limits.max-connections", Integer.class).isEmpty());
         assertEquals(4096, config.getValue("quarkus.http.limits.max-initial-line-length", Integer.class));
         assertTrue(config.getValue("quarkus.http.limits.max-header-size", String.class).startsWith("20"));
         // The plain port is open for the redirect of the stone, which is its own.

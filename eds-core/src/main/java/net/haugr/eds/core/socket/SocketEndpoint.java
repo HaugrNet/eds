@@ -25,7 +25,9 @@ import jakarta.websocket.OnOpen;
 import jakarta.websocket.Session;
 import jakarta.websocket.server.ServerEndpoint;
 import java.io.IOException;
+import java.util.List;
 import net.haugr.eds.api.common.Constants;
+import net.haugr.eds.core.source.RequestSource;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -89,6 +91,13 @@ public class SocketEndpoint {
         @Override
         public String id() {
             return session.getId();
+        }
+
+        @Override
+        public String source() {
+            final List<String> source = session.getRequestParameterMap().get(RequestSource.PARAMETER);
+
+            return ((source != null) && !source.isEmpty()) ? source.getFirst() : null;
         }
 
         @Override

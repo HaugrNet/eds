@@ -245,8 +245,38 @@ wrong logins, 30 at once, took 185 CPU-seconds on 16 cores).
   were answered so since the one before. `CommonService` leaves `SERVICE_BUSY` out
   of its WARN for each error.
 
-The user chose this over a limit for each client address, which needs the proxy's
-headers to be trusted and doesn't bound the CPU.
+The user chose a limit of the CPU over a limit for each client address alone, which needs
+the proxy's headers to be trusted and doesn't bound the CPU. The places stay the bound; the
+address only shares them out (next).
+
+**Fair shares by source.** An anonymous flood of wrong passphrases (any name, known or not,
+costs one derivation) took every place, so real logins were answered busy. Now the places
+are shared out by the source of the request (`RequestSource`, set for every request by
+`SourceFilter` in eds-quarkus, and by the socket's connection):
+- The source is the address of the connection; an IPv6 address counts as its /64 network and
+  an IPv4-mapped one as IPv4. Only if the connection comes from a trusted proxy
+  (`eds.proxy.trusted`, `EDS_TRUSTED_PROXIES`, a list of addresses and CIDR ranges, empty by
+  default: nobody) is the source the client which `X-Forwarded-For` names, read from the
+  right: the first address which is no trusted proxy; what stands left of it was written by
+  the client and is not looked at. An entry of the header which is no address makes the proxy
+  the source; names are never resolved; an entry of the list which is no address or range
+  stops the start. Without the list the header is never read, so it can't be used to pick a
+  source.
+- A source holds at most `eds.auth.source.share.percent` (25) of the places at once, at least
+  one. A request which finds no free place waits in a queue served first come first served,
+  for at most `eds.auth.passphrase.wait.millis`; a source has at most as many requests
+  waiting as it may hold, and the queue holds at most four times the places, so a request
+  beyond them is answered `SERVICE_BUSY` at once and holds nothing. The busy answer is given
+  before the account is looked up, so it tells nothing of accounts; the wrong credential
+  answers and the delay for each account name (`LoginDelay`) are unchanged.
+- A request without a source (the stone's own work, the tests) is limited by the places only.
+
+What is not solved: many sources at once (a botnet, or an IPv6 range of many /64) can still
+take every place, as each source holds its share; and everybody behind one address (a family
+or an office behind one NAT, or any client when the stone sits behind a proxy which isn't
+listed as trusted) shares one source, so such an address can get itself busy answers. A
+reverse proxy with a rate limit by address in front of the stone is advised
+(RUNNING.md), and the proxy must be listed as trusted for the stone to see the clients.
 
 **The claim of a fresh stone.** A stone without accounts is claimed by the first
 request which carries credentials, and that account becomes the Stone Administrator
@@ -558,9 +588,17 @@ reaches the stone could open connections and hold them until their AUTH.
 
 **Before AUTH:**
 - At most 256 connections wait for their AUTH at once
-  (`MAX_WAITING_FOR_AUTH`). One more is closed at once (1013, try again later)
-  and never kept.
-- The first frame must be a valid AUTH within 10 seconds, not 30 as before.
+  (`MAX_WAITING_FOR_AUTH`), and one source (the address of the connection, or the client of a
+  trusted proxy: see "Fair shares by source") at most 8 (`MAX_WAITING_PER_SOURCE`); one more
+  of a source is closed at once (1013, try again later) and never kept. When all 256 are
+  taken, a connection of a source which holds fewer takes the place of the oldest waiting
+  connection of the source which holds most, which is closed with 1013 (`PreAuthSlots`), so
+  anonymous connections cannot keep a real user out; a connection of a source which holds as
+  many is refused. Not solved: 32 sources with 8 each fill the places, and then only a source
+  which holds fewer gets in; a botnet is for a proxy in front of the stone. An
+  authenticated connection no longer counts, and the authenticated ones are not limited by
+  these places.
+- The first frame must be a valid AUTH within 5 seconds, not 30 as before.
   Anything else closes the connection: another frame, a frame which isn't one, a
   token which isn't Base64 or names no Session. Before, only a well-formed frame of
   another type did; the others were answered and the connection could try again

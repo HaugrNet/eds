@@ -34,6 +34,7 @@ INSERT INTO eds_settings (name, setting, row_mac) VALUES
     ('eds.auth.delay.max.waiting', '64', '1.Cv4Rzoa4u4KSmNpmauq2E+Ewcg3DU4wo9Ui9vDsxEGY='),
     ('eds.auth.concurrent.passphrases', '0', '1.fQzqxCKKk5GT65B2/KUi1bSrlMIAEkbmsZ45H+hwqts='),
     ('eds.auth.passphrase.wait.millis', '2000', '1.huHSGfUB99/2jaB9jaJtbhOspwFwRFjV2ENSITIgzVY='),
+    ('eds.auth.source.share.percent', '25', '1.roOKI9VnVv9ifKjQ6OjbOwqWqUAEItFRE4YFR/g8QBY='),
     ('eds.download.token.lifetime.minutes', '60', '1.ygTno2G4nTqxsFJFmdUsOdpJbcnaQbQvpnn+ghlr1y8='),
     ('eds.invitation.timeout.hours', '168', '1.2/grjhQB/XyouO76YPMMq4xUluMZRONCm5hUwD8EHgM='),
     ('eds.recovery.enabled', 'true', '1.ddv4TcZozv2mVOyEb9lgU6So5rTg4qJaju35foXxPT0='),
@@ -56,7 +57,7 @@ INSERT INTO eds_settings (name, setting, row_mac) VALUES
     ('eds.status.inventory.interval.minutes', '60', '1.eOcZ6AhpDUjD1IGQBf/+5YJ0M+uHo3jOYR1kbdUzxmw='),
     ('eds.cors.value', '', '1.Su7LNyouTxoK+/9Y0qZNSq3duVpE2RLQogiAc8DfcE0='),
     ('eds.is.ready', 'true', '1.R/KA5+tLruTuDQNHPn7uRbehVvXTIM0IRnQ+coJWffs='),
-    ('eds.seal.manifest', '1.B8oeNuv5VavBuxzOH+7rne9XJWO+VNx5ACGKeUn8dg8=', '1.lJd5OAgJj2wYjuZ5p5dxNYq6v1i+LOdk3piHsL478g4=');
+    ('eds.seal.manifest', '1.gCVtOgyy4XpofY/iw7mZ5t5JjfcBRQOVE5G9dNMmEco=', '1.3HcF3H2dKPsgbtCkiE2LkhtqFFmHX1Wo4ZC4ZWRp7fI=');
 
 -- Default Administrator User, it is set at the first request to the System, and
 -- is thus needed for loads of tests. Remaining Accounts is for "member1" to

@@ -53,6 +53,7 @@ public final class TrustedProxies {
     static final int MAX_HOPS = 32;
     private static final Pattern SEPARATORS = Pattern.compile("[,\\s]+");
     private static final Pattern LITERAL = Pattern.compile("[0-9a-fA-F:.]+");
+    private static final Pattern DOTTED = Pattern.compile("[0-9]{1,3}(\\.[0-9]{1,3}){3}");
     private static final Pattern PREFIX = Pattern.compile("[0-9]{1,3}");
     private static final int IPV4 = 4;
     private static final int IPV6 = 16;
@@ -261,7 +262,9 @@ public final class TrustedProxies {
         if (zone >= 0) {
             text = text.substring(0, zone);
         }
-        if (text.isEmpty() || !LITERAL.matcher(text).matches() || (text.indexOf(':') < 0 && text.indexOf('.') < 0)) {
+        // IPv4 only as four numbers: the shorter forms of the platform ("10.1") are other addresses than they look.
+        final boolean v6 = text.indexOf(':') >= 0;
+        if (text.isEmpty() || !LITERAL.matcher(text).matches() || (!v6 && !DOTTED.matcher(text).matches())) {
             return null;
         }
         try {

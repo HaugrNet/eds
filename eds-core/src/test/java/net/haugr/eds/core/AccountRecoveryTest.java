@@ -696,7 +696,8 @@ final class AccountRecoveryTest extends DatabaseSetup {
     @Test
     void testInvalidatingTheAccountEndsTheCodeForGood() {
         final byte[] code = issue(MEMBER_1, null).getRecoveryKey();
-        // Member 1 is the last Trustee of nothing but an administrator of rooms with others, so it may leave them.
+        // An account which is the last Administrator of a Circle is not invalidated: another one is made first.
+        makeAdministratorOf(CIRCLE_1_ID, MEMBER_2_ID);
         final ProcessMemberRequest invalidate = prepareRequest(ProcessMemberRequest.class, MEMBER_1);
         invalidate.setAction(Action.INVALIDATE);
         final ProcessMemberResponse invalidated = prepareManagementBean().processMember(invalidate);

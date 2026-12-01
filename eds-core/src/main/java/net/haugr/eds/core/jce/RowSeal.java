@@ -216,18 +216,18 @@ public final class RowSeal {
         final byte[] expected = mac(fields.input());
         final byte[] found = decode(stored);
 
-        return (found != null) && MessageDigest.isEqual(expected, found);
+        return MessageDigest.isEqual(expected, found);
     }
 
-    /** The MAC bytes of a stored seal, null if it is empty, of another format, or not Base64. */
+    /** The MAC bytes of a stored seal; none if it is empty, of another format, or not Base64, which no MAC equals. */
     private static byte[] decode(final String stored) {
         if ((stored == null) || !stored.startsWith(PREFIX)) {
-            return null;
+            return new byte[0];
         }
         try {
             return Base64.getDecoder().decode(stored.substring(PREFIX.length()));
         } catch (IllegalArgumentException _) {
-            return null;
+            return new byte[0];
         }
     }
 

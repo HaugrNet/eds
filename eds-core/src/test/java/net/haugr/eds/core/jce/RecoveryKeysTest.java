@@ -114,8 +114,8 @@ final class RecoveryKeysTest extends DatabaseSetup {
         final SecretEDSKey key = Crypto.deriveKey(code, Crypto.stringToBytes("eds/recovery/salt"), Crypto.stringToBytes("eds/member/recovery-key|" + ACCOUNT + '|' + ALGORITHM));
         final String passphraseOuter = "eds/member/key-outer|" + ACCOUNT + '|' + ALGORITHM;
         final byte[] passphraseAad = Crypto.stringToBytes("eds/member/key|" + ACCOUNT + '|' + ALGORITHM);
-        assertThrows(CryptoException.class, () -> crypto.openPrivateKeys(key, passphraseAad,
-                passphraseOuter, pair.getPublic(), wrapper));
+        final MemberKeyPair.Public publicKeys = pair.getPublic();
+        assertThrows(CryptoException.class, () -> crypto.openPrivateKeys(key, passphraseAad, passphraseOuter, publicKeys, wrapper));
     }
 
     @Test
@@ -127,8 +127,7 @@ final class RecoveryKeysTest extends DatabaseSetup {
         for (int i = 0; i < code.length; i++) {
             code[i] = (byte) i;
         }
-        final SecretEDSKey expected = new SecretEDSKey(KeyAlgorithm.AES_GCM_256, new SecretKeySpec(
-                hkdfSha512(code, "eds/recovery/salt", "eds/member/recovery-key|" + ACCOUNT + '|' + ALGORITHM, 32), "AES"));
+        final SecretEDSKey expected = aesKey(hkdfSha512(code, "eds/recovery/salt", "eds/member/recovery-key|" + ACCOUNT + '|' + ALGORITHM, 32));
 
         final MemberKeyPair pair = MemberKeyPair.generate(ALGORITHM);
         final String armored = pair.getPublic().armored();
@@ -140,20 +139,30 @@ final class RecoveryKeysTest extends DatabaseSetup {
         assertArrayEquals(pair.privateBytes(), Crypto.open(expected, aad, inner));
     }
 
-    /** HKDF (RFC 5869) with HMAC-SHA512, for a length up to one block. */
-    private static byte[] hkdfSha512(final byte[] ikm, final String salt, final String info, final int length) {
+    private static SecretEDSKey aesKey(final byte[] bytes) {
+        return new SecretEDSKey(KeyAlgorithm.AES_GCM_256, new SecretKeySpec(bytes, "AES"));
+    }
+
+    /** HMAC-SHA512 of the data under the key. */
+    private static byte[] hmacSha512(final byte[] key, final byte[]... data) {
         try {
             final Mac mac = Mac.getInstance("HmacSHA512");
-            mac.init(new SecretKeySpec(salt.getBytes(StandardCharsets.UTF_8), "HmacSHA512"));
-            final byte[] prk = mac.doFinal(ikm);
-            mac.init(new SecretKeySpec(prk, "HmacSHA512"));
-            mac.update(info.getBytes(StandardCharsets.UTF_8));
-            mac.update((byte) 1);
+            mac.init(new SecretKeySpec(key, "HmacSHA512"));
+            for (final byte[] part : data) {
+                mac.update(part);
+            }
 
-            return Arrays.copyOf(mac.doFinal(), length);
+            return mac.doFinal();
         } catch (GeneralSecurityException e) {
             throw new IllegalStateException(e);
         }
+    }
+
+    /** HKDF (RFC 5869) with HMAC-SHA512, for a length up to one block. */
+    private static byte[] hkdfSha512(final byte[] ikm, final String salt, final String info, final int length) {
+        final byte[] prk = hmacSha512(salt.getBytes(StandardCharsets.UTF_8), ikm);
+
+        return Arrays.copyOf(hmacSha512(prk, info.getBytes(StandardCharsets.UTF_8), new byte[] { 1 }), length);
     }
 
     @Test

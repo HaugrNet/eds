@@ -179,13 +179,6 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
         // ready to be used. If not, then an Exception is thrown.
         throwIfSystemIsNotReady();
 
-        // If available, let's extract the CircleId, so it can be used to
-        // improve accuracy of the checks and reduce the amount of data fetched
-        // from the database in preparation to perform these checks.
-        final String circleId = authentication instanceof CircleIdRequest request
-                ? request.getCircleId()
-                : null;
-
         // Step 1; Verify if the given data is sufficient to complete the
         //         request. If not sufficient, no need to continue and involve
         //         the DB, so an Exception will be thrown.
@@ -198,6 +191,12 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
         // Step 2; Authentication. This part is a bit more tricky, since EDS
         //         supports that members can come in either with a username
         //         and password or with a session.
+        // If available, let's extract the CircleId, so it can be used to
+        // improve accuracy of the checks and reduce the amount of data fetched
+        // from the database in preparation to perform these checks.
+        final String circleId = authentication instanceof CircleIdRequest request
+                ? request.getCircleId()
+                : null;
         if (authentication.getCredentialType() == CredentialType.SESSION) {
             // 2.a Session Authentication. The same value (Session Key) is
             //     used to both find the account and authenticate the
@@ -789,11 +788,11 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
 
         @Override
         public boolean equals(final Object other) {
-            return (other instanceof PreparedPassphrase that)
-                    && Arrays.equals(salt, that.salt)
-                    && Objects.equals(key, that.key)
-                    && (algorithm == that.algorithm)
-                    && (iterations == that.iterations);
+            return (other instanceof PreparedPassphrase(final byte[] otherSalt, final SecretEDSKey otherKey, final KeyAlgorithm otherAlgorithm, final int otherIterations))
+                    && Arrays.equals(salt, otherSalt)
+                    && Objects.equals(key, otherKey)
+                    && (algorithm == otherAlgorithm)
+                    && (iterations == otherIterations);
         }
 
         @Override
@@ -937,10 +936,22 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
      */
     protected final byte[] recoverAccount(final MemberEntity account, final MemberKeyPair pair, final byte[] newPassphrase) {
         verifyEntropy("Credential", newPassphrase, account.getName());
-        final PreparedPassphrase prepared = preparePassphrase(newPassphrase);
-        final String openedWrapper = account.getRecoveryKey();
-        final String openedKeys = account.getPublicKey();
 
+        return finishRecovery(account, pair, preparePassphrase(newPassphrase));
+    }
+
+    /** The recovery under the lock of the account; the passphrase was prepared before the lock, as it takes long. */
+    private byte[] finishRecovery(final MemberEntity account, final MemberKeyPair pair, final PreparedPassphrase prepared) {
+        lockAndConfirmUnchanged(account, account.getRecoveryKey(), account.getPublicKey());
+        applyPassphrase(account, prepared, pair);
+        // The Member has chosen their own passphrase.
+        account.setMustChangePassphrase(false);
+
+        return issueRecoveryKey(account, pair);
+    }
+
+    /** Locks the account and reads it again, and refuses if its recovery wrapper or keys are no longer those which were opened. */
+    private void lockAndConfirmUnchanged(final MemberEntity account, final String openedWrapper, final String openedKeys) {
         if (!dao.lockMemberIfThere(account.getId())) {
             RecoveryAttempts.refused();
             throw new AuthenticationException(INVALID_RECOVERY);
@@ -950,11 +961,6 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
             RecoveryAttempts.refused();
             throw new AuthenticationException(INVALID_RECOVERY);
         }
-        applyPassphrase(account, prepared, pair);
-        // The Member has chosen their own passphrase.
-        account.setMustChangePassphrase(false);
-
-        return issueRecoveryKey(account, pair);
     }
 
     /**

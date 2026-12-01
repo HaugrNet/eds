@@ -31,7 +31,7 @@ and can be switched on and off. Planned beside the chat:
 Each feature keeps what it stores in a folder of its own in the Circle: `.chat`,
 `.calendar`, `.location`, `.plans`, `.calls`.
 
-A view of the stones themselves for System Administrators (storage, load, people
+A view of the stones themselves for Stone Administrators (storage, load, people
 active) was discussed as a feature too and is kept apart: it belongs to a stone, not
 to a room, and needs no declaration. It gets a plan of its own.
 
@@ -101,7 +101,7 @@ messages are counted.
 
 ### Declarations
 
-A declaration is a text the System Administrator gives the stone. It holds:
+A declaration is a text the Stone Administrator gives the stone. It holds:
 
 - the feature's name (lower case, a word) and a version;
 - its folder: `.` and the name, in the root of the Circle;
@@ -124,7 +124,7 @@ The rules of a kind:
 - **A closed entry** can't be changed or removed, nothing new can be about it, and
   what is about it can't be changed or removed either. That it is closed is noted
   by the stone, like author and time.
-- **The System Administrator** adds, replaces and removes declarations, and so
+- **The Stone Administrator** adds, replaces and removes declarations, and so
   decides what the stone offers. A replaced declaration counts for what is written
   afterwards. One that rooms use can't be removed.
 - **An Administrator of a Circle** switches an offered feature on and off there.
@@ -284,7 +284,7 @@ Signals: typing, at most once in 2 s.
   could label an event about someone else as a plain `event`; that still shows its
   author, and Administrators can remove it. The protection is the kind rule, the
   author rule and the Administrators' control, not secrecy of the target.
-- **An older stone keeps its declaration** until its System Administrator replaces
+- **An older stone keeps its declaration** until its Stone Administrator replaces
   it. A stone which still offers the earlier calendar (one kind, `event`, which anyone
   who may write changes and removes) answers an `activity` with "declares no kind
   `activity`" (406), and the client says so plainly: the room's calendar doesn't allow
@@ -811,7 +811,7 @@ All 2026-11-15, the user:
 - A feature is a declaration with rules from a fixed set, not code in the stone and
   not a fixed list.
 - Features are offered per stone and switched on per room or chamber.
-- Only the System Administrator adds declarations.
+- Only the Stone Administrator adds declarations.
 - Switching a feature off keeps its entries and hides them.
 - The chat is rebuilt on the general parts.
 - Features work in rooms and chambers alike; the content doesn't matter to the stone.
@@ -822,7 +822,7 @@ All 2026-11-15, the user:
   aren't declared and can't be switched off. See `RUNE.md`.)
 - The backends first, then each client once.
 - Plans as a fourth feature; the author of an expense corrects and removes it.
-- The view of the stones for System Administrators is not a feature and is planned
+- The view of the stones for Stone Administrators is not a feature and is planned
   apart.
 - The feature for trips is called "Plans" ("Pläne"); payments are corrected by their
   author like expenses; a settled plan can be closed.

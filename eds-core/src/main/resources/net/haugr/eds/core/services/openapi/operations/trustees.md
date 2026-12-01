@@ -1,6 +1,6 @@
 ## POST /trustees/addTrustee
 permission: PROCESS_TRUSTEE
-- ILLEGAL_ACTION: The requesting Member isn't a Trustee of the Circle (e.g. the System Administrator without membership).
+- ILLEGAL_ACTION: The requesting Member isn't a Trustee of the Circle (e.g. the Stone Administrator without membership).
 - IDENTIFICATION_WARNING: The Member doesn't exist, or is already a Trustee of the Circle.
 - ILLEGAL_ACTION: The Member has an invitation which is not accepted yet; such an account has no keys to wrap the Circle's secret to.
 
@@ -20,7 +20,7 @@ Circle's key, so they can read (and, with `WRITE` or `ADMIN`, write) its data.
 permission: PROCESS_TRUSTEE
 - IDENTIFICATION_WARNING: The Member isn't a Trustee of the Circle.
 - AUTHORIZATION_WARNING: Only a secret is given, and the requesting Member is neither the Trustee nor an administrator of the Circle, or isn't a Trustee of it at all.
-- ILLEGAL_ACTION: A secret is given with a trust level, and the requesting Member isn't a Trustee of the Circle (e.g. the System Administrator without membership); or the Trustee is the last Administrator of the Circle and is given a lower level.
+- ILLEGAL_ACTION: A secret is given with a trust level, and the requesting Member isn't a Trustee of the Circle (e.g. the Stone Administrator without membership); or the Trustee is the last Administrator of the Circle and is given a lower level.
 
 **Fields:**
 
@@ -42,7 +42,7 @@ Circle and the Member; it goes with the Trustee. See `fetchTrustees` for who rea
 
 ## POST /trustees/setSecrets
 permission: PROCESS_TRUSTEE
-- ILLEGAL_ACTION: The requesting Member isn't a Trustee of the Circle (e.g. the System Administrator without membership).
+- ILLEGAL_ACTION: The requesting Member isn't a Trustee of the Circle (e.g. the Stone Administrator without membership).
 - IDENTIFICATION_WARNING: A Member named in `secrets` isn't a Trustee of the Circle; nothing was changed.
 - PRECONDITION_FAILED: `keyVersion` names another version than the Circle's stored key, or a new `circleKey` of a chamber is of a version other than that one or the next; nothing was changed.
 
@@ -65,7 +65,7 @@ the old key and some on the new. Trustees not named keep their secret.
 permission: FETCH_TRUSTEE
 - IDENTIFICATION_WARNING: The Member isn't a Trustee of the Circle.
 - AUTHORIZATION_WARNING: Another Member is removed, and the requesting Member isn't an administrator of the Circle.
-- ILLEGAL_ACTION: The Member is the last Trustee of the Circle, or its last Administrator (trust level `ADMIN` or above): a Circle always keeps one. Make another Member an administrator first, or delete the Circle (the System Administrator can).
+- ILLEGAL_ACTION: The Member is the last Trustee of the Circle, or its last Administrator (trust level `ADMIN` or above): a Circle always keeps one. Make another Member an administrator first, or delete the Circle (the Stone Administrator can).
 
 **Fields:**
 
@@ -75,14 +75,14 @@ permission: FETCH_TRUSTEE
 | `memberId` | yes | The Trustee's Member ID. |
 
 Removes another Member from the Circle, which requires the trust level `ADMIN` in
-the Circle (or the System Administrator), or removes the requesting Member, i.e.
+the Circle (or the Stone Administrator), or removes the requesting Member, i.e.
 leaves the Circle, which every Trustee may. The Member loses access to the Circle's
 data at once; their open connections of the socket get `LEFT`. Even the last administrator may
-leave; the System Administrator can then make another Trustee an administrator.
+leave; the Stone Administrator can then make another Trustee an administrator.
 Afterwards the Circle Secret is rotated, so what the Member may have kept of it is of
 no use (see `rotateCircle`).
 
-The last Trustee of a Circle can neither leave nor be removed, not even by the System
+The last Trustee of a Circle can neither leave nor be removed, not even by the Stone
 Administrator: nobody could unlock the Circle's data afterwards. The Circle is deleted
 instead.
 
@@ -95,11 +95,11 @@ permission: FETCH_TRUSTEE
 | Field | Required | Notes |
 |---|---|---|
 | `circleId` | no | List the Trustees of this Circle (requires `READ` in it). |
-| `memberId` | no | List this Member's Trustee records. Other Members than the requester: System Administrator only. |
+| `memberId` | no | List this Member's Trustee records. Other Members than the requester: Stone Administrator only. |
 
 With both fields, returns the one Trustee record of that Member in that Circle.
 With neither, returns the requester's own Trustee records.
 
 A Trustee's `secret` (see `alterTrustee`) is returned with the requester's own
 records, and with all records of a Circle the requester administers. Nobody else
-gets it, also not the System Administrator.
+gets it, also not the Stone Administrator.

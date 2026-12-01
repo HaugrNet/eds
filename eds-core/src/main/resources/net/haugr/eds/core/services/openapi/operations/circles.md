@@ -8,19 +8,19 @@ permission: PROCESS_CIRCLE
 | Field | Required | Notes |
 |---|---|---|
 | `circleName` | yes | Up to 75 characters after trimming and Unicode normalisation to NFC, unique, ignoring case (`Family` and `family` are the same name); no control, format, unassigned, private-use or surrogate characters. |
-| `memberId` | no | System Administrator only: the Member who becomes the Circle's first administrator. Ignored for other Members. |
+| `memberId` | no | Stone Administrator only: the Member who becomes the Circle's first administrator. Ignored for other Members. |
 | `circleKey` | no | External key to store with the Circle, up to 32768 characters. |
 | `secret` | no | The secret of the Circle's first administrator in it, see `alterTrustee`. |
 
 Any Member may create a Circle. The creator becomes its first administrator
-(trust level `ADMIN`), unless the System Administrator names another Member in
+(trust level `ADMIN`), unless the Stone Administrator names another Member in
 `memberId`. Returns the new Circle's ID in `circleId`.
 
 ## POST /circles/updateCircle
 permission: PROCESS_CIRCLE
-- AUTHORIZATION_WARNING: The requesting Member is neither the Circle's administrator nor the System Administrator.
+- AUTHORIZATION_WARNING: The requesting Member is neither the Circle's administrator nor the Stone Administrator.
 - IDENTIFICATION_WARNING: The Circle doesn't exist, or the new name is already used by another Circle, ignoring case (a change of the case of the Circle's own name is allowed).
-- ILLEGAL_ACTION: A `circleKey` is given, and the requesting Member isn't a Trustee of the Circle (the System Administrator needn't be one): the key is the Trustee's secret.
+- ILLEGAL_ACTION: A `circleKey` is given, and the requesting Member isn't a Trustee of the Circle (the Stone Administrator needn't be one): the key is the Trustee's secret.
 
 **Fields:**
 
@@ -33,7 +33,7 @@ permission: PROCESS_CIRCLE
 
 ## POST /circles/deleteCircle
 permission: PROCESS_CIRCLE
-- AUTHORIZATION_WARNING: The requesting Member is neither the Circle's administrator nor the System Administrator.
+- AUTHORIZATION_WARNING: The requesting Member is neither the Circle's administrator nor the Stone Administrator.
 - IDENTIFICATION_WARNING: The Circle doesn't exist.
 
 **Fields:**
@@ -47,7 +47,7 @@ undone.
 
 ## POST /circles/rotateCircle
 permission: PROCESS_CIRCLE
-- AUTHORIZATION_WARNING: The requesting Member is neither the Circle's administrator nor the System Administrator.
+- AUTHORIZATION_WARNING: The requesting Member is neither the Circle's administrator nor the Stone Administrator.
 - IDENTIFICATION_WARNING: The Circle doesn't exist.
 
 **Fields:**
@@ -61,7 +61,7 @@ Has the Circle Secret rotated now: the rotation is set due
 secret, wrapped for every Trustee, and its Data Objects are re-encrypted with it, one
 by one; meanwhile everything can be read and written as usual, and the Circle's
 `rotation` tells the progress. The stone can't read a Circle Secret by itself: with the
-request of a Circle administrator the rotation starts at once, with that of the System
+request of a Circle administrator the rotation starts at once, with that of the Stone
 Administrator, who needn't be a Trustee, at the next request of a Trustee which reads
 the Circle's secret. Pending invitations into the Circle are deleted, as they are
 sealed with the old secret. The rotation is also due by itself: when a Trustee leaves
@@ -72,7 +72,7 @@ permission: FETCH_CIRCLE
 
 **Fields:** only the authentication fields.
 
-Returns all Circles to the System Administrator. Members get only the Circles they
+Returns all Circles to the Stone Administrator. Members get only the Circles they
 are a Trustee of, unless `eds.show.all.circles` is true (default false), which shows
 every Circle's name to every Member. The external `circleKey` is only filled in for Circles the
 requester is a Trustee of. Each Circle tells when its Circle Secret was made

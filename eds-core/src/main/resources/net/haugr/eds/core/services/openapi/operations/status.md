@@ -1,11 +1,11 @@
 ## GET /status
 permission: SETTING
 - AUTHENTICATION_WARNING: The Authorization header is missing, or it holds neither a status key nor a session which is known and hasn't expired.
-- AUTHORIZATION_WARNING: The session isn't the System Administrator's.
+- AUTHORIZATION_WARNING: The session isn't the Stone Administrator's.
 
 Returns the status of the stone: what it tells about itself to those who look after
 it. The `Authorization: Bearer` header carries either a **status key** (see
-`POST /status/keys`) or the session of the System Administrator. A status key reads
+`POST /status/keys`) or the session of the Stone Administrator. A status key reads
 the status and nothing else, also while the stone is locked and waits for its
 MasterKey; a session needs the stone to be awake.
 
@@ -70,9 +70,9 @@ setting `eds.cors.value` names its origin (several are separated by commas).
 ## GET /status/keys
 permission: SETTING
 - AUTHENTICATION_WARNING: The Authorization header is missing, or the session is unknown or has expired.
-- AUTHORIZATION_WARNING: The requesting Member isn't the System Administrator.
+- AUTHORIZATION_WARNING: The requesting Member isn't the Stone Administrator.
 
-System Administrator only. Returns the labels of the status keys of the stone in
+Stone Administrator only. Returns the labels of the status keys of the stone in
 `keys`. The keys themselves aren't kept, only their hashes.
 
 Part of the ID-based resource API: authenticated with the `Authorization: Bearer` header, answered with the HTTP status of the `returnCode`.
@@ -80,11 +80,11 @@ Part of the ID-based resource API: authenticated with the `Authorization: Bearer
 ## POST /status/keys
 permission: SETTING
 - AUTHENTICATION_WARNING: The Authorization header is missing, or the session is unknown or has expired.
-- AUTHORIZATION_WARNING: The requesting Member isn't the System Administrator.
+- AUTHORIZATION_WARNING: The requesting Member isn't the Stone Administrator.
 - VERIFICATION_WARNING: The label is missing or longer than 75 characters.
 - IDENTIFICATION_WARNING: A status key with the label exists already.
 
-System Administrator only. Creates a status key with the `label` of the body, and
+Stone Administrator only. Creates a status key with the `label` of the body, and
 returns it once in `key`: 256 random bits as Base64 (URL-safe). EDS keeps only its
 SHA-512 hash. Someone who looks after several stones gives the key to a client which
 shows them together; they needn't log in to each stone, and a key which gets into
@@ -96,10 +96,10 @@ Part of the ID-based resource API: authenticated with the `Authorization: Bearer
 ## DELETE /status/keys/{label}
 permission: SETTING
 - AUTHENTICATION_WARNING: The Authorization header is missing, or the session is unknown or has expired.
-- AUTHORIZATION_WARNING: The requesting Member isn't the System Administrator.
+- AUTHORIZATION_WARNING: The requesting Member isn't the Stone Administrator.
 - IDENTIFICATION_WARNING: There is no status key with the label.
 
-System Administrator only. Withdraws the status key with the label; it is refused
+Stone Administrator only. Withdraws the status key with the label; it is refused
 from then on.
 
 Part of the ID-based resource API: authenticated with the `Authorization: Bearer` header, answered with the HTTP status of the `returnCode`.

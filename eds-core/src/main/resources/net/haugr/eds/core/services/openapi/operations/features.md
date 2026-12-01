@@ -56,10 +56,10 @@ Part of the ID-based resource API: authenticated with the `Authorization: Bearer
 ## PUT /features/{feature}
 permission: FETCH_CIRCLE
 - AUTHENTICATION_WARNING: The Authorization header is missing, or the session is unknown or has expired.
-- AUTHORIZATION_WARNING: The requesting Member isn't the System Administrator.
+- AUTHORIZATION_WARNING: The requesting Member isn't the Stone Administrator.
 - VERIFICATION_WARNING: The declaration is missing, isn't a valid declaration, or names another feature than the path.
 
-System Administrator only. Adds a feature to those the stone offers, or replaces its
+Stone Administrator only. Adds a feature to those the stone offers, or replaces its
 declaration; the body has the `declaration`, a JSON object as text, see
 `GET /features`. A replaced declaration counts for what is written afterwards: entries
 of a kind which is no longer declared can still be read, but not changed.
@@ -72,11 +72,11 @@ Part of the ID-based resource API: authenticated with the `Authorization: Bearer
 ## DELETE /features/{feature}
 permission: FETCH_CIRCLE
 - AUTHENTICATION_WARNING: The Authorization header is missing, or the session is unknown or has expired.
-- AUTHORIZATION_WARNING: The requesting Member isn't the System Administrator.
+- AUTHORIZATION_WARNING: The requesting Member isn't the Stone Administrator.
 - IDENTIFICATION_WARNING: The stone doesn't offer the feature.
 - ILLEGAL_ACTION: A Circle has the feature, switched on or off.
 
-System Administrator only. Removes a feature from those the stone offers. A feature which
+Stone Administrator only. Removes a feature from those the stone offers. A feature which
 a Circle has can't be removed; it is removed from the Circles first.
 
 Part of the ID-based resource API: authenticated with the `Authorization: Bearer` header, answered with the HTTP status of the `returnCode`.

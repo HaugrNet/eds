@@ -22,10 +22,10 @@ Seven independent reviewers each attacked EDS 2.0 from a position (anonymous net
 |---|---|---|---|---|---|
 | Critical | 0 | 0 | 0 | 0 | 0 |
 | High | 0 | 2 | 0 | 0 | 2 |
-| Medium | 21 | 0 | 0 | 0 | 21 |
-| Low | 30 | 1 | 0 | 0 | 31 |
-| Info | 13 | 0 | 1 | 0 | 14 |
-| **Total** | 64 | 3 | 1 | 0 | 68 |
+| Medium | 16 | 5 | 0 | 0 | 21 |
+| Low | 16 | 15 | 0 | 0 | 31 |
+| Info | 10 | 3 | 1 | 0 | 14 |
+| **Total** | 42 | 25 | 1 | 0 | 68 |
 
 ## Overview
 
@@ -33,14 +33,14 @@ Seven independent reviewers each attacked EDS 2.0 from a position (anonymous net
 |---|---|---|---|---|
 | AVAIL-1 | High | Fixed (95e790fe) | Any Member can starve the whole stone with slow-reading downloads (DB pool and workers held by streaming) | GET /api/v1/data/{id}/content (DataService.downloadContent/content, eds-core/.../services/DataService.java:187... |
 | DATA-1 | High | Fixed (4b9cc97a) | A stale CircleEntity is written back after the row lock: a rotation racing a rename, a rotate request or a Trustee removal destroys the Circle's external key; the Members of the Circle then get "Tag mismatch" from fetchCircles for ALL their Circles | eds-core/.../managers/ProcessCircleManager.java:226-244 (updateCircle: `dao.find` without lock, then `dao.save... |
-| AUTH-1 | Medium | Open | Brute-force lock is off by default (eds.auth.max.failed.attempts = 0) | eds-core/.../enums/StandardSetting.java:50 (`AUTH_MAX_FAILED_ATTEMPTS`, "0" |
+| AUTH-1 | Medium | Fixed (703ce1c1) | Brute-force lock is off by default (eds.auth.max.failed.attempts = 0) | eds-core/.../enums/StandardSetting.java:50 (`AUTH_MAX_FAILED_ATTEMPTS`, "0" |
 | AUTH-2 | Medium | Open | With the lock enabled, anyone can lock out any account, including the System Administrator | eds-core/.../model/CommonDao.java:822-848 (beginAttempt), AbstractManager.checkPassphrase (counts also for a l... |
 | AUTH-3 | Medium | Open | Unauthenticated oracle for account names, pending invitations and Circle membership (a request with a circleId answers before the passphrase is checked) | eds-core/.../managers/AuthAttempts.java:100-108 (findAccount), model/CommonDao.java:675-688 (findMemberByNameA... |
 | AUTH-4 | Medium | Open | A Session alone suffices for operations which create durable access or destroy data (createMember with ADMIN role, inviteMember, alterMember, settings, Circle delete, rotation) | ProcessMemberManager.java:requirePassphraseFor (~395-420 |
-| AUTH-5 | Medium | Open | An invitation can be accepted by many parallel requests; the last writer wins the account | ProcessMemberManager.java:processInvitation (~790-880): `findMemberByName`, `invitationMatches`, then `setInvi... |
+| AUTH-5 | Medium | Fixed (b4007a18) | An invitation can be accepted by many parallel requests; the last writer wins the account | ProcessMemberManager.java:processInvitation (~790-880): `findMemberByName`, `invitationMatches`, then `setInvi... |
 | AUTH-6 | Medium | Open | A pending invitation outlives the rights of the one who issued it | ProcessMemberManager.java `inviteMember` (grant stored ~232-245 with `trustLevel` and the inviter's sealed Cir... |
 | AUTH-7 | Medium | Open | Any Member can mint accounts without the System Administrator (open registration), including accepting their own invitation | ProcessMemberManager.inviteMember (~205-250), ProcessCircleManager.perform (anyone may create a Circle and bec... |
-| AUTH-8 | Medium | Open | Dummy PBKDF2 for an unknown name uses the current iteration setting, not the account's: timing oracle for names after a change of eds.crypto.pbe.iterations | AbstractManager.java:523-525 (spendThePassphraseCost: `settings.getPasswordIterations()`), :511-514 (unknownAc... |
+| AUTH-8 | Medium | Open (partly fixed in b4007a18) | Dummy PBKDF2 for an unknown name uses the current iteration setting, not the account's: timing oracle for names after a change of eds.crypto.pbe.iterations | AbstractManager.java:523-525 (spendThePassphraseCost: `settings.getPasswordIterations()`), :511-514 (unknownAc... |
 | ACCESS-1 | Medium | Open | Any ADMIN-role account (not only the first) can delete any Circle and any Member and change all settings; the rule for deleting a Circle contradicts its Javadoc | ProcessCircleManager.java:76, 93-95 (`hasAdminRights()` true for every `MemberRole.ADMIN`), `deleteCircle` :32... |
 | ACCESS-2 | Medium | Open | A Circle administrator can force any existing Member into a Circle without consent and chooses that Member's Circle secret | ProcessMemberManager.java:239-241 (`inviteMember` for a name with an account calls `addToCircle` at once), :33... |
 | CRYPTO-1 | Medium | Open | The "128 bit" entropy estimator accepts natural-language and keyboard-pattern passphrases (and MasterKey secrets) of 20-45 bits | eds-core/.../jce/EntropyVerifier.java (class comment admits it: "A passphrase of common words not on the block... |
@@ -48,37 +48,37 @@ Seven independent reviewers each attacked EDS 2.0 from a position (anonymous net
 | CRYPTO-3 | Medium | Open | The MasterKey is not stretched and its key check value sits in the database: offline guess oracle for a weak MasterKey source | eds-core/.../jce/MasterKey.java:176-195 (derive: HKDF-SHA512, fixed salt "eds/masterkey", KCV = expand label "... |
 | AVAIL-2 | Medium | Open | Anonymous flood of wrong-passphrase logins exhausts the PBKDF2 places: legitimate logins fail with 503 (SERVICE_BUSY) | jce/PassphraseLimit.java (places = half the processors, waiters wake with signalAll, 2000 ms wait then SERVICE... |
 | AVAIL-3 | Medium | Open | Pre-authentication WebSocket slots (256 global) can be held by anonymous clients, refusing real users | eds-core/.../socket/SocketHub.java:279-292 (MAX_WAITING_FOR_AUTH=256, AUTH_TIMEOUT_SECONDS=10) |
-| INPUT-1 | Medium | Open | Names are not validated or normalised: account names accept look-alikes, zero-width, bidi, NBSP, NUL, lone surrogates, NFC/NFD variants and even an empty name; Circle, object and entry names accept control and bidi characters | eds-api/.../requests/AbstractRequest.java:109-111, 311-318 (non-empty check uses `Character.isWhitespace` |
+| INPUT-1 | Medium | Fixed (b4007a18) | Names are not validated or normalised: account names accept look-alikes, zero-width, bidi, NBSP, NUL, lone surrogates, NFC/NFD variants and even an empty name; Circle, object and entry names accept control and bidi characters | eds-api/.../requests/AbstractRequest.java:109-111, 311-318 (non-empty check uses `Character.isWhitespace` |
 | PEER-1 | Medium | Open | Sealed-message assembly on the peers channel is O(n) per piece and unbounded across senders: any database user can stall the channel of all stones for minutes and fill memory | eds-core/.../peers/Peers.java:392-420 (`assemble`: `partials.values().removeIf(...)` on every multi-piece noti... |
 | PEER-2 | Medium | Open | A database user can hold the advisory locks of the claims and so stop all rotations (and the sanity check) on all stones | eds-core/.../peers/PostgresClaims.java:90-118 (`pg_try_advisory_lock(kind, id)`, kind = 0x45445352 ROTATION / ... |
 | WEB-1 | Medium | Open | Decrypted staged files and paused downloads are not removed when the session ends by itself (expiry, 401, closed tab), only at an explicit logout | eds-quarkus/src/main/webui/src: session.ts:121-124 (`sessionEnded()` only clears the session and fires `eds-lo... |
-| CLI-1 | Medium | Open | Tolk shows remote text unsanitised: terminal escape injection in non-interactive output, OSC 8 hyperlinks and SGR styling in the TUI | eds-cli/internal/commands/env.go:94-105 (`say`, `note`, `fail` print remote text raw) |
-| CLI-2 | Medium | Open | Plain `http://` stone URLs to any host are accepted silently; the passphrase then crosses the network in clear | eds-cli/internal/commands/stones.go:25-45 (`normaliseURL` accepts `http` for every host) |
+| CLI-1 | Medium | Fixed (002936da) | Tolk shows remote text unsanitised: terminal escape injection in non-interactive output, OSC 8 hyperlinks and SGR styling in the TUI | eds-cli/internal/commands/env.go:94-105 (`say`, `note`, `fail` print remote text raw) |
+| CLI-2 | Medium | Fixed (002936da) | Plain `http://` stone URLs to any host are accepted silently; the passphrase then crosses the network in clear | eds-cli/internal/commands/stones.go:25-45 (`normaliseURL` accepts `http` for every host) |
 | AUTH-9 | Low | Open | Pending invitations reserve a name for 7 days, are unlimited, and block the System Administrator | ProcessMemberManager.java:231-243, 278-305 (`invitedAccount` stores a Member row per pending invitation |
 | ACCESS-3 | Low | Open | Every Member sees every account, including pending invitations, the first administrator and who must still change the passphrase | eds-core/.../managers/FetchMemberManager.java:perform (~70-95, branch without `memberId`): returns every accou... |
 | ACCESS-4 | Low | Fixed (04298471) | A fresh stone is claimed by the first request that carries credentials, and that account becomes the System Administrator | AbstractManager.claimStone / verifyAccountHere |
-| ACCESS-5 | Low | Open | A Member can inject "files changed" notifications into any Circle whose id he knows | eds-core/.../ShareBean.java `circlesOf` (~380-395) and `processData` (~300-320): collects `request.getCircleId... |
+| ACCESS-5 | Low | Fixed (b4007a18) | A Member can inject "files changed" notifications into any Circle whose id he knows | eds-core/.../ShareBean.java `circlesOf` (~380-395) and `processData` (~300-320): collects `request.getCircleId... |
 | CRYPTO-4 | Low | Open | The sealed author of a feature entry is not bound to the entry | managers/EntrySeals.java:sealAuthor/tryOpenAuthor (AAD = `eds/entry/author\|` + circleId only) |
 | CRYPTO-5 | Low | Open | One MasterKey wrap key with random 96-bit nonces for everything, and no way to rotate the MasterKey | Crypto.java:sealWithMasterKey (random nonce, one AES-256-GCM key), MasterKey.java (`version` stored and in the... |
-| AVAIL-4 | Low | Open | No read/idle timeout and no connection cap: slow-request (slowloris) connections stay open indefinitely | eds-quarkus/src/main/resources/application.properties (no quarkus.http.idle-timeout, read-timeout, quarkus.htt... |
-| AVAIL-5 | Low | Open | Unauthenticated requests may carry a credential of up to the body limit (about 16 MiB) | eds-api/.../requests/Authentication.java:validate (`checkNotNullOrEmpty` only), Crypto.generateSecretChars (a ... |
-| AVAIL-6 | Low | Open | No limit on the number of entries in `secrets` (10,000 accepted, duplicates accepted) | eds-core/.../managers/ProcessTrusteeManager.java:193-217 (`PUT /circles/{id}/secrets`) |
-| INPUT-2 | Low | Open | Settings are not validated: session and invitation values break every login or make Sessions endless; PBKDF2 iterations may be 1000 to 999,999,999 | managers/SettingManager.java:checkAllowedValues (:193-247 |
-| INPUT-3 | Low | Open | Unhandled errors return raw exception text (SQL statement, NullPointerException message); a null pageSize gives a 500 | eds-core/.../services/CommonService.java:175-178, 187 (`catch (RuntimeException e)` -> `new EDSResponse(Return... |
+| AVAIL-4 | Low | Fixed (703ce1c1), with a gap | No read/idle timeout and no connection cap: slow-request (slowloris) connections stay open indefinitely | eds-quarkus/src/main/resources/application.properties (no quarkus.http.idle-timeout, read-timeout, quarkus.htt... |
+| AVAIL-5 | Low | Fixed (703ce1c1) | Unauthenticated requests may carry a credential of up to the body limit (about 16 MiB) | eds-api/.../requests/Authentication.java:validate (`checkNotNullOrEmpty` only), Crypto.generateSecretChars (a ... |
+| AVAIL-6 | Low | Fixed (703ce1c1) | No limit on the number of entries in `secrets` (10,000 accepted, duplicates accepted) | eds-core/.../managers/ProcessTrusteeManager.java:193-217 (`PUT /circles/{id}/secrets`) |
+| INPUT-2 | Low | Fixed (703ce1c1) | Settings are not validated: session and invitation values break every login or make Sessions endless; PBKDF2 iterations may be 1000 to 999,999,999 | managers/SettingManager.java:checkAllowedValues (:193-247 |
+| INPUT-3 | Low | Fixed (703ce1c1) | Unhandled errors return raw exception text (SQL statement, NullPointerException message); a null pageSize gives a 500 | eds-core/.../services/CommonService.java:175-178, 187 (`catch (RuntimeException e)` -> `new EDSResponse(Return... |
 | INPUT-4 | Low | Open | Circle names are an existence oracle across the stone | eds-core/.../managers/ProcessCircleManager.java:285 (name conflict answer on create and rename) |
-| INPUT-5 | Low | Open | API (JSON) responses carry no Cache-Control or X-Content-Type-Options; only the PWA paths and the content endpoint get security headers | application.properties:96-104 (filters `pwa` matching `/(?!api/\|q/).*`, `fresh`, `kept`) |
-| INPUT-6 | Low | Open | A Member's `publicKey` is stored unvalidated | eds-core/.../managers/ProcessMemberManager.java:639, 840 (`setMemberKey(request.getPublicKey())`) |
-| INPUT-7 | Low | Open | Documented rule "the new account name is not `admin`" is not implemented | ProcessMemberManager.updateOwnAccountName (~585): only checks that the name is free |
-| DATA-2 | Low | Open | A Circle can be left without any Administrator (the last Administrator may remove or demote themselves) | ProcessTrusteeManager.java:~300-318 (removeTrustee refuses only when the Circle has at most one Trustee of any... |
-| DATA-3 | Low | Open | Roles, trust levels and settings are not authenticated in the database: a user with write access promotes themselves without any key | eds-core/src/main/resources/META-INF/eds-schema.sql (eds_trustees.trust_level, eds_members.member_role, eds_se... |
-| DATA-4 | Low | Open | Concurrent change of one object ends in a 500 (deadlock, stale row or foreign key violation) instead of a clean refusal | ProcessDataManager.java:~190-210 (moveData: delete of the old metadata after the copy |
+| INPUT-5 | Low | Fixed (703ce1c1) | API (JSON) responses carry no Cache-Control or X-Content-Type-Options; only the PWA paths and the content endpoint get security headers | application.properties:96-104 (filters `pwa` matching `/(?!api/\|q/).*`, `fresh`, `kept`) |
+| INPUT-6 | Low | Open (partly fixed in b4007a18) | A Member's `publicKey` is stored unvalidated | eds-core/.../managers/ProcessMemberManager.java:639, 840 (`setMemberKey(request.getPublicKey())`) |
+| INPUT-7 | Low | Fixed (b4007a18) | Documented rule "the new account name is not `admin`" is not implemented | ProcessMemberManager.updateOwnAccountName (~585): only checks that the name is free |
+| DATA-2 | Low | Fixed (b4007a18) | A Circle can be left without any Administrator (the last Administrator may remove or demote themselves) | ProcessTrusteeManager.java:~300-318 (removeTrustee refuses only when the Circle has at most one Trustee of any... |
+| DATA-3 | Low | Fixed (f9ed7aa8) | Roles, trust levels and settings are not authenticated in the database: a user with write access promotes themselves without any key | eds-core/src/main/resources/META-INF/eds-schema.sql (eds_trustees.trust_level, eds_members.member_role, eds_se... |
+| DATA-4 | Low | Open (partly fixed in b4007a18) | Concurrent change of one object ends in a 500 (deadlock, stale row or foreign key violation) instead of a clean refusal | ProcessDataManager.java:~190-210 (moveData: delete of the old metadata after the copy |
 | WEB-2 | Low | Open | Calendar export and re-export pass a peer's unknown iCalendar lines through unchanged (ATTACH, URL, VALARM with ACTION) | eds-quarkus/src/main/webui/src/features/calendar.ts:344-366 (parseEvent puts every unknown line, including nes... |
 | WEB-3 | Low | Open | Session token (and the status keys of other stones) in web storage, readable by any script of the origin | session.ts:20-33 (`sessionStorage['eds.session']` = token, account name, member ID, in clear) |
 | WEB-4 | Low | Open | CSP allows `connect-src https:` and has no Trusted Types or COOP, so a future XSS could exfiltrate everything | eds-quarkus/src/main/resources/application.properties:96-104 (CSP header) |
-| CLI-3 | Low | Open | The file name chosen by the server is the local file name; no control, Windows or special-name filtering | eds-cli/internal/service/rune.go:112 (`LocalName` replaces only `/`, `\`, NUL, and "", ".", "..") |
-| CLI-4 | Low | Open | Invitation link (token and chamber secret) is taken as a command-line argument | eds-cli/internal/commands/account.go:168-250 (`tolk accept <link>`) |
-| CLI-5 | Low | Open | Container passphrase has no strength rule, and TOLK_KDF_ITERATIONS lowers the KDF cost in the release binary | eds-cli/internal/commands/container.go:17-21, 52-55 (only "not empty") |
-| OPS-1 | Low | Open | Plain HTTP stays enabled by default even when a TLS certificate is configured; no HSTS; redirect mode follows the Host header | eds-quarkus/src/main/resources/application.properties: `quarkus.http.insecure-requests=${EDS_INSECURE_REQUESTS... |
+| CLI-3 | Low | Fixed (002936da) | The file name chosen by the server is the local file name; no control, Windows or special-name filtering | eds-cli/internal/service/rune.go:112 (`LocalName` replaces only `/`, `\`, NUL, and "", ".", "..") |
+| CLI-4 | Low | Fixed (002936da) | Invitation link (token and chamber secret) is taken as a command-line argument | eds-cli/internal/commands/account.go:168-250 (`tolk accept <link>`) |
+| CLI-5 | Low | Fixed (002936da) | Container passphrase has no strength rule, and TOLK_KDF_ITERATIONS lowers the KDF cost in the release binary | eds-cli/internal/commands/container.go:17-21, 52-55 (only "not empty") |
+| OPS-1 | Low | Fixed (703ce1c1) | Plain HTTP stays enabled by default even when a TLS certificate is configured; no HSTS; redirect mode follows the Host header | eds-quarkus/src/main/resources/application.properties: `quarkus.http.insecure-requests=${EDS_INSECURE_REQUESTS... |
 | OPS-2 | Low | Open | eds.sh and container-store.sh do not check the ownership or mode of what they use in /tmp | accessories/podman/container-store.sh:21-23 (`${XDG_RUNTIME_DIR:-/tmp}/eds-containers-<uid>`, `mkdir -p`, no c... |
 | OPS-3 | Low | Open | eds.sh creates the logs directory and log files readable by other users; eds.env mode is neither set nor checked | eds.sh:821 (`mkdir -p "${logsDir}"` without umask |
 | OPS-4 | Low | Open | Container hardening is minimal (default capabilities, writable root file system, writable jar, unpinned base image, no process-level flags) | accessories/podman/Containerfile:44-47 (`chown -R eds:eds /app` makes the jar writable by the app user), :20 (... |
@@ -89,15 +89,15 @@ Seven independent reviewers each attacked EDS 2.0 from a position (anonymous net
 | CRYPTO-8 | Info | By design | What the database shows without the MasterKey: names and exact sizes in clear | eds-core/src/main/resources/META-INF/eds-schema.sql: eds_metadata.name/name_lower (clear except in "chambers")... |
 | CRYPTO-9 | Info | Open | Download token is a bearer secret in the URL query, valid 60 minutes by default | managers/MediaManager.java:downloadToken/openDownloadToken, services/DataService (GET /data/{id}/content?token... |
 | INPUT-8 | Info | Open | Display names can copy another Member's name | ProcessMemberManager.applyDisplayName, AbstractRequest.checkValidDisplayName (not unique by decision) |
-| INPUT-9 | Info | Open | Adding a pending-invitation account as Trustee (or Circle administrator) ends in HTTP 500 with an internal message | ProcessTrusteeManager.addTrustee (`dao.find(MemberEntity.class, memberId)` accepts the marker row of an invita... |
+| INPUT-9 | Info | Fixed (b4007a18) | Adding a pending-invitation account as Trustee (or Circle administrator) ends in HTTP 500 with an internal message | ProcessTrusteeManager.addTrustee (`dao.find(MemberEntity.class, memberId)` accepts the marker row of an invita... |
 | INPUT-10 | Info | Open | Unauthenticated disclosure of version, database engine, persistence and storage ceiling; full OpenAPI document exposed | POST /api/v1/version (VersionService.java), GET /api/v1/openapi.json (EDSOpenApiFilter, 525 KB) |
-| INPUT-11 | Info | Open | Default eds.cors.value is http://localhost | setting eds.cors.value (default "http://localhost") |
+| INPUT-11 | Info | Fixed (703ce1c1) | Default eds.cors.value is http://localhost | setting eds.cors.value (default "http://localhost") |
 | INPUT-12 | Info | Open | Assorted API behaviour which differs from the documentation | various: MemberService invalidate, ProcessMemberManager, entry update, OpenAPI texts |
 | DATA-5 | Info | Open | Integer identities (eds_sessions.id and all others) are 32 bit | eds-schema.sql (`INTEGER GENERATED BY DEFAULT AS IDENTITY` for every table |
 | DATA-6 | Low | Open (pinned) | Data encrypted just as a rotation starts: the Trustee is unwrapped before the Circle lock, so the content may be sealed under a secret which is being replaced | managers/MediaManager.java, managers/ProcessDataManager.java (unwrap of the Trustee before the lock of the Circle) |
 | WEB-5 | Info | Open | `acc` of a location entry is not validated as a number | features/location.ts:25-29 (isPosition checks lat, lon, at, not acc or note types), :41-43 (geoLink puts `acc`... |
-| CLI-6 | Info | Open | Tolk agent has no peer check; same-user processes get sessions and E2E account keys | eds-cli/internal/agent/agent.go:134-198 (ops `session`, `secrets`, `load`), socket.go (directory 0700 and owne... |
-| CLI-7 | Info | Open | Downloads in Tolk are unbounded and follow the server blindly (disk fill, symlink through partial-file side files) | eds-cli/internal/client/client.go:50 (`Content: &http.Client{}` without limit), commands/transfer.go:484-520 (... |
+| CLI-6 | Info | Open (partly fixed in 002936da) | Tolk agent has no peer check; same-user processes get sessions and E2E account keys | eds-cli/internal/agent/agent.go:134-198 (ops `session`, `secrets`, `load`), socket.go (directory 0700 and owne... |
+| CLI-7 | Info | Fixed (002936da) | Downloads in Tolk are unbounded and follow the server blindly (disk fill, symlink through partial-file side files) | eds-cli/internal/client/client.go:50 (`Content: &http.Client{}` without limit), commands/transfer.go:484-520 (... |
 | OPS-7 | Info | Open | Documentation versus reality | RUNNING.md:1385-1388 ("Passphrases are never taken from a flag or another environment variable": true for pass... |
 
 ## Mapping (original id to new id)
@@ -223,7 +223,7 @@ The original ids (AUTHZ, CRYPTO, HTTP, DATA, RUNE, OPS, BLACKBOX) are those of t
 ### AUTH-1: Brute-force lock is off by default (eds.auth.max.failed.attempts = 0)
 
 - Severity: Medium (see note)
-- Status: Open
+- Status: Fixed (703ce1c1): a bounded progressive delay per account name is on by default (`eds.auth.delay.*`); the hard lock stays off by default.
 - Confirmation: CONFIRMED (PoC)
 - Found by: AUTHZ-10, CRYPTO-5, HTTP-6, BLACKBOX-2 (partly); PoC folders: `.claude/scratch/review/authz/`, `.claude/scratch/review/crypto/`, `.claude/scratch/review/http/`, `.claude/scratch/review/blackbox/`
 - Severity note: Reported Info (AUTHZ-10), Low (HTTP-6), Medium (CRYPTO-5). Kept Medium: with the weak-passphrase estimator (CRYPTO-1) and the account list readable by every Member (ACCESS-3) it is the realistic route in. The unlimited-guessing observation of BLACKBOX-2 is covered here; its login-flood part is AVAIL-2.
@@ -279,7 +279,7 @@ The original ids (AUTHZ, CRYPTO, HTTP, DATA, RUNE, OPS, BLACKBOX) are those of t
 ### AUTH-5: An invitation can be accepted by many parallel requests; the last writer wins the account
 
 - Severity: Medium (see note)
-- Status: Open
+- Status: Fixed (b4007a18): accepting an invitation locks and re-reads the account; one winner.
 - Confirmation: CONFIRMED (PoC)
 - Found by: CRYPTO-9, BLACKBOX-1; PoC folders: `.claude/scratch/review/crypto/`, `.claude/scratch/review/blackbox/`
 - Severity note: CRYPTO-9 Low, BLACKBOX-1 Medium. Kept Medium: the window is the whole transaction (about 200 ms PBKDF2 plus writes), not a few instructions, and the loser is told success.
@@ -321,7 +321,7 @@ The original ids (AUTHZ, CRYPTO, HTTP, DATA, RUNE, OPS, BLACKBOX) are those of t
 ### AUTH-8: Dummy PBKDF2 for an unknown name uses the current iteration setting, not the account's: timing oracle for names after a change of eds.crypto.pbe.iterations
 
 - Severity: Medium
-- Status: Open
+- Status: Open (partly fixed in b4007a18): the dummy work equals the costliest account; older cheaper accounts stay cheaper than an unknown name until their keys are re-derived at login.
 - Confirmation: CONFIRMED (PoC)
 - Found by: CRYPTO-2; PoC folders: `.claude/scratch/review/crypto/`
 - Severity note: Single report.
@@ -433,7 +433,7 @@ The original ids (AUTHZ, CRYPTO, HTTP, DATA, RUNE, OPS, BLACKBOX) are those of t
 ### INPUT-1: Names are not validated or normalised: account names accept look-alikes, zero-width, bidi, NBSP, NUL, lone surrogates, NFC/NFD variants and even an empty name; Circle, object and entry names accept control and bidi characters
 
 - Severity: Medium (see note)
-- Status: Open
+- Status: Fixed (b4007a18): one name rule: trim, NFC, no empty, control, format, unassigned, private-use or surrogate characters; look-alikes of other scripts are documented, not solved.
 - Confirmation: CONFIRMED (PoC)
 - Found by: CRYPTO-12, BLACKBOX-5, HTTP-8, BLACKBOX-13 (partly); PoC folders: `.claude/scratch/review/crypto/`, `.claude/scratch/review/blackbox/`, `.claude/scratch/review/http/`
 - Severity note: CRYPTO-12 Low, HTTP-8 Low, BLACKBOX-5 Medium. Kept Medium: BLACKBOX-5 shows an empty-name account and look-alikes of the System Administrator, and one central validator fixes all of it. The unvalidated public key of BLACKBOX-13 is INPUT-6; its stored-markup half is covered here (Rune renders it as text: see Checked and found sound).
@@ -489,7 +489,7 @@ The original ids (AUTHZ, CRYPTO, HTTP, DATA, RUNE, OPS, BLACKBOX) are those of t
 ### CLI-1: Tolk shows remote text unsanitised: terminal escape injection in non-interactive output, OSC 8 hyperlinks and SGR styling in the TUI
 
 - Severity: Medium (see note)
-- Status: Open
+- Status: Fixed (002936da): one sanitiser for remote text at the model boundary and at the output points, also in the TUI.
 - Confirmation: CONFIRMED (PoC)
 - Found by: OPS-1, OPS-2; PoC folders: `.claude/scratch/review/ops/`
 - Severity note: Both Medium. Merged because the fix is the same: one sanitiser for remote strings at the model boundary (OPS-1 CLI output, OPS-2 TUI).
@@ -503,7 +503,7 @@ The original ids (AUTHZ, CRYPTO, HTTP, DATA, RUNE, OPS, BLACKBOX) are those of t
 ### CLI-2: Plain `http://` stone URLs to any host are accepted silently; the passphrase then crosses the network in clear
 
 - Severity: Medium
-- Status: Open
+- Status: Fixed (002936da): plain http to a non-loopback host needs `--insecure-http` or `TOLK_ALLOW_HTTP=true`.
 - Confirmation: CONFIRMED (PoC)
 - Found by: OPS-4; PoC folders: `.claude/scratch/review/ops/`
 - Severity note: Single report.
@@ -559,7 +559,7 @@ The original ids (AUTHZ, CRYPTO, HTTP, DATA, RUNE, OPS, BLACKBOX) are those of t
 ### ACCESS-5: A Member can inject "files changed" notifications into any Circle whose id he knows
 
 - Severity: Low
-- Status: Open
+- Status: Fixed (b4007a18): a notification goes only to the Circles the action concerns.
 - Confirmation: CONFIRMED (PoC)
 - Found by: AUTHZ-3; PoC folders: `.claude/scratch/review/authz/`
 - Severity note: Single report.
@@ -601,7 +601,7 @@ The original ids (AUTHZ, CRYPTO, HTTP, DATA, RUNE, OPS, BLACKBOX) are those of t
 ### AVAIL-4: No read/idle timeout and no connection cap: slow-request (slowloris) connections stay open indefinitely
 
 - Severity: Low
-- Status: Open
+- Status: Fixed (703ce1c1), with a gap: idle, read and connection limits are set; Vert.x has no header-read timeout, so a drip-fed client keeps a connection until the cap.
 - Confirmation: CONFIRMED (PoC)
 - Found by: HTTP-4; PoC folders: `.claude/scratch/review/http/`
 - Severity note: Single report.
@@ -615,7 +615,7 @@ The original ids (AUTHZ, CRYPTO, HTTP, DATA, RUNE, OPS, BLACKBOX) are those of t
 ### AVAIL-5: Unauthenticated requests may carry a credential of up to the body limit (about 16 MiB)
 
 - Severity: Low
-- Status: Open
+- Status: Fixed (703ce1c1): a credential is at most 1024 bytes, checked before anything is derived.
 - Confirmation: CONFIRMED (PoC)
 - Found by: CRYPTO-17; PoC folders: `.claude/scratch/review/crypto/`
 - Severity note: Single report.
@@ -629,7 +629,7 @@ The original ids (AUTHZ, CRYPTO, HTTP, DATA, RUNE, OPS, BLACKBOX) are those of t
 ### AVAIL-6: No limit on the number of entries in `secrets` (10,000 accepted, duplicates accepted)
 
 - Severity: Low
-- Status: Open
+- Status: Fixed (703ce1c1): at most 500 secrets per request, no duplicates.
 - Confirmation: CONFIRMED (PoC)
 - Found by: BLACKBOX-10; PoC folders: `.claude/scratch/review/blackbox/`
 - Severity note: Single report.
@@ -643,7 +643,7 @@ The original ids (AUTHZ, CRYPTO, HTTP, DATA, RUNE, OPS, BLACKBOX) are those of t
 ### INPUT-2: Settings are not validated: session and invitation values break every login or make Sessions endless; PBKDF2 iterations may be 1000 to 999,999,999
 
 - Severity: Low (see note)
-- Status: Open
+- Status: Fixed (703ce1c1): ranges for the session, invitation, token, iteration and size settings, checked when set.
 - Confirmation: CONFIRMED (PoC)
 - Found by: CRYPTO-10, CRYPTO-11, BLACKBOX-8 (partly); PoC folders: `.claude/scratch/review/crypto/`, `.claude/scratch/review/blackbox/`
 - Severity note: Both Low. Reachable by any ADMIN-role account (ACCESS-1) or with a stolen administrator Session (AUTH-4). The raw exception text half of CRYPTO-10/BLACKBOX-8 is INPUT-3.
@@ -657,7 +657,7 @@ The original ids (AUTHZ, CRYPTO, HTTP, DATA, RUNE, OPS, BLACKBOX) are those of t
 ### INPUT-3: Unhandled errors return raw exception text (SQL statement, NullPointerException message); a null pageSize gives a 500
 
 - Severity: Low (see note)
-- Status: Open
+- Status: Fixed (703ce1c1): unexpected errors give a fixed message with a reference; a null pageSize is a validation error.
 - Confirmation: CONFIRMED (PoC)
 - Found by: BLACKBOX-8, CRYPTO-10 (partly); PoC folders: `.claude/scratch/review/blackbox/`, `.claude/scratch/review/crypto/`
 - Severity note: Low (BLACKBOX-8, CRYPTO-10). Contradiction: HTTP review (2178 fuzzed requests incl. null) saw no 5xx or exception text and said the echo path could not be triggered; BLACKBOX-8 triggered it. The answer is HTTP 200 with returnCode 500 in the body, so a fuzzer that judged by HTTP status would miss it; the unboxing is confirmed by reading the code.
@@ -685,7 +685,7 @@ The original ids (AUTHZ, CRYPTO, HTTP, DATA, RUNE, OPS, BLACKBOX) are those of t
 ### INPUT-5: API (JSON) responses carry no Cache-Control or X-Content-Type-Options; only the PWA paths and the content endpoint get security headers
 
 - Severity: Low (see note)
-- Status: Open
+- Status: Fixed (703ce1c1): `Cache-Control: no-store`, `nosniff`, `Referrer-Policy`, `X-Frame-Options` and a CSP on every /api response.
 - Confirmation: CONFIRMED (PoC)
 - Found by: HTTP-10, RUNE-5, BLACKBOX-12 (partly); PoC folders: `.claude/scratch/review/http/`, `.claude/scratch/review/rune/`, `.claude/scratch/review/blackbox/`
 - Severity note: HTTP-10 Low, BLACKBOX-12 Low, RUNE-5 Info; kept Low. The CSP connect-src half of BLACKBOX-12 is WEB-4.
@@ -699,7 +699,7 @@ The original ids (AUTHZ, CRYPTO, HTTP, DATA, RUNE, OPS, BLACKBOX) are those of t
 ### INPUT-6: A Member's `publicKey` is stored unvalidated
 
 - Severity: Low (see note)
-- Status: Open
+- Status: Open (partly fixed in b4007a18): the public key must be text of an encoded key only (pattern and length); it is not parsed as a key of the stone's algorithm because the client convention is not an algorithm key.
 - Confirmation: CONFIRMED (PoC)
 - Found by: BLACKBOX-13; PoC folders: `.claude/scratch/review/blackbox/`
 - Severity note: Single report; the names half is INPUT-1.
@@ -713,7 +713,7 @@ The original ids (AUTHZ, CRYPTO, HTTP, DATA, RUNE, OPS, BLACKBOX) are those of t
 ### INPUT-7: Documented rule "the new account name is not `admin`" is not implemented
 
 - Severity: Low
-- Status: Open
+- Status: Fixed (b4007a18): a rename to `admin` is refused; the documentation no longer claims the System Administrator rename is refused.
 - Confirmation: CONFIRMED (PoC)
 - Found by: AUTHZ-4; PoC folders: `.claude/scratch/review/authz/`
 - Severity note: Single report.
@@ -727,7 +727,7 @@ The original ids (AUTHZ, CRYPTO, HTTP, DATA, RUNE, OPS, BLACKBOX) are those of t
 ### DATA-2: A Circle can be left without any Administrator (the last Administrator may remove or demote themselves)
 
 - Severity: Low
-- Status: Open
+- Status: Fixed (b4007a18): the last Administrator of a Circle can not leave, be removed, demoted, deleted or invalidated.
 - Confirmation: CONFIRMED (PoC)
 - Found by: DATA-3; PoC folders: `.claude/scratch/review/data/`
 - Severity note: Single report.
@@ -741,7 +741,7 @@ The original ids (AUTHZ, CRYPTO, HTTP, DATA, RUNE, OPS, BLACKBOX) are those of t
 ### DATA-3: Roles, trust levels and settings are not authenticated in the database: a user with write access promotes themselves without any key
 
 - Severity: Low
-- Status: Open
+- Status: Fixed (f9ed7aa8): the rows of members, trustees, invitations and settings carry an HMAC under a key derived from the MasterKey; the recovery wrapper is under the seal too; Circle rotation due, features and entries are not sealed yet (see CRYPTO-4); rollback of a whole old row, deletion and a restored database are documented limits.
 - Confirmation: CONFIRMED (PoC)
 - Found by: DATA-5; PoC folders: `.claude/scratch/review/data/`
 - Severity note: Single report.
@@ -755,7 +755,7 @@ The original ids (AUTHZ, CRYPTO, HTTP, DATA, RUNE, OPS, BLACKBOX) are those of t
 ### DATA-4: Concurrent change of one object ends in a 500 (deadlock, stale row or foreign key violation) instead of a clean refusal
 
 - Severity: Low
-- Status: Open
+- Status: Open (partly fixed in b4007a18): a lost race answers SERVICE_BUSY (503) with a fixed message; there is no retry, and no deterministic test of the deadlock or stale-row case.
 - Confirmation: CONFIRMED (PoC)
 - Found by: DATA-6; PoC folders: `.claude/scratch/review/data/`
 - Severity note: Single report.
@@ -811,7 +811,7 @@ The original ids (AUTHZ, CRYPTO, HTTP, DATA, RUNE, OPS, BLACKBOX) are those of t
 ### CLI-3: The file name chosen by the server is the local file name; no control, Windows or special-name filtering
 
 - Severity: Low
-- Status: Open
+- Status: Fixed (002936da): the server-chosen name is cleaned, no symlink is followed, `--force` is needed to overwrite.
 - Confirmation: CONFIRMED (PoC) for control characters; SUSPECTED for Windows names
 - Found by: OPS-3; PoC folders: `.claude/scratch/review/ops/`
 - Severity note: Single report.
@@ -825,7 +825,7 @@ The original ids (AUTHZ, CRYPTO, HTTP, DATA, RUNE, OPS, BLACKBOX) are those of t
 ### CLI-4: Invitation link (token and chamber secret) is taken as a command-line argument
 
 - Severity: Low
-- Status: Open
+- Status: Fixed (002936da): the invitation link comes from stdin, an environment variable or a prompt; as an argument it warns.
 - Confirmation: CONFIRMED (PoC)
 - Found by: OPS-5; PoC folders: `.claude/scratch/review/ops/`
 - Severity note: Single report.
@@ -839,7 +839,7 @@ The original ids (AUTHZ, CRYPTO, HTTP, DATA, RUNE, OPS, BLACKBOX) are those of t
 ### CLI-5: Container passphrase has no strength rule, and TOLK_KDF_ITERATIONS lowers the KDF cost in the release binary
 
 - Severity: Low
-- Status: Open
+- Status: Fixed (002936da): the container passphrase gets the strength rule; the iteration override is gone from release code (minimum 600,000).
 - Confirmation: CONFIRMED (PoC)
 - Found by: OPS-6; PoC folders: `.claude/scratch/review/ops/`
 - Severity note: Single report.
@@ -853,7 +853,7 @@ The original ids (AUTHZ, CRYPTO, HTTP, DATA, RUNE, OPS, BLACKBOX) are those of t
 ### OPS-1: Plain HTTP stays enabled by default even when a TLS certificate is configured; no HSTS; redirect mode follows the Host header
 
 - Severity: Low
-- Status: Open
+- Status: Fixed (703ce1c1): with a certificate plain HTTP redirects (308) to `eds.public.host`, never the Host header; HSTS on HTTPS.
 - Confirmation: CONFIRMED (PoC)
 - Found by: HTTP-7; PoC folders: `.claude/scratch/review/http/`
 - Severity note: Single report.
@@ -1008,7 +1008,7 @@ The original ids (AUTHZ, CRYPTO, HTTP, DATA, RUNE, OPS, BLACKBOX) are those of t
 ### INPUT-9: Adding a pending-invitation account as Trustee (or Circle administrator) ends in HTTP 500 with an internal message
 
 - Severity: Info
-- Status: Open
+- Status: Fixed (b4007a18): a clean refusal for an account with a pending invitation.
 - Confirmation: CONFIRMED (PoC)
 - Found by: AUTHZ-8; PoC folders: `.claude/scratch/review/authz/`
 - Severity note: Single report.
@@ -1036,7 +1036,7 @@ The original ids (AUTHZ, CRYPTO, HTTP, DATA, RUNE, OPS, BLACKBOX) are those of t
 ### INPUT-11: Default eds.cors.value is http://localhost
 
 - Severity: Info
-- Status: Open
+- Status: Fixed (703ce1c1): the default of `eds.cors.value` is empty.
 - Confirmation: CONFIRMED (PoC)
 - Found by: HTTP-11; PoC folders: `.claude/scratch/review/http/`
 - Severity note: Single report.
@@ -1106,7 +1106,7 @@ The original ids (AUTHZ, CRYPTO, HTTP, DATA, RUNE, OPS, BLACKBOX) are those of t
 ### CLI-6: Tolk agent has no peer check; same-user processes get sessions and E2E account keys
 
 - Severity: Info
-- Status: Open
+- Status: Open (partly fixed in 002936da): the kernel peer check (Linux, macOS), a private socket and a non-dumpable agent are in; a process of the same user can still use the agent, as with ssh-agent.
 - Confirmation: SUSPECTED (by design, like ssh-agent)
 - Found by: OPS-11; PoC folders: `.claude/scratch/review/ops/`
 - Severity note: Single report.
@@ -1120,7 +1120,7 @@ The original ids (AUTHZ, CRYPTO, HTTP, DATA, RUNE, OPS, BLACKBOX) are those of t
 ### CLI-7: Downloads in Tolk are unbounded and follow the server blindly (disk fill, symlink through partial-file side files)
 
 - Severity: Info
-- Status: Open
+- Status: Fixed (002936da): downloads are bounded and written safely; an interrupted network download keeps its part for resuming.
 - Confirmation: SUSPECTED
 - Found by: OPS-12; PoC folders: `.claude/scratch/review/ops/`
 - Severity note: Single report.

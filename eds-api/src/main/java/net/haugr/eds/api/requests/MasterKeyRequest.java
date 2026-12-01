@@ -73,7 +73,8 @@ public final class MasterKeyRequest extends Authentication {
 
     /** The Secret as URL. */
     @Schema(description = "URL to read the MasterKey secret from, instead of sending the secret: a file: URL without a host "
-            + "(a regular file) or an https: URL (200, no redirects); at most 16 KiB, read within 10 seconds.",
+            + "(a regular file) or an https: URL (200, no redirects); at most 16 KiB, read within 10 seconds. While EDS is locked the passphrase "
+            + "can't be checked first, so a stone which has accounts doesn't read this URL but the source it is configured with; send the secret to unlock it.",
             examples = { "https://keys.example.com/eds-masterkey" })
     @JsonbProperty(value = Constants.FIELD_URL)
     @JsonbNillable

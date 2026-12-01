@@ -264,7 +264,7 @@ are shared out by the source of the request (`RequestSource`, set for every requ
   source.
 - A source holds at most `eds.auth.source.share.percent` (25) of the places at once, at least
   one. A request which finds no free place waits in a queue served first come first served,
-  for at most `eds.auth.passphrase.wait.millis`; a source has at most as many requests
+  for at most `eds.auth.passphrase.wait.millis`; a source has at most twice as many requests
   waiting as it may hold, and the queue holds at most four times the places, so a request
   beyond them is answered `SERVICE_BUSY` at once and holds nothing. The busy answer is given
   before the account is looked up, so it tells nothing of accounts; the wrong credential

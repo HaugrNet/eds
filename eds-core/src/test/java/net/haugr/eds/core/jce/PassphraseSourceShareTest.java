@@ -74,17 +74,21 @@ final class PassphraseSourceShareTest {
         final ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor();
         try {
             final Future<?> waiting = pool.submit(() -> limit.acquire(PLACES, 30_000, "a", SHARE));
-            awaitQueued(limit, 1);
+            final Future<?> alsoWaiting = pool.submit(() -> limit.acquire(PLACES, 30_000, "a", SHARE));
+            awaitQueued(limit, 2);
             assertThrows(EDSException.class, () -> limit.acquire(PLACES, 30_000, "a", SHARE));
             // The real user takes the free place at once, ahead of the flooder who waits.
             limit.acquire(PLACES, 0, "real", SHARE);
             assertEquals(4, limit.running());
-            assertEquals(1, limit.queued());
+            assertEquals(2, limit.queued());
 
-            // When "a" gives its place back, the waiting request of "a" is next.
+            // When "a" gives its place back, the request of "a" which has waited longest is next, and the other waits for the next.
             limit.release("a");
             waiting.get(WAIT_SECONDS, TimeUnit.SECONDS);
             assertEquals(4, limit.running());
+            assertEquals(1, limit.queued());
+            limit.release("a");
+            alsoWaiting.get(WAIT_SECONDS, TimeUnit.SECONDS);
             assertEquals(0, limit.queued());
         } finally {
             pool.shutdownNow();

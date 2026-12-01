@@ -75,6 +75,8 @@ public final class PassphraseLimit {
     static final long SUMMARY_MILLIS = 60_000;
     /** The queue holds this many requests for each place at most. */
     static final int QUEUE_PER_PLACE = 4;
+    /** A source has this many waiting for each place it may hold, at most. */
+    static final int WAITING_PER_SHARE = 2;
 
     /** The limit of the stone, which every derivation of a passphrase takes. */
     static final PassphraseLimit SHARED = new PassphraseLimit();
@@ -162,7 +164,7 @@ public final class PassphraseLimit {
                 return;
             }
             if ((waitMillis <= 0) || (queue.size() >= (long) places * QUEUE_PER_PLACE)
-                    || ((source != null) && (waiting.getOrDefault(source, 0) >= share))) {
+                    || ((source != null) && (waiting.getOrDefault(source, 0) >= WAITING_PER_SHARE * share))) {
                 throw busy(places, overShare(source, share));
             }
             await(new Waiter(source, places, share, lock.newCondition()), waitMillis);

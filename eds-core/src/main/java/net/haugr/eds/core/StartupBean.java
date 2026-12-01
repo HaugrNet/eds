@@ -28,6 +28,7 @@ import net.haugr.eds.core.model.CommonDao;
 import net.haugr.eds.core.model.SchemaManager;
 import net.haugr.eds.core.model.SchemaManager.Outcome;
 import net.haugr.eds.core.model.SchemaMigrations;
+import net.haugr.eds.core.model.SettingsSeal;
 import net.haugr.eds.core.model.Settings;
 import net.haugr.eds.core.model.entities.SettingEntity;
 import net.haugr.eds.core.model.entities.VersionEntity;
@@ -198,7 +199,10 @@ public class StartupBean {
         final List<SettingEntity> found = dao.findAllAscending(SettingEntity.class, "id");
 
         for (final SettingEntity entity : found) {
-            settings.set(entity.getName(), entity.getSetting());
+            // Read before the MasterKey is there, so not checked yet: it is, once the key is loaded.
+            if (!SettingsSeal.isManifest(entity.getName())) {
+                settings.set(entity.getName(), entity.getSetting());
+            }
         }
     }
 

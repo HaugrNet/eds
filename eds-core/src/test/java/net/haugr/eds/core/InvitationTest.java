@@ -37,6 +37,7 @@ import net.haugr.eds.core.model.entities.InvitationEntity;
 import net.haugr.eds.core.model.entities.MemberEntity;
 import net.haugr.eds.core.model.entities.TrusteeEntity;
 import net.haugr.eds.core.setup.DatabaseSetup;
+import net.haugr.eds.core.setup.Seals;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -141,7 +142,7 @@ final class InvitationTest extends DatabaseSetup {
         assertEquals(ReturnCode.SUCCESS.getCode(), first.getReturnCode());
         entityManager.createQuery("update MemberEntity m set m.invitationExpire = :expired where m.name = 'late guest'")
                 .setParameter("expired", Utilities.newDate().minusMinutes(1)).executeUpdate();
-        entityManager.clear();
+        Seals.resealAll(entityManager);
 
         final ProcessMemberResponse second = bean.processMember(invite(MEMBER_1, "late guest", CIRCLE_1_ID, TrustLevel.READ));
         assertEquals(ReturnCode.SUCCESS.getCode(), second.getReturnCode(), second.getReturnMessage());

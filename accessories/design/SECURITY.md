@@ -842,10 +842,13 @@ string.
 - **A database writer** (without the MasterKey) can't forge a wrapper, and can't move
   one to another account or to other keys: the layers are authenticated. He can delete
   a wrapper (the Member then can't recover: a denial, as deleting the account is), and
-  put an older one of the same account back, which makes a burned code live again; the
-  last is the replay which only an authenticated row can stop: when the rows which grant
-  authority are sealed with a key of the MasterKey, `recovery_key` is a field of the
-  Member's row among those it covers.
+  put an older one of the same account back, which would make a burned code live again;
+  `recovery_key` is a field of the Member's row seal, so a wrapper which was replaced (by
+  an older one, another account's, or NULL), or a row whose flag was flipped, fails the
+  seal: a request for recovery is then answered as a wrong code, and any other request
+  as an integrity error. A whole older row with its own seal is the rollback which the
+  seals don't stop (see "What the database holds"). `recovery_issued` is shown to the
+  Member only and gives no authority, so it is not covered.
 - Tested: `RecoveryKeysTest` (round trip; wrong code, account, keys, algorithm,
   tampering; fixed layout; the work for nothing fails as a wrong code does),
   `AccountRecoveryTest` (issue, replace, remove; guesses against the account and
@@ -1073,6 +1076,95 @@ request, of a socket frame or of a transaction is answered with a fixed text and
 reference, and the log of the stone has the details under the same reference; before,
 the message of the exception (an SQL statement, a null pointer) went to the client. A
 `pageSize` or `pageNumber` of null is an invalid request, not an error.
+
+## What the database holds, and what someone who only has the database can do
+
+Decided and built 2026-12-01. The stone's database is read and written by more people than
+the stone: an operator, a backup, a database user, the administrator of the server. Without
+the MasterKey they can't read the content or the keys (everything of them is wrapped under
+it). What they could do before is *write*: raise a role, a trust level or a setting, with a
+single `update`, and the stone believed it. Now the rows which grant authority are sealed.
+
+**The seal** (`RowSeal`, `Sealed`, `RowSealListener`). Each such row has a column `row_mac`: the
+HMAC-SHA-512 (cut to 32 bytes) of the table and the covered columns of the row, with a key which
+the stone derives from the MasterKey for this purpose alone (HKDF label `eds/mk/rows`, next to
+the keys of the wrap, the lookup tokens and the key check value). The stored text is `1.` and the
+Base64 of the bytes: the `1` is the version of the format, so a later format, which covers more
+columns, can be told from this one while the rows are sealed anew. Each covered field is
+sealed with its type and length, so no two rows have the same input, and the identity of the row
+is part of it, so the seal of one row is no seal of another.
+
+| Table | Covered columns |
+|---|---|
+| `eds_members` | external_id, name_lower, member_role, key_algorithm, public_key, recovery_key, external_key, salt, invitation_expire, must_change_passphrase |
+| `eds_trustees` | member_id, circle_id, key_id, trust_level |
+| `eds_invitations` | member_id, circle_id, key_id, trust_level |
+| `eds_settings` | name, setting; every row, and one row more, `eds.seal.manifest`, which holds the seal of the sorted names of the others |
+
+Not covered: the private key, the wrapped Circle Secrets and the data (they are encrypted and
+authenticated already), the failed logins and the lock (they change in a statement of their own at
+every attempt), names, display names, avatars, settings and vaults (no authority), and the sessions
+(their key and associated data hold the expiry and the Member).
+
+**Written and checked by the entity, not by calls.** The listener seals a row each time the stone
+writes it (JPA `@PrePersist` and `@PreUpdate`) and checks it each time the row is loaded
+(`@PostLoad`), so also a Member which comes with a Session or a Trustee through an
+association. What the stone changes in a covered column, it changes by the entity; a test
+reads the sources of the main code and fails for a statement which writes a covered column.
+The queries which use a Trustee row only to say that a Member belongs to a Circle (the folders and
+objects of a Member, the sanity check, the shared Circles) read the Trustee rows as well, so the check
+reaches them.
+
+**What happens to a row which fails.** The request fails as a whole, also a list: `INTEGRITY_ERROR`
+with a fixed text which names no table or row. The log has one ERROR line with the table and the key
+of the row (never a value), at most once a minute for each row; the status counts them
+(`integrityFailures`). Where the caller isn't authenticated yet (a passphrase, an invitation) the
+answer is that of a wrong passphrase, after the same work, so it doesn't tell which account was
+changed. A caller with a valid Session is told. A stone with a first account which isn't an
+Administrator (the first account is the System Administrator, and can't lose the role) stops the same
+way, and a stone which has Circles but no accounts refuses a claim: whoever took the accounts out
+doesn't get the stone with the claim code.
+
+**The settings** are read at the start, before the MasterKey is loaded (the URL of its source is one of them), so
+they are not checked when they are read but together, once the key is there: every row, and the names (a setting
+which someone deleted would fall back to its default, with no limit of failed logins, so the names are sealed as a
+whole; a row which is put in changes them too). A stone whose settings fail does not use the defaults: at the start it
+is not ready and stays locked (the log names the rows, the health check is down), after an unlock with the MasterKey
+request it is locked again and not ready, and a stone which runs and reads the settings again (another stone changed
+them) keeps the settings it has. A request which changes the settings, or the stored URL of the MasterKey, fails first
+if what is stored doesn't hold, so a change doesn't bless what somebody else changed. The manifest is no setting
+and a request can't name it.
+
+**A locked stone** can't check a row (the key isn't there): the one request which reads rows while
+the stone is locked, the MasterKey request, reads the name of the System Administrator as a column,
+and the account which is then authenticated is loaded after the key is installed, so it is checked.
+
+**What someone with only the database can do now.** He can't make a role, a trust level, a key, a
+salt or an invitation, nor change one, nor give one row the seal of another; each fails when the row is
+read. He can still:
+- *Replay* an older, valid row with its seal (a Member demoted by an administrator can be restored from
+  a backup row). A seal can't tell a row from an older version of itself. A Trustee row of a retired
+  Circle Secret is inert, as it names the old key.
+- *Delete* rows (access is removed, which he can always do), and
+- *Restore a whole older database*, the same: nothing in the database can tell.
+- Change what isn't covered: failed logins and the lock (to start the count anew; each guess still
+  costs a PBKDF2, behind the MasterKey), display names, avatars.
+Whoever has the MasterKey, and the database, can make any row. That is the position: a database-only
+attacker can't raise rights, a MasterKey holder can do what the MasterKey is for.
+
+**The MasterKey source and the key check value** are read before the key exists, so they are not sealed.
+Whoever replaces both (the stored URL and the check value) and serves his own secret unlocks the stone
+with a key which opens nothing: every wrapped key fails, every seal fails. That is a denial of service
+and not an escalation; whoever replaces the MasterKey source takes the stone down, whoever has the real
+MasterKey wins.
+
+**Repair.** A row which is changed with SQL for a good reason fails like any other. The stone's
+start mode `EDS_RESEAL_ON_START=true` (`RUNNING.md`) seals the rows anew once, and tells which
+rows had a wrong seal. There is no request for it.
+
+**Not sealed yet:** the Circle's due date of rotation, features, circle features and entries (PLAN.md,
+*Authenticated rows*): someone with the database can still null the date a removed Trustee's Circle Secret is due
+to be rotated, rewrite who may add or change what in a feature, or the author of an entry.
 
 ## Open
 

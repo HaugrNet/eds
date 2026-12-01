@@ -1,0 +1,283 @@
+/*
+ * EDS, Encrypted Data Share - open source Cryptographic Sharing system.
+ * Copyright (c) 2016-2026, haugr.net
+ * mailto: eds AT haugr DOT net
+ *
+ * EDS is free software; you can redistribute it and/or modify it under the
+ * terms of the Apache License, as published by the Apache Software Foundation.
+ *
+ * EDS is distributed in the hope that it will be useful, but WITHOUT ANY
+ * WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+ * FOR A PARTICULAR PURPOSE. See the Apache License for more details.
+ *
+ * You should have received a copy of the Apache License, version 2, along with
+ * this program; If not, you can download a copy of the License
+ * here: https://www.apache.org/licenses/
+ */
+package net.haugr.eds.core;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import net.haugr.eds.api.common.Constants;
+import net.haugr.eds.api.common.ReturnCode;
+import net.haugr.eds.api.requests.MasterKeyRequest;
+import net.haugr.eds.api.requests.SettingRequest;
+import net.haugr.eds.api.responses.EDSResponse;
+import net.haugr.eds.api.responses.SettingResponse;
+import net.haugr.eds.core.enums.StandardSetting;
+import net.haugr.eds.core.exceptions.RecordIntegrityException;
+import net.haugr.eds.core.jce.MasterKey;
+import net.haugr.eds.core.managers.SettingManager;
+import net.haugr.eds.core.model.RowResealer;
+import net.haugr.eds.core.model.Settings;
+import net.haugr.eds.core.model.SettingsSeal;
+import net.haugr.eds.core.model.entities.RowSealAlarm;
+import net.haugr.eds.core.model.entities.SettingEntity;
+import net.haugr.eds.core.setup.DatabaseSetup;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.Test;
+
+/**
+ * <p>Someone with only the database changes the settings (turns off the
+ * limit of failed logins, shows every Circle to everyone), deletes one (it
+ * would fall back to its default) or puts one in. The stone doesn't use
+ * what it can't check: at the start it is not ready, and a stone which runs
+ * keeps what it has.</p>
+ *
+ * @author Kim Jensen
+ * @since EDS 2.0
+ */
+final class SettingsSealTest extends DatabaseSetup {
+
+    private static final String LIMIT = StandardSetting.AUTH_MAX_FAILED_ATTEMPTS.getKey();
+    private static final String SHOW_ALL = StandardSetting.SHOW_CIRCLES.getKey();
+
+    private Settings loaded() {
+        final Settings mine = Settings.independent();
+        mine.set(StandardSetting.IS_READY.getKey(), "true");
+        new SettingManager(mine, entityManager).reload();
+        return mine;
+    }
+
+    private void sql(final String statement, final Object... parameters) {
+        entityManager.flush();
+        final jakarta.persistence.Query query = entityManager.createNativeQuery(statement);
+        for (int i = 0; i < parameters.length; i++) {
+            query.setParameter(i + 1, parameters[i]);
+        }
+        assertEquals(1, query.executeUpdate(), statement);
+        entityManager.clear();
+    }
+
+    private static SettingRequest request(final Map<String, String> changes) {
+        final SettingRequest request = prepareRequest(SettingRequest.class, Constants.ADMIN_ACCOUNT);
+        request.setSettings(new HashMap<>(changes));
+        return request;
+    }
+
+    @Test
+    void testTheTestDataHoldsItsSeals() {
+        assertTrue(SettingsSeal.holds(stored()));
+        assertEquals(StandardSetting.values().length + 1L, entityManager.createQuery("select count(s) from SettingEntity s", Long.class).getSingleResult());
+    }
+
+    @Test
+    void testASettingWhichWasChangedIsNotUsedByARunningStone() {
+        final Settings mine = loaded();
+        assertEquals("0", mine.get(LIMIT));
+        assertEquals("false", mine.get(SHOW_ALL));
+        final long before = RowSealAlarm.failures();
+
+        sql("UPDATE eds_settings SET setting = 'true' WHERE name = ?", SHOW_ALL);
+        sql("UPDATE eds_settings SET setting = '999' WHERE name = ?", LIMIT);
+        new SettingManager(mine, entityManager).reload();
+
+        assertEquals("false", mine.get(SHOW_ALL));
+        assertEquals("0", mine.get(LIMIT));
+        assertEquals(before + 2, RowSealAlarm.failures(), "the two rows; the names are as they were");
+    }
+
+    @Test
+    void testASettingWhichWasDeletedIsSeenByTheNames() {
+        final Settings mine = loaded();
+        sql("UPDATE eds_settings SET setting = '7' WHERE name = ?", LIMIT);
+        sealThemAnew();
+        sql("DELETE FROM eds_settings WHERE name = ?", LIMIT);
+        final long before = RowSealAlarm.failures();
+
+        // The default of the limit is none: a stone which took the missing row for the default would have none.
+        mine.set(LIMIT, "7");
+        new SettingManager(mine, entityManager).reload();
+        assertEquals("7", mine.get(LIMIT));
+        assertEquals(before + 1, RowSealAlarm.failures());
+    }
+
+    private void sealThemAnew() {
+        // The rows were changed by the operator, and are sealed as he wants them: only the names remain to catch the delete.
+        entityManager.clear();
+        RowResealer.reseal(entityManager);
+        entityManager.clear();
+    }
+
+    @Test
+    void testARowWhichWasPutInIsSeenToo() {
+        final Settings mine = loaded();
+        sql("INSERT INTO eds_settings (name, setting) VALUES ('eds.something.new', 'x')");
+        mine.set("eds.something.new", "kept out");
+        new SettingManager(mine, entityManager).reload();
+        assertEquals("kept out", mine.get("eds.something.new"));
+        final List<SettingEntity> rows = entityManager.createQuery("select s from SettingEntity s", SettingEntity.class).getResultList();
+        assertFalse(SettingsSeal.holds(rows));
+        assertFalse(SettingsSeal.namesHold(rows));
+    }
+
+    @Test
+    void testTheManifestCanNotBeTakenAwayOrChanged() {
+        sql("UPDATE eds_settings SET setting = 'x' WHERE name = ?", SettingsSeal.MANIFEST);
+        assertFalse(SettingsSeal.holds(stored()));
+        sealThemAnew();
+        assertTrue(SettingsSeal.holds(stored()));
+
+        sql("DELETE FROM eds_settings WHERE name = ?", SettingsSeal.MANIFEST);
+        assertFalse(SettingsSeal.holds(stored()));
+    }
+
+    @Test
+    void testTheStartIsNotReadyWithSettingsWhichWereChanged() throws IOException {
+        final Path file = Files.createTempFile("masterkey", ".txt");
+        try {
+            Files.writeString(file, TEST_MASTERKEY_SECRET, StandardCharsets.UTF_8);
+            final Settings mine = Settings.independent();
+            mine.set(StandardSetting.MASTERKEY_URL.getKey(), "file://" + file);
+            mine.set(StandardSetting.IS_READY.getKey(), "true");
+
+            // As it was made, the stone starts.
+            MasterKey.getInstance().lock();
+            assertTrue(new ManagementBean(entityManager, schemaManager, mine, null, null).loadMasterKey());
+            assertEquals("true", mine.get(StandardSetting.IS_READY.getKey()));
+
+            // With a limit turned off in the database, it doesn't: not the defaults, not ready, and locked.
+            sql("UPDATE eds_settings SET setting = '0' WHERE name = ?", StandardSetting.AUTH_FAILED_WINDOW_MINUTES.getKey());
+            MasterKey.getInstance().lock();
+            assertFalse(new ManagementBean(entityManager, schemaManager, mine, null, null).loadMasterKey());
+            assertEquals("false", mine.get(StandardSetting.IS_READY.getKey()));
+            assertFalse(MasterKey.getInstance().isUnlocked());
+        } finally {
+            Files.deleteIfExists(file);
+            installTestMasterKey();
+        }
+    }
+
+    @Test
+    void testTheOperatorStartsWithTheResealModeAndTheStoneIsReady() throws IOException {
+        final Path file = Files.createTempFile("masterkey", ".txt");
+        try {
+            Files.writeString(file, TEST_MASTERKEY_SECRET, StandardCharsets.UTF_8);
+            final Settings mine = Settings.independent();
+            mine.set(StandardSetting.MASTERKEY_URL.getKey(), "file://" + file);
+            sql("UPDATE eds_settings SET setting = '20' WHERE name = ?", StandardSetting.AUTH_FAILED_WINDOW_MINUTES.getKey());
+            sql("DELETE FROM eds_settings WHERE name = ?", StandardSetting.AUTH_LOCKOUT_MINUTES.getKey());
+
+            System.setProperty(RowResealer.PROPERTY, "true");
+            MasterKey.getInstance().lock();
+            assertTrue(new ManagementBean(entityManager, schemaManager, mine, null, null).loadMasterKey());
+            entityManager.clear();
+            assertTrue(SettingsSeal.holds(stored()));
+        } finally {
+            System.clearProperty(RowResealer.PROPERTY);
+            Files.deleteIfExists(file);
+            installTestMasterKey();
+        }
+    }
+
+    @Test
+    void testTheSettingRequestRefusesSettingsWhichWereChangedAndKeepsTheNamesWhenItChangesOne() {
+        final ManagementBean bean = prepareManagementBean(loaded());
+        final Map<String, String> change = Map.of(LIMIT, "5");
+        final SettingResponse honest = bean.settings(request(change));
+        assertTrue(honest.isOk(), honest.getReturnMessage());
+        assertTrue(SettingsSeal.holds(stored()));
+
+        // Adding a setting of a client, and deleting it through the request (an empty value), keeps the names as they are.
+        final SettingResponse dark = bean.settings(request(Map.of("eds.client.theme", "dark")));
+        assertTrue(dark.isOk(), dark.getReturnMessage());
+        assertTrue(SettingsSeal.holds(stored()));
+        final SettingResponse removed = bean.settings(request(Map.of("eds.client.theme", "")));
+        assertTrue(removed.isOk(), removed.getReturnMessage());
+        assertTrue(SettingsSeal.holds(stored()));
+
+        sql("UPDATE eds_settings SET setting = '99' WHERE name = ?", StandardSetting.AUTH_LOCKOUT_MINUTES.getKey());
+        final EDSResponse refused = bean.settings(request(Map.of(SHOW_ALL, "true")));
+        assertEquals(ReturnCode.INTEGRITY_ERROR.getCode(), refused.getReturnCode());
+        assertEquals(RecordIntegrityException.MESSAGE, refused.getReturnMessage());
+        entityManager.clear();
+        // Nothing was written on top of it.
+        assertEquals("false", stored(SHOW_ALL));
+    }
+
+    @Test
+    void testTheManifestIsReservedAndNoSetting() {
+        final ManagementBean bean = prepareManagementBean(loaded());
+        final SettingResponse response = bean.settings(request(Map.of(SettingsSeal.MANIFEST, "x")));
+        assertEquals(ReturnCode.SETTING_WARNING.getCode(), response.getReturnCode());
+        assertTrue(response.getReturnMessage().contains("reserved"));
+        assertFalse(response.getSettings() != null && response.getSettings().containsKey(SettingsSeal.MANIFEST));
+        // The manifest isn't a setting of the stone either.
+        assertFalse(loaded().keys().contains(SettingsSeal.MANIFEST));
+    }
+
+    @Test
+    void testAnUnlockWithSettingsWhichWereChangedStaysLockedAndNotReady() {
+        sql("UPDATE eds_settings SET setting = '0' WHERE name = ?", StandardSetting.AUTH_FAILED_WINDOW_MINUTES.getKey());
+        MasterKey.getInstance().lock();
+        final Settings mine = Settings.independent();
+        mine.set(StandardSetting.IS_READY.getKey(), "true");
+
+        final MasterKeyRequest request = prepareRequest(MasterKeyRequest.class, Constants.ADMIN_ACCOUNT);
+        request.setSecret(TEST_MASTERKEY_SECRET.getBytes(StandardCharsets.UTF_8));
+        final EDSResponse response = prepareManagementBean(mine).masterKey(request);
+
+        assertEquals(ReturnCode.INTEGRITY_ERROR.getCode(), response.getReturnCode());
+        assertFalse(MasterKey.getInstance().isUnlocked());
+        assertEquals("false", mine.get(StandardSetting.IS_READY.getKey()));
+    }
+
+    @Test
+    void testTheUrlOfTheMasterKeyIsSealedWhenItIsStored() throws IOException {
+        // The row of the URL is written with the MasterKey request, and the names are sealed anew with it.
+        final Path file = Files.createTempFile("masterkey", ".txt");
+        try {
+            Files.writeString(file, TEST_MASTERKEY_SECRET, StandardCharsets.UTF_8);
+            final MasterKeyRequest request = prepareRequest(MasterKeyRequest.class, Constants.ADMIN_ACCOUNT);
+            request.setUrl("file://" + file);
+            final EDSResponse response = prepareManagementBean().masterKey(request);
+            assertTrue(response.isOk(), response.getReturnMessage());
+        } finally {
+            Files.deleteIfExists(file);
+        }
+        entityManager.clear();
+        final List<SettingEntity> rows = entityManager.createQuery("select s from SettingEntity s", SettingEntity.class).getResultList();
+        assertTrue(rows.stream().anyMatch(row -> StandardSetting.MASTERKEY_URL.getKey().equals(row.getName())));
+        assertTrue(SettingsSeal.holds(rows));
+    }
+
+    /** What the database holds: what the stone wrote is flushed, and the context is forgotten. */
+    private List<SettingEntity> stored() {
+        entityManager.flush();
+        entityManager.clear();
+        return entityManager.createQuery("select s from SettingEntity s", SettingEntity.class).getResultList();
+    }
+
+    private String stored(final String name) {
+        return (String) entityManager.createNativeQuery("SELECT setting FROM eds_settings WHERE name = ?").setParameter(1, name).getSingleResult();
+    }
+}

@@ -70,8 +70,10 @@ public final class MemberDao extends CommonDao {
         final Query query = entityManager
                 .createNamedQuery("trustee.findCirclesByMember")
                 .setParameter(MEMBER, member);
+        // The Trustee rows are what is read, so their seals are checked.
+        final List<TrusteeEntity> trustees = findList(query);
 
-        return findList(query);
+        return trustees.stream().map(TrusteeEntity::getCircle).toList();
     }
 
     public List<TrusteeEntity> findCirclesBothBelongTo(final MemberEntity member, final MemberEntity requested) {
@@ -79,8 +81,13 @@ public final class MemberDao extends CommonDao {
                 .createNamedQuery("trustee.findSharedCircles")
                 .setParameter(MEMBER, member)
                 .setParameter("requested", requested);
+        final List<TrusteeEntity> found = findList(query);
+        if (!found.isEmpty()) {
+            // The Trustee rows of the other Member only say that the Circle is shared: they are checked.
+            verifyMemberships(requested.getId());
+        }
 
-        return findList(query);
+        return found;
     }
 
     /**

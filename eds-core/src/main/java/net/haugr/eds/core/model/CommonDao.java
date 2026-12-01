@@ -302,6 +302,14 @@ public class CommonDao {
         entities.forEach(entityManager::detach);
     }
 
+    /**
+     * Forgets every entity which was read. After an entity failed its seal the
+     * context holds it, and a second read would give it without a check.
+     */
+    public void clear() {
+        entityManager.clear();
+    }
+
     public <E extends EDSEntity> E find(final Class<E> edsEntity, final Long id) {
         return entityManager.find(edsEntity, id);
     }
@@ -656,6 +664,35 @@ public class CommonDao {
                 .getResultList();
     }
 
+    /**
+     * <p>Reads the Trustee rows of the Member in the Circle, which checks
+     * their seals. The queries which find an object of a Circle for a Member
+     * use the Trustee row only to say that the Member belongs to the Circle:
+     * they return no Trustee, so nothing checks it. A row which someone put
+     * into the database, or changed, would give access; this reads it, and
+     * fails for such a row.</p>
+     *
+     * @param memberId The internal Id of the Member
+     * @param circleId The internal Id of the Circle
+     */
+    protected final void verifyMembership(final Long memberId, final Long circleId) {
+        entityManager.createNamedQuery("trustee.findByMemberIdAndCircleId", TrusteeEntity.class)
+                .setParameter("mid", memberId)
+                .setParameter("cid", circleId)
+                .getResultList();
+    }
+
+    /**
+     * Reads all Trustee rows of the Member, as {@link #verifyMembership}.
+     *
+     * @param memberId The internal Id of the Member
+     */
+    protected final void verifyMemberships(final Long memberId) {
+        entityManager.createNamedQuery("trustee.findByMemberId", TrusteeEntity.class)
+                .setParameter("mid", memberId)
+                .getResultList();
+    }
+
     public MemberEntity findMemberByName(final String name) {
         final Query query = entityManager
                 .createNamedQuery("member.findByName")
@@ -664,12 +701,38 @@ public class CommonDao {
         return findSingleRecord(query);
     }
 
-    public List<MemberEntity> findMemberByRole(final MemberRole role) {
-        final Query query = entityManager
-                .createNamedQuery("member.findByRole")
-                .setParameter("role", role);
+    /**
+     * The first account of the stone, which has the lowest Id: its System
+     * Administrator.
+     *
+     * @return The first account, or null on a stone without accounts
+     */
+    public MemberEntity findFirstMember() {
+        final List<MemberEntity> found = entityManager
+                .createNamedQuery("member.findFirst", MemberEntity.class)
+                .setMaxResults(1)
+                .getResultList();
 
-        return findList(query);
+        return found.isEmpty() ? null : found.getFirst();
+    }
+
+    /**
+     * The name of the first account, if it has the role of the System
+     * Administrator, read as a column and not as an entity: the seal of a row
+     * can't be checked before the MasterKey is known, and this is read while
+     * the stone is locked. It only decides whose passphrase the work is spent
+     * on; the account which is then authenticated is loaded and checked.
+     *
+     * @return The name of the first account, or null if there is none or it isn't an Administrator
+     */
+    public String findFirstAdministratorName() {
+        final List<?> found = entityManager.createNamedQuery("member.firstAccount").getResultList();
+        if (found.isEmpty()) {
+            return null;
+        }
+        final Object[] row = (Object[]) found.getFirst();
+
+        return (row[1] == MemberRole.ADMIN) ? (String) row[0] : null;
     }
 
     /**
@@ -690,17 +753,18 @@ public class CommonDao {
 
     public MemberEntity findMemberByNameAndCircleId(final String name, final String externalCircleId) {
         final Query query = entityManager
-                .createNamedQuery("member.findByNameAndCircle")
+                .createNamedQuery("trustee.findByNameAndCircle")
                 .setParameter(NAME_LOWER, CaseFolding.of(name))
                 .setParameter("externalCircleId", externalCircleId);
-        final List<MemberEntity> found = findList(query);
+        // The Trustee row is what is found, so its seal is checked, and the Member comes with it.
+        final List<TrusteeEntity> found = findList(query);
 
         if (found.isEmpty()) {
             throw new EDSException(ReturnCode.IDENTIFICATION_WARNING,
                     "No Trustee information found for member '" + name + "' and circle '" + externalCircleId + "'.");
         }
 
-        return found.getFirst();
+        return found.getFirst().getMember();
     }
 
     public List<TrusteeEntity> findTrusteesByMember(final MemberEntity member, final Set<TrustLevel> permissions) {
@@ -907,6 +971,16 @@ public class CommonDao {
                 .setMaxResults(1);
 
         return findSingleRecord(query);
+    }
+
+    /**
+     * The number of Circles of the stone, of which a stone without accounts
+     * has none.
+     *
+     * @return The number of Circles
+     */
+    public Long countCircles() {
+        return (Long) findSingleRecord(entityManager.createNamedQuery("circle.countCircles"));
     }
 
     public Long countMembers() {

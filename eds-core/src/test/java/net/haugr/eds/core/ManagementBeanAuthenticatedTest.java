@@ -72,6 +72,7 @@ final class ManagementBeanAuthenticatedTest extends DatabaseSetup {
         for (final net.haugr.eds.core.model.entities.MemberEntity member : dao.findAllAscending(net.haugr.eds.core.model.entities.MemberEntity.class, "id")) {
             dao.delete(member);
         }
+        deleteCircles(entityManager);
         assertEquals(0L, dao.countMembers());
         final ManagementBean bean = prepareManagementBean();
 

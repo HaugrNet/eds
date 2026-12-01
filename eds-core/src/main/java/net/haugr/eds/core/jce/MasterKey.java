@@ -63,6 +63,8 @@ import net.haugr.eds.core.exceptions.EDSException;
  *   stored secrets, always with a random nonce.</li>
  *   <li><b>{@value #HMAC_LABEL}</b> - HMAC-SHA512 key for lookup tokens, such
  *   as sessions and invitations.</li>
+ *   <li><b>{@value #ROWS_LABEL}</b> - HMAC key which seals the rows of the
+ *   database which grant authority, see {@link RowSeal}.</li>
  *   <li><b>{@value #KCV_LABEL}</b> - the key check value, stored in the
  *   database together with the version, so a wrong MasterKey is detected
  *   without decrypting anything.</li>
@@ -79,6 +81,8 @@ public final class MasterKey {
     public static final String WRAP_LABEL = "eds/mk/wrap";
     public static final String HMAC_LABEL = "eds/mk/hmac";
     public static final String KCV_LABEL = "eds/mk/kcv";
+    /** The label of the key which seals the rows of the database which grant authority ({@link RowSeal}). */
+    public static final String ROWS_LABEL = "eds/mk/rows";
     /** The label of the key which seals what the stones of one database say to each other. */
     public static final String PEERS_LABEL = "eds/mk/peers";
 
@@ -87,6 +91,7 @@ public final class MasterKey {
     private static final int WRAP_KEY_BYTES = 32;
     private static final int HMAC_KEY_BYTES = 64;
     private static final int KCV_BYTES = 32;
+    private static final int ROW_KEY_BYTES = 32;
     private static final int BUFFER_SIZE = 512;
 
     /** The most a MasterKey source may hold: a secret, not a file. */
@@ -108,9 +113,10 @@ public final class MasterKey {
      *
      * @param wrapKey AES-256-GCM key for the outer wrap
      * @param hmacKey HMAC-SHA512 key for lookup tokens
+     * @param rowKey  HMAC-SHA512 key for the seals of rows
      * @param kcv     Key check value, Base64 encoded
      */
-    public record Material(SecretEDSKey wrapKey, byte[] hmacKey, String kcv) {
+    public record Material(SecretEDSKey wrapKey, byte[] hmacKey, byte[] rowKey, String kcv) {
 
         // The key check value and the HMAC key, both derived from the same
         // secret as the wrap key, identify the material; the HMAC key is
@@ -175,6 +181,7 @@ public final class MasterKey {
                     .extractOnly());
             final byte[] wrap = expand(hkdf, prk, WRAP_LABEL, WRAP_KEY_BYTES);
             final byte[] hmac = expand(hkdf, prk, HMAC_LABEL, HMAC_KEY_BYTES);
+            final byte[] rows = expand(hkdf, prk, ROWS_LABEL, ROW_KEY_BYTES);
             final byte[] kcv = expand(hkdf, prk, KCV_LABEL, KCV_BYTES);
 
             final KeyAlgorithm algorithm = KeyAlgorithm.AES_GCM_256;
@@ -183,7 +190,7 @@ public final class MasterKey {
             Arrays.fill(wrap, (byte) 0);
             Arrays.fill(kcv, (byte) 0);
 
-            return new Material(wrapKey, hmac, armoredKcv);
+            return new Material(wrapKey, hmac, rows, armoredKcv);
         } catch (NoSuchAlgorithmException | InvalidAlgorithmParameterException e) {
             throw new CryptoException(e.getMessage(), e);
         }
@@ -227,6 +234,11 @@ public final class MasterKey {
 
     byte[] getHmacKey() {
         return current().material().hmacKey();
+    }
+
+    /** The key of the seals of rows, which never leaves this package. */
+    byte[] getRowKey() {
+        return current().material().rowKey();
     }
 
     /**

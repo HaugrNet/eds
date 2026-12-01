@@ -414,6 +414,7 @@ final class AuthenticationLimitTest extends DatabaseSetup {
         for (final MemberEntity member : dao.findAllAscending(MemberEntity.class, "id")) {
             dao.delete(member);
         }
+        deleteCircles(entityManager);
         final Settings mySettings = enabledSettings(1, 15, 15);
         final ManagementBean bean = new ManagementBean(entityManager, schemaManager, mySettings, null, null, new OwnTransactions(mySettings));
 

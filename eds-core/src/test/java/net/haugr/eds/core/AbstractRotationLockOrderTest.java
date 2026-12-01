@@ -80,6 +80,7 @@ import net.haugr.eds.core.model.entities.CircleEntity;
 import net.haugr.eds.core.model.entities.MetadataEntity;
 import net.haugr.eds.core.rotation.CircleRotations;
 import net.haugr.eds.core.setup.DatabaseSetup;
+import net.haugr.eds.core.setup.Seals;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 
@@ -792,6 +793,7 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
                     statement.setLong(2, member);
                     statement.executeUpdate();
                 }
+                Seals.resealMember(holder, member);
                 holder.commit();
 
                 final ProcessMemberResponse response = changed.get(30, TimeUnit.SECONDS);
@@ -844,6 +846,7 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
             statement.setLong(2, member);
             statement.executeUpdate();
         }
+        Seals.resealMember(connection, member);
     }
 
     private static String stringOf(final LockSql statement, final long id) throws SQLException {

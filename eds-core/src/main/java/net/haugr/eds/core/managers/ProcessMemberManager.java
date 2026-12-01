@@ -44,6 +44,7 @@ import net.haugr.eds.core.exceptions.AuthorizationException;
 import net.haugr.eds.core.exceptions.EDSException;
 import net.haugr.eds.core.exceptions.IdentificationException;
 import net.haugr.eds.core.exceptions.IllegalActionException;
+import net.haugr.eds.core.exceptions.RecordIntegrityException;
 import net.haugr.eds.core.exceptions.VerificationException;
 import net.haugr.eds.core.jce.MemberKeyPair;
 import net.haugr.eds.core.jce.Crypto;
@@ -916,6 +917,20 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
     }
 
     /**
+     * The account of the name, for a request which isn't authenticated: an
+     * account which fails its seal is answered as an account which doesn't
+     * exist, so neither the answer nor the time tells that it was changed.
+     */
+    private MemberEntity findAccountUnauthenticated(final String name) {
+        try {
+            return dao.findMemberByName(name);
+        } catch (RecordIntegrityException _) {
+            dao.clear();
+            return null;
+        }
+    }
+
+    /**
      * <p>Chooses a new passphrase for an account with its account recovery
      * code, which replaces the forgotten one; the code is burned, and the
      * answer holds a new one. The request is not authenticated, so it must not
@@ -932,7 +947,7 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
         final byte[] code = request.getCredential();
         final byte[] newPassphrase = request.getNewCredential();
         try {
-            final MemberEntity account = dao.findMemberByName(trim(request.getAccountName()));
+            final MemberEntity account = findAccountUnauthenticated(nameOf(request.getAccountName()));
             final MemberKeyPair pair = openRecovery(account, code);
             final byte[] recoveryCode = recoverAccount(account, pair, newPassphrase);
             touchedMemberId = account.getExternalId();
@@ -956,7 +971,7 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
      * token is an expired invitation told.</p>
      */
     private ProcessMemberResponse processInvitation(final ProcessMemberRequest request) {
-        final MemberEntity account = dao.findMemberByName(request.getAccountName());
+        final MemberEntity account = findAccountUnauthenticated(request.getAccountName());
 
         final byte[] token = request.getCredential();
         final byte[] recoveryCode;

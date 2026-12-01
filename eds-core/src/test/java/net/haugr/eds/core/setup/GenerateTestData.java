@@ -26,7 +26,15 @@ import net.haugr.eds.core.jce.Crypto;
 import net.haugr.eds.core.jce.MasterKey;
 import net.haugr.eds.core.jce.SecretEDSKey;
 import net.haugr.eds.core.model.Settings;
+import net.haugr.eds.core.model.entities.CircleEntity;
+import net.haugr.eds.core.model.entities.KeyEntity;
+import net.haugr.eds.core.model.SettingsSeal;
+import net.haugr.eds.core.model.entities.MemberEntity;
+import net.haugr.eds.core.model.entities.SettingEntity;
+import net.haugr.eds.core.model.entities.TrusteeEntity;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -54,7 +62,7 @@ public final class GenerateTestData {
         append(builder, "");
         append(builder, "-- For the testing, we're persisting the Settings also, it is not really needed,");
         append(builder, "-- but it helps with ensuring that all corners of EDS is being checked.");
-        append(builder, "INSERT INTO eds_settings (name, setting) VALUES");
+        append(builder, "INSERT INTO eds_settings (name, setting, row_mac) VALUES");
         appendSettings(builder);
 
         append(builder, "");
@@ -64,7 +72,7 @@ public final class GenerateTestData {
         append(builder, "INSERT INTO eds_masterkey (version, kcv) VALUES");
         append(builder, "    (1, '" + MasterKey.getInstance().getKcv() + "');");
         append(builder, "");
-        append(builder, "INSERT INTO eds_members (external_id, name, name_lower, salt, pbe_algorithm, pbe_iterations, key_algorithm, public_key, private_key, member_role, display_name) VALUES");
+        append(builder, "INSERT INTO eds_members (external_id, name, name_lower, salt, pbe_algorithm, pbe_iterations, key_algorithm, public_key, private_key, member_role, display_name, row_mac) VALUES");
 
         final MemberKeyPair keyPair = MemberKeyPair.generate(settings.getAsymmetricAlgorithm());
         createAndAppendMember(builder, DatabaseSetup.ADMIN_ID, Constants.ADMIN_ACCOUNT, keyPair, MemberRole.ADMIN, ',');
@@ -107,7 +115,7 @@ public final class GenerateTestData {
         append(builder, "-- also create a number of Trustees, in this case we add Member 1-3 to Circle 1,");
         append(builder, "-- Member 1-4 to Circle 2 and Member 2-5 to Circle 3.");
         append(builder, "-- The Trust Level is different for each Member.");
-        append(builder, "INSERT INTO eds_trustees (member_id, circle_id, key_id, trust_level, circle_key) VALUES");
+        append(builder, "INSERT INTO eds_trustees (member_id, circle_id, key_id, trust_level, circle_key, row_mac) VALUES");
 
         final SecretEDSKey edsKey1 = Crypto.generateSymmetricKey(settings.getSymmetricAlgorithm());
         final SecretEDSKey edsKey2 = Crypto.generateSymmetricKey(settings.getSymmetricAlgorithm());
@@ -128,16 +136,13 @@ public final class GenerateTestData {
     }
 
     private static void appendSettings(final StringBuilder builder) {
-        final int size = StandardSetting.values().length;
-        int count = 1;
+        // Every setting is sealed, and one row more holds the seal of their names (SettingsSeal).
+        final List<String> names = new ArrayList<>();
         for (final StandardSetting setting : StandardSetting.values()) {
-            if (count < size) {
-                append(builder, "    ('" + setting.getKey() + "', '" + setting.getValue() + "'),");
-            } else {
-                append(builder, "    ('" + setting.getKey() + "', '" + setting.getValue() + "');");
-            }
-            count++;
+            names.add(setting.getKey());
+            append(builder, "    (" + settingRow(setting.getKey(), setting.getValue()) + "),");
         }
+        append(builder, "    (" + settingRow(SettingsSeal.MANIFEST, SettingsSeal.manifestOf(names)) + ");");
     }
 
     private void createAndAppendMember(final StringBuilder builder, final String externalId, final String name, final MemberKeyPair keyPair, final MemberRole role, final char delimiter) {
@@ -152,9 +157,20 @@ public final class GenerateTestData {
         final String privateKey = crypto.protectPrivateKeys(secretKey, innerAad, outerAad, keyPair);
         final String encryptedSalt = crypto.sealWithMasterKey("eds/member/salt|" + externalId, salt);
 
+        // The seal of what grants authority, made with the fields of the entity
+        // so the data can't drift from the code (TestDataSealTest checks it).
+        final MemberEntity member = new MemberEntity();
+        member.setExternalId(externalId);
+        member.setName(name);
+        member.setMemberRole(role);
+        member.setKeyAlgorithm(settings.getAsymmetricAlgorithm());
+        member.setPublicKey(publicKey);
+        member.setSalt(encryptedSalt);
+        member.reseal();
+
         append(builder, "    ('" + externalId + "', '" + name + "', '" + name.toLowerCase(java.util.Locale.ROOT) + "', '" + encryptedSalt + "', '" + settings.getPasswordAlgorithm() + "', "
                 + settings.getPasswordIterations() + ", '" + settings.getAsymmetricAlgorithm() + "', '" + publicKey + "', '" + privateKey + "', '"
-                + role + "', '" + name + "')" + delimiter);
+                + role + "', '" + name + "', '" + member.getRowMac() + "')" + delimiter);
     }
 
     private static final String[] MEMBER_IDS = {
@@ -171,7 +187,28 @@ public final class GenerateTestData {
         final String inner = Crypto.wrapCircleKey(keyPair.getPublic(), Crypto.stringToBytes("eds/trustee|" + binding), circleKey);
         final String armoredKey = crypto.sealWithMasterKey("eds/trustee-outer|" + binding, Crypto.stringToBytes(inner));
 
-        append(builder, "    (" + memberId + ", " + circleId + ", " + keyId + ", '" + trustLevel + "', '" + armoredKey + "')" + delimiter);
+        final TrusteeEntity trustee = new TrusteeEntity();
+        trustee.setMember(withId(new MemberEntity(), memberId));
+        trustee.setCircle(withId(new CircleEntity(), circleId));
+        trustee.setKey(withId(new KeyEntity(), keyId));
+        trustee.setTrustLevel(trustLevel);
+        trustee.reseal();
+
+        append(builder, "    (" + memberId + ", " + circleId + ", " + keyId + ", '" + trustLevel + "', '" + armoredKey + "', '" + trustee.getRowMac() + "')" + delimiter);
+    }
+
+    private static String settingRow(final String name, final String value) {
+        final SettingEntity entity = new SettingEntity();
+        entity.setName(name);
+        entity.setSetting(value);
+        entity.reseal();
+
+        return "'" + name + "', '" + value + "', '" + entity.getRowMac() + "'";
+    }
+
+    private static <T extends net.haugr.eds.core.model.entities.EDSEntity> T withId(final T entity, final int id) {
+        entity.setId((long) id);
+        return entity;
     }
 
     private static void append(final StringBuilder builder, final String str) {

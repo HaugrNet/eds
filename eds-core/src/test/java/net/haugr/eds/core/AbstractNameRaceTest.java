@@ -56,6 +56,7 @@ import net.haugr.eds.api.responses.ProcessCircleResponse;
 import net.haugr.eds.api.responses.ProcessDataResponse;
 import net.haugr.eds.api.responses.ProcessMemberResponse;
 import net.haugr.eds.core.setup.DatabaseSetup;
+import net.haugr.eds.core.setup.Seals;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -685,6 +686,7 @@ abstract class AbstractNameRaceTest extends DatabaseSetup {
             statement.setString(4, "salt of " + external);
             statement.setString(5, name);
             statement.executeUpdate();
+            Seals.resealMember(connection, external);
         }
     }
 

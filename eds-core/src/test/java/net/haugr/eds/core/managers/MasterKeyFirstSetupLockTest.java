@@ -76,6 +76,7 @@ final class MasterKeyFirstSetupLockTest extends DatabaseSetup {
         for (final MemberEntity member : dao.findAllAscending(MemberEntity.class, "id")) {
             dao.delete(member);
         }
+        deleteCircles(entityManager);
         entityManager.createQuery("delete from MasterKeyEntity").executeUpdate();
         MasterKey.getInstance().lock();
 

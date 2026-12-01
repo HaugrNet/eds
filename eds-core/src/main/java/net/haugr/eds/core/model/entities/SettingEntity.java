@@ -17,7 +17,10 @@
 package net.haugr.eds.core.model.entities;
 
 import jakarta.persistence.Column;
+import net.haugr.eds.core.jce.RowSeal;
+
 import jakarta.persistence.Entity;
+import jakarta.persistence.EntityListeners;
 import jakarta.persistence.NamedQuery;
 import jakarta.persistence.Table;
 
@@ -35,13 +38,21 @@ import jakarta.persistence.Table;
         query = "select s from SettingEntity s " +
                 "where s.name = :name")
 @Table(name = "eds_settings")
-public class SettingEntity extends EDSEntity {
+@EntityListeners(RowSealListener.class)
+public class SettingEntity extends EDSEntity implements Sealed {
+
+    /** The table, as the seal names it. */
+    public static final String TABLE = "eds_settings";
 
     @Column(name = "name", nullable = false)
     private String name = null;
 
     @Column(name = "setting")
     private String setting = null;
+
+    /** The seal of the name and the setting. */
+    @Column(name = "row_mac", nullable = false, length = SEAL_LENGTH)
+    private String rowMac = "";
 
     // =========================================================================
     // Entity Setters & Getters
@@ -61,5 +72,40 @@ public class SettingEntity extends EDSEntity {
 
     public String getSetting() {
         return setting;
+    }
+
+    @Override
+    public String sealTable() {
+        return TABLE;
+    }
+
+    @Override
+    public String sealKey() {
+        return name;
+    }
+
+    @Override
+    public RowSeal.Fields sealFields() {
+        return RowSeal.of(TABLE).text(name).text(setting);
+    }
+
+    /**
+     * The settings are read at the start, before the MasterKey is loaded: they
+     * are checked together, once it is, with the row of the names
+     * ({@code SettingsSeal}).
+     */
+    @Override
+    public boolean checkedOnLoad() {
+        return false;
+    }
+
+    @Override
+    public String getRowMac() {
+        return rowMac;
+    }
+
+    @Override
+    public void setRowMac(final String rowMac) {
+        this.rowMac = rowMac;
     }
 }

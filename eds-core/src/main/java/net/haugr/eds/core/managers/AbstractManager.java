@@ -42,6 +42,7 @@ import net.haugr.eds.core.exceptions.AuthenticationException;
 import net.haugr.eds.core.exceptions.AuthorizationException;
 import net.haugr.eds.core.exceptions.EDSException;
 import net.haugr.eds.core.exceptions.IdentificationException;
+import net.haugr.eds.core.exceptions.RecordIntegrityException;
 import net.haugr.eds.core.exceptions.CryptoException;
 import net.haugr.eds.core.exceptions.VerificationException;
 import net.haugr.eds.core.jce.EntropyVerifier;
@@ -62,6 +63,7 @@ import net.haugr.eds.core.model.entities.KeyEntity;
 import net.haugr.eds.core.model.entities.MemberEntity;
 import net.haugr.eds.core.model.entities.SessionEntity;
 import net.haugr.eds.core.model.entities.MetadataEntity;
+import net.haugr.eds.core.model.entities.RowSealAlarm;
 import net.haugr.eds.core.model.entities.TrusteeEntity;
 import net.haugr.eds.core.rotation.CircleRotations;
 import net.haugr.eds.core.status.StatusCollector;
@@ -406,7 +408,14 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
         // passphrase checked (PBKDF2) before this request's transaction reads
         // anything: so it holds no connection of the database meanwhile.
         // The answers stay as they were.
-        final AuthAttempts.Account found = attempts.findAccount(account, circleId);
+        final AuthAttempts.Account found;
+        try {
+            found = attempts.findAccount(account, circleId);
+        } catch (RecordIntegrityException _) {
+            // The account was changed in the database: answered as a wrong passphrase, after the same work, so
+            // neither the answer nor the time tells who is not authenticated.
+            throw sealFailed(credential);
+        }
         if (found.stoneHasAccounts()) {
             // A claim is committed: its code ends (a claim rolled back isn't seen here).
             ClaimCode.getInstance().consume();
@@ -421,7 +430,22 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
         }
         StatusCollector.getInstance().active(found.byName().getId());
         final MemberKeyPair opened = checkPassphrase(found.member(), credential, WRONG_CREDENTIALS);
-        keyPair = keysNow(found.member(), opened, credential);
+        try {
+            keyPair = keysNow(found.member(), opened, credential);
+        } catch (RecordIntegrityException _) {
+            throw sealFailed(credential);
+        }
+    }
+
+    /**
+     * An account which fails its seal while the caller is not yet
+     * authenticated is answered as a wrong passphrase, so the answer says
+     * nothing of the account. The context is cleared: it holds the account of
+     * the load which failed, and a second look at it wouldn't check it.
+     */
+    private AuthenticationException sealFailed(final byte[] credential) {
+        dao.clear();
+        return unknownAccount(credential);
     }
 
     /**
@@ -440,12 +464,16 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
 
     /** The account read and its passphrase checked in this request's transaction. */
     private void verifyAccountHere(final String account, final byte[] credential, final String circleId, final String claimCode) {
-        MemberEntity memberEntity = dao.findMemberByName(account);
-        if (memberEntity == null) {
-            memberEntity = claimStone(account, credential, claimCode);
+        try {
+            MemberEntity memberEntity = dao.findMemberByName(account);
+            if (memberEntity == null) {
+                memberEntity = claimStone(account, credential, claimCode);
+            }
+            checkMemberAccount(memberEntity, circleId);
+            checkCredentials(member, credential);
+        } catch (RecordIntegrityException _) {
+            throw sealFailed(credential);
         }
-        checkMemberAccount(memberEntity, circleId);
-        checkCredentials(member, credential);
     }
 
     /**
@@ -540,6 +568,11 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
             ClaimCode.getInstance().consume();
             throw unknownAccount(credential);
         }
+        // A stone which has Circles has had accounts: someone took them out of the database, and a claim would give
+        // the stone to whoever has the code (the Circles stay unreadable, their keys were wrapped for the accounts).
+        if (dao.countCircles() != 0) {
+            throw unknownAccount(credential);
+        }
 
         // The code stays until the stone is seen to have an account (the other places which call ClaimCode.consume): a
         // claim whose transaction is rolled back leaves it for the next. The lock lets no
@@ -608,8 +641,13 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
      * @return The System Administrator, or null on a stone without accounts
      */
     protected final MemberEntity systemAdministrator() {
-        final List<MemberEntity> administrators = dao.findMemberByRole(MemberRole.ADMIN);
-        return administrators.isEmpty() ? null : administrators.getFirst();
+        final MemberEntity first = dao.findFirstMember();
+        if ((first != null) && (first.getMemberRole() != MemberRole.ADMIN)) {
+            // Its role can't change through the stone: this is a change in the database, and the stone stops.
+            RowSealAlarm.failed(MemberEntity.TABLE, first.getExternalId());
+            throw new RecordIntegrityException();
+        }
+        return first;
     }
 
     /**

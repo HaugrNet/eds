@@ -18,6 +18,7 @@ package net.haugr.eds.core.model.entities;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EntityListeners;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.FetchType;
@@ -27,6 +28,7 @@ import jakarta.persistence.NamedQuery;
 import jakarta.persistence.Table;
 import net.haugr.eds.api.common.TrustLevel;
 import net.haugr.eds.api.common.Utilities;
+import net.haugr.eds.core.jce.RowSeal;
 
 /**
  * <p>The room access of a pending invitation: the Circle, the trust level,
@@ -44,7 +46,11 @@ import net.haugr.eds.api.common.Utilities;
                 "where i.member = :member " +
                 "order by i.id asc")
 @Table(name = "eds_invitations")
-public class InvitationEntity extends EDSEntity {
+@EntityListeners(RowSealListener.class)
+public class InvitationEntity extends EDSEntity implements Sealed {
+
+    /** The table, as the seal names it. */
+    public static final String TABLE = "eds_invitations";
 
     @ManyToOne(targetEntity = MemberEntity.class, fetch = FetchType.EAGER, optional = false)
     @JoinColumn(name = "member_id", referencedColumnName = "id", nullable = false, updatable = false)
@@ -71,6 +77,10 @@ public class InvitationEntity extends EDSEntity {
      */
     @Column(name = "external_key")
     private byte[] externalKey = null;
+
+    /** The seal of the Member, the Circle, the key and the trust level the invitation grants. */
+    @Column(name = "row_mac", nullable = false, length = SEAL_LENGTH)
+    private String rowMac = "";
 
     public void setMember(final MemberEntity member) {
         this.member = member;
@@ -118,5 +128,38 @@ public class InvitationEntity extends EDSEntity {
 
     public byte[] getExternalKey() {
         return Utilities.copy(externalKey);
+    }
+
+    @Override
+    public String sealTable() {
+        return TABLE;
+    }
+
+    @Override
+    public String sealKey() {
+        return idOf(member) + "/" + idOf(circle);
+    }
+
+    @Override
+    public RowSeal.Fields sealFields() {
+        return RowSeal.of(TABLE)
+                .number(idOf(member))
+                .number(idOf(circle))
+                .number(idOf(key))
+                .name(trustLevel);
+    }
+
+    private static Long idOf(final EDSEntity entity) {
+        return (entity == null) ? null : entity.getId();
+    }
+
+    @Override
+    public String getRowMac() {
+        return rowMac;
+    }
+
+    @Override
+    public void setRowMac(final String rowMac) {
+        this.rowMac = rowMac;
     }
 }

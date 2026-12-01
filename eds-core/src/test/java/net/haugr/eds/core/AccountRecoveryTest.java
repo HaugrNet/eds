@@ -56,9 +56,11 @@ import net.haugr.eds.core.jce.RecoveryKeys;
 import net.haugr.eds.core.managers.AbstractManager;
 import net.haugr.eds.core.managers.ProcessMemberManager;
 import net.haugr.eds.core.model.entities.MemberEntity;
+import net.haugr.eds.core.model.entities.RowSealAlarm;
 import net.haugr.eds.core.model.entities.SessionEntity;
 import net.haugr.eds.core.model.entities.TrusteeEntity;
 import net.haugr.eds.core.setup.DatabaseSetup;
+import net.haugr.eds.core.setup.Seals;
 import net.haugr.eds.core.status.StatusCollector;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -413,6 +415,116 @@ final class AccountRecoveryTest extends DatabaseSetup {
     }
 
     @Test
+    void testADatabaseWriterWhoChangesTheWrapperWithSqlIsRefusedAndTheHonestCodeStillWorks() {
+        final byte[] codeOne = issue(MEMBER_1, null).getRecoveryKey();
+        final byte[] codeTwo = issue(MEMBER_2, null).getRecoveryKey();
+        final String wrapperOne = storedWrapper(MEMBER_1);
+        final String wrapperTwo = storedWrapper(MEMBER_2);
+        assertNotEquals(wrapperOne, wrapperTwo);
+        final long failures = RowSealAlarm.failures();
+
+        // Another account's wrapper in the row of the first: the seal fails, so the code of either gets the refusal of a wrong code.
+        sqlUpdate("UPDATE eds_members SET recovery_key = ? WHERE name_lower = ?", wrapperTwo, MEMBER_1);
+        assertRefused(recoverWith(MEMBER_1, codeOne.clone(), FORGOTTEN_NEW));
+        assertRefused(recoverWith(MEMBER_1, codeTwo.clone(), FORGOTTEN_NEW));
+        assertEquals(failures + 2, RowSealAlarm.failures());
+        // The refused requests changed nothing.
+        assertEquals(wrapperTwo, storedWrapper(MEMBER_1));
+        assertEquals(wrapperTwo, storedWrapper(MEMBER_2));
+
+        // NULL while the issue date says a code was made: the same.
+        sqlUpdate("UPDATE eds_members SET recovery_key = ? WHERE name_lower = ?", wrapperOne, MEMBER_1);
+        sqlUpdate("UPDATE eds_members SET recovery_key = NULL WHERE name_lower = ?", MEMBER_1);
+        assertNotNull(storedIssued(MEMBER_1));
+        assertRefused(recoverWith(MEMBER_1, codeOne.clone(), FORGOTTEN_NEW));
+
+        // The honest wrapper back is the row which was sealed: the seal holds again, with no tool of the operator's needed.
+        sqlUpdate("UPDATE eds_members SET recovery_key = ? WHERE name_lower = ?", wrapperOne, MEMBER_1);
+        assertRefused(recoverWith(MEMBER_2, codeOne.clone(), FORGOTTEN_NEW));
+        // The issue date is no part of the seal: the date removed, or made up, leaves the honest code working.
+        sqlUpdate("UPDATE eds_members SET recovery_issued = NULL WHERE name_lower = ?", MEMBER_1);
+
+        final ProcessMemberResponse recovered = recoverWith(MEMBER_1, codeOne.clone(), FORGOTTEN_NEW);
+        assertTrue(recovered.isOk(), recovered.getReturnMessage());
+        assertTrue(works(MEMBER_1, FORGOTTEN_NEW));
+        // The account whose row was never touched recovers as well, and a burned code does not work twice.
+        assertTrue(recoverWith(MEMBER_2, codeTwo, passphraseOf("the passphrase of the second account")).isOk());
+        assertRefused(recoverWith(MEMBER_1, codeOne, FORGOTTEN_NEW));
+    }
+
+    @Test
+    void testAWrapperReplacedByAnOlderOneIsRefusedAndTheLoginOfTheAccountIsToldTheIntegrityFailure() {
+        issue(MEMBER_1, null);
+        final String older = storedWrapper(MEMBER_1);
+        final byte[] second = issue(MEMBER_1, null).getRecoveryKey();
+        assertNotEquals(older, storedWrapper(MEMBER_1));
+
+        sqlUpdate("UPDATE eds_members SET recovery_key = ? WHERE name_lower = ?", older, MEMBER_1);
+
+        assertRefused(recoverWith(MEMBER_1, second, FORGOTTEN_NEW));
+        final ProcessMemberRequest session = prepareRequest(ProcessMemberRequest.class, MEMBER_1);
+        session.setAction(Action.LOGIN);
+        assertNotEquals(ReturnCode.SUCCESS.getCode(), prepareManagementBean().processMember(session).getReturnCode());
+    }
+
+    @Test
+    void testTheSealCoversTheWrapperAndNotTheDayItWasMade() {
+        issue(MEMBER_1, null);
+        final long id = ((Number) entityManager.createNativeQuery("SELECT id FROM eds_members WHERE name_lower = ?").setParameter(1, MEMBER_1).getSingleResult()).longValue();
+        final String seal = Seals.seal(entityManager, MemberEntity.TABLE, id);
+
+        sqlUpdate("UPDATE eds_members SET recovery_issued = ? WHERE name_lower = ?", java.sql.Timestamp.valueOf("2020-01-01 00:00:00"), MEMBER_1);
+
+        assertNotNull(dao.findMemberByName(MEMBER_1));
+        assertEquals(seal, Seals.seal(entityManager, MemberEntity.TABLE, id));
+    }
+
+    @Test
+    void testTheSealFollowsEveryWayTheWrapperIsWritten() {
+        final long id = ((Number) entityManager.createNativeQuery("SELECT id FROM eds_members WHERE name_lower = ?").setParameter(1, MEMBER_1).getSingleResult()).longValue();
+        final String sealed = Seals.seal(entityManager, MemberEntity.TABLE, id);
+        // Issued, replaced, recovered, removed: each is a flush of the entity, and the load which follows checks the seal.
+        issue(MEMBER_1, null);
+        entityManager.flush();
+        final String afterIssue = Seals.seal(entityManager, MemberEntity.TABLE, id);
+        assertNotEquals(sealed, afterIssue);
+        entityManager.flush();
+        entityManager.clear();
+        assertNotNull(dao.findMemberByName(MEMBER_1).getRecoveryKey());
+        final byte[] code = issue(MEMBER_1, null).getRecoveryKey();
+        entityManager.flush();
+        assertNotEquals(afterIssue, Seals.seal(entityManager, MemberEntity.TABLE, id));
+        assertNotNull(dao.findMemberByName(MEMBER_1).getRecoveryKey());
+        assertTrue(issue(MEMBER_1, RecoveryAction.REMOVE).isOk());
+        entityManager.flush();
+        entityManager.clear();
+        assertNull(dao.findMemberByName(MEMBER_1).getRecoveryKey());
+        assertTrue(recoverWith(MEMBER_1, issue(MEMBER_1, null).getRecoveryKey(), FORGOTTEN_NEW).isOk());
+        entityManager.flush();
+        entityManager.clear();
+        assertNotNull(dao.findMemberByName(MEMBER_1).getRecoveryKey());
+        assertNotNull(code);
+    }
+
+    private String storedWrapper(final String account) {
+        return (String) entityManager.createNativeQuery("SELECT recovery_key FROM eds_members WHERE name_lower = ?").setParameter(1, account).getSingleResult();
+    }
+
+    private Object storedIssued(final String account) {
+        return entityManager.createNativeQuery("SELECT recovery_issued FROM eds_members WHERE name_lower = ?").setParameter(1, account).getSingleResult();
+    }
+
+    private void sqlUpdate(final String statement, final Object... parameters) {
+        entityManager.flush();
+        final jakarta.persistence.Query query = entityManager.createNativeQuery(statement);
+        for (int i = 0; i < parameters.length; i++) {
+            query.setParameter(i + 1, parameters[i]);
+        }
+        assertEquals(1, query.executeUpdate(), statement);
+        entityManager.clear();
+    }
+
+    @Test
     void testAnotherMasterKeyOpensNoWrapper() {
         final byte[] code = issue(MEMBER_1, null).getRecoveryKey();
         MasterKey.getInstance().install(MasterKey.derive(NEW_MASTERKEY_SECRET.getBytes(StandardCharsets.UTF_8)), 1);
@@ -424,6 +536,7 @@ final class AccountRecoveryTest extends DatabaseSetup {
     void testALockedStoneAndAStoneWhichIsNotReadyAnswerAsForEveryOtherRequest() {
         final byte[] code = issue(MEMBER_1, null).getRecoveryKey();
 
+        entityManager.flush();
         MasterKey.getInstance().lock();
         final ProcessMemberResponse locked = recoverWith(MEMBER_1, code.clone(), FORGOTTEN_NEW);
         assertEquals(ReturnCode.CRYPTO_ERROR.getCode(), locked.getReturnCode(), locked.getReturnMessage());
@@ -515,6 +628,7 @@ final class AccountRecoveryTest extends DatabaseSetup {
         for (final MemberEntity member : dao.findAllAscending(MemberEntity.class, "id")) {
             dao.delete(member);
         }
+        deleteCircles(entityManager);
         assertEquals(0L, dao.countMembers());
 
         final ProcessMemberResponse claimed = prepareManagementBean().processMember(memberRequest("claimer", Action.LOGIN));
@@ -532,6 +646,7 @@ final class AccountRecoveryTest extends DatabaseSetup {
         for (final MemberEntity member : dao.findAllAscending(MemberEntity.class, "id")) {
             dao.delete(member);
         }
+        deleteCircles(entityManager);
         final MasterKeyRequest request = prepareRequest(MasterKeyRequest.class, "claimer");
         request.setSecret(bytes(TEST_MASTERKEY_SECRET));
 
@@ -746,6 +861,7 @@ final class AccountRecoveryTest extends DatabaseSetup {
     @Test
     void testTheSystemAdministratorWhoForgotThePassphraseUnlocksARestartedStoneWithTheCode() {
         final byte[] code = issue(Constants.ADMIN_ACCOUNT, null).getRecoveryKey();
+        entityManager.flush();
         MasterKey.getInstance().lock();
 
         final MasterKeyResponse response = masterKeyWithCode(Constants.ADMIN_ACCOUNT, code, FORGOTTEN_NEW);
@@ -760,6 +876,7 @@ final class AccountRecoveryTest extends DatabaseSetup {
     void testTheMasterKeyRequestRefusesAWrongCodeAnotherNameAndAWeakPassphraseAndStaysLocked() {
         final byte[] code = issue(Constants.ADMIN_ACCOUNT, null).getRecoveryKey();
         issue(MEMBER_1, null);
+        entityManager.flush();
         MasterKey.getInstance().lock();
 
         final Set<String> answers = new HashSet<>();
@@ -795,6 +912,7 @@ final class AccountRecoveryTest extends DatabaseSetup {
         for (final MemberEntity member : dao.findAllAscending(MemberEntity.class, "id")) {
             dao.delete(member);
         }
+        deleteCircles(entityManager);
         final MasterKeyResponse claim = masterKeyWithCode("claimer", code, FORGOTTEN_NEW);
         assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), claim.getReturnCode(), claim.getReturnMessage());
         assertEquals(0L, dao.countMembers());

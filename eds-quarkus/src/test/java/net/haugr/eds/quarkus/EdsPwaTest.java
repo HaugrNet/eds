@@ -81,11 +81,11 @@ final class EdsPwaTest {
 
     @Test
     void testRestPathsAreNotTheApp() {
-        // The REST API is below /api/v1 and doesn't get the app's headers.
+        // The REST API is below /api/v1 and doesn't get the app's headers: it has a policy of its own, which allows nothing.
         given().when().get(Constants.REST_API + "/openapi.json")
                 .then().statusCode(200)
                 .contentType(containsString("json"))
-                .header(CSP, org.hamcrest.Matchers.nullValue());
+                .header(CSP, "default-src 'none'; frame-ancestors 'none'");
         given().when().get("/unknown-path").then().statusCode(404);
     }
 }

@@ -1377,8 +1377,12 @@ also writes it to `eds-cli/target/dist/` as `tolk.1` (German: `tolk.de.1`).
 bash)` in `~/.bashrc`: commands, subcommands, flags and their values, file names,
 and the stone names while the agent runs; the words come from the command lines of
 the help, so a new command completes without more work. An
-invitation link from Rune is accepted with `tolk accept <link>`, which also
-registers its stone.
+invitation link from Rune is accepted with `tolk accept`, which also registers its
+stone. The link holds a token and, for a chamber, its key: give it on standard input
+(`--link-stdin`, with `--passphrase-stdin` the link is the first line and the
+passphrase the second) or in `TOLK_INVITE_LINK`, not as an argument, which other users of the
+computer read in the process list and the shell keeps in its history (an argument
+still works, with a warning).
 
 `tolk chat` (with `--stone <name>` for another than the default stone) opens Rune
 in the terminal: rooms and users, the chat and the
@@ -1407,18 +1411,38 @@ it shows one pane at a time.
 - **The container:** `config.json` in Tolk's config directory
   (`~/.config/tolk/` on Linux; `TOLK_CONFIG_DIR` overrides it) holds each stone's
   URL, account and passphrase, encrypted with AES-256-GCM under a key made from the
-  container's passphrase (PBKDF2-HMAC-SHA256, 600,000 iterations). Nothing in the
-  file tells which stones are used.
+  container's passphrase (PBKDF2-HMAC-SHA256, 600,000 iterations, which nothing in
+  the environment or the file can lower: Tolk refuses a container with fewer). The
+  passphrase of a new container must be as strong as that of an account on the stone
+  (at least 15 symbols and an estimated 128 bits: 20 random characters, or several
+  random words); a weaker one is refused. Nothing in the file tells which stones are used.
 - **The agent:** `tolk login` asks for the container's passphrase once and starts an
   agent, like `ssh-agent`, which keeps the opened container and the sessions in
   memory until `tolk logout` (or `--lifetime 8h`). Nothing decrypted is written to
   disk. Its socket is in `$XDG_RUNTIME_DIR/tolk`, or a directory of the user's own
-  in the temp directory (`TOLK_AGENT_DIR` overrides it).
+  in the temp directory (`TOLK_AGENT_DIR` overrides it); the directory must be mode
+  0700 and the user's, the socket is 0600, and on Linux and macOS the agent answers
+  only processes of the same user (checked by the kernel). On Linux its memory is
+  closed to other processes of the user (non-dumpable). A process which can act as
+  the user can still use the agent, as with `ssh-agent`.
+- **Connections:** a stone is reached over `https://`. Plain `http://` to another
+  computer than this one is refused (`localhost`, `127.0.0.1` and `::1` are allowed for
+  development). A stone on a trusted network is registered with `--insecure-http`,
+  which is kept with it; `TOLK_ALLOW_HTTP=true` allows plain http for one run.
+- **Downloads:** a file's name is made safe for the computer (no directories, control
+  characters, Windows device names or leading dots), a file or link which is there is
+  never written through or replaced without `--force`, and a download stops at the
+  size the stone announced and at 8 GiB (`--max-size` or `TOLK_MAX_DOWNLOAD`; 0 is no
+  limit).
+- **What the stone sends:** names, messages and errors are shown without control
+  characters and escape sequences (so no title, colour, link or clearing of the
+  screen from a member's text); `--output json` is unchanged.
 - **Unattended scripts:** set `TOLK_PASSPHRASE_FILE` to a file only the script's
   user can read, with the container's passphrase. Each call then logs in to the
   stones it uses and out again. Passphrases are never taken from a flag or another
   environment variable; where a script has to give one, it is read from standard
-  input (`--passphrase-stdin`).
+  input (`--passphrase-stdin`). The invitation link, which also is a secret, is read
+  from standard input (`--link-stdin`) or `TOLK_INVITE_LINK`.
 - **Scripts:** `--output json` gives stable English keys, sizes in bytes and times
   as ISO-8601 UTC; data goes to standard output, messages and progress to standard
   error. Exit codes: 0 ok, 1 other, 2 usage, 3 login failed, 4 not found, 5 no

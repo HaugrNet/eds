@@ -8,6 +8,7 @@ import (
 )
 
 func TestSealOpen(t *testing.T) {
+	defer UseIterationsForTests(1000)()
 	c := NewContainer()
 	c.Default = "work"
 	c.Stones["work"] = Stone{URL: "https://eds.example.com/api/v1", Account: "kim", Passphrase: "correct horse battery staple"}
@@ -37,6 +38,7 @@ func TestSealOpen(t *testing.T) {
 }
 
 func TestLoadSave(t *testing.T) {
+	defer UseIterationsForTests(1000)()
 	t.Setenv(EnvDir, t.TempDir())
 	f, err := Load()
 	if err != nil {
@@ -83,6 +85,36 @@ func TestLoadSave(t *testing.T) {
 	data, _ := os.ReadFile(path)
 	if string(data) == "" || containsAny(string(data), "example.com", "passphrase\"") {
 		t.Errorf("config leaks: %s", data)
+	}
+}
+
+func TestIterationsFloor(t *testing.T) {
+	// The other tests lower the count; here the real rule applies.
+	defer UseIterationsForTests(Iterations)()
+	if NewIterations() != Iterations {
+		t.Fatalf("a new container gets %d iterations", NewIterations())
+	}
+	if _, err := Seal(NewContainer(), "p", 1000); !errors.Is(err, ErrWeakKDF) {
+		t.Errorf("sealing with 1000 iterations: %v", err)
+	}
+	// A container which a weaker count made isn't opened: its file could have
+	// been changed to make guessing cheap, or it was made by a test build.
+	weak := &Sealed{Version: 1, KDF: kdfName, Iterations: 1, Salt: make([]byte, 16), Nonce: make([]byte, 12), Data: []byte("x")}
+	if _, err := Open(weak, "p"); !errors.Is(err, ErrWeakKDF) {
+		t.Errorf("opening with 1 iteration: %v", err)
+	}
+	// An environment variable doesn't change the count.
+	t.Setenv("TOLK_KDF_ITERATIONS", "1")
+	if NewIterations() != Iterations {
+		t.Error("the environment lowered the iteration count")
+	}
+	restore := UseIterationsForTests(10)
+	if NewIterations() != 10 {
+		t.Error("the test hook didn't lower the count")
+	}
+	restore()
+	if NewIterations() != Iterations {
+		t.Error("the test hook wasn't undone")
 	}
 }
 

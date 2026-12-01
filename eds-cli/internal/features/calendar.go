@@ -12,6 +12,8 @@ import (
 	"strings"
 	"time"
 	_ "time/tzdata" // the time zones, also where the system has none
+
+	"github.com/HaugrNet/eds/eds-cli/internal/clean"
 )
 
 // The feature "calendar" (FEATURES.md, "Calendar"): the events of a room. An
@@ -27,7 +29,7 @@ import (
 // EventBody is the content of an entry of the kind "event".
 type EventBody struct {
 	V   int    `json:"v"`
-	ICS string `json:"ics"`
+	ICS string `json:"ics" clean:"skip"`
 }
 
 // Repeat says how an event repeats.
@@ -51,7 +53,7 @@ type Event struct {
 	// Zone is the time zone of start and end (IANA); none for whole days.
 	Zone   string  `json:"zone,omitempty"`
 	Place  string  `json:"place,omitempty"`
-	Note   string  `json:"note,omitempty"`
+	Note   string  `json:"note,omitempty" clean:"multiline"`
 	Repeat *Repeat `json:"repeat,omitempty"`
 	// Rule is a rule of repeating which Tolk doesn't know, kept as it came.
 	Rule string `json:"rule,omitempty"`
@@ -505,6 +507,8 @@ func ParseEvent(ics string) *Event {
 		}
 	}
 	event.Call = call
+	// An event comes from another member: made safe for a terminal.
+	clean.Walk(event)
 	return event
 }
 

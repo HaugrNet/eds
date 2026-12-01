@@ -26,6 +26,9 @@ import (
 	"sync"
 	"time"
 	"unicode/utf8"
+
+	"github.com/HaugrNet/eds/eds-cli/internal/clean"
+	"github.com/HaugrNet/eds/eds-cli/internal/secureurl"
 )
 
 // The GUID of RFC 6455, section 1.3.
@@ -96,6 +99,9 @@ func acceptKey(key string) string {
 func Dial(ctx context.Context, rawURL string, header http.Header) (*Conn, error) {
 	u, err := url.Parse(rawURL)
 	if err != nil {
+		return nil, err
+	}
+	if err := secureurl.CheckURL(u); err != nil {
 		return nil, err
 	}
 	secure := false
@@ -446,6 +452,8 @@ func (c *Conn) ReadText() (string, error) {
 				if !utf8.ValidString(closeErr.Reason) {
 					return "", c.fail(CloseInvalidPayload, "the close reason is not UTF-8")
 				}
+				// The reason comes from the other end and is shown to a person.
+				closeErr.Reason = clean.Line(closeErr.Reason)
 			}
 			code := closeErr.Code
 			if code == CloseNoStatus {

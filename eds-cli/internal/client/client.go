@@ -15,7 +15,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/HaugrNet/eds/eds-cli/internal/clean"
 	"github.com/HaugrNet/eds/eds-cli/internal/exit"
+	"github.com/HaugrNet/eds/eds-cli/internal/secureurl"
 )
 
 // Envelope is the part every EDS response has.
@@ -65,10 +67,10 @@ func (c *Client) WithClaimCode(code string) *Client {
 func New(baseURL string) *Client {
 	return &Client{
 		BaseURL: strings.TrimRight(baseURL, "/"),
-		HTTP:    &http.Client{Timeout: 60 * time.Second},
+		HTTP:    &http.Client{Timeout: 60 * time.Second, CheckRedirect: secureurl.CheckRedirect},
 		// Content may take long: no limit on the whole transfer, only the
 		// caller's context.
-		Content:   &http.Client{},
+		Content:   &http.Client{CheckRedirect: secureurl.CheckRedirect},
 		ClaimCode: ClaimCodeFromEnv(),
 	}
 }
@@ -83,6 +85,9 @@ func (c *Client) call(ctx context.Context, op Operation, token string, in, out a
 // callAt is call with the operation's path filled in (IDs, a query). A nil
 // request sends no body.
 func (c *Client) callAt(ctx context.Context, op Operation, path, token string, in, out any, env *Envelope) error {
+	if err := secureurl.Check(c.BaseURL); err != nil {
+		return err
+	}
 	var reader io.Reader
 	if in != nil {
 		body, err := json.Marshal(in)
@@ -114,6 +119,10 @@ func (c *Client) callAt(ctx context.Context, op Operation, path, token string, i
 	if err := json.Unmarshal(data, out); err != nil || env.ReturnCode == 0 {
 		return notEDS(op.Method, c.BaseURL+path, resp.StatusCode)
 	}
+	// What the stone says may hold what a member wrote: made safe for a
+	// terminal where it enters.
+	clean.Walk(out)
+	clean.Walk(env)
 	return env.err()
 }
 

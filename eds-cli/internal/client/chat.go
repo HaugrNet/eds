@@ -46,7 +46,7 @@ type ChatMessage struct {
 	Time        string              `json:"time"`
 	Edited      string              `json:"edited,omitempty"`
 	ReplyTo     string              `json:"replyTo,omitempty"`
-	Text        string              `json:"text"`
+	Text        string              `json:"text" clean:"multiline"`
 	DataID      string              `json:"dataId,omitempty"`
 	Reactions   map[string][]string `json:"reactions,omitempty"`
 	// Damaged: the message can't be read; it is damaged, or of a chamber

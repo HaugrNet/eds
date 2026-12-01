@@ -1,0 +1,145 @@
+package strength
+
+import (
+	"bytes"
+	"math"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+)
+
+func violations(r Result) []Violation { return r.Violations }
+
+func TestEmpty(t *testing.T) {
+	if r := Default().Verify(nil); !slices.Equal(violations(r), []Violation{Empty}) {
+		t.Errorf("nil: %v", r)
+	}
+	if r := Check(""); r.Acceptable() {
+		t.Error("an empty passphrase is accepted")
+	}
+}
+
+func TestRejected(t *testing.T) {
+	for _, c := range []struct {
+		secret string
+		has    []Violation
+		below  float64
+	}{
+		{"q7#Lm2!xZp9@", []Violation{TooShort, LowEntropy}, 128},
+		{"password", []Violation{Blocklisted}, 16},
+		{"P@ssW0rd", []Violation{Blocklisted}, 20},
+		{"a", []Violation{TooShort, LowEntropy}, 10},
+		{"Password123456!!!!", []Violation{LowEntropy}, 50},
+		{"abcXYZ123abcXYZ123abcXYZ123abcXYZ123", []Violation{LowEntropy}, 60},
+		{"abcdefghijklmnopqrstuvwxyz0123456789", []Violation{LowEntropy}, 40},
+		{"qwertzuiopasdfghjklmnbvcxy", []Violation{LowEntropy}, 50},
+		{"llabtooffenihsnus", []Violation{LowEntropy}, 30},
+		{"sunflowerpianos", []Violation{LowEntropy}, 128},
+		{"tolktolktolktolktolk", []Violation{LowEntropy}, 128},
+	} {
+		r := Check(c.secret)
+		if r.Acceptable() || r.Bits >= c.below {
+			t.Errorf("%q: acceptable %v, %.1f bits (below %.0f expected)", c.secret, r.Acceptable(), r.Bits, c.below)
+		}
+		for _, want := range c.has {
+			if !slices.Contains(r.Violations, want) {
+				t.Errorf("%q: %v lacks %q", c.secret, r.Violations, want)
+			}
+		}
+	}
+}
+
+func TestAccepted(t *testing.T) {
+	for _, secret := range []string{
+		"Ferry-Lantern-Quietly-Orbits-Vintage-Pebble",
+		"Grüße aus Kopenhagen, wo Möwen über Hafenkränen kreisen",
+		"q7#Lm2!xZp9@Rk4$wV8&nB5^",
+	} {
+		if r := Check(secret); !r.Acceptable() || r.Binary {
+			t.Errorf("%q: %v, %.1f bits", secret, r.Violations, r.Bits)
+		}
+	}
+}
+
+func TestBinary(t *testing.T) {
+	zero := Default().Verify(make([]byte, 64))
+	if !zero.Binary || zero.Acceptable() || zero.Bits >= 20 {
+		t.Errorf("zero key: %+v", zero)
+	}
+	key := make([]byte, 32)
+	for i := range key {
+		key[i] = byte(i*7 + 3)
+	}
+	key[0], key[1] = 0x00, 0xff // not UTF-8, and a control character
+	if r := Default().Verify(key); !r.Binary {
+		t.Errorf("a key with a control character is text: %+v", r)
+	}
+	control := Default().Verify([]byte("Ferry-Lantern\x01Quietly-Orbits-Vintage"))
+	if !control.Binary {
+		t.Error("text with a control character is read as text")
+	}
+}
+
+func TestContext(t *testing.T) {
+	secret := []byte("KimJensenKimJensen2026")
+	without := Default().Verify(secret)
+	with := Default().Verify(secret, "kim", "jensen", " ", "x")
+	if with.Bits >= without.Bits || with.Bits >= 50 {
+		t.Errorf("context: %.1f with, %.1f without", with.Bits, without.Bits)
+	}
+	if r := Default().Verify([]byte("Account.Name.Example"), "account.name.example"); !slices.Contains(r.Violations, Blocklisted) {
+		t.Errorf("the whole context term: %v", r.Violations)
+	}
+}
+
+func TestCapitalsAndBlocklist(t *testing.T) {
+	custom := New([]string{"rumpelstilzchen", "# comment", " ", "ab"})
+	first := custom.Verify([]byte("Rumpelstilzchen")).Bits
+	within := custom.Verify([]byte("rumpelStilzchen")).Bits
+	two := custom.Verify([]byte("RumpelStilzchen")).Bits
+	if within <= first || two <= first {
+		t.Errorf("capitals: %.2f, %.2f, %.2f", first, within, two)
+	}
+	if all := custom.Verify([]byte("RUMPELSTILZCHEN")).Bits; math.Abs(all-first) > 1e-6 {
+		t.Errorf("all capitals: %.2f against %.2f", all, first)
+	}
+	if custom.Verify([]byte("rumpelstilz")).Bits <= custom.Verify([]byte("rumpelstilzchen")).Bits {
+		t.Error("a part of an entry is as cheap as the entry")
+	}
+	if r := custom.Verify([]byte("password")); slices.Contains(r.Violations, Blocklisted) {
+		t.Error("a custom blocklist still holds the bundled entries")
+	}
+	if r := Check("ZXQJVKWPBGMFHDY"); !slices.Equal(r.Violations, violations(Check("zxqjvkwpbgmfhdy"))) {
+		t.Errorf("upper case: %v", r)
+	}
+}
+
+func TestLongInputIsRatedByItsPrefix(t *testing.T) {
+	long := strings.Repeat("a", 2000) + "q7#Lm2!xZp9@Rk4$wV8&nB5^"
+	if r := Check(long); r.Acceptable() {
+		t.Errorf("a long secret with a weak start: %v", r)
+	}
+}
+
+func TestInputIsNotModified(t *testing.T) {
+	secret := []byte("Ferry-Lantern-Quietly-Orbits-Vintage-Pebble")
+	copied := bytes.Clone(secret)
+	Default().Verify(secret)
+	if !bytes.Equal(copied, secret) {
+		t.Error("the secret was changed")
+	}
+}
+
+// The blocklist is a copy of the stone's; they must say the same.
+func TestBlocklistIsTheStones(t *testing.T) {
+	stone, err := os.ReadFile(filepath.Join("..", "..", "..", "eds-core", "src", "main", "resources",
+		"net", "haugr", "eds", "core", "jce", "entropy-blocklist.txt"))
+	if err != nil {
+		t.Skipf("the stone's blocklist isn't here: %v", err)
+	}
+	if string(stone) != bundledBlocklist {
+		t.Error("strength/blocklist.txt differs from eds-core's entropy-blocklist.txt: copy it again")
+	}
+}

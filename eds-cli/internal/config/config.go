@@ -23,13 +23,35 @@ import (
 )
 
 const (
-	// Iterations is the PBKDF2 iteration count for a new container.
+	// Iterations is the PBKDF2 iteration count for a new container, and the
+	// least which a container may have: Seal and Open refuse fewer.
 	Iterations = 600_000
 	kdfName    = "pbkdf2-hmac-sha256"
 	aad        = "tolk-container-v1"
 	// EnvDir overrides the config directory.
 	EnvDir = "TOLK_CONFIG_DIR"
 )
+
+// iterations is what Seal and Open demand at least, and what a new
+// container gets. Only UseIterationsForTests changes it: no environment
+// variable and no file can lower the cost of guessing the passphrase.
+var iterations = Iterations
+
+// NewIterations is the iteration count for a new container.
+func NewIterations() int { return iterations }
+
+// UseIterationsForTests lowers the iteration count, which tests need to stay
+// fast; the returned function puts it back. It is not reachable from the
+// command line, the environment or a file.
+func UseIterationsForTests(n int) (restore func()) {
+	before := iterations
+	iterations = n
+	return func() { iterations = before }
+}
+
+// ErrWeakKDF is returned when a container's key derivation is cheaper than
+// it may be.
+var ErrWeakKDF = errors.New("the container's key derivation is weaker than the minimum")
 
 // ErrPassphrase is returned when the container doesn't open.
 var ErrPassphrase = errors.New("wrong passphrase for the container")
@@ -95,6 +117,21 @@ type Stone struct {
 	// StatusKey reads the status of the stone and nothing else (STATUS.md).
 	// A stone may be kept with a status key only, without an account.
 	StatusKey string `json:"statusKey,omitempty"`
+	// InsecureHTTP records that the person chose plain http for a stone which
+	// isn't on this computer (--insecure-http); without it Tolk refuses.
+	InsecureHTTP bool `json:"insecureHttp,omitempty"`
+}
+
+// InsecureURLs are the addresses of the stones which are kept with a choice
+// of plain http.
+func (c *Container) InsecureURLs() []string {
+	var urls []string
+	for _, stone := range c.Stones {
+		if stone.InsecureHTTP {
+			urls = append(urls, stone.URL)
+		}
+	}
+	return urls
 }
 
 // NewContainer returns an empty container.
@@ -188,19 +225,22 @@ func Save(f *File) error {
 
 // Seal encrypts the container under the passphrase, with a fresh salt and
 // nonce.
-func Seal(c *Container, passphrase string, iterations int) (*Sealed, error) {
+func Seal(c *Container, passphrase string, count int) (*Sealed, error) {
+	if count < iterations {
+		return nil, fmt.Errorf("%w: %d iterations, at least %d are needed", ErrWeakKDF, count, iterations)
+	}
 	plain, err := json.Marshal(c)
 	if err != nil {
 		return nil, err
 	}
-	s := &Sealed{Version: 1, KDF: kdfName, Iterations: iterations, Salt: make([]byte, 16), Nonce: make([]byte, 12)}
+	s := &Sealed{Version: 1, KDF: kdfName, Iterations: count, Salt: make([]byte, 16), Nonce: make([]byte, 12)}
 	if _, err := rand.Read(s.Salt); err != nil {
 		return nil, err
 	}
 	if _, err := rand.Read(s.Nonce); err != nil {
 		return nil, err
 	}
-	gcm, err := newGCM(passphrase, s.Salt, iterations)
+	gcm, err := newGCM(passphrase, s.Salt, count)
 	if err != nil {
 		return nil, err
 	}
@@ -215,6 +255,10 @@ func Open(s *Sealed, passphrase string) (*Container, error) {
 	}
 	if s.Version != 1 || s.KDF != kdfName {
 		return nil, fmt.Errorf("container version %d (%s) is not supported", s.Version, s.KDF)
+	}
+	if s.Iterations < iterations {
+		return nil, fmt.Errorf("%w: %d iterations, at least %d are needed; make the container again with tolk init",
+			ErrWeakKDF, s.Iterations, iterations)
 	}
 	gcm, err := newGCM(passphrase, s.Salt, s.Iterations)
 	if err != nil {

@@ -15,6 +15,7 @@ import (
 	"github.com/HaugrNet/eds/eds-cli/internal/client"
 	"github.com/HaugrNet/eds/eds-cli/internal/exit"
 	"github.com/HaugrNet/eds/eds-cli/internal/i18n"
+	"github.com/HaugrNet/eds/eds-cli/internal/safefile"
 	"github.com/HaugrNet/eds/eds-cli/internal/service"
 )
 
@@ -416,7 +417,7 @@ func (m *model) upload(path string, share bool) tea.Cmd {
 func (m *model) download(id, name string, size int64) tea.Cmd {
 	t := &transfer{name: name, total: size}
 	m.transfer = t
-	stone, ctx := m.stone, m.ctx
+	stone, ctx, locale := m.stone, m.ctx, m.locale
 	roomID := ""
 	if m.room != nil {
 		roomID = m.room.ID
@@ -435,13 +436,26 @@ func (m *model) download(id, name string, size int64) tea.Cmd {
 		if content.Total > 0 {
 			t.total = content.Total
 		}
+		// No more is taken than was announced and than is allowed.
+		limit, _, err := safefile.MaxDownload("")
+		if err != nil {
+			limit = safefile.DefaultMaxDownload
+		}
+		if limit >= 0 && content.Total > limit {
+			return transferMsg{err: exit.New(exit.Other, "%s", i18n.T("%s is larger than the %s which a download may be. Raise it with --max-size or TOLK_MAX_DOWNLOAD.",
+				name, locale.Size(limit)))}
+		}
+		body := safefile.Bound(content.Body, limit)
+		if content.Length >= 0 && (limit < 0 || content.Length < limit) {
+			body = safefile.Bound(content.Body, content.Length)
+		}
 		target := freeName(service.LocalName(name))
-		file, err := os.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+		file, err := safefile.Create(target)
 		if err != nil {
 			return transferMsg{err: exit.New(exit.Other, "%s", i18n.T("Cannot write %s: %v", target, pathError(err)))}
 		}
 		// Of a chamber, what arrives is decrypted on its way.
-		readable, protected, err := stone.Opening(ctx, roomID, countingReader{content.Body, t})
+		readable, protected, err := stone.Opening(ctx, roomID, countingReader{body, t})
 		if err != nil {
 			file.Close()
 			_ = os.Remove(target)
@@ -464,14 +478,14 @@ func (m *model) download(id, name string, size int64) tea.Cmd {
 
 // freeName finds a file name that isn't taken: name, name (1), name (2), …
 func freeName(name string) string {
-	if _, err := os.Stat(name); err != nil {
+	if !safefile.Exists(name) {
 		return name
 	}
 	ext := filepath.Ext(name)
 	base := strings.TrimSuffix(name, ext)
 	for i := 1; ; i++ {
 		candidate := base + " (" + strconv.Itoa(i) + ")" + ext
-		if _, err := os.Stat(candidate); err != nil {
+		if !safefile.Exists(candidate) {
 			return candidate
 		}
 	}

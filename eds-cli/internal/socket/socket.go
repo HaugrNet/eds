@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/HaugrNet/eds/eds-cli/internal/clean"
 	"github.com/HaugrNet/eds/eds-cli/internal/client"
 	"github.com/HaugrNet/eds/eds-cli/internal/exit"
 	"github.com/HaugrNet/eds/eds-cli/internal/ws"
@@ -103,6 +104,7 @@ func (c *Client) read() {
 		if json.Unmarshal([]byte(text), &frame) != nil {
 			continue
 		}
+		clean.Walk(&frame)
 		c.mu.Lock()
 		waiting, ok := c.pending[frame.Ref]
 		if ok {

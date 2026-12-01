@@ -9,6 +9,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/HaugrNet/eds/eds-cli/internal/chat"
+	"github.com/HaugrNet/eds/eds-cli/internal/clean"
 	"github.com/HaugrNet/eds/eds-cli/internal/client"
 	"github.com/HaugrNet/eds/eds-cli/internal/config"
 	"github.com/HaugrNet/eds/eds-cli/internal/exit"
@@ -178,7 +179,7 @@ func (m *model) save() {
 
 // say shows a note in the last line for a while.
 func (m *model) say(text string, bad bool) {
-	m.note, m.noteBad, m.noteEnd = text, bad, time.Now().Add(6*time.Second)
+	m.note, m.noteBad, m.noteEnd = clean.Line(text), bad, time.Now().Add(6*time.Second)
 }
 
 // friendly puts an error in Rune's words.
@@ -186,11 +187,11 @@ func (m *model) friendly(err error) string {
 	var e *exit.Error
 	if errors.As(err, &e) {
 		if e.ReturnCode != 0 && e.ReturnMessage != "" && e.Message == e.ReturnMessage {
-			return messages.Friendly(e.ReturnMessage, m.locale)
+			return clean.Line(messages.Friendly(e.ReturnMessage, m.locale))
 		}
-		return e.Message
+		return clean.Line(e.Message)
 	}
-	return err.Error()
+	return clean.Line(err.Error())
 }
 
 // unreachable reports whether an error means the stone doesn't answer.

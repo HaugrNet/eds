@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/HaugrNet/eds/eds-cli/internal/chat"
+	"github.com/HaugrNet/eds/eds-cli/internal/clean"
 	"github.com/HaugrNet/eds/eds-cli/internal/client"
 	"github.com/HaugrNet/eds/eds-cli/internal/config"
 	"github.com/HaugrNet/eds/eds-cli/internal/exit"
@@ -196,7 +197,7 @@ func (c *command) chat(args []string) error {
 	code := exit.OK
 	failed := func(label string, err error) {
 		e := c.friendly(err)
-		fmt.Fprintf(c.env.Err, "tolk: %s: %s\n", label, e.Message)
+		fmt.Fprintf(c.env.Err, "tolk: %s: %s\n", clean.Line(label), clean.Line(e.Message))
 		if code == exit.OK {
 			code = e.Code
 		} else if code != e.Code {

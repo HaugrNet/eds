@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/HaugrNet/eds/eds-cli/internal/clean"
 	"github.com/HaugrNet/eds/eds-cli/internal/client"
 	"github.com/HaugrNet/eds/eds-cli/internal/exit"
 	"github.com/HaugrNet/eds/eds-cli/internal/features"
@@ -33,7 +34,7 @@ type Sealer interface {
 
 type messageBody struct {
 	V     int    `json:"v"`
-	Text  string `json:"text"`
+	Text  string `json:"text" clean:"multiline"`
 	Reply string `json:"reply,omitempty"`
 	File  string `json:"file,omitempty"`
 }
@@ -265,7 +266,11 @@ func (c *Client) decode(ctx context.Context, circleID string, entry *client.Entr
 	if err != nil {
 		return false
 	}
-	return json.Unmarshal(plain, body) == nil
+	if json.Unmarshal(plain, body) != nil {
+		return false
+	}
+	clean.Walk(body)
+	return true
 }
 
 func (c *Client) add(ctx context.Context, circleID, kind string, body any, about string) (*client.Entry, error) {

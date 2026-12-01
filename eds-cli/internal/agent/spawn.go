@@ -67,6 +67,8 @@ func RunChild() error {
 	if err := json.NewDecoder(os.Stdin).Decode(&handover); err != nil || handover.Container == nil {
 		return fmt.Errorf("the agent is started by 'tolk login'")
 	}
+	// The container is open in this process: other processes of the user can't read it.
+	protectMemory()
 	listener, err := Listen()
 	if err != nil {
 		return err

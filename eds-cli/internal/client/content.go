@@ -9,7 +9,9 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/HaugrNet/eds/eds-cli/internal/clean"
 	"github.com/HaugrNet/eds/eds-cli/internal/exit"
+	"github.com/HaugrNet/eds/eds-cli/internal/secureurl"
 )
 
 // Upload sends the content of a registered file. With a length of -1 the
@@ -17,6 +19,9 @@ import (
 // its end: for pipes. It returns the ETag of the new content.
 func (c *Client) Upload(ctx context.Context, token, dataID string, content io.Reader, length int64) (string, error) {
 	target := c.BaseURL + "/data/" + id(dataID) + "/content"
+	if err := secureurl.Check(target); err != nil {
+		return "", err
+	}
 	if length == 0 {
 		content = http.NoBody
 	}
@@ -42,6 +47,7 @@ func (c *Client) Upload(ctx context.Context, token, dataID string, content io.Re
 	if err := json.Unmarshal(data, out); err != nil || out.ReturnCode == 0 {
 		return "", notEDS(OpUpload.Method, target, resp.StatusCode)
 	}
+	clean.Walk(out)
 	return out.Etag, out.err()
 }
 
@@ -73,6 +79,9 @@ func (c *Client) Head(ctx context.Context, token, dataID string) (*Content, erro
 
 func (c *Client) content(ctx context.Context, method, token, dataID string, from int64, etag string) (*Content, error) {
 	target := c.BaseURL + "/data/" + id(dataID) + "/content"
+	if err := secureurl.Check(target); err != nil {
+		return nil, err
+	}
 	req, err := http.NewRequestWithContext(ctx, method, target, nil)
 	if err != nil {
 		return nil, exit.New(exit.Usage, "invalid stone URL %q: %v", c.BaseURL, err)
@@ -100,6 +109,7 @@ func (c *Client) content(ctx context.Context, method, token, dataID string, from
 			}
 			return nil, notEDS(method, target, resp.StatusCode)
 		}
+		clean.Walk(env)
 		return nil, env.err()
 	}
 	out := &Content{

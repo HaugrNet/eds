@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/HaugrNet/eds/eds-cli/internal/i18n"
+	"github.com/HaugrNet/eds/eds-cli/internal/safefile"
 )
 
 // What Tolk's commands and its interactive mode share of Rune's ways.
@@ -107,15 +108,9 @@ func MediaTypeOf(name string) string {
 	return mediaType
 }
 
-// LocalName makes a file's name in a room safe as a local file name: no
-// directories, and not special.
-func LocalName(name string) string {
-	name = strings.NewReplacer("/", "_", `\`, "_", "\x00", "_").Replace(name)
-	if name == "" || name == "." || name == ".." {
-		return "download"
-	}
-	return name
-}
+// LocalName makes a file's name in a room safe as a local file name: see
+// safefile.Name.
+func LocalName(name string) string { return safefile.Name(name) }
 
 // AboutPart is a section of the About text.
 type AboutPart struct {

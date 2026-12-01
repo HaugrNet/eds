@@ -226,3 +226,31 @@ func unmask(key, payload []byte) []byte {
 	}
 	return out
 }
+
+// A reason which the other end gives for closing is shown to a person, so it
+// holds nothing which a terminal would obey.
+func TestCloseReasonIsMadeSafe(t *testing.T) {
+	client, server, _ := pair(t)
+	go server.Close(ClosePolicyViolation, "ended \x1b]0;PWNED\x07\x1b[2J by \u202eadmin")
+	_, err := client.ReadText()
+	var closed *CloseError
+	if !errors.As(err, &closed) || closed.Reason != "ended  by admin" {
+		t.Fatalf("close: %v", err)
+	}
+	if strings.ContainsAny(err.Error(), "\x1b\x07\u202e") {
+		t.Errorf("the error holds an escape: %q", err.Error())
+	}
+}
+
+// Plain ws:// to another computer than this one is refused before anything
+// is sent; the computer itself is allowed.
+func TestDialRefusesPlainWebSocketToOthers(t *testing.T) {
+	t.Setenv("TOLK_ALLOW_HTTP", "")
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	for _, raw := range []string{"ws://203.0.113.9/socket", "http://stone.example.com/socket"} {
+		if _, err := Dial(ctx, raw, nil); err == nil || !strings.Contains(err.Error(), "plain http") {
+			t.Errorf("%s: %v", raw, err)
+		}
+	}
+}

@@ -192,6 +192,16 @@ public final class Constants {
     public static final String FIELD_FIRST_ADMINISTRATOR = "firstAdministrator";
     /** Field :: the Member must choose a new passphrase before anything else. */
     public static final String FIELD_MUST_CHANGE_PASSPHRASE = "mustChangePassphrase";
+    /** Field :: what a Member asks of the account recovery code: issue a new one, or remove it. */
+    public static final String FIELD_RECOVERY = "recovery";
+    /** Field :: the account recovery code, returned once. */
+    public static final String FIELD_RECOVERY_KEY = "recoveryKey";
+    /** Field :: whether the Member has an account recovery code. */
+    public static final String FIELD_HAS_RECOVERY_KEY = "hasRecoveryKey";
+    /** Field :: when the current account recovery code was made. */
+    public static final String FIELD_RECOVERY_ISSUED = "recoveryIssued";
+    /** The length of an account recovery code, in bytes: 256 bits. */
+    public static final int RECOVERY_KEY_BYTES = 32;
     /** Field :: CredentialType. */
     public static final String FIELD_CREDENTIALTYPE = "credentialType";
     /** Field :: Circles. */
@@ -472,6 +482,10 @@ public final class Constants {
     public static final String REST_MEMBERS_UPDATE = "/updateMember";
     /** REST endpoint for Invalidating a Member. */
     public static final String REST_MEMBERS_INVALIDATE = "/invalidate";
+    /** REST endpoint for issuing or removing the account recovery code of a Member. */
+    public static final String REST_MEMBERS_RECOVERY = "/recovery";
+    /** REST endpoint for a Member to rotate their keys. */
+    public static final String REST_MEMBERS_ROTATE_KEYS = "/rotateKeys";
     /** REST endpoint for Deleting a Member. */
     public static final String REST_MEMBERS_DELETE = "/deleteMember";
     /** REST endpoint for Fetching Members. */

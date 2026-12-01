@@ -17,7 +17,9 @@
 package net.haugr.eds.core.managers;
 
 import java.security.MessageDigest;
+import java.util.Arrays;
 import jakarta.persistence.EntityManager;
+import net.haugr.eds.api.common.CredentialType;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.requests.Authentication;
 import net.haugr.eds.api.requests.MasterKeyRequest;
@@ -28,6 +30,7 @@ import net.haugr.eds.core.exceptions.EDSException;
 import net.haugr.eds.core.exceptions.IllegalActionException;
 import net.haugr.eds.core.jce.Crypto;
 import net.haugr.eds.core.jce.MasterKey;
+import net.haugr.eds.core.jce.MemberKeyPair;
 import net.haugr.eds.core.model.CommonDao;
 import net.haugr.eds.core.model.Settings;
 import net.haugr.eds.core.model.entities.MasterKeyEntity;
@@ -164,8 +167,9 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
         if (masterKey.isUnlocked()) {
             // The passphrase first: nothing is read from a URL for whoever
             // doesn't know it.
-            checkPassphrase(findAdmin(request), request.getCredential(), INVALID_CREDENTIALS);
+            final byte[] recoveryCode = authenticateAdministrator(request);
             response = processUnlocked(request, readRawSecret(request));
+            response.setRecoveryKey(recoveryCode);
         } else {
             response = processLocked(request, readSecretWhileLocked(request));
         }
@@ -215,8 +219,9 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
         // account of a stone can't be made, so EDS is never left unlocked
         // without the System Administrator's passphrase.
         boolean authenticated = false;
+        final byte[] recoveryCode;
         try {
-            checkPassphrase(findAdmin(request), request.getCredential(), INVALID_CREDENTIALS);
+            recoveryCode = authenticateAdministrator(request);
             authenticated = true;
         } finally {
             if (!authenticated) {
@@ -225,10 +230,45 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
         }
         updateMasterKeySetting(request);
 
-        return new MasterKeyResponse(ReturnCode.SUCCESS, "MasterKey unlocked.");
+        final MasterKeyResponse response = new MasterKeyResponse(ReturnCode.SUCCESS, "MasterKey unlocked.");
+        response.setRecoveryKey(recoveryCode);
+
+        return response;
     }
 
     // The passphrase is checked before the secret is read, see perform.
+    /**
+     * The System Administrator proves who they are, with the passphrase or,
+     * for a System Administrator who forgot it, with the account recovery
+     * code and a new passphrase: the same recovery as the update request
+     * does, so a stone which restarts locked is not lost with the passphrase.
+     * The first account of a stone is made here, and gets its code.
+     *
+     * @param request The request
+     * @return A new account recovery code, or null if none was made
+     */
+    private byte[] authenticateAdministrator(final MasterKeyRequest request) {
+        final byte[] credential = request.getCredential();
+        if (request.getCredentialType() == CredentialType.RECOVERY) {
+            final byte[] newPassphrase = request.getNewCredential();
+            try {
+                final MemberEntity admin = findAdmin(request);
+                final MemberKeyPair pair = openRecovery(admin, credential);
+                final byte[] code = recoverAccount(admin, pair, newPassphrase);
+                RecoveryAttempts.recovered(admin.getExternalId());
+
+                return code;
+            } finally {
+                Arrays.fill(credential, (byte) 0);
+                Arrays.fill(newPassphrase, (byte) 0);
+            }
+        }
+        final MemberEntity admin = findAdmin(request);
+        final MemberKeyPair pair = checkPassphrase(admin, credential, INVALID_CREDENTIALS);
+
+        return claimedByThisRequest() ? issueRecoveryKeyIfEnabled(admin, pair) : null;
+    }
+
     private MasterKeyResponse processUnlocked(final MasterKeyRequest request, final byte[] rawSecret) {
         final MasterKey.Material material = MasterKey.derive(rawSecret);
 
@@ -346,9 +386,29 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
                 // doesn't have it has no say in the key protection of a fresh stone.
                 : ((dao.countMembers() == 0) && ClaimCode.getInstance().permits(authentication.getClaimCode()));
         if (!permitted) {
+            if (authentication.getCredentialType() == CredentialType.RECOVERY) {
+                throw refusedRecovery(authentication.getCredential());
+            }
             spendThePassphraseCost(authentication.getCredential());
             throw new AuthenticationException(INVALID_CREDENTIALS);
         }
+        if ((authentication.getCredentialType() == CredentialType.RECOVERY) && (admin == null)) {
+            throw refusedRecovery(authentication.getCredential());
+        }
+    }
+
+    /**
+     * A recovery code for a name which isn't the System Administrator's:
+     * refused as any other, after the work of opening a wrapper where the stone
+     * can (it can't while locked, and so counts the refusal only).
+     */
+    private AuthenticationException refusedRecovery(final byte[] code) {
+        if (masterKey.isUnlocked()) {
+            openRecovery(null, code);
+        }
+        RecoveryAttempts.refused();
+
+        return new AuthenticationException(INVALID_RECOVERY);
     }
 
     private MemberEntity findAdmin(final Authentication authentication) {

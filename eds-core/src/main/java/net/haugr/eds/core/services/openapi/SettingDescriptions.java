@@ -56,6 +56,9 @@ final class SettingDescriptions {
                 + "before it is answered as busy (503), 0 to 60000.");
         DESCRIPTIONS.put(StandardSetting.AUTH_LOCKOUT_MINUTES, "How long, in minutes, an account stays locked after too many failed attempts, 1 to 1440; the lock then heals itself.");
         DESCRIPTIONS.put(StandardSetting.DOWNLOAD_TOKEN_LIFETIME, "Lifetime of a download token for the content of one Data Object, in minutes; at most the rest of the Session. A number.");
+        DESCRIPTIONS.put(StandardSetting.RECOVERY_ENABLED, "If true (the default), every account gets an account recovery code, shown once to its Member, "
+                + "with which a forgotten passphrase is replaced, and a Member may ask for a new one. If false, no code is made and none is accepted, "
+                + "so the passphrase is the only way into an account; codes made before stay dormant, and work again if the setting is switched on.");
         DESCRIPTIONS.put(StandardSetting.INVITATION_TIMEOUT, "Lifetime of an invitation, in hours. A number.");
         DESCRIPTIONS.put(StandardSetting.CIRCLE_SECRET_ROTATION_DAYS, "Days from a new Circle, or the end of a rotation, until the Circle Secret is rotated again, 0 to 36500; "
                 + "0 rotates only after a Trustee left or was removed, or when a Circle administrator asks. A changed value applies from a Circle's next rotation on.");

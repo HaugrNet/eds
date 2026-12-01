@@ -88,6 +88,8 @@ public final class StatusCollector {
     private final LongAdder requests = new LongAdder();
     private final LongAdder failed = new LongAdder();
     private final LongAdder bytesIn = new LongAdder();
+    // The account recovery codes which were refused since the start, a number as the rest of the status.
+    private final LongAdder recoveryRefused = new LongAdder();
     private final LongAdder bytesOut = new LongAdder();
     private final LongAdder requestNanos = new LongAdder();
     private final AtomicLong longestNanos = new AtomicLong();
@@ -152,6 +154,22 @@ public final class StatusCollector {
             requestNanos.add(nanos);
             longestNanos.accumulateAndGet(nanos, Math::max);
         }
+    }
+
+    /**
+     * An account recovery code was refused, for whatever reason.
+     */
+    public void recoveryRefused() {
+        recoveryRefused.increment();
+    }
+
+    /**
+     * How many account recovery codes were refused since the start.
+     *
+     * @return The count
+     */
+    public long recoveryRefusedTotal() {
+        return recoveryRefused.sum();
     }
 
     /**
@@ -405,6 +423,7 @@ public final class StatusCollector {
             failed.reset();
             bytesIn.reset();
             bytesOut.reset();
+            recoveryRefused.reset();
             requestNanos.reset();
             longestNanos.set(0);
             accounts.clear();

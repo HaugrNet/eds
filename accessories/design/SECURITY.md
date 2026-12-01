@@ -616,12 +616,13 @@ failed for everyone.
 
 ## A passphrase is the Member's alone
 
-An administrator can't set or reset the passphrase of an account, and a lost
-passphrase can't be recovered: the keys of an account (its private key and the keys
-of its Circles) are sealed by the passphrase, so a new one would leave them closed.
-This holds for every Member and for the first administrator. A mechanism to reset one
-would undermine the design: the stone, and the administrator, don't hold what is
-needed to open a Member's keys.
+An administrator can't set or reset the passphrase of an account. The keys of an
+account (its private key, and through it the keys of its Circles) are sealed by the
+passphrase, so a passphrase somebody else chose would leave them closed, or give that
+somebody the keys. This holds for every Member and for the first administrator. The
+one way back from a forgotten passphrase is a second wrapper of the same private key,
+which the Member alone holds the key to: the account recovery code (next chapter).
+Nothing an administrator, or the stone, can do opens a Member's keys.
 
 An account which an administrator makes carries a flag, "the passphrase must be
 changed": the administrator knows the passphrase it was made with, so the Member must
@@ -640,8 +641,8 @@ choose their own before anything else is allowed.
   request is for, so it says the same for every request.
 - The new passphrase can't be the one the account was made with: the stone refuses it
   with `VERIFICATION_WARNING`, as it would change nothing. The flag stays until a
-  passphrase which differs is chosen. A change of the passphrase gives the account
-  new keys, as any other, and ends its Sessions.
+  passphrase which differs is chosen. A change of the passphrase keeps the account's
+  keys (see below) and ends its Sessions.
 - The flag is shown in the answer about the account (`mustChangePassphrase` of the
   Member), to the Member and to others, so a client can ask for a new passphrase at
   once. It is a boolean column of the account (`must_change_passphrase`), false for
@@ -652,8 +653,150 @@ choose their own before anything else is allowed.
 
 No request of an administrator sets the passphrase of another account: `createMember`
 sets it for a new account, `updateMember` changes the caller's own, an invitation lets
-its holder choose, and `invalidate` gives the caller's own account a random passphrase
-which nobody knows, so its keys stay closed.
+its holder choose, a recovery with the account recovery code lets the one who holds it
+choose, and `invalidate` gives the caller's own account a random passphrase which
+nobody knows, so its keys stay closed.
+
+### A change of the passphrase keeps the keys
+
+Decided 2026-11-30 (the user). A change of the passphrase is a new salt and the same
+private key sealed under the new passphrase's key: the key pair, and so the public
+key, stay. Until then every change made a new pair and wrapped every Circle Secret of
+the Member to it again.
+
+- **Why.** The account recovery code holds the same private key, sealed once. A pair
+  which changed at every passphrase change would make that sealed copy stale at the
+  first change, which the stone can't mend (it has no code at a normal change), so a
+  code on paper would be worth nothing a day later. With a stable pair a recovery
+  re-seals one wrapper and touches no Circle, no Trustee row, no rotation and no lock
+  of a Circle.
+- **What it costs.** A new pair protected one thing: somebody who had the old
+  passphrase and a copy of the old private key (which needs the MasterKey too) could
+  open the old key; after a change, the live Trustee rows were wrapped to a new public
+  key, so that copy opened no live row. But the Circle Secrets were never changed by a
+  passphrase change, so whoever got the old private key out of an old copy already
+  holds every Circle Secret of that time and keeps reading what those Circles held
+  until they rotate. The only extra which a new pair gave is that Circles joined after
+  the change weren't covered by the old key. A Member who suspects such a copy
+  rotates the keys on purpose (below).
+- **Rotating the keys** (`rotateKeys`, needs the passphrase): a new key pair, the
+  Member's Trustee rows wrapped to it as a passphrase change used to do, a new account
+  recovery code (the code before held the old keys), and every Session ends. The
+  passphrase stays, or a new one is given. It is the answer to "the keys may have been
+  copied"; a Circle's secret is rotated by the Circle's own rotation.
+- **Sessions are bound to the salt.** The two layers of a Session's copy of the keys
+  are bound to the Member's stored salt, which every change of the passphrase and every
+  recovery replaces. A login which was overtaken by a change, and inserted its Session
+  after the change had removed the Member's Sessions, has a Session which can't be
+  opened: the check after the fact doesn't depend on the order in which the rows were
+  written. Tested: `AccountRecoveryTest` (the row put back after a change opens
+  nothing; it opened without the salt in the AAD) and the races of
+  `AbstractAccountRecoveryRaceTest`.
+
+## The account recovery code
+
+Decided 2026-11-30 (the user), after the study of two mechanisms. A Member who forgets
+the passphrase has one way back, and only one: a code the stone made when the Member
+had chosen the passphrase, which the Member keeps on paper. A reset by an
+administrator is not built and is not to be: any form of it gives the System
+Administrator a path to the Circles of an ordinary Member (a Circle Administrator's
+client repairs "a Trustee with an outdated secret" without asking, E2E.md), which is
+what this document says no operator has. A reset by e-mail or SMS is out too: the stone
+has neither, and a reset by a channel which the operator controls is a reset by the
+operator. The code is called the *account recovery code* in every text; the *chamber
+recovery key* is the end-to-end encryption's (E2E.md), made and held by the client,
+which the stone never sees. They are not derived from one another and not the same
+string.
+
+- **What it is.** 32 random bytes (256 bits), made by the stone, shown once. The
+  private key of the account, the very bytes the passphrase wrapper holds, is sealed
+  with an AES-256-GCM key derived from the code (HKDF-SHA-512, no PBKDF2: there is
+  nothing to stretch), then with the MasterKey, as the passphrase wrapper is. It is
+  stored in `eds_members.recovery_key`, with `recovery_issued` for the date. Both layers
+  are bound to the account (external ID, key algorithm) and the inner one to a hash of
+  the account's public key, so a wrapper copied to another account, or made for other
+  keys, opens with no code. The labels differ from the passphrase wrapper's, so neither
+  opens the other. A code which has been used or replaced opens nothing, as the wrapper
+  it opened is gone.
+- **When it is made.** On by default, for each account, when its Member has chosen the
+  passphrase: the first claim of a stone (in the answer of the first login or of the
+  MasterKey request which claims), an accepted invitation, and the first passphrase a
+  Member chooses for an account an administrator made. Never by `createMember`: the
+  administrator who knows the passphrase it was made with never sees a code, and may not
+  ask for one (the request is refused with `PASSPHRASE_CHANGE_REQUIRED` as every other
+  until the Member has chosen). Any Member asks for a new one, or has it removed, with
+  `recovery` (needs the passphrase; a Session, which can be stolen, can neither read the
+  new code nor end the old one). An account made before the feature has none, and its
+  client asks.
+- **The switch.** `eds.recovery.enabled` (default true; true or false only). Off: no
+  code is made, a request for one is refused, and none which exists is accepted (the
+  answer is that of a wrong code). A code made before stays dormant and works again if
+  the stone has the switch on. An account's Member removes theirs with `recovery`
+  (REMOVE), which is always possible.
+- **Using it.** `updateMember` with `credentialType` RECOVERY: the account name, the
+  code as the credential, the new passphrase. No lock on the account for a wrong code:
+  256 bits can't be guessed, and a counter would let anyone who knows a name keep the
+  owner from their only way back. An unknown name, an account without a code, an
+  invitation which is pending, a stone with the switch off and a wrong code are
+  answered with one fixed text after the same work (a wrapper of the size of a real one
+  is opened with the code given, and fails). The new passphrase is checked for strength
+  only once the code has opened the wrapper, so a weak passphrase is only told to a
+  holder of the code, and burns nothing; its PBKDF2 is derived only then too, so
+  nobody without the code costs the stone more than one row read, one HKDF and two
+  AEAD openings, and takes no place of `eds.auth.concurrent.passphrases`. The row of
+  the account is locked, read again, and the wrapper compared with the one the code
+  opened: a recovery or a new code which came first ends this one, so two recoveries with
+  one code leave exactly one. Then: the new salt, the same private key under the new
+  passphrase, `must_change_passphrase` cleared, a lock (#68) ended, every Session of
+  the Member ended (and its connections of the socket with them), and a **new code in
+  the answer**: the used one is burned.
+- **What it does not touch.** The keys stay, so no Circle, Trustee row or rotation is
+  touched and the public key is the same; the Member's chambers (E2E.md) are
+  unaffected, and the code does not recover an E2E account key, which must never be
+  made to pass through the stone.
+- **The System Administrator.** The MasterKey request takes the code too
+  (`credentialType` RECOVERY, a new passphrase), so a stone which restarts locked is
+  not lost with the passphrase of its System Administrator. It recovers the account as
+  above, then unlocks.
+- **Who sees what.** `hasRecoveryKey` and `recoveryIssued` are in the own record of the
+  Member and nobody else's (null elsewhere, not false). The stone logs one INFO line
+  per recovery (the account ID, never the name, the code or a passphrase), counts the
+  refusals as a number, and warns of them at most once a minute with the number.
+- **`invalidate`** clears the wrapper: an account which has given up its keys and left
+  its Circles can't be brought back by a code which survived. Deleting the account
+  removes the row. A change of the public key by any path clears it too (it is one
+  method), so a stale wrapper can't exist.
+- **A leaked code is a leaked passphrase** for that account (the name is needed too),
+  except that it needs no MasterKey and no PBKDF2: whoever can read the paper can take
+  the account. Keep it as the passphrase is kept; a Member who dislikes the risk
+  removes it.
+- **What stays unrecoverable.** The passphrase and the code both lost: the keys stay
+  closed. The last resort is the one which exists without a code: the System
+  Administrator deletes the account and invites the name again, and each Circle
+  Administrator adds the new account (a new identity, the Circles rotated by the
+  deletion); a Circle in which the Member was the only Trustee, or the only
+  administrator, is lost to that account. The chamber recovery key of the end-to-end
+  encryption is not helped by this either.
+- **A database writer** (without the MasterKey) can't forge a wrapper, and can't move
+  one to another account or to other keys: the layers are authenticated. He can delete
+  a wrapper (the Member then can't recover: a denial, as deleting the account is), and
+  put an older one of the same account back, which makes a burned code live again; the
+  last is the replay which only an authenticated row can stop: when the rows which grant
+  authority are sealed with a key of the MasterKey, `recovery_key` is a field of the
+  Member's row among those it covers.
+- Tested: `RecoveryKeysTest` (round trip; wrong code, account, keys, algorithm,
+  tampering; fixed layout; the work for nothing fails as a wrong code does),
+  `AccountRecoveryTest` (issue, replace, remove; guesses against the account and
+  against names which are none, all answered alike with nothing counted against the
+  account and no passphrase derived; the code of one account for every other name; a
+  code of another account or other keys copied in by a database writer; the stone locked
+  or not ready; the code made at claim, invitation and first choice and never by the
+  administrator; an administrator who made the account can neither make a code nor
+  recover with a made-up one; invalidate and delete; the switch; the System
+  Administrator in the MasterKey request, locked and unlocked; a lock ended; ten
+  Sessions ended; the Circles open to the same keys), and `AbstractAccountRecoveryRaceTest`
+  (a recovery against a login of the old passphrase, two recoveries with one code, a
+  recovery against a new code, many guesses at once; on H2, and on PostgreSQL in -Pit).
 
 ## The MasterKey is never changed
 
@@ -780,7 +923,7 @@ tells it (2026-11-30).
   Older than #68, found by its tests (2026-11-22); to decide. It also tells whether
   a name exists, as fast as before the derivation for unknown names.
 - An administrator can't end the lock of another account (#68); it ends by itself
-  after `eds.auth.lockout.minutes`. To decide whether one should.
+  after `eds.auth.lockout.minutes`, or at once by the account's own passphrase change or recovery. To decide whether one should.
 - Decide whether to hide room names, and if so how the uniqueness check adapts.
 - Work on the clients (Tolk hiding chamber names, Rune and Tolk sending the Name
   Key) and the further studies (an active operator, the rotation's concurrency) are

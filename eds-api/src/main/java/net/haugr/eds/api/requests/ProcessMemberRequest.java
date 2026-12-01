@@ -23,7 +23,9 @@ import net.haugr.eds.api.Management;
 import net.haugr.eds.api.common.Action;
 import net.haugr.eds.api.common.ByteArrayAdapter;
 import net.haugr.eds.api.common.Constants;
+import net.haugr.eds.api.common.CredentialType;
 import net.haugr.eds.api.common.MemberRole;
+import net.haugr.eds.api.common.RecoveryAction;
 import net.haugr.eds.api.common.TrustLevel;
 import net.haugr.eds.api.common.Utilities;
 
@@ -52,6 +54,8 @@ import java.util.Map;
  *   <li><b>INVITE</b> - For inviting a new Member</li>
  *   <li><b>UPDATE</b> - For updating an existing Member Account</li>
  *   <li><b>INVALIDATE</b> - For invalidating an existing Member Account</li>
+ *   <li><b>RECOVER</b> - For issuing or removing the account recovery code of the own Account</li>
+ *   <li><b>REKEY</b> - For rotating the keys of the own Account</li>
  *   <li><b>DELETE</b> - For deleting a Member Account</li>
  * </ul>
  *
@@ -77,6 +81,21 @@ import java.util.Map;
  * data will result in errors. The Account can be restored by having the access
  * to each Circle re-created, but this must be done by the Circle Administrators
  * of each Circle where the Member has access.</p>
+ *
+ * <p>Action <b>UPDATE</b> with the credential type RECOVERY; a Member who forgot
+ * the passphrase gives the account name, the account recovery code as the
+ * credential and the new passphrase as the new credential. The request is not
+ * authenticated by a passphrase, and the answer holds a new account recovery
+ * code, as the one used is burned.</p>
+ *
+ * <p>Action <b>RECOVER</b>; issues a new account recovery code for the
+ * requesting Member (the one before ends), or removes it, as the field
+ * <b>recovery</b> says. It needs the passphrase.</p>
+ *
+ * <p>Action <b>REKEY</b>; gives the requesting Member a new key pair, for a
+ * Member who fears the keys have been copied. The passphrase stays, or the new
+ * credential is the new one. The Circles of the Member are wrapped anew, and a
+ * new account recovery code is made.</p>
  *
  * <p>Action <b>DELETE</b>; if the request is invoked by the System
  * Administrator, then it requires a Member Id, of the Member to be deleted. The
@@ -104,6 +123,7 @@ import java.util.Map;
         Constants.FIELD_SETTINGS,
         Constants.FIELD_VAULT,
         Constants.FIELD_SECRET,
+        Constants.FIELD_RECOVERY,
         Constants.FIELD_CIRCLE_ID,
         Constants.FIELD_TRUSTLEVEL })
 @Schema(description = "Request to create, invite, update, alter, invalidate or delete a Member, or to log in and out. Which fields are used depends on the endpoint.")
@@ -193,6 +213,11 @@ public final class ProcessMemberRequest extends Authentication implements Action
     @JsonbProperty(value = Constants.FIELD_SECRET)
     @JsonbNillable
     private String secret = null;
+
+    @Schema(description = "With the recovery request: ISSUE (default) makes a new account recovery code, REMOVE removes it.")
+    @JsonbProperty(value = Constants.FIELD_RECOVERY)
+    @JsonbNillable
+    private RecoveryAction recovery = null;
 
     @Schema(description = "When inviting: the Circle the invited Member joins, with `trustLevel`. Required for Members who aren't the System "
             + "Administrator, who must be an administrator (trust level ADMIN) of the Circle. An existing account is added to the Circle at once.",
@@ -325,6 +350,24 @@ public final class ProcessMemberRequest extends Authentication implements Action
         return Utilities.copy(newCredential);
     }
 
+    /**
+     * Sets what the recovery request does.
+     *
+     * @param recovery ISSUE or REMOVE, null for ISSUE
+     */
+    public void setRecovery(final RecoveryAction recovery) {
+        this.recovery = recovery;
+    }
+
+    /**
+     * What the recovery request does.
+     *
+     * @return ISSUE or REMOVE, null for ISSUE
+     */
+    public RecoveryAction getRecovery() {
+        return recovery;
+    }
+
     public void setCircleId(final String circleId) {
         this.circleId = circleId;
     }
@@ -385,15 +428,21 @@ public final class ProcessMemberRequest extends Authentication implements Action
                     checkNotTooLong(errors, Constants.FIELD_VAULT, vault, Constants.MAX_VAULT_LENGTH, "The vault must be at most " + Constants.MAX_VAULT_LENGTH + CHARACTERS);
                     checkNotTooLong(errors, Constants.FIELD_PUBLIC_KEY, publicKey, Constants.MAX_PUBLIC_KEY_LENGTH,
                             "The publicKey must be at most " + Constants.MAX_PUBLIC_KEY_LENGTH + CHARACTERS);
+                    if ((getCredentialType() == CredentialType.RECOVERY) && ((newCredential == null) || (newCredential.length == 0))) {
+                        errors.put(Constants.FIELD_NEW_CREDENTIAL, "The new passphrase is required to recover an account.");
+                    }
                     break;
                 case DELETE:
                     checkValidId(errors, Constants.FIELD_MEMBER_ID, memberId, "The given memberId is invalid.");
                     break;
-                case LOGIN, LOGOUT, INVALIDATE:
+                case LOGIN, LOGOUT, INVALIDATE, RECOVER, REKEY:
                     break;
                 default:
                     errors.put(Constants.FIELD_ACTION, "Not supported Action has been provided.");
                     break;
+            }
+            if ((getCredentialType() == CredentialType.RECOVERY) && (action != Action.UPDATE)) {
+                errors.put(Constants.FIELD_CREDENTIALTYPE, "The account recovery code is only for the update request which chooses a new passphrase.");
             }
         }
 

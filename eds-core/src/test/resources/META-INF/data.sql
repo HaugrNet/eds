@@ -49,6 +49,7 @@ INSERT INTO eds_settings (name, setting) VALUES
     ('eds.auth.passphrase.wait.millis', '2000'),
     ('eds.download.token.lifetime.minutes', '60'),
     ('eds.invitation.timeout.hours', '168'),
+    ('eds.recovery.enabled', 'true'),
     ('eds.circle.secret.rotation.days', '365'),
     ('eds.circle.secret.rotation.threads', '2'),
     ('eds.stream.max.object.size', '1048576000'),

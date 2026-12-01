@@ -16,10 +16,15 @@
  */
 package net.haugr.eds.api.responses;
 
+import org.eclipse.microprofile.openapi.annotations.enums.SchemaType;
 import org.eclipse.microprofile.openapi.annotations.media.Schema;
+import net.haugr.eds.api.common.ByteArrayAdapter;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.ReturnCode;
+import net.haugr.eds.api.common.Utilities;
 
+import jakarta.json.bind.annotation.JsonbProperty;
+import jakarta.json.bind.annotation.JsonbTypeAdapter;
 import java.io.Serial;
 
 /**
@@ -40,6 +45,15 @@ public final class MasterKeyResponse extends EDSResponse {
     /** {@link Constants#SERIAL_VERSION_UID}. */
     @Serial
     private static final long serialVersionUID = Constants.SERIAL_VERSION_UID;
+
+    /** The account recovery code. */
+    @Schema(description = "The account recovery code of the System Administrator, Base64-encoded, 32 bytes: returned when the stone made a new one, "
+            + "when the request claimed a fresh stone, or when the System Administrator gave the MasterKey with the old code "
+            + "(credential type RECOVERY), which burns it. Shown only here; the stone keeps no copy.",
+            type = SchemaType.STRING, format = "byte")
+    @JsonbProperty(Constants.FIELD_RECOVERY_KEY)
+    @JsonbTypeAdapter(ByteArrayAdapter.class)
+    private byte[] recoveryKey = null;
 
     // =========================================================================
     // Object Constructors
@@ -62,5 +76,23 @@ public final class MasterKeyResponse extends EDSResponse {
      */
     public MasterKeyResponse(final ReturnCode returnCode, final String returnMessage) {
         super(returnCode, returnMessage);
+    }
+
+    /**
+     * Set the account recovery code.
+     *
+     * @param recoveryKey The account recovery code, 32 bytes
+     */
+    public void setRecoveryKey(final byte[] recoveryKey) {
+        this.recoveryKey = Utilities.copy(recoveryKey);
+    }
+
+    /**
+     * Retrieves the account recovery code, which is only returned when a new one was made.
+     *
+     * @return The account recovery code, or null
+     */
+    public byte[] getRecoveryKey() {
+        return Utilities.copy(recoveryKey);
     }
 }

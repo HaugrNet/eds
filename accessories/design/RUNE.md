@@ -1174,6 +1174,28 @@ Design questions for the user.
     answer is the one of a wrong passphrase).
   Until then a new stone is claimed with `eds.sh masterkey load`, Tolk
   (`tolk register stone ... --claim-code`) or a plain request.
+- **The account recovery code** (decided 2026-11-30, `SECURITY.md`, "The account recovery
+  code"). Rune is not changed yet; its frontend round needs, in one word apart from the
+  chamber's "recovery key" (E2E.md): English "account recovery code", German
+  "Wiederherstellungscode für das Konto":
+  - after a login whose own `Member` has `hasRecoveryKey` false (every account made before
+    the feature, and every one whose first answer was lost), a dialog which asks to keep a
+    code and asks for the passphrase to make one (`POST /members/recovery`);
+  - at the moments the stone makes the code itself (the first login of a claimed stone, an
+    accepted invitation, the first passphrase a Member chooses for an account an
+    administrator made), the `recoveryKey` of the answer is shown at once, once: 13 groups
+    of four of Base32, copy, print and download, "I have kept it" (a bit of the client, the
+    code itself is never stored by Rune, not in web storage or the key store);
+  - on the login page "Forgot the passphrase?": account name, the code (forgiving input:
+    blanks, hyphens and case; say what is wrong instead of mapping 0 or 1), the new
+    passphrase twice with the strength meter; `updateMember` with `credentialType`
+    `RECOVERY`; the **new** code of the answer shown at once ("the old one no longer
+    works"), then back to the login; all sessions ended, so the login is needed;
+  - in the account settings: when the code was made (`recoveryIssued`), make a new one
+    (asks for the passphrase), remove it, and "rotate my keys" (`POST /members/rotateKeys`,
+    with a warning that it also makes a new code);
+  - one sheet which prints this code and the chamber recovery key apart, each labelled;
+  - a client-side check group so a typo is caught before the request (not sent to the stone).
 - **A room one was added to** shows after up to 20 seconds. Showing it at once would
   need the stone to tell the member, which it doesn't. Accepted for now.
 - **Decided, for the record:**

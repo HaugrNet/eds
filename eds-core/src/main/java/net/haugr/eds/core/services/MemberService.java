@@ -222,6 +222,37 @@ public class MemberService {
      * @return Delete Member Response
      */
     @Operation(
+            summary = "Account recovery code",
+            description = "Makes a new account recovery code for the requesting Member, which ends the one before, or removes it. "
+                    + "The code is shown once, in the answer; with it and the account name the Member can choose a new passphrase "
+                    + "if the old one is forgotten.")
+    @APIResponse(responseCode = "200", description = "The outcome of the request; see returnCode.",
+            content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = ProcessMemberResponse.class)))
+    @POST
+    @Path(Constants.REST_MEMBERS_RECOVERY)
+    @Consumes(CommonService.CONSUMES)
+    @Produces(CommonService.PRODUCES)
+    public Response recovery(@NotNull final ProcessMemberRequest recoveryRequest) {
+        recoveryRequest.setAction(Action.RECOVER);
+        return CommonService.runRequest(settings, () -> managementBean.processMember(recoveryRequest), Constants.REST_MEMBERS_BASE + Constants.REST_MEMBERS_RECOVERY);
+    }
+
+    @Operation(
+            summary = "Rotate keys",
+            description = "Gives the requesting Member a new key pair, for a Member who fears that the keys have been copied. "
+                    + "The Circles of the Member are wrapped anew, a new account recovery code is made, and all sessions end.")
+    @APIResponse(responseCode = "200", description = "The outcome of the request; see returnCode.",
+            content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = ProcessMemberResponse.class)))
+    @POST
+    @Path(Constants.REST_MEMBERS_ROTATE_KEYS)
+    @Consumes(CommonService.CONSUMES)
+    @Produces(CommonService.PRODUCES)
+    public Response rotateKeys(@NotNull final ProcessMemberRequest rotateKeysRequest) {
+        rotateKeysRequest.setAction(Action.REKEY);
+        return CommonService.runRequest(settings, () -> managementBean.processMember(rotateKeysRequest), Constants.REST_MEMBERS_BASE + Constants.REST_MEMBERS_ROTATE_KEYS);
+    }
+
+    @Operation(
             summary = "Delete member",
             description = "Deletes the requesting Member's own account, or (System Administrator only) another account.")
     @APIResponse(responseCode = "200", description = "The outcome of the request; see returnCode.",

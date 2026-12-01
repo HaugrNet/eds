@@ -21,6 +21,7 @@ import org.eclipse.microprofile.openapi.annotations.media.Schema;
 import jakarta.json.bind.annotation.JsonbNillable;
 import net.haugr.eds.api.common.ByteArrayAdapter;
 import net.haugr.eds.api.common.Constants;
+import net.haugr.eds.api.common.CredentialType;
 import net.haugr.eds.api.common.Utilities;
 import jakarta.json.bind.annotation.JsonbProperty;
 import jakarta.json.bind.annotation.JsonbPropertyOrder;
@@ -53,7 +54,7 @@ import java.util.Map;
  * @author Kim Jensen
  * @since EDS 1.0
  */
-@JsonbPropertyOrder({ Constants.FIELD_SECRET, Constants.FIELD_URL })
+@JsonbPropertyOrder({ Constants.FIELD_SECRET, Constants.FIELD_URL, Constants.FIELD_NEW_CREDENTIAL })
 @Schema(description = "Request to set the MasterKey from a secret or a URL (System Administrator only). The MasterKey protects the stored keys; without it, EDS can't read any data.")
 public final class MasterKeyRequest extends Authentication {
 
@@ -77,6 +78,16 @@ public final class MasterKeyRequest extends Authentication {
     @JsonbProperty(value = Constants.FIELD_URL)
     @JsonbNillable
     private String url = null;
+
+    /** The new passphrase of a System Administrator who gives the account recovery code. */
+    @Schema(description = "Only with credential type RECOVERY: the new passphrase of the System Administrator, Base64-encoded, "
+            + "which must meet the entropy rules. The request then recovers the account, as the update request with the account "
+            + "recovery code does, and gives the MasterKey.",
+            type = SchemaType.STRING, format = "byte")
+    @JsonbProperty(value = Constants.FIELD_NEW_CREDENTIAL)
+    @JsonbTypeAdapter(ByteArrayAdapter.class)
+    @JsonbNillable
+    private byte[] newCredential = null;
 
     // =========================================================================
     // Standard Methods (Constructor, Setters & Getters)
@@ -127,6 +138,24 @@ public final class MasterKeyRequest extends Authentication {
         return url;
     }
 
+    /**
+     * Set the new passphrase, for a request with the account recovery code.
+     *
+     * @param newCredential The new passphrase
+     */
+    public void setNewCredential(final byte[] newCredential) {
+        this.newCredential = Utilities.copy(newCredential);
+    }
+
+    /**
+     * Retrieves the new passphrase, for a request with the account recovery code.
+     *
+     * @return The new passphrase, or null
+     */
+    public byte[] getNewCredential() {
+        return Utilities.copy(newCredential);
+    }
+
     // =========================================================================
     // Standard Methods
     // =========================================================================
@@ -137,6 +166,13 @@ public final class MasterKeyRequest extends Authentication {
     @Override
     public Map<String, String> validate() {
         final Map<String, String> errors = super.validate();
+
+        if ((getCredentialType() == CredentialType.RECOVERY) && ((newCredential == null) || (newCredential.length == 0))) {
+            errors.put(Constants.FIELD_NEW_CREDENTIAL, "The new passphrase is required when the account recovery code is given.");
+        }
+        if ((getCredentialType() != CredentialType.RECOVERY) && (newCredential != null)) {
+            errors.put(Constants.FIELD_NEW_CREDENTIAL, "A new passphrase is only given together with the account recovery code.");
+        }
 
         if ((secret == null) == (url == null)) {
             // Both fields can neither be set nor missing.

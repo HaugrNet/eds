@@ -185,6 +185,15 @@ public final class Settings {
         return Boolean.parseBoolean(get(StandardSetting.SHOW_TRUSTEES.getKey()).trim());
     }
 
+    /**
+     * Whether Members have an account recovery code: true by default.
+     *
+     * @return True if codes are made and accepted
+     */
+    public boolean hasRecovery() {
+        return Boolean.parseBoolean(get(StandardSetting.RECOVERY_ENABLED.getKey()).trim());
+    }
+
     public boolean hasSanityStartup() {
         return Boolean.parseBoolean(get(StandardSetting.SANITY_STARTUP.getKey()).trim());
     }

@@ -213,6 +213,11 @@ public final class SettingManager extends AbstractManager<CommonDao, SettingResp
                  STREAM_TRANSACTION_TIMEOUT, STREAM_READ_BATCH_SIZE, DATA_MAX_INLINE_SIZE, DATA_MAX_TOTAL_SIZE, SANITY_MAX_OBJECTS:
                 checkNumber(setting, value);
                 break;
+            case RECOVERY_ENABLED:
+                if (!"true".equals(value) && !"false".equals(value)) {
+                    throw new EDSException(ReturnCode.SETTING_WARNING, "The value for '" + setting.getKey() + "' must be true or false.");
+                }
+                break;
             case STONE_NAME:
                 if (value.trim().length() > Constants.MAX_STONE_NAME_LENGTH) {
                     throw new EDSException(ReturnCode.SETTING_WARNING, "The value for '" + setting.getKey() + "' has at most " + Constants.MAX_STONE_NAME_LENGTH + " characters.");

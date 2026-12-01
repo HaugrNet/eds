@@ -47,6 +47,7 @@ public class EDSRequest<R extends EDSResponse> {
     protected static String requestUrl = "http://localhost:8080/api/v1";
     protected static final String EXTENSION_ID = "_id";
     protected static final String EXTENSION_INVITATION = "_invitation";
+    protected static final String EXTENSION_RECOVERY = "_recovery";
 
     // All Ids in EDS which is externally exposed is UUIDs, meaning that they
     // are always unique. And as the use of them should also be made with
@@ -58,6 +59,9 @@ public class EDSRequest<R extends EDSResponse> {
     // EDS generates the Session tokens; the tests refer to them by the name
     // given in the "new credential" column of the login.
     private static final Map<String, String> sessions = new ConcurrentHashMap<>(16);
+    // EDS makes the account recovery codes, and shows each once; the tests
+    // refer to the last one of an account by its name and "_recovery".
+    private static final Map<String, String> recoveries = new ConcurrentHashMap<>(16);
 
     protected String accountName = null;
     protected byte[] credential = null;
@@ -75,6 +79,8 @@ public class EDSRequest<R extends EDSResponse> {
     public void setCredential(final String credential) {
         if ((credential != null) && credential.endsWith(EXTENSION_INVITATION)) {
             this.credential = Base64.getDecoder().decode(invitations.get(credential));
+        } else if ((credential != null) && credential.endsWith(EXTENSION_RECOVERY) && recoveries.containsKey(credential)) {
+            this.credential = Base64.getDecoder().decode(recoveries.get(credential));
         } else if ((credential != null) && sessions.containsKey(credential)) {
             this.credential = Base64.getDecoder().decode(sessions.get(credential));
         } else {
@@ -133,6 +139,7 @@ public class EDSRequest<R extends EDSResponse> {
     protected void clearInvitations() {
         invitations.clear();
         sessions.clear();
+        recoveries.clear();
     }
 
     protected static void setSession(final String name, final ProcessMemberResponse response) {
@@ -175,6 +182,12 @@ public class EDSRequest<R extends EDSResponse> {
             }
         }
         return secrets;
+    }
+
+    protected static void setRecovery(final String key, final ProcessMemberResponse response) {
+        if ((key != null) && (response != null) && (response.getRecoveryKey() != null)) {
+            recoveries.put(key, Base64.getEncoder().encodeToString(response.getRecoveryKey()));
+        }
     }
 
     protected static void setInvitation(final String key, final ProcessMemberResponse response) {

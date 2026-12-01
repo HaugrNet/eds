@@ -47,6 +47,7 @@ import net.haugr.eds.core.exceptions.VerificationException;
 import net.haugr.eds.core.jce.EntropyVerifier;
 import net.haugr.eds.core.jce.MasterKey;
 import net.haugr.eds.core.jce.MemberKeyPair;
+import net.haugr.eds.core.jce.RecoveryKeys;
 import net.haugr.eds.core.enums.SanityStatus;
 import net.haugr.eds.core.jce.DataFormat;
 import net.haugr.eds.core.model.DataDao;
@@ -122,6 +123,9 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
     /** The answer to a new account with a name which another has, before and after the database's own check. */
     protected static final String ACCOUNT_EXISTS = "An Account with the requested AccountName already exist.";
 
+    /** The answer to an account recovery code which can't be used, whatever the reason: no account, none for it, a wrong code. */
+    public static final String INVALID_RECOVERY = "The account recovery code is not valid for the account.";
+
     /** The answer to wrong credentials, and to a locked account, so a lock tells nothing more. */
     public static final String WRONG_CREDENTIALS = "Cannot authenticate the Account from the given Credentials.";
 
@@ -181,6 +185,10 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
         //         request. If not sufficient, no need to continue and involve
         //         the DB, so an Exception will be thrown.
         verify(authentication);
+        if (authentication.getCredentialType() == CredentialType.RECOVERY) {
+            // Only the request which chooses a new passphrase, and the MasterKey request, take the code.
+            throw new VerificationException("The account recovery code is only accepted to choose a new passphrase.");
+        }
 
         // Step 2; Authentication. This part is a bit more tricky, since EDS
         //         supports that members can come in either with a username
@@ -289,7 +297,7 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
      * a {@link EDSException} is thrown. The flag is updated to true via the
      * {@link StartupBean}.</p>
      */
-    private void throwIfSystemIsNotReady() {
+    protected final void throwIfSystemIsNotReady() {
         if (!settings.isReady()) {
             throw new EDSException(ReturnCode.DATABASE_ERROR, "The Database is invalid, EDS neither can nor will work correctly until resolved.");
         }
@@ -592,6 +600,16 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
         }
     }
 
+    /**
+     * Whether this request made the stone's first account, which is not
+     * committed yet.
+     *
+     * @return True if the account of the request was claimed by it
+     */
+    protected final boolean claimedByThisRequest() {
+        return claimed;
+    }
+
     protected final MemberEntity createNewAccount(final String accountName, final MemberRole role, final byte[] credential) {
         verifyEntropy("Credential", credential, accountName);
 
@@ -600,7 +618,7 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
         // Every account has a display name: its own name, until the person chooses one.
         account.setDisplayName(accountName);
         account.setMemberRole(role);
-        updateMemberPassword(account, credential);
+        rekeyAndSetPassphrase(account, credential);
 
         return account;
     }
@@ -629,46 +647,40 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
     }
 
     /**
-     * This method will update the Member Password, and at the same time also
-     * update the Asymmetric key belonging to the member. If the Asymmetric key
-     * is used for anything, then it must also be updated in all places it is
-     * being used. Otherwise, the action of invoking this request will result
-     * in an invalidated account.
+     * <p>Sets a passphrase for the Member, and gives the Member a new key
+     * pair with it: a new account, an invitation accepted, the keys of an
+     * account which is invalidated, a rotation of the keys. If the Asymmetric
+     * key is used for anything, then it must also be updated in all places it
+     * is being used. Otherwise, the action of invoking this request will
+     * result in an invalidated account. A passphrase which only replaces
+     * another keeps the keys, see {@link #changePassphrase}.</p>
      *
      * <p>The private keys are double wrapped (PLAN.md, Crypto §2): inside with
      * the PBKDF2 password key, outside with the MasterKey. Any Session ends,
-     * as its copy of the keys belongs to the old keys.</p>
+     * as its copy of the keys belongs to the old keys. So does the account
+     * recovery code, which holds the old keys: the Member gets a new one by the
+     * caller, if there is to be one.</p>
      *
      * @param member   The Member to update the Keys &amp; Password for
      * @param password The new Password
      * @return The new Member Keys
      */
-    protected final MemberKeyPair updateMemberPassword(final MemberEntity member, final byte[] password) {
-        final KeyAlgorithm pbeAlgorithm = settings.getPasswordAlgorithm();
-        final KeyAlgorithm keyAlgorithm = settings.getAsymmetricAlgorithm();
+    protected final MemberKeyPair rekeyAndSetPassphrase(final MemberEntity member, final byte[] password) {
         if (member.getExternalId() == null) {
             // The external Id is part of the AAD, so it must be known before
             // the keys are encrypted.
             member.setExternalId(UUID.randomUUID().toString());
         }
-        // A new passphrase gets the current iterations; they stay with the
-        // account, and are used at each login.
-        final int iterations = settings.getPasswordIterations();
-        member.setPbeAlgorithm(pbeAlgorithm);
-        member.setPbeIterations(iterations);
+        final KeyAlgorithm keyAlgorithm = settings.getAsymmetricAlgorithm();
         member.setKeyAlgorithm(keyAlgorithm);
-
-        final byte[] salt = new byte[PASSWORD_SALT_BYTES];
-        RANDOM.nextBytes(salt);
-        final SecretEDSKey key = crypto.generatePasswordKey(pbeAlgorithm, password, salt, iterations);
+        final PreparedPassphrase prepared = preparePassphrase(password);
         final MemberKeyPair pair = MemberKeyPair.generate(keyAlgorithm);
 
-        member.setSalt(crypto.sealWithMasterKey(memberSaltAad(member), salt));
         member.setPublicKey(pair.getPublic().armored());
-        member.setPrivateKey(crypto.protectPrivateKeys(key, memberKeyAad(member), memberOuterAad(member), pair));
-        // New keys end every Session of the Member.
-        dao.removeSessions(member);
-        session = null;
+        // The wrapper of the account recovery code holds the old keys.
+        member.setRecoveryKey(null);
+        member.setRecoveryIssued(null);
+        sealWithPassphrase(member, prepared, pair);
         final boolean existing = member.getId() != null;
         if (existing) {
             dao.save(member);
@@ -684,6 +696,176 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
         }
 
         return pair;
+    }
+
+    /**
+     * <p>Replaces the passphrase of the Member and keeps the key pair: a new
+     * salt and the same private keys wrapped under the new passphrase. The
+     * public key stays, so the Circle Secrets which are wrapped to it, and the
+     * account recovery code, which holds the same private keys, still open
+     * (SECURITY.md, "A passphrase is the Member's alone"). Any Session ends, as
+     * its copy of the keys was sealed against the old salt.</p>
+     *
+     * @param member   The Member, whose keys are opened
+     * @param pair     The Member's keys, as the old passphrase opened them
+     * @param password The new Password
+     */
+    protected final void changePassphrase(final MemberEntity member, final MemberKeyPair pair, final byte[] password) {
+        applyPassphrase(member, preparePassphrase(password), pair);
+    }
+
+    /** What a new passphrase is turned into before the account is locked, as it takes long: the salt and the key. */
+    protected record PreparedPassphrase(byte[] salt, SecretEDSKey key, KeyAlgorithm algorithm, int iterations) {
+        // A holder of what PBKDF2 made.
+    }
+
+    /**
+     * Turns a new passphrase into its key, with a new salt and the current
+     * settings. A derivation takes a place of the {@code PassphraseLimit} as
+     * any other.
+     *
+     * @param password The new passphrase
+     * @return The salt and the key
+     */
+    protected final PreparedPassphrase preparePassphrase(final byte[] password) {
+        final KeyAlgorithm pbeAlgorithm = settings.getPasswordAlgorithm();
+        // A new passphrase gets the current iterations; they stay with the
+        // account, and are used at each login.
+        final int iterations = settings.getPasswordIterations();
+        final byte[] salt = new byte[PASSWORD_SALT_BYTES];
+        RANDOM.nextBytes(salt);
+
+        return new PreparedPassphrase(salt, crypto.generatePasswordKey(pbeAlgorithm, password, salt, iterations), pbeAlgorithm, iterations);
+    }
+
+    /**
+     * Writes the prepared passphrase to the Member, with the same keys under
+     * it, and ends the Sessions and a lock of the account. The account is
+     * locked and read again by the caller.
+     *
+     * @param member   The Member
+     * @param prepared The new passphrase's salt and key
+     * @param pair     The Member's keys
+     */
+    protected final void applyPassphrase(final MemberEntity member, final PreparedPassphrase prepared, final MemberKeyPair pair) {
+        sealWithPassphrase(member, prepared, pair);
+        dao.save(member);
+        dao.clearFailedLogins(member.getId());
+    }
+
+    private void sealWithPassphrase(final MemberEntity member, final PreparedPassphrase prepared, final MemberKeyPair pair) {
+        member.setPbeAlgorithm(prepared.algorithm());
+        member.setPbeIterations(prepared.iterations());
+        member.setSalt(crypto.sealWithMasterKey(memberSaltAad(member), prepared.salt()));
+        member.setPrivateKey(crypto.protectPrivateKeys(prepared.key(), memberKeyAad(member), memberOuterAad(member), pair));
+        // A new passphrase ends every Session of the Member: the copy of the
+        // keys in a Session is bound to the salt it was made against.
+        dao.removeSessions(member);
+        session = null;
+    }
+
+    /**
+     * Makes a new account recovery code for the Member, if the stone has the
+     * codes on: the private keys are sealed with it, and the wrapper replaces
+     * the one the Member has, so the code before it ends at once. The caller
+     * gives the code to the Member, once, and clears it.
+     *
+     * @param account The Member
+     * @param pair    The Member's keys, which belong to the public key of the account
+     * @return The account recovery code, or null if the stone has the codes off
+     */
+    protected final byte[] issueRecoveryKeyIfEnabled(final MemberEntity account, final MemberKeyPair pair) {
+        return settings.hasRecovery() ? issueRecoveryKey(account, pair) : null;
+    }
+
+    /**
+     * Makes a new account recovery code for the Member, see
+     * {@link #issueRecoveryKeyIfEnabled}.
+     *
+     * @param account The Member
+     * @param pair    The Member's keys
+     * @return The account recovery code
+     */
+    protected final byte[] issueRecoveryKey(final MemberEntity account, final MemberKeyPair pair) {
+        final byte[] code = RecoveryKeys.newCode();
+        account.setRecoveryKey(new RecoveryKeys(crypto).seal(code, account.getExternalId(), account.getKeyAlgorithm(), account.getPublicKey(), pair));
+        account.setRecoveryIssued(Utilities.newDate());
+        dao.save(account);
+
+        return code;
+    }
+
+    /**
+     * <p>Opens the account recovery wrapper of an account with the code. The
+     * request is not authenticated, so it must not tell who has an account:
+     * an unknown name, an account without a code, an invitation which is
+     * pending, a stone with the codes off and a wrong code all give the same
+     * refusal after the same work, which is two layers of AEAD of the size of
+     * a real wrapper.</p>
+     *
+     * <p>Nothing is counted against the account: the code has 256 bits, so
+     * guessing it is out of reach, and a count would let anyone who knows the
+     * name keep the owner from their only way back.</p>
+     *
+     * @param account The account of the name given, null if there is none
+     * @param code    The code given
+     * @return The keys of the account
+     * @throws AuthenticationException with {@link #INVALID_RECOVERY}, for any reason
+     */
+    protected final MemberKeyPair openRecovery(final MemberEntity account, final byte[] code) {
+        final boolean usable = settings.hasRecovery()
+                && (account != null)
+                && (account.getRecoveryKey() != null)
+                && !Objects.equals(account.getPrivateKey(), ProcessMemberManager.INVITATION_MARKER);
+        final RecoveryKeys keys = new RecoveryKeys(crypto);
+        try {
+            return usable
+                    ? keys.open(code, account.getExternalId(), account.getKeyAlgorithm(), account.getPublicKey(), account.getRecoveryKey())
+                    : keys.openNothing(code);
+        } catch (CryptoException _) {
+            RecoveryAttempts.refused();
+            throw new AuthenticationException(INVALID_RECOVERY);
+        }
+    }
+
+    /**
+     * <p>Gives the account a new passphrase for the account recovery code, and
+     * burns the code: it makes a new one. The keys stay, so no Circle, Trustee
+     * or rotation is touched. All Sessions of the Member end, and a lock of the
+     * account (#68) with them.</p>
+     *
+     * <p>The new passphrase is checked, and its key derived, after the code
+     * was verified and before the account is locked, so nobody who has not the
+     * code costs the stone a PBKDF2, and a weak passphrase burns nothing. The
+     * code is checked once more under the lock, against the wrapper as it was
+     * opened, so a recovery or a new code which came first ends this one.</p>
+     *
+     * @param account       The account, as it was read when the code was opened
+     * @param pair          The keys the code opened
+     * @param newPassphrase The new passphrase
+     * @return The new account recovery code, to give the Member once
+     * @throws AuthenticationException with {@link #INVALID_RECOVERY}, if the code was ended meanwhile
+     */
+    protected final byte[] recoverAccount(final MemberEntity account, final MemberKeyPair pair, final byte[] newPassphrase) {
+        final String openedWrapper = account.getRecoveryKey();
+        final String openedKeys = account.getPublicKey();
+        verifyEntropy("Credential", newPassphrase, account.getName());
+        final PreparedPassphrase prepared = preparePassphrase(newPassphrase);
+
+        if (!dao.lockMemberIfThere(account.getId())) {
+            RecoveryAttempts.refused();
+            throw new AuthenticationException(INVALID_RECOVERY);
+        }
+        dao.refresh(account);
+        if (!Objects.equals(openedWrapper, account.getRecoveryKey()) || !Objects.equals(openedKeys, account.getPublicKey())) {
+            RecoveryAttempts.refused();
+            throw new AuthenticationException(INVALID_RECOVERY);
+        }
+        applyPassphrase(account, prepared, pair);
+        // The Member has chosen their own passphrase.
+        account.setMustChangePassphrase(false);
+
+        return issueRecoveryKey(account, pair);
     }
 
     /**
@@ -881,12 +1063,20 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
         return "eds/member/key-outer|" + entity.getExternalId() + '|' + entity.getKeyAlgorithm();
     }
 
+    /**
+     * The inner AAD of a Session, bound to the salt the Member has when it is
+     * made: a Session made against an older salt, by a login which was
+     * overtaken by a new passphrase or a recovery, can't be opened, whatever
+     * the order in which the rows were written.
+     */
     protected static byte[] sessionKeyAad(final MemberEntity entity) {
-        return Crypto.stringToBytes("eds/member/session|" + entity.getExternalId() + '|' + sessionExpiry(entity) + '|' + entity.getKeyAlgorithm());
+        return Crypto.stringToBytes("eds/member/session|" + entity.getExternalId() + '|' + sessionExpiry(entity) + '|' + entity.getKeyAlgorithm()
+                + '|' + Crypto.fingerprint(entity.getSalt()));
     }
 
     protected static String sessionOuterAad(final MemberEntity entity) {
-        return "eds/member/session-outer|" + entity.getExternalId() + '|' + sessionExpiry(entity) + '|' + entity.getKeyAlgorithm();
+        return "eds/member/session-outer|" + entity.getExternalId() + '|' + sessionExpiry(entity) + '|' + entity.getKeyAlgorithm()
+                + '|' + Crypto.fingerprint(entity.getSalt());
     }
 
     private void checkCredentials(final MemberEntity entity, final byte[] credential) {

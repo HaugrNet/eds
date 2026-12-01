@@ -486,6 +486,21 @@ public final class Crypto {
         }
     }
 
+    /**
+     * A fingerprint of a text, to bind a key or a value to another text
+     * without carrying it: SHA-256 of the UTF-8 bytes, Base64 encoded.
+     *
+     * @param text The text
+     * @return The fingerprint
+     */
+    public static String fingerprint(final String text) {
+        try {
+            return Base64.getEncoder().encodeToString(MessageDigest.getInstance("SHA-256").digest(stringToBytes(text)));
+        } catch (NoSuchAlgorithmException e) {
+            throw new CryptoException(e.getMessage(), e);
+        }
+    }
+
     public static byte[] stringToBytes(final String string) {
         return string.getBytes(Settings.getCharset());
     }

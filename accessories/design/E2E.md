@@ -202,6 +202,13 @@ suite, so a later suite can live beside this one, without the stone noticing.
   person types it. Then it fetches the vault and has the private key.
 - **Recovery:** the account key, written down, is the recovery key. Rune and Tolk
   show it when it is made and remind until the person says it is kept.
+  This **chamber recovery key** is the client's alone. The stone has its own, different
+  secret for the passphrase of the account, the *account recovery code*
+  (`SECURITY.md`, "The account recovery code"): the stone makes it, sees it when it is
+  shown and when it is used, and must never be given the account key, so the two are
+  never derived from one another, never the same string, and a client prints them
+  apart, each with its own label. The account recovery code gets the account back into
+  EDS; it recovers no E2E key.
 - **Lost:** without a device and without the recovery key the private key is gone.
   The person sets up new keys, and an Administrator's client gives them the room
   keys again (see "Repair"). A room where they were alone is lost.
@@ -605,6 +612,8 @@ All 2026-11-15, the user:
   of its people must support chambers.
 - The words "recovery key" ("Wiederherstellungsschlüssel") and "link a device"
   ("Gerät verbinden").
+  They are reserved for this account key: the stone's code for the account's passphrase is
+  the "account recovery code" ("Wiederherstellungscode für das Konto"), so the two aren't mixed.
 - Several sessions per account come first (`PLAN.md`, "Several sessions"), so a
   further device doesn't end the session of the first.
 - One review at the end of all the work, not after each plan: every phase leaves

@@ -94,9 +94,14 @@ java -Dquarkus.config.locations=/path/to/application.properties \
 | `EDS_DB_POOL_SIZE` | 30 | Connections in the pool of the database. A content download holds one while it is written, at most `eds.stream.max.downloads` (16) at once, so the rest is for every other request. PostgreSQL's `max_connections` must allow this for each stone which uses it; if the pool is made smaller than the downloads at once, lower `eds.stream.max.downloads` below it |
 | `EDS_MASTERKEY_URL` / `eds.masterkey.url` | (none, locked) | URL of the MasterKey source (e.g. `file:///run/secrets/eds-masterkey`), read at startup: a `file:` URL without a host, or `https:` (no redirects), of at most 16 KiB, read within 10 s. Without it, EDS stays locked until it is unlocked with the MasterKey request; see below |
 | `quarkus.http.port` | 8080 | HTTP port |
-| `EDS_TLS_CERT`, `EDS_TLS_KEY` | (none) | The certificate and its key, as files; with them, EDS serves HTTPS |
+| `EDS_TLS_CERT`, `EDS_TLS_KEY` | (none) | The certificate and its key, as files; with them, EDS serves HTTPS, and every answer over it carries `Strict-Transport-Security` (a year). Without them the stone is plain HTTP, for a quick start, the tests, or behind a proxy which does the TLS |
 | `quarkus.http.ssl-port` | 8443 | HTTPS port |
-| `EDS_INSECURE_REQUESTS` | `enabled` | Plain HTTP beside HTTPS: `enabled`, `redirect` or `disabled` |
+| `EDS_INSECURE_REQUESTS` | `redirect` with a certificate, otherwise `enabled` | Plain HTTP beside HTTPS: `redirect` sends it to HTTPS (status 308), `enabled` answers it as before (credentials and sessions then cross the network readable), `disabled` opens no plain port. `redirect` needs a certificate |
+| `EDS_PUBLIC_HOST` | (none) | Where `redirect` sends to: the name of the stone as the users reach it, with `:port` unless it is 443, e.g. `stone.example.com:8443`. Never the `Host` header of the request, which the client chooses. With a certificate and no public host, plain HTTP is refused with 426, as there is nowhere to send it. Only a host name or an address, no scheme and no path; anything else stops the start |
+| `EDS_HTTP_IDLE_TIMEOUT` | `5M` | A connection which sends and receives nothing for this long is closed (Rune connects its chat again). A client which opens connections and sends nothing holds each for at most this |
+| `EDS_HTTP_READ_TIMEOUT` | `60S` | How long a blocking read of a request waits for data |
+| `EDS_HTTP_MAX_CONNECTIONS` | 500 | Connections open at once; a further one waits to be accepted. Keep it below the limit of open files of the process (`ulimit -n`, in a container often 1024) and raise it for a stone with many users and no proxy in front. A reverse proxy keeps its own connections few |
+| `quarkus.http.limits.max-header-size`, `max-initial-line-length` | 20K, 4096 | The size of the headers and of the first line of a request, written down in `application.properties` at the values of the HTTP layer; the body is limited by `BodyLimit` (16 MiB, or what `eds.data.max.inline.size` needs, except the uploads of content) |
 | (fixed in the code) | `/` and `/api/v1` | Rune is served at the root; the REST API and the WebSocket are below `/api/v1` (`Constants.REST_API`). There is no context path; put a reverse proxy in front for another layout |
 | `quarkus.management.port` | 9000 | Management port, with the health endpoints |
 | `quarkus.management.host` / `QUARKUS_MANAGEMENT_HOST` | `127.0.0.1` | The address the management port listens on: `127.0.0.1` is only the host itself, `0.0.0.0` every address. The container image sets `0.0.0.0`, see Network Exposure |
@@ -213,22 +218,78 @@ PostgreSQL until VACUUM gives back the old rows), not for the Circle twice.
 
 A passphrase is checked with PBKDF2, which costs about a fifth of a CPU-second.
 The stone checks only so many at once; a request which finds no place in time is
-answered `SERVICE_BUSY` (503) and may be sent again. With
-`eds.auth.max.failed.attempts` above 0, too many failed attempts lock an account
-for a while; the lock heals itself, and a new passphrase clears it. The lock is off
-by default (`0`), and then nothing but the cost of the check slows down someone who
-guesses passphrases: **turn it on for a stone which is reachable from outside**, e.g.
-set `eds.auth.max.failed.attempts` to 10. It is one of the settings kept in the database,
-which the System Administrator changes (Rune: Stone settings, Tolk: `tolk stone set`),
-not a property of the start.
+answered `SERVICE_BUSY` (503) and may be sent again.
+
+**The delay, on by default.** Guessing at an account is slowed down without locking
+anybody out: after `eds.auth.delay.free.attempts` (3) attempts at the same account
+name in a row, each further attempt is tried only a growing time after the one before
+it, `eds.auth.delay.base.millis` (100 ms) doubling to at most
+`eds.auth.delay.max.millis` (5 s): 100, 200, 400 ... 5000 ms. Many requests at the
+same moment take turns, so guessing at one account goes no faster than one guess per
+5 seconds. The owner who knows the passphrase waits no longer than the 5 seconds,
+and an accepted passphrase ends the delay at once. A request which waits holds no place
+for the check (PBKDF2) meanwhile, and no more than `eds.auth.delay.max.waiting` (64)
+wait at once; an attempt which would have to wait longer than the longest delay, or
+finds the waiting full, is answered as a wrong passphrase without being tried, and is
+no failed attempt for the lock. A name which doesn't exist is delayed exactly as one
+which does, so neither the answer nor its time tells which names exist. The count is
+kept in memory (a restart starts it again, at the same slow pace), for the account name
+as it was written (case folded), and the names not attempted for the failed window
+(15 minutes) are forgotten. Someone who keeps guessing at an account can't lock its
+owner out, but while attempts come faster than the delay lets them through, the
+owner's own attempt may be refused as a wrong passphrase too; it is let through as soon
+as the guessing eases off, and then waits the 5 seconds at most. To switch the delay
+off, set `eds.auth.delay.base.millis` to 0.
+
+**The lock, off by default.** With `eds.auth.max.failed.attempts` above 0, too many
+failed attempts lock an account for a while; the lock heals itself, and a new
+passphrase clears it. It is off (`0`) because whoever knows a name can then keep that
+account locked, the System Administrator's included, until the lock heals: the delay
+above is the guard which can't be turned against its owner that far. Turn the lock on
+for a stone whose users would rather be locked out than guessed at, e.g. set
+`eds.auth.max.failed.attempts` to 10. These are settings kept in the database, which
+the System Administrator changes (Rune: Stone settings, Tolk: `tolk stone set`), not
+properties of the start.
 
 | Setting | Default | Description |
 |---------|---------|-------------|
 | `eds.auth.concurrent.passphrases` | 0 | Passphrases checked at once, 0 to 1024; `0` is half the processors, at least one |
 | `eds.auth.passphrase.wait.millis` | 2000 | How long a request waits for a place, 0 to 60000 ms |
+| `eds.auth.delay.free.attempts` | 3 | Attempts at the same account name tried without delay, 0 to 1000 |
+| `eds.auth.delay.base.millis` | 100 | The delay of the first attempt after them, which doubles with each further, 0 to 60000 ms; `0` switches the delay off |
+| `eds.auth.delay.max.millis` | 5000 | The longest delay, 1 to 60000 ms; the longest an owner waits |
+| `eds.auth.delay.max.waiting` | 64 | Requests which wait for their delay at once, 1 to 1024 |
 | `eds.auth.max.failed.attempts` | 0 | Failed attempts within the window before the account is locked, 0 to 1000; `0` switches the lock off |
-| `eds.auth.failed.window.minutes` | 15 | The window in which failed attempts are counted, 1 to 1440 |
+| `eds.auth.failed.window.minutes` | 15 | The window in which failed attempts are counted, and after which a name is forgotten by the delay, 1 to 1440 |
 | `eds.auth.lockout.minutes` | 15 | How long the lock lasts, 1 to 1440 |
+
+### Ranges of the Settings
+
+A new value of a setting is checked when it is set, and refused with a warning if it
+is out of range, so no value can stop the logins, make a Session endless or make a
+login take minutes. A setting key and its value have at most 256 characters, as the
+columns of the database. What was stored before stays as it is, and is read as it is.
+
+| Setting | Default | Range |
+|---------|---------|-------|
+| `eds.session.timeout.minutes` | 480 | 5 to 10080 (a week) |
+| `eds.session.max.per.member` | 10 | 1 to 1000 |
+| `eds.invitation.timeout.hours` | 168 | 1 to 720 (30 days) |
+| `eds.download.token.lifetime.minutes` | 60 | 1 to 1440 |
+| `eds.crypto.pbe.iterations` | 210000 | 1000 to 5000000 (a login takes seconds of CPU at the top). The accounts keep the iterations of their passphrase |
+| `eds.sanity.check.interval.days` | 180 | 0 to 3650; 0 switches the checks off |
+| `eds.sanity.check.max.objects` | 1000 | 0 to 10000000; 0 for no limit |
+| `eds.stream.max.object.size` | 1048576000 | 1 to 1048576000 bytes |
+| `eds.data.max.inline.size` | 10485760 | 1 to 1048576000 bytes |
+| `eds.data.max.total.size` | 0 | 0 to 1125899906842624 bytes (1 PiB); 0 for the default of the kind of system |
+| `eds.stream.transaction.timeout.seconds` | 3600 | 1 to 86400 |
+| `eds.stream.read.batch.size` | 4194304 | 1 to 16777216 bytes |
+| `eds.cors.value` | (empty) | The origins of pages which may call the stone from a browser, see [The Status of a Stone](#the-status-of-a-stone); empty allows none |
+
+A request carries a credential (passphrase, session key or invitation) of at most 1024
+bytes, and a request which sets the secrets of Trustees at most 500 of them, one for each
+Member: larger ones are refused as an invalid request before anything is derived or
+written.
 
 ### The System Administrator
 
@@ -324,8 +385,11 @@ EDS_DB_PASSWORD=...
 EDS_CERTS_DIR=/path/to/certs
 EDS_TLS_CERT=/app/certs/tls.crt
 EDS_TLS_KEY=/app/certs/tls.key
-# Plain HTTP requests: enabled | redirect | disabled
-EDS_INSECURE_REQUESTS=enabled
+# Plain HTTP is sent to HTTPS by default when there is a certificate; to this name,
+# with the port unless it is 443. Without it plain HTTP is refused (426).
+EDS_PUBLIC_HOST=stone.example.com:8443
+# Or: enabled (plain HTTP answered as it is) | disabled (no plain port)
+#EDS_INSECURE_REQUESTS=redirect
 ```
 
 The same variables can also be set in the environment of `eds.sh`, which then
@@ -646,6 +710,8 @@ Whichever proxy it is, it must:
   them on while they arrive, without storing them first
 - allow a request to last as long as a large file takes
 - never pass on the port 9000 (health), which the host doesn't publish
+- add `Strict-Transport-Security` to its answers itself: the stone speaks plain HTTP to
+  the proxy, and only tells browsers to use HTTPS where it serves HTTPS itself
 
 With Caddy, which gets and renews the certificate itself (`/etc/caddy/Caddyfile`):
 
@@ -1201,7 +1267,7 @@ curl -s -H "Authorization: Bearer $KEY" "http://localhost:8080/api/v1/status?his
 | `eds.stone.name` | (none) | The name of the stone, which may be a technical one. Told with the status only. |
 | `eds.status.load.interval.seconds` | 5 | Seconds between two samples of the load, 0 to 3600; 0 switches the gathering off. One second is affordable: a sample takes well below a millisecond. |
 | `eds.status.inventory.interval.minutes` | 60 | Minutes between two samples of the inventory, which are queries, 1 to 10080. |
-| `eds.cors.value` | `http://localhost` | The origins of pages which may call the stone from a browser, separated by commas; `*` for all. A Rune which shows several stones is named here on each of them. |
+| `eds.cors.value` | (empty) | The origins of pages which may call the stone from a browser, separated by commas or blanks, e.g. `https://rune.example.com`; `*` for all. Empty, the default, allows no other origin: Rune of the stone itself comes from the stone's own address and needs none. A Rune which shows several stones is named here on each of them. |
 
 A status key also works while the stone is locked and waits for its MasterKey;
 `DELETE /api/v1/status/keys/{label}` withdraws it. Everything gathered is kept in memory: the last 720 samples of the

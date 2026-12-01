@@ -132,7 +132,10 @@ final class AuthenticationLimitTest extends DatabaseSetup {
 
     @Test
     void testFeatureDisabledByDefault() {
-        final ManagementBean bean = prepareManagementBean(newSettings());
+        // The lock is off by default; the progressive delay, which is on, is not what is tested here.
+        final Settings mySettings = newSettings();
+        mySettings.set(StandardSetting.AUTH_DELAY_BASE_MILLIS, "0");
+        final ManagementBean bean = prepareManagementBean(mySettings);
 
         for (int i = 0; i < 10; i++) {
             assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), failOnce(bean).getReturnCode());

@@ -170,7 +170,8 @@ of Rune's "About" stop at what the table says.
 - **Authentication checks with limitations** (issue #68): built 2026-11-22, after
   all. After `eds.auth.max.failed.attempts` attempts at the passphrase of an
   account within `eds.auth.failed.window.minutes`, it is locked for
-  `eds.auth.lockout.minutes`; off (0) by default. Each attempt is counted before
+  `eds.auth.lockout.minutes`; off (0) by default, as the guard against guessing is the
+  progressive delay of "Safe defaults of the server". Each attempt is counted before
   the passphrase is checked, in a transaction of its own, so no more are tried than
   the limit allows, however many come at the same moment; an accepted passphrase
   clears the count, and so does a new one (as when an invitation is accepted).
@@ -771,6 +772,103 @@ tells it (2026-11-30).
   inline still unlocks.
 - Upgrading: a configured source that is now refused (`http:`, a redirect, more than
   16 KiB, `file://host/…`) leaves the stone locked, and the log says why.
+
+## Safe defaults of the server
+
+Decided and built 2026-12-01. Nobody who runs a stone has an operations team, so what a
+stone does with nothing set must be safe, and a setting must not be able to break it.
+
+**Guessing at an account: a delay, not a lock** (`LoginDelay`, eds-core). The lock of
+#68 stays as it was (`eds.auth.max.failed.attempts`, off by default): whoever knows a
+name can keep its account locked, the System Administrator's included. The default
+is a delay, which no one can turn against the owner:
+
+- After `eds.auth.delay.free.attempts` (3) attempts at the same account name in a row,
+  each further one is tried a time after the one before it, `eds.auth.delay.base.millis`
+  (100 ms) doubling to `eds.auth.delay.max.millis` (5 s). Attempts at the same moment
+  take turns: each takes the next free time of its name when it comes, so one account
+  is guessed at no faster than once per 5 seconds, however many requests come at once.
+  The owner waits at most the 5 seconds, and an accepted passphrase ends the delay.
+- The delay is by the name as it was given, case folded, not by the account: an
+  unknown name is delayed exactly as a known one, so neither the answer nor its time
+  tells which names exist. The answer of a refused attempt is that of a wrong
+  passphrase.
+- The wait comes before the place for the check (PBKDF2) is taken, so a waiting
+  request costs no derivation; it waits on its own thread, and no more than
+  `eds.auth.delay.max.waiting` (64) wait at once. An attempt which would wait longer
+  than the longest delay, or finds the waiting full, is refused at once, with the
+  answer of a wrong passphrase, and is not counted for the lock. Rejected: waiting
+  after the check (it slows no one who guesses at many requests at once), a
+  non-blocking delay (the endpoints are blocking JAX-RS; the thread of a virtual
+  thread would only move the wait, and the limit of waiters bounds it), and a hard
+  lock by default (anyone could lock out the owner).
+- It is memory only, bounded to 10,000 names, the oldest first, and a name not
+  attempted for the failed window is forgotten. A restart starts it again, at the
+  same slow pace. What it accepts: someone who guesses at an account faster than the
+  delay lets attempts through takes the turns, and the owner's own attempt may then
+  be refused as a wrong passphrase until the guessing eases off; it never locks, and
+  the account is open again at once when it does. An attacker with many known names
+  can fill the waiting; then attempts at names which are being guessed at are
+  refused, and an account nobody guesses at never waits.
+
+**HTTP and HTTPS** (`TransportPolicy`, `SecureTransport`, `PlainHttpSelection`,
+eds-quarkus). Without a certificate the stone is plain HTTP, for a quick start, the
+tests and a stone behind a proxy which does the TLS: nothing changes. With a
+certificate, plain requests are redirected to HTTPS (308) by default, to
+`EDS_PUBLIC_HOST` and never to the `Host` header, which the client chooses (the
+redirect of the HTTP layer follows it, so it is not used); without a public host
+there is nowhere to redirect to, and a plain request is refused with 426.
+`EDS_INSECURE_REQUESTS` still decides: `enabled` leaves plain HTTP, `disabled` opens no
+plain port, `redirect` without a certificate or any other value stops the start, and so
+does a public host which is no host name. Answers over HTTPS carry
+`Strict-Transport-Security: max-age=31536000`, without `includeSubDomains` or `preload`,
+which would bind other services of the domain, a choice for its owner. A proxy which
+terminates the TLS adds its own. The first plain request of a redirected client is
+readable on the way, as with any redirect; HSTS closes it for the next.
+
+**Other origins** (`eds.cors.value`): empty by default, so no page of another origin
+may call a stone until it is named, one origin or a list, in the setting. Rune of the
+stone itself comes from the stone's address and needs none.
+
+**The answers of the API** (`ApiHeaders`, eds-quarkus). Every answer under `/api/v1`,
+the errors of the HTTP layer (404, 413) included, carries `Cache-Control: no-store`,
+`X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`
+and a content security policy which loads nothing; they hold sessions, public keys and
+vaults. A header the endpoint set itself is kept (the content endpoints' policy and
+`Cache-Control`), never doubled. Not `Cross-Origin-Resource-Policy`, which would also
+bind the pages which are allowed by `eds.cors.value`.
+
+**Slow and idle connections.** `quarkus.http.idle-timeout` is 5 minutes (the HTTP
+layer's 30), `quarkus.http.read-timeout` 60 seconds, `quarkus.http.limits.max-connections`
+500, the headers 20K and the first line 4096, in `application.properties`, each
+overridable by the environment (RUNNING.md). Connections without traffic are let go; the chat
+of Rune connects again. Not decided: a limit of the time a client may take to send its
+headers (the HTTP layer has none), so a client which sends a byte now and then keeps
+a connection until the cap; the proxy which the design puts in front of the stone
+absorbs it, and the cap bounds the descriptors.
+
+**What an unauthenticated request can carry.** A credential (passphrase, session key,
+invitation) is at most 1024 bytes, and the new credential of an account too; the
+account name and the claim code were bounded already. Checked before the request
+takes a place or derives anything. A request which sets secrets (`PUT /circles/{id}/secrets`)
+has at most 500 entries, each Member once; a Member who isn't a Trustee of the Circle is
+refused as before.
+
+**The settings are checked when they are set** (`SettingManager`): the session (5
+minutes to a week), the invitation (1 hour to 30 days), the download token (up to a
+day), the iterations of the passphrases (1000 to 5,000,000, which is seconds of CPU at
+the top, also for each unknown name), the sizes and the counts, each with the range in
+RUNNING.md, and a key or value of at most 256 characters, the columns of the
+database. A stored value out of range, put there by other means, is read as it is,
+except the iterations, which are cut to the ceiling. The floor of the iterations stays
+1000: the tests of the stone use 1024, and the System Administrator may weigh the speed
+of a small stone against it.
+
+**Errors tell nothing of their cause** (`UnexpectedError`). An unexpected error of a
+request, of a socket frame or of a transaction is answered with a fixed text and a
+reference, and the log of the stone has the details under the same reference; before,
+the message of the exception (an SQL statement, a null pointer) went to the client. A
+`pageSize` or `pageNumber` of null is an invalid request, not an error.
 
 ## Open
 

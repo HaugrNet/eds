@@ -208,6 +208,10 @@ final class EdsStreamingTest {
                 .header("Content-Security-Policy", org.hamcrest.Matchers.endsWith("sandbox"))
                 .header("Cross-Origin-Resource-Policy", "same-origin")
                 .header("Referrer-Policy", "no-referrer");
+        // The headers of the API are not added to those of the content: each is there once, as the endpoint set it.
+        assertEquals(1, full.getHeaders().getList("Cache-Control").size());
+        assertEquals(1, full.getHeaders().getList("Content-Security-Policy").size());
+        assertEquals(1, full.getHeaders().getList("X-Content-Type-Options").size());
         assertTrue(full.getHeader("Content-Disposition").startsWith("inline;"));
         assertArrayEquals(content, full.asByteArray());
 

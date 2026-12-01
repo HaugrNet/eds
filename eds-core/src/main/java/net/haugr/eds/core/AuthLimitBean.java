@@ -21,6 +21,7 @@ import jakarta.inject.Inject;
 import jakarta.persistence.EntityManager;
 import jakarta.transaction.Transactional;
 import net.haugr.eds.core.managers.AuthAttempts;
+import net.haugr.eds.core.managers.LoginDelay;
 import net.haugr.eds.core.model.CommonDao;
 import net.haugr.eds.core.model.Settings;
 
@@ -41,8 +42,13 @@ import net.haugr.eds.core.model.Settings;
  *
  * <p>The lock is time-based and heals itself, so no account, the System
  * Administrator included, can be locked out for good; a new passphrase, as
- * when an invitation is accepted, clears it at once. The feature is off when
+ * when an invitation is accepted, clears it at once. The lock is off when
  * {@code eds.auth.max.failed.attempts} is 0 (the default).</p>
+ *
+ * <p>It also keeps the progressive delay of the attempts at an account name,
+ * see {@link LoginDelay}, which is on by default and in memory only, and so
+ * is shared by every request of the stone: the Beans of the stone get this
+ * one Bean.</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0
@@ -52,6 +58,7 @@ public class AuthLimitBean implements AuthAttempts {
 
     private final EntityManager entityManager;
     private final Settings settings;
+    private final LoginDelay delay = new LoginDelay();
 
     /**
      * Default Constructor, required by the CDI Container.
@@ -88,6 +95,22 @@ public class AuthLimitBean implements AuthAttempts {
     @Transactional(Transactional.TxType.REQUIRES_NEW)
     public boolean begin(final long memberId) {
         return AuthAttempts.begin(new CommonDao(entityManager), settings, memberId);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public boolean admit(final String account) {
+        return delay.admit(account, settings);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public void accepted(final String account) {
+        delay.accepted(account);
     }
 
     /**

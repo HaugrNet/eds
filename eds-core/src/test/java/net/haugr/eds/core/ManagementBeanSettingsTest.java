@@ -32,6 +32,7 @@ import net.haugr.eds.core.model.Settings;
 import net.haugr.eds.core.model.entities.MemberEntity;
 
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -261,7 +262,7 @@ final class ManagementBeanSettingsTest extends DatabaseSetup {
         weak.setSettings(Map.of("eds.crypto.pbe.iterations", "999"));
         final SettingResponse refused = bean.settings(weak);
         assertEquals(ReturnCode.SETTING_WARNING.getCode(), refused.getReturnCode());
-        assertEquals("The value for 'eds.crypto.pbe.iterations' must be from 1000 to 999999999.", refused.getReturnMessage());
+        assertEquals("The value for 'eds.crypto.pbe.iterations' must be from 1000 to 5000000.", refused.getReturnMessage());
     }
 
     @Test
@@ -515,7 +516,92 @@ final class ManagementBeanSettingsTest extends DatabaseSetup {
 
         final SettingResponse response = change(bean, StandardSetting.PBE_ITERATIONS.getKey(), "12345678901");
         assertEquals(ReturnCode.SETTING_WARNING.getCode(), response.getReturnCode());
-        assertTrue(response.getReturnMessage().endsWith("to 999999999."), response.getReturnMessage());
+        assertTrue(response.getReturnMessage().endsWith("to 5000000."), response.getReturnMessage());
+    }
+
+    @Test
+    void testEverySettingWhichCouldBreakTheStoneIsRangeChecked() {
+        final ManagementBean bean = prepareManagementBean(newSettings());
+
+        // The values which broke every login, made a Session endless or a login take minutes.
+        final Map<String, String[]> refused = new LinkedHashMap<>();
+        refused.put("eds.session.timeout.minutes", new String[] { "abc", "99999999999", "-5", "0", "4", "10081", "2000000000" });
+        refused.put("eds.invitation.timeout.hours", new String[] { "0", "721", "99999999999", "x" });
+        refused.put("eds.download.token.lifetime.minutes", new String[] { "0", "1441" });
+        refused.put("eds.crypto.pbe.iterations", new String[] { "999", "5000001", "999999999" });
+        refused.put("eds.session.max.per.member", new String[] { "0", "1001" });
+        refused.put("eds.sanity.check.interval.days", new String[] { "3651", "99999999999" });
+        refused.put("eds.sanity.check.max.objects", new String[] { "10000001" });
+        refused.put("eds.stream.transaction.timeout.seconds", new String[] { "0", "86401" });
+        refused.put("eds.stream.read.batch.size", new String[] { "0", "16777217" });
+        refused.put("eds.stream.max.object.size", new String[] { "0", "1048576001", "999999999999999999999" });
+        refused.put("eds.data.max.inline.size", new String[] { "0", "1048576001" });
+        refused.put("eds.data.max.total.size", new String[] { "-1", "1125899906842625", "9999999999999999999" });
+        refused.put("eds.auth.delay.free.attempts", new String[] { "1001", "-1" });
+        refused.put("eds.auth.delay.base.millis", new String[] { "60001" });
+        refused.put("eds.auth.delay.max.millis", new String[] { "0", "60001" });
+        refused.put("eds.auth.delay.max.waiting", new String[] { "0", "1025" });
+        for (final Map.Entry<String, String[]> entry : refused.entrySet()) {
+            for (final String value : entry.getValue()) {
+                final SettingResponse response = change(bean, entry.getKey(), value);
+                assertEquals(ReturnCode.SETTING_WARNING.getCode(), response.getReturnCode(), entry.getKey() + " = " + value);
+            }
+        }
+
+        // The stone still answers, with its settings as they were.
+        final SettingResponse after = bean.settings(prepareRequest(SettingRequest.class, Constants.ADMIN_ACCOUNT));
+        assertTrue(after.isOk());
+        assertEquals(StandardSetting.SESSION_TIMEOUT.getValue(), after.getSettings().get("eds.session.timeout.minutes"));
+    }
+
+    @Test
+    void testTheLimitsOfEverySettingAreAccepted() {
+        final ManagementBean bean = prepareManagementBean(newSettings());
+        final Map<String, String[]> accepted = new LinkedHashMap<>();
+        accepted.put("eds.session.timeout.minutes", new String[] { "5", "10080", "480" });
+        accepted.put("eds.invitation.timeout.hours", new String[] { "1", "720", "168" });
+        accepted.put("eds.download.token.lifetime.minutes", new String[] { "1", "1440", "60" });
+        accepted.put("eds.crypto.pbe.iterations", new String[] { "1000", "5000000", "210000" });
+        accepted.put("eds.sanity.check.interval.days", new String[] { "0", "3650", "180" });
+        accepted.put("eds.data.max.total.size", new String[] { "0", "1125899906842624" });
+        accepted.put("eds.auth.delay.free.attempts", new String[] { "0", "1000", "3" });
+        accepted.put("eds.auth.delay.base.millis", new String[] { "0", "60000", "100" });
+        accepted.put("eds.auth.delay.max.millis", new String[] { "1", "60000", "5000" });
+        accepted.put("eds.auth.delay.max.waiting", new String[] { "1", "1024", "64" });
+        for (final Map.Entry<String, String[]> entry : accepted.entrySet()) {
+            for (final String value : entry.getValue()) {
+                assertEquals(ReturnCode.SUCCESS.getCode(), change(bean, entry.getKey(), value).getReturnCode(), entry.getKey() + " = " + value);
+            }
+        }
+    }
+
+    @Test
+    void testASettingKeyOrValueLongerThanTheColumnIsRefusedWithoutTheDatabaseMessage() {
+        final ManagementBean bean = prepareManagementBean(newSettings());
+
+        final SettingResponse longValue = change(bean, "my.custom.key", "x".repeat(257));
+        assertEquals(ReturnCode.SETTING_WARNING.getCode(), longValue.getReturnCode());
+        assertEquals("A Setting Key and its value have at most 256 characters.", longValue.getReturnMessage());
+
+        final SettingResponse longKey = change(bean, "k".repeat(257), "x");
+        assertEquals(ReturnCode.SETTING_WARNING.getCode(), longKey.getReturnCode());
+
+        assertEquals(ReturnCode.SUCCESS.getCode(), change(bean, "k".repeat(256), "x".repeat(256)).getReturnCode());
+    }
+
+    @Test
+    void testTheOriginsMayBeClearedAgain() {
+        final Settings mySettings = newSettings();
+        final ManagementBean bean = prepareManagementBean(mySettings);
+        assertEquals("", mySettings.getCORS());
+
+        final SettingResponse set = change(bean, StandardSetting.CORS.getKey(), "https://rune.example.com");
+        assertEquals("https://rune.example.com", set.getSettings().get(StandardSetting.CORS.getKey()));
+        assertEquals("https://rune.example.com", mySettings.getCORS());
+
+        final SettingResponse cleared = change(bean, StandardSetting.CORS.getKey(), "");
+        assertEquals(ReturnCode.SUCCESS.getCode(), cleared.getReturnCode());
+        assertEquals("", mySettings.getCORS());
     }
 
     private SettingResponse change(final ManagementBean bean, final String key, final String value) {

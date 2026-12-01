@@ -287,6 +287,15 @@ chapter named first.
   decided in *Clients API* L1 (2026-11-04): the JSON API keeps HTTP 200. The
   streaming endpoints and the ID-based resource API use real status codes.
 
+- **Safe defaults of the server** (2026-12-01): guessing at an account is slowed by a
+  progressive delay per account name, on by default and never a lock; plain HTTP is
+  redirected to the configured public host when a certificate is set, and answers over
+  HTTPS carry HSTS; no other origin is allowed until `eds.cors.value` names it; every
+  answer of the API carries `Cache-Control: no-store` and `nosniff`; connections have an
+  idle timeout and a cap; credentials and the list of secrets are bounded; every numeric
+  setting has a range; unexpected errors tell the client a reference, not the cause. The
+  decisions and what was rejected are in `SECURITY.md`, "Safe defaults of the server", the
+  settings and variables in `RUNNING.md`.
 - **Chunk size** of the data format: decided in *Crypto* C4, 64 KiB; affects
   *Streaming* range reads.
 - **Test or production system**: *Clients API* (2026-11-10). The version operation

@@ -25,6 +25,7 @@ import net.haugr.eds.api.common.CredentialType;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.requests.Authentication;
 import net.haugr.eds.api.responses.EDSResponse;
+import net.haugr.eds.core.exceptions.UnexpectedError;
 import net.haugr.eds.core.model.Settings;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -174,8 +175,9 @@ final class CommonService {
             }
         } catch (RuntimeException e) {
             final String duration = calculateDuration(settings.getLocale(), startTime);
-            LOGGER.error("{} completed in {} ms with error: {}", endpoint, duration, e.getMessage(), e);
-            response = new EDSResponse(ReturnCode.ERROR, e.getMessage());
+            final String reference = UnexpectedError.newReference();
+            LOGGER.error("{} completed in {} ms with error (reference {}): {}", endpoint, duration, reference, e.getMessage(), e);
+            response = new EDSResponse(ReturnCode.ERROR, UnexpectedError.message(reference));
         }
 
         return Response

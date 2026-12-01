@@ -844,7 +844,9 @@ final class SocketHubTest extends DatabaseSetup {
         final JsonObject failed = peer.expect("ERROR");
         assertEquals("j", failed.getString("ref"));
         assertEquals(ReturnCode.ERROR.getCode(), failed.getInt("returnCode"));
-        assertEquals("The database is gone.", failed.getString("returnMessage"));
+        // The client is told nothing of the cause, only a reference to the log.
+        assertTrue(failed.getString("returnMessage").startsWith("An unexpected error occurred;"), failed.getString("returnMessage"));
+        assertFalse(failed.getString("returnMessage").contains("database"), failed.getString("returnMessage"));
         assertEquals(1, hub.connections());
     }
 

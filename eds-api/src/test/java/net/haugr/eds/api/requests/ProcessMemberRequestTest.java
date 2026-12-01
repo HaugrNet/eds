@@ -308,4 +308,20 @@ final class ProcessMemberRequestTest {
         assertEquals(1, errors.size());
         assertEquals("The given memberId is invalid.", errors.get(Constants.FIELD_MEMBER_ID));
     }
+
+    @Test
+    void testNewCredentialIsBounded() {
+        final ProcessMemberRequest request = new ProcessMemberRequest();
+        request.setAccountName(Constants.ADMIN_ACCOUNT);
+        request.setCredential(TestUtilities.convert(Constants.ADMIN_ACCOUNT));
+        request.setAction(Action.CREATE);
+        request.setNewAccountName("bob");
+        request.setNewCredential(new byte[Constants.MAX_CREDENTIAL_LENGTH]);
+        assertTrue(request.validate().isEmpty());
+
+        request.setNewCredential(new byte[Constants.MAX_CREDENTIAL_LENGTH + 1]);
+        final Map<String, String> errors = request.validate();
+        assertEquals(1, errors.size());
+        assertEquals("The new Credential must be at most " + Constants.MAX_CREDENTIAL_LENGTH + " bytes.", errors.get(Constants.FIELD_NEW_CREDENTIAL));
+    }
 }

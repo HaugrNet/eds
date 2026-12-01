@@ -47,6 +47,10 @@ INSERT INTO eds_settings (name, setting) VALUES
     ('eds.auth.lockout.minutes', '15'),
     ('eds.auth.concurrent.passphrases', '0'),
     ('eds.auth.passphrase.wait.millis', '2000'),
+    ('eds.auth.delay.free.attempts', '3'),
+    ('eds.auth.delay.base.millis', '100'),
+    ('eds.auth.delay.max.millis', '5000'),
+    ('eds.auth.delay.max.waiting', '64'),
     ('eds.download.token.lifetime.minutes', '60'),
     ('eds.invitation.timeout.hours', '168'),
     ('eds.circle.secret.rotation.days', '365'),
@@ -64,7 +68,7 @@ INSERT INTO eds_settings (name, setting) VALUES
     ('eds.stone.name', ''),
     ('eds.status.load.interval.seconds', '5'),
     ('eds.status.inventory.interval.minutes', '60'),
-    ('eds.cors.value', 'http://localhost'),
+    ('eds.cors.value', ''),
     ('eds.is.ready', 'true');
 
 -- The MasterKey of the test data, see DatabaseSetup.TEST_MASTERKEY_SECRET.

@@ -52,6 +52,16 @@ public enum StandardSetting {
     // then lasts; the lock heals itself, so no account is ever locked for good.
     AUTH_FAILED_WINDOW_MINUTES("eds.auth.failed.window.minutes", "15"),
     AUTH_LOCKOUT_MINUTES("eds.auth.lockout.minutes", "15"),
+    // The delay which guards every account against guessing without locking
+    // anybody out: after this many attempts in a row, each further attempt at
+    // the same account name is tried a time after the one before it, which
+    // starts at the base time and doubles, up to the longest time. A base
+    // time of 0 switches the delay off. At most so many requests wait at
+    // once (LoginDelay).
+    AUTH_DELAY_FREE_ATTEMPTS("eds.auth.delay.free.attempts", "3"),
+    AUTH_DELAY_BASE_MILLIS("eds.auth.delay.base.millis", "100"),
+    AUTH_DELAY_MAX_MILLIS("eds.auth.delay.max.millis", "5000"),
+    AUTH_DELAY_MAX_WAITING("eds.auth.delay.max.waiting", "64"),
     // How many passphrases are checked at once (PBKDF2, which costs about a
     // fifth of a CPU-second each), 0 for half the processors; and how long a
     // request waits for a place before it is answered as busy.
@@ -98,7 +108,9 @@ public enum StandardSetting {
     STATUS_LOAD_INTERVAL("eds.status.load.interval.seconds", "5"),
     // Minutes between two samples of the inventory, which are queries.
     STATUS_INVENTORY_INTERVAL("eds.status.inventory.interval.minutes", "60"),
-    CORS("eds.cors.value", "http://localhost"),
+    // The origins of pages which may call the stone from a browser; empty,
+    // the default, allows none.
+    CORS("eds.cors.value", ""),
     // The isReady setting is set by the StartUp bean, and thus not persisted.
     IS_READY("eds.is.ready", "true");
 

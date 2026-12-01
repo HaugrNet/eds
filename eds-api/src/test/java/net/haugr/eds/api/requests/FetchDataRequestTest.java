@@ -54,7 +54,7 @@ final class FetchDataRequestTest {
         assertEquals(circleId, request.getCircleId());
         assertEquals(dataId, request.getDataId());
         assertEquals(dataName, request.getDataName());
-        assertEquals(43, request.getPageNumber());
+        assertEquals(Integer.valueOf(43), request.getPageNumber());
         assertEquals(56, request.getPageSize());
     }
 
@@ -104,5 +104,21 @@ final class FetchDataRequestTest {
         request.setDataId(UUID.randomUUID().toString());
         final Map<String, String> errors3 = request.validate();
         assertEquals(0, errors3.size());
+    }
+
+    @Test
+    void testNullPageSizeAndNumberAreInvalid() {
+        final FetchDataRequest request = new FetchDataRequest();
+        request.setAccountName("My Account");
+        request.setCredential(TestUtilities.convert("My Password"));
+        request.setCircleId(java.util.UUID.randomUUID().toString());
+        assertTrue(request.validate().isEmpty());
+
+        request.setPageSize(null);
+        request.setPageNumber(null);
+        final Map<String, String> errors = request.validate();
+        assertEquals(2, errors.size());
+        assertEquals("The Page Number must be a positive number, starting with 1.", errors.get(Constants.FIELD_PAGE_NUMBER));
+        assertEquals("The Page Size must be a positive number, starting with 1.", errors.get(Constants.FIELD_PAGE_SIZE));
     }
 }

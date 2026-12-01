@@ -34,10 +34,10 @@ import org.junit.jupiter.api.Test;
 final class OriginFilterTest extends DatabaseSetup {
 
     @Test
-    void testTheDefaultAllowsOnlyLocalhost() {
+    void testTheDefaultAllowsNoOrigin() {
         final OriginFilter filter = new OriginFilter(newSettings());
 
-        assertTrue(filter.allowed("http://localhost"));
+        assertFalse(filter.allowed("http://localhost"));
         assertFalse(filter.allowed("http://localhost:5173"));
         assertFalse(filter.allowed("https://rune.example.com"));
         assertFalse(filter.allowed(null));

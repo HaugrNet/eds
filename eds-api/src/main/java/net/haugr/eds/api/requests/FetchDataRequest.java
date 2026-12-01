@@ -140,7 +140,7 @@ public final class FetchDataRequest extends Authentication implements CircleIdRe
      *
      * @param pageNumber Page Number
      */
-    public void setPageNumber(final int pageNumber) {
+    public void setPageNumber(final Integer pageNumber) {
         this.pageNumber = pageNumber;
     }
 
@@ -149,7 +149,7 @@ public final class FetchDataRequest extends Authentication implements CircleIdRe
      *
      * @return Page Number
      */
-    public int getPageNumber() {
+    public Integer getPageNumber() {
         return pageNumber;
     }
 

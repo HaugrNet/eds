@@ -176,7 +176,7 @@ public interface Management {
      *   </li>
      *   <li>
      *     <b>eds.session.timeout.minutes</b> - default value: '480'<br>
-     *     Allowed Values: Any integer<br>
+     *     Allowed Values: An integer from 5 to 10080 (a week)<br>
      *     <i>The maximum amount of time a Session may be used.</i>
      *   </li>
      *   <li>
@@ -195,10 +195,13 @@ public interface Management {
      *     It is changed with the MasterKey request, not here.</i>
      *   </li>
      *   <li>
-     *     <b>eds.cors.value</b> - default value: '*'<br>
-     *     Allowed Values: See <a href="https://enable-cors.org/">enable-cors</a><br>
-     *     <i>The Cross Origin Resource Sharing value, which determines who may
-     *     invoke the EDS. It is required for most JavaScript-based Clients.</i>
+     *     <b>eds.cors.value</b> - default value: '' (no other origin)<br>
+     *     Allowed Values: The origins, separated by commas or blanks, or *
+     *     for all; see <a href="https://enable-cors.org/">enable-cors</a><br>
+     *     <i>The Cross Origin Resource Sharing value, which determines which
+     *     pages of other origins may invoke the EDS. Empty, none may. It is
+     *     required for JavaScript-based Clients served from elsewhere than the
+     *     stone itself.</i>
      *   </li>
      * </ul>
      *

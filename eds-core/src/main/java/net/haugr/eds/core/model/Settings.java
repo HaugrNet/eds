@@ -60,6 +60,24 @@ public final class Settings {
     /** The longest wait for a place to check a passphrase which may be set. */
     public static final int MAX_PASSPHRASE_WAIT_MILLIS = 60_000;
 
+    /** The most iterations for a passphrase which may be set; each login of an account and each of an unknown name derives with them. */
+    public static final int MAX_PBE_ITERATIONS = 5_000_000;
+    /** The longest Session which may be set, a week, in minutes. */
+    public static final int MAX_SESSION_TIMEOUT_MINUTES = 10_080;
+    /** The longest validity of an invitation which may be set, 30 days, in hours. */
+    public static final int MAX_INVITATION_TIMEOUT_HOURS = 720;
+    /** The largest object (and so the largest inline content) which may be set, 1000 MiB. */
+    public static final long MAX_OBJECT_SIZE = 1_048_576_000L;
+    /** The largest ceiling of all stored content which may be set, 1 PiB. */
+    public static final long MAX_TOTAL_SIZE = 1_125_899_906_842_624L;
+
+    /** The most attempts at an account which are tried without delay which may be set. */
+    public static final int MAX_AUTH_DELAY_FREE_ATTEMPTS = 1000;
+    /** The longest base and longest delay of the attempts at an account which may be set, a minute. */
+    public static final int MAX_AUTH_DELAY_MILLIS = 60_000;
+    /** The most requests which may wait for their delay at once which may be set. */
+    public static final int MAX_AUTH_DELAY_WAITING = 1024;
+
     /** The most downloads at once which may be set, for the stone and for a Member. */
     public static final int MAX_STREAMS = 1000;
     /** The longest wait for a client to take what is written to it which may be set, an hour. */
@@ -153,8 +171,16 @@ public final class Settings {
         return KeyAlgorithm.valueOf(get(StandardSetting.PBE_ALGORITHM.getKey()));
     }
 
+    /**
+     * The iterations for the passphrases which are made now, and for the
+     * derivation made for an unknown name; a stored value above
+     * {@link #MAX_PBE_ITERATIONS} (a new one is refused) gives the ceiling,
+     * so no stored value makes a request take minutes.
+     *
+     * @return Iterations
+     */
     public Integer getPasswordIterations() {
-        return Integer.valueOf(get(StandardSetting.PBE_ITERATIONS.getKey()).trim());
+        return Math.min(Integer.parseInt(get(StandardSetting.PBE_ITERATIONS.getKey()).trim()), MAX_PBE_ITERATIONS);
     }
 
     public HashAlgorithm getHashAlgorithm() {
@@ -305,6 +331,48 @@ public final class Settings {
     }
 
     /**
+     * The attempts at the same account name which are tried one after the
+     * other without delay, 0 to {@link #MAX_AUTH_DELAY_FREE_ATTEMPTS}.
+     *
+     * @return Attempts without delay
+     */
+    public int getAuthDelayFreeAttempts() {
+        return boundedSetting(StandardSetting.AUTH_DELAY_FREE_ATTEMPTS, 0, MAX_AUTH_DELAY_FREE_ATTEMPTS);
+    }
+
+    /**
+     * The time, in milliseconds, which the first delayed attempt at an
+     * account waits for the one before it, and which doubles with each
+     * further, 0 to {@link #MAX_AUTH_DELAY_MILLIS}; 0 switches the delay off.
+     *
+     * @return Milliseconds, or 0 when the delay is off
+     */
+    public int getAuthDelayBaseMillis() {
+        return boundedSetting(StandardSetting.AUTH_DELAY_BASE_MILLIS, 0, MAX_AUTH_DELAY_MILLIS);
+    }
+
+    /**
+     * The longest time, in milliseconds, which an attempt at an account is
+     * delayed, 1 to {@link #MAX_AUTH_DELAY_MILLIS}.
+     *
+     * @return Milliseconds
+     */
+    public int getAuthDelayMaxMillis() {
+        return boundedSetting(StandardSetting.AUTH_DELAY_MAX_MILLIS, 1, MAX_AUTH_DELAY_MILLIS);
+    }
+
+    /**
+     * The most requests which wait for their delay at once, 1 to
+     * {@link #MAX_AUTH_DELAY_WAITING}; a further attempt which would wait is
+     * refused.
+     *
+     * @return Requests
+     */
+    public int getAuthDelayMaxWaiting() {
+        return boundedSetting(StandardSetting.AUTH_DELAY_MAX_WAITING, 1, MAX_AUTH_DELAY_WAITING);
+    }
+
+    /**
      * How many passphrases are checked at once, 1 to
      * {@link #MAX_CONCURRENT_PASSPHRASES}; 0, the default, gives half the
      * processors, at least one.
@@ -380,8 +448,14 @@ public final class Settings {
         return get(StandardSetting.MASTERKEY_URL.getKey()).trim();
     }
 
+    /**
+     * The origins which may call the stone from a browser.
+     *
+     * @return The origins as set, empty if none is allowed
+     */
     public String getCORS() {
-        return get(StandardSetting.CORS.getKey()).trim();
+        final String origins = get(StandardSetting.CORS.getKey());
+        return (origins != null) ? origins.trim() : "";
     }
 
     public boolean isReady() {

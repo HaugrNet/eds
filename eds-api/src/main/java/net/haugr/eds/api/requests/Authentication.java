@@ -58,7 +58,7 @@ public class Authentication extends AbstractRequest {
     private String accountName = null;
 
     /** Credential (Password or Passphrase). */
-    @Schema(description = "The credential, Base64-encoded: the passphrase (as UTF-8 bytes) or the session key.",
+    @Schema(description = "The credential, Base64-encoded: the passphrase (as UTF-8 bytes) or the session key; at most 1024 bytes.",
             type = SchemaType.STRING, format = "byte", examples = { "Y29ycmVjdCBob3JzZSBiYXR0ZXJ5IHN0YXBsZQ==" })
     @JsonbProperty(value = Constants.FIELD_CREDENTIAL)
     @JsonbTypeAdapter(ByteArrayAdapter.class)
@@ -194,6 +194,10 @@ public class Authentication extends AbstractRequest {
 
         // Bounded, whatever the stone's state: the check tells nothing about it.
         checkNotTooLong(errors, Constants.FIELD_CLAIM_CODE, claimCode, Constants.MAX_CLAIM_CODE_LENGTH, "The ClaimCode is too long.");
+
+        // Bounded for every kind, before anything is held or derived for it.
+        checkNotTooLong(errors, Constants.FIELD_CREDENTIAL, credential, Constants.MAX_CREDENTIAL_LENGTH,
+                "The Credential must be at most " + Constants.MAX_CREDENTIAL_LENGTH + " bytes.");
 
         // With a defined CredentialType, it is possible to perform additional
         // checks to ensure that the required information is present.

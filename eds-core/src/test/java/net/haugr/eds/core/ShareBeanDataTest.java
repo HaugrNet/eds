@@ -61,6 +61,24 @@ final class ShareBeanDataTest extends DatabaseSetup {
     }
 
     @Test
+    void testANullPageSizeOrNumberIsAnInvalidRequestNotAnError() {
+        final ShareBean bean = prepareShareBean();
+        for (final boolean size : new boolean[] { true, false }) {
+            final FetchDataRequest request = prepareRequest(FetchDataRequest.class, MEMBER_1);
+            request.setCircleId(CIRCLE_1_ID);
+            if (size) {
+                request.setPageSize(null);
+            } else {
+                request.setPageNumber(null);
+            }
+
+            final FetchDataResponse response = bean.fetchData(request);
+            assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), response.getReturnCode());
+            assertTrue(response.getReturnMessage().contains(size ? "The Page Size must be" : "The Page Number must be"), response.getReturnMessage());
+        }
+    }
+
+    @Test
     void testEmptyFetchRequest() {
         final ShareBean bean = prepareShareBean();
         final FetchDataRequest request = new FetchDataRequest();

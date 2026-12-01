@@ -96,6 +96,23 @@ public abstract class AbstractRequest implements Serializable {
     }
 
     /**
+     * <p>Checks that a byte array, if given, is not longer than the given
+     * maximum, if it is, then the given message will be added to the error map
+     * with the field as a key.</p>
+     *
+     * @param errors    Error Map
+     * @param field     Key for the Error Map
+     * @param value     The byte array to check, may be null
+     * @param maxLength The maximum length the byte array may have
+     * @param message   Message to add to Error Map if validation failed
+     */
+    protected static void checkNotTooLong(final Map<String, String> errors, final String field, final byte[] value, final int maxLength, final String message) {
+        if ((value != null) && (value.length > maxLength)) {
+            errors.put(field, message);
+        }
+    }
+
+    /**
      * <p>Checks if the given String is neither null nor empty, if the check
      * failed, then the given message will be added to the error map using the
      * field as a key.</p>
@@ -253,7 +270,7 @@ public abstract class AbstractRequest implements Serializable {
 
     /**
      * <p>Checks the given Integer value to ensure that it is valid, i.e.,
-     * within the values 0 (zero) and the given max. If not, then the message
+     * given and from 1 to the given max. If not, then the message
      * is added to the error map with the given field as key.</p>
      *
      * @param errors  Error Map
@@ -262,8 +279,8 @@ public abstract class AbstractRequest implements Serializable {
      * @param max     The maximum allowed value for the checked Integer
      * @param message Message to add to Error Map if validation failed
      */
-    protected static void checkIntegerWithMax(final Map<String, String> errors, final String field, final int value, final int max, final String message) {
-        if ((value < 1) || (value > max)) {
+    protected static void checkIntegerWithMax(final Map<String, String> errors, final String field, final Integer value, final int max, final String message) {
+        if ((value == null) || (value < 1) || (value > max)) {
             errors.put(field, message);
         }
     }

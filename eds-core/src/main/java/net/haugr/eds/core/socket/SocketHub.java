@@ -69,6 +69,7 @@ import net.haugr.eds.api.responses.EDSResponse;
 import net.haugr.eds.api.responses.EntryResponse;
 import net.haugr.eds.core.FeatureBean;
 import net.haugr.eds.core.exceptions.EDSException;
+import net.haugr.eds.core.exceptions.UnexpectedError;
 import net.haugr.eds.core.managers.FeatureManager;
 import net.haugr.eds.core.features.FeatureDeclaration;
 import net.haugr.eds.core.features.FeatureEvent;
@@ -802,8 +803,9 @@ public class SocketHub {
                 client.send(error(ref, e.getReturnCode(), e.getMessage()));
             }
         } catch (RuntimeException e) {
-            LOGGER.error("Socket frame failed: {}", e.getMessage(), e);
-            client.send(error(ref, ReturnCode.ERROR, e.getMessage()));
+            final String reference = UnexpectedError.newReference();
+            LOGGER.error("Socket frame failed (reference {}): {}", reference, e.getMessage(), e);
+            client.send(error(ref, ReturnCode.ERROR, UnexpectedError.message(reference)));
         }
     }
 
@@ -829,8 +831,9 @@ public class SocketHub {
             LOGGER.debug("The first socket frame failed: {}", e.getMessage());
             drop(client, ref, e.getReturnCode(), e.getMessage());
         } catch (RuntimeException e) {
-            LOGGER.debug("The first socket frame failed: {}", e.getMessage(), e);
-            drop(client, ref, ReturnCode.ERROR, e.getMessage());
+            final String reference = UnexpectedError.newReference();
+            LOGGER.debug("The first socket frame failed (reference {}): {}", reference, e.getMessage(), e);
+            drop(client, ref, ReturnCode.ERROR, UnexpectedError.message(reference));
         }
     }
 

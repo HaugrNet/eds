@@ -29,7 +29,7 @@ their JSON body:
 - `accountName`: the Member's account name.
 - `credential`: the credential as Base64 of its bytes (the passphrase in UTF-8, or the
   session key).
-- `credentialType`: `PASSPHRASE` (default) or `SESSION`. With `SESSION`, the
+- `credentialType`: `PASSPHRASE` (default), `SESSION`, `INVITATION` or `RECOVERY` (the last two only where the operation says so). With `SESSION`, the
   `accountName` is omitted and the `credential` holds the session key.
 
 To start a session, the client calls the login operation with the passphrase; EDS

@@ -141,6 +141,16 @@ public class MemberEntity extends Externable {
     @Column(name = "invitation_expire")
     private LocalDateTime invitationExpire = null;
 
+    // The private keys sealed with the account recovery code, then the
+    // MasterKey (RecoveryKeys); null for an account without a code. Every
+    // change of the public key clears it, as it holds the keys of the one.
+    @Column(name = "recovery_key", length = 16384)
+    private String recoveryKey = null;
+
+    // When the current account recovery code was made.
+    @Column(name = "recovery_issued")
+    private LocalDateTime recoveryIssued = null;
+
     // =========================================================================
     // Entity Setters & Getters
     // =========================================================================
@@ -270,6 +280,22 @@ public class MemberEntity extends Externable {
 
     public LocalDateTime getSessionExpire() {
         return sessionExpire;
+    }
+
+    public void setRecoveryKey(final String recoveryKey) {
+        this.recoveryKey = recoveryKey;
+    }
+
+    public String getRecoveryKey() {
+        return recoveryKey;
+    }
+
+    public void setRecoveryIssued(final LocalDateTime recoveryIssued) {
+        this.recoveryIssued = recoveryIssued;
+    }
+
+    public LocalDateTime getRecoveryIssued() {
+        return recoveryIssued;
     }
 
     public void setInvitationExpire(final LocalDateTime invitationExpire) {

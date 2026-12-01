@@ -33,7 +33,7 @@ The schema is shared between PostgreSQL and the in-memory H2 database, see
 `eds-core/src/main/resources/META-INF/eds-schema.sql`. EDS 2.0 requires a
 fresh database, as earlier versions cannot be upgraded in place.
 
-The schema has the version 5, that of EDS 2.0. A database of an older version
+The schema has the version 6, that of EDS 2.0. A database of an older version
 (from a development build before 2.0) is refused at startup, and so is one of a
 newer version than the EDS knows: EDS doesn't become ready, and says so in the log.
 Create a fresh database for the first. Later versions of EDS upgrade the schema
@@ -229,6 +229,50 @@ not a property of the start.
 | `eds.auth.max.failed.attempts` | 0 | Failed attempts within the window before the account is locked, 0 to 1000; `0` switches the lock off |
 | `eds.auth.failed.window.minutes` | 15 | The window in which failed attempts are counted, 1 to 1440 |
 | `eds.auth.lockout.minutes` | 15 | How long the lock lasts, 1 to 1440 |
+
+### The Account Recovery Code
+
+A passphrase can't be reset by anyone but its Member, so a Member who forgets it
+needs something they kept. The stone makes each account an **account recovery code**
+(256 bits, shown as a long code the Member writes down or prints) when the Member has
+chosen the passphrase: the System Administrator of a new stone with the first login,
+a Member who accepts an invitation, and a Member whose account an administrator made
+when they choose their own passphrase. An administrator never sees the code of an
+account he made. With the code and the account name the Member chooses a new
+passphrase (Rune: "Forgot the passphrase", Tolk: `tolk passphrase recover`; both are
+still to come, see RUNE.md and TOLK.md; until then the API: `updateMember` with
+`credentialType` RECOVERY), and gets a **new** code, as the one they used is burned.
+Their rooms are not touched: it is the same key, under a new passphrase.
+
+- **Keep it as the passphrase is kept.** Whoever can read the paper, and knows the
+  account name, can take the account, without the MasterKey and without waiting for a
+  slow check. Keep it where only the Member can find it, apart from the passphrase.
+  A Member who dislikes the risk removes it (`recovery` with REMOVE), and then the
+  passphrase is the only way.
+- **It is not the recovery key of a chamber.** That one belongs to the end-to-end
+  encryption of a chamber, is made by the browser or Tolk, and is never seen by the stone.
+  The two are different secrets; print them with their own labels.
+- **The setting.** `eds.recovery.enabled` (default `true`) switches the codes for the
+  whole stone: off, no code is made, none is accepted, and the passphrase is the only way
+  into an account. Codes which exist stay dormant while it is off and work again if you
+  switch it on; the Members who want theirs gone remove it themselves.
+- **Rotating the keys.** If a Member fears that the keys of the account have been
+  copied (a changed passphrase keeps the keys), `rotateKeys` gives them a new key pair
+  and a new code, and all their sessions end.
+- **The System Administrator** may give the code in the MasterKey request in place
+  of the passphrase (`credentialType` RECOVERY, with a new passphrase), so a stone which
+  restarts locked is not lost with the passphrase. A stone which starts by itself (a
+  MasterKey source on the host) never needs it.
+- **No lock, and a number in the log.** A wrong code is never counted against the
+  account, as the lock of failed attempts would only let a stranger keep the owner out;
+  the code can't be guessed. The stone counts the refusals and warns of them in the
+  log at most once a minute.
+- **What it can't do.** A Member who has lost the passphrase and the code is where
+  "What can't be got back" below says.
+
+| Setting | Default | Description |
+|---------|---------|-------------|
+| `eds.recovery.enabled` | true | Whether accounts have an account recovery code: made for each new account, asked for by a Member, accepted in place of a forgotten passphrase |
 
 ### The System Administrator
 
@@ -851,7 +895,7 @@ What happens at the start:
 - **There is no rollback of the database.** To go back to the old version, restore the
   backup made before it, and start the old version on it.
 - **Databases from before EDS 2.0 must be created anew.** EDS 2.0 is the first release
-  of this schema: a database from a development build (a schema version below 5) can't
+  of this schema: a database from a development build (a schema version below 6) can't
   be upgraded, and the stone refuses it with a message in its log. Make a new database,
   and let the stone fill it.
 
@@ -926,13 +970,20 @@ on it with a copy of the MasterKey: a backup which has never been restored is a 
 |---|---|
 | The MasterKey secret, with no copy | Everything the database holds stays unreadable for good. That is what makes it the kill switch, and there is no way round it |
 | The backup of the database, and the database | What was stored is gone. The MasterKey alone opens nothing |
-| The **passphrase of a Member** | It stays lost. An administrator can't reset it, and there is no recovery: the keys of the account are sealed by the passphrase, so another one would leave them closed (`SECURITY.md`, "A passphrase is the Member's alone"). The way on is a new account, which an administrator of a Circle adds to its Circles. What the lost account alone could read is lost: a Circle where it was the only Trustee, its files and chat |
-| The passphrase of the **first administrator** | The same. It also alone gives the MasterKey and makes administrators. The other administrators run the users, Circles and settings, but can't take its place. Let the stone start by itself (a MasterKey file on the host, or a source at an `https:` address) so a restart doesn't need that passphrase, and keep the passphrase as carefully as the MasterKey |
+| The **passphrase of a Member**, with the account recovery code | Not lost: the Member chooses a new passphrase with the code and gets a new code; their rooms are as they were (`SECURITY.md`, "The account recovery code") |
+| The **passphrase of a Member** and its account recovery code (never made, removed, or the paper lost) | It stays lost. An administrator can't reset it: the keys of the account are sealed by the passphrase and the code, so nothing else opens them (`SECURITY.md`, "A passphrase is the Member's alone"). The way on is a new account: the System Administrator deletes the old one, invites the name again, and an administrator of each Circle adds the new account. What the lost account alone could read is lost: a Circle where it was the only Trustee, its files and chat |
+| The passphrase of the **first administrator**, with its account recovery code | The first administrator recovers the account with the code, in `updateMember`, or in the MasterKey request of a stone which restarted locked |
+| The passphrase of the **first administrator** and its code | The same as for a Member. It also alone gives the MasterKey and makes administrators. The other administrators run the users, Circles and settings, but can't take its place. Let the stone start by itself (a MasterKey file on the host, or a source at an `https:` address) so a restart doesn't need that passphrase, and keep the passphrase and the code as carefully as the MasterKey |
 | The recovery key of a chamber, and every device with its keys | The private key of the account in the chamber is gone. The person sets up new keys, and an administrator of the chamber gives them its key again; a chamber where they were alone is lost |
 
 An account which an administrator made carries the passphrase it was made with until
 its Member chooses their own, which is the first thing the stone asks for; from then on
 the administrator knows nothing about it.
+
+A Member's passphrase which was changed after a backup is the old one again when the
+backup is restored, and so is the account recovery code of that time: a code made, or
+burned, after the backup is not the one the restored database knows. Members who
+recovered or asked for a new code since should make another after a restore.
 
 ## Verifying the Installation
 

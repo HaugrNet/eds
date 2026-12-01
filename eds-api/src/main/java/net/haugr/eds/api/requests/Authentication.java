@@ -205,6 +205,13 @@ public class Authentication extends AbstractRequest {
                 checkNotNullEmptyOrTooLong(errors, Constants.FIELD_ACCOUNT_NAME, accountName, Constants.MAX_NAME_LENGTH, "AccountName is missing, null or invalid.");
                 checkNotNullOrEmpty(errors, Constants.FIELD_CREDENTIAL, credential, "The Credential is missing.");
                 break;
+            case RECOVERY:
+                // Depends on the request alone, so a wrong length tells nothing about any account.
+                checkNotNullEmptyOrTooLong(errors, Constants.FIELD_ACCOUNT_NAME, accountName, Constants.MAX_NAME_LENGTH, "AccountName is missing, null or invalid.");
+                if ((credential == null) || (credential.length != Constants.RECOVERY_KEY_BYTES)) {
+                    errors.put(Constants.FIELD_CREDENTIAL, "The account recovery code must be exactly " + Constants.RECOVERY_KEY_BYTES + " bytes.");
+                }
+                break;
             default:
                 checkNotNullEmptyOrTooLong(errors, Constants.FIELD_ACCOUNT_NAME, accountName, Constants.MAX_NAME_LENGTH, "AccountName is missing, null or invalid.");
                 checkNotNullOrEmpty(errors, Constants.FIELD_CREDENTIAL, credential, "The Credential is missing.");

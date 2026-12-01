@@ -17,6 +17,7 @@
 package net.haugr.eds.core.managers;
 
 import java.util.ArrayList;
+import java.time.format.DateTimeFormatter;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
@@ -80,6 +81,11 @@ public final class FetchMemberManager extends AbstractManager<MemberDao, FetchMe
                 response.getMembers().getFirst().setSettings(member.getSettings());
                 // As is their vault (E2E.md).
                 response.getMembers().getFirst().setVault(member.getVault());
+                // Whether they have an account recovery code is theirs alone to see.
+                response.getMembers().getFirst().setHasRecoveryKey(member.getRecoveryKey() != null);
+                if (member.getRecoveryIssued() != null) {
+                    response.getMembers().getFirst().setRecoveryIssued(member.getRecoveryIssued().format(DateTimeFormatter.ISO_LOCAL_DATE_TIME));
+                }
                 response.setCircles(convertCircles(trustees));
             } else {
                 final MemberEntity requestedMember = dao.find(MemberEntity.class, request.getMemberId());

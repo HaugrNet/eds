@@ -96,6 +96,8 @@ public final class CallManagement {
             case ALTER -> api.alterMember(request);
             case UPDATE -> api.updateMember(request);
             case INVALIDATE -> api.invalidate(request);
+            case RECOVER -> api.recovery(request);
+            case REKEY -> api.rotateKeys(request);
             case DELETE -> api.deleteMember(request);
             default -> throw new StopTestException(UNSUPPORTED + request.getAction());
         });

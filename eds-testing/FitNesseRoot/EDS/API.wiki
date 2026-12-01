@@ -296,6 +296,10 @@ performed with the current API:
    * REST (POST) request is: ${REST_ROOT}/members/updateMember
  * Invalidate Member - Allows a member to invalidate their account, rendering it useless
    * REST (POST) request is: ${REST_ROOT}/members/invalidate
+ * Account Recovery Code - Issue a new account recovery code for the own account, or remove it
+   * REST (POST) request is: ${REST_ROOT}/members/recovery
+ * Rotate Keys - Gives the own account a new key pair, with a new account recovery code
+   * REST (POST) request is: ${REST_ROOT}/members/rotateKeys
  * Delete Member - Removes a Member Account from the System permanently
    * REST (POST) request is: ${REST_ROOT}/members/deleteMember
  * Fetch Members - Retrieve a list of one or more Members
@@ -321,7 +325,8 @@ An account which an administrator made has the passphrase which the administrato
 must choose their own at once: until they have, only a LOGIN, an UPDATE with a new passphrase, the reading
 of the own account and a LOGOUT are allowed, and every other request is answered with
 PASSPHRASE_CHANGE_REQUIRED. The new passphrase can't be the one the account was made with. An administrator
-can't set or reset a passphrase, and one which is lost is lost.
+can't set or reset a passphrase. A Member who forgot theirs uses the account recovery code which !-EDS-! made when they chose
+the passphrase (see below); one which is lost together with the code is lost.
 
 It should be noted, that it is not possible to change the credentials for an Account
 using the Session! Nor can a Session log in to make another Session: a login needs
@@ -348,6 +353,32 @@ the passphrase, so a stolen Session ends when it expires.
 |invitee     |invitee_invitation|INVITATION     |UPDATE    |null      |null      |invitee         |${INVITEE_PASSPHRASE}|null       |invitee_id|null             |${SUCCESS}               |The invitation was successfully processed for 'invitee'.                           |
 |invitee     |invitee_invitation|INVITATION     |UPDATE    |null      |null      |invitee         |${INVITEE_PASSPHRASE}|null       |null      |null             |${AUTHENTICATION_WARNING}|The given invitation is invalid.                                                    |
 |admin       |${ADMIN_PASSPHRASE}|PASSPHRASE     |DELETE    |invitee_id|null      |null            |null          |null       |null      |null             |${SUCCESS}               |The Member 'invitee' has successfully been deleted.                                |
+
+The '''account recovery code''' is a second wrapper of the Member's private key, which !-EDS-! makes when the Member has chosen their
+passphrase, and shows once (as '''recoveryKey''' in the answer; the fixture keeps it under the account name with _recovery appended).
+An administrator never sees it, and can't ask for one for an account which hasn't chosen yet. With the code and the account
+name, an UPDATE with the credential type RECOVERY and the new passphrase gives the account a new passphrase and a new
+code, and ends every Session; the keys stay, so the rooms of the account are not touched. Every refusal (a wrong
+code, a name which is none, an account without a code) is answered alike. A REKEY gives the account new keys and a new code.
+
+|process member                                                                                                                                                                                                                       |
+|account name|credential               |credential type|action |member id |public key|new account name|new credential               |member role|recovery|member id?|invitation?|return code?             |return message?                                                                                                  |
+|admin       |${ADMIN_PASSPHRASE}      |PASSPHRASE     |CREATE |null      |null      |keeper          |${KEEPER_MADE_PASSPHRASE}    |STANDARD   |null    |keeper_id |null       |${SUCCESS}               |The Member 'keeper' was successfully added to EDS.                                                               |
+|keeper      |${KEEPER_MADE_PASSPHRASE}|PASSPHRASE     |RECOVER|null      |null      |null            |null                         |null       |null    |null      |null       |${PASSPHRASE_CHANGE_REQUIRED}|The account has the passphrase which an administrator made it with; choose a new passphrase first.             |
+|keeper      |${KEEPER_MADE_PASSPHRASE}|null           |UPDATE |null      |null      |null            |${KEEPER_PASSPHRASE}         |null       |null    |null      |null       |${SUCCESS}               |The Member 'keeper' was successfully updated.                                                                    |
+|keeper      |${KEEPER_PASSPHRASE}     |null           |LOGIN  |null      |null      |null            |keeper_session               |null       |null    |null      |null       |${SUCCESS}               |The Member 'keeper' has successfully logged in.                                                                  |
+|keeper      |0123456789abcdef0123456789abcdef|RECOVERY|UPDATE |null      |null      |null            |${KEEPER_RECOVERED_PASSPHRASE}|null      |null    |null      |null       |${AUTHENTICATION_WARNING}|The account recovery code is not valid for the account.                                                          |
+|nobody      |0123456789abcdef0123456789abcdef|RECOVERY|UPDATE |null      |null      |null            |${KEEPER_RECOVERED_PASSPHRASE}|null      |null    |null      |null       |${AUTHENTICATION_WARNING}|The account recovery code is not valid for the account.                                                          |
+|keeper      |keeper_recovery          |RECOVERY       |UPDATE |null      |null      |null            |${KEEPER_RECOVERED_PASSPHRASE}|null      |null    |null      |null       |${SUCCESS}               |The account was recovered; log in with the new passphrase.                                                       |
+|null        |keeper_session           |SESSION        |UPDATE |null      |null      |null            |null                         |null       |null    |null      |null       |${AUTHENTICATION_WARNING}|No Session could be found.                                                                                       |
+|keeper      |${KEEPER_PASSPHRASE}     |null           |LOGIN  |null      |null      |null            |keeper_old                   |null       |null    |null      |null       |${AUTHENTICATION_WARNING}|Cannot authenticate the Account from the given Credentials.                                                      |
+|keeper      |${KEEPER_RECOVERED_PASSPHRASE}|null      |LOGIN  |null      |null      |null            |keeper_session               |null       |null    |null      |null       |${SUCCESS}               |The Member 'keeper' has successfully logged in.                                                                  |
+|keeper      |${KEEPER_RECOVERED_PASSPHRASE}|null      |RECOVER|null      |null      |null            |null                         |null       |ISSUE   |null      |null       |${SUCCESS}               |A new account recovery code was made for The Member 'keeper'.                                                    |
+|keeper      |keeper_session           |SESSION        |RECOVER|null      |null      |null            |null                         |null       |null    |null      |null       |${VERIFICATION_WARNING}  |It is only permitted to issue or remove the account recovery code when authenticating with Passphrase.          |
+|keeper      |${KEEPER_RECOVERED_PASSPHRASE}|null      |REKEY  |null      |null      |null            |null                         |null       |null    |null      |null       |${SUCCESS}               |The Member 'keeper' has new keys.                                                                                |
+|keeper      |${KEEPER_RECOVERED_PASSPHRASE}|null      |RECOVER|null      |null      |null            |null                         |null       |REMOVE  |null      |null       |${SUCCESS}               |The Member 'keeper' has no account recovery code any more.                                                       |
+|keeper      |keeper_recovery          |RECOVERY       |UPDATE |null      |null      |null            |${KEEPER_PASSPHRASE}         |null       |null    |null      |null       |${AUTHENTICATION_WARNING}|The account recovery code is not valid for the account.                                                          |
+|admin       |${ADMIN_PASSPHRASE}      |PASSPHRASE     |DELETE |keeper_id |null      |null            |null                         |null       |null    |null      |null       |${SUCCESS}               |The Member 'keeper' has successfully been deleted.                                                               |
 
 A LOGOUT ends the Session it comes with, and leaves the other Sessions of the Member alone.
 

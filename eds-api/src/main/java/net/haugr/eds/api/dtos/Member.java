@@ -47,6 +47,8 @@ import jakarta.json.bind.annotation.JsonbPropertyOrder;
         Constants.FIELD_AVATAR,
         Constants.FIELD_SETTINGS,
         Constants.FIELD_VAULT,
+        Constants.FIELD_HAS_RECOVERY_KEY,
+        Constants.FIELD_RECOVERY_ISSUED,
         Constants.FIELD_PUBLIC_KEY,
         Constants.FIELD_ADDED })
 @Schema(description = "A Member account, as other Members see it.")
@@ -96,6 +98,21 @@ public final class Member implements Serializable {
             + "every other request answers PASSPHRASE_CHANGE_REQUIRED. False for every other Member.")
     @JsonbProperty(value = Constants.FIELD_MUST_CHANGE_PASSPHRASE)
     private boolean mustChangePassphrase = false;
+
+    /** Whether the Member has an account recovery code. */
+    @Schema(description = "Whether the Member has an account recovery code, the paper which lets the Member choose a new passphrase "
+            + "when the old one is forgotten. Only returned to the Member themselves; null in the record of anyone else.")
+    @JsonbProperty(value = Constants.FIELD_HAS_RECOVERY_KEY)
+    @JsonbNillable
+    private Boolean hasRecoveryKey = null;
+
+    /** When the current account recovery code was made. */
+    @Schema(description = "When the current account recovery code was made, as a local date and time. Only returned to the Member themselves, "
+            + "and only with a code; null otherwise.",
+            type = SchemaType.STRING, format = "local-date-time", examples = { "2026-11-01T21:50:41.123456" })
+    @JsonbProperty(value = Constants.FIELD_RECOVERY_ISSUED)
+    @JsonbNillable
+    private String recoveryIssued = null;
 
     /** The Avatar. */
     @Schema(description = "The Member's avatar: the ID of a picture the clients know (e.g. `raven`), or null for none.",
@@ -240,6 +257,42 @@ public final class Member implements Serializable {
      */
     public boolean isMustChangePassphrase() {
         return mustChangePassphrase;
+    }
+
+    /**
+     * Sets whether the Member has an account recovery code.
+     *
+     * @param hasRecoveryKey True or false in the own record of the Member, null in any other
+     */
+    public void setHasRecoveryKey(final Boolean hasRecoveryKey) {
+        this.hasRecoveryKey = hasRecoveryKey;
+    }
+
+    /**
+     * Whether the Member has an account recovery code.
+     *
+     * @return True or false in the own record of the Member, null in any other
+     */
+    public Boolean getHasRecoveryKey() {
+        return hasRecoveryKey;
+    }
+
+    /**
+     * Sets when the current account recovery code was made.
+     *
+     * @param recoveryIssued When, as an ISO local date and time, or null
+     */
+    public void setRecoveryIssued(final String recoveryIssued) {
+        this.recoveryIssued = recoveryIssued;
+    }
+
+    /**
+     * When the current account recovery code was made.
+     *
+     * @return When, as an ISO local date and time, or null
+     */
+    public String getRecoveryIssued() {
+        return recoveryIssued;
     }
 
     /**

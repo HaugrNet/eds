@@ -899,6 +899,9 @@ External source (eds.masterkey.url)
 
  Member password ──PBKDF2──► password key ──► inner wrap of member private keys
                                               (ML-KEM-1024 + P-384 key pairs)
+ Account recovery code (32 random bytes, kept by the Member) ──HKDF──► recovery key
+                                              ──► inner wrap of the same private keys
+                                                  (MasterKey outer layer), second copy
 
  Circle Secret (random 256 bit)
    └─ per trustee: inner = hybrid KEM to member public keys
@@ -912,6 +915,44 @@ External source (eds.masterkey.url)
                                                   the member private keys
                                                   (MasterKey outer layer)
 ```
+
+#### Account keys and the account recovery code (2026-11-30)
+
+- **The key pair is stable across a change of the passphrase.** A change of the
+  passphrase is a new salt and the same private key wrapped under the new password key
+  (`changePassphrase`); the public key and every Trustee copy stay, and nothing of the
+  Circles is read or written. A new pair is made only when an account is made, claimed,
+  accepts an invitation, is invalidated, or its Member asks for it (`rotateKeys`, which
+  wraps the Trustee copies to the new pair as a passphrase change used to, and makes a
+  new code). The reason is the recovery code below: a wrapper made once must stay valid,
+  and with a stable pair a recovery touches no Circle. What the stable pair gives up is
+  stated in `SECURITY.md` ("A change of the passphrase keeps the keys").
+- **The account recovery code** is a second wrapper of the same private key
+  (`eds_members.recovery_key`, `recovery_issued`): `K = HKDF-SHA-512(code, salt
+  "eds/recovery/salt", info "eds/member/recovery-key|<memberId>|<algorithm>")`, the
+  private key bytes sealed with `K` (AAD `eds/member/recovery|<memberId>|<algorithm>|
+  <SHA-256 of the public key>`), then with the MasterKey (AAD `eds/member/recovery-outer|
+  <memberId>|<algorithm>`). It is made, when its Member has chosen the passphrase, at the
+  claim, an accepted invitation and the first choice for an account an administrator made;
+  never by `createMember`. `rotateKeys` and an invalidation end it (the wrapper holds the
+  old keys), a change of the passphrase doesn't. `eds.recovery.enabled` (default true) is the
+  switch of the stone. Recovery is the unauthenticated `updateMember` with
+  `credentialType` RECOVERY (and the MasterKey request, for the System Administrator): one
+  refusal, after the same work, for every failure; no lock on the account; the new
+  passphrase is checked and derived only once the code opened the wrapper; under the row
+  lock the wrapper is compared with the one opened, so a second recovery or a new code
+  which came first ends this one; the code is burned and a new one returned. `SECURITY.md`,
+  "The account recovery code", has the argument and the limits.
+- **A Session's two layers are bound to the Member's stored salt** (the SHA-256 of it is in
+  both AADs), so a login which was overtaken by a change of the passphrase or a recovery
+  has a Session which can't be opened.
+- Built as: `RecoveryKeys` (`jce`), `AbstractManager` (`rekeyAndSetPassphrase`,
+  `changePassphrase`, `issueRecoveryKey`, `openRecovery`, `recoverAccount`),
+  `ProcessMemberManager` (`processRecovery`, `recoveryOfTheAccount`, `rekeyMember`),
+  `MasterKeyManager`; API: `CredentialType.RECOVERY`, `Action.RECOVER` (`POST
+  /members/recovery`, field `recovery`: ISSUE or REMOVE), `Action.REKEY` (`POST
+  /members/rotateKeys`), `recoveryKey` in the answers, `hasRecoveryKey` and
+  `recoveryIssued` of the own `Member`.
 
 #### 1. MasterKey (kill-switch)
 
@@ -1640,11 +1681,14 @@ Done 2026-11-21. What differs from the plan above, and details:
   for a write).
 - **Every writer of Trustee rows locks the Circle and reads the rows anew first**,
   or it and the start of a rotation could undo each other: adding or inviting a
-  Trustee, setting a secret, the external key, a trust level, and a new passphrase. The load test found
-  the last: a passphrase changed while a rotation started left the Member with the new
-  secret wrapped to their old keys, and every request of theirs in the room failed.
-  The passphrase change takes the locks only after it derived and generated the new
-  keys, which takes seconds on a busy host. The end step gives the new secret to a
+  Trustee, setting a secret, the external key, a trust level, and a rotation of the
+  Member's keys. The load test found the last, when every change of the passphrase
+  still made new keys: a passphrase changed while a rotation started left the Member
+  with the new secret wrapped to their old keys, and every request of theirs in the room
+  failed. Rotating the keys takes the locks only after it derived and generated the new
+  keys, which takes seconds on a busy host. A change of the passphrase no longer writes
+  Trustee rows at all (it keeps the key pair, see *Account keys and the account recovery
+  code*). The end step gives the new secret to a
   Trustee who joined with the retiring one only.
 - **An object which fails its check** while it is re-encrypted is marked for the
   sanity check (`FAILED`), and skipped; the rotation then can't end, and keeps the
@@ -1671,7 +1715,7 @@ Done 2026-11-21. What differs from the plan above, and details:
   the System Administrator's; asked for by a Circle administrator; reads, writes, a
   move out and a new Trustee during the rotation; entries read and changed by their
   author during it; interrupted and continued; a second removal during it; a
-  a new passphrase during it; pending invitations deleted;
+  a rotation of the Member's keys during it; pending invitations deleted;
   swapped wrapped secrets refused; an object which fails its check; the ETag kept;
   external key, Trustee secrets and entries afterwards; a Circle deleted during a
   rotation. `DataStreamsTest` for `rotate`, `SocketHubTest` for the frames,
@@ -3373,7 +3417,7 @@ once, so a step is written to be run again), and the stone stays down with the r
 The database is never taken back: the way back is the backup (`RUNNING.md`, *A New Version*).
 
 **The fingerprint.** `SchemaFingerprintTest` keeps the schema of the current version as a golden
-file (`src/test/resources/schema/eds-schema-v5.golden.sql`: comments and white space left out, one
+file (`src/test/resources/schema/eds-schema-v6.golden.sql`: comments and white space left out, one
 item to a line) and fails when the script differs. A change of the schema is made
 with a migration from the version before, the version raised, and the golden file made anew
 (`-Deds.schema.golden.update=true`) in one change.

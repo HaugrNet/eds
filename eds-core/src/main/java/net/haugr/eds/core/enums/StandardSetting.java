@@ -61,6 +61,11 @@ public enum StandardSetting {
     // most the rest of the Session.
     DOWNLOAD_TOKEN_LIFETIME("eds.download.token.lifetime.minutes", "60"),
     INVITATION_TIMEOUT("eds.invitation.timeout.hours", "168"),
+    // Whether Members have an account recovery code, the paper with which a
+    // forgotten passphrase is replaced (SECURITY.md). On: it is made for each
+    // new account and any Member may ask for a new one. Off: the passphrase is
+    // the only way into an account, and a code which exists is not accepted.
+    RECOVERY_ENABLED("eds.recovery.enabled", "true"),
     // Rotating a Circle Secret (PLAN.md, Crypto C6): the days until the next
     // rotation of a Circle, 0 for none but those a removal asks for, and the
     // objects re-encrypted at a time by the job of a Circle.

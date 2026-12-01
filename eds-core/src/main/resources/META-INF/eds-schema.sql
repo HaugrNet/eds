@@ -92,10 +92,10 @@ CREATE TABLE eds_versions (
 -- The schema version is the number of the schema, not of the EDS release; it
 -- rises by one with each change of this script after EDS 2.0 was released, and
 -- each such change comes with a migration from the version before (SchemaMigrations,
--- PLAN.md, "The schema and its migrations"). Version 5 is the schema of EDS 2.0,
+-- PLAN.md, "The schema and its migrations"). Version 6 is the schema of EDS 2.0,
 -- the first release of this model: the versions below it were made while 2.0 was
 -- developed, and can't be upgraded. It must match SchemaMigrations.CURRENT_VERSION.
-INSERT INTO eds_versions(schema_version, eds_version) VALUES (5, '2.0.0');
+INSERT INTO eds_versions(schema_version, eds_version) VALUES (6, '2.0.0');
 
 -- =============================================================================
 -- The EDS is configured via a set of property values, which are all stored in
@@ -197,6 +197,8 @@ CREATE TABLE eds_members (
   settings         VARCHAR(4096),  -- The Member's own settings for clients, a JSON object
   external_vault   TEXT,           -- The Member's vault, text of a client (E2E.md), as given
   invitation_expire TIMESTAMP,     -- Time, when a pending Invitation expires
+  recovery_key     VARCHAR(16384), -- The private keys sealed with the account recovery code, then the MasterKey; NULL: no recovery code
+  recovery_issued  TIMESTAMP,      -- When the current account recovery code was made, shown to the Member
   failed_logins    INTEGER DEFAULT 0 NOT NULL, -- Failed passphrase attempts in the current window (#68)
   first_failed_at  TIMESTAMP,      -- Start of the current failed-attempt window (#68)
   locked_until     TIMESTAMP,      -- The account is locked until this time, after too many failures (#68)

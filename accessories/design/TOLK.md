@@ -1116,6 +1116,22 @@ What a stone or another member sends is data, not instructions to the terminal.
 
 ## Open decisions
 
+- **The account recovery code** (decided 2026-11-30, `SECURITY.md`, "The account recovery
+  code"). Tolk is not changed yet; its round needs:
+  - `tolk account recovery status|create|remove` (the passphrase as other account
+    commands take it; `status` reads `hasRecoveryKey` and `recoveryIssued` of the own
+    `Member`; `create` and `remove` are `POST /members/recovery` with `recovery` ISSUE or
+    REMOVE) and `tolk account rotate-keys` (`POST /members/rotateKeys`);
+  - `tolk passphrase recover <account>`: the code is read like a passphrase (a prompt, stdin
+    or an environment variable, never a flag, as the shell keeps it), the new passphrase
+    twice; `updateMember` with `credentialType` `RECOVERY`; it prints the new code with the
+    warning to keep it, and never stores either;
+  - the claim and the invitation answers already carry `recoveryKey` (and the MasterKey
+    request which claims, and one with the code in place of the passphrase): `tolk
+    register stone` and the acceptance of an invitation print the code once;
+  - the German texts of `de.json`, with "Wiederherstellungscode für das Konto" apart from
+    the chamber's "Wiederherstellungsschlüssel".
+
 - `tolk send -` from a true pipe (unknown length): decided 2026-11-10 (the user, "a
   big fan of pipes"): the stone accepts uploads without `Content-Length` and spools
   ciphertext only; no plaintext on the client's disk. Done as a stone change before

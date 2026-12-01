@@ -21,6 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 import net.haugr.eds.api.common.Utilities;
 import net.haugr.eds.core.model.CommonDao;
+import net.haugr.eds.core.model.SchemaMigrations;
 import net.haugr.eds.core.setup.DatabaseSetup;
 import java.util.List;
 import jakarta.persistence.PersistenceException;
@@ -42,7 +43,7 @@ final class VersionEntityTest extends DatabaseSetup {
         assertEquals(1, found.size());
         assertEquals(Long.valueOf(1L), found.getFirst().getId());
         assertEquals("2.0.0", found.getFirst().getEDSVersion());
-        assertEquals(Integer.valueOf(5), found.getFirst().getSchemaVersion());
+        assertEquals(Integer.valueOf(SchemaMigrations.CURRENT_VERSION), found.getFirst().getSchemaVersion());
         assertNotNull(found.getFirst().getInstalled());
 
         // Now adding a new Entity, this must fail.

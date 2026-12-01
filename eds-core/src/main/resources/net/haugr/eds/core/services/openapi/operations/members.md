@@ -19,8 +19,10 @@ The administrator knows the passphrase the account is made with, so the Member m
 choose their own at once: the account has `mustChangePassphrase` until they have, and
 until then only a login, `updateMember` with a new passphrase, `fetchMembers` of the
 own account and a logout are allowed; every other request answers
-PASSPHRASE_CHANGE_REQUIRED. A passphrase can't be reset by an administrator, and a
-lost one is not recoverable.
+PASSPHRASE_CHANGE_REQUIRED. A passphrase can't be reset by an administrator, and the
+administrator never sees the account recovery code: the stone makes it when the Member
+has chosen their own passphrase, and returns it in the answer of that `updateMember`
+(`recoveryKey`).
 
 ## POST /members/inviteMember
 permission: PROCESS_MEMBER
@@ -68,7 +70,9 @@ To accept, the invited person sends a request to `updateMember` with
 permission: PROCESS_MEMBER
 - VERIFICATION_WARNING: The request is invalid (required fields are missing, values are too long or IDs are invalid), or it comes with a session; a login needs the passphrase.
 
-Starts a session for the Member. **Fields:** only the authentication fields. A
+Starts a session for the Member. **Fields:** only the authentication fields. The
+first login of a claimed stone also returns the System Administrator's first account
+recovery code in `recoveryKey`. A
 login needs the passphrase: a session can't make another session, so one that is
 stolen ends when it expires.
 
@@ -89,7 +93,7 @@ default 480) or the Member logs out, requests can authenticate with
 Requests with a session don't run PBKDF2, so they are cheap. A Member may have
 several sessions, one per login, so several devices can be used side by side; with
 more than `eds.session.max.per.member` (default 10), a new login ends the session
-that expires first. Changing the passphrase or the MasterKey ends all of them.
+that expires first. Changing the passphrase, a recovery and a rotation of the keys end all of them.
 
 ## POST /members/logout
 permission: PROCESS_MEMBER
@@ -130,11 +134,28 @@ permission: PROCESS_MEMBER
 | `settings` | The Member's settings for clients, a JSON object as text of at most 4096 characters; EDS stores it as it is. An empty value removes them. |
 | `vault` | The Member's vault: text of at most 65536 characters, which EDS stores as it is and returns to the Member only, e.g. their own private key, wrapped by a client, so their other devices can fetch it. An empty value removes it. With a session, only the first one; replacing or removing it needs the passphrase. |
 
-Updates the requesting Member's own account. Changing the passphrase also
-re-protects the Member's access to all their Circles, and ends the `mustChangePassphrase`
-of an account an administrator made. While that is set, only a new passphrase is
-accepted here, given with the old passphrase, not with a session. This endpoint is also used to
-accept an invitation, see `inviteMember`.
+Updates the requesting Member's own account. Changing the passphrase keeps the Member's keys,
+so the access to all their Circles and the account recovery code stay as they are, and ends
+all sessions; it also ends the `mustChangePassphrase` of an account an administrator made, and
+the answer then holds the account's first account recovery code in `recoveryKey`. While that
+is set, only a new passphrase is accepted here, given with the old passphrase, not with a
+session. This endpoint is also used to accept an invitation, see `inviteMember`, and to
+recover an account with its account recovery code, see below.
+
+**Recovering an account.** A Member who forgot the passphrase sends `credentialType`
+`RECOVERY`, `accountName`, the account recovery code (exactly 32 bytes, Base64-encoded) as
+`credential`, and the new passphrase as `newCredential`. No passphrase is needed. The
+Member's keys stay, so their Circles open at once with the new passphrase and nothing is
+rewrapped; the code is burned and a new one is returned once in `recoveryKey`, all sessions of
+the Member end, and a lock of the account (`eds.auth.max.failed.attempts`) ends. An unknown
+name, an account without a code, an account with an invitation pending, a stone with
+`eds.recovery.enabled` off and a wrong code are all answered alike (AUTHENTICATION_WARNING,
+`The account recovery code is not valid for the account.`), after the same work, so the answer
+doesn't tell which accounts exist. A wrong code is never counted against the account, as
+the code has 256 bits and a count would only let anyone who knows the name keep the owner out.
+A new passphrase which is too weak is refused (VERIFICATION_WARNING) only for a right code,
+and burns nothing. This is the account recovery code of the stone, not the chamber recovery
+key of the end-to-end encryption, which the stone never sees.
 
 ## POST /members/invalidate
 permission: PROCESS_MEMBER
@@ -149,6 +170,44 @@ account keeps existing, but it first leaves all its
 Circles, as when it is deleted: the Circle Secret of each is rotated, so nothing the
 account's keys opened stays open. An account which is the last Trustee of a Circle
 can't be invalidated, as it can't be deleted: nobody could unlock the Circle again.
+
+## POST /members/recovery
+permission: PROCESS_MEMBER
+- VERIFICATION_WARNING: The request comes with a session; this needs the passphrase.
+- ILLEGAL_ACTION: A new code is asked for, but the stone has `eds.recovery.enabled` off.
+- PASSPHRASE_CHANGE_REQUIRED: The account has the passphrase an administrator made it with; the Member must choose their own first.
+
+**Fields:**
+
+| Field | Required | Notes |
+|---|---|---|
+| `recovery` | no | `ISSUE` (default) makes a new account recovery code, which ends the one before; `REMOVE` removes it, so the passphrase is the only way into the account. |
+
+Makes, or removes, the account recovery code of the **requesting** Member. A new code is
+returned once in `recoveryKey` (32 bytes), and the stone keeps no copy: the Member keeps
+it where only they can find it, as it has the power of the passphrase (the account name is
+needed too). It needs the passphrase, as a session which is stolen must not be able to read
+the new code or end the old one. The stone makes the first code itself, for a new stone's
+first account, an accepted invitation, and the first passphrase a Member chooses for an account
+an administrator made; this request is for the accounts which have none. `hasRecoveryKey` and
+`recoveryIssued` of the Member, in `fetchMembers`, tell whether there is one, to the Member alone.
+
+## POST /members/rotateKeys
+permission: PROCESS_MEMBER
+- VERIFICATION_WARNING: The request comes with a session; this needs the passphrase. Or `newCredential` is too weak.
+- PASSPHRASE_CHANGE_REQUIRED: The account has the passphrase an administrator made it with; the Member must choose their own first.
+
+**Fields:**
+
+| Field | Required | Notes |
+|---|---|---|
+| `newCredential` | no | A new passphrase, Base64-encoded, which then replaces the old; without it, the passphrase stays. |
+
+Gives the **requesting** Member a new key pair, for a Member who fears that a copy of the
+keys exists. A change of the passphrase alone keeps the keys. The Member's access to every
+Circle is wrapped anew to the new keys, a new account recovery code is made (returned once in
+`recoveryKey`; the one before held the old keys and ends), and all sessions end. A Circle's
+secret is not changed by this: that is what the rotation of a Circle's secret is for.
 
 ## POST /members/deleteMember
 permission: PROCESS_MEMBER

@@ -16,8 +16,10 @@
  */
 package net.haugr.eds.testing.fitnesse;
 
+import java.util.Locale;
 import net.haugr.eds.testing.client.model.Action;
 import net.haugr.eds.testing.client.model.MemberRole;
+import net.haugr.eds.testing.client.model.RecoveryAction;
 import net.haugr.eds.testing.client.model.ProcessMemberRequest;
 import net.haugr.eds.testing.client.model.ProcessMemberResponse;
 import net.haugr.eds.testing.fitnesse.callers.CallManagement;
@@ -38,6 +40,7 @@ public final class ProcessMember extends EDSRequest<ProcessMemberResponse> {
     private String newAccountName = null;
     private byte[] newCredential = null;
     private String newCredentialName = null;
+    private RecoveryAction recovery = null;
 
     // =========================================================================
     // Request & Response Setters and Getters
@@ -49,6 +52,11 @@ public final class ProcessMember extends EDSRequest<ProcessMemberResponse> {
 
     public void setMemberRole(final String memberRole) {
         this.memberRole = Converter.findMemberRole(memberRole);
+    }
+
+    public void setRecovery(final String recovery) {
+        final String given = Converter.preCheck(recovery);
+        this.recovery = (given != null) ? RecoveryAction.valueOf(given.trim().toUpperCase(Locale.ROOT)) : null;
     }
 
     public void setMemberId(final String memberId) {
@@ -92,6 +100,7 @@ public final class ProcessMember extends EDSRequest<ProcessMemberResponse> {
         request.setPublicKey(publicKey);
         request.setNewAccountName(newAccountName);
         request.setNewCredential(newCredential);
+        request.setRecovery(recovery);
 
         response = CallManagement.processMember(requestUrl, request);
 
@@ -99,6 +108,7 @@ public final class ProcessMember extends EDSRequest<ProcessMemberResponse> {
         // used is synchronized.
         processId(action, memberId, newAccountName, response);
         setInvitation(newAccountName + EXTENSION_INVITATION, response);
+        setRecovery(accountName + EXTENSION_RECOVERY, response);
         if (action == Action.LOGIN) {
             // EDS generates the Session token, it is kept under the name
             // given as new credential.
@@ -121,5 +131,6 @@ public final class ProcessMember extends EDSRequest<ProcessMemberResponse> {
         newAccountName = null;
         newCredential = null;
         newCredentialName = null;
+        recovery = null;
     }
 }

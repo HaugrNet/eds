@@ -41,7 +41,7 @@ import java.io.Serial;
  * @author Kim Jensen
  * @since EDS 1.0
  */
-@JsonbPropertyOrder({ Constants.FIELD_MEMBER_ID, Constants.FIELD_INVITATION, Constants.FIELD_SESSION })
+@JsonbPropertyOrder({ Constants.FIELD_MEMBER_ID, Constants.FIELD_INVITATION, Constants.FIELD_SESSION, Constants.FIELD_RECOVERY_KEY })
 @Schema(description = "Result of processing a Member.")
 public final class ProcessMemberResponse extends EDSResponse {
 
@@ -69,6 +69,18 @@ public final class ProcessMemberResponse extends EDSResponse {
     @JsonbProperty(Constants.FIELD_SESSION)
     @JsonbTypeAdapter(ByteArrayAdapter.class)
     private byte[] session = null;
+
+    /** The account recovery code. */
+    @Schema(description = "The account recovery code, Base64-encoded, 32 bytes: returned when the stone made a new one for the Member (the first claim, "
+            + "an accepted invitation, the first passphrase the Member chose for an account an administrator made, the recovery request, "
+            + "a recovery with the code, and a rotation of the keys). It is shown only here and the stone keeps no copy; the Member must "
+            + "keep it where only they can find it. With the code and the account name the Member can choose a new passphrase "
+            + "(update request, credential type RECOVERY). Not to be confused with the chamber recovery key of the end-to-end encryption, "
+            + "which the stone never sees.",
+            type = SchemaType.STRING, format = "byte")
+    @JsonbProperty(Constants.FIELD_RECOVERY_KEY)
+    @JsonbTypeAdapter(ByteArrayAdapter.class)
+    private byte[] recoveryKey = null;
 
     // =========================================================================
     // Object Constructors
@@ -158,5 +170,23 @@ public final class ProcessMemberResponse extends EDSResponse {
      */
     public byte[] getSession() {
         return Utilities.copy(session);
+    }
+
+    /**
+     * Set the account recovery code.
+     *
+     * @param recoveryKey The account recovery code, 32 bytes
+     */
+    public void setRecoveryKey(final byte[] recoveryKey) {
+        this.recoveryKey = Utilities.copy(recoveryKey);
+    }
+
+    /**
+     * Retrieves the account recovery code, which is only returned when a new one was made.
+     *
+     * @return The account recovery code, or null
+     */
+    public byte[] getRecoveryKey() {
+        return Utilities.copy(recoveryKey);
     }
 }

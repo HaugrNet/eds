@@ -39,6 +39,14 @@ anything is read from `url`. While it is locked, the passphrase can't be checked
 first (the accounts' keys are wrapped with the MasterKey), so a source which can't
 be read is answered as a wrong secret, and the log tells why, without the URL.
 
+**A System Administrator who forgot the passphrase** sends `credentialType` `RECOVERY`,
+the account recovery code (32 bytes) as `credential`, and a new passphrase in `newCredential`:
+the stone recovers the account as `updateMember` does (the code is burned, a new one is
+returned once in `recoveryKey`, all sessions of the account end), and then unlocks or confirms
+the MasterKey as above. So a stone which restarts locked is not lost with the passphrase. A
+wrong code, or a name which isn't the System Administrator's, is answered alike. The claim
+of a stone without accounts also returns the first account recovery code in `recoveryKey`.
+
 When `url` is given, it is stored as `eds.masterkey.url` and used at the next start;
 with `secret`, the stored URL is left as it is, as other stones of the same database may depend on it. At startup, EDS reads the source from the
 environment variable `EDS_MASTERKEY_URL`, the system property `eds.masterkey.url`,

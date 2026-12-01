@@ -33,7 +33,9 @@ import org.eclipse.microprofile.openapi.annotations.media.Schema;
  */
 @Schema(description = "How the credential in a request is to be used. Values: PASSPHRASE (default; the credential is the Member's "
         + "passphrase), SESSION (the credential is a session key from a login; the account name is omitted), "
-        + "INVITATION (the credential is the invitation token from an invite; used once to set the new Member's passphrase).")
+        + "INVITATION (the credential is the invitation token from an invite; used once to set the new Member's passphrase), "
+        + "RECOVERY (the credential is the Member's account recovery code, 32 bytes; used with the update request to choose a new passphrase "
+        + "when the old one is forgotten, and in the MasterKey request by the System Administrator).")
 public enum CredentialType {
 
     /**
@@ -63,5 +65,14 @@ public enum CredentialType {
      * System Administrator, who passes it on to the potential Member. The
      * Member then uses it once to set their own Credentials.
      */
-    INVITATION
+    INVITATION,
+
+    /**
+     * The Member forgot the passphrase and gives the account recovery code
+     * instead, which the stone made when the Member had chosen the
+     * passphrase, and which only the Member holds. It is used with the update
+     * request, together with the new passphrase, and burns the code: the
+     * answer holds a new one. The credential is the 32 bytes of the code.
+     */
+    RECOVERY
 }

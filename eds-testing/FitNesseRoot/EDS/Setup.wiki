@@ -27,6 +27,9 @@
 !define MADE_PASSPHRASE_2  {made2 pjvgr.yxupm-37i23.8kq4h_9s}
 !define MADE_PASSPHRASE_3  {made3 pjvgr.yxupm-37i23.8kq4h_9s}
 !define INVITEE_PASSPHRASE {invitee pjvgr.yxupm-37i23.8kq4h_9s}
+!define KEEPER_MADE_PASSPHRASE {keepermade pjvgr.yxupm-37i23.8kq4h_9s}
+!define KEEPER_PASSPHRASE {keeper pjvgr.yxupm-37i23.8kq4h_9s}
+!define KEEPER_RECOVERED_PASSPHRASE {keeperrecovered pjvgr.yxupm-37i23.8kq4h_9s}
 !define MASTERKEY_DEFAULT  {fitnesse masterkey pjvgr.yxupm-37i23.8kq4h_9s}
 !define MASTERKEY_SECRET   {master pjvgr.yxupm-37i23.8kq4h_9s}
 

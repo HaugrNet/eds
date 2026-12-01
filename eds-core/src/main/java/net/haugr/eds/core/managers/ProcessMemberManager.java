@@ -29,6 +29,7 @@ import net.haugr.eds.api.common.Action;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.CredentialType;
 import net.haugr.eds.api.common.MemberRole;
+import net.haugr.eds.api.common.RecoveryAction;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.common.TrustLevel;
 import net.haugr.eds.api.common.Utilities;
@@ -91,6 +92,9 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
     /** An update brings the very passphrase which the request is made with, for an account which must change it. */
     private boolean sameAsTheOneToReplace = false;
 
+    /** The passphrase the request is made with, kept for the rotation of the keys, which wraps the keys under it again. */
+    private byte[] passphraseOfTheRequest = null;
+
     public ProcessMemberManager(final Settings settings, final EntityManager entityManager) {
         super(settings, new MemberDao(entityManager));
     }
@@ -122,6 +126,10 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
                     ReturnCode.VERIFICATION_WARNING, "The " + Constants.FIELD_NEW_CREDENTIAL + " is missing in Request.");
 
             response = processInvitation(request);
+        } else if (request.getCredentialType() == CredentialType.RECOVERY) {
+            // Not authenticated by a passphrase: the account recovery code is the proof.
+            verify(request);
+            response = processRecovery(request);
         } else {
             // Pre-checks, & destruction of credentials
             verifyRequest(request, Permission.PROCESS_MEMBER);
@@ -131,6 +139,9 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
                     && (request.getAction() == Action.UPDATE)
                     && (request.getNewCredential() != null)
                     && Arrays.equals(request.getCredential(), request.getNewCredential());
+            if (request.getAction() == Action.REKEY) {
+                passphraseOfTheRequest = request.getCredential().clone();
+            }
             Arrays.fill(request.getCredential(), (byte) 0);
             response = processActions(request);
         }
@@ -166,6 +177,8 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
             case ALTER -> alterMember(request);
             case UPDATE -> updateMember(request);
             case INVALIDATE -> invalidate();
+            case RECOVER -> recoveryOfTheAccount(request);
+            case REKEY -> rekeyMember(request);
             case DELETE -> deleteMember(request);
             // Unreachable Code by design.
             default -> throw new IllegalActionException("Unsupported Action.");
@@ -416,6 +429,8 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
             final String what = switch (request.getAction()) {
                 case LOGIN -> "log in";
                 case INVALIDATE -> "invalidate the Account";
+                case RECOVER -> "issue or remove the account recovery code";
+                case REKEY -> "rotate the keys";
                 case DELETE -> (request.getMemberId() == null) ? "delete the own Account" : null;
                 case UPDATE -> whatUpdateNeedsThePassphrase(request);
                 default -> null;
@@ -476,6 +491,10 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
         response.setSession(token);
         // Clients need it to recognise the Member, e.g. their own entries of a feature.
         response.setMemberId(member.getExternalId());
+        if (claimedByThisRequest()) {
+            // The first account of the stone: its first passphrase was just chosen, so this is when its code is made.
+            response.setRecoveryKey(issueRecoveryKeyIfEnabled(member, keyPair));
+        }
 
         return response;
     }
@@ -546,6 +565,9 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
         if (sameAsTheOneToReplace) {
             throw new VerificationException("The new passphrase is the one the account was made with; choose another.");
         }
+        // The first passphrase the Member chooses for an account an administrator made: only now is a recovery code made
+        // for it, as the administrator knew the passphrase before, and must never see the code.
+        final boolean firstChoice = (request.getNewCredential() != null) && member.isMustChangePassphrase();
 
         // Locked and read again before it is changed: a change of the
         // passphrase which came first has given the account new keys, which
@@ -574,10 +596,12 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
             // The vault (E2E.md) is stored as given; an empty one removes it.
             member.setVault(request.getVault().isEmpty() ? null : request.getVault());
         }
+        final byte[] recoveryCode = firstChoice ? issueRecoveryKeyIfEnabled(member, keyPair) : null;
         dao.save(member);
 
         final ProcessMemberResponse response = new ProcessMemberResponse(theMember(member) + " was successfully updated.");
         response.setMemberId(member.getExternalId());
+        response.setRecoveryKey(recoveryCode);
         return response;
     }
 
@@ -620,14 +644,42 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
                 throw new EDSException(ReturnCode.VERIFICATION_WARNING, "It is only permitted to update the credentials when authenticating with Passphrase.");
             }
 
+            // The keys stay, only the passphrase around them is another: the
+            // Circle Secrets are wrapped to the public key, and the account
+            // recovery code holds the same keys, so nothing else is touched.
+            changePassphrase(member, keyPair, credential);
+            Arrays.fill(credential, (byte) 0);
+        }
+    }
+
+    /**
+     * <p>Gives the Member a new key pair, which is for a Member who fears that
+     * the keys have been copied: someone who took a copy of the private keys and
+     * had the passphrase then can't use them for what the Member joins after
+     * this. The passphrase stays, or the new credential is the new one. The
+     * Circle Secrets of the Member are wrapped anew to the new keys, and a new
+     * account recovery code is made, as the one before held the old keys.</p>
+     *
+     * @param request The request
+     * @return The answer, with the new code
+     */
+    private ProcessMemberResponse rekeyMember(final ProcessMemberRequest request) {
+        final byte[] fresh = (request.getNewCredential() != null) ? request.getNewCredential() : passphraseOfTheRequest;
+        try {
+            if (request.getNewCredential() != null) {
+                verifyEntropy("Credential", fresh, member.getName());
+            }
+            // Locked and read again before it is changed, as for any change of the keys.
+            if (!lockAndRereadMember(member)) {
+                throw new AuthenticationException(WRONG_CREDENTIALS);
+            }
             // The new keys first, which takes long, for PBKDF2 and a new key
             // pair. Then the Circles are locked, and the Trustee rows read
             // anew. A rotation of a Circle Secret, see PLAN.md, Crypto C6,
             // either came before and wrapped to the old keys, which are still
             // those of this request, so it is wrapped anew here, or it comes
             // after and wraps to the new keys. Neither undoes the other.
-            final MemberKeyPair pair = updateMemberPassword(member, credential);
-            Arrays.fill(credential, (byte) 0);
+            final MemberKeyPair pair = rekeyAndSetPassphrase(member, fresh);
             final List<TrusteeEntity> list = dao.findTrusteesByMember(member, EnumSet.allOf(TrustLevel.class));
             dao.lockCircles(list.stream().map(TrusteeEntity::getCircle).toList());
             list.forEach(dao::refresh);
@@ -636,7 +688,45 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
                 rewrapCircleSecrets(trustee, pair.getPublic());
                 dao.save(trustee);
             }
+            final ProcessMemberResponse response = new ProcessMemberResponse(theMember(member) + " has new keys.");
+            response.setMemberId(member.getExternalId());
+            response.setRecoveryKey(issueRecoveryKeyIfEnabled(member, pair));
+
+            return response;
+        } finally {
+            Arrays.fill(fresh, (byte) 0);
         }
+    }
+
+    /**
+     * Issues a new account recovery code for the Member, which ends the one
+     * before, or removes it. It needs the passphrase, as a Session which was
+     * stolen must not be able to read the new code, or end the old one.
+     *
+     * @param request The request, with what to do
+     * @return The answer, with the new code
+     */
+    private ProcessMemberResponse recoveryOfTheAccount(final ProcessMemberRequest request) {
+        // Locked and read again first, so the code is made for the keys the account has.
+        if (!lockAndRereadMember(member)) {
+            throw new AuthenticationException(WRONG_CREDENTIALS);
+        }
+        final ProcessMemberResponse response;
+        if (request.getRecovery() == RecoveryAction.REMOVE) {
+            member.setRecoveryKey(null);
+            member.setRecoveryIssued(null);
+            dao.save(member);
+            response = new ProcessMemberResponse(theMember(member) + " has no account recovery code any more.");
+        } else {
+            if (!settings.hasRecovery()) {
+                throw new IllegalActionException("This stone has the account recovery code switched off.");
+            }
+            response = new ProcessMemberResponse("A new account recovery code was made for " + theMember(member) + ".");
+            response.setRecoveryKey(issueRecoveryKey(member, keyPair));
+        }
+        response.setMemberId(member.getExternalId());
+
+        return response;
     }
 
     private void updateOwnPublicKey(final ProcessMemberRequest request) {
@@ -681,7 +771,7 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
         RANDOM.nextBytes(randomPassword);
 
         dao.removeSessions(member);
-        updateMemberPassword(member, randomPassword);
+        rekeyAndSetPassphrase(member, randomPassword);
         Arrays.fill(randomPassword, (byte) 0);
 
         final ProcessMemberResponse response = new ProcessMemberResponse();
@@ -826,6 +916,39 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
     }
 
     /**
+     * <p>Chooses a new passphrase for an account with its account recovery
+     * code, which replaces the forgotten one; the code is burned, and the
+     * answer holds a new one. The request is not authenticated, so it must not
+     * tell who has an account, see {@link #openRecovery}.</p>
+     *
+     * <p>The keys of the account stay, so nothing of its Circles is touched;
+     * all its Sessions end, and a lock with them. Nobody who didn't have the
+     * code has cost the stone more than the read of one row and two AEAD
+     * openings: the passphrase is only derived once the code has opened the
+     * wrapper.</p>
+     */
+    private ProcessMemberResponse processRecovery(final ProcessMemberRequest request) {
+        throwIfSystemIsNotReady();
+        final byte[] code = request.getCredential();
+        final byte[] newPassphrase = request.getNewCredential();
+        try {
+            final MemberEntity account = dao.findMemberByName(trim(request.getAccountName()));
+            final MemberKeyPair pair = openRecovery(account, code);
+            final byte[] recoveryCode = recoverAccount(account, pair, newPassphrase);
+            touchedMemberId = account.getExternalId();
+            RecoveryAttempts.recovered(account.getExternalId());
+            final ProcessMemberResponse response = new ProcessMemberResponse("The account was recovered; log in with the new passphrase.");
+            response.setMemberId(account.getExternalId());
+            response.setRecoveryKey(recoveryCode);
+
+            return response;
+        } finally {
+            Arrays.fill(code, (byte) 0);
+            Arrays.fill(newPassphrase, (byte) 0);
+        }
+    }
+
+    /**
      * <p>Accepts an invitation. The request is not authenticated, so it must
      * not tell who has an account: an unknown name, an account without a
      * pending invitation and a wrong token all give the same refusal, after
@@ -836,6 +959,7 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
         final MemberEntity account = dao.findMemberByName(request.getAccountName());
 
         final byte[] token = request.getCredential();
+        final byte[] recoveryCode;
         try {
             if (!invitationMatches(account, token)) {
                 throw new AuthenticationException(INVALID_INVITATION);
@@ -864,8 +988,10 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
                 account.setVault(request.getVault());
             }
             account.setInvitationExpire(null);
-            updateMemberPassword(account, newSecret);
+            final MemberKeyPair pair = rekeyAndSetPassphrase(account, newSecret);
             Arrays.fill(newSecret, (byte) 0);
+            // The Member has just chosen the passphrase, so this is when the account recovery code is made.
+            recoveryCode = issueRecoveryKeyIfEnabled(account, pair);
 
             // The room access of the invitation: the Circle Secret is opened
             // with the token, and wrapped to the new Member's keys.
@@ -894,6 +1020,7 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
         touchedMemberId = account.getExternalId();
         final ProcessMemberResponse response = new ProcessMemberResponse("The invitation was successfully processed for '" + account.getName() + "'.");
         response.setMemberId(account.getExternalId());
+        response.setRecoveryKey(recoveryCode);
 
         return response;
     }

@@ -7,7 +7,7 @@ import (
 	"github.com/HaugrNet/eds/eds-cli/internal/exit"
 )
 
-// The status of stones (STATUS.md): by the System Administrator's session,
+// The status of stones (STATUS.md): by the Stone Administrator's session,
 // and by a status key for a stone which is only looked after.
 func TestStatusOfStones(t *testing.T) {
 	work, _ := world(t)
@@ -39,7 +39,7 @@ func TestStatusOfStones(t *testing.T) {
 		stone := s.(map[string]any)
 		stones[stone["stone"].(string)] = stone
 	}
-	// home is used by birgit, who isn't its System Administrator.
+	// home is used by birgit, who isn't its Stone Administrator.
 	if code != exit.Network || len(stones) != 3 || stones["home"]["problem"] == nil {
 		t.Errorf("the status of all: code %d, %s", code, out)
 	}

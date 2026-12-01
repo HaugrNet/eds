@@ -342,7 +342,7 @@ final class AuthenticationLimitTest extends DatabaseSetup {
         final ManagementBean bean = prepareManagementBean(enabledSettings(2, 15, 15));
 
         // The right passphrase, but the MasterKey request isn't permitted to a member: it is
-        // answered as a wrong credential, so the answer doesn't tell whose name the System
+        // answered as a wrong credential, so the answer doesn't tell whose name the Stone
         // Administrator's is, and it doesn't count against the member.
         for (int i = 0; i < 3; i++) {
             final MasterKeyRequest request = prepareRequest(MasterKeyRequest.class, MEMBER_1);
@@ -365,7 +365,7 @@ final class AuthenticationLimitTest extends DatabaseSetup {
         assertTrue(authenticate(bean, MEMBER_1, null).isOk());
 
         // A wrong MasterKey secret, while EDS is locked, is refused before
-        // the passphrase of the System Administrator is looked at.
+        // the passphrase of the Stone Administrator is looked at.
         MasterKey.getInstance().lock();
         for (int i = 0; i < 3; i++) {
             final MasterKeyRequest wrongSecret = prepareRequest(MasterKeyRequest.class, Constants.ADMIN_ACCOUNT);
@@ -406,7 +406,7 @@ final class AuthenticationLimitTest extends DatabaseSetup {
 
     @Test
     void testFirstAccountOfAStoneIsNotCounted() {
-        // A stone without accounts: who comes first becomes its System
+        // A stone without accounts: who comes first becomes its Stone
         // Administrator, an account this request makes and doesn't commit
         // until it ends, so it has nothing to count.
         // The count runs in transactions of its own, as in the container,
@@ -425,7 +425,7 @@ final class AuthenticationLimitTest extends DatabaseSetup {
     @Test
     void testFailedCountKeepsEdsLocked() {
         // While EDS is locked, the right MasterKey secret installs the
-        // MasterKey before the System Administrator's passphrase is checked.
+        // MasterKey before the Stone Administrator's passphrase is checked.
         // If the count fails, with anything, EDS must be locked again.
         final Settings mySettings = enabledSettings(3, 15, 15);
         final AuthLimitBean failing = new AuthLimitBean(entityManager, mySettings) {
@@ -489,7 +489,7 @@ final class AuthenticationLimitTest extends DatabaseSetup {
         assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), refused.getReturnCode());
         assertEquals("Invalid credentials.", refused.getReturnMessage());
 
-        // While EDS is locked, a locked System Administrator can't unlock it,
+        // While EDS is locked, a locked Stone Administrator can't unlock it,
         // and EDS stays locked.
         MasterKey.getInstance().lock();
         final MasterKeyRequest unlock = prepareRequest(MasterKeyRequest.class, Constants.ADMIN_ACCOUNT);

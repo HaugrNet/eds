@@ -64,11 +64,11 @@ final class ManagementBeanAuthenticatedTest extends DatabaseSetup {
 
     /**
      * A stone has no account to begin with, and no name for one: the first
-     * who comes becomes its System Administrator, under the name given.
+     * who comes becomes its Stone Administrator, under the name given.
      * After that an unknown name is unknown, "admin" as any other.
      */
     @Test
-    void testFirstAccountBecomesSystemAdministrator() {
+    void testFirstAccountBecomesStoneAdministrator() {
         for (final net.haugr.eds.core.model.entities.MemberEntity member : dao.findAllAscending(net.haugr.eds.core.model.entities.MemberEntity.class, "id")) {
             dao.delete(member);
         }
@@ -140,7 +140,7 @@ final class ManagementBeanAuthenticatedTest extends DatabaseSetup {
 
         final SettingResponse response = bean.settings(request);
         assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), response.getReturnCode());
-        assertEquals("Cannot complete this request, as it is only allowed for the System Administrator.", response.getReturnMessage());
+        assertEquals("Cannot complete this request, as it is only allowed for the Stone Administrator.", response.getReturnMessage());
     }
 
     @Test

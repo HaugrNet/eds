@@ -85,7 +85,7 @@ func (e *featureEntry) json(s *Stone, withContent bool) response {
 	return out
 }
 
-// OfferFeature lets the stone offer a feature, by its declaration, as its System
+// OfferFeature lets the stone offer a feature, by its declaration, as its Stone
 // Administrator would.
 func (s *Stone) OfferFeature(text []byte) {
 	s.mu.Lock()
@@ -488,7 +488,7 @@ func (s *Stone) extra(route string, parts []string, r *http.Request, in map[stri
 		out["features"] = list
 	case "PUT features/*", "DELETE features/*":
 		if me == nil || !me.admin {
-			fail(403, "Cannot complete this request, as it is only allowed for the System Administrator.")
+			fail(403, "Cannot complete this request, as it is only allowed for the Stone Administrator.")
 			break
 		}
 		if r.Method == http.MethodDelete {
@@ -595,13 +595,13 @@ func (s *Stone) extra(route string, parts []string, r *http.Request, in map[stri
 			break
 		}
 		if !byKey && !me.admin {
-			fail(403, "Cannot complete this request, as it is only allowed for the System Administrator.")
+			fail(403, "Cannot complete this request, as it is only allowed for the Stone Administrator.")
 			break
 		}
 		s.status(out, number("since"), query.Get("history") == "true")
 	case "GET status/keys", "POST status/keys", "DELETE status/keys/*":
 		if me == nil || !me.admin {
-			fail(403, "Cannot complete this request, as it is only allowed for the System Administrator.")
+			fail(403, "Cannot complete this request, as it is only allowed for the Stone Administrator.")
 			break
 		}
 		switch r.Method {
@@ -632,7 +632,7 @@ func (s *Stone) extra(route string, parts []string, r *http.Request, in map[stri
 	return true
 }
 
-// StatusKey returns the status key with a label, as its System
+// StatusKey returns the status key with a label, as its Stone
 // Administrator got it.
 func (s *Stone) StatusKey(label string) string {
 	s.mu.Lock()

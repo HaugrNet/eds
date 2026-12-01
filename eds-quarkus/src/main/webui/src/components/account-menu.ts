@@ -2,7 +2,7 @@ import type { Member } from '../api';
 import { openStonesWindow } from './stones-window';
 import { openKeysDialog } from './keys-dialog';
 import { keyState } from '../e2e/identity';
-import { isSystemAdministrator, myAccount, setOwnAvatar } from '../account';
+import { isStoneAdministrator, myAccount, setOwnAvatar } from '../account';
 import { avatar } from '../avatars';
 import { h } from '../dom';
 import { t } from '../i18n';
@@ -23,7 +23,7 @@ function notificationState(value: NotificationLevel): string {
 /**
  * The own avatar in the header, and its menu: avatar, passphrase, language
  * and clock, theme, panes, notifications (for all rooms, on this device),
- * the settings of EDS for the System Administrator, about Rune and logging
+ * the settings of EDS for the Stone Administrator, about Rune and logging
  * out. A menu as WAI-ARIA describes it: arrow keys move, Escape
  * closes, a click outside closes.
  */
@@ -64,7 +64,7 @@ export class AccountMenu {
 
   private async open(): Promise<void> {
     // Opened right after the login, the account may still be on its way: the
-    // items of a System Administrator depend on it.
+    // items of a Stone Administrator depend on it.
     if (!this.me) {
       await this.load();
     }
@@ -81,7 +81,7 @@ export class AccountMenu {
     this.menu.replaceChildren(
       h('div', { class: 'menu-head' }, avatar('user', this.me?.avatar, name, 'large'),
         h('span', {}, h('strong', {}, name),
-          isSystemAdministrator(this.me) ? h('span', { class: 'muted small' }, t('System Administrator')) : null)),
+          isStoneAdministrator(this.me) ? h('span', { class: 'muted small' }, t('Stone Administrator')) : null)),
       item(t('Change avatar…'), () => openAvatarDialog('user', t('Your avatar'), name, this.me?.avatar, setOwnAvatar)),
       item(t('Change passphrase…'), () => openPassphraseDialog()),
       item(t('Keys for chambers…'), () => openKeysDialog(), keyState() === 'locked' ? t('Recovery key needed') : undefined),
@@ -91,7 +91,7 @@ export class AccountMenu {
       item(t('Panes…'), () => openSettingsDialog(this.workspace, 'panes')),
       item(t('Notifications…'), () => openNotificationDialog(() => undefined), notificationState(level())),
       item(t('Online status…'), () => openSettingsDialog(this.workspace, 'presence'), showMe() ? t('shown') : t('not shown')),
-      ...(isSystemAdministrator(this.me) ? [
+      ...(isStoneAdministrator(this.me) ? [
         h('hr', { role: 'separator' }),
         item(t('Stone settings…'), () => this.element.dispatchEvent(new CustomEvent('open-server', { bubbles: true }))),
         item(t('Stones…'), () => openStonesWindow()),

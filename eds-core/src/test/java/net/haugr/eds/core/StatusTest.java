@@ -73,7 +73,7 @@ final class StatusTest extends DatabaseSetup {
     // =========================================================================
 
     @Test
-    void testOnlyTheSystemAdministratorHasStatusKeys() {
+    void testOnlyTheStoneAdministratorHasStatusKeys() {
         final StatusBean status = status();
 
         assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), status.createKey(session(MEMBER_1), "mine").getReturnCode());
@@ -132,7 +132,7 @@ final class StatusTest extends DatabaseSetup {
     }
 
     @Test
-    void testTheManagerAuthenticatesTheSystemAdministrator() {
+    void testTheManagerAuthenticatesTheStoneAdministrator() {
         final StatusManager manager = new StatusManager(settings, entityManager);
 
         final EDSResponse response = manager.perform(prepareSessionRequest(Authentication.class, session(Constants.ADMIN_ACCOUNT)));
@@ -168,7 +168,7 @@ final class StatusTest extends DatabaseSetup {
         final StatusBean status = status();
         key(status, "overview");
 
-        // The System Administrator with their Session.
+        // The Stone Administrator with their Session.
         assertTrue(status.status(session(Constants.ADMIN_ACCOUNT), null, null).isOk());
         // Nobody else, and no key which isn't one.
         assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), status.status(session(MEMBER_1), null, null).getReturnCode());

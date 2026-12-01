@@ -66,7 +66,7 @@ final class MemberSettingsTest extends DatabaseSetup {
         final ManagementBean bean = prepareManagementBean();
         assertTrue(update(bean, MEMBER_1, SETTINGS).isOk());
 
-        // Neither another Member nor the System Administrator gets them,
+        // Neither another Member nor the Stone Administrator gets them,
         // by the ID or in the list of all Members.
         assertNull(fetch(bean, MEMBER_2, MEMBER_1_ID).getSettings());
         assertNull(fetch(bean, "admin", MEMBER_1_ID).getSettings());

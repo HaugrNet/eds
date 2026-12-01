@@ -234,7 +234,7 @@ public final class SanityManager extends AbstractManager<SanityDao, SanityRespon
             // Find for specific Circle
             found = dao.findFailedRecords(request.getCircleId(), since);
         } else if (member.getMemberRole() == MemberRole.ADMIN) {
-            // The System Administrator is allowed to retrieve all records for
+            // The Stone Administrator is allowed to retrieve all records for
             // all Circles.
             found = dao.findFailedRecords(since);
         } else {

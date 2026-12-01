@@ -56,7 +56,7 @@ import org.slf4j.LoggerFactory;
  * is changed with the MasterKey request. The PBE iterations count for new
  * passphrases; each account keeps those of its own.</p>
  *
- * <p>For the same reason, the request can <b>only</b> be invoked by the System
+ * <p>For the same reason, the request can <b>only</b> be invoked by the Stone
  * Administrator. Since changing things must be strictly limited.</p>
  *
  * <p>The Setting service is trying to be as error-tolerant as possible, meaning
@@ -98,7 +98,7 @@ public final class SettingManager extends AbstractManager<CommonDao, SettingResp
         }
 
         // Updating the Settings should be all or nothing. If only partially
-        // updated, it may be impossible for the System Administrator to know if
+        // updated, it may be impossible for the Stone Administrator to know if
         // the system behaves as expected. This means that the pre-checks must
         // cover all problems, so the actual update will not result in any other
         // issues.
@@ -279,6 +279,12 @@ public final class SettingManager extends AbstractManager<CommonDao, SettingResp
                 if (!"true".equals(value) && !"false".equals(value)) {
                     throw new EDSException(ReturnCode.SETTING_WARNING, THE_VALUE_FOR + setting.getKey() + "' must be true or false.");
                 }
+                break;
+            case PASSPHRASE_MIN_LENGTH:
+                checkRange(setting, value, Settings.MIN_PASSPHRASE_LENGTH, Settings.MAX_PASSPHRASE_LENGTH);
+                break;
+            case PASSPHRASE_MIN_ENTROPY_BITS:
+                checkRange(setting, value, Settings.MIN_PASSPHRASE_ENTROPY_BITS, Settings.MAX_PASSPHRASE_ENTROPY_BITS);
                 break;
             case STONE_NAME:
                 if (value.trim().length() > Constants.MAX_STONE_NAME_LENGTH) {

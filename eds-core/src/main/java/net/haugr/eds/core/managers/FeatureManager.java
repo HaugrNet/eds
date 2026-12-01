@@ -217,14 +217,14 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
      * Adds a feature to those the stone offers, or replaces its declaration.
      * A replaced declaration counts for what is written afterwards.
      *
-     * @param token       Session token of the System Administrator
+     * @param token       Session token of the Stone Administrator
      * @param name        Name of the feature
      * @param declaration The declaration
      * @return The feature
      */
     public FeatureResponse putFeature(final byte[] token, final String name, final String declaration) {
         verifyRequest(request(token), Permission.FETCH_CIRCLE);
-        onlySystemAdministrator();
+        onlyStoneAdministrator();
 
         final FeatureDeclaration parsed = FeatureDeclaration.parse(declaration, maxSize());
         throwConditionalException(!Objects.equals(parsed.name(), name),
@@ -250,13 +250,13 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
      * Removes a feature from those the stone offers. A feature which a Circle
      * has, switched on or off, can't be removed.
      *
-     * @param token Session token of the System Administrator
+     * @param token Session token of the Stone Administrator
      * @param name  Name of the feature
      * @return The outcome
      */
     public FeatureResponse deleteFeature(final byte[] token, final String name) {
         verifyRequest(request(token), Permission.FETCH_CIRCLE);
-        onlySystemAdministrator();
+        onlyStoneAdministrator();
 
         final FeatureEntity entity = offered(name);
         final long circles = dao.countCirclesUsing(entity);
@@ -654,9 +654,9 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
     // Internal helper methods
     // =========================================================================
 
-    private void onlySystemAdministrator() {
+    private void onlyStoneAdministrator() {
         if (member.getMemberRole() != MemberRole.ADMIN) {
-            throw new AuthorizationException("Only the System Administrator decides which features the stone offers.");
+            throw new AuthorizationException("Only the Stone Administrator decides which features the stone offers.");
         }
     }
 

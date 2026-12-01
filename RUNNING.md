@@ -190,7 +190,7 @@ included; at most two sources are read at the same time. A source which doesn't
 meet this leaves EDS locked, and the log says why, without the URL. The database only
 holds a key check value, so a wrong source is detected at startup. There is no
 default MasterKey: without a valid source, EDS stays locked, and requests fail with
-CRYPTO_ERROR (591) until the System Administrator unlocks it with the MasterKey
+CRYPTO_ERROR (591) until the Stone Administrator unlocks it with the MasterKey
 request. On a fresh database, the first MasterKey (from the source or the request)
 is set up as version 1.
 
@@ -278,11 +278,11 @@ off, set `eds.auth.delay.base.millis` to 0.
 **The lock, off by default.** With `eds.auth.max.failed.attempts` above 0, too many
 failed attempts lock an account for a while; the lock heals itself, and a new
 passphrase clears it. It is off (`0`) because whoever knows a name can then keep that
-account locked, the System Administrator's included, until the lock heals: the delay
+account locked, the Stone Administrator's included, until the lock heals: the delay
 above is the guard which can't be turned against its owner that far. Turn the lock on
 for a stone whose users would rather be locked out than guessed at, e.g. set
 `eds.auth.max.failed.attempts` to 10. These are settings kept in the database, which
-the System Administrator changes (Rune: Stone settings, Tolk: `tolk stone set`), not
+the Stone Administrator changes (Rune: Stone settings, Tolk: `tolk stone set`), not
 properties of the start.
 
 | Setting | Default | Description |
@@ -302,7 +302,7 @@ properties of the start.
 A passphrase can't be reset by anyone but its Member, so a Member who forgets it
 needs something they kept. The stone makes each account an **account recovery code**
 (256 bits, shown as a long code the Member writes down or prints) when the Member has
-chosen the passphrase: the System Administrator of a new stone with the first login,
+chosen the passphrase: the Stone Administrator of a new stone with the first login,
 a Member who accepts an invitation, and a Member whose account an administrator made
 when they choose their own passphrase. An administrator never sees the code of an
 account he made. With the code and the account name the Member chooses a new
@@ -326,7 +326,7 @@ Their rooms are not touched: it is the same key, under a new passphrase.
 - **Rotating the keys.** If a Member fears that the keys of the account have been
   copied (a changed passphrase keeps the keys), `rotateKeys` gives them a new key pair
   and a new code, and all their sessions end.
-- **The System Administrator** may give the code in the MasterKey request in place
+- **The Stone Administrator** may give the code in the MasterKey request in place
   of the passphrase (`credentialType` RECOVERY, with a new passphrase), so a stone which
   restarts locked is not lost with the passphrase. A stone which starts by itself (a
   MasterKey source on the host) never needs it.
@@ -362,6 +362,8 @@ columns of the database. What was stored before stays as it is, and is read as i
 | `eds.data.max.total.size` | 0 | 0 to 1125899906842624 bytes (1 PiB); 0 for the default of the kind of system |
 | `eds.stream.transaction.timeout.seconds` | 3600 | 1 to 86400 |
 | `eds.stream.read.batch.size` | 4194304 | 1 to 16777216 bytes |
+| `eds.passphrase.min.length` | 15 | 15 to 128 characters; may only raise the floor, see [The passphrase floor](#the-passphrase-floor) |
+| `eds.passphrase.min.entropy.bits` | 64 | 64 to 128 bits of estimated entropy; may only raise the floor |
 | `eds.cors.value` | (empty) | The origins of pages which may call the stone from a browser, see [The Status of a Stone](#the-status-of-a-stone); empty allows none |
 
 A request carries a credential (passphrase, session key or invitation) of at most 1024
@@ -369,13 +371,46 @@ bytes, and a request which sets the secrets of Trustees at most 500 of them, one
 Member: larger ones are refused as an invalid request before anything is derived or
 written.
 
-### The System Administrator
+### The passphrase floor
+
+A new passphrase of an account (a new account, an accepted invitation, the first
+passphrase of an account an administrator made, a change, a recovery, a rotation of the
+keys) must have at least `eds.passphrase.min.length` characters (default 15, the NIST
+minimum) and an estimated entropy of `eds.passphrase.min.entropy.bits` (default 64), and
+must not be a blocklisted word, an account name or a keyboard run. Each Stone
+Administrator may raise both settings (to at most 128 characters and 128 bits) and never
+lower them below the default. A new value counts at once for every passphrase chosen
+afterwards; an account which exists is not forced to change, and a Member who changes
+the passphrase later meets the raised floor. The refusal tells the numbers of the stone.
+
+Advice to give your Members: the floor is a minimum. A longer passphrase is better, and
+several random words work well; a long passphrase which follows a pattern is not
+better than a short random one, as people repeat patterns. EDS never forces a periodic
+change of a passphrase; the only change it asks for is the first one, of an account an
+administrator made. The MasterKey source of a stone keeps its own bar of 128 bits (a
+machine generates it) and no setting lowers it.
+
+### The Stone Administrator
+
+Three kinds of administrator appear in this document, and they are three different
+roles:
+
+- **The System Administrator** is the person, or the people, responsible for the host
+  where a stone runs: the machine, the container and the database. If the stone is
+  deployed in a cloud, they are the main adversary of its users: they have the database,
+  but not the raw MasterKey if it comes from a temporary URL which is removed after the start.
+- **The Stone Administrator** administers the stone itself: the account which claimed a
+  fresh stone, and any account with the role `ADMIN`.
+- **The Circle Administrator** is a Member with the trust level `ADMIN` in a Circle (a room).
+
+The Stone Administrator and the Circle Administrators share an interest in keeping things
+safe: they use the stone for protection.
 
 A stone comes with no account: there is neither a default passphrase nor a
 default account name which someone could have left as it was. Whoever first
 comes to a stone without accounts, with a login or any other request which names
 an account and a passphrase, and with the stone's claim code (below), becomes its
-System Administrator, under that name and with that passphrase. `admin` is what the tests and the examples here use;
+Stone Administrator, under that name and with that passphrase. `admin` is what the tests and the examples here use;
 `sysop`, `dude` or any other name is as good.
 
 - **The claim code.** A new stone which is not a test stone claims nobody without its
@@ -403,20 +438,20 @@ System Administrator, under that name and with that passphrase. `admin` is what 
   at once. The passphrase must meet the strength rules.
 - **Only the first.** Once the stone has an account, an unknown name is refused,
   whatever it is; `admin` has no meaning of its own, and may be any member's name.
-- **The System Administrator stays the first account**, whatever its name becomes:
+- **The Stone Administrator stays the first account**, whatever its name becomes:
   it may change its name like any member, but it can't be deleted and can't lose
   its role, also not by another account which was given the role. Only it may give
   or change the MasterKey.
-- **A mistyped name** at the first request is the name of the System Administrator;
+- **A mistyped name** at the first request is the name of the Stone Administrator;
   it is corrected by changing the name, with the passphrase which was given.
 
-**Several administrators.** A stone may have more than one System Administrator.
+**Several administrators.** A stone may have more than one Stone Administrator.
 The first one, which claimed the stone, has a place no other has: besides the
 MasterKey, it alone makes, unmakes and deletes administrators. The others run the
 stone's users, rooms and settings: they create and delete users, but can't create
 an administrator, change anyone's role, or delete an administrator.
 
-- **Making one.** The first System Administrator creates the account with a
+- **Making one.** The first Stone Administrator creates the account with a
   passphrase and the role of an administrator (Rune: "New user", Tolk:
   `tolk user new <name> --admin`), or makes an existing user one (Rune: "Make
   administrator" under the user, Tolk: `tolk user role <name> admin`). The same
@@ -511,7 +546,7 @@ or was not built from the present JAR.
 The container publishes its ports (`EDS_PORT`, default 8080, and 8443) only on the host
 itself, `127.0.0.1`, as the stone script does with `STONE_BIND`. `EDS_BIND=0.0.0.0` (or
 another address of the host) publishes them to the network; a stone which is new has no
-System Administrator yet, and the first to reach it makes one, so put it behind a
+Stone Administrator yet, and the first to reach it makes one, so put it behind a
 reverse proxy, or set that up before the stone can be reached.
 
 ### The Stone Alone
@@ -558,10 +593,11 @@ protected by the old MasterKey can't be opened any more. Keep a safe copy of it.
 `EDS_MASTERKEY_FILE` names another file. `start --masterkey` mounts the file
 read-only into the container and sets `EDS_MASTERKEY_URL` to it. `masterkey load`
 (for a locked EDS: an unlocked one takes only its own secret, and refuses another)
-asks for the System Administrator's account name and passphrase (or takes
+asks for the Stone Administrator's account name and passphrase (or takes
 `EDS_ADMIN_ACCOUNT` and `EDS_ADMIN_PASSPHRASE`); on a new EDS, the name and the
-passphrase given become those of the System Administrator (see below), and the
-passphrase must meet the strength rules (e.g. 20 random characters). The secret and the
+passphrase given become those of the Stone Administrator (see below), and the
+passphrase must meet the floor of an account (see "The passphrase floor"); the MasterKey secret
+needs an estimated 128 bits (e.g. 20 random characters). The secret and the
 passphrase are sent through stdin, so they don't show in the process list.
 
 ### Health Checks
@@ -598,7 +634,7 @@ To change it, set `QUARKUS_MANAGEMENT_HOST` (the address the management port lis
 on) and `EDS_BIND` or `STONE_BIND` (the address the host publishes the container's
 ports on). In Kubernetes the probes reach port `9000` through the address of the pod,
 so leave the image's setting, and keep the port from the outside with a network
-policy and a service which doesn't publish it. A stone which is new has no System
+policy and a service which doesn't publish it. A stone which is new has no Stone
 Administrator yet, and the first to reach it makes one: set it up before it can be
 reached from outside.
 
@@ -730,7 +766,7 @@ EDS_DB_PASSWORD=a long password
 | `STONE_MASTERKEY` | `file` | `file` starts the stone with `~/.config/stone/masterkey`; `none` doesn't |
 | `STONE_IMAGE` | (by `STONE_KIND`) | Another image, e.g. one from a registry |
 | `STONE_NAME` | `stone` | The name of the container; `stone-<name>` for a named instance |
-| `STONE_ADMIN_ACCOUNT` | (asked) | The account name of the System Administrator, for `masterkey load` |
+| `STONE_ADMIN_ACCOUNT` | (asked) | The account name of the Stone Administrator, for `masterkey load` |
 | `EDS_...` | | The settings of the stone itself, see [Properties](#properties) |
 
 A variable of the environment takes precedence over the file, for one call.
@@ -746,7 +782,7 @@ and whoever loses it loses all that is stored. There are three ways to give it:
 |---|---|---|
 | The MasterKey file on the host | `STONE_MASTERKEY=file`, after `stone masterkey generate` | by itself, also with the host |
 | A source elsewhere, read at each start | `STONE_MASTERKEY=none`, `EDS_MASTERKEY_URL=https://...` | by itself, as long as the source is there: taking it away is the kill-switch |
-| By hand | `STONE_MASTERKEY=none`, then `stone masterkey load` after each start | locked, until the System Administrator unlocks it |
+| By hand | `STONE_MASTERKEY=none`, then `stone masterkey load` after each start | locked, until the Stone Administrator unlocks it |
 
 ```bash
 $ stone masterkey generate
@@ -770,8 +806,8 @@ stone needs `EDS_DB_URL` to start at all: without it, it refuses to start, and `
 makes a stone a test stone.
 
 A new stone has no account, and sets no name for one (see
-[The System Administrator](#the-system-administrator)): whoever comes to it first
-becomes its System Administrator, under the account name and with the passphrase
+[The Stone Administrator](#the-stone-administrator)): whoever comes to it first
+becomes its Stone Administrator, under the account name and with the passphrase
 given. So choose the name and be the first, right after the first start, before
 the stone is reachable from outside: in Rune, with Tolk, or with
 `stone masterkey load`, which asks for the name.
@@ -965,7 +1001,7 @@ The design, and what the channel does and does not protect against, are in
 A stone alone has no web app, so a browser reaches it from a Rune served
 elsewhere. A browser only allows that if the stone names the address of that
 Rune in its setting `eds.cors.value` (see [The Status of a Stone](#the-status-of-a-stone)),
-which the System Administrator changes with the settings request. Tolk and other
+which the Stone Administrator changes with the settings request. Tolk and other
 programs which are not web pages need nothing.
 
 ### A New Version
@@ -1071,7 +1107,7 @@ on it with a copy of the MasterKey: a backup which has never been restored is a 
 | The MasterKey secret, with no copy | Everything the database holds stays unreadable for good. That is what makes it the kill switch, and there is no way round it |
 | The backup of the database, and the database | What was stored is gone. The MasterKey alone opens nothing |
 | The **passphrase of a Member**, with the account recovery code | Not lost: the Member chooses a new passphrase with the code and gets a new code; their rooms are as they were (`SECURITY.md`, "The account recovery code") |
-| The **passphrase of a Member** and its account recovery code (never made, removed, or the paper lost) | It stays lost. An administrator can't reset it: the keys of the account are sealed by the passphrase and the code, so nothing else opens them (`SECURITY.md`, "A passphrase is the Member's alone"). The way on is a new account: the System Administrator deletes the old one, invites the name again, and an administrator of each Circle adds the new account. What the lost account alone could read is lost: a Circle where it was the only Trustee, its files and chat |
+| The **passphrase of a Member** and its account recovery code (never made, removed, or the paper lost) | It stays lost. An administrator can't reset it: the keys of the account are sealed by the passphrase and the code, so nothing else opens them (`SECURITY.md`, "A passphrase is the Member's alone"). The way on is a new account: the Stone Administrator deletes the old one, invites the name again, and an administrator of each Circle adds the new account. What the lost account alone could read is lost: a Circle where it was the only Trustee, its files and chat |
 | The passphrase of the **first administrator**, with its account recovery code | The first administrator recovers the account with the code, in `updateMember`, or in the MasterKey request of a stone which restarted locked |
 | The passphrase of the **first administrator** and its code | The same as for a Member. It also alone gives the MasterKey and makes administrators. The other administrators run the users, Circles and settings, but can't take its place. Let the stone start by itself (a MasterKey file on the host, or a source at an `https:` address) so a restart doesn't need that passphrase, and keep the passphrase and the code as carefully as the MasterKey |
 | The recovery key of a chamber, and every device with its keys | The private key of the account in the chamber is gone. The person sets up new keys, and an administrator of the chamber gives them its key again; a chamber where they were alone is lost |
@@ -1162,7 +1198,7 @@ PostgreSQL (`eds-core`) and the FitNesse suites, with a runner JAR which uses it
 ./mvnw -Pload verify -pl eds-testing
 ```
 
-Sixteen users work at once in six rooms for 30 minutes, with the System Administrator
+Sixteen users work at once in six rooms for 30 minutes, with the Stone Administrator
 making changes and a Circle Secret rotated meanwhile; afterwards the test downloads
 every file and compares it with what was uploaded, and fails if any request failed, the
 stone's log has an ERROR, or the stored bytes of a Circle differ from the parts of its
@@ -1288,7 +1324,7 @@ BOB=$(b64 'bob has a rather different passphrase, 2026')
 ALICE_MADE=$(b64 'alice starts with what the keeper made, 2026')
 BOB_MADE=$(b64 'bob starts with what the keeper made, 2026')
 
-# Two accounts, made by the System Administrator, who knows the passphrases they are made with.
+# Two accounts, made by the Stone Administrator, who knows the passphrases they are made with.
 A=$(call /members/createMember "{\"accountName\":\"admin\",\"credential\":\"$ADMIN\",\"newAccountName\":\"alice\",\"newCredential\":\"$ALICE_MADE\"}" | jq -r .memberId)
 B=$(call /members/createMember "{\"accountName\":\"admin\",\"credential\":\"$ADMIN\",\"newAccountName\":\"bob\",\"newCredential\":\"$BOB_MADE\"}" | jq -r .memberId)
 
@@ -1336,7 +1372,7 @@ how busy it is, and its **inventory**, what it holds. Only general numbers are
 told, never a name.
 
 ```sh
-# The System Administrator creates a status key; it is shown once.
+# The Stone Administrator creates a status key; it is shown once.
 SESSION=$(curl -s -X POST -H "Content-Type: application/json" \
   -d '{"accountName":"admin","credential":"'"$(printf '%s' "$PASSPHRASE" | base64 -w0)"'"}' \
   http://localhost:8080/api/v1/members/login | jq -r .session)
@@ -1435,7 +1471,7 @@ calls"). A call has at most four people.
 - **The light** needs nothing: the stone tells who is connected, to the people who
   share a room with them. Everyone can switch their own off, in Rune under their
   name ("Online status") and in Tolk with `tolk settings present false`.
-- **Calls** are the feature `calls`. The System Administrator offers it in the
+- **Calls** are the feature `calls`. The Stone Administrator offers it in the
   stone settings, and an administrator of a room switches it on under "Features".
   The buttons for the call of a room are at the top of its chat; a telephone
   beside a person calls them directly. Tolk makes no calls.
@@ -1565,8 +1601,8 @@ it shows one pane at a time.
   container's passphrase (PBKDF2-HMAC-SHA256, 600,000 iterations, which nothing in
   the environment or the file can lower: Tolk refuses a container with fewer). The
   passphrase of a new container must be as strong as that of an account on the stone
-  (at least 15 symbols and an estimated 128 bits: 20 random characters, or several
-  random words); a weaker one is refused. Nothing in the file tells which stones are used.
+  (by default at least 15 characters and an estimated 64 bits; longer is better, and several
+  random words work well); a weaker one is refused. Nothing in the file tells which stones are used.
 - **The agent:** `tolk login` asks for the container's passphrase once and starts an
   agent, like `ssh-agent`, which keeps the opened container and the sessions in
   memory until `tolk logout` (or `--lifetime 8h`). Nothing decrypted is written to

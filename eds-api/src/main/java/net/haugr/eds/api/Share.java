@@ -63,7 +63,7 @@ public interface Share {
      * </ul>
      *
      * <p>As the data types are generally available, it is only allowed for
-     * Circle Administrators or the System Administrator to create new, update,
+     * Circle Administrators or the Stone Administrator to create new, update,
      * or delete existing.</p>
      *
      * @param request Request Object

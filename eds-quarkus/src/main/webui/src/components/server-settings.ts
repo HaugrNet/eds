@@ -7,7 +7,7 @@ import { t } from '../i18n';
 export const SERVER_SETTINGS = 'server-settings';
 
 /**
- * The settings of EDS, for the System Administrator: reviewed in groups,
+ * The settings of EDS, for the Stone Administrator: reviewed in groups,
  * changed in place and saved together; EDS takes all changes or none.
  * Shown in a window over the panes (server-window.ts).
  * Settings Rune doesn't know show as they are, at the end.

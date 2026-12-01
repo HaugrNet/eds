@@ -140,7 +140,7 @@ final class EdsSocketTest {
 
     /** The stone offers the feature, Alice makes a Circle which Bob may read, and she switches it on; the Circle. */
     private static String offerAndSwitchOn(final String admin, final String alice, final String bob, final String bobId) {
-        // The stone offers the feature; only the System Administrator decides that.
+        // The stone offers the feature; only the Stone Administrator decides that.
         as(alice).body(declaration()).when().put("/features/{feature}", "notes")
                 .then().statusCode(ReturnCode.AUTHORIZATION_WARNING.getHttpCode());
         as(admin).body(declaration()).when().put("/features/{feature}", "notes")

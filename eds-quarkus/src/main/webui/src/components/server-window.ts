@@ -7,7 +7,7 @@ import type { EdsServer } from './server-settings';
 
 /**
  * The settings of EDS in a window that floats over the panes, for the
- * System Administrator: opened from the account menu. Rune's knot goes
+ * Stone Administrator: opened from the account menu. Rune's knot goes
  * around it, as a frame with round corners, to show that it lies on top.
  * Edits that weren't saved are asked about before it closes.
  */

@@ -183,6 +183,15 @@ dump, or the MasterKey alone, opens nothing. A chamber goes further and keeps
 the keys on the members' own devices. What each protects against, and what it
 doesn't, is in [`SECURITY.md`](accessories/design/SECURITY.md).
 
+Three kinds of administrator are kept apart. The **System Administrator** is whoever is
+responsible for the host where a stone runs; in a cloud they are the main adversary of the
+users: they have the database, but not the raw MasterKey if it comes from a temporary URL
+which is removed after the start. The **Stone Administrator** administers the stone: the
+account which claimed a fresh stone, and any account with the ADMIN member role. A **Circle
+Administrator** is a Member with the ADMIN trust level in a Circle. The Stone Administrator and
+the Circle Administrators share an interest in keeping things safe: they use the stone for
+protection.
+
 ## Design and plans
 
 The design documents — what each part does, why, and what has been built — live in

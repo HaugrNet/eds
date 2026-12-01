@@ -58,7 +58,7 @@ public interface Management {
     VersionResponse version();
 
     /**
-     * <p>This request allows the System Administrator to read and alter the
+     * <p>This request allows the Stone Administrator to read and alter the
      * Settings of this EDS system. Please be aware that some fields cannot
      * be altered once the system is started, as it may have fatal consequences
      * for running the system.</p>
@@ -129,7 +129,7 @@ public interface Management {
      *     <b>eds.show.all.circles</b> - default value: 'false'<br>
      *     Allowed Values: Boolean - 'true' or 'false'<br>
      *     <i>Exposing all Circles means that it is possible for a member,
-     *     other than the System Administrator, to be able to view Circles who
+     *     other than the Stone Administrator, to be able to view Circles who
      *     they are not having a Trustee relationship with - If the value is set
      *     to true.<br>
      *       If the value is set to false, then it is only possible to extract a
@@ -217,7 +217,7 @@ public interface Management {
      * the EDS instance is started - otherwise, the entire system is rendered
      * useless.</p>
      *
-     * <p>There is no default Master Key: it is set by the System Administrator
+     * <p>There is no default Master Key: it is set by the Stone Administrator
      * when the stone is first set up, and is never changed. Without it, the
      * stone is locked, and nothing stored can be read.</p>
      *
@@ -242,7 +242,7 @@ public interface Management {
      * these from backups, but it requires that it is known when the failure
      * occurred - which this request can help with finding out.</p>
      *
-     * <p>The request can be invoked by the System Administrator, which can then
+     * <p>The request can be invoked by the Stone Administrator, which can then
      * return a complete list of all failures, or it can be invoked by a
      * Circle Administrator and result in a list of Objects failing. It is also
      * possible to provide a timestamp to only get failures reported since
@@ -279,10 +279,10 @@ public interface Management {
 
     /**
      * <p>When a fresh installation is made, the Database contains one account,
-     * which is the System Administrator (admin). This account does not contain
+     * which is the Stone Administrator (admin). This account does not contain
      * any pre-defined security settings, i.e., no Asymmetric Key. Rather, the
      * first invocation will set the Key on the account, based on the security
-     * credentials provided. This is done to avoid that the System Administrator
+     * credentials provided. This is done to avoid that the Stone Administrator
      * account remains unchanged, i.e., that the default information is still
      * present.</p>
      *
@@ -299,16 +299,16 @@ public interface Management {
      * </ul>
      *
      * <p><b>Add new Member:</b> <i>Adding a new Member can be done by either
-     * the System Administrator or a Circle Administrator, in preparation to
+     * the Stone Administrator or a Circle Administrator, in preparation to
      * adding the Member to one or more Circles being administrated by the
      * Circle Administrator.</i></p>
      *
-     * <p><b>Alter Member:</b> <i>It is possible for a System Administrator to
+     * <p><b>Alter Member:</b> <i>It is possible for a Stone Administrator to
      * alter Accounts and change the Role - which may allow someone else to
-     * become System Administrator, or simply revoke the role.</i></p>
+     * become Stone Administrator, or simply revoke the role.</i></p>
      *
      * <p>A special variant for creating new Accounts is via Invitations, where
-     * the System Administrator can issue an invitation to a potential Member.
+     * the Stone Administrator can issue an invitation to a potential Member.
      * The Response then contains a one-time invitation token, which the
      * Member uses to set their own credentials.</p>
      *
@@ -335,7 +335,7 @@ public interface Management {
      *
      * <p><b>Remove Member</b> <i>Removing a Member from the system can be done
      * either by the Member (to remove themselves, with the PassPhrase, not a
-     * Session) or by the System Administrator. A Circle Administrator cannot remove a Member from the
+     * Session) or by the Stone Administrator. A Circle Administrator cannot remove a Member from the
      * system. Removal of a Member will automatically remove all Data belonging
      * to the Member, i.e., the Circle relations and the Member details.</i></p>
      *
@@ -365,16 +365,16 @@ public interface Management {
      *
      * <p>If a member makes a request to create a new Circle, then the
      * initial Circle Administrator will automatically be set to the Member. If
-     * the request is made by the System administrator, then a Member Id is
-     * required, as it is not allowed for the System Administrator to be part of
+     * the request is made by the Stone administrator, then a Member Id is
+     * required, as it is not allowed for the Stone Administrator to be part of
      * any Circles.</p>
      *
      * <p>The Request supports the following Actions:</p>
      * <ul>
      *   <li><b>{@link Action#CREATE}</b> a new
-     *   Circle. This can only be performed by the System Administrator. It
+     *   Circle. This can only be performed by the Stone Administrator. It
      *   allows the creation of a new Circle with a default new Circle
-     *   Administrator, which cannot be the System Administrator.</li>
+     *   Administrator, which cannot be the Stone Administrator.</li>
      *   <li><b>{@link Action#UPDATE}</b> an existing
      *   Circle, i.e., rename it.</li>
      *   <li><b>{@link Action#DELETE}</b> an existing
@@ -399,7 +399,7 @@ public interface Management {
      * returned.</p>
      *
      * <p>It should be noted that the request is limited in what it returns,
-     * so unless the requesting user is System Administrator, only Trustee
+     * so unless the requesting user is Stone Administrator, only Trustee
      * information from Circles of Trust, of which the user belongs too, is
      * returned. If no information can be found, an error is returned.</p>
      *
@@ -416,7 +416,7 @@ public interface Management {
      * <p>The Request supports the following Actions:</p>
      * <ul>
      *   <li><b>{@link Action#ADD}</b> a new Trustee
-     *   to the Circle, i.e., an Account other than the System Administrator with
+     *   to the Circle, i.e., an Account other than the Stone Administrator with
      *   a specific Trust level.</li>
      *   <li><b>{@link Action#ALTER}</b> the level of
      *   trust for a given Trustee towards the Circle.</li>
@@ -425,7 +425,7 @@ public interface Management {
      *   access any data belonging to the Circle.</li>
      * </ul>
      *
-     * <p>The System Administrator is not allowed to be a Trustee of a Circle,
+     * <p>The Stone Administrator is not allowed to be a Trustee of a Circle,
      * as this may pose as a conflict of interest or potentially as a Security
      * issue.</p>
      *

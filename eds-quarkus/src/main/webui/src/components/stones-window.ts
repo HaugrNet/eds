@@ -57,7 +57,7 @@ function number(label: string, shown: string, mark: Level = 'fine'): HTMLElement
 }
 
 /**
- * The stones a System Administrator looks after (STATUS.md): the one Rune
+ * The stones a Stone Administrator looks after (STATUS.md): the one Rune
  * is served by, read with the session, and further ones by address and
  * status key. For each, what it tells: whether it is awake, its storage
  * against the ceiling, who is active, the requests, the processors, the
@@ -243,7 +243,7 @@ export function openStonesWindow(): void {
         cards,
         h('section', { class: 'setting-group' },
           h('h3', {}, t('A further stone')),
-          h('p', { class: 'muted small' }, t('Its System Administrator creates a status key in its stone settings, and names the address of this Rune ({origin}) among the allowed origins there. The key reads the status and nothing else; it is kept in this browser.', { origin: location.origin })),
+          h('p', { class: 'muted small' }, t('Its Stone Administrator creates a status key in its stone settings, and names the address of this Rune ({origin}) among the allowed origins there. The key reads the status and nothing else; it is kept in this browser.', { origin: location.origin })),
           error, add))));
   const sizes = new ResizeObserver(() => frame.fit(dialog.offsetWidth, dialog.offsetHeight));
   sizes.observe(dialog);

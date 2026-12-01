@@ -338,9 +338,9 @@ final class ManagementBeanTrusteeTest extends DatabaseSetup {
     }
 
     @Test
-    void testCreatingAndAddingTrusteeAsSystemAdmin() {
+    void testCreatingAndAddingTrusteeAsStoneAdmin() {
         final String circleName = "Admin Circle";
-        // Step 1, create a new Circle as System Administrator
+        // Step 1, create a new Circle as Stone Administrator
         final ManagementBean bean = prepareManagementBean();
         final ProcessCircleRequest circleRequest = prepareRequest(ProcessCircleRequest.class, Constants.ADMIN_ACCOUNT);
         circleRequest.setAction(Action.CREATE);
@@ -447,16 +447,16 @@ final class ManagementBeanTrusteeTest extends DatabaseSetup {
     }
 
     /**
-     * This test is testing a border case scenario, where a System Administrator
+     * This test is testing a border case scenario, where a Stone Administrator
      * is attempting to perform an illegal action on a Circle of Trust. The
-     * System Administrator is a member of the Circle, and is thus not allowed
-     * to perform the given action. Yet, as System Administrator, the path for
+     * Stone Administrator is a member of the Circle, and is thus not allowed
+     * to perform the given action. Yet, as Stone Administrator, the path for
      * verification of permissions is traversing a slightly different one than
      * standard members. Hence, the rejection with the strange error, hinting
      * that the Administrator is not a member if the Circle.
      */
     @Test
-    void testAddingNewTrusteeAsCircleMemberAndSystemAdministrator() {
+    void testAddingNewTrusteeAsCircleMemberAndStoneAdministrator() {
         final ManagementBean bean = prepareManagementBean();
         final ProcessTrusteeRequest request = prepareRequest(ProcessTrusteeRequest.class, MEMBER_1);
         request.setAction(Action.ADD);

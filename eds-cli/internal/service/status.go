@@ -11,7 +11,7 @@ import (
 // those who look after it. A stone's entry in the container may keep a
 // status key, which reads the status and nothing else; without one, the
 // status is asked for with the session of its account, which must be the
-// System Administrator's.
+// Stone Administrator's.
 
 // Infos returns the stones of the container, without logging in.
 func (s *Service) Infos() ([]agent.StoneInfo, error) {

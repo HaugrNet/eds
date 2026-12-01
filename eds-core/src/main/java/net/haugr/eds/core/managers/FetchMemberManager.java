@@ -106,7 +106,7 @@ public final class FetchMemberManager extends AbstractManager<MemberDao, FetchMe
 
     /**
      * <p>When requesting to see information about a different Member, a set of
-     * rules must be applied. Generally, the System Administrator can always see
+     * rules must be applied. Generally, the Stone Administrator can always see
      * all Accounts - however, for other Members, the rules to apply must follow
      * the rules defined via the Settings.</p>
      *
@@ -140,9 +140,9 @@ public final class FetchMemberManager extends AbstractManager<MemberDao, FetchMe
         response.setMembers(members);
     }
 
-    /** The internal Id of the first System Administrator, or null on a stone without accounts. */
+    /** The internal Id of the first Stone Administrator, or null on a stone without accounts. */
     private Long firstAdministratorId() {
-        final MemberEntity first = systemAdministrator();
+        final MemberEntity first = stoneAdministrator();
         return (first != null) ? first.getId() : null;
     }
 

@@ -530,7 +530,7 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
     /**
      * <p>A stone has no account to begin with, and so no name and no
      * passphrase which someone could have left as they were: the first who
-     * comes to a stone without accounts becomes its System Administrator,
+     * comes to a stone without accounts becomes its Stone Administrator,
      * under the name and with the passphrase given. Once there is an
      * account, an unknown name is an unknown name, whatever it is.</p>
      *
@@ -548,14 +548,14 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
      * @param accountName The name given, which is not the name of an account
      * @param credential  The passphrase given
      * @param claimCode   The claim code given, or null
-     * @return The new System Administrator
+     * @return The new Stone Administrator
      * @throws AuthenticationException if the stone has an account already, or the claim code isn't right
      */
     protected final MemberEntity claimStone(final String accountName, final byte[] credential, final String claimCode) {
         if (!ClaimCode.getInstance().permits(claimCode)) {
             throw unknownAccount(credential);
         }
-        // Once the stone has an account, it keeps one (its System
+        // Once the stone has an account, it keeps one (its Stone
         // Administrator can't be deleted): an unknown name then takes no
         // lock, so many of them aren't checked one at a time.
         if (dao.countMembers() != 0) {
@@ -632,14 +632,14 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
     }
 
     /**
-     * The System Administrator of the stone: its first account, which has
+     * The Stone Administrator of the stone: its first account, which has
      * the lowest Id of those with the role. Others may be given the role;
      * this one can't lose it, can't be deleted, and is the one who may give
      * the MasterKey. It is known by being the first, not by a name.
      *
-     * @return The System Administrator, or null on a stone without accounts
+     * @return The Stone Administrator, or null on a stone without accounts
      */
-    protected final MemberEntity systemAdministrator() {
+    protected final MemberEntity stoneAdministrator() {
         final MemberEntity first = dao.findFirstMember();
         if ((first != null) && (first.getMemberRole() != MemberRole.ADMIN)) {
             // Its role can't change through the stone: this is a change in the database, and the stone stops.
@@ -679,7 +679,7 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
     }
 
     protected final MemberEntity createNewAccount(final String accountName, final MemberRole role, final byte[] credential) {
-        verifyEntropy("Credential", credential, accountName);
+        verifyPassphrase("Credential", credential, accountName);
 
         final MemberEntity account = new MemberEntity();
         account.setName(accountName);
@@ -692,23 +692,41 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
     }
 
     /**
-     * Verifies that a new secret, chosen by the caller, is strong enough to
-     * be used, see {@link EntropyVerifier}. It must only be invoked for new
-     * secrets, not for existing secrets used to unlock something, as these
-     * may have been set before the verification was introduced.
+     * Verifies that a new passphrase of an account, chosen by the caller, is
+     * strong enough, see {@link EntropyVerifier}, by the bars of the stone:
+     * the settings {@code eds.passphrase.min.length} and
+     * {@code eds.passphrase.min.entropy.bits}. It must only be invoked for
+     * new passphrases, not for existing ones used to unlock something, as
+     * these may have been set under a lower bar.
      *
-     * @param name    Name of the secret, used in the error message
-     * @param secret  The new secret to verify
-     * @param context Terms an attacker can guess, such as the account name
-     * @throws VerificationException if the secret is too weak
+     * @param name       Name of the secret, used in the error message
+     * @param passphrase The new passphrase to verify
+     * @param context    Terms an attacker can guess, such as the account name
+     * @throws VerificationException if the passphrase is too weak
      */
-    protected static void verifyEntropy(final String name, final byte[] secret, final String... context) {
-        final EntropyVerifier.Result result = ENTROPY_VERIFIER.verify(secret, context);
+    protected final void verifyPassphrase(final String name, final byte[] passphrase, final String... context) {
+        final int minLength = settings.getPassphraseMinLength();
+        final int minBits = settings.getPassphraseMinEntropyBits();
+        final EntropyVerifier.Result result = ENTROPY_VERIFIER.verify(passphrase, minLength, minBits, context);
 
         if (!result.isAcceptable()) {
-            // The real bar is the estimated entropy (128 bits), not the
-            // minimum length, so the advice is about that: 20 random
-            // characters of all classes give about 131 bits.
+            throw new VerificationException("The " + name + " is too weak. Use at least " + minLength + " characters"
+                    + " and an estimated entropy of " + minBits + " bits; longer is better, and several random words work well.");
+        }
+    }
+
+    /**
+     * Verifies a secret which a machine makes, the MasterKey source, which
+     * keeps the 128 bit bar of {@link EntropyVerifier}.
+     *
+     * @param name   Name of the secret, used in the error message
+     * @param secret The new secret to verify
+     * @throws VerificationException if the secret is too weak
+     */
+    protected static void verifyEntropy(final String name, final byte[] secret) {
+        if (!ENTROPY_VERIFIER.verify(secret).isAcceptable()) {
+            // The bar is the estimated entropy (128 bits), not the minimum
+            // length: 20 random characters of all classes give about 131 bits.
             throw new VerificationException("The " + name + " is too weak. Use at least 20 random characters"
                     + " (letters, digits and symbols), or a passphrase of several random words.");
         }
@@ -935,7 +953,7 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
      * @throws AuthenticationException with {@link #INVALID_RECOVERY}, if the code was ended meanwhile
      */
     protected final byte[] recoverAccount(final MemberEntity account, final MemberKeyPair pair, final byte[] newPassphrase) {
-        verifyEntropy("Credential", newPassphrase, account.getName());
+        verifyPassphrase("Credential", newPassphrase, account.getName());
 
         return finishRecovery(account, pair, preparePassphrase(newPassphrase));
     }
@@ -1286,14 +1304,14 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
      */
     private void checkAuthorization(final Permission action, final String circleId) {
         // There is a couple of requests, which is only allowed to be made by
-        // the System Administrator.
+        // the Stone Administrator.
         if ((action.getTrustLevel() == TrustLevel.SYSOP) && (member.getMemberRole() != MemberRole.ADMIN)) {
-            throw new AuthorizationException("Cannot complete this request, as it is only allowed for the System Administrator.");
+            throw new AuthorizationException("Cannot complete this request, as it is only allowed for the Stone Administrator.");
         }
 
         trustees = findTrustees(member, circleId, TrustLevel.getLevels(action.getTrustLevel()));
 
-        // The System Admin is automatically permitted to perform a number of
+        // The Stone Admin is automatically permitted to perform a number of
         // Actions, without being part of a Circle. So these checks must be
         // made separately based on the actual Request.
         if ((member.getMemberRole() != MemberRole.ADMIN) && (action.getTrustLevel() != TrustLevel.ALL) && trustees.isEmpty()) {

@@ -79,9 +79,9 @@ public final class Constants {
     public static final Pattern ID_PATTERN = Pattern.compile(ID_PATTERN_REGEX);
 
     /**
-     * <p>The name which the tests and the examples give the System
+     * <p>The name which the tests and the examples give the Stone
      * Administrator. A stone doesn't ask for it: it has no account to begin
-     * with, and the first who comes to it becomes its System Administrator,
+     * with, and the first who comes to it becomes its Stone Administrator,
      * under the name and with the credentials given, whatever the name. So
      * there is neither a default name nor default credentials to exploit.</p>
      */

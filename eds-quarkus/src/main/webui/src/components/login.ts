@@ -77,7 +77,7 @@ function runeMark(): SVGSVGElement {
 
 /**
  * Explains a failed login. A locked or not ready EDS isn't the user's fault,
- * and only the System Administrator can fix it, so it gets a notice instead
+ * and only the Stone Administrator can fix it, so it gets a notice instead
  * of the raw message, without details of the setup.
  */
 function explain(error: unknown): Node[] {

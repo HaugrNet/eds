@@ -189,6 +189,48 @@ final class EntropyVerifierTest {
     }
 
     // =========================================================================
+    // The bars of the passphrases of accounts, and the 128 bits of the MasterKey
+    // =========================================================================
+
+    private static final String FIFTEEN_LOWER = "hdkxzvbmtpjwrfy";
+
+    @Test
+    void testFifteenRandomLowerCaseLettersPassTheBarsOfAnAccount() {
+        final Result result = VERIFIER.verify(bytes(FIFTEEN_LOWER), 15, 64.0);
+
+        assertTrue(result.isAcceptable(), "Estimate: " + result.estimatedBits());
+        // The same letters do not reach the bar of the MasterKey source.
+        assertEquals(Set.of(Violation.INSUFFICIENT_ENTROPY), VERIFIER.verify(bytes(FIFTEEN_LOWER)).violations());
+    }
+
+    @Test
+    void testFourteenRandomLettersFailOnLengthAlone() {
+        final Result result = VERIFIER.verify(bytes(FIFTEEN_LOWER.substring(1)), 15, 64.0);
+
+        assertEquals(Set.of(Violation.TOO_SHORT), result.violations());
+    }
+
+    @Test
+    void testAKeyboardRunAndABlocklistWordFailTheLowBarToo() {
+        assertFalse(VERIFIER.verify(bytes("qwertzuiopasdfghjkl"), 15, 64.0).isAcceptable());
+        assertFalse(VERIFIER.verify(bytes("password1234567890"), 15, 64.0).isAcceptable());
+        assertTrue(VERIFIER.verify(bytes("password"), 15, 64.0).violations().contains(Violation.BLOCKLISTED));
+    }
+
+    @Test
+    void testTheBarsAreTheOnesGiven() {
+        assertFalse(VERIFIER.verify(bytes(FIFTEEN_LOWER), 16, 64.0).isAcceptable());
+        assertFalse(VERIFIER.verify(bytes(FIFTEEN_LOWER), 15, 200.0).isAcceptable());
+    }
+
+    @Test
+    void testTheMasterKeyBarIsUnchanged() {
+        assertEquals(15, EntropyVerifier.MINIMUM_LENGTH);
+        assertEquals(128.0, EntropyVerifier.MINIMUM_ENTROPY_BITS);
+        assertEquals(VERIFIER.verify(bytes("Password123!")), VERIFIER.verify(bytes("Password123!"), 15, 128.0));
+    }
+
+    // =========================================================================
     // Accepted Secrets
     // =========================================================================
 

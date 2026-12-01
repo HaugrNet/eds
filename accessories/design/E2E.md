@@ -247,7 +247,7 @@ can't replace the key on its way.
 - **A name that exists already** has a public key in the directory: the inviter's
   client wraps the room key to it. If the account has no keys yet, it is added
   without a secret and repaired later.
-- **The System Administrator creating a user** without a room: nothing to wrap.
+- **The Stone Administrator creating a user** without a room: nothing to wrap.
 
 ### Removing a Member, and changing the key
 
@@ -524,7 +524,7 @@ Done 2026-11-15, after N1 (several sessions, `PLAN.md`):
 - `fetchTrustees` returns a secret with the requester's own records and with all
   records of a Circle they administer; `fetchMembers` returns the vault with the
   requester's own record only.
-- The System Administrator neither reads secrets nor sets them without being a
+- The Stone Administrator neither reads secrets nor sets them without being a
   Trustee of the Circle: sealing takes the Circle Secret.
 - Checked first: storing a thumbnail looks at the declared media type, not the
   bytes; every Member can already fetch any account with its public key, so an

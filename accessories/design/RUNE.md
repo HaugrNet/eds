@@ -171,15 +171,15 @@ As of 2026-11-17.
 - **Header**: the room (a picker when the rooms pane is minimized) and the own avatar,
   which opens the account menu: change avatar, change passphrase, language and
   clock, theme, panes, notifications, keys for chambers, online status, stone
-  settings and stones (System Administrator only), about Rune, log out. There is no separate settings button or bell.
+  settings and stones (Stone Administrator only), about Rune, log out. There is no separate settings button or bell.
 - **Storage ceiling**: Rune tells a person when an upload would pass the stone's
   ceiling for stored content (`storageCeiling` of the version operation; the ceiling
   itself is EDS's, see `PLAN.md`, Clients API).
 - **Status line** at the bottom: version of EDS, "Test system" if the
   data doesn't survive a restart, the live connection, who is logged in; for the
-  System Administrator also the encryption in use and a warning while EDS isn't
+  Stone Administrator also the encryption in use and a warning while EDS isn't
   ready.
-- **Stone settings** (System Administrator): a window over the panes, on phones too;
+- **Stone settings** (Stone Administrator): a window over the panes, on phones too;
   the settings of EDS in groups, changed in place and saved together; algorithms
   chosen from `allowedValues`; the MasterKey source only shown.
 - **About Rune**: how a room's content is encrypted and what isn't, whether this is a
@@ -191,14 +191,14 @@ As of 2026-11-17.
   Notifications stay with the device.
 - **Rooms and users**: a room shows its members and their access, a user their rooms.
   Room administrators rename the room, change access, add existing users, remove
-  members and invite (link and QR code). The System Administrator sees every room, creates users with a
+  members and invite (link and QR code). The Stone Administrator sees every room, creates users with a
   passphrase and deletes users; whoever is made this way chooses their own passphrase
   at the first login (the stone allows nothing else until then, SECURITY.md), on a page
   of its own, "Choose your passphrase", shown after the login instead of the rooms. Users and rooms have avatars; the rooms listed under
   a user show the room's avatar too (2026-11-17, they showed the initial).
 - **Several administrators** (2026-11-18, the user): a stone may have more than one
-  System Administrator; the first, which claimed it, alone makes, unmakes and
-  deletes them (`RUNNING.md`, "The System Administrator"). Its "New user" dialog has
+  Stone Administrator; the first, which claimed it, alone makes, unmakes and
+  deletes them (`RUNNING.md`, "The Stone Administrator"). Its "New user" dialog has
   the choice "User" or "Administrator"; for other administrators it makes users. A
   user's details have "Make administrator" or "Make user" for the first, never for
   itself; deleting stays for users only, so an administrator is made a user first.
@@ -208,7 +208,7 @@ As of 2026-11-17.
 - **Access** (2026-11-17, the user): nobody changes their own access, and the only
   administrator of a room keeps theirs: these rows show the access as text, with the
   reason as a hint. With two administrators each can change the other's. The
-  question about the last administrator is asked when the System Administrator
+  question about the last administrator is asked when the Stone Administrator
   removes them. The rule is the clients'; the stone still accepts such a change, and
   the only administrator can still leave, after the warning.
 - **The lists follow the stone** (2026-11-17): the stone doesn't tell a member that
@@ -634,7 +634,7 @@ Done 2026-11-08 (the server side, download token, thumbnails and content headers
   and the link (`<Rune's address>#invite=…`, the token in the fragment, so it never reaches a
   server log); the invited person chooses a passphrase and is in the room at once
   (`inviteMember` with `circleId`, see `PLAN.md`, Crypto Invitations). An existing name is
-  added at once. The System Administrator manages the system, room administrators
+  added at once. The Stone Administrator manages the system, room administrators
   their rooms. The QR encoder is Rune's own (`qr.ts`, byte mode, level M, versions
   1–40), checked by decoding every version with an independent decoder (done by
   hand at the time; the check isn't in the repository, see "Open"); no QR library.
@@ -655,7 +655,7 @@ Done 2026-11-08 (the server side, download token, thumbnails and content headers
 
 Changed after 2026-11-08:
 - 2026-11-10: rooms and users pane (rooms over users, members and access,
-  adding and removing, users created and deleted by the System Administrator),
+  adding and removing, users created and deleted by the Stone Administrator),
   read-only rooms, a divider between chat and files.
 - 2026-11-10: German, clock setting, panes arranged by each
   person (dragging, docking, presets), four themes; lighter accent in the dark theme
@@ -665,7 +665,7 @@ Changed after 2026-11-08:
 - 2026-11-10: roomier member lists and toolbars; checkmarks
   for sent, received and read (`RECEIVED` frame).
 - 2026-11-10: no system salt, PBE iterations per
-  Member, `Member.settings`; server settings for the System Administrator, the
+  Member, `Member.settings`; server settings for the Stone Administrator, the
   status line, settings follow the account, "Invite someone" in the room's details.
 - 2026-11-10: login and maintenance page after the design (plaited knot,
   dark in every theme, own tab titles and browser bar colour); the server settings
@@ -728,7 +728,7 @@ Changed after 2026-11-08:
   with two browsers (the administrator touched nothing, the member's chamber opened
   about ten seconds after "Make my keys", and both could chat), the avatar in a
   user's rooms, the access rule as an administrator, a second administrator and the
-  System Administrator, the shading and the chamber's look in both themes, the lists
+  Stone Administrator, the shading and the chamber's look in both themes, the lists
   following the stone (added after 14 s, removed after 1 s), and the minimized pane
   with real pointer clicks; later the tabs in a room with and without the chat
   (toggling, the order of the panes afterwards, dragging the rooms divider with the
@@ -912,7 +912,7 @@ Done 2026-11-15:
   files, reactions, receipts by position, typing as a signal, editing and
   deleting. The old chat left the stone in the same step.
 - Stone settings list the four features Rune brings, to offer, update or withdraw;
-  the chat is offered when the System Administrator first logs in. A room's features
+  the chat is offered when the Stone Administrator first logs in. A room's features
   are chosen when it is made (the chat ticked) and switched under "Features" beside
   "Members": on, read-only, off, or removed with what they have. A feature Rune
   doesn't know is named there, with a line that this app can't show it.
@@ -1077,7 +1077,7 @@ was built. The design, the backend and the convention both clients follow are in
 
 - Stone settings: the stone's name, the two intervals, and status keys (create,
   shown once, list, withdraw).
-- A screen "Stones" for System Administrators: the own stone by its session, and
+- A screen "Stones" for Stone Administrators: the own stone by its session, and
   further stones added by address and status key. The keys are kept in the
   browser of that device.
 - Per stone: name, awake or asleep, version, storage against the ceiling with the
@@ -1101,7 +1101,7 @@ Done 2026-11-15:
   the two intervals) and a section "Status keys": create with a label, shown
   once, list, withdraw. The setting for allowed origins says that several are
   separated by commas.
-- "Stones…" in the account menu of a System Administrator opens the screen
+- "Stones…" in the account menu of a Stone Administrator opens the screen
   (`components/stones-window.ts`, on `stones.ts` and `status.ts`): the own stone
   by the session, further ones by address and status key, kept in the browser's
   storage for that account. Each stone is a card: name, awake or asleep, version,
@@ -1132,7 +1132,7 @@ Done 2026-11-15:
 ## The click test
 
 `eds-quarkus/src/main/webui/scripts/click` (its README tells how to run it) drives
-headless Chromium over the DevTools protocol, with nothing installed: a System
+headless Chromium over the DevTools protocol, with nothing installed: a Stone
 Administrator claims an empty stone, sets it up (features, status keys, allowed
 origins, users, rooms and a chamber) and watches it under "Stones"; two users chat,
 share, preview and download files, keep a calendar and plans, tell where they are,

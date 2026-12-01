@@ -47,8 +47,8 @@ public final class Settings extends EDSRequest<SettingResponse> {
     /**
      * Default Constructor for the Script Table.
      *
-     * @param accountName System Administrator Account Name
-     * @param credential  System Administrator Credentials (passphrase)
+     * @param accountName Stone Administrator Account Name
+     * @param credential  Stone Administrator Credentials (passphrase)
      */
     public Settings(final String accountName, final String credential) {
         setAccountName(accountName);

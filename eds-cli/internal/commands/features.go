@@ -217,7 +217,7 @@ func (c *command) roomFeatures(args []string) error {
 
 // switchFeature sets the state of a feature in a room. A feature Tolk knows which
 // the stone doesn't offer yet is offered first, if the account is the
-// System Administrator: as Rune offers the chat at first use.
+// Stone Administrator: as Rune offers the chat at first use.
 func (c *command) switchFeature(ctx context.Context, stone *service.Stone, circleID, feature, state string) error {
 	set := func() error {
 		return stone.Do(ctx, func(token string) error { return stone.Client.SwitchFeature(ctx, token, circleID, feature, state) })
@@ -230,7 +230,7 @@ func (c *command) switchFeature(ctx context.Context, stone *service.Stone, circl
 	if offer := stone.Do(ctx, func(token string) error {
 		return stone.Client.OfferFeature(ctx, token, feature, string(features.Declaration(feature)))
 	}); offer != nil {
-		return exit.New(exit.NotFound, "%s", i18n.T("The stone %s doesn't offer %s. Its System Administrator can, with 'tolk stone features offer %s'.", stone.Name, features.Label(feature), feature))
+		return exit.New(exit.NotFound, "%s", i18n.T("The stone %s doesn't offer %s. Its Stone Administrator can, with 'tolk stone features offer %s'.", stone.Name, features.Label(feature), feature))
 	}
 	return set()
 }

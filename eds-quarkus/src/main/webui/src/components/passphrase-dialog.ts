@@ -14,7 +14,7 @@ export function openPassphraseDialog(): void {
     h('label', {}, t('Current passphrase'), current),
     h('label', {}, t('New passphrase'), next),
     h('label', {}, t('Repeat the new passphrase'), repeat),
-    h('p', { class: 'muted small' }, t('Use at least 20 random characters, or several random words.')),
+    h('p', { class: 'muted small' }, t('Use at least 15 characters; longer is better. Several random words work well. Your Stone Administrator may require more.')),
     error,
     h('div', { class: 'actions' }, submit));
   const dialog = h('dialog', { class: 'modal' }, h('header', {}, h('h2', {}, t('Your passphrase')), close), form);

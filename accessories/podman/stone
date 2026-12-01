@@ -272,7 +272,7 @@ stone - runs an EDS stone on this host
     masterkey generate [--force] Create a random MasterKey in the MasterKey
                                  file (only readable by you)
     masterkey load               Send the MasterKey file to a running, locked
-                                 stone, as the System Administrator. On a new
+                                 stone, as the Stone Administrator. On a new
                                  stone, the account name given becomes it. An
                                  unlocked stone takes only its own MasterKey,
                                  never another
@@ -359,7 +359,7 @@ Setting up a stone, step by step
   EDS with Rune also serves the web app at /.
 
   A new stone has no account, and sets no name for one: whoever comes to
-  it first becomes its System Administrator, under the account name and
+  it first becomes its Stone Administrator, under the account name and
   with the passphrase given. So choose the name, 'admin' or any other, and
   be the first: right after the first start, before the stone is reachable
   from outside, with '@SCRIPT@ masterkey load', in Rune, or with Tolk.
@@ -450,7 +450,7 @@ The settings file
     STONE_MASTERKEY=file     Start with the MasterKey file: file or none,
                              see 'help masterkey'
     STONE_IMAGE=...          Another image than the one of STONE_KIND
-    STONE_ADMIN_ACCOUNT=...  The account name of the System Administrator,
+    STONE_ADMIN_ACCOUNT=...  The account name of the Stone Administrator,
                              for 'masterkey load'; it is asked for without
     STONE_NAME=stone         The name of the container
 
@@ -555,14 +555,14 @@ The MasterKey
        STONE_MASTERKEY=none
        EDS_MASTERKEY_URL=https://keys.example.com/stone-north
 
-  3. By hand, after each start. The stone starts locked, and the System
+  3. By hand, after each start. The stone starts locked, and the Stone
      Administrator unlocks it; nothing of the MasterKey stays on the host
      when the file is kept elsewhere.
 
        STONE_MASTERKEY=none
       $ @SCRIPT@ start
       $ @SCRIPT@ masterkey load     Asks for the name and the passphrase
-                                    of the System Administrator
+                                    of the Stone Administrator
 
   The file is @HOME@/masterkey, readable only by you.
   Keep a copy of it in a safe place, apart from the backup of the database:
@@ -813,7 +813,7 @@ A Rune from another address
   stone it is to reach. This is the case for every stone alone which is to
   be used from a Rune, as it has no web app of its own.
 
-  The setting is eds.cors.value, a setting of the stone which the System
+  The setting is eds.cors.value, a setting of the stone which the Stone
   Administrator changes with the settings request, e.g. with Tolk; it is
   not part of the settings file. It holds the addresses of the pages, with
   their scheme and without a path, separated by commas:
@@ -1421,11 +1421,11 @@ function loadMasterKey() {
         return 1
     fi
 
-    # A stone sets no name for its System Administrator: on a new stone the
+    # A stone sets no name for its Stone Administrator: on a new stone the
     # name given here becomes it, later it is the name it has.
     local account="$(setting STONE_ADMIN_ACCOUNT "${EDS_ADMIN_ACCOUNT:-}")"
     if [[ -z "${account}" ]]; then
-        read -r -p "Account name of the System Administrator (a new stone gives it this name) [admin]: " account
+        read -r -p "Account name of the Stone Administrator (a new stone gives it this name) [admin]: " account
         account="${account:-admin}"
     fi
     if [[ "${account}" == *'"'* || "${account}" == *'\'* ]]; then

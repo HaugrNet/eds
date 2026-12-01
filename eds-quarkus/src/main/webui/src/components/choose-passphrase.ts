@@ -24,7 +24,7 @@ export class EdsChoosePassphrase extends HTMLElement {
       h('label', {}, t('The passphrase you were given'), current),
       h('label', {}, t('New passphrase'), next),
       h('label', {}, t('Repeat the new passphrase'), repeat),
-      h('p', { class: 'muted small' }, t('Use at least 20 random characters, or several random words. Keep it safe: nobody can recover it.')),
+      h('p', { class: 'muted small' }, t('Use at least 15 characters; longer is better. Several random words work well. Your Stone Administrator may require more. Keep it safe: nobody can recover it.')),
       error,
       submit,
       h('button', { type: 'button', class: 'link', onclick: () => { void logout(); } }, t('Log out')));

@@ -11,7 +11,7 @@ All paths in this specification are relative to the API root, `/api/v1` (e.g.
 | Term | Meaning |
 |------|---------|
 | **Member** | An account in EDS, identified by an account name. Every Member has their own key pair, protected by their credentials. |
-| **System Administrator** | The built-in Member `admin` (role `ADMIN`). Manages Members, Circles, settings and the MasterKey, but can't read Circle data without being a Trustee. |
+| **Stone Administrator** | The built-in Member `admin` (role `ADMIN`). Manages Members, Circles, settings and the MasterKey, but can't read Circle data without being a Trustee. |
 | **Circle** | A group of Members sharing data. Each Circle has its own key; data stored in a Circle is encrypted with it. |
 | **Trustee** | A Member's membership of a Circle, with a trust level: `READ` (read data), `WRITE` (also add, change and delete data) or `ADMIN` (also manage the Circle and its Trustees). |
 | **Data Object** | A named piece of data stored in a Circle. It has metadata (name, type, folder) and, optionally, encrypted content. |

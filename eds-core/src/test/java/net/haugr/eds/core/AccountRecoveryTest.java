@@ -380,7 +380,7 @@ final class AccountRecoveryTest extends DatabaseSetup {
 
         assertTrue(recoverWith(MEMBER_1, code, FORGOTTEN_NEW).isOk());
 
-        // The System Administrator is no Trustee of the Circle, with the old or the new state of the account.
+        // The Stone Administrator is no Trustee of the Circle, with the old or the new state of the account.
         final ProcessDataResponse byAdmin = prepareShareBean().processData(add(Constants.ADMIN_ACCOUNT, passphraseOf(Constants.ADMIN_ACCOUNT), CIRCLE_1_ID));
         assertFalse(byAdmin.isOk());
         // The Member's Circles open with the new passphrase, to the same keys.
@@ -840,11 +840,11 @@ final class AccountRecoveryTest extends DatabaseSetup {
     }
 
     // =========================================================================
-    // The System Administrator and the MasterKey request
+    // The Stone Administrator and the MasterKey request
     // =========================================================================
 
     @Test
-    void testTheSystemAdministratorRecoversWithTheCodeInTheMasterKeyRequestOnAnUnlockedStone() {
+    void testTheStoneAdministratorRecoversWithTheCodeInTheMasterKeyRequestOnAnUnlockedStone() {
         final byte[] code = issue(Constants.ADMIN_ACCOUNT, null).getRecoveryKey();
 
         final MasterKeyResponse response = masterKeyWithCode(Constants.ADMIN_ACCOUNT, code, FORGOTTEN_NEW);
@@ -859,7 +859,7 @@ final class AccountRecoveryTest extends DatabaseSetup {
     }
 
     @Test
-    void testTheSystemAdministratorWhoForgotThePassphraseUnlocksARestartedStoneWithTheCode() {
+    void testTheStoneAdministratorWhoForgotThePassphraseUnlocksARestartedStoneWithTheCode() {
         final byte[] code = issue(Constants.ADMIN_ACCOUNT, null).getRecoveryKey();
         entityManager.flush();
         MasterKey.getInstance().lock();

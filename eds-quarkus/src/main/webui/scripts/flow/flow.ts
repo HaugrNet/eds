@@ -7,7 +7,7 @@
 //   node scripts/flow/flow.ts http://localhost:8080
 //
 // The stone must be empty of the accounts used here; a test system (the
-// in-memory database) is meant. Its first System Administrator, here
+// in-memory database) is meant. Its first Stone Administrator, here
 // "admin", is made with the first login.
 import { checks, same, step, User, yes } from './harness.ts';
 import { entryName, monthPrefix, occurrences, parseEvent, REPEATING, writeEvent, type CalendarEvent } from '../../src/features/calendar.ts';
@@ -25,7 +25,7 @@ const bob2 = new User('bob, second device');
 const users = [admin, alice, bob, carol, bob2];
 
 try {
-  step('the System Administrator makes two users, and the stone offers the chat');
+  step('the Stone Administrator makes two users, and the stone offers the chat');
   await admin.do('login', 'admin', ADMIN);
   await admin.do('offerChat');
   await admin.do('createUser', 'flow-alice', PASS);

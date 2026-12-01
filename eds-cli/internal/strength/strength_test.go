@@ -27,7 +27,7 @@ func TestRejected(t *testing.T) {
 		has    []Violation
 		below  float64
 	}{
-		{"q7#Lm2!xZp9@", []Violation{TooShort, LowEntropy}, 128},
+		{"q7#Lm2!xZp9@", []Violation{TooShort}, 128},
 		{"password", []Violation{Blocklisted}, 16},
 		{"P@ssW0rd", []Violation{Blocklisted}, 20},
 		{"a", []Violation{TooShort, LowEntropy}, 10},
@@ -141,5 +141,45 @@ func TestBlocklistIsTheStones(t *testing.T) {
 	}
 	if string(stone) != bundledBlocklist {
 		t.Error("strength/blocklist.txt differs from eds-core's entropy-blocklist.txt: copy it again")
+	}
+}
+
+// The default bars are the stone's defaults, and the stone's MasterKey source
+// keeps its 128 bits; the Java constants and the settings say so, and this
+// keeps the Go port in step with them.
+func TestBarsAreTheStones(t *testing.T) {
+	root := filepath.Join("..", "..", "..", "eds-core", "src", "main", "java", "net", "haugr", "eds", "core")
+	setting, err := os.ReadFile(filepath.Join(root, "enums", "StandardSetting.java"))
+	if err != nil {
+		t.Skipf("the stone's settings aren't here: %v", err)
+	}
+	if !strings.Contains(string(setting), `("eds.passphrase.min.length", "15")`) || MinimumLength != 15 {
+		t.Errorf("the default minimum length of the stone is not %d", MinimumLength)
+	}
+	if !strings.Contains(string(setting), `("eds.passphrase.min.entropy.bits", "64")`) || MinimumBits != 64.0 {
+		t.Errorf("the default minimum entropy of the stone is not %.0f", MinimumBits)
+	}
+	verifier, err := os.ReadFile(filepath.Join(root, "jce", "EntropyVerifier.java"))
+	if err != nil {
+		t.Skipf("the stone's verifier isn't here: %v", err)
+	}
+	if !strings.Contains(string(verifier), "MINIMUM_LENGTH = 15;") || !strings.Contains(string(verifier), "MINIMUM_ENTROPY_BITS = 128.0;") {
+		t.Error("the MasterKey bars of the stone's EntropyVerifier are not 15 and 128 any more")
+	}
+}
+
+func TestTheFloorOfAnAccount(t *testing.T) {
+	const fifteen = "hdkxzvbmtpjwrfy"
+	if r := Check(fifteen); !r.Acceptable() {
+		t.Errorf("15 random letters: %v, %.1f bits", r.Violations, r.Bits)
+	}
+	if r := Check(fifteen[1:]); !slices.Equal(r.Violations, []Violation{TooShort}) {
+		t.Errorf("14 random letters: %v", r.Violations)
+	}
+	if r := Default().VerifyWith([]byte(fifteen), 15, 128); !slices.Equal(r.Violations, []Violation{LowEntropy}) {
+		t.Errorf("15 random letters at 128 bits: %v", r.Violations)
+	}
+	if r := Default().VerifyWith([]byte(fifteen), 16, 64); !slices.Equal(r.Violations, []Violation{TooShort}) {
+		t.Errorf("15 random letters at 16 symbols: %v", r.Violations)
 	}
 }

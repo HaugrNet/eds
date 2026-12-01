@@ -35,7 +35,7 @@ func TestFeaturesOfStoneAndRoom(t *testing.T) {
 	if out := must(t, "", "stone", "features"); !strings.Contains(out, "not offered") {
 		t.Errorf("after withdrawing: %s", out)
 	}
-	// A feature the stone doesn't offer is offered by its System Administrator
+	// A feature the stone doesn't offer is offered by its Stone Administrator
 	// when it is first switched on.
 	must(t, "", "features", "on", "location", "--room", "work:Projects")
 	if out := must(t, "", "features", "--room", "work:Projects"); !strings.Contains(out, "Location") || !strings.Contains(out, "Chat") {
@@ -54,7 +54,7 @@ func TestFeaturesOfStoneAndRoom(t *testing.T) {
 	if code, _, _ := run("", "features", "on", "nothing", "--room", "work:Projects"); code == exit.OK {
 		t.Error("a feature nobody knows was switched on")
 	}
-	// Who isn't the System Administrator can't offer, and is told who can.
+	// Who isn't the Stone Administrator can't offer, and is told who can.
 	must(t, "birgit secret\n", "register", "stone", "birgit", "--url", work.URL(), "--account", "birgit", "--passphrase-stdin")
 	if code, _, _ := run("", "stone", "features", "offer", "chat", "--stone", "birgit"); code == exit.OK {
 		t.Error("someone else offered a feature")

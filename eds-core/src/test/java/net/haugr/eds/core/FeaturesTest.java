@@ -86,7 +86,7 @@ final class FeaturesTest extends DatabaseSetup {
     // =========================================================================
 
     @Test
-    void testOnlyTheSystemAdministratorDeclaresFeatures() {
+    void testOnlyTheStoneAdministratorDeclaresFeatures() {
         final FeatureBean features = features();
 
         assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), features.putFeature(session(MEMBER_1), BOARD, DECLARATION).getReturnCode());

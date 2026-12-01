@@ -1,7 +1,7 @@
 # The click test of Rune
 
 Everything Rune offers, used through its pages in real browsers, as people
-would, by several at once: the System Administrator who claims an empty stone,
+would, by several at once: the Stone Administrator who claims an empty stone,
 two users, a guest who comes in by an invitation link, and a second device of
 one of them. They chat, share and preview files, keep a calendar and plans,
 tell where they are, call each other, work in a chamber, and change their

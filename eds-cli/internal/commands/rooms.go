@@ -381,9 +381,9 @@ func (c *command) members(args []string) error {
 // adminText names an administrator's role, and says if it is the first.
 func adminText(user client.Member) string {
 	if user.FirstAdministrator {
-		return i18n.Rune("System Administrator") + " (" + i18n.Rune("first admin") + ")"
+		return i18n.Rune("Stone Administrator") + " (" + i18n.Rune("first admin") + ")"
 	}
-	return i18n.Rune("System Administrator")
+	return i18n.Rune("Stone Administrator")
 }
 
 // users lists all users of a stone.
@@ -415,7 +415,7 @@ func (c *command) users(args []string) error {
 	if c.json() {
 		out := []map[string]any{}
 		for _, u := range users {
-			out = append(out, map[string]any{"stone": stone.Name, "id": u.MemberID, "name": u.AccountName, "avatar": u.Avatar, "systemAdministrator": u.MemberRole == client.RoleAdmin, "firstAdministrator": u.FirstAdministrator, "added": iso(u.Added)})
+			out = append(out, map[string]any{"stone": stone.Name, "id": u.MemberID, "name": u.AccountName, "avatar": u.Avatar, "stoneAdministrator": u.MemberRole == client.RoleAdmin, "firstAdministrator": u.FirstAdministrator, "added": iso(u.Added)})
 		}
 		return c.printJSON(map[string]any{"users": out})
 	}
@@ -493,7 +493,7 @@ func (c *command) user(args []string) error {
 			return err
 		}
 		if c.json() {
-			return c.printJSON(map[string]any{"stone": stone.Name, "id": id, "name": name, "systemAdministrator": role == client.RoleAdmin})
+			return c.printJSON(map[string]any{"stone": stone.Name, "id": id, "name": name, "stoneAdministrator": role == client.RoleAdmin})
 		}
 		if role == client.RoleAdmin {
 			c.note(i18n.T("Made the administrator %q on %s.", name, stone.Name))
@@ -512,7 +512,7 @@ func (c *command) user(args []string) error {
 			return err
 		}
 		if c.json() {
-			return c.printJSON(map[string]any{"stone": stone.Name, "id": user.MemberID, "name": user.AccountName, "systemAdministrator": role == client.RoleAdmin})
+			return c.printJSON(map[string]any{"stone": stone.Name, "id": user.MemberID, "name": user.AccountName, "stoneAdministrator": role == client.RoleAdmin})
 		}
 		if role == client.RoleAdmin {
 			c.note(i18n.T("%s is an administrator on %s.", user.AccountName, stone.Name))
@@ -566,7 +566,7 @@ func (c *command) user(args []string) error {
 			rooms = append(rooms, map[string]any{"id": circle.CircleID, "name": circle.CircleName, "avatar": circle.Avatar})
 		}
 		return c.printJSON(map[string]any{"stone": stone.Name, "id": user.MemberID, "name": user.AccountName, "avatar": user.Avatar,
-			"systemAdministrator": user.MemberRole == client.RoleAdmin, "firstAdministrator": user.FirstAdministrator, "added": iso(user.Added), "rooms": rooms})
+			"stoneAdministrator": user.MemberRole == client.RoleAdmin, "firstAdministrator": user.FirstAdministrator, "added": iso(user.Added), "rooms": rooms})
 	}
 	c.say("%s", user.AccountName)
 	if user.MemberRole == client.RoleAdmin {
@@ -722,9 +722,9 @@ func (c *command) leave(args []string) error {
 		}
 		warning := i18n.Rune("You lose access to its chat and files, until someone invites you again.")
 		if others == 0 {
-			warning = i18n.Rune("You are the only member. The room and its files stay, but nobody can open them until the System Administrator deletes the room or adds someone.")
+			warning = i18n.Rune("You are the only member. The room and its files stay, but nobody can open them until the Stone Administrator deletes the room or adds someone.")
 		} else if t.room.Administers() && otherAdmins == 0 {
-			warning = i18n.Rune("You are the last administrator. Without one, only the System Administrator can manage the room.")
+			warning = i18n.Rune("You are the last administrator. Without one, only the Stone Administrator can manage the room.")
 		}
 		ok, err := c.confirm(*yes, i18n.Rune("Leave {room}?", "room", t.room.Name)+" "+warning)
 		if err != nil {

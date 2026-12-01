@@ -36,12 +36,12 @@ import net.haugr.eds.core.enums.StandardSetting;
  * with more values if Client Systems need certain information shared.</p>
  *
  * <p>By starting the EDS, the Settings are loaded from the Database, and
- * invoking the Settings Request will allow the System Administrator to change
+ * invoking the Settings Request will allow the Stone Administrator to change
  * the Settings. It is not possible for Circle Administrators to make any
  * Updates, since this may have impacts on the System.</p>
  *
  * <p>Once an EDS system is being actively used, i.e., there exist Member Accounts
- * other than the System Administrator, then the rules regarding the
+ * other than the Stone Administrator, then the rules regarding the
  * non-updatable values will be enforced. Updatable fields may be changed, but
  * the EDS will only use them after a restart.</p>
  *
@@ -52,6 +52,14 @@ public final class Settings {
 
     /** The most failed passphrase attempts which may be allowed before a lock (#68). */
     public static final int MAX_AUTH_FAILED_ATTEMPTS = 1000;
+    /** The NIST minimum length of a passphrase, which the setting may only raise. */
+    public static final int MIN_PASSPHRASE_LENGTH = 15;
+    /** The longest minimum length of a passphrase a stone may ask for. */
+    public static final int MAX_PASSPHRASE_LENGTH = 128;
+    /** The lowest estimated entropy, in bits, of a passphrase, which the setting may only raise. */
+    public static final int MIN_PASSPHRASE_ENTROPY_BITS = 64;
+    /** The highest estimated entropy, in bits, a stone may ask of a passphrase. */
+    public static final int MAX_PASSPHRASE_ENTROPY_BITS = 128;
 
     /** The longest window and lock of the authentication attempt limits (#68), a day. */
     public static final int MAX_AUTH_MINUTES = 1440;
@@ -284,6 +292,26 @@ public final class Settings {
 
     public Integer getSessionTimeout() {
         return Integer.valueOf(get(StandardSetting.SESSION_TIMEOUT.getKey()).trim());
+    }
+
+    /**
+     * The fewest characters of a new passphrase of an account, 15 (the NIST
+     * minimum) to {@link #MAX_PASSPHRASE_LENGTH}.
+     *
+     * @return Minimum length
+     */
+    public int getPassphraseMinLength() {
+        return boundedSetting(StandardSetting.PASSPHRASE_MIN_LENGTH, MIN_PASSPHRASE_LENGTH, MAX_PASSPHRASE_LENGTH);
+    }
+
+    /**
+     * The lowest estimated entropy, in bits, of a new passphrase of an
+     * account, 64 to {@link #MAX_PASSPHRASE_ENTROPY_BITS}.
+     *
+     * @return Minimum bits
+     */
+    public int getPassphraseMinEntropyBits() {
+        return boundedSetting(StandardSetting.PASSPHRASE_MIN_ENTROPY_BITS, MIN_PASSPHRASE_ENTROPY_BITS, MAX_PASSPHRASE_ENTROPY_BITS);
     }
 
     public int getSessionMaxPerMember() {

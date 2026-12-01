@@ -25,7 +25,7 @@ export interface RoomMembersView {
 }
 
 export interface RoomMembersOptions {
-  /** May change the access and remove members: administrators of the room, and the System Administrator. */
+  /** May change the access and remove members: administrators of the room, and the Stone Administrator. */
   manage: boolean;
   /**
    * May add existing users: only administrators of the room, as EDS needs
@@ -142,7 +142,7 @@ export function roomMembersView(circle: Circle, options: RoomMembersOptions): Ro
     const remove = (administrator && !me)
       ? h('button', { type: 'button', class: 'icon', title: t('Remove {name}', { name: memberName }), 'aria-label': t('Remove {name} from the room', { name: memberName }), onclick: async () => {
         if (!confirm(only
-          ? t('{name} is the last administrator of this room. Without one, only the System Administrator can manage the room. Continue?', { name: memberName })
+          ? t('{name} is the last administrator of this room. Without one, only the Stone Administrator can manage the room. Continue?', { name: memberName })
           : t('Remove {name} from {room}? They lose access to its chat and files.', { name: memberName, room: roomName }))) {
           return;
         }

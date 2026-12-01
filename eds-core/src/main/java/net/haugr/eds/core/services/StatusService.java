@@ -49,7 +49,7 @@ import org.eclipse.microprofile.openapi.annotations.tags.Tag;
  * <p>REST interface for the status of the stone (STATUS.md): what it tells
  * about itself to those who look after it, and the status keys. The
  * {@code Authorization: Bearer} header carries a status key or the Session
- * of the System Administrator; the answer has the HTTP status of the
+ * of the Stone Administrator; the answer has the HTTP status of the
  * Return Code.</p>
  *
  * @author Kim Jensen

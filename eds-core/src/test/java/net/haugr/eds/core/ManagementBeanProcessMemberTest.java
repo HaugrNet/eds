@@ -125,7 +125,7 @@ final class ManagementBeanProcessMemberTest extends DatabaseSetup {
 
     /**
      * An invitation never makes an administrator, also not when the first
-     * System Administrator asks for it: a link in the wrong hands must not
+     * Stone Administrator asks for it: a link in the wrong hands must not
      * give more than a user.
      */
     @Test
@@ -189,7 +189,7 @@ final class ManagementBeanProcessMemberTest extends DatabaseSetup {
         admin.setMemberRole(MemberRole.ADMIN);
         final ProcessMemberResponse refused = bean.processMember(admin);
         assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), refused.getReturnCode());
-        assertEquals("Only the first System Administrator may make, unmake or delete administrators.", refused.getReturnMessage());
+        assertEquals("Only the first Stone Administrator may make, unmake or delete administrators.", refused.getReturnMessage());
         assertNull(dao.findMemberByName("another admin"));
 
         // Nor a role.
@@ -206,7 +206,7 @@ final class ManagementBeanProcessMemberTest extends DatabaseSetup {
         delete.setMemberId(thirdId);
         final ProcessMemberResponse kept = bean.processMember(delete);
         assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), kept.getReturnCode());
-        assertEquals("Only the first System Administrator may make, unmake or delete administrators.", kept.getReturnMessage());
+        assertEquals("Only the first Stone Administrator may make, unmake or delete administrators.", kept.getReturnMessage());
         assertNotNull(dao.findMemberByName(thirdAdmin));
         final ProcessMemberRequest deleteUser = prepareRequest(ProcessMemberRequest.class, otherAdmin);
         deleteUser.setAction(Action.DELETE);
@@ -215,7 +215,7 @@ final class ManagementBeanProcessMemberTest extends DatabaseSetup {
     }
 
     /**
-     * The first System Administrator makes and unmakes administrators, and
+     * The first Stone Administrator makes and unmakes administrators, and
      * deletes them; the member data tells who it is.
      */
     @Test
@@ -977,7 +977,7 @@ final class ManagementBeanProcessMemberTest extends DatabaseSetup {
 
         final ProcessMemberResponse response = bean.processMember(request);
         assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), response.getReturnCode());
-        assertEquals("The System Administrator Account may not be invalidated.", response.getReturnMessage());
+        assertEquals("The Stone Administrator Account may not be invalidated.", response.getReturnMessage());
     }
 
     @Test
@@ -1065,19 +1065,19 @@ final class ManagementBeanProcessMemberTest extends DatabaseSetup {
     }
 
     @Test
-    void testDeleteSelfAsSystemAdministrator() {
+    void testDeleteSelfAsStoneAdministrator() {
         final ManagementBean bean = prepareManagementBean();
         final ProcessMemberRequest request = prepareRequest(ProcessMemberRequest.class, Constants.ADMIN_ACCOUNT);
         request.setAction(Action.DELETE);
 
         final ProcessMemberResponse response = bean.processMember(request);
         assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), response.getReturnCode());
-        assertEquals("The System Administrator Account may not be deleted.", response.getReturnMessage());
+        assertEquals("The Stone Administrator Account may not be deleted.", response.getReturnMessage());
         assertNotNull(dao.findMemberByName(Constants.ADMIN_ACCOUNT));
     }
 
     @Test
-    void testDeleteSystemAdministratorAsOtherAdmin() {
+    void testDeleteStoneAdministratorAsOtherAdmin() {
         final ManagementBean bean = prepareManagementBean();
         final String otherAdmin = createAdministrator(bean);
 
@@ -1087,12 +1087,12 @@ final class ManagementBeanProcessMemberTest extends DatabaseSetup {
 
         final ProcessMemberResponse response = bean.processMember(request);
         assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), response.getReturnCode());
-        assertEquals("The System Administrator Account may not be deleted.", response.getReturnMessage());
+        assertEquals("The Stone Administrator Account may not be deleted.", response.getReturnMessage());
         assertNotNull(dao.findMemberByName(Constants.ADMIN_ACCOUNT));
     }
 
     @Test
-    void testAlterSystemAdministratorRoleAsOtherAdmin() {
+    void testAlterStoneAdministratorRoleAsOtherAdmin() {
         final ManagementBean bean = prepareManagementBean();
         final String otherAdmin = createAdministrator(bean);
 
@@ -1101,22 +1101,22 @@ final class ManagementBeanProcessMemberTest extends DatabaseSetup {
         request.setMemberId(ADMIN_ID);
         request.setMemberRole(MemberRole.STANDARD);
 
-        // Only the first System Administrator changes roles, so another
+        // Only the first Stone Administrator changes roles, so another
         // administrator is refused before it comes to whose role it is.
         final ProcessMemberResponse response = bean.processMember(request);
         assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), response.getReturnCode());
-        assertEquals("Only the first System Administrator may make, unmake or delete administrators.", response.getReturnMessage());
+        assertEquals("Only the first Stone Administrator may make, unmake or delete administrators.", response.getReturnMessage());
         assertEquals(MemberRole.ADMIN, dao.findMemberByName(Constants.ADMIN_ACCOUNT).getMemberRole());
     }
 
     @Test
-    void testRenameSystemAdministrator() {
+    void testRenameStoneAdministrator() {
         final ManagementBean bean = prepareManagementBean();
         final ProcessMemberRequest request = prepareRequest(ProcessMemberRequest.class, Constants.ADMIN_ACCOUNT);
         request.setAction(Action.UPDATE);
         request.setNewAccountName("root");
 
-        // The System Administrator is known by being the first account of
+        // The Stone Administrator is known by being the first account of
         // the stone, not by a name, and may change its name as others do.
         final ProcessMemberResponse response = bean.processMember(request);
         assertEquals(ReturnCode.SUCCESS.getCode(), response.getReturnCode(), response.getReturnMessage());
@@ -1126,12 +1126,12 @@ final class ManagementBeanProcessMemberTest extends DatabaseSetup {
     }
 
     /**
-     * With another name it is still the System Administrator: the first
+     * With another name it is still the Stone Administrator: the first
      * account of the stone, which another administrator can neither take
      * the role from nor delete.
      */
     @Test
-    void testRenamedSystemAdministratorIsStillProtected() {
+    void testRenamedStoneAdministratorIsStillProtected() {
         final ManagementBean bean = prepareManagementBean();
         final String otherAdmin = createAdministrator(bean);
         final ProcessMemberRequest rename = prepareRequest(ProcessMemberRequest.class, Constants.ADMIN_ACCOUNT);
@@ -1145,19 +1145,19 @@ final class ManagementBeanProcessMemberTest extends DatabaseSetup {
         alter.setMemberRole(MemberRole.STANDARD);
         final ProcessMemberResponse altered = bean.processMember(alter);
         assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), altered.getReturnCode());
-        assertEquals("Only the first System Administrator may make, unmake or delete administrators.", altered.getReturnMessage());
+        assertEquals("Only the first Stone Administrator may make, unmake or delete administrators.", altered.getReturnMessage());
 
         final ProcessMemberRequest delete = prepareRequest(ProcessMemberRequest.class, otherAdmin);
         delete.setAction(Action.DELETE);
         delete.setMemberId(ADMIN_ID);
         final ProcessMemberResponse deleted = bean.processMember(delete);
         assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), deleted.getReturnCode());
-        assertEquals("The System Administrator Account may not be deleted.", deleted.getReturnMessage());
+        assertEquals("The Stone Administrator Account may not be deleted.", deleted.getReturnMessage());
         assertEquals(MemberRole.ADMIN, dao.findMemberByName("root").getMemberRole());
     }
 
     @Test
-    void testRenameMemberToSystemAdministrator() {
+    void testRenameMemberToStoneAdministrator() {
         final ManagementBean bean = prepareManagementBean();
         final ProcessMemberRequest request = prepareRequest(ProcessMemberRequest.class, MEMBER_1);
         request.setAction(Action.UPDATE);
@@ -1174,7 +1174,7 @@ final class ManagementBeanProcessMemberTest extends DatabaseSetup {
     // Entropy Verification of new Credentials
     // =========================================================================
 
-    private static final String WEAK_CREDENTIAL_MESSAGE = "The Credential is too weak. Use at least 20 random characters (letters, digits and symbols), or a passphrase of several random words.";
+    private static final String WEAK_CREDENTIAL_MESSAGE = "The Credential is too weak. Use at least 15 characters and an estimated entropy of 64 bits; longer is better, and several random words work well.";
 
     @Test
     void testCreateMemberWithWeakCredential() {
@@ -1249,7 +1249,7 @@ final class ManagementBeanProcessMemberTest extends DatabaseSetup {
     }
 
     @Test
-    void testCreateSystemAdministratorWithWeakCredential() {
+    void testCreateStoneAdministratorWithWeakCredential() {
         for (final MemberEntity entity : dao.findAllAscending(MemberEntity.class, "id")) {
             dao.delete(entity);
         }

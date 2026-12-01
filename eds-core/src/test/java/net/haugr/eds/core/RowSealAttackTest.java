@@ -470,7 +470,7 @@ final class RowSealAttackTest extends DatabaseSetup {
 
     @Test
     void testTheFirstAccountMustBeAnAdministrator() {
-        // Without the first account the next one is not the System Administrator: the stone stops.
+        // Without the first account the next one is not the Stone Administrator: the stone stops.
         entityManager.createNativeQuery("DELETE FROM eds_members WHERE name_lower = ?").setParameter(1, Constants.ADMIN_ACCOUNT).executeUpdate();
         entityManager.clear();
         final ManagementBean bean = prepareManagementBean();

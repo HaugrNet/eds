@@ -178,7 +178,7 @@ func (r Room) CanWrite() bool { return r.Trust != "" && r.Trust != client.TrustR
 func (r Room) Administers() bool { return r.Trust == client.TrustAdmin || r.Trust == client.TrustSysop }
 
 // Rooms lists the rooms the account is in, and those it may see without
-// being in them (the System Administrator sees all), sorted by name.
+// being in them (the Stone Administrator sees all), sorted by name.
 func (st *Stone) Rooms(ctx context.Context) ([]Room, error) {
 	if st.rooms != nil {
 		return st.rooms, nil

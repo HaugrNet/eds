@@ -702,7 +702,7 @@ public class CommonDao {
     }
 
     /**
-     * The first account of the stone, which has the lowest Id: its System
+     * The first account of the stone, which has the lowest Id: its Stone
      * Administrator.
      *
      * @return The first account, or null on a stone without accounts
@@ -717,7 +717,7 @@ public class CommonDao {
     }
 
     /**
-     * The name of the first account, if it has the role of the System
+     * The name of the first account, if it has the role of the Stone
      * Administrator, read as a column and not as an entity: the seal of a row
      * can't be checked before the MasterKey is known, and this is read while
      * the stone is locked. It only decides whose passphrase the work is spent

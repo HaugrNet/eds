@@ -108,7 +108,7 @@ final class InvitationTest extends DatabaseSetup {
         assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), bean.processMember(invite(MEMBER_2, "not invited", CIRCLE_1_ID, null)).getReturnCode());
         // member4 isn't in circle1 at all.
         assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), bean.processMember(invite(MEMBER_4, "not invited", CIRCLE_1_ID, null)).getReturnCode());
-        // Without a Circle, only the System Administrator invites.
+        // Without a Circle, only the Stone Administrator invites.
         assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), bean.processMember(invite(MEMBER_1, "not invited", null, null)).getReturnCode());
         // SYSOP isn't given by invitations.
         assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), bean.processMember(invite(MEMBER_1, "not invited", CIRCLE_1_ID, TrustLevel.SYSOP)).getReturnCode());

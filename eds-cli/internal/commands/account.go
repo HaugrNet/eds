@@ -256,7 +256,7 @@ func (c *command) accept(args []string) error {
 			return exit.New(exit.Usage, "%s", i18n.T("There is a stone named %q already. Choose another name with --stone.", name))
 		}
 		c.note("%s", i18n.Rune("You were invited as {name}. Choose a passphrase to join.", "name", inv.Name))
-		c.note("%s", i18n.Rune("Use at least 20 random characters, or several random words. Keep it safe: nobody can recover it."))
+		c.note("%s", i18n.Rune("Use at least 15 characters; longer is better. Several random words work well. Your Stone Administrator may require more. Keep it safe: nobody can recover it."))
 		passphrase, err := c.newPassphrase(*fromStdin, i18n.Rune("Passphrase"))
 		if err != nil {
 			return err
@@ -449,7 +449,7 @@ func wrap(text string, width int) string {
 // Settings of a stone that are EDS's own business, and not shown.
 var internalSettings = map[string]bool{"eds.is.ready": true}
 
-// stoneSettings lists the settings of a stone; only the System
+// stoneSettings lists the settings of a stone; only the Stone
 // Administrator may.
 func (c *command) stoneSettings(args []string) error {
 	pos, err := parse(c.flags("stone settings"), args)

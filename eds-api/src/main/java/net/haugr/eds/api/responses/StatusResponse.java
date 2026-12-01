@@ -30,7 +30,7 @@ import org.eclipse.microprofile.openapi.annotations.media.Schema;
 
 /**
  * <p>The status of a stone (STATUS.md): what it tells about itself to its
- * System Administrator and to the holders of a status key. Only general
+ * Stone Administrator and to the holders of a status key. Only general
  * numbers: no names of Members, Circles or files.</p>
  *
  * @author Kim Jensen
@@ -56,7 +56,7 @@ public final class StatusResponse extends EDSResponse {
     private static final long serialVersionUID = Constants.SERIAL_VERSION_UID;
 
     /** The name of the stone. */
-    @Schema(description = "The name of the stone, as its System Administrator set it; null without one.", maxLength = Constants.MAX_STONE_NAME_LENGTH, examples = { "north" })
+    @Schema(description = "The name of the stone, as its Stone Administrator set it; null without one.", maxLength = Constants.MAX_STONE_NAME_LENGTH, examples = { "north" })
     @JsonbProperty(value = Constants.FIELD_NAME)
     @JsonbNillable
     private String name = null;

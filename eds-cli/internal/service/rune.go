@@ -131,7 +131,7 @@ func About() []AboutPart {
 			i18n.Rune("The private keys are locked with a key made from your passphrase (PBKDF2-HMAC-SHA512). Without the passphrase they can't be opened, which is also why nobody can recover a forgotten one."),
 		}},
 		{i18n.Rune("Rooms"), []string{
-			i18n.Rune("Each room has a random secret of 256 bits. Every member of the room has a copy of it, locked with that member's keys. Who isn't a member has no copy and can't read the room; that goes for the System Administrator too."),
+			i18n.Rune("Each room has a random secret of 256 bits. Every member of the room has a copy of it, locked with that member's keys. Who isn't a member has no copy and can't read the room; that goes for the Stone Administrator too."),
 		}},
 		{i18n.Rune("Messages and files"), []string{
 			i18n.Rune("Each message and each file gets a key of its own, made from the room's secret (HKDF-SHA512), and is encrypted in pieces with AES-256-GCM. Each piece is sealed, so a changed, missing or swapped piece is noticed when it is read."),

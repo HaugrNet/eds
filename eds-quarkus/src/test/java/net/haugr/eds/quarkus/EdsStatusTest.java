@@ -122,7 +122,7 @@ final class EdsStatusTest {
         as(admin).when().delete("/members/{memberId}", memberId).then().statusCode(200);
     }
 
-    /** Only the System Administrator has status keys; the key of the test. */
+    /** Only the Stone Administrator has status keys; the key of the test. */
     private static String statusKey(final String admin, final String member) {
         as(member).body("""
                         {"label": "not mine"}
@@ -165,7 +165,7 @@ final class EdsStatusTest {
 
     /** Who may read the status, and that the key reads nothing else; withdrawn, it is refused at once. */
     private static void whoReadsTheStatus(final String admin, final String member, final String key) {
-        // The System Administrator reads it with the Session; a Member doesn't,
+        // The Stone Administrator reads it with the Session; a Member doesn't,
         // and without anything nobody does.
         as(admin).when().get("/status").then().statusCode(200).body("name", equalTo("north"));
         as(member).when().get("/status").then().statusCode(ReturnCode.AUTHORIZATION_WARNING.getHttpCode());

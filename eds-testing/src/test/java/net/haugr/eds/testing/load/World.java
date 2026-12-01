@@ -108,7 +108,7 @@ final class World {
     }
 
     /**
-     * Rune's declarations of its features, as the System Administrator gives
+     * Rune's declarations of its features, as the Stone Administrator gives
      * them the stone; read from Rune's sources, so the test follows them.
      */
     private static Map<String, String> declarations() throws IOException {

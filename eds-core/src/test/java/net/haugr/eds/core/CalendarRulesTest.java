@@ -122,8 +122,8 @@ final class CalendarRulesTest extends DatabaseSetup {
     }
 
     @Test
-    void testTheSystemAdministratorWhoAdministersARoomBehavesAsAnAdministrator() throws IOException {
-        final String room = roomOfTheSystemAdministrator();
+    void testTheStoneAdministratorWhoAdministersARoomBehavesAsAnAdministrator() throws IOException {
+        final String room = roomOfTheStoneAdministrator();
         final FeatureBean features = calendar(room, Constants.ADMIN_ACCOUNT);
 
         final Entry event = entry(add(features, MEMBER_2, room, EVENT));
@@ -157,10 +157,10 @@ final class CalendarRulesTest extends DatabaseSetup {
         return features;
     }
 
-    private String roomOfTheSystemAdministrator() {
+    private String roomOfTheStoneAdministrator() {
         final ProcessCircleRequest request = prepareRequest(ProcessCircleRequest.class, Constants.ADMIN_ACCOUNT);
         request.setAction(Action.CREATE);
-        request.setCircleName("administered by the System Administrator");
+        request.setCircleName("administered by the Stone Administrator");
         final ProcessCircleResponse response = prepareManagementBean().processCircle(request);
         assertTrue(response.isOk(), response.getReturnMessage());
 

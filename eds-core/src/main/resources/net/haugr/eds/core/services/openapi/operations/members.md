@@ -1,6 +1,6 @@
 ## POST /members/createMember
 permission: PROCESS_MEMBER
-- AUTHORIZATION_WARNING: The requesting Member isn't the System Administrator.
+- AUTHORIZATION_WARNING: The requesting Member isn't the Stone Administrator.
 - IDENTIFICATION_WARNING: An account with the name already exists.
 - VERIFICATION_WARNING: The name or credential is missing, the name is too long, or the credential is too weak.
 
@@ -13,7 +13,7 @@ permission: PROCESS_MEMBER
 | `memberRole` | no | `STANDARD` (default) or `ADMIN`. |
 | `displayName` | no | The name shown to others, 1 to 100 characters after trimming, no control or format characters; the default is the account name. The person can change it afterwards. |
 
-System Administrator only. Returns the new Member's ID in `memberId`.
+Stone Administrator only. Returns the new Member's ID in `memberId`.
 
 The administrator knows the passphrase the account is made with, so the Member must
 choose their own at once: the account has `mustChangePassphrase` until they have, and
@@ -26,7 +26,7 @@ has chosen their own passphrase, and returns it in the answer of that `updateMem
 
 ## POST /members/inviteMember
 permission: PROCESS_MEMBER
-- AUTHORIZATION_WARNING: The requesting Member isn't the System Administrator and gives no `circleId`, or isn't an administrator (trust level `ADMIN`) of the Circle. A Member who may not invite is always answered with this, with or without a Circle.
+- AUTHORIZATION_WARNING: The requesting Member isn't the Stone Administrator and gives no `circleId`, or isn't an administrator (trust level `ADMIN`) of the Circle. A Member who may not invite is always answered with this, with or without a Circle.
 - ILLEGAL_ACTION: `memberRole` is `ADMIN`; an invitation makes a user.
 - VERIFICATION_WARNING: `trustLevel` isn't `READ`, `WRITE` or `ADMIN`.
 - CONSTRAINT_ERROR: An account with the name already exists (without a Circle), or has an invitation pending.
@@ -37,12 +37,12 @@ permission: PROCESS_MEMBER
 | Field | Required | Notes |
 |---|---|---|
 | `newAccountName` | yes | Up to 75 characters (after trimming and Unicode normalisation to NFC), unique; no control, format, unassigned, private-use or surrogate characters. |
-| `circleId` | for Members | The Circle the invited Member joins. Required unless the System Administrator invites. |
+| `circleId` | for Members | The Circle the invited Member joins. Required unless the Stone Administrator invites. |
 | `trustLevel` | no | `READ`, `WRITE` (default) or `ADMIN`, in the Circle. |
-| `memberRole` | no | System Administrator only: `STANDARD` (default) or `ADMIN`. |
+| `memberRole` | no | Stone Administrator only: `STANDARD` (default) or `ADMIN`. |
 | `secret` | no | With a `circleId`: the invited Member's secret in the Circle, see `alterTrustee`. |
 
-The System Administrator may invite anyone; other Members invite into a Circle they
+The Stone Administrator may invite anyone; other Members invite into a Circle they
 administer. Returns the new account's ID in `memberId` and a one-time invitation
 token in `invitation`. EDS stores only a keyed hash of the token, so it can't be
 fetched again. The invitation expires after `eds.invitation.timeout.hours` (default
@@ -71,13 +71,13 @@ permission: PROCESS_MEMBER
 - VERIFICATION_WARNING: The request is invalid (required fields are missing, values are too long or IDs are invalid), or it comes with a session; a login needs the passphrase.
 
 Starts a session for the Member. **Fields:** only the authentication fields. The
-first login of a claimed stone also returns the System Administrator's first account
+first login of a claimed stone also returns the Stone Administrator's first account
 recovery code in `recoveryKey`. A
 login needs the passphrase: a session can't make another session, so one that is
 stolen ends when it expires.
 
 **Claiming a new stone.** On a stone without accounts, a login (as any request with an
-account name and a passphrase) makes that account the System Administrator, if the
+account name and a passphrase) makes that account the Stone Administrator, if the
 request carries the stone's one-time `claimCode`: the code the stone printed in its log at
 startup, or the operator set as `EDS_CLAIM_CODE`. Without the right code the request is
 answered exactly as a login of an unknown account (AUTHENTICATION_WARNING, the same message),
@@ -103,8 +103,8 @@ Ends the session the request comes with; the Member's other sessions stay.
 
 ## POST /members/alterMember
 permission: PROCESS_MEMBER
-- AUTHORIZATION_WARNING: The requesting Member isn't the System Administrator.
-- ILLEGAL_ACTION: The Member to alter is the requester or the System Administrator account.
+- AUTHORIZATION_WARNING: The requesting Member isn't the Stone Administrator.
+- ILLEGAL_ACTION: The Member to alter is the requester or the Stone Administrator account.
 
 **Fields:**
 
@@ -113,7 +113,7 @@ permission: PROCESS_MEMBER
 | `memberId` | yes | The Member whose role changes. |
 | `memberRole` | yes | The new role. |
 
-System Administrator only.
+Stone Administrator only.
 
 ## POST /members/updateMember
 permission: PROCESS_MEMBER
@@ -159,7 +159,7 @@ key of the end-to-end encryption, which the stone never sees.
 
 ## POST /members/invalidate
 permission: PROCESS_MEMBER
-- ILLEGAL_ACTION: The requesting Member is the System Administrator, the last Trustee of a Circle, or the last Administrator of a Circle.
+- ILLEGAL_ACTION: The requesting Member is the Stone Administrator, the last Trustee of a Circle, or the last Administrator of a Circle.
 - VERIFICATION_WARNING: The request is invalid (required fields are missing, values are too long or IDs are invalid), or it comes with a session; invalidating needs the passphrase.
 
 Invalidates the **requesting** Member's own credentials: the passphrase is replaced
@@ -211,7 +211,7 @@ secret is not changed by this: that is what the rotation of a Circle's secret is
 
 ## POST /members/deleteMember
 permission: PROCESS_MEMBER
-- ILLEGAL_ACTION: A Member other than the System Administrator deletes another account, the System Administrator deletes their own account, the System Administrator account is to be deleted, or the account is the last Trustee, or the last Administrator, of a Circle.
+- ILLEGAL_ACTION: A Member other than the Stone Administrator deletes another account, the Stone Administrator deletes their own account, the Stone Administrator account is to be deleted, or the account is the last Trustee, or the last Administrator, of a Circle.
 - IDENTIFICATION_WARNING: No Member with the given `memberId` exists.
 - VERIFICATION_WARNING: The request is invalid (required fields are missing, values are too long or IDs are invalid), or the requester's own account is deleted with a session, which needs the passphrase.
 
@@ -219,7 +219,7 @@ permission: PROCESS_MEMBER
 
 | Field | Required | Notes |
 |---|---|---|
-| `memberId` | no | The account to delete (System Administrator only). Omit to delete the requester's own account, which needs the passphrase. |
+| `memberId` | no | The account to delete (Stone Administrator only). Omit to delete the requester's own account, which needs the passphrase. |
 
 Deletes the account and its Trustee records. Data stored in Circles stays with the
 Circles. This can't be undone.
@@ -239,7 +239,7 @@ permission: FETCH_MEMBER
 
 Without `memberId`, returns all Members sorted by name (no paging). With
 `memberId`, returns that Member and Circles: for the requester themselves, their
-own Circles; for the System Administrator, all Circles of the Member; for others,
+own Circles; for the Stone Administrator, all Circles of the Member; for others,
 all Circles of the Member if `eds.show.trustees` is true, otherwise (the default)
 only the Circles both share. With it true, any Member can learn every Circle of the
 stone and who is in it, though not its data. The requester's own record carries their `settings` and their

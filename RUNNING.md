@@ -1012,11 +1012,13 @@ Whichever proxy it is, it must:
 
 - pass everything on to `http://127.0.0.1:8080`, with the `Host` header
 - pass on WebSocket upgrades, for `/api/v1/socket` (the chat and calls)
-- allow bodies up to the largest file of the stone (1000 MiB by default), and pass the
-  upload of a file (`PUT /api/v1/data/{dataId}/content`) on while it arrives, without
-  storing it first; other bodies may be received whole first (the nginx of `stone help
-  proxy` does), so a slow client costs the proxy; the stone bounds them itself as well
-  ("Streaming of content")
+- allow bodies up to the largest file of the stone (1000 MiB by default) for the upload of a
+  file (`PUT /api/v1/data/{dataId}/content`) only, and pass it on while it arrives, without
+  storing it first; for every other request allow no more than 17 MiB (the stone refuses a
+  larger one at 16 MiB anyway): other bodies may be received whole first (the nginx of `stone
+  help proxy` does), and a proxy which allows a file's size for all of them stores up to that
+  on its disk for each anonymous request before the stone can refuse it; the stone bounds the
+  bodies itself as well ("Streaming of content")
 - allow a request to last as long as a large file takes
 - never pass on the port 9000 (health), which the host doesn't publish
 - write the client address at the end of `X-Forwarded-For` (Caddy does, nginx needs
@@ -1034,11 +1036,22 @@ With Caddy, which gets and renews the certificate itself (`/etc/caddy/Caddyfile`
 
 ```
 stone.example.com {
-    request_body {
-        max_size 1100MB
+    @upload path_regexp ^/api/v1/data/[^/]+/content$
+    handle @upload {
+        request_body {
+            max_size 1100MB
+        }
+        reverse_proxy 127.0.0.1:8080 {
+            flush_interval -1
+        }
     }
-    reverse_proxy 127.0.0.1:8080 {
-        flush_interval -1
+    handle {
+        request_body {
+            max_size 17MB
+        }
+        reverse_proxy 127.0.0.1:8080 {
+            flush_interval -1
+        }
     }
 }
 ```

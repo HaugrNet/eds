@@ -663,10 +663,13 @@ HTTPS by a reverse proxy                                                [ROOT]
   What the proxy must do, whichever it is:
     - pass everything on to http://127.0.0.1:@PORT@, with the Host header
     - pass on WebSocket upgrades, for /api/v1/socket (the chat and calls)
-    - allow bodies up to the largest file of the stone (1000 MiB by default),
-      and pass the upload of a file (PUT /api/v1/data/<id>/content) on while
-      it arrives, without storing it first; other bodies may be received
-      whole first (nginx below), the stone bounds them itself as well
+    - allow bodies up to the largest file of the stone (1000 MiB by default)
+      for the upload of a file (PUT /api/v1/data/<id>/content) only, and pass
+      it on while it arrives, without storing it first; for every other
+      request allow no more than 17 MiB (the stone refuses more at 16 MiB):
+      those bodies may be received whole first (nginx below), and a proxy
+      which allows a file's size for all of them stores that much on its disk
+      for each anonymous request; the stone bounds them itself as well
     - allow a request to last as long as a large file takes
     - never pass on the port 9000 (health), which the host doesn't publish
     - write the client's address into X-Forwarded-For (Caddy does by
@@ -678,11 +681,22 @@ HTTPS by a reverse proxy                                                [ROOT]
 
     /etc/caddy/Caddyfile:
       stone.example.com {
-          request_body {
-              max_size 1100MB
+          @upload path_regexp ^/api/v1/data/[^/]+/content$
+          handle @upload {
+              request_body {
+                  max_size 1100MB
+              }
+              reverse_proxy 127.0.0.1:@PORT@ {
+                  flush_interval -1
+              }
           }
-          reverse_proxy 127.0.0.1:@PORT@ {
-              flush_interval -1
+          handle {
+              request_body {
+                  max_size 17MB
+              }
+              reverse_proxy 127.0.0.1:@PORT@ {
+                  flush_interval -1
+              }
           }
       }
 
@@ -703,7 +717,9 @@ HTTPS by a reverse proxy                                                [ROOT]
           ssl_certificate     /etc/letsencrypt/live/stone.example.com/fullchain.pem;
           ssl_certificate_key /etc/letsencrypt/live/stone.example.com/privkey.pem;
 
-          client_max_body_size 1100m;
+          # Every body but a file's is received whole, and stored by nginx first:
+          # it may be no larger than the stone takes (16 MiB), not as large as a file.
+          client_max_body_size 17m;
           proxy_buffering off;
           proxy_read_timeout 3600s;
           proxy_send_timeout 3600s;
@@ -711,6 +727,7 @@ HTTPS by a reverse proxy                                                [ROOT]
           # The upload of content is passed on while it arrives; every other
           # body is received whole first, so a slow client costs nginx.
           location ~ ^/api/v1/data/[^/]+/content$ {
+              client_max_body_size 1100m;
               proxy_request_buffering off;
               proxy_pass http://127.0.0.1:@PORT@;
               proxy_http_version 1.1;

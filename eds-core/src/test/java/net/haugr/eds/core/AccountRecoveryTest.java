@@ -590,14 +590,76 @@ final class AccountRecoveryTest extends DatabaseSetup {
         // The administrator's passphrase opens nothing now, and the code recovers the account.
         assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), loginWith(MADE_BY_ADMIN, passphraseOf(MADE_BY_ADMIN)).getReturnCode());
         assertTrue(recoverWith(MADE_BY_ADMIN, chosen.getRecoveryKey(), FORGOTTEN_NEW).isOk());
-        // A later change of the passphrase makes no new code.
+        // A later change of the passphrase replaces the code the recovery gave.
         final ProcessMemberRequest change = prepareRequest(ProcessMemberRequest.class, MADE_BY_ADMIN);
         change.setCredential(Crypto.stringToBytes(FORGOTTEN_NEW));
         change.setAction(Action.UPDATE);
         change.setNewCredential(credentialOf("another choice again"));
         final ProcessMemberResponse changed = prepareManagementBean().processMember(change);
         assertTrue(changed.isOk(), changed.getReturnMessage());
+        assertEquals(Constants.RECOVERY_KEY_BYTES, changed.getRecoveryKey().length);
+    }
+
+    @Test
+    void testACodeTakenAtTheFirstChoiceEndsWhenTheMemberChangesThePassphrase() {
+        final ProcessMemberRequest create = prepareRequest(ProcessMemberRequest.class, Constants.ADMIN_ACCOUNT);
+        create.setAction(Action.CREATE);
+        create.setNewAccountName(MADE_BY_ADMIN);
+        create.setNewCredential(credentialOf(MADE_BY_ADMIN));
+        assertTrue(prepareManagementBean().processMember(create).isOk());
+
+        // The administrator makes the first choice himself, keeps the code, and hands the passphrase on.
+        final ProcessMemberRequest takenOver = prepareRequest(ProcessMemberRequest.class, MADE_BY_ADMIN);
+        takenOver.setAction(Action.UPDATE);
+        takenOver.setNewCredential(credentialOf("chosen by the administrator"));
+        final byte[] kept = prepareManagementBean().processMember(takenOver).getRecoveryKey();
+        assertNotNull(kept);
+
+        // The Member changes the passphrase which was handed to them.
+        final ProcessMemberRequest change = prepareRequest(ProcessMemberRequest.class, MADE_BY_ADMIN);
+        change.setCredential(credentialOf("chosen by the administrator"));
+        change.setAction(Action.UPDATE);
+        change.setNewCredential(credentialOf(OWN_CHOICE));
+        final ProcessMemberResponse changed = prepareManagementBean().processMember(change);
+        assertTrue(changed.isOk(), changed.getReturnMessage());
+        final byte[] own = changed.getRecoveryKey();
+        assertEquals(Constants.RECOVERY_KEY_BYTES, own.length);
+        assertFalse(java.util.Arrays.equals(kept, own));
+
+        // The code the administrator kept opens nothing, and the Member's own does.
+        assertRefused(recoverWith(MADE_BY_ADMIN, kept, FORGOTTEN_NEW));
+        assertTrue(loginWith(MADE_BY_ADMIN, passphraseOf(OWN_CHOICE)).isOk());
+        assertTrue(recoverWith(MADE_BY_ADMIN, own, FORGOTTEN_NEW).isOk());
+    }
+
+    @Test
+    void testAChangeWithTheCodesOffEndsTheCodeAndAnAccountWithoutOneGetsNone() {
+        final byte[] code = issue(MEMBER_1, null).getRecoveryKey();
+        settings.set(StandardSetting.RECOVERY_ENABLED, "false");
+        final ProcessMemberRequest change = prepareRequest(ProcessMemberRequest.class, MEMBER_1);
+        change.setAction(Action.UPDATE);
+        change.setNewCredential(Crypto.stringToBytes(FORGOTTEN_NEW));
+        final ProcessMemberResponse changed = prepareManagementBean().processMember(change);
+        assertTrue(changed.isOk(), changed.getReturnMessage());
         assertNull(changed.getRecoveryKey());
+        // The code before doesn't stay dormant: it works no more when the codes are on again.
+        settings.set(StandardSetting.RECOVERY_ENABLED, "true");
+        entityManager.flush();
+        entityManager.clear();
+        assertNull(dao.findMemberByName(MEMBER_1).getRecoveryKey());
+        assertRefused(recoverWith(MEMBER_1, code, passphraseOf("after the change")));
+
+        // A Member who removed the code gets none at a change.
+        assertTrue(issue(MEMBER_2, RecoveryAction.REMOVE).isOk());
+        final ProcessMemberRequest other = prepareRequest(ProcessMemberRequest.class, MEMBER_2);
+        other.setAction(Action.UPDATE);
+        other.setNewCredential(Crypto.stringToBytes(FORGOTTEN_NEW));
+        final ProcessMemberResponse otherChanged = prepareManagementBean().processMember(other);
+        assertTrue(otherChanged.isOk(), otherChanged.getReturnMessage());
+        assertNull(otherChanged.getRecoveryKey());
+        entityManager.flush();
+        entityManager.clear();
+        assertNull(dao.findMemberByName(MEMBER_2).getRecoveryKey());
     }
 
     @Test
@@ -708,7 +770,7 @@ final class AccountRecoveryTest extends DatabaseSetup {
     // =========================================================================
 
     @Test
-    void testAPassphraseChangeKeepsTheKeysTheCodeAndTheCircleSecrets() {
+    void testAPassphraseChangeKeepsTheKeysAndTheCircleSecretsAndReplacesTheCode() {
         final byte[] code = issue(MEMBER_1, null).getRecoveryKey();
         final String publicKey = dao.findMemberByName(MEMBER_1).getPublicKey();
         final String wrapper = dao.findMemberByName(MEMBER_1).getRecoveryKey();
@@ -720,17 +782,19 @@ final class AccountRecoveryTest extends DatabaseSetup {
         final ProcessMemberResponse changed = prepareManagementBean().processMember(change);
 
         assertTrue(changed.isOk(), changed.getReturnMessage());
-        assertNull(changed.getRecoveryKey());
+        final byte[] replaced = changed.getRecoveryKey();
+        assertEquals(Constants.RECOVERY_KEY_BYTES, replaced.length);
         entityManager.flush();
         entityManager.clear();
         final MemberEntity after = dao.findMemberByName(MEMBER_1);
         assertEquals(publicKey, after.getPublicKey());
-        assertEquals(wrapper, after.getRecoveryKey());
+        assertNotEquals(wrapper, after.getRecoveryKey());
         assertEquals(wrapped, circleKeysOf(MEMBER_1));
         assertTrue(works(MEMBER_1, FORGOTTEN_NEW));
         assertFalse(works(MEMBER_1, passphraseOf(MEMBER_1)));
-        // The code made before the change still recovers the account.
-        assertTrue(recoverWith(MEMBER_1, code, passphraseOf("after the change and the recovery")).isOk());
+        // The code made before the change is ended; the new one recovers the account.
+        assertRefused(recoverWith(MEMBER_1, code, passphraseOf("after the change and the recovery")));
+        assertTrue(recoverWith(MEMBER_1, replaced, passphraseOf("after the change and the recovery")).isOk());
         assertTrue(works(MEMBER_1, passphraseOf("after the change and the recovery")));
     }
 

@@ -1191,6 +1191,9 @@ Design questions for the user.
     passphrase twice with the strength meter; `updateMember` with `credentialType`
     `RECOVERY`; the **new** code of the answer shown at once ("the old one no longer
     works"), then back to the login; all sessions ended, so the login is needed;
+  - a change of the passphrase of an account which has a code ends that code and answers
+    a new one in `recoveryKey` (SECURITY.md, "A code never outlives its passphrase"):
+    the change dialog shows it at once, as above ("the old one no longer works");
   - in the account settings: when the code was made (`recoveryIssued`), make a new one
     (asks for the passphrase), remove it, and "rotate my keys" (`POST /members/rotateKeys`,
     with a warning that it also makes a new code);

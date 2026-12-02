@@ -135,9 +135,12 @@ permission: PROCESS_MEMBER
 | `vault` | The Member's vault: text of at most 65536 characters, which EDS stores as it is and returns to the Member only, e.g. their own private key, wrapped by a client, so their other devices can fetch it. An empty value removes it. With a session, only the first one; replacing or removing it needs the passphrase. |
 
 Updates the requesting Member's own account. Changing the passphrase keeps the Member's keys,
-so the access to all their Circles and the account recovery code stay as they are, and ends
-all sessions; it also ends the `mustChangePassphrase` of an account an administrator made, and
-the answer then holds the account's first account recovery code in `recoveryKey`. While that
+so the access to all their Circles stays as it is, and ends all sessions; it also ends the
+`mustChangePassphrase` of an account an administrator made, and the answer then holds the
+account's first account recovery code in `recoveryKey`. Any later change of the passphrase ends
+the account recovery code the account has, and the answer holds a new one in `recoveryKey`
+(none if the stone has the codes off; an account without a code gets none): a code never
+outlives the passphrase it was given with. While that
 is set, only a new passphrase is accepted here, given with the old passphrase, not with a
 session. This endpoint is also used to accept an invitation, see `inviteMember`, and to
 recover an account with its account recovery code, see below.

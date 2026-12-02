@@ -792,10 +792,11 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
     /**
      * <p>Replaces the passphrase of the Member and keeps the key pair: a new
      * salt and the same private keys wrapped under the new passphrase. The
-     * public key stays, so the Circle Secrets which are wrapped to it, and the
-     * account recovery code, which holds the same private keys, still open
-     * (SECURITY.md, "A passphrase is the Member's alone"). Any Session ends, as
-     * its copy of the keys was sealed against the old salt.</p>
+     * public key stays, so the Circle Secrets which are wrapped to it still
+     * open (SECURITY.md, "A passphrase is the Member's alone"). Any Session
+     * ends, as its copy of the keys was sealed against the old salt. The
+     * account recovery code is the caller's: a change by the Member replaces
+     * it (see {@link #replaceRecoveryKey}), a recovery burns it.</p>
      *
      * @param member   The Member, whose keys are opened
      * @param pair     The Member's keys, as the old passphrase opened them
@@ -887,6 +888,27 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
      */
     protected final byte[] issueRecoveryKeyIfEnabled(final MemberEntity account, final MemberKeyPair pair) {
         return settings.hasRecovery() ? issueRecoveryKey(account, pair) : null;
+    }
+
+    /**
+     * Ends the account recovery code of the Member, and makes a new one if
+     * the stone has the codes on; with them off, the account has none
+     * afterwards (the one before isn't kept dormant). For a change of the
+     * passphrase: a code never outlives the passphrase it was given with.
+     *
+     * @param account The Member, who has a code
+     * @param pair    The Member's keys
+     * @return The new account recovery code, or null if the stone has the codes off
+     */
+    protected final byte[] replaceRecoveryKey(final MemberEntity account, final MemberKeyPair pair) {
+        if (settings.hasRecovery()) {
+            return issueRecoveryKey(account, pair);
+        }
+        account.setRecoveryKey(null);
+        account.setRecoveryIssued(null);
+        dao.save(account);
+
+        return null;
     }
 
     /**

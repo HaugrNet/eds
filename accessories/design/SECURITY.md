@@ -893,6 +893,19 @@ string.
   `recovery` (needs the passphrase; a Session, which can be stolen, can neither read the
   new code nor end the old one). An account made before the feature has none, and its
   client asks.
+- **A code never outlives its passphrase.** The first choice can be made by anyone who
+  knows the passphrase before it: the administrator who made the account, or whoever
+  accepted the invitation. Such a one can choose the passphrase, keep the code, and hand
+  the passphrase on. So every later change of the passphrase (`updateMember` with a new
+  passphrase) ends the code the account has and gives a new one in the answer
+  (`recoveryKey`; with the switch off none, and the old one doesn't stay dormant). An
+  account without a code gets none at a change: its Member removed it, or asks with
+  `recovery`. A Member who was handed a passphrase by someone else changes it, and
+  holds the only code from then on. The keys stay as they are; who knew the passphrase
+  before the change and copied the keys then is the case of rotating the keys. Any Member asks for a new one, or has it removed, with
+  `recovery` (needs the passphrase; a Session, which can be stolen, can neither read the
+  new code nor end the old one). An account made before the feature has none, and its
+  client asks.
 - **The switch.** `eds.recovery.enabled` (default true; true or false only). Off: no
   code is made, a request for one is refused, and none which exists is accepted (the
   answer is that of a wrong code). A code made before stays dormant and works again if

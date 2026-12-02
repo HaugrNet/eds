@@ -90,6 +90,11 @@ final class MasterKeySourceTest {
             final String secret = "https://127.0.0.1:" + listener.port() + "/secret";
             assertThrows(EDSException.class, () -> MasterKey.readMasterKeySecretFromUrl(secret));
             assertThrows(EDSException.class, () -> MasterKey.readMasterKeySecretFromUrl(secret, true));
+            // The listener counts on a thread of its own.
+            final long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+            while ((listener.accepted() < 2) && (System.nanoTime() < until)) {
+                Thread.onSpinWait();
+            }
             assertEquals(2, listener.accepted());
         }
     }

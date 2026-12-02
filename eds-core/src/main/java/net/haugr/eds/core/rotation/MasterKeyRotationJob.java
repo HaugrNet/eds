@@ -139,7 +139,7 @@ public final class MasterKeyRotationJob {
                 // The other stones load the new MasterKey when they are told, which costs a stretch of the source: they must have
                 // it before the first value of the new version is written, or they meet one they can't open yet.
                 if (graceMillis > 0) {
-                    grace.pause(graceMillis);
+                    grace.accept(graceMillis);
                 }
                 if (!sealWith(next, true)) {
                     return Result.MORE;

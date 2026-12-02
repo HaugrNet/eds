@@ -112,21 +112,23 @@ final class MasterKeyRotationBeanTest extends DatabaseSetup {
     }
 
     @Test
-    void testAnInterruptedWaitAfterTheTakeOverStopsTheRunAndTheNextRunGoesOn() {
+    void testAnInterruptedWaitBeforeTheSealingStopsTheRunAndTheNextRunGoesOn() {
         start();
-        // The wait after the take-over is interrupted: the new MasterKey is current, the old one is not let go of yet.
+        // The wait before the first value is sealed anew is interrupted: nothing is sealed, nothing takes over.
         Thread.currentThread().interrupt();
         bean(null, 1).run();
 
         assertTrue(Thread.interrupted(), "The interruption stays for the thread");
         entityManager.clear();
-        assertEquals(2, dao.findCurrentMasterKey().getVersion());
-        assertEquals(MasterKeyState.ACTIVE, stateOf(1));
+        assertEquals(1, dao.findCurrentMasterKey().getVersion());
+        assertEquals(MasterKeyState.NEXT, stateOf(2));
+        assertEquals(1, MasterKey.getInstance().getVersion());
         assertFalse(MasterKeyRotations.running());
 
         bean(null, 0).run();
 
         entityManager.clear();
+        assertEquals(2, dao.findCurrentMasterKey().getVersion());
         assertEquals(MasterKeyState.RETIRED, stateOf(1));
         assertEquals(List.of(2), MasterKey.getInstance().loadedVersions());
     }

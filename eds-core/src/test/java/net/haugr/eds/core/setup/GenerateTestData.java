@@ -173,6 +173,7 @@ public final class GenerateTestData {
         }
         member.setExternalId(externalId);
         member.setName(name);
+        member.setDisplayName(name);
         member.setMemberRole(role);
         member.setKeyAlgorithm(settings.getAsymmetricAlgorithm());
         member.setPublicKey(publicKey);

@@ -162,6 +162,27 @@ final class ManagementBeanMasterKeyTest extends DatabaseSetup {
         assertEquals(forWrong, forOther);
     }
 
+    /**
+     * The name is compared as a login compares it (the folded form of the
+     * column name_lower), not by equalsIgnoreCase, which takes the dotless
+     * {@code ı} for an {@code i}: a name which no login finds is no name of
+     * the Stone Administrator either.
+     */
+    @Test
+    void testTheNameIsComparedAsALoginComparesIt() {
+        final ManagementBean bean = prepareManagementBean();
+        final MasterKeyRequest dotless = prepareRequest(MasterKeyRequest.class, Constants.ADMIN_ACCOUNT);
+        dotless.setAccountName("admın");
+        dotless.setSecret(bytes(TEST_MASTERKEY_SECRET));
+        assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), bean.masterKey(dotless).getReturnCode());
+
+        final MasterKeyRequest upper = prepareRequest(MasterKeyRequest.class, Constants.ADMIN_ACCOUNT);
+        upper.setAccountName(Constants.ADMIN_ACCOUNT.toUpperCase(java.util.Locale.ROOT));
+        upper.setSecret(bytes(TEST_MASTERKEY_SECRET));
+        final MasterKeyResponse response = bean.masterKey(upper);
+        assertEquals(ReturnCode.SUCCESS.getCode(), response.getReturnCode(), response.getReturnMessage());
+    }
+
     @Test
     void testUpdateMasterKeyAsAdminWithWrongCredentials() {
         final ManagementBean bean = prepareManagementBean();

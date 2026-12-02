@@ -992,7 +992,7 @@ can open and seal an outer layer without any Member. So the owner can replace a 
 - **Window.** In the seconds around the take-over, a stone which has not heard yet may still write one row with the old version, and an invitation made then ends with the
   others or must be made again; the job finds the rows, and the old key is let go of only when nothing is left of it. A stone which is down for the whole
   replacement is started with the sources of what the database uses (both while it runs, the new one after).
-- Tested: `MasterKeyRotationTest`, `ValueSealTest`, `RowSealTest`, `PostgresMasterKeyRotationLockTest` (PostgreSQL only).
+- Tested: `MasterKeyRotationTest`, `ValueSealTest`, `RowSealTest`, `PostgresMasterKeyRotationLockTest` and `MasterKeyRotationIT` (two stones on PostgreSQL; PostgreSQL only).
 
 ## Several stones on one database
 

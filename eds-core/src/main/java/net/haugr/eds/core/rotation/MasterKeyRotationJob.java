@@ -105,8 +105,8 @@ public final class MasterKeyRotationJob {
      * @param steps       Where the steps run
      * @param events      What happens when the new MasterKey takes over and when the old is let go
      * @param afterBatch  Called after each batch with the number of batches so far in this run, which may fail the job: for the tests
-     * @param graceMillis How long the job waits after the new MasterKey took over before it looks for what a writer which didn't
-     *                    know yet made
+     * @param graceMillis How long the job waits before it seals with the new MasterKey (for the other stones to load it) and
+     *                    after the new MasterKey took over before it looks for what a writer which didn't know yet made
      * @param grace       How it waits
      */
     public MasterKeyRotationJob(final Steps steps, final Events events, final IntConsumer afterBatch, final long graceMillis, final LongConsumer grace) {
@@ -135,6 +135,11 @@ public final class MasterKeyRotationJob {
                     LOGGER.error("The MasterKey version {} replaces the current one, and this stone does not have its source (EDS_MASTERKEY_NEXT_URL): "
                             + "another stone which has it runs the job.", next);
                     return Result.NO_KEY;
+                }
+                // The other stones load the new MasterKey when they are told, which costs a stretch of the source: they must have
+                // it before the first value of the new version is written, or they meet one they can't open yet.
+                if (graceMillis > 0) {
+                    grace.pause(graceMillis);
                 }
                 if (!sealWith(next, true)) {
                     return Result.MORE;

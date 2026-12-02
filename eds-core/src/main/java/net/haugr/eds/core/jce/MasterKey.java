@@ -642,6 +642,11 @@ public final class MasterKey {
      */
     CryptoException unavailable(final int version) {
         final String message = "The value is sealed with the MasterKey version " + version + ", which is not loaded.";
+        if (known.get().contains(version) && hasNextSecret()) {
+            // This stone has the source of the MasterKey which replaces the current one, and loads it when it is told: the version
+            // is not loaded yet, which is no reason to lock it.
+            return new CryptoException(message + " The stone has the source of the next MasterKey and loads it: try again.");
+        }
         if (known.get().contains(version)) {
             installed.set(null);
             LOGGER.error("This stone does not have the MasterKey version {}, which the database uses now: it is locked. Restart it with the source of "

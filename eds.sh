@@ -41,6 +41,8 @@ readonly fitnesseDir="${scriptDir}/eds-testing"
 readonly fitnesseJar="${fitnesseDir}/fitnesse-standalone.jar"
 readonly fitnesseFixtures="${fitnesseDir}/target/eds-testing.jar"
 readonly fitnesseLog="${fitnesseDir}/target/fitnesse.log"
+# The login of FitNesse: a password made at each start, readable only by you
+readonly fitnessePasswords="${fitnesseDir}/target/fitnesse-passwords.txt"
 readonly tolkDir="${scriptDir}/eds-cli"
 readonly tolkDist="${tolkDir}/target/dist"
 readonly PORT=${EDS_PORT:-8080}
@@ -126,7 +128,9 @@ EDS - Encrypted Data Share Control Script
 
   FitNesse:
     fitnesse start               Start the FitNesse test suite in the
-                                 background
+                                 background, on this computer's loopback
+                                 address only; running or changing a page
+                                 asks for the login it prints
     fitnesse stop                Stop it
 
   Install:
@@ -1021,13 +1025,36 @@ function startFitnesse() {
         echo "Note: EDS is not responding at port ${PORT}, start it with '${script} start'."
     fi
 
+    # FitNesse runs what a page defines (COMMAND_PATTERN) when the page is
+    # tested, so whoever may save and test a page runs commands as you. It
+    # listens on the loopback address only (-lh), and the root page is
+    # secure-write and secure-test (FitNesseRoot/_root.wiki), which with -a
+    # asks for a login to change or run any page. The password is new at each
+    # start, in a file only you can read: never on the command line. -o keeps
+    # FitNesse from installing its own root page, whose properties would
+    # replace those of _root.wiki; one installed before gets the marks here.
+    local rootProperties="${fitnesseDir}/FitNesseRoot/properties.xml"
+    if [[ -f "${rootProperties}" ]] && ! grep -q '<secure-write' "${rootProperties}"; then
+        sed -i 's#</properties>#\t<secure-test/>\n\t<secure-write/>\n</properties>#' "${rootProperties}" || return 1
+    fi
+    if [[ -f "${rootProperties}" ]] && ! grep -q '<secure-test' "${rootProperties}"; then
+        sed -i 's#</properties>#\t<secure-test/>\n</properties>#' "${rootProperties}" || return 1
+    fi
+    local password
+    password=$(head -c 18 /dev/urandom | base64 -w0 | tr '+/' '-_') || return 1
+    mkdir -p "$(dirname "${fitnessePasswords}")"
+    (umask 077 && printf 'eds:%s\n' "${password}" > "${fitnessePasswords}") || return 1
+    chmod 600 "${fitnessePasswords}"
+
     echo "Starting FitNesse..."
-    (cd "${fitnesseDir}" && nohup java -jar "${fitnesseJar}" -p "${FITNESSE_PORT}" > "${fitnesseLog}" 2>&1 &)
+    (cd "${fitnesseDir}" && nohup java -jar "${fitnesseJar}" -p "${FITNESSE_PORT}" -lh -o -a "${fitnessePasswords}" >"${fitnesseLog}" 2>&1 &)
 
     local retries=0
     while [[ ${retries} -lt 30 ]]; do
-        if curl -s -o /dev/null "http://localhost:${FITNESSE_PORT}/"; then
-            echo "FitNesse is ready at: http://localhost:${FITNESSE_PORT}/EDS"
+        if curl -s -o /dev/null "http://127.0.0.1:${FITNESSE_PORT}/"; then
+            echo "FitNesse is ready at: http://localhost:${FITNESSE_PORT}/EDS (this computer only)"
+            echo "Running or changing a page asks for a login: eds, with the password ${password}"
+            echo "(made at this start, also in ${fitnessePasswords#"${scriptDir}"/})."
             return 0
         fi
         sleep 1

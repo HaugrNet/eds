@@ -1332,24 +1332,37 @@ fixtures, and start FitNesse from that directory:
 ```bash
 mvn clean package -pl eds-testing -am -DskipTests
 cd eds-testing
-java -jar fitnesse-standalone.jar -p 2080
+(umask 077 && printf 'eds:%s\n' "$(head -c 18 /dev/urandom | base64)" > target/fitnesse-passwords.txt)
+java -jar fitnesse-standalone.jar -p 2080 -lh -a target/fitnesse-passwords.txt
 ```
 
-Or use `./eds.sh fitnesse start`. Access the test suite at http://localhost:2080/EDS.
+**FitNesse runs commands.** A test page may define the command which starts its test
+system (`COMMAND_PATTERN`), and FitNesse runs it as you when the page is tested; so
+whoever may save and test a page runs any command on your computer. Therefore: `-lh`
+makes FitNesse listen on the loopback address only, never on the network; the root
+page of the suite is `secure-write` and `secure-test` (`FitNesseRoot/_root.wiki`), and
+with `-a` FitNesse asks for the login of the password file before a page is changed,
+tested or FitNesse is shut down. Without `-a` these marks have no effect, so never start
+it without. What remains: a web page open in the same browser after you logged in to
+FitNesse could send it a form; log out (close the browser) when you are done.
+
+Or use `./eds.sh fitnesse start`, which does all of this with a password made at each
+start, and prints it. Access the test suite at http://localhost:2080/EDS.
 Tests can be run as a complete suite or individually; each test is independent and
 self-contained.
 
 By default, the tests run against `http://localhost:8080/api/v1`, set in the setup page
 of the suite. The environment variable `EDS_URL` replaces it, e.g.
-`EDS_URL=http://localhost:18080/api/v1 java -jar fitnesse-standalone.jar -p 2080`.
+`EDS_URL=http://localhost:18080/api/v1 java -jar fitnesse-standalone.jar -p 2080 -lh -a target/fitnesse-passwords.txt`.
 
 ### Shutdown FitNesse
 
 ```bash
-curl http://localhost:2080/?shutdown
+printf 'user = "%s"\n' "$(cat target/fitnesse-passwords.txt)" | curl -s -K - http://127.0.0.1:2080/?shutdown
 ```
 
-Or visit http://localhost:2080/?shutdown in a browser, or use `./eds.sh fitnesse stop`.
+Or visit http://localhost:2080/?shutdown in a browser (it asks for the login), or use
+`./eds.sh fitnesse stop`.
 
 ### Load and Rotation Tests
 

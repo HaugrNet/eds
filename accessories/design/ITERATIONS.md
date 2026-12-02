@@ -37,9 +37,11 @@ round comes back without misses.
   merged textually: take one side and regenerate them from the merged code
   (`MemberEntityTest#testPreparingTestData -Deds.testdata=<file>`,
   `-Deds.contract.update=true`).
-- Branches are the owner's: no history is rewritten, nothing is pushed, no branch
-  is deleted or made outside this scheme unless the owner asks, and only as
-  asked. Agent worktrees and sub-branches stay until the owner agrees to delete
+- Branches are the owner's (rule 9 of the Definition of done): no history is
+  rewritten, nothing is pushed, no branch is deleted or made outside this scheme
+  unless the owner asks, and only as asked. The one exception is the merge of an
+  iteration branch into `feature/refactor` when every other criterion of section 4
+  is met: the coordinator makes that merge without asking. Agent worktrees and sub-branches stay until the owner agrees to delete
   them.
 
 ## 2. The loop of an iteration
@@ -121,7 +123,9 @@ All of them, on the same tree:
    computed from the rows, fixed findings leave the plan except as the history the
    owner wants kept, and the decisions of the iteration are written down in the
    plans that own them (`PLAN.md`, `SECURITY.md`, `RUNNING.md`, `RUNE.md`, `TOLK.md`).
-6. The owner has the report (section 8) and the list of open questions.
+6. The owner has the report (section 8) and the list of open questions. The owner
+   does not have to approve the merge itself: rule 9 is dropped as a blocker once
+   criteria 1 to 5 are met, and the merge is made and reported.
 
 ## 5. Brief for a fix agent
 

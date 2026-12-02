@@ -156,7 +156,10 @@ isn't committed as done, and isn't described as done.
 8. **Decisions are written into the plans** in the same commit as the change, as
    work goes on from more than one computer; a note kept elsewhere is lost there.
 9. **The branches are the user's.** History is rewritten or branches made, moved
-   or pushed only when the user asks, and only as asked.
+   or pushed only when the user asks, and only as asked. One exception (2026-12-02):
+   when an iteration meets every other rule, its iteration branch is merged into
+   `feature/refactor` without asking (`ITERATIONS.md`); pushing, rewriting and
+   deleting stay with the user.
 10. **The design documents say how the system is built.** They don't describe
     commits or refer to bug tickets; what was found and is still open lives in
     the findings plan (rule 5), and nowhere else.

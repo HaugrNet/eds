@@ -635,7 +635,11 @@ Done 2026-11-08 (the server side, download token, thumbnails and content headers
   server log); the invited person chooses a passphrase and is in the room at once
   (`inviteMember` with `circleId`, see `PLAN.md`, Crypto Invitations). An existing name is
   added at once. The Stone Administrator manages the system, room administrators
-  their rooms. The QR encoder is Rune's own (`qr.ts`, byte mode, level M, versions
+  their rooms. Rune takes an opened invitation out of the address at once
+  (`history.replaceState`) and keeps it in the page's memory only, so the history
+  doesn't keep a token which works until it is used (a reload forgets it; the link is
+  opened again); a tab which has a session says that joining logs it out of that
+  account. The QR encoder is Rune's own (`qr.ts`, byte mode, level M, versions
   1–40), checked by decoding every version with an independent decoder (done by
   hand at the time; the check isn't in the repository, see "Open"); no QR library.
   The account name in the header opened "change passphrase" (now the account menu).
@@ -1172,10 +1176,11 @@ Design questions for the user.
     after the request;
   - a clear message when the login of a stone fails and the code might be why (the
     answer is the one of a wrong passphrase).
-  Until then a new stone is claimed with `eds.sh masterkey load`, Tolk
-  (`tolk register stone ... --claim-code`) or a plain request.
+  Until then a new stone is claimed with `eds.sh masterkey load`, `stone masterkey
+  load`, Tolk (`tolk register stone ... --claim-code-stdin`) or a plain request.
 - **The account recovery code** (decided 2026-11-30, `SECURITY.md`, "The account recovery
-  code"). Rune is not changed yet; its frontend round needs, in one word apart from the
+  code"). Rune shows the code where the stone makes it (below, done); the rest of its
+  frontend round is open. It needs, in one word apart from the
   chamber's "recovery key" (E2E.md): English "account recovery code", German
   "Wiederherstellungscode für das Konto":
   - after a login whose own `Member` has `hasRecoveryKey` false (every account made before
@@ -1185,7 +1190,13 @@ Design questions for the user.
     accepted invitation, the first passphrase a Member chooses for an account an
     administrator made), the `recoveryKey` of the answer is shown at once, once: 13 groups
     of four of Base32, copy, print and download, "I have kept it" (a bit of the client, the
-    code itself is never stored by Rune, not in web storage or the key store);
+    code itself is never stored by Rune, not in web storage or the key store). Done
+    (`recovery-code-dialog.ts`, `recovery-code.ts`): the dialog with the code, copy and "I
+    have written the account recovery code down", not closed by Escape, shown right after
+    the answer and before anything else of the flow can fail (`acceptInvitation` and
+    `changePassphrase` take the function which shows it; `login` returns the code of a
+    claim); print and download are open. The texts of the passphrase forms no longer say
+    that nobody can recover a forgotten passphrase;
   - on the login page "Forgot the passphrase?": account name, the code (forgiving input:
     blanks, hyphens and case; say what is wrong instead of mapping 0 or 1), the new
     passphrase twice with the strength meter; `updateMember` with `credentialType`

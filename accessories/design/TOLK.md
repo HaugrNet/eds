@@ -1114,11 +1114,25 @@ What a stone or another member sends is data, not instructions to the terminal.
   the room's key, so it is better not in a command line: `tolk accept` takes it on
   standard input (`--link-stdin`), from `TOLK_INVITE_LINK`, or asks; as an argument it
   works and warns that the process list and the shell's history show it.
+- **The claim code of a new stone.** Only `tolk register stone` and `tolk update stone`
+  send it, and only to that stone: from standard input (`--claim-code-stdin`; with
+  `--passphrase-stdin` the code is the first line and the passphrase the second), from
+  `EDS_CLAIM_CODE`, or as an argument (`--claim-code`, which warns, as for the
+  invitation link). The client (`client.New`) never reads the environment, so a code
+  exported for one stone never goes with the logins to the others.
+- **The account recovery code of an answer.** The stone makes it when the Member has
+  chosen the passphrase, and answers it once: the claim (`register stone`, `update
+  stone`), an accepted invitation (`accept`), the first own passphrase of an account an
+  administrator made (`passphrase`, and the choice in `register stone`). Tolk shows it on
+  standard error, as 13 groups of four of Base32 like the chamber's recovery key but
+  labelled as the account's, also when the command fails after the stone made it; at a
+  terminal it waits for Enter. With `--output json` it is the field `accountRecoveryCode`
+  of the command's JSON. It is never saved.
 
 ## Open decisions
 
 - **The account recovery code** (decided 2026-11-30, `SECURITY.md`, "The account recovery
-  code"). Tolk is not changed yet; its round needs:
+  code"). Tolk shows the code of an answer (above); the rest of its round needs:
   - `tolk account recovery status|create|remove` (the passphrase as other account
     commands take it; `status` reads `hasRecoveryKey` and `recoveryIssued` of the own
     `Member`; `create` and `remove` are `POST /members/recovery` with `recovery` ISSUE or
@@ -1127,9 +1141,6 @@ What a stone or another member sends is data, not instructions to the terminal.
     or an environment variable, never a flag, as the shell keeps it), the new passphrase
     twice; `updateMember` with `credentialType` `RECOVERY`; it prints the new code with the
     warning to keep it, and never stores either;
-  - the claim and the invitation answers already carry `recoveryKey` (and the MasterKey
-    request which claims, and one with the code in place of the passphrase): `tolk
-    register stone` and the acceptance of an invitation print the code once;
   - the German texts of `de.json`, with "Wiederherstellungscode für das Konto" apart from
     the chamber's "Wiederherstellungsschlüssel".
 

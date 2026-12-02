@@ -12,7 +12,7 @@ import './components/app';
 import './components/unavailable';
 import './components/choose-passphrase';
 import { EdsAccept } from './components/accept';
-import { invitationFromLocation } from './invitation';
+import { takeInvitationFromLocation } from './invitation';
 import { mustChoosePassphrase } from './account';
 import { session } from './session';
 import { applyTheme, pinThemeColor } from './theme';
@@ -47,7 +47,7 @@ class EdsRoot extends HTMLElement {
 
   private render(): void {
     // Opened from an invitation QR code or link: choose a passphrase first.
-    const invitation = invitationFromLocation();
+    const invitation = takeInvitationFromLocation();
     if (invitation) {
       const accept = new EdsAccept();
       accept.invitation = invitation;

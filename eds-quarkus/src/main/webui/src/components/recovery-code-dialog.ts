@@ -1,0 +1,51 @@
+import { h } from '../dom';
+import { t } from '../i18n';
+import { accountRecoveryCode } from '../recovery-code';
+
+/**
+ * Shows the account recovery code, once, when the stone has made it
+ * (SECURITY.md, "The account recovery code"): the Member writes it down, as
+ * it is the only way back to the account when the passphrase is forgotten,
+ * and nobody can show it again. Rune keeps it nowhere: not in web storage,
+ * not in the key store; the dialog is removed when it closes. It only
+ * closes when the Member says it is kept.
+ */
+export function showAccountRecoveryCode(sent: string): Promise<void> {
+  const code = accountRecoveryCode(sent);
+  return new Promise((resolve) => {
+    const copied = h('span', { class: 'muted small', role: 'status' });
+    const field = h('textarea', { readonly: true, rows: 3, class: 'recovery-key', autocomplete: 'off', spellcheck: false, 'aria-label': t('Account recovery code') }, code);
+    const kept = h('input', { type: 'checkbox' });
+    const done = h('button', { type: 'button', disabled: true, onclick: () => dialog.close() }, t('Continue'));
+    kept.addEventListener('change', () => { done.disabled = !kept.checked; });
+    const copy = h('button', { type: 'button', class: 'secondary', onclick: async () => {
+      try {
+        await navigator.clipboard.writeText(code);
+        copied.textContent = t('Copied.');
+      } catch {
+        field.select();
+        copied.textContent = t('Copy the code from the field.');
+      }
+    } }, t('Copy'));
+    const dialog = h('dialog', { class: 'modal' },
+      h('header', {}, h('h2', {}, t('Your account recovery code'))),
+      h('div', { class: 'stack dialog-body' },
+        h('p', {}, t('The stone made an account recovery code for your account. If you forget your passphrase, this code and your account name let you choose a new one. It is shown only now: neither Rune nor the stone can show it again.')),
+        h('p', {}, t('Write it down, and keep it apart from your passphrase and as safe: whoever has it can take your account. It is not the recovery key of a chamber.')),
+        field,
+        h('div', { class: 'actions' }, copy, copied),
+        h('label', { class: 'check' }, kept, t('I have written the account recovery code down.')),
+        h('div', { class: 'actions' }, done)));
+    // Not closed by Escape: the code isn't shown again.
+    dialog.addEventListener('cancel', (event) => event.preventDefault());
+    dialog.addEventListener('close', () => {
+      field.value = '';
+      dialog.remove();
+      resolve();
+    });
+    document.body.append(dialog);
+    dialog.showModal();
+    field.focus();
+    field.select();
+  });
+}

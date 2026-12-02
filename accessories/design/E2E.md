@@ -393,7 +393,11 @@ stone, a database dump and a curious operator see only Base64url ciphertext, nev
 "tax return.pdf". A client encrypts the name when it creates, uploads, renames,
 copies or moves into the chamber, and decrypts it to show it; a name written by a
 client that doesn't know chambers is shown as it is, as its unreadable content would
-be. The root folder keeps its `/`.
+be. The root folder keeps its `/`. The stone never sees a decrypted name, so the client
+applies the stone's rules for names to it: Rune shows each control, format (bidi and
+zero-width), unassigned or private-use character and each unpaired surrogate as U+FFFD,
+in normal form C, trimmed and at most 512 characters (`name-rules.ts`), so a name like
+`invoice<RLO>fdp.exe` shows that it hides its real end.
 
 The stored name is longer than the name a person types (the ciphertext of a
 75-character name, Base64url encoded, is about 494 characters), so the stone's name

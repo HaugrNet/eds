@@ -480,6 +480,9 @@ func (s *Stone) serve(w http.ResponseWriter, r *http.Request) {
 			}
 			delete(s.invites, str("credential"))
 			s.accounts[name].passphrase = unb64(str("newCredential"))
+			// As the stone does: the Member chose the passphrase, so the
+			// account gets its recovery code, in this answer only.
+			out["recoveryKey"] = RecoveryCode
 		case "PASSPHRASE":
 			a := s.accounts[str("accountName")]
 			if a == nil || b64(a.passphrase) != str("credential") {
@@ -491,6 +494,9 @@ func (s *Stone) serve(w http.ResponseWriter, r *http.Request) {
 				break
 			}
 			a.passphrase = unb64(str("newCredential"))
+			if a.mustChange {
+				out["recoveryKey"] = RecoveryCode
+			}
 			a.mustChange = false
 		default:
 			if needSession() {
@@ -805,6 +811,10 @@ func (s *Stone) content(w http.ResponseWriter, r *http.Request, id string, data 
 }
 
 func b64(text string) string { return base64.StdEncoding.EncodeToString([]byte(text)) }
+
+// RecoveryCode is the account recovery code the fake stone gives (Base64 of
+// 32 bytes) when a Member has chosen the passphrase.
+var RecoveryCode = b64("an account recovery code, 32 by.")
 
 func unb64(text string) string {
 	data, _ := base64.StdEncoding.DecodeString(text)

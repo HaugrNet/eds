@@ -14,6 +14,7 @@ import (
 	"github.com/HaugrNet/eds/eds-cli/internal/agent"
 	"github.com/HaugrNet/eds/eds-cli/internal/config"
 	"github.com/HaugrNet/eds/eds-cli/internal/exit"
+	"github.com/HaugrNet/eds/eds-cli/internal/fakestone"
 	"github.com/HaugrNet/eds/eds-cli/internal/service"
 )
 
@@ -300,7 +301,8 @@ func freshStone(t *testing.T, code string) *httptest.Server {
 				w.Write([]byte(`{"returnCode":401,"returnMessage":"Cannot authenticate the Account from the given Credentials."}`))
 				return
 			}
-			w.Write([]byte(`{"returnCode":200,"returnMessage":"Ok","session":"dG9rZW4="}`))
+			// The claim answers the account recovery code of the first account.
+			w.Write([]byte(`{"returnCode":200,"returnMessage":"Ok","session":"dG9rZW4=","recoveryKey":"` + fakestone.RecoveryCode + `"}`))
 		case "/api/v1/members/logout":
 			w.Write([]byte(`{"returnCode":200,"returnMessage":"Ok"}`))
 		default:

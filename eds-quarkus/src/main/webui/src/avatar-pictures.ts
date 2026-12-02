@@ -1,3 +1,5 @@
+import { own } from './own.ts';
+
 /**
  * The pictures of Rune's avatars as inner SVG markup, and the sizes they are
  * drawn in (see avatars.ts). Nothing here touches the page, so it can be tested.
@@ -50,7 +52,7 @@ export const PICTURE_SIZES: Record<PictureSize, { px: number; stroke: number }> 
 
 /** The markup of a picture for a size, with the widths of its own strokes in the proportion of the size's line; undefined for an unknown picture. */
 export function sizedPicture(kind: AvatarKind, id: string | undefined, size: PictureSize = 'small'): { px: number; stroke: number; markup: string } | undefined {
-  const markup = id ? (kind === 'user' ? USERS : ROOMS)[id] : undefined;
+  const markup = own(kind === 'user' ? USERS : ROOMS, id);
   if (!markup) {
     return undefined;
   }

@@ -16,7 +16,7 @@
   "Join": "Beitreten",
   "Welcome to Rune": "Willkommen bei Rune",
   "You were invited as {name}. Choose a passphrase to join.": "Du wurdest als {name} eingeladen. Wähle eine Passphrase, um beizutreten.",
-  "Use at least 15 characters; longer is better. Several random words work well. Your Stone Administrator may require more. Keep it safe: nobody can recover it.": "Nimm mindestens 15 Zeichen; länger ist besser. Mehrere zufällige Wörter eignen sich gut. Der Administrator deines Steins verlangt vielleicht mehr. Bewahre sie sicher auf: Niemand kann sie wiederherstellen.",
+  "Use at least 15 characters; longer is better. Several random words work well. Your Stone Administrator may require more. Keep it safe: if you forget it, only your account recovery code can replace it.": "Nimm mindestens 15 Zeichen; länger ist besser. Mehrere zufällige Wörter eignen sich gut. Der Administrator deines Steins verlangt vielleicht mehr. Bewahre sie sicher auf: Wenn du sie vergisst, kann nur dein Wiederherstellungscode für das Konto sie ersetzen.",
   "I already have an account": "Ich habe schon ein Konto",
   "The passphrases are not the same.": "Die Passphrasen stimmen nicht überein.",
   "This invitation is no longer valid. Please ask for a new one.": "Diese Einladung ist nicht mehr gültig. Bitte um eine neue.",
@@ -409,7 +409,7 @@
   "About Rune": "Über Rune",
   "Rune is a place for rooms with a chat and files, kept by a stone: a Haugr EDS instance, an encrypted data store. Every message, file and thumbnail in a room is encrypted before it is stored. This is how.": "Rune ist ein Ort für Räume mit Chat und Dateien, gehalten von einem Stein: einer Haugr-EDS-Instanz, einem verschlüsselten Datenspeicher. Jede Nachricht, jede Datei und jedes Vorschaubild eines Raums wird verschlüsselt, bevor es gespeichert wird. So geht das.",
   "Your account has two pairs of keys: ML-KEM-1024, which is made to also withstand quantum computers, and the elliptic curve P-384. Both are used together, so the protection holds as long as one of them does.": "Dein Konto hat zwei Schlüsselpaare: ML-KEM-1024, das auch Quantencomputern standhalten soll, und die elliptische Kurve P-384. Beide werden zusammen verwendet, der Schutz hält also, solange eines von beiden hält.",
-  "The private keys are locked with a key made from your passphrase (PBKDF2-HMAC-SHA512). Without the passphrase they can't be opened, which is also why nobody can recover a forgotten one.": "Die privaten Schlüssel sind mit einem Schlüssel verschlossen, der aus deiner Passphrase gebildet wird (PBKDF2-HMAC-SHA512). Ohne die Passphrase lassen sie sich nicht öffnen; deshalb kann auch niemand eine vergessene wiederherstellen.",
+  "The private keys are locked with a key made from your passphrase (PBKDF2-HMAC-SHA512). Without the passphrase they can't be opened, which is also why nobody can reset a forgotten one. The one way back is your account recovery code: the stone keeps the same keys locked with it as well, and shows it to you once, when you have chosen your passphrase.": "Die privaten Schlüssel sind mit einem Schlüssel verschlossen, der aus deiner Passphrase gebildet wird (PBKDF2-HMAC-SHA512). Ohne die Passphrase lassen sie sich nicht öffnen; deshalb kann auch niemand eine vergessene zurücksetzen. Der einzige Weg zurück ist dein Wiederherstellungscode für das Konto: Der Stein hält dieselben Schlüssel auch mit ihm verschlossen und zeigt ihn dir einmal, wenn du deine Passphrase gewählt hast.",
   "Each room has a random secret of 256 bits. Every member of the room has a copy of it, locked with that member's keys. Who isn't a member has no copy and can't read the room; that goes for the Stone Administrator too.": "Jeder Raum hat ein zufälliges Geheimnis von 256 Bit. Jedes Mitglied des Raums hat eine Kopie davon, verschlossen mit den Schlüsseln dieses Mitglieds. Wer kein Mitglied ist, hat keine Kopie und kann den Raum nicht lesen; das gilt auch für den Stein-Administrator.",
   "Messages and files": "Nachrichten und Dateien",
   "Each message and each file gets a key of its own, made from the room's secret (HKDF-SHA512), and is encrypted in pieces with AES-256-GCM. Each piece is sealed, so a changed, missing or swapped piece is noticed when it is read.": "Jede Nachricht und jede Datei bekommt einen eigenen Schlüssel, gebildet aus dem Geheimnis des Raums (HKDF-SHA512), und wird in Stücken mit AES-256-GCM verschlüsselt. Jedes Stück ist versiegelt, sodass ein verändertes, fehlendes oder vertauschtes Stück beim Lesen auffällt.",
@@ -874,5 +874,12 @@
   "starts": "beginnt",
   "ends": "endet",
   "Previous month": "Voriger Monat",
-  "Next month": "Nächster Monat"
+  "Next month": "Nächster Monat",
+  "Account recovery code": "Wiederherstellungscode für das Konto",
+  "Copy the code from the field.": "Kopiere den Code aus dem Feld.",
+  "Your account recovery code": "Dein Wiederherstellungscode für das Konto",
+  "The stone made an account recovery code for your account. If you forget your passphrase, this code and your account name let you choose a new one. It is shown only now: neither Rune nor the stone can show it again.": "Der Stein hat einen Wiederherstellungscode für dein Konto gemacht. Wenn du deine Passphrase vergisst, kannst du mit diesem Code und deinem Kontonamen eine neue wählen. Er wird nur jetzt angezeigt: Weder Rune noch der Stein können ihn noch einmal zeigen.",
+  "Write it down, and keep it apart from your passphrase and as safe: whoever has it can take your account. It is not the recovery key of a chamber.": "Schreib ihn auf und bewahre ihn getrennt von deiner Passphrase und genauso sicher auf: Wer ihn hat, kann dein Konto übernehmen. Er ist nicht der Wiederherstellungsschlüssel einer Kammer.",
+  "I have written the account recovery code down.": "Ich habe den Wiederherstellungscode für das Konto aufgeschrieben.",
+  "You are logged in as {name}. Joining logs you out of that account and in as {invited}.": "Du bist als {name} angemeldet. Mit dem Beitritt wirst du von diesem Konto abgemeldet und als {invited} angemeldet."
 }

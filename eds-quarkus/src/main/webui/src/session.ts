@@ -2,6 +2,7 @@ import { Configuration, MembersApi, CirclesApi, DataApi, TrusteesApi, SettingsAp
 import { friendly } from './messages';
 import { t } from './i18n';
 import { BASE_PATH, isGatewayError, suspect } from './backend';
+import { issuedCode } from './recovery-code';
 
 export { BASE_PATH };
 
@@ -87,7 +88,12 @@ export const LOCKED = 591;
 /** EDS isn't ready: its database is unavailable or invalid (DATABASE_ERROR). */
 export const NOT_READY = 594;
 
-export async function login(accountName: string, passphrase: string): Promise<void> {
+/**
+ * Logs in. Returns the account recovery code which the stone made with this
+ * login (the first login, which claims a new stone), to be shown at once and
+ * never kept; null for every other login.
+ */
+export async function login(accountName: string, passphrase: string): Promise<string | null> {
   let response;
   try {
     response = await api.members.login({
@@ -100,6 +106,7 @@ export async function login(accountName: string, passphrase: string): Promise<vo
     throw new LoginError(response.returnMessage ?? t('The login failed.'), response.returnCode ?? 0);
   }
   store({ token: response.session, accountName, memberId: response.memberId });
+  return issuedCode(response);
 }
 
 export async function logout(): Promise<void> {

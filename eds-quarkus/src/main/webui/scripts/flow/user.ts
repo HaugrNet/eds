@@ -160,7 +160,12 @@ const ops: Record<string, (...args: any[]) => Promise<unknown>> = {
   },
   // Whether the stone wants the logged in member to choose their own passphrase first, and the choosing (Rune's own change of the passphrase).
   mustChoosePassphrase: () => mustChoosePassphrase(),
-  changePassphrase: (current: string, next: string) => changePassphrase(current, next),
+  // The account recovery code the stone made with the change, if any: whether there was one.
+  changePassphrase: async (current: string, next: string) => {
+    let accountCode = false;
+    await changePassphrase(current, next, async () => { accountCode = true; });
+    return { accountCode };
+  },
   // The role of a user as the list of users tells it, and whether it is the first administrator.
   userRole: async (name: string) => {
     const user = (await listUsers()).find((one) => one.accountName === name);
@@ -240,9 +245,10 @@ const ops: Record<string, (...args: any[]) => Promise<unknown>> = {
     if (!invitation) {
       throw new Error('not an invitation');
     }
-    const recoveryKey = await acceptInvitation(invitation, passphrase);
+    let accountCode = false;
+    const recoveryKey = await acceptInvitation(invitation, passphrase, async () => { accountCode = true; });
     await chat.connect();
-    return { recoveryKey, hadSecret: !!invitation.secret, memberId: session()?.memberId };
+    return { recoveryKey, accountCode, hadSecret: !!invitation.secret, memberId: session()?.memberId };
   },
   addMember: (circleId: string, memberId: string, level: TrustLevel) => addMember(circleId, memberId, level),
   removeMember: (circleId: string, memberId: string) => removeMember(circleId, memberId),

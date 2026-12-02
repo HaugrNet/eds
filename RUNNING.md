@@ -497,8 +497,14 @@ Stone Administrator, under that name and with that passphrase. `admin` is what t
   - The code goes in the first request, as the field `claimCode` (`POST /members/login`
     or any request with an account name and passphrase, also `POST /masterKey`).
     `eds.sh masterkey load` takes it from `EDS_CLAIM_CODE`, else from the log of the
-    container, else asks; Tolk: `tolk register stone <name> --claim-code <code>` or
-    `EDS_CLAIM_CODE`; Rune: not yet (RUNE.md).
+    container, else asks; Tolk: `tolk register stone <name> --claim-code-stdin` (the
+    code on the first line of standard input, before the passphrase) or
+    `EDS_CLAIM_CODE`, which Tolk sends only to the stone being registered, never with
+    other logins (`--claim-code <code>` works too, with a warning: other users of the
+    computer can read an argument in the process list); Rune: not yet (RUNE.md).
+  - The first login which claims the stone answers the **account recovery code** of the
+    Stone Administrator (below). Tolk, Rune and the scripts show it once and keep it
+    nowhere: write it down then.
   - It ends when the claim is committed, and is never stored: a stone which has accounts ignores it.
     A stone started again without accounts makes a new one. A request without the
     right code is answered as the login of an unknown account, so it tells nothing.

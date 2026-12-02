@@ -16,6 +16,29 @@ managers, the other stone on the same database, Rune, Tolk, the documents. A fix
 is a change too, so fixes are reviewed the same way as everything else, until a
 round comes back without misses.
 
+## 0. One topic at a time
+
+An iteration closes ONE topic completely, then the next topic starts (2026-12-02,
+after three review rounds in a row found as many new findings as the fixes had
+closed). Mixed iterations with many streams open new topics faster than they close
+old ones.
+
+- A **topic** is one thing the owner can name ("the login delay", "request
+  bodies", "names and look-alikes"). It has one iteration branch, small streams,
+  and a narrow review: the topic itself and what its change touches directly.
+- **Misses are fixed, new topics are not.** A finding which the iteration's own
+  change caused (a miss) is fixed in the same iteration. A finding which exists
+  independently of the change is written into `FINDINGS.md` (or the backlog) as a
+  topic of its own, and is not fixed in passing.
+- **No new mechanism to close a topic.** The simplest change that closes the topic
+  wins; if closing it needs a large new mechanism, that mechanism is a topic of its
+  own, with its own design and its own iteration.
+- A topic is closed when its fix is verified (section 3), its narrow review has no
+  misses, and it is merged. Only then is the next one picked.
+- Reviews of the whole code base (section 6) are the acceptance check of a
+  release candidate or of a set of closed topics, not the way to find the next
+  topic inside a running iteration.
+
 ## 1. Branches
 
 - **`feature/refactor`** receives an iteration only when the iteration meets

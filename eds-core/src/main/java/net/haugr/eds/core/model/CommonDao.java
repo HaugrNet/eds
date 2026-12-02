@@ -213,8 +213,16 @@ public class CommonDao {
         }
     }
 
-    private static RuntimeException refusal(final PersistenceException failure, final Supplier<? extends RuntimeException> unique, final Supplier<? extends RuntimeException> reference) {
+    /**
+     * The refusal for a failure of a checked write, or the failure itself. A
+     * failure without an SQL state (a stale row of a lost race, which the
+     * busy answer is for) is let through as it is.
+     */
+    static RuntimeException refusal(final PersistenceException failure, final Supplier<? extends RuntimeException> unique, final Supplier<? extends RuntimeException> reference) {
         final String state = sqlState(failure);
+        if (state == null) {
+            return failure;
+        }
         if ((unique != null) && UNIQUE_VIOLATION.equals(state)) {
             return unique.get();
         }

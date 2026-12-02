@@ -19,6 +19,7 @@ package net.haugr.eds.core.model;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -35,6 +36,7 @@ import net.haugr.eds.core.jce.MasterKey;
 import net.haugr.eds.core.model.entities.MasterKeyEntity;
 import net.haugr.eds.core.model.entities.MemberEntity;
 import jakarta.persistence.Query;
+import java.sql.SQLException;
 import java.util.List;
 
 /**
@@ -85,6 +87,17 @@ final class CommonDaoTest extends DatabaseSetup {
 
         // Only a refusal for a foreign key is given: a unique constraint is not what it is for.
         assertThrows(PersistenceException.class, () -> dao.saveChecked(again, null, () -> new IllegalArgumentException("referenced")));
+    }
+
+    @Test
+    void testAFailureWithoutAnSqlStateIsLetThrough() {
+        final PersistenceException stale = new PersistenceException("A row changed meanwhile.");
+        final PersistenceException stateless = new PersistenceException("No state.", new SQLException("Without a state."));
+        final PersistenceException reference = new PersistenceException("Referenced.", new SQLException("A foreign key.", "23503"));
+
+        assertSame(stale, CommonDao.refusal(stale, () -> new IllegalStateException("taken"), () -> new IllegalArgumentException("referenced")));
+        assertSame(stateless, CommonDao.refusal(stateless, () -> new IllegalStateException("taken"), () -> new IllegalArgumentException("referenced")));
+        assertEquals("referenced", CommonDao.refusal(reference, null, () -> new IllegalArgumentException("referenced")).getMessage());
     }
 
     @Test

@@ -13,6 +13,7 @@ import { invitationFragment } from '../src/e2e/convention.ts';
 import { fromBase32 } from '../src/e2e/bytes.ts';
 import { noteGiven, tally, REACTIONS, type Given } from '../src/reactions.ts';
 import { hasShape } from '../src/features/shapes.ts';
+import { SecretClipboard } from '../src/secret-clipboard.ts';
 
 let checks = 0;
 const failures: string[] = [];
@@ -33,6 +34,26 @@ same('the code as written down is the code which was sent', [...(fromBase32(code
 same('what is not a code of 32 bytes is shown as it came', [accountRecoveryCode('c2hvcnQ='), accountRecoveryCode('not base64!')], ['c2hvcnQ=', 'not base64!']);
 same('an answer with a code gives it', issuedCode({ recoveryKey: sent }), sent);
 same('an answer without one gives none', [issuedCode({}), issuedCode({ recoveryKey: '' }), issuedCode({ recoveryKey: null }), issuedCode(null), issuedCode(undefined)], [null, null, null, null, null]);
+
+// --- A secret in the clipboard ---------------------------------------------------------
+const written: string[] = [];
+let refuse = false;
+const board = { writeText: async (text: string) => { if (refuse) { throw new Error('no focus'); } written.push(text); } };
+const secretBoard = new SecretClipboard(() => board);
+await secretBoard.clear();
+same('nothing copied, nothing emptied', written, []);
+await secretBoard.copy('ABCD-EFGH');
+refuse = true;
+await secretBoard.clear();
+refuse = false;
+same('copied, and emptying refused without the focus', written, ['ABCD-EFGH']);
+await secretBoard.clear();
+same('emptied when the dialog closes', written, ['ABCD-EFGH', '']);
+await secretBoard.clear();
+same('emptied once', written.length, 2);
+let refused = '';
+await new SecretClipboard(() => undefined).copy('x').catch((e: Error) => { refused = e.message; });
+same('without a clipboard Copy says so', refused, 'No clipboard.');
 
 // --- Keys which every object has --------------------------------------------------------
 const table: Record<string, string> = { sun: 'the sun' };

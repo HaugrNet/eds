@@ -434,6 +434,7 @@
   "1 entry can't be shown: it is damaged, or not in a form Rune knows.": "1 Eintrag kann nicht angezeigt werden: Er ist beschädigt oder hat keine Form, die Rune kennt.",
   "{n} entries can't be shown: they are damaged, or not in a form Rune knows.": "{n} Einträge können nicht angezeigt werden: Sie sind beschädigt oder haben keine Form, die Rune kennt.",
   "Try again": "Erneut versuchen",
+  "Copy puts it into the clipboard of this device. Rune empties the clipboard when this dialog closes, or after a minute; a clipboard history or manager may keep it longer. Writing it down is safer.": "Kopieren legt ihn in die Zwischenablage dieses Geräts. Rune leert die Zwischenablage, wenn dieser Dialog schließt, oder nach einer Minute; ein Verlauf oder Manager der Zwischenablage kann ihn länger behalten. Aufschreiben ist sicherer.",
   "Join now if you can: until it is used, the link works for anyone who finds it, also in the history of this browser.": "Tritt am besten jetzt bei: Bis er benutzt ist, funktioniert der Link für jeden, der ihn findet, auch im Verlauf dieses Browsers.",
   "Your account {name} was made. Enter the passphrase you chose, and Rune goes on where it stopped.": "Dein Konto {name} wurde angelegt. Gib die Passphrase ein, die du gewählt hast, und Rune macht dort weiter, wo es aufgehört hat.",
   "Your account {name} was made, but the login failed: {reason}": "Dein Konto {name} wurde angelegt, aber die Anmeldung ist fehlgeschlagen: {reason}",

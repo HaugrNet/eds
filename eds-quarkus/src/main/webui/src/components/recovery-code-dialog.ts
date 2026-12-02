@@ -1,5 +1,6 @@
 import { h } from '../dom';
 import { t } from '../i18n';
+import { SecretClipboard } from '../secret-clipboard';
 import { accountRecoveryCode } from '../recovery-code';
 
 /**
@@ -18,9 +19,10 @@ export function showAccountRecoveryCode(sent: string): Promise<void> {
     const kept = h('input', { type: 'checkbox' });
     const done = h('button', { type: 'button', disabled: true, onclick: () => dialog.close() }, t('Continue'));
     kept.addEventListener('change', () => { done.disabled = !kept.checked; });
+    const clipboard = new SecretClipboard();
     const copy = h('button', { type: 'button', class: 'secondary', onclick: async () => {
       try {
-        await navigator.clipboard.writeText(code);
+        await clipboard.copy(code);
         copied.textContent = t('Copied.');
       } catch {
         field.select();
@@ -34,18 +36,20 @@ export function showAccountRecoveryCode(sent: string): Promise<void> {
         h('p', {}, t('Write it down, and keep it apart from your passphrase and as safe: whoever has it can take your account. It is not the recovery key of a chamber.')),
         field,
         h('div', { class: 'actions' }, copy, copied),
+        h('p', { class: 'muted small' }, t('Copy puts it into the clipboard of this device. Rune empties the clipboard when this dialog closes, or after a minute; a clipboard history or manager may keep it longer. Writing it down is safer.')),
         h('label', { class: 'check' }, kept, t('I have written the account recovery code down.')),
         h('div', { class: 'actions' }, done)));
     // Not closed by Escape: the code isn't shown again.
     dialog.addEventListener('cancel', (event) => event.preventDefault());
     dialog.addEventListener('close', () => {
+      void clipboard.clear();
       field.value = '';
       dialog.remove();
       resolve();
     });
     document.body.append(dialog);
     dialog.showModal();
-    field.focus();
-    field.select();
+    // Not selected on opening: a selection may go to the primary selection of the desktop.
+    kept.focus();
   });
 }

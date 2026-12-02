@@ -1207,7 +1207,12 @@ Design questions for the user.
     have written the account recovery code down", not closed by Escape, shown right after
     the answer and before anything else of the flow can fail (`acceptInvitation` and
     `changePassphrase` take the function which shows it; `login` returns the code of a
-    claim); print and download are open. The texts of the passphrase forms no longer say
+    claim); print and download are open. Copy (here and for a chamber's recovery key)
+    goes through `secret-clipboard.ts`: the clipboard is emptied when the dialog closes and
+    after a minute, without reading it first (that would ask for a permission); the
+    dialog says that a clipboard history or manager may keep it longer. The field is not
+    selected when the dialog opens, so the code doesn't go to the desktop's primary
+    selection; the tick box has the focus. The texts of the passphrase forms no longer say
     that nobody can recover a forgotten passphrase;
   - on the login page "Forgot the passphrase?": account name, the code (forgiving input:
     blanks, hyphens and case; say what is wrong instead of mapping 0 or 1), the new

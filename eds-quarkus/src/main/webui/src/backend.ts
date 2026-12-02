@@ -9,9 +9,12 @@
  * short hiccup doesn't take the panes away.
  */
 
+import { appRoot } from './app-root';
+
 // The REST paths are below the app: the app is at <root>/, EDS at <root>/api/v1.
-// The root is that of the page, so a path prefix of a reverse proxy is kept.
-export const BASE_PATH = `${location.pathname.replace(/[^/]*$/, '')}api/v1`;
+// The root is that of the page, so a path prefix of a reverse proxy is kept,
+// and always a path on the page's own origin (app-root.ts).
+export const BASE_PATH = `${appRoot(location.pathname)}api/v1`;
 
 /** Fired on the window when EDS stopped answering, and when it answers again. */
 export const UNREACHABLE = 'eds-unreachable';

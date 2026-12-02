@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"os"
 	"strings"
 	"time"
 
@@ -42,17 +41,14 @@ type Client struct {
 	HTTP    *http.Client // JSON operations
 	Content *http.Client // uploads and downloads
 	// ClaimCode is the one-time code of a fresh stone, which the first login
-	// to it needs (it claims the stone). It starts as EDS_CLAIM_CODE; a stone
-	// which has accounts ignores it. It is never kept.
+	// to it needs (it claims the stone). Empty unless the claim is asked for
+	// (WithClaimCode): it goes to that one stone only, never with every
+	// login. It is never kept.
 	ClaimCode string
-}
-
-// EnvClaimCode is the environment variable with the claim code of a fresh stone.
-const EnvClaimCode = "EDS_CLAIM_CODE"
-
-// ClaimCodeFromEnv is the claim code in the environment, trimmed; empty if there is none.
-func ClaimCodeFromEnv() string {
-	return strings.TrimSpace(os.Getenv(EnvClaimCode))
+	// PlainAllowed, when set, decides whether plain http to a stone which is
+	// not this computer is allowed, in place of TOLK_ALLOW_HTTP of this
+	// process: the agent takes the decision of the command which asks.
+	PlainAllowed func() bool
 }
 
 // WithClaimCode sets the claim code, if one is given, and returns the client.
@@ -70,8 +66,7 @@ func New(baseURL string) *Client {
 		HTTP:    &http.Client{Timeout: 60 * time.Second, CheckRedirect: secureurl.CheckRedirect},
 		// Content may take long: no limit on the whole transfer, only the
 		// caller's context.
-		Content:   &http.Client{CheckRedirect: secureurl.CheckRedirect},
-		ClaimCode: ClaimCodeFromEnv(),
+		Content: &http.Client{CheckRedirect: secureurl.CheckRedirect},
 	}
 }
 
@@ -85,7 +80,7 @@ func (c *Client) call(ctx context.Context, op Operation, token string, in, out a
 // callAt is call with the operation's path filled in (IDs, a query). A nil
 // request sends no body.
 func (c *Client) callAt(ctx context.Context, op Operation, path, token string, in, out any, env *Envelope) error {
-	if err := secureurl.Check(c.BaseURL); err != nil {
+	if err := c.checkAddress(); err != nil {
 		return err
 	}
 	var reader io.Reader
@@ -124,6 +119,15 @@ func (c *Client) callAt(ctx context.Context, op Operation, path, token string, i
 	clean.Walk(out)
 	clean.Walk(env)
 	return env.err()
+}
+
+// checkAddress is secureurl.Check, with the decision about plain http of
+// PlainAllowed when it is set.
+func (c *Client) checkAddress() error {
+	if c.PlainAllowed != nil {
+		return secureurl.CheckDecided(c.BaseURL, c.PlainAllowed())
+	}
+	return secureurl.Check(c.BaseURL)
 }
 
 // notEDS is the error for an answer that isn't EDS's: a proxy's page, a

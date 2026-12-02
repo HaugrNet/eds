@@ -107,6 +107,11 @@ type ProcessMemberResponse struct {
 	MemberID   string `json:"memberId"`
 	Session    string `json:"session"`
 	Invitation string `json:"invitation"`
+	// RecoveryKey is the account recovery code (Base64 of its 32 bytes),
+	// which the stone gives once: when the Member has chosen the passphrase
+	// (a claim, an accepted invitation, the first own passphrase). Empty in
+	// every other answer.
+	RecoveryKey string `json:"recoveryKey"`
 }
 
 // Trustee is a membership: a user in a room, with an access level.
@@ -308,15 +313,25 @@ func (c *Client) Login(ctx context.Context, account, passphrase string) (string,
 
 // LoginAs is Login, and also returns the ID of the account.
 func (c *Client) LoginAs(ctx context.Context, account, passphrase string) (token, memberID string, err error) {
+	out, err := c.LoginAnswer(ctx, account, passphrase)
+	if err != nil {
+		return "", "", err
+	}
+	return out.Session, out.MemberID, nil
+}
+
+// LoginAnswer is Login with the whole answer: the login which claims a
+// fresh stone also holds the account recovery code of its first account.
+func (c *Client) LoginAnswer(ctx context.Context, account, passphrase string) (*ProcessMemberResponse, error) {
 	in := ProcessMemberRequest{AccountName: account, Credential: b64(passphrase), CredentialType: CredentialPassphrase, ClaimCode: c.ClaimCode}
 	out := &ProcessMemberResponse{}
 	if err := c.call(ctx, OpLogin, "", in, out, &out.Envelope); err != nil {
-		return "", "", err
+		return nil, err
 	}
 	if out.Session == "" {
-		return "", "", exit.New(exit.Other, "the stone returned no session token")
+		return nil, exit.New(exit.Other, "the stone returned no session token")
 	}
-	return out.Session, out.MemberID, nil
+	return out, nil
 }
 
 // Logout ends the session with the given token.
@@ -431,18 +446,23 @@ func (c *Client) Invite(ctx context.Context, token, name, circleID, trustLevel s
 	return out.Invitation, err
 }
 
-// AcceptInvitation sets the passphrase of an invited account.
-func (c *Client) AcceptInvitation(ctx context.Context, name, invitation, passphrase string) error {
+// AcceptInvitation sets the passphrase of an invited account. It returns the
+// account recovery code the stone made for it (Base64), empty if none.
+func (c *Client) AcceptInvitation(ctx context.Context, name, invitation, passphrase string) (string, error) {
 	out := &ProcessMemberResponse{}
 	in := ProcessMemberRequest{AccountName: name, Credential: invitation, CredentialType: CredentialInvitation, NewCredential: b64(passphrase)}
-	return c.call(ctx, OpUpdateMember, "", in, out, &out.Envelope)
+	err := c.call(ctx, OpUpdateMember, "", in, out, &out.Envelope)
+	return out.RecoveryKey, err
 }
 
-// ChangePassphrase replaces the passphrase of an account.
-func (c *Client) ChangePassphrase(ctx context.Context, account, current, next string) error {
+// ChangePassphrase replaces the passphrase of an account. It returns the
+// account recovery code the stone made (Base64): the first passphrase a
+// Member chooses for an account an administrator made gets one; empty if none.
+func (c *Client) ChangePassphrase(ctx context.Context, account, current, next string) (string, error) {
 	out := &ProcessMemberResponse{}
 	in := ProcessMemberRequest{AccountName: account, Credential: b64(current), CredentialType: CredentialPassphrase, NewCredential: b64(next)}
-	return c.call(ctx, OpUpdateMember, "", in, out, &out.Envelope)
+	err := c.call(ctx, OpUpdateMember, "", in, out, &out.Envelope)
+	return out.RecoveryKey, err
 }
 
 // SetAvatar sets the own avatar; "" removes it.

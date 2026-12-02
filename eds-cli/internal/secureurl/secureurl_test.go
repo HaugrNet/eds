@@ -14,7 +14,7 @@ func TestCheck(t *testing.T) {
 		"wss://eds.example.com/socket":   true,
 		"http://localhost:18402/api/v1":  true,
 		"http://LOCALHOST/api/v1":        true,
-		"http://dev.localhost/api/v1":    true,
+		"http://dev.localhost/api/v1":    false,
 		"http://127.0.0.1:8080":          true,
 		"http://127.1.2.3":               true,
 		"http://[::1]:8080/x":            true,

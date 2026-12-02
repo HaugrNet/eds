@@ -31,6 +31,10 @@ type Request struct {
 	Stone     string            `json:"stone,omitempty"`
 	Renew     bool              `json:"renew,omitempty"`
 	Container *config.Container `json:"container,omitempty"`
+	// AllowHTTP is TOLK_ALLOW_HTTP of the command which asks: plain http to a
+	// stone which is not this computer, for this request only. The agent
+	// never reads the variable itself, as it outlives the run which set it.
+	AllowHTTP bool `json:"allowHttp,omitempty"`
 }
 
 // StoneInfo is a stone without its passphrase.
@@ -173,7 +177,10 @@ func (s *Server) answer(req Request) Response {
 			ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 			defer cancel()
 			var err error
-			token, err = client.New(stone.URL).Login(ctx, stone.Account, stone.Passphrase)
+			cl := client.New(stone.URL)
+			allow := req.AllowHTTP
+			cl.PlainAllowed = func() bool { return allow }
+			token, err = cl.Login(ctx, stone.Account, stone.Passphrase)
 			if err != nil {
 				delete(s.tokens, name)
 				var e *exit.Error

@@ -1089,16 +1089,19 @@ What a stone or another member sends is data, not instructions to the terminal.
 - **The stone's address.** `https://` (and `wss://`) only. A plain `http://` or `ws://`
   address of another computer than this one is refused before anything is sent: the
   passphrase and every answer would cross the network readable and changeable. The
-  computer itself (`localhost`, `*.localhost`, `127.0.0.0/8`, `::1`) is allowed for
+  computer itself (`localhost`, `127.0.0.0/8`, `::1`; not other names under `.localhost`, which the
+  network's DNS may be asked for) is allowed for
   development. A person who trusts a stone on a network they trust chooses it with
   `--insecure-http` on `register stone`, `update stone` or `accept`, which is kept
   with the stone in the container and warns each time it is used; `TOLK_ALLOW_HTTP=true`
-  allows it for one run. A redirect from https to http is never followed, and none to a
-  plain address which is not allowed.
+  allows it for one run: the agent never reads the variable (it is not handed on to it,
+  as the agent outlives the run), and logs in over plain http only for a request whose
+  command allowed it (`allowHttp` of the request). A redirect from https to http is
+  never followed, and none to a plain address which is not allowed.
 - **A file's name.** The name which a member gave a file is made a local name by
   `safefile.Name`: control characters and escape sequences and bidirectional
   controls out, `/ \ : * ? " < > |` and NUL become `_`, Windows device names (`CON`,
-  `NUL`, `COM1` …, with any extension) get a `_` in front, trailing dots and spaces
+  `NUL`, `COM1` …, also `COM¹`, `COM²`, `COM³`, `LPT¹` …, with any extension) get a `_` in front, trailing dots and spaces
   go, leading dots become `_` (a download is never a hidden file such as `.bashrc`), and
   the name is at most 200 bytes with a short extension kept. A file or link which is
   already there is not replaced without `--force` (or a yes), a link is not followed.
@@ -1114,11 +1117,27 @@ What a stone or another member sends is data, not instructions to the terminal.
   the room's key, so it is better not in a command line: `tolk accept` takes it on
   standard input (`--link-stdin`), from `TOLK_INVITE_LINK`, or asks; as an argument it
   works and warns that the process list and the shell's history show it.
+- **The claim code of a new stone.** Only `tolk register stone` and `tolk update stone`
+  send it, and only to that stone: from standard input (`--claim-code-stdin`; with
+  `--passphrase-stdin` the code is the first line and the passphrase the second), from
+  `EDS_CLAIM_CODE`, or as an argument (`--claim-code`, which warns, as for the
+  invitation link). The client (`client.New`) never reads the environment, so a code
+  exported for one stone never goes with the logins to the others.
+- **The account recovery code of an answer.** The stone makes it when the Member has
+  chosen the passphrase, and answers it once: the claim (`register stone`, `update
+  stone`), an accepted invitation (`accept`), the first own passphrase of an account an
+  administrator made (`passphrase`, and the choice in `register stone`), and every later
+  change of the passphrase of an account which has a code, as that change ends the old
+  code (SECURITY.md, "A code never outlives its passphrase"). Tolk shows it on
+  standard error, as 13 groups of four of Base32 like the chamber's recovery key but
+  labelled as the account's, also when the command fails after the stone made it; at a
+  terminal it waits for Enter. With `--output json` it is the field `accountRecoveryCode`
+  of the command's JSON. It is never saved.
 
 ## Open decisions
 
 - **The account recovery code** (decided 2026-11-30, `SECURITY.md`, "The account recovery
-  code"). Tolk is not changed yet; its round needs:
+  code"). Tolk shows the code of an answer (above); the rest of its round needs:
   - `tolk account recovery status|create|remove` (the passphrase as other account
     commands take it; `status` reads `hasRecoveryKey` and `recoveryIssued` of the own
     `Member`; `create` and `remove` are `POST /members/recovery` with `recovery` ISSUE or
@@ -1127,12 +1146,6 @@ What a stone or another member sends is data, not instructions to the terminal.
     or an environment variable, never a flag, as the shell keeps it), the new passphrase
     twice; `updateMember` with `credentialType` `RECOVERY`; it prints the new code with the
     warning to keep it, and never stores either;
-  - a change of the passphrase of an account which has a code ends that code and answers
-    a new one in `recoveryKey` (SECURITY.md, "A code never outlives its passphrase"):
-    `tolk passphrase` prints it once, as the recovery does;
-  - the claim and the invitation answers already carry `recoveryKey` (and the MasterKey
-    request which claims, and one with the code in place of the passphrase): `tolk
-    register stone` and the acceptance of an invitation print the code once;
   - the German texts of `de.json`, with "Wiederherstellungscode für das Konto" apart from
     the chamber's "Wiederherstellungsschlüssel".
 

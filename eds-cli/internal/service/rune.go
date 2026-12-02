@@ -128,7 +128,7 @@ func About() []AboutPart {
 		}},
 		{i18n.Rune("Your passphrase"), []string{
 			i18n.Rune("Your account has two pairs of keys: ML-KEM-1024, which is made to also withstand quantum computers, and the elliptic curve P-384. Both are used together, so the protection holds as long as one of them does."),
-			i18n.Rune("The private keys are locked with a key made from your passphrase (PBKDF2-HMAC-SHA512). Without the passphrase they can't be opened, which is also why nobody can recover a forgotten one."),
+			i18n.Rune("The private keys are locked with a key made from your passphrase (PBKDF2-HMAC-SHA512). Without the passphrase they can't be opened, which is also why nobody can reset a forgotten one. The one way back is your account recovery code: the stone keeps the same keys locked with it as well, and shows it to you once, when you have chosen your passphrase."),
 		}},
 		{i18n.Rune("Rooms"), []string{
 			i18n.Rune("Each room has a random secret of 256 bits. Every member of the room has a copy of it, locked with that member's keys. Who isn't a member has no copy and can't read the room; that goes for the Stone Administrator too."),

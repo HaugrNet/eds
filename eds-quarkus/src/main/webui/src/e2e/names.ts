@@ -1,6 +1,7 @@
 import { fromB64u, text, toB64u, utf8 } from './bytes.ts';
 import { isProtected } from './convention.ts';
 import { isChamberRoom, protect, reveal } from './rooms.ts';
+import { shownName } from './name-rules.ts';
 
 /**
  * The names of files and folders of a chamber (E2E.md). The stone stores a
@@ -39,7 +40,8 @@ export async function revealName(circleId: string, stored: string | null | undef
     return stored;
   }
   try {
-    return text(await reveal(circleId, NAME_CONTEXT, bytes));
+    // The stone never saw this name, so its rules for names are applied here.
+    return shownName(text(await reveal(circleId, NAME_CONTEXT, bytes)));
   } catch {
     return stored;
   }

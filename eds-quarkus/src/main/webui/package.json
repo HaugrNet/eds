@@ -6,8 +6,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && node scripts/check-i18n.mjs && node scripts/test-e2e.ts && node scripts/test-features.ts && vite build",
-    "test": "node scripts/test-e2e.ts && node scripts/test-features.ts",
+    "build": "tsc --noEmit && node scripts/check-i18n.mjs && node scripts/test-e2e.ts && node scripts/test-features.ts && node scripts/test-safety.ts && vite build",
+    "test": "node scripts/test-e2e.ts && node scripts/test-features.ts && node scripts/test-safety.ts",
     "preview": "vite preview"
   },
   "devDependencies": {

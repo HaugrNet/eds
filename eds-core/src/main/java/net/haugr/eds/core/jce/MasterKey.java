@@ -1104,6 +1104,7 @@ public final class MasterKey {
         if (!Files.isRegularFile(path)) {
             throw new EDSException(ReturnCode.NETWORK_ERROR, UNREADABLE + " (not a regular file).");
         }
+        MasterKeyFileMode.warnIfExposed(path);
         try (InputStream inputStream = Files.newInputStream(path)) {
             return readLimited(inputStream);
         }

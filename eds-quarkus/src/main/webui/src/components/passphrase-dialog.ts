@@ -1,6 +1,7 @@
 import { changePassphrase } from '../account';
 import { h } from '../dom';
 import { t } from '../i18n';
+import { showAccountRecoveryCode } from './recovery-code-dialog';
 
 /** Changes the passphrase of the logged-in member. */
 export function openPassphraseDialog(): void {
@@ -29,7 +30,7 @@ export function openPassphraseDialog(): void {
     }
     submit.disabled = true;
     try {
-      await changePassphrase(current.value, next.value);
+      await changePassphrase(current.value, next.value, showAccountRecoveryCode);
       // A fresh start with the new session.
       location.reload();
     } catch (e) {

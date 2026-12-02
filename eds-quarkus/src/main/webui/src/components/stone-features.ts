@@ -3,6 +3,7 @@ import { errorMessage } from '../session';
 import { t } from '../i18n';
 import { DECLARATIONS, offeredFeatures, offerFeature, FEATURES, withdrawFeature } from '../features/features';
 import { featureLabel } from './features-dialog';
+import { own } from '../own';
 
 /**
  * The features this stone offers to its rooms (FEATURES.md), for the Stone
@@ -23,7 +24,7 @@ export function stoneFeatures(): { element: HTMLElement; load: () => Promise<voi
       const names = [...FEATURES, ...[...offered.keys()].filter((name) => !(FEATURES as readonly string[]).includes(name))];
       list.replaceChildren(...names.map((name) => {
         const version = offered.get(name);
-        const mine = DECLARATIONS[name]?.version;
+        const mine = own(DECLARATIONS, name)?.version;
         const run = async (work: () => Promise<void>) => {
           status.textContent = '';
           try {

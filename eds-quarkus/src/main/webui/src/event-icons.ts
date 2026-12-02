@@ -9,6 +9,7 @@
  */
 import { PICTURE_SIZES, type PictureSize } from './avatar-pictures.ts';
 import type { EventType } from './features/calendar.ts';
+import { own } from './own.ts';
 
 /** The SVG's inner markup of each picture: constants of this file, never data. `other` has none. */
 const PICTURES: Record<Exclude<EventType, 'other'>, string> = {
@@ -41,7 +42,7 @@ export function pictureTypes(): Exclude<EventType, 'other'>[] {
  * for `other` and for anything which is no kind.
  */
 export function sizedEventPicture(type: string | undefined, size: PictureSize = 'small'): { px: number; stroke: number; markup: string } | undefined {
-  const markup = type ? (PICTURES as Record<string, string | undefined>)[type] : undefined;
+  const markup = own(PICTURES as Record<string, string>, type);
   if (!markup) {
     return undefined;
   }

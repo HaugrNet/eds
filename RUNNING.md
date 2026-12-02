@@ -199,7 +199,11 @@ Base64 text) is right, a passphrase is not. EDS refuses a source which it estima
 the estimate can't tell a chosen phrase from a random one, so the source must be generated, not
 written. The source is a
 `file:` URL without a host (a regular file, not a device or a pipe; symbolic links
-are followed), or an `https:` URL, whose answer must be 200 without a redirect. It
+are followed), or an `https:` URL, whose answer must be 200 without a redirect. A file
+should be readable only by the user who runs EDS (mode 600 or 400): one which its group or
+others may read is still read, and EDS warns once in its log ("The MasterKey file can be
+read by other users of this computer"), without the path; a Kubernetes secret is mounted
+readable by all unless its `defaultMode` says otherwise. It
 may hold at most 16 KiB and must be read within 10 seconds, the TLS handshake
 included; at most two sources are read at the same time. A source which doesn't
 meet this leaves EDS locked, and the log says why, without the URL. The source is stretched once (PBKDF2-HMAC-SHA512, 600,000 iterations, a random salt
@@ -249,17 +253,22 @@ If the source of the MasterKey leaked, or must be changed for another reason, re
 recovery for everything from the moment the new MasterKey takes over. It does **not** reach back: a copy of the whole database from before still opens with the old
 source, so destroy the old copies, and the old source after the replacement is done.
 
-1. Make the new source, as the first one: `./eds.sh masterkey generate` makes 48 random bytes as Base64 text; at least
-   32 random bytes from a CSPRNG are required. Never use a phrase or a name.
+1. Make the new source, as the first one: `./eds.sh masterkey generate --next` (`stone masterkey generate --next`)
+   makes 48 random bytes as Base64 text in a file of its own, `<MasterKey file>.next`, and leaves the current file
+   alone; at least 32 random bytes from a CSPRNG are required. Never use a phrase or a name. (`masterkey generate`
+   without `--next` refuses to touch the current file, and `--force` would destroy it, which steps 2 to 6 still need.)
 2. Start **every** stone of the database with both sources: the current one as `EDS_MASTERKEY_URL` and the new one as
    `EDS_MASTERKEY_NEXT_URL` (system property `eds.masterkey.next.url`), a `file:` or `https:` URL as for the current one;
-   a temporary URL works, the stone keeps the secret in memory until the new MasterKey is the current one. A stone which refuses the new source (it is the current MasterKey,
+   a temporary URL works, the stone keeps the secret in memory until the new MasterKey is the current one. `./eds.sh restart --masterkey` and `stone restart`
+   mount the `.next` file read-only beside the current one and set `EDS_MASTERKEY_NEXT_URL` to it (unless it is set
+   already); a `file:` URL of the host itself is not readable inside a container. A stone which refuses the new source (it is the current MasterKey,
    or too weak) says so in the log and goes on without it; then it can't start the replacement and, after
    it, is locked until it is restarted.
 3. Ask for the replacement, as the Stone Administrator, on any stone which has the new source:
    `POST /masterKey/rotation` with the account name and passphrase (`accountName`, `credential`, as the other
-   requests; see the operation in `openapi.json`). It is refused unless that stone has the new source, no other replacement runs, and the last one was completed. There is no
-   `eds.sh` or Tolk command for it yet.
+   requests; see the operation in `openapi.json`), or `./eds.sh masterkey rotate` / `stone masterkey rotate`, which
+   ask for them. It is refused unless that stone has the new source, no other replacement runs, and the last one was completed. There is no
+   Tolk command for it yet.
 4. The job waits half a minute (for the other stones to load the new MasterKey), then seals every stored value anew in the background. Requests and logins go on;
    from the same moment what they write is sealed with the new MasterKey too, so the job ends however busy the stone is. Follow `masterKeyRotationRemaining` (and
    `masterKeyVersion`) in the status: the rows left of the old version, -1 when no job measured it. The job can be stopped and is taken up again
@@ -268,7 +277,9 @@ source, so destroy the old copies, and the old source after the replacement is d
    again). Then the job waits a minute and a half for a stone which didn't know yet, seals what was written meanwhile, and lets go of the old
    MasterKey: its row in `eds_masterkey` is `RETIRED`.
 6. **When `masterKeyVersion` is the new version on every stone and the row of the old is retired,** restart each stone with the new source as
-   `EDS_MASTERKEY_URL` and without `EDS_MASTERKEY_NEXT_URL`, without delay, and destroy the old source. Until then keep both: a stone which is restarted with the
+   `EDS_MASTERKEY_URL` and without `EDS_MASTERKEY_NEXT_URL`, without delay, and destroy the old source: `./eds.sh masterkey finish` /
+   `stone masterkey finish` makes the `.next` file the MasterKey file and keeps the replaced one as `<MasterKey file>.retired`, then restart,
+   and destroy the `.retired` file and every copy of the old source. Until then keep both: a stone which is restarted with the
    old source alone after the take-over does not unlock (the log says that the new source is the current MasterKey); one which is restarted with both uses the
    new one, and never the old one again. Do not leave the old source on a stone after the replacement: whoever has the database and the old source could make
    the stone believe that the replacement is still under way.
@@ -419,6 +430,19 @@ still to come, see RUNE.md and TOLK.md; until then the API: `updateMember` with
 `credentialType` RECOVERY), and gets a **new** code, as the one they used is burned.
 Their rooms are not touched: it is the same key, under a new passphrase.
 
+The stone answers the code once, in the answer of the request which made it (the
+claim, the acceptance of an invitation, the first own passphrase, `recovery`, and every
+later change of the passphrase of an account which has a code: the change ends the old
+code, so whoever knew the passphrase before can't keep one; with the setting off it ends
+the code and gives none). Rune,
+Tolk, `eds.sh masterkey load` and `stone masterkey load` show it then, once, as 13 groups
+of four characters of Base32, and keep it nowhere (the scripts only on a terminal, never
+in a file or a log). The API takes its 32 bytes as Base64; from the written form:
+
+```bash
+printf '%s====' "$(printf '%s' 'AAAQ-EAYE-…-DYPQ' | tr -d ' -' | tr a-z A-Z)" | base32 -d | base64 -w0
+```
+
 - **Keep it as the passphrase is kept.** Whoever can read the paper, and knows the
   account name, can take the account, without the MasterKey and without waiting for a
   slow check. Keep it where only the Member can find it, apart from the passphrase.
@@ -525,8 +549,10 @@ Stone Administrator, under that name and with that passphrase. `admin` is what t
   one-time code, so someone who reaches it before you can't take it. Where it is:
   - Without more, the stone makes a random code at each start while it has no
     accounts, and prints it once in its log, in a banner "THIS STONE HAS NOT BEEN
-    CLAIMED YET" (`eds.sh logs`, or `podman logs`). `eds.sh start` and `restart` show
-    it after the start.
+    CLAIMED YET" (`eds.sh logs`, or `podman logs`). `eds.sh start`, `restart` and
+    `stone start` show it after the start. The log of the containers is also written to
+    the file `eds.log` of their logs directory: until the stone is claimed, the code in
+    it is live, so don't ship those logs to a log service or show them to anyone before.
   - Or you choose it: set `EDS_CLAIM_CODE` (16 characters or more; a shorter one stops
     the stone with a message) in the environment of the stone, e.g. in `eds.env`, the
     compose file or your automation. Then the log does not print it. Take a long random
@@ -534,8 +560,14 @@ Stone Administrator, under that name and with that passphrase. `admin` is what t
   - The code goes in the first request, as the field `claimCode` (`POST /members/login`
     or any request with an account name and passphrase, also `POST /masterKey`).
     `eds.sh masterkey load` takes it from `EDS_CLAIM_CODE`, else from the log of the
-    container, else asks; Tolk: `tolk register stone <name> --claim-code <code>` or
-    `EDS_CLAIM_CODE`; Rune: not yet (RUNE.md).
+    container, else asks; Tolk: `tolk register stone <name> --claim-code-stdin` (the
+    code on the first line of standard input, before the passphrase) or
+    `EDS_CLAIM_CODE`, which Tolk sends only to the stone being registered, never with
+    other logins (`--claim-code <code>` works too, with a warning: other users of the
+    computer can read an argument in the process list); Rune: not yet (RUNE.md).
+  - The first login which claims the stone answers the **account recovery code** of the
+    Stone Administrator (below). Tolk, Rune and the scripts show it once and keep it
+    nowhere: write it down then.
   - It ends when the claim is committed, and is never stored: a stone which has accounts ignores it.
     A stone started again without accounts makes a new one. A request without the
     right code is answered as the login of an unknown account, so it tells nothing.
@@ -656,8 +688,9 @@ or was not built from the present JAR.
 The container publishes its ports (`EDS_PORT`, default 8080, and 8443) only on the host
 itself, `127.0.0.1`, as the stone script does with `STONE_BIND`. `EDS_BIND=0.0.0.0` (or
 another address of the host) publishes them to the network; a stone which is new has no
-Stone Administrator yet, and the first to reach it makes one, so put it behind a
-reverse proxy, or set that up before the stone can be reached.
+Stone Administrator yet, and whoever has its claim code makes one (see "The Stone
+Administrator"), so claim it before the stone can be reached, and keep its log to yourself
+until then.
 
 ### The Stone Alone
 
@@ -699,7 +732,9 @@ The MasterKey (see MasterKey above) can be handled with it too:
 
 `masterkey generate` writes 48 random bytes, Base64-encoded, to the file (mode 600,
 ignored by Git), and never replaces an existing file without `--force`, as data
-protected by the old MasterKey can't be opened any more. Keep a safe copy of it.
+protected by the old MasterKey can't be opened any more (`--force` is for a stone without
+data; to replace the MasterKey of one with data, see "Replacing the MasterKey"). Keep a
+safe copy of it.
 `EDS_MASTERKEY_FILE` names another file. `start --masterkey` mounts the file
 read-only into the container and sets `EDS_MASTERKEY_URL` to it. `masterkey load`
 (for a locked EDS: an unlocked one takes only its own secret, and refuses another)
@@ -707,8 +742,11 @@ asks for the Stone Administrator's account name and passphrase (or takes
 `EDS_ADMIN_ACCOUNT` and `EDS_ADMIN_PASSPHRASE`); on a new EDS, the name and the
 passphrase given become those of the Stone Administrator (see below), and the
 passphrase must meet the floor of an account (see "The passphrase floor"); the MasterKey secret
-needs an estimated 128 bits (e.g. 20 random characters). The secret and the
-passphrase are sent through stdin, so they don't show in the process list.
+needs an estimated 128 bits (e.g. 20 random characters). The secret, the
+passphrase and the claim code are sent through stdin, so they don't show in the process
+list. The answer of the claim holds the account recovery code of the Stone
+Administrator: `masterkey load` shows it once, on the terminal only (never in a file or
+a log, and not at all without a terminal), and waits until it is written down.
 
 ### Health Checks
 
@@ -745,8 +783,8 @@ on) and `EDS_BIND` or `STONE_BIND` (the address the host publishes the container
 ports on). In Kubernetes the probes reach port `9000` through the address of the pod,
 so leave the image's setting, and keep the port from the outside with a network
 policy and a service which doesn't publish it. A stone which is new has no Stone
-Administrator yet, and the first to reach it makes one: set it up before it can be
-reached from outside.
+Administrator yet, and whoever has its claim code makes one: claim it before it can be
+reached from outside, and keep its log to yourself until then.
 
 ### Data Persistence
 
@@ -876,7 +914,7 @@ EDS_DB_PASSWORD=a long password
 | `STONE_MASTERKEY` | `file` | `file` starts the stone with `~/.config/stone/masterkey`; `none` doesn't |
 | `STONE_IMAGE` | (by `STONE_KIND`) | Another image, e.g. one from a registry |
 | `STONE_NAME` | `stone` | The name of the container; `stone-<name>` for a named instance |
-| `STONE_ADMIN_ACCOUNT` | (asked) | The account name of the Stone Administrator, for `masterkey load` |
+| `STONE_ADMIN_ACCOUNT` | (asked) | The account name of the Stone Administrator, for `masterkey load` and `masterkey rotate` |
 | `EDS_...` | | The settings of the stone itself, see [Properties](#properties) |
 
 A variable of the environment takes precedence over the file, for one call.
@@ -899,6 +937,12 @@ $ stone masterkey generate
 ```
 
 Keep a copy of the file in a safe place, apart from the backup of the database.
+`masterkey generate` never replaces the file (`--force` does, for a stone without
+data); to replace the MasterKey, `stone masterkey generate --next` makes
+`masterkey.next`, which `stone start` mounts beside the current one as
+`EDS_MASTERKEY_NEXT_URL`; `stone masterkey rotate` asks for the replacement, and
+`stone masterkey finish` makes the next file the MasterKey file afterwards (see
+"Replacing the MasterKey", and `stone help masterkey`).
 
 ### 7. Check and start
 
@@ -916,11 +960,15 @@ stone needs `EDS_DB_URL` to start at all: without it, it refuses to start, and `
 makes a stone a test stone.
 
 A new stone has no account, and sets no name for one (see
-[The Stone Administrator](#the-stone-administrator)): whoever comes to it first
-becomes its Stone Administrator, under the account name and with the passphrase
-given. So choose the name and be the first, right after the first start, before
-the stone is reachable from outside: in Rune, with Tolk, or with
-`stone masterkey load`, which asks for the name.
+[The Stone Administrator](#the-stone-administrator)): whoever first logs in with its
+one-time claim code becomes its Stone Administrator, under the account name and with the
+passphrase given. `stone start` shows the code (the stone prints it in its log, which
+is also the file `eds.log` in the logs directory, so keep the logs to yourself until the
+claim), or set your own as `EDS_CLAIM_CODE` in the settings. So choose the name and
+claim it right after the first start: with `stone masterkey load`, which asks for the
+name and takes the code from the log or `EDS_CLAIM_CODE`, or with Tolk (`tolk register
+stone <name> --claim-code-stdin`). The answer holds the account recovery code of the
+Stone Administrator, shown once: write it down.
 
 ### 8. [ROOT] HTTPS, by a reverse proxy
 
@@ -1366,24 +1414,37 @@ fixtures, and start FitNesse from that directory:
 ```bash
 mvn clean package -pl eds-testing -am -DskipTests
 cd eds-testing
-java -jar fitnesse-standalone.jar -p 2080
+(umask 077 && printf 'eds:%s\n' "$(head -c 18 /dev/urandom | base64)" > target/fitnesse-passwords.txt)
+java -jar fitnesse-standalone.jar -p 2080 -lh -a target/fitnesse-passwords.txt
 ```
 
-Or use `./eds.sh fitnesse start`. Access the test suite at http://localhost:2080/EDS.
+**FitNesse runs commands.** A test page may define the command which starts its test
+system (`COMMAND_PATTERN`), and FitNesse runs it as you when the page is tested; so
+whoever may save and test a page runs any command on your computer. Therefore: `-lh`
+makes FitNesse listen on the loopback address only, never on the network; the root
+page of the suite is `secure-write` and `secure-test` (`FitNesseRoot/_root.wiki`), and
+with `-a` FitNesse asks for the login of the password file before a page is changed,
+tested or FitNesse is shut down. Without `-a` these marks have no effect, so never start
+it without. What remains: a web page open in the same browser after you logged in to
+FitNesse could send it a form; log out (close the browser) when you are done.
+
+Or use `./eds.sh fitnesse start`, which does all of this with a password made at each
+start, and prints it. Access the test suite at http://localhost:2080/EDS.
 Tests can be run as a complete suite or individually; each test is independent and
 self-contained.
 
 By default, the tests run against `http://localhost:8080/api/v1`, set in the setup page
 of the suite. The environment variable `EDS_URL` replaces it, e.g.
-`EDS_URL=http://localhost:18080/api/v1 java -jar fitnesse-standalone.jar -p 2080`.
+`EDS_URL=http://localhost:18080/api/v1 java -jar fitnesse-standalone.jar -p 2080 -lh -a target/fitnesse-passwords.txt`.
 
 ### Shutdown FitNesse
 
 ```bash
-curl http://localhost:2080/?shutdown
+printf 'user = "%s"\n' "$(cat target/fitnesse-passwords.txt)" | curl -s -K - http://127.0.0.1:2080/?shutdown
 ```
 
-Or visit http://localhost:2080/?shutdown in a browser, or use `./eds.sh fitnesse stop`.
+Or visit http://localhost:2080/?shutdown in a browser (it asks for the login), or use
+`./eds.sh fitnesse stop`.
 
 ### Load and Rotation Tests
 
@@ -1764,7 +1825,13 @@ it shows one pane at a time.
   stones it uses and out again. Passphrases are never taken from a flag or another
   environment variable; where a script has to give one, it is read from standard
   input (`--passphrase-stdin`). The invitation link, which also is a secret, is read
-  from standard input (`--link-stdin`) or `TOLK_INVITE_LINK`.
+  from standard input (`--link-stdin`) or `TOLK_INVITE_LINK`, and the claim code of a
+  new stone from standard input (`--claim-code-stdin`) or `EDS_CLAIM_CODE`, which only
+  `register stone` and `update stone` read and send to that stone alone. The agent
+  inherits neither `EDS_CLAIM_CODE` nor `TOLK_ALLOW_HTTP`: each command passes its own
+  decision about plain http with its request. An account recovery code which the stone
+  answers is shown once on standard error (in `--output json` as `accountRecoveryCode`)
+  and never saved.
 - **Scripts:** `--output json` gives stable English keys, sizes in bytes and times
   as ISO-8601 UTC; data goes to standard output, messages and progress to standard
   error. Exit codes: 0 ok, 1 other, 2 usage, 3 login failed, 4 not found, 5 no

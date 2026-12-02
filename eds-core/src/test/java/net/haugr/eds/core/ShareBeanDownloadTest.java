@@ -397,9 +397,13 @@ final class ShareBeanDownloadTest extends DatabaseSetup {
             final CompletableFuture<StreamLimit.Place> taken = new CompletableFuture<>();
             Thread.ofVirtual().start(() -> {
                 try {
-                    assertTrue(writing.await(30, TimeUnit.SECONDS));
-                    taken.complete(StreamLimit.SHARED.take(-2, "203.0.113.2", 2, 0, 3600));
-                } catch (InterruptedException | RuntimeException e) {
+                    if (writing.await(30, TimeUnit.SECONDS)) {
+                        taken.complete(StreamLimit.SHARED.take(-2, "203.0.113.2", 2, 0, 3600));
+                    } else {
+                        taken.completeExceptionally(new AssertionError("The download never wrote."));
+                    }
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
                     taken.completeExceptionally(e);
                 }
             });

@@ -128,6 +128,26 @@ final class EdsBodyReceiverTest {
     }
 
     @Test
+    void testTheBodiesHoldNoMoreThanTheBudget() throws Exception {
+        final BodyGate gate = receiver.gate();
+        final long budget = gate.budget();
+        // As if the bodies under way held all of it.
+        assertTrue(gate.take(budget - gate.held()));
+        final HttpClient client = vertx.createHttpClient(new HttpClientOptions().setProtocolVersion(HttpVersion.HTTP_1_1));
+        try {
+            final HttpClientResponse busy = client.request(HttpMethod.POST, root.getPort(), root.getHost(), LOGIN)
+                    .compose(request -> request.putHeader("Content-Type", "application/json")
+                            .send("{\"accountName\":\"nobody\",\"credential\":\"AAAA\"}"))
+                    .toCompletionStage().toCompletableFuture().get(WAIT_SECONDS, TimeUnit.SECONDS);
+            assertEquals(503, busy.statusCode());
+        } finally {
+            gate.give(budget);
+            client.close();
+        }
+        assertEquals(0, gate.held());
+    }
+
+    @Test
     void testAnHttp2BodyToAnEndpointWhichReadsNoneIsEndedAtTheLimit() throws Exception {
         // The review: POST /version with 1 GB in HTTP/2 without a length was received to its end.
         final String outcome = http2WithoutLength(VERSION, bodyLimit.limit(), 8 * bodyLimit.limit());

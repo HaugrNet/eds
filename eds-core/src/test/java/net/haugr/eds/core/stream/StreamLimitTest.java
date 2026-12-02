@@ -203,9 +203,9 @@ final class StreamLimitTest {
             try {
                 place.enter();
                 inside.countDown();
-                never.await();
+                block(never);
                 outcome.complete("not interrupted");
-            } catch (InterruptedException _) {
+            } catch (InterruptedIOException _) {
                 final boolean revoked = place.leave();
                 outcome.complete("interrupted, revoked " + revoked + ", still interrupted " + Thread.currentThread().isInterrupted());
             } catch (IOException e) {
@@ -245,11 +245,7 @@ final class StreamLimitTest {
             @Override
             public int read() throws IOException {
                 reading.countDown();
-                try {
-                    never.await();
-                } catch (InterruptedException e) {
-                    throw new InterruptedIOException(e.getMessage());
-                }
+                block(never);
                 return -1;
             }
         };
@@ -266,6 +262,15 @@ final class StreamLimitTest {
             limit.take(2, "203.0.113.2", 2, 0, HOUR);
             assertEquals(StreamLimit.REVOKED + ", still interrupted false", outcome.get(20, TimeUnit.SECONDS));
             upload.join();
+        }
+    }
+
+    // Waits as a blocked write or read does, until it is interrupted.
+    private static void block(final CountDownLatch never) throws InterruptedIOException {
+        try {
+            never.await();
+        } catch (InterruptedException e) {
+            throw new InterruptedIOException(e.getMessage());
         }
     }
 

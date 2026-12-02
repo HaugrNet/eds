@@ -290,8 +290,8 @@ public final class StreamLimit {
         final Map<String, Integer> bySource = count(_ -> true, place -> place.source);
         final String most = most(bySource);
         if ((most != null) && !most.equals(source) && (bySource.get(most) >= (bySource.getOrDefault(source, 0) + UNEVEN))) {
-            final Map<Long, Integer> there = count(place -> place.source.equals(most), place -> place.memberId);
-            return slowest(most, most(there), now);
+            final Long top = most(count(place -> place.source.equals(most), place -> place.memberId));
+            return (top != null) ? slowest(most, top, now) : null;
         }
 
         final Map<Long, Integer> byMember = count(place -> place.source.equals(source), place -> place.memberId);

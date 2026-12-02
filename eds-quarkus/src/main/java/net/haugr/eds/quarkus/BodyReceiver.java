@@ -191,7 +191,8 @@ public class BodyReceiver {
         private final long limit;
         private final boolean http2;
         private final RateFloor floor;
-        private final Buffer body = Buffer.buffer();
+        // Let go of once the body is handed on as bytes, so it is held once.
+        private Buffer body = Buffer.buffer();
         private long received = 0;
         private long taken = 0;
         private boolean underWay = false;
@@ -274,7 +275,9 @@ public class BodyReceiver {
                 return;
             }
             stop();
-            requestContext.setEntityStream(new ByteArrayInputStream(body.getBytes()));
+            final byte[] bytes = body.getBytes();
+            body = null;
+            requestContext.setEntityStream(new ByteArrayInputStream(bytes));
             outcome.complete(null);
         }
 

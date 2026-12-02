@@ -68,9 +68,13 @@ readonly stoneState="${stateBase}${instance:+/${instance}}"
 readonly unitName="stone${instance:+-${instance}}"
 readonly envFile="${stoneHome}/stone.env"
 readonly masterKeyFile="${stoneHome}/masterkey"
+# The MasterKey which is to replace it, and the one it replaced
+readonly masterKeyNextFile="${stoneHome}/masterkey.next"
+readonly masterKeyRetiredFile="${stoneHome}/masterkey.retired"
 readonly certsDir="${stoneHome}/certs"
 readonly logsDir="${stoneState}/logs"
 readonly masterKeyMount="/run/secrets/eds-masterkey"
+readonly masterKeyNextMount="/run/secrets/eds-masterkey-next"
 readonly unitDir="${XDG_CONFIG_HOME:-${HOME}/.config}/systemd/user"
 readonly unitFile="${unitDir}/${unitName}.service"
 
@@ -269,13 +273,23 @@ stone - runs an EDS stone on this host
     enable | disable             Start the stone with the host, or no longer
 
   MasterKey:
-    masterkey generate [--force] Create a random MasterKey in the MasterKey
-                                 file (only readable by you)
+    masterkey generate           Create a random MasterKey in the MasterKey
+                                 file (only readable by you); never replaces
+                                 one which exists
+    masterkey generate --next    Create the MasterKey which is to replace the
+                                 current one, in its own file: the start
+                                 gives it to the stone beside the current one
     masterkey load               Send the MasterKey file to a running, locked
                                  stone, as the Stone Administrator. On a new
-                                 stone, the account name given becomes it. An
-                                 unlocked stone takes only its own MasterKey,
-                                 never another
+                                 stone, the account name given becomes it, with
+                                 the claim code from the log or EDS_CLAIM_CODE.
+                                 An unlocked stone takes only its own
+                                 MasterKey, never another
+    masterkey rotate             Replace the MasterKey by the next one, as the
+                                 Stone Administrator (see 'help masterkey')
+    masterkey finish             After the replacement: the next MasterKey file
+                                 becomes the MasterKey file, the old one is
+                                 kept as masterkey.retired, to be destroyed
 
   Clean up:
     cleanup [--yes]              Remove EDS images which are no longer used:
@@ -329,8 +343,9 @@ Setting up a stone, step by step
 
   1. [ROOT] Podman, for your user                    @SCRIPT@ help podman
   2. [ROOT] A PostgreSQL database for the stone      @SCRIPT@ help postgresql
-            Without one, the stone keeps everything in memory and loses it
-            when it stops: fine to try it, never for real use.
+            Without one, the stone does not start; EDS_TEST_STONE=true in
+            the settings makes a test stone, which keeps everything in
+            memory and loses it when it stops: fine to try, never for real.
   3.        The image, brought to this host          @SCRIPT@ help images
               $ @SCRIPT@ load eds-stone.tar          (the stone alone)
               $ @SCRIPT@ load eds-rune.tar           (EDS with Rune)
@@ -358,11 +373,16 @@ Setting up a stone, step by step
   /api/v1 and nothing else: it holds no web app which could be switched on.
   EDS with Rune also serves the web app at /.
 
-  A new stone has no account, and sets no name for one: whoever comes to
-  it first becomes its Stone Administrator, under the account name and
-  with the passphrase given. So choose the name, 'admin' or any other, and
-  be the first: right after the first start, before the stone is reachable
-  from outside, with '@SCRIPT@ masterkey load', in Rune, or with Tolk.
+  A new stone has no account, and sets no name for one: whoever first logs
+  in with its one-time claim code becomes its Stone Administrator, under
+  the account name and with the passphrase given. The stone prints the code
+  in its log at each start while it has no accounts ('start' shows it), or
+  takes EDS_CLAIM_CODE of the settings. The code is in the log file too, so
+  keep the logs to yourself until the stone is claimed. Choose the name,
+  'admin' or any other, and claim it at once: with '@SCRIPT@ masterkey
+  load', which takes the code from the log, or with Tolk ('tolk register
+  stone <name> --claim-code-stdin'). The answer holds the account recovery
+  code of the Stone Administrator, shown once: write it down.
 EOF
 }
 
@@ -459,10 +479,14 @@ The settings file
     EDS_DB_URL=jdbc:postgresql://host.containers.internal:5432/eds
     EDS_DB_USERNAME=eds_user
     EDS_DB_PASSWORD=...      See 'help postgresql'. Without EDS_DB_URL the
-                             stone keeps everything in memory
+                             stone does not start (EDS_TEST_STONE=true makes
+                             a test stone, in memory, which claims no code)
     EDS_DB_RETRY_INTERVAL=10s
     EDS_DB_POOL_SIZE=30      Connections of the database pool, see RUNNING.md
     EDS_MASTERKEY_URL=...    Another source of the MasterKey than the file
+    EDS_MASTERKEY_NEXT_URL=  The source of the MasterKey which is to replace
+                             it; 'masterkey generate --next' makes a file
+    EDS_CLAIM_CODE=...       The claim code of a new stone, see 'help setup'
     EDS_TLS_CERT, EDS_TLS_KEY, EDS_INSECURE_REQUESTS, EDS_PUBLIC_HOST
                              See 'help tls'
     EDS_HTTP_IDLE_TIMEOUT=5M, EDS_HTTP_READ_TIMEOUT=60S
@@ -568,7 +592,21 @@ The MasterKey
   Keep a copy of it in a safe place, apart from the backup of the database:
   one is of no use without the other. 'masterkey generate' never replaces a
   file unless --force is given, as what the old MasterKey protected can then
-  no longer be opened.
+  no longer be opened: --force is for a stone which has no data yet.
+
+  Replacing the MasterKey (RUNNING.md, "Replacing the MasterKey"), with the
+  file as the source; every stone of the database does steps 1 and 2:
+
+      $ @SCRIPT@ masterkey generate --next    1. @HOME@/masterkey.next
+      $ @SCRIPT@ restart                      2. the stone gets both files
+      $ @SCRIPT@ masterkey rotate             3. once, on one stone
+       ... until the API status (GET /status) of every stone has the new
+           masterKeyVersion, and the old one is retired (RUNNING.md)
+      $ @SCRIPT@ masterkey finish             4. on every stone: the next
+      $ @SCRIPT@ restart                         file becomes the MasterKey
+
+  Destroy masterkey.retired and its copies afterwards: with an old copy of
+  the database it still opens what that copy holds.
 EOF
 }
 
@@ -899,10 +937,16 @@ STONE_PORT=${free}
 STONE_MASTERKEY=file
 
 # The database, see '${script} help postgresql'. Without EDS_DB_URL the stone
-# keeps everything in memory, and loses it when it stops.
+# does not start.
 #EDS_DB_URL=jdbc:postgresql://host.containers.internal:5432/eds
 #EDS_DB_USERNAME=eds_user
 #EDS_DB_PASSWORD=
+
+# The one-time claim code of the new stone, at least 16 characters: whoever
+# first logs in with it becomes the Stone Administrator. Without it the stone
+# makes one at each start while it has no accounts, and prints it in its log;
+# '${script} start' shows it and 'masterkey load' takes it from there.
+#EDS_CLAIM_CODE=
 
 # HTTPS by the stone itself, see '${script} help tls'
 #STONE_TLS_PORT=8443
@@ -1019,7 +1063,7 @@ function doCheck() {
     local url
     url=$(setting EDS_DB_URL)
     if [[ -z "${url}" ]]; then
-        missing "No database (EDS_DB_URL): everything is kept in memory and lost when the stone stops"
+        missing "No database (EDS_DB_URL): the stone does not start (a test stone, EDS_TEST_STONE=true, keeps all in memory)"
         todoRoot "A PostgreSQL database, see '${script} help postgresql'"
         todoUser "Then EDS_DB_URL, EDS_DB_USERNAME and EDS_DB_PASSWORD in the settings file"
     else
@@ -1045,6 +1089,17 @@ function doCheck() {
         fi
     else
         ok "None at the start: the stone starts locked, until '${script} masterkey load'"
+    fi
+    if [[ -s "${masterKeyNextFile}" ]]; then
+        ok "The next MasterKey, given beside it: ${masterKeyNextFile} (see '${script} help masterkey')"
+        if [[ -n "$(find "${masterKeyNextFile}" -perm /077 2>/dev/null)" ]]; then
+            missing "The next MasterKey file can be read by others"
+            todoUser "chmod 600 ${masterKeyNextFile}"
+        fi
+    fi
+    if [[ -e "${masterKeyRetiredFile}" ]]; then
+        missing "A replaced MasterKey is still kept: ${masterKeyRetiredFile}"
+        todoUser "Destroy it, and its copies, once every stone runs with the new one"
     fi
 
     echo
@@ -1161,12 +1216,17 @@ function doStart() {
     [[ -f "${envFile}" ]] && args+=(--env-file "${envFile}")
     local variable
     for variable in EDS_DB_URL EDS_DB_USERNAME EDS_DB_PASSWORD EDS_DB_RETRY_INTERVAL EDS_DB_POOL_SIZE \
-                    EDS_MASTERKEY_URL EDS_TLS_CERT EDS_TLS_KEY EDS_INSECURE_REQUESTS EDS_PUBLIC_HOST \
-                    EDS_HTTP_IDLE_TIMEOUT EDS_HTTP_READ_TIMEOUT; do
+                    EDS_MASTERKEY_URL EDS_MASTERKEY_NEXT_URL EDS_TLS_CERT EDS_TLS_KEY EDS_INSECURE_REQUESTS \
+                    EDS_PUBLIC_HOST EDS_HTTP_IDLE_TIMEOUT EDS_HTTP_READ_TIMEOUT EDS_CLAIM_CODE; do
         [[ -n "${!variable+set}" ]] && args+=(-e "${variable}")
     done
     if [[ -n "$(setting EDS_TLS_CERT)" ]]; then
         args+=(-p "${address}:$(tlsPort):8443" -v "${certsDir}:/app/certs:ro,z")
+    fi
+    # The MasterKey which is to replace the current one ('masterkey generate
+    # --next'), given beside it, mounted read-only as the current one is.
+    if [[ -s "${masterKeyNextFile}" && -z "$(setting EDS_MASTERKEY_NEXT_URL)" ]]; then
+        args+=(-v "${masterKeyNextFile}:${masterKeyNextMount}:ro,z" -e "EDS_MASTERKEY_NEXT_URL=file://${masterKeyNextMount}")
     fi
     # The MasterKey file is mounted read-only and used as the MasterKey
     # source; the secret itself is never part of the command line.
@@ -1177,7 +1237,77 @@ function doStart() {
     echo "Starting $(instanceName): $(kindName "${what}")..."
     podman "${args[@]}" "${wanted}" > /dev/null || return 1
     [[ "${wait}" == true ]] || return 0
-    waitForStone
+    waitForStone || return 1
+    tellClaimCode
+}
+
+# The claim code of a new stone: a stone without accounts is claimed only by
+# the request which has its one-time code. The stone prints it once in its log
+# at the start (a random code), or uses the code of EDS_CLAIM_CODE. Prints the
+# code which the log of the container has, if any.
+function claimCodeFromLog() {
+    containerExists || return 0
+    podman logs "$(containerName)" 2>&1 \
+        | grep -oE '(^|[^A-Z2-7-])[A-Z2-7]{4}(-[A-Z2-7]{4}){5}-[A-Z2-7]{2}([^A-Z2-7-]|$)' \
+        | grep -oE '[A-Z2-7]{4}(-[A-Z2-7]{4}){5}-[A-Z2-7]{2}' | tail -n 1
+}
+
+# Whether the log of the container says that the stone waits to be claimed with
+# the code the operator gave (EDS_CLAIM_CODE).
+function claimCodeIsOperators() {
+    containerExists || return 1
+    podman logs "$(containerName)" 2>&1 | grep -q "needs the claim code the operator set as EDS_CLAIM_CODE"
+}
+
+# After a start: says how a new stone is claimed, so its owner is the first.
+function tellClaimCode() {
+    local code
+    code=$(claimCodeFromLog)
+    if [[ -n "${code}" ]]; then
+        echo
+        echo "This stone has no accounts yet: whoever claims it first becomes its Stone Administrator,"
+        echo "and the claim needs this one-time claim code (also in the log, and in ${logsDir}/eds.log):"
+        echo
+        echo "    ${code}"
+        echo
+        echo "Claim it now: '${script} masterkey load' takes the code from the log itself; Tolk:"
+        echo "'tolk register stone <name> --claim-code-stdin'. It ends at the claim, and a new one is"
+        echo "made if the stone is started again before. See RUNNING.md."
+    elif claimCodeIsOperators; then
+        echo
+        echo "This stone has no accounts yet: the claim needs the claim code set as EDS_CLAIM_CODE."
+        echo "'${script} masterkey load' and Tolk (EDS_CLAIM_CODE or --claim-code-stdin) take it. See RUNNING.md."
+    fi
+}
+
+# The account recovery code in an answer of the stone (the claim of a new
+# stone makes the Stone Administrator's): shown once, on the terminal only,
+# never written to a file or a log, as 13 groups of four of Base32, as Rune
+# and Tolk show it. Without a terminal it is not shown; a new one is made
+# with the recovery request.
+#   $1 = the answer, $2 = the account name
+function tellRecoveryCode() {
+    local code shown
+    code=$(printf '%s' "${1}" | grep -o '"recoveryKey":"[^"]*"' | cut -d'"' -f4)
+    [[ -n "${code}" ]] || return 0
+    shown=$(printf '%s' "${code}" | base64 -d 2>/dev/null | base32 -w0 2>/dev/null | tr -d '=' | sed 's/.\{4\}/&-/g; s/-$//')
+    [[ -n "${shown}" ]] || shown="${code}"
+    if ! { true > /dev/tty; } 2>/dev/null; then
+        echo "The stone made an account recovery code for ${2}; it is shown only on a terminal."
+        echo "Make a new one with the recovery request (POST /members/recovery, see RUNNING.md)."
+        return 0
+    fi
+    {
+        echo
+        echo "The stone made the account recovery code of ${2}. With it and the account name a new"
+        echo "passphrase can be chosen when this one is forgotten, also in the MasterKey request of a"
+        echo "locked stone. It is shown only now and kept nowhere: write it down, and keep it apart"
+        echo "from the passphrase and as safe, as whoever has it can take the account."
+        echo
+        echo "    ${shown}"
+        echo
+    } > /dev/tty
+    read -r -p "Press Enter when you have written it down. " _ < /dev/tty 2> /dev/tty
 }
 
 function servedAt() {
@@ -1378,37 +1508,81 @@ function doList() {
 
 # Creates a random MasterKey secret: 48 random bytes, Base64 encoded (64
 # characters, 384 bits), well above the entropy EDS requires. EDS uses the
-# bytes of the file as they are, so no newline is written.
+# bytes of the file as they are, so no newline is written. With --next it is
+# the MasterKey which is to replace the current one, in a file of its own:
+# the current one is never touched by it.
 function generateMasterKey() {
-    local force=false
+    local force=false next=false
     for option in "$@"; do
         case "${option}" in
             --force) force=true ;;
+            --next) next=true ;;
             *) usageError "Unknown option: ${option}"; return 1 ;;
         esac
     done
 
-    if [[ -e "${masterKeyFile}" && "${force}" != true ]]; then
-        echo "The MasterKey file ${masterKeyFile} already exists, it is kept."
-        echo "Replacing it makes the data protected by it unreadable; use --force if that is intended."
+    local file="${masterKeyFile}"
+    [[ "${next}" == true ]] && file="${masterKeyNextFile}"
+    if [[ -e "${file}" && "${force}" != true ]]; then
+        echo "The MasterKey file ${file} already exists, it is kept."
+        if [[ "${next}" == true ]]; then
+            echo "It is the next MasterKey, made before; --force makes another, if no stone was started with it."
+        else
+            echo "To replace the MasterKey of a stone with data, make the next one: '${script} masterkey generate --next'"
+            echo "(see '${script} help masterkey'). --force replaces this file, and what it protects can't be read"
+            echo "any more: only for a stone which has no data yet."
+        fi
         return 1
     fi
 
     local secret
     secret=$(head -c 48 /dev/urandom | base64 -w0) || return 1
-    (umask 077 && mkdir -p "${stoneHome}" && printf '%s' "${secret}" > "${masterKeyFile}") || return 1
-    chmod 600 "${masterKeyFile}"
-    echo "Created the MasterKey file ${masterKeyFile} (readable only by you)."
+    (umask 077 && mkdir -p "${stoneHome}" && printf '%s' "${secret}" > "${file}") || return 1
+    chmod 600 "${file}"
+    echo "Created the MasterKey file ${file} (readable only by you)."
     echo "Keep a copy of it in a safe place: without it, what is stored can't be read."
-    echo "The stone reads it at the next '${script} start' (STONE_MASTERKEY=file)."
+    if [[ "${next}" == true ]]; then
+        echo "'${script} restart' gives it to the stone beside the current one; every stone of the"
+        echo "database needs it before '${script} masterkey rotate' (see '${script} help masterkey')."
+    else
+        echo "The stone reads it at the next '${script} start' (STONE_MASTERKEY=file)."
+    fi
+}
+
+# Asks for the Stone Administrator's account name and passphrase, unless
+# STONE_ADMIN_ACCOUNT (or EDS_ADMIN_ACCOUNT) and EDS_ADMIN_PASSPHRASE give
+# them. Sets adminAccount and adminPassphrase.
+function askAdministrator() {
+    # A stone sets no name for its Stone Administrator: on a new stone the
+    # name given here becomes it, later it is the name it has.
+    adminAccount="$(setting STONE_ADMIN_ACCOUNT "${EDS_ADMIN_ACCOUNT:-}")"
+    if [[ -z "${adminAccount}" ]]; then
+        read -r -p "Account name of the Stone Administrator (a new stone gives it this name) [admin]: " adminAccount
+        adminAccount="${adminAccount:-admin}"
+    fi
+    if [[ "${adminAccount}" == *'"'* || "${adminAccount}" == *'\'* ]]; then
+        echo "The account name can't hold a quote or a backslash here."
+        return 1
+    fi
+    adminPassphrase="${EDS_ADMIN_PASSPHRASE:-}"
+    if [[ -z "${adminPassphrase}" ]]; then
+        read -r -s -p "Passphrase of ${adminAccount}: " adminPassphrase
+        echo
+    fi
+    if [[ -z "${adminPassphrase}" ]]; then
+        echo "No passphrase given."
+        return 1
+    fi
 }
 
 # Sends the MasterKey file to a running stone with the MasterKey request. On
 # a new stone, it becomes the first MasterKey, and the admin account is
-# created with the given passphrase; later, it unlocks a stone which started
-# without a source. An unlocked stone takes only its own MasterKey again: the
-# MasterKey is never changed, so another file is refused (405). The secret and
-# the passphrase are sent via stdin, so they don't show in the process list.
+# created with the given passphrase and the claim code; later, it unlocks a
+# stone which started without a source. An unlocked stone takes only its own
+# MasterKey again: this request never changes the MasterKey, so another file
+# is refused (405); 'masterkey rotate' replaces it. The secret, the passphrase
+# and the claim code are sent via stdin, so they don't show in the process
+# list.
 function loadMasterKey() {
     command -v curl > /dev/null 2>&1 || { echo "This needs curl."; return 1; }
     if [[ ! -s "${masterKeyFile}" ]]; then
@@ -1420,45 +1594,110 @@ function loadMasterKey() {
         echo "The stone is not running, start it first."
         return 1
     fi
+    local adminAccount adminPassphrase
+    askAdministrator || return 1
 
-    # A stone sets no name for its Stone Administrator: on a new stone the
-    # name given here becomes it, later it is the name it has.
-    local account="$(setting STONE_ADMIN_ACCOUNT "${EDS_ADMIN_ACCOUNT:-}")"
-    if [[ -z "${account}" ]]; then
-        read -r -p "Account name of the Stone Administrator (a new stone gives it this name) [admin]: " account
-        account="${account:-admin}"
-    fi
-    if [[ "${account}" == *'"'* || "${account}" == *'\'* ]]; then
-        echo "The account name can't hold a quote or a backslash here."
+    # A new stone is claimed with its one-time claim code: EDS_CLAIM_CODE (the
+    # environment or the settings), else the one in the log of the container.
+    # A stone which has accounts ignores it.
+    local claimCode
+    claimCode="$(setting EDS_CLAIM_CODE)"
+    [[ -z "${claimCode}" ]] && claimCode=$(claimCodeFromLog)
+    claimCode="${claimCode//[[:space:]]/}"
+    if [[ "${claimCode}" == *'"'* || "${claimCode}" == *'\'* ]]; then
+        echo "The claim code can't hold a quote or a backslash here."
         return 1
     fi
-    local passphrase="${EDS_ADMIN_PASSPHRASE:-}"
-    if [[ -z "${passphrase}" ]]; then
-        read -r -s -p "Passphrase of ${account}: " passphrase
-        echo
-    fi
-    if [[ -z "${passphrase}" ]]; then
-        echo "No passphrase given."
-        return 1
-    fi
+    local claim=""
+    [[ -n "${claimCode}" ]] && claim=$(printf ',"claimCode":"%s"' "${claimCode}")
 
     local response returnCode message
-    response=$(printf '{"accountName":"%s","credential":"%s","secret":"%s"}' "${account}" \
-            "$(printf '%s' "${passphrase}" | base64 -w0)" "$(base64 -w0 < "${masterKeyFile}")" \
+    response=$(printf '{"accountName":"%s","credential":"%s","secret":"%s"%s}' "${adminAccount}" \
+            "$(printf '%s' "${adminPassphrase}" | base64 -w0)" "$(base64 -w0 < "${masterKeyFile}")" "${claim}" \
         | curl -s -X POST -H "Content-Type: application/json" --data-binary @- "$(apiUrl)/masterKey")
     returnCode=$(echo "${response}" | grep -o '"returnCode":[0-9]*' | cut -d: -f2)
     message=$(echo "${response}" | grep -o '"returnMessage":"[^"]*"' | cut -d'"' -f4)
 
     if [[ "${returnCode}" == "200" ]]; then
         echo "${message:-MasterKey loaded.}"
+        tellRecoveryCode "${response}" "${adminAccount}"
         return 0
     fi
     echo "The MasterKey was not loaded: ${message:-no answer from the stone} (${returnCode:-?})"
     if [[ "${returnCode}" == "405" ]]; then
-        echo "The stone is unlocked, and this file is not its MasterKey. A MasterKey is never changed:"
-        echo "the file to use is the one the stone was set up with, kept as it was."
+        echo "The stone is unlocked, and this file is not its MasterKey. This request never changes the"
+        echo "MasterKey: the file to use is the one the stone was set up with, kept as it was. To replace"
+        echo "it, see '${script} help masterkey'."
+    elif [[ "${returnCode}" == "401" && -z "${claimCode}" ]]; then
+        echo "A new stone, which has no accounts yet, also needs its claim code: the stone prints it in"
+        echo "its log at each start ('${script} logs'), or set it as EDS_CLAIM_CODE."
     fi
     return 1
+}
+
+# Asks the stone to replace the MasterKey by the next one, which every stone
+# of the database was started with beside the current one. The passphrase is
+# sent via stdin.
+function rotateMasterKey() {
+    command -v curl > /dev/null 2>&1 || { echo "This needs curl."; return 1; }
+    if [[ ! -s "${masterKeyNextFile}" && -z "$(setting EDS_MASTERKEY_NEXT_URL)" ]]; then
+        echo "There is no next MasterKey: make it with '${script} masterkey generate --next', and restart"
+        echo "every stone of the database with it (see '${script} help masterkey')."
+        return 1
+    fi
+    if ! isRunning; then
+        echo "The stone is not running, start it first."
+        return 1
+    fi
+    local adminAccount adminPassphrase
+    askAdministrator || return 1
+    local response returnCode message
+    response=$(printf '{"accountName":"%s","credential":"%s"}' "${adminAccount}" "$(printf '%s' "${adminPassphrase}" | base64 -w0)" \
+        | curl -s -X POST -H "Content-Type: application/json" --data-binary @- "$(apiUrl)/masterKey/rotation")
+    returnCode=$(echo "${response}" | grep -o '"returnCode":[0-9]*' | cut -d: -f2)
+    message=$(echo "${response}" | grep -o '"returnMessage":"[^"]*"' | cut -d'"' -f4)
+    if [[ "${returnCode}" == "200" ]]; then
+        echo "${message:-The replacement of the MasterKey runs.}"
+        echo "When the status of every stone has the new masterKeyVersion and the old one is retired,"
+        echo "run '${script} masterkey finish' and '${script} restart' on every stone (RUNNING.md)."
+        return 0
+    fi
+    echo "The replacement was not started: ${message:-no answer from the stone} (${returnCode:-?})"
+    return 1
+}
+
+# After a replacement: the next MasterKey file becomes the MasterKey file,
+# and the replaced one is kept as masterkey.retired, to be destroyed with its
+# copies. Only when the replacement is done on every stone of the database.
+function finishMasterKey() {
+    local yes=false
+    for option in "$@"; do
+        case "${option}" in
+            --yes) yes=true ;;
+            *) usageError "Unknown option: ${option}"; return 1 ;;
+        esac
+    done
+    if [[ ! -s "${masterKeyNextFile}" ]]; then
+        echo "There is no next MasterKey file ${masterKeyNextFile}: nothing to finish."
+        return 1
+    fi
+    if [[ -e "${masterKeyRetiredFile}" ]]; then
+        echo "${masterKeyRetiredFile} is still there, from a replacement before: destroy it first."
+        return 1
+    fi
+    echo "Only when the replacement is done: the status of every stone of the database has the new"
+    echo "masterKeyVersion, and the old one is retired (RUNNING.md, 'Replacing the MasterKey')."
+    echo "A stone restarted with the new MasterKey alone before that does not unlock."
+    confirmed "${yes}" "Make the next MasterKey the MasterKey of $(instanceName)?" || return 1
+    if [[ -e "${masterKeyFile}" ]]; then
+        mv "${masterKeyFile}" "${masterKeyRetiredFile}" || return 1
+    fi
+    mv "${masterKeyNextFile}" "${masterKeyFile}" || return 1
+    echo "The next MasterKey is the MasterKey file now; '${script} restart' starts the stone with it alone."
+    if [[ -e "${masterKeyRetiredFile}" ]]; then
+        echo "The replaced one is ${masterKeyRetiredFile}: destroy it, and its copies, once every stone"
+        echo "runs with the new one."
+    fi
 }
 
 # ==============================================================================
@@ -1625,6 +1864,8 @@ case "${command}" in
         case "${action}" in
             generate) generateMasterKey "$@" ;;
             load) noOptions "$@" && loadMasterKey ;;
+            rotate) noOptions "$@" && rotateMasterKey ;;
+            finish) finishMasterKey "$@" ;;
             *) usageError "Unknown command: masterkey ${action}" ;;
         esac
         ;;

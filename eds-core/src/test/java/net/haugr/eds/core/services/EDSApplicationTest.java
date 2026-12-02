@@ -29,6 +29,6 @@ final class EDSApplicationTest {
     @Test
     void testApplication() {
         final EDSApplication application = new EDSApplication();
-        assertEquals(17, application.getClasses().size());
+        assertEquals(18, application.getClasses().size());
     }
 }

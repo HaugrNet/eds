@@ -205,9 +205,15 @@ public final class RowSeal {
      * @throws net.haugr.eds.core.exceptions.EDSException if EDS is locked
      */
     public static String sign(final Fields fields) {
-        final MasterKey.Installed keys = MasterKey.getInstance().current();
+        final MasterKey masterKey = MasterKey.getInstance();
+        final MasterKey.Installed keys = masterKey.current();
+        final int version = masterKey.writeVersion(keys);
+        final MasterKey.Material material = keys.material(version);
+        if (material == null) {
+            throw new CryptoException("The MasterKey version " + version + " is not loaded.");
+        }
 
-        return PREFIX + keys.current() + '.' + Base64.getEncoder().encodeToString(mac(keys.material().rowKey(), fields.input()));
+        return PREFIX + version + '.' + Base64.getEncoder().encodeToString(mac(material.rowKey(), fields.input()));
     }
 
     /**
@@ -225,6 +231,10 @@ public final class RowSeal {
         final MasterKey.Installed keys = MasterKey.getInstance().current();
         final int version = versionOf(stored);
         final MasterKey.Material material = (version < 0) ? null : keys.material(version);
+        if ((version >= 0) && (material == null) && MasterKey.getInstance().isKnownVersion(version)) {
+            // A seal of a version which the database has and this stone doesn't: see MasterKey.unavailable.
+            throw MasterKey.getInstance().unavailable(version);
+        }
         // A seal with no key to check it is computed all the same, with the current one, so it fails after the same work.
         final byte[] key = (material != null) ? material.rowKey() : keys.material().rowKey();
         final byte[] expected = mac(key, fields.input());

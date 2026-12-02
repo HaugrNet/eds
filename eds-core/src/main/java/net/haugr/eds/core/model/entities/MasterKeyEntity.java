@@ -18,6 +18,9 @@ package net.haugr.eds.core.model.entities;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import net.haugr.eds.core.enums.MasterKeyState;
 import jakarta.persistence.NamedQuery;
 import jakarta.persistence.Table;
 
@@ -34,6 +37,14 @@ import jakarta.persistence.Table;
 @NamedQuery(name = "masterkey.findAllByVersion",
         query = "select m from MasterKeyEntity m " +
                 "order by m.version desc")
+@NamedQuery(name = "masterkey.findCurrent",
+        query = "select m from MasterKeyEntity m " +
+                "where m.state = net.haugr.eds.core.enums.MasterKeyState.ACTIVE " +
+                "order by m.version desc")
+@NamedQuery(name = "masterkey.findNext",
+        query = "select m from MasterKeyEntity m " +
+                "where m.state = net.haugr.eds.core.enums.MasterKeyState.NEXT " +
+                "order by m.version desc")
 @Table(name = "eds_masterkey")
 public class MasterKeyEntity extends EDSEntity {
 
@@ -48,6 +59,10 @@ public class MasterKeyEntity extends EDSEntity {
 
     @Column(name = "kdf_iterations", nullable = false)
     private Integer kdfIterations = null;
+
+    @Column(name = "state", nullable = false, length = 10)
+    @Enumerated(EnumType.STRING)
+    private MasterKeyState state = MasterKeyState.ACTIVE;
 
     // =========================================================================
     // Entity Setters & Getters
@@ -93,5 +108,18 @@ public class MasterKeyEntity extends EDSEntity {
      */
     public Integer getKdfIterations() {
         return kdfIterations;
+    }
+
+    public void setState(final MasterKeyState state) {
+        this.state = state;
+    }
+
+    /**
+     * Where this MasterKey is in its life.
+     *
+     * @return The state
+     */
+    public MasterKeyState getState() {
+        return state;
     }
 }

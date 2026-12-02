@@ -20,6 +20,7 @@ import java.security.SecureRandom;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -1180,16 +1181,28 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
      * The inner AAD of a Session, bound to the salt the Member has when it is
      * made: a Session made against an older salt, by a login which was
      * overtaken by a new passphrase or a recovery, can't be opened, whatever
-     * the order in which the rows were written.
+     * the order in which the rows were written. It is the salt itself which it
+     * is bound to, not its sealed form: the stored salt is sealed anew when the
+     * MasterKey is replaced, and the Sessions go on until then.
      */
-    protected static byte[] sessionKeyAad(final MemberEntity entity) {
+    protected final byte[] sessionKeyAad(final MemberEntity entity) {
         return Crypto.stringToBytes("eds/member/session|" + entity.getExternalId() + '|' + sessionExpiry(entity) + '|' + entity.getKeyAlgorithm()
-                + '|' + Crypto.fingerprint(entity.getSalt()));
+                + '|' + saltStamp(entity));
     }
 
-    protected static String sessionOuterAad(final MemberEntity entity) {
+    protected final String sessionOuterAad(final MemberEntity entity) {
         return "eds/member/session-outer|" + entity.getExternalId() + '|' + sessionExpiry(entity) + '|' + entity.getKeyAlgorithm()
-                + '|' + Crypto.fingerprint(entity.getSalt());
+                + '|' + saltStamp(entity);
+    }
+
+    /** A fingerprint of the Member's salt, as it is whatever the MasterKey version which seals it. */
+    private String saltStamp(final MemberEntity entity) {
+        final byte[] salt = crypto.openWithMasterKey(memberSaltAad(entity), entity.getSalt());
+        try {
+            return Crypto.fingerprint(Base64.getEncoder().encodeToString(salt));
+        } finally {
+            Arrays.fill(salt, (byte) 0);
+        }
     }
 
     private void checkCredentials(final MemberEntity entity, final byte[] credential) {

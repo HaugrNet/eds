@@ -29,6 +29,7 @@ import net.haugr.eds.core.peers.PostgresClaims;
 import net.haugr.eds.core.peers.PostgresPeers;
 import net.haugr.eds.core.peers.SettingsSharing;
 import net.haugr.eds.core.rotation.CircleRotations;
+import net.haugr.eds.core.rotation.MasterKeyRotations;
 import net.haugr.eds.core.socket.PeerBodies;
 import net.haugr.eds.core.socket.SocketHub;
 import net.haugr.eds.core.status.StatusCollector;
@@ -55,6 +56,7 @@ public class PeerStartup {
 
     private static final Logger LOGGER = Logger.getLogger(PeerStartup.class);
     private static final String SETTINGS = "settings";
+    private static final String MASTERKEY = "masterkey";
     private static final String ROTATION_WAIT = "rotation-wait";
     private static final String ROTATION_STOP = "rotation-stop";
 
@@ -84,6 +86,10 @@ public class PeerStartup {
         peers.on(SETTINGS, message -> management.reloadSettings());
         // What was said while the stone was cut off, or locked, wasn't heard.
         peers.onGap(management::reloadSettings);
+        // The MasterKeys: one is added, one takes over, one is retired.
+        peers.on(MASTERKEY, message -> management.reloadMasterKey());
+        peers.onGap(management::reloadMasterKey);
+        MasterKeyRotations.installTeller(() -> peers.publish(MASTERKEY, ""));
         SettingsSharing.install(() -> peers.publish(SETTINGS, ""));
 
         // A body which isn't a number is ignored, with a line in the log.
@@ -106,6 +112,7 @@ public class PeerStartup {
         }
         SettingsSharing.install(null);
         CircleRotations.installTellers(null, null);
+        MasterKeyRotations.installTeller(null);
         Claims.install(null);
         StatusCollector.getInstance().claimsOverdue(null);
     }

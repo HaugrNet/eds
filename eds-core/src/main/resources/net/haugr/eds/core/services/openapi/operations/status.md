@@ -60,6 +60,7 @@ default 60), and the last 720 are kept.
 | `files`, `entries` | Files, and entries of features. |
 | `sessions` | Sessions which haven't expired. |
 | `integrityFailures` | The rows which grant authority (a role, a trust level) which failed their seal since the stone started, because someone changed them in the database without the MasterKey. It should always be 0; the log names each row once a minute at most. |
+| `masterKeyVersion`, `masterKeyRotationRemaining` | The version of the MasterKey this stone seals with (0 while it is locked), and the rows which the job which replaces the MasterKey still had to seal anew at the end of its last pass (-1: no replacement under way, or another stone runs the job). |
 | `rotationsDue`, `rotationsRunning`, `rotationObjects` | Circles whose Circle Secret is due to be rotated and waits for a Trustee's request, those being rotated, and the Data Objects they still have to re-encrypt. |
 
 All series are kept in memory and start anew with the stone.

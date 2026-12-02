@@ -82,7 +82,7 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
     // Labels of the Circle Secret sealed for an invitation into a Circle.
     private static final String GRANT_SALT = "eds/invitation/grant";
     private static final String GRANT_AAD = "eds/invitation/grant|";
-    private static final String GRANT_OUTER_AAD = "eds/invitation/grant-outer|";
+    static final String GRANT_OUTER_AAD = "eds/invitation/grant-outer|";
     // A stone may have several administrators; only the first, which claimed
     // it, makes, unmakes or deletes them, as it alone gives the MasterKey.
     private static final String ONLY_FIRST_ADMINISTRATOR = "Only the first Stone Administrator may make, unmake or delete administrators.";
@@ -406,7 +406,7 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
         return Crypto.deriveKey(token, Crypto.stringToBytes(GRANT_SALT), Crypto.stringToBytes(GRANT_AAD + binding));
     }
 
-    private static String grantBinding(final MemberEntity invited, final CircleEntity circle) {
+    static String grantBinding(final MemberEntity invited, final CircleEntity circle) {
         return invited.getExternalId() + '|' + circle.getExternalId();
     }
 

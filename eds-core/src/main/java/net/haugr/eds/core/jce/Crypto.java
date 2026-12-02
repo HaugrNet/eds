@@ -308,6 +308,24 @@ public final class Crypto {
     }
 
     /**
+     * Seals a value which is sealed under the MasterKey anew: opens it with the version which sealed it and seals
+     * it again, for the same place, with the version which seals what is written on this thread (which is another
+     * one while the stored values are sealed anew, see {@link MasterKey#sealingWith}).
+     *
+     * @param aad    Additional authenticated data, as given when sealing
+     * @param sealed Base64 encoded sealed value
+     * @return The value sealed anew
+     */
+    public String rewrapWithMasterKey(final String aad, final String sealed) {
+        final byte[] plain = openWithMasterKey(aad, sealed);
+        try {
+            return sealWithMasterKey(aad, plain);
+        } finally {
+            Arrays.fill(plain, (byte) 0);
+        }
+    }
+
+    /**
      * <p>AES-GCM encryption with an explicit nonce and AAD. The caller is
      * responsible for never reusing a nonce with the same key.</p>
      *

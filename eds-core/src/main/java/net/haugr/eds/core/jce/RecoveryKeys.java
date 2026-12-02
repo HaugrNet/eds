@@ -175,7 +175,14 @@ public final class RecoveryKeys {
         return Crypto.stringToBytes(INNER_AAD + externalId + '|' + algorithm + '|' + Crypto.fingerprint(armoredKeys));
     }
 
-    private static String outerAad(final String externalId, final KeyAlgorithm algorithm) {
+    /**
+     * What the outer layer of a wrapper holds to.
+     *
+     * @param externalId External ID of the Member
+     * @param algorithm  The Member's key algorithm
+     * @return The associated data of the MasterKey layer
+     */
+    public static String outerAad(final String externalId, final KeyAlgorithm algorithm) {
         return OUTER_AAD + externalId + '|' + algorithm;
     }
 }

@@ -201,7 +201,7 @@ final class ManagementBeanMasterKeyTest extends DatabaseSetup {
 
         final MasterKeyResponse response = bean.masterKey(request);
         assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), response.getReturnCode());
-        assertEquals("The secret is not the MasterKey of this EDS, and the MasterKey can't be changed.", response.getReturnMessage());
+        assertEquals(MasterKeyManager.DIFFERENT_SECRET, response.getReturnMessage());
 
         assertEquals(1, MasterKey.getInstance().getVersion());
         assertEquals(kcvBefore, MasterKey.getInstance().getKcv());

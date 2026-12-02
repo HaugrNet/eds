@@ -40,6 +40,7 @@ import net.haugr.eds.core.model.DataDao;
 import net.haugr.eds.core.model.EncryptedDataStore;
 import net.haugr.eds.core.model.Settings;
 import net.haugr.eds.core.setup.DatabaseSetup;
+import net.haugr.eds.core.stream.StreamLimit;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -121,6 +122,64 @@ final class ShareBeanUploadTest extends DatabaseSetup {
 
         entityManager.clear();
         assertArrayEquals(original, fetch(bean, MEMBER_1, dataId));
+    }
+
+    /**
+     * An upload holds a connection of the database while its body arrives,
+     * as a download does while it is written: it holds a place of the
+     * streams meanwhile, and gives it back.
+     */
+    @Test
+    void testAnUploadHoldsAPlaceOfTheStreamsWhileItsBodyIsRead() {
+        final ShareBean bean = prepareShareBean();
+        final String dataId = register(bean, "placed");
+        final byte[] token = login(MEMBER_1);
+        final int before = StreamLimit.SHARED.running();
+        final int[] during = { -1 };
+        final InputStream body = new ByteArrayInputStream(generateData(1000)) {
+            @Override
+            public synchronized int read(final byte[] bytes, final int offset, final int length) {
+                if (during[0] < 0) {
+                    during[0] = StreamLimit.SHARED.running();
+                }
+                return super.read(bytes, offset, length);
+            }
+        };
+
+        assertTrue(bean.uploadContent(token, dataId, body, 1000, null).isOk());
+        assertEquals(before + 1, during[0]);
+        assertEquals(before, StreamLimit.SHARED.running());
+    }
+
+    /**
+     * When the stone streams as many as it allows, an upload is answered busy
+     * before a byte of its body is read; the uploads of one Member slowly
+     * took every connection of the pool before.
+     */
+    @Test
+    void testAnUploadBeyondTheLimitIsBusyBeforeItsBodyIsRead() {
+        final Settings mySettings = newSettings();
+        final ShareBean bean = prepareShareBean(mySettings);
+        final String dataId = register(bean, "busy");
+        final byte[] token = login(MEMBER_1);
+        final StreamLimit.Place taken = StreamLimit.SHARED.take(-1, 0, 0, 60);
+        mySettings.set(StandardSetting.STREAM_MAX_DOWNLOADS.getKey(), String.valueOf(StreamLimit.SHARED.running()));
+        try {
+            final InputStream unread = new InputStream() {
+                @Override
+                public int read() throws IOException {
+                    throw new IOException("The body of a refused upload was read.");
+                }
+            };
+            final ProcessDataResponse busy = bean.uploadContent(token, dataId, unread, 1000, null);
+            assertEquals(ReturnCode.SERVICE_BUSY.getCode(), busy.getReturnCode());
+            assertTrue(busy.getReturnMessage().contains("downloads and uploads"), busy.getReturnMessage());
+        } finally {
+            taken.release();
+            mySettings.set(StandardSetting.STREAM_MAX_DOWNLOADS.getKey(), StandardSetting.STREAM_MAX_DOWNLOADS.getValue());
+        }
+        // With the place back, it is taken.
+        assertTrue(bean.uploadContent(token, dataId, new ByteArrayInputStream(generateData(10)), 10, null).isOk());
     }
 
     @Test

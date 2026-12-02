@@ -104,6 +104,11 @@ public enum StandardSetting {
     STREAM_MAX_DOWNLOADS("eds.stream.max.downloads", "16"),
     STREAM_MAX_DOWNLOADS_PER_MEMBER("eds.stream.max.downloads.per.member", "6"),
     STREAM_WRITE_TIMEOUT("eds.stream.write.timeout.seconds", "60"),
+    // The slowest pace of an upload or a download, after the write timeout as
+    // a grace at the start: a client which moves less on average is ended, so
+    // it can't hold its place and connection for the whole transaction by
+    // moving a little now and then (RateFloor). 0 switches it off.
+    STREAM_MIN_RATE("eds.stream.min.bytes.per.second", "32768"),
     // Largest content for the JSON "data" field; larger content must use the
     // content endpoints (PLAN.md, S4).
     DATA_MAX_INLINE_SIZE("eds.data.max.inline.size", "10485760"),

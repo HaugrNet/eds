@@ -318,6 +318,9 @@ public final class SettingManager extends AbstractManager<CommonDao, SettingResp
             case STREAM_WRITE_TIMEOUT:
                 checkRange(setting, value, 1, Settings.MAX_STREAM_WRITE_TIMEOUT_SECONDS);
                 break;
+            case STREAM_MIN_RATE:
+                checkRange(setting, value, 0, Settings.MAX_STREAM_MIN_RATE);
+                break;
             case AUTH_DELAY_FREE_ATTEMPTS:
                 checkRange(setting, value, 0, Settings.MAX_AUTH_DELAY_FREE_ATTEMPTS);
                 break;

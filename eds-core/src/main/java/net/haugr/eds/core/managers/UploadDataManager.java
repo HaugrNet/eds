@@ -40,6 +40,9 @@ import net.haugr.eds.core.model.Settings;
 import net.haugr.eds.core.model.entities.DataEntity;
 import net.haugr.eds.core.model.entities.MetadataEntity;
 import net.haugr.eds.core.model.entities.TrusteeEntity;
+import net.haugr.eds.core.stream.PacedInput;
+import net.haugr.eds.core.stream.RateFloor;
+import net.haugr.eds.core.stream.StreamLimit;
 
 /**
  * <p>Uploads the content of a Data Object as a stream (PLAN.md, S2).
@@ -115,6 +118,22 @@ public final class UploadDataManager extends AbstractManager<DataDao, ProcessDat
         }
         FeatureFolder.refuseIf(FeatureFolder.isEntry(metadata));
         Thumbnails.refuseIf(Thumbnails.isThumbnail(metadata));
+
+        // An upload holds a connection of the database while its body
+        // arrives, as a download does while it is written: it takes a place
+        // of the same limits, of the stone and of the Member, before the
+        // body is read, and the body must arrive at the slowest pace.
+        final StreamLimit.Place place = StreamLimit.SHARED.take(member.getId(), settings.getStreamMaxDownloads(), settings.getStreamMaxDownloadsPerMember(),
+                settings.getStreamTransactionTimeout());
+        try {
+            // The body is the request's, which the HTTP layer closes.
+            return store(metadata, lengthKnown, maxSize, new PacedInput(content, RateFloor.start(settings.getStreamWriteTimeoutSeconds(), settings.getStreamMinRate())));
+        } finally {
+            place.release();
+        }
+    }
+
+    private ProcessDataResponse store(final MetadataEntity metadata, final boolean lengthKnown, final long maxSize, final InputStream body) {
         final TrusteeEntity trustee = findTrustee(metadata.getCircle().getExternalId());
         // The thumbnail no longer matches the new content, and is deleted
         // once it is written; if the upload fails, the rollback restores it.
@@ -160,7 +179,7 @@ public final class UploadDataManager extends AbstractManager<DataDao, ProcessDat
         @SuppressWarnings("PMD.CloseResource")
         final DataStreams.EncryptingStream encrypting;
         if (lengthKnown) {
-            encrypting = DataStreams.encrypt(circleSecret, context, content, length);
+            encrypting = DataStreams.encrypt(circleSecret, context, body, length);
             // The content is replaced, so its current length doesn't count.
             StorageCeiling.check(settings, dao, id, encrypting.storedLength());
             try {
@@ -173,7 +192,7 @@ public final class UploadDataManager extends AbstractManager<DataDao, ProcessDat
                 throw rolledBack(e);
             }
         } else {
-            encrypting = writeToTheEnd(circleId, id, circleSecret, context, maxSize, algorithm);
+            encrypting = writeToTheEnd(body, new Target(circleId, id, circleSecret, context), maxSize, algorithm);
         }
         // After the write, as the delete changes the stored bytes of the
         // Circle, whose row (eds_circle_storage) is then held until the
@@ -195,8 +214,8 @@ public final class UploadDataManager extends AbstractManager<DataDao, ProcessDat
      * rolled back, and the previous content stays. Nothing is spooled on
      * the way: each part is written as it has arrived.
      */
-    private DataStreams.EncryptingStream writeToTheEnd(final long circleId, final long id, final SecretEDSKey circleSecret,
-                                                       final DataFormat.Context context, final long maxSize, final String algorithm) {
+    private DataStreams.EncryptingStream writeToTheEnd(final InputStream body, final Target target, final long maxSize, final String algorithm) {
+        final long id = target.id();
         final long room = StorageCeiling.remaining(settings, dao, id);
         if (room <= 0) {
             throw new EDSException(ReturnCode.INSUFFICIENT_STORAGE, StorageCeiling.REACHED);
@@ -206,11 +225,11 @@ public final class UploadDataManager extends AbstractManager<DataDao, ProcessDat
         // The stream reads the body of the request, which the HTTP layer
         // owns and closes; closing it here would close that body.
         @SuppressWarnings("PMD.CloseResource")
-        final BoundedStream bounded = new BoundedStream(content, Math.min(maxSize, room));
-        final DataStreams.EncryptingStream encrypting = DataStreams.encrypt(circleSecret, context, bounded);
+        final BoundedStream bounded = new BoundedStream(body, Math.min(maxSize, room));
+        final DataStreams.EncryptingStream encrypting = DataStreams.encrypt(target.circleSecret(), target.context(), bounded);
         final long stored;
         try {
-            stored = dao.writeContent(circleId, id, connection -> EncryptedDataStore.writeToTheEnd(connection, id, encrypting, algorithm, settings.getStreamReadBatchSize()));
+            stored = dao.writeContent(target.circleId(), id, connection -> EncryptedDataStore.writeToTheEnd(connection, id, encrypting, algorithm, settings.getStreamReadBatchSize()));
         } catch (EDSException e) {
             throw e;
         } catch (RuntimeException e) {
@@ -224,6 +243,10 @@ public final class UploadDataManager extends AbstractManager<DataDao, ProcessDat
         }
 
         return encrypting;
+    }
+
+    /** Where content of unknown length is written to. */
+    private record Target(long circleId, long id, SecretEDSKey circleSecret, DataFormat.Context context) {
     }
 
     private static EDSException tooLarge(final long maxSize) {

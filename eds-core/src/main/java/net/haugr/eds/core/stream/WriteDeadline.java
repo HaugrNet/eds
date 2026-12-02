@@ -63,7 +63,7 @@ final class WriteDeadline {
      * @return The deadline, to end when the write is done
      */
     static WriteDeadline start(final long timeoutNanos) {
-        if (timeoutNanos <= 0) {
+        if ((timeoutNanos <= 0) || (timeoutNanos == Long.MAX_VALUE)) {
             return NONE;
         }
 
@@ -110,6 +110,16 @@ final class WriteDeadline {
     }
 
     /**
+     * Tells that a download was ended before a write, as the client fell
+     * behind the slowest pace.
+     *
+     * @param bytesPerSecond The pace
+     */
+    static void slow(final long bytesPerSecond) {
+        LOGGER.info("A download was ended: the client took the content slower than {} bytes a second (eds.stream.min.bytes.per.second).", bytesPerSecond);
+    }
+
+    /**
      * The exception for a failed write, which ends the deadline.
      *
      * @param cause What the write threw
@@ -117,10 +127,10 @@ final class WriteDeadline {
      */
     ContentStreamer.ClientAbortException failed(final IOException cause) {
         if (end()) {
-            LOGGER.info("A download was ended: the client did not take the content within {} seconds (eds.stream.write.timeout.seconds).",
-                    TimeUnit.NANOSECONDS.toSeconds(timeoutNanos));
-            return new ContentStreamer.ClientAbortException(new IOException("The client did not take the content within " + TimeUnit.NANOSECONDS.toSeconds(timeoutNanos)
-                    + " seconds.", cause));
+            LOGGER.info("A download was ended: the client did not take the content within {} ms (eds.stream.write.timeout.seconds, "
+                    + "eds.stream.min.bytes.per.second).", TimeUnit.NANOSECONDS.toMillis(timeoutNanos));
+            return new ContentStreamer.ClientAbortException(new IOException("The client did not take the content within " + TimeUnit.NANOSECONDS.toMillis(timeoutNanos)
+                    + " ms.", cause));
         }
         return new ContentStreamer.ClientAbortException(cause);
     }

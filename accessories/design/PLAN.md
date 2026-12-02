@@ -2042,8 +2042,7 @@ This is how it was built in S1, with the data of an object as one value. Since
      in the Return Code scheme), the message tells whether the Member or the stone is
      at the limit, and the refusals are logged as one WARN a minute, as for the passphrase limit.
      6 is what a browser reads at once from one origin (a gallery of Rune), so a
-     user doesn't meet it. Uploads are not counted (AVAIL-4 is the matching hole
-     for slow requests).
+     user doesn't meet it. Uploads take places of the same limits (below).
   2. **A write timeout** (`eds.stream.write.timeout.seconds`, 60): a write or flush of
      the response which the client doesn't take in that time is ended (`WriteDeadline`:
      an interrupt of the writing thread, which Quarkus REST answers with an
@@ -2057,9 +2056,29 @@ This is how it was built in S1, with the data of an object as one value. Since
      of the stone and the pool must be set together (RUNNING.md): the setting says
      it, as a stone with a pool made smaller than the limit is open again.
 
+  4. **Uploads** hold a connection while their body arrives, which the client paces,
+     so one Member with slow uploads to 32 Data Objects took every connection of the
+     pool. An upload takes a place of the same limits as a download (one count of
+     streams, so the pool's reserve stays as it is, and no new settings), after its
+     session and Data Object are checked and before its body is read
+     (`UploadDataManager`); the next is answered 503 at once. Rejected: separate limits
+     for uploads (the sum must stay below the pool, two more settings to keep in step).
+  5. **The slowest pace** (`eds.stream.min.bytes.per.second`, 32 KiB/s, 0: off,
+     `RateFloor`): the write timeout ends a client which doesn't read, not one which
+     reads 128 KiB every five seconds, which held all 16 places for the hour of the
+     transaction. Byte n of an upload or a download must be moved by
+     `start + write timeout + n / pace`: a download's write gets the earlier of the
+     write timeout and that time (`ContentStreamer`), and an upload's body fails a
+     read which returns behind it (`PacedInput`), which rolls the upload back. Bursts
+     and stalls which earlier bytes made up for are fine. Holding the places now costs
+     the client the pace for each, and a place is held no longer than its content at
+     that pace. Rejected: a total deadline from the length alone (a large object
+     still gives hours), and places by source (a family behind one router shares
+     one, and Rune's gallery reads six at once).
+
   What this doesn't do: Members who together fill the 16 places deny each other
-  downloads (not logins) for up to the write timeout, from as many accounts as they
-  have, which is what a limit does. Tested over HTTP (`EdsSlowReaderTest`: a Member
+  downloads and uploads (not logins) for as long as they keep up the pace, from as many
+  accounts as they have, which is what a limit does. Tested over HTTP (`EdsSlowReaderTest`: a Member
   with 100 sockets which don't read; the others log in at once) and in
   `StreamLimitTest`, `StreamSettingsTest` and `ShareBeanDownloadTest`.
 - Long transactions hold back VACUUM on PostgreSQL. That's acceptable at the expected
@@ -2097,9 +2116,10 @@ This is how it was built in S1, with the data of an object as one value. Since
 | `eds.stream.max.object.size` | `1048576000` (1000 MiB) | Upload limit |
 | `eds.stream.transaction.timeout.seconds` | `3600` | Upload/download transaction timeout |
 | `eds.stream.read.batch.size` | `4194304` (4 MiB, 64 KiB–16 MiB) | The size of a stored part |
-| `eds.stream.max.downloads` | `16` (0–1000, 0: none) | Downloads at once in the stone; above it 503 |
-| `eds.stream.max.downloads.per.member` | `6` (0–1000, 0: none) | Downloads at once of a Member; above it 503 |
-| `eds.stream.write.timeout.seconds` | `60` (1–3600) | How long a write may wait for the client |
+| `eds.stream.max.downloads` | `16` (0–1000, 0: none) | Downloads and uploads at once in the stone; above it 503 |
+| `eds.stream.max.downloads.per.member` | `6` (0–1000, 0: none) | Downloads and uploads at once of a Member; above it 503 |
+| `eds.stream.write.timeout.seconds` | `60` (1–3600) | How long a write may wait for the client; the grace of the pace |
+| `eds.stream.min.bytes.per.second` | `32768` (0–104857600, 0: none) | The slowest pace of an upload or a download |
 | `EDS_DB_POOL_SIZE` (environment) | `30` | Connections of the pool, with a reserve over the downloads |
 | `eds.data.max.inline.size` | `10485760` (10 MiB) | Limit for the JSON `byte[] data` path |
 | `eds.data.max.total.size` | `0` (none) | The storage ceiling |

@@ -143,9 +143,10 @@ The streaming settings are EDS settings, changed with the settings request:
 | `eds.stream.max.object.size` | 1048576000 | Largest content upload, in bytes |
 | `eds.stream.transaction.timeout.seconds` | 3600 | Transaction timeout of a content upload, download, or sanity check of one object |
 | `eds.stream.read.batch.size` | 4194304 | The size of the parts content is stored in, which is what one query writes or reads; kept within 64 KiB and 16 MiB. A change is for content written after it |
-| `eds.stream.max.downloads` | 16 | Content downloads the stone streams at once, 0 to 1000; `0` for no limit, which leaves nothing for the other requests if enough clients don't read. A download beyond it is answered `503` (`SERVICE_BUSY`) before it starts. Keep it below `EDS_DB_POOL_SIZE` |
-| `eds.stream.max.downloads.per.member` | 6 | Content downloads one Member has at once, 0 to 1000; `0` for no limit. A browser reads six at once, so a lower value breaks a page with many images. Beyond it: `503` |
-| `eds.stream.write.timeout.seconds` | 60 | How long a download waits for the client to take what is written to it, 1 to 3600, before it is ended and gives back its connection of the database |
+| `eds.stream.max.downloads` | 16 | Content downloads and uploads the stone streams at once, together, 0 to 1000; `0` for no limit, which leaves nothing for the other requests if enough clients don't read or send slowly. One beyond it is answered `503` (`SERVICE_BUSY`) before it starts. Keep it below `EDS_DB_POOL_SIZE` |
+| `eds.stream.max.downloads.per.member` | 6 | Content downloads and uploads one Member has at once, together, 0 to 1000; `0` for no limit. A browser reads six at once, so a lower value breaks a page with many images. Beyond it: `503` |
+| `eds.stream.write.timeout.seconds` | 60 | How long a download waits for the client to take what is written to it, 1 to 3600, before it is ended and gives back its connection of the database; also the grace at the start of the slowest pace below |
+| `eds.stream.min.bytes.per.second` | 32768 | The slowest pace of an upload or a download on average, after the grace above, 0 to 104857600; `0` switches it off. A client which is slower is ended (an upload is rolled back), so nobody holds a place and a connection for the whole transaction by moving a little now and then. 32 KiB/s is 256 kbit/s; lower it for clients on very slow links |
 | `eds.data.max.inline.size` | 10485760 | Largest content in the JSON `data` field |
 | `eds.data.max.total.size` | 0 | Ceiling for all stored content together, in bytes of encrypted content. `0` means the default for the kind of system: 2 GiB on a test system (in-memory H2), 250 GiB on a production system. A positive value sets it explicitly, as the opt-in to allow more |
 | `eds.sanity.check.interval.days` | 180 | Days between checks of a Data Object; `0` switches the checks off |
@@ -155,9 +156,13 @@ A download holds a thread and, as it reads from one snapshot of the content, a
 connection of the database while it is written. A client which doesn't read would
 hold both, so the downloads at once are limited for the stone and for each Member
 (the 503 above, which a client may repeat shortly), and a download which the client
-doesn't take for `eds.stream.write.timeout.seconds` is ended. Uploads are not part
-of that limit. With the defaults, a Member can hold six connections and the stone
-sixteen of the thirty, however many requests are made.
+doesn't take for `eds.stream.write.timeout.seconds`, or takes slower than
+`eds.stream.min.bytes.per.second` on average, is ended. An upload holds both while its
+body arrives, so it takes a place of the same limits, before its body is read, and a
+body which arrives slower than the same pace fails the upload, which is rolled back.
+With the defaults, a Member can hold six connections and the stone sixteen of the
+thirty, however many requests are made, and holding them costs the client at least
+32 KiB/s for each.
 
 Content is stored in parts (`eds_data_parts`), a row for each, so no row and no
 statement carries more than a part, and memory stays bounded by one, on PostgreSQL

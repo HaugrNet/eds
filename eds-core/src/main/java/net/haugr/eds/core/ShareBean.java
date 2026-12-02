@@ -59,6 +59,7 @@ import net.haugr.eds.core.model.ConnectionSource;
 import net.haugr.eds.core.model.DataDao;
 import net.haugr.eds.core.stream.ContentDownload;
 import net.haugr.eds.core.stream.ContentStreamer;
+import net.haugr.eds.core.stream.RateFloor;
 import net.haugr.eds.core.stream.StreamLimit;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -281,7 +282,8 @@ public class ShareBean {
     /** Streams within the transaction; an IOException is carried out of it unchecked, and unwrapped above. */
     private Void stream(final Connection connection, final ContentDownload download, final OutputStream output) {
         try {
-            ContentStreamer.stream(connection, download, output, settings.getStreamReadBatchSize(), settings.getStreamWriteTimeoutSeconds());
+            final int timeout = settings.getStreamWriteTimeoutSeconds();
+            ContentStreamer.stream(connection, download, output, settings.getStreamReadBatchSize(), timeout, RateFloor.start(timeout, settings.getStreamMinRate()));
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }

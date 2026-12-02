@@ -44,6 +44,29 @@ final class StreamSettingsTest extends DatabaseSetup {
         assertEquals(16, mySettings.getStreamMaxDownloads());
         assertEquals(6, mySettings.getStreamMaxDownloadsPerMember());
         assertEquals(60, mySettings.getStreamWriteTimeoutSeconds());
+        assertEquals(32768, mySettings.getStreamMinRate());
+    }
+
+    @Test
+    void testTheSlowestPaceIsCheckedWhenSetAndBoundedWhenStored() {
+        final Settings mySettings = newSettings();
+        final ManagementBean bean = prepareManagementBean(mySettings);
+        final String pace = StandardSetting.STREAM_MIN_RATE.getKey();
+        for (final String refused : new String[] { "-1", "104857601", "fast" }) {
+            assertEquals(ReturnCode.SETTING_WARNING.getCode(), change(bean, pace, refused), refused);
+        }
+        for (final String accepted : new String[] { "0", "104857600", "32768" }) {
+            assertEquals(ReturnCode.SUCCESS.getCode(), change(bean, pace, accepted), accepted);
+        }
+
+        mySettings.set(pace, "-7");
+        assertEquals(0, mySettings.getStreamMinRate());
+        mySettings.set(pace, "999999999999");
+        assertEquals(32768, mySettings.getStreamMinRate());
+        mySettings.set(pace, "999999999");
+        assertEquals(Settings.MAX_STREAM_MIN_RATE, mySettings.getStreamMinRate());
+        mySettings.remove(pace);
+        assertEquals(32768, mySettings.getStreamMinRate());
     }
 
     @Test

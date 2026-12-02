@@ -71,6 +71,13 @@ final class PostgresMasterKeyRotationLockTest {
              EntityManager em = factory.createEntityManager();
              Connection request = database.getConnection()) {
             request.setAutoCommit(false);
+            final long circles;
+            try (PreparedStatement count = request.prepareStatement("SELECT COUNT(*) FROM eds_circles");
+                 java.sql.ResultSet found = count.executeQuery()) {
+                found.next();
+                circles = found.getLong(1);
+            }
+            request.rollback();
             // The rows were written with SQL, with no seal: this test is about the lock, not the seal.
             final MasterKeyRotationManager manager = new MasterKeyRotationManager(Settings.getInstance(), em);
             try (PreparedStatement hold = request.prepareStatement("SELECT id FROM eds_circles WHERE external_id = 'rotation-lock-1' FOR UPDATE")) {
@@ -80,7 +87,8 @@ final class PostgresMasterKeyRotationLockTest {
                 RowSealListener.withoutCheck(() -> changed[0] = manager.rewrap(MasterKeyRotationManager.Table.CIRCLES, 2, 0, 100).changed());
                 em.getTransaction().commit();
 
-                assertEquals(1, changed[0], "The row of the request is left, the other is sealed.");
+                // The persistence unit loads the test data too: every Circle which is there, but the one the request holds.
+                assertEquals(circles - 1, changed[0], "The row of the request is left, the others are sealed.");
             } finally {
                 request.rollback();
             }

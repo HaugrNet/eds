@@ -1089,16 +1089,19 @@ What a stone or another member sends is data, not instructions to the terminal.
 - **The stone's address.** `https://` (and `wss://`) only. A plain `http://` or `ws://`
   address of another computer than this one is refused before anything is sent: the
   passphrase and every answer would cross the network readable and changeable. The
-  computer itself (`localhost`, `*.localhost`, `127.0.0.0/8`, `::1`) is allowed for
+  computer itself (`localhost`, `127.0.0.0/8`, `::1`; not other names under `.localhost`, which the
+  network's DNS may be asked for) is allowed for
   development. A person who trusts a stone on a network they trust chooses it with
   `--insecure-http` on `register stone`, `update stone` or `accept`, which is kept
   with the stone in the container and warns each time it is used; `TOLK_ALLOW_HTTP=true`
-  allows it for one run. A redirect from https to http is never followed, and none to a
-  plain address which is not allowed.
+  allows it for one run: the agent never reads the variable (it is not handed on to it,
+  as the agent outlives the run), and logs in over plain http only for a request whose
+  command allowed it (`allowHttp` of the request). A redirect from https to http is
+  never followed, and none to a plain address which is not allowed.
 - **A file's name.** The name which a member gave a file is made a local name by
   `safefile.Name`: control characters and escape sequences and bidirectional
   controls out, `/ \ : * ? " < > |` and NUL become `_`, Windows device names (`CON`,
-  `NUL`, `COM1` …, with any extension) get a `_` in front, trailing dots and spaces
+  `NUL`, `COM1` …, also `COM¹`, `COM²`, `COM³`, `LPT¹` …, with any extension) get a `_` in front, trailing dots and spaces
   go, leading dots become `_` (a download is never a hidden file such as `.bashrc`), and
   the name is at most 200 bytes with a short extension kept. A file or link which is
   already there is not replaced without `--force` (or a yes), a link is not followed.

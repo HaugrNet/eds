@@ -46,9 +46,12 @@ func Reset() {
 	clear(allowed)
 }
 
-// Loopback reports whether a host is the computer itself.
+// Loopback reports whether a host is the computer itself: a loopback
+// address, or the name localhost, which the hosts file gives. Other names
+// under .localhost are not: one which isn't in the hosts file is asked of the
+// network's DNS, which may answer with any address.
 func Loopback(host string) bool {
-	if strings.EqualFold(host, "localhost") || strings.HasSuffix(strings.ToLower(host), ".localhost") {
+	if strings.EqualFold(host, "localhost") {
 		return true
 	}
 	ip := net.ParseIP(host)
@@ -74,7 +77,23 @@ func Check(raw string) error {
 
 // CheckURL is Check for a parsed address.
 func CheckURL(u *url.URL) error {
-	if !Plain(u) || Loopback(u.Hostname()) || envAllows() {
+	return checkURL(u, EnvAllows())
+}
+
+// CheckDecided is Check with the decision about TOLK_ALLOW_HTTP given, not
+// read from this process's environment: the agent lives longer than the run
+// which allowed plain http, so it takes the decision of the command which
+// asks, for that request only.
+func CheckDecided(raw string, plainAllowed bool) error {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return nil // not an address: the caller's own check says so
+	}
+	return checkURL(u, plainAllowed)
+}
+
+func checkURL(u *url.URL, plainAllowed bool) error {
+	if !Plain(u) || Loopback(u.Hostname()) || plainAllowed {
 		return nil
 	}
 	mu.Lock()
@@ -86,7 +105,8 @@ func CheckURL(u *url.URL) error {
 	return exit.New(exit.Usage, "%s", i18n.T("%s is plain http: the passphrase and everything which is said would cross the network readable and changeable. Use https. For a stone you trust on a network you trust, register it with --insecure-http, or set TOLK_ALLOW_HTTP=true for a run.", Redact(u)))
 }
 
-func envAllows() bool {
+// EnvAllows reports whether TOLK_ALLOW_HTTP=true allows plain http for this run.
+func EnvAllows() bool {
 	return strings.EqualFold(strings.TrimSpace(os.Getenv(EnvAllow)), "true")
 }
 

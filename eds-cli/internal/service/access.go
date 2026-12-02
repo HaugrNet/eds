@@ -148,7 +148,7 @@ func (agentAccess) Stones() ([]agent.StoneInfo, map[string][]string, error) {
 }
 
 func (agentAccess) Session(_ context.Context, stone string, renew bool) (string, string, error) {
-	resp, err := agent.Ask(agent.Request{Op: "session", Stone: stone, Renew: renew})
+	resp, err := agent.Ask(agent.Request{Op: "session", Stone: stone, Renew: renew, AllowHTTP: secureurl.EnvAllows()})
 	if err != nil {
 		return "", "", err
 	}

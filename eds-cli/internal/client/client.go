@@ -45,6 +45,10 @@ type Client struct {
 	// (WithClaimCode): it goes to that one stone only, never with every
 	// login. It is never kept.
 	ClaimCode string
+	// PlainAllowed, when set, decides whether plain http to a stone which is
+	// not this computer is allowed, in place of TOLK_ALLOW_HTTP of this
+	// process: the agent takes the decision of the command which asks.
+	PlainAllowed func() bool
 }
 
 // WithClaimCode sets the claim code, if one is given, and returns the client.
@@ -76,7 +80,7 @@ func (c *Client) call(ctx context.Context, op Operation, token string, in, out a
 // callAt is call with the operation's path filled in (IDs, a query). A nil
 // request sends no body.
 func (c *Client) callAt(ctx context.Context, op Operation, path, token string, in, out any, env *Envelope) error {
-	if err := secureurl.Check(c.BaseURL); err != nil {
+	if err := c.checkAddress(); err != nil {
 		return err
 	}
 	var reader io.Reader
@@ -115,6 +119,15 @@ func (c *Client) callAt(ctx context.Context, op Operation, path, token string, i
 	clean.Walk(out)
 	clean.Walk(env)
 	return env.err()
+}
+
+// checkAddress is secureurl.Check, with the decision about plain http of
+// PlainAllowed when it is set.
+func (c *Client) checkAddress() error {
+	if c.PlainAllowed != nil {
+		return secureurl.CheckDecided(c.BaseURL, c.PlainAllowed())
+	}
+	return secureurl.Check(c.BaseURL)
 }
 
 // notEDS is the error for an answer that isn't EDS's: a proxy's page, a

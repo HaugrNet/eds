@@ -466,6 +466,24 @@ invitation pending; the others, which waited for the lock, are answered as for a
 used one ("The given invitation is invalid."). An account whose invitation is not accepted
 has no keys and can't be made a Trustee or the owner of a new Circle (`ILLEGAL_ACTION`).
 
+**An invitation link in the browser.** Rune's link carries the account name, the one-time
+token and, for a chamber, the invite secret in its fragment, which a browser never sends to
+a server or in a `Referer`. Rune takes it out of the address as it starts
+(`history.replaceState`), so the address bar, the back button and a bookmark don't keep it,
+and holds it in the page's memory only. What remains: the browser records the visit with the
+whole link before any page runs, and no page can remove it, so the browser's history (with
+its sync to other devices and the suggestions of the address bar) holds a working token
+until the invitation is accepted or expires (`eds.invitation.timeout.hours`, a week by
+default). Rune's page for the invited person asks them to join at once and says why. Once
+accepted the link is of no use: the token is spent, and the room key which waited under the
+invite secret is replaced by one wrapped to the new Member's own key. An administrator who
+fears a pending link was seen deletes the account, which ends the invitation, and invites
+again. When joining fails after the stone took the token (the login or a key step), Rune
+keeps the invitation and how far it came in the page's memory and goes on from the step
+which failed, with the passphrase chosen; the invite secret is lost only with the page.
+A tab logged in as another account which joins ends that account's session on the stone
+once the new account is logged in.
+
 **A Circle keeps an Administrator.** The last Member of a Circle with the trust level
 `ADMIN` or above can't leave it, be removed, be given a lower level, or have their account
 deleted or invalidated; another Member is made Administrator first. The check is made under

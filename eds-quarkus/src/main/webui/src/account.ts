@@ -1,7 +1,7 @@
 import { CredentialType, MemberRole, FeatureState, TrustLevel, type Circle, type Member, type Trustee } from './api';
-import type { Invitation } from './invitation';
+import { newAcceptProgress, type AcceptProgress, type Invitation } from './invitation';
 import { friendly } from './messages';
-import { api, base64, login, session } from './session';
+import { api, base64, endSession, login, session } from './session';
 import { t } from './i18n';
 import { createKeys, loadKeys } from './e2e/identity';
 import { adoptInvitation, changeKey, ensureKeys, forgetRooms, inviteSecret, makeChamber, memberKeyState, repair, roomState, secretFor, type RoomKind } from './e2e/rooms';
@@ -89,30 +89,63 @@ export async function inviteToRoom(circleId: string, name: string, trustLevel: T
  * to them, and the recovery key is returned, to be shown once. Nobody else
  * has to be online for any of it. The stone answers the account recovery
  * code of the new account, which `keep` shows at once, before anything else
- * can fail; it is never kept.
+ * can fail; it is never kept. `keepKey`, if given, gets the recovery key as
+ * soon as the keys are made, before the room key is taken over.
+ *
+ * `progress` notes each step done: called again after a failure, it goes on
+ * with the step which failed (the login, the keys, the room key) with the
+ * same passphrase. The session this tab had of another account is ended on
+ * the stone once the new account is logged in, as the page says.
  */
-export async function acceptInvitation(invitation: Invitation, passphrase: string, keep: KeepCode): Promise<string | null> {
-  const response = await api.members.updateMember({ processMemberRequest: {
-    accountName: invitation.name,
-    credentialType: CredentialType.Invitation,
-    credential: invitation.token,
-    newCredential: base64(passphrase),
-  } });
-  if (response.returnCode !== 200) {
-    const message = response.returnMessage ?? '';
-    throw new Error(/invitation|Account does not/i.test(message)
-      ? t('This invitation is no longer valid. Please ask for a new one.')
-      : friendly(message));
+export async function acceptInvitation(invitation: Invitation, passphrase: string, keep: KeepCode,
+    progress: AcceptProgress = newAcceptProgress(), keepKey?: KeepCode): Promise<string | null> {
+  if (!progress.accepted) {
+    const before = session();
+    progress.previous = before && before.accountName !== invitation.name ? before : null;
+    const response = await api.members.updateMember({ processMemberRequest: {
+      accountName: invitation.name,
+      credentialType: CredentialType.Invitation,
+      credential: invitation.token,
+      newCredential: base64(passphrase),
+    } });
+    if (response.returnCode !== 200) {
+      const message = response.returnMessage ?? '';
+      throw new Error(/invitation|Account does not/i.test(message)
+        ? t('This invitation is no longer valid. Please ask for a new one.')
+        : friendly(message));
+    }
+    progress.accepted = true;
+    await keepIssued(response, keep);
   }
-  await keepIssued(response, keep);
-  await keepIssued({ recoveryKey: await login(invitation.name, passphrase) }, keep);
+  if (!progress.loggedIn) {
+    try {
+      await keepIssued({ recoveryKey: await login(invitation.name, passphrase) }, keep);
+    } catch (e) {
+      throw new Error(t('Your account {name} was made, but the login failed: {reason}', { name: invitation.name, reason: friendly(e instanceof Error ? e.message : String(e)) }));
+    }
+    progress.loggedIn = true;
+  }
+  const previous = progress.previous;
+  if (previous) {
+    progress.previous = null;
+    await endSession(previous);
+  }
   if (!invitation.secret) {
     return null;
   }
-  await loadKeys();
-  const recoveryKey = await createKeys();
+  if (!progress.keysMade) {
+    await loadKeys();
+    const made = await createKeys();
+    progress.keysMade = true;
+    if (keepKey) {
+      // Shown before the room key is taken over, which may fail; not kept.
+      await keepKey(made);
+    } else {
+      progress.recoveryKey = made;
+    }
+  }
   await adoptInvitation(invitation.name, invitation.secret);
-  return recoveryKey;
+  return progress.recoveryKey;
 }
 
 /**

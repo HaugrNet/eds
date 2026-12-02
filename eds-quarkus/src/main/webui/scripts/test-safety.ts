@@ -130,16 +130,24 @@ Object.assign(globalThis, {
   location: fakeLocation,
   history: { replaceState: (_state: unknown, _title: string, url: string) => { replaced.push(url); fakeLocation.hash = ''; } },
 });
-const { forgetInvitation, takeInvitationFromLocation } = await import('../src/invitation.ts');
+const { acceptProgress, forgetInvitation, takeInvitationFromLocation } = await import('../src/invitation.ts');
 fakeLocation.hash = invitationFragment({ name: 'carol', token: 'dG9rZW4=' });
 const taken = takeInvitationFromLocation();
 same('the invitation is taken from the address', taken?.name, 'carol');
 same('and the address loses it at once', [replaced, fakeLocation.hash], [['/'], '']);
 same('it waits in memory while the page lives', takeInvitationFromLocation()?.name, 'carol');
+// The stone takes a token once: how far joining came stays with the invitation,
+// also when the page which asks for the passphrase is drawn anew.
+acceptProgress().accepted = true;
+fakeLocation.hash = invitationFragment({ name: 'carol', token: 'dG9rZW4=' });
+same('the same link again keeps how far joining came', [takeInvitationFromLocation()?.name, acceptProgress().accepted], ['carol', true]);
+fakeLocation.hash = invitationFragment({ name: 'dave', token: 'b3RoZXI=' });
+same('another invitation starts afresh', [takeInvitationFromLocation()?.name, acceptProgress().accepted], ['dave', false]);
+acceptProgress().loggedIn = true;
 forgetInvitation();
-same('once accepted or put aside it is gone', takeInvitationFromLocation(), null);
+same('once accepted or put aside it is gone', [takeInvitationFromLocation(), acceptProgress().loggedIn], [null, false]);
 fakeLocation.hash = '#device=abc';
-same('another fragment is left as it is', [takeInvitationFromLocation(), fakeLocation.hash, replaced.length], [null, '#device=abc', 1]);
+same('another fragment is left as it is', [takeInvitationFromLocation(), fakeLocation.hash, replaced.length], [null, '#device=abc', 3]);
 
 if (failures.length > 0) {
   console.error(failures.join('\n'));

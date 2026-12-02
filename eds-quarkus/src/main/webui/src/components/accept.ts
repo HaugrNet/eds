@@ -1,6 +1,6 @@
 import { acceptInvitation } from '../account';
 import { h } from '../dom';
-import { forgetInvitation, type Invitation } from '../invitation';
+import { acceptProgress, forgetInvitation, type Invitation } from '../invitation';
 import { session } from '../session';
 import { brandMark } from './brand';
 import { showRecoveryKey } from './keys-dialog';
@@ -19,19 +19,27 @@ export class EdsAccept extends HTMLElement {
     if (!invitation) {
       return;
     }
-    const loggedIn = session()?.accountName ?? '';
+    const progress = acceptProgress();
+    // The tab's account, unless it is the invited one already (a login which went through before a later step failed).
+    const before = session()?.accountName ?? '';
+    const loggedIn = before === invitation.name ? '' : before;
     const next = h('input', { type: 'password', autocomplete: 'new-password', required: true, minlength: 15 });
     const repeat = h('input', { type: 'password', autocomplete: 'new-password', required: true });
     const error = h('p', { class: 'error', role: 'alert' });
-    const submit = h('button', { type: 'submit' }, t('Join'));
+    const submit = h('button', { type: 'submit' }, progress.accepted ? t('Try again') : t('Join'));
+    const made = h('p', { class: 'muted small', hidden: !progress.accepted },
+      t('Your account {name} was made. Enter the passphrase you chose, and Rune goes on where it stopped.', { name: invitation.name }));
     const form = h('form', { class: 'login card' },
       brandMark('logo'),
       h('h1', {}, t('Welcome to Rune')),
       h('p', {}, t('You were invited as {name}. Choose a passphrase to join.', { name: invitation.name })),
+      // The browser noted the link in its history before Rune could take it out of the address.
+      h('p', { class: 'muted small' }, t('Join now if you can: until it is used, the link works for anyone who finds it, also in the history of this browser.')),
       // Joining logs in as the invited account, in place of the one of this tab.
       loggedIn ? h('p', { class: 'error', role: 'alert' }, t('You are logged in as {name}. Joining logs you out of that account and in as {invited}.', { name: loggedIn, invited: invitation.name })) : null,
       // The account name, for password managers.
       h('input', { type: 'text', autocomplete: 'username', value: invitation.name, hidden: true, readonly: true }),
+      made,
       h('label', {}, t('Passphrase'), next),
       h('label', {}, t('Repeat the passphrase'), repeat),
       h('p', { class: 'muted small' }, t('Use at least 15 characters; longer is better. Several random words work well. Your Stone Administrator may require more. Keep it safe: if you forget it, only your account recovery code can replace it.')),
@@ -50,14 +58,16 @@ export class EdsAccept extends HTMLElement {
       }
       submit.disabled = true;
       try {
-        const recoveryKey = await acceptInvitation(invitation, next.value, showAccountRecoveryCode);
+        await acceptInvitation(invitation, next.value, showAccountRecoveryCode, progress, showRecoveryKey);
         forgetInvitation();
-        if (recoveryKey) {
-          await showRecoveryKey(recoveryKey);
-        }
         this.dispatchEvent(new CustomEvent('login', { bubbles: true }));
       } catch (e) {
         error.textContent = e instanceof Error ? e.message : String(e);
+        if (progress.accepted) {
+          // The stone took the invitation: what is left is tried again, with the same passphrase.
+          made.hidden = false;
+          submit.textContent = t('Try again');
+        }
         submit.disabled = false;
       }
     });

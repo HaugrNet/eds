@@ -372,8 +372,6 @@
   "System": "System",
   "Locale": "Gebietsschema",
   "The language EDS uses for names, e.g. EN.": "Die Sprache, die EDS für Namen verwendet, z. B. EN.",
-  "MasterKey source": "Quelle des MasterKey",
-  "Changed with the MasterKey request, not here.": "Wird mit der MasterKey-Anfrage geändert, nicht hier.",
   "Cryptography": "Kryptografie",
   "Used for new keys and new data; what is stored stays as it is. Change these only if you know the consequences.": "Gilt für neue Schlüssel und neue Daten; Gespeichertes bleibt, wie es ist. Ändere dies nur, wenn du die Folgen kennst.",
   "Symmetric algorithm": "Symmetrischer Algorithmus",

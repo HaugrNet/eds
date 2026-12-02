@@ -572,6 +572,10 @@ func (s *Stone) serve(w http.ResponseWriter, r *http.Request) {
 					fail(405, "It is not permitted to move Folders.")
 					break
 				}
+				if code, message := s.folderTarget(e.RoomID, f); code != 0 {
+					fail(code, message)
+					break
+				}
 				folder = f
 			}
 			if other := s.named(e.RoomID, folder, name); other != nil && other != e {
@@ -854,4 +858,22 @@ func (s *Stone) NameFilesAnotherRoom(roomName, otherRoomID string) int {
 		}
 	}
 	return count
+}
+
+// folderTarget tells why an entry can't be moved to the folder, as the stone
+// does: a target which is no entry at all is not found (409), and one which is
+// an entry but no folder (a Data Object, a thumbnail, a feature's entry) is not
+// a folder (404). The root of the room is a folder. Zero means it is usable.
+func (s *Stone) folderTarget(room, folder string) (int, string) {
+	if folder == room {
+		return 0, ""
+	}
+	target := s.entries[folder]
+	if target == nil {
+		return 409, "No existing Folder could be found."
+	}
+	if !target.Folder {
+		return 404, "Provided FolderId '" + folder + "' is not a folder."
+	}
+	return 0, ""
 }

@@ -516,27 +516,72 @@ final class MasterKeyRotationTest extends DatabaseSetup {
         assertEquals(0L, stale(2));
     }
 
-    @Test
-    void testASessionWhichALoginWroteWithTheOldVersionAfterTheTakeOverEndsWhenTheOldOneIsLetGoOf() {
-        populate();
-        start();
-        final Told told = new Told();
-        final List<byte[]> late = new ArrayList<>();
-        // After the take-over, a login on a stone which does not know it yet (or one which was under way while the flip ended
-        // the Sessions) writes its Session with the old version: the flip doesn't see it, the job's last pass must.
+    /**
+     * A Session which a login wrote behind the flip, as the row holds it, and whether its token was found once the stone
+     * which wrote it switched.
+     */
+    private record LateSession(byte[] token, String checksum, String crypto, boolean foundOnceSwitched) {
+    }
+
+    /**
+     * Runs the job; after the take-over, a stone which has not switched yet (its current version is still the old one)
+     * makes a login, then switches, and a stone which has switched makes another.
+     */
+    private LateSession loginBehindTheFlip(final Told told) {
+        final List<LateSession> late = new ArrayList<>();
         final MasterKeyRotationJob running = job(told, batches -> {
             if (!told.flipped.isEmpty() && late.isEmpty()) {
-                MasterKey.getInstance().sealingWith(1, () -> late.add(login(MEMBER_2)));
-                late.add(login(MEMBER_3));
+                MasterKey.getInstance().switchTo(1);
+                final byte[] token = login(MEMBER_2);
+                MasterKey.getInstance().switchTo(2);
+                entityManager.flush();
+                final Object[] row = (Object[]) entityManager.createNativeQuery("SELECT checksum, crypto FROM eds_sessions ORDER BY id DESC")
+                        .setMaxResults(1).getSingleResult();
+                final boolean found = features().entries(token, CIRCLE_1_ID, BOARD, EntryQuery.all()).isOk();
+                late.add(new LateSession(token, (String) row[0], (String) row[1], found));
+                login(MEMBER_3);
             }
         });
 
         assertEquals(MasterKeyRotationJob.Result.DONE, running.run());
-
         assertEquals(List.of(1), told.retired);
+
+        return late.getFirst();
+    }
+
+    @Test
+    void testASessionWhichALoginWroteWithTheOldVersionAfterTheTakeOverIsNotFoundOnceItsStoneSwitchedAndEndsWhenTheOldOneIsLetGoOf() {
+        populate();
+        start();
+
+        // The stone which had not switched still wrote with the old version (its wait for the newer one was not over).
+        final LateSession late = loginBehindTheFlip(new Told());
+
+        assertEquals(MasterKey.headerOf(1), late.crypto().substring(0, 4));
+        // The lookup token is a keyed hash under the old version: not found once the stone switched, before the retirement.
+        assertFalse(late.foundOnceSwitched());
+        // Its row, with the old version's checksum and crypto, is gone with the old version.
+        assertEquals(0L, count("SELECT COUNT(*) FROM eds_sessions WHERE checksum = ?1", late.checksum()));
         assertEquals(0L, count("SELECT COUNT(*) FROM eds_sessions WHERE crypto NOT LIKE 'AQAC%'"));
-        // A Session of the current version stays.
+        // The Session of the stone which had switched stays.
         assertEquals(1L, count("SELECT COUNT(*) FROM eds_sessions WHERE crypto LIKE 'AQAC%'"));
+    }
+
+    @Test
+    void testASessionWhoseChecksumIsOfTheOldVersionButWhoseCryptoIsOfTheNewOneIsNotFoundAndWaitsForItsExpiry() {
+        populate();
+        MasterKey.setNewerDelayMillis(0);
+        start();
+
+        // The stone which had not switched wrote with the newer version already (its wait was over), the lookup token under the old one.
+        final LateSession late = loginBehindTheFlip(new Told());
+
+        assertEquals(MasterKey.headerOf(2), late.crypto().substring(0, 4));
+        assertFalse(late.foundOnceSwitched());
+        // The limit: the row stays after the retirement, holds only ciphertext of the new version, and is never found; it ends when it expires.
+        assertEquals(1L, count("SELECT COUNT(*) FROM eds_sessions WHERE checksum = ?1", late.checksum()));
+        assertEquals(0L, count("SELECT COUNT(*) FROM eds_sessions WHERE crypto NOT LIKE 'AQAC%'"));
+        assertFalse(features().entries(late.token(), CIRCLE_1_ID, BOARD, EntryQuery.all()).isOk());
     }
 
     @Test

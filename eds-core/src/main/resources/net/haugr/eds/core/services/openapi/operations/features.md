@@ -44,7 +44,7 @@ The rules of a kind:
 | Rule | Required | Notes |
 |---|---|---|
 | `add` | yes | The trust level needed to add an entry: `READ`, `WRITE` or `ADMIN`. |
-| `change` | no | Who may change an entry: any of `author`, `adders` (everyone who may add) and `administrators` (of the Circle). Empty or absent: nobody. |
+| `change` | no | Who may change an entry: any of `author` (while it may still add entries of the kind), `adders` (everyone who may add) and `administrators` (of the Circle). Empty or absent: nobody. |
 | `remove` | no | Who may remove an entry; as `change`. |
 | `close` | no | Who may close an entry and open it again; as `change`. |
 | `keep` | no | What is kept: `all` (the default); `member`, one entry per Member, where a new one replaces the old; `member-about`, one per Member about each entry; `age:<seconds>`, entries up to an age; `count:<number>`, the newest up to a number. |

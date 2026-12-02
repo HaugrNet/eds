@@ -111,7 +111,11 @@ public final class SettingManager extends AbstractManager<CommonDao, SettingResp
         final Map<String, String> changedEntries = findChangedEntries(request);
 
         // All issues should've been covered, meaning that we can now safely
-        // update the settings in the DB & the Settings Object.
+        // update the settings in the DB & the Settings Object. The role ADMIN
+        // allowed it: held, and read anew first.
+        if (!changedEntries.isEmpty()) {
+            confirmAdministratorRole();
+        }
         processCheckedSettings(changedEntries);
         if (!changedEntries.isEmpty()) {
             // A row added or taken away changes the names which are sealed.

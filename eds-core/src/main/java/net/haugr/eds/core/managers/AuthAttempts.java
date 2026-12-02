@@ -69,6 +69,15 @@ public interface AuthAttempts {
     boolean admit(String account);
 
     /**
+     * Gives the attempt at a name back which {@link #admit} took, as it was
+     * refused before its passphrase was tried (no place to check it was
+     * free): it doesn't count in the delay.
+     *
+     * @param account The name, as given
+     */
+    void withdraw(String account);
+
+    /**
      * Ends the delay of the attempts at a name from the source of the
      * request, after its passphrase was accepted.
      *

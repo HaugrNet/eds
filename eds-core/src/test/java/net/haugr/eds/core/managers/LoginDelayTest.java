@@ -42,6 +42,7 @@ import org.junit.jupiter.api.Test;
 final class LoginDelayTest {
 
     private static final long MILLI = TimeUnit.MILLISECONDS.toNanos(1);
+    private static final String GUESSER = "203.0.113.7";
 
     private final AtomicLong now = new AtomicLong(1_000_000_000L);
     private final List<Long> waited = new ArrayList<>();
@@ -202,7 +203,7 @@ final class LoginDelayTest {
     @Test
     void testTheNamesKeptAreBounded() {
         for (int i = 0; i < LoginDelay.MAX_NAMES + 50; i++) {
-            assertTrue(delay.admit("name" + i, settings));
+            assertTrue(delay.admit("name" + i, "source" + (i % (2 * LoginDelay.SOURCES_TO_FILL)), settings));
         }
         assertEquals(LoginDelay.MAX_NAMES, delay.size());
 
@@ -212,6 +213,86 @@ final class LoginDelayTest {
             assertTrue(delay.admit("recent" + i, settings));
         }
         assertEquals(10, delay.size());
+    }
+
+    @Test
+    void testAnAttemptRefusedBeforeItWasTriedIsGivenBackAndLeavesNoName() {
+        // A flood of new names, each refused as busy by the places to check passphrases.
+        for (int i = 0; i < LoginDelay.MAX_NAMES + 50; i++) {
+            assertTrue(delay.admit("junk" + i, GUESSER, settings));
+            delay.withdraw("junk" + i, GUESSER);
+        }
+        assertEquals(0, delay.size());
+        assertEquals(0, delay.sizeOf(GUESSER));
+
+        // A name with attempts which were tried keeps them, and its delay.
+        guessAtAlice();
+        delay.withdraw("alice", GUESSER);
+        delay.withdraw("unknown", GUESSER);
+        waited.clear();
+        assertTrue(delay.admit("alice", GUESSER, settings));
+        assertEquals(1, waited.size());
+        assertEquals(5000 * MILLI, waited.getFirst());
+
+        // Without a source too.
+        assertTrue(delay.admit("bob", settings));
+        delay.withdraw("bob");
+        assertEquals(0, delay.sizeOf(null));
+    }
+
+    @Test
+    void testNewNamesOfTheGuessingSourceNeverPushOutTheDelayOfTheNameItGuessesAt() {
+        guessAtAlice();
+        // Many names, each tried once (a passphrase checked for each): they delay nothing yet, and push out one another.
+        for (int i = 0; i < LoginDelay.MAX_NAMES + 50; i++) {
+            assertTrue(delay.admit("junk" + i, GUESSER, settings));
+        }
+        assertEquals(LoginDelay.MAX_NAMES_PER_SOURCE, delay.sizeOf(GUESSER));
+
+        waited.clear();
+        assertTrue(delay.admit("alice", GUESSER, settings));
+        assertEquals(List.of(5000 * MILLI), waited);
+    }
+
+    @Test
+    void testASourceWhoseNamesAllDelayGetsNoNewOneAndTheOthersDo() {
+        guessAtAlice();
+        // The source fills its names with names which delay: three attempts each.
+        for (int i = 1; i < LoginDelay.MAX_NAMES_PER_SOURCE; i++) {
+            for (int attempt = 0; attempt < 3; attempt++) {
+                assertTrue(delay.admit("junk" + i, GUESSER, settings));
+            }
+        }
+        assertEquals(LoginDelay.MAX_NAMES_PER_SOURCE, delay.sizeOf(GUESSER));
+
+        // No new name for it, as busy; the delay of the name it guesses at stays.
+        assertFalse(delay.admit("one more", GUESSER, settings));
+        waited.clear();
+        assertTrue(delay.admit("alice", GUESSER, settings));
+        assertEquals(List.of(5000 * MILLI), waited);
+        // Another source is not touched by it.
+        assertTrue(delay.admit("one more", "owner", settings));
+        assertEquals(1, delay.sizeOf("owner"));
+    }
+
+    @Test
+    void testATableFullOfDelaysFromManySourcesGivesUpTheLeastRecentlyAttemptedName() {
+        for (int source = 0; source < LoginDelay.SOURCES_TO_FILL; source++) {
+            for (int i = 0; i < LoginDelay.MAX_NAMES_PER_SOURCE; i++) {
+                for (int attempt = 0; attempt < 3; attempt++) {
+                    assertTrue(delay.admit("name" + i, "source" + source, settings));
+                }
+            }
+        }
+        assertEquals(LoginDelay.MAX_NAMES, delay.size());
+
+        // The guessing at alice from one more source goes on: its name is not the least recently attempted one.
+        guessAtAlice();
+        assertEquals(LoginDelay.MAX_NAMES, delay.size());
+        assertEquals(LoginDelay.MAX_NAMES_PER_SOURCE - 1, delay.sizeOf("source0"));
+        waited.clear();
+        assertTrue(delay.admit("alice", GUESSER, settings));
+        assertEquals(List.of(5000 * MILLI), waited);
     }
 
     @Test
@@ -311,6 +392,13 @@ final class LoginDelayTest {
         assertEquals(1, waited.size());
         delay.accepted(null);
         assertEquals(0, delay.size());
+    }
+
+    /** Guesses at alice from the guesser until each guess waits the longest delay. */
+    private void guessAtAlice() {
+        for (int i = 0; i < 10; i++) {
+            assertTrue(delay.admit("alice", GUESSER, settings));
+        }
     }
 
     private static boolean await(final CountDownLatch latch) throws InterruptedException {

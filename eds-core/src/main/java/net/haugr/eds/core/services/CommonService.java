@@ -174,17 +174,7 @@ final class CommonService {
                 LOGGER.info("{} completed in {} ms", endpoint, duration);
             }
         } catch (RuntimeException e) {
-            final String duration = calculateDuration(settings.getLocale(), startTime);
-            if (ConflictFailures.isConflict(e)) {
-                // Another request changed the same data at the same moment, and the database rolled this one back.
-                LOGGER.info("{} completed in {} ms and conflicted with another request: {}", endpoint, duration, e.getClass().getSimpleName());
-                LOGGER.debug("The request conflicted.", e);
-                response = new EDSResponse(ReturnCode.SERVICE_BUSY, ConflictFailures.MESSAGE);
-            } else {
-                final String reference = UnexpectedError.newReference();
-                LOGGER.error("{} completed in {} ms with error (reference {}): {}", endpoint, duration, reference, e.getMessage(), e);
-                response = new EDSResponse(ReturnCode.ERROR, UnexpectedError.message(reference));
-            }
+            response = failed(e, endpoint + " completed in " + calculateDuration(settings.getLocale(), startTime) + " ms");
         }
 
         return Response
@@ -192,6 +182,33 @@ final class CommonService {
                 .type(PRODUCES)
                 .entity(response)
                 .build();
+    }
+
+    /**
+     * <p>The EDS answer to a request which failed with an exception, which is
+     * logged: a conflict with another request (the database rolled it back)
+     * is answered as busy ({@code SERVICE_BUSY}, try again shortly), anything
+     * else unexpected as an error ({@code ERROR}) with a reference, which the
+     * log has with the details; the client is told nothing of the cause.</p>
+     *
+     * @param failure What failed
+     * @param what    The request, and how long it ran, for the log
+     * @return The answer
+     */
+    static EDSResponse failed(final Throwable failure, final String what) {
+        final EDSResponse response;
+        if (ConflictFailures.isConflict(failure)) {
+            // Another request changed the same data at the same moment, and the database rolled this one back.
+            LOGGER.info("{} and conflicted with another request: {}", what, failure.getClass().getSimpleName());
+            LOGGER.debug("The request conflicted.", failure);
+            response = new EDSResponse(ReturnCode.SERVICE_BUSY, ConflictFailures.MESSAGE);
+        } else {
+            final String reference = UnexpectedError.newReference();
+            LOGGER.error("{} with error (reference {}): {}", what, reference, failure.getMessage(), failure);
+            response = new EDSResponse(ReturnCode.ERROR, UnexpectedError.message(reference));
+        }
+
+        return response;
     }
 
     /**

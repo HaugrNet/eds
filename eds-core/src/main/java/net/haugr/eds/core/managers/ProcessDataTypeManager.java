@@ -50,6 +50,8 @@ public final class ProcessDataTypeManager extends AbstractManager<CommonDao, Pro
         // Pre-checks, & destruction of credentials
         verifyRequest(request, Permission.PROCESS_DATA_TYPE);
         Arrays.fill(request.getCredential(), (byte) 0);
+        // Only the role ADMIN allows it: held, and read anew.
+        confirmAdministratorRole();
 
         return switch (request.getAction()) {
             case PROCESS -> doProcess(request);

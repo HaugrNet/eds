@@ -1443,11 +1443,25 @@ is a delay, which no one can turn against the owner:
   requests at once), a non-blocking delay (the endpoints are blocking JAX-RS; the thread
   of a virtual thread would only move the wait, and the limit of waiters bounds it), and
   a hard lock by default (anyone could lock out the owner).
-- It is memory only, bounded to 10,000 names with their sources, the oldest first, and
-  what was not attempted for the failed window is forgotten. A restart starts it again,
-  at the same slow pace. Many sources with many names can fill the waiting; then the
-  attempts which would wait are refused, and an attempt at a name its source hasn't
-  guessed at never waits.
+- It is memory only, bounded to 10,000 names with their sources, and what was not
+  attempted for the failed window is forgotten. A restart starts it again, at the same
+  slow pace. Many sources with many names can fill the waiting; then the attempts which
+  would wait are refused, and an attempt at a name its source hasn't guessed at never
+  waits.
+- **The bound is no way to forget a delay** (2026-12-02). With the oldest name pushed
+  out first, a guesser filled the table with junk names (each answered busy by the
+  places to check passphrases, but each leaving its name) until the delay of the name it
+  guessed at was gone: 3 free guesses again after each flood. Now an attempt which is
+  refused before its passphrase is tried (no place) is given back and leaves no name
+  (`LoginDelay.withdraw`); a source keeps at most 1,000 names; and when the table or the
+  names of a source are full, a name which delays nothing yet (fewer attempts than the
+  free ones) goes first: of the table the least recently attempted, of a source its
+  oldest. A source whose names all
+  delay gets no new one (busy), and only that source; a table full of names which delay
+  (10,000, from at least ten sources, each name three checked passphrases within the
+  window) gives up the least recently attempted one, which is not one being guessed at.
+  Rejected: keeping only the names of real accounts (it would tell which names exist),
+  refusing every new name when the table is full (anyone could keep all owners out).
 
 **HTTP and HTTPS** (`TransportPolicy`, `SecureTransport`, `PlainHttpSelection`,
 eds-quarkus). Without a certificate the stone is plain HTTP, for a quick start, the

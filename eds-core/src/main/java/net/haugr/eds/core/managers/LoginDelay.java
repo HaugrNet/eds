@@ -65,7 +65,19 @@ import net.haugr.eds.core.model.entities.CaseFolding;
  * <p>The state is memory only, and bounded: it is lost at a restart, which
  * restarts the guessing at the same slow pace, and the names which were not
  * attempted for the window of {@code eds.auth.failed.window.minutes} are
- * forgotten, the oldest first when {@value #MAX_NAMES} are kept.</p>
+ * forgotten. The bound must not be a way to forget a delay: whoever guesses
+ * at a name would otherwise fill the table with other names until the delay
+ * of the one guessed at is pushed out. So an attempt which is refused before
+ * its passphrase is tried (no place to check it was free) is given back
+ * ({@link #withdraw}), and leaves no name behind; a source keeps at most
+ * {@value #MAX_NAMES_PER_SOURCE} names; and when the table, or the names of
+ * a source, are full, those which delay nothing yet (fewer attempts than the
+ * free ones) go first: of the table the least recently attempted, of a
+ * source its oldest. A source whose
+ * names all delay is refused a new one, as busy, and only that source; the
+ * whole table full of names which delay ({@value #MAX_NAMES}, from at least
+ * {@value #SOURCES_TO_FILL} sources, each attempt of them a check of a
+ * passphrase) gives up the least recently attempted one.</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0
@@ -74,6 +86,10 @@ public final class LoginDelay {
 
     /** The most account names, each of a source, kept at once. */
     static final int MAX_NAMES = 10_000;
+    /** How many sources it takes to fill the table. */
+    static final int SOURCES_TO_FILL = 10;
+    /** The most account names one source keeps at once. */
+    static final int MAX_NAMES_PER_SOURCE = MAX_NAMES / SOURCES_TO_FILL;
     // 2^30 times the longest base is still a long; beyond it the ceiling is reached anyway.
     private static final int MAX_DOUBLINGS = 30;
     // Between the name and the source in the key; neither has it.
@@ -88,13 +104,29 @@ public final class LoginDelay {
 
     /** What is known of one account name from one source. */
     private static final class Name {
+        private final String source;
         private int attempts;
         private long nextFree;
         private long touched;
 
-        Name(final long now) {
+        Name(final String source, final long now) {
+            this.source = source;
             this.nextFree = now;
             this.touched = now;
+        }
+
+        String source() {
+            return source;
+        }
+
+        /** Gives an attempt back, which was not tried; the delay it set stays. */
+        void withdrawn() {
+            attempts = Math.max(attempts - 1, 0);
+        }
+
+        /** Whether the next attempt is delayed, or the attempts before it were more than the free ones. */
+        boolean delays(final int free) {
+            return attempts >= free;
         }
 
         /** The time this attempt is tried at: the next free one, or now if that has passed. */
@@ -126,6 +158,8 @@ public final class LoginDelay {
     // In order of use: the oldest first.
     private final Map<String, Name> names = new LinkedHashMap<>(256, 0.75F, true);
     private final Map<String, Integer> waitingBySource = new HashMap<>();
+    // The names of each source by their keys, the oldest first; a source with none isn't in it.
+    private final Map<String, Map<String, Name>> bySource = new HashMap<>();
     private int waiting = 0;
 
     /**
@@ -172,7 +206,11 @@ public final class LoginDelay {
         final long wait;
         synchronized (lock) {
             final long now = clock.getAsLong();
-            final Name name = nameOf(key(account, from), now, TimeUnit.MINUTES.toNanos(settings.getAuthFailedWindowMinutes()));
+            final Name name = nameOf(key(account, from), from, now, settings);
+            if (name == null) {
+                // Every name the source keeps delays: it gets no new one.
+                return false;
+            }
             final long slot = name.slotAt(now);
             wait = slot - now;
             if ((wait > capNanos) || ((wait > 0) && waitingFull(source, settings))) {
@@ -215,7 +253,40 @@ public final class LoginDelay {
      */
     public void accepted(final String account, final String source) {
         synchronized (lock) {
-            names.remove(key(account, (source != null) ? source : NO_SOURCE));
+            forget(key(account, (source != null) ? source : NO_SOURCE));
+        }
+    }
+
+    /**
+     * Gives an attempt at the name which has no source back, as it was
+     * refused before its passphrase was tried.
+     *
+     * @param account The name, as given
+     */
+    public void withdraw(final String account) {
+        withdraw(account, null);
+    }
+
+    /**
+     * Gives an attempt at the name from the source back, as it was refused
+     * before its passphrase was tried: no place to check it was free. It
+     * doesn't count, and a name which has no other attempt is forgotten, so
+     * attempts which are refused as busy fill nothing. The delay which the
+     * attempt set for the next one stays.
+     *
+     * @param account The name, as given
+     * @param source  The source of the request, or null if it has none
+     */
+    public void withdraw(final String account, final String source) {
+        synchronized (lock) {
+            final String key = key(account, (source != null) ? source : NO_SOURCE);
+            final Name name = names.get(key);
+            if (name != null) {
+                name.withdrawn();
+                if (name.attempts() == 0) {
+                    forget(key);
+                }
+            }
         }
     }
 
@@ -245,40 +316,99 @@ public final class LoginDelay {
         }
     }
 
-    /** The state of the name, a new one if it is not known or was forgotten; to call within the lock. */
-    private Name nameOf(final String key, final long now, final long forgetNanos) {
+    /**
+     * The state of the name, a new one if it is not known or was forgotten;
+     * null if the source keeps as many names as it may, and all of them delay.
+     * To call within the lock.
+     */
+    private Name nameOf(final String key, final String source, final long now, final Settings settings) {
+        final long forgetNanos = TimeUnit.MINUTES.toNanos(settings.getAuthFailedWindowMinutes());
         Name name = names.get(key);
         if ((name != null) && (now - name.touched() > forgetNanos)) {
-            names.remove(key);
+            forget(key);
             name = null;
         }
         if (name == null) {
-            makeRoom(now, forgetNanos);
-            name = new Name(now);
+            forgetExpired(now, forgetNanos);
+            final int free = settings.getAuthDelayFreeAttempts();
+            final Map<String, Name> ofSource = bySource.get(source);
+            if ((ofSource != null) && (ofSource.size() >= MAX_NAMES_PER_SOURCE) && !forgetOneWhichDelaysNothing(ofSource, free)) {
+                return null;
+            }
+            if ((names.size() >= MAX_NAMES) && !forgetOneWhichDelaysNothing(names, free)) {
+                // Full of names which delay, from many sources: the least recently attempted one goes.
+                forget(names.keySet().iterator().next());
+            }
+            name = new Name(source, now);
             names.put(key, name);
+            bySource.computeIfAbsent(source, _ -> new LinkedHashMap<>()).put(key, name);
         }
 
         return name;
     }
 
-    private void makeRoom(final long now, final long forgetNanos) {
-        if (names.size() < MAX_NAMES) {
-            return;
-        }
-        final Iterator<Name> oldest = names.values().iterator();
-        while (oldest.hasNext() && (now - oldest.next().touched() > forgetNanos)) {
+    /** Forgets the names which were not attempted for the window, the oldest first; to call within the lock. */
+    private void forgetExpired(final long now, final long forgetNanos) {
+        final Iterator<Map.Entry<String, Name>> oldest = names.entrySet().iterator();
+        while (oldest.hasNext()) {
+            final Map.Entry<String, Name> entry = oldest.next();
+            if (now - entry.getValue().touched() <= forgetNanos) {
+                return;
+            }
             oldest.remove();
+            lessOf(entry.getValue().source(), entry.getKey());
         }
-        if (names.size() >= MAX_NAMES) {
-            final Iterator<String> eldest = names.keySet().iterator();
-            eldest.next();
-            eldest.remove();
+    }
+
+    /**
+     * Forgets the first of the names which delays nothing yet: of a source
+     * (the oldest first), or of all (the least recently attempted first); to
+     * call within the lock. The names are looked through without being
+     * touched, so their order stays.
+     *
+     * @param among The names to look through, in their order
+     * @param free  The free attempts
+     * @return Whether one was forgotten
+     */
+    private boolean forgetOneWhichDelaysNothing(final Map<String, Name> among, final int free) {
+        for (final Map.Entry<String, Name> entry : among.entrySet()) {
+            if (!entry.getValue().delays(free)) {
+                forget(entry.getKey());
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /** Forgets the name; to call within the lock. */
+    private void forget(final String key) {
+        final Name name = names.remove(key);
+        if (name != null) {
+            lessOf(name.source(), key);
+        }
+    }
+
+    private void lessOf(final String source, final String key) {
+        final Map<String, Name> ofSource = bySource.get(source);
+        if (ofSource != null) {
+            ofSource.remove(key);
+            if (ofSource.isEmpty()) {
+                bySource.remove(source);
+            }
         }
     }
 
     int size() {
         synchronized (lock) {
             return names.size();
+        }
+    }
+
+    int sizeOf(final String source) {
+        synchronized (lock) {
+            final Map<String, Name> ofSource = bySource.get((source != null) ? source : NO_SOURCE);
+            return (ofSource != null) ? ofSource.size() : 0;
         }
     }
 }

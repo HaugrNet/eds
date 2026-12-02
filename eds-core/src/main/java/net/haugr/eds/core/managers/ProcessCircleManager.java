@@ -91,7 +91,7 @@ public final class ProcessCircleManager extends AbstractManager<TrusteeDao, Proc
      * @return True if requesting user has administrative permissions
      */
     private boolean hasAdminRights() {
-        return (member.getMemberRole() == MemberRole.ADMIN) || (trustees.getFirst().getTrustLevel() == TrustLevel.ADMIN);
+        return (member.getMemberRole() == MemberRole.ADMIN) || (!trustees.isEmpty() && (trustees.getFirst().getTrustLevel() == TrustLevel.ADMIN));
     }
 
     /**
@@ -122,6 +122,8 @@ public final class ProcessCircleManager extends AbstractManager<TrusteeDao, Proc
             throwConditionalException(owner == null,
                     ReturnCode.IDENTIFICATION_WARNING, "Cannot create a new Circle with a non-existing Circle Administrator.");
             refusePendingInvitation(owner);
+            // The role ADMIN allowed it: held, and read anew.
+            confirmAdministratorRole();
             response = createCircle(owner, name, request.getCircleKey(), request.getAvatar(), request.getSecret());
         } else {
             response = createCircle(member, name, request.getCircleKey(), request.getAvatar(), request.getSecret());
@@ -233,9 +235,12 @@ public final class ProcessCircleManager extends AbstractManager<TrusteeDao, Proc
 
         // The whole row is written, so the Circle is locked and read anew
         // first: a rotation of the Circle Secret which started meanwhile has
-        // stored a new external key, which must not be written back.
+        // stored a new external key, which must not be written back. The
+        // requesting Member's own row is held before, as the Member comes
+        // first in the order of the locks.
+        holdOwnAccount();
         dao.lockCircle(entity);
-        stillAdministrator();
+        stillAdministratorOf(externalId);
         // Without a new external key, the stored one stays, as the name does.
         if (request.getCircleKey() != null) {
             entity.setCircleKey(updateExternalCircleKey(request.getCircleKey()));
@@ -248,18 +253,6 @@ public final class ProcessCircleManager extends AbstractManager<TrusteeDao, Proc
         dao.save(entity);
 
         return new ProcessCircleResponse(theCircle(entity) + " was successfully updated.");
-    }
-
-    /**
-     * Under the lock of the Circle, the right which was checked before it
-     * ({@link #hasAdminRights()}) is checked again: an Administrator of the
-     * Circle who was demoted or removed while this waited may no longer
-     * change it. The Stone Administrator's role is the role of the request.
-     */
-    private void stillAdministrator() {
-        if (member.getMemberRole() != MemberRole.ADMIN) {
-            confirmTrustee(trustees.getFirst(), TrustLevel.ADMIN);
-        }
     }
 
     private byte[] updateExternalCircleKey(final String externalKey) {
@@ -319,8 +312,9 @@ public final class ProcessCircleManager extends AbstractManager<TrusteeDao, Proc
 
         // Locked and read anew, as a rotation which started meanwhile has
         // stored a new external key, which the whole row written must keep.
+        holdOwnAccount();
         dao.lockCircle(entity);
-        stillAdministrator();
+        stillAdministratorOf(entity.getExternalId());
         entity.setRotateCircleKeyDue(Utilities.newDate());
         dao.save(entity);
         for (final TrusteeEntity trustee : trustees) {
@@ -357,10 +351,20 @@ public final class ProcessCircleManager extends AbstractManager<TrusteeDao, Proc
         // lock would make such a request wait for this delete, while the
         // delete waits for the rows the request holds.
         // A Circle deleted by another request while this one waited for it
-        // is answered as one which isn't there.
+        // is answered as one which isn't there. The requesting Member's own
+        // row is held first, and the right to delete the Circle checked again
+        // under its lock: an Administrator who was demoted or removed while
+        // this waited may no longer delete it.
+        holdOwnAccount();
         throwConditionalException(!dao.lockCircleIfThere(entity.getId()),
                 ReturnCode.IDENTIFICATION_WARNING, NO_SUCH_CIRCLE);
+        stillAdministratorOf(externalId);
 
+        // The rows which the writes of the Circle hold (its content, its
+        // Data Objects and folders) are locked before the Trustee rows are
+        // deleted: a write holds them, and its Trustee row last (PLAN.md,
+        // The order of the locks), so the two never wait for each other.
+        dao.lockRowsOfCircle(entity);
         // Before deleting the Circle, all associated Trustees must be deleted.
         // This is to avoid having orphaned Trustees.
         for (final TrusteeEntity trustee : dao.findTrusteesByCircle(entity.getExternalId())) {

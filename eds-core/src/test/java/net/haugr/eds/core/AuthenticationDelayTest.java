@@ -19,6 +19,12 @@ package net.haugr.eds.core;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import net.haugr.eds.api.common.Constants;
@@ -158,6 +164,45 @@ final class AuthenticationDelayTest extends DatabaseSetup {
         }
         assertEquals(2, refused.get());
         assertEquals(derivations, Crypto.passwordKeyDerivations());
+    }
+
+    @Test
+    void testAnAttemptRefusedForWantOfAPlaceToCheckItIsGivenBackToTheDelay() throws Exception {
+        final Settings mySettings = newSettings();
+        mySettings.set(StandardSetting.AUTH_CONCURRENT_PASSPHRASES, "1");
+        mySettings.set(StandardSetting.AUTH_PASSPHRASE_WAIT_MILLIS, "50");
+        final List<String> withdrawn = new CopyOnWriteArrayList<>();
+        final AuthLimitBean counting = new AuthLimitBean(entityManager, mySettings) {
+            @Override
+            public void withdraw(final String account) {
+                withdrawn.add(account);
+                super.withdraw(account);
+            }
+        };
+        final ManagementBean bean = new ManagementBean(entityManager, schemaManager, mySettings, null, null, counting);
+        final CountDownLatch held = new CountDownLatch(1);
+        final CountDownLatch release = new CountDownLatch(1);
+
+        final AuthenticateResponse busy;
+        try (ExecutorService pool = Executors.newSingleThreadExecutor()) {
+            // Another request holds the one place to check a passphrase.
+            final Future<Boolean> holder = pool.submit(() -> {
+                try (var _ = new Crypto(mySettings).passphrasePlace()) {
+                    held.countDown();
+                    return release.await(10, TimeUnit.SECONDS);
+                }
+            });
+            assertTrue(held.await(10, TimeUnit.SECONDS));
+            try {
+                busy = authenticate(bean, "a name refused as busy", "any passphrase");
+            } finally {
+                release.countDown();
+            }
+            assertTrue(holder.get());
+        }
+
+        assertEquals(ReturnCode.SERVICE_BUSY.getCode(), busy.getReturnCode(), busy.getReturnMessage());
+        assertEquals(List.of("a name refused as busy"), withdrawn);
     }
 
     @Test

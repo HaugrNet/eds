@@ -110,6 +110,14 @@ public class AuthLimitBean implements AuthAttempts {
      * {@inheritDoc}
      */
     @Override
+    public void withdraw(final String account) {
+        delay.withdraw(account, RequestSource.current());
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
     public void accepted(final String account) {
         delay.accepted(account, RequestSource.current());
     }

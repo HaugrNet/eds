@@ -239,6 +239,7 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
         }
         entity.setVersion(parsed.version());
         entity.setDeclaration(declaration);
+        confirmAdministratorRole();
         dao.save(entity);
 
         final FeatureResponse response = new FeatureResponse(featureNamed(name) + " was successfully " + (added ? "added." : "replaced."));
@@ -263,6 +264,7 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
         final long circles = dao.countCirclesUsing(entity);
         throwConditionalException(circles > 0,
                 ReturnCode.ILLEGAL_ACTION, featureNamed(name) + " can't be removed, as " + circles + " Circle(s) have it.");
+        confirmAdministratorRole();
         dao.delete(entity);
 
         return new FeatureResponse(featureNamed(name) + " was successfully removed.");
@@ -777,10 +779,16 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
         }
     }
 
-    /** Refuses unless the requesting Member is one of those the rule names. */
+    /**
+     * Refuses unless the requesting Member is one of those the rule names.
+     * The author of an entry is one only while it may still add entries of
+     * its kind: a Member who was given a lower trust level (READ) writes no
+     * more, through the entries it wrote either, as an upload is refused then.
+     * The Trustee row is the one read anew under the lock of the Circle.
+     */
     private void allowed(final Set<FeatureDeclaration.Who> who, final FeatureDeclaration.Kind kind, final TrusteeEntity trustee, final EntryEntity entry,
                          final SecretEDSKey circleSecret, final String circleId, final String what) {
-        final boolean author = who.contains(FeatureDeclaration.Who.AUTHOR)
+        final boolean author = who.contains(FeatureDeclaration.Who.AUTHOR) && has(trustee, kind.add())
                 && ownerTags(circleSecret, circleId).contains(entry.getOwnerTag());
         final boolean adder = who.contains(FeatureDeclaration.Who.ADDERS) && has(trustee, kind.add());
         final boolean administrator = who.contains(FeatureDeclaration.Who.ADMINISTRATORS) && has(trustee, TrustLevel.ADMIN);

@@ -35,6 +35,7 @@ import net.haugr.eds.core.jce.MasterKey;
 import net.haugr.eds.core.managers.MasterKeyRotationManager;
 import net.haugr.eds.core.model.entities.RowSealListener;
 import net.haugr.eds.core.setup.DatabaseSetup;
+import net.haugr.eds.core.setup.Seals;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -81,7 +82,11 @@ final class PostgresMasterKeyRotationLockTest {
                 circles = found.getLong(1);
             }
             request.rollback();
-            // The rows were written with SQL, with no seal: this test is about the lock, not the seal.
+            // The rows of the test data and the two written with SQL are sealed with version 1 first: the job checks each seal
+            // before it seals a row anew, and this test is about the lock, with every row sound.
+            em.getTransaction().begin();
+            Seals.resealAll(em);
+            em.getTransaction().commit();
             final MasterKeyRotationManager manager = new MasterKeyRotationManager(Settings.getInstance(), em);
             try (PreparedStatement hold = request.prepareStatement("SELECT id FROM eds_circles WHERE external_id = 'rotation-lock-1' FOR UPDATE")) {
                 hold.executeQuery().close();

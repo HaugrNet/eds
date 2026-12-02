@@ -1,0 +1,852 @@
+/*
+ * EDS, Encrypted Data Share - open source Cryptographic Sharing system.
+ * Copyright (c) 2016-2026, haugr.net
+ * mailto: eds AT haugr DOT net
+ *
+ * EDS is free software; you can redistribute it and/or modify it under the
+ * terms of the Apache License, as published by the Apache Software Foundation.
+ *
+ * EDS is distributed in the hope that it will be useful, but WITHOUT ANY
+ * WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+ * FOR A PARTICULAR PURPOSE. See the Apache License for more details.
+ *
+ * You should have received a copy of the Apache License, version 2, along with
+ * this program; If not, you can download a copy of the License
+ * here: https://www.apache.org/licenses/
+ */
+package net.haugr.eds.testing.load;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.net.http.WebSocket;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
+import java.security.SecureRandom;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Base64;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.locks.LockSupport;
+import java.util.function.Function;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+
+/**
+ * <p>The replacement of the MasterKey (PLAN.md, Replacing the MasterKey) with two
+ * stones on one PostgreSQL database, as processes: the job runs on one of them
+ * while requests, writes and logins go on through both, the new MasterKey takes
+ * over, and every stored value opens with it. A stone which only has the old
+ * source locks itself, and one which is started with the old source alone after the
+ * replacement does not serve. It needs PostgreSQL: {@code mvn -Pit verify} gives it
+ * ({@code EDS_DB_URL}); without, the test is skipped. The stones use a database of
+ * their own, made for the test and dropped after it, and the MasterKey sources are
+ * files of the target directory which are removed after it.</p>
+ *
+ * @author Kim Jensen
+ * @since EDS 2.0
+ */
+final class MasterKeyRotationIT {
+
+    private static final Path TARGET = Path.of("target");
+    private static final ObjectMapper JSON = new ObjectMapper();
+    private static final SecureRandom RANDOM = new SecureRandom();
+    private static final String DATABASE = "eds_rotation";
+    private static final String CREATE_DATABASE = "CREATE DATABASE eds_rotation";
+    private static final String DROP_DATABASE = "DROP DATABASE IF EXISTS eds_rotation WITH (FORCE)";
+    private static final String BOARD = "board";
+    private static final String NOTE = "note";
+    private static final String ALICE = "alice";
+    private static final String BOB = "bob";
+    private static final String ADMIN = "admin";
+    private static final String CONTENT = "content";
+    private static final String SESSION = "session";
+    private static final String CREDENTIAL = "credential";
+    private static final String CREDENTIAL_TYPE = "credentialType";
+    private static final String CIRCLE_ID = "circleId";
+    private static final String MEMBER_ID = "memberId";
+    private static final String ACCOUNT_NAME = "accountName";
+    private static final String DATA_PATH = "/data/";
+    private static final String CONTENT_PATH = "/content";
+    private static final String CIRCLES_PATH = "/circles/";
+    private static final String LOGIN_PATH = "/members/login";
+    private static final String GET = "GET";
+    private static final String POST = "POST";
+    private static final String PUT = "PUT";
+    private static final String LOCKED = "EDS is locked";
+    private static final String KEY_CHECK = "doesn't match the stored key check value";
+    private static final String LOG_PREFIX = "MasterKeyRotationIT: ";
+    private static final long WAIT_SECONDS = 30;
+    private static final long STONE_SECONDS = 120;
+    private static final int BIG_BYTES = 4 * 1024 * 1024;
+    private static final int ENTRIES_PER_WORKER = 30;
+    private static final int UNAUTHENTICATED = 401;
+    private static final int INTEGRITY_ERROR = 592;
+    private static final int CRYPTO_ERROR = 591;
+    private static final String DECLARATION = "{\"feature\": \"board\", \"version\": 1, \"signals\": 0, \"kinds\": "
+            + "{\"note\": {\"add\": \"WRITE\", \"change\": [\"author\"], \"remove\": [\"author\"], \"size\": 100}}}";
+    private static final String PASSPHRASE = "A passphrase of twenty-odd words, for the replacement 2026!";
+    // The rows which are not sealed with the version 2 yet, over the tables whose rows the job goes through.
+    private static final String STALE_ROWS = "SELECT (SELECT COUNT(*) FROM eds_members WHERE row_mac NOT LIKE '1.2.%')"
+            + " + (SELECT COUNT(*) FROM eds_trustees WHERE row_mac NOT LIKE '1.2.%')"
+            + " + (SELECT COUNT(*) FROM eds_circles WHERE row_mac NOT LIKE '1.2.%')"
+            + " + (SELECT COUNT(*) FROM eds_entries WHERE row_mac NOT LIKE '1.2.%')"
+            + " + (SELECT COUNT(*) FROM eds_settings WHERE row_mac NOT LIKE '1.2.%')";
+    private static final String OLD_SESSIONS = "SELECT COUNT(*) FROM eds_sessions WHERE crypto NOT LIKE 'AQAC%'";
+    // The Sessions which were made before the new MasterKey took over (its row was changed then): none is left.
+    private static final String SESSIONS_BEFORE_THE_TAKE_OVER = "SELECT COUNT(*) FROM eds_sessions s"
+            + " WHERE s.added < (SELECT k.altered FROM eds_masterkey k WHERE k.version = 2) - interval '2 seconds'";
+    private static final String KEY_STATES = "SELECT string_agg(version || ':' || state, ',' ORDER BY version) FROM eds_masterkey";
+    private static final String OUTER_LAYERS_OLD = "SELECT (SELECT COUNT(*) FROM eds_trustees WHERE circle_key NOT LIKE 'AQAC%')"
+            + " + (SELECT COUNT(*) FROM eds_members WHERE private_key <> 'INVITATION' AND private_key NOT LIKE 'AQAC%')";
+    private static final String TAMPER = "UPDATE eds_trustees SET trust_level = 'ADMIN' WHERE member_id = (SELECT id FROM eds_members WHERE name_lower = 'bob')";
+    private static final String RESTORE = "UPDATE eds_trustees SET trust_level = 'WRITE' WHERE member_id = (SELECT id FROM eds_members WHERE name_lower = 'bob')";
+
+    private final HttpClient client = HttpClient.newBuilder().proxy(HttpClient.Builder.NO_PROXY).connectTimeout(Duration.ofSeconds(10)).build();
+    private final List<TestStone> stones = new ArrayList<>();
+    private final List<Path> files = new ArrayList<>();
+    private final ConcurrentLinkedQueue<String> failures = new ConcurrentLinkedQueue<>();
+    private final AtomicBoolean stop = new AtomicBoolean(false);
+    private String server = null;
+    private String url = null;
+    private Path oldSource = null;
+    private Path newSource = null;
+    private String a = null;
+    private String b = null;
+    private String admin = null;
+    private String circleId = null;
+    private byte[] small = null;
+    private byte[] big = null;
+    private String smallId = null;
+    private String bigId = null;
+    private long startedAt = 0;
+
+    /** A connection of the socket: the frames it got, and how it was closed. */
+    private static final class Wire implements WebSocket.Listener {
+        private final BlockingQueue<JsonNode> frames = new LinkedBlockingQueue<>();
+        private final CompletableFuture<Integer> closed = new CompletableFuture<>();
+        private final StringBuilder partial = new StringBuilder();
+        private WebSocket socket = null;
+
+        @Override
+        public CompletionStage<?> onText(final WebSocket webSocket, final CharSequence data, final boolean last) {
+            partial.append(data);
+            if (last) {
+                try {
+                    frames.add(JSON.readTree(partial.toString()));
+                } catch (IOException e) {
+                    throw new UncheckedIOException(e);
+                } finally {
+                    partial.setLength(0);
+                }
+            }
+            webSocket.request(1);
+            return null;
+        }
+
+        @Override
+        public CompletionStage<?> onClose(final WebSocket webSocket, final int statusCode, final String reason) {
+            closed.complete(statusCode);
+            return null;
+        }
+
+        @Override
+        public void onError(final WebSocket webSocket, final Throwable error) {
+            closed.complete(-1);
+        }
+
+        /** The next frame of the type, passing over the others; null if none comes in time. */
+        JsonNode expect(final String type) throws InterruptedException {
+            final long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(WAIT_SECONDS);
+            while (System.nanoTime() < deadline) {
+                final JsonNode frame = frames.poll(1, TimeUnit.SECONDS);
+                if ((frame != null) && type.equals(frame.path("type").asText())) {
+                    return frame;
+                }
+            }
+            return null;
+        }
+
+        void send(final ObjectNode frame) {
+            socket.sendText(frame.toString(), true).join();
+        }
+    }
+
+    /** A user of one stone, who reads and writes all the time: the requests which must all succeed. */
+    private final class Worker implements Runnable {
+        private final String label;
+        private final String api;
+        private final String account;
+        private final String liveId;
+        private String session;
+        private byte[] live;
+        private int round = 0;
+        private final List<String> added = new ArrayList<>();
+        private final List<Long> sessionEnds = new ArrayList<>();
+        private long requests = 0;
+
+        Worker(final String label, final String api, final String account, final String liveId, final byte[] live) {
+            this.label = label;
+            this.api = api;
+            this.account = account;
+            this.liveId = liveId;
+            this.live = live;
+            this.session = login(api, account, PASSPHRASE);
+        }
+
+        @Override
+        public void run() {
+            try {
+                while (!stop.get()) {
+                    round++;
+                    iterate();
+                    LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(60));
+                }
+            } catch (RuntimeException e) {
+                failures.add(label + " stopped: " + e);
+            }
+        }
+
+        private void iterate() {
+            same("read small", call("read small", s -> request(api, s, GET, DATA_PATH + smallId + CONTENT_PATH, null)), small);
+            final byte[] written = randomBytes(2048);
+            live = written;
+            call("write live", s -> put(api, s, liveId, written));
+            same("read live", call("read live", s -> request(api, s, GET, DATA_PATH + liveId + CONTENT_PATH, null)), written);
+            if ((round % 3 == 0) && (added.size() < ENTRIES_PER_WORKER)) {
+                final String text = label + "-" + added.size();
+                final HttpResponse<byte[]> response = call("add entry", s -> request(api, s, POST, entries(), object().put("kind", NOTE).put(CONTENT, b64(text))));
+                if (response.statusCode() == 200) {
+                    added.add(text);
+                }
+            }
+            if (round % 4 == 0) {
+                call("list entries", s -> request(api, s, GET, entries() + "?limit=5&content=false", null));
+            }
+            if (round % 5 == 0) {
+                call("circle", s -> request(api, s, GET, CIRCLES_PATH + circleId, null));
+            }
+            if (round % 6 == 0) {
+                same("read big", call("read big", s -> request(api, s, GET, DATA_PATH + bigId + CONTENT_PATH, null)), big);
+            }
+            if (round % 7 == 0) {
+                // A new login while the job runs: the Session is made, and is as good as the other.
+                // The Session it makes is good until the take-over, then it ends like the others: a new one is made once.
+                session = login(api, account, PASSPHRASE);
+                call("a new Session", s -> request(api, s, GET, CIRCLES_PATH + circleId, null));
+            }
+        }
+
+        private String entries() {
+            return CIRCLES_PATH + circleId + "/features/" + BOARD + "/entries";
+        }
+
+        private void same(final String what, final HttpResponse<byte[]> response, final byte[] expected) {
+            if ((response.statusCode() == 200) && !Arrays.equals(expected, response.body())) {
+                failures.add(label + " " + what + " read other bytes than were written (" + response.body().length + " of " + expected.length + ")");
+            }
+        }
+
+        /** A request; a Session which ended is made anew once (that is what the take-over does), everything else which isn't 200 fails the test. */
+        private HttpResponse<byte[]> call(final String what, final Function<String, HttpResponse<byte[]>> operation) {
+            HttpResponse<byte[]> response = operation.apply(session);
+            if (response.statusCode() == UNAUTHENTICATED) {
+                sessionEnds.add(System.nanoTime());
+                session = login(api, account, PASSPHRASE);
+                response = operation.apply(session);
+            }
+            requests++;
+            if (response.statusCode() != 200) {
+                final String body = new String(response.body(), StandardCharsets.UTF_8);
+                failures.add(label + " " + what + " -> " + response.statusCode() + " " + body.substring(0, Math.min(300, body.length())));
+            }
+            return response;
+        }
+    }
+
+    /** A condition which may fail with an exception. */
+    @FunctionalInterface
+    private interface Condition {
+        boolean holds() throws Exception;
+    }
+
+    @AfterEach
+    void tearDown() throws Exception {
+        stop.set(true);
+        for (final TestStone stone : stones) {
+            stone.close();
+        }
+        stones.clear();
+        for (final Path file : files) {
+            Files.deleteIfExists(file);
+        }
+        files.clear();
+        if (server != null) {
+            execute(DROP_DATABASE);
+        }
+    }
+
+    @Test
+    void testTheMasterKeyIsReplacedWhileTwoStonesWork() throws Exception {
+        final String adminUrl = System.getenv("EDS_DB_URL");
+        assumeTrue((adminUrl != null) && !adminUrl.isBlank(), "The replacement of the MasterKey needs PostgreSQL: EDS_DB_URL, which -Pit sets.");
+        startedAt = System.nanoTime();
+        Files.createDirectories(TARGET);
+        server = adminUrl.startsWith("jdbc:") ? adminUrl : "jdbc:" + adminUrl;
+        final String base = server.replaceFirst("/[^/?]*(\\?.*)?$", "/");
+        final String parameters = server.contains("?") ? server.substring(server.indexOf('?')) : "";
+        execute(DROP_DATABASE);
+        execute(CREATE_DATABASE);
+        url = base + DATABASE + parameters;
+        oldSource = newSource("rotation-old-masterkey");
+        newSource = newSource("rotation-new-masterkey");
+
+        // Both stones have both sources, as the procedure says (RUNNING.md): the current one, and the one which replaces it.
+        final TestStone one = start("rotation-a", 18431, 19431, oldSource, newSource);
+        final TestStone two = start("rotation-b", 18432, 19432, oldSource, newSource);
+        a = one.url();
+        b = two.url();
+        admin = login(a, ADMIN, PASSPHRASE, one.claimCode());
+        took("The stones are up, the Stone Administrator has claimed one");
+
+        final List<Worker> workers = populate();
+        final String invitation = invite();
+        // A stone which only has the old source: it works until the new MasterKey is current.
+        final TestStone three = start("rotation-c", 18433, 19433, oldSource, null);
+        assertFalse(login(three.url(), ALICE, PASSPHRASE).isEmpty(), "a stone with the old source alone works before the replacement");
+        final String aliceOld = login(a, ALICE, PASSPHRASE);
+        final String bobOld = login(b, BOB, PASSPHRASE);
+        // The two Sessions are used once, so that nothing which a stone keeps of a used Session is overlooked by the check after the take-over.
+        expect(request(a, aliceOld, GET, CIRCLES_PATH + circleId, null), "the Session of Alice before the take-over");
+        expect(request(b, bobOld, GET, CIRCLES_PATH + circleId, null), "the Session of Bob before the take-over");
+        final Wire onA = open(a, login(a, ALICE, PASSPHRASE));
+        joined(onA);
+        final Wire onB = open(b, login(b, BOB, PASSPHRASE));
+        joined(onB);
+        took("Populated: members, a Circle with data, an entry feature, an invitation, logins and sockets on both stones");
+
+        rotateUnderLoad(workers);
+        took("The replacement is done and the old MasterKey is retired");
+
+        afterTheFlip(workers, aliceOld, bobOld, invitation);
+        assertTrue(onA.closed.get(WAIT_SECONDS, TimeUnit.SECONDS) > 0, "the connection of Alice on the first stone is closed at the take-over");
+        assertTrue(onB.closed.get(WAIT_SECONDS, TimeUnit.SECONDS) > 0, "the connection of Bob on the second stone is closed at the take-over");
+        status();
+        assertEquals(List.of(), one.errors(), "ERROR in the log of the first stone");
+        assertEquals(List.of(), two.errors(), "ERROR in the log of the second stone");
+        tamper();
+        took("Verified the data, the Sessions, the invitation, the status and the tampering");
+
+        locked(three);
+        took("The stone with the old source alone locked itself, and works with the new one");
+        retiredSourceOpensNothing();
+        took("The old source alone opens nothing");
+        assertTrue(one.alive(), "The first stone stopped.");
+        assertTrue(two.alive(), "The second stone stopped.");
+    }
+
+    private void took(final String what) {
+        System.out.println(LOG_PREFIX + what + " (" + TimeUnit.NANOSECONDS.toSeconds(System.nanoTime() - startedAt) + " s)");
+    }
+
+    // =========================================================================
+    // The steps
+    // =========================================================================
+
+    /** The Members, the Circle with its data and feature, and the users who will work all the time. */
+    private List<Worker> populate() {
+        setting(a, admin, "eds.status.inventory.interval.minutes", "1");
+        // The users log in all the time: a login which ends the oldest Session of the Member (10 at most) would be taken for the take-over.
+        setting(a, admin, "eds.session.max.per.member", "200");
+        createMember(a, admin, ALICE);
+        final String bobId = createMember(a, admin, BOB);
+        final String alice = login(a, ALICE, PASSPHRASE);
+        circleId = post(a, alice, "/circles", object().put("circleName", "Replacement"), CIRCLE_ID);
+        expect(request(a, alice, POST, CIRCLES_PATH + circleId + "/trustees", object().put(MEMBER_ID, bobId).put("trustLevel", "WRITE")), "addTrustee");
+        expect(request(a, admin, PUT, "/features/" + BOARD, object().put("declaration", DECLARATION)), "offer the feature");
+        expect(request(a, alice, PUT, CIRCLES_PATH + circleId + "/features/" + BOARD, object().put("state", "ON")), "switch the feature on");
+        expect(request(a, alice, POST, CIRCLES_PATH + circleId + "/features/" + BOARD + "/entries", object().put("kind", NOTE).put(CONTENT, b64("the first"))),
+                "add an entry");
+
+        small = randomBytes(5000);
+        big = randomBytes(BIG_BYTES);
+        smallId = createData(a, alice, "small", small);
+        bigId = createData(a, alice, "big", big);
+
+        final List<Worker> workers = new ArrayList<>();
+        for (final String[] who : new String[][] { { ALICE, "a" }, { ALICE, "b" }, { BOB, "a" }, { BOB, "b" } }) {
+            final String api = "a".equals(who[1]) ? a : b;
+            final String session = login(api, who[0], PASSPHRASE);
+            final byte[] live = randomBytes(2048);
+            final String liveId = createData(api, session, "live-" + who[0] + who[1], live);
+            workers.add(new Worker(who[0] + "@" + who[1], api, who[0], liveId, live));
+        }
+        return workers;
+    }
+
+    /** An invitation of a new Member into the Circle, which is not accepted before the take-over. */
+    private String invite() {
+        final ObjectNode body = object().put(CREDENTIAL_TYPE, "SESSION").put(CREDENTIAL, admin).put("newAccountName", "guest")
+                .put(CIRCLE_ID, circleId).put("trustLevel", "WRITE");
+        final String token = json(expect(request(a, null, POST, "/members/inviteMember", body), "invite")).path("invitation").asText();
+        assertFalse(token.isEmpty(), "the invitation has a token");
+        return token;
+    }
+
+    /**
+     * Starts the replacement through the first stone while four users work through both, waits for the take-over and for the old
+     * MasterKey to be let go of, and stops the users.
+     */
+    private void rotateUnderLoad(final List<Worker> workers) throws Exception {
+        final List<Thread> threads = new ArrayList<>();
+        for (final Worker worker : workers) {
+            threads.add(Thread.ofPlatform().name(worker.label).start(worker));
+        }
+        pause(2000);
+        final long staleBefore = scalar(STALE_ROWS);
+        final HttpResponse<byte[]> started = request(a, null, POST, "/masterKey/rotation", object().put(ACCOUNT_NAME, ADMIN).put(CREDENTIAL, b64(PASSPHRASE)));
+        final JsonNode reply = json(expect(started, "start the replacement"));
+        assertEquals(200, reply.path("returnCode").asInt(), "the replacement was started: " + reply);
+        assertEquals(1, reply.path("version").asInt(), "the current version: " + reply);
+        assertEquals(2, reply.path("nextVersion").asInt(), "the next version: " + reply);
+        final long begun = System.nanoTime();
+        System.out.println(LOG_PREFIX + "rows of the old version when it started: " + staleBefore);
+
+        final List<Long> staleSeries = new ArrayList<>();
+        assertTrue(eventually(STONE_SECONDS, () -> {
+            staleSeries.add(scalar(STALE_ROWS));
+            return text(KEY_STATES).contains("2:ACTIVE");
+        }), "the new MasterKey took over, " + text(KEY_STATES));
+        final long flipped = System.nanoTime();
+        System.out.println(LOG_PREFIX + "the take-over came " + TimeUnit.NANOSECONDS.toMillis(flipped - begun) + " ms after the request; rows left as seen: " + staleSeries);
+        assertTrue(eventually(STONE_SECONDS, () -> text(KEY_STATES).contains("1:RETIRED")), "the old MasterKey was retired, " + text(KEY_STATES));
+        pause(1000);
+
+        stop.set(true);
+        for (final Thread thread : threads) {
+            thread.join(TimeUnit.SECONDS.toMillis(WAIT_SECONDS));
+            assertFalse(thread.isAlive(), "a user didn't stop: " + thread.getName());
+        }
+        long total = 0;
+        for (final Worker worker : workers) {
+            total += worker.requests;
+        }
+        System.out.println(LOG_PREFIX + total + " requests of the users, " + failures.size() + " failed");
+        assertEquals(List.of(), List.copyOf(failures), "every request of the users during the replacement succeeded");
+        int ended = 0;
+        for (final Worker worker : workers) {
+            ended += worker.sessionEnds.size();
+            for (final long when : worker.sessionEnds) {
+                assertTrue(when > (flipped - TimeUnit.SECONDS.toNanos(2)), worker.label + " lost its Session before the take-over");
+            }
+        }
+        System.out.println(LOG_PREFIX + "Sessions the users lost at the take-over: " + workers.stream().map(w -> w.label + "=" + w.sessionEnds.size()).toList());
+        assertTrue(ended > 0, "the users lost their Sessions at the take-over");
+        assertEquals(0L, scalar(OLD_SESSIONS), "no Session which is sealed with the old MasterKey is left");
+    }
+
+    /** What is true once the new MasterKey is the only one: Sessions, data, the invitation, the seals. */
+    private void afterTheFlip(final List<Worker> workers, final String aliceOld, final String bobOld, final String invitation) throws Exception {
+        assertEquals(0L, scalar(STALE_ROWS), "every sealed row is of the new version");
+        assertEquals(0L, scalar(OUTER_LAYERS_OLD), "every outer layer is sealed anew (version 2)");
+        assertEquals("1:RETIRED,2:ACTIVE", text(KEY_STATES));
+        assertEquals(0L, scalar(SESSIONS_BEFORE_THE_TAKE_OVER), "every Session of before the take-over ended with it");
+
+        // The Sessions of before are refused, with the answer of a Session which isn't known.
+        final HttpResponse<byte[]> goneA = request(a, aliceOld, GET, CIRCLES_PATH + circleId, null);
+        assertEquals(UNAUTHENTICATED, goneA.statusCode(), new String(goneA.body(), StandardCharsets.UTF_8));
+        assertEquals(UNAUTHENTICATED, json(goneA).path("returnCode").asInt());
+        final HttpResponse<byte[]> goneB = request(b, bobOld, GET, CIRCLES_PATH + circleId, null);
+        assertEquals(UNAUTHENTICATED, goneB.statusCode(), new String(goneB.body(), StandardCharsets.UTF_8));
+
+        // A new login on either stone works, and everything reads back byte for byte on both.
+        for (final String api : List.of(a, b)) {
+            for (final String account : List.of(ALICE, BOB)) {
+                final String session = login(api, account, PASSPHRASE);
+                assertArrayEquals(small, expect(request(api, session, GET, DATA_PATH + smallId + CONTENT_PATH, null), "read small").body());
+                assertArrayEquals(big, expect(request(api, session, GET, DATA_PATH + bigId + CONTENT_PATH, null), "read big").body());
+            }
+            assertFalse(login(api, ADMIN, PASSPHRASE).isEmpty(), "the Stone Administrator logs in on " + api);
+        }
+        final String alice = login(b, ALICE, PASSPHRASE);
+        for (final Worker worker : workers) {
+            assertArrayEquals(worker.live, expect(request(a, alice, GET, DATA_PATH + worker.liveId + CONTENT_PATH, null), "read " + worker.label).body(),
+                    "what " + worker.label + " wrote last");
+        }
+        final Set<String> expected = new HashSet<>(List.of("the first"));
+        for (final Worker worker : workers) {
+            expected.addAll(worker.added);
+        }
+        assertEquals(1 + (4 * ENTRIES_PER_WORKER), expected.size(), "every user added all its entries");
+        for (final String api : List.of(a, b)) {
+            final JsonNode listed = json(expect(request(api, alice, GET, CIRCLES_PATH + circleId + "/features/" + BOARD + "/entries?limit=200&oldestFirst=true", null),
+                    "entries"));
+            final Set<String> found = new HashSet<>();
+            for (final JsonNode entry : listed.path("entries")) {
+                found.add(new String(Base64.getDecoder().decode(entry.path(CONTENT).asText()), StandardCharsets.UTF_8));
+            }
+            assertEquals(expected, found, "the entries on " + api);
+        }
+
+        // An invitation which was not accepted before the take-over has ended.
+        final HttpResponse<byte[]> accepted = request(a, null, POST, "/members/updateMember", object().put(ACCOUNT_NAME, "guest")
+                .put(CREDENTIAL, invitation).put(CREDENTIAL_TYPE, "INVITATION").put("newCredential", b64(PASSPHRASE)));
+        assertEquals(UNAUTHENTICATED, json(accepted).path("returnCode").asInt(), "the invitation of before the take-over is expired: " + new String(accepted.body(), StandardCharsets.UTF_8));
+        assertTrue(json(accepted).path("returnMessage").asText().contains("invitation is invalid"), json(accepted).toString());
+    }
+
+    /** The status numbers: the version goes up on both stones, and the job has nothing left. */
+    private void status() throws Exception {
+        for (final String api : List.of(a, b)) {
+            final String session = login(api, ADMIN, PASSPHRASE);
+            final List<JsonNode> seen = new ArrayList<>();
+            assertTrue(eventually(STONE_SECONDS + 60, () -> {
+                seen.clear();
+                final JsonNode samples = json(expect(request(api, session, GET, "/status?history=true", null), "status")).path("inventory").path("samples");
+                samples.forEach(seen::add);
+                return !seen.isEmpty() && (seen.getLast().path("values").path("masterKeyVersion").asInt() == 2);
+            }), "the status of " + api + " shows the new MasterKey version: " + seen);
+            int version = 0;
+            for (final JsonNode sample : seen) {
+                final int now = sample.path("values").path("masterKeyVersion").asInt();
+                assertTrue((now >= version) && (now <= 2), "the version of the MasterKey doesn't fall: " + seen);
+                version = now;
+            }
+            assertTrue(seen.getLast().path("values").path("masterKeyRotationRemaining").asLong(-2) <= 0, "nothing is left for the job: " + seen.getLast());
+            System.out.println(LOG_PREFIX + "status of " + api + " (version/remaining): "
+                    + seen.stream().map(s -> s.path("values").path("masterKeyVersion").asInt() + "/" + s.path("values").path("masterKeyRotationRemaining").asLong()).toList());
+        }
+    }
+
+    /** A covered column of a trustee row changed with SQL is refused, with the answer of an integrity problem, on both stones. */
+    private void tamper() throws SQLException {
+        final String bobA = login(a, BOB, PASSPHRASE);
+        final String bobB = login(b, BOB, PASSPHRASE);
+        final String features = CIRCLES_PATH + circleId + "/features";
+        expect(request(a, bobA, GET, features, null), "features before the change");
+        assertEquals(1, update(TAMPER), "one trustee row was changed");
+        try {
+            for (final String[] request : new String[][] { { a, bobA }, { b, bobB } }) {
+                final HttpResponse<byte[]> refused = request(request[0], request[1], GET, features, null);
+                assertEquals(500, refused.statusCode(), new String(refused.body(), StandardCharsets.UTF_8));
+                assertEquals(INTEGRITY_ERROR, json(refused).path("returnCode").asInt(), new String(refused.body(), StandardCharsets.UTF_8));
+            }
+        } finally {
+            assertEquals(1, update(RESTORE), "the trustee row was put back");
+        }
+        expect(request(a, bobA, GET, features, null), "features once the row is as it was");
+    }
+
+    /**
+     * The stone which only has the old source locks itself once the new MasterKey is current, answers every request with the message of a locked
+     * stone, and works after a restart with the new source alone.
+     */
+    private void locked(final TestStone stone) throws Exception {
+        final String api = stone.url();
+        assertTrue(eventually(STONE_SECONDS, () -> isLocked(api)), "the stone with the old source alone locked itself");
+        final long lines = count(stone, "which the database uses now: it is locked");
+        assertTrue(lines > 0, "its log says why it is locked");
+        System.out.println(LOG_PREFIX + "the locked stone is ready: " + stone.ready() + ", log lines of the lock: " + lines);
+        stone.close();
+        stones.remove(stone);
+
+        // A restart with the new source alone: it unlocks, and reads what was written.
+        final TestStone again = start("rotation-c2", 18434, 19434, newSource, null);
+        final String alice = login(again.url(), ALICE, PASSPHRASE);
+        assertArrayEquals(big, expect(request(again.url(), alice, GET, DATA_PATH + bigId + CONTENT_PATH, null), "read big").body());
+        assertArrayEquals(small, expect(request(again.url(), alice, GET, DATA_PATH + smallId + CONTENT_PATH, null), "read small").body());
+        assertEquals(List.of(), again.errors(), "ERROR in the log of the restarted stone");
+    }
+
+    /** A stone started with the old source alone after the old MasterKey is retired: locked, and it serves nothing. */
+    private void retiredSourceOpensNothing() throws Exception {
+        final TestStone stone = start("rotation-d", 18435, 19435, oldSource, null);
+        final String api = stone.url();
+        assertTrue(eventually(WAIT_SECONDS, () -> isLocked(api)), "a stone with the old source alone is locked");
+        assertTrue(count(stone, KEY_CHECK) > 0, "its log says that the source doesn't match the stored key check value");
+        final HttpResponse<byte[]> refused = request(api, null, POST, LOGIN_PATH, object().put(ACCOUNT_NAME, ALICE).put(CREDENTIAL, b64(PASSPHRASE)));
+        assertEquals(CRYPTO_ERROR, json(refused).path("returnCode").asInt(), "no login: " + new String(refused.body(), StandardCharsets.UTF_8));
+        assertTrue(json(refused).path("session").isNull() || json(refused).path("session").isMissingNode(), "no Session");
+        System.out.println(LOG_PREFIX + "the stone with the old source alone is ready: " + stone.ready());
+    }
+
+    /** Whether a login is refused with the answer of a locked stone. */
+    private boolean isLocked(final String api) {
+        try {
+            final HttpResponse<byte[]> refused = request(api, null, POST, LOGIN_PATH, object().put(ACCOUNT_NAME, ALICE).put(CREDENTIAL, b64(PASSPHRASE)));
+            final String body = new String(refused.body(), StandardCharsets.UTF_8);
+            return (json(refused).path("returnCode").asInt() == CRYPTO_ERROR) && body.contains(LOCKED);
+        } catch (UncheckedIOException _) {
+            // The stone doesn't listen yet.
+            return false;
+        }
+    }
+
+    // =========================================================================
+    // The stones and their MasterKey sources
+    // =========================================================================
+
+    /** A MasterKey source: 48 random bytes, Base64, as eds.sh masterkey generate makes it, readable by its owner alone. */
+    private Path newSource(final String name) throws IOException {
+        final Path file = TARGET.resolve(name);
+        Files.deleteIfExists(file);
+        Files.createFile(file, PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")));
+        files.add(file);
+        Files.writeString(file, Base64.getEncoder().encodeToString(randomBytes(48)));
+        return file;
+    }
+
+    /** Starts a stone as a process with the given sources (the next one may be null) and waits until it answers or says it is locked. */
+    private TestStone start(final String name, final int httpPort, final int managementPort, final Path source, final Path next) throws Exception {
+        final Path runner = Path.of(System.getProperty("eds.runner", "../eds-quarkus/target/eds-stone.jar"));
+        if (!Files.isRegularFile(runner)) {
+            throw new IllegalStateException("The runner JAR " + runner.toAbsolutePath().normalize() + " is missing; build eds-quarkus first.");
+        }
+        final String claim = TestStone.newClaimCode();
+        final Path log = TARGET.resolve(name + "-stone.log");
+        final List<String> command = new ArrayList<>(List.of(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+                "-Deds.db.url=" + url, "-Dquarkus.log.level=DEBUG", "-Deds.claim.code=" + claim,
+                "-Dquarkus.http.port=" + httpPort, "-Dquarkus.http.ssl-port=" + (httpPort + 100), "-Dquarkus.management.port=" + managementPort,
+                "-jar", runner.toString()));
+        final ProcessBuilder builder = new ProcessBuilder(command).redirectErrorStream(true).redirectOutput(log.toFile());
+        builder.environment().put("EDS_MASTERKEY_URL", source.toAbsolutePath().toUri().toString());
+        if (next != null) {
+            builder.environment().put("EDS_MASTERKEY_NEXT_URL", next.toAbsolutePath().toUri().toString());
+        } else {
+            builder.environment().remove("EDS_MASTERKEY_NEXT_URL");
+        }
+        final TestStone stone = new TestStone(builder.start(), null, log, httpPort, managementPort, claim);
+        stones.add(stone);
+        final boolean up = eventually(STONE_SECONDS, () -> {
+            if (!stone.alive()) {
+                throw new IllegalStateException(name + " stopped during startup, see " + log.toAbsolutePath());
+            }
+            return stone.ready() || (count(stone, KEY_CHECK) > 0);
+        });
+        assertTrue(up, name + " didn't come up, see " + log.toAbsolutePath());
+        return stone;
+    }
+
+    // =========================================================================
+    // The database
+    // =========================================================================
+
+    private void execute(final String statement) throws SQLException {
+        try (Connection connection = DriverManager.getConnection(server, System.getenv("EDS_DB_USERNAME"), System.getenv("EDS_DB_PASSWORD"));
+             Statement prepared = connection.createStatement()) {
+            prepared.execute(statement);
+        }
+    }
+
+    private Connection database() throws SQLException {
+        return DriverManager.getConnection(url, System.getenv("EDS_DB_USERNAME"), System.getenv("EDS_DB_PASSWORD"));
+    }
+
+    private long scalar(final String query) throws SQLException {
+        try (Connection connection = database(); Statement statement = connection.createStatement(); ResultSet rows = statement.executeQuery(query)) {
+            if (!rows.next()) {
+                fail("No row for " + query);
+            }
+            return rows.getLong(1);
+        }
+    }
+
+    private String text(final String query) throws SQLException {
+        try (Connection connection = database(); Statement statement = connection.createStatement(); ResultSet rows = statement.executeQuery(query)) {
+            if (!rows.next()) {
+                fail("No row for " + query);
+            }
+            return rows.getString(1);
+        }
+    }
+
+    private int update(final String statement) throws SQLException {
+        try (Connection connection = database(); Statement prepared = connection.createStatement()) {
+            return prepared.executeUpdate(statement);
+        }
+    }
+
+    // =========================================================================
+    // The socket
+    // =========================================================================
+
+    private Wire open(final String api, final String session) throws Exception {
+        final Wire wire = new Wire();
+        wire.socket = client.newWebSocketBuilder().connectTimeout(Duration.ofSeconds(10))
+                .buildAsync(URI.create(api.replaceFirst("^http", "ws") + "/socket"), wire).get(WAIT_SECONDS, TimeUnit.SECONDS);
+        wire.send(object().put("type", "AUTH").put("token", session));
+        assertNotNull(wire.expect("READY"), "the connection authenticates");
+        return wire;
+    }
+
+    private void joined(final Wire wire) throws InterruptedException {
+        wire.send(object().put("type", "JOIN").put(CIRCLE_ID, circleId));
+        assertNotNull(wire.expect("JOINED"), "the Circle is joined");
+    }
+
+    // =========================================================================
+    // Requests
+    // =========================================================================
+
+    private static ObjectNode object() {
+        return JSON.createObjectNode();
+    }
+
+    private static byte[] randomBytes(final int length) {
+        final byte[] bytes = new byte[length];
+        RANDOM.nextBytes(bytes);
+        return bytes;
+    }
+
+    private static String b64(final String text) {
+        return Base64.getEncoder().encodeToString(text.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private String login(final String api, final String account, final String passphrase) {
+        return login(api, account, passphrase, null);
+    }
+
+    private String login(final String api, final String account, final String passphrase, final String claimCode) {
+        final ObjectNode body = object().put(ACCOUNT_NAME, account).put(CREDENTIAL, b64(passphrase));
+        if (claimCode != null) {
+            body.put("claimCode", claimCode);
+        }
+        return json(expect(request(api, null, POST, LOGIN_PATH, body), "login of " + account)).path(SESSION).asText();
+    }
+
+    /** Made by the administrator with a passphrase of their own, then the Member chooses theirs. */
+    private String createMember(final String api, final String administrator, final String name) {
+        final String made = "made " + PASSPHRASE;
+        final String memberId = post(api, administrator, "/members", object().put("newAccountName", name).put("newCredential", b64(made)), MEMBER_ID);
+        expect(request(api, null, POST, "/members/updateMember", object().put(ACCOUNT_NAME, name)
+                .put(CREDENTIAL, b64(made)).put(CREDENTIAL_TYPE, "PASSPHRASE").put("newCredential", b64(PASSPHRASE))), "choose the passphrase");
+        return memberId;
+    }
+
+    private String createData(final String api, final String session, final String name, final byte[] content) {
+        final String dataId = post(api, session, "/data", object().put(CIRCLE_ID, circleId).put("dataName", name), "dataId");
+        expect(put(api, session, dataId, content), "upload " + name);
+        return dataId;
+    }
+
+    private HttpResponse<byte[]> put(final String api, final String session, final String dataId, final byte[] content) {
+        return send(HttpRequest.newBuilder(URI.create(api + DATA_PATH + dataId + CONTENT_PATH)).timeout(Duration.ofMinutes(2))
+                .header("Authorization", "Bearer " + session).header("Content-Type", "application/octet-stream")
+                .PUT(HttpRequest.BodyPublishers.ofByteArray(content)).build());
+    }
+
+    private void setting(final String api, final String session, final String key, final String value) {
+        final ObjectNode body = object().put(CREDENTIAL_TYPE, "SESSION").put(CREDENTIAL, session);
+        body.putObject("settings").put(key, value);
+        final JsonNode reply = json(expect(request(api, null, POST, "/settings", body), "settings"));
+        assertEquals(200, reply.path("returnCode").asInt(), "The setting " + key + " wasn't taken: " + reply);
+    }
+
+    private String post(final String api, final String session, final String path, final ObjectNode body, final String field) {
+        return json(expect(request(api, session, POST, path, body), path)).path(field).asText();
+    }
+
+    private HttpResponse<byte[]> request(final String api, final String session, final String method, final String path, final JsonNode body) {
+        final HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(api + path)).timeout(Duration.ofMinutes(2));
+        if (session != null) {
+            builder.header("Authorization", "Bearer " + session);
+        }
+        if (body != null) {
+            builder.header("Content-Type", "application/json");
+        }
+        builder.method(method, (body != null) ? HttpRequest.BodyPublishers.ofString(body.toString()) : HttpRequest.BodyPublishers.noBody());
+        return send(builder.build());
+    }
+
+    private HttpResponse<byte[]> send(final HttpRequest request) {
+        try {
+            return client.send(request, HttpResponse.BodyHandlers.ofByteArray());
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private HttpResponse<byte[]> expect(final HttpResponse<byte[]> response, final String what) {
+        if (response.statusCode() != 200) {
+            final String body = new String(response.body(), StandardCharsets.UTF_8);
+            throw new IllegalStateException(what + " failed with " + response.statusCode() + ": " + body.substring(0, Math.min(500, body.length())));
+        }
+        return response;
+    }
+
+    private static JsonNode json(final HttpResponse<byte[]> response) {
+        try {
+            return JSON.readTree(response.body());
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    // =========================================================================
+    // Time
+    // =========================================================================
+
+    /** Waits the given time on the clock, without a sleep. */
+    private static void pause(final long millis) {
+        final long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(millis);
+        while (System.nanoTime() < deadline) {
+            LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(20));
+        }
+    }
+
+    // The stones work in the background, so there is nothing to wait on but the time: the condition is tried every 200 ms, until the deadline.
+    private static boolean eventually(final long seconds, final Condition condition) throws Exception {
+        final long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(seconds);
+        while (System.nanoTime() < deadline) {
+            if (condition.holds()) {
+                return true;
+            }
+            LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(200));
+        }
+        return condition.holds();
+    }
+
+    /** How many lines of the stone's log hold the text. */
+    private static long count(final TestStone stone, final String text) {
+        try (Stream<String> lines = Files.lines(stone.log())) {
+            return lines.filter(line -> line.contains(text)).count();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+}

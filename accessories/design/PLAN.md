@@ -3661,6 +3661,11 @@ look, `MasterKeyRotationRunner`) and goes on from there, which is why no cursor 
 (it says what was done, not what is left, and goes wrong the first time a writer writes an old value behind it), a
 queue table (a second thing to keep right), and one big transaction (it would hold every row of the database).
 
+**The first wait.** The other stones load the new MasterKey when they are told (one stretch of the source, about a second), and
+the job seals the first value with it within milliseconds of the request. So the job waits the same 30 s as in the last steps before its first batch: a stone
+which has the new source has loaded it by then, and no request of a user meets a value which its stone can't open yet. Found by running two real stones on
+PostgreSQL: without the wait the second stone met such a value 66 ms after the request, and requests failed (and the stone locked, see below).
+
 **Writers go on.** What is written is sealed with the current version until the flip, by every stone; both versions open
 (`MasterKey` holds both). The job seals with the new one on its own thread (`MasterKey.sealingWith`), nobody else
 does. A value which a writer writes with the old version behind the job is found by the next pass. The Session AADs held to the
@@ -3687,10 +3692,11 @@ with the message of an unknown version. The row of the old MasterKey stays in `e
 the database once a minute (`refreshVersions`): the new MasterKey is loaded when a stone has the next source (a stretch
 with the salt of the row, compared with its check value), the current one is switched, a retired one is let go of. A stone which is
 **not** started with the next source can't open what is sealed with it: when it meets a value or a seal of a version which the database has and
-it hasn't, it **locks itself** (`MasterKey.unavailable`) with a message which says why and what to do (restart with the new source as
+it hasn't, it **locks itself** (not a stone which has the next source: it loads the new MasterKey when it is told, or at the next look at the database, and
+until then only the request which met the value fails, with CRYPTO_ERROR; locking it would have kept it locked until a restart, although it has the key) (`MasterKey.unavailable`) with a message which says why and what to do (restart with the new source as
 the MasterKey source, `EDS_MASTERKEY_URL`; or give it with the MasterKey request), and when it is told that the new MasterKey is current and it lacks it. A version
 which the database doesn't have is only a bad value (`INTEGRITY_ERROR` for a seal), so someone who writes a seal with a
-made-up version doesn't lock the stones. At the start a stone loads every MasterKey which is not retired, with the sources it has: the current one
+made-up version doesn't lock the stones. At the start (the first start on an empty database included: the stone which sets the database up keeps the next source too) a stone loads every MasterKey which is not retired, with the sources it has: the current one
 with the main source (or the next source if that is the current one now: the replacement is done and both were given), and the others beside it.
 
 **A stone which is down meanwhile** has no say: the job runs on the others. When it starts it needs the sources of what the
@@ -3716,5 +3722,8 @@ lookup tokens of Sessions and invitations: with the Sessions and the invitations
 **Verified:** `MasterKeyRotationTest` (a populated database is sealed anew and everything opens with the new MasterKey alone and nothing with the old;
 a job which fails in the middle goes on; requests and writes between the batches; a tampered row refused during and after; the request refused without the
 next source, by a Member, with a wrong passphrase, while another runs, and while the last is not complete; the other stone's loading, switching and
-locking; the sources at the start); `PostgresMasterKeyRotationLockTest` (`SKIP LOCKED`; runs only with PostgreSQL, **not run** by the author). The FitNesse
+locking; the sources at the start); `PostgresMasterKeyRotationLockTest` (`SKIP LOCKED`; runs only with PostgreSQL, **not run** by the author); `MasterKeyRotationIT` (eds-testing, `-Pit`: two stones as processes on one
+PostgreSQL, four users who read, write and log in through both while the job runs, the take-over, every value read back byte for byte, the old Sessions and the
+unaccepted invitation refused, a changed trustee row refused, a stone with the old source alone locked itself and works after a restart with the new one, and a
+stone with the old source alone started after the replacement locked; about 2 minutes, run 2026-12-02 on PostgreSQL 18). The FitNesse
 pages for the MasterKey request were changed for the text of the refusal; **FitNesse was not run**.

@@ -236,7 +236,7 @@ source, so destroy the old copies, and the old source after the replacement is d
    `POST /masterKey/rotation` with the account name and passphrase (`accountName`, `credential`, as the other
    requests; see the operation in `openapi.json`). It is refused unless that stone has the new source, no other replacement runs, and the last one was completed. There is no
    `eds.sh` or Tolk command for it yet.
-4. The stone seals every stored value anew in the background. Requests and logins go on. Follow `masterKeyRotationRemaining` (and
+4. The job waits half a minute (for the other stones to load the new MasterKey), then seals every stored value anew in the background. Requests and logins go on. Follow `masterKeyRotationRemaining` (and
    `masterKeyVersion`) in the status: the rows left of the old version, -1 when no job measured it. The job can be stopped and is taken up again
    (by any stone, within a minute), also after a restart: the rows which are left are its state.
 5. At the take-over **all Sessions end** (everyone logs in again) and **invitations which were not accepted end** (the Stone Administrator invites

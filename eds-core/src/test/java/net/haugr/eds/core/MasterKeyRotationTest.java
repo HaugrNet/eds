@@ -296,6 +296,7 @@ final class MasterKeyRotationTest extends DatabaseSetup {
         // The old source opens nothing: what the database holds is sealed with the new one.
         MasterKey.getInstance().install(deriveTestKey(bytes(TEST_MASTERKEY_SECRET)), 1);
         MasterKey.getInstance().setKnownVersions(List.of(1, 2));
+        MasterKey.getInstance().setNextSecret(null);
         final String sealed = (String) entityManager.createNativeQuery("SELECT circle_key FROM eds_trustees WHERE id = 1").getSingleResult();
         assertThrows(CryptoException.class, () -> crypto.openWithMasterKey("eds/trustee-outer|x", sealed));
         assertFalse(MasterKey.getInstance().isUnlocked(), "A stone which meets what the MasterKey it lacks sealed is locked");
@@ -491,8 +492,11 @@ final class MasterKeyRotationTest extends DatabaseSetup {
         start();
         // The new one took over, and the old one is not let go of yet.
         final Told told = new Told();
+        final java.util.concurrent.atomic.AtomicInteger pauses = new java.util.concurrent.atomic.AtomicInteger();
         assertThrows(IllegalStateException.class, () -> new MasterKeyRotationJob(new Here(), told, batches -> { }, 1, millis -> {
-            throw new IllegalStateException("stops in the wait after the take-over");
+            if (pauses.incrementAndGet() == 2) {
+                throw new IllegalStateException("stops in the wait after the take-over");
+            }
         }).run());
         assertEquals(List.of(2), told.flipped);
         entityManager.clear();
@@ -579,6 +583,7 @@ final class MasterKeyRotationTest extends DatabaseSetup {
         // Started with the old source alone, in a database which has moved on: the first row it reads says so.
         MasterKey.getInstance().install(deriveTestKey(bytes(TEST_MASTERKEY_SECRET)), 1);
         MasterKey.getInstance().setKnownVersions(List.of(1, 2));
+        MasterKey.getInstance().setNextSecret(null);
         entityManager.clear();
 
         final CryptoException refused = assertThrows(CryptoException.class,
@@ -623,6 +628,61 @@ final class MasterKeyRotationTest extends DatabaseSetup {
             MasterKey.getInstance().lock();
             assertTrue(new MasterKeyManager(settings, entityManager).loadAtStartup());
             assertTrue(MasterKey.getInstance().hasNextSecret());
+        } finally {
+            System.clearProperty("eds.masterkey.url");
+            System.clearProperty(MasterKeyManager.NEXT_URL_PROPERTY);
+        }
+    }
+
+    @Test
+    void testTheJobWaitsForTheOtherStonesBeforeItSealsWithTheNewVersion() {
+        start();
+        final List<Integer> batchesAtPause = new ArrayList<>();
+        final int[] batches = new int[1];
+        final MasterKeyRotationJob job = new MasterKeyRotationJob(new Here(), new Told(), count -> batches[0] = count, 5, millis -> batchesAtPause.add(batches[0]));
+
+        assertEquals(MasterKeyRotationJob.Result.DONE, job.run());
+
+        // The first wait comes before the first batch, the second after the take-over.
+        assertEquals(2, batchesAtPause.size());
+        assertEquals(0, batchesAtPause.getFirst());
+        assertTrue(batchesAtPause.getLast() > 0);
+    }
+
+    @Test
+    void testAStoneWithTheNextSourceIsNotLockedByAValueOfTheVersionItHasNotLoadedYet() {
+        start();
+        assertEquals(MasterKeyRotationJob.Result.DONE, runToTheEnd(new Told()));
+        entityManager.clear();
+        final String sealed = (String) entityManager.createNativeQuery("SELECT circle_key FROM eds_trustees WHERE id = 1").getSingleResult();
+        // This stone only has the old key loaded; it has the next source, and the database has the version: it will load it.
+        final MasterKey masterKey = MasterKey.getInstance();
+        masterKey.install(deriveTestKey(bytes(TEST_MASTERKEY_SECRET)), 1);
+        masterKey.setKnownVersions(List.of(1, 2));
+        masterKey.setNextSecret(bytes(NEW_MASTERKEY_SECRET));
+
+        assertThrows(CryptoException.class, () -> crypto.openWithMasterKey("eds/trustee-outer|x", sealed));
+        assertTrue(masterKey.isUnlocked(), "a stone which has the source of the next MasterKey is not locked");
+
+        // A stone without that source is locked, as before.
+        masterKey.setNextSecret(null);
+        assertThrows(CryptoException.class, () -> crypto.openWithMasterKey("eds/trustee-outer|x", sealed));
+        assertFalse(masterKey.isUnlocked());
+    }
+
+    @Test
+    void testTheFirstStartOnAnEmptyDatabaseKeepsTheNextSourceToo() throws java.io.IOException {
+        try {
+            entityManager.createQuery("delete from MasterKeyEntity").executeUpdate();
+            entityManager.clear();
+            writeSource("eds.masterkey.url", TEST_MASTERKEY_SECRET);
+            writeSource(MasterKeyManager.NEXT_URL_PROPERTY, NEW_MASTERKEY_SECRET);
+            MasterKey.getInstance().lock();
+
+            assertTrue(new MasterKeyManager(settings, entityManager).loadAtStartup());
+
+            assertEquals(1, MasterKey.getInstance().getVersion());
+            assertTrue(MasterKey.getInstance().hasNextSecret(), "a replacement can be started on the stone which set the database up");
         } finally {
             System.clearProperty("eds.masterkey.url");
             System.clearProperty(MasterKeyManager.NEXT_URL_PROPERTY);

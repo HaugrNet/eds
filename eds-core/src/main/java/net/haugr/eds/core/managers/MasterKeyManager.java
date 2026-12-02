@@ -138,6 +138,8 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
                 if (stored == null) {
                     setupMasterKey(secret);
                     LOGGER.info("The MasterKey was set up, version 1.");
+                    // A stone which is given both sources on its first start has the next one too.
+                    acceptNext(readNextSource(), dao.findCurrentMasterKey());
                     unlocked = true;
                 } else {
                     unlocked = loadStored(secret, readNextSource(), stored);

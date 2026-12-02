@@ -48,6 +48,7 @@ INSERT INTO eds_settings (name, setting, row_mac) VALUES
     ('eds.stream.max.downloads', '16', '1.1.Pmvi54PJTtxpBW8uZ8jR7gm4zuJYb/FPCScxRF0PyEs='),
     ('eds.stream.max.downloads.per.member', '6', '1.1.uRmogVtuSzm18KF2IF9yQELoL51MCZ3G5OmQrYmwcao='),
     ('eds.stream.write.timeout.seconds', '60', '1.1.iZba8DCeSkhJm1VOLbtuCyNU99Z4ibuYbILEjXTcDAk='),
+    ('eds.stream.min.bytes.per.second', '32768', '1.1.Xa8OYjVs/eS9BB3dqGptY67wviKwUjPLw+8j1Vii81M='),
     ('eds.data.max.inline.size', '10485760', '1.1.nOGA3Fzl1onTE0ijzq/tIebiyGfN2WAlBjlI9DmdY6U='),
     ('eds.data.max.total.size', '0', '1.1.yMFvNvF4PM3oo3RHfytTnBCCWRZHySTtg4RF+/+4BEo='),
     ('eds.sanity.check.max.objects', '1000', '1.1.fR4H9yJBJEm1UCs7BM3XZlJftHyKqTOb27NeJhbiI94='),
@@ -57,7 +58,7 @@ INSERT INTO eds_settings (name, setting, row_mac) VALUES
     ('eds.status.inventory.interval.minutes', '60', '1.1.3gaiSSir2AaxdQtiY0vphvjj78kc3pT7tQ3cpn8vpkg='),
     ('eds.cors.value', '', '1.1.bDPLP0VD2rzqEfS2rh5w7DDwJPWKvVJYxOi2nUT5VFU='),
     ('eds.is.ready', 'true', '1.1.P9qV4FrOoV0sTEBcmGLaqKh1abvM/kJ4dLXJDYOcuwg='),
-    ('eds.seal.manifest', '1.1.sAtPYKHR3qUz+zoBvHNd6gaA9EvOhZWeLZWg2mCOJXU=', '1.1.ymjGbtvYcLk1Anvok5qhRp4ZVwwpleBizUeOOzoxFl0=');
+    ('eds.seal.manifest', '1.1.Q1569cnHEC/xATCgMNGQe+IYSiIylVOSQ2TfUR2IsNM=', '1.1.pnCi0kBWJyogchVefVm05DP6W2cqble0NsDMd/rggl4=');
 
 -- Default Administrator User, it is set at the first request to the System, and
 -- is thus needed for loads of tests. Remaining Accounts is for "member1" to

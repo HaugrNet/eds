@@ -231,10 +231,13 @@ final class MasterKeyVersionsTest extends DatabaseSetup {
 
     @Test
     void testTheMaterialOfTheSameSecretIsEqualAndOthersAreNot() {
-        assertEquals(test(), test());
-        assertEquals(test().hashCode(), test().hashCode());
-        assertNotEquals(test(), other());
-        assertNotEquals(test(), "not material");
-        assertNotEquals(test(), null);
+        final MasterKey.Material material = test();
+        final Object foreign = "not material";
+
+        assertEquals(material, test());
+        assertEquals(material.hashCode(), test().hashCode());
+        assertNotEquals(material, other());
+        assertNotEquals(foreign, material);
+        assertFalse(material.equals(null));
     }
 }

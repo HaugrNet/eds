@@ -171,7 +171,7 @@ final class PostgresClaimsLogTest {
     }
 
     @Test
-    void testAnInterruptedWaitForTheDatabaseLeavesTheWorkAndKeepsTheInterruption() throws InterruptedException {
+    void testAnInterruptedWaitForTheDatabaseLeavesTheWorkAndKeepsTheInterruption() {
         final CountDownLatch answer = new CountDownLatch(1);
         final Database database = new Database(false, false, "u", "a", "f", "s", "state");
         final PostgresClaims claims = new PostgresClaims(() -> {

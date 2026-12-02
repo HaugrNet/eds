@@ -18,6 +18,7 @@ package net.haugr.eds.core.model;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import jakarta.persistence.EntityManager;
@@ -75,7 +76,9 @@ final class PostgresMasterKeyRotationLockTest {
             final long circles;
             try (PreparedStatement count = request.prepareStatement("SELECT COUNT(*) FROM eds_circles");
                  java.sql.ResultSet found = count.executeQuery()) {
-                assertTrue(found.next(), "COUNT returns a row.");
+                if (!found.next()) {
+                    fail("COUNT returns a row.");
+                }
                 circles = found.getLong(1);
             }
             request.rollback();

@@ -53,11 +53,12 @@ final class PreparedPassphraseTest {
     @Test
     void testAnotherSaltKeyOrCostIsAnotherPreparation() {
         final PreparedPassphrase one = prepared(new byte[] { 1, 2, 3 }, key, 1000);
+        final Object foreign = "not a preparation";
 
         assertNotEquals(one, prepared(new byte[] { 1, 2, 4 }, key, 1000));
         assertNotEquals(one, prepared(new byte[] { 1, 2, 3 }, Crypto.generateSymmetricKey(KeyAlgorithm.AES_GCM_256), 1000));
         assertNotEquals(one, prepared(new byte[] { 1, 2, 3 }, key, 2000));
-        assertNotEquals(one, "not a preparation");
+        assertNotEquals(foreign, one);
     }
 
     @Test

@@ -123,7 +123,7 @@ final class PostgresPeersListenTest {
                         if (breaksAfter) {
                             throw new SQLException("The connection was cut off.");
                         }
-                        TimeUnit.MILLISECONDS.sleep(20);
+                        LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(20));
                         return null;
                     }
                     throw new UnsupportedOperationException(method.getName());
@@ -192,14 +192,12 @@ final class PostgresPeersListenTest {
     @Test
     void testTheOldestTextsAreDroppedWhenTheDatabaseHasTakenNone() throws Exception {
         final Listening stone = new Listening();
-        final PostgresPeers channel = new PostgresPeers(() -> connection(List.of(), false), stone, 5);
-        // Nothing is sent before the channel starts: more than it holds are offered.
-        channel.accept(List.of("first", "second"));
-        for (int i = 0; i < WAITING - 1; i++) {
-            channel.accept(List.of("text " + i));
-        }
-
-        try (channel) {
+        try (PostgresPeers channel = new PostgresPeers(() -> connection(List.of(), false), stone, 5)) {
+            // Nothing is sent before the channel starts: more than it holds are offered.
+            channel.accept(List.of("first", "second"));
+            for (int i = 0; i < WAITING - 1; i++) {
+                channel.accept(List.of("text " + i));
+            }
             channel.start();
 
             assertTrue(sentSignal.tryAcquire(WAITING, WAIT_MILLIS, TimeUnit.MILLISECONDS));
@@ -211,18 +209,18 @@ final class PostgresPeersListenTest {
     @Test
     void testAChannelWhichWasClosedIsClosedOnce() {
         final Listening stone = new Listening();
-        final PostgresPeers channel = new PostgresPeers(() -> connection(List.of(), false), stone, 5);
+        try (PostgresPeers channel = new PostgresPeers(() -> connection(List.of(), false), stone, 5)) {
+            channel.close();
+            channel.start();
+            channel.close();
+            channel.close();
 
-        channel.close();
-        channel.start();
-        channel.close();
-        channel.close();
-
-        // The listening thread was interrupted and ends on its own: it may still be between its two steps for a moment.
-        final long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
-        while (channel.isListening() && (System.nanoTime() < deadline)) {
-            LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(10));
+            // The listening thread was interrupted and ends on its own: it may still be between its two steps for a moment.
+            final long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+            while (channel.isListening() && (System.nanoTime() < deadline)) {
+                LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(10));
+            }
+            assertFalse(channel.isListening());
         }
-        assertFalse(channel.isListening());
     }
 }

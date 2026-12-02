@@ -50,6 +50,7 @@ import java.util.Arrays;
 import java.util.Base64;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
@@ -58,6 +59,7 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.LockSupport;
 import java.util.function.Function;
 import java.util.stream.Stream;
@@ -151,7 +153,10 @@ final class MasterKeyRotationIT {
     private byte[] big = null;
     private String smallId = null;
     private String bigId = null;
-    private long startedAt = 0;
+    /** The characters which a path or a code of an argument of a stone may have. */
+    private static final java.util.regex.Pattern SAFE_PATH = java.util.regex.Pattern.compile("[A-Za-z0-9_./+=:-]+");
+    private static final String JAVA = Path.of(System.getProperty("java.home"), "bin", "java").toString();
+    private final AtomicLong startedAt = new AtomicLong();
 
     /** A connection of the socket: the frames it got, and how it was closed. */
     private static final class Wire implements WebSocket.Listener {
@@ -212,7 +217,6 @@ final class MasterKeyRotationIT {
         private final String liveId;
         private String session;
         private byte[] live;
-        private int round = 0;
         private final List<String> added = new ArrayList<>();
         private final List<Long> sessionEnds = new ArrayList<>();
         private long requests = 0;
@@ -229,9 +233,10 @@ final class MasterKeyRotationIT {
         @Override
         public void run() {
             try {
+                int round = 0;
                 while (!stop.get()) {
                     round++;
-                    iterate();
+                    iterate(round);
                     LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(60));
                 }
             } catch (RuntimeException e) {
@@ -239,7 +244,7 @@ final class MasterKeyRotationIT {
             }
         }
 
-        private void iterate() {
+        private void iterate(final int round) {
             same("read small", call("read small", s -> request(api, s, GET, DATA_PATH + smallId + CONTENT_PATH, null)), small);
             final byte[] written = randomBytes(2048);
             live = written;
@@ -320,9 +325,9 @@ final class MasterKeyRotationIT {
 
     @Test
     void testTheMasterKeyIsReplacedWhileTwoStonesWork() throws Exception {
-        final String adminUrl = System.getenv("EDS_DB_URL");
-        assumeTrue((adminUrl != null) && !adminUrl.isBlank(), "The replacement of the MasterKey needs PostgreSQL: EDS_DB_URL, which -Pit sets.");
-        startedAt = System.nanoTime();
+        final String adminUrl = Objects.requireNonNullElse(System.getenv("EDS_DB_URL"), "");
+        assumeTrue(!adminUrl.isBlank(), "The replacement of the MasterKey needs PostgreSQL: EDS_DB_URL, which -Pit sets.");
+        startedAt.set(System.nanoTime());
         Files.createDirectories(TARGET);
         server = adminUrl.startsWith("jdbc:") ? adminUrl : "jdbc:" + adminUrl;
         final String base = server.replaceFirst("/[^/?]*(\\?.*)?$", "/");
@@ -360,12 +365,7 @@ final class MasterKeyRotationIT {
         rotateUnderLoad(workers);
         took("The replacement is done and the old MasterKey is retired");
 
-        afterTheFlip(workers, aliceOld, bobOld, invitation);
-        assertTrue(onA.closed.get(WAIT_SECONDS, TimeUnit.SECONDS) > 0, "the connection of Alice on the first stone is closed at the take-over");
-        assertTrue(onB.closed.get(WAIT_SECONDS, TimeUnit.SECONDS) > 0, "the connection of Bob on the second stone is closed at the take-over");
-        status();
-        assertEquals(List.of(), one.errors(), "ERROR in the log of the first stone");
-        assertEquals(List.of(), two.errors(), "ERROR in the log of the second stone");
+        verifyTheTakeOver(workers, aliceOld, bobOld, invitation, new Wire[] { onA, onB }, new TestStone[] { one, two });
         tamper();
         took("Verified the data, the Sessions, the invitation, the status and the tampering");
 
@@ -377,8 +377,19 @@ final class MasterKeyRotationIT {
         assertTrue(two.alive(), "The second stone stopped.");
     }
 
+    /** What holds after the take-over: the data, the Sessions, the invitation, the sockets, the status and the logs of both stones. */
+    private void verifyTheTakeOver(final List<Worker> workers, final String aliceOld, final String bobOld, final String invitation,
+                                   final Wire[] wires, final TestStone[] running) throws Exception {
+        afterTheFlip(workers, aliceOld, bobOld, invitation);
+        assertTrue(wires[0].closed.get(WAIT_SECONDS, TimeUnit.SECONDS) > 0, "the connection of Alice on the first stone is closed at the take-over");
+        assertTrue(wires[1].closed.get(WAIT_SECONDS, TimeUnit.SECONDS) > 0, "the connection of Bob on the second stone is closed at the take-over");
+        status();
+        assertEquals(List.of(), running[0].errors(), "ERROR in the log of the first stone");
+        assertEquals(List.of(), running[1].errors(), "ERROR in the log of the second stone");
+    }
+
     private void took(final String what) {
-        System.out.println(LOG_PREFIX + what + " (" + TimeUnit.NANOSECONDS.toSeconds(System.nanoTime() - startedAt) + " s)");
+        System.out.println(LOG_PREFIX + what + " (" + TimeUnit.NANOSECONDS.toSeconds(System.nanoTime() - startedAt.get()) + " s)");
     }
 
     // =========================================================================
@@ -634,13 +645,20 @@ final class MasterKeyRotationIT {
         if (!Files.isRegularFile(runner)) {
             throw new IllegalStateException("The runner JAR " + runner.toAbsolutePath().normalize() + " is missing; build eds-quarkus first.");
         }
+        final String runnerPath = runner.toString();
+        if (!SAFE_PATH.matcher(runnerPath).matches()) {
+            throw new IllegalStateException("The runner JAR path has characters which are not allowed: " + runnerPath);
+        }
         final String claim = TestStone.newClaimCode();
+        if (!SAFE_PATH.matcher(claim).matches()) {
+            throw new IllegalStateException("The claim code has characters which are not allowed.");
+        }
         final Path log = TARGET.resolve(name + "-stone.log");
-        final List<String> command = new ArrayList<>(List.of(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
-                "-Deds.db.url=" + url, "-Dquarkus.log.level=DEBUG", "-Deds.claim.code=" + claim,
+        final ProcessBuilder builder = new ProcessBuilder(JAVA, "-Dquarkus.log.level=DEBUG", "-Deds.claim.code=" + claim,
                 "-Dquarkus.http.port=" + httpPort, "-Dquarkus.http.ssl-port=" + (httpPort + 100), "-Dquarkus.management.port=" + managementPort,
-                "-jar", runner.toString()));
-        final ProcessBuilder builder = new ProcessBuilder(command).redirectErrorStream(true).redirectOutput(log.toFile());
+                "-jar", runnerPath).redirectErrorStream(true).redirectOutput(log.toFile());
+        // The database is handed over in the environment, as the stone reads it (EDS_DB_URL), not in an argument.
+        builder.environment().put("EDS_DB_URL", url);
         builder.environment().put("EDS_MASTERKEY_URL", source.toAbsolutePath().toUri().toString());
         if (next != null) {
             builder.environment().put("EDS_MASTERKEY_NEXT_URL", next.toAbsolutePath().toUri().toString());

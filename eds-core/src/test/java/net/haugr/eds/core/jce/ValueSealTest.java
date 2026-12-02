@@ -135,8 +135,10 @@ final class ValueSealTest extends DatabaseSetup {
 
         assertThrows(CryptoException.class, () -> MasterKey.derive(secret, null, TEST_KDF_ITERATIONS));
         assertThrows(CryptoException.class, () -> MasterKey.derive(secret, new byte[15], TEST_KDF_ITERATIONS));
-        assertThrows(CryptoException.class, () -> MasterKey.derive(secret, testKdfSalt(), MasterKey.MIN_ITERATIONS - 1));
-        assertThrows(CryptoException.class, () -> MasterKey.derive(secret, testKdfSalt(), 0));
+        final byte[] salt = testKdfSalt();
+
+        assertThrows(CryptoException.class, () -> MasterKey.derive(secret, salt, MasterKey.MIN_ITERATIONS - 1));
+        assertThrows(CryptoException.class, () -> MasterKey.derive(secret, salt, 0));
         assertEquals(MasterKey.derive(secret, new byte[16], MasterKey.MIN_ITERATIONS).kcv(),
                 MasterKey.derive(secret, new byte[16], MasterKey.MIN_ITERATIONS).kcv());
     }

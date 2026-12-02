@@ -35,6 +35,7 @@ import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.locks.LockSupport;
 import net.haugr.eds.core.enums.KeyAlgorithm;
 import net.haugr.eds.core.jce.Crypto;
 import net.haugr.eds.core.jce.SecretEDSKey;
@@ -217,6 +218,11 @@ final class PostgresPeersListenTest {
         channel.close();
         channel.close();
 
+        // The listening thread was interrupted and ends on its own: it may still be between its two steps for a moment.
+        final long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (channel.isListening() && (System.nanoTime() < deadline)) {
+            LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(10));
+        }
         assertFalse(channel.isListening());
     }
 }

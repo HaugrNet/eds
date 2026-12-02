@@ -71,7 +71,9 @@ final class PassphraseSourceShareTest {
         limit.acquire(PLACES, 0, "c", SHARE);
         // The flood of "a" waits in the queue (two at most), the rest of it is refused at once.
         try (ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor()) {
+            // One after the other: which of two threads enters the queue first is not known, and the order is what the test checks.
             final Future<?> waiting = pool.submit(() -> limit.acquire(PLACES, 30_000, "a", SHARE));
+            awaitQueued(limit, 1);
             final Future<?> alsoWaiting = pool.submit(() -> limit.acquire(PLACES, 30_000, "a", SHARE));
             awaitQueued(limit, 2);
             assertThrows(EDSException.class, () -> limit.acquire(PLACES, 30_000, "a", SHARE));

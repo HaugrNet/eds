@@ -1,0 +1,230 @@
+/*
+ * EDS, Encrypted Data Share - open source Cryptographic Sharing system.
+ * Copyright (c) 2016-2026, haugr.net
+ * mailto: eds AT haugr DOT net
+ *
+ * EDS is free software; you can redistribute it and/or modify it under the
+ * terms of the Apache License, as published by the Apache Software Foundation.
+ *
+ * EDS is distributed in the hope that it will be useful, but WITHOUT ANY
+ * WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+ * FOR A PARTICULAR PURPOSE. See the Apache License for more details.
+ *
+ * You should have received a copy of the Apache License, version 2, along with
+ * this program; If not, you can download a copy of the License
+ * here: https://www.apache.org/licenses/
+ */
+package net.haugr.eds.core.jce;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
+import java.util.List;
+import net.haugr.eds.core.exceptions.CryptoException;
+import net.haugr.eds.core.exceptions.EDSException;
+import net.haugr.eds.core.setup.DatabaseSetup;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+
+/**
+ * The versions of the MasterKey which are loaded beside each other while it is replaced: what can be added, switched to, retired and
+ * sealed with, and what is refused.
+ *
+ * @author Kim Jensen
+ * @since EDS 2.0
+ */
+final class MasterKeyVersionsTest extends DatabaseSetup {
+
+    private static final byte[] AAD = "eds/test|place".getBytes(StandardCharsets.UTF_8);
+    private static final byte[] PLAIN = "a value".getBytes(StandardCharsets.UTF_8);
+    private static final byte[] NEXT = "a next secret of some length".getBytes(StandardCharsets.UTF_8);
+
+    private final MasterKey masterKey = MasterKey.getInstance();
+
+    @AfterEach
+    void restore() {
+        masterKey.setNextSecret(null);
+        installTestMasterKey();
+    }
+
+    private static MasterKey.Material other() {
+        return deriveTestKey(NEW_MASTERKEY_SECRET.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static MasterKey.Material test() {
+        return deriveTestKey(TEST_MASTERKEY_SECRET.getBytes(StandardCharsets.UTF_8));
+    }
+
+    @Test
+    void testAVersionIsAddedBesideTheCurrentOneWhichStaysCurrent() {
+        masterKey.addVersion(other(), 2);
+
+        assertEquals(List.of(1, 2), masterKey.loadedVersions());
+        assertEquals(1, masterKey.getVersion());
+        assertTrue(masterKey.isLoaded(2));
+        assertTrue(masterKey.isKnownVersion(2));
+        assertEquals(1, ValueSeal.versionOf(masterKey.seal(MasterKey.Purpose.VALUES, AAD, PLAIN)));
+    }
+
+    @Test
+    void testALockedStoneCanNotAddOrSwitchToAVersion() {
+        masterKey.lock();
+        final MasterKey.Material material = other();
+
+        assertThrows(EDSException.class, () -> masterKey.addVersion(material, 2));
+        assertThrows(EDSException.class, () -> masterKey.switchTo(1));
+        assertFalse(masterKey.isLoaded(1));
+        assertEquals(List.of(), masterKey.loadedVersions());
+        assertEquals(0, masterKey.getVersion());
+    }
+
+    @Test
+    void testAVersionWhichIsNotLoadedCanNotBeSwitchedTo() {
+        final CryptoException refused = assertThrows(CryptoException.class, () -> masterKey.switchTo(2));
+
+        assertTrue(refused.getMessage().contains("version 2"));
+        assertEquals(1, masterKey.getVersion());
+    }
+
+    @Test
+    void testWhatIsSealedAfterTheSwitchNamesTheNewVersionAndTheOldOnesStillOpen() {
+        final byte[] before = masterKey.seal(MasterKey.Purpose.VALUES, AAD, PLAIN);
+        masterKey.addVersion(other(), 2);
+
+        masterKey.switchTo(2);
+        final byte[] after = masterKey.seal(MasterKey.Purpose.VALUES, AAD, PLAIN);
+
+        assertEquals(2, masterKey.getVersion());
+        assertEquals(2, ValueSeal.versionOf(after));
+        assertArrayEquals(PLAIN, masterKey.open(MasterKey.Purpose.VALUES, AAD, before));
+        assertArrayEquals(PLAIN, masterKey.open(MasterKey.Purpose.VALUES, AAD, after));
+    }
+
+    @Test
+    void testTheCurrentVersionAndOneWhichIsNotLoadedAreNotRetired() {
+        masterKey.addVersion(other(), 2);
+
+        assertFalse(masterKey.retire(1));
+        assertFalse(masterKey.retire(7));
+        assertEquals(List.of(1, 2), masterKey.loadedVersions());
+        masterKey.lock();
+        assertFalse(masterKey.retire(2));
+    }
+
+    @Test
+    void testARetiredVersionIsGoneAndWhatItSealedLocksTheStoneWhichTheDatabaseStillKnowsItOf() {
+        final byte[] before = masterKey.seal(MasterKey.Purpose.VALUES, AAD, PLAIN);
+        masterKey.addVersion(other(), 2);
+        masterKey.switchTo(2);
+
+        assertTrue(masterKey.retire(1));
+
+        assertEquals(List.of(2), masterKey.loadedVersions());
+        assertFalse(masterKey.isLoaded(1));
+        // The database has the version (it is known), so a value which it sealed locks the stone, as one which a stone lacks the key of.
+        assertThrows(CryptoException.class, () -> masterKey.open(MasterKey.Purpose.VALUES, AAD, before));
+        assertFalse(masterKey.isUnlocked());
+    }
+
+    @Test
+    void testAValueOfAVersionTheDatabaseDoesNotHaveIsOnlyABadValue() {
+        final byte[] fromElsewhere = masterKey.seal(MasterKey.Purpose.VALUES, AAD, PLAIN);
+        masterKey.setKnownVersions(List.of(1));
+        fromElsewhere[2] = 9;
+
+        final CryptoException refused = assertThrows(CryptoException.class, () -> masterKey.open(MasterKey.Purpose.VALUES, AAD, fromElsewhere));
+
+        assertTrue(refused.getMessage().contains("version 9"));
+        assertFalse(refused.getMessage().contains("locked"));
+        assertTrue(masterKey.isUnlocked());
+        assertFalse(masterKey.isKnownVersion(9));
+    }
+
+    @Test
+    void testTheJobSealsWithTheVersionItNamesAndOtherThreadsWithTheCurrentOne() {
+        masterKey.addVersion(other(), 2);
+        final byte[][] sealed = new byte[2][];
+
+        masterKey.sealingWith(2, () -> sealed[0] = masterKey.seal(MasterKey.Purpose.VALUES, AAD, PLAIN));
+        sealed[1] = masterKey.seal(MasterKey.Purpose.VALUES, AAD, PLAIN);
+
+        assertEquals(2, ValueSeal.versionOf(sealed[0]));
+        assertEquals(1, ValueSeal.versionOf(sealed[1]));
+    }
+
+    @Test
+    void testTheJobCanNotSealWithAVersionWhichIsNotLoaded() {
+        final CryptoException refused = assertThrows(CryptoException.class, () -> masterKey.sealingWith(5, () -> { }));
+
+        assertTrue(refused.getMessage().contains("version 5"));
+    }
+
+    @Test
+    void testTheOverrideEndsWithTheActionEvenIfItFails() {
+        masterKey.addVersion(other(), 2);
+
+        assertThrows(IllegalStateException.class, () -> masterKey.sealingWith(2, () -> {
+            throw new IllegalStateException("fails");
+        }));
+
+        assertEquals(1, ValueSeal.versionOf(masterKey.seal(MasterKey.Purpose.VALUES, AAD, PLAIN)));
+    }
+
+    @Test
+    void testTheOverrideOfAVersionWhichWasRetiredInTheActionIsRefused() {
+        masterKey.addVersion(other(), 2);
+
+        final CryptoException refused = assertThrows(CryptoException.class, () -> masterKey.sealingWith(2, () -> {
+            masterKey.retire(2);
+            masterKey.seal(MasterKey.Purpose.VALUES, AAD, PLAIN);
+        }));
+
+        assertTrue(refused.getMessage().contains("version 2"));
+    }
+
+    @Test
+    void testTheNextSecretIsKeptAsACopyAndForgottenWhenReplacedOrCleared() {
+        assertNull(masterKey.getNextSecret());
+        assertFalse(masterKey.hasNextSecret());
+        final byte[] secret = NEXT.clone();
+
+        masterKey.setNextSecret(secret);
+        secret[0] = 'X';
+        final byte[] copy = masterKey.getNextSecret();
+        copy[1] = 'Y';
+
+        assertTrue(masterKey.hasNextSecret());
+        assertArrayEquals(NEXT, masterKey.getNextSecret());
+        masterKey.setNextSecret("another".getBytes(StandardCharsets.UTF_8));
+        assertArrayEquals("another".getBytes(StandardCharsets.UTF_8), masterKey.getNextSecret());
+        masterKey.setNextSecret(null);
+        assertFalse(masterKey.hasNextSecret());
+        assertNull(masterKey.getNextSecret());
+    }
+
+    @Test
+    void testTheVersionOfAStoredTextIsReadFromItsHeader() {
+        final String sealed = Base64.getEncoder().encodeToString(masterKey.seal(MasterKey.Purpose.VALUES, AAD, PLAIN));
+
+        assertEquals(1, MasterKey.versionOf(sealed));
+        assertEquals(-1, MasterKey.versionOf(null));
+        assertEquals(-1, MasterKey.versionOf("AQ"));
+        assertEquals(-1, MasterKey.versionOf("!!!!not base64"));
+        assertEquals(-1, MasterKey.versionOf("AAAB" + "AAAA"));
+    }
+
+    @Test
+    void testTheKeyCheckValueIsOfTheCurrentVersion() {
+        assertEquals(test().kcv(), masterKey.getKcv());
+        masterKey.addVersion(other(), 2);
+        masterKey.switchTo(2);
+
+        assertEquals(other().kcv(), masterKey.getKcv());
+    }
+}

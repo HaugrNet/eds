@@ -25,8 +25,7 @@ import java.lang.reflect.Proxy;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
-import java.util.ArrayList;
-import java.util.Collections;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -51,8 +50,8 @@ final class PostgresClaimsBoundedTest {
     /** A database whose lock is held by another session, or free; it records what was asked and how long a statement may take. */
     private static final class Database {
         private volatile boolean lockHeld;
-        private final List<String> statements = Collections.synchronizedList(new ArrayList<>());
-        private final List<Integer> timeouts = Collections.synchronizedList(new ArrayList<>());
+        private final List<String> statements = new CopyOnWriteArrayList<>();
+        private final List<Integer> timeouts = new CopyOnWriteArrayList<>();
 
         Database(final boolean lockHeld) {
             this.lockHeld = lockHeld;

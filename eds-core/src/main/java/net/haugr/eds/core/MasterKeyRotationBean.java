@@ -53,6 +53,7 @@ public class MasterKeyRotationBean {
     private final UserTransaction userTransaction;
     private final Settings settings;
     private final Event<AccessChange> accessChanges;
+    private final long graceMillis;
 
     public MasterKeyRotationBean() {
         this(null, null, Settings.getInstance(), null);
@@ -65,6 +66,12 @@ public class MasterKeyRotationBean {
 
     public MasterKeyRotationBean(final EntityManager entityManager, final UserTransaction userTransaction, final Settings settings,
                                  final Event<AccessChange> accessChanges) {
+        this(entityManager, userTransaction, settings, accessChanges, GRACE_MILLIS);
+    }
+
+    MasterKeyRotationBean(final EntityManager entityManager, final UserTransaction userTransaction, final Settings settings,
+                          final Event<AccessChange> accessChanges, final long graceMillis) {
+        this.graceMillis = graceMillis;
         this.entityManager = entityManager;
         this.userTransaction = userTransaction;
         this.settings = settings;
@@ -80,7 +87,7 @@ public class MasterKeyRotationBean {
             if (!MasterKey.getInstance().isUnlocked()) {
                 return;
             }
-            final MasterKeyRotationJob.Result result = new MasterKeyRotationJob(this::step, new Told(), batches -> { }, GRACE_MILLIS, BeanWait::sleep).run();
+            final MasterKeyRotationJob.Result result = new MasterKeyRotationJob(this::step, new Told(), batches -> { }, graceMillis, BeanWait::sleep).run();
             if (result == MasterKeyRotationJob.Result.MORE) {
                 LOGGER.warn("The replacement of the MasterKey is not complete, it is taken up again.");
             }

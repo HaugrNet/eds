@@ -1178,9 +1178,12 @@ What a stone or another member sends is data, not instructions to the terminal.
 - Practical: Go modules need a reachable module proxy or vendored dependencies
   behind the proxy, as Quinoa needed a seeded Node cache. All of Tolk's are vendored
   (L6e, L6d); run `go mod vendor` after a change of `go.mod`.
-- `TOLK_PASSPHRASE_FILE` is meant as a protected file, like an SSH key, but Tolk
-  doesn't check its mode or owner. To decide: refuse a file others can read, as
-  `ssh` does (it would refuse files that work today).
+- `TOLK_PASSPHRASE_FILE` is meant as a protected file, like an SSH key. Since
+  2026-12-02 Tolk warns on standard error, with each command which reads it, when
+  group or others have any right to it (as the stone warns of a MasterKey file
+  others can read), and still reads it; Windows has no such mode bits and gets no
+  warning. To decide: refuse such a file, as `ssh` does (it would refuse files that
+  work today).
 - `cp` within a stone streams through Tolk and doesn't use the stone's copy: since
   E5 that is the design, as content moved between rooms and chambers is
   re-encrypted by Tolk.

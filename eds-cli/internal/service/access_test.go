@@ -1,8 +1,13 @@
 package service
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
 	"sync"
 	"testing"
 
@@ -116,4 +121,34 @@ func TestDirectSessionsAreTakenAtOnce(t *testing.T) {
 		}
 	}
 	group.Wait()
+}
+
+// A passphrase file which others can read is still read, with a warning;
+// one only its owner can read is read without.
+func TestAnExposedPassphraseFileIsWarnedOf(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no mode bits")
+	}
+	var warned bytes.Buffer
+	before := Warnings
+	Warnings = &warned
+	t.Cleanup(func() { Warnings = before })
+	path := filepath.Join(t.TempDir(), "pass")
+	if err := os.WriteFile(path, []byte("the passphrase\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(EnvPassphraseFile, path)
+	if got, err := ContainerPassphrase(nil); err != nil || got != "the passphrase" || warned.Len() != 0 {
+		t.Fatalf("0600: %q %v, warned %q", got, err, warned.String())
+	}
+	for _, mode := range []os.FileMode{0o640, 0o604, 0o644} {
+		warned.Reset()
+		if err := os.Chmod(path, mode); err != nil {
+			t.Fatal(err)
+		}
+		got, err := ContainerPassphrase(nil)
+		if err != nil || got != "the passphrase" || !strings.Contains(warned.String(), "chmod 600") || !strings.Contains(warned.String(), fmt.Sprintf("%04o", mode)) {
+			t.Errorf("%04o: %q %v, warned %q", mode, got, err, warned.String())
+		}
+	}
 }

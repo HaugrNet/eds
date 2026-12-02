@@ -1821,7 +1821,8 @@ it shows one pane at a time.
   characters and escape sequences (so no title, colour, link or clearing of the
   screen from a member's text); `--output json` is unchanged.
 - **Unattended scripts:** set `TOLK_PASSPHRASE_FILE` to a file only the script's
-  user can read, with the container's passphrase. Each call then logs in to the
+  user can read (`chmod 600`; Tolk warns when group or others can read it), with the
+  container's passphrase. Each call then logs in to the
   stones it uses and out again. Passphrases are never taken from a flag or another
   environment variable; where a script has to give one, it is read from standard
   input (`--passphrase-stdin`). The invitation link, which also is a secret, is read

@@ -5,8 +5,10 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -22,6 +24,9 @@ import (
 // EnvPassphraseFile names a protected file with the container's passphrase,
 // the explicit opt-in for unattended scripts.
 const EnvPassphraseFile = "TOLK_PASSPHRASE_FILE"
+
+// Warnings is where Tolk warns of a passphrase file which others can read.
+var Warnings io.Writer = os.Stderr
 
 // Access gives a command the stones and a session on each.
 type Access interface {
@@ -102,6 +107,7 @@ func ContainerPassphrase(prompt Prompt) (string, error) {
 		if err != nil {
 			return "", exit.New(exit.Auth, "%s", i18n.T("Cannot read the passphrase file %s: %v", path, err))
 		}
+		warnIfExposed(path)
 		return strings.TrimRight(string(data), "\r\n"), nil
 	}
 	if prompt == nil {
@@ -112,6 +118,22 @@ func ContainerPassphrase(prompt Prompt) (string, error) {
 		return "", exit.New(exit.Auth, "%v", err)
 	}
 	return passphrase, nil
+}
+
+// warnIfExposed warns when the passphrase file can be read by others than
+// its owner (group or others have any right to it), as the stone warns of
+// its MasterKey file: with the container's file, the passphrase opens every
+// stone's account. It is still read, so a script which works goes on
+// working; Windows has no such mode bits.
+func warnIfExposed(path string) {
+	if runtime.GOOS == "windows" {
+		return
+	}
+	info, err := os.Stat(path)
+	if err != nil || info.Mode().Perm()&0o077 == 0 {
+		return
+	}
+	fmt.Fprintln(Warnings, i18n.T("Warning: the passphrase file %s can be read by other users of this computer (mode %04o). Make it readable by you alone: chmod 600 %s", path, info.Mode().Perm(), path))
 }
 
 // ReadSecret reads one line from a reader, for passphrases given on standard

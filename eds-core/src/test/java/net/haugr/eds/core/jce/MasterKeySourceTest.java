@@ -112,7 +112,7 @@ final class MasterKeySourceTest {
         try (LocalListener listener = LocalListener.answering()) {
             for (final String host : List.of("127.0.0.1", "localhost", "[::1]", "0.0.0.0")) {
                 final String url = "https://" + host + ":" + listener.port() + "/secret";
-                final EDSException e = assertThrows(EDSException.class, () -> MasterKey.readMasterKeySecretFromUrl(url, false), host);
+                final EDSException e = refusedWhenAPlaceIsFree(url);
                 assertEquals(ReturnCode.NETWORK_ERROR, e.getReturnCode());
                 assertEquals("The MasterKey source could not be read (the address is not a public one).", e.getMessage());
             }
@@ -270,6 +270,18 @@ final class MasterKeySourceTest {
     /**
      * Polls the condition, and fails if it doesn't hold within 10 seconds.
      */
+    // The places to read sources are shared by the whole JVM (a read of a stone's own refresh or of another test may hold
+    // one for a moment): the refusal under test is the answer of a read which got a place.
+    private static EDSException refusedWhenAPlaceIsFree(final String url) {
+        final long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        EDSException refused = assertThrows(EDSException.class, () -> MasterKey.readMasterKeySecretFromUrl(url, false));
+        while (MasterKey.SOURCES_BUSY.equals(refused.getMessage()) && (System.nanoTime() < until)) {
+            LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(10));
+            refused = assertThrows(EDSException.class, () -> MasterKey.readMasterKeySecretFromUrl(url, false));
+        }
+        return refused;
+    }
+
     private static void awaitUntil(final BooleanSupplier condition) {
         final long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
         while (!condition.getAsBoolean()) {

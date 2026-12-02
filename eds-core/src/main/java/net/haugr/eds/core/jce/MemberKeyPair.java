@@ -84,7 +84,7 @@ public final class MemberKeyPair {
 
                 return new Public(checkAlgorithm(algorithm), mlkem, ec);
             } catch (GeneralSecurityException | IllegalArgumentException e) {
-                throw new CryptoException("The public keys could not be read: " + e.getMessage(), e);
+                throw new CryptoException("The public keys could not be read.", e);
             }
         }
     }
@@ -114,7 +114,7 @@ public final class MemberKeyPair {
 
             return new MemberKeyPair(new Public(checkAlgorithm(algorithm), mlkemPair.getPublic(), ecPair.getPublic()), mlkemPair.getPrivate(), ecPair.getPrivate());
         } catch (GeneralSecurityException e) {
-            throw new CryptoException(e.getMessage(), e);
+            throw new CryptoException(e);
         }
     }
 
@@ -134,7 +134,7 @@ public final class MemberKeyPair {
 
             return new MemberKeyPair(publicKeys, mlkem, ec);
         } catch (GeneralSecurityException | IllegalArgumentException e) {
-            throw new CryptoException("The private keys could not be read: " + e.getMessage(), e);
+            throw new CryptoException("The private keys could not be read.", e);
         }
     }
 

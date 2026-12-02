@@ -93,7 +93,7 @@ java -Dquarkus.config.locations=/path/to/application.properties \
 | `EDS_DB_RETRY_INTERVAL` | 10s | How often to retry, while PostgreSQL cannot be reached |
 | `EDS_DB_POOL_SIZE` | 30 | Connections in the pool of the database. A content download holds one while it is written, at most `eds.stream.max.downloads` (16) at once, so the rest is for every other request. PostgreSQL's `max_connections` must allow this for each stone which uses it; if the pool is made smaller than the downloads at once, lower `eds.stream.max.downloads` below it |
 | `EDS_MASTERKEY_URL` / `eds.masterkey.url` | (none, locked) | URL of the MasterKey source (e.g. `file:///run/secrets/eds-masterkey`), read at startup: a `file:` URL without a host, or `https:` (no redirects), of at most 16 KiB, read within 10 s. Without it, EDS stays locked until it is unlocked with the MasterKey request; see below |
-| `EDS_MASTERKEY_PRIVATE_SOURCES` / `eds.masterkey.private.sources` | (none) | `true` lets a MasterKey request on a new stone, without accounts, name an `https:` source at a loopback, private or link-local address; see *MasterKey* below. Not needed for `EDS_MASTERKEY_URL`, which is read wherever it is |
+| `EDS_MASTERKEY_PRIVATE_SOURCES` / `eds.masterkey.private.sources` | (none) | `true` lets a MasterKey request name an `https:` source at an address which isn't public (loopback, private, link-local, reserved, or one which carries such an IPv4 address); see *MasterKey* below. Not needed for `EDS_MASTERKEY_URL`, which is read wherever it is |
 | `EDS_MASTERKEY_NEXT_URL` / `eds.masterkey.next.url` | (none) | URL of the source of the MasterKey which is to replace the current one, given beside it, to every stone, for a replacement (see "Replacing the MasterKey"); read as the current source, and checked for the strength of a MasterKey and not being the current one |
 | `EDS_RESEAL_ON_START` / `eds.reseal.on.start` | (none) | `true` seals the rows which grant authority anew at this start, once: for a repair of the database with SQL, see *Sealed rows and repairs* below. Remove it again afterwards |
 | `quarkus.http.port` | 8080 | HTTP port |
@@ -183,8 +183,10 @@ and is rolled back.
 
 The MasterKey is the kill-switch of EDS: everything stored is protected by it,
 and it is never stored. EDS derives it at startup from the content of
-`EDS_MASTERKEY_URL` (environment), the system property `eds.masterkey.url`, or the
-`eds.masterkey.url` setting, in that order. The content must be a random secret of at
+`EDS_MASTERKEY_URL` (environment), or the system property `eds.masterkey.url`. The database
+holds no source: whoever reads it must not learn where the MasterKey is (a setting
+`eds.masterkey.url` which an older stone stored is removed once the stone is unlocked; give that
+source as `EDS_MASTERKEY_URL`). The content must be a random secret of at
 least 32 bytes from a CSPRNG: what `eds.sh masterkey generate` makes (48 random bytes as
 Base64 text) is right, a passphrase is not. EDS refuses a source which it estimates at less than 128 bits, but
 the estimate can't tell a chosen phrase from a random one, so the source must be generated, not
@@ -204,18 +206,33 @@ CRYPTO_ERROR (591) until the Stone Administrator unlocks it with the MasterKey
 request. On a fresh database, the first MasterKey (from the source or the request)
 is set up as version 1.
 
-**A locked stone with accounts reads only its own source.** While EDS is locked the Stone
-Administrator's passphrase can't be checked before the MasterKey is known, so a request with a
-`url` doesn't make the stone read that URL: the stone reads the source it is configured with
-(`EDS_MASTERKEY_URL`, `eds.masterkey.url`), once in ten seconds at most, and a failure is
-answered as "Invalid credentials." after ten seconds, whatever went wrong. To unlock a stone
-without a configured source, send the secret itself (`eds.sh masterkey load`). A new stone, without
-accounts, reads the URL its claimer names, but not at a loopback or private address (an internal
-secret server) unless the stone is started with `EDS_MASTERKEY_PRIVATE_SOURCES=true`; give such a
-source as `EDS_MASTERKEY_URL`, which is read wherever it is.
+**Unlocking a locked stone.** The Stone Administrator sends the secret itself with the MasterKey
+request (`eds.sh masterkey load`, or Tolk), with the passphrase. While EDS is locked the Stone
+Administrator's passphrase can't be checked before the MasterKey is known, so:
+
+- a request with a `url` doesn't make a stone with accounts read that URL: the stone reads the source
+  it is configured with (`EDS_MASTERKEY_URL`), once in ten seconds at most, and a failure is
+  answered at once as "Invalid credentials.", whatever went wrong (the log tells why);
+- the key is installed only once the Stone Administrator's passphrase (or account recovery code) is
+  checked with it: until then every other request finds the stone locked, and a request which fails
+  leaves it as it is;
+- the work of each request, the read and the stretch of the secret, takes one of the places to check a
+  passphrase (`eds.auth.concurrent.passphrases`, shared between the sources of the requests), so a flood
+  of requests is answered as busy (503) and doesn't take the processors; send from another address, or
+  wait, if it is;
+- every name is answered alike, so a locked stone doesn't tell the Stone Administrator's name.
+
+A new stone, without accounts, reads the URL its claimer names, but not at an address which isn't
+public (an internal secret server) unless the stone is started with
+`EDS_MASTERKEY_PRIVATE_SOURCES=true`; give such a source as `EDS_MASTERKEY_URL`, which is read wherever it
+is. Whatever fails, also a source whose secret is too weak, is answered as "Invalid credentials." after
+ten seconds; the log tells why.
 
 An unlocked EDS takes its own secret again with the MasterKey request, and
-refuses another with `ILLEGAL_ACTION` (405): that request never changes the MasterKey. Taking the source
+refuses another with `ILLEGAL_ACTION` (405): that request never changes the MasterKey, and stores
+nothing. A `url` is read there as on a new stone (not at an address which isn't public, unless
+allowed), and a source which can't be read or holds another secret is one answer (405) after ten
+seconds; the log tells which. Taking the source
 away, or losing the secret, leaves the stored data unreadable for good, which is what makes it the kill switch;
 keep a safe copy of the secret. To replace it, see the next section.
 
@@ -1033,7 +1050,7 @@ What the stones must have in common:
 
 - **The database**, the same `EDS_DB_URL` (server, database and role).
 - **The MasterKey**, the same secret on each, from each stone's own source
-  (`eds.masterkey.url`). A stone whose secret differs finds the key check value of the
+  (`EDS_MASTERKEY_URL`). A stone whose secret differs finds the key check value of the
   database not matching and stays locked; it reads nothing. Removing the source from the
   stones locks each of them at its next start, which is the kill switch for all.
 - **Clocks which agree within a minute** (NTP). What the stones tell each other carries

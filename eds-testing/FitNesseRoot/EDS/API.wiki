@@ -90,7 +90,7 @@ derived (HKDF-SHA512) from an external high-entropy source when !-EDS-! starts,
 and lives only in memory. The database only holds its version and a key check
 value, so a wrong !-MasterKey-! is rejected without decrypting anything. There is
 no default !-MasterKey-!: without a source (the environment variable
-'''EDS_MASTERKEY_URL''' or the setting '''eds.masterkey.url'''), !-EDS-! stays
+'''EDS_MASTERKEY_URL'''; the database keeps no source), !-EDS-! stays
 locked, until it is unlocked with the !-MasterKey-! request. On a fresh instance,
 the first request sets the !-MasterKey-! up. The Setup page does this.
 

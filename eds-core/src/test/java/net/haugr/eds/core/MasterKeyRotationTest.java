@@ -673,7 +673,7 @@ final class MasterKeyRotationTest extends DatabaseSetup {
     @Test
     void testASettingWhichIsDeletedIsNotForgottenByANewManifestAndTheJobEndsWhenItIsBack() {
         start();
-        final Object[] row = (Object[]) entityManager.createNativeQuery("SELECT name, setting, row_mac FROM eds_settings WHERE name = 'eds.auth.lockout.minutes'")
+        final Object[] row = (Object[]) entityManager.createNativeQuery("SELECT id, name, setting, row_mac FROM eds_settings WHERE name = 'eds.auth.lockout.minutes'")
                 .getSingleResult();
         entityManager.createNativeQuery("DELETE FROM eds_settings WHERE name = 'eds.auth.lockout.minutes'").executeUpdate();
         entityManager.clear();
@@ -685,9 +685,9 @@ final class MasterKeyRotationTest extends DatabaseSetup {
         assertEquals(1L, count("SELECT COUNT(*) FROM eds_settings WHERE name = 'eds.seal.manifest' AND setting LIKE '1.1.%'"), "the manifest still names the row");
         assertFalse(new MasterKeyManager(settings, entityManager).settingsHold());
 
-        // Put back as it was: the job seals it anew with the others, and ends.
-        entityManager.createNativeQuery("INSERT INTO eds_settings (name, setting, row_mac) VALUES (?, ?, ?)")
-                .setParameter(1, row[0]).setParameter(2, row[1]).setParameter(3, row[2]).executeUpdate();
+        // Put back as it was, with its id (the seal holds to it): the job seals it anew with the others, and ends.
+        entityManager.createNativeQuery("INSERT INTO eds_settings (id, name, setting, row_mac) VALUES (?, ?, ?, ?)")
+                .setParameter(1, row[0]).setParameter(2, row[1]).setParameter(3, row[2]).setParameter(4, row[3]).executeUpdate();
         entityManager.clear();
         assertEquals(MasterKeyRotationJob.Result.DONE, runToTheEnd(told));
         assertEquals(List.of(2), told.flipped);

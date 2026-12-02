@@ -1,9 +1,10 @@
 ## POST /masterKey
 permission: MASTER_KEY
-- AUTHENTICATION_WARNING: The account isn't the Stone Administrator's (the first account of the stone, whatever its name), or the Stone Administrator's credentials are wrong, or EDS is locked and the secret doesn't match the stored key check value. The account is checked before anything is done with the secret, and every such case is answered the same way, as nothing is authenticated yet: the answer doesn't tell whose name the Stone Administrator's is.
-- VERIFICATION_WARNING: Neither or both of `secret` and `url` are given, the URL is invalid, or the secret of the first setup is too weak.
-- ILLEGAL_ACTION: EDS is unlocked and the secret is not its MasterKey. This request never changes the MasterKey; `POST /masterKey/rotation` replaces it.
-- NETWORK_ERROR: The secret can't be read from the URL (EDS unlocked; while it is locked, this is answered as AUTHENTICATION_WARNING, as a wrong secret), or two other sources are being read at the moment.
+- AUTHENTICATION_WARNING: The account isn't the Stone Administrator's (the first account of the stone, whatever its name), or the Stone Administrator's credentials are wrong, or EDS is locked and the secret doesn't match the stored key check value, or EDS is locked and the source can't be read. Every such case is answered the same way and takes as long, as nothing is authenticated yet: the answer doesn't tell whose name the Stone Administrator's is.
+- VERIFICATION_WARNING: Neither or both of `secret` and `url` are given, the URL is invalid, or the secret of the first setup, sent as `secret`, is too weak.
+- ILLEGAL_ACTION: EDS is unlocked and the secret is not its MasterKey, or the source of `url` can't be read or doesn't hold the MasterKey (one answer for all, after the same time). This request never changes the MasterKey; `POST /masterKey/rotation` replaces it.
+- NETWORK_ERROR: Two other sources are being read at the moment.
+- SERVICE_BUSY: EDS is locked, and as many requests as passphrases are checked at once are being worked on (`eds.auth.concurrent.passphrases`, shared fairly between the sources of the requests).
 
 **Fields:**
 
@@ -26,8 +27,12 @@ of the stretch, never the key or the secret. The secret is stretched once (PBKDF
   the secret matches the stored KCV. With valid Stone Administrator credentials,
   EDS is unlocked ("MasterKey unlocked"). A wrong secret is rejected by the KCV,
   without decrypting anything.
-- **Same key**: EDS is unlocked and the secret gives the current MasterKey; only
-  the stored URL is updated ("MasterKey unlocked").
+- **Same key**: EDS is unlocked and the secret, or the source of `url`, gives the current
+  MasterKey ("MasterKey unlocked"); nothing changes. An `https:` source is read only at a
+  public address, unless `EDS_MASTERKEY_PRIVATE_SOURCES` is `true`: the Stone
+  Administrator is not the one who runs the host, whose network the stone must not knock on.
+  A source which can't be read, holds another secret, or isn't a public address is answered
+  alike, after the time the longest read may take.
 - **A different secret**: EDS is unlocked and the secret gives another MasterKey. The
   request is refused (ILLEGAL_ACTION), and nothing changes: the MasterKey stays, no
   value is wrapped anew, and no Session or invitation ends. This request does not
@@ -37,8 +42,18 @@ of the stretch, never the key or the secret. The secret is stretched once (PBKDF
 
 While EDS is unlocked, the Stone Administrator's passphrase is checked before
 anything is read from `url`. While it is locked, the passphrase can't be checked
-first (the accounts' keys are wrapped with the MasterKey), so a source which can't
-be read is answered as a wrong secret, and the log tells why, without the URL.
+first (the accounts' keys are wrapped with the MasterKey): a stone which has accounts
+then reads no URL of the request, only the source it was started with (`EDS_MASTERKEY_URL`),
+at most once in ten seconds; the claimer of a stone without accounts may name one (an
+`https:` source at a public address only, unless `EDS_MASTERKEY_PRIVATE_SOURCES` is `true`).
+A source which can't be read, or whose secret is too weak, is answered as a wrong secret,
+the claimer's after the time the longest read may take, and the log tells why, without the URL.
+The work of a locked stone for a request, the read and the stretch, takes one of the places
+to check a passphrase. The key which matches the key check value is not installed before the
+Stone Administrator is authenticated with it (or the first account is made): until then, every
+other request finds EDS locked, and a request which fails leaves it as it is. The name of the
+account is checked with that key, after the stretch, so a locked stone doesn't tell whose name
+the Stone Administrator's is either.
 
 **A Stone Administrator who forgot the passphrase** sends `credentialType` `RECOVERY`,
 the account recovery code (32 bytes) as `credential`, and a new passphrase in `newCredential`:
@@ -48,12 +63,11 @@ the MasterKey as above. So a stone which restarts locked is not lost with the pa
 wrong code, or a name which isn't the Stone Administrator's, is answered alike. The claim
 of a stone without accounts also returns the first account recovery code in `recoveryKey`.
 
-When `url` is given, it is stored as `eds.masterkey.url` and used at the next start;
-with `secret`, the stored URL is left as it is, as other stones of the same database may depend on it. At startup, EDS reads the source from the
-environment variable `EDS_MASTERKEY_URL`, the system property `eds.masterkey.url`,
-or the setting, in that order. There is no default MasterKey: without a source,
-EDS stays locked, and every other request fails with CRYPTO_ERROR until it is
-unlocked.
+The URL of a request is never stored: a source in the database would tell whoever reads
+it where the MasterKey is. At startup, EDS reads the source from the environment variable
+`EDS_MASTERKEY_URL`, or the system property `eds.masterkey.url`. There is no default
+MasterKey: without a source, EDS stays locked, and every other request fails with
+CRYPTO_ERROR until it is unlocked.
 
 ## POST /masterKey/rotation
 permission: MASTER_KEY

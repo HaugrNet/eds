@@ -20,6 +20,7 @@ import jakarta.persistence.EntityManager;
 import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.security.GeneralSecurityException;
 import java.util.Objects;
 import net.haugr.eds.api.common.Action;
 import net.haugr.eds.api.common.Constants;
@@ -30,6 +31,7 @@ import net.haugr.eds.api.requests.ProcessDataRequest;
 import net.haugr.eds.api.responses.ProcessDataResponse;
 import net.haugr.eds.core.enums.Permission;
 import net.haugr.eds.core.enums.SanityStatus;
+import net.haugr.eds.core.exceptions.CryptoException;
 import net.haugr.eds.core.exceptions.EDSException;
 import net.haugr.eds.core.jce.DataFormat;
 import net.haugr.eds.core.jce.DataStreams;
@@ -296,13 +298,18 @@ public final class UploadDataManager extends AbstractManager<DataDao, ProcessDat
         return (header.length == DataFormat.HEADER_BYTES) ? DataFormat.etag(DataFormat.Header.read(header)) : null;
     }
 
-    private static String rootMessage(final Throwable throwable) {
+    /**
+     * What the client is told of the cause of a failed upload: the message of the first failure of EDS in the chain,
+     * which is a fixed text, else the one of the root cause (the body ended early, the database gave up); a failure of
+     * the JCE is told with the fixed text of a cryptographic failure, as its own text tells how the library works inside.
+     */
+    static String rootMessage(final Throwable throwable) {
         Throwable cause = throwable;
-        while (cause.getCause() != null) {
+        while (!(cause instanceof EDSException) && !(cause instanceof GeneralSecurityException) && (cause.getCause() != null)) {
             cause = cause.getCause();
         }
 
-        return cause.getMessage();
+        return (cause instanceof GeneralSecurityException) ? CryptoException.FAILED : cause.getMessage();
     }
 
     private static String theDataObject(final MetadataEntity metadata) {

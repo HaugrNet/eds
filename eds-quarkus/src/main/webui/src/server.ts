@@ -76,7 +76,6 @@ export function settingGroups(): SettingGroup[] {
     { title: t('System'), settings: [
       { key: 'eds.system.locale', label: t('Locale'), help: t('The language EDS uses for names, e.g. EN.'), kind: 'text' },
       { key: 'eds.cors.value', label: t('Allowed origins (CORS)'), help: t('The web addresses other web apps may call EDS from, separated by commas.'), kind: 'text' },
-      { key: 'eds.masterkey.url', label: t('MasterKey source'), help: t('Changed with the MasterKey request, not here.'), kind: 'fixed' },
     ] },
     { title: t('Cryptography'), note: t('Used for new keys and new data; what is stored stays as it is. Change these only if you know the consequences.'), settings: [
       { key: SYMMETRIC_ALGORITHM, label: t('Symmetric algorithm'), help: t('Encrypts the data.'), kind: 'choice', careful: true },

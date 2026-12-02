@@ -41,6 +41,7 @@ import net.haugr.eds.api.responses.StatusKeyResponse;
 import net.haugr.eds.core.enums.Permission;
 import net.haugr.eds.core.enums.Status;
 import net.haugr.eds.core.exceptions.AuthorizationException;
+import net.haugr.eds.core.exceptions.CryptoException;
 import net.haugr.eds.core.exceptions.EDSException;
 import net.haugr.eds.core.model.DataDao;
 import net.haugr.eds.core.model.SchemaManager;
@@ -133,7 +134,7 @@ public final class StatusManager extends AbstractManager<DataDao, EDSResponse, A
         try {
             return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-512").digest(key));
         } catch (NoSuchAlgorithmException e) {
-            throw new EDSException(ReturnCode.CRYPTO_ERROR, e.getMessage(), e);
+            throw new CryptoException(e);
         }
     }
 
@@ -360,7 +361,7 @@ public final class StatusManager extends AbstractManager<DataDao, EDSResponse, A
             final byte[] hash = MessageDigest.getInstance("SHA-256").digest(("eds/status/database|" + server.toLowerCase(java.util.Locale.ROOT)).getBytes(StandardCharsets.UTF_8));
             return HexFormat.of().formatHex(hash, 0, 8);
         } catch (NoSuchAlgorithmException e) {
-            throw new EDSException(ReturnCode.CRYPTO_ERROR, e.getMessage(), e);
+            throw new CryptoException(e);
         }
     }
 

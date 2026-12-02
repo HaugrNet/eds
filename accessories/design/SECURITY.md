@@ -525,7 +525,8 @@ everybody, so it stays a choice; a finer model is left open.
 longer a setting, as another character set made every stored key unreadable and
 nobody could log in to set it back. A value stored under the old key is a custom
 setting, which EDS doesn't read. `eds.is.ready` is set by EDS only, and refused
-through the API, as `eds.masterkey.url` is. A setting's key is trimmed before it is
+through the API; the key `eds.masterkey.url` is reserved, as the database keeps no source of the
+MasterKey. A setting's key is trimmed before it is
 checked, as it is stored trimmed; a blank around
 the key once passed all checks of the standard settings, these two included. What stays:
 every administrator, not only the Stone Administrator, may change the other
@@ -818,7 +819,7 @@ they are not alike.
 - **The System Administrator**, the person responsible for the host which runs the stone.
   In a cloud this is the main adversary: they have the database, and with it every wrapped
   key and sealed row. They do not have the raw MasterKey, as the MasterKey can come from a
-  temporary URL which is removed after the start (`eds.masterkey.url`, "The MasterKey
+  temporary URL which is removed after the start (`EDS_MASTERKEY_URL`, "The MasterKey
   source"), so the disk and the database alone open nothing.
 - **The Stone Administrator**, who looks after the stone's settings and accounts.
 - **The Circle Administrator**, who looks after a Circle.
@@ -1131,7 +1132,8 @@ before anyone is authenticated, so the reading itself is held tight.
 
 **The answer and the log:**
 - A failure gives a fixed message that names only its kind, for example "not a
-  regular file", "HTTP 403" or "SocketTimeoutException". It never gives the URL.
+  regular file", "HTTP 403" or "SocketTimeoutException", for the log. It never gives the URL.
+  A client is not told the kind of a source which a request named, locked or not (below).
 - The caught exception is deliberately neither chained nor logged, because its
   message repeats the URL, query included. This is the user's decision, an
   exception to the usual good practice; SonarQube's `java:S1166` is suppressed for
@@ -1140,7 +1142,8 @@ before anyone is authenticated, so the reading itself is held tight.
   the exception's text, for the same reason.
 - While locked, a source that can't be read is answered as a wrong secret
   ("Invalid credentials."), so the answer tells nothing about files or hosts; the
-  log has a WARN with the kind, without the URL. Only the refusal of a third source
+  log has a WARN with the kind, without the URL. While unlocked, it is answered as a
+  source which doesn't hold the MasterKey. Only the refusal of a third source
   is passed on as it is.
 
 **What a request may make a locked stone read** (decided 2026-12-02). A locked stone can't check the
@@ -1148,38 +1151,80 @@ Stone Administrator's passphrase before it has the MasterKey: the accounts' keys
 wrapped with it, and a verifier of the passphrase kept in the database would be the
 offline guess oracle the kill switch is meant to prevent. So nothing can be verified
 at that point but the claim code of a stone without accounts, and the request, which
-anybody who knows the name `admin` could send, may do no more than harms nobody:
+anybody could send, may do no more than harms nobody:
 - *A secret* in the request is only compared with the key check value (no outbound
   request, no oracle but "right or wrong").
 - *A stone which has accounts reads no URL of the request.* It reads the source it is
-  configured with (`EDS_MASTERKEY_URL`, the property, or the setting), whatever the request
-  names: the request chooses no address, and neither the answer nor the time tells whether
-  it named the configured one. One such read starts in ten seconds at most, so nobody
+  configured with (`EDS_MASTERKEY_URL`, or the property `eds.masterkey.url`), whatever the request
+  names: the request chooses no address. One such read starts in ten seconds at most, so nobody
   can keep both places for sources from the Stone Administrator, who sends the secret
   instead (Tolk and `eds.sh masterkey load` do). Without a configured source the stone
-  reads nothing and answers as for a wrong secret. This
+  reads nothing. A failure here depends on nothing the request gave, so it is answered at
+  once, as a wrong secret ("Invalid credentials."), and holds no thread of the stone. This
   replaces the order of reading the request's URL first, which made the stone fetch any `file:` path or
   `https:` host for whoever knew the name.
 - *A stone without accounts* (the claim code has been checked) reads the URL of the one who claims
-  it, with the limits above, and an `https:` URL is refused when the host resolves to
-  a loopback, private (RFC 1918), unique local (fc00::/7), carrier grade NAT, link-local,
-  any-local or multicast address, unless the operator sets
+  it, with the limits above, and an `https:` URL is refused when the host resolves to an address
+  which isn't public (`MasterKey.isPublic`): a loopback, private (RFC 1918), unique local, carrier
+  grade NAT, link-local, site-local, any-local or multicast address, an address of the IANA
+  special-purpose ranges which the internet doesn't route (this network, the IETF protocol
+  assignments, the documentation and benchmarking ranges, the old 6to4 relays, 240.0.0.0/4 and the
+  broadcast address; 2001::/23 with Teredo, 2001:db8::/32, 3fff::/20, and every IPv6 address outside
+  2000::/3, the IPv4-compatible ::/96 and 100::/64 among them), and an IPv6 address which carries an
+  IPv4 address which isn't public (NAT64 64:ff9b::/96, 6to4 2002::/16; the local NAT64 range
+  64:ff9b:1::/48 is refused whole), unless the operator sets
   `EDS_MASTERKEY_PRIVATE_SOURCES=true` (property `eds.masterkey.private.sources`): the stone
-  is then not made to knock on the doors of its own network. The source the operator
-  configures himself, at start or as the source a locked stone reads again, is read wherever it is.
-- *Every failure is the same answer:* "Invalid credentials.", and a failed read of
-  such a source is answered not before the longest read would have ended
-  (`MasterKey.unauthenticatedFailureMillis()`, 10 seconds): a closed port, a silent address, a missing file and a
-  refused address can't be told apart by the time.
-- Once the Stone Administrator is authenticated (the stone is unlocked), the URL of the request is read
-  as before, wherever it is: the passphrase has been checked first.
+  is then not made to knock on the doors of its own network. Whatever fails, a read, a refused
+  address, or a secret which is too weak to be a MasterKey, is answered as a wrong secret
+  ("Invalid credentials."), and not before the longest read would have ended
+  (`MasterKey.unauthenticatedFailureMillis()`, 10 seconds): a closed port, a silent address, a missing file,
+  a file which is readable but weak and a refused address can't be told apart, by the answer or by the time.
+  The source the operator configures himself, at start or as the source a locked stone reads again,
+  is read wherever it is.
+- *The work is bounded.* Whatever a locked stone does for a request, the read of a source and the
+  stretch of the secret (600,000 iterations, about half a CPU-second), it does in a place to check a
+  passphrase (`PassphraseLimit`): so many at once (`eds.auth.concurrent.passphrases`), a share of them
+  for each source of the requests (`eds.auth.source.share.percent`), a short queue, and a busy answer
+  (503) beyond it. Anonymous requests can't take every processor or every worker thread, and the
+  Stone Administrator, from another source, finds a place.
+- *Nothing is installed before the Stone Administrator is authenticated.* The key which matches the
+  key check value is tried on the request's thread only (`MasterKey.unlockIf`): the thread loads the
+  other versions with it, checks the seals of the settings, and the Stone Administrator's passphrase
+  (or account recovery code), or makes the first account of a new stone; only then is the key installed
+  for the stone, in one step. Meanwhile every other request finds the stone locked, as before the
+  request; a request which fails installs nothing and locks nothing, so it can't undo an unlock which
+  another request made meanwhile. Rejected: blocking every other request while a locked request holds
+  the key (the key would still be installed for whoever slips between); a verifier of the passphrase
+  outside the MasterKey (the offline oracle above).
+- *The name is checked with the key.* A locked stone can't do the work of a passphrase for a name which
+  isn't the Stone Administrator's (the account which gives the cost of that work is sealed with the
+  MasterKey), so the name is checked after the stretch, with the key tried: another name is answered
+  as the Stone Administrator's name with a wrong passphrase, after the same work (its turn in the
+  delay of the attempts at the name, and the derivation of a passphrase). A secret which doesn't
+  match is answered alike for every name. Before, a locked stone answered another name at once that it
+  is locked, which told the name of the most valuable account.
+- *An unlocked stone confirms only.* The Stone Administrator is authenticated first, and nothing is read
+  before. A secret which isn't the MasterKey is refused as such (405). A source of the request is read as
+  one which a request named (the Stone Administrator is not the one who runs the host): an `https:`
+  source at a public address only, unless `EDS_MASTERKEY_PRIVATE_SOURCES` is `true`; and every failure,
+  a source which can't be read, a refused address, or one which holds another secret, is one answer
+  (405, "The source could not be read, or it does not hold the MasterKey of this EDS."), after the time
+  of the longest read, so the request is no scanner of the host's network or files. The log tells which.
+  Nothing is stored or changed by it.
+- *The database keeps no source of the MasterKey.* The URL of a request was stored as the setting
+  `eds.masterkey.url`, read at the next start and shown to every administrator; a URL may hold a token,
+  and a source which must stay reachable for restarts would be one fetch away for whoever reads the
+  database. Now the URL of a request is never stored, the stone reads its source from the environment
+  (or the system property) only, a row of that name which an older stone stored is removed once the
+  stone is unlocked (with the settings sealed anew), is never shown meanwhile, and no setting may take
+  the name. Rejected: storing it sealed with the MasterKey (it is needed before the MasterKey is there).
 
 Not solved: the name resolved to check the address is resolved again when the connection is made, so
-a name which answers differently the second time (DNS rebinding) passes the check;
-it is only open to the one who holds the claim code of a stone without accounts, or, with
-the setting, anybody who operates the host's DNS. The request which re-reads the configured source
+a name which answers differently the second time (DNS rebinding, within the cache of the JVM) passes the check;
+it is only open to the one who holds the claim code of a stone without accounts, the authenticated Stone
+Administrator, or, with the setting, anybody who operates the host's DNS. The request which re-reads the configured source
 still costs a read of the owner's own source, once in ten seconds, and can keep the Stone
-Administrator's own re-read from starting for that time. Rejected: reading the URL
+Administrator's own re-read from starting for that time; a secret sent inline always works. Rejected: reading the URL
 of the request when it is the configured one (the time would tell the configured URL, which
 may hold a secret); a lower floor than the deadline (it would still tell which of a closed and a
 silent address it was).
@@ -1187,7 +1232,14 @@ silent address it was).
 The MasterKey request doesn't tell whose name the Stone Administrator's is: an account
 which isn't the Stone Administrator's is answered as a wrong passphrase (the same
 code and message, 401) after the work of checking one, so neither answer nor time
-tells it (2026-11-30).
+tells it (2026-11-30), on an unlocked stone and on a locked one (2026-12-02, above).
+
+**A failure of the JCE is told with the text of EDS** (2026-12-02). The text of an exception of the JCE
+("Tag mismatch", "… not available") says how the library works inside, and is no answer for a client: a
+`CryptoException` made from one has the fixed message "A cryptographic operation failed.", or a fixed
+text of EDS which names what failed ("The private keys could not be read."), and the JCE's text stays
+with its cause, in the log. The message of an upload which failed takes the first text of EDS in the
+chain of causes, and never the text of a JCE exception.
 
 **What stays** (accepted for now, to discuss):
 - While locked, each failed read logs a WARN, so the log can be filled; the reads which
@@ -1367,19 +1419,20 @@ seal of the row, and the database holds it unique (a unique constraint, which le
 check that it is never FALSE). The order of the rows tells nothing: a second Administrator which someone
 gives the lowest id, or the mark, with SQL, fails its seal, and the real one stays.
 
-**The settings** are read at the start, before the MasterKey is loaded (the URL of its source is one of them), so
+**The settings** are read at the start, before the MasterKey is loaded, so
 they are not checked when they are read but together, once the key is there: every row, and the names (a setting
 which someone deleted would fall back to its default, with no limit of failed logins, so the names are sealed as a
 whole; a row which is put in changes them too). A stone whose settings fail does not use the defaults: at the start it
 is not ready and stays locked (the log names the rows, the health check is down), after an unlock with the MasterKey
 request it is locked again and not ready, and a stone which runs and reads the settings again (another stone changed
-them) keeps the settings it has. A request which changes the settings, or the stored URL of the MasterKey, fails first
+them) keeps the settings it has. A request which changes the settings, and the removal of a source of the MasterKey which an older stone stored, fail first
 if what is stored doesn't hold, so a change doesn't bless what somebody else changed. The manifest is no setting
 and a request can't name it.
 
 **A locked stone** can't check a row (the key isn't there): the one request which reads rows while
-the stone is locked, the MasterKey request, reads the name of the marked Stone Administrator as a column,
-and the account which is then authenticated is loaded after the key is installed, so it is checked.
+the stone is locked, the MasterKey request, reads whether the stone has accounts as a count only;
+the name of the marked Stone Administrator is compared, and the account which is then authenticated is
+loaded, with the key which the request tries (before it is installed), so it is checked.
 
 **What someone with only the database can do now.** He can't make a role, a trust level, a key, a
 salt or an invitation, nor change one, nor give one row the seal of another, nor exchange the contents or the
@@ -1395,8 +1448,8 @@ still:
 Whoever has the MasterKey, and the database, can make any row. That is the position: a database-only
 attacker can't raise rights, a MasterKey holder can do what the MasterKey is for.
 
-**The MasterKey source and the key check value** (and the salt and iterations of its stretch) are read before the key exists, so they are not sealed.
-Whoever replaces both (the stored URL and the check value) and serves his own secret unlocks the stone
+**The key check value** (and the salt and iterations of its stretch) are read before the key exists, so they are not sealed;
+the source of the MasterKey is not in the database at all. Whoever replaces the check value and the source (in the environment of the stone) and serves his own secret unlocks the stone
 with a key which opens nothing: every wrapped key fails, every seal fails. That is a denial of service
 and not an escalation; whoever replaces the MasterKey source takes the stone down, whoever has the real
 MasterKey wins.

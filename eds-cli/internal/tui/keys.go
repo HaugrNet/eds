@@ -488,10 +488,6 @@ func (m *model) stoneSettings(settings *client.SettingResponse) {
 	for _, key := range keys {
 		key, value := key, settings.Settings[key]
 		items = append(items, item{label: key, hint: value, do: func(m *model) tea.Cmd {
-			if key == "eds.masterkey.url" {
-				m.say(i18n.Rune("Changed with the MasterKey request, not here."), false)
-				return nil
-			}
 			if allowed := settings.AllowedValues[key]; len(allowed) > 0 {
 				var choices []item
 				cursor := 0

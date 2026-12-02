@@ -259,7 +259,7 @@ public final class DataFormat {
             final byte[] digest = java.security.MessageDigest.getInstance("SHA-512").digest(header.salt());
             return '"' + java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(Arrays.copyOf(digest, 16)) + '"';
         } catch (java.security.NoSuchAlgorithmException e) {
-            throw new CryptoException(e.getMessage(), e);
+            throw new CryptoException(e);
         }
     }
 

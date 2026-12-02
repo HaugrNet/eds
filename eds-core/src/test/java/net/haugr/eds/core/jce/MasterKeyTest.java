@@ -30,6 +30,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.Base64;
+import java.util.concurrent.atomic.AtomicBoolean;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.core.exceptions.CryptoException;
 import net.haugr.eds.core.exceptions.EDSException;
@@ -144,6 +145,69 @@ final class MasterKeyTest extends DatabaseSetup {
         assertEquals(ReturnCode.CRYPTO_ERROR, assertThrows(EDSException.class, () -> masterKey.openFromPeers(aad, sealed)).getReturnCode());
         installTestMasterKey();
         assertArrayEquals(plain, masterKey.openFromPeers(aad, sealed));
+    }
+
+    /**
+     * A key which is tried is this thread's only: another thread finds the stone locked, until the check returned and
+     * the key is installed for every thread, with what the check loaded beside it.
+     */
+    @Test
+    void testAKeyWhichIsTriedIsInstalledOnlyWhenTheCheckSucceeds() {
+        final MasterKey masterKey = MasterKey.getInstance();
+        final MasterKey.Material current = deriveTestKey(TEST_MASTERKEY_SECRET.getBytes(StandardCharsets.UTF_8));
+        final MasterKey.Material other = deriveTestKey(NEW_MASTERKEY_SECRET.getBytes(StandardCharsets.UTF_8));
+        masterKey.lock();
+        final AtomicBoolean seenByOthers = new AtomicBoolean(true);
+
+        final String result = masterKey.unlockIf(current, 1, () -> {
+            assertTrue(masterKey.isUnlocked());
+            masterKey.addVersion(other, 2);
+            final Thread another = Thread.ofVirtual().start(() -> seenByOthers.set(masterKey.isUnlocked()));
+            joinQuietly(another);
+            return "checked";
+        });
+
+        assertEquals("checked", result);
+        assertFalse(seenByOthers.get());
+        assertTrue(masterKey.isUnlocked());
+        assertEquals(java.util.List.of(1, 2), masterKey.loadedVersions());
+        installTestMasterKey();
+    }
+
+    /** A check which fails, or which locks what it tries, installs nothing, and doesn't lock a stone which is unlocked. */
+    @Test
+    void testAKeyWhichFailsItsCheckIsNotInstalled() {
+        final MasterKey masterKey = MasterKey.getInstance();
+        final MasterKey.Material wrong = deriveTestKey(NEW_MASTERKEY_SECRET.getBytes(StandardCharsets.UTF_8));
+        final String kcv = masterKey.getKcv();
+
+        final EDSException failed = assertThrows(EDSException.class, () -> masterKey.unlockIf(wrong, 1, MasterKeyTest::refuse));
+        assertEquals(ReturnCode.AUTHENTICATION_WARNING, failed.getReturnCode());
+        final EDSException locked = assertThrows(EDSException.class, () -> masterKey.unlockIf(wrong, 1, MasterKeyTest::lockWithin));
+        assertEquals(MasterKey.LOCKED, locked.getMessage());
+        assertTrue(masterKey.isUnlocked());
+        assertEquals(kcv, masterKey.getKcv());
+
+        // One key at a time on a thread.
+        assertThrows(IllegalStateException.class, () -> masterKey.unlockIf(wrong, 1, () -> masterKey.unlockIf(wrong, 1, () -> "nested")));
+        assertEquals(kcv, masterKey.getKcv());
+    }
+
+    private static String refuse() {
+        throw new EDSException(ReturnCode.AUTHENTICATION_WARNING, "refused");
+    }
+
+    private static String lockWithin() {
+        MasterKey.getInstance().lock();
+        return "locked";
+    }
+
+    private static void joinQuietly(final Thread thread) {
+        try {
+            thread.join();
+        } catch (InterruptedException _) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     private static String prepareDataUrl() {

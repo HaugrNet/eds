@@ -170,7 +170,7 @@ final class ValueSeal {
                     .addSalt(salt)
                     .thenExpand(info.toByteArray(), KEY_BYTES + NONCE_BYTES));
         } catch (NoSuchAlgorithmException | InvalidAlgorithmParameterException e) {
-            throw new CryptoException(e.getMessage(), e);
+            throw new CryptoException(e);
         }
     }
 

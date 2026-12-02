@@ -17,7 +17,9 @@
 package net.haugr.eds.core;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import net.haugr.eds.api.common.Constants;
@@ -28,6 +30,7 @@ import net.haugr.eds.core.setup.DatabaseSetup;
 import net.haugr.eds.core.enums.HashAlgorithm;
 import net.haugr.eds.core.enums.KeyAlgorithm;
 import net.haugr.eds.core.enums.StandardSetting;
+import net.haugr.eds.core.managers.MasterKeyManager;
 import net.haugr.eds.core.model.Settings;
 import net.haugr.eds.core.model.entities.MemberEntity;
 
@@ -449,17 +452,20 @@ final class ManagementBeanSettingsTest extends DatabaseSetup {
         assertEquals("Invalid Integer value for 'SANITY_INTERVAL'.", response3.getReturnMessage());
     }
 
+    /** The database keeps no source of the MasterKey, so the name an older stone kept one under is no setting either. */
     @Test
-    void testUpdateMasterKeyUrlSetting() {
+    void testTheNameOfAStoredMasterKeySourceIsReserved() {
         final ManagementBean bean = prepareManagementBean(newSettings());
         final SettingRequest request = prepareRequest(SettingRequest.class, Constants.ADMIN_ACCOUNT);
         final Map<String, String> newSettings = new HashMap<>();
-        newSettings.put(StandardSetting.MASTERKEY_URL.getKey(), "https://cool.url/to/new/key");
+        newSettings.put(MasterKeyManager.STORED_SOURCE, "https://cool.url/to/new/key");
         request.setSettings(newSettings);
 
         final SettingResponse response = bean.settings(request);
         assertEquals(ReturnCode.SETTING_WARNING.getCode(), response.getReturnCode());
-        assertEquals("The setting eds.masterkey.url may not be changed with this request.", response.getReturnMessage());
+        assertEquals("The key 'eds.masterkey.url' is reserved.", response.getReturnMessage());
+        assertNull(dao.findSettingByName(MasterKeyManager.STORED_SOURCE));
+        assertFalse(response.getSettings().containsKey(MasterKeyManager.STORED_SOURCE));
     }
 
     @Test

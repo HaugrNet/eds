@@ -35,6 +35,7 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
 import net.haugr.eds.api.common.ReturnCode;
+import net.haugr.eds.core.exceptions.CryptoException;
 import net.haugr.eds.core.exceptions.EDSException;
 import net.haugr.eds.core.model.entities.DataPart;
 import org.slf4j.Logger;
@@ -534,7 +535,7 @@ public final class EncryptedDataStore {
         try {
             return MessageDigest.getInstance(algorithm);
         } catch (NoSuchAlgorithmException e) {
-            throw new EDSException(ReturnCode.CRYPTO_ERROR, e.getMessage(), e);
+            throw new CryptoException(e);
         }
     }
 

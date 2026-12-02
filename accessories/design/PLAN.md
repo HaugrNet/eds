@@ -862,7 +862,7 @@ the clients refer to it.
   a stone that only reads can't get at (`SECURITY.md`, "What a chamber protects
   against").
 - The MasterKey is never persisted. It's loaded at startup from an external
-  high-entropy source (`eds.masterkey.url`) and kept in memory only. Removing that
+  high-entropy source (`EDS_MASTERKEY_URL`, never in the database) and kept in memory only. Removing that
   source makes every stored secret unreadable (kill-switch). It can be replaced while the stone runs ("Replacing the MasterKey").
 - DB-only attacker: must learn nothing usable, and must not be able to run offline
   password guessing.
@@ -898,7 +898,7 @@ Decisions and rejected options:
 ### Key hierarchy
 
 ```
-External source (eds.masterkey.url)
+External source (EDS_MASTERKEY_URL)
         │ HKDF-SHA512
         ▼
    MasterKey (memory only, versioned, key check value)
@@ -1256,7 +1256,8 @@ Done 2026-11-02. Deviations and details:
   §1), instead of failing the start. Every request except the MasterKey request then
   fails with CRYPTO_ERROR. The MasterKey request unlocks EDS (KCV match plus the
   Stone Administrator's credentials), or sets up version 1 on a fresh database.
-  Source order: `EDS_MASTERKEY_URL`, system property `eds.masterkey.url`, setting.
+  Source order: `EDS_MASTERKEY_URL`, system property `eds.masterkey.url` (the setting of the same name, and the
+  storing of a request's URL in it, were taken out 2026-12-02: the database keeps no source of the MasterKey).
   Quarkus loads it after the database is ready (`ManagementBean.loadMasterKey`, so
   the first setup is written in a transaction).
 - MasterKey: HKDF-SHA512 extract (salt `eds/masterkey`) and expand into
@@ -3546,7 +3547,7 @@ Decided 2026-11-30 and 2026-12-01 (the owner), built in the order below. The stu
   up and lacks it fails. A tampered table makes the stone not ready, never the defaults. The settings are read
   before the MasterKey is loaded, so `SettingEntity` isn't checked at its load: `SettingsSeal.holds` checks all
   rows together right after the key is loaded (start, and the unlock by request, which locks again on a failure),
-  before a change of the settings or of the stored URL, and when the settings are read again (a running stone
+  before a change of the settings or the removal of a source an older stone stored, and when the settings are read again (a running stone
   keeps what it has).
 - The reseal is a start mode alone (`eds.reseal.on.start`, `EDS_RESEAL_ON_START`): no request, no setting.
 - Rollback of a valid old row, deletion of rows and a restore of a whole database are not covered; no
@@ -3657,7 +3658,7 @@ Built 2026-12-02. What anybody can ask of a stone without a Session costs the st
 - **WebSockets before AUTH** (`PreAuthSlots`, `SocketHub`). 256 places, 8 for one source, 5 seconds for the AUTH frame; when the places are taken a source which holds fewer takes the oldest place of the source which holds most.
 - **Incomplete messages of the peers channel** (`PartialStore`). Bounded in count, characters, sender and age, found by key, expired from the front of the list in the order of beginning; each piece is sealed and checked before it is kept; unknown senders push out only each other.
 - **Claims** (`PostgresClaims`, `ClaimWatch`). The advisory lock is tried and never waited for, every statement is limited in time, and a claim refused each time for two hours is counted (`claimsOverdue` of the status) and the holder of the lock is logged.
-- **The MasterKey request while the stone is locked** (`MasterKeyManager`). A stone with accounts reads only its configured source, once in ten seconds; a stone without accounts reads the URL of its claimer unless the address is not a public one; every failure is the same answer after the same time.
+- **The MasterKey request while the stone is locked** (`MasterKeyManager`). Its work, the read of a source and the stretch of the secret, takes a place to check a passphrase (above), so it has the same bound and the same shares by source. A stone with accounts reads only its configured source, once in ten seconds, and answers its failure at once; a stone without accounts reads the URL of its claimer unless the address is not a public one (`MasterKey.isPublic`: the special-purpose ranges, and NAT64 and 6to4 addresses which carry one), and every failure, a secret too weak included, is the same answer after the same time. The key which matches is tried on the request's thread only (`MasterKey.unlockIf`) and installed when the Stone Administrator is authenticated with it, the name included: no other request is served before, and every name is answered alike.
 
 ## Replacing the MasterKey
 
@@ -3775,8 +3776,7 @@ of, which is the leak the replacement is for, and is stated.
 **What is sealed under the MasterKey, and how each is handled:** Member private keys (outer layer), Member salts, account recovery wrappers,
 Trustee Circle Secrets (current and previous), invitation grants: sealed anew by the job. Sessions (`crypto`, `checksum`): deleted at the flip. The salt of
 an invitation which was not accepted (HMAC): the invitation ends at the flip. Seals of rows (eight tables, the manifest of the settings included): made anew with the new
-version. The stored MasterKey URL setting: it is an ordinary sealed setting row, sealed anew with the others; its value is not changed (a
-source whose address stays the same and whose content the operator replaced keeps working). Download tokens, the peers' messages: stateless, expire. The
+version. The database holds no MasterKey source to seal anew. Download tokens, the peers' messages: stateless, expire. The
 lookup tokens of Sessions and invitations: with the Sessions and the invitations. The check value: of the new row.
 
 **Status.** `masterKeyVersion` and `masterKeyRotationRemaining` in the status numbers (`STATUS.md`).

@@ -11,6 +11,8 @@ import { MAX_NAME_LENGTH, shownName } from '../src/e2e/name-rules.ts';
 import { appRoot } from '../src/app-root.ts';
 import { invitationFragment } from '../src/e2e/convention.ts';
 import { fromBase32 } from '../src/e2e/bytes.ts';
+import { noteGiven, tally, REACTIONS, type Given } from '../src/reactions.ts';
+import { hasShape } from '../src/features/shapes.ts';
 
 let checks = 0;
 const failures: string[] = [];
@@ -45,6 +47,64 @@ for (const kind of ['user', 'room'] as const) {
   same(`a known avatar of a ${kind} is drawn large too`, typeof sizedPicture(kind, known, 'large')?.markup, 'string');
 }
 same('an event of the kind "constructor" has no picture', [sizedEventPicture('constructor', 'small'), sizedEventPicture('constructor', 'large')], [undefined, undefined]);
+
+// A reaction is what another Member wrote, with any client: one named like a
+// key every object has must not stop the chat of the room.
+const hostile = ['constructor', '__proto__', 'toString', 'hasOwnProperty', 'valueOf'];
+const byMember = new Map<string, Given>();
+noteGiven(byMember, { entryId: 'e1', position: 1, memberId: 'eve', body: { reactions: [...hostile, '👍', '👍', 7, null] } }, false);
+noteGiven(byMember, { entryId: 'e2', position: 2, memberId: 'ann', body: { reactions: ['❤️', '👍'] } }, false);
+noteGiven(byMember, { entryId: 'e3', position: 3, memberId: 'bob', body: { reactions: 'constructor' as unknown as unknown[] } }, false);
+same('only the reactions Rune offers are noted, each once', byMember.get('eve')?.reactions, ['👍']);
+same('reactions which are not a list are none', byMember.get('bob')?.reactions, []);
+same('who gave what, in the order Rune offers', [...tally(byMember)], [['👍', ['eve', 'ann']], ['❤️', ['ann']]]);
+same('a message without reactions has none', tally(undefined).size, 0);
+same('the six reactions', REACTIONS.length, 6);
+
+// --- The forms of entries ---------------------------------------------------------------
+// Entries of the right kind with fields of the wrong type are shown as damaged.
+const shapes: [string, string, unknown, boolean][] = [
+  ['chat', 'message', { v: 1, text: 'hi' }, true],
+  ['chat', 'message', { v: 1, file: 'id', reply: 'other' }, true],
+  ['chat', 'message', { v: 1, text: 7 }, false],
+  ['chat', 'message', { v: 1, text: { a: 1 } }, false],
+  ['chat', 'message', { v: 1, reply: ['x'] }, false],
+  ['chat', 'message', [1, 2], false],
+  ['chat', 'message', 'text', false],
+  ['chat', 'message', null, false],
+  ['chat', 'reaction', { v: 1, reactions: ['👍'] }, true],
+  ['chat', 'reaction', { v: 1, reactions: 'constructor' }, false],
+  ['chat', 'receipt', { v: 1, received: 3, read: 2 }, true],
+  ['chat', 'receipt', { v: 1, read: 'all' }, false],
+  ['chat', 'receipt', { v: 1, read: -1 }, false],
+  ['plans', 'plan', { v: 1, title: 'Trip', currency: 'EUR', people: ['m:a', 'g:Bo'], from: '2026-12-01' }, true],
+  ['plans', 'plan', { v: 1, title: 7, currency: 'EUR', people: [] }, false],
+  ['plans', 'plan', { v: 1, title: 'Trip', currency: 'EUR', people: 5 }, false],
+  ['plans', 'plan', { v: 1, title: 'Trip', currency: 'EUR', people: [null] }, false],
+  ['plans', 'plan', { v: 1, title: 'Trip', currency: 'EUR', people: [], place: {} }, false],
+  ['plans', 'item', { v: 1, text: 'Tent', done: false, who: 'm:a' }, true],
+  ['plans', 'item', { v: 1, text: 'Tent', done: 'no' }, false],
+  ['plans', 'expense', { v: 1, text: 'Food', amount: '12.50', currency: 'EUR', paidBy: 'm:a', split: [{ who: 'm:a', share: 1 }, { who: 'g:Bo', share: 2 }] }, true],
+  ['plans', 'expense', { v: 1, text: 'Food', amount: 5, currency: 'EUR', paidBy: 'm:a', split: [{ who: 'm:a', share: 1 }] }, false],
+  ['plans', 'expense', { v: 1, text: 'Food', amount: '5', currency: 'EUR', paidBy: 'm:a', split: 3 }, false],
+  ['plans', 'expense', { v: 1, text: 'Food', amount: '5', currency: 'EUR', paidBy: 'm:a', split: [{ who: 'm:a', share: 0 }] }, false],
+  ['plans', 'expense', { v: 1, text: 'Food', amount: '5', currency: 'EUR', paidBy: 'm:a', split: [{ who: 'm:a', share: 1e300 }] }, false],
+  ['plans', 'expense', { v: 1, text: 'Food', amount: '5', currency: 'EUR', paidBy: 'm:a', split: [null] }, false],
+  ['plans', 'payment', { v: 1, from: 'm:a', to: 'm:b', amount: '5', currency: 'EUR' }, true],
+  ['plans', 'payment', { v: 1, from: 'm:a', to: 9, amount: '5', currency: 'EUR' }, false],
+  ['plans', 'confirmation', { v: 1 }, true],
+  ['calendar', 'event', { v: 1, ics: 'BEGIN:VEVENT' }, true],
+  ['calendar', 'activity', { v: 1, ics: 3 }, false],
+  ['location', 'position', { v: 1, lat: 1, lon: 2, at: '2026-11-15T10:00:00Z', acc: 5, note: 'here' }, true],
+  ['location', 'track', { v: 1, lat: 1, lon: 2, at: '2026-11-15T10:00:00Z', acc: 'x;y' }, false],
+  ['location', 'position', { v: 1, lat: 1, lon: 2, at: '2026-11-15T10:00:00Z', note: 7 }, false],
+  ['calls', 'relay', { v: 1, servers: [] }, true],
+  ['calls', 'relay', { v: 1, servers: 'stun:x' }, false],
+  ['someday', 'thing', { v: 1, anything: 7 }, true],
+];
+for (const [feature, kind, value, expected] of shapes) {
+  same(`${feature} ${kind} ${JSON.stringify(value)} has its form`, hasShape(feature, kind, value), expected);
+}
 
 // --- The names of a chamber -------------------------------------------------------------
 same('a right-to-left override shows that it is there', shownName('invoice‮fdp.exe'), 'invoice�fdp.exe');

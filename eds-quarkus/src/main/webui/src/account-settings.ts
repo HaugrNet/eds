@@ -74,13 +74,17 @@ export async function loadAccountSettings(): Promise<boolean> {
   // the last person left in this browser.
   let settings: Record<string, unknown> = {};
   try {
-    settings = stored ? JSON.parse(stored) as Record<string, unknown> : {};
+    const parsed = stored ? JSON.parse(stored) as unknown : {};
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+      return false;
+    }
+    settings = parsed as Record<string, unknown>;
   } catch {
     return false;
   }
   let reload = false;
   for (const [name, key] of Object.entries(ACCOUNT_SETTINGS)) {
-    const value = settings[name];
+    const value = Object.hasOwn(settings, name) ? settings[name] : undefined;
     const wanted = value === undefined || value === null ? null : name === 'layout' ? JSON.stringify(value) : String(value);
     if (read(key) !== wanted) {
       writeLocal(key, wanted);

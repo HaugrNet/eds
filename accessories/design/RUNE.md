@@ -901,6 +901,14 @@ was built. The design, the backend and the convention both clients follow are in
   the switch for this device. No map in Rune: it loads nothing from elsewhere
   (decided 2026-11-15).
 - Texts in both languages.
+- The content of an entry is what a Member wrote, with any client, and in a chamber
+  the stone can't see it. After decoding, each content is checked against the form
+  of its feature and kind (`features/shapes.ts`: every field of the right type, the
+  amounts and shares of an expense countable); one which isn't is shown as damaged
+  (the chat) or counted as an entry that can't be shown (plans), so one entry can't
+  stop a pane for everyone. Reactions count only those Rune offers, and what is keyed
+  by a text of another Member (reactions, keys seen, rooms reported to) is a `Map`,
+  never a plain object, so `constructor` or `__proto__` is a text like any other.
 
 ### Phase T4: Rune
 

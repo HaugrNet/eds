@@ -1,3 +1,6 @@
+/** The reactions EDS accepts (Constants.CHAT_REACTIONS), in the order Rune offers them. */
+export const REACTIONS: readonly string[] = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
+
 /**
  * What a member gave a message, and the entry which says so. The stone
  * replaces that entry with every change, and what it announces of the old one
@@ -36,7 +39,26 @@ export function noteGiven(byMember: Map<string, Given>, entry: ReactionEntry, re
   } else if (!known || entry.position >= known.position) {
     // Kept also when it has no reactions, so an earlier entry which arrives
     // late doesn't bring its own back.
-    const reactions = (entry.body?.reactions ?? []).filter((reaction): reaction is string => typeof reaction === 'string');
+    // Only the reactions Rune offers count, each once: the content of an
+    // entry is what another Member wrote, with any client.
+    const offered = Array.isArray(entry.body?.reactions) ? entry.body.reactions : [];
+    const reactions = REACTIONS.filter((reaction) => offered.includes(reaction));
     byMember.set(entry.memberId, { entryId: entry.entryId, position: entry.position, reactions });
   }
+}
+
+/**
+ * Who gave which reaction to one message: each reaction Rune offers, in its
+ * order, with the IDs of the members who gave it; reactions nobody gave are
+ * left out. A Map, as the reactions come from other Members.
+ */
+export function tally(byMember: ReadonlyMap<string, Given> | undefined): Map<string, string[]> {
+  const given = new Map<string, string[]>();
+  for (const reaction of REACTIONS) {
+    const members = [...(byMember ?? [])].filter(([, gave]) => gave.reactions.includes(reaction)).map(([memberId]) => memberId);
+    if (members.length > 0) {
+      given.set(reaction, members);
+    }
+  }
+  return given;
 }

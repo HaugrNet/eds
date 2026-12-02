@@ -27,11 +27,18 @@ let last: PositionBody | null = null;
 let problem = '';
 const listeners = new Set<() => void>();
 
-function stored(): Record<string, Reporting> {
+const MODES: readonly string[] = ['off', 'latest', 'track', 'passing'];
+
+/** What this device was told to report, by room; a Map, as the room IDs come from the stone. */
+function stored(): Map<string, Reporting> {
   try {
-    return JSON.parse(localStorage.getItem(KEY + memberId) ?? '{}') as Record<string, Reporting>;
+    const kept = JSON.parse(localStorage.getItem(KEY + memberId) ?? '{}') as unknown;
+    if (typeof kept !== 'object' || kept === null || Array.isArray(kept)) {
+      return new Map();
+    }
+    return new Map(Object.entries(kept).filter((pair): pair is [string, Reporting] => MODES.includes(pair[1] as string)));
   } catch {
-    return {};
+    return new Map();
   }
 }
 
@@ -114,12 +121,12 @@ export function setReporting(circleId: string, mode: Reporting): void {
   rooms.set(circleId, { mode, latest: 0, track: 0, passed: 0 });
   const kept = stored();
   if (mode === 'off') {
-    delete kept[circleId];
+    kept.delete(circleId);
   } else {
-    kept[circleId] = mode;
+    kept.set(circleId, mode);
   }
   try {
-    localStorage.setItem(KEY + memberId, JSON.stringify(kept));
+    localStorage.setItem(KEY + memberId, JSON.stringify(Object.fromEntries(kept)));
   } catch {
     // Without storage, the choice holds while the page is open.
   }
@@ -135,7 +142,7 @@ export function setReporting(circleId: string, mode: Reporting): void {
 export function startReporting(member: string): void {
   memberId = member;
   rooms.clear();
-  for (const [circleId, mode] of Object.entries(stored())) {
+  for (const [circleId, mode] of stored()) {
     rooms.set(circleId, { mode, latest: 0, track: 0, passed: 0 });
   }
   follow();

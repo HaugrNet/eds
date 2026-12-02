@@ -1,6 +1,6 @@
 import { TrustLevel } from '../api';
 import { h } from '../dom';
-import { formatDate, formatNumber, t } from '../i18n';
+import { formatDate, formatNumber, t, tn } from '../i18n';
 import { socket } from '../socket';
 import { addEntry, allEntries, changeEntry, usable, type FeatureEntry } from '../features/features';
 import { addDays, entryName, writeEvent, type CalendarEvent, type EventBody } from '../features/calendar';
@@ -27,6 +27,13 @@ function money(amount: string, currency: string): string {
   return `${formatNumber((minor(amount.replace('-', '')) ?? 0) / 100, 2)} ${currency}`;
 }
 
+/** A word that some entries can't be shown; null if all can. */
+function unshown(count: number): HTMLElement | null {
+  return count > 0
+    ? h('p', { class: 'muted small' }, tn(count, '1 entry can\'t be shown: it is damaged, or not in a form Rune knows.', '{n} entries can\'t be shown: they are damaged, or not in a form Rune knows.'))
+    : null;
+}
+
 /**
  * The plans of a room (FEATURES.md, "Plans"): trips and events, each with what
  * is to do, what was spent, what everyone owes or is owed, and the payments
@@ -36,6 +43,8 @@ function money(amount: string, currency: string): string {
 export class EdsPlans extends FeaturePane {
   protected readonly feature = FEATURE;
   private plans: FeatureEntry<PlanBody>[] = [];
+  /** The plans of the room which can't be shown: damaged, or not in a form Rune knows. */
+  private unreadable = 0;
   private selected = '';
 
   protected leaving(): void {
@@ -44,7 +53,9 @@ export class EdsPlans extends FeaturePane {
 
   protected async load(): Promise<void> {
     const circleId = this.circleId;
-    this.plans = (await allEntries<PlanBody>(circleId, FEATURE, 'plan')).filter((plan) => plan.body);
+    const all = await allEntries<PlanBody>(circleId, FEATURE, 'plan');
+    this.plans = all.filter((plan) => plan.body);
+    this.unreadable = all.length - this.plans.length;
     if (circleId !== this.circleId) {
       return;
     }
@@ -65,7 +76,7 @@ export class EdsPlans extends FeaturePane {
   private showList(): void {
     const add = this.mayWrite() ? h('button', { type: 'button', onclick: () => this.editPlan() }, t('New plan')) : null;
     this.body.replaceChildren(
-      h('div', { class: 'toolbar' }, add),
+      h('div', { class: 'toolbar' }, add, unshown(this.unreadable)),
       this.plans.length === 0
         ? h('p', { class: 'muted' }, t('No plans yet. A plan is a trip or an event: what is to do, what it costs, and who owes whom.'))
         : h('ul', { class: 'feature-list' }, ...this.plans.map((plan) => {
@@ -198,7 +209,8 @@ export class EdsPlans extends FeaturePane {
         write && mine(payment) ? remove(payment, t('Remove this payment?')) : null);
     }));
 
-    const shown: (Node | null)[] = [head,
+    const left = items.filter((item) => !item.body).length + (expenses.length - readable.length) + (payments.length - paid.length);
+    const shown: (Node | null)[] = [head, unshown(left),
       h('h4', {}, t('To do')), itemList, write ? itemForm : null,
       h('h4', {}, t('Expenses')), expenseList,
       write ? h('div', { class: 'toolbar' }, h('button', { type: 'button', class: 'secondary', onclick: () => this.editExpense(plan) }, t('Add expense'))) : null,

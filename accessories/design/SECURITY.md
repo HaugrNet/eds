@@ -864,7 +864,14 @@ holds the database can try passphrases offline at the speed of their own hardwar
 **The floor.** A passphrase of an account has at least `eds.passphrase.min.length`
 characters (default 15, the NIST SP 800-63B minimum) and an estimated entropy of
 `eds.passphrase.min.entropy.bits` (default 64), by the estimate of the `EntropyVerifier`
-(repeats, sequences, keyboard runs, the blocklist and the account name are priced low). Each
+(repeats, sequences, keyboard runs, walks from key to touching key such as `1q2w3e4r` and
+`1qaz2wsx`, parts repeated a key to the side such as `qazwsxedc`, the blocklist and the
+account name are priced low). Only the visible characters count, for the length as for the
+estimate: invisible ones (format characters, variation selectors and the other
+default-ignorable code points, blank symbols) and the non-spacing and enclosing marks are
+left out, so a word with a combining grapheme joiner after each letter is the word; a
+passphrase which is one part said again counts as long as that part, so a short one said
+twice doesn't meet the length (Tolk's check, a port, does the same). Each
 Stone Administrator may raise either (ranges 15..128 and 64..128), never lower them; a new
 value counts at once for each passphrase chosen afterwards, and no account which exists is
 forced to change. The MasterKey source is another matter: a machine generates it, so it

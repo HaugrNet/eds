@@ -1163,6 +1163,14 @@ storage format to maintain.
   The refusal states the stone's own numbers; Rune cannot know a raised floor and shows the
   stone's message, and Tolk's `internal/strength` follows the defaults, with a test which
   keeps the Java and Go bars in step.
+- Only visible symbols count (decided 2026-12-02): of a text, the invisible code points
+  (`NameRule.isInvisible`: format characters, default-ignorables, blank symbols) and the
+  non-spacing and enclosing marks are dropped before the length and the estimate; a secret
+  which is one part said at least twice counts as long as that part (its period); walks
+  from key to touching key (repeating a pattern of up to three steps, so zig-zags such as
+  `1q2w3e4r`) and parts repeated a key to the side (`qazwsxedc`) are priced low. Dropping
+  the marks is stricter for scripts which write vowels as marks (Devanagari, Thai): their
+  passphrases need more letters; a precomposed letter still counts as one.
 - Enable it on every new secret: account creation, password change, invitation accept,
   MasterKey setup.
 - Known gap: word-based passphrases are rated per character. Accepted for now (see

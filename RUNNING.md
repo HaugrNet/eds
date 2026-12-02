@@ -509,7 +509,11 @@ A new passphrase of an account (a new account, an accepted invitation, the first
 passphrase of an account an administrator made, a change, a recovery, a rotation of the
 keys) must have at least `eds.passphrase.min.length` characters (default 15, the NIST
 minimum) and an estimated entropy of `eds.passphrase.min.entropy.bits` (default 64), and
-must not be a blocklisted word, an account name or a keyboard run. Each Stone
+must not be a blocklisted word, an account name or a keyboard run or walk (`1q2w3e4r`,
+`1qaz2wsx`, `qazwsxedc`). Only visible characters count: invisible ones (zero-width and
+other format characters, variation selectors, Hangul fillers, the blank Braille pattern)
+and combining marks add nothing to the length or the estimate, and a passphrase which is
+one part said twice or more counts as long as that part. Each Stone
 Administrator may raise both settings (to at most 128 characters and 128 bits) and never
 lower them below the default. A new value counts at once for every passphrase chosen
 afterwards; an account which exists is not forced to change, and a Member who changes

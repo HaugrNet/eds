@@ -36,6 +36,7 @@ import net.haugr.eds.core.jce.EntropyVerifier.Violation;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * Tests for the {@link EntropyVerifier}. Random input is generated with a
@@ -161,7 +162,8 @@ final class EntropyVerifierTest {
         final Result result = VERIFIER.verify(new byte[64]);
 
         assertTrue(result.binary());
-        assertEquals(Set.of(Violation.INSUFFICIENT_ENTROPY), result.violations());
+        // One byte, said 64 times: as long as the one byte.
+        assertEquals(Set.of(Violation.INSUFFICIENT_ENTROPY, Violation.TOO_SHORT), result.violations());
         assertTrue(result.estimatedBits() < 20, "Estimate: " + result.estimatedBits());
     }
 
@@ -215,6 +217,56 @@ final class EntropyVerifierTest {
         assertFalse(VERIFIER.verify(bytes("qwertzuiopasdfghjkl"), 15, 64.0).isAcceptable());
         assertFalse(VERIFIER.verify(bytes("password1234567890"), 15, 64.0).isAcceptable());
         assertTrue(VERIFIER.verify(bytes("password"), 15, 64.0).violations().contains(Violation.BLOCKLISTED));
+    }
+
+    /** Invisible characters and marks count for nothing: neither for the length nor for the estimate. */
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "p͏a͏s͏s͏w͏o͏r͏d͏",
+            "x​y​z​w​q​p​r​s",
+            "h️d️k️x️z️v️b️m",
+            "hdkxzvb⠀⠀⠀⠀⠀⠀⠀⠀ㅤ",
+            "p̃ãs̃s̃w̃õr̃d̃",
+            "hdkxzvbm⃝⃝⃝⃝⃝⃝⃝"})
+    void testOnlyTheVisibleSymbolsCount(final String secret) {
+        final Result result = VERIFIER.verify(bytes(secret), 15, 64.0);
+
+        assertTrue(result.violations().contains(Violation.TOO_SHORT), secret);
+        assertTrue(result.violations().contains(Violation.INSUFFICIENT_ENTROPY), secret + ": " + result.estimatedBits());
+    }
+
+    @Test
+    void testAWordWithInvisibleCharactersIsTheWord() {
+        assertTrue(VERIFIER.verify(bytes("p͏a͏s͏s͏w͏o͏r͏d")).violations().contains(Violation.BLOCKLISTED));
+        // A letter with a combining accent is rated as the letter alone, never higher than the precomposed one.
+        final double precomposed = VERIFIER.verify(bytes("Grüße aus Kopenhagen")).estimatedBits();
+        final double decomposed = VERIFIER.verify(bytes("Grüße aus Kopenhagen")).estimatedBits();
+        assertTrue(decomposed <= precomposed, decomposed + " > " + precomposed);
+    }
+
+    /** Walks from key to touching key, which breach lists are full of. */
+    @ParameterizedTest
+    @ValueSource(strings = {"1q2w3e4r5t6y7u8i9o0p", "q1w2e3r4t5y6u7i8o9p0", "1qaz2wsx3edc4rfv5tgb", "zaq12wsxcde34rfvbgt5", "!QAZ2wsx#EDC4rfv%TGB",
+            "1qazxsw23edcvfr45tgb", "qazwsxedcrfvtgbyhnujm", "poiuytrewqlkjhgfdsamnbvc"})
+    void testKeyboardWalksAreDetected(final String secret) {
+        final Result result = VERIFIER.verify(bytes(secret), 15, 64.0);
+
+        assertTrue(result.violations().contains(Violation.INSUFFICIENT_ENTROPY), secret + ": " + result.estimatedBits());
+    }
+
+    /** One part said again counts as long as the part: the length can't be met by saying it twice. */
+    @ParameterizedTest
+    @ValueSource(strings = {"Tr0ub4dor&3Tr0ub4dor&3", "hdkxzvbmhdkxzvbmhdk", "q7#Lm2!xZp9@q7#Lm2!xZp9@q7#Lm2!xZp9@"})
+    void testARepeatedPartCountsAsThePart(final String secret) {
+        assertTrue(VERIFIER.verify(bytes(secret), 15, 64.0).violations().contains(Violation.TOO_SHORT), secret);
+    }
+
+    @Test
+    void testARepeatedPartWhichIsLongEnoughIsLongEnough() {
+        final Result twice = VERIFIER.verify(bytes(FIFTEEN_LOWER + FIFTEEN_LOWER), 15, 64.0);
+        assertFalse(twice.violations().contains(Violation.TOO_SHORT));
+        // Not a repetition: the end only repeats the start.
+        assertFalse(VERIFIER.verify(bytes(FIFTEEN_LOWER + "hd"), 15, 64.0).violations().contains(Violation.TOO_SHORT));
     }
 
     @Test

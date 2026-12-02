@@ -60,7 +60,9 @@ final class ReturnCodeCauses {
                 + "and its Member hasn't chosen their own yet (mustChangePassphrase in the Member). Only login, "
                 + "updateMember with a new passphrase, fetchMember of the own account and logout are allowed until then.");
         CAUSES.put(ReturnCode.SERVICE_BUSY, "As many passphrases are being checked as eds.auth.concurrent.passphrases allows, "
-                + "and no place came free within eds.auth.passphrase.wait.millis; or a content download would exceed the downloads at once "
+                + "and no place came free within eds.auth.passphrase.wait.millis, or the source of the request has its share of them; or wrong "
+                + "passphrases for the account came from the same source a moment ago, and the next attempt must wait (the login delay); "
+                + "or the source has as many request bodies under way as the stone allows; or a content download would exceed the downloads at once "
                 + "of the Member or the stone (eds.stream.max.downloads.per.member, eds.stream.max.downloads), or the content was replaced "
                 + "between the start of a download and its stream; or the request changed the same data as another request at "
                 + "the same moment, and the database refused one of them (nothing was changed). The request may be sent again shortly.");

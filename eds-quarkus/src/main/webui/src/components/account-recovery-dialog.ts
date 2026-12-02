@@ -1,5 +1,5 @@
 import type { Member } from '../api';
-import { recoverAccount, renewRecoveryCode } from '../account';
+import { myAccount, recoverAccount, renewRecoveryCode } from '../account';
 import { formatDateTime, t } from '../i18n';
 import { h } from '../dom';
 import { formDialog } from './form-dialog';
@@ -17,7 +17,9 @@ function issued(time: string | undefined): string {
  * (which ends the one before, and is shown once) or none. Both need the
  * passphrase, not the session.
  */
-export function openAccountRecoveryDialog(me: Member | undefined): void {
+export async function openAccountRecoveryDialog(known: Member | undefined): Promise<void> {
+  // Read anew: the code may have changed since the account was last read.
+  const me = await myAccount().catch(() => known) ?? known;
   const passphrase = h('input', { type: 'password', autocomplete: 'current-password', required: true });
   const remove = h('input', { type: 'checkbox' });
   const state = me?.hasRecoveryKey

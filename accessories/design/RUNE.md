@@ -1154,7 +1154,12 @@ origins, users, rooms and a chamber) and watches it under "Stones"; two users ch
 share, preview and download files, keep a calendar and plans, tell where they are,
 call each other in the room and directly, and work in the chamber; a guest comes in
 by an invitation link; a member opens the chamber on a second device with the
-recovery key; the accounts change avatar, passphrase, theme, language and panes, and
+recovery key; the account recovery code is kept at the claim, at the first own
+passphrase, at an accepted invitation and at a change of the passphrase (the dialog
+not closed by Escape, the field not selected, nothing left in the page or web storage),
+a forgotten passphrase is replaced with the code as written down (a look-alike digit is
+told first), the code from before a change is refused, and a code is made anew and
+removed from the account menu; the accounts change avatar, passphrase, theme, language and panes, and
 Rune is used at the size of a phone. A step which doesn't work fails it, and so does
 anything a page showed the developer (an exception, a console error, a request the
 stone refused unexpectedly, a dialog nobody expected) and an ERROR in the stone's log.

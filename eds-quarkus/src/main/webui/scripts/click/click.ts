@@ -30,6 +30,10 @@ const ANNA = { name: 'anna', passphrase: 'anna walks the fjord in winter light' 
 const BJORN = { name: 'bjorn', passphrase: 'bjorn only reads what others write' };
 const CARLA = { name: 'carla', passphrase: 'carla came in by an invitation link' };
 const ANNA_NEW = 'anna changed her passphrase to this one';
+const CARLA_NEW = 'carla forgot hers and chose this with the code';
+
+/** The account recovery codes the stone showed, by account: the latest one of each. */
+const codes = new Map<string, string>();
 
 function step(text: string): void {
   steps++;
@@ -48,10 +52,40 @@ async function open(name: string, path = '/'): Promise<Browser> {
   return browser;
 }
 
-async function login(b: Browser, who: { name: string; passphrase: string }): Promise<void> {
+/**
+ * The account recovery code which the stone made, in its dialog: shown at
+ * once, not closed by Escape, the field not selected, and closed only after
+ * the tick. Returns the code as written down, and checks that the dialog
+ * took it with it.
+ */
+async function keepCode(b: Browser, account: string): Promise<string> {
+  await b.see('Your account recovery code', 'dialog[open]');
+  const code = await b.waitFor<string>('return document.querySelector("dialog[open] textarea.recovery-key[readonly]")?.value', 'the account recovery code');
+  if (!/^([A-Z2-7]{4}-){12}[A-Z2-7]{4}$/.test(code)) {
+    throw new Error(`${b.name}: the account recovery code reads "${code}"`);
+  }
+  if (await b.run<boolean>('() => { const f = document.querySelector("dialog[open] textarea.recovery-key[readonly]"); return f.selectionEnd > f.selectionStart; }')) {
+    throw new Error(`${b.name}: the account recovery code was selected when its dialog opened`);
+  }
+  await b.press('Escape');
+  await b.see('Your account recovery code', 'dialog[open]');
+  await b.tick('I have written the account recovery code down.', true, 'dialog[open]');
+  await b.click('Continue', 'dialog[open]');
+  await b.gone('Your account recovery code');
+  if (await b.run<boolean>(`() => document.body.innerHTML.includes(${JSON.stringify(code)}) || JSON.stringify({ ...sessionStorage, ...localStorage }).includes(${JSON.stringify(code)})`)) {
+    throw new Error(`${b.name}: the account recovery code stayed in the page or in web storage`);
+  }
+  codes.set(account, code);
+  return code;
+}
+
+async function login(b: Browser, who: { name: string; passphrase: string }, claims = false): Promise<void> {
   await b.fill('Username', who.name);
   await b.fill('Password', who.passphrase);
   await b.click('Sign in');
+  if (claims) {
+    await keepCode(b, who.name);
+  }
   await b.see('Rooms', '.circles, eds-circles, body');
   await b.waitFor('document.querySelector("eds-app") !== null', 'the app');
 }
@@ -75,6 +109,7 @@ async function firstLogin(b: Browser, who: { name: string; passphrase: string })
   await b.fill('New passphrase', who.passphrase);
   await b.fill('Repeat the new passphrase', who.passphrase);
   await b.click('Choose passphrase');
+  await keepCode(b, who.name);
   await b.see('Rooms', '.circles, eds-circles, body');
   await b.waitFor('document.querySelector("eds-app") !== null', 'the app');
 }
@@ -145,8 +180,8 @@ async function main(): Promise<void> {
     await admin.see('Sign in');
     await admin.see(/Your Rune is currently running on/);
     step('the login page shows, with the version of the stone');
-    await login(admin, ADMIN);
-    step(`${ADMIN.name} claims the empty stone as its first account`);
+    await login(admin, ADMIN, true);
+    step(`${ADMIN.name} claims the empty stone as its first account, and is shown the account recovery code once`);
     await admin.see('Connected', 'body');
     await admin.see(/Test system|In-memory/);
     step('the status line: connected, a test system');
@@ -165,7 +200,7 @@ async function main(): Promise<void> {
 
   await part('The account menu of the Stone Administrator', async () => {
     await admin.clickAt('.account-button');
-    for (const item of ['Change avatar…', 'Change passphrase…', 'Keys for chambers…', 'Language and clock…', 'Theme…',
+    for (const item of ['Change avatar…', 'Change passphrase…', 'Account recovery code…', 'Keys for chambers…', 'Language and clock…', 'Theme…',
       'Panes…', 'Notifications…', 'Online status…', 'Stone settings…', 'Stones…', 'About Rune…', 'Log out']) {
       await admin.see(item, '.account-menu');
     }
@@ -1103,10 +1138,35 @@ async function together(admin: Browser): Promise<void> {
     await carla.fill('Passphrase', CARLA.passphrase);
     await carla.fill('Repeat the passphrase', CARLA.passphrase);
     await carla.click('Join');
+    await keepCode(carla, CARLA.name);
     await carla.see('Fjord', 'eds-circles');
     await enter(carla, 'Fjord');
     await carla.see('Welcome to the fjord', 'eds-chat');
-    step('carla opens the link, chooses her passphrase and is in Fjord');
+    step('carla opens the link, chooses her passphrase, keeps her account recovery code and is in Fjord');
+    await menu(carla, 'Log out');
+    await carla.see('Sign in');
+    await carla.fill('Username', CARLA.name);
+    await carla.click('Forgot your passphrase?');
+    await carla.fill('Account recovery code', (codes.get(CARLA.name) ?? '').replace(/^.../, '0OO'), 'dialog[open]');
+    await carla.fill('New passphrase', CARLA_NEW, 'dialog[open]');
+    await carla.fill('Repeat the new passphrase', CARLA_NEW, 'dialog[open]');
+    await carla.click('Choose the new passphrase', 'dialog[open]');
+    await carla.see(/"0" is not one of them/, 'dialog[open]');
+    step('a code typed with a look-alike digit is told, and not sent');
+    const written = (codes.get(CARLA.name) ?? '').toLowerCase().replaceAll('-', ' ');
+    await carla.fill('Account recovery code', written, 'dialog[open]');
+    await carla.click('Choose the new passphrase', 'dialog[open]');
+    const before = codes.get(CARLA.name);
+    await keepCode(carla, CARLA.name);
+    if (codes.get(CARLA.name) === before) {
+      throw new Error('the recovery answered the same code');
+    }
+    await carla.see('Fjord', 'eds-circles');
+    step('carla forgot her passphrase: with the code, as written down, she chooses a new one, gets a new code and is in');
+    await menu(carla, 'Log out');
+    await carla.see('Sign in');
+    await login(carla, { name: CARLA.name, passphrase: CARLA_NEW });
+    step('and logs in with the new passphrase');
   });
 
   await part('A chamber', async () => {
@@ -1176,13 +1236,44 @@ async function together(admin: Browser): Promise<void> {
     anna.expect(401, /\/api\/v1\//);
     anna.expect(401, /\/api\/v1\//);
     await anna.click('Change passphrase', 'dialog[open] form');
+    const annaFirstCode = codes.get(ANNA.name) ?? '';
+    await keepCode(anna, ANNA.name);
+    if (codes.get(ANNA.name) === annaFirstCode) {
+      throw new Error('the change of the passphrase answered the same account recovery code');
+    }
     await anna.waitFor('document.querySelectorAll("dialog[open]").length === 0 && document.querySelector("eds-app") !== null', 'Rune with the new session');
     await anna.see('Fjord', 'eds-circles');
     step('anna changes her passphrase; Rune goes on with a new session');
     await menu(anna, 'Log out');
     await anna.see('Sign in');
+    await anna.fill('Username', ANNA.name);
+    await anna.click('Forgot your passphrase?');
+    await anna.fill('Account recovery code', annaFirstCode, 'dialog[open]');
+    await anna.fill('New passphrase', 'this must not become her passphrase', 'dialog[open]');
+    await anna.fill('Repeat the new passphrase', 'this must not become her passphrase', 'dialog[open]');
+    await anna.click('Choose the new passphrase', 'dialog[open]');
+    await anna.see('The account name or the account recovery code is not right.', 'dialog[open]');
+    await closeDialog(anna);
+    step('the account recovery code from before the change no longer works');
     await login(anna, { name: ANNA.name, passphrase: ANNA_NEW });
     step('and she logs in with the new one');
+    await menu(anna, 'Account recovery code…');
+    await anna.see(/Your account has an account recovery code, made/, 'dialog[open]');
+    await anna.fill('Your passphrase', ANNA_NEW, 'dialog[open]');
+    await anna.click('Go on', 'dialog[open]');
+    await keepCode(anna, ANNA.name);
+    await anna.waitFor('document.querySelectorAll("dialog[open]").length === 0', 'the dialog to close');
+    step('anna makes a new account recovery code from the account menu, shown once');
+    await menu(anna, 'Account recovery code…');
+    await anna.fill('Your passphrase', ANNA_NEW, 'dialog[open]');
+    await anna.tick('Remove the code, and make no new one', true, 'dialog[open]');
+    anna.answer(true);
+    await anna.click('Go on', 'dialog[open]');
+    await anna.waitFor('document.querySelectorAll("dialog[open]").length === 0', 'the dialog to close');
+    await menu(anna, 'Account recovery code…');
+    await anna.see(/Your account has no account recovery code/, 'dialog[open]');
+    await closeDialog(anna);
+    step('and removes it again: the menu says she has none');
     await menu(anna, 'Theme…');
     await anna.choose('Appearance', 'Dark', 'dialog[open]');
     await anna.waitFor('document.documentElement.dataset.theme === "dark"', 'the dark theme');

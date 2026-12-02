@@ -29,6 +29,7 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -1167,7 +1168,7 @@ final class ManagementBeanMasterKeyTest extends DatabaseSetup {
     }
 
     private static boolean hasModes() {
-        return Paths.get(tempDir()).getFileSystem().supportedFileAttributeViews().contains("posix");
+        return FileSystems.getDefault().supportedFileAttributeViews().contains("posix");
     }
 
     private void deleteNonAdminMembers() {

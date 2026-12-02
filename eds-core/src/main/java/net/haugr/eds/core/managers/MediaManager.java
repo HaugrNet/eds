@@ -156,7 +156,7 @@ public final class MediaManager extends AbstractManager<DataDao, EDSResponse, Au
         final byte[] token = decode(downloadToken);
         // A token whose Session is gone is only a bad token: its seal holds to the lookup hash of the Session, which went with it.
         final SessionEntity found = sessionOf(token);
-        if ((token == null) || (found == null)) {
+        if ((token.length == 0) || (found == null)) {
             throw new EDSException(ReturnCode.AUTHENTICATION_WARNING, INVALID_TOKEN);
         }
         final byte[] payload;
@@ -171,30 +171,21 @@ public final class MediaManager extends AbstractManager<DataDao, EDSResponse, Au
             if (in.readByte() != TOKEN_VERSION) {
                 throw new EDSException(ReturnCode.AUTHENTICATION_WARNING, INVALID_TOKEN);
             }
-            final long expires = in.readLong();
-            // The token is read in the order it was written, so the declarations can't move to where they are used.
-            @SuppressWarnings("java:S1941")
+            if (Utilities.newDate().toEpochSecond(ZoneOffset.UTC) >= in.readLong()) {
+                throw new EDSException(ReturnCode.AUTHENTICATION_WARNING, INVALID_TOKEN);
+            }
             final long sessionId = in.readLong();
             if (sessionId != found.getId()) {
                 throw new EDSException(ReturnCode.AUTHENTICATION_WARNING, INVALID_TOKEN);
             }
-            @SuppressWarnings("java:S1941")
-            final String memberId = in.readUTF();
-            @SuppressWarnings("java:S1941")
-            final long keyId = in.readLong();
-            @SuppressWarnings("java:S1941")
-            final String etag = in.readUTF();
+            final Claims claims = new Claims(in.readUTF(), in.readLong(), in.readUTF());
             final byte[] encoded = new byte[in.readInt()];
             in.readFully(encoded);
-            if (Utilities.newDate().toEpochSecond(ZoneOffset.UTC) >= expires) {
-                Arrays.fill(encoded, (byte) 0);
-                throw new EDSException(ReturnCode.AUTHENTICATION_WARNING, INVALID_TOKEN);
-            }
             final KeyAlgorithm algorithm = KeyAlgorithm.AES_GCM_256;
             final SecretEDSKey objectKey = new SecretEDSKey(algorithm, new SecretKeySpec(encoded, algorithm.getName()));
             Arrays.fill(encoded, (byte) 0);
 
-            return new DownloadGrant(sessionId, memberId, keyId, etag, objectKey);
+            return new DownloadGrant(sessionId, claims.memberId(), claims.keyId(), claims.etag(), objectKey);
         } catch (EDSException e) {
             throw e;
         } catch (IOException | RuntimeException e) {
@@ -257,24 +248,28 @@ public final class MediaManager extends AbstractManager<DataDao, EDSResponse, Au
         return response;
     }
 
-    /** The token as bytes, if it is one of this format: the version, the row of its Session, and something sealed; else null. */
+    /** What a token holds besides its expiry, Session and key. */
+    private record Claims(String memberId, long keyId, String etag) {
+    }
+
+    /** The token as bytes, if it is one of this format: the version, the row of its Session, and something sealed; else empty. */
     private static byte[] decode(final String downloadToken) {
         if (downloadToken == null) {
-            return null;
+            return new byte[0];
         }
         final byte[] token;
         try {
             token = Base64.getUrlDecoder().decode(downloadToken.trim());
         } catch (IllegalArgumentException _) {
-            return null;
+            return new byte[0];
         }
 
-        return ((token.length > TOKEN_HEAD) && (token[0] == TOKEN_VERSION)) ? token : null;
+        return ((token.length > TOKEN_HEAD) && (token[0] == TOKEN_VERSION)) ? token : new byte[0];
     }
 
     /** The Session which the token names, if it is still in the database. */
     private SessionEntity sessionOf(final byte[] token) {
-        return (token == null) ? null : dao.find(SessionEntity.class, ByteBuffer.wrap(token, 1, Long.BYTES).getLong());
+        return (token.length == 0) ? null : dao.find(SessionEntity.class, ByteBuffer.wrap(token, 1, Long.BYTES).getLong());
     }
 
     /**

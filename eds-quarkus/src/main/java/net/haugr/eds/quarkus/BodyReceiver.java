@@ -211,7 +211,6 @@ public class BodyReceiver {
         }
 
         void start() {
-            final HttpServerRequest request = context.request();
             // Whatever ends the request gives back what its body holds.
             context.addEndHandler(_ -> release());
             if (!gate.start(source)) {
@@ -220,6 +219,7 @@ public class BodyReceiver {
                 return;
             }
             underWay = true;
+            final HttpServerRequest request = context.request();
             request.exceptionHandler(_ -> release());
             request.handler(this);
             request.endHandler(_ -> arrived());

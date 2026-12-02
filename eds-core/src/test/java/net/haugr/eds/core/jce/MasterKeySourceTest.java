@@ -33,9 +33,11 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.nio.file.attribute.PosixFilePermission;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.LockSupport;
@@ -313,7 +315,7 @@ final class MasterKeySourceTest {
         assumeTrue(directory.getFileSystem().supportedFileAttributeViews().contains("posix"), "The file system has no modes");
         final byte[] secret = "a secret in a file, of some length".getBytes(StandardCharsets.UTF_8);
         final Path file = Files.write(directory.resolve("exposed"), secret);
-        Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rw----r--"));
+        Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rw-r-----"));
         final String url = file.toUri().toString();
 
         final EDSException refused = assertThrows(EDSException.class, () -> MasterKey.readMasterKeySecretFromUrl(url, false));
@@ -321,6 +323,16 @@ final class MasterKeySourceTest {
         assertEquals(MasterKeyFileMode.REFUSED, refused.getMessage());
         assertFalse(refused.getMessage().contains("exposed"), "The answer doesn't name the file");
         assertArrayEquals(secret, MasterKey.readMasterKeySecretFromUrl(url));
+    }
+
+    /** A file is exposed when the group or others may read it, and not when only its owner may. */
+    @Test
+    void testAModeIsExposedWhenTheGroupOrOthersMayReadIt() {
+        assertTrue(MasterKeyFileMode.exposed(EnumSet.of(PosixFilePermission.OWNER_READ, PosixFilePermission.GROUP_READ)));
+        assertTrue(MasterKeyFileMode.exposed(EnumSet.of(PosixFilePermission.OWNER_READ, PosixFilePermission.OTHERS_READ)));
+        assertTrue(MasterKeyFileMode.exposed(EnumSet.allOf(PosixFilePermission.class)));
+        assertFalse(MasterKeyFileMode.exposed(EnumSet.of(PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE)));
+        assertFalse(MasterKeyFileMode.exposed(EnumSet.noneOf(PosixFilePermission.class)));
     }
 
     /** A source of exactly the most it may hold is read; one byte more is refused, and the buffer it was read into is the caller's only copy. */

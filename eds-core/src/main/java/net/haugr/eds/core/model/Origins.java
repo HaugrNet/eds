@@ -63,7 +63,11 @@ public final class Origins {
             return false;
         }
         final String port = (matcher.group(1) != null) ? matcher.group(1) : matcher.group(2);
-        return (port == null) || ((Integer.parseInt(port) >= 1) && (Integer.parseInt(port) <= MAX_PORT));
+        if (port == null) {
+            return true;
+        }
+        final int number = Integer.parseInt(port);
+        return (number >= 1) && (number <= MAX_PORT);
     }
 
     /**

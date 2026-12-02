@@ -79,11 +79,20 @@ final class MasterKeyFileMode {
      */
     static boolean exposed(final Path path) {
         try {
-            final Set<PosixFilePermission> permissions = Files.getPosixFilePermissions(path);
-            return permissions.contains(PosixFilePermission.GROUP_READ) || permissions.contains(PosixFilePermission.OTHERS_READ);
+            return exposed(Files.getPosixFilePermissions(path));
         } catch (UnsupportedOperationException | IOException _) {
             return false;
         }
+    }
+
+    /**
+     * Whether the group or others may read a file of these modes.
+     *
+     * @param permissions The modes of the file
+     * @return True if its group or others may read it
+     */
+    static boolean exposed(final Set<PosixFilePermission> permissions) {
+        return permissions.contains(PosixFilePermission.GROUP_READ) || permissions.contains(PosixFilePermission.OTHERS_READ);
     }
 
     /**

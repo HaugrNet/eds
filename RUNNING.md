@@ -1425,7 +1425,14 @@ makes FitNesse listen on the loopback address only, never on the network; the ro
 page of the suite is `secure-write` and `secure-test` (`FitNesseRoot/_root.wiki`), and
 with `-a` FitNesse asks for the login of the password file before a page is changed,
 tested or FitNesse is shut down. Without `-a` these marks have no effect, so never start
-it without. What remains: a web page open in the same browser after you logged in to
+it without. Some responders of FitNesse don't ask for the login whatever the marks say,
+and change pages or files: search and replace in every page (`replace`), symbolic links,
+also to folders of this computer (`symlink`), publishing pages to any folder
+(`publish`), importing (`importAndView`) and the instructions of a test (`instruction`).
+`eds-testing/plugins.properties`, which FitNesse reads when it is started from that
+folder, makes them answer "not found"; change pages with the editor. Start FitNesse
+from `eds-testing` only, and `./eds.sh fitnesse start` refuses to start it when that
+file lacks them. What remains: a web page open in the same browser after you logged in to
 FitNesse could send it a form; log out (close the browser) when you are done.
 
 Or use `./eds.sh fitnesse start`, which does all of this with a password made at each

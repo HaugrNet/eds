@@ -832,6 +832,8 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
                     statement.setLong(2, member);
                     statement.executeUpdate();
                 }
+                // The avatar is covered by the seal, so the change of the other request seals the row anew.
+                Seals.resealMember(holder, member);
                 holder.commit();
 
                 final ProcessMemberResponse response = invalidated.get(30, TimeUnit.SECONDS);

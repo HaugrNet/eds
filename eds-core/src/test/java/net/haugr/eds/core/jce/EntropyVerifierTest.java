@@ -222,12 +222,12 @@ final class EntropyVerifierTest {
     /** Invisible characters and marks count for nothing: neither for the length nor for the estimate. */
     @ParameterizedTest
     @ValueSource(strings = {
-            "p͏a͏s͏s͏w͏o͏r͏d͏",
-            "x​y​z​w​q​p​r​s",
-            "h️d️k️x️z️v️b️m",
-            "hdkxzvb⠀⠀⠀⠀⠀⠀⠀⠀ㅤ",
-            "p̃ãs̃s̃w̃õr̃d̃",
-            "hdkxzvbm⃝⃝⃝⃝⃝⃝⃝"})
+            "p\u034Fa\u034Fs\u034Fs\u034Fw\u034Fo\u034Fr\u034Fd\u034F",
+            "x\u200By\u200Bz\u200Bw\u200Bq\u200Bp\u200Br\u200Bs",
+            "h\uFE0Fd\uFE0Fk\uFE0Fx\uFE0Fz\uFE0Fv\uFE0Fb\uFE0Fm",
+            "hdkxzvb\u2800\u2800\u2800\u2800\u2800\u2800\u2800\u2800\u3164",
+            "p\u0303a\u0303s\u0303s\u0303w\u0303o\u0303r\u0303d\u0303",
+            "hdkxzvbm\u20DD\u20DD\u20DD\u20DD\u20DD\u20DD\u20DD"})
     void testOnlyTheVisibleSymbolsCount(final String secret) {
         final Result result = VERIFIER.verify(bytes(secret), 15, 64.0);
 
@@ -237,10 +237,10 @@ final class EntropyVerifierTest {
 
     @Test
     void testAWordWithInvisibleCharactersIsTheWord() {
-        assertTrue(VERIFIER.verify(bytes("p͏a͏s͏s͏w͏o͏r͏d")).violations().contains(Violation.BLOCKLISTED));
+        assertTrue(VERIFIER.verify(bytes("p\u034Fa\u034Fs\u034Fs\u034Fw\u034Fo\u034Fr\u034Fd")).violations().contains(Violation.BLOCKLISTED));
         // A letter with a combining accent is rated as the letter alone, never higher than the precomposed one.
         final double precomposed = VERIFIER.verify(bytes("Grüße aus Kopenhagen")).estimatedBits();
-        final double decomposed = VERIFIER.verify(bytes("Grüße aus Kopenhagen")).estimatedBits();
+        final double decomposed = VERIFIER.verify(bytes("Gru\u0308ße aus Kopenhagen")).estimatedBits();
         assertTrue(decomposed <= precomposed, decomposed + " > " + precomposed);
     }
 

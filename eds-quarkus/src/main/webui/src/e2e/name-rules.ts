@@ -17,10 +17,10 @@ export const MAX_NAME_LENGTH = 512;
  * notehead, the Khitan filler): what would make a name look like another, or
  * like nothing.
  */
-const FORBIDDEN = /[\p{Cc}\p{Cf}\p{Cn}\p{Co}\p{Cs}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}⠀\u{1D159}\u{16FE4}]/gu;
+const FORBIDDEN = /[\p{Cc}\p{Cf}\p{Cn}\p{Co}\p{Cs}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u2800\u{1D159}\u{16FE4}]/gu;
 
 /** A variation selector 15 or 16, which draws the pictograph before it as text or as emoji: kept there. */
-const EMOJI_SELECTOR = /^[︎️]$/u;
+const EMOJI_SELECTOR = /^[\uFE0E\uFE0F]$/u;
 const PICTOGRAPH_BEFORE = /\p{Extended_Pictographic}$/u;
 
 /** Combining marks on nothing: at the start of the name, or after a space. */

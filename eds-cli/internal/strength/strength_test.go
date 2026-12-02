@@ -188,19 +188,19 @@ func TestTheFloorOfAnAccount(t *testing.T) {
 // nor for the estimate, as on the stone.
 func TestOnlyTheVisibleSymbolsCount(t *testing.T) {
 	for _, secret := range []string{
-		"p͏a͏s͏s͏w͏o͏r͏d͏",
-		"x​y​z​w​q​p​r​s",
-		"h️d️k️x️z️v️b️m",
-		"hdkxzvb⠀⠀⠀⠀⠀⠀⠀⠀ㅤ",
-		"p̃ãs̃s̃w̃õr̃d̃",
-		"hdkxzvbm⃝⃝⃝⃝⃝⃝⃝",
+		"p\u034Fa\u034Fs\u034Fs\u034Fw\u034Fo\u034Fr\u034Fd\u034F",
+		"x\u200By\u200Bz\u200Bw\u200Bq\u200Bp\u200Br\u200Bs",
+		"h\uFE0Fd\uFE0Fk\uFE0Fx\uFE0Fz\uFE0Fv\uFE0Fb\uFE0Fm",
+		"hdkxzvb\u2800\u2800\u2800\u2800\u2800\u2800\u2800\u2800\u3164",
+		"p\u0303a\u0303s\u0303s\u0303w\u0303o\u0303r\u0303d\u0303",
+		"hdkxzvbm\u20DD\u20DD\u20DD\u20DD\u20DD\u20DD\u20DD",
 	} {
 		r := Check(secret)
 		if !slices.Contains(r.Violations, TooShort) || !slices.Contains(r.Violations, LowEntropy) {
 			t.Errorf("%q: %v, %.1f bits", secret, r.Violations, r.Bits)
 		}
 	}
-	if r := Default().VerifyWith([]byte("p͏a͏s͏s͏w͏o͏r͏d"), 15, 128); !slices.Contains(r.Violations, Blocklisted) {
+	if r := Default().VerifyWith([]byte("p\u034Fa\u034Fs\u034Fs\u034Fw\u034Fo\u034Fr\u034Fd"), 15, 128); !slices.Contains(r.Violations, Blocklisted) {
 		t.Errorf("a word with invisible characters is the word: %v", r.Violations)
 	}
 }

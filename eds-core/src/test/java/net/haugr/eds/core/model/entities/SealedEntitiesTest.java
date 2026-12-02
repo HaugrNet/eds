@@ -112,7 +112,7 @@ final class SealedEntitiesTest extends DatabaseSetup {
 
         final String absent = HexFormat.of().formatHex(member.sealFields().input());
         // A row which isn't written has no ID yet: absent, and sealed again once the insert gives it one.
-        assertEquals(input("eds_members", absent(), text("ext"), text("name"), absent(), flag(false), absent(), text("public"), absent(),
+        assertEquals(input("eds_members", absent(), text("ext"), text("name"), text("name"), absent(), absent(), absent(), flag(false), absent(), text("public"), absent(),
                 absent(), absent(), absent(), flag(false)), absent);
         member.setRecoveryKey("");
         final String empty = HexFormat.of().formatHex(member.sealFields().input());
@@ -135,16 +135,17 @@ final class SealedEntitiesTest extends DatabaseSetup {
         member.setSalt("salt");
         member.setInvitationExpire(LocalDateTime.of(1970, 1, 1, 0, 0, 10));
         member.setMustChangePassphrase(true);
-        // Not covered, and so no part of the input.
+        // What others know the Member by is covered.
         member.setDisplayName("shown");
         member.setAvatar("raven");
+        // Not covered, and so no part of the input.
         member.setSettings("{}");
         member.setVault("vault");
         member.setPrivateKey("private");
         member.setPbeIterations(1);
         member.setRecoveryIssued(LocalDateTime.of(2026, 12, 1, 10, 0, 0));
 
-        final String expected = input("eds_members", number(21), text("ext"), text("mixed case"), text("ADMIN"), flag(true), text(KeyAlgorithm.MLKEM1024_P384.name()), text("public"),
+        final String expected = input("eds_members", number(21), text("ext"), text("mixed case"), text("Mixed Case"), text("shown"), text("raven"), text("ADMIN"), flag(true), text(KeyAlgorithm.MLKEM1024_P384.name()), text("public"),
                 text("wrapper"), text("client key"), text("salt"), field(4, new byte[] { 0, 0, 0, 0, 0, 0, 0, 10, 0, 0, 0, 0 }), field(5, new byte[] { 1 }));
         assertEquals(expected, HexFormat.of().formatHex(member.sealFields().input()));
         assertEquals("eds_members", member.sealTable());

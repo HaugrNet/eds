@@ -168,8 +168,14 @@ doesn't take for `eds.stream.write.timeout.seconds`, or takes slower than
 body arrives, so it takes a place of the same limits, before its body is read, and a
 body which arrives slower than the same pace fails the upload, which is rolled back.
 With the defaults, a Member can hold six connections and the stone sixteen of the
-thirty, however many requests are made, and holding them costs the client at least
-32 KiB/s for each.
+thirty, however many requests are made. When all sixteen are taken, they are shared
+out: a request whose source (the address it comes from, see `EDS_TRUSTED_PROXIES`)
+holds two or more fewer than the source which holds most gets a place of that source,
+of its Member who holds most, the one which moved the fewest bytes; within one source
+the same holds between its Members. The download or upload which loses its place is
+ended (a download is cut off, an upload rolled back) and may be asked for again; it
+gets a place again only while the shares are uneven. So a few Members who keep every
+place with downloads they never read can't keep anybody else out.
 
 Content is stored in parts (`eds_data_parts`), a row for each, so no row and no
 statement carries more than a part, and memory stays bounded by one, on PostgreSQL

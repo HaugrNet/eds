@@ -26,7 +26,9 @@ import java.io.InputStream;
  * fails, and so the upload, which is rolled back and gives its place and its
  * connection of the database back. A read which waits for the client for
  * long is ended by the read timeout of the HTTP layer; this ends the client
- * which sends a byte just before each.</p>
+ * which sends a byte just before each. A read is also ended when the place
+ * of the upload goes to another request ({@link StreamLimit}), at once if it
+ * waits for the client.</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0
@@ -34,6 +36,7 @@ import java.io.InputStream;
 public final class PacedInput extends FilterInputStream {
 
     private final RateFloor floor;
+    private final StreamLimit.Place place;
     private long count = 0;
 
     /**
@@ -43,8 +46,20 @@ public final class PacedInput extends FilterInputStream {
      * @param floor The slowest pace
      */
     public PacedInput(final InputStream body, final RateFloor floor) {
+        this(body, floor, null);
+    }
+
+    /**
+     * The body, at the pace of the floor, in a place of the streams.
+     *
+     * @param body  The body of the request, which its owner closes
+     * @param floor The slowest pace
+     * @param place The place of the upload, which may go to another request; null for none
+     */
+    public PacedInput(final InputStream body, final RateFloor floor, final StreamLimit.Place place) {
         super(body);
         this.floor = floor;
+        this.place = place;
     }
 
     /**
@@ -57,7 +72,14 @@ public final class PacedInput extends FilterInputStream {
 
     @Override
     public int read() throws IOException {
-        final int value = super.read();
+        enter();
+        final int value;
+        try {
+            value = super.read();
+        } catch (IOException e) {
+            throw failed(e);
+        }
+        left();
         if (value != -1) {
             counted(1);
         }
@@ -66,7 +88,14 @@ public final class PacedInput extends FilterInputStream {
 
     @Override
     public int read(final byte[] bytes, final int offset, final int length) throws IOException {
-        final int read = super.read(bytes, offset, length);
+        enter();
+        final int read;
+        try {
+            read = super.read(bytes, offset, length);
+        } catch (IOException e) {
+            throw failed(e);
+        }
+        left();
         if (read > 0) {
             counted(read);
         }
@@ -75,15 +104,46 @@ public final class PacedInput extends FilterInputStream {
 
     @Override
     public long skip(final long n) throws IOException {
-        final long skipped = super.skip(n);
+        enter();
+        final long skipped;
+        try {
+            skipped = super.skip(n);
+        } catch (IOException e) {
+            throw failed(e);
+        }
+        left();
         if (skipped > 0) {
             counted(skipped);
         }
         return skipped;
     }
 
+    private void enter() throws IOException {
+        if (place != null) {
+            place.enter();
+        }
+    }
+
+    // After a read which returned: a place which went elsewhere meanwhile ends the upload all the same.
+    private void left() throws IOException {
+        if ((place != null) && place.leave()) {
+            throw new IOException(StreamLimit.REVOKED);
+        }
+    }
+
+    // A read which failed: as the place went elsewhere, which interrupted it, or for its own reason.
+    private IOException failed(final IOException cause) {
+        if ((place != null) && place.leave()) {
+            return new IOException(StreamLimit.REVOKED, cause);
+        }
+        return cause;
+    }
+
     private void counted(final long read) throws IOException {
         count += read;
+        if (place != null) {
+            place.moved(read);
+        }
         if (floor.behind(count)) {
             throw new IOException("The content arrived slower than " + floor.bytesPerSecond() + " bytes a second (eds.stream.min.bytes.per.second).");
         }

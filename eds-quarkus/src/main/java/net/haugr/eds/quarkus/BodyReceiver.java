@@ -36,6 +36,7 @@ import java.util.concurrent.TimeUnit;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.responses.EDSResponse;
 import net.haugr.eds.core.model.Settings;
+import net.haugr.eds.core.services.BodyCounter;
 import net.haugr.eds.core.source.RequestSource;
 import net.haugr.eds.core.stream.RateFloor;
 import org.jboss.resteasy.reactive.server.ServerRequestFilter;
@@ -71,7 +72,7 @@ import org.slf4j.LoggerFactory;
  *   bandwidth; beyond either it is answered as busy (503, {@code SERVICE_BUSY}).</li>
  * </ul>
  *
- * <p>This is a filter of RESTEasy, not of the HTTP layer, as RESTEasy pauses
+ * <p>This is a pre-matching filter of RESTEasy, not of the HTTP layer, as RESTEasy pauses
  * the request when it takes it on, which an HTTP/2 request whose body has
  * ended refuses (it answered 500): here the request is RESTEasy's already, and
  * the body is handed on as its entity stream. The upload of content
@@ -119,7 +120,7 @@ public class BodyReceiver {
      * @return Bytes
      */
     static long budget(final long maxMemory) {
-        return Math.max(maxMemory / 4, 2 * net.haugr.eds.core.services.BodyCounter.MIN_LIMIT);
+        return Math.max(maxMemory / 4, 2 * BodyCounter.MIN_LIMIT);
     }
 
     /** What the bodies may hold; for the tests. */

@@ -2079,7 +2079,11 @@ This is how it was built in S1, with the data of an object as one value. Since
      in the Return Code scheme), the message tells whether the Member or the stone is
      at the limit, and the refusals are logged as one WARN a minute, as for the passphrase limit.
      6 is what a browser reads at once from one origin (a gallery of Rune), so a
-     user doesn't meet it. Uploads take places of the same limits (below).
+     user doesn't meet it. Uploads take places of the same limits (below). When the
+     stone is full, the places are shared out by source and then by Member: a request
+     whose source (or, within its source, whose Member) holds two fewer than the one
+     which holds most takes that one's slowest place, which is revoked and ends its
+     stream (SECURITY.md, "Places of the streams").
   2. **A write timeout** (`eds.stream.write.timeout.seconds`, 60): a write or flush of
      the response which the client doesn't take in that time is ended (`WriteDeadline`:
      an interrupt of the writing thread, which Quarkus REST answers with an

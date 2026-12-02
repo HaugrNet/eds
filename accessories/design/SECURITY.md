@@ -627,6 +627,73 @@ What stays:
   passed on, except for the content upload, so a slow body costs the proxy, not the
   stone; Caddy passes bodies on as they arrive, which the stone bounds itself.
 - Many requests just under the limit at once still cost memory, up to the budget.
+
+## Places of the streams
+
+Built 2026-12-02. A download or upload of content holds a worker thread and a
+connection of the database while it runs, so the stone streams at most
+`eds.stream.max.downloads` (16) at once and a Member at most
+`eds.stream.max.downloads.per.member` (6) (`StreamLimit`, PLAN.md). A write which the
+client doesn't take within `eds.stream.write.timeout.seconds` (60 s), and a stream
+slower than `eds.stream.min.bytes.per.second` on average after that grace, is ended.
+That bounds one request, not a client which asks again: three Members opened 6, 6 and
+4 downloads of a large object with a small receive buffer, never read, closed each
+after 58 s and asked again at once, polling every 50 ms on a busy answer. They held all
+16 places for as long as they liked, and the Stone Administrator got 503 on each of 38
+downloads over 75 s. The pace can't tell them apart from a reader: the stone counts
+the bytes handed to the socket, and the buffers of the kernel and of the HTTP layer
+take some megabytes of a download without the client reading one, so a client which
+never reads holds a place for the grace and those megabytes at the pace, whatever the
+grace is; and a shorter grace ends the slow mobile clients first.
+
+**Fair shares, by source and then by Member.** The places are not first come first
+served any more. When every place is taken, a new request looks at who holds them:
+- by source (the address of the request, `RequestSource`, as for the passphrase
+  places): if the source which holds most holds two or more than the request's own
+  source, the request gets a place of that source;
+- else within the request's own source, by Member: if the Member who holds most there
+  holds two or more than the requester, the request gets a place of that Member;
+- the place it gets is, of that source's Member who holds most, the one which moved the
+  fewest bytes a second so far (a download never read, first). That place is revoked:
+  the stream which holds it brackets each write to the client and each read of the body
+  (`Place.enter`/`leave`), so the revocation interrupts it while it waits in one, and
+  only then (the interrupt is cleared before the database follows), and its next write
+  or read fails. The download is cut off, the upload rolled back; neither counts as
+  damage;
+- otherwise the shares are even, and the request is answered `SERVICE_BUSY` as before.
+  The limit of a Member (6) is checked first and is unchanged.
+
+Measured with the attack above on a throwaway stone (all from one address, so the
+Members' shares decided): the Stone Administrator's 36 downloads over 75 s were all
+answered 200, while the three kept asking. The "two or more" keeps it from swinging:
+a request only takes from one who holds two more, so after it the two differ by at
+most one, and the loser asking again finds the shares even.
+
+The trade-offs, decided:
+- A family or an office behind one router is one source. Among other sources it gets
+  an even share of the places, not one per Member, and within it the Members share
+  evenly. Rune reads six at once (a gallery): with sixteen places a source alone gets
+  them all; with three busy sources each gets about five, and Rune's further reads are
+  answered 503 and repeated. A source is never kept below an even share by others.
+- Shares by source first, not by Member first: a Member can make accounts (by inviting
+  into an own Circle), so shares by Member alone are shares by how many accounts one
+  has made; accounts cost nothing, addresses cost something. The Members within a
+  source still share evenly, so one Member of a family can't keep the others out.
+- A legitimate stream can lose its place, when its source or Member holds more than an
+  even share while the stone is full: that is the cost of not letting the first comers
+  keep everything. The slowest goes first, so a download being read at speed is kept
+  where a stalled one can go instead.
+- Many sources (a botnet, an IPv6 range of many /64) can each hold a place, and when
+  every source holds one or two, nobody takes from anybody: the shares are even. That
+  is the documented limit of shares by source, as for the passphrase places; the proxy
+  in front should limit requests by address.
+- The lifetime of a place stays the stream transaction timeout (an hour), as the bound
+  for a place whose response was never written; the grace and the pace are unchanged,
+  as they end the stream which stalls, and the shares end the client which comes back.
+  Rejected: a queue for the freed places (it serves whoever polls fastest no worse than
+  now, but leaves the holders holding), and penalties for a Member whose downloads were
+  ended (a client which closes them itself before the end is never ended, and a mobile
+  client which loses its network would be punished).
 - The socket's frames have limits of their own ("The socket before and after AUTH").
 
 ## The socket before and after AUTH

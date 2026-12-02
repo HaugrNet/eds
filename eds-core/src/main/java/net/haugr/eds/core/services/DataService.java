@@ -326,7 +326,7 @@ public class DataService {
     private StreamingOutput streamOf(final ContentDownload download, final StreamLimit.Place place, final ContentRequest request) {
         return output -> {
             try {
-                streamPrepared(download, request, output);
+                streamPrepared(download, request, output, place);
             } finally {
                 place.release();
             }
@@ -344,12 +344,13 @@ public class DataService {
      * other bytes than the headers tell. The place of the download is held
      * throughout; the caller releases it.
      */
-    private void streamPrepared(final ContentDownload first, final ContentRequest request, final OutputStream output) throws IOException {
+    private void streamPrepared(final ContentDownload first, final ContentRequest request, final OutputStream output, final StreamLimit.Place place)
+            throws IOException {
         ContentDownload download = first;
         int prepared = 0;
         while (true) {
             try {
-                shareBean.streamContent(download, output);
+                shareBean.streamContent(download, output, place);
                 return;
             } catch (ContentStreamer.ContentException e) {
                 if (!e.isRetryable()) {

@@ -128,7 +128,7 @@ public final class UploadDataManager extends AbstractManager<DataDao, ProcessDat
         final StreamLimit.Place place = StreamLimit.SHARED.take(member.getId(), settings.getStreamMaxDownloads(), settings.getStreamMaxDownloadsPerMember(),
                 settings.getStreamTransactionTimeout());
         // The body is the request's, which the HTTP layer closes: closing the paced input leaves it open.
-        try (PacedInput paced = new PacedInput(content, RateFloor.start(settings.getStreamWriteTimeoutSeconds(), settings.getStreamMinRate()))) {
+        try (PacedInput paced = new PacedInput(content, RateFloor.start(settings.getStreamWriteTimeoutSeconds(), settings.getStreamMinRate()), place)) {
             return store(metadata, lengthKnown, maxSize, paced);
         } finally {
             place.release();

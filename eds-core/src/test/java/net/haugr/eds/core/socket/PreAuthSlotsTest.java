@@ -66,16 +66,41 @@ final class PreAuthSlotsTest {
     }
 
     @Test
-    void testNoPlacesAreSwappedBetweenEquals() {
+    void testManySourcesWithOnePlaceEachCannotKeepARealUserOut() {
+        // Before, a newcomer was refused when every source held one: 256 addresses kept everybody out.
         final PreAuthSlots slots = new PreAuthSlots(4, 4);
         slots.admit("a", "a1");
         slots.admit("b", "b1");
         slots.admit("c", "c1");
         slots.admit("d", "d1");
-        assertFalse(slots.admit("e", "e1").admitted());
-        // One which holds one already is refused as well: the fullest holds no more than it would.
-        assertFalse(slots.admit("a", "a2").admitted());
+        final PreAuthSlots.Admission real = slots.admit("real", "r1");
+        assertTrue(real.admitted());
+        assertEquals("a1", real.evicted());
+        // The next newcomers take the oldest places, the real one's last.
+        assertEquals("b1", slots.admit("e", "e1").evicted());
+        assertEquals("c1", slots.admit("f", "f1").evicted());
         assertEquals(4, slots.count());
+        // Once the real one sent its AUTH, its place is given back, and it is never taken.
+        slots.release("real", "r1");
+        assertEquals(3, slots.count());
+        assertNull(slots.admit("g", "g1").evicted());
+    }
+
+    @Test
+    void testASourceDoesNotTakeAPlaceOfItsOwnAndNeverOfNoSource() {
+        final PreAuthSlots slots = new PreAuthSlots(3, 4);
+        slots.admit("a", "a1");
+        slots.admit(null, "n1");
+        slots.admit("b", "b1");
+        // a holds one, as b: the oldest of another source is b1, as a1 is its own and n1 has none.
+        assertEquals("b1", slots.admit("a", "a2").evicted());
+        // Now a holds two: b's newcomer takes the oldest of a, which holds more than it would.
+        assertEquals("a1", slots.admit("b", "b2").evicted());
+        final PreAuthSlots only = new PreAuthSlots(2, 4);
+        only.admit("a", "a1");
+        only.admit(null, "n1");
+        // Nothing of another source to take.
+        assertFalse(only.admit("a", "a2").admitted());
     }
 
     @Test

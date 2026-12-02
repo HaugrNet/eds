@@ -57,7 +57,7 @@ final class SettingDescriptions {
         DESCRIPTIONS.put(StandardSetting.AUTH_DELAY_BASE_MILLIS, "The time, in milliseconds, which the first attempt after the free ones waits for the one before it; it doubles with each further, "
                 + "up to eds.auth.delay.max.millis, and an accepted passphrase ends it. 0 to 60000; 0 switches the delay off. It never locks an account.");
         DESCRIPTIONS.put(StandardSetting.AUTH_DELAY_MAX_MILLIS, "The longest time, in milliseconds, an attempt at an account waits, 1 to 60000; the owner of an account waits no longer.");
-        DESCRIPTIONS.put(StandardSetting.AUTH_DELAY_MAX_WAITING, "Most requests which wait for their delay at once, 1 to 1024; a further attempt which would wait is refused as a wrong passphrase.");
+        DESCRIPTIONS.put(StandardSetting.AUTH_DELAY_MAX_WAITING, "Most requests which wait for their delay at once, 1 to 1024; of one source at most its share (eds.auth.source.share.percent); a further attempt which would wait is answered as busy (503).");
         DESCRIPTIONS.put(StandardSetting.AUTH_PASSPHRASE_WAIT_MILLIS, "How long, in milliseconds, a request waits for a place to check its passphrase "
                 + "before it is answered as busy (503), 0 to 60000.");
         DESCRIPTIONS.put(StandardSetting.AUTH_SOURCE_SHARE_PERCENT, "The share, in percent, of the places to check passphrases which one source (the address a request comes from) "
@@ -84,13 +84,16 @@ final class SettingDescriptions {
         DESCRIPTIONS.put(StandardSetting.SANITY_MAX_OBJECTS, "Most Data Objects checked by one hourly sanity run, 0 to 10000000; 0 for no limit.");
         DESCRIPTIONS.put(StandardSetting.STREAM_READ_BATCH_SIZE, "Bytes of a part which content is stored in, and so written or read per query "
                 + "when streaming content; 1 to 16 MiB, kept within 64 KiB and 16 MiB, and used for content written after a change.");
-        DESCRIPTIONS.put(StandardSetting.STREAM_MAX_DOWNLOADS, "Content downloads the stone streams at once, 0 to 1000; 0 for no limit. A download holds a connection of the database "
-                + "and a thread while it is written, so this stays below the pool of connections (EDS_DB_POOL_SIZE, default 30), which keeps the rest for everything else. "
-                + "A download beyond it is answered 503.");
-        DESCRIPTIONS.put(StandardSetting.STREAM_MAX_DOWNLOADS_PER_MEMBER, "Content downloads one Member has at once, 0 to 1000; 0 for no limit. A browser reads six at once. "
-                + "A download beyond it is answered 503.");
+        DESCRIPTIONS.put(StandardSetting.STREAM_MAX_DOWNLOADS, "Content downloads and uploads the stone streams at once, together, 0 to 1000; 0 for no limit. "
+                + "Each holds a connection of the database and a thread while it runs, so this stays below the pool of connections (EDS_DB_POOL_SIZE, default 30), "
+                + "which keeps the rest for everything else. One beyond it is answered 503.");
+        DESCRIPTIONS.put(StandardSetting.STREAM_MAX_DOWNLOADS_PER_MEMBER, "Content downloads and uploads one Member has at once, together, 0 to 1000; 0 for no limit. "
+                + "A browser reads six at once. One beyond it is answered 503.");
         DESCRIPTIONS.put(StandardSetting.STREAM_WRITE_TIMEOUT, "Seconds a download waits for the client to take what is written to it, 1 to 3600, before it is ended "
-                + "and its connection of the database is given back.");
+                + "and its connection of the database is given back; also the grace at the start of the slowest pace (eds.stream.min.bytes.per.second).");
+        DESCRIPTIONS.put(StandardSetting.STREAM_MIN_RATE, "The slowest pace, in bytes a second, at which an upload or a download moves its content on average, "
+                + "after eds.stream.write.timeout.seconds at the start, 0 to 104857600; 0 switches it off. A client which is slower is ended, so it can't hold "
+                + "its place and connection of the database for the whole transaction by moving a little now and then.");
         DESCRIPTIONS.put(StandardSetting.STONE_NAME, "The name of the stone, at most 64 characters, for those who look after several stones; it is told with the status only. Empty for none.");
         DESCRIPTIONS.put(StandardSetting.STATUS_LOAD_INTERVAL, "Seconds between two samples of the load for the status, 0 to 3600; 0 switches the gathering off.");
         DESCRIPTIONS.put(StandardSetting.STATUS_INVENTORY_INTERVAL, "Minutes between two samples of the inventory for the status, 1 to 10080.");

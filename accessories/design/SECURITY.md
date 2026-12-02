@@ -256,7 +256,11 @@ are shared out by the source of the request (`RequestSource`, set for every requ
 - The source is the address of the connection; an IPv6 address counts as its /64 network and
   an IPv4-mapped one as IPv4. Only if the connection comes from a trusted proxy
   (`eds.proxy.trusted`, `EDS_TRUSTED_PROXIES`, a list of addresses and CIDR ranges, empty by
-  default: nobody) is the source the client which `X-Forwarded-For` names, read from the
+  default: nobody; the word `local` stands for the addresses of the stone's own interfaces,
+  read at the start, and loopback, which is a proxy on the same host wherever the stone runs:
+  in a rootless Podman container with pasta the host's loopback connections arrive from the
+  host's own address, which the container's interface has too, so `127.0.0.1, ::1` trusted
+  nobody there; nobody elsewhere can connect from those addresses) is the source the client which `X-Forwarded-For` names, read from the
   right: the first address which is no trusted proxy; what stands left of it was written by
   the client and is not looked at. An entry of the header which is no address makes the proxy
   the source; names are never resolved; an entry of the list which is no address or range
@@ -268,7 +272,7 @@ are shared out by the source of the request (`RequestSource`, set for every requ
   waiting as it may hold, and the queue holds at most four times the places, so a request
   beyond them is answered `SERVICE_BUSY` at once and holds nothing. The busy answer is given
   before the account is looked up, so it tells nothing of accounts; the wrong credential
-  answers and the delay for each account name (`LoginDelay`) are unchanged.
+  answers are unchanged; the delay of the attempts (`LoginDelay`) is kept by name and source as well.
 - A request without a source (the stone's own work, the tests) is limited by the places only.
 
 What is not solved: many sources at once (a botnet, or an IPv6 range of many /64) can still
@@ -582,7 +586,7 @@ without a body so, and FitNesse failed when they were refused. The headers can't
 tell the two apart, and a body read by the filter can't be handed on to RESTEasy (it
 answered 500). So `BodyLimit` lets a request without a length pass, and
 `BodyCounter` counts every body RESTEasy reads into an object: past the limit, the
-reading stops and the request is answered with 413. RESTEasy holds only a small
+reading stops and the stream of the request is reset (below). RESTEasy holds only a small
 buffer of the body before it hands the rest on as a stream, so at most the limit is
 held. The user chose this over switching HTTP/2 off. Measured on a stone with a heap
 of 512 MB: four HTTP/2 bodies of 300 MB without a length at once took it down
@@ -590,9 +594,14 @@ before (`OutOfMemoryError`); with the counter, each got 413 and the stone stayed
 The counter runs under WildFly too, as it is listed in `EDSApplication`.
 
 What stays:
-- After the 413 the stone still receives the rest of such a body, and throws it
-  away: a client may keep sending it, costing bandwidth, not memory. Resetting the
-  HTTP/2 stream after the answer didn't stop curl (tried 2026-11-24).
+- The 413 came only after the stone had received the rest of such a body: the HTTP
+  layer drains a body it closes, before the answer is written, so a gigabyte was taken
+  in to be refused, and resetting the stream after the answer was too late. Now the
+  counter tells the HTTP layer the moment the count passes the limit
+  (`BodyCounter.onOverflow`, installed by `BodyLimit`), which ends the HTTP/2 stream
+  (RST_STREAM, CANCEL) on the spot: the client gets no 413 on that stream, only the
+  reset, and the drain ends. Only a client which leaves out the length gets there;
+  Rune, Tolk and the generated clients send it.
 - Many requests just under the limit at once still cost memory, as any JSON does;
   the worker pool bounds how many are parsed at a time.
 - The socket's frames have limits of their own ("The socket before and after AUTH").
@@ -609,12 +618,18 @@ reaches the stone could open connections and hold them until their AUTH.
   trusted proxy: see "Fair shares by source") at most 8 (`MAX_WAITING_PER_SOURCE`); one more
   of a source is closed at once (1013, try again later) and never kept. When all 256 are
   taken, a connection of a source which holds fewer takes the place of the oldest waiting
-  connection of the source which holds most, which is closed with 1013 (`PreAuthSlots`), so
-  anonymous connections cannot keep a real user out; a connection of a source which holds as
-  many is refused. Not solved: 32 sources with 8 each fill the places, and then only a source
-  which holds fewer gets in; a botnet is for a proxy in front of the stone. An
-  authenticated connection no longer counts, and the authenticated ones are not limited by
-  these places.
+  connection of the source which holds most, which is closed with 1013 (`PreAuthSlots`); and
+  when no source holds more than the newcomer's would (many sources with a place each, as
+  from an IPv6 range or a botnet), it takes the place of the oldest waiting connection of
+  all, of another source. So anonymous connections cannot keep a real user out, from one
+  source or from many: a real client sends its AUTH a moment after it connects, and to push
+  it out first the 256 places would have to be taken anew within that moment. Before, with
+  every source at one place, the newcomer was refused, and 256 addresses which reopened a
+  connection every 4 seconds kept everybody out of the live channel. A connection is refused
+  only when its own source holds its 8, or nothing of another source can be taken. Rejected:
+  the token in the upgrade request (`Sec-WebSocket-Protocol`; it puts the Session token in a
+  header that proxies log, and changes the protocol of every client). An authenticated
+  connection no longer counts, and the authenticated ones are not limited by these places.
 - The first frame must be a valid AUTH within 5 seconds, not 30 as before.
   Anything else closes the connection: another frame, a frame which isn't one, a
   token which isn't Base64 or names no Session. Before, only a well-formed frame of
@@ -715,8 +730,9 @@ What stays:
   socket does (FEATURES.md, "Open decisions").
 - **The budgets hold for the socket only.** The resource API has no rate limit of
   its own.
-- **The total cap is for everyone.** Many connections from one address can still
-  take all 256 places for up to 10 seconds each, and so delay others' AUTH.
+- **The total cap is for everyone.** Many sources which open connections faster than a
+  client sends its AUTH (hundreds a second) push each newcomer out before its AUTH; that is
+  a flood for the proxy in front of the stone.
 - **A join in flight.** A JOIN whose check passed just before an access change is
   checked at the next announcement, not at once. It gets nothing before that, but
   is shown as present until then.
@@ -1294,33 +1310,53 @@ stone does with nothing set must be safe, and a setting must not be able to brea
 name can keep its account locked, the Stone Administrator's included. The default
 is a delay, which no one can turn against the owner:
 
-- After `eds.auth.delay.free.attempts` (3) attempts at the same account name in a row,
-  each further one is tried a time after the one before it, `eds.auth.delay.base.millis`
-  (100 ms) doubling to `eds.auth.delay.max.millis` (5 s). Attempts at the same moment
-  take turns: each takes the next free time of its name when it comes, so one account
-  is guessed at no faster than once per 5 seconds, however many requests come at once.
-  The owner waits at most the 5 seconds, and an accepted passphrase ends the delay.
+- After `eds.auth.delay.free.attempts` (3) attempts at the same account name from the
+  same source in a row, each further one from there is tried a time after the one before
+  it, `eds.auth.delay.base.millis` (100 ms) doubling to `eds.auth.delay.max.millis`
+  (5 s). Attempts at the same moment take turns: each takes the next free time of its
+  name and source when it comes, so one account is guessed at from one source no faster
+  than once per 5 seconds, however many requests come at once. An accepted passphrase
+  ends the delay of its own source.
+- **By name and source, not by name alone.** The source is that of the request
+  (`RequestSource`: the connection's address, IPv6 by /64, or the client a trusted proxy
+  names). Kept by the name alone, a flood of wrong passphrases at a name ran the name's
+  next turn more than the ceiling ahead, and from then on every attempt at the name, from
+  anyone, was refused before it was tried: anybody who knew a name could keep its owner
+  out, the Stone Administrator and a MasterKey request included, at no cost. Kept by name
+  and source, the guesser's turns are its own, and an owner at another address is never
+  delayed or refused by them; nor does the owner's login end the guesser's delay.
+- What that gives away, decided: guessing from many sources at once is slowed per source
+  only, 3 free guesses and then one per 5 seconds for each. Its pace is bounded by the
+  places to check passphrases (`PassphraseLimit`, half the processors by default, about
+  a fifth of a CPU-second each: some tens of guesses a second for the whole stone),
+  against a passphrase of at least `eds.passphrase.min.entropy.bits` (64): out of reach.
+  Rejected: a second delay for the name across all sources (any delay that the guesses
+  of others can fill keeps the owner out again, which is the flaw); letting the
+  sources which once gave the right passphrase pass such a delay (the owner on a new
+  address, a phone, is kept out); a cookie of a known device (it needs every client to
+  keep one, and is left for later). Still open: an owner who shares the guesser's
+  address (one router, or every client when the proxy in front is not trusted, see the
+  places to check passphrases) is answered busy while the guessing there goes on.
 - The delay is by the name as it was given, case folded, not by the account: an
   unknown name is delayed exactly as a known one, so neither the answer nor its time
-  tells which names exist. The answer of a refused attempt is that of a wrong
-  passphrase.
+  tells which names exist.
 - The wait comes before the place for the check (PBKDF2) is taken, so a waiting
   request costs no derivation; it waits on its own thread, and no more than
-  `eds.auth.delay.max.waiting` (64) wait at once. An attempt which would wait longer
-  than the longest delay, or finds the waiting full, is refused at once, with the
-  answer of a wrong passphrase, and is not counted for the lock. Rejected: waiting
-  after the check (it slows no one who guesses at many requests at once), a
-  non-blocking delay (the endpoints are blocking JAX-RS; the thread of a virtual
-  thread would only move the wait, and the limit of waiters bounds it), and a hard
-  lock by default (anyone could lock out the owner).
-- It is memory only, bounded to 10,000 names, the oldest first, and a name not
-  attempted for the failed window is forgotten. A restart starts it again, at the
-  same slow pace. What it accepts: someone who guesses at an account faster than the
-  delay lets attempts through takes the turns, and the owner's own attempt may then
-  be refused as a wrong passphrase until the guessing eases off; it never locks, and
-  the account is open again at once when it does. An attacker with many known names
-  can fill the waiting; then attempts at names which are being guessed at are
-  refused, and an account nobody guesses at never waits.
+  `eds.auth.delay.max.waiting` (64) wait at once, of one source no more than its share
+  of them (`eds.auth.source.share.percent`, 25 %). An attempt which would wait longer
+  than the longest delay, or finds the waiting full, is refused at once as busy
+  (`SERVICE_BUSY`, 503) and is not counted for the lock; not as a wrong passphrase, which
+  told an owner who typed the right one to doubt it. As only the source's own guessing
+  (or the stone's waiting being full) refuses it, the answer tells nothing that source
+  didn't do. Rejected: waiting after the check (it slows no one who guesses at many
+  requests at once), a non-blocking delay (the endpoints are blocking JAX-RS; the thread
+  of a virtual thread would only move the wait, and the limit of waiters bounds it), and
+  a hard lock by default (anyone could lock out the owner).
+- It is memory only, bounded to 10,000 names with their sources, the oldest first, and
+  what was not attempted for the failed window is forgotten. A restart starts it again,
+  at the same slow pace. Many sources with many names can fill the waiting; then the
+  attempts which would wait are refused, and an attempt at a name its source hasn't
+  guessed at never waits.
 
 **HTTP and HTTPS** (`TransportPolicy`, `SecureTransport`, `PlainHttpSelection`,
 eds-quarkus). Without a certificate the stone is plain HTTP, for a quick start, the
@@ -1347,7 +1383,12 @@ the errors of the HTTP layer (404, 413) included, carries `Cache-Control: no-sto
 and a content security policy which loads nothing; they hold sessions, public keys and
 vaults. A header the endpoint set itself is kept (the content endpoints' policy and
 `Cache-Control`), never doubled. Not `Cross-Origin-Resource-Policy`, which would also
-bind the pages which are allowed by `eds.cors.value`.
+bind the pages which are allowed by `eds.cors.value`. "Under `/api/v1`" is decided on
+the path as sent and on the path as the router takes it (normalised, repeated slashes
+collapsed): `//api/v1/…`, `/./api/v1/…`, `/x/../api/v1/…` and `/%61pi/v1/…` reach the
+endpoints, so they get the headers too. Only the upgrade of the WebSocket
+(`Upgrade: websocket` on `/api/v1/socket`) is left alone; any other `Upgrade` header
+changes nothing.
 
 **Slow and idle connections.** `quarkus.http.idle-timeout` is 5 minutes (the HTTP
 layer's 30), `quarkus.http.read-timeout` 60 seconds, the headers 20K and the first line

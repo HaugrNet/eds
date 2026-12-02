@@ -467,6 +467,10 @@ The settings file
                              See 'help tls'
     EDS_HTTP_IDLE_TIMEOUT=5M, EDS_HTTP_READ_TIMEOUT=60S
                              Idle and slow connections, see RUNNING.md
+    EDS_TRUSTED_PROXIES=local
+                             The reverse proxy which tells the client's
+                             address, see 'help proxy'; 'local' is one on
+                             this host
 
   A variable of the environment takes precedence over the file, for one
   call: STONE_PORT=8090 @SCRIPT@ start. The directory of the settings is
@@ -625,6 +629,11 @@ HTTPS by a reverse proxy                                                [ROOT]
       and pass them on while they arrive, without storing them first
     - allow a request to last as long as a large file takes
     - never pass on the port 9000 (health), which the host doesn't publish
+    - write the client's address into X-Forwarded-For (Caddy does by
+      itself), which the stone reads from a proxy on this host only:
+      EDS_TRUSTED_PROXIES=local in the settings, which a new stone has.
+      Without it, every client counts as the proxy, and one client which
+      sends wrong passphrases keeps the others waiting
 
   AS ROOT - with Caddy, which gets and renews the certificate itself:
 
@@ -667,6 +676,7 @@ HTTPS by a reverse proxy                                                [ROOT]
               proxy_pass http://127.0.0.1:@PORT@;
               proxy_http_version 1.1;
               proxy_set_header Host $host;
+              proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
               proxy_set_header Upgrade $http_upgrade;
               proxy_set_header Connection $connection_upgrade;
           }
@@ -909,6 +919,11 @@ STONE_MASTERKEY=file
 #EDS_TLS_CERT=/app/certs/tls.crt
 #EDS_TLS_KEY=/app/certs/tls.key
 #EDS_PUBLIC_HOST=stone.example.com:8443
+
+# The reverse proxy which tells the stone the client's address
+# (X-Forwarded-For), see '${script} help proxy': local is one on this host,
+# whose connections reach the container from this host's own address.
+EDS_TRUSTED_PROXIES=local
 EOF
     ) || return 1
     echo "Created ${envFile} for $(kindName "${what}"), on port ${free}."
@@ -1162,7 +1177,7 @@ function doStart() {
     local variable
     for variable in EDS_DB_URL EDS_DB_USERNAME EDS_DB_PASSWORD EDS_DB_RETRY_INTERVAL EDS_DB_POOL_SIZE \
                     EDS_MASTERKEY_URL EDS_TLS_CERT EDS_TLS_KEY EDS_INSECURE_REQUESTS EDS_PUBLIC_HOST \
-                    EDS_HTTP_IDLE_TIMEOUT EDS_HTTP_READ_TIMEOUT; do
+                    EDS_HTTP_IDLE_TIMEOUT EDS_HTTP_READ_TIMEOUT EDS_TRUSTED_PROXIES; do
         [[ -n "${!variable+set}" ]] && args+=(-e "${variable}")
     done
     if [[ -n "$(setting EDS_TLS_CERT)" ]]; then

@@ -101,7 +101,7 @@ java -Dquarkus.config.locations=/path/to/application.properties \
 | `quarkus.http.ssl-port` | 8443 | HTTPS port |
 | `EDS_INSECURE_REQUESTS` | `redirect` with a certificate, otherwise `enabled` | Plain HTTP beside HTTPS: `redirect` sends it to HTTPS (status 308), `enabled` answers it as before (credentials and sessions then cross the network readable), `disabled` opens no plain port. `redirect` needs a certificate |
 | `EDS_PUBLIC_HOST` | (none) | Where `redirect` sends to: the name of the stone as the users reach it, with `:port` unless it is 443, e.g. `stone.example.com:8443`. Never the `Host` header of the request, which the client chooses. With a certificate and no public host, plain HTTP is refused with 426, as there is nowhere to send it. Only a host name or an address, no scheme and no path; anything else stops the start |
-| `EDS_TRUSTED_PROXIES` / `eds.proxy.trusted` | (empty, nobody) | The reverse proxies the stone trusts to tell the client address in `X-Forwarded-For`: addresses and CIDR ranges, separated by commas, IPv4 or IPv6, e.g. `127.0.0.1, ::1` for a proxy on the host. The limits for requests nobody has authenticated (the places to check passphrases, the WebSockets which wait for their AUTH) are kept by the source of a request: the address of its connection, or, if that is a trusted proxy, the client it names. A name is not accepted, only addresses; a wrong entry stops the start. Leave it empty if no proxy is in front of the stone: the header is then never read |
+| `EDS_TRUSTED_PROXIES` / `eds.proxy.trusted` | (empty, nobody) | The reverse proxies the stone trusts to tell the client address in `X-Forwarded-For`: addresses and CIDR ranges, separated by commas, IPv4 or IPv6, and the word `local`, which stands for the addresses of the stone's own network interfaces and loopback: a proxy on the same host. Use `local` for a proxy on the host, also in a container: in a rootless Podman container (pasta) the proxy's connections come from the host's own address, not from `127.0.0.1`. With a bridge network (Docker, rootful Podman) the proxy on the host comes from the bridge's gateway, e.g. `172.17.0.1`, which is not local: list that address. The stone logs once which address a request with `X-Forwarded-For` came from, if it isn't trusted. The limits for requests nobody has authenticated (the places to check passphrases, the WebSockets which wait for their AUTH) are kept by the source of a request: the address of its connection, or, if that is a trusted proxy, the client it names. A name is not accepted, only addresses; a wrong entry stops the start. Leave it empty if no proxy is in front of the stone: the header is then never read |
 | `EDS_HTTP_IDLE_TIMEOUT` | `5M` | A connection which sends and receives nothing for this long is closed (Rune connects its chat again). A client which opens connections and sends nothing holds each for at most this |
 | `EDS_HTTP_READ_TIMEOUT` | `60S` | How long a blocking read of a request waits for data |
 | `quarkus.http.limits.max-header-size`, `max-initial-line-length` | 20K, 4096 | The size of the headers and of the first line of a request, written down in `application.properties` at the values of the HTTP layer; the body is limited by `BodyLimit` (16 MiB, or what `eds.data.max.inline.size` needs, except the uploads of content) |
@@ -134,7 +134,7 @@ The size of a request body:
   `eds.data.max.inline.size` plus 1 MiB if that is more. `Content-Length` is
   checked before anything is read: over the limit is answered with 413, a chunked
   body (HTTP/1.1) with 411. An HTTP/2 body without a length is counted while it is
-  read, and answered with 413 once it passes the limit.
+  read, and its stream is reset once it passes the limit.
 
 The streaming settings are EDS settings, changed with the settings request:
 
@@ -143,9 +143,10 @@ The streaming settings are EDS settings, changed with the settings request:
 | `eds.stream.max.object.size` | 1048576000 | Largest content upload, in bytes |
 | `eds.stream.transaction.timeout.seconds` | 3600 | Transaction timeout of a content upload, download, or sanity check of one object |
 | `eds.stream.read.batch.size` | 4194304 | The size of the parts content is stored in, which is what one query writes or reads; kept within 64 KiB and 16 MiB. A change is for content written after it |
-| `eds.stream.max.downloads` | 16 | Content downloads the stone streams at once, 0 to 1000; `0` for no limit, which leaves nothing for the other requests if enough clients don't read. A download beyond it is answered `503` (`SERVICE_BUSY`) before it starts. Keep it below `EDS_DB_POOL_SIZE` |
-| `eds.stream.max.downloads.per.member` | 6 | Content downloads one Member has at once, 0 to 1000; `0` for no limit. A browser reads six at once, so a lower value breaks a page with many images. Beyond it: `503` |
-| `eds.stream.write.timeout.seconds` | 60 | How long a download waits for the client to take what is written to it, 1 to 3600, before it is ended and gives back its connection of the database |
+| `eds.stream.max.downloads` | 16 | Content downloads and uploads the stone streams at once, together, 0 to 1000; `0` for no limit, which leaves nothing for the other requests if enough clients don't read or send slowly. One beyond it is answered `503` (`SERVICE_BUSY`) before it starts. Keep it below `EDS_DB_POOL_SIZE` |
+| `eds.stream.max.downloads.per.member` | 6 | Content downloads and uploads one Member has at once, together, 0 to 1000; `0` for no limit. A browser reads six at once, so a lower value breaks a page with many images. Beyond it: `503` |
+| `eds.stream.write.timeout.seconds` | 60 | How long a download waits for the client to take what is written to it, 1 to 3600, before it is ended and gives back its connection of the database; also the grace at the start of the slowest pace below |
+| `eds.stream.min.bytes.per.second` | 32768 | The slowest pace of an upload or a download on average, after the grace above, 0 to 104857600; `0` switches it off. A client which is slower is ended (an upload is rolled back), so nobody holds a place and a connection for the whole transaction by moving a little now and then. 32 KiB/s is 256 kbit/s; lower it for clients on very slow links |
 | `eds.data.max.inline.size` | 10485760 | Largest content in the JSON `data` field |
 | `eds.data.max.total.size` | 0 | Ceiling for all stored content together, in bytes of encrypted content. `0` means the default for the kind of system: 2 GiB on a test system (in-memory H2), 250 GiB on a production system. A positive value sets it explicitly, as the opt-in to allow more |
 | `eds.sanity.check.interval.days` | 180 | Days between checks of a Data Object; `0` switches the checks off |
@@ -155,9 +156,13 @@ A download holds a thread and, as it reads from one snapshot of the content, a
 connection of the database while it is written. A client which doesn't read would
 hold both, so the downloads at once are limited for the stone and for each Member
 (the 503 above, which a client may repeat shortly), and a download which the client
-doesn't take for `eds.stream.write.timeout.seconds` is ended. Uploads are not part
-of that limit. With the defaults, a Member can hold six connections and the stone
-sixteen of the thirty, however many requests are made.
+doesn't take for `eds.stream.write.timeout.seconds`, or takes slower than
+`eds.stream.min.bytes.per.second` on average, is ended. An upload holds both while its
+body arrives, so it takes a place of the same limits, before its body is read, and a
+body which arrives slower than the same pace fails the upload, which is rolled back.
+With the defaults, a Member can hold six connections and the stone sixteen of the
+thirty, however many requests are made, and holding them costs the client at least
+32 KiB/s for each.
 
 Content is stored in parts (`eds_data_parts`), a row for each, so no row and no
 statement carries more than a part, and memory stays bounded by one, on PostgreSQL
@@ -341,7 +346,8 @@ quarter of the places (`eds.auth.source.share.percent`); the others still find t
 what waits is served first come first served in a short queue, a source over its share
 being answered `503` at once. The source is the address of the connection. With a reverse
 proxy in front, every request comes from the proxy, so the stone must be told which proxies
-to trust (`EDS_TRUSTED_PROXIES`, e.g. `127.0.0.1, ::1`): it then takes the client from the end
+to trust (`EDS_TRUSTED_PROXIES`, `local` for a proxy on the same host, also when the stone runs
+in a container, see the table above): it then takes the client from the end
 of `X-Forwarded-For`, where the proxy writes it (Caddy does; with nginx add
 `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`). If the proxy isn't listed, all clients are
 one source and share one quarter; if the proxy is listed but doesn't write the header, the
@@ -352,23 +358,28 @@ their first frame (AUTH, within 5 seconds) are limited the same way: at most 8 f
 
 **The delay, on by default.** Guessing at an account is slowed down without locking
 anybody out: after `eds.auth.delay.free.attempts` (3) attempts at the same account
-name in a row, each further attempt is tried only a growing time after the one before
-it, `eds.auth.delay.base.millis` (100 ms) doubling to at most
-`eds.auth.delay.max.millis` (5 s): 100, 200, 400 ... 5000 ms. Many requests at the
-same moment take turns, so guessing at one account goes no faster than one guess per
-5 seconds. The owner who knows the passphrase waits no longer than the 5 seconds,
-and an accepted passphrase ends the delay at once. A request which waits holds no place
-for the check (PBKDF2) meanwhile, and no more than `eds.auth.delay.max.waiting` (64)
-wait at once; an attempt which would have to wait longer than the longest delay, or
-finds the waiting full, is answered as a wrong passphrase without being tried, and is
-no failed attempt for the lock. A name which doesn't exist is delayed exactly as one
-which does, so neither the answer nor its time tells which names exist. The count is
-kept in memory (a restart starts it again, at the same slow pace), for the account name
-as it was written (case folded), and the names not attempted for the failed window
-(15 minutes) are forgotten. Someone who keeps guessing at an account can't lock its
-owner out, but while attempts come faster than the delay lets them through, the
-owner's own attempt may be refused as a wrong passphrase too; it is let through as soon
-as the guessing eases off, and then waits the 5 seconds at most. To switch the delay
+name from the same source in a row, each further attempt from there is tried only a
+growing time after the one before it, `eds.auth.delay.base.millis` (100 ms) doubling to
+at most `eds.auth.delay.max.millis` (5 s): 100, 200, 400 ... 5000 ms. Many requests at
+the same moment take turns, so guessing at one account from one source goes no faster
+than one guess per 5 seconds. The turns are kept for each source (the address, or the
+client a trusted proxy names, as above), so someone who guesses delays only themselves:
+the owner, from another address, is neither delayed nor refused by it, the Stone
+Administrator included; an accepted passphrase ends the delay of its own source only. A
+request which waits holds no place for the check (PBKDF2) meanwhile; no more than
+`eds.auth.delay.max.waiting` (64) wait at once, and of one source no more than its share
+of them (`eds.auth.source.share.percent`). An attempt which would have to wait longer than
+the longest delay, or finds the waiting full, is answered busy (`SERVICE_BUSY`, 503,
+"Too many attempts at this account came from your address just now") without being
+tried, and is no failed attempt for the lock. A name which doesn't exist is delayed
+exactly as one which does, so neither the answer nor its time tells which names exist.
+The count is kept in memory (a restart starts it again, at the same slow pace), for the
+account name as it was written (case folded) and the source, and what was not attempted
+for the failed window (15 minutes) is forgotten. What it leaves: an owner who shares the
+guesser's address (the same network behind one router, or every client when the proxy in
+front isn't trusted) is answered busy while the guessing goes on there; and guessing from
+many addresses at once is slowed per address only, so its pace is that of the places to
+check passphrases above (a strong passphrase can't be guessed at it). To switch the delay
 off, set `eds.auth.delay.base.millis` to 0.
 
 **The lock, off by default.** With `eds.auth.max.failed.attempts` above 0, too many
@@ -385,11 +396,11 @@ properties of the start.
 |---------|---------|-------------|
 | `eds.auth.concurrent.passphrases` | 0 | Passphrases checked at once, 0 to 1024; `0` is half the processors, at least one |
 | `eds.auth.passphrase.wait.millis` | 2000 | How long a request waits for a place, 0 to 60000 ms |
-| `eds.auth.source.share.percent` | 25 | The share of the places one source (the address a request comes from) holds at most, 1 to 100 percent, at least one place; a source over it waits in a short queue or is answered `503` |
+| `eds.auth.source.share.percent` | 25 | The share of the places one source (the address a request comes from) holds at most, 1 to 100 percent, at least one place; a source over it waits in a short queue or is answered `503`. Also the share of `eds.auth.delay.max.waiting` one source has |
 | `eds.auth.delay.free.attempts` | 3 | Attempts at the same account name tried without delay, 0 to 1000 |
 | `eds.auth.delay.base.millis` | 100 | The delay of the first attempt after them, which doubles with each further, 0 to 60000 ms; `0` switches the delay off |
 | `eds.auth.delay.max.millis` | 5000 | The longest delay, 1 to 60000 ms; the longest an owner waits |
-| `eds.auth.delay.max.waiting` | 64 | Requests which wait for their delay at once, 1 to 1024 |
+| `eds.auth.delay.max.waiting` | 64 | Requests which wait for their delay at once, 1 to 1024; of one source at most its share (`eds.auth.source.share.percent`) |
 | `eds.auth.max.failed.attempts` | 0 | Failed attempts within the window before the account is locked, 0 to 1000; `0` switches the lock off |
 | `eds.auth.failed.window.minutes` | 15 | The window in which failed attempts are counted, and after which a name is forgotten by the delay, 1 to 1440 |
 | `eds.auth.lockout.minutes` | 15 | How long the lock lasts, 1 to 1440 |
@@ -925,7 +936,8 @@ Whichever proxy it is, it must:
 - never pass on the port 9000 (health), which the host doesn't publish
 - write the client address at the end of `X-Forwarded-For` (Caddy does, nginx needs
   `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`) and be listed in
-  `EDS_TRUSTED_PROXIES` (`127.0.0.1, ::1` for a proxy on the host): without it the stone
+  `EDS_TRUSTED_PROXIES` (`local` for a proxy on the host; `stone` writes it into the settings
+  of a new stone): without it the stone
   sees every client as the proxy and shares the places to check passphrases between all
 - limit the requests by client address, if the stone is on the internet: the stone shares
   its places out by source, but a flood from many addresses is for the proxy to stop

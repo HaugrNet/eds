@@ -234,6 +234,76 @@ final class LoginDelayTest {
     }
 
     @Test
+    void testGuessingFromOneSourceNeverRefusesTheOwnerFromAnother() {
+        // The clock stands still, so the guesses run ahead of it until they are refused.
+        final LoginDelay still = new LoginDelay(now::get, waited::add);
+        int refused = 0;
+        for (int i = 0; i < 200; i++) {
+            if (!still.admit("admin", "203.0.113.7", settings)) {
+                refused++;
+            }
+        }
+        assertTrue(refused > 150, "The guesser is refused: " + refused);
+        waited.clear();
+
+        // The owner, from another source, at the same moment: let in at once, three times.
+        assertTrue(still.admit("admin", "198.51.100.1", settings));
+        assertTrue(still.admit("ADMIN ", "198.51.100.1", settings));
+        assertTrue(still.admit("admin", "198.51.100.1", settings));
+        assertTrue(waited.isEmpty());
+        // And the guesser still is not.
+        assertFalse(still.admit("admin", "203.0.113.7", settings));
+    }
+
+    @Test
+    void testAnAcceptedPassphraseEndsTheDelayOfItsSourceOnly() {
+        for (int i = 0; i < 8; i++) {
+            assertTrue(delay.admit("alice", "guesser", settings));
+            assertTrue(delay.admit("alice", "owner", settings));
+        }
+        waited.clear();
+
+        delay.accepted("alice", "owner");
+        assertTrue(delay.admit("alice", "owner", settings));
+        assertTrue(waited.isEmpty());
+        // The owner's login doesn't let the guesser go.
+        for (int i = 0; i < 3; i++) {
+            assertTrue(delay.admit("alice", "guesser", settings));
+        }
+        assertEquals(3, waited.size());
+        assertEquals(5000 * MILLI, waited.getLast());
+    }
+
+    @Test
+    void testASourceWaitsWithNoMoreThanItsShareOfTheWaiting() {
+        // Four may wait, a quarter of them of one source: one.
+        settings.set(StandardSetting.AUTH_DELAY_MAX_WAITING, "4");
+        final CountDownLatch sleeping = new CountDownLatch(1);
+        final CountDownLatch release = new CountDownLatch(1);
+        final LoginDelay blocking = new LoginDelay(now::get, nanos -> {
+            sleeping.countDown();
+            release.await();
+        });
+        for (int i = 0; i < 3; i++) {
+            assertTrue(blocking.admit("bob", "flood", settings));
+            assertTrue(blocking.admit("carol", "flood", settings));
+            assertTrue(blocking.admit("carol", "other", settings));
+        }
+        try (ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor()) {
+            final Future<Boolean> first = pool.submit(() -> blocking.admit("bob", "flood", settings));
+            assertTrue(await(sleeping));
+            // The flood's one place of waiting is taken, so its next attempt which would wait is refused; another source's is not.
+            assertFalse(blocking.admit("carol", "flood", settings));
+            final Future<Boolean> other = pool.submit(() -> blocking.admit("carol", "other", settings));
+            release.countDown();
+            assertTrue(first.get());
+            assertTrue(other.get());
+        } catch (InterruptedException | java.util.concurrent.ExecutionException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    @Test
     void testNoNameIsATurnOfTheEmptyName() {
         for (int i = 0; i < 4; i++) {
             assertTrue(delay.admit(null, settings));

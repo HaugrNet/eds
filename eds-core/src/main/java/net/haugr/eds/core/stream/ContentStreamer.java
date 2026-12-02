@@ -135,7 +135,27 @@ public final class ContentStreamer {
      */
     public static void stream(final Connection connection, final ContentDownload download, final OutputStream output, final int batchSize,
                               final int writeTimeoutSeconds) throws IOException {
-        final ClientOutput out = new ClientOutput(output, TimeUnit.SECONDS.toNanos(writeTimeoutSeconds));
+        stream(connection, download, output, batchSize, writeTimeoutSeconds, RateFloor.NONE);
+    }
+
+    /**
+     * Streams the download to the output, in the connection's transaction,
+     * and ends it if the client takes too long to accept a write, or takes
+     * the content slower than the floor on average: a client which reads a
+     * little now and then would hold the connection, and the place of the
+     * download, for as long as the transaction lasts.
+     *
+     * @param connection          JDBC Connection, in a transaction of its own
+     * @param download            The prepared download
+     * @param output              The response body
+     * @param batchSize           Bytes per database query
+     * @param writeTimeoutSeconds How long a write or flush may take, 0 for no limit
+     * @param floor               The slowest pace, started as the download starts
+     * @throws IOException ClientAbortException if writing or flushing failed or took too long, else ContentException
+     */
+    public static void stream(final Connection connection, final ContentDownload download, final OutputStream output, final int batchSize,
+                              final int writeTimeoutSeconds, final RateFloor floor) throws IOException {
+        final ClientOutput out = new ClientOutput(output, TimeUnit.SECONDS.toNanos(writeTimeoutSeconds), floor);
 
         try {
             snapshot(connection);
@@ -264,11 +284,27 @@ public final class ContentStreamer {
     private static final class ClientOutput extends FilterOutputStream {
 
         private final long timeoutNanos;
+        private final RateFloor floor;
         private long written = 0;
 
-        private ClientOutput(final OutputStream output, final long timeoutNanos) {
+        private ClientOutput(final OutputStream output, final long timeoutNanos, final RateFloor floor) {
             super(output);
             this.timeoutNanos = timeoutNanos;
+            this.floor = floor;
+        }
+
+        /**
+         * The deadline of a write which ends with the given count: the write
+         * timeout, or less, where the floor wants the bytes earlier.
+         */
+        private WriteDeadline deadline(final long count) throws ClientAbortException {
+            final long left = floor.nanosLeft(count);
+            if (left <= 0) {
+                WriteDeadline.slow(floor.bytesPerSecond());
+                throw new ClientAbortException(new IOException("The client took the content slower than " + floor.bytesPerSecond()
+                        + " bytes a second (eds.stream.min.bytes.per.second)."));
+            }
+            return WriteDeadline.start(((timeoutNanos > 0) && (timeoutNanos < left)) ? timeoutNanos : left);
         }
 
         /** The bytes handed to the client so far; a failed write may have sent some of them. */
@@ -278,7 +314,7 @@ public final class ContentStreamer {
 
         @Override
         public void write(final byte[] bytes, final int offset, final int length) throws IOException {
-            final WriteDeadline deadline = WriteDeadline.start(timeoutNanos);
+            final WriteDeadline deadline = deadline(written + length);
             written += length;
             try {
                 out.write(bytes, offset, length);
@@ -291,7 +327,7 @@ public final class ContentStreamer {
 
         @Override
         public void write(final int value) throws IOException {
-            final WriteDeadline deadline = WriteDeadline.start(timeoutNanos);
+            final WriteDeadline deadline = deadline(written + 1);
             written++;
             try {
                 out.write(value);
@@ -306,7 +342,7 @@ public final class ContentStreamer {
         // went away is first seen here.
         @Override
         public void flush() throws IOException {
-            final WriteDeadline deadline = WriteDeadline.start(timeoutNanos);
+            final WriteDeadline deadline = deadline(written);
             try {
                 out.flush();
             } catch (IOException e) {

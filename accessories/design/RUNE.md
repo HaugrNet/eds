@@ -553,8 +553,12 @@ Defined in `PLAN.md`, Streaming ("Serving user content safely"). Rune adds:
   `assets/`, which have a hash in their name, are kept (`public, immutable,
   max-age=31536000`). Quarkus serves static files with `public, immutable,
   max-age=86400` by default, which kept the page of an earlier build in the browser
-  for a day: changes were not seen after a rebuild (`quarkus.http.filter.fresh.*` and
-  `.kept.*`; `EdsPwaTest` checks both). A browser which still has a page from before
+  for a day: changes were not seen after a rebuild (`quarkus.http.filter.fresh.*`;
+  `EdsPwaTest` checks it). The year is given only to an answer with the file
+  (200, 206, 304; `AssetCache`, by the status, which a header filter of the
+  configuration can't see); any other answer under `assets/`, a 404 of a name which
+  this build doesn't have, is `no-store`, or a name asked for before its build was
+  live, or of an older stone during an update, would stay missing for a year. A browser which still has a page from before
   needs one hard reload, or its site data cleared.
 
 ## Shared with Tolk

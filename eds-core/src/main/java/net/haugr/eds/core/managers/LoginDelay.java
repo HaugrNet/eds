@@ -16,6 +16,7 @@
  */
 package net.haugr.eds.core.managers;
 
+import java.util.HashMap;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -27,26 +28,39 @@ import net.haugr.eds.core.model.entities.CaseFolding;
 /**
  * <p>The progressive delay of the attempts at the passphrase of an account:
  * the stone's guard against guessing which doesn't lock anybody out. After a
- * few attempts in a row, each further attempt on the same account name is
- * only tried a growing time after the one before it, up to a ceiling; an
- * accepted passphrase ends it. So guessing at one account is slowed to one
- * guess per ceiling (5 seconds by default), however many requests come at the
- * same moment, while the owner who knows the passphrase waits no longer than
- * the ceiling, and is never locked out (the lock of
- * {@code eds.auth.max.failed.attempts} is the other, which is off unless set).</p>
+ * few attempts in a row, each further attempt at the same account name from
+ * the same source is only tried a growing time after the one before it, up to
+ * a ceiling; an accepted passphrase ends it for that source. So guessing at
+ * one account from one source is slowed to one guess per ceiling (5 seconds
+ * by default), however many requests come at the same moment, while the
+ * owner, who comes from another source, is never kept out by the guessing:
+ * the turns of each source are its own (the lock of
+ * {@code eds.auth.max.failed.attempts} is the other guard, which is off
+ * unless set).</p>
+ *
+ * <p>The source is where the request comes from
+ * ({@link net.haugr.eds.core.source.RequestSource}: the address of the
+ * connection, or the client a trusted proxy names). Kept by the name alone,
+ * whoever guesses fast enough would take every turn of the name, and the
+ * owner's right passphrase would be refused with the guesses. Kept by the
+ * name and the source, guessing delays only the guesser. What that gives
+ * away: guessing from many sources at once is slowed per source only; it is
+ * bounded by the places to check passphrases
+ * ({@link net.haugr.eds.core.jce.PassphraseLimit}, a few derivations at once
+ * for the whole stone), and a passphrase of the stone's minimum strength
+ * can't be guessed at that rate.</p>
  *
  * <p>The delay is kept by the account name as it was given, case folded, and
  * not by the account it names, so an unknown name is delayed exactly as a
  * known one: the answer and its time tell nothing about which names exist.
- * Every attempt takes the next free time of its name when it comes, before
- * its passphrase is checked and before it holds a place of the passphrase
- * limit, so a request which waits costs no derivation (PBKDF2) meanwhile.
- * It waits on its own thread, and no more than {@code eds.auth.delay.max.waiting}
- * requests wait at once; an attempt which would have to wait longer than the
- * ceiling, or which finds the waiting full, is refused at once, with the answer
- * of a wrong passphrase, and is not counted. Whoever fills the waiting by
- * guessing at many names delays only the attempts at names which are being
- * guessed at; an account nobody guesses at never waits.</p>
+ * Every attempt takes the next free time of its name and source when it
+ * comes, before its passphrase is checked and before it holds a place of the
+ * passphrase limit, so a request which waits costs no derivation (PBKDF2)
+ * meanwhile. It waits on its own thread; no more than
+ * {@code eds.auth.delay.max.waiting} requests wait at once, and of one source
+ * no more than its share of them ({@code eds.auth.source.share.percent}). An
+ * attempt which would have to wait longer than the ceiling, or which finds
+ * the waiting full, is refused at once, as busy, and is not counted.</p>
  *
  * <p>The state is memory only, and bounded: it is lost at a restart, which
  * restarts the guessing at the same slow pace, and the names which were not
@@ -58,10 +72,13 @@ import net.haugr.eds.core.model.entities.CaseFolding;
  */
 public final class LoginDelay {
 
-    /** The most account names kept at once. */
+    /** The most account names, each of a source, kept at once. */
     static final int MAX_NAMES = 10_000;
     // 2^30 times the longest base is still a long; beyond it the ceiling is reached anyway.
     private static final int MAX_DOUBLINGS = 30;
+    // Between the name and the source in the key; neither has it.
+    private static final char SEPARATOR = '\u0000';
+    private static final String NO_SOURCE = "";
 
     /** How the thread waits: for the tests to see the time without spending it. */
     @FunctionalInterface
@@ -69,7 +86,7 @@ public final class LoginDelay {
         void sleep(long nanos) throws InterruptedException;
     }
 
-    /** What is known of one account name. */
+    /** What is known of one account name from one source. */
     private static final class Name {
         private int attempts;
         private long nextFree;
@@ -108,6 +125,7 @@ public final class LoginDelay {
     private final Object lock = new Object();
     // In order of use: the oldest first.
     private final Map<String, Name> names = new LinkedHashMap<>(256, 0.75F, true);
+    private final Map<String, Integer> waitingBySource = new HashMap<>();
     private int waiting = 0;
 
     /**
@@ -123,27 +141,41 @@ public final class LoginDelay {
     }
 
     /**
-     * Takes the next free time of the name for an attempt, and waits for it.
+     * Takes the next free time of the name for an attempt which has no source
+     * (what the stone does itself, the tests), and waits for it.
      *
      * @param account  The name the attempt was made for, as given
      * @param settings The settings of the delay
-     * @return True if the passphrase may now be checked; false if the attempt
-     * is refused, which is answered as a wrong passphrase
+     * @return True if the passphrase may now be checked; false if the attempt is refused
      */
     public boolean admit(final String account, final Settings settings) {
+        return admit(account, null, settings);
+    }
+
+    /**
+     * Takes the next free time of the name and the source for an attempt, and
+     * waits for it.
+     *
+     * @param account  The name the attempt was made for, as given
+     * @param source   The source of the request, or null if it has none
+     * @param settings The settings of the delay
+     * @return True if the passphrase may now be checked; false if the attempt
+     * is refused, which is answered as busy
+     */
+    public boolean admit(final String account, final String source, final Settings settings) {
         final long baseMillis = settings.getAuthDelayBaseMillis();
         if (baseMillis <= 0) {
             return true;
         }
         final long capNanos = TimeUnit.MILLISECONDS.toNanos(settings.getAuthDelayMaxMillis());
+        final String from = (source != null) ? source : NO_SOURCE;
         final long wait;
         synchronized (lock) {
             final long now = clock.getAsLong();
-            final String key = CaseFolding.of((account != null) ? account.trim() : "");
-            final Name name = nameOf(key, now, TimeUnit.MINUTES.toNanos(settings.getAuthFailedWindowMinutes()));
+            final Name name = nameOf(key(account, from), now, TimeUnit.MINUTES.toNanos(settings.getAuthFailedWindowMinutes()));
             final long slot = name.slotAt(now);
             wait = slot - now;
-            if ((wait > capNanos) || ((wait > 0) && (waiting >= settings.getAuthDelayMaxWaiting()))) {
+            if ((wait > capNanos) || ((wait > 0) && waitingFull(source, settings))) {
                 return false;
             }
 
@@ -156,24 +188,48 @@ public final class LoginDelay {
             name.attempted(now);
             if (wait > 0) {
                 waiting++;
+                waitingBySource.merge(from, 1, Integer::sum);
             }
         }
 
-        return (wait <= 0) || sleep(wait);
+        return (wait <= 0) || sleep(wait, from);
     }
 
     /**
-     * Ends the delay of the name, as its passphrase was accepted.
+     * Ends the delay of the name for an attempt which has no source, as its
+     * passphrase was accepted.
      *
      * @param account The name, as given
      */
     public void accepted(final String account) {
+        accepted(account, null);
+    }
+
+    /**
+     * Ends the delay of the name for the source, as its passphrase was
+     * accepted from there. The turns of the other sources stay: whoever
+     * guesses elsewhere is not let go by the owner's login.
+     *
+     * @param account The name, as given
+     * @param source  The source of the request, or null if it has none
+     */
+    public void accepted(final String account, final String source) {
         synchronized (lock) {
-            names.remove(CaseFolding.of((account != null) ? account.trim() : ""));
+            names.remove(key(account, (source != null) ? source : NO_SOURCE));
         }
     }
 
-    private boolean sleep(final long nanos) {
+    // Called with the lock held: whether the waiting of the stone, or of the source, is full.
+    private boolean waitingFull(final String source, final Settings settings) {
+        return (waiting >= settings.getAuthDelayMaxWaiting())
+                || ((source != null) && (waitingBySource.getOrDefault(source, 0) >= settings.getAuthDelaySourceWaiting()));
+    }
+
+    private static String key(final String account, final String source) {
+        return CaseFolding.of((account != null) ? account.trim() : "") + SEPARATOR + source;
+    }
+
+    private boolean sleep(final long nanos, final String source) {
         try {
             sleeper.sleep(nanos);
             return true;
@@ -184,6 +240,7 @@ public final class LoginDelay {
         } finally {
             synchronized (lock) {
                 waiting--;
+                waitingBySource.computeIfPresent(source, (_, count) -> (count > 1) ? (count - 1) : null);
             }
         }
     }

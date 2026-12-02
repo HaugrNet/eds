@@ -22,6 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.net.InetAddress;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -120,8 +121,40 @@ final class TrustedProxiesTest {
         assertEquals(TrustedProxies.UNKNOWN, TrustedProxies.key("x"));
     }
 
+    @Test
+    void testLocalTrustsAProxyOnTheHostAlsoInARootlessContainer() {
+        // Podman 5 with pasta: the container's interface has the host's address (192.168.178.24 here),
+        // and a proxy on the host's loopback connects from it, not from 127.0.0.1.
+        final List<InetAddress> container = List.of(InetAddress.ofLiteral("127.0.0.1"), InetAddress.ofLiteral("192.168.178.24"),
+                InetAddress.ofLiteral("::1"), InetAddress.ofLiteral("fe80::1c2b:3ff:fe4d:5e6f"));
+        final TrustedProxies proxies = TrustedProxies.parse("local", () -> container);
+
+        assertEquals("1.1.1.1", proxies.sourceOf("192.168.178.24", List.of("1.1.1.1")));
+        assertEquals("2.2.2.2", proxies.sourceOf("127.0.0.1", List.of("2.2.2.2")));
+        assertEquals("2.2.2.2", proxies.sourceOf("127.0.0.53", List.of("2.2.2.2")));
+        assertEquals("3.3.3.3", proxies.sourceOf("::1", List.of("3.3.3.3")));
+        assertEquals("3.3.3.3", proxies.sourceOf("::ffff:192.168.178.24", List.of("3.3.3.3")));
+        // A client elsewhere names no source: its own address is it.
+        assertEquals("192.168.178.25", proxies.sourceOf("192.168.178.25", List.of("1.1.1.1")));
+        assertEquals("203.0.113.9", proxies.sourceOf("203.0.113.9", List.of("1.1.1.1")));
+        // The setting as RUNNING.md gave it before, 127.0.0.1 and ::1, trusts nobody there.
+        assertEquals("192.168.178.24", TrustedProxies.parse("127.0.0.1, ::1").sourceOf("192.168.178.24", List.of("1.1.1.1")));
+    }
+
+    @Test
+    void testLocalIsAWordOfItsOwnBesideAddresses() {
+        final TrustedProxies proxies = TrustedProxies.parse("LOCAL, 10.0.0.5", () -> List.of(InetAddress.ofLiteral("10.88.0.2")));
+        assertTrue(proxies.trusts("10.88.0.2"));
+        assertTrue(proxies.trusts("10.0.0.5"));
+        assertTrue(proxies.trusts("127.0.0.1"));
+        assertFalse(proxies.trusts("10.88.0.3"));
+        // The interfaces of this machine, as the stone reads them: loopback is among them.
+        assertTrue(TrustedProxies.parse("local").trusts("127.0.0.1"));
+        assertTrue(TrustedProxies.interfaceAddresses().contains(InetAddress.getLoopbackAddress()));
+    }
+
     @ParameterizedTest
-    @ValueSource(strings = { "proxy.example.com", "10.0.0.5/33", "10.0.0.5/-1", "10.0.0.5/x", "::1/129", "10.0.0.5, bad", "300.1.1.1", "10.0.0", "1234" })
+    @ValueSource(strings = { "local/8", "locals", "proxy.example.com", "10.0.0.5/33", "10.0.0.5/-1", "10.0.0.5/x", "::1/129", "10.0.0.5, bad", "300.1.1.1", "10.0.0", "1234" })
     void testAnEntryWhichIsNoAddressOrRangeIsRefused(final String list) {
         final IllegalArgumentException refused = assertThrows(IllegalArgumentException.class, () -> TrustedProxies.parse(list));
         assertTrue(refused.getMessage().contains("is no IP address") || refused.getMessage().contains("prefix"), refused.getMessage());

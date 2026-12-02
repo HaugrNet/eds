@@ -92,6 +92,8 @@ public final class Settings {
     public static final int MAX_STREAMS = 1000;
     /** The longest wait for a client to take what is written to it which may be set, an hour. */
     public static final int MAX_STREAM_WRITE_TIMEOUT_SECONDS = 3600;
+    /** The highest slowest pace of an upload or a download which may be set, 100 MiB a second. */
+    public static final int MAX_STREAM_MIN_RATE = 104_857_600;
 
     private static Settings instance = null;
     private static final Object LOCK = new Object();
@@ -438,6 +440,20 @@ public final class Settings {
     }
 
     /**
+     * How many requests of one source wait for their turn in the delay of the
+     * attempts at once: {@code eds.auth.source.share.percent} of
+     * {@code eds.auth.delay.max.waiting}, rounded up, so at least one.
+     *
+     * @return Requests of a source which wait at once, at most
+     */
+    public int getAuthDelaySourceWaiting() {
+        final int percent = boundedSetting(StandardSetting.AUTH_SOURCE_SHARE_PERCENT, 1, MAX_SOURCE_SHARE_PERCENT);
+        final int waiting = getAuthDelayMaxWaiting();
+
+        return Math.clamp((long) Math.ceil(waiting * percent / 100.0), 1, waiting);
+    }
+
+    /**
      * How long, in milliseconds, a request waits for a place to check its
      * passphrase, before it is answered as busy, 0 to
      * {@link #MAX_PASSPHRASE_WAIT_MILLIS}.
@@ -478,6 +494,17 @@ public final class Settings {
      */
     public int getStreamWriteTimeoutSeconds() {
         return boundedSetting(StandardSetting.STREAM_WRITE_TIMEOUT, 1, MAX_STREAM_WRITE_TIMEOUT_SECONDS);
+    }
+
+    /**
+     * The slowest pace, in bytes a second, at which an upload or a download
+     * moves its content on average after the write timeout, 0 (none) to
+     * {@link #MAX_STREAM_MIN_RATE}.
+     *
+     * @return Bytes a second, 0 for no floor
+     */
+    public int getStreamMinRate() {
+        return boundedSetting(StandardSetting.STREAM_MIN_RATE, 0, MAX_STREAM_MIN_RATE);
     }
 
     public String getStoneName() {

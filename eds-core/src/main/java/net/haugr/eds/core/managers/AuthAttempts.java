@@ -57,19 +57,20 @@ public interface AuthAttempts {
 
     /**
      * Takes the turn of an attempt at the passphrase of an account name, and
-     * waits for it, if the attempts at the name are being delayed
-     * ({@link LoginDelay}); called before a place to check a passphrase is
-     * taken, so the wait holds none. It is no database work.
+     * waits for it, if the attempts at the name from the source of the
+     * request are being delayed ({@link LoginDelay}); called before a place
+     * to check a passphrase is taken, so the wait holds none. It is no
+     * database work.
      *
      * @param account The name the attempt was made for, as given
      * @return True if the passphrase may be checked, false if the attempt is
-     * refused, which is answered as a wrong passphrase
+     * refused, which is answered as busy
      */
     boolean admit(String account);
 
     /**
-     * Ends the delay of the attempts at a name, after its passphrase was
-     * accepted.
+     * Ends the delay of the attempts at a name from the source of the
+     * request, after its passphrase was accepted.
      *
      * @param account The name, as given
      */

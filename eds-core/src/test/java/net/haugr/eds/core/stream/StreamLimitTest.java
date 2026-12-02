@@ -141,7 +141,7 @@ final class StreamLimitTest {
         assertTrue(Thread.currentThread().isInterrupted(), "The deadline interrupts the thread which writes.");
 
         final ContentStreamer.ClientAbortException late = deadline.failed(new IOException("Interrupted"));
-        assertTrue(late.getMessage().contains("did not take the content within 0 seconds"), late.getMessage());
+        assertTrue(late.getMessage().contains("did not take the content within 50 ms"), late.getMessage());
         assertFalse(Thread.currentThread().isInterrupted(), "And it is cleared with the deadline.");
     }
 

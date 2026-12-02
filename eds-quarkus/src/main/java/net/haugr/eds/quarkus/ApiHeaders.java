@@ -23,6 +23,7 @@ import io.vertx.ext.web.RoutingContext;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.event.Observes;
 import java.util.Map;
+import java.util.regex.Pattern;
 import net.haugr.eds.api.common.Constants;
 
 /**
@@ -46,6 +47,8 @@ public class ApiHeaders {
     // After the transport (which refuses plain requests first), before the body limit, which answers some of them.
     private static final int PRIORITY = 1500;
     private static final String PREFIX = Constants.REST_API + '/';
+    private static final String WEBSOCKET = "websocket";
+    private static final Pattern SLASHES = Pattern.compile("/{2,}");
     private static final Map<String, String> HEADERS = Map.of(
             "Cache-Control", "no-store",
             "X-Content-Type-Options", "nosniff",
@@ -64,11 +67,46 @@ public class ApiHeaders {
     }
 
     void check(final RoutingContext context) {
-        if (context.request().path().startsWith(PREFIX) && (context.request().getHeader(HttpHeaders.UPGRADE) == null)) {
+        if (isApi(context.request().path(), context.normalizedPath()) && !isSocketUpgrade(context)) {
             // When the headers are written, which is after the endpoint chose its own.
             context.addHeadersEndHandler(_ -> add(context.response().headers()));
         }
         context.next();
+    }
+
+    /**
+     * Whether a request is of the API. The router takes the path after it is
+     * normalised ({@code //api/v1}, {@code /./api/v1}, {@code /x/../api/v1}
+     * and {@code /%61pi/v1} reach the endpoints of {@code /api/v1}), so the
+     * decision is made on that, with repeated slashes collapsed, and on the
+     * path as it was sent: either of the API is enough.
+     *
+     * @param raw        The path as the request has it
+     * @param normalized The path as the router takes it
+     * @return True if the answer gets the headers of the API
+     */
+    static boolean isApi(final String raw, final String normalized) {
+        return under(raw) || under(normalized);
+    }
+
+    private static boolean under(final String path) {
+        if (path == null) {
+            return false;
+        }
+        final String collapsed = SLASHES.matcher(path).replaceAll("/");
+
+        return collapsed.startsWith(PREFIX) || collapsed.equals(Constants.REST_API);
+    }
+
+    /**
+     * Only the upgrade of the WebSocket of the stone is left alone: its 101
+     * answer is no answer of the API. Any other request with an Upgrade
+     * header is answered as any other.
+     */
+    private static boolean isSocketUpgrade(final RoutingContext context) {
+        final String upgrade = context.request().getHeader(HttpHeaders.UPGRADE);
+        return (upgrade != null) && WEBSOCKET.equalsIgnoreCase(upgrade.trim())
+                && Constants.WS_SOCKET.equals(SLASHES.matcher(context.normalizedPath()).replaceAll("/"));
     }
 
     static void add(final MultiMap headers) {

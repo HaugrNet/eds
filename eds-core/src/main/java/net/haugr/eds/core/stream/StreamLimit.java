@@ -25,12 +25,13 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * <p>How many downloads are streamed at once (AVAIL-1). A download holds a
+ * <p>How many downloads and uploads are streamed at once. A download holds a
  * thread and, as its snapshot of the content needs a transaction for as long
- * as it is written, a connection of the database. A client which doesn't read
- * holds both, so a Member who opens enough of them would leave nothing for
- * the logins and requests of everybody else. The stone allows only so many
- * downloads at once, and a Member only some of them
+ * as it is written, a connection of the database; an upload holds both while
+ * its body arrives. A client which doesn't read, or sends slowly, holds both,
+ * so a Member who opens enough of them would leave nothing for the logins and
+ * requests of everybody else. The stone allows only so many of them at once,
+ * together, and a Member only some of them
  * ({@code eds.stream.max.downloads} and {@code eds.stream.max.downloads.per.member}),
  * both kept below the pool of connections, and answers the next as busy
  * ({@link ReturnCode#SERVICE_BUSY}, 503) before it starts: the rest of the
@@ -51,8 +52,8 @@ import org.slf4j.LoggerFactory;
 public final class StreamLimit {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(StreamLimit.class);
-    static final String STONE_BUSY = "The stone is streaming as many downloads as it allows, try again shortly.";
-    static final String MEMBER_BUSY = "You have as many downloads as are allowed at once, try again shortly.";
+    static final String STONE_BUSY = "The stone is streaming as many downloads and uploads as it allows, try again shortly.";
+    static final String MEMBER_BUSY = "You have as many downloads and uploads as are allowed at once, try again shortly.";
     static final long SUMMARY_MILLIS = 60_000;
 
     /** The limit of the stone, which every download takes a place of. */

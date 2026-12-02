@@ -37,6 +37,7 @@ import java.util.Arrays;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 import net.haugr.eds.api.common.Action;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.ReturnCode;
@@ -54,6 +55,7 @@ import net.haugr.eds.core.model.EncryptedDataStore;
 import net.haugr.eds.core.model.entities.DataEntity;
 import net.haugr.eds.core.stream.ContentDownload;
 import net.haugr.eds.core.stream.ContentStreamer;
+import net.haugr.eds.core.stream.RateFloor;
 import net.haugr.eds.core.stream.StreamLimit;
 import net.haugr.eds.core.setup.DatabaseSetup;
 import org.junit.jupiter.api.Test;
@@ -341,7 +343,7 @@ final class ShareBeanDownloadTest extends DatabaseSetup {
                 final ContentStreamer.ClientAbortException aborted = assertThrows(ContentStreamer.ClientAbortException.class, () -> bean.streamContent(download, stuck));
                 final long seconds = TimeUnit.NANOSECONDS.toSeconds(System.nanoTime() - start);
                 assertTrue(seconds < 30, "Ended after " + seconds + " s.");
-                assertTrue(aborted.getMessage().contains("did not take the content within 1 seconds"), aborted.getMessage());
+                assertTrue(aborted.getMessage().contains("did not take the content within 1000 ms"), aborted.getMessage());
                 assertFalse(Thread.currentThread().isInterrupted(), "The interrupt of the deadline is cleared.");
                 assertNotEquals(SanityStatus.FAILED, statusOf(download.dataId()));
 
@@ -561,6 +563,55 @@ final class ShareBeanDownloadTest extends DatabaseSetup {
         }));
         final ContentStreamer.ContentException cause = assertInstanceOf(ContentStreamer.ContentException.class, thrown.getCause());
         assertFalse(cause.isDamaged());
+    }
+
+    /**
+     * A client which takes a little now and then, each write in time, is
+     * ended once it falls behind the slowest pace: it held its place and its
+     * connection for the whole transaction before. The clock is the test's,
+     * and moves a second with each write.
+     */
+    @Test
+    void testAClientWhichTakesTheContentTooSlowlyIsEnded() {
+        final ShareBean bean = prepareShareBean();
+        final byte[] token = login(MEMBER_1);
+        final String dataId = upload(bean, token, "slow", null, generateData(SIZE));
+        final ContentDownload download = bean.prepareContent(token, dataId, null, null);
+        final AtomicLong clock = new AtomicLong(0);
+        final ByteArrayOutputStream slow = new ByteArrayOutputStream() {
+            @Override
+            public synchronized void write(final byte[] bytes, final int offset, final int length) {
+                super.write(bytes, offset, length);
+                clock.addAndGet(TimeUnit.SECONDS.toNanos(1));
+            }
+        };
+        // No grace, 128 KiB a second: the second write of 64 KiB is due a second after the start, which has passed with the first.
+        final RateFloor floor = RateFloor.start(0, 128 * 1024, clock::get);
+
+        final DataDao dao = new DataDao(entityManager);
+        final UncheckedIOException thrown = assertThrows(UncheckedIOException.class, () -> dao.withConnection(connection -> {
+            try {
+                ContentStreamer.stream(connection, download, slow, CHUNK, 60, floor);
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+            return null;
+        }));
+        final ContentStreamer.ClientAbortException aborted = assertInstanceOf(ContentStreamer.ClientAbortException.class, thrown.getCause());
+        assertTrue(aborted.getMessage().contains("slower than 131072 bytes a second"), aborted.getMessage());
+        assertTrue(slow.size() < SIZE, "Taken: " + slow.size());
+
+        // At the pace, all of it comes.
+        final ByteArrayOutputStream fast = new ByteArrayOutputStream();
+        dao.withConnection(connection -> {
+            try {
+                ContentStreamer.stream(connection, download, fast, CHUNK, 60, RateFloor.start(0, 64 * 1024, () -> 0L));
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+            return null;
+        });
+        assertEquals(SIZE, fast.size());
     }
 
     // =========================================================================

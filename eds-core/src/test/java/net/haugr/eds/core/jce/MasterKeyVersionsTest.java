@@ -19,6 +19,7 @@ package net.haugr.eds.core.jce;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -226,5 +227,14 @@ final class MasterKeyVersionsTest extends DatabaseSetup {
         masterKey.switchTo(2);
 
         assertEquals(other().kcv(), masterKey.getKcv());
+    }
+
+    @Test
+    void testTheMaterialOfTheSameSecretIsEqualAndOthersAreNot() {
+        assertEquals(test(), test());
+        assertEquals(test().hashCode(), test().hashCode());
+        assertNotEquals(test(), other());
+        assertNotEquals(test(), "not material");
+        assertNotEquals(test(), null);
     }
 }

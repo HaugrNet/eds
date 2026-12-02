@@ -27,6 +27,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.net.InetAddress;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -243,6 +244,31 @@ final class MasterKeySourceTest {
         while (!condition.getAsBoolean()) {
             assertTrue(System.nanoTime() < until, "The condition didn't hold within 10 seconds.");
             LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(10));
+        }
+    }
+
+    @Test
+    void testASecretIsReadFromAFileWhetherOrNotPrivateAddressesAreAllowed() throws IOException {
+        final byte[] secret = "a secret in a file, of some length".getBytes(StandardCharsets.UTF_8);
+        final String url = Files.write(directory.resolve("allowed"), secret).toUri().toString();
+
+        assertArrayEquals(secret, MasterKey.readMasterKeySecretFromUrl(url, true));
+        assertArrayEquals(secret, MasterKey.readMasterKeySecretFromUrl(url, false));
+    }
+
+    @Test
+    void testAReadWhichIsInterruptedEndsAsAFailureAndTheInterruptionStays() throws IOException {
+        final String url = Files.write(directory.resolve("interrupted"), new byte[32]).toUri().toString();
+
+        Thread.currentThread().interrupt();
+        try {
+            final EDSException e = assertThrows(EDSException.class, () -> MasterKey.readMasterKeySecretFromUrl(url));
+
+            assertEquals(ReturnCode.NETWORK_ERROR, e.getReturnCode());
+            assertTrue(e.getMessage().contains("interrupted"), e.getMessage());
+            assertTrue(Thread.currentThread().isInterrupted());
+        } finally {
+            Thread.interrupted();
         }
     }
 }

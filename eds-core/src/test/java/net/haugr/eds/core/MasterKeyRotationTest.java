@@ -549,6 +549,42 @@ final class MasterKeyRotationTest extends DatabaseSetup {
     }
 
     // =========================================================================
+    // What a stone does with the database's word on the MasterKeys
+    // =========================================================================
+
+    @Test
+    void testALockedStoneDoesNotReloadAndSeesNoReplacementUnderWay() {
+        final MasterKeyManager manager = new MasterKeyManager(settings, entityManager);
+        MasterKey.getInstance().lock();
+
+        assertFalse(manager.refreshVersions());
+        assertFalse(manager.replacementUnderWay());
+        assertFalse(prepareManagementBean().reloadMasterKey());
+        assertFalse(MasterKey.getInstance().isUnlocked());
+    }
+
+    @Test
+    void testADatabaseWithoutAMasterKeyRowChangesNothingInTheStone() {
+        final MasterKeyManager manager = new MasterKeyManager(settings, entityManager);
+        entityManager.createNativeQuery("DELETE FROM eds_masterkey").executeUpdate();
+        entityManager.clear();
+
+        assertFalse(manager.refreshVersions());
+        assertTrue(MasterKey.getInstance().isUnlocked());
+        assertEquals(1, MasterKey.getInstance().getVersion());
+    }
+
+    @Test
+    void testAReplacementUnderWayIsSeenByTheStoneWhichReloads() {
+        start();
+        entityManager.clear();
+
+        assertTrue(prepareManagementBean().reloadMasterKey());
+        assertEquals(1, MasterKey.getInstance().getVersion());
+        assertEquals(List.of(1, 2), MasterKey.getInstance().loadedVersions());
+    }
+
+    // =========================================================================
     // Tampered rows
     // =========================================================================
 

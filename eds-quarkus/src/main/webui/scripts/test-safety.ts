@@ -54,6 +54,12 @@ same('emoji and letters of other scripts stay', shownName('📷 Фото.jpg'), 
 same('trimmed and in normal form C, as the stone keeps names', shownName('  é.txt '), 'é.txt');
 same('a name longer than the stone takes is cut', [...shownName('x'.repeat(MAX_NAME_LENGTH + 100))].length, MAX_NAME_LENGTH);
 same('a name of the longest length stays', shownName('y'.repeat(MAX_NAME_LENGTH)), 'y'.repeat(MAX_NAME_LENGTH));
+same('invisible look-alikes show that they are there',
+  [shownName('photo͏.jpg'), shownName('photo️.jpg'), shownName('photoㅤ.jpg'), shownName('photo⠀.jpg'), shownName('a b')],
+  ['photo�.jpg', 'photo�.jpg', 'photo�.jpg', 'photo�.jpg', 'a�b']);
+same('a variation selector after a pictograph stays', shownName('❤️ trip.jpg'), '❤️ trip.jpg');
+same('a mark on nothing shows that it is there', [shownName('́x.jpg'), shownName('a ́b')], ['�x.jpg', 'a �b']);
+same('letters with their marks stay', shownName('Zoë नि.txt'), 'Zoë नि.txt'.normalize('NFC'));
 
 // --- The root of the app ----------------------------------------------------------------
 same('the root of the stone', [appRoot('/'), appRoot('/index.html')], ['/', '/']);

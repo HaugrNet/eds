@@ -64,6 +64,16 @@ plan  ->  fix streams (sub-branches)  ->  merge into the iteration branch
    for the same pattern and other ways into the same logic; it brings tests that
    fail without it (rule 6 of the Definition of done) and updates the documents it
    makes untrue.
+   **Independent review of each stream before it is merged.** A fix is a change
+   and has the same flaw rate as any change (three rounds in a row found more
+   misses of the previous fixes than the fixes had closed). So after an agent
+   reports, a reviewer who did not write the stream attacks its branch (the new or
+   changed mechanisms first, with proofs of concept against a stone built from the
+   branch); the author fixes what the reviewer finds; only then is the stream
+   merged. The whole-code-base round of step 5 stays as it is. Prefer, in every
+   fix, the simplest design that closes the whole class of the finding; a mechanism
+   which was bypassed twice (a heuristic, a fairness rule keyed by a source) is
+   replaced by a more robust one or promises less, with the limit written down.
 3. **Merge** the sub-branches into the iteration branch. After the last merge the
    tree is not yet trusted: it has not been verified as a whole.
 4. **Full verification** (section 3) of the merged iteration branch. Red results are

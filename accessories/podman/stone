@@ -277,8 +277,8 @@ stone - runs an EDS stone on this host
                                  file (only readable by you); never replaces
                                  one which exists
     masterkey generate --next    Create the MasterKey which is to replace the
-                                 current one, in its own file: the start
-                                 gives it to the stone beside the current one
+                                 current one, in its own file, ONCE: the same
+                                 file goes to every stone of the database
     masterkey load               Send the MasterKey file to a running, locked
                                  stone, as the Stone Administrator. On a new
                                  stone, the account name given becomes it, with
@@ -485,7 +485,8 @@ The settings file
     EDS_DB_POOL_SIZE=30      Connections of the database pool, see RUNNING.md
     EDS_MASTERKEY_URL=...    Another source of the MasterKey than the file
     EDS_MASTERKEY_NEXT_URL=  The source of the MasterKey which is to replace
-                             it; 'masterkey generate --next' makes a file
+                             it, the same on every stone; 'masterkey
+                             generate --next' makes a file
     EDS_CLAIM_CODE=...       The claim code of a new stone, see 'help setup'
     EDS_TLS_CERT, EDS_TLS_KEY, EDS_INSECURE_REQUESTS, EDS_PUBLIC_HOST
                              See 'help tls'
@@ -603,10 +604,22 @@ The MasterKey
   SAME file is given to every other stone of the database (copy it, byte for
   byte, to its masterkey.next, readable only by its user): a stone which has
   another next MasterKey than the database can't take over, and locks itself
-  when the replacement is done. Every stone does steps 2 and 4:
+  when the replacement is done. The file is @HOME@/masterkey.next, and it
+  must be owned by the user of the stone it is given to, with mode 600. To
+  another host, over ssh, which keeps no copy on the way:
 
-      $ @SCRIPT@ masterkey generate --next    1. once, on one stone:
-                                                 @HOME@/masterkey.next
+      $ ssh host2 'umask 077; cat > ~/.config/stone/masterkey.next' \
+            < @HOME@/masterkey.next
+
+  For another instance on this host:
+
+      $ install -m 600 @HOME@/masterkey.next ~/.config/stone/<instance>/masterkey.next
+
+  Never by mail, chat or an editor: the bytes of the file are the MasterKey,
+  and a newline added on the way makes another one. Destroy every copy made
+  on the way. Every stone does steps 2 and 4:
+
+      $ @SCRIPT@ masterkey generate --next    1. once, on one stone
       $ @SCRIPT@ restart                      2. every stone gets both files
       $ @SCRIPT@ masterkey rotate             3. once, on one stone
        ... until the API status (GET /status) of every stone has the new
@@ -1637,7 +1650,8 @@ function generateMasterKey() {
     if [[ -e "${file}" && "${force}" != true ]]; then
         echo "The MasterKey file ${file} already exists, it is kept."
         if [[ "${next}" == true ]]; then
-            echo "It is the next MasterKey, made before; --force makes another, if no stone was started with it."
+            echo "It is the next MasterKey, made before. --force makes another: only if it was not copied to another stone and"
+            echo "no stone was started with it; otherwise give the new file to every stone again."
         else
             echo "To replace the MasterKey of a stone with data, make the next one: '${script} masterkey generate --next'"
             echo "(see '${script} help masterkey'). --force replaces this file, and what it protects can't be read"
@@ -1655,8 +1669,8 @@ function generateMasterKey() {
     if [[ "${next}" == true ]]; then
         echo "'${script} restart' gives it to the stone beside the current one. Make it once: give the SAME"
         echo "file (copy it, byte for byte) to every other stone of the database as its masterkey.next before"
-        echo "'${script} masterkey rotate'; a stone with another next MasterKey locks itself at the take-over"
-        echo "(see '${script} help masterkey')."
+        echo "'${script} masterkey rotate'; a stone with another next MasterKey locks itself at the take-over."
+        echo "How to copy it, with the owner and the mode it needs: '${script} help masterkey'."
     else
         echo "The stone reads it at the next '${script} start' (STONE_MASTERKEY=file)."
     fi
@@ -1754,8 +1768,9 @@ function loadMasterKey() {
 function rotateMasterKey() {
     command -v curl > /dev/null 2>&1 || { echo "This needs curl."; return 1; }
     if [[ ! -s "${masterKeyNextFile}" && -z "$(setting EDS_MASTERKEY_NEXT_URL)" ]]; then
-        echo "There is no next MasterKey: make it with '${script} masterkey generate --next', and restart"
-        echo "every stone of the database with it (see '${script} help masterkey')."
+        echo "This stone has no next MasterKey (masterkey.next). If another stone of the database has one, copy that"
+        echo "file here (see '${script} help masterkey') and restart; make one with '${script} masterkey generate --next'"
+        echo "only if no stone has one: every stone must have the same."
         return 1
     fi
     if ! isRunning; then

@@ -120,8 +120,10 @@ EDS - Encrypted Data Share Control Script
                                  protected by the old MasterKey can no longer
                                  be opened
     masterkey generate --next    Create the MasterKey which is to replace the
-                                 current one, in <MasterKey file>.next; 'start
-                                 --masterkey' gives it beside the current one
+                                 current one, in <MasterKey file>.next, ONCE:
+                                 the same file goes to every stone of the
+                                 database; 'start --masterkey' gives it beside
+                                 the current one
     masterkey rotate             Replace the MasterKey by the next one, as the
                                  Stone Administrator (RUNNING.md)
     masterkey finish             After the replacement: the next file becomes
@@ -1166,7 +1168,8 @@ function generateMasterKey() {
     if [[ -e "${file}" && "${force}" != true ]]; then
         echo "The MasterKey file ${file#"${scriptDir}"/} already exists, it is kept."
         if [[ "${next}" == true ]]; then
-            echo "It is the next MasterKey, made before; --force makes another, if no stone was started with it."
+            echo "It is the next MasterKey, made before. --force makes another: only if it was not copied to another stone and"
+            echo "no stone was started with it; otherwise give the new file to every stone again."
         else
             echo "To replace the MasterKey of a stone with data, make the next one: '${script} masterkey generate --next'"
             echo "(RUNNING.md, 'Replacing the MasterKey'). --force replaces this file, and what it protects can't"
@@ -1183,7 +1186,9 @@ function generateMasterKey() {
     echo "Created the MasterKey file ${file#"${scriptDir}"/} (readable only by you)."
     if [[ "${next}" == true ]]; then
         echo "Keep a safe copy of it. '${script} restart --masterkey' gives it to EDS beside the current one;"
-        echo "then '${script} masterkey rotate' (RUNNING.md, 'Replacing the MasterKey')."
+        echo "then '${script} masterkey rotate' (RUNNING.md, 'Replacing the MasterKey'). Make it once: every other"
+        echo "stone of the database gets the SAME file (owned by its user, mode 600, never by mail, chat or an editor),"
+        echo "or it locks itself at the take-over."
     else
         echo "Keep a safe copy of it. Start EDS with it: '${script} start --masterkey',"
         echo "or send it to a running EDS: '${script} masterkey load'."
@@ -1277,8 +1282,9 @@ function loadMasterKey() {
 # stdin.
 function rotateMasterKey() {
     if [[ ! -s "${masterKeyNextFile}" && -z "${EDS_MASTERKEY_NEXT_URL:-}" ]]; then
-        echo "There is no next MasterKey: make it with '${script} masterkey generate --next', and restart"
-        echo "every stone of the database with it ('${script} restart --masterkey')."
+        echo "This stone has no next MasterKey (${masterKeyNextFile#"${scriptDir}"/}). If another stone of the database has one, copy that"
+        echo "file here and restart ('${script} restart --masterkey'); make one with '${script} masterkey generate --next'"
+        echo "only if no stone has one: every stone must have the same."
         return 1
     fi
     if [[ -z "$(edsVersion)" ]]; then

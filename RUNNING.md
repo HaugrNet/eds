@@ -94,7 +94,7 @@ java -Dquarkus.config.locations=/path/to/application.properties \
 | `EDS_DB_POOL_SIZE` | 30 | Connections in the pool of the database. A content download holds one while it is written, at most `eds.stream.max.downloads` (16) at once, so the rest is for every other request. PostgreSQL's `max_connections` must allow this for each stone which uses it; if the pool is made smaller than the downloads at once, lower `eds.stream.max.downloads` below it |
 | `EDS_MASTERKEY_URL` / `eds.masterkey.url` | (none, locked) | URL of the MasterKey source (e.g. `file:///run/secrets/eds-masterkey`), read at startup: a `file:` URL without a host, or `https:` (no redirects), of at most 16 KiB, read within 10 s. Without it, EDS stays locked until it is unlocked with the MasterKey request; see below |
 | `EDS_MASTERKEY_PRIVATE_SOURCES` / `eds.masterkey.private.sources` | (none) | `true` lets a MasterKey request name an `https:` source at an address which isn't public (loopback, private, link-local, reserved, or one which carries such an IPv4 address); see *MasterKey* below. Not needed for `EDS_MASTERKEY_URL`, which is read wherever it is |
-| `EDS_MASTERKEY_NEXT_URL` / `eds.masterkey.next.url` | (none) | URL of the source of the MasterKey which is to replace the current one, given beside it, to every stone, for a replacement (see "Replacing the MasterKey"); read as the current source (a `file:` source which others may read is read with the same warning), and checked for the strength of a MasterKey and for being no MasterKey this EDS used: not the current one, and not one which a replacement retired |
+| `EDS_MASTERKEY_NEXT_URL` / `eds.masterkey.next.url` | (none) | URL of the source of the MasterKey which is to replace the current one, the same on every stone, given beside it, for a replacement (see "Replacing the MasterKey"); read as the current source (a `file:` source which others may read is read with the same warning), and checked for the strength of a MasterKey and for being no MasterKey this EDS used: not the current one, and not one which a replacement retired |
 | `EDS_RESEAL_ON_START` / `eds.reseal.on.start` | (none) | `true` seals the rows which grant authority anew at this start, once: for a repair of the database with SQL, see *Sealed rows and repairs* below. Remove it again afterwards |
 | `quarkus.http.port` | 8080 | HTTP port |
 | `EDS_TLS_CERT`, `EDS_TLS_KEY` | (none) | The certificate and its key, as files; with them, EDS serves HTTPS, and every answer over it carries `Strict-Transport-Security` (a year). Without them the stone is plain HTTP, for a quick start, the tests, or behind a proxy which does the TLS |
@@ -275,6 +275,11 @@ source, so destroy the old copies, and the old source after the replacement is d
    makes 48 random bytes as Base64 text in a file of its own, `<MasterKey file>.next`, and leaves the current file
    alone; at least 32 random bytes from a CSPRNG are required. Never use a phrase or a name. (`masterkey generate`
    without `--next` refuses to touch the current file, and `--force` would destroy it, which steps 2 to 6 still need.)
+   Copy the file to another host by a channel which keeps no copy on the way, for example
+   `ssh host2 'umask 077; cat > ~/.config/stone/masterkey.next' < ~/.config/stone/masterkey.next`, and to another instance on
+   the same host with `install -m 600`; the copy must be owned by the user of that stone, with mode 600 (a copy owned by another
+   user can't be read inside the container, and the stone then goes on without a next source). Never by mail, chat or an editor:
+   the bytes of the file are the MasterKey, and a newline added on the way makes another one. Destroy every copy made on the way.
 2. Start **every** stone of the database with both sources (the same new one on each): the current one as `EDS_MASTERKEY_URL` and the new one as
    `EDS_MASTERKEY_NEXT_URL` (system property `eds.masterkey.next.url`), a `file:` or `https:` URL as for the current one;
    a temporary URL works, the stone keeps the secret in memory until the new MasterKey is the current one. `./eds.sh restart --masterkey` and `stone restart`
@@ -975,8 +980,8 @@ $ stone masterkey generate
 Keep a copy of the file in a safe place, apart from the backup of the database.
 `masterkey generate` never replaces the file (`--force` does, for a stone without
 data); to replace the MasterKey, `stone masterkey generate --next` makes
-`masterkey.next`, which `stone start` mounts beside the current one as
-`EDS_MASTERKEY_NEXT_URL`; `stone masterkey rotate` asks for the replacement, and
+`masterkey.next`, made once and copied to every other stone (`stone help masterkey` says
+how), which `stone start` mounts beside the current one as `EDS_MASTERKEY_NEXT_URL`; `stone masterkey rotate` asks for the replacement, and
 `stone masterkey finish` makes the next file the MasterKey file afterwards (see
 "Replacing the MasterKey", and `stone help masterkey`).
 
@@ -1170,13 +1175,14 @@ What the stones must have in common:
 
 - **The database**, the same `EDS_DB_URL` (server, database and role).
 - **The MasterKey**, the same secret on each, from each stone's own source
-  (`EDS_MASTERKEY_URL`). A stone whose secret differs finds the key check value of the
+  (`EDS_MASTERKEY_URL`), and for a replacement the same next one (`EDS_MASTERKEY_NEXT_URL`),
+  made once and copied to each stone. A stone whose secret differs finds the key check value of the
   database not matching and stays locked; it reads nothing. Removing the source from the
   stones locks each of them at its next start, which is the kill switch for all.
 - **Clocks which agree within a minute** (NTP). What the stones tell each other carries
   the time, and a message older than two minutes is dropped.
 
-What each stone has of its own: its port, and the MasterKey source it is given. Start
+What each stone has of its own: its port, and where its copy of the MasterKey sources is kept. Start
 them in any order; the first one on an empty database sets the MasterKey up, and
 the others see that it is done.
 

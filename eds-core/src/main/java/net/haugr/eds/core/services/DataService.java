@@ -138,6 +138,10 @@ public class DataService {
     @APIResponse(responseCode = "4xx", description = "A warning; the HTTP status is the returnCode of the JSON body.",
             content = @Content(mediaType = MediaType.APPLICATION_JSON,
                     schema = @Schema(implementation = ProcessDataResponse.class)))
+    @APIResponse(responseCode = "5xx", description = "An error; the HTTP status is the returnCode of the JSON body: 503 (SERVICE_BUSY) for an upload "
+            + "which another write of the same object or Circle held up, to send again shortly; 500 (ERROR) with a reference which the stone's log has.",
+            content = @Content(mediaType = MediaType.APPLICATION_JSON,
+                    schema = @Schema(implementation = EDSResponse.class)))
     @PUT
     @Path(Constants.REST_DATA_CONTENT)
     @Consumes(MediaType.APPLICATION_OCTET_STREAM)
@@ -163,9 +167,11 @@ public class DataService {
         final Response response = CommonService.runStreamRequest(settings,
                 () -> shareBean.uploadContent(CommonService.bearerToken(authorization), dataId, content, length, ifMatch),
                 Constants.REST_DATA_BASE + Constants.REST_DATA_CONTENT);
-        final ProcessDataResponse entity = (ProcessDataResponse) response.getEntity();
-
-        return (entity.getEtag() != null) ? Response.fromResponse(response).header(HttpHeaders.ETAG, entity.getEtag()).build() : response;
+        // A request which failed (a lost race, an unexpected error) is
+        // answered by the runner with the plain EDS answer, which has no ETag.
+        return ((response.getEntity() instanceof ProcessDataResponse entity) && (entity.getEtag() != null))
+                ? Response.fromResponse(response).header(HttpHeaders.ETAG, entity.getEtag()).build()
+                : response;
     }
 
     /**

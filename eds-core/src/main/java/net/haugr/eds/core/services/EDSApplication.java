@@ -85,6 +85,8 @@ public class EDSApplication extends Application {
         set.add(StatusFilter.class);
         set.add(OriginFilter.class);
         set.add(BodyCounter.class);
+        // A failure which no endpoint caught is answered with the EDS answer.
+        set.add(FailureMapper.class);
         set.add(CircleFeatureService.class);
         set.add(VersionService.class);
 

@@ -173,8 +173,10 @@ content is written (uploads, the JSON `data`, copies). Left at `0`, it is 2 GiB 
 test system (in-memory H2), which protects its memory, and 250 GiB on a production
 system; set a positive value to allow more or less. A write above it fails with
 `507` (`INSUFFICIENT_STORAGE`). The content which is replaced doesn't count, and a
-move adds nothing. The check takes no lock, so writes running at the same time may
-together exceed the ceiling by what they add. It counts the encrypted bytes, not
+move adds nothing. The check before a write takes no lock, so uploads don't wait for
+each other while they stream; a write which adds content is checked once more when it
+is written, just before its commit, one after the other, so writes at the same time
+can't together pass the ceiling. It counts the encrypted bytes, not
 the database's own overhead (indexes, WAL, dead rows before VACUUM), so leave a
 margin to the real space. If the database itself runs out of space, the write fails
 and is rolled back.

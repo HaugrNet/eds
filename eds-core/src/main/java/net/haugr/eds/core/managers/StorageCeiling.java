@@ -34,10 +34,14 @@ import net.haugr.eds.core.model.Settings;
  * the server stops), 250 GiB on a production system. A positive value sets
  * the ceiling explicitly, as the opt-in to allow more.</p>
  *
- * <p>The check is made without a lock, so writes running at the same time
- * can each pass it and together exceed the ceiling, by at most what they add.
- * A lock would serialise all uploads, which may take long. If the storage
- * itself is full, the write fails and is rolled back.</p>
+ * <p>The check before the write is made without a lock, so writes running at
+ * the same time can each pass it: a lock then would serialise all uploads,
+ * which may take long. So a write which adds content is checked again once
+ * it is written, before its commit ({@link #confirm}), under a lock which is
+ * held from there until the commit: the writes which reach it check the
+ * total one after the other, each with what those before committed, and
+ * the one which would pass the ceiling is rolled back. If the storage itself
+ * is full, the write fails and is rolled back.</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0
@@ -63,6 +67,32 @@ final class StorageCeiling {
         final long ceiling = dao.withConnection(connection -> SchemaManager.ceiling(settings, connection));
         if ((ceiling > 0) && (used(dao, replacedId) + adding > ceiling)) {
             // The usage of the whole EDS isn't given to the Member.
+            throw new EDSException(ReturnCode.INSUFFICIENT_STORAGE, REACHED);
+        }
+    }
+
+    /**
+     * The last check, once the content of the request is written, and
+     * before its commit: if the request adds stored bytes, the check is
+     * locked (see {@link net.haugr.eds.core.model.CommonDao#lockStoredBytes()})
+     * and the total of all Circles read again, with what other writes
+     * committed meanwhile, and the request is refused if it passes the
+     * ceiling. It must be the last thing a request writes, so the lock is
+     * held only until the commit. A request which adds nothing, or removes
+     * more than it adds, takes no lock and is never refused.
+     *
+     * @param settings EDS Settings
+     * @param dao      The DAO which wrote the content, for the current transaction
+     * @throws EDSException with INSUFFICIENT_STORAGE, if the total passes the ceiling
+     */
+    static void confirm(final Settings settings, final DataDao dao) {
+        if (dao.storedBytesAdded() <= 0) {
+            return;
+        }
+        // Always positive: without a setting, the default of the kind of system.
+        final long ceiling = dao.withConnection(connection -> SchemaManager.ceiling(settings, connection));
+        dao.lockStoredBytes();
+        if (dao.storedBytes() > ceiling) {
             throw new EDSException(ReturnCode.INSUFFICIENT_STORAGE, REACHED);
         }
     }

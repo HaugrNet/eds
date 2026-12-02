@@ -93,7 +93,7 @@ public final class ProcessDataManager extends AbstractManager<DataDao, ProcessDa
         // Since the verification above is of a more general nature, it is
         // important that the processing is being double-checked against the
         // actual Circle.
-        return switch (request.getAction()) {
+        final ProcessDataResponse response = switch (request.getAction()) {
             case ADD -> processAddData(request);
             case UPDATE -> processUpdateData(request);
             case COPY -> processCopyData(request);
@@ -102,6 +102,14 @@ public final class ProcessDataManager extends AbstractManager<DataDao, ProcessDa
             // Unreachable Code by design.
             default -> throw new IllegalActionException("Unsupported Action.");
         };
+        // The last checks before the commit: the Member may still write in
+        // the Circles the request used (a large copy may take long), and what
+        // was added still fits under the storage ceiling, with what other
+        // writes committed meanwhile.
+        confirmUsedTrustees();
+        StorageCeiling.confirm(settings, dao);
+
+        return response;
     }
 
     private ProcessDataResponse processAddData(final ProcessDataRequest request) {

@@ -55,6 +55,11 @@ interface LockDatabase {
     /** @return The database, for the statements of {@link LockSql} which differ between them */
     LockSql.Dialect dialect();
 
+    /** @return The name of the sessions, see {@link LockSql#BLOCKED_SESSIONS_NAMED} */
+    default String sessionName() {
+        return "eds-lock-order";
+    }
+
     /**
      * Tells the session of a connection to give up on a lock after a while.
      *
@@ -132,7 +137,21 @@ interface LockDatabase {
      * @throws SQLException if it can't be made
      */
     static LockDatabase postgresql(final String url) throws SQLException {
-        final String named = url + "&ApplicationName=eds-lock-order&options=-c%20lock_timeout%3D20000";
+        return postgresql(url, "eds-lock-order");
+    }
+
+    /**
+     * As {@link #postgresql(String)}, with sessions of a name of their own,
+     * so the sessions which wait for a lock can be counted apart from those
+     * of the tests which run at the same time (see {@link LockSql#BLOCKED_SESSIONS_NAMED}).
+     *
+     * @param url  The URL of the test database, with a schema
+     * @param name The name of the sessions
+     * @return The database
+     * @throws SQLException if it can't be made
+     */
+    static LockDatabase postgresql(final String url, final String name) throws SQLException {
+        final String named = url + "&ApplicationName=" + name + "&options=-c%20lock_timeout%3D20000";
         final DataSource dataSource = StoreTestDatabases.postgresql(named);
         StoreTestDatabases.freshSchema(dataSource);
         try (Connection connection = dataSource.getConnection(); Reader script = testData()) {
@@ -163,6 +182,11 @@ interface LockDatabase {
             @Override
             public LockSql.Dialect dialect() {
                 return LockSql.Dialect.POSTGRESQL;
+            }
+
+            @Override
+            public String sessionName() {
+                return name;
             }
 
             @Override

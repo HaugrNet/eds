@@ -241,7 +241,9 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
             // The current Circle Secret is given, also if a rotation started
             // meanwhile; see PLAN.md, Crypto C6.
             dao.lockCircle(inviter.getCircle());
-            dao.refresh(inviter);
+            // Read anew, and checked again: an Administrator of the Circle
+            // who was demoted or removed while this waited may not invite.
+            confirmTrustee(inviter, TrustLevel.ADMIN);
         }
         final TrustLevel trustLevel = invitedTrustLevel(request);
 

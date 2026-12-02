@@ -311,6 +311,7 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
 
         // Two requests don't both make the folder.
         dao.lockCircle(circle);
+        confirmTrustee(trustee, TrustLevel.ADMIN);
         CircleFeatureEntity entity = dao.findCircleFeature(circle, name);
         if (entity == null) {
             entity = new CircleFeatureEntity();
@@ -344,6 +345,7 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
         final CircleEntity circle = trustee.getCircle();
 
         dao.lockCircle(circle);
+        confirmTrustee(trustee, TrustLevel.ADMIN);
         final CircleFeatureEntity entity = dao.findCircleFeature(circle, name);
         throwConditionalNullException(entity,
                 ReturnCode.IDENTIFICATION_WARNING, "The Circle doesn't have the feature '" + name + "'.");
@@ -399,7 +401,7 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
         // don't wait for it; checked again under the lock.
         final Early early = unwrapEarly(trustee);
         dao.lockCircle(trustee.getCircle());
-        dao.entityManager().refresh(circleFeature);
+        stillWritable(trustee, circleFeature, kind.add());
         final EntryEntity about = about(circleFeature, kind, body.getAbout());
         final SecretEDSKey circleSecret = circleSecret(trustee, early);
 
@@ -407,7 +409,9 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
             final EntryEntity own = dao.findOwnEntry(circleFeature, kind.name(), ownerTags(circleSecret, circleId), (kind.keep() == FeatureDeclaration.Keep.MEMBER_ABOUT) ? about.getId() : null);
             if (own != null) {
                 refuseClosed(own);
-                return replace(trustee, circleFeature, circleSecret, own, name, content);
+                final EntryResponse replaced = replace(trustee, circleFeature, circleSecret, own, name, content);
+                StorageCeiling.confirm(settings, dao);
+                return replaced;
             }
         }
 
@@ -434,6 +438,7 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
         final Entry added = convert(entry, circleId, circleSecret, true);
         events.add(new FeatureEvent(FeatureEvent.Change.ADDED, circleId, feature, added));
         prune(circleFeature, kind, circleId, circleSecret);
+        StorageCeiling.confirm(settings, dao);
 
         final EntryResponse response = new EntryResponse("The entry was successfully added.");
         response.addEntry(added);
@@ -462,6 +467,7 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
         // don't wait for it; checked again under the lock.
         final Early early = unwrapEarly(trustee);
         dao.lockCircle(trustee.getCircle());
+        stillWritable(trustee, circleFeature, TrustLevel.READ);
         final EntryEntity entry = entry(circleFeature, entryId);
         final FeatureDeclaration.Kind kind = kind(circleFeature, entry.getKind());
         final SecretEDSKey circleSecret = circleSecret(trustee, early);
@@ -481,6 +487,7 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
         }
         entry.setChanged(Utilities.newDate());
         dao.save(entry);
+        StorageCeiling.confirm(settings, dao);
 
         final Entry changed = convert(entry, circleId, circleSecret, true);
         events.add(new FeatureEvent(FeatureEvent.Change.CHANGED, circleId, feature, changed));
@@ -508,6 +515,7 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
         // don't wait for it; checked again under the lock.
         final Early early = unwrapEarly(trustee);
         dao.lockCircle(trustee.getCircle());
+        stillWritable(trustee, circleFeature, TrustLevel.READ);
         final EntryEntity entry = entry(circleFeature, entryId);
         final FeatureDeclaration.Kind kind = kind(circleFeature, entry.getKind());
         final SecretEDSKey circleSecret = circleSecret(trustee, early);
@@ -546,6 +554,7 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
         // don't wait for it; checked again under the lock.
         final Early early = unwrapEarly(trustee);
         dao.lockCircle(trustee.getCircle());
+        stillWritable(trustee, circleFeature, TrustLevel.READ);
         final EntryEntity entry = entry(circleFeature, entryId);
         final FeatureDeclaration.Kind kind = kind(circleFeature, entry.getKind());
         final SecretEDSKey circleSecret = circleSecret(trustee, early);
@@ -698,6 +707,21 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
                 ReturnCode.ILLEGAL_ACTION, featureNamed(feature) + " is read-only in the Circle.");
 
         return circleFeature;
+    }
+
+    /**
+     * Under the lock of the Circle, what was checked before it, again: the
+     * Member is still a Trustee of the Circle with the level, and the
+     * feature is still switched on, as committed by those who held the lock
+     * before. The feature is read anew.
+     */
+    private void stillWritable(final TrusteeEntity trustee, final CircleFeatureEntity circleFeature, final TrustLevel level) {
+        confirmTrustee(trustee, level);
+        final String feature = circleFeature.getFeature().getName();
+        throwConditionalNullException(dao.findCircleFeature(trustee.getCircle(), feature),
+                ReturnCode.IDENTIFICATION_WARNING, featureNamed(feature) + " isn't switched on in the Circle.");
+        dao.entityManager().refresh(circleFeature);
+        writable(trustee, feature);
     }
 
     private static FeatureDeclaration declaration(final CircleFeatureEntity circleFeature) {

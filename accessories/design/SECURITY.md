@@ -470,6 +470,16 @@ same moment don't both go. The Stone Administrator can still delete the Circle. 
 Stone Administrator can't remove the last Administrator either: they would leave a Circle
 which nobody manages, which was the way such a Circle came to be.
 
+**A removal or a demotion counts at once.** What allowed a request (the requesting Member's
+Trustee row and its level) is read again under the lock of the Circle, for every request
+which takes it, so an Administrator who was demoted or removed while the request waited
+for the lock is refused: two Administrators who demote each other at the same moment leave
+one, and a demoted Administrator can't add an accomplice afterwards. A write which doesn't
+lock the Circle (an upload, which may stream for long, a copy, a move, a thumbnail) holds the
+Trustee rows it used, shared, as the last thing before its commit, and is refused if one is
+gone or has a lower level: a Member removed while an upload streams writes nothing into the
+Circle (`PLAN.md`, "Locking and stale writes").
+
 **Changes told to a Circle.** The socket tells those who joined a Circle that its files
 changed. Which Circles a data request announces follows from its action, not from the ids it
 carries: the Circle of the object it names, the Circle it adds to, and the target of a copy or
@@ -889,10 +899,7 @@ string.
   Member chooses for an account an administrator made. Never by `createMember`: the
   administrator who knows the passphrase it was made with never sees a code, and may not
   ask for one (the request is refused with `PASSPHRASE_CHANGE_REQUIRED` as every other
-  until the Member has chosen). Any Member asks for a new one, or has it removed, with
-  `recovery` (needs the passphrase; a Session, which can be stolen, can neither read the
-  new code nor end the old one). An account made before the feature has none, and its
-  client asks.
+  until the Member has chosen).
 - **A code never outlives its passphrase.** The first choice can be made by anyone who
   knows the passphrase before it: the administrator who made the account, or whoever
   accepted the invitation. Such a one can choose the passphrase, keep the code, and hand

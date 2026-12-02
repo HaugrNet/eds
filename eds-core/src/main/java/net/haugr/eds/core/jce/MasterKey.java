@@ -821,6 +821,11 @@ public final class MasterKey {
     // the URL, and with it the secret.
     @SuppressWarnings("java:S1166")
     private static byte[] awaitFetch(final Future<byte[]> fetch) {
+        if (Thread.currentThread().isInterrupted()) {
+            // A read which is already done is not noticed as interrupted by get().
+            fetch.cancel(true);
+            throw new EDSException(ReturnCode.NETWORK_ERROR, UNREADABLE + " (interrupted).");
+        }
         try {
             return fetch.get(DEADLINE_MILLIS, TimeUnit.MILLISECONDS);
         } catch (TimeoutException _) {

@@ -157,20 +157,19 @@ final class ShareBeanUploadTest extends DatabaseSetup {
      * took every connection of the pool before.
      */
     @Test
-    void testAnUploadBeyondTheLimitIsBusyBeforeItsBodyIsRead() {
+    void testAnUploadBeyondTheLimitIsBusyBeforeItsBodyIsRead() throws IOException {
         final Settings mySettings = newSettings();
         final ShareBean bean = prepareShareBean(mySettings);
         final String dataId = register(bean, "busy");
         final byte[] token = login(MEMBER_1);
         final StreamLimit.Place taken = StreamLimit.SHARED.take(-1, 0, 0, 60);
         mySettings.set(StandardSetting.STREAM_MAX_DOWNLOADS.getKey(), String.valueOf(StreamLimit.SHARED.running()));
-        try {
-            final InputStream unread = new InputStream() {
-                @Override
-                public int read() throws IOException {
-                    throw new IOException("The body of a refused upload was read.");
-                }
-            };
+        try (InputStream unread = new InputStream() {
+            @Override
+            public int read() throws IOException {
+                throw new IOException("The body of a refused upload was read.");
+            }
+        }) {
             final ProcessDataResponse busy = bean.uploadContent(token, dataId, unread, 1000, null);
             assertEquals(ReturnCode.SERVICE_BUSY.getCode(), busy.getReturnCode());
             assertTrue(busy.getReturnMessage().contains("downloads and uploads"), busy.getReturnMessage());

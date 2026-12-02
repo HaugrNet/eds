@@ -126,7 +126,7 @@ abstract class AbstractAuthorizationRaceTest extends DatabaseSetup {
         }
 
         assertNotEquals(answers[0].isOk(), answers[1].isOk(), answers[0].getReturnMessage() + " | " + answers[1].getReturnMessage());
-        final ProcessTrusteeResponse refused = answers[0].isOk() ? answers[1] : answers[0];
+        final ProcessTrusteeResponse refused = refusedOf(answers[0], answers[1]);
         assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), refused.getReturnCode(), refused.getReturnMessage());
         assertEquals(1L, count(LockSql.COUNT_ADMINISTRATORS_OF_CIRCLE, circleId));
     }
@@ -234,17 +234,18 @@ abstract class AbstractAuthorizationRaceTest extends DatabaseSetup {
         final byte[] content = "uploaded by one who was removed meanwhile".getBytes(StandardCharsets.UTF_8);
 
         final ProcessDataResponse uploaded;
-        final EntityManager holder = own.createEntityManager();
-        try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
-            holder.getTransaction().begin();
-            remove(circleId, MEMBER_2_ID).accept(holder);
-            final Future<ProcessDataResponse> upload = executor.submit(() -> inOwnTransaction(em ->
-                    prepareShareBean(em, settings).uploadContent(token, object.getDataId(), new ByteArrayInputStream(content), content.length, null)));
-            awaitBlocked(1, upload);
-            holder.getTransaction().commit();
-            uploaded = upload.get(WAIT_SECONDS, TimeUnit.SECONDS);
-        } finally {
-            rollBackAndClose(holder);
+        try (EntityManager holder = own.createEntityManager(); ExecutorService executor = Executors.newSingleThreadExecutor()) {
+            try {
+                holder.getTransaction().begin();
+                remove(circleId, MEMBER_2_ID).accept(holder);
+                final Future<ProcessDataResponse> upload = executor.submit(() -> inOwnTransaction(em ->
+                        prepareShareBean(em, settings).uploadContent(token, object.getDataId(), new ByteArrayInputStream(content), content.length, null)));
+                awaitBlocked(1, upload);
+                holder.getTransaction().commit();
+                uploaded = upload.get(WAIT_SECONDS, TimeUnit.SECONDS);
+            } finally {
+                rollBackIfActive(holder);
+            }
         }
 
         assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), uploaded.getReturnCode(), uploaded.getReturnMessage());
@@ -275,7 +276,7 @@ abstract class AbstractAuthorizationRaceTest extends DatabaseSetup {
         }
 
         assertNotEquals(answers[0].isOk(), answers[1].isOk(), answers[0].getReturnMessage() + " | " + answers[1].getReturnMessage());
-        final ProcessDataResponse refused = answers[0].isOk() ? answers[1] : answers[0];
+        final ProcessDataResponse refused = refusedOf(answers[0], answers[1]);
         assertEquals(ReturnCode.INSUFFICIENT_STORAGE.getCode(), refused.getReturnCode(), refused.getReturnMessage());
         assertTrue(count(LockSql.SUM_OF_STORED_BYTES, 0L) <= ceiling);
     }
@@ -307,27 +308,34 @@ abstract class AbstractAuthorizationRaceTest extends DatabaseSetup {
      * its change, which it commits once the request waits for the Circle.
      */
     private <T extends EDSResponse> T whileTheHolderChanges(final String circleId, final Consumer<EntityManager> change, final Function<EntityManager, T> request) throws Exception {
-        final EntityManager holder = own.createEntityManager();
-        try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
-            holder.getTransaction().begin();
-            final CommonDao dao = new CommonDao(holder);
-            dao.lockCircle(dao.find(CircleEntity.class, circleId));
-            change.accept(holder);
-            final Future<T> waiting = executor.submit(() -> inOwnTransaction(request));
-            awaitBlocked(1, waiting);
-            holder.getTransaction().commit();
+        try (EntityManager holder = own.createEntityManager(); ExecutorService executor = Executors.newSingleThreadExecutor()) {
+            try {
+                holder.getTransaction().begin();
+                final CommonDao dao = new CommonDao(holder);
+                dao.lockCircle(dao.find(CircleEntity.class, circleId));
+                change.accept(holder);
+                final Future<T> waiting = executor.submit(() -> inOwnTransaction(request));
+                awaitBlocked(1, waiting);
+                holder.getTransaction().commit();
 
-            return waiting.get(WAIT_SECONDS, TimeUnit.SECONDS);
-        } finally {
-            rollBackAndClose(holder);
+                return waiting.get(WAIT_SECONDS, TimeUnit.SECONDS);
+            } finally {
+                rollBackIfActive(holder);
+            }
         }
     }
 
-    private static void rollBackAndClose(final EntityManager holder) {
+    private static void rollBackIfActive(final EntityManager holder) {
         if (holder.getTransaction().isActive()) {
             holder.getTransaction().rollback();
         }
-        holder.close();
+    }
+
+    private static <T extends EDSResponse> T refusedOf(final T first, final T second) {
+        if (first.isOk()) {
+            return second;
+        }
+        return first;
     }
 
     private static Consumer<EntityManager> demote(final String circleId, final String memberId) {

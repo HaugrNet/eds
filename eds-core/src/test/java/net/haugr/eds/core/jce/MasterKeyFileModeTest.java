@@ -81,6 +81,18 @@ final class MasterKeyFileModeTest {
     }
 
     @Test
+    void testTheFilesRememberedAreBoundedAndTheOldestIsWarnedAboutAgain() throws IOException {
+        final Path first = file("bounded-0", "rw-r--r--");
+        assertTrue(MasterKeyFileMode.warnIfExposed(first));
+        for (int i = 1; i <= MasterKeyFileMode.MAX_WARNED; i++) {
+            assertTrue(MasterKeyFileMode.warnIfExposed(file("bounded-" + i, "rw-r--r--")));
+        }
+
+        // The first was forgotten for the room of the newest.
+        assertTrue(MasterKeyFileMode.warnIfExposed(first));
+    }
+
+    @Test
     void testAFileWhoseModesCantBeReadIsNotExposed() {
         assertFalse(MasterKeyFileMode.exposed(directory.resolve("missing")));
         assertFalse(MasterKeyFileMode.warnIfExposed(directory.resolve("missing")));

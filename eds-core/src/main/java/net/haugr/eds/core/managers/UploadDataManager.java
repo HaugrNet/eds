@@ -127,9 +127,9 @@ public final class UploadDataManager extends AbstractManager<DataDao, ProcessDat
         // body is read, and the body must arrive at the slowest pace.
         final StreamLimit.Place place = StreamLimit.SHARED.take(member.getId(), settings.getStreamMaxDownloads(), settings.getStreamMaxDownloadsPerMember(),
                 settings.getStreamTransactionTimeout());
-        try {
-            // The body is the request's, which the HTTP layer closes.
-            return store(metadata, lengthKnown, maxSize, new PacedInput(content, RateFloor.start(settings.getStreamWriteTimeoutSeconds(), settings.getStreamMinRate())));
+        // The body is the request's, which the HTTP layer closes: closing the paced input leaves it open.
+        try (PacedInput paced = new PacedInput(content, RateFloor.start(settings.getStreamWriteTimeoutSeconds(), settings.getStreamMinRate()))) {
+            return store(metadata, lengthKnown, maxSize, paced);
         } finally {
             place.release();
         }
@@ -232,7 +232,6 @@ public final class UploadDataManager extends AbstractManager<DataDao, ProcessDat
         // beyond the room can't fit either.
         // The stream reads the body of the request, which the HTTP layer
         // owns and closes; closing it here would close that body.
-        @SuppressWarnings("PMD.CloseResource")
         final BoundedStream bounded = new BoundedStream(body, Math.min(maxSize, room));
         final DataStreams.EncryptingStream encrypting = DataStreams.encrypt(target.circleSecret(), target.context(), bounded);
         final long stored;

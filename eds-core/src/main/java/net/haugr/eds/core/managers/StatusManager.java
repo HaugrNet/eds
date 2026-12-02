@@ -42,7 +42,6 @@ import net.haugr.eds.core.enums.Permission;
 import net.haugr.eds.core.enums.Status;
 import net.haugr.eds.core.exceptions.AuthorizationException;
 import net.haugr.eds.core.exceptions.CryptoException;
-import net.haugr.eds.core.exceptions.EDSException;
 import net.haugr.eds.core.model.DataDao;
 import net.haugr.eds.core.model.SchemaManager;
 import net.haugr.eds.core.model.Settings;

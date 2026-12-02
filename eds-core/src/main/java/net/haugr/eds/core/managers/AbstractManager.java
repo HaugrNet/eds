@@ -933,14 +933,14 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
      * @return The new account recovery code, or null if the stone has the codes off
      */
     protected final byte[] replaceRecoveryKey(final MemberEntity account, final MemberKeyPair pair) {
-        if (settings.hasRecovery()) {
-            return issueRecoveryKey(account, pair);
+        final boolean enabled = settings.hasRecovery();
+        if (!enabled) {
+            account.setRecoveryKey(null);
+            account.setRecoveryIssued(null);
+            dao.save(account);
         }
-        account.setRecoveryKey(null);
-        account.setRecoveryIssued(null);
-        dao.save(account);
 
-        return null;
+        return enabled ? issueRecoveryKey(account, pair) : null;
     }
 
     /**

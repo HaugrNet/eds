@@ -42,6 +42,10 @@ final class RateFloorTest {
 
     private final AtomicLong now = new AtomicLong(5 * SECOND);
 
+    private static int readSome(final PacedInput paced, final byte[] buffer) throws IOException {
+        return paced.read(buffer, 0, buffer.length);
+    }
+
     @Test
     void testTheBytesAreDueAfterTheGraceAtThePace() {
         final RateFloor floor = RateFloor.start(60, 1000, now::get);
@@ -97,9 +101,27 @@ final class RateFloorTest {
         };
         try (PacedInput paced = new PacedInput(slow, floor)) {
             final byte[] buffer = new byte[10];
-            final IOException thrown = assertThrows(IOException.class, () -> paced.read(buffer, 0, 10));
+            final IOException thrown = assertThrows(IOException.class, () -> readSome(paced, buffer));
             assertTrue(thrown.getMessage().contains("slower than 100 bytes a second"), thrown.getMessage());
         }
+    }
+
+    @Test
+    void testClosingThePacedInputLeavesTheBodyOpenForItsOwner() throws IOException {
+        final boolean[] closed = { false };
+        final InputStream body = new ByteArrayInputStream(new byte[10]) {
+            @Override
+            public void close() throws IOException {
+                closed[0] = true;
+                super.close();
+            }
+        };
+        try (PacedInput paced = new PacedInput(body, RateFloor.start(0, 100, now::get))) {
+            assertEquals(0, paced.read());
+        }
+
+        assertFalse(closed[0]);
+        assertEquals(0, body.read());
     }
 
     @Test

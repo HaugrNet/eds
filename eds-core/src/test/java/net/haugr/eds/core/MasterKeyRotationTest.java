@@ -849,7 +849,9 @@ final class MasterKeyRotationTest extends DatabaseSetup {
         final EDSException refused = assertThrows(EDSException.class, () -> media.openDownloadToken(token, CIRCLE_1_ID));
         assertEquals(ReturnCode.AUTHENTICATION_WARNING, refused.getReturnCode());
         assertTrue(MasterKey.getInstance().isUnlocked());
-        assertThrows(CryptoException.class, () -> MasterKey.getInstance().openFromPeers(bytes("eds/peers"), crafted));
+        final MasterKey instance = MasterKey.getInstance();
+        final byte[] peersAad = bytes("eds/peers");
+        assertThrows(CryptoException.class, () -> instance.openFromPeers(peersAad, crafted));
         assertTrue(MasterKey.getInstance().isUnlocked());
 
         // The same value read from the database locks it: the database uses a key the stone lacks.

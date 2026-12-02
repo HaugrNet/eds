@@ -47,6 +47,14 @@ public final class PacedInput extends FilterInputStream {
         this.floor = floor;
     }
 
+    /**
+     * Closes nothing: the body is the request's, and its owner closes it. This is not a resource of its own.
+     */
+    @Override
+    public void close() {
+        // The body stays open for its owner.
+    }
+
     @Override
     public int read() throws IOException {
         final int value = super.read();

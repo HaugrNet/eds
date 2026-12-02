@@ -20,8 +20,10 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermission;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicReference;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -47,8 +49,11 @@ final class MasterKeyFileMode {
             + "read it): with it and a copy of the database everything can be read. Make it readable only by the user "
             + "who runs the stone (chmod 600).";
 
-    /** The files warned about, so a stone which reads one again doesn't repeat it. */
-    private static final Set<Path> WARNED = ConcurrentHashMap.newKeySet();
+    /** The most files remembered as warned about; beyond it the oldest is forgotten, so the list stays small. */
+    static final int MAX_WARNED = 64;
+
+    /** The files warned about, oldest first, so a stone which reads one again doesn't repeat it. An immutable list, replaced as a whole. */
+    private static final AtomicReference<List<Path>> WARNED = new AtomicReference<>(List.of());
 
     private MasterKeyFileMode() {
         // Only static methods.
@@ -77,10 +82,29 @@ final class MasterKeyFileMode {
      * @return True if it warned now
      */
     static boolean warnIfExposed(final Path path) {
-        if (exposed(path) && WARNED.add(path.toAbsolutePath().normalize())) {
+        if (exposed(path) && remember(path.toAbsolutePath().normalize())) {
             LOGGER.warn(WARNING);
             return true;
         }
         return false;
+    }
+
+    private static boolean remember(final Path file) {
+        List<Path> known;
+        List<Path> next;
+        do {
+            known = WARNED.get();
+            if (known.contains(file)) {
+                return false;
+            }
+            final List<Path> grown = new ArrayList<>(known);
+            if (grown.size() >= MAX_WARNED) {
+                grown.removeFirst();
+            }
+            grown.add(file);
+            next = List.copyOf(grown);
+        } while (!WARNED.compareAndSet(known, next));
+
+        return true;
     }
 }

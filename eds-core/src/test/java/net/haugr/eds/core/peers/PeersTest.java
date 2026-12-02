@@ -645,11 +645,11 @@ final class PeersTest {
         };
         final Peers speaking = new Peers(Clock.systemUTC(), sealer, 20, 60_000);
         started.add(speaking);
-        final Peers other = stone();
-        final BlockingQueue<Message> heard = listen(other, NOTE);
+        final Peers listener = stone();
+        final BlockingQueue<Message> heard = listen(listener, NOTE);
         final AtomicInteger gaps = new AtomicInteger();
-        other.onGap(gaps::incrementAndGet);
-        other.connect(bus.join(other));
+        listener.onGap(gaps::incrementAndGet);
+        listener.connect(bus.join(listener));
         speaking.connect(bus.join(speaking));
         speaking.publish(NOTE, "one");
         assertEquals("one", next(heard).body());
@@ -662,7 +662,7 @@ final class PeersTest {
         speaking.publish(NOTE, "two");
 
         assertEquals("two", next(heard).body());
-        flush(speaking, listen(other, "flush"));
+        flush(speaking, listen(listener, "flush"));
         assertEquals(0, gaps.get());
     }
 
@@ -722,11 +722,11 @@ final class PeersTest {
         };
         final Peers waiting = new Peers(Clock.systemUTC(), sealer, 50, 60_000);
         started.add(waiting);
-        final Peers other = stone();
-        final BlockingQueue<Message> hellos = listen(other, Peers.HELLO);
+        final Peers listener = stone();
+        final BlockingQueue<Message> hellos = listen(listener, Peers.HELLO);
         final CountDownLatch missed = new CountDownLatch(1);
         waiting.onGap(missed::countDown);
-        other.connect(bus.join(other));
+        listener.connect(bus.join(listener));
         waiting.connect(bus.join(waiting));
 
         assertFalse(waiting.publish(NOTE, "can't"));

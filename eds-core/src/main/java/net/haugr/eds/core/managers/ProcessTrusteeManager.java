@@ -110,11 +110,7 @@ public final class ProcessTrusteeManager extends AbstractManager<TrusteeDao, Pro
         // the requesting Member is checked again: still an Administrator.
         final TrusteeEntity admin = lockedOwnTrustee(trustees.getFirst(), TrustLevel.ADMIN);
 
-        final List<TrusteeEntity> existing = dao.findTrusteesByMemberAndCircle(newTrusteeMember, request.getCircleId(), TrustLevel.getLevels(TrustLevel.ALL));
-
-        if (!existing.isEmpty()) {
-            throw new EDSException(ReturnCode.IDENTIFICATION_WARNING, "The Member is already a trustee of the requested Circle.");
-        }
+        refuseExistingTrustee(admin, newTrusteeMember);
         final TrustLevel trustLevel = request.getTrustLevel();
         final TrusteeEntity trustee = new TrusteeEntity();
         trustee.setMember(newTrusteeMember);
@@ -127,6 +123,13 @@ public final class ProcessTrusteeManager extends AbstractManager<TrusteeDao, Pro
 
         dao.save(trustee);
         return new ProcessTrusteeResponse("The Member '" + trustee.getMember().getName() + "' was successfully added as trustee to '" + trustee.getCircle().getName() + "'.");
+    }
+
+    private void refuseExistingTrustee(final TrusteeEntity admin, final MemberEntity newTrusteeMember) {
+        final List<TrusteeEntity> existing = dao.findTrusteesByMemberAndCircle(newTrusteeMember, admin.getCircle().getExternalId(), TrustLevel.getLevels(TrustLevel.ALL));
+        if (!existing.isEmpty()) {
+            throw new EDSException(ReturnCode.IDENTIFICATION_WARNING, "The Member is already a trustee of the requested Circle.");
+        }
     }
 
     private ProcessTrusteeResponse alterTrustee(final ProcessTrusteeRequest request) {

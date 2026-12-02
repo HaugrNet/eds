@@ -458,7 +458,6 @@ public class Peers {
                 return;
             }
             final String sender = parts[1];
-            final long number = Long.parseLong(parts[2]);
             final int count = Integer.parseInt(parts[3]);
             final int index = Integer.parseInt(parts[4]);
             final String data = parts[PARTS - 1];
@@ -466,6 +465,7 @@ public class Peers {
                     || !fits(data, index, count)) {
                 return;
             }
+            final long number = Long.parseLong(parts[2]);
             final String text = (count == 1) ? data : keep(sender, number, count, index, parts[PARTS - 2], data);
             if (text != null) {
                 open(sender, text);

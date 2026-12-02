@@ -1003,7 +1003,7 @@ public final class MasterKey {
 
         @Override
         public boolean equals(final Object other) {
-            return (other instanceof Range range) && (bits == range.bits) && Arrays.equals(prefix, range.prefix);
+            return (other instanceof Range(final byte[] otherPrefix, final int otherBits)) && (bits == otherBits) && Arrays.equals(prefix, otherPrefix);
         }
 
         @Override

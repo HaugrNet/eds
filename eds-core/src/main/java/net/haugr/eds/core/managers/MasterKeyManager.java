@@ -477,20 +477,30 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
     }
 
     private static byte[] readConfiguredSource() {
+        EDSException failure;
         try {
             final String configured = findMasterKeyUrl();
-            if (configured.isEmpty()) {
-                throw new EDSException(ReturnCode.NETWORK_ERROR, "The MasterKey source is not read: none is configured, and a request names none while EDS is locked.");
+            final String refusal = refusalToReadConfiguredSource(configured);
+            if (refusal == null) {
+                return MasterKey.readMasterKeySecretFromUrl(configured);
             }
-            if (!MasterKey.startUnauthenticatedRead()) {
-                throw new EDSException(ReturnCode.NETWORK_ERROR, "The MasterKey source is not read: it was read a moment ago for a request which was not authenticated.");
-            }
-            return MasterKey.readMasterKeySecretFromUrl(configured);
+            failure = new EDSException(ReturnCode.NETWORK_ERROR, refusal);
         } catch (EDSException e) {
-            throwIfBusy(e);
-            LOGGER.warn("The MasterKey source the stone is configured with is not used for a request while EDS is locked: {}", e.getMessage());
-            throw new AuthenticationException(INVALID_CREDENTIALS, e);
+            failure = e;
         }
+        throwIfBusy(failure);
+        LOGGER.warn("The MasterKey source the stone is configured with is not used for a request while EDS is locked: {}", failure.getMessage());
+        throw new AuthenticationException(INVALID_CREDENTIALS, failure);
+    }
+
+    private static String refusalToReadConfiguredSource(final String configured) {
+        if (configured.isEmpty()) {
+            return "The MasterKey source is not read: none is configured, and a request names none while EDS is locked.";
+        }
+        if (!MasterKey.startUnauthenticatedRead()) {
+            return "The MasterKey source is not read: it was read a moment ago for a request which was not authenticated.";
+        }
+        return null;
     }
 
     /**

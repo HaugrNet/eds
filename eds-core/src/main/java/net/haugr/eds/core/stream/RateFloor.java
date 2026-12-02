@@ -92,8 +92,8 @@ public final class RateFloor {
         // Whole seconds and the rest apart, so a large count can't overflow.
         final long whole = bytes / bytesPerSecond;
         final long rest = bytes % bytesPerSecond;
-        final long allowed = (whole >= Long.MAX_VALUE / NANOS_PER_SECOND / 2)
-                ? Long.MAX_VALUE / 2
+        final long allowed = (whole >= ((Long.MAX_VALUE / NANOS_PER_SECOND) / 2))
+                ? (Long.MAX_VALUE / 2)
                 : (whole * NANOS_PER_SECOND) + ((rest * NANOS_PER_SECOND) / bytesPerSecond);
 
         return (graceNanos + allowed) - (clock.getAsLong() - start);

@@ -879,7 +879,7 @@ final class ManagementBeanMasterKeyTest extends DatabaseSetup {
      * every such request waited for the floor.
      */
     @Test
-    void testAFailedConfiguredSourceIsAnsweredAtOnce() throws IOException {
+    void testAFailedConfiguredSourceIsAnsweredAtOnce() {
         MasterKey.getInstance().lock();
         MasterKey.setUnauthenticatedFailureMillis(5_000);
         final ManagementBean bean = prepareManagementBean();

@@ -236,7 +236,7 @@ public final class MasterKeyRotationJob {
         for (final MasterKeyRotationManager.Table table : MasterKeyRotationManager.Table.values()) {
             failed += sweep(table, target);
         }
-        if (!steps.run(manager -> manager.renewManifest(target))) {
+        if (!Boolean.TRUE.equals(steps.run(manager -> manager.renewManifest(target)))) {
             failed++;
         }
 

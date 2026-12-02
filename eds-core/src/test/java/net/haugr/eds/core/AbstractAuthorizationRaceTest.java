@@ -234,20 +234,29 @@ abstract class AbstractAuthorizationRaceTest extends DatabaseSetup {
         final byte[] content = "uploaded by one who was removed meanwhile".getBytes(StandardCharsets.UTF_8);
 
         final ProcessDataResponse uploaded;
-        // Closed in reverse: the rollback comes first, so a failure can't leave the upload waiting for the lock of the holder.
-        try (EntityManager holder = own.createEntityManager(); ExecutorService executor = Executors.newSingleThreadExecutor();
-             AutoCloseable rollback = () -> rollBackIfActive(holder)) {
-            holder.getTransaction().begin();
-            remove(circleId, MEMBER_2_ID).accept(holder);
-            final Future<ProcessDataResponse> upload = executor.submit(() -> inOwnTransaction(em ->
-                    prepareShareBean(em, settings).uploadContent(token, object.getDataId(), new ByteArrayInputStream(content), content.length, null)));
-            awaitBlocked(1, upload);
-            holder.getTransaction().commit();
-            uploaded = upload.get(WAIT_SECONDS, TimeUnit.SECONDS);
+        try (EntityManager holder = own.createEntityManager(); ExecutorService executor = Executors.newSingleThreadExecutor()) {
+            uploaded = uploadWhileTheMemberIsBeingRemoved(holder, executor, circleId, token, object.getDataId(), content);
         }
 
         assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), uploaded.getReturnCode(), uploaded.getReturnMessage());
         assertEquals(AbstractManager.NO_LONGER_PERMITTED, uploaded.getReturnMessage());
+    }
+
+    // The removal holds the lock of the Circle while the upload waits for it; whatever happens, the holder is rolled back, so a
+    // failure can't leave the upload waiting.
+    private ProcessDataResponse uploadWhileTheMemberIsBeingRemoved(final EntityManager holder, final ExecutorService executor,
+            final String circleId, final byte[] token, final String dataId, final byte[] content) throws Exception {
+        try {
+            holder.getTransaction().begin();
+            remove(circleId, MEMBER_2_ID).accept(holder);
+            final Future<ProcessDataResponse> upload = executor.submit(() -> inOwnTransaction(em ->
+                    prepareShareBean(em, settings).uploadContent(token, dataId, new ByteArrayInputStream(content), content.length, null)));
+            awaitBlocked(1, upload);
+            holder.getTransaction().commit();
+            return upload.get(WAIT_SECONDS, TimeUnit.SECONDS);
+        } finally {
+            rollBackIfActive(holder);
+        }
     }
 
     @Test

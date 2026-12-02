@@ -3,7 +3,7 @@
 // answer, keys of tables which every object has, the names of a chamber, the
 // root of the app, and an invitation in the address.
 // Run by `npm run build` and `npm test`: node scripts/test-safety.ts
-import { accountRecoveryCode, issuedCode } from '../src/recovery-code.ts';
+import { accountRecoveryCode, issuedCode, readTypedCode } from '../src/recovery-code.ts';
 import { own } from '../src/own.ts';
 import { sizedPicture, pictureIds } from '../src/avatar-pictures.ts';
 import { sizedEventPicture } from '../src/event-icons.ts';
@@ -33,6 +33,12 @@ same('the code is 13 groups of four of Base32', /^([A-Z2-7]{4}-){12}[A-Z2-7]{4}$
 same('the code as written down is the code which was sent', [...(fromBase32(code.replaceAll('-', '')) ?? [])], [...bytes]);
 same('what is not a code of 32 bytes is shown as it came', [accountRecoveryCode('c2hvcnQ='), accountRecoveryCode('not base64!')], ['c2hvcnQ=', 'not base64!']);
 same('an answer with a code gives it', issuedCode({ recoveryKey: sent }), sent);
+// A code as the Member types it to recover the account: blanks, hyphens and case don't count.
+same('a code as written down is the code which was sent', readTypedCode(code), { code: sent });
+same('blanks, line breaks and small letters are read too', readTypedCode(` ${code.toLowerCase().replaceAll('-', ' ')}\n`), { code: sent });
+same('a look-alike digit is named, not read as a letter', [readTypedCode(code.replace(/[A-Z]/, '0')), readTypedCode(code.replace(/[A-Z]/, '1'))], [{ wrongCharacter: '0' }, { wrongCharacter: '1' }]);
+same('a code too short or too long is told by its length', [readTypedCode(code.replaceAll('-', '').slice(0, -1)), readTypedCode(`${code}A`)], [{ length: 51 }, { length: 53 }]);
+same('nothing typed is no code', readTypedCode(''), { length: 0 });
 same('an answer without one gives none', [issuedCode({}), issuedCode({ recoveryKey: '' }), issuedCode({ recoveryKey: null }), issuedCode(null), issuedCode(undefined)], [null, null, null, null, null]);
 
 // --- A secret in the clipboard ---------------------------------------------------------

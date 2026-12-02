@@ -947,7 +947,13 @@ string.
   before the change and copied the keys then is the case of rotating the keys. Any Member asks for a new one, or has it removed, with
   `recovery` (needs the passphrase; a Session, which can be stolen, can neither read the
   new code nor end the old one). An account made before the feature has none, and its
-  client asks.
+  Member asks for one. In the clients: Rune's account menu ("Account recovery code…")
+  shows whether there is a code and since when, makes a new one (shown once) or removes
+  it, both with the passphrase, and its login page has "Forgot your passphrase?", which
+  uses the code (typed forgivingly: blanks, hyphens and case don't count, a character
+  which isn't of the code is named rather than read as a look-alike) and shows the new
+  one; Tolk has `tolk recovery [--remove]`. Rune doesn't ask by itself after a login of
+  an account without a code yet; the menu item says "none".
 - **The switch.** `eds.recovery.enabled` (default true; true or false only). Off: no
   code is made, a request for one is refused, and none which exists is accepted (the
   answer is that of a wrong code). A code made before stays dormant and works again if

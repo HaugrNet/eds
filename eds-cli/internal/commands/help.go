@@ -161,7 +161,7 @@ func helpTopics() []helpTopic {
 		{
 			name:    "rooms",
 			summary: i18n.T("Rooms, members and users: rooms, room, members, add, access, remove, leave, invite, users, user, avatar, passphrase, group"),
-			words:   []string{"room", "members", "member", "users", "user", "add", "access", "leave", "invite", "avatar", "passphrase", "groups", "group"},
+			words:   []string{"room", "members", "member", "users", "user", "add", "access", "leave", "invite", "avatar", "passphrase", "recovery", "groups", "group"},
 			sections: []helpSection{
 				{i18n.T("Rooms"), []helpItem{
 					cmd("tolk rooms [--stone <name>]",
@@ -200,6 +200,8 @@ func helpTopics() []helpTopic {
 						i18n.T("Show your picture, choose one, or have none.")),
 					cmd("tolk passphrase [--stone <name>]",
 						i18n.T("Change your passphrase on a stone; Tolk keeps the new one in the container.")),
+					cmd("tolk recovery [--remove [--yes]] [--stone <name>]",
+						i18n.T("Make a new account recovery code on a stone, which ends the one before and is shown only now, or remove it (--remove), so the passphrase is the only way into the account. With the code and the account name, Rune chooses a new passphrase when this one is forgotten.")),
 				}},
 				{i18n.T("Groups of rooms"), []helpItem{
 					text(i18n.T("A group is a list of rooms under one name, written @name wherever rooms are named.")),
@@ -217,7 +219,7 @@ func helpTopics() []helpTopic {
 		{
 			name:    "chambers",
 			summary: i18n.T("Chambers, rooms the stone can't read, and your keys for them: key"),
-			words:   []string{"chamber", "key", "keys", "recovery", "fingerprint", "e2e"},
+			words:   []string{"chamber", "key", "keys", "fingerprint", "e2e"},
 			sections: []helpSection{
 				{i18n.T("Chambers"), []helpItem{
 					text(i18n.T("A chamber is a room whose messages, files and entries Tolk encrypts on your device, with a key only the people of the chamber have: the stone stores them and can't read them. Rune does the same, so both work in the same chambers. What a chamber doesn't hide: who is in it, who wrote when, and the names, types and sizes of its files.")),

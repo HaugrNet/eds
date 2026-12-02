@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/HaugrNet/eds/eds-cli/internal/config"
 	"github.com/HaugrNet/eds/eds-cli/internal/e2e"
 	"github.com/HaugrNet/eds/eds-cli/internal/exit"
 	"github.com/HaugrNet/eds/eds-cli/internal/fakestone"
@@ -140,5 +141,31 @@ func TestAcceptingShowsTheAccountRecoveryCode(t *testing.T) {
 func TestAnOddCodeIsShownAsItCame(t *testing.T) {
 	if got := accountRecoveryCode("bm90IDMyIGJ5dGVz"); got != "bm90IDMyIGJ5dGVz" {
 		t.Errorf("odd code: %q", got)
+	}
+}
+
+// A new account recovery code is made with the passphrase Tolk keeps, shown
+// once and never kept; removing it gives none.
+func TestRecoveryCodeIsRenewedAndRemoved(t *testing.T) {
+	world(t)
+	dir := os.Getenv(config.EnvDir)
+	code, out, errOut := run("", "recovery", "--stone", "work")
+	if code != exit.OK || !strings.Contains(errOut, shownCode(t)) || strings.Contains(out, shownCode(t)) {
+		t.Fatalf("a new code: %d\n%s\n%s", code, out, errOut)
+	}
+	notKept(t, dir)
+	code, out, errOut = run("", "recovery", "--stone", "work", "--output", "json")
+	if code != exit.OK || object(t, out)["accountRecoveryCode"] != shownCode(t) || strings.Contains(errOut, shownCode(t)) {
+		t.Errorf("as JSON: %d\n%s\n%s", code, out, errOut)
+	}
+	code, out, errOut = run("", "recovery", "--stone", "work", "--remove", "--yes")
+	if code != exit.OK || strings.Contains(errOut, shownCode(t)) || !strings.Contains(errOut+out, "is removed") {
+		t.Errorf("removed: %d\n%s\n%s", code, out, errOut)
+	}
+	if code, _, _ = run("", "recovery", "--stone", "nowhere"); code != exit.NotFound {
+		t.Errorf("an unknown stone: %d", code)
+	}
+	if code, _, _ = run("", "recovery", "extra"); code != exit.Usage {
+		t.Errorf("an argument: %d", code)
 	}
 }

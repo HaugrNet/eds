@@ -1214,6 +1214,12 @@ Design questions for the user.
     selected when the dialog opens, so the code doesn't go to the desktop's primary
     selection; the tick box has the focus. The texts of the passphrase forms no longer say
     that nobody can recover a forgotten passphrase;
+  - Done since 2026-12-02 (`account-recovery-dialog.ts`, `renewRecoveryCode` and
+    `recoverAccount` in `account.ts`, `readTypedCode` in `recovery-code.ts`): "Forgot your
+    passphrase?" on the login page and "Account recovery code…" in the account menu
+    (whether there is one and since when, a new one, or none), as the two items below
+    describe, without the strength meter. Still open: the dialog after a login without a
+    code, rotating the keys, the printed sheet;
   - on the login page "Forgot the passphrase?": account name, the code (forgiving input:
     blanks, hyphens and case; say what is wrong instead of mapping 0 or 1), the new
     passphrase twice with the strength meter; `updateMember` with `credentialType`

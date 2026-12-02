@@ -10,6 +10,7 @@ import { showMe } from '../presence';
 import { level, type NotificationLevel } from '../notifications';
 import { logout, session } from '../session';
 import { openAboutDialog } from './about-dialog';
+import { openAccountRecoveryDialog } from './account-recovery-dialog';
 import { openAvatarDialog } from './avatar-dialog';
 import { openNotificationDialog } from './notification-dialog';
 import { openPassphraseDialog } from './passphrase-dialog';
@@ -84,6 +85,7 @@ export class AccountMenu {
           isStoneAdministrator(this.me) ? h('span', { class: 'muted small' }, t('Stone Administrator')) : null)),
       item(t('Change avatar…'), () => openAvatarDialog('user', t('Your avatar'), name, this.me?.avatar, setOwnAvatar)),
       item(t('Change passphrase…'), () => openPassphraseDialog()),
+      item(t('Account recovery code…'), () => openAccountRecoveryDialog(this.me), this.me && !this.me.hasRecoveryKey ? t('none') : undefined),
       item(t('Keys for chambers…'), () => openKeysDialog(), keyState() === 'locked' ? t('Recovery key needed') : undefined),
       h('hr', { role: 'separator' }),
       item(t('Language and clock…'), () => openSettingsDialog(this.workspace, 'language')),

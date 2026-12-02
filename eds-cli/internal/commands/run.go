@@ -114,6 +114,8 @@ func (c *command) dispatch(args []string) error {
 		return c.accept(rest)
 	case "passphrase":
 		return c.passphrase(rest)
+	case "recovery":
+		return c.recovery(rest)
 	case "key", "keys":
 		return c.key(rest)
 	case "features", "feature":

@@ -1,6 +1,7 @@
 {
   "about": "EDS's messages in Rune's words, shared by Rune (messages.ts) and Tolk (eds-cli, internal/messages). EDS says Circle and Data Object, Rune says room and file. 'pattern' is a regular expression that both JavaScript and Go understand; 'text' is the English text, a key of the catalogs in i18n/; 'values' fills its {name} from a group of the pattern, formatted as a size where it says so. Messages without an entry stay in English, with 'words' replaced.",
   "messages": [
+    { "pattern": "^The account recovery code is not valid for the account\\.?$", "text": "The account name or the account recovery code is not right." },
     { "pattern": "^The current Account is not allowed to perform the given action\\.?$", "text": "You don't have permission to do that in this room." },
     { "pattern": "^The requesting Account is not permitted to Process Data\\.?$", "text": "You can only read in this room." },
     { "pattern": "^The requesting Account is not permitted to Process a Trustee\\.?$", "text": "Only administrators of this room can change who has which access." },

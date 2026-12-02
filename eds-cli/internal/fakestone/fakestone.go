@@ -511,6 +511,16 @@ func (s *Stone) serve(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
+	case "POST members/recovery":
+		jsonStyle = true
+		a := s.accounts[str("accountName")]
+		if a == nil || str("credentialType") != "PASSPHRASE" || b64(a.passphrase) != str("credential") {
+			fail(401, "Cannot authenticate.")
+			break
+		}
+		if str("recovery") != "REMOVE" {
+			out["recoveryKey"] = RecoveryCode
+		}
 	case "POST settings":
 		jsonStyle = true
 		if !needSession() {

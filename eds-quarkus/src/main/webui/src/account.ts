@@ -1,4 +1,4 @@
-import { CredentialType, MemberRole, FeatureState, TrustLevel, type Circle, type Member, type Trustee } from './api';
+import { CredentialType, MemberRole, FeatureState, RecoveryAction, TrustLevel, type Circle, type Member, type Trustee } from './api';
 import { newAcceptProgress, type AcceptProgress, type Invitation } from './invitation';
 import { friendly } from './messages';
 import { api, base64, endSession, login, session } from './session';
@@ -6,7 +6,7 @@ import { t } from './i18n';
 import { createKeys, loadKeys } from './e2e/identity';
 import { adoptInvitation, changeKey, ensureKeys, forgetRooms, inviteSecret, makeChamber, memberKeyState, repair, roomState, secretFor, type RoomKind } from './e2e/rooms';
 import { switchFeature } from './features/features';
-import { issuedCode } from './recovery-code';
+import { issuedCode, readTypedCode } from './recovery-code';
 
 /**
  * Creates a room, or a chamber: a room whose content Rune encrypts before
@@ -167,6 +167,51 @@ export async function changePassphrase(current: string, next: string, keep: Keep
   }
   await keepIssued(response, keep);
   await keepIssued({ recoveryKey: await login(accountName, next) }, keep);
+}
+
+/**
+ * Makes a new account recovery code for the logged-in Member, which ends the
+ * one before (`keep` shows it at once), or removes it. Both need the
+ * passphrase: a stolen session must neither read a new code nor end the old one.
+ */
+export async function renewRecoveryCode(passphrase: string, remove: boolean, keep: KeepCode): Promise<void> {
+  const response = await api.members.recovery({ processMemberRequest: {
+    accountName: session()?.accountName ?? '',
+    credentialType: CredentialType.Passphrase,
+    credential: base64(passphrase),
+    recovery: remove ? RecoveryAction.Remove : RecoveryAction.Issue,
+  } });
+  if (response.returnCode !== 200) {
+    throw new Error(response.returnCode === 401 ? t('The passphrase is wrong.') : friendly(response.returnMessage));
+  }
+  await keepIssued(response, keep);
+}
+
+/**
+ * Chooses a new passphrase with the account recovery code, for a Member who
+ * forgot theirs, and logs in. The stone ends the code and every session, and
+ * answers a new code, which `keep` shows at once. A code typed wrong is
+ * told here and never sent.
+ */
+export async function recoverAccount(accountName: string, typed: string, passphrase: string, keep: KeepCode): Promise<void> {
+  const read = readTypedCode(typed);
+  if ('wrongCharacter' in read) {
+    throw new Error(t('An account recovery code has only the letters A to Z and the digits 2 to 7; "{character}" is not one of them.', { character: read.wrongCharacter }));
+  }
+  if ('length' in read) {
+    throw new Error(t('An account recovery code has 52 letters and digits; this has {n}.', { n: read.length }));
+  }
+  const response = await api.members.updateMember({ processMemberRequest: {
+    accountName,
+    credentialType: CredentialType.Recovery,
+    credential: read.code,
+    newCredential: base64(passphrase),
+  } });
+  if (response.returnCode !== 200) {
+    throw new Error(friendly(response.returnMessage));
+  }
+  await keepIssued(response, keep);
+  await login(accountName, passphrase);
 }
 
 /** Shows an account recovery code to its Member, once (recovery-code-dialog.ts). */

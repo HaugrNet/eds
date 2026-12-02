@@ -596,12 +596,18 @@ reaches the stone could open connections and hold them until their AUTH.
   trusted proxy: see "Fair shares by source") at most 8 (`MAX_WAITING_PER_SOURCE`); one more
   of a source is closed at once (1013, try again later) and never kept. When all 256 are
   taken, a connection of a source which holds fewer takes the place of the oldest waiting
-  connection of the source which holds most, which is closed with 1013 (`PreAuthSlots`), so
-  anonymous connections cannot keep a real user out; a connection of a source which holds as
-  many is refused. Not solved: 32 sources with 8 each fill the places, and then only a source
-  which holds fewer gets in; a botnet is for a proxy in front of the stone. An
-  authenticated connection no longer counts, and the authenticated ones are not limited by
-  these places.
+  connection of the source which holds most, which is closed with 1013 (`PreAuthSlots`); and
+  when no source holds more than the newcomer's would (many sources with a place each, as
+  from an IPv6 range or a botnet), it takes the place of the oldest waiting connection of
+  all, of another source. So anonymous connections cannot keep a real user out, from one
+  source or from many: a real client sends its AUTH a moment after it connects, and to push
+  it out first the 256 places would have to be taken anew within that moment. Before, with
+  every source at one place, the newcomer was refused, and 256 addresses which reopened a
+  connection every 4 seconds kept everybody out of the live channel. A connection is refused
+  only when its own source holds its 8, or nothing of another source can be taken. Rejected:
+  the token in the upgrade request (`Sec-WebSocket-Protocol`; it puts the Session token in a
+  header that proxies log, and changes the protocol of every client). An authenticated
+  connection no longer counts, and the authenticated ones are not limited by these places.
 - The first frame must be a valid AUTH within 5 seconds, not 30 as before.
   Anything else closes the connection: another frame, a frame which isn't one, a
   token which isn't Base64 or names no Session. Before, only a well-formed frame of
@@ -702,8 +708,9 @@ What stays:
   socket does (FEATURES.md, "Open decisions").
 - **The budgets hold for the socket only.** The resource API has no rate limit of
   its own.
-- **The total cap is for everyone.** Many connections from one address can still
-  take all 256 places for up to 10 seconds each, and so delay others' AUTH.
+- **The total cap is for everyone.** Many sources which open connections faster than a
+  client sends its AUTH (hundreds a second) push each newcomer out before its AUTH; that is
+  a flood for the proxy in front of the stone.
 - **A join in flight.** A JOIN whose check passed just before an access change is
   checked at the next announcement, not at once. It gets nothing before that, but
   is shown as present until then.

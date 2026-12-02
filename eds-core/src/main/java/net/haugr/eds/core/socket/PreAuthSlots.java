@@ -17,6 +17,8 @@
 package net.haugr.eds.core.socket;
 
 import java.util.HashMap;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
@@ -26,12 +28,18 @@ import java.util.Set;
  * thing which anybody may hold without a Session. There are {@code total} of
  * them, and a source (the address the connection comes from) holds at most
  * {@code perSource}: so one source cannot fill them. If they are all taken,
- * a new connection of a source which holds fewer than the source which holds
- * most takes the place of the oldest waiting connection of that source,
- * which is closed; so a source which fills the places cannot keep a real user
- * out, and a connection of a source which holds as many is refused.
- * Connections without a source (the stone without the HTTP layer's filter)
- * count in the total only, and are never taken from.</p>
+ * a new connection takes the place of the oldest waiting connection of the
+ * source which holds most, if that source holds more than the newcomer's
+ * would; otherwise, when no source holds more (many sources with a place
+ * each, as from a range of addresses), it takes the place of the oldest
+ * waiting connection of all, of another source. The connection which lost
+ * its place is closed. So neither one source which fills the places nor
+ * many sources which hold one each can keep a real user out: a real client
+ * sends its AUTH a moment after it connects, while the places would have to
+ * be taken anew faster than that to push it out; a connection is refused
+ * only when its own source holds its share already. Connections without a
+ * source (the stone without the HTTP layer's filter) count in the total
+ * only, and are never taken from.</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0
@@ -50,6 +58,8 @@ final class PreAuthSlots {
     private final Object lock = new Object();
     // The connections of each source, the oldest first.
     private final Map<String, Set<String>> bySource = new HashMap<>();
+    // Every connection with a source, by its ID, the oldest first.
+    private final Map<String, String> oldestFirst = new LinkedHashMap<>();
     private int count = 0;
 
     PreAuthSlots(final int total, final int perSource) {
@@ -73,18 +83,48 @@ final class PreAuthSlots {
             }
             String evicted = null;
             if (count >= total) {
-                final String fullest = fullest();
-                // Only from a source which holds more than this one would after it: no places are swapped between equals.
-                if ((fullest == null) || (bySource.get(fullest).size() <= mine + 1)) {
+                evicted = evict(key, mine);
+                if (evicted == null) {
                     return REFUSED;
                 }
-                evicted = removeOldest(fullest);
             }
             bySource.computeIfAbsent(key, _ -> new LinkedHashSet<>()).add(id);
+            if (!key.isEmpty()) {
+                oldestFirst.put(id, key);
+            }
             count++;
 
             return new Admission(true, evicted);
         }
+    }
+
+    /**
+     * Frees a place for a connection of the source, which holds the given
+     * number: the oldest of the source which holds most, if it holds more
+     * than this one would; else the oldest of all of another source.
+     * Called with the lock held.
+     *
+     * @return The ID of the connection which lost its place, or null if none may
+     */
+    private String evict(final String key, final int mine) {
+        final String fullest = fullest();
+        if (fullest == null) {
+            return null;
+        }
+        if (bySource.get(fullest).size() > mine + 1) {
+            return removeOldest(fullest);
+        }
+        final Iterator<Map.Entry<String, String>> oldest = oldestFirst.entrySet().iterator();
+        while (oldest.hasNext()) {
+            final Map.Entry<String, String> entry = oldest.next();
+            if (!entry.getValue().equals(key)) {
+                final String id = entry.getKey();
+                release(entry.getValue(), id);
+                return id;
+            }
+        }
+
+        return null;
     }
 
     /** The source which holds most places, null if none holds any which may be taken. */
@@ -104,11 +144,7 @@ final class PreAuthSlots {
     private String removeOldest(final String key) {
         final Set<String> ids = bySource.get(key);
         final String oldest = ids.iterator().next();
-        ids.remove(oldest);
-        if (ids.isEmpty()) {
-            bySource.remove(key);
-        }
-        count--;
+        release(key, oldest);
 
         return oldest;
     }
@@ -125,6 +161,7 @@ final class PreAuthSlots {
         synchronized (lock) {
             final Set<String> ids = bySource.get(key);
             if ((ids != null) && ids.remove(id)) {
+                oldestFirst.remove(id);
                 count--;
                 if (ids.isEmpty()) {
                     bySource.remove(key);

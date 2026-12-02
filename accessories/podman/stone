@@ -878,8 +878,10 @@ A Rune from another address
 
       https://rune.example.com,https://status.example.com
 
-  '*' allows every address. Tolk and other programs which are not web pages
-  are not affected, and need nothing.
+  Each is https:// with a host and an optional port, or http:// on
+  localhost, 127.0.0.1 or [::1] for a Rune in development. '*' (every
+  address) and 'null' are refused. Tolk and other programs which are not
+  web pages are not affected, and need nothing.
 EOF
 }
 

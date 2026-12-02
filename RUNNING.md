@@ -1600,7 +1600,7 @@ curl -s -H "Authorization: Bearer $KEY" "http://localhost:8080/api/v1/status?his
 | `eds.stone.name` | (none) | The name of the stone, which may be a technical one. Told with the status only. |
 | `eds.status.load.interval.seconds` | 5 | Seconds between two samples of the load, 0 to 3600; 0 switches the gathering off. One second is affordable: a sample takes well below a millisecond. |
 | `eds.status.inventory.interval.minutes` | 60 | Minutes between two samples of the inventory, which are queries, 1 to 10080. |
-| `eds.cors.value` | (empty) | The origins of pages which may call the stone from a browser, separated by commas or blanks, e.g. `https://rune.example.com`; `*` for all. Empty, the default, allows no other origin: Rune of the stone itself comes from the stone's own address and needs none. A Rune which shows several stones is named here on each of them. |
+| `eds.cors.value` | (empty) | The origins of pages which may call the stone from a browser, separated by commas or blanks, e.g. `https://rune.example.com`: each `https://` with a host and an optional port, or `http://` on `localhost`, `127.0.0.1` or `[::1]` (a Rune in development), without a path; `*` and `null` are refused, as they would let every page, or every page without an origin of its own, read the answers. Empty, the default, allows no other origin: Rune of the stone itself comes from the stone's own address and needs none. A Rune which shows several stones is named here on each of them. |
 
 A status key also works while the stone is locked and waits for its MasterKey;
 `DELETE /api/v1/status/keys/{label}` withdraws it. Everything gathered is kept in memory: the last 720 samples of the

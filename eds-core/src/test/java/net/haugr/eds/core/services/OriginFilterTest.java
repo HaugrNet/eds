@@ -60,10 +60,16 @@ final class OriginFilterTest extends DatabaseSetup {
     }
 
     @Test
-    void testEveryOrigin() {
+    void testNeitherEveryOriginNorNone() {
+        // A value stored before the settings request checked it allows nothing beyond its origins.
         final Settings mySettings = newSettings();
-        mySettings.set(StandardSetting.CORS.getKey(), "*");
+        mySettings.set(StandardSetting.CORS.getKey(), "*, null https://rune.example.com/");
+        final OriginFilter filter = new OriginFilter(mySettings);
 
-        assertTrue(new OriginFilter(mySettings).allowed("https://anywhere.example"));
+        assertFalse(filter.allowed("https://anywhere.example"));
+        assertFalse(filter.allowed("null"));
+        assertFalse(filter.allowed("*"));
+        assertFalse(filter.allowed("https://rune.example.com/"));
+        assertFalse(filter.allowed("https://rune.example.com"));
     }
 }

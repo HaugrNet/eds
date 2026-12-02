@@ -612,6 +612,25 @@ final class ManagementBeanSettingsTest extends DatabaseSetup {
         assertEquals("", mySettings.getCORS());
     }
 
+    @Test
+    void testTheOriginsMustBeOrigins() {
+        // The review: '*', 'null' and free text were stored, and '*' let every page read the answers.
+        final Settings mySettings = newSettings();
+        final ManagementBean bean = prepareManagementBean(mySettings);
+        for (final String value : new String[] { "*", "null", "javascript:alert(1)", "https://rune.example.com\r\nX-Injected: 1",
+                "https://rune.example.com/path", "http://rune.example.com", "https://rune.example.com:0", "https://rune.example.com:65536",
+                "https://user@rune.example.com", "https://rune.example.com, *" }) {
+            final SettingResponse refused = change(bean, StandardSetting.CORS.getKey(), value);
+            assertEquals(ReturnCode.SETTING_WARNING.getCode(), refused.getReturnCode(), value);
+            assertFalse(refused.getReturnMessage().contains("alert"), "The entry isn't told back: " + refused.getReturnMessage());
+        }
+        assertEquals("", mySettings.getCORS());
+
+        final String origins = "https://rune.example.com, https://watch.example.org:8443 http://localhost:5173 http://127.0.0.1 https://[2001:db8::1]";
+        assertEquals(ReturnCode.SUCCESS.getCode(), change(bean, StandardSetting.CORS.getKey(), origins).getReturnCode());
+        assertEquals(origins, mySettings.getCORS());
+    }
+
     private SettingResponse change(final ManagementBean bean, final String key, final String value) {
         final SettingRequest request = prepareRequest(SettingRequest.class, Constants.ADMIN_ACCOUNT);
         final Map<String, String> settings = new HashMap<>();

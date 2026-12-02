@@ -1465,7 +1465,14 @@ readable on the way, as with any redirect; HSTS closes it for the next.
 
 **Other origins** (`eds.cors.value`): empty by default, so no page of another origin
 may call a stone until it is named, one origin or a list, in the setting. Rune of the
-stone itself comes from the stone's address and needs none.
+stone itself comes from the stone's address and needs none. The settings request
+takes origins only (`Origins`): `https://` with a host and an optional port, or plain
+`http://` on the loopback for a Rune in development; no path, and neither `*`, which
+let every page read the answers, nor `null`, the origin of sandboxed frames and of
+`data:` and `file:` pages, nor free text, which were all stored before (2026-12-02).
+The filter (`OriginFilter`) answers only an origin of the list which is one, so a
+value stored before allows nothing beyond its origins. The API takes no cookies, so
+an allowed page still needs a Session or a status key of its own.
 
 **The answers of the API** (`ApiHeaders`, eds-quarkus). Every answer under `/api/v1`,
 the errors of the HTTP layer (404, 413) included, carries `Cache-Control: no-store`,

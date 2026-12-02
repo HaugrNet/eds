@@ -24,7 +24,7 @@ import jakarta.ws.rs.container.PreMatching;
 import jakarta.ws.rs.core.HttpHeaders;
 import jakarta.ws.rs.core.Response;
 import jakarta.ws.rs.ext.Provider;
-import java.util.regex.Pattern;
+import net.haugr.eds.core.model.Origins;
 import net.haugr.eds.core.model.Settings;
 
 /**
@@ -35,8 +35,13 @@ import net.haugr.eds.core.model.Settings;
  * the address of that Rune.</p>
  *
  * <p>The setting holds the allowed origins, e.g.
- * {@code https://rune.example.com}, separated by commas or blanks;
- * {@code *} allows every origin. A request from an origin which isn't
+ * {@code https://rune.example.com}, separated by commas or blanks: each an
+ * origin of HTTPS, a host with an optional port, or of plain HTTP on the
+ * loopback ({@code http://localhost:5173}), for a Rune in development
+ * ({@link Origins}, which the settings request checks). Neither
+ * {@code *} nor {@code null} is one: the first would let every page read the
+ * answers, the second the pages without an origin of their own (sandboxed
+ * frames, {@code data:} and {@code file:} pages). A request from an origin which isn't
  * allowed gets no CORS headers, so the browser keeps the answer from the
  * page. The stone's own Rune comes from the stone's address and isn't
  * affected. The header {@code Authorization} is allowed, as the resource
@@ -60,8 +65,6 @@ public final class OriginFilter implements ContainerRequestFilter, ContainerResp
     static final String VALUE_METHODS = "GET, HEAD, POST, PUT, DELETE, OPTIONS";
     static final String VALUE_HEADERS = "Content-Type, Authorization, Range, If-Range";
     static final String VALUE_EXPOSED = "Content-Length, Content-Range, Content-Disposition, ETag";
-    // The allowed origins of the setting are separated by commas or blanks.
-    private static final Pattern SEPARATORS = Pattern.compile("[,\\s]+");
 
     private final Settings settings;
 
@@ -121,8 +124,8 @@ public final class OriginFilter implements ContainerRequestFilter, ContainerResp
         if (setting == null) {
             return false;
         }
-        for (final String allowed : SEPARATORS.split(setting)) {
-            if ("*".equals(allowed) || allowed.equalsIgnoreCase(origin.trim())) {
+        for (final String allowed : Origins.SEPARATORS.split(setting)) {
+            if (Origins.isOrigin(allowed) && allowed.equalsIgnoreCase(origin.trim())) {
                 return true;
             }
         }

@@ -98,7 +98,8 @@ final class SettingDescriptions {
         DESCRIPTIONS.put(StandardSetting.STONE_NAME, "The name of the stone, at most 64 characters, for those who look after several stones; it is told with the status only. Empty for none.");
         DESCRIPTIONS.put(StandardSetting.STATUS_LOAD_INTERVAL, "Seconds between two samples of the load for the status, 0 to 3600; 0 switches the gathering off.");
         DESCRIPTIONS.put(StandardSetting.STATUS_INVENTORY_INTERVAL, "Minutes between two samples of the inventory for the status, 1 to 10080.");
-        DESCRIPTIONS.put(StandardSetting.CORS, "The origins of pages which may call the stone from a browser (CORS), separated by commas or blanks; * for all. Empty, the default, allows none.");
+        DESCRIPTIONS.put(StandardSetting.CORS, "The origins of pages which may call the stone from a browser (CORS), separated by commas or blanks: each https://host "
+                + "with an optional port, or http:// on localhost, 127.0.0.1 or [::1]; no path, neither * nor null. Empty, the default, allows none.");
         DESCRIPTIONS.put(StandardSetting.IS_READY, "Internal: false while EDS isn't ready, e.g. while the database is unavailable. Set by EDS only; can't be changed with this request.");
     }
 

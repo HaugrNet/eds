@@ -16,7 +16,10 @@
  */
 package net.haugr.eds.core.model;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import net.haugr.eds.core.setup.DatabaseSetup;
@@ -24,6 +27,13 @@ import net.haugr.eds.core.setup.fakes.FakeEntityManager;
 import net.haugr.eds.core.setup.fakes.FakeQuery;
 import org.junit.jupiter.api.Test;
 import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
+import jakarta.persistence.PersistenceException;
+import net.haugr.eds.api.common.Constants;
+import net.haugr.eds.core.enums.MasterKeyState;
+import net.haugr.eds.core.jce.MasterKey;
+import net.haugr.eds.core.model.entities.MasterKeyEntity;
+import net.haugr.eds.core.model.entities.MemberEntity;
 import jakarta.persistence.Query;
 import java.util.List;
 
@@ -44,5 +54,45 @@ final class CommonDaoTest extends DatabaseSetup {
             assertNotNull(found);
             assertTrue(found.isEmpty());
         }
+    }
+
+    private MasterKeyEntity masterKeyRow(final int version) {
+        final MasterKeyEntity row = new MasterKeyEntity();
+        row.setVersion(version);
+        row.setKcv("a key check value");
+        row.setKdfSalt("AAAAAAAAAAAAAAAAAAAAAA==");
+        row.setKdfIterations(MasterKey.MIN_ITERATIONS);
+        row.setState(MasterKeyState.RETIRED);
+
+        return row;
+    }
+
+    @Test
+    void testAUniqueViolationIsAnsweredWithTheRefusalWhichWasGiven() {
+        dao.save(masterKeyRow(77));
+        final MasterKeyEntity again = masterKeyRow(77);
+
+        final IllegalStateException refused = assertThrows(IllegalStateException.class,
+                () -> dao.saveChecked(again, () -> new IllegalStateException("taken"), () -> new IllegalArgumentException("referenced")));
+
+        assertEquals("taken", refused.getMessage());
+    }
+
+    @Test
+    void testAViolationWhichNoRefusalIsGivenForIsLetThrough() {
+        dao.save(masterKeyRow(78));
+        final MasterKeyEntity again = masterKeyRow(78);
+
+        // Only a refusal for a foreign key is given: a unique constraint is not what it is for.
+        assertThrows(PersistenceException.class, () -> dao.saveChecked(again, null, () -> new IllegalArgumentException("referenced")));
+    }
+
+    @Test
+    void testARowIsFoundWithALockOrNot() {
+        final MemberEntity member = dao.findMemberByName(Constants.ADMIN_ACCOUNT);
+
+        assertNotNull(dao.find(MemberEntity.class, member.getId()));
+        assertEquals(member.getId(), dao.find(MemberEntity.class, member.getId(), LockModeType.PESSIMISTIC_WRITE).getId());
+        assertNull(dao.find(MemberEntity.class, -1L, LockModeType.PESSIMISTIC_WRITE));
     }
 }

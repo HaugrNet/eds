@@ -599,10 +599,15 @@ The MasterKey
   no longer be opened: --force is for a stone which has no data yet.
 
   Replacing the MasterKey (RUNNING.md, "Replacing the MasterKey"), with the
-  file as the source; every stone of the database does steps 1 and 2:
+  file as the source. The next MasterKey is made ONCE, on one stone, and the
+  SAME file is given to every other stone of the database (copy it, byte for
+  byte, to its masterkey.next, readable only by its user): a stone which has
+  another next MasterKey than the database can't take over, and locks itself
+  when the replacement is done. Every stone does steps 2 and 4:
 
-      $ @SCRIPT@ masterkey generate --next    1. @HOME@/masterkey.next
-      $ @SCRIPT@ restart                      2. the stone gets both files
+      $ @SCRIPT@ masterkey generate --next    1. once, on one stone:
+                                                 @HOME@/masterkey.next
+      $ @SCRIPT@ restart                      2. every stone gets both files
       $ @SCRIPT@ masterkey rotate             3. once, on one stone
        ... until the API status (GET /status) of every stone has the new
            masterKeyVersion, and the old one is retired (RUNNING.md)
@@ -1648,8 +1653,10 @@ function generateMasterKey() {
     echo "Created the MasterKey file ${file} (readable only by you)."
     echo "Keep a copy of it in a safe place: without it, what is stored can't be read."
     if [[ "${next}" == true ]]; then
-        echo "'${script} restart' gives it to the stone beside the current one; every stone of the"
-        echo "database needs it before '${script} masterkey rotate' (see '${script} help masterkey')."
+        echo "'${script} restart' gives it to the stone beside the current one. Make it once: give the SAME"
+        echo "file (copy it, byte for byte) to every other stone of the database as its masterkey.next before"
+        echo "'${script} masterkey rotate'; a stone with another next MasterKey locks itself at the take-over"
+        echo "(see '${script} help masterkey')."
     else
         echo "The stone reads it at the next '${script} start' (STONE_MASTERKEY=file)."
     fi

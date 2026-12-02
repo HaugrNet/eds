@@ -269,11 +269,13 @@ If the source of the MasterKey leaked, or must be changed for another reason, re
 recovery for everything from the moment the new MasterKey takes over. It does **not** reach back: a copy of the whole database from before still opens with the old
 source, so destroy the old copies, and the old source after the replacement is done.
 
-1. Make the new source, as the first one: `./eds.sh masterkey generate --next` (`stone masterkey generate --next`)
+1. Make the new source **once**, as the first one, and give the **same** source to every stone of the database (copy the file
+   byte for byte to each stone's `.next` file): a stone whose next source is another than the one the database uses can't take
+   over, and locks itself when the replacement is done. `./eds.sh masterkey generate --next` (`stone masterkey generate --next`)
    makes 48 random bytes as Base64 text in a file of its own, `<MasterKey file>.next`, and leaves the current file
    alone; at least 32 random bytes from a CSPRNG are required. Never use a phrase or a name. (`masterkey generate`
    without `--next` refuses to touch the current file, and `--force` would destroy it, which steps 2 to 6 still need.)
-2. Start **every** stone of the database with both sources: the current one as `EDS_MASTERKEY_URL` and the new one as
+2. Start **every** stone of the database with both sources (the same new one on each): the current one as `EDS_MASTERKEY_URL` and the new one as
    `EDS_MASTERKEY_NEXT_URL` (system property `eds.masterkey.next.url`), a `file:` or `https:` URL as for the current one;
    a temporary URL works, the stone keeps the secret in memory until the new MasterKey is the current one. `./eds.sh restart --masterkey` and `stone restart`
    mount the `.next` file read-only beside the current one and set `EDS_MASTERKEY_NEXT_URL` to it (unless it is set

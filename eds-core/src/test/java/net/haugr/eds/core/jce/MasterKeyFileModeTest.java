@@ -17,7 +17,9 @@
 package net.haugr.eds.core.jce;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
@@ -26,13 +28,15 @@ import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
+import net.haugr.eds.core.exceptions.EDSException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * A MasterKey file which the group or others may read is still read, and the
- * stone warns of it once.
+ * A MasterKey file which the group or others may read is still read when the
+ * stone is started with it, and the stone warns of it once; one which a
+ * request names is refused.
  *
  * @author Kim Jensen
  * @since EDS 2.0
@@ -96,6 +100,32 @@ final class MasterKeyFileModeTest {
     void testAFileWhoseModesCantBeReadIsNotExposed() {
         assertFalse(MasterKeyFileMode.exposed(directory.resolve("missing")));
         assertFalse(MasterKeyFileMode.warnIfExposed(directory.resolve("missing")));
+    }
+
+    @Test
+    void testAFileOfAnotherUserIsTold() throws IOException {
+        final Path own = file("mine", "rw-------");
+        assertFalse(MasterKeyFileMode.ownedByAnother(own));
+        assertFalse(MasterKeyFileMode.ownedByAnother(own, own), "The same owner");
+        // Where the stone can't tell who runs it, or whose the file is, it says nothing.
+        assertFalse(MasterKeyFileMode.ownedByAnother(own, directory.resolve("missing")));
+        assertFalse(MasterKeyFileMode.ownedByAnother(directory.resolve("missing")));
+
+        final Path system = Path.of("/proc/1");
+        assumeTrue(Files.exists(system) && !Files.getOwner(system).equals(Files.getOwner(own)), "A file of another user");
+        assertTrue(MasterKeyFileMode.ownedByAnother(system));
+    }
+
+    @Test
+    void testTheSourceARequestNamesIsRefusedIfOthersMayReadIt() throws IOException {
+        final Path own = file("named", "rw-------");
+        final Path group = file("named-group", "rw-r-----");
+
+        MasterKeyFileMode.refuseIfExposed(own);
+        final EDSException refused = assertThrows(EDSException.class, () -> MasterKeyFileMode.refuseIfExposed(group));
+        assertEquals(MasterKeyFileMode.REFUSED, refused.getMessage());
+        // A refusal is no warning: the file is not read at all.
+        assertTrue(MasterKeyFileMode.warnIfExposed(group));
     }
 
     @Test

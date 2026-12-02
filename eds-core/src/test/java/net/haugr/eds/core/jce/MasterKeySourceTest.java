@@ -24,6 +24,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -31,8 +32,10 @@ import java.net.InetAddress;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.LockSupport;
@@ -293,10 +296,49 @@ final class MasterKeySourceTest {
     @Test
     void testASecretIsReadFromAFileWhetherOrNotPrivateAddressesAreAllowed() throws IOException {
         final byte[] secret = "a secret in a file, of some length".getBytes(StandardCharsets.UTF_8);
-        final String url = Files.write(directory.resolve("allowed"), secret).toUri().toString();
+        final Path file = Files.write(directory.resolve("allowed"), secret);
+        ownerOnly(file);
+        final String url = file.toUri().toString();
 
         assertArrayEquals(secret, MasterKey.readMasterKeySecretFromUrl(url, true));
         assertArrayEquals(secret, MasterKey.readMasterKeySecretFromUrl(url, false));
+    }
+
+    /**
+     * A file which the group or others may read is refused when a request names it, and only warned about when the
+     * stone is started with it (the operator's source, the current one and the next one alike).
+     */
+    @Test
+    void testAFileWhichOthersMayReadIsRefusedWhenARequestNamesIt() throws IOException {
+        assumeTrue(directory.getFileSystem().supportedFileAttributeViews().contains("posix"), "The file system has no modes");
+        final byte[] secret = "a secret in a file, of some length".getBytes(StandardCharsets.UTF_8);
+        final Path file = Files.write(directory.resolve("exposed"), secret);
+        Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rw----r--"));
+        final String url = file.toUri().toString();
+
+        final EDSException refused = assertThrows(EDSException.class, () -> MasterKey.readMasterKeySecretFromUrl(url, false));
+        assertEquals(ReturnCode.NETWORK_ERROR, refused.getReturnCode());
+        assertEquals(MasterKeyFileMode.REFUSED, refused.getMessage());
+        assertFalse(refused.getMessage().contains("exposed"), "The answer doesn't name the file");
+        assertArrayEquals(secret, MasterKey.readMasterKeySecretFromUrl(url));
+    }
+
+    /** A source of exactly the most it may hold is read; one byte more is refused, and the buffer it was read into is the caller's only copy. */
+    @Test
+    void testASourceOfTheMostItMayHoldIsReadAndOneByteMoreIsNot() throws IOException {
+        final byte[] most = new byte[MasterKey.MAX_SECRET_BYTES];
+        Arrays.fill(most, (byte) 7);
+        assertArrayEquals(most, MasterKey.readLimited(new ByteArrayInputStream(most)));
+
+        final byte[] more = Arrays.copyOf(most, most.length + 1);
+        final ByteArrayInputStream tooMuch = new ByteArrayInputStream(more);
+        assertThrows(EDSException.class, () -> MasterKey.readLimited(tooMuch));
+    }
+
+    private static void ownerOnly(final Path file) throws IOException {
+        if (file.getFileSystem().supportedFileAttributeViews().contains("posix")) {
+            Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rw-------"));
+        }
     }
 
     @Test

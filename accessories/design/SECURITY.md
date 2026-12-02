@@ -283,8 +283,15 @@ reverse proxy with a rate limit by address in front of the stone is advised
 (RUNNING.md), and the proxy must be listed as trusted for the stone to see the clients.
 
 **The claim of a fresh stone.** A stone without accounts is claimed by the first
-request which carries credentials, and that account becomes the Stone Administrator
-(and on a locked stone the claimer chooses the MasterKey source). Without more, whoever
+login, or the first MasterKey request, and that account becomes the Stone Administrator
+(and on a locked stone the claimer chooses the MasterKey source). No other request
+claims (it is answered as one of an unknown account, also with the right code): the claim
+chooses the first passphrase, so it is when the account recovery code of the Stone
+Administrator is made, and only these two answers carry it. A source in a file which the
+claimer names is refused, answered as a wrong secret, when its group or other users of the
+computer may read it or another user owns it: such a file is no secret (a file of the
+system, `/etc/os-release`, is the same on every computer of its kind), and a stone set up
+with it would be open to whoever has its database. Without more, whoever
 reached a new stone before its owner owned it: the owner on an exposed address raced
 everyone, and a monitoring script which logged in could claim it. So the claim needs a
 one-time code (the owner's decision, 2026-11-30): `EDS_CLAIM_CODE`, or a random 128-bit
@@ -292,7 +299,7 @@ code printed once in the log at startup; kept in memory only, never logged again
 answered, compared in constant time, cleared once the claim is seen committed. A test stone keeps the open
 claim. Without the right code a request which would claim the stone is answered as a
 login of an unknown account, with the same dummy passphrase cost, so the answer does not
-tell that the stone is unclaimed. The gate sits where every way in ends (`claimStone`,
+tell that the stone is unclaimed. The gate sits where the claim is made (`claimStone`,
 and the MasterKey request before the secret is read), and the claim itself stays atomic
 under the lock, also for several stones on one database (one winner, each with its own
 code). What remains: whoever can read the log or the environment of the stone has the
@@ -410,9 +417,15 @@ without a limit, and the Info items below).
 - A session ends at logout and at a passphrase change.
 - Status keys, invitations (single use, HMAC, bound to the account) and download
   tokens held. A download token holds the key of one object's content, not the
-  Session token (*Crypto* §2a in `PLAN.md`): a logged URL, the MasterKey and a
-  copy of the database give that object while the token lives, not the Member's
-  keys.
+  Session token (*Crypto* §2a in `PLAN.md`), sealed with the MasterKey and bound to
+  the lookup hash of its Session, which the database holds only while the Session
+  lives. So a logged URL, the MasterKey and a copy of the database give that object,
+  not the Member's keys, if the copy was made while the token's Session lived (a
+  backup of that time, or a copy of the files of the database before the deleted
+  row was overwritten), and then for as long as the content is not re-encrypted (a
+  rotation of the Circle Secret), not only while the token lives; a copy made after
+  the Session ended doesn't open the token. The token is in the URL (media elements
+  send no headers), so it reaches the logs of a proxy.
 
 **Socket**
 - A foreign JOIN is refused.
@@ -881,7 +894,14 @@ knows the passphrase it was made with ("A passphrase is the Member's alone").
 
 **What it does not defend against.** The running stone holds the MasterKey in memory, so a
 System Administrator with root on the host could read it from there; the temporary URL
-protects against the disk and the database, not against access to memory. The floor makes
+protects against the disk and the database, not against access to memory. The raw source
+itself is wiped where the stone holds it: after the stretch at the start, after a MasterKey
+request (the secret of the request, the source it read for it, and the copy of the next
+source used to load the versions), and the buffer it was read into. Copies outside the
+stone's reach stay until the memory is reused: the text of a request as it came (the JSON
+parser's Base64 string), the buffers of an `https:` connection, and the key of the stretch
+inside the JCE (`SecretKeySpec`, the state of the HMAC); the derived keys are kept while the
+stone runs, and the next source until the take-over of its version. The floor makes
 the offline guessing of a passphrase, by someone who holds the database, cost what a
 random passphrase of that strength costs, and nothing more.
 
@@ -1044,6 +1064,14 @@ can open and seal an outer layer without any Member. So the owner can replace a 
   `EDS_MASTERKEY_NEXT_URL` after the replacement, on a database whose holder has the old source and marked the new version as the next one again, can't tell
   this from a replacement which is under way: it uses the old key, and the job seals anew what was forged with it. So the old source is removed from every stone
   as soon as the replacement is done (`RUNNING.md`, step 6).
+- **No way back to a leaked source.** The source of the next MasterKey is refused when it is a MasterKey this EDS used: the current one, or one which a
+  replacement retired. The rows of the retired versions stay in `eds_masterkey` with their salt, iterations and check value, so the stone checks this at every
+  start (one stretch per row) and a swap of the two sources, or the `.retired` file given as the next one, can't make a replacement go back to the source it was
+  made to cut off. A database writer who deletes those rows takes the check away; that is the holder of the database, whom the replacement can't stop anyway.
+- **The newer version isn't dropped.** A running stone never lets go of a version newer than its current one which it has loaded: the job seals with it and the
+  writers write with it, until its take-over makes it current. A table which marks it as retired, or has lost its row, was changed: the stone keeps the key (what
+  is sealed with it still opens), logs an ERROR at each look at the database and counts it in `integrityFailures`, and the job doesn't take over (it ends with an
+  ERROR, not silently as done); when the row is the next one again, the job goes on. A stone which starts while the newest row is marked as retired stays locked.
 - **Window.** Writers seal with the new version half a minute after their stone learned of it (when the other stones have loaded it), so the job comes to an end
   however much is written, and a stone which misses the message of the take-over still writes with the new version. A stone which has not heard yet may write a
   row with the old version all the same (it was started without the new source, or a request of it was under way); an invitation made then ends with the

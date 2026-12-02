@@ -22,6 +22,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
+import java.nio.ByteBuffer;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.Arrays;
@@ -45,6 +46,7 @@ import net.haugr.eds.core.jce.SecretEDSKey;
 import net.haugr.eds.core.model.DataDao;
 import net.haugr.eds.core.model.Settings;
 import net.haugr.eds.core.model.entities.MetadataEntity;
+import net.haugr.eds.core.model.entities.SessionEntity;
 import net.haugr.eds.core.model.entities.TrusteeEntity;
 import net.haugr.eds.core.stream.ContentPolicy;
 
@@ -58,7 +60,11 @@ import net.haugr.eds.core.stream.ContentPolicy;
  * token and no key of the Member), the Member, the row of the Session it was
  * made with, the version of the Circle Secret, the ETag of the content and an
  * expiry, sealed with the MasterKey wrap key (PLAN.md, Crypto §2a), with the
- * ID of the Data Object in the AAD. Nothing is stored: the token ends at its
+ * ID of the Data Object and the lookup hash of its Session in the AAD. The
+ * AAD goes into the derivation of the subkey of the seal ({@code ValueSeal}),
+ * and the lookup hash is in the database only for as long as the Session is:
+ * so once the Session has ended, the token, the MasterKey and a copy of the
+ * database made afterwards don't open it. Nothing else is stored: the token ends at its
  * expiry, when its Session ends, when the Member no longer reads the Circle,
  * when the content is replaced or re-encrypted, or when the MasterKey
  * changes.</p>
@@ -69,7 +75,9 @@ import net.haugr.eds.core.stream.ContentPolicy;
 public final class MediaManager extends AbstractManager<DataDao, EDSResponse, Authentication> {
 
     private static final String DOWNLOAD_AAD = "eds/download|";
-    private static final int TOKEN_VERSION = 1;
+    private static final int TOKEN_VERSION = 2;
+    // The format of the token: the version, the row of its Session, then what is sealed.
+    private static final int TOKEN_HEAD = 1 + Long.BYTES;
     private static final String INVALID_TOKEN = "The download token is invalid or has expired.";
 
     public MediaManager(final Settings settings, final EntityManager entityManager) {
@@ -124,11 +132,12 @@ public final class MediaManager extends AbstractManager<DataDao, EDSResponse, Au
         }
         Arrays.fill(encoded, (byte) 0);
         final byte[] payload = bytes.toByteArray();
-        final byte[] sealed = Base64.getDecoder().decode(crypto.sealWithMasterKey(DOWNLOAD_AAD + metadata.getExternalId(), payload));
+        final byte[] sealed = Base64.getDecoder().decode(crypto.sealWithMasterKey(aad(metadata.getExternalId(), session), payload));
         Arrays.fill(payload, (byte) 0);
+        final byte[] token = ByteBuffer.allocate(TOKEN_HEAD + sealed.length).put((byte) TOKEN_VERSION).putLong(session.getId()).put(sealed).array();
 
         final DownloadTokenResponse response = new DownloadTokenResponse();
-        response.setToken(Base64.getUrlEncoder().withoutPadding().encodeToString(sealed));
+        response.setToken(Base64.getUrlEncoder().withoutPadding().encodeToString(token));
         response.setExpires(expires.withNano(0));
 
         return response;
@@ -144,10 +153,16 @@ public final class MediaManager extends AbstractManager<DataDao, EDSResponse, Au
      *                      invalid, for another Data Object, or expired
      */
     public DownloadGrant openDownloadToken(final String downloadToken, final String dataId) {
+        final byte[] token = decode(downloadToken);
+        // A token whose Session is gone is only a bad token: its seal holds to the lookup hash of the Session, which went with it.
+        final SessionEntity found = sessionOf(token);
+        if ((token == null) || (found == null)) {
+            throw new EDSException(ReturnCode.AUTHENTICATION_WARNING, INVALID_TOKEN);
+        }
         final byte[] payload;
         try {
-            final byte[] sealed = Base64.getUrlDecoder().decode(downloadToken.trim());
-            payload = crypto.openGivenWithMasterKey(DOWNLOAD_AAD + dataId, Base64.getEncoder().encodeToString(sealed));
+            final String sealed = Base64.getEncoder().encodeToString(Arrays.copyOfRange(token, TOKEN_HEAD, token.length));
+            payload = crypto.openGivenWithMasterKey(aad(dataId, found), sealed);
         } catch (RuntimeException e) {
             throw new EDSException(ReturnCode.AUTHENTICATION_WARNING, INVALID_TOKEN, e);
         }
@@ -160,6 +175,9 @@ public final class MediaManager extends AbstractManager<DataDao, EDSResponse, Au
             // The token is read in the order it was written, so the declarations can't move to where they are used.
             @SuppressWarnings("java:S1941")
             final long sessionId = in.readLong();
+            if (sessionId != found.getId()) {
+                throw new EDSException(ReturnCode.AUTHENTICATION_WARNING, INVALID_TOKEN);
+            }
             @SuppressWarnings("java:S1941")
             final String memberId = in.readUTF();
             @SuppressWarnings("java:S1941")
@@ -233,6 +251,36 @@ public final class MediaManager extends AbstractManager<DataDao, EDSResponse, Au
         response.setDataId(thumbnail.getExternalId());
 
         return response;
+    }
+
+    /** The token as bytes, if it is one of this format: the version, the row of its Session, and something sealed; else null. */
+    private static byte[] decode(final String downloadToken) {
+        if (downloadToken == null) {
+            return null;
+        }
+        final byte[] token;
+        try {
+            token = Base64.getUrlDecoder().decode(downloadToken.trim());
+        } catch (IllegalArgumentException _) {
+            return null;
+        }
+
+        return ((token.length > TOKEN_HEAD) && (token[0] == TOKEN_VERSION)) ? token : null;
+    }
+
+    /** The Session which the token names, if it is still in the database. */
+    private SessionEntity sessionOf(final byte[] token) {
+        return (token == null) ? null : dao.find(SessionEntity.class, ByteBuffer.wrap(token, 1, Long.BYTES).getLong());
+    }
+
+    /**
+     * What the seal of a token holds to: the Data Object, and the lookup hash of the Session which the token was made
+     * with. The hash is made from the Session token, which the stone doesn't keep, and is in the database only while
+     * the Session is: as it goes into the subkey of the seal, a copy of the database made after the Session ended
+     * doesn't open the token, with the MasterKey or without.
+     */
+    private static String aad(final String dataId, final SessionEntity session) {
+        return DOWNLOAD_AAD + dataId + '|' + session.getChecksum();
     }
 
     private MetadataEntity findDataObject(final String dataId) {

@@ -24,12 +24,15 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.util.List;
 import java.util.Arrays;
 import net.haugr.eds.api.common.Action;
@@ -857,6 +860,42 @@ final class ManagementBeanMasterKeyTest extends DatabaseSetup {
         assertFalse(MasterKey.getInstance().isUnlocked());
     }
 
+    /**
+     * A file which other users of the computer may read is no secret (a file of the system is the same on every computer of
+     * its kind): the claim of a fresh stone doesn't take it as the source of its MasterKey, whatever it holds, and is answered
+     * as a wrong secret. Fails without the change, as the stone only warned and set itself up with it.
+     */
+    @Test
+    void testAFreshStoneIsNotSetUpFromAFileWhichOthersMayRead() throws IOException {
+        assumeTrue(hasModes(), "The file system has no modes");
+        deleteAllMembers();
+        deleteMasterKeyRecords();
+        MasterKey.getInstance().lock();
+        final MasterKeyRequest request = prepareRequest(MasterKeyRequest.class, Constants.ADMIN_ACCOUNT);
+        request.setUrl(writeMasterKeyFile("public_master_key.bin", NEW_MASTERKEY_SECRET, "rw-r--r--"));
+
+        final MasterKeyResponse response = prepareManagementBean().masterKey(request);
+
+        assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), response.getReturnCode(), response.getReturnMessage());
+        assertFalse(MasterKey.getInstance().isUnlocked());
+        assertNull(dao.findCurrentMasterKey());
+        assertEquals(0L, dao.countMembers());
+    }
+
+    /** An unlocked stone confirms no source in a file which others may read either, also when it holds the MasterKey. */
+    @Test
+    void testAnUnlockedStoneConfirmsNoFileWhichOthersMayRead() throws IOException {
+        assumeTrue(hasModes(), "The file system has no modes");
+        final MasterKeyRequest request = prepareRequest(MasterKeyRequest.class, Constants.ADMIN_ACCOUNT);
+        request.setUrl(writeMasterKeyFile("group_master_key.bin", TEST_MASTERKEY_SECRET, "rw-r-----"));
+
+        final MasterKeyResponse response = prepareManagementBean().masterKey(request);
+
+        assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), response.getReturnCode(), response.getReturnMessage());
+        assertEquals(MasterKeyManager.SOURCE_NOT_CONFIRMED, response.getReturnMessage());
+        assertTrue(MasterKey.getInstance().isUnlocked());
+    }
+
     /** A source of the claimer which holds a secret of the strength of a MasterKey sets the stone up, and is not stored. */
     @Test
     void testAFreshStoneIsSetUpFromTheSourceItsClaimerNames() throws IOException {
@@ -1091,9 +1130,23 @@ final class ManagementBeanMasterKeyTest extends DatabaseSetup {
     // The paths are the test's own resources and temporary files.
     @SuppressWarnings("findsecbugs:PATH_TRAVERSAL_IN")
     private static String writeMasterKeyFile(final String name, final String secret) throws IOException {
-        final String path = tempDir() + name;
-        Files.writeString(Paths.get(path), secret, StandardCharsets.UTF_8);
+        return writeMasterKeyFile(name, secret, "rw-------");
+    }
+
+    /** A source file of the given mode, where the file system has modes. */
+    // The paths are the test's own temporary files.
+    @SuppressWarnings("findsecbugs:PATH_TRAVERSAL_IN")
+    private static String writeMasterKeyFile(final String name, final String secret, final String mode) throws IOException {
+        final Path path = Paths.get(tempDir() + name);
+        Files.writeString(path, secret, StandardCharsets.UTF_8);
+        if (hasModes()) {
+            Files.setPosixFilePermissions(path, PosixFilePermissions.fromString(mode));
+        }
         return "file://" + path;
+    }
+
+    private static boolean hasModes() {
+        return Paths.get(tempDir()).getFileSystem().supportedFileAttributeViews().contains("posix");
     }
 
     private void deleteNonAdminMembers() {

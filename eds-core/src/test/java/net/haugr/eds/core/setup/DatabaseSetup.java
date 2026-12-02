@@ -41,8 +41,10 @@ import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.common.TrustLevel;
 import net.haugr.eds.api.requests.Authentication;
 import net.haugr.eds.api.requests.ProcessDataRequest;
+import net.haugr.eds.api.requests.ProcessMemberRequest;
 import net.haugr.eds.api.requests.ProcessTrusteeRequest;
 import net.haugr.eds.api.responses.ProcessDataResponse;
+import net.haugr.eds.api.responses.ProcessMemberResponse;
 import net.haugr.eds.api.responses.ProcessTrusteeResponse;
 import net.haugr.eds.core.ManagementBean;
 import net.haugr.eds.core.SanitizerBean;
@@ -265,6 +267,20 @@ public class DatabaseSetup {
      */
     protected static byte[] credentialOf(final String account) {
         return Crypto.stringToBytes(passphraseOf(account));
+    }
+
+    /**
+     * Claims a stone without accounts with the login of the account (only a login or the MasterKey request claims a
+     * stone, as their answers carry the account recovery code of the Stone Administrator).
+     *
+     * @param bean    The bean of the requests
+     * @param account The name, whose passphrase is the one of {@link #credentialOf}
+     * @return The answer of the login
+     */
+    protected static ProcessMemberResponse claimByLogin(final ManagementBean bean, final String account) {
+        final ProcessMemberRequest login = prepareRequest(ProcessMemberRequest.class, account);
+        login.setAction(Action.LOGIN);
+        return bean.processMember(login);
     }
 
     protected static <T extends Authentication> T prepareRequest(final Class<T> clazz, final String account) {

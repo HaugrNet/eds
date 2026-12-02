@@ -53,6 +53,23 @@ final class MadeMembers {
     }
 
     /**
+     * The login of the administrator, which claims the test stone if it has no accounts yet: only a login (or the
+     * MasterKey request) claims a stone, as its answer carries the account recovery code. A login of an account which
+     * exists changes nothing the tests look at.
+     *
+     * @param account    The administrator's name
+     * @param credential The administrator's passphrase, Base64-encoded
+     */
+    static void claimed(final String account, final String credential) {
+        given().contentType(ContentType.JSON)
+                .body("""
+                        {"accountName": "%s", "credential": "%s"}
+                        """.formatted(account, credential))
+                .when().post("/members/login")
+                .then().statusCode(200).body("returnCode", equalTo(200));
+    }
+
+    /**
      * The Member chooses their passphrase, as the first thing they do.
      *
      * @param account The account's name

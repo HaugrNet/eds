@@ -31,6 +31,7 @@ of the stretch, never the key or the secret. The secret is stretched once (PBKDF
   MasterKey ("MasterKey unlocked"); nothing changes. An `https:` source is read only at a
   public address, unless `EDS_MASTERKEY_PRIVATE_SOURCES` is `true`: the Stone
   Administrator is not the one who runs the host, whose network the stone must not knock on.
+  A `file:` source must be one which no other user of the computer may read, as for the claim.
   A source which can't be read, holds another secret, or isn't a public address is answered
   alike, after the time the longest read may take.
 - **A different secret**: EDS is unlocked and the secret gives another MasterKey. The
@@ -45,7 +46,9 @@ anything is read from `url`. While it is locked, the passphrase can't be checked
 first (the accounts' keys are wrapped with the MasterKey): a stone which has accounts
 then reads no URL of the request, only the source it was started with (`EDS_MASTERKEY_URL`),
 at most once in ten seconds; the claimer of a stone without accounts may name one (an
-`https:` source at a public address only, unless `EDS_MASTERKEY_PRIVATE_SOURCES` is `true`).
+`https:` source at a public address only, unless `EDS_MASTERKEY_PRIVATE_SOURCES` is `true`;
+a `file:` source only if neither its group nor other users of the computer may read it, and it is
+the file of the user who runs the stone: a file others may read is no secret).
 A source which can't be read, or whose secret is too weak, is answered as a wrong secret,
 the claimer's after the time the longest read may take, and the log tells why, without the URL.
 The work of a locked stone for a request, the read and the stretch, takes one of the places
@@ -61,7 +64,8 @@ the stone recovers the account as `updateMember` does (the code is burned, a new
 returned once in `recoveryKey`, all sessions of the account end), and then unlocks or confirms
 the MasterKey as above. So a stone which restarts locked is not lost with the passphrase. A
 wrong code, or a name which isn't the Stone Administrator's, is answered alike. The claim
-of a stone without accounts also returns the first account recovery code in `recoveryKey`.
+of a stone without accounts also returns the first account recovery code in `recoveryKey`; a stone is
+claimed only by this request and the login, the two answers which carry it.
 
 The URL of a request is never stored: a source in the database would tell whoever reads
 it where the MasterKey is. At startup, EDS reads the source from the environment variable

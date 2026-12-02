@@ -94,7 +94,7 @@ java -Dquarkus.config.locations=/path/to/application.properties \
 | `EDS_DB_POOL_SIZE` | 30 | Connections in the pool of the database. A content download holds one while it is written, at most `eds.stream.max.downloads` (16) at once, so the rest is for every other request. PostgreSQL's `max_connections` must allow this for each stone which uses it; if the pool is made smaller than the downloads at once, lower `eds.stream.max.downloads` below it |
 | `EDS_MASTERKEY_URL` / `eds.masterkey.url` | (none, locked) | URL of the MasterKey source (e.g. `file:///run/secrets/eds-masterkey`), read at startup: a `file:` URL without a host, or `https:` (no redirects), of at most 16 KiB, read within 10 s. Without it, EDS stays locked until it is unlocked with the MasterKey request; see below |
 | `EDS_MASTERKEY_PRIVATE_SOURCES` / `eds.masterkey.private.sources` | (none) | `true` lets a MasterKey request name an `https:` source at an address which isn't public (loopback, private, link-local, reserved, or one which carries such an IPv4 address); see *MasterKey* below. Not needed for `EDS_MASTERKEY_URL`, which is read wherever it is |
-| `EDS_MASTERKEY_NEXT_URL` / `eds.masterkey.next.url` | (none) | URL of the source of the MasterKey which is to replace the current one, given beside it, to every stone, for a replacement (see "Replacing the MasterKey"); read as the current source, and checked for the strength of a MasterKey and not being the current one |
+| `EDS_MASTERKEY_NEXT_URL` / `eds.masterkey.next.url` | (none) | URL of the source of the MasterKey which is to replace the current one, given beside it, to every stone, for a replacement (see "Replacing the MasterKey"); read as the current source (a `file:` source which others may read is read with the same warning), and checked for the strength of a MasterKey and for being no MasterKey this EDS used: not the current one, and not one which a replacement retired |
 | `EDS_RESEAL_ON_START` / `eds.reseal.on.start` | (none) | `true` seals the rows which grant authority anew at this start, once: for a repair of the database with SQL, see *Sealed rows and repairs* below. Remove it again afterwards |
 | `quarkus.http.port` | 8080 | HTTP port |
 | `EDS_TLS_CERT`, `EDS_TLS_KEY` | (none) | The certificate and its key, as files; with them, EDS serves HTTPS, and every answer over it carries `Strict-Transport-Security` (a year). Without them the stone is plain HTTP, for a quick start, the tests, or behind a proxy which does the TLS |
@@ -203,7 +203,10 @@ are followed), or an `https:` URL, whose answer must be 200 without a redirect. 
 should be readable only by the user who runs EDS (mode 600 or 400): one which its group or
 others may read is still read, and EDS warns once in its log ("The MasterKey file can be
 read by other users of this computer"), without the path; a Kubernetes secret is mounted
-readable by all unless its `defaultMode` says otherwise. It
+readable by all unless its `defaultMode` says otherwise. The same holds for the next source
+(`EDS_MASTERKEY_NEXT_URL`). A file which a request names (the claim of a new stone, the
+confirmation of the MasterKey) is refused instead when its group or others may read it, or
+another user owns it. It
 may hold at most 16 KiB and must be read within 10 seconds, the TLS handshake
 included; at most two sources are read at the same time. A source which doesn't
 meet this leaves EDS locked, and the log says why, without the URL. The source is stretched once (PBKDF2-HMAC-SHA512, 600,000 iterations, a random salt
@@ -261,8 +264,8 @@ source, so destroy the old copies, and the old source after the replacement is d
    `EDS_MASTERKEY_NEXT_URL` (system property `eds.masterkey.next.url`), a `file:` or `https:` URL as for the current one;
    a temporary URL works, the stone keeps the secret in memory until the new MasterKey is the current one. `./eds.sh restart --masterkey` and `stone restart`
    mount the `.next` file read-only beside the current one and set `EDS_MASTERKEY_NEXT_URL` to it (unless it is set
-   already); a `file:` URL of the host itself is not readable inside a container. A stone which refuses the new source (it is the current MasterKey,
-   or too weak) says so in the log and goes on without it; then it can't start the replacement and, after
+   already); a `file:` URL of the host itself is not readable inside a container. A stone which refuses the new source (it is a MasterKey this
+   EDS used, the current one or one a replacement retired, such as the `.retired` file; or it is too weak) says so in the log and goes on without it; then it can't start the replacement and, after
    it, is locked until it is restarted.
 3. Ask for the replacement, as the Stone Administrator, on any stone which has the new source:
    `POST /masterKey/rotation` with the account name and passphrase (`accountName`, `credential`, as the other
@@ -290,7 +293,11 @@ which is **down** while the replacement runs needs, when it starts, the sources 
 Only one replacement runs at a time; a second is refused while the first runs or has not let go of the old MasterKey. A row which fails its seal, or a value of
 which doesn't open where it is (a setting which was put in or deleted with SQL too), is never sealed anew: the job seals the others, names the row in the log
 (`row seal mismatch`, counted in `integrityFailures`), and the new MasterKey does not take over while it is there; the job tries again every minute. Repair the
-row as in the next section (or put back what was changed), and the job goes on. The start costs, as always, a stretch of each source (about half a second each).
+row as in the next section (or put back what was changed), and the job goes on. The rows of `eds_masterkey` are not changed with SQL: a stone keeps the new
+MasterKey it uses while the replacement runs whatever its row says, and when the row of the new version is marked `RETIRED` or removed meanwhile, the log has
+an ERROR at each minute ("... is retired in the table eds_masterkey: the table was changed"), `integrityFailures` counts it, and the job ends with an ERROR
+without the take-over; put the row back as `NEXT`, and it goes on. The start costs, as always, a stretch of each source (about half a second each), and the
+check of the next source one stretch for each row of `eds_masterkey`.
 
 ### Sealed rows and repairs
 
@@ -557,22 +564,26 @@ Stone Administrator, under that name and with that passphrase. `admin` is what t
     the stone with a message) in the environment of the stone, e.g. in `eds.env`, the
     compose file or your automation. Then the log does not print it. Take a long random
     value, e.g. `openssl rand -base64 24`.
-  - The code goes in the first request, as the field `claimCode` (`POST /members/login`
-    or any request with an account name and passphrase, also `POST /masterKey`).
+  - The code goes in the first login or MasterKey request, as the field `claimCode` (`POST /members/login`
+    or `POST /masterKey`); no other request claims the stone (it is answered as one of an unknown
+    account, also with the right code), as only these two answer the account recovery code. A
+    MasterKey source in a file which the claim names must be readable only by the user who runs the
+    stone, and be theirs (mode 600 or 400): one which its group or others may read is refused,
+    answered as a wrong secret, and the log says why.
     `eds.sh masterkey load` takes it from `EDS_CLAIM_CODE`, else from the log of the
     container, else asks; Tolk: `tolk register stone <name> --claim-code-stdin` (the
     code on the first line of standard input, before the passphrase) or
     `EDS_CLAIM_CODE`, which Tolk sends only to the stone being registered, never with
     other logins (`--claim-code <code>` works too, with a warning: other users of the
     computer can read an argument in the process list); Rune: not yet (RUNE.md).
-  - The first login which claims the stone answers the **account recovery code** of the
+  - The first login or MasterKey request which claims the stone answers the **account recovery code** of the
     Stone Administrator (below). Tolk, Rune and the scripts show it once and keep it
     nowhere: write it down then.
   - It ends when the claim is committed, and is never stored: a stone which has accounts ignores it.
     A stone started again without accounts makes a new one. A request without the
     right code is answered as the login of an unknown account, so it tells nothing.
   - A test stone (`EDS_TEST_STONE=true` without `EDS_DB_URL`, in-memory database) has
-    no code: the first request claims it. Beside `EDS_DB_URL` the flag is ignored, and
+    no code: the first login or MasterKey request claims it. Beside `EDS_DB_URL` the flag is ignored, and
     the claim needs the code.
 - **Be the first with the code.** Until the code is used, the stone is the property
   of whoever has it: read it from the log yourself and make the first request

@@ -166,6 +166,16 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
         };
     }
 
+    /**
+     * {@inheritDoc}
+     *
+     * <p>The login, whose answer carries the account recovery code of the claim.</p>
+     */
+    @Override
+    protected boolean mayClaimTheStone(final ProcessMemberRequest request) {
+        return request.getAction() == Action.LOGIN;
+    }
+
     private ProcessMemberResponse processActions(final ProcessMemberRequest request) {
         requirePassphraseFor(request);
         // The Member who asks, unless the action finds another: read before

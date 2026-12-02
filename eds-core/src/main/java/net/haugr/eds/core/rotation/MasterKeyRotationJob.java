@@ -17,6 +17,7 @@
 package net.haugr.eds.core.rotation;
 
 import java.util.List;
+import java.util.Objects;
 import java.util.function.Function;
 import java.util.function.IntConsumer;
 import java.util.function.LongConsumer;
@@ -60,7 +61,12 @@ public final class MasterKeyRotationJob {
         /** Another stone runs the job. */
         ELSEWHERE,
         /** This stone doesn't have the key of the MasterKey which replaces the current one: it can't do it. */
-        NO_KEY
+        NO_KEY,
+        /**
+         * The MasterKey which the job sealed with is not the next one in the database any more, nor the current one: its row
+         * was changed. Nothing takes over; the job says so in the log, and is taken up again when the row is put back.
+         */
+        LOST
     }
 
     /** Where the steps run: each in a transaction, which the runtime provides. */
@@ -162,8 +168,9 @@ public final class MasterKeyRotationJob {
                 if (graceMillis > 0) {
                     grace.accept(graceMillis);
                 }
-                if (!sealWith(next, true)) {
-                    return Result.MORE;
+                final Result sealed = sealWith(next, true);
+                if (sealed != Result.DONE) {
+                    return sealed;
                 }
             }
 
@@ -182,8 +189,9 @@ public final class MasterKeyRotationJob {
             grace.accept(retireGraceMillis);
         }
         final int current = steps.run(MasterKeyRotationManager::currentVersion);
-        if (!sealWith(current, false)) {
-            return Result.MORE;
+        final Result sealed = sealWith(current, false);
+        if (sealed != Result.DONE) {
+            return sealed;
         }
         final List<Integer> retired = steps.run(manager -> manager.retire(current));
         if (retired.isEmpty()) {
@@ -196,10 +204,17 @@ public final class MasterKeyRotationJob {
 
     /**
      * Goes through the whole database until nothing is left of another version than the target; then, if asked, makes the
-     * target the current MasterKey.
+     * target the current MasterKey. The target which is to take over is looked for in the database before each round: a
+     * replacement whose version is neither the next nor the current one any more is not gone on with.
+     *
+     * @return DONE when nothing is left (and the target took over, if asked), MORE if values are left, LOST if the target
+     *         is not the next MasterKey of the database any more
      */
-    private boolean sealWith(final int target, final boolean flip) {
+    private Result sealWith(final int target, final boolean flip) {
         for (int round = 0; round < MAX_ROUNDS; round++) {
+            if (flip && gone(target)) {
+                return lost(target);
+            }
             final long failed = round(target);
             final long left = steps.run(manager -> manager.stale(target));
             MasterKeyRotations.remaining(left);
@@ -208,26 +223,48 @@ public final class MasterKeyRotationJob {
                 LOGGER.error("The MasterKey is not replaced yet: {} rows fail their seal, or a value of theirs doesn't open where it is (the log names them as "
                         + "row seal mismatches). They are not sealed anew, which would bless the change; repair them (RUNNING.md, \"Sealed rows and repairs\").",
                         failed);
-                return false;
+                return Result.MORE;
             }
-            if (left == 0) {
-                if (!flip) {
-                    return true;
-                }
-                final MasterKeyRotationManager.Outcome outcome = steps.run(manager -> manager.flip(target));
-                if (outcome == MasterKeyRotationManager.Outcome.FLIPPED) {
-                    events.flipped(target);
-                    return true;
-                }
-                if (outcome == MasterKeyRotationManager.Outcome.NOTHING) {
-                    return true;
-                }
+            final Result outcome = (left == 0) ? end(target, flip) : Result.MORE;
+            if (outcome != Result.MORE) {
+                return outcome;
             }
         }
         LOGGER.warn("The MasterKey is not replaced yet: values are left which requests hold, or which are written as fast as they are sealed. "
                 + "The job is started again.");
 
-        return false;
+        return Result.MORE;
+    }
+
+    /** Nothing is left of another version: the target takes over, if asked; MORE if values came meanwhile. */
+    private Result end(final int target, final boolean flip) {
+        if (!flip) {
+            return Result.DONE;
+        }
+        final MasterKeyRotationManager.Outcome outcome = steps.run(manager -> manager.flip(target));
+
+        return switch (outcome) {
+            case FLIPPED -> {
+                events.flipped(target);
+                yield Result.DONE;
+            }
+            case NOTHING -> Result.DONE;
+            case LOST -> lost(target);
+            case MORE -> Result.MORE;
+        };
+    }
+
+    /** Whether the target is neither the next MasterKey of the database nor the current one. */
+    private boolean gone(final int target) {
+        return !Objects.equals(steps.run(MasterKeyRotationManager::nextVersion), target) && (steps.run(MasterKeyRotationManager::currentVersion) != target);
+    }
+
+    private static Result lost(final int target) {
+        LOGGER.error("The MasterKey version {}, which the job seals the stored values with, is not the next MasterKey of the database any more (its row in "
+                + "eds_masterkey was retired or removed), and it is not the current one: the table was changed. The replacement does not take over; "
+                + "the stones keep the key. Put the row back as the next one (state NEXT), and the job goes on.", target);
+
+        return Result.LOST;
     }
 
     /** Goes through the whole database once, and makes the manifest of the settings anew; how many rows it left as they fail. */

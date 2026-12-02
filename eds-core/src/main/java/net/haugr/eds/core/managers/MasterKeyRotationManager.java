@@ -112,8 +112,13 @@ public final class MasterKeyRotationManager extends AbstractManager<CommonDao, M
         MORE,
         /** The new MasterKey is the current one, committed with this step. */
         FLIPPED,
-        /** There was nothing to do: no replacement under way. */
-        NOTHING
+        /** There was nothing to do: the version is the current one already. */
+        NOTHING,
+        /**
+         * The version is neither the next one nor the current one any more: its row was retired or removed in the
+         * database while the job sealed with it, which no replacement does. Nothing takes over.
+         */
+        LOST
     }
 
     private final EntityManager entityManager;
@@ -152,7 +157,8 @@ public final class MasterKeyRotationManager extends AbstractManager<CommonDao, M
         final byte[] next = masterKey.getNextSecret();
         if (next == null) {
             throw new IllegalActionException("This stone was started without the source of the next MasterKey (EDS_MASTERKEY_NEXT_URL), or it was refused "
-                    + "(it is the current MasterKey, or too weak). Every stone must be started with it beside the current one.");
+                    + "(it is a MasterKey this EDS used before, the current one or a replaced one, or it is too weak). Every stone must be started with it beside "
+                    + "the current one.");
         }
 
         try {
@@ -353,13 +359,14 @@ public final class MasterKeyRotationManager extends AbstractManager<CommonDao, M
      * token.
      *
      * @param target The version which replaces the current one
-     * @return FLIPPED if it is the current one now, MORE if values were left, NOTHING if no replacement was under way
+     * @return FLIPPED if it is the current one now, MORE if values were left, NOTHING if it is the current one already,
+     *         LOST if it is neither the next one nor the current one any more
      */
     public Outcome flip(final int target) {
         dao.lockSetup();
         final MasterKeyEntity next = dao.findNextMasterKey();
         if ((next == null) || (next.getVersion() != target)) {
-            return Outcome.NOTHING;
+            return (currentVersion() == target) ? Outcome.NOTHING : Outcome.LOST;
         }
         if (stale(target) > 0) {
             return Outcome.MORE;

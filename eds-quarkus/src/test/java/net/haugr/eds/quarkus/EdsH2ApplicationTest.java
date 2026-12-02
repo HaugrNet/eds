@@ -69,6 +69,7 @@ final class EdsH2ApplicationTest {
         // The REST API is below Constants.REST_API; Quarkus only knows the root
         // of the application.
         RestAssured.basePath = Constants.REST_API;
+        MadeMembers.claimed("admin", ADMIN_CREDENTIAL);
     }
 
     @Test

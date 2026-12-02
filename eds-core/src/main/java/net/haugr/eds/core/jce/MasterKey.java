@@ -16,7 +16,6 @@
  */
 package net.haugr.eds.core.jce;
 
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
@@ -128,7 +127,6 @@ public final class MasterKey {
     private static final int KCV_BYTES = 32;
     private static final int ROW_KEY_BYTES = 32;
     private static final int PEERS_KEY_BYTES = 32;
-    private static final int BUFFER_SIZE = 512;
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final Logger LOGGER = LoggerFactory.getLogger(MasterKey.class);
     // What is written on this thread is sealed with this version instead of the current one: the job which seals the stored values anew.
@@ -535,24 +533,25 @@ public final class MasterKey {
     }
 
     /**
-     * Lets go of a version which nothing is sealed with any more. The current one is not let go.
+     * Lets go of a version which nothing is sealed with any more: only one older than the current one. Neither the
+     * current one nor one which replaces it is let go: what is written may be sealed with it, and only the take-over
+     * of the replacement makes it the current one.
      *
      * @param version The version
      * @return True if it was loaded, and is gone
      */
     public boolean retire(final int version) {
         final Installed before = keys().get();
-        if ((before == null) || (before.current() == version) || !before.versions().containsKey(version)) {
+        if ((before == null) || (version >= before.current()) || !before.versions().containsKey(version)) {
             return false;
         }
         keys().updateAndGet(keys -> {
-            if ((keys == null) || (keys.current() == version)) {
+            if ((keys == null) || (version >= keys.current())) {
                 return keys;
             }
             final Map<Integer, Material> fewer = new HashMap<>(keys.versions());
             fewer.remove(version);
-            return (keys.newer() == version) ? new Installed(Map.copyOf(fewer), keys.current())
-                    : new Installed(Map.copyOf(fewer), keys.current(), keys.newer(), keys.newerFrom());
+            return new Installed(Map.copyOf(fewer), keys.current(), keys.newer(), keys.newerFrom());
         });
 
         return true;
@@ -870,7 +869,7 @@ public final class MasterKey {
      * @throws EDSException with NETWORK_ERROR, if it can't be read
      */
     public static byte[] readMasterKeySecretFromUrl(final String masterKeyUrl) {
-        return awaitFetch(startFetch(sourceOf(masterKeyUrl), true));
+        return awaitFetch(startFetch(sourceOf(masterKeyUrl), true, false));
     }
 
     /**
@@ -879,7 +878,9 @@ public final class MasterKey {
      * addresses are allowed, an {@code https:} source must be at a public address ({@link #isPublic}), not a
      * loopback, private, link-local or reserved one, nor one which carries such an IPv4 address (NAT64, 6to4), so
      * the stone can't be made to knock on the doors of its own network. Every address the name
-     * resolves to is checked.
+     * resolves to is checked. A {@code file:} source which the group or other users of the computer may read, or
+     * which another user owns, is refused ({@link MasterKeyFileMode#refuseIfExposed}): it is no secret, and a stone
+     * set up with it could be read by anybody who has the database.
      *
      * @param masterKeyUrl     URL of the source
      * @param allowPrivate     True to read from the addresses which are not public too
@@ -887,7 +888,7 @@ public final class MasterKey {
      * @throws EDSException with NETWORK_ERROR, if it can't be read
      */
     public static byte[] readMasterKeySecretFromUrl(final String masterKeyUrl, final boolean allowPrivate) {
-        return awaitFetch(startFetch(sourceOf(masterKeyUrl), allowPrivate));
+        return awaitFetch(startFetch(sourceOf(masterKeyUrl), allowPrivate, true));
     }
 
     /**
@@ -1030,12 +1031,12 @@ public final class MasterKey {
      * {@value #MAX_FETCHES} are read; the thread gives its permit back when
      * it ends, also if it is cancelled before it ran.
      */
-    private static Future<byte[]> startFetch(final URI uri, final boolean allowPrivate) {
+    private static Future<byte[]> startFetch(final URI uri, final boolean allowPrivate, final boolean requestNamed) {
         if (!FETCHES.tryAcquire()) {
             throw new EDSException(ReturnCode.NETWORK_ERROR, SOURCES_BUSY);
         }
         final FutureTask<byte[]> task = new FutureTask<>(() ->
-                "file".equals(uri.getScheme().toLowerCase(Locale.ROOT)) ? readFile(Path.of(uri)) : readHttps(uri.toURL(), allowPrivate));
+                "file".equals(uri.getScheme().toLowerCase(Locale.ROOT)) ? readFile(Path.of(uri), requestNamed) : readHttps(uri.toURL(), allowPrivate));
         try {
             Thread.ofVirtual().name("masterkey-source").start(() -> {
                 try {
@@ -1100,11 +1101,15 @@ public final class MasterKey {
     // The path is the MasterKey source; only a regular file is read, and
     // what it holds only derives the MasterKey, it is never returned.
     @SuppressWarnings("findsecbugs:PATH_TRAVERSAL_IN")
-    private static byte[] readFile(final Path path) throws IOException {
+    private static byte[] readFile(final Path path, final boolean requestNamed) throws IOException {
         if (!Files.isRegularFile(path)) {
             throw new EDSException(ReturnCode.NETWORK_ERROR, UNREADABLE + " (not a regular file).");
         }
-        MasterKeyFileMode.warnIfExposed(path);
+        if (requestNamed) {
+            MasterKeyFileMode.refuseIfExposed(path);
+        } else {
+            MasterKeyFileMode.warnIfExposed(path);
+        }
         try (InputStream inputStream = Files.newInputStream(path)) {
             return readLimited(inputStream);
         }
@@ -1139,7 +1144,8 @@ public final class MasterKey {
     }
 
     /**
-     * Reads at most {@value #MAX_SECRET_BYTES} bytes.
+     * Reads at most {@value #MAX_SECRET_BYTES} bytes, into one buffer which is wiped afterwards: the secret is left
+     * only in the array which is returned, which the caller wipes.
      *
      * @param inputStream The source
      * @return The bytes
@@ -1147,19 +1153,24 @@ public final class MasterKey {
      * @throws EDSException if the source holds more
      */
     static byte[] readLimited(final InputStream inputStream) throws IOException {
-        final ByteArrayOutputStream outputStream = new ByteArrayOutputStream(BUFFER_SIZE);
-        final byte[] buffer = new byte[BUFFER_SIZE];
-
-        int read = inputStream.read(buffer);
-        while (read != -1) {
-            if (outputStream.size() + read > MAX_SECRET_BYTES) {
+        final byte[] buffer = new byte[MAX_SECRET_BYTES];
+        try {
+            int length = 0;
+            int read = 0;
+            while ((read != -1) && (length < buffer.length)) {
+                read = inputStream.read(buffer, length, buffer.length - length);
+                if (read > 0) {
+                    length += read;
+                }
+            }
+            if ((length == buffer.length) && (inputStream.read() != -1)) {
                 throw tooLarge();
             }
-            outputStream.write(buffer, 0, read);
-            read = inputStream.read(buffer);
-        }
 
-        return outputStream.toByteArray();
+            return Arrays.copyOf(buffer, length);
+        } finally {
+            Arrays.fill(buffer, (byte) 0);
+        }
     }
 
     /**

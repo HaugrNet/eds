@@ -24,16 +24,21 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
+import net.haugr.eds.api.common.ReturnCode;
+import net.haugr.eds.core.exceptions.EDSException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
  * <p>Tells the operator when the file of a MasterKey source can be read by
  * other users of the computer: whoever can read it and a copy of the
- * database can read everything. The file is still read, as refusing it
+ * database can read everything. A source the stone is started with (the
+ * current one and the next one) is still read, as refusing it
  * would keep stones from starting which run as they were set up (a
  * Kubernetes secret is mounted readable by all unless its mode is set); the
- * stone warns in its log instead, once for each file, without naming it.</p>
+ * stone warns in its log instead, once for each file, without naming it.
+ * A file which a request names (the claim of a new stone, the confirmation of
+ * the MasterKey) is refused if it is exposed or another user's.</p>
  *
  * <p>Only a POSIX file system has the modes to look at; elsewhere, and when
  * the modes can't be read, nothing is said.</p>
@@ -48,6 +53,12 @@ final class MasterKeyFileMode {
     static final String WARNING = "The MasterKey file can be read by other users of this computer (its group or others may "
             + "read it): with it and a copy of the database everything can be read. Make it readable only by the user "
             + "who runs the stone (chmod 600).";
+
+    static final String REFUSED = "The MasterKey source could not be read (a file which a request names must be readable only by the user who runs the "
+            + "stone, and be theirs).";
+
+    private static final String UID = "unix:uid";
+    private static final Path PROCESS = Path.of("/proc/self");
 
     /** The most files remembered as warned about; beyond it the oldest is forgotten, so the list stays small. */
     static final int MAX_WARNED = 64;
@@ -72,6 +83,43 @@ final class MasterKeyFileMode {
             return permissions.contains(PosixFilePermission.GROUP_READ) || permissions.contains(PosixFilePermission.OTHERS_READ);
         } catch (UnsupportedOperationException | IOException _) {
             return false;
+        }
+    }
+
+    /**
+     * Whether another user than the one who runs the stone owns the file. Only where the stone can tell who runs it
+     * (Linux, by the owner of {@code /proc/self}); elsewhere, and when the owners can't be read, false.
+     *
+     * @param path The file of a MasterKey source
+     * @return True if it is another user's
+     */
+    static boolean ownedByAnother(final Path path) {
+        return ownedByAnother(path, PROCESS);
+    }
+
+    static boolean ownedByAnother(final Path path, final Path process) {
+        try {
+            final Object owner = Files.getAttribute(path, UID);
+            final Object runner = Files.getAttribute(process, UID);
+            return !owner.equals(runner);
+        } catch (UnsupportedOperationException | IllegalArgumentException | IOException _) {
+            return false;
+        }
+    }
+
+    /**
+     * Refuses the file of a source which a request names, if it is exposed or another user's: such a file is no
+     * secret of the one who runs the stone (a file of the system, which every user can read, is the same on every
+     * computer of its kind), and a stone set up with it is open to whoever has its database. Who names a source in a
+     * request is not the one who runs the stone, so the stone doesn't only warn, as it does for the sources it is
+     * started with.
+     *
+     * @param path The file of a MasterKey source which a request named
+     * @throws EDSException if it is exposed, or another user's
+     */
+    static void refuseIfExposed(final Path path) {
+        if (exposed(path) || ownedByAnother(path)) {
+            throw new EDSException(ReturnCode.NETWORK_ERROR, REFUSED);
         }
     }
 

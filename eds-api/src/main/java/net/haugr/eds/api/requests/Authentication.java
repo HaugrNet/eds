@@ -73,7 +73,8 @@ public class Authentication extends AbstractRequest {
     private CredentialType credentialType = null;
 
     /** The one-time claim code of a fresh stone. */
-    @Schema(description = "Only for the request which claims a fresh stone, which has no accounts yet: the one-time claim code "
+    @Schema(description = "Only for the request which claims a fresh stone, which has no accounts yet (the login or the MasterKey "
+            + "request; no other request claims a stone): the one-time claim code "
             + "which the stone printed in its log at startup, or the operator set as EDS_CLAIM_CODE. Ignored by a stone which has "
             + "accounts, and by a test stone. Without the right code, a request which would claim a fresh stone is answered as a "
             + "login of an unknown account.",

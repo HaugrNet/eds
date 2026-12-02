@@ -76,6 +76,11 @@ final class ManagementBeanAuthenticatedTest extends DatabaseSetup {
         assertEquals(0L, dao.countMembers());
         final ManagementBean bean = prepareManagementBean();
 
+        // Only a login (or the MasterKey request) claims the stone: its answer carries the account recovery code.
+        final AuthenticateResponse notClaimed = bean.authenticated(prepareRequest(Authentication.class, "dude"));
+        assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), notClaimed.getReturnCode(), notClaimed.getReturnMessage());
+        assertEquals(0L, dao.countMembers());
+        assertTrue(claimByLogin(bean, "dude").isOk());
         final AuthenticateResponse first = bean.authenticated(prepareRequest(Authentication.class, "dude"));
         assertEquals(ReturnCode.SUCCESS.getCode(), first.getReturnCode(), first.getReturnMessage());
         assertEquals(net.haugr.eds.api.common.MemberRole.ADMIN, dao.findMemberByName("dude").getMemberRole());

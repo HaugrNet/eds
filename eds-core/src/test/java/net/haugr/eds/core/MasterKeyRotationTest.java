@@ -16,6 +16,7 @@
  */
 package net.haugr.eds.core;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -230,6 +231,14 @@ final class MasterKeyRotationTest extends DatabaseSetup {
     private MasterKey.Material materialOf(final int version) {
         final MasterKeyEntity row = dao.findAllMasterKeys().stream().filter(stored -> stored.getVersion() == version).findFirst().orElseThrow();
         return MasterKey.derive(bytes(NEW_MASTERKEY_SECRET), Base64.getDecoder().decode(row.getKdfSalt()), row.getKdfIterations());
+    }
+
+    /** A stone which has only the MasterKey version 1 loaded, as one which hasn't loaded the next one yet. */
+    private static void onlyTheCurrentKey() {
+        final MasterKey masterKey = MasterKey.getInstance();
+        final List<Integer> known = List.of(1, 2);
+        masterKey.install(deriveTestKey(bytes(TEST_MASTERKEY_SECRET)), 1);
+        masterKey.setKnownVersions(known);
     }
 
     /** What a restart with only the new source does: the new MasterKey alone is loaded. */
@@ -529,12 +538,13 @@ final class MasterKeyRotationTest extends DatabaseSetup {
     void testTheTakeOverWaitsForWhatIsLeftAndIsNothingWhenNoReplacementIsUnderWay() {
         populate();
         final MasterKeyRotationManager manager = new MasterKeyRotationManager(settings, entityManager);
-        assertEquals(MasterKeyRotationManager.Outcome.NOTHING, manager.flip(2));
+        assertEquals(MasterKeyRotationManager.Outcome.LOST, manager.flip(2), "neither the next one nor the current one");
+        assertEquals(MasterKeyRotationManager.Outcome.NOTHING, manager.flip(1), "the current one already");
         assertTrue(manager.retire(1).isEmpty());
 
         start();
 
-        assertEquals(MasterKeyRotationManager.Outcome.NOTHING, manager.flip(5));
+        assertEquals(MasterKeyRotationManager.Outcome.LOST, manager.flip(5));
         assertEquals(MasterKeyRotationManager.Outcome.MORE, manager.flip(2));
         assertTrue(manager.retire(2).isEmpty());
         assertEquals(1, dao.findCurrentMasterKey().getVersion());
@@ -1016,9 +1026,113 @@ final class MasterKeyRotationTest extends DatabaseSetup {
     @Test
     void testAStoneWithoutTheNextKeyCanNotRunTheJob() {
         start();
-        MasterKey.getInstance().retire(2);
+        onlyTheCurrentKey();
 
         assertEquals(MasterKeyRotationJob.Result.NO_KEY, runToTheEnd(new Told()));
+    }
+
+    /**
+     * A database writer marks the version which replaces the current one as retired while the job seals with it: the job
+     * doesn't take over and says so (it used to end as done, without a word), the stone keeps the key, so what is sealed
+     * with it still opens, and when the row is the next one again the job goes on to the end.
+     */
+    @Test
+    void testTheNextVersionRetiredInTheDatabaseWhileTheJobSealsIsNoTakeOver() {
+        populate();
+        start();
+        final Told told = new Told();
+        final MasterKeyRotationJob running = job(told, batches -> {
+            if (batches == 2) {
+                entityManager.createNativeQuery("UPDATE eds_masterkey SET state = 'RETIRED' WHERE version = 2").executeUpdate();
+            }
+        });
+
+        try (LogCapture log = LogCapture.of(MasterKeyRotationJob.class)) {
+            assertEquals(MasterKeyRotationJob.Result.LOST, running.run());
+            assertEquals(1, log.errors().size(), log.errors().toString());
+        }
+        assertTrue(told.flipped.isEmpty());
+        assertEquals(1, MasterKey.getInstance().getVersion());
+        assertEquals(List.of(1, 2), MasterKey.getInstance().loadedVersions());
+        entityManager.clear();
+        assertEquals(1, dao.findCurrentMasterKey().getVersion());
+
+        entityManager.createNativeQuery("UPDATE eds_masterkey SET state = 'NEXT' WHERE version = 2").executeUpdate();
+        assertEquals(MasterKeyRotationJob.Result.DONE, runToTheEnd(told));
+        assertEquals(List.of(2), told.flipped);
+        assertEquals(2, MasterKey.getInstance().getVersion());
+    }
+
+    /**
+     * The same, seen by a stone which looks at the database: a newer version it has loaded, and writes with, which the table
+     * calls retired or which is missing from it, is kept, and the change is an error in the log and counted as a row which
+     * failed its seal. Fails without the change, as the stone let go of the key, and every row sealed with it failed.
+     */
+    @Test
+    void testAStoneKeepsTheNewerVersionItUsesWhateverTheTableSays() {
+        final MasterKeyManager manager = new MasterKeyManager(settings, entityManager);
+        populate();
+        start();
+        MasterKey.setNewerDelayMillis(0);
+        assertFalse(manager.refreshVersions());
+        final String sealed = crypto.sealWithMasterKey("eds/test|kept", bytes("sealed with the newer version"));
+        assertEquals(2, MasterKey.versionOf(sealed));
+        final long failures = RowSealAlarm.failures();
+
+        entityManager.createNativeQuery("UPDATE eds_masterkey SET state = 'RETIRED' WHERE version = 2").executeUpdate();
+        entityManager.clear();
+        try (LogCapture log = LogCapture.of(MasterKeyManager.class)) {
+            assertFalse(manager.refreshVersions());
+            assertEquals(1, log.errors().size(), log.errors().toString());
+            assertTrue(log.errors().getFirst().contains("retired"), log.errors().getFirst());
+        }
+        assertEquals(List.of(1, 2), MasterKey.getInstance().loadedVersions());
+        assertEquals(2, MasterKey.getInstance().getWriteVersion());
+        assertArrayEquals(bytes("sealed with the newer version"), crypto.openWithMasterKey("eds/test|kept", sealed));
+        assertEquals(failures + 1, RowSealAlarm.failures());
+
+        entityManager.createNativeQuery("DELETE FROM eds_masterkey WHERE version = 2").executeUpdate();
+        entityManager.clear();
+        try (LogCapture log = LogCapture.of(MasterKeyManager.class)) {
+            manager.refreshVersions();
+            assertTrue(log.errors().getFirst().contains("missing"), log.errors().toString());
+        }
+        assertEquals(List.of(1, 2), MasterKey.getInstance().loadedVersions());
+    }
+
+    /**
+     * The source of the next MasterKey may be no MasterKey this EDS used: not the current one, and not one which a
+     * replacement retired (a source which leaked), also after a restart, as the rows of the retired versions are kept.
+     * Fails without the change, as the old source was taken and a replacement went back to it.
+     */
+    @Test
+    void testTheNextSourceMayNotBeAMasterKeyWhichWasReplaced() throws java.io.IOException {
+        start();
+        assertEquals(MasterKeyRotationJob.Result.DONE, runToTheEnd(new Told()));
+        entityManager.clear();
+        assertEquals(MasterKeyState.RETIRED, dao.findAllMasterKeys().getLast().getState());
+        try {
+            writeSource("eds.masterkey.url", NEW_MASTERKEY_SECRET);
+            writeSource(MasterKeyManager.NEXT_URL_PROPERTY, TEST_MASTERKEY_SECRET);
+            MasterKey.getInstance().lock();
+            try (LogCapture log = LogCapture.of(MasterKeyManager.class)) {
+                assertTrue(new MasterKeyManager(settings, entityManager).loadAtStartup());
+                assertTrue(log.errors().stream().anyMatch(error -> error.contains("version 1") && error.contains("RETIRED")), log.errors().toString());
+            }
+            assertEquals(2, MasterKey.getInstance().getVersion());
+            assertFalse(MasterKey.getInstance().hasNextSecret(), "a retired MasterKey is no next one");
+            final MasterKeyRotationResponse refused = prepareManagementBean().masterKeyRotation(prepareRequest(MasterKeyRotationRequest.class, Constants.ADMIN_ACCOUNT));
+            assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), refused.getReturnCode());
+            assertTrue(refused.getReturnMessage().contains("used before"), refused.getReturnMessage());
+
+            writeSource(MasterKeyManager.NEXT_URL_PROPERTY, passphraseOf("A third MasterKey"));
+            MasterKey.getInstance().lock();
+            assertTrue(new MasterKeyManager(settings, entityManager).loadAtStartup());
+            assertTrue(MasterKey.getInstance().hasNextSecret());
+        } finally {
+            System.clearProperty("eds.masterkey.url");
+            System.clearProperty(MasterKeyManager.NEXT_URL_PROPERTY);
+        }
     }
 
     @Test
@@ -1038,7 +1152,7 @@ final class MasterKeyRotationTest extends DatabaseSetup {
         start();
         final Told told = new Told();
         // This stone is the other: it has the next source, and only the current MasterKey loaded.
-        MasterKey.getInstance().retire(2);
+        onlyTheCurrentKey();
         assertEquals(List.of(1), MasterKey.getInstance().loadedVersions());
         assertTrue(manager.replacementUnderWay());
 
@@ -1202,6 +1316,7 @@ final class MasterKeyRotationTest extends DatabaseSetup {
 
             assertEquals(List.of(1, 2), MasterKey.getInstance().loadedVersions());
             assertEquals(1, MasterKey.getInstance().getVersion());
+            assertTrue(MasterKey.getInstance().hasNextSecret(), "the next source is the version which the replacement under way makes");
 
             // Without the next source, only the current one: the replacement can't be run here.
             System.clearProperty(MasterKeyManager.NEXT_URL_PROPERTY);

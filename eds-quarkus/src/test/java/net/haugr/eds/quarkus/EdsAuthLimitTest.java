@@ -74,6 +74,7 @@ final class EdsAuthLimitTest {
     @BeforeEach
     void apiRoot() {
         RestAssured.basePath = Constants.REST_API;
+        MadeMembers.claimed("admin", ADMIN_CREDENTIAL);
     }
 
     private void setMaxFailedAttempts(final String value) {
@@ -130,7 +131,7 @@ final class EdsAuthLimitTest {
 
     @Test
     void testAccountLocksAndCountSurvivesRollback() {
-        // The first authenticated call claims the Administrator; then a victim
+        // The administrator claimed the stone with its login (apiRoot); then a victim
         // account is created, whose passphrase we will get wrong on purpose.
         createVictim(VICTIM);
 

@@ -56,6 +56,7 @@ final class EdsRotationTest {
     @BeforeEach
     void apiRoot() {
         RestAssured.basePath = Constants.REST_API;
+        MadeMembers.claimed("admin", ADMIN_CREDENTIAL);
     }
 
     @Test

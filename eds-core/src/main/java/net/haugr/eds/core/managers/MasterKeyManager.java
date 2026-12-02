@@ -42,6 +42,7 @@ import net.haugr.eds.core.model.SettingsSeal;
 import net.haugr.eds.core.exceptions.RecordIntegrityException;
 import net.haugr.eds.core.model.entities.MasterKeyEntity;
 import net.haugr.eds.core.model.entities.MemberEntity;
+import net.haugr.eds.core.model.entities.RowSealAlarm;
 import net.haugr.eds.core.model.entities.SettingEntity;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -138,7 +139,7 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
                     setupMasterKey(secret);
                     LOGGER.info("The MasterKey was set up, version 1.");
                     // A stone which is given both sources on its first start has the next one too.
-                    acceptNext(next, dao.findCurrentMasterKey());
+                    acceptNext(next, dao.findAllMasterKeys());
                     unlocked = true;
                 } else {
                     unlocked = loadStored(secret, next, stored);
@@ -198,7 +199,7 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
             loadOthers(stored.getVersion());
         } else {
             loadOthers(stored.getVersion(), nextSource);
-            acceptNext(nextSource, stored);
+            acceptNext(nextSource, dao.findAllMasterKeys());
         }
 
         return true;
@@ -281,17 +282,28 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
     }
 
     /**
-     * Keeps the source of the next MasterKey for a replacement, if it has the strength of a MasterKey and is not the current one.
+     * <p>Keeps the source of the next MasterKey for a replacement, if it has the strength of a MasterKey and is none of
+     * the MasterKeys of the database which it would replace: neither the current one nor one which was replaced (the one
+     * which a replacement under way makes, which is this source, is not one of them). A replacement is made because a
+     * source leaked, so it must never go back to one: the rows of {@code eds_masterkey} are kept when a version is
+     * retired, with the salt, the iterations and the key check value, and the source is stretched once for each of them
+     * (the cost of the start).</p>
+     *
+     * @param nextSource The source of the next MasterKey, empty if there is none
+     * @param rows       Every MasterKey of the database
      */
-    private void acceptNext(final byte[] nextSource, final MasterKeyEntity current) {
+    private void acceptNext(final byte[] nextSource, final List<MasterKeyEntity> rows) {
         masterKey.setNextSecret(null);
         if (nextSource.length == 0) {
             return;
         }
         try {
             verifyEntropy("Next MasterKey secret", nextSource);
-            if (matches(derive(nextSource, current), current)) {
-                LOGGER.error("The source of the next MasterKey is the current MasterKey: it is not used. A replacement needs another secret.");
+            // The version which replaces the current one is the next source itself, while its replacement is under way.
+            final MasterKeyEntity used = versionOf(nextSource, rows.stream().filter(row -> row.getState() != MasterKeyState.NEXT).toList());
+            if (used != null) {
+                LOGGER.error("The source of the next MasterKey is the MasterKey version {} of this EDS ({}): it is not used. A replacement needs a secret "
+                        + "which this EDS never used.", used.getVersion(), used.getState());
                 return;
             }
         } catch (EDSException e) {
@@ -300,6 +312,24 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
         }
         masterKey.setNextSecret(nextSource);
         LOGGER.info("The source of the next MasterKey is loaded: a replacement of the MasterKey can be started.");
+    }
+
+    /**
+     * The MasterKey of the database which the secret is, if any: the secret is stretched with the salt and the iterations
+     * of each, the retired ones included.
+     *
+     * @param secret The secret
+     * @param rows   The MasterKeys of the database
+     * @return The row of the version the secret is, or null if it is none of them
+     */
+    static MasterKeyEntity versionOf(final byte[] secret, final List<MasterKeyEntity> rows) {
+        for (final MasterKeyEntity row : rows) {
+            if (matches(derive(secret, row), row)) {
+                return row;
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -355,12 +385,48 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
                         + "that MasterKey (EDS_MASTERKEY_URL).", current.getVersion());
             }
         }
-        rows.stream().filter(row -> row.getState() == MasterKeyState.RETIRED).forEach(row -> masterKey.retire(row.getVersion()));
-        if (next != null) {
-            Arrays.fill(next, (byte) 0);
-        }
+        keepWhatIsInUse(rows);
+        // Only a version older than the current one is let go of (MasterKey#retire): the newer one is in use here.
+        rows.stream().filter(row -> (row.getState() == MasterKeyState.RETIRED) && (row.getVersion() < masterKey.getVersion()))
+                .forEach(row -> masterKey.retire(row.getVersion()));
+        wipe(next);
 
         return changed;
+    }
+
+    private static MasterKeyEntity rowOf(final int version, final List<MasterKeyEntity> rows) {
+        for (final MasterKeyEntity row : rows) {
+            if (row.getVersion() == version) {
+                return row;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * <p>A version newer than the current one which this stone has loaded is in use: the job seals the stored values with
+     * it, and what is written is sealed with it. Only its take-over, which makes it the current one, ends that; a
+     * replacement never retires it, nor removes its row. The state of a row is not sealed, so a row which says otherwise
+     * was changed in the database: the stone keeps the key (what is sealed with it still opens), says so in the log as an
+     * error and counts it as a row which failed its seal (the status shows it), and the job doesn't take over while it
+     * lasts (MasterKeyRotationJob). Putting the row back as the next one lets the replacement go on.</p>
+     *
+     * @param rows The MasterKeys of the database
+     */
+    private void keepWhatIsInUse(final List<MasterKeyEntity> rows) {
+        final int current = masterKey.getVersion();
+        for (final int version : masterKey.loadedVersions()) {
+            if (version > current) {
+                final MasterKeyEntity row = rowOf(version, rows);
+                if ((row == null) || (row.getState() == MasterKeyState.RETIRED)) {
+                    LOGGER.error("The MasterKey version {}, which replaces the current one and is in use on this stone, is {} in the table eds_masterkey: the "
+                            + "table was changed. The stone keeps the key, and the replacement does not take over until the row is the next one again.",
+                            version, (row == null) ? "missing" : "retired");
+                    RowSealAlarm.failed(MasterKeyEntity.TABLE, "version=" + version);
+                }
+            }
+        }
     }
 
     /**
@@ -407,6 +473,24 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
      */
     @Override
     public MasterKeyResponse perform(final MasterKeyRequest request) {
+        try {
+            return performWith(request);
+        } finally {
+            // The request holds the secret it was given (the getter gives the array itself): it is wiped, as is every copy
+            // the stone made of a secret it read (see below).
+            if (request != null) {
+                wipe(request.getSecret());
+            }
+        }
+    }
+
+    /**
+     * The request, with the secret of the request or of the source wiped once it is used: a source which was read is
+     * wiped where it was read ({@link #lockedWithSourceOf}, {@link #confirmSource}); what the request gave by {@link #perform}.
+     * What is not wiped is outside the stone's reach: the text of the request as it came (its Base64 form, kept by the
+     * parser), the buffers of an https: connection, and the key of the stretch in the JCE.
+     */
+    private MasterKeyResponse performWith(final MasterKeyRequest request) {
         verify(request);
 
         checkPermitted(request);
@@ -423,11 +507,21 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
             // does in a place to check a passphrase: so many at once at most, a share of them for each source of the
             // requests, and a request which finds none is answered as busy.
             try (var _ = crypto.passphrasePlace()) {
-                response = processLocked(request, readSecretWhileLocked(request));
+                response = lockedWithSourceOf(request);
             }
         }
 
         return response;
+    }
+
+    /** {@link #processLocked} with the secret which a locked stone reads for the request, which is wiped afterwards. */
+    private MasterKeyResponse lockedWithSourceOf(final MasterKeyRequest request) {
+        final byte[] secret = readSecretWhileLocked(request);
+        try {
+            return processLocked(request, secret);
+        } finally {
+            wipe(secret);
+        }
     }
 
     /**
@@ -464,11 +558,14 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
 
     private static byte[] readClaimersSource(final String url) {
         final long started = System.nanoTime();
+        byte[] secret = null;
         try {
-            final byte[] secret = MasterKey.readMasterKeySecretFromUrl(url, allowPrivateSources());
+            secret = MasterKey.readMasterKeySecretFromUrl(url, allowPrivateSources());
             verifyEntropy("MasterKey secret", secret);
             return secret;
         } catch (EDSException e) {
+            // A source which is refused is not kept either.
+            wipe(secret);
             throwIfBusy(e);
             LOGGER.warn("The source named in the MasterKey request of a stone without accounts is not used: {}", e.getMessage());
             waitOutTheFailure(started);
@@ -574,7 +671,12 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
 
     /** What must hold, with the key tried, before a locked stone is unlocked; see {@link #processLocked}. */
     private byte[] unlockWith(final MasterKeyRequest request, final byte[] rawSecret, final int version) {
-        loadOthers(version, rawSecret, masterKey.getNextSecret());
+        final byte[] next = masterKey.getNextSecret();
+        try {
+            loadOthers(version, rawSecret, next);
+        } finally {
+            wipe(next);
+        }
         if (!settingsHold()) {
             // The settings were read before the key was there; they are not what the stone sealed.
             settings.set(StandardSetting.IS_READY, "false");
@@ -662,6 +764,7 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
             LOGGER.warn("The source named in the MasterKey request could not be read: {}", e.getMessage());
         }
         final boolean confirmed = (read != null) && isTheMasterKey(read, stored);
+        wipe(read);
         if (!confirmed) {
             if (read != null) {
                 LOGGER.warn("The source named in the MasterKey request does not hold the MasterKey of this EDS.");

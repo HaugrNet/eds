@@ -67,6 +67,7 @@ final class ManagementBeanSettingsTest extends DatabaseSetup {
 
         // The name is the choice of whoever comes; the stone sets none.
         final ManagementBean bean = prepareManagementBean(newSettings());
+        assertTrue(claimByLogin(bean, "sysop").isOk());
         final SettingRequest request = prepareRequest(SettingRequest.class, "sysop");
 
         final SettingResponse response = bean.settings(request);
@@ -174,6 +175,7 @@ final class ManagementBeanSettingsTest extends DatabaseSetup {
         deleteCircles(entityManager);
 
         final ManagementBean bean = prepareManagementBean(newSettings());
+        assertTrue(claimByLogin(bean, Constants.ADMIN_ACCOUNT).isOk());
         final SettingRequest request = prepareRequest(SettingRequest.class, Constants.ADMIN_ACCOUNT);
         final SettingResponse response = bean.settings(request);
         assertEquals(ReturnCode.SUCCESS.getCode(), response.getReturnCode());

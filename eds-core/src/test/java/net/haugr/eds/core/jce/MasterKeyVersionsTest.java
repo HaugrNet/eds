@@ -172,7 +172,8 @@ final class MasterKeyVersionsTest extends DatabaseSetup {
             // Already the newer one: the moment it was learned stays.
             masterKey.writeNewer(2);
             assertEquals(1, masterKey.getWriteVersion());
-            masterKey.retire(2);
+            // A stone which learns of it anew (a restart) waits no more, with the delay of now.
+            masterKey.install(test(), 1);
             masterKey.addVersion(other(), 2);
             masterKey.writeNewer(2);
             assertEquals(2, masterKey.getWriteVersion());
@@ -220,15 +221,23 @@ final class MasterKeyVersionsTest extends DatabaseSetup {
         assertNull(masterKey.getNextSecret());
     }
 
+    /**
+     * A version newer than the current one is never let go of: what is written may be sealed with it, and only its take-over
+     * ends that. Whatever the database says of it (its state is not sealed), a stone which has it keeps it. Fails without the
+     * change, as the newer version was let go of and what was sealed with it no longer opened.
+     */
     @Test
-    void testAfterTheSwitchTheNewerVersionIsTheCurrentOneAndRetiringItEndsIt() {
+    void testANewerVersionIsNotLetGoOfAndAfterTheSwitchTheOlderOneIs() {
         final long delay = MasterKey.newerDelayMillis();
         try {
             MasterKey.setNewerDelayMillis(0);
             masterKey.addVersion(other(), 2);
             masterKey.writeNewer(2);
-            assertTrue(masterKey.retire(2));
-            assertEquals(1, masterKey.getWriteVersion(), "a newer version which was let go of is not written with");
+            final byte[] sealed = masterKey.seal(MasterKey.Purpose.VALUES, AAD, PLAIN);
+            assertFalse(masterKey.retire(2));
+            assertFalse(masterKey.retire(3), "not loaded");
+            assertEquals(2, masterKey.getWriteVersion(), "a newer version which is in use stays");
+            assertArrayEquals(PLAIN, masterKey.open(MasterKey.Purpose.VALUES, AAD, sealed));
 
             masterKey.addVersion(other(), 2);
             masterKey.writeNewer(2);
@@ -286,11 +295,12 @@ final class MasterKeyVersionsTest extends DatabaseSetup {
     }
 
     @Test
-    void testTheOverrideOfAVersionWhichWasRetiredInTheActionIsRefused() {
+    void testTheOverrideOfAVersionWhichWasLetGoOfInTheActionIsRefused() {
         masterKey.addVersion(other(), 2);
 
         final CryptoException refused = assertThrows(CryptoException.class, () -> masterKey.sealingWith(2, () -> {
-            masterKey.retire(2);
+            // The keys of the stone are installed anew without it, as a start with the old source alone does.
+            masterKey.install(test(), 1);
             masterKey.seal(MasterKey.Purpose.VALUES, AAD, PLAIN);
         }));
 

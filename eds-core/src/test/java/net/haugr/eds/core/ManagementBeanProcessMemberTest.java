@@ -1256,10 +1256,11 @@ final class ManagementBeanProcessMemberTest extends DatabaseSetup {
         deleteCircles(entityManager);
 
         final ManagementBean bean = prepareManagementBean();
-        final FetchMemberRequest request = prepareRequest(FetchMemberRequest.class, Constants.ADMIN_ACCOUNT);
+        final ProcessMemberRequest request = prepareRequest(ProcessMemberRequest.class, Constants.ADMIN_ACCOUNT);
+        request.setAction(Action.LOGIN);
         request.setCredential(Crypto.stringToBytes(Constants.ADMIN_ACCOUNT));
 
-        final FetchMemberResponse response = bean.fetchMembers(request);
+        final ProcessMemberResponse response = bean.processMember(request);
         assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), response.getReturnCode());
         assertEquals(WEAK_CREDENTIAL_MESSAGE, response.getReturnMessage());
         assertNull(dao.findMemberByName(Constants.ADMIN_ACCOUNT));

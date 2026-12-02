@@ -45,8 +45,11 @@ import jakarta.persistence.Table;
         query = "select m from MasterKeyEntity m " +
                 "where m.state = net.haugr.eds.core.enums.MasterKeyState.NEXT " +
                 "order by m.version desc")
-@Table(name = "eds_masterkey")
+@Table(name = MasterKeyEntity.TABLE)
 public class MasterKeyEntity extends EDSEntity {
+
+    /** The table, as the log names it. */
+    public static final String TABLE = "eds_masterkey";
 
     @Column(name = "version", nullable = false, unique = true)
     private Integer version = null;

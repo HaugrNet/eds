@@ -418,7 +418,7 @@ final class AuthenticationLimitTest extends DatabaseSetup {
         final Settings mySettings = enabledSettings(1, 15, 15);
         final ManagementBean bean = new ManagementBean(entityManager, schemaManager, mySettings, null, null, new OwnTransactions(mySettings));
 
-        assertTrue(authenticate(bean, "sysop", "sysop").isOk());
+        assertTrue(claimByLogin(bean, "sysop").isOk());
         assertEquals(0, failedLogins("sysop"));
     }
 

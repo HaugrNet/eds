@@ -22,6 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayInputStream;
@@ -48,6 +49,8 @@ import net.haugr.eds.api.responses.ProcessCircleResponse;
 import net.haugr.eds.api.responses.ProcessDataResponse;
 import net.haugr.eds.api.responses.ProcessMemberResponse;
 import net.haugr.eds.core.enums.StandardSetting;
+import net.haugr.eds.core.exceptions.CryptoException;
+import net.haugr.eds.core.exceptions.EDSException;
 import net.haugr.eds.core.jce.Crypto;
 import net.haugr.eds.core.managers.DownloadGrant;
 import net.haugr.eds.core.managers.MediaManager;
@@ -135,14 +138,72 @@ final class MediaTest extends DatabaseSetup {
         final String dataId = upload(bean, session, "holds", null, generateData(10));
         final String token = bean.downloadToken(copy(session), dataId).getToken();
 
-        final byte[] sealed = Base64.getUrlDecoder().decode(token);
-        final byte[] payload = new Crypto(settings).openWithMasterKey("eds/download|" + dataId, Base64.getEncoder().encodeToString(sealed));
+        final byte[] bytes = Base64.getUrlDecoder().decode(token);
+        final String sealed = Base64.getEncoder().encodeToString(Arrays.copyOfRange(bytes, 9, bytes.length));
+        final byte[] payload = new Crypto(settings).openWithMasterKey("eds/download|" + dataId + '|' + lookupOf(session), sealed);
         assertFalse(contains(payload, session), "The token holds the Session token");
-        assertFalse(contains(sealed, session), "The token holds the Session token");
+        assertFalse(contains(bytes, session), "The token holds the Session token");
 
         final DownloadGrant grant = new MediaManager(settings, entityManager).openDownloadToken(token, dataId);
         assertNotNull(grant.objectKey());
         assertEquals(32, grant.objectKey().getEncoded().length);
+    }
+
+    /**
+     * A token, the MasterKey and a copy of the database don't open the content once the Session of the token has
+     * ended: the seal of the token holds to the lookup hash of its Session, which is in the database only while the
+     * Session is, and is made from the Session token, which the stone never keeps. Fails without the change, as the
+     * token opened with the MasterKey alone, whenever the copy was made.
+     */
+    @Test
+    void testATokenDoesNotOpenWithTheMasterKeyAloneNorAfterItsSessionEnded() {
+        final ShareBean bean = prepareShareBean();
+        final byte[] session = login(MEMBER_1);
+        final String dataId = upload(bean, session, "offline", null, generateData(10));
+        final String token = bean.downloadToken(copy(session), dataId).getToken();
+        final byte[] bytes = Base64.getUrlDecoder().decode(token);
+        final String sealed = Base64.getEncoder().encodeToString(Arrays.copyOfRange(bytes, 9, bytes.length));
+        final Crypto crypto = new Crypto(settings);
+
+        assertThrows(CryptoException.class, () -> crypto.openWithMasterKey("eds/download|" + dataId, sealed));
+        // The lookup hash of another Session doesn't open it either.
+        final String other = lookupOf(login(MEMBER_1));
+        assertThrows(CryptoException.class, () -> crypto.openWithMasterKey("eds/download|" + dataId + '|' + other, sealed));
+
+        final ProcessMemberRequest logout = prepareSessionRequest(ProcessMemberRequest.class, session);
+        logout.setAction(Action.LOGOUT);
+        assertTrue(prepareManagementBean().processMember(logout).isOk());
+        entityManager.flush();
+        entityManager.clear();
+        // Answered as any bad token: the row of its Session is gone, and with it what the seal holds to.
+        final MediaManager media = new MediaManager(settings, entityManager);
+        final EDSException refused = assertThrows(EDSException.class, () -> media.openDownloadToken(token, dataId));
+        assertEquals(ReturnCode.AUTHENTICATION_WARNING, refused.getReturnCode());
+        assertEquals("The download token is invalid or has expired.", refused.getMessage());
+    }
+
+    /** A token which names another Session than the one it was made with is refused, as is one of another format. */
+    @Test
+    void testATokenWhichNamesAnotherSessionOrFormatIsRefused() {
+        final ShareBean bean = prepareShareBean();
+        final byte[] session = login(MEMBER_1);
+        login(MEMBER_1);
+        final String dataId = upload(bean, session, "named", null, generateData(10));
+        final byte[] bytes = Base64.getUrlDecoder().decode(bean.downloadToken(copy(session), dataId).getToken());
+
+        final byte[] otherSession = bytes.clone();
+        otherSession[8]++;
+        assertAuthenticationWarning(bean.prepareContentWithToken(Base64.getUrlEncoder().withoutPadding().encodeToString(otherSession), dataId, null, null));
+        final byte[] otherFormat = bytes.clone();
+        otherFormat[0] = 1;
+        assertAuthenticationWarning(bean.prepareContentWithToken(Base64.getUrlEncoder().withoutPadding().encodeToString(otherFormat), dataId, null, null));
+        final String head = Base64.getUrlEncoder().withoutPadding().encodeToString(Arrays.copyOf(bytes, 9));
+        assertAuthenticationWarning(bean.prepareContentWithToken(head, dataId, null, null));
+        assertAuthenticationWarning(bean.prepareContentWithToken(null, dataId, null, null));
+    }
+
+    private String lookupOf(final byte[] session) {
+        return new Crypto(settings).hmacWithMasterKey("eds/session/lookup", session);
     }
 
     /**

@@ -224,8 +224,9 @@ requests work as usual, so a player can seek.
 The token holds the key of this one content, not the session token and no key of the
 Member. It also holds the Member, the session it was made with, the version of the Circle
 Secret, the ETag of the content and an expiry, sealed with the MasterKey wrap key
-(AES-256-GCM, PLAN.md, Crypto §2a) with the ID of the Data Object in the AAD. Nothing is
-stored, and only the server can open it. It reads only this content, and ends at
+(AES-256-GCM, PLAN.md, Crypto §2a) with the ID of the Data Object and the lookup hash of
+its session in the AAD: once the session has ended, the token, the MasterKey and a copy of
+the database made afterwards don't open it. Nothing else is stored, and only the server can open it. It reads only this content, and ends at
 `expires` (`eds.download.token.lifetime.minutes`, default 60, at most the end of the
 session), when the session ends (logout, a new passphrase), when the Member no longer
 reads the Circle, when the content is replaced or re-encrypted (ask for a new token),

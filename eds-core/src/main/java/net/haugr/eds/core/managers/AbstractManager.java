@@ -413,7 +413,7 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
         if (attempts == null) {
             // Without the Bean's transactions of their own, as before;
             // checkPassphrase refuses it.
-            verifyAccountHere(account, credential, circleId, authentication.getClaimCode());
+            verifyAccountHere(account, credential, circleId, authentication);
             return;
         }
 
@@ -438,7 +438,7 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
                 throw unknownAccount(credential, found.costly());
             }
             // A stone's first account, claimed in this transaction.
-            verifyAccountHere(account, credential, circleId, authentication.getClaimCode());
+            verifyAccountHere(account, credential, circleId, authentication);
             return;
         }
         StatusCollector.getInstance().active(found.byName().getId());
@@ -475,12 +475,28 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
         return sameKeys(checked, current) ? opened : checkPassphrase(current, credential, WRONG_CREDENTIALS);
     }
 
-    /** The account read and its passphrase checked in this request's transaction. */
-    private void verifyAccountHere(final String account, final byte[] credential, final String circleId, final String claimCode) {
+    /**
+     * <p>Whether the request may claim a stone without accounts, which makes its account the Stone Administrator. Only the
+     * login may (and the MasterKey request, which claims by itself): the claim chooses the first passphrase, so it is when
+     * the account recovery code of the Stone Administrator is made, and only these answers carry it. Every other request
+     * with an unknown name is answered as a wrong passphrase.</p>
+     *
+     * @param request The request, with a passphrase
+     * @return True if it may claim
+     */
+    protected boolean mayClaimTheStone(final A request) {
+        return false;
+    }
+
+    /** The account read and its passphrase checked in this request's transaction; a stone without accounts claimed, if the request may. */
+    private void verifyAccountHere(final String account, final byte[] credential, final String circleId, final A authentication) {
         try {
             MemberEntity memberEntity = dao.findMemberByName(account);
             if (memberEntity == null) {
-                memberEntity = claimStone(account, credential, claimCode);
+                if (!mayClaimTheStone(authentication)) {
+                    throw unknownAccount(credential);
+                }
+                memberEntity = claimStone(account, credential, authentication.getClaimCode());
             }
             checkMemberAccount(memberEntity, circleId);
             checkCredentials(member, credential);

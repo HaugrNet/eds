@@ -367,11 +367,18 @@ chapter named first.
     stone is unclaimed. The code is compared with `MessageDigest.isEqual`; the
     generated code is forgiving to type (case, dashes and spaces ignored), the
     operator's is compared as given (trimmed).
-  - **Where.** `AbstractManager.claimStone`, which every way into the stone ends
-    in (every request with credentials: `verifyAccount` and `verifyAccountHere`,
-    also without the Bean's attempt count), and `MasterKeyManager.checkPermitted`,
+  - **Where.** `AbstractManager.claimStone`, which the login ends in (`verifyAccount`
+    and `verifyAccountHere`, also without the Bean's attempt count; `mayClaimTheStone`
+    names the login), and the MasterKey request, with `MasterKeyManager.checkPermitted`,
     which decides before the secret or its URL is read, so a stranger can't make the
-    stone read a URL or choose the key protection. The code is checked before the
+    stone read a URL or choose the key protection. Only these two claim: the claim
+    chooses the first passphrase, so it is when the account recovery code of the
+    Stone Administrator is made, and only their answers carry it. Every other
+    request with an unknown name on a stone without accounts is answered as an
+    unknown account, with the right code too, and leaves the code. A source in a
+    file which the claimer names is refused if its group or other users of the
+    computer may read it, or another user owns it (`MasterKeyFileMode`): such a file
+    is no secret (a file of the system is the same on every computer of its kind). The code is checked before the
     lock of the first account, so wrong codes take no place in the queue; the count
     is checked again under the lock, so the claim stays atomic, also with several
     stones on one database: one wins, and the others find an account. Each stone has
@@ -1074,8 +1081,14 @@ request.
   right to read, and while the content is the one it was made for (new content or a
   re-encryption of it at a rotation of the Circle Secret ends it; the client asks
   for a new token). It answers `AUTHENTICATION_WARNING` for every one of these.
-  What a logged URL, the MasterKey and a copy of the database give is one object for
-  the life of the token, not the Member's keys.
+  The token is `version | Session row | sealed`, and the AAD of the seal holds, after
+  the Data Object, the lookup hash of the Session (`session_checksum`): it goes into
+  the derivation of the subkey of the seal, it is made from the Session token, which
+  the stone never keeps, and it is in the database only while the Session is. So
+  what a logged URL, the MasterKey and a copy of the database give is one object
+  (not the Member's keys), if the copy was made while the Session lived (a backup of
+  that time included), for as long as the content is not re-encrypted; a copy made
+  after the Session ended doesn't open the token.
 
 #### 3. Circle Secret and trustees
 
@@ -3750,9 +3763,12 @@ with it. That is the nature of a key which was leaked, and it is stated in `SECU
 **The operator's part.** Every stone of the database is started with the new source beside the current one:
 `EDS_MASTERKEY_NEXT_URL` (or `eds.masterkey.next.url`), a source of the same kind as the current one and read the same way
 (`MasterKey.readMasterKeySecretFromUrl`, so a temporary URL works: the secret is kept in memory). Each stone checks
-it when it reads it: the strength of a MasterKey (`EntropyVerifier`, as for the current source), and that it is not the current
-MasterKey (a stretch with the stored salt must not give the stored check value). One which fails is only logged, the stone
-starts as before without it. Rejected: a request which carries the new secret (the secret would pass through a
+it when it reads it: the strength of a MasterKey (`EntropyVerifier`, as for the current source), and that it is no MasterKey
+this EDS used: not the current one, and not one which a replacement retired (a stretch with the salt of each row of
+`eds_masterkey`, which is kept when its version is retired, must not give its check value; one stretch per row, at the start).
+A replacement is made because a source leaked, so it must never go back to one, also not after a restart or a swap of the two
+sources. One which fails is only logged, the stone starts as before without it. A `file:` next source is read whatever its
+mode, as the current one, and the same warning is logged when its group or others may read it. Rejected: a request which carries the new secret (the secret would pass through a
 request, and through every proxy and log in front of the stone; the source mechanism is the one the owner trusts), and
 a stored URL for the next source (it would sit in the database, which is what the MasterKey is meant to be kept away from).
 
@@ -3828,7 +3844,12 @@ with the main source (or the next source if that is the current one now: the rep
 and the one which replaces it (`NEXT`). **It never loads a version older than the current one**, at the start or when it looks at the database: whether
 an older version is still in use is the word of the column `state`, which is not sealed, and whoever has the database and a leaked old source could
 otherwise make it count again (and his seals with it, which the job would then seal anew). For the same reason a stone does not switch back to an older
-version which the table names as current, and does not start when the newest version is marked as retired (no replacement does that). What is left of
+version which the table names as current, and does not start when the newest version is marked as retired (no replacement does that). Nor does a
+running stone let go of a version newer than its current one which it has loaded (`MasterKey.retire` lets go only of older ones): the job seals
+with it and the writers write with it, so a table which calls it retired, or has lost its row, was changed. The stone keeps the key (what is sealed
+with it still opens), logs an ERROR at each look at the database and counts it in `integrityFailures`; the job checks before each round and at the
+flip that its version is still the next one (or the current one), and otherwise ends with `LOST` and an ERROR instead of a silent end, without a
+take-over. When the row is the next one again, the job is taken up and goes on. What is left of
 the old version after the take-over is sealed anew by a stone which holds it since before. The source of the next MasterKey is forgotten when its version
 becomes the current one. Not solved: a stone started with the old source as the main one and the new as the next, on a database which says that the new
 version is the next one again, can't tell a forged replacement from a real one; so the old source is removed from the stones as soon as the replacement is done.

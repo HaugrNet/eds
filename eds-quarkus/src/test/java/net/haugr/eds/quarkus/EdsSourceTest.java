@@ -70,6 +70,7 @@ final class EdsSourceTest {
     @BeforeEach
     void apiRoot() {
         RestAssured.basePath = Constants.REST_API;
+        MadeMembers.claimed("admin", ADMIN);
     }
 
     /**

@@ -49,6 +49,7 @@ import net.haugr.eds.api.requests.ProcessMemberRequest;
 import net.haugr.eds.api.requests.SanityRequest;
 import net.haugr.eds.api.requests.SettingRequest;
 import net.haugr.eds.api.responses.EDSResponse;
+import net.haugr.eds.api.responses.ProcessMemberResponse;
 import net.haugr.eds.core.jce.MasterKey;
 import net.haugr.eds.core.managers.ClaimCode;
 import net.haugr.eds.core.model.CommonDao;
@@ -141,11 +142,10 @@ final class ClaimCodeTest extends DatabaseSetup {
     void testTheRightCodeStillNeedsAStrongPassphraseAndIsKept() {
         freshStone();
         armed();
-        final FetchMemberRequest request = prepareRequest(FetchMemberRequest.class, CLAIMER);
+        final ProcessMemberRequest request = login(CLAIMER, CODE);
         request.setCredential("weak".getBytes(StandardCharsets.UTF_8));
-        request.setClaimCode(CODE);
 
-        final EDSResponse response = prepareManagementBean().fetchMembers(request);
+        final EDSResponse response = prepareManagementBean().processMember(request);
 
         assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), response.getReturnCode(), response.getReturnMessage());
         assertEquals(0L, dao.countMembers());
@@ -184,7 +184,7 @@ final class ClaimCodeTest extends DatabaseSetup {
         assertTrue(bean.processMember(create).isOk());
 
         // And the account which was made logs in, with no code (its passphrase is to be changed first, which is no refusal of the login).
-        assertEquals(ReturnCode.PASSPHRASE_CHANGE_REQUIRED.getCode(), fetchMembers("second", null).getReturnCode());
+        assertEquals(ReturnCode.PASSPHRASE_CHANGE_REQUIRED.getCode(), bean.fetchMembers(with(FetchMemberRequest.class, "second", null)).getReturnCode());
         assertTrue(fetchMembers(CLAIMER, null).isOk());
         assertEquals(2L, dao.countMembers());
         // Only the claim marks an account: the second, made by the Stone Administrator, isn't it.
@@ -258,8 +258,13 @@ final class ClaimCodeTest extends DatabaseSetup {
     // Every way into the stone
     // =========================================================================
 
+    /**
+     * Only the login claims a stone (and the MasterKey request, below): the claim chooses the first passphrase, so its answer
+     * carries the account recovery code of the Stone Administrator, which no other answer has. Every other request with
+     * credentials is refused as an unknown account, with the right code too, and leaves the code.
+     */
     @Test
-    void testEveryRequestWhichCarriesCredentialsNeedsTheCodeToClaim() {
+    void testOnlyTheLoginClaimsTheStoneAndItsAnswerCarriesTheRecoveryCode() {
         final List<BiFunction<String, String, EDSResponse>> entries = List.of(
                 (name, code) -> prepareManagementBean().fetchMembers(with(FetchMemberRequest.class, name, code)),
                 (name, code) -> prepareManagementBean().fetchCircles(with(FetchCircleRequest.class, name, code)),
@@ -275,16 +280,17 @@ final class ClaimCodeTest extends DatabaseSetup {
             armed();
 
             final EDSResponse refused = entry.apply(CLAIMER, null);
-            final EDSResponse wrong = entry.apply(CLAIMER, "not the code at all");
+            final EDSResponse right = entry.apply(CLAIMER, CODE);
             assertEquals(0L, dao.countMembers());
             assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), refused.getReturnCode(), refused.getReturnMessage());
-            assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), wrong.getReturnCode(), wrong.getReturnMessage());
-            assertEquals(refused.getReturnMessage(), wrong.getReturnMessage());
+            assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), right.getReturnCode(), right.getReturnMessage());
+            assertEquals(refused.getReturnMessage(), right.getReturnMessage());
+            assertTrue(ClaimCode.getInstance().permits(CODE), "A request which may not claim leaves the code");
 
-            // The right code claims it: whatever else the request needs is another matter.
-            entry.apply(CLAIMER, CODE);
-            assertTrue(dao.countMembers() >= 1L, "The right code claims the stone");
+            final ProcessMemberResponse claimed = prepareManagementBean().processMember(login(CLAIMER, CODE));
+            assertTrue(claimed.isOk(), claimed.getReturnMessage());
             assertEquals(MemberRole.ADMIN, dao.findMemberByName(CLAIMER).getMemberRole());
+            assertNotNull(claimed.getRecoveryKey(), "The claim gives the Stone Administrator the account recovery code");
             fetchMembers(CLAIMER, null);
             assertFalse(ClaimCode.getInstance().permits(CODE));
 
@@ -363,7 +369,7 @@ final class ClaimCodeTest extends DatabaseSetup {
                 final String name = "claimer" + i;
                 futures.add(executor.submit(() -> {
                     together.await(30, TimeUnit.SECONDS);
-                    return inOwnTransaction(own, em -> prepareManagementBean(em, settings).fetchMembers(with(FetchMemberRequest.class, name, CODE)));
+                    return inOwnTransaction(own, em -> prepareManagementBean(em, settings).processMember(login(name, CODE)));
                 }));
             }
             for (final Future<EDSResponse> future : futures) {
@@ -376,7 +382,7 @@ final class ClaimCodeTest extends DatabaseSetup {
             assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), loser.getReturnCode(), loser.getReturnMessage());
         }
         assertEquals(1L, inOwnTransaction(own, em -> new Counted(new CommonDao(em).countMembers())).count());
-        inOwnTransaction(own, em -> prepareManagementBean(em, settings).fetchMembers(with(FetchMemberRequest.class, "nobody", null)));
+        inOwnTransaction(own, em -> prepareManagementBean(em, settings).processMember(login("nobody", null)));
         assertFalse(ClaimCode.getInstance().permits(CODE));
     }
 
@@ -414,18 +420,18 @@ final class ClaimCodeTest extends DatabaseSetup {
 
         try (EntityManager em = own.factory().createEntityManager()) {
             em.getTransaction().begin();
-            assertTrue(prepareManagementBean(em, settings).fetchMembers(with(FetchMemberRequest.class, "first try", CODE)).isOk());
+            assertTrue(prepareManagementBean(em, settings).processMember(login("first try", CODE)).isOk());
             em.getTransaction().rollback();
         }
         assertEquals(0L, inOwnTransaction(own, em -> new Counted(new CommonDao(em).countMembers())).count());
         assertTrue(ClaimCode.getInstance().permits(CODE), "The code is still there after the rollback");
 
-        final EDSResponse second = inOwnTransaction(own, em -> prepareManagementBean(em, settings).fetchMembers(with(FetchMemberRequest.class, "second try", CODE)));
+        final EDSResponse second = inOwnTransaction(own, em -> prepareManagementBean(em, settings).processMember(login("second try", CODE)));
         assertTrue(second.isOk(), second.getReturnMessage());
         assertEquals(1L, inOwnTransaction(own, em -> new Counted(new CommonDao(em).countMembers())).count());
 
         // Committed: the next request sees the account, and the code ends.
-        final EDSResponse again = inOwnTransaction(own, em -> prepareManagementBean(em, settings).fetchMembers(with(FetchMemberRequest.class, "third try", CODE)));
+        final EDSResponse again = inOwnTransaction(own, em -> prepareManagementBean(em, settings).processMember(login("third try", CODE)));
         assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), again.getReturnCode());
         assertFalse(ClaimCode.getInstance().permits(CODE));
     }
@@ -552,8 +558,15 @@ final class ClaimCodeTest extends DatabaseSetup {
         entityManager.createQuery("delete from MasterKeyEntity").executeUpdate();
     }
 
+    /** The login, which claims a stone without accounts with the right code. */
     private EDSResponse fetchMembers(final String name, final String code) {
-        return prepareManagementBean().fetchMembers(with(FetchMemberRequest.class, name, code));
+        return prepareManagementBean().processMember(login(name, code));
+    }
+
+    private static ProcessMemberRequest login(final String name, final String code) {
+        final ProcessMemberRequest request = with(ProcessMemberRequest.class, name, code);
+        request.setAction(Action.LOGIN);
+        return request;
     }
 
     private static <T extends Authentication> T with(final Class<T> type, final String name, final String code) {

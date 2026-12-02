@@ -154,7 +154,7 @@ final class MasterKeyRotationIT {
     private String smallId = null;
     private String bigId = null;
     /** The characters which a path or a code of an argument of a stone may have. */
-    private static final java.util.regex.Pattern SAFE_PATH = java.util.regex.Pattern.compile("[A-Za-z0-9_./+=:-]+");
+    private static final String RUNNER = "../eds-quarkus/target/eds-stone.jar";
     private static final String JAVA = Path.of(System.getProperty("java.home"), "bin", "java").toString();
     private final AtomicLong startedAt = new AtomicLong();
 
@@ -641,24 +641,18 @@ final class MasterKeyRotationIT {
 
     /** Starts a stone as a process with the given sources (the next one may be null) and waits until it answers or says it is locked. */
     private TestStone start(final String name, final int httpPort, final int managementPort, final Path source, final Path next) throws Exception {
-        final Path runner = Path.of(System.getProperty("eds.runner", "../eds-quarkus/target/eds-stone.jar"));
+        final Path runner = Path.of(RUNNER);
         if (!Files.isRegularFile(runner)) {
             throw new IllegalStateException("The runner JAR " + runner.toAbsolutePath().normalize() + " is missing; build eds-quarkus first.");
         }
-        final String runnerPath = runner.toString();
-        if (!SAFE_PATH.matcher(runnerPath).matches()) {
-            throw new IllegalStateException("The runner JAR path has characters which are not allowed: " + runnerPath);
-        }
         final String claim = TestStone.newClaimCode();
-        if (!SAFE_PATH.matcher(claim).matches()) {
-            throw new IllegalStateException("The claim code has characters which are not allowed.");
-        }
         final Path log = TARGET.resolve(name + "-stone.log");
-        final ProcessBuilder builder = new ProcessBuilder(JAVA, "-Dquarkus.log.level=DEBUG", "-Deds.claim.code=" + claim,
+        final ProcessBuilder builder = new ProcessBuilder(JAVA, "-Dquarkus.log.level=DEBUG",
                 "-Dquarkus.http.port=" + httpPort, "-Dquarkus.http.ssl-port=" + (httpPort + 100), "-Dquarkus.management.port=" + managementPort,
-                "-jar", runnerPath).redirectErrorStream(true).redirectOutput(log.toFile());
+                "-jar", RUNNER).redirectErrorStream(true).redirectOutput(log.toFile());
         // The database is handed over in the environment, as the stone reads it (EDS_DB_URL), not in an argument.
         builder.environment().put("EDS_DB_URL", url);
+        builder.environment().put("EDS_CLAIM_CODE", claim);
         builder.environment().put("EDS_MASTERKEY_URL", source.toAbsolutePath().toUri().toString());
         if (next != null) {
             builder.environment().put("EDS_MASTERKEY_NEXT_URL", next.toAbsolutePath().toUri().toString());

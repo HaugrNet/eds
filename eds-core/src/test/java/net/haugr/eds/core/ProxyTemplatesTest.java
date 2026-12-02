@@ -42,28 +42,38 @@ import org.junit.jupiter.api.Test;
 final class ProxyTemplatesTest {
 
     private static final Pattern NGINX_LIMIT = Pattern.compile("client_max_body_size\\s+(\\d+)m;");
-    private static final Pattern CADDY_LIMIT = Pattern.compile("max_size\\s+(\\d+)MB");
+    private static final Pattern CADDY_LIMIT = Pattern.compile("max_size\\s+(\\d+)MiB");
     private static final long FILE_MEBIBYTES = 1100;
     private static final long API_MEBIBYTES = 17;
 
     @Test
     void testOnlyTheUploadOfAFileMayBeAsLargeAsAFile() throws IOException {
-        final Path file = Path.of("..", "accessories", "podman", "stone").toAbsolutePath().normalize();
+        final Path root = Path.of("..").toAbsolutePath().normalize();
+        final Path file = root.resolve("accessories/podman/stone");
         assumeTrue(Files.isRegularFile(file), "The stone script is not next to the module");
         final String script = Files.readString(file, StandardCharsets.UTF_8);
 
-        final List<Long> nginx = limits(NGINX_LIMIT, script);
-        final List<Long> caddy = limits(CADDY_LIMIT, script);
-
-        // nginx: the limit of the server, and the larger one of the location of the content upload.
-        assertEquals(List.of(API_MEBIBYTES, FILE_MEBIBYTES), nginx, "the server allows the API's size, the upload of content a file's");
+        // nginx: the limit of the server, and the larger one in the location of the content only, which takes no other method but GET and PUT.
+        assertEquals(List.of(API_MEBIBYTES, FILE_MEBIBYTES), limits(NGINX_LIMIT, script), "the server allows the API's size, the upload of content a file's");
         final int server = script.indexOf("client_max_body_size 17m;");
-        final int upload = script.indexOf("location ~ ^/api/v1/data/[^/]+/content$");
+        final int upload = script.indexOf("location ~ ^/api/v1/data/[^/]+/content/?$");
         final int uploadLimit = script.indexOf("client_max_body_size 1100m;");
+        final int exceptMethods = script.indexOf("limit_except GET PUT {");
+        final int other = script.indexOf("location / {");
         assertTrue((server > 0) && (server < upload), "the server's limit comes before the location of the upload");
-        assertTrue((uploadLimit > upload) && (uploadLimit < script.indexOf("location / {")), "the file's size is allowed in the location of the upload only");
-        // Caddy: the same, in the handle of the upload and in the other.
-        assertEquals(List.of(FILE_MEBIBYTES, API_MEBIBYTES), caddy, "the upload may be a file's size, every other request the API's");
+        assertTrue((exceptMethods > upload) && (exceptMethods < other), "only GET and PUT are passed on in the location of the content");
+        assertTrue((uploadLimit > upload) && (uploadLimit < other), "the file's size is allowed in the location of the upload only");
+
+        // Caddy: the same, in the handle of the upload (PUT only) and in the other, and the guide shows the same.
+        assertEquals(List.of(FILE_MEBIBYTES, API_MEBIBYTES), limits(CADDY_LIMIT, script), "the upload may be a file's size, every other request the API's");
+        assertTrue(script.contains("method PUT\n"), "the Caddy handle of the upload takes the method PUT only");
+        final Path guide = root.resolve("RUNNING.md");
+        if (Files.isRegularFile(guide)) {
+            final String text = Files.readString(guide, StandardCharsets.UTF_8);
+            assertEquals(List.of(FILE_MEBIBYTES, API_MEBIBYTES), limits(CADDY_LIMIT, text), "the guide has the same limits for Caddy");
+            assertTrue(text.contains("method PUT\n"), "the guide's Caddy handle of the upload takes the method PUT only");
+            assertTrue(text.contains("path_regexp ^/api/v1/data/[^/]+/content/?$"), "the guide's Caddy matcher is the same as the script's");
+        }
     }
 
     private static List<Long> limits(final Pattern pattern, final String text) {

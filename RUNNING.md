@@ -1018,7 +1018,8 @@ Whichever proxy it is, it must:
   larger one at 16 MiB anyway): other bodies may be received whole first (the nginx of `stone
   help proxy` does), and a proxy which allows a file's size for all of them stores up to that
   on its disk for each anonymous request before the stone can refuse it; the stone bounds the
-  bodies itself as well ("Streaming of content")
+  bodies itself as well ("Streaming of content"). The 17 MiB is for the stone as it comes: if
+  `eds.data.max.inline.size` is raised above about 11 MiB, allow its Base64 (4/3 of it) plus 1 MiB
 - allow a request to last as long as a large file takes
 - never pass on the port 9000 (health), which the host doesn't publish
 - write the client address at the end of `X-Forwarded-For` (Caddy does, nginx needs
@@ -1036,10 +1037,13 @@ With Caddy, which gets and renews the certificate itself (`/etc/caddy/Caddyfile`
 
 ```
 stone.example.com {
-    @upload path_regexp ^/api/v1/data/[^/]+/content$
+    @upload {
+        method PUT
+        path_regexp ^/api/v1/data/[^/]+/content/?$
+    }
     handle @upload {
         request_body {
-            max_size 1100MB
+            max_size 1100MiB
         }
         reverse_proxy 127.0.0.1:8080 {
             flush_interval -1
@@ -1047,7 +1051,7 @@ stone.example.com {
     }
     handle {
         request_body {
-            max_size 17MB
+            max_size 17MiB
         }
         reverse_proxy 127.0.0.1:8080 {
             flush_interval -1

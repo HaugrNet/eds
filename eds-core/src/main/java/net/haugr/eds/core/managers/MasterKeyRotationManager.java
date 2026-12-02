@@ -23,12 +23,14 @@ import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
 import java.util.Objects;
+import net.haugr.eds.api.common.CredentialType;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.common.Utilities;
 import net.haugr.eds.api.requests.MasterKeyRotationRequest;
 import net.haugr.eds.api.responses.MasterKeyRotationResponse;
 import net.haugr.eds.core.enums.MasterKeyState;
 import net.haugr.eds.core.enums.Permission;
+import net.haugr.eds.core.exceptions.AuthenticationException;
 import net.haugr.eds.core.exceptions.CryptoException;
 import net.haugr.eds.core.exceptions.IllegalActionException;
 import net.haugr.eds.core.jce.MasterKey;
@@ -140,6 +142,12 @@ public final class MasterKeyRotationManager extends AbstractManager<CommonDao, M
     public MasterKeyRotationResponse perform(final MasterKeyRotationRequest request) {
         verifyRequest(request, Permission.MASTER_KEY);
         Arrays.fill(request.getCredential(), (byte) 0);
+        // The role of an administrator isn't enough, nor is a Session: only the first account, which proved its passphrase
+        // with this request, as for the MasterKey request.
+        final MemberEntity administrator = stoneAdministrator();
+        if ((request.getCredentialType() != CredentialType.PASSPHRASE) || (administrator == null) || !Objects.equals(administrator.getId(), member.getId())) {
+            throw new AuthenticationException(ONLY_THE_STONE_ADMINISTRATOR);
+        }
 
         final byte[] next = masterKey.getNextSecret();
         if (next == null) {
@@ -188,6 +196,7 @@ public final class MasterKeyRotationManager extends AbstractManager<CommonDao, M
     }
 
     private static final int MAX_VERSION = 0xFFFF;
+    private static final String ONLY_THE_STONE_ADMINISTRATOR = "Only the Stone Administrator, with the passphrase, may start the replacement of the MasterKey.";
 
     // =========================================================================
     // The steps of the job

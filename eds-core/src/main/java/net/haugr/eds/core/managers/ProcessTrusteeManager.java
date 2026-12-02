@@ -50,6 +50,8 @@ import net.haugr.eds.core.model.entities.CircleEntity;
  */
 public final class ProcessTrusteeManager extends AbstractManager<TrusteeDao, ProcessTrusteeResponse, ProcessTrusteeRequest> {
 
+    private static final String NO_SUCH_TRUSTEE = "The requested Trustee could not be found.";
+
     public ProcessTrusteeManager(final Settings settings, final EntityManager entityManager) {
         super(settings, new TrusteeDao(entityManager));
     }
@@ -102,16 +104,17 @@ public final class ProcessTrusteeManager extends AbstractManager<TrusteeDao, Pro
         }
         refusePendingInvitation(newTrusteeMember);
 
+        // While the Circle Secret is rotated, the new Trustee gets both the
+        // current and the retiring secret (PLAN.md, Crypto C6). The Circle is
+        // locked first, so a rotation which starts meanwhile is seen, and
+        // the requesting Member is checked again: still an Administrator.
+        final TrusteeEntity admin = lockedOwnTrustee(trustees.getFirst(), TrustLevel.ADMIN);
+
         final List<TrusteeEntity> existing = dao.findTrusteesByMemberAndCircle(newTrusteeMember, request.getCircleId(), TrustLevel.getLevels(TrustLevel.ALL));
 
         if (!existing.isEmpty()) {
             throw new EDSException(ReturnCode.IDENTIFICATION_WARNING, "The Member is already a trustee of the requested Circle.");
         }
-
-        // While the Circle Secret is rotated, the new Trustee gets both the
-        // current and the retiring secret (PLAN.md, Crypto C6). The Circle is
-        // locked first, so a rotation which starts meanwhile is seen.
-        final TrusteeEntity admin = lockedOwnTrustee(trustees.getFirst());
         final TrustLevel trustLevel = request.getTrustLevel();
         final TrusteeEntity trustee = new TrusteeEntity();
         trustee.setMember(newTrusteeMember);
@@ -130,16 +133,19 @@ public final class ProcessTrusteeManager extends AbstractManager<TrusteeDao, Pro
         final TrusteeEntity trustee = findTrusteeForCircleAndMember(request);
         // The whole row is written, so it is read anew under the lock of its
         // Circle: a rotation of the Circle Secret (PLAN.md, Crypto C6) which
-        // started meanwhile must not be undone.
+        // started meanwhile must not be undone. The requesting Member is
+        // checked again under the lock too, as one who was demoted or removed
+        // meanwhile may no longer do this.
         dao.lockCircle(trustee.getCircle());
-        dao.refresh(trustee);
+        stillAdministrator(request.getCircleId());
+        holdTarget(trustee);
         if (request.getSecret() != null) {
             // Sealing needs the Circle Secret, which the Stone Administrator
             // doesn't have without being a Trustee.
             if (trustees.isEmpty()) {
                 throw new IllegalActionException("It is not possible to set a secret in a Circle, without membership.");
             }
-            final TrusteeEntity admin = lockedOwnTrustee(trustees.getFirst());
+            final TrusteeEntity admin = lockedOwnTrustee(trustees.getFirst(), TrustLevel.ADMIN);
             trustee.setExternalKey(sealTrusteeSecret(unwrapCircleKey(admin), admin.getCircle(), trustee.getMember(), request.getSecret()));
         }
         refuseLastAdministrator(trustee, request.getTrustLevel(), "be demoted");
@@ -165,13 +171,16 @@ public final class ProcessTrusteeManager extends AbstractManager<TrusteeDao, Pro
         if (found == null) {
             throw new AuthorizationException("The requesting Account is not a Trustee of the Circle.");
         }
-        final TrusteeEntity own = lockedOwnTrustee(found);
+        final TrusteeEntity own = lockedOwnTrustee(found, TrustLevel.ALL);
         final boolean self = Objects.equals(request.getMemberId(), member.getExternalId());
         if (!self && !TrustLevel.getLevels(TrustLevel.ADMIN).contains(own.getTrustLevel())) {
             throw new AuthorizationException("Only an administrator of the Circle may set the secret of another Trustee.");
         }
 
         final TrusteeEntity trustee = self ? own : findTrusteeForCircleAndMember(request);
+        if (!self) {
+            holdTarget(trustee);
+        }
         trustee.setExternalKey(sealTrusteeSecret(unwrapCircleKey(own), own.getCircle(), trustee.getMember(), request.getSecret()));
         dao.save(trustee);
 
@@ -190,7 +199,7 @@ public final class ProcessTrusteeManager extends AbstractManager<TrusteeDao, Pro
         }
         // Nobody joins or leaves while the secrets are set, and a rotation
         // of the Circle Secret which started meanwhile is seen.
-        lockOwnTrustee(trustees.getFirst());
+        lockedOwnTrustee(trustees.getFirst(), TrustLevel.ADMIN);
 
         // Everything is checked before anything is changed.
         final List<TrusteeSecret> secrets = (request.getSecrets() != null) ? request.getSecrets() : List.of();
@@ -293,7 +302,7 @@ public final class ProcessTrusteeManager extends AbstractManager<TrusteeDao, Pro
             }
         }
 
-        return removeTrustee(request);
+        return removeTrustee(request, leaving);
     }
 
     /**
@@ -303,11 +312,17 @@ public final class ProcessTrusteeManager extends AbstractManager<TrusteeDao, Pro
      * counts against the storage ceiling. So the last Trustee stays, also
      * when the Stone Administrator asks; the Circle is deleted instead.
      */
-    private ProcessTrusteeResponse removeTrustee(final ProcessTrusteeRequest request) {
+    private ProcessTrusteeResponse removeTrustee(final ProcessTrusteeRequest request, final boolean leaving) {
         final TrusteeEntity trustee = findTrusteeForCircleAndMember(request);
         // Two Trustees leaving at the same time mustn't both be the one
-        // before the last.
+        // before the last. Under the lock, the one who removes another is
+        // checked again, and the Trustee read anew: both may have changed
+        // while this waited.
         dao.lockCircle(trustee.getCircle());
+        if (!leaving) {
+            stillAdministrator(request.getCircleId());
+        }
+        holdTarget(trustee);
         if (dao.findTrusteesByCircle(trustee.getCircle().getExternalId()).size() <= 1) {
             throw new IllegalActionException("The last Member of the Circle '" + trustee.getCircle().getName() + "' can't leave it, as nobody could read its data again. Delete the Circle instead.");
         }
@@ -339,10 +354,18 @@ public final class ProcessTrusteeManager extends AbstractManager<TrusteeDao, Pro
         if (!administrators.contains(trustee.getTrustLevel()) || ((newLevel != null) && administrators.contains(newLevel))) {
             return;
         }
-        final long others = dao.findTrusteesByCircle(trustee.getCircle().getExternalId()).stream()
-                .filter(other -> !Objects.equals(other.getId(), trustee.getId()))
-                .filter(other -> administrators.contains(other.getTrustLevel()))
-                .count();
+        // Each read anew: one which is in the persistence context already (the
+        // requesting Member's own row, read before the lock) would otherwise
+        // be given as it was read, not as it was committed meanwhile.
+        long others = 0;
+        for (final TrusteeEntity other : dao.findTrusteesByCircle(trustee.getCircle().getExternalId())) {
+            if (!Objects.equals(other.getId(), trustee.getId())) {
+                dao.refresh(other);
+                if (administrators.contains(other.getTrustLevel())) {
+                    others++;
+                }
+            }
+        }
         if (others == 0) {
             throw new IllegalActionException("The last Administrator of the Circle '" + trustee.getCircle().getName() + "' can't " + what
                     + ": nobody could manage it then. Make another Member an Administrator first, or delete the Circle.");
@@ -353,27 +376,42 @@ public final class ProcessTrusteeManager extends AbstractManager<TrusteeDao, Pro
      * Locks the Circle of the requesting Member's Trustee row, and reads the
      * row anew: a rotation of the Circle Secret which started meanwhile has
      * changed it (PLAN.md, Crypto C6), and what is sealed now must use the
-     * current secret.
+     * current secret. The level of the row is checked again then: a Member
+     * removed or demoted while this waited may no longer do it.
      *
-     * @param own The requesting Member's Trustee row
+     * @param own   The requesting Member's Trustee row
+     * @param level The trust level the action needs
      * @return The row, as it is now
      */
-    private TrusteeEntity lockedOwnTrustee(final TrusteeEntity own) {
-        lockOwnTrustee(own);
+    private TrusteeEntity lockedOwnTrustee(final TrusteeEntity own, final TrustLevel level) {
+        dao.lockCircle(own.getCircle());
+        confirmTrustee(own, level);
         return own;
     }
 
-    /** As {@link #lockedOwnTrustee}, for a caller which uses the row later. */
-    private void lockOwnTrustee(final TrusteeEntity own) {
-        dao.lockCircle(own.getCircle());
-        dao.refresh(own);
+    /**
+     * Under the lock of the Circle: the requesting Member may still manage
+     * its Trustees, as the Stone Administrator, or as an Administrator of the
+     * Circle whose Trustee row is read anew.
+     */
+    private void stillAdministrator(final String circleId) {
+        if (member.getMemberRole() != MemberRole.ADMIN) {
+            confirmTrustee(findTrustee(circleId), TrustLevel.ADMIN);
+        }
+    }
+
+    /** Under the lock of the Circle: the Trustee which is changed or removed, read anew, if it is still there. */
+    private void holdTarget(final TrusteeEntity trustee) {
+        if (!dao.holdTrusteeIfThere(trustee)) {
+            throw new IdentificationException(NO_SUCH_TRUSTEE);
+        }
     }
 
     private TrusteeEntity findTrusteeForCircleAndMember(final ProcessTrusteeRequest request) {
         final TrusteeEntity trustee = dao.findTrusteeByCircleAndMember(request.getCircleId(), request.getMemberId());
 
         if (trustee == null) {
-            throw new IdentificationException("The requested Trustee could not be found.");
+            throw new IdentificationException(NO_SUCH_TRUSTEE);
         }
 
         return trustee;

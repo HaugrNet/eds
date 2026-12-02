@@ -73,7 +73,7 @@ final class StatusScheduleTest {
         final CountDownLatch prepared = new CountDownLatch(1);
         final CountingStatusBean statusBean = new CountingStatusBean();
         final DatabaseStartup startup = new DatabaseStartup(new FixedStartupBean(settings, Outcome.READY, preparing, prepared),
-                null, settings, Database.POSTGRESQL);
+                null, settings, Database.H2);
         final StatusSchedule schedule = new StatusSchedule(statusBean, startup);
 
         final CompletableFuture<Void> attempt = CompletableFuture.runAsync(startup::attempt);

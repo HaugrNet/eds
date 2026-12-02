@@ -338,7 +338,8 @@ chapter named first.
   choose its MasterKey source through `POST /masterKey`).
   - **When.** The gate is on while the stone has no accounts and it is not a test
     stone (`EDS_TEST_STONE=true` keeps the open claim, as FitNesse and the H2 tests
-    need). `ClaimCode` (eds-core, `managers`) has three states: open (test stone, or
+    need; only on the in-memory database: the database chosen decides, so beside
+    `EDS_DB_URL` the flag is ignored). `ClaimCode` (eds-core, `managers`) has three states: open (test stone, or
     no stone started, as in the unit tests), armed, and spent (claimed, or the stone
     had accounts when it started, or an account was seen: nothing claims it until a
     restart, which makes a new code; it fails closed).
@@ -1716,6 +1717,29 @@ Done 2026-11-21. What differs from the plan above, and details:
     below), then read over: lock first. The queries which lock
     (`lockCircleIfThere`, `lockMemberIfThere`) leave the entity as it is, and their
     callers read it with `dao.refresh` before they write it.
+  - **What allowed the request is checked again after the lock** (2026-12-02). The
+    Trustee rows which authorized a request are read before it waits for the lock of
+    the Circle; a Member removed or demoted meanwhile went on (a demoted
+    Administrator added an accomplice as Administrator; two Administrators who demoted
+    each other at the same moment left the Circle without one). Every manager which
+    locks a Circle reads the requesting Member's Trustee row anew under the lock and
+    checks its level again (`AbstractManager.confirmTrustee`): the Trustees
+    (`ProcessTrusteeManager`: add, alter, remove, the secrets), the Circle
+    (`ProcessCircleManager`: update, rotate), the invitation into a Circle
+    (`ProcessMemberManager`), and the features and entries (`FeatureManager`, which
+    also checks that the feature is still switched on). The Trustee which is changed or
+    removed is read anew too, and one which is gone is answered as gone; the count of
+    the other Administrators reads each of them anew. The Stone Administrator's role is
+    not a Trustee row, and is not checked again.
+  - **And before the commit, for a write which doesn't lock the Circle.** An upload
+    streams for up to `eds.stream.transaction.timeout.seconds`; a Member removed
+    meanwhile wrote into the Circle. Uploads, the requests of `processData` (add,
+    update, copy, move, delete) and thumbnails hold each Trustee row they used, shared
+    (`FOR SHARE`, `CommonDao.holdTrusteeIfThere`), as the last thing before the commit
+    (`AbstractManager.confirmUsedTrustees`), and are refused if it is gone or has a
+    lower level: a removal or a demotion committed before is seen, one which comes
+    after waits for the commit. Tested: `AuthorizationRaceH2Test` and
+    `AuthorizationRacePostgresTest`.
   - **A second line: `@DynamicUpdate` on the Circle**, so a save of one column
     (the name) writes that column only, and never the external key which a rotation
     stored. It does not replace the lock: two requests which change the same column
@@ -2307,8 +2331,9 @@ Done 2026-11-02. Results and deviations:
   together, checked before uploads, the JSON `data` and copies. `0` (default) means
   2 GiB on a test system (in-memory H2) and 250 GiB on a production system; a
   positive value sets it explicitly (`507 INSUFFICIENT_STORAGE`); replaced content doesn't
-  count, a move adds nothing. No lock, so concurrent writes may exceed it by what
-  they add. Found on the way: a runtime exception from a stream given to pgjdbc (e.g.
+  count, a move adds nothing. The check before the write takes no lock; a write which
+  adds content is checked again before its commit, under a lock (see "The storage
+  ceiling: a total for each Circle"). Found on the way: a runtime exception from a stream given to pgjdbc (e.g.
   a damaged chunk's `CryptoException`) left the connection mid-message;
   `EncryptedDataStore.write` now passes every stream failure on as an IOException,
   which pgjdbc handles cleanly. `SchemaManager` now only looks for its tables in the
@@ -2463,9 +2488,25 @@ Status: done 2026-11-24.
 - **The check** (`StorageCeiling`): `CommonDao.storedBytes()`, i.e.
   `SUM(stored_bytes)` (a row for each Circle, not each part) plus the changes held,
   less `EncryptedDataStore.length` of the content being replaced.
-  `EncryptedDataStore.totalLength` is gone. As before there is no lock on the
-  whole: writes in different Circles can together pass the ceiling by what they add
-  ("Storage ceiling", S4).
+  `EncryptedDataStore.totalLength` is gone. The check before the write takes no lock,
+  so uploads don't wait for each other while they stream.
+- **The last check, before the commit** (2026-12-02): writes which each passed the
+  check could together pass the ceiling many times (eight uploads of 6 MiB under a
+  ceiling of 8 MiB all succeeded). Each request which adds stored bytes
+  (`CommonDao.storedBytesAdded() > 0`: an upload, a copy, the JSON `data`, an entry,
+  a thumbnail) checks again once it has written, as the last thing it does
+  (`StorageCeiling.confirm`): it locks the rows of `eds_versions`
+  (`CommonDao.lockStoredBytes`, which every stone has; only the claim of a stone
+  without accounts takes them otherwise), reads `SUM(stored_bytes)` anew, which now
+  holds what the writes before it committed, and is rolled back with `507` if the
+  total passes the ceiling. The lock is held from there until the commit, so the
+  writes check one after the other, and none waits for another while it streams. As
+  it is the last lock a write takes, and a write holds no lock which another needs
+  while it waits for it, it can't deadlock. A write which removes as much as it
+  adds, or more, takes no lock and is never refused, also when the ceiling was set
+  below what is stored. Tested: `AuthorizationRaceH2Test` and
+  `AuthorizationRacePostgresTest` (two writes which each fit and not together: one
+  is refused, the total stays under the ceiling).
 - **Kept honest.** The inventory reads `storedBytes()` as `storageUsed`, and
   `StatusManager.checkStoredBytes` compares in one statement each Circle's total
   with the sum of its parts, logging a WARN with the internal id and both numbers
@@ -3414,7 +3455,11 @@ together before, and the means for the migrations after.
   lower-cases, so `name_lower` and the stored name agree and a precomposed and a combined
   spelling are one name. Look-alikes of different scripts aren't detected (SECURITY.md,
   "Names, invitations and Circle Administrators"). The name `admin` can't be taken by a
-  rename; the Stone Administrator may be renamed to any other name.
+  rename; the Stone Administrator may be renamed to any other name. Trimming removes
+  every space character of Unicode (no-break spaces too), and an account name has no
+  space but U+0020, never two in a row, and no blank letter (`isPlainAccountName`):
+  full-width letters and other compatibility forms are still allowed (NFKC is not
+  applied).
 - **A Circle keeps an Administrator** (decided 2026-12-01): the last Member with trust
   level `ADMIN` or above can't leave, be removed, be demoted, be deleted or be
   invalidated (`ILLEGAL_ACTION`). The Stone Administrator deletes the Circle instead.

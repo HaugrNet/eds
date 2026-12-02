@@ -241,7 +241,9 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
             // The current Circle Secret is given, also if a rotation started
             // meanwhile; see PLAN.md, Crypto C6.
             dao.lockCircle(inviter.getCircle());
-            dao.refresh(inviter);
+            // Read anew, and checked again: an Administrator of the Circle
+            // who was demoted or removed while this waited may not invite.
+            confirmTrustee(inviter, TrustLevel.ADMIN);
         }
         final TrustLevel trustLevel = invitedTrustLevel(request);
 
@@ -580,6 +582,10 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
         // The first passphrase the Member chooses for an account an administrator made: only now is a recovery code made
         // for it, as the administrator knew the passphrase before, and must never see the code.
         final boolean firstChoice = (request.getNewCredential() != null) && member.isMustChangePassphrase();
+        // Any later change ends the code the account has, and gives a new one: a code never outlives the passphrase
+        // it was given with, so one which somebody else took at a choice they could make (who made the account, or
+        // accepted its invitation) is of no use once the Member has chosen a passphrase of their own.
+        final boolean replacesCode = (request.getNewCredential() != null) && !firstChoice && (member.getRecoveryKey() != null);
         if (request.getNewCredential() != null) {
             // The Member has chosen their own passphrase.
             member.setMustChangePassphrase(false);
@@ -587,7 +593,14 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
         updateOwnPublicKey(request);
         applyDisplayName(member, request);
         updateOwnClientData(request);
-        final byte[] recoveryCode = firstChoice ? issueRecoveryKeyIfEnabled(member, keyPair) : null;
+        final byte[] recoveryCode;
+        if (firstChoice) {
+            recoveryCode = issueRecoveryKeyIfEnabled(member, keyPair);
+        } else if (replacesCode) {
+            recoveryCode = replaceRecoveryKey(member, keyPair);
+        } else {
+            recoveryCode = null;
+        }
         dao.save(member);
 
         final ProcessMemberResponse response = new ProcessMemberResponse(theMember(member) + " was successfully updated.");
@@ -652,8 +665,8 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
             }
 
             // The keys stay, only the passphrase around them is another: the
-            // Circle Secrets are wrapped to the public key, and the account
-            // recovery code holds the same keys, so nothing else is touched.
+            // Circle Secrets are wrapped to the public key, so no Circle is
+            // touched. The account recovery code is replaced by the caller.
             changePassphrase(member, keyPair, credential);
             Arrays.fill(credential, (byte) 0);
         }

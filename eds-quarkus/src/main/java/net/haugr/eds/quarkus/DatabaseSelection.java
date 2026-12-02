@@ -113,13 +113,24 @@ public final class DatabaseSelection implements ConfigSource {
      * Tells if this is a test stone, according to the system property
      * {@value #TEST_PROPERTY}, or the environment variable
      * {@value #TEST_VARIABLE}. Only the value {@code true} (ignoring case and
-     * spaces) says so.
+     * spaces) says so, and only without a database URL: a stone with a
+     * database is never a test stone, so the flag can't open the claim of a
+     * real stone, whatever its environment says.
      *
      * @return True if it is a test stone
      */
     public static boolean isTestStone() {
-        // The claim of a fresh stone asks the same question, in the core.
-        return ClaimCode.isTestStone();
+        return (configuredUrl() == null) && ClaimCode.isTestStone();
+    }
+
+    /**
+     * Whether the flag of a test stone is set beside a database URL, which
+     * makes it ignored.
+     *
+     * @return True if the flag is set and ignored
+     */
+    public static boolean isTestFlagIgnored() {
+        return (configuredUrl() != null) && ClaimCode.isTestStone();
     }
 
     /**

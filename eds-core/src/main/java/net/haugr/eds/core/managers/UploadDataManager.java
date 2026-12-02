@@ -181,6 +181,12 @@ public final class UploadDataManager extends AbstractManager<DataDao, ProcessDat
         // Circle, whose row (eds_circle_storage) is then held until the
         // commit; the content is not streamed while it is held.
         dao.deleteThumbnails(metadata);
+        // The upload may have streamed for long: the Member must still be
+        // allowed to write in the Circle as it is committed, and the content
+        // must still fit under the storage ceiling, with what other writes
+        // committed meanwhile.
+        confirmUsedTrustees();
+        StorageCeiling.confirm(settings, dao);
 
         final ProcessDataResponse response = new ProcessDataResponse("The content of " + theDataObject(metadata) + " was successfully uploaded.");
         response.setDataId(metadata.getExternalId());

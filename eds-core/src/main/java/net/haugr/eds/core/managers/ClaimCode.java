@@ -132,10 +132,13 @@ public final class ClaimCode {
     }
 
     /**
-     * Whether this is a test stone, by the system property or the variable;
-     * only the value {@code true} (any case, spaces ignored) says so.
+     * Whether the flag of a test stone is set, by the system property or the
+     * variable; only the value {@code true} (any case, spaces ignored) says
+     * so. The flag alone doesn't make a test stone: a stone with a database
+     * URL never is one, which the choice of the database decides (in the
+     * Quarkus module), and which is what opens the claim.
      *
-     * @return True for a test stone
+     * @return True if the flag is set
      */
     public static boolean isTestStone() {
         String value = System.getProperty(TEST_PROPERTY);

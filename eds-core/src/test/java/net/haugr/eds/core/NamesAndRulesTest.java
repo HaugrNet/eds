@@ -18,6 +18,7 @@ package net.haugr.eds.core;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -111,6 +112,27 @@ final class NamesAndRulesTest extends DatabaseSetup {
         invite.setAction(Action.INVITE);
         invite.setNewAccountName("\u0000");
         assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), prepareManagementBean().processMember(invite).getReturnCode());
+    }
+
+    @Test
+    void testALookAlikeOfAnAccountWithOtherSpacesIsRefused() {
+        // Around the name, every space of Unicode is removed: it is the name of the account which exists.
+        for (final String name : List.of(MEMBER_1 + "\u00A0", "\u2007" + MEMBER_1, MEMBER_1 + "\u202F", "\u3000" + MEMBER_1)) {
+            assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), create(name).getReturnCode(), name);
+            final ProcessMemberRequest invite = prepareRequest(ProcessMemberRequest.class, Constants.ADMIN_ACCOUNT);
+            invite.setAction(Action.INVITE);
+            invite.setNewAccountName(name);
+            assertFalse(prepareManagementBean().processMember(invite).isOk(), name);
+        }
+        // Inside it, only the plain space, once.
+        for (final String name : List.of("member\u00A01", "mem ber\u2007 1", "mem  ber", "member\u3164")) {
+            assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), create(name).getReturnCode(), name);
+        }
+        final ProcessMemberRequest rename = prepareRequest(ProcessMemberRequest.class, MEMBER_3);
+        rename.setAction(Action.UPDATE);
+        rename.setNewAccountName("member\u00A03");
+        assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), prepareManagementBean().processMember(rename).getReturnCode());
+        assertNull(dao.findMemberByName("member\u00A03"));
     }
 
     @Test

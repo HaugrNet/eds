@@ -1127,6 +1127,9 @@ What a stone or another member sends is data, not instructions to the terminal.
     or an environment variable, never a flag, as the shell keeps it), the new passphrase
     twice; `updateMember` with `credentialType` `RECOVERY`; it prints the new code with the
     warning to keep it, and never stores either;
+  - a change of the passphrase of an account which has a code ends that code and answers
+    a new one in `recoveryKey` (SECURITY.md, "A code never outlives its passphrase"):
+    `tolk passphrase` prints it once, as the recovery does;
   - the claim and the invitation answers already carry `recoveryKey` (and the MasterKey
     request which claims, and one with the code in place of the passphrase): `tolk
     register stone` and the acceptance of an invitation print the code once;

@@ -77,6 +77,8 @@ public class CommonDao {
     // internal ID of the Circle, in order, see changeStoredBytes.
     private final Map<Long, Long> storedBytesChanges = new TreeMap<>();
     private boolean storedBytesHeld = false;
+    // The changes of the stored bytes written by this DAO, together.
+    private long storedBytesWritten = 0;
 
     /**
      * The Entity Manager of this DAO, for a DAO of another kind which is to
@@ -434,6 +436,30 @@ public class CommonDao {
     }
 
     /**
+     * Holds the row of a Trustee until the end of the transaction, shared
+     * (a removal or a change of its level waits for the commit), and reads it
+     * anew, if it is still there. What this transaction has to write is
+     * written first, so the hold is the last lock it takes before the commit,
+     * or one it takes under the lock of the Trustee's Circle.
+     *
+     * @param trustee The Trustee, as read before
+     * @return Whether its row is still there; if so, the entity is as committed now
+     */
+    public boolean holdTrusteeIfThere(final TrusteeEntity trustee) {
+        entityManager.flush();
+        final boolean there = !entityManager.createQuery("select t from TrusteeEntity t where t.id = :id", TrusteeEntity.class)
+                .setParameter("id", trustee.getId())
+                .setLockMode(LockModeType.PESSIMISTIC_READ)
+                .getResultList()
+                .isEmpty();
+        if (there) {
+            entityManager.refresh(trustee);
+        }
+
+        return there;
+    }
+
+    /**
      * Locks the row of a Circle by its internal ID, if it is still there: a
      * Circle deleted while this waited for its lock gives false, so the
      * request can say so.
@@ -587,8 +613,45 @@ public class CommonDao {
                     .setParameter(1, change.getValue())
                     .setParameter(2, change.getKey())
                     .executeUpdate();
+            storedBytesWritten += change.getValue();
         }
         storedBytesChanges.clear();
+    }
+
+    /**
+     * What this DAO has changed the stored bytes by, written and held, all
+     * Circles together: positive if its transaction adds content.
+     *
+     * @return Bytes added, negative for bytes removed
+     */
+    public long storedBytesAdded() {
+        return storedBytesWritten + heldStoredBytes();
+    }
+
+    /** The changes of the stored bytes which are held, all Circles together. */
+    private long heldStoredBytes() {
+        long held = 0;
+        for (final long change : storedBytesChanges.values()) {
+            held += change;
+        }
+
+        return held;
+    }
+
+    /**
+     * Locks, until the transaction ends, the last check of the storage
+     * ceiling, so the writes which add content check the total one after
+     * the other, each with what those before it committed. The rows of the
+     * schema version are locked, which every stone has (as
+     * {@link #lockForTheFirstAccount()} does, which only a stone without
+     * accounts, and so without content, takes). It is taken after the
+     * content is written, as the last lock of the transaction, so it is held
+     * only until the commit, and a write which holds it waits for no other.
+     */
+    public void lockStoredBytes() {
+        entityManager.createQuery("select v from VersionEntity v order by v.id asc")
+                .setLockMode(LockModeType.PESSIMISTIC_WRITE)
+                .getResultList();
     }
 
     /**
@@ -600,12 +663,8 @@ public class CommonDao {
     public long storedBytes() {
         final long written = ((Number) entityManager.createNativeQuery("SELECT COALESCE(SUM(stored_bytes), 0) FROM eds_circle_storage")
                 .getSingleResult()).longValue();
-        long held = 0;
-        for (final long change : storedBytesChanges.values()) {
-            held += change;
-        }
 
-        return written + held;
+        return written + heldStoredBytes();
     }
 
     /**

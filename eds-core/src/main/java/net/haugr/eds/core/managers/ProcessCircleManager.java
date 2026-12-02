@@ -235,6 +235,7 @@ public final class ProcessCircleManager extends AbstractManager<TrusteeDao, Proc
         // first: a rotation of the Circle Secret which started meanwhile has
         // stored a new external key, which must not be written back.
         dao.lockCircle(entity);
+        stillAdministrator();
         // Without a new external key, the stored one stays, as the name does.
         if (request.getCircleKey() != null) {
             entity.setCircleKey(updateExternalCircleKey(request.getCircleKey()));
@@ -247,6 +248,18 @@ public final class ProcessCircleManager extends AbstractManager<TrusteeDao, Proc
         dao.save(entity);
 
         return new ProcessCircleResponse(theCircle(entity) + " was successfully updated.");
+    }
+
+    /**
+     * Under the lock of the Circle, the right which was checked before it
+     * ({@link #hasAdminRights()}) is checked again: an Administrator of the
+     * Circle who was demoted or removed while this waited may no longer
+     * change it. The Stone Administrator's role is the role of the request.
+     */
+    private void stillAdministrator() {
+        if (member.getMemberRole() != MemberRole.ADMIN) {
+            confirmTrustee(trustees.getFirst(), TrustLevel.ADMIN);
+        }
     }
 
     private byte[] updateExternalCircleKey(final String externalKey) {
@@ -307,6 +320,7 @@ public final class ProcessCircleManager extends AbstractManager<TrusteeDao, Proc
         // Locked and read anew, as a rotation which started meanwhile has
         // stored a new external key, which the whole row written must keep.
         dao.lockCircle(entity);
+        stillAdministrator();
         entity.setRotateCircleKeyDue(Utilities.newDate());
         dao.save(entity);
         for (final TrusteeEntity trustee : trustees) {

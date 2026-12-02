@@ -21,6 +21,7 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -115,6 +116,10 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
     protected final D dao;
     /** List of Trustees. */
     protected List<TrusteeEntity> trustees = new ArrayList<>(0);
+    /** The Trustees of {@link #trustees} which the request used, see {@link #findTrustee}. */
+    private final List<TrusteeEntity> usedTrustees = new ArrayList<>(1);
+    /** The trust level the request was authorized for in its Circles. */
+    private TrustLevel authorizedLevel = TrustLevel.ALL;
     /** The Member. */
     protected MemberEntity member = null;
     /** The Member's keys, unlocked by the authentication. */
@@ -136,6 +141,10 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
 
     /** The answer to wrong credentials, and to a locked account, so a lock tells nothing more. */
     public static final String WRONG_CREDENTIALS = "Cannot authenticate the Account from the given Credentials.";
+
+    /** The answer to a Member whose Trustee row was removed or given a lower level while the request ran. */
+    public static final String NO_LONGER_PERMITTED = "The requesting Account is no longer permitted to do this in the Circle: "
+            + "it was removed from it, or given a lower trust level, meanwhile.";
 
     /**
      * General Constructor.
@@ -565,6 +574,10 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
             ClaimCode.getInstance().consume();
             throw unknownAccount(credential);
         }
+        // The first account's name follows the rule of every account name; only who has the code learns of it.
+        if (!AbstractRequest.isValidAccountName(accountName)) {
+            throw new VerificationException("The account name is not valid. " + AbstractRequest.ACCOUNT_NAME_NOT_PLAIN);
+        }
         dao.lockForTheFirstAccount();
         if (dao.countMembers() != 0) {
             ClaimCode.getInstance().consume();
@@ -809,10 +822,11 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
     /**
      * <p>Replaces the passphrase of the Member and keeps the key pair: a new
      * salt and the same private keys wrapped under the new passphrase. The
-     * public key stays, so the Circle Secrets which are wrapped to it, and the
-     * account recovery code, which holds the same private keys, still open
-     * (SECURITY.md, "A passphrase is the Member's alone"). Any Session ends, as
-     * its copy of the keys was sealed against the old salt.</p>
+     * public key stays, so the Circle Secrets which are wrapped to it still
+     * open (SECURITY.md, "A passphrase is the Member's alone"). Any Session
+     * ends, as its copy of the keys was sealed against the old salt. The
+     * account recovery code is the caller's: a change by the Member replaces
+     * it (see {@link #replaceRecoveryKey}), a recovery burns it.</p>
      *
      * @param member   The Member, whose keys are opened
      * @param pair     The Member's keys, as the old passphrase opened them
@@ -904,6 +918,27 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
      */
     protected final byte[] issueRecoveryKeyIfEnabled(final MemberEntity account, final MemberKeyPair pair) {
         return settings.hasRecovery() ? issueRecoveryKey(account, pair) : null;
+    }
+
+    /**
+     * Ends the account recovery code of the Member, and makes a new one if
+     * the stone has the codes on; with them off, the account has none
+     * afterwards (the one before isn't kept dormant). For a change of the
+     * passphrase: a code never outlives the passphrase it was given with.
+     *
+     * @param account The Member, who has a code
+     * @param pair    The Member's keys
+     * @return The new account recovery code, or null if the stone has the codes off
+     */
+    protected final byte[] replaceRecoveryKey(final MemberEntity account, final MemberKeyPair pair) {
+        if (settings.hasRecovery()) {
+            return issueRecoveryKey(account, pair);
+        }
+        account.setRecoveryKey(null);
+        account.setRecoveryIssued(null);
+        dao.save(account);
+
+        return null;
     }
 
     /**
@@ -1346,6 +1381,7 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
         }
 
         trustees = findTrustees(member, circleId, TrustLevel.getLevels(action.getTrustLevel()));
+        authorizedLevel = action.getTrustLevel();
 
         // The Stone Admin is automatically permitted to perform a number of
         // Actions, without being part of a Circle. So these checks must be
@@ -1503,11 +1539,53 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
     protected final TrusteeEntity findTrustee(final String externalCircleId) {
         for (final TrusteeEntity trustee : trustees) {
             if (Objects.equals(trustee.getCircle().getExternalId(), externalCircleId)) {
+                if (!usedTrustees.contains(trustee)) {
+                    usedTrustees.add(trustee);
+                }
                 return trustee;
             }
         }
 
         throw new EDSException(ReturnCode.AUTHORIZATION_WARNING, "The current Account is not allowed to perform the given action.");
+    }
+
+    /**
+     * <p>Checks again what the request was authorized by: the requesting
+     * Member's Trustee row of a Circle, read anew from the database, must
+     * still be there and have one of the levels of the given one. A Member
+     * who was removed from the Circle, or given a lower level, while the
+     * request waited for a lock or wrote, is refused, as a request a moment
+     * later would be.</p>
+     *
+     * <p>The row is held, shared, until the commit (see
+     * {@link CommonDao#holdTrusteeIfThere}): a removal or a change of the
+     * level which comes now waits for this request, and one which came first
+     * is seen. So it is called under the lock of the Circle, or as the last
+     * thing a request which doesn't lock the Circle writes.</p>
+     *
+     * @param own   The requesting Member's Trustee row, as read before
+     * @param level The trust level the action needs
+     * @throws AuthorizationException if the Member is no longer a Trustee of the Circle with that level
+     */
+    protected final void confirmTrustee(final TrusteeEntity own, final TrustLevel level) {
+        if (!dao.holdTrusteeIfThere(own) || !TrustLevel.getLevels(level).contains(own.getTrustLevel())) {
+            throw new AuthorizationException(NO_LONGER_PERMITTED);
+        }
+    }
+
+    /**
+     * As {@link #confirmTrustee}, for every Trustee row of the requesting
+     * Member which the request used (see {@link #findTrustee}), with the
+     * level it was authorized for: the last check of a write which doesn't
+     * lock its Circles, made just before the commit. The rows are held in the
+     * order of their IDs.
+     */
+    protected final void confirmUsedTrustees() {
+        final List<TrusteeEntity> used = new ArrayList<>(usedTrustees);
+        used.sort(Comparator.comparing(TrusteeEntity::getId));
+        for (final TrusteeEntity trustee : used) {
+            confirmTrustee(trustee, authorizedLevel);
+        }
     }
 
     private List<TrusteeEntity> findTrustees(final MemberEntity member, final String circleId, final Set<TrustLevel> permissions) {

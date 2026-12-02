@@ -429,7 +429,8 @@ fixed ("The MasterKey source").
 **Names.** Account, Circle, Data Object and DataType names go through one rule
 (`AbstractRequest.normalisedName` and `checkValidName`, used by every request which
 carries a name, and again where the stone stores or compares it): the name is trimmed
-and put in Unicode normal form C, so `e` with a combining accent and the precomposed
+(of every space character of Unicode, the no-break and narrow spaces included, and of
+white space) and put in Unicode normal form C, so `e` with a combining accent and the precomposed
 letter are one name; it is refused when nothing visible is left (a name of white space
 or no-break spaces, or nothing) or when it holds a control character (Cc, so NUL, newline
 and tab), a format character (Cf: zero-width and bidi controls such as U+202E), an
@@ -437,7 +438,12 @@ unassigned or private-use code point or a surrogate (a lone one included); the l
 that of the normalised name. The case-insensitive uniqueness (`name_lower`) is made of the
 normalised name too (`CaseFolding`), so a login in either form finds the account. A
 display name already had the Cc and Cf rule and keeps its own (it need not be unique and
-may be changed freely). What isn't solved: look-alike letters of different scripts
+may be changed freely). An account name, how Members know each other, is held to more
+(`AbstractRequest.isPlainAccountName`, also for the first account of a claim): its only
+space is the plain space U+0020, never two in a row (a page shows them as one), so no
+no-break, figure, narrow, ideographic or other space and no line or paragraph separator
+makes a name look like that of another account; and it has no blank letter (the Hangul fillers
+U+115F, U+1160, U+3164, U+FFA0 and the blank Braille pattern U+2800). What isn't solved: look-alike letters of different scripts
 (Cyrillic `о` for Latin `o`) and compatibility forms (full-width letters, the Kelvin
 sign) are different names, so a name can still be taken which looks like another one.
 Every client therefore shows the account name beside the display name where a person is
@@ -463,6 +469,16 @@ the lock of the Circle, as the last-Trustee rule is, so two Administrators who l
 same moment don't both go. The Stone Administrator can still delete the Circle. The
 Stone Administrator can't remove the last Administrator either: they would leave a Circle
 which nobody manages, which was the way such a Circle came to be.
+
+**A removal or a demotion counts at once.** What allowed a request (the requesting Member's
+Trustee row and its level) is read again under the lock of the Circle, for every request
+which takes it, so an Administrator who was demoted or removed while the request waited
+for the lock is refused: two Administrators who demote each other at the same moment leave
+one, and a demoted Administrator can't add an accomplice afterwards. A write which doesn't
+lock the Circle (an upload, which may stream for long, a copy, a move, a thumbnail) holds the
+Trustee rows it used, shared, as the last thing before its commit, and is refused if one is
+gone or has a lower level: a Member removed while an upload streams writes nothing into the
+Circle (`PLAN.md`, "Locking and stale writes").
 
 **Changes told to a Circle.** The socket tells those who joined a Circle that its files
 changed. Which Circles a data request announces follows from its action, not from the ids it
@@ -884,7 +900,17 @@ string.
   Member chooses for an account an administrator made. Never by `createMember`: the
   administrator who knows the passphrase it was made with never sees a code, and may not
   ask for one (the request is refused with `PASSPHRASE_CHANGE_REQUIRED` as every other
-  until the Member has chosen). Any Member asks for a new one, or has it removed, with
+  until the Member has chosen).
+- **A code never outlives its passphrase.** The first choice can be made by anyone who
+  knows the passphrase before it: the administrator who made the account, or whoever
+  accepted the invitation. Such a one can choose the passphrase, keep the code, and hand
+  the passphrase on. So every later change of the passphrase (`updateMember` with a new
+  passphrase) ends the code the account has and gives a new one in the answer
+  (`recoveryKey`; with the switch off none, and the old one doesn't stay dormant). An
+  account without a code gets none at a change: its Member removed it, or asks with
+  `recovery`. A Member who was handed a passphrase by someone else changes it, and
+  holds the only code from then on. The keys stay as they are; who knew the passphrase
+  before the change and copied the keys then is the case of rotating the keys. Any Member asks for a new one, or has it removed, with
   `recovery` (needs the passphrase; a Session, which can be stolen, can neither read the
   new code nor end the old one). An account made before the feature has none, and its
   client asks.
@@ -979,7 +1005,8 @@ can open and seal an outer layer without any Member. So the owner can replace a 
   Members' passphrases still stand between that copy and the content (the MasterKey layer is the outer one). Nor does it
   change anything a Member holds (passphrases, recovery codes, Circle Secrets): a Member who must be cut off is removed, and the Circle's secret
   rotated, as before.
-- **Who and how.** Only the Stone Administrator, with a passphrase, and only on a stone which was started with the new source
+- **Who and how.** Only the Stone Administrator (the first account: another account with the role of an administrator
+  is refused), with the passphrase in the request (a Session is refused), and only on a stone which was started with the new source
   (`EDS_MASTERKEY_NEXT_URL`): the new secret never passes through a request. One replacement at a time; not while the last is incomplete.
 - **What ends at the take-over:** every Session (they are sealed with the MasterKey), and the invitations which were not accepted (the stone keeps only a keyed hash of
   the token, under the old key, which it can't make anew without the token). Nothing else is noticed by a Member.

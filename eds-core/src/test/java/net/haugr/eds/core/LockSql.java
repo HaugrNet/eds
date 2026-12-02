@@ -46,7 +46,8 @@ enum LockSql {
     SALT_OF_MEMBER, AVATAR_OF_MEMBER, ROLE_OF_MEMBER,
     EXTERNAL_KEY_OF_MEMBER, COUNT_TRUSTEES_OF_MEMBER, LAST_DATA_OF_CIRCLE,
     DELETE_DATA_BY_ID, DELETE_PARTS_OF_DATA, EXTERNAL_KEY_OF_CIRCLE,
-    STORE_EXTERNAL_KEY_OF_CIRCLE, AVATAR_OF_CIRCLE;
+    STORE_EXTERNAL_KEY_OF_CIRCLE, AVATAR_OF_CIRCLE, LOCK_STORAGE,
+    SUM_OF_STORED_BYTES, BLOCKED_SESSIONS_NAMED, COUNT_ADMINISTRATORS_OF_CIRCLE, TRUST_LEVEL_OF_MEMBER_IN_CIRCLE;
 
     /** The databases the tests run on. */
     enum Dialect { H2, POSTGRESQL }
@@ -69,7 +70,10 @@ enum LockSql {
             case LOCK_DATA_KEY -> "SELECT key_id FROM eds_data WHERE id = ? FOR UPDATE";
             case LOCK_MEMBER -> "SELECT id FROM eds_members WHERE id = ? FOR UPDATE";
             case LOCK_DATA -> "SELECT id FROM eds_data WHERE id = ? FOR UPDATE";
+            case LOCK_STORAGE -> "SELECT circle_id FROM eds_circle_storage WHERE circle_id = ? FOR UPDATE";
             case BLOCKED_SESSIONS -> "SELECT COUNT(*) FROM INFORMATION_SCHEMA.SESSIONS WHERE BLOCKER_ID IS NOT NULL";
+            // A database in memory of the test class alone: its sessions are the test's.
+            case BLOCKED_SESSIONS_NAMED -> "SELECT COUNT(*) FROM INFORMATION_SCHEMA.SESSIONS WHERE BLOCKER_ID IS NOT NULL AND CAST(? AS VARCHAR) IS NOT NULL";
             case GIVE_UP_AFTER_3S -> "SET LOCK_TIMEOUT 3000";
             case GIVE_UP_AFTER_10S -> "SET LOCK_TIMEOUT 10000";
             default -> common();
@@ -83,7 +87,9 @@ enum LockSql {
             case LOCK_DATA_KEY -> "SELECT key_id FROM eds_data WHERE id = ? FOR NO KEY UPDATE";
             case LOCK_MEMBER -> "SELECT id FROM eds_members WHERE id = ? FOR NO KEY UPDATE";
             case LOCK_DATA -> "SELECT id FROM eds_data WHERE id = ? FOR NO KEY UPDATE";
+            case LOCK_STORAGE -> "SELECT circle_id FROM eds_circle_storage WHERE circle_id = ? FOR NO KEY UPDATE";
             case BLOCKED_SESSIONS -> "SELECT COUNT(*) FROM pg_stat_activity WHERE application_name = 'eds-lock-order' AND wait_event_type = 'Lock'";
+            case BLOCKED_SESSIONS_NAMED -> "SELECT COUNT(*) FROM pg_stat_activity WHERE application_name = ? AND wait_event_type = 'Lock'";
             case GIVE_UP_AFTER_3S -> "SELECT set_config('lock_timeout', '3000', false)";
             case GIVE_UP_AFTER_10S -> "SELECT set_config('lock_timeout', '10000', false)";
             default -> common();
@@ -144,6 +150,11 @@ enum LockSql {
             case EXTERNAL_KEY_OF_CIRCLE -> "SELECT external_key FROM eds_circles WHERE id = ?";
             case AVATAR_OF_CIRCLE -> "SELECT avatar FROM eds_circles WHERE id = ?";
             case STORE_EXTERNAL_KEY_OF_CIRCLE -> "UPDATE eds_circles SET external_key = ? WHERE id = ?";
+            case SUM_OF_STORED_BYTES -> "SELECT COALESCE(SUM(stored_bytes), 0) FROM eds_circle_storage WHERE circle_id >= ?";
+            case COUNT_ADMINISTRATORS_OF_CIRCLE -> "SELECT COUNT(*) FROM eds_trustees t JOIN eds_circles c ON c.id = t.circle_id "
+                    + "WHERE c.external_id = ? AND t.trust_level IN ('ADMIN', 'SYSOP')";
+            case TRUST_LEVEL_OF_MEMBER_IN_CIRCLE -> "SELECT t.trust_level FROM eds_trustees t JOIN eds_circles c ON c.id = t.circle_id "
+                    + "JOIN eds_members m ON m.id = t.member_id WHERE c.external_id = ? AND m.external_id = ?";
             default -> throw new IllegalStateException("The statement is database specific: " + name());
         };
     }

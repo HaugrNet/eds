@@ -37,10 +37,10 @@ Computed from the Overview rows by a script (one row per underlying flaw) and ch
 |---|---|---|---|---|---|
 | Critical | 0 | 0 | 0 | 0 | 0 |
 | High | 2 | 1 | 5 | 0 | 8 |
-| Medium | 11 | 15 | 26 | 4 | 56 |
+| Medium | 10 | 15 | 27 | 4 | 56 |
 | Low | 22 | 18 | 53 | 19 | 112 |
 | Info | 17 | 6 | 28 | 8 | 59 |
-| **Total** | 52 | 40 | 112 | 31 | 235 |
+| **Total** | 51 | 40 | 113 | 31 | 235 |
 
 ### Relevance for 2.0 (classification of 2026-12-02)
 
@@ -50,16 +50,15 @@ Scope (`Backend`, `Rune`, `Tolk`, `Ops`, `Docs`) is the main place of the change
 
 | Scope | Blocks | Fix if cheap | Owner decision | Accept | Total |
 |---|---|---|---|---|---|
-| Backend | 4 | 44 | 12 | 18 | 78 |
+| Backend | 3 | 44 | 12 | 18 | 77 |
 | Rune | 1 | 7 | 1 | 5 | 14 |
 | Tolk | 0 | 1 | 3 | 3 | 7 |
 | Ops | 0 | 0 | 0 | 19 | 19 |
 | Docs | 0 | 5 | 0 | 0 | 5 |
-| **Total** | 5 | 57 | 16 | 45 | 123 |
+| **Total** | 4 | 57 | 16 | 45 | 122 |
 
 ### Backend blockers
 
-- **AUTHZ4-1**: Trustee row added during the Member's key rotation is wrapped to the old keys; the Circle stays unreadable for that Member. Topic: lock order of Trustee creation against `rekeyMember` (hold the target Member row before the Circle lock). Parked fix: 58710626.
 - **CRYPTO4-1** (with **DATA-3**, whose rest it is): Circle names unsealed; a database writer redirects Members' private content into a Circle they can read. Topic: seal Circle names (and decide on Data Object names). Parked fix: 61d72185.
 - **DATA-6** (SUSPECTED): content written during a Circle Secret rotation may be sealed under the retiring secret. Topic: re-read the Trustee key row under the Circle lock before encrypting, with a deterministic race test. Parked fix: 58710626.
 
@@ -99,7 +98,7 @@ The rows stay in the Overview; counts only here.
 |---|---|---|---|---|---|---|
 | DATA-3 | Low | Partly (f9ed7aa8, 1a6f9dea, 505c7823, 4886af52, 1f798093); rest: CRYPTO4-1 | Backend | Blocks | Roles, trust levels and settings are not authenticated in the database: a user with write access promotes themselves without any key | eds-schema.sql (eds_trustees.trust_level, eds_members.member_role, eds_settings), row seals (RowSeal) |
 | DATA-6 | Low | Open (parked fix) | Backend | Blocks | Data encrypted just as a rotation starts: the Trustee is unwrapped before the Circle lock, so content may be sealed under a secret being replaced | managers/MediaManager.java, ProcessDataManager.java, UploadDataManager.java |
-| AUTHZ4-1 | Medium | Open (parked fix) | Backend | Blocks | A Trustee row added while the Member rotates their keys is wrapped to the old keys: the Circle stays unreadable and every later key rotation fails | eds-core/.../managers/ProcessTrusteeManager.java:100-124; ProcessMemberManager.java:718-751 rekeyMember |
+| AUTHZ4-1 | Medium | Fixed (7e627324, e437304a) | Backend | - | A Trustee row added while the Member rotates their keys is wrapped to the old keys: the Circle stays unreadable and every later key rotation fails | eds-core/.../managers/ProcessTrusteeManager.java:100-124; ProcessMemberManager.java:718-751 rekeyMember |
 | CRYPTO4-1 | Low | Open (parked fix) | Backend | Blocks | Circle names (and Data Object names) are not sealed: a database writer swaps two Circle names and a Member posts private content into the other Circle | eds-core/.../model/entities/CircleEntity.java:150-154; MetadataEntity (no seal) |
 | RUNE4-2 | Medium | Open (parked fix) | Rune | Blocks | In a chamber, the "passed on and not kept" positions cross the stone as plain JSON, and Rune doesn't say so | webui/src/features/reporter.ts:76-82; components/location-pane.ts:84-94, 167 |
 | AVAIL-1 | High | Partly (95e790fe, 974b6000, 3e24b752, 996f91e0); rest: HTTP4-4 | Backend | Fix if cheap | Any Member can starve the whole stone with slow-reading downloads (DB pool and workers held by streaming) | GET /api/v1/data/{id}/content: eds-core/.../services/DataService.java, stream/ContentStreamer, StreamLimit |
@@ -439,17 +438,6 @@ Only the rows which are not Fixed, the `Blocks` rows first. Each says how to rep
 - Reproduction: A request unwraps K1 from its Trustee row, a rotation then re-wraps to K2 under the lock, and the request stores new content under K1.
 - To close it: Re-read the Trustee's key row under the Circle lock before encrypting (as FeatureManager.circleSecret does) and add a deterministic race test
 - Fix reviewed on iteration/round-2: 58710626 (related: an upload re-reads its Trustee row after its content rows and holds the secret it wrote with; F3; combined tree RED)
-
-### AUTHZ4-1: A Trustee row added while the Member rotates their keys is wrapped to the old keys: the Circle stays unreadable and every later key rotation fails
-
-- Severity: Medium; CONFIRMED; caused by independent (missed by the lock-order pass of d106c886)
-- Status: Open (parked fix). round-4 fix only on iteration/round-2 (58710626); feature/refactor has no Member hold before the Circle lock in addTrustee
-- Scope: Backend
-- Relevance: Blocks: a Circle becomes permanently unreadable for the Member, and every later key rotation fails, from a race in normal use (adding a Trustee while that Member rotates keys)
-- Where: eds-core/.../managers/ProcessTrusteeManager.java:100-124; ProcessMemberManager.java:718-751 rekeyMember
-- Reproduction: Carol runs POST /members/rotateKeys; 0.4 s into it alice (Circle ADMIN) adds carol as Trustee; carol's read of the Circle and every later rotateKeys answer 591.
-- To close it: Hold the target Member row FOR SHARE before the Circle lock in addTrustee/addToCircle/createCircle-for-owner, or let rekeyMember re-read the Trustee rows after the Circle locks
-- Fix reviewed on iteration/round-2: 58710626 (F3 review: closed, 24 timed races held)
 
 ### CRYPTO4-1: Circle names (and Data Object names) are not sealed: a database writer swaps two Circle names and a Member posts private content into the other Circle
 

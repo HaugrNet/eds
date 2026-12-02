@@ -155,7 +155,26 @@ public final class ContentStreamer {
      */
     public static void stream(final Connection connection, final ContentDownload download, final OutputStream output, final int batchSize,
                               final int writeTimeoutSeconds, final RateFloor floor) throws IOException {
-        final ClientOutput out = new ClientOutput(output, TimeUnit.SECONDS.toNanos(writeTimeoutSeconds), floor);
+        stream(connection, download, output, batchSize, writeTimeoutSeconds, floor, null);
+    }
+
+    /**
+     * Streams the download as above, in a place of the streams, which ends
+     * it if the place goes to another request ({@link StreamLimit}), and
+     * which is told the bytes written.
+     *
+     * @param connection          JDBC Connection, in a transaction of its own
+     * @param download            The prepared download
+     * @param output              The response body
+     * @param batchSize           Bytes per database query
+     * @param writeTimeoutSeconds How long a write or flush may take, 0 for no limit
+     * @param floor               The slowest pace, started as the download starts
+     * @param place               The place of the download, null for none
+     * @throws IOException ClientAbortException if writing or flushing failed, took too long or lost its place, else ContentException
+     */
+    public static void stream(final Connection connection, final ContentDownload download, final OutputStream output, final int batchSize,
+                              final int writeTimeoutSeconds, final RateFloor floor, final StreamLimit.Place place) throws IOException {
+        final ClientOutput out = new ClientOutput(output, TimeUnit.SECONDS.toNanos(writeTimeoutSeconds), floor, place);
 
         try {
             snapshot(connection);
@@ -285,12 +304,14 @@ public final class ContentStreamer {
 
         private final long timeoutNanos;
         private final RateFloor floor;
+        private final StreamLimit.Place place;
         private long written = 0;
 
-        private ClientOutput(final OutputStream output, final long timeoutNanos, final RateFloor floor) {
+        private ClientOutput(final OutputStream output, final long timeoutNanos, final RateFloor floor, final StreamLimit.Place place) {
             super(output);
             this.timeoutNanos = timeoutNanos;
             this.floor = floor;
+            this.place = place;
         }
 
         /**
@@ -304,7 +325,37 @@ public final class ContentStreamer {
                 throw new ClientAbortException(new IOException("The client took the content slower than " + floor.bytesPerSecond()
                         + " bytes a second (eds.stream.min.bytes.per.second)."));
             }
-            return WriteDeadline.start(((timeoutNanos > 0) && (timeoutNanos < left)) ? timeoutNanos : left);
+            final WriteDeadline deadline = WriteDeadline.start(((timeoutNanos > 0) && (timeoutNanos < left)) ? timeoutNanos : left);
+            if (place != null) {
+                try {
+                    place.enter();
+                } catch (IOException e) {
+                    deadline.end();
+                    throw new ClientAbortException(e);
+                }
+            }
+            return deadline;
+        }
+
+        /**
+         * A write failed: the place went to another request, which
+         * interrupted it, or as the deadline tells.
+         */
+        private ClientAbortException failed(final WriteDeadline deadline, final IOException cause) {
+            if ((place != null) && place.leave()) {
+                deadline.end();
+                return new ClientAbortException(new IOException(StreamLimit.REVOKED, cause));
+            }
+            return deadline.failed(cause);
+        }
+
+        // The write is over, however it ended; what it wrote is counted for the place.
+        private void done(final WriteDeadline deadline, final long bytes) {
+            if (place != null) {
+                place.leave();
+                place.moved(bytes);
+            }
+            deadline.end();
         }
 
         /** The bytes handed to the client so far; a failed write may have sent some of them. */
@@ -319,9 +370,9 @@ public final class ContentStreamer {
             try {
                 out.write(bytes, offset, length);
             } catch (IOException e) {
-                throw deadline.failed(e);
+                throw failed(deadline, e);
             } finally {
-                deadline.end();
+                done(deadline, length);
             }
         }
 
@@ -332,9 +383,9 @@ public final class ContentStreamer {
             try {
                 out.write(value);
             } catch (IOException e) {
-                throw deadline.failed(e);
+                throw failed(deadline, e);
             } finally {
-                deadline.end();
+                done(deadline, 1);
             }
         }
 
@@ -346,9 +397,9 @@ public final class ContentStreamer {
             try {
                 out.flush();
             } catch (IOException e) {
-                throw deadline.failed(e);
+                throw failed(deadline, e);
             } finally {
-                deadline.end();
+                done(deadline, 0);
             }
         }
     }

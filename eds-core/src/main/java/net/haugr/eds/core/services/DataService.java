@@ -332,7 +332,7 @@ public class DataService {
     private StreamingOutput streamOf(final ContentDownload download, final StreamLimit.Place place, final ContentRequest request) {
         return output -> {
             try {
-                streamPrepared(download, request, output);
+                streamPrepared(download, request, output, place);
             } finally {
                 place.release();
             }
@@ -350,12 +350,13 @@ public class DataService {
      * other bytes than the headers tell. The place of the download is held
      * throughout; the caller releases it.
      */
-    private void streamPrepared(final ContentDownload first, final ContentRequest request, final OutputStream output) throws IOException {
+    private void streamPrepared(final ContentDownload first, final ContentRequest request, final OutputStream output, final StreamLimit.Place place)
+            throws IOException {
         ContentDownload download = first;
         int prepared = 0;
         while (true) {
             try {
-                shareBean.streamContent(download, output);
+                shareBean.streamContent(download, output, place);
                 return;
             } catch (ContentStreamer.ContentException e) {
                 if (!e.isRetryable()) {
@@ -458,10 +459,12 @@ public class DataService {
                             @Content(mediaType = "image/png", schema = @Schema(type = SchemaType.STRING, format = "binary")),
                             @Content(mediaType = "image/webp", schema = @Schema(type = SchemaType.STRING, format = "binary")) })
             final InputStream image) {
-        final byte[] bytes = readLimited(image, Constants.MAX_THUMBNAIL_SIZE + 1);
         final String mediaType = (contentType != null) ? contentType.split(";", 2)[0] : null;
+        // The image is read only for a request with a Session token. The stone
+        // of Quarkus has received it whole before (BodyLimit), so no thread waits for the client here.
         return CommonService.runResourceRequest(settings, authorization, new Authentication(),
-                r -> shareBean.storeThumbnail(r.getCredential(), dataId, mediaType, bytes), "PUT " + Constants.REST_DATA_BASE + Constants.REST_DATA_THUMBNAIL);
+                r -> shareBean.storeThumbnail(r.getCredential(), dataId, mediaType, readLimited(image, Constants.MAX_THUMBNAIL_SIZE + 1)),
+                "PUT " + Constants.REST_DATA_BASE + Constants.REST_DATA_THUMBNAIL);
     }
 
     /**

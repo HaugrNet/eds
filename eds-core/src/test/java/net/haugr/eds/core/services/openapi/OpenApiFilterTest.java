@@ -86,6 +86,30 @@ final class OpenApiFilterTest {
     }
 
     @Test
+    void testEveryOperationTellsThatItMayBeBusy() throws IOException {
+        // The review: a login answered 503 SERVICE_BUSY (the login delay, the
+        // passphrase places), which its return codes didn't list.
+        final JsonObject paths = OpenApiContractTest.read(CONTRACT).asJsonObject().getJsonObject("paths");
+        final List<String> missing = new ArrayList<>();
+        for (final Map.Entry<String, JsonValue> path : paths.entrySet()) {
+            for (final Map.Entry<String, JsonValue> operation : path.getValue().asJsonObject().entrySet()) {
+                final JsonValue codes = operation.getValue().asJsonObject().get(EDSOpenApiFilter.RETURN_CODES);
+                final boolean busy = (codes != null) && codes.asJsonArray().stream()
+                        .anyMatch(code -> "SERVICE_BUSY".equals(code.asJsonObject().getString("name")));
+                if (!busy) {
+                    missing.add(operation.getKey() + ' ' + path.getKey());
+                }
+            }
+        }
+        assertTrue(missing.isEmpty(), "Without SERVICE_BUSY: " + missing);
+
+        final JsonObject login = paths.getJsonObject("/members/login").getJsonObject("post");
+        assertTrue(login.getString("description").contains(OperationDocumenter.BUSY_WITH_PASSPHRASE), "A login checks a passphrase.");
+        final JsonObject thumbnail = paths.getJsonObject("/data/{dataId}/thumbnail").getJsonObject("put");
+        assertTrue(thumbnail.getString("description").contains(OperationDocumenter.BUSY), "The resource API takes the Session only.");
+    }
+
+    @Test
     void testAnEmptyDocumentGetsTheFrameOfTheContract() {
         final OpenAPI openApi = OASFactory.createOpenAPI();
 

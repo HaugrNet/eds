@@ -101,10 +101,10 @@ java -Dquarkus.config.locations=/path/to/application.properties \
 | `quarkus.http.ssl-port` | 8443 | HTTPS port |
 | `EDS_INSECURE_REQUESTS` | `redirect` with a certificate, otherwise `enabled` | Plain HTTP beside HTTPS: `redirect` sends it to HTTPS (status 308), `enabled` answers it as before (credentials and sessions then cross the network readable), `disabled` opens no plain port. `redirect` needs a certificate |
 | `EDS_PUBLIC_HOST` | (none) | Where `redirect` sends to: the name of the stone as the users reach it, with `:port` unless it is 443, e.g. `stone.example.com:8443`. Never the `Host` header of the request, which the client chooses. With a certificate and no public host, plain HTTP is refused with 426, as there is nowhere to send it. Only a host name or an address, no scheme and no path; anything else stops the start |
-| `EDS_TRUSTED_PROXIES` / `eds.proxy.trusted` | (empty, nobody) | The reverse proxies the stone trusts to tell the client address in `X-Forwarded-For`: addresses and CIDR ranges, separated by commas, IPv4 or IPv6, and the word `local`, which stands for the addresses of the stone's own network interfaces and loopback: a proxy on the same host. Use `local` for a proxy on the host, also in a container: in a rootless Podman container (pasta) the proxy's connections come from the host's own address, not from `127.0.0.1`. With a bridge network (Docker, rootful Podman) the proxy on the host comes from the bridge's gateway, e.g. `172.17.0.1`, which is not local: list that address. The stone logs once which address a request with `X-Forwarded-For` came from, if it isn't trusted. The limits for requests nobody has authenticated (the places to check passphrases, the WebSockets which wait for their AUTH) are kept by the source of a request: the address of its connection, or, if that is a trusted proxy, the client it names. A name is not accepted, only addresses; a wrong entry stops the start. Leave it empty if no proxy is in front of the stone: the header is then never read |
+| `EDS_TRUSTED_PROXIES` / `eds.proxy.trusted` | (empty, nobody) | The reverse proxies the stone trusts to tell the client address in `X-Forwarded-For`: addresses and CIDR ranges, separated by commas, IPv4 or IPv6, and the word `local`, which stands for the addresses of the stone's own network interfaces and loopback: a proxy on the same host. **A proxy on the same host can't be told from any other process of that host**: in a rootless Podman container (pasta) every connection from the host, the proxy's too, comes from the host's own address (so `127.0.0.1` alone trusts nobody there, `local` is needed), and with a bridge network (Docker, rootful Podman) from the bridge's gateway, e.g. `172.17.0.1`, which is not local: list that address. Either way every user and service of the host can then name any client, and so pass for any address (guess at passphrases as many sources, or make the logins of a chosen client wait). So trust a proxy on the host only where every user and service of the host is trusted; the stone warns at its start and `stone check` tells it. A proxy on another host, or in a container of its own on a network with the stone, has an address of its own: list that. Not trusting the proxy has its own price: every client behind it is then one source, which shares one share of the places, and one delay for each account ("Checking Passphrases"). The stone logs once which address a request with `X-Forwarded-For` came from, if it isn't trusted. The limits for requests nobody has authenticated (the places to check passphrases, the WebSockets which wait for their AUTH) are kept by the source of a request: the address of its connection, or, if that is a trusted proxy, the client it names. A name is not accepted, only addresses; a wrong entry stops the start. Leave it empty if no proxy is in front of the stone: the header is then never read. `stone init` leaves it empty; `stone help proxy` tells when to set it |
 | `EDS_HTTP_IDLE_TIMEOUT` | `5M` | A connection which sends and receives nothing for this long is closed (Rune connects its chat again). A client which opens connections and sends nothing holds each for at most this |
-| `EDS_HTTP_READ_TIMEOUT` | `60S` | How long a blocking read of a request waits for data |
-| `quarkus.http.limits.max-header-size`, `max-initial-line-length` | 20K, 4096 | The size of the headers and of the first line of a request, written down in `application.properties` at the values of the HTTP layer; the body is limited by `BodyLimit` (16 MiB, or what `eds.data.max.inline.size` needs, except the uploads of content) |
+| `EDS_HTTP_READ_TIMEOUT` | `60S` | How long a blocking read of a request waits for data: the body of a content upload; every other body is received before it is read, at the pace below ("Streaming of content") |
+| `quarkus.http.limits.max-header-size`, `max-initial-line-length` | 20K, 4096 | The size of the headers and of the first line of a request, written down in `application.properties` at the values of the HTTP layer; the body is limited by `BodyLimit` and `BodyReceiver` (16 MiB, or what `eds.data.max.inline.size` needs, except the upload of content) |
 | (fixed in the code) | `/` and `/api/v1` | Rune is served at the root; the REST API and the WebSocket are below `/api/v1` (`Constants.REST_API`). There is no context path; put a reverse proxy in front for another layout |
 | `quarkus.management.port` | 9000 | Management port, with the health endpoints |
 | `quarkus.management.host` / `QUARKUS_MANAGEMENT_HOST` | `127.0.0.1` | The address the management port listens on: `127.0.0.1` is only the host itself, `0.0.0.0` every address. The container image sets `0.0.0.0`, see Network Exposure |
@@ -126,15 +126,22 @@ Large Data Objects are uploaded and downloaded as raw streams
 10 MiB).
 
 The size of a request body:
-- The uploads of content and thumbnails (`PUT /data/{dataId}/content`,
-  `PUT /data/{dataId}/thumbnail`) are limited by their endpoints and by
-  `quarkus.http.limits.max-body-size` (1100M), which must allow
-  `eds.stream.max.object.size`.
+- The upload of content (`PUT /data/{dataId}/content`) is limited by its endpoint
+  and by `quarkus.http.limits.max-body-size` (1100M), which must allow
+  `eds.stream.max.object.size`. A thumbnail (`PUT /data/{dataId}/thumbnail`) has
+  at most 256 KiB.
 - Every other request has a body of at most 16 MiB, or the Base64 of
   `eds.data.max.inline.size` plus 1 MiB if that is more. `Content-Length` is
   checked before anything is read: over the limit is answered with 413, a chunked
-  body (HTTP/1.1) with 411. An HTTP/2 body without a length is counted while it is
-  read, and its stream is reset once it passes the limit.
+  body (HTTP/1.1) with 411. An HTTP/2 body without a length is counted while it
+  arrives, and its stream is reset once it passes the limit.
+- Every body but the content upload is received whole before a thread takes the
+  request, and must arrive at the pace of `eds.stream.min.bytes.per.second` (or
+  1 KiB/s where that is `0`) after 10 seconds: a slower one is ended (408 in
+  HTTP/1.1, a reset stream in HTTP/2). One source (see `EDS_TRUSTED_PROXIES`) has
+  at most 32 bodies under way at once, and all bodies together hold at most a
+  quarter of the heap; beyond either the answer is `503` (`SERVICE_BUSY`). So
+  clients which send their bodies slowly hold no thread of the stone.
 
 The streaming settings are EDS settings, changed with the settings request:
 
@@ -161,8 +168,14 @@ doesn't take for `eds.stream.write.timeout.seconds`, or takes slower than
 body arrives, so it takes a place of the same limits, before its body is read, and a
 body which arrives slower than the same pace fails the upload, which is rolled back.
 With the defaults, a Member can hold six connections and the stone sixteen of the
-thirty, however many requests are made, and holding them costs the client at least
-32 KiB/s for each.
+thirty, however many requests are made. When all sixteen are taken, they are shared
+out: a request whose source (the address it comes from, see `EDS_TRUSTED_PROXIES`)
+holds two or more fewer than the source which holds most gets a place of that source,
+of its Member who holds most, the one which moved the fewest bytes; within one source
+the same holds between its Members. The download or upload which loses its place is
+ended (a download is cut off, an upload rolled back) and may be asked for again; it
+gets a place again only while the shares are uneven. So a few Members who keep every
+place with downloads they never read can't keep anybody else out.
 
 Content is stored in parts (`eds_data_parts`), a row for each, so no row and no
 statement carries more than a part, and memory stays bounded by one, on PostgreSQL
@@ -365,7 +378,7 @@ what waits is served first come first served in a short queue, a source over its
 being answered `503` at once. The source is the address of the connection. With a reverse
 proxy in front, every request comes from the proxy, so the stone must be told which proxies
 to trust (`EDS_TRUSTED_PROXIES`, `local` for a proxy on the same host, also when the stone runs
-in a container, see the table above): it then takes the client from the end
+in a container, which trusts every other process of the host as well, see the table above): it then takes the client from the end
 of `X-Forwarded-For`, where the proxy writes it (Caddy does; with nginx add
 `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`). If the proxy isn't listed, all clients are
 one source and share one quarter; if the proxy is listed but doesn't write the header, the
@@ -995,14 +1008,18 @@ Whichever proxy it is, it must:
 
 - pass everything on to `http://127.0.0.1:8080`, with the `Host` header
 - pass on WebSocket upgrades, for `/api/v1/socket` (the chat and calls)
-- allow bodies up to the largest file of the stone (1000 MiB by default) and pass
-  them on while they arrive, without storing them first
+- allow bodies up to the largest file of the stone (1000 MiB by default), and pass the
+  upload of a file (`PUT /api/v1/data/{dataId}/content`) on while it arrives, without
+  storing it first; other bodies may be received whole first (the nginx of `stone help
+  proxy` does), so a slow client costs the proxy; the stone bounds them itself as well
+  ("Streaming of content")
 - allow a request to last as long as a large file takes
 - never pass on the port 9000 (health), which the host doesn't publish
 - write the client address at the end of `X-Forwarded-For` (Caddy does, nginx needs
   `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`) and be listed in
-  `EDS_TRUSTED_PROXIES` (`local` for a proxy on the host; `stone` writes it into the settings
-  of a new stone): without it the stone
+  `EDS_TRUSTED_PROXIES` (`local` for a proxy on the host, which trusts every other process of the
+  host too, so only where every user and service of the host is trusted; `stone init` leaves it
+  empty, `stone help proxy` says how to set it): without it the stone
   sees every client as the proxy and shares the places to check passphrases between all
 - limit the requests by client address, if the stone is on the internet: the stone shares
   its places out by source, but a flood from many addresses is for the proxy to stop
@@ -1608,7 +1625,7 @@ curl -s -H "Authorization: Bearer $KEY" "http://localhost:8080/api/v1/status?his
 | `eds.stone.name` | (none) | The name of the stone, which may be a technical one. Told with the status only. |
 | `eds.status.load.interval.seconds` | 5 | Seconds between two samples of the load, 0 to 3600; 0 switches the gathering off. One second is affordable: a sample takes well below a millisecond. |
 | `eds.status.inventory.interval.minutes` | 60 | Minutes between two samples of the inventory, which are queries, 1 to 10080. |
-| `eds.cors.value` | (empty) | The origins of pages which may call the stone from a browser, separated by commas or blanks, e.g. `https://rune.example.com`; `*` for all. Empty, the default, allows no other origin: Rune of the stone itself comes from the stone's own address and needs none. A Rune which shows several stones is named here on each of them. |
+| `eds.cors.value` | (empty) | The origins of pages which may call the stone from a browser, separated by commas or blanks, e.g. `https://rune.example.com`: each `https://` with a host and an optional port, or `http://` on `localhost`, `127.0.0.1` or `[::1]` (a Rune in development), without a path; `*` and `null` are refused, as they would let every page, or every page without an origin of its own, read the answers. Empty, the default, allows no other origin: Rune of the stone itself comes from the stone's own address and needs none. A Rune which shows several stones is named here on each of them. |
 
 A status key also works while the stone is locked and waits for its MasterKey;
 `DELETE /api/v1/status/keys/{label}` withdraws it. Everything gathered is kept in memory: the last 720 samples of the

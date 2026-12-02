@@ -40,6 +40,7 @@ import net.haugr.eds.core.enums.StandardSetting;
 import net.haugr.eds.core.exceptions.EDSException;
 import net.haugr.eds.core.exceptions.RecordIntegrityException;
 import net.haugr.eds.core.model.CommonDao;
+import net.haugr.eds.core.model.Origins;
 import net.haugr.eds.core.model.Settings;
 import net.haugr.eds.core.model.SettingsSeal;
 import net.haugr.eds.core.model.entities.SettingEntity;
@@ -293,6 +294,9 @@ public final class SettingManager extends AbstractManager<CommonDao, SettingResp
             case PASSPHRASE_MIN_ENTROPY_BITS:
                 checkRange(setting, value, Settings.MIN_PASSPHRASE_ENTROPY_BITS, Settings.MAX_PASSPHRASE_ENTROPY_BITS);
                 break;
+            case CORS:
+                checkOrigins(setting, value);
+                break;
             case STONE_NAME:
                 if (value.trim().length() > Constants.MAX_STONE_NAME_LENGTH) {
                     throw new EDSException(ReturnCode.SETTING_WARNING, THE_VALUE_FOR + setting.getKey() + "' has at most " + Constants.MAX_STONE_NAME_LENGTH + " characters.");
@@ -358,6 +362,14 @@ public final class SettingManager extends AbstractManager<CommonDao, SettingResp
         final String flaw = NameRule.flaw(value.trim(), false);
         if (flaw != null) {
             throw new EDSException(ReturnCode.SETTING_WARNING, THE_VALUE_FOR + setting.getKey() + "' " + flaw + '.');
+        }
+    }
+
+    private static void checkOrigins(final StandardSetting setting, final String value) {
+        // The entry isn't told back, as it may hold anything.
+        if (Origins.notAnOrigin(value) != null) {
+            throw new EDSException(ReturnCode.SETTING_WARNING, THE_VALUE_FOR + setting.getKey() + "' holds an entry which is no origin: "
+                    + "each must be https://host or https://host:port, or http:// on localhost, 127.0.0.1 or [::1], without a path; neither * nor null.");
         }
     }
 

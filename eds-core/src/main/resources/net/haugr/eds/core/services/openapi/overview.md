@@ -67,6 +67,21 @@ operation) and the trust level it requires (`x-eds-trust-level`).
 Only requests that don't reach EDS get another HTTP status: malformed JSON or invalid
 field values (400), a missing request body (400, with a constraint-violation body),
 an unknown path (404), the wrong HTTP method (405) or the wrong content type (415).
+So do requests whose body EDS doesn't take, with the usual JSON body: a body larger
+than 16 MiB, or than the Base64 of `eds.data.max.inline.size` with 1 MiB more if that
+is more (a thumbnail: 256 KiB), is answered 413 (`CONTENT_TOO_LARGE`); a chunked body
+of HTTP/1.1 411 (send `Content-Length`); a body which arrives slower than
+`eds.stream.min.bytes.per.second` after 10 seconds 408; and a body while the address
+it comes from has as many under way as the stone allows 503 (`SERVICE_BUSY`). In
+HTTP/2 a body without a length is ended (its stream reset) when it passes the limit
+or the pace. The upload of content has limits of its own (`PUT /data/{dataId}/content`).
+
+`SERVICE_BUSY` (503) is never the caller's fault, and the request may be sent again
+shortly as it is: every operation may answer it, when the stone is busy receiving
+bodies, or when the request changed the same data as another request at the same
+moment (nothing was changed); every operation which checks a passphrase also when
+the stone is busy checking others, or when wrong passphrases for the account came
+from the same address a moment ago (the login delay). Each operation lists when.
 
 ## ID-based resource API
 

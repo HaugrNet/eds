@@ -260,7 +260,8 @@ are shared out by the source of the request (`RequestSource`, set for every requ
   read at the start, and loopback, which is a proxy on the same host wherever the stone runs:
   in a rootless Podman container with pasta the host's loopback connections arrive from the
   host's own address, which the container's interface has too, so `127.0.0.1, ::1` trusted
-  nobody there; nobody elsewhere can connect from those addresses) is the source the client which `X-Forwarded-For` names, read from the
+  nobody there; nobody elsewhere can connect from those addresses, but every process of the
+  host can, see below) is the source the client which `X-Forwarded-For` names, read from the
   right: the first address which is no trusted proxy; what stands left of it was written by
   the client and is not looked at. An entry of the header which is no address makes the proxy
   the source; names are never resolved; an entry of the list which is no address or range
@@ -274,6 +275,29 @@ are shared out by the source of the request (`RequestSource`, set for every requ
   before the account is looked up, so it tells nothing of accounts; the wrong credential
   answers are unchanged; the delay of the attempts (`LoginDelay`) is kept by name and source as well.
 - A request without a source (the stone's own work, the tests) is limited by the places only.
+
+**A proxy on the same host** (decided 2026-12-02). The stone can't tell a proxy on its host
+from any other process of that host: in the rootless container every connection from the host
+comes from the host's own address, with a bridge network from the gateway, and on the host
+itself from loopback. So trusting such a proxy (`local`, a loopback address, the gateway)
+trusts every user and service of the host to name the client: a local user could guess at
+passphrases as many sources (the delay of an account by source never grows) and, naming a
+victim's address, use up that address's share and delay, so the victim's logins through the
+proxy are answered busy. The `stone` script wrote `EDS_TRUSTED_PROXIES=local` into every new
+stone, also one without a proxy, where it bought nothing. Now:
+- a new stone trusts nobody (`stone init` writes the line commented out), and `stone help
+  proxy` tells the operator to set `local` together with the proxy, and only where every user
+  and service of the host is trusted (a host of their own); else to leave it empty, or to run
+  the proxy where it has an address of its own (another host, a container of its own on a
+  network with the stone) and list only that;
+- the stone warns at its start when the list trusts the host (`TrustedProxies.trustsThisHost`:
+  `local`, or a range which holds a loopback address), and `stone check` marks it.
+- Not trusting the proxy has a price too, which is why it stays the operator's choice: every
+  client behind the proxy is then one source, with one share of the passphrase places and one
+  delay for each account, so any client can make the logins of a chosen account wait for
+  everybody. Neither is safe on a host with untrusted users; the precise ways, a socket file of
+  the stone which only the proxy may open, or a secret header which the proxy adds and the
+  stone checks before it reads `X-Forwarded-For`, are open for the owner to decide.
 
 What is not solved: many sources at once (a botnet, or an IPv6 range of many /64) can still
 take every place, as each source holds its share; and everybody behind one address (a family
@@ -627,8 +651,8 @@ also while it was locked.
 
 **The limit** (`BodyCounter.limit`): 16 MiB, or the Base64 of
 `eds.data.max.inline.size` plus 1 MiB if that is more. It holds for every request
-but `PUT …/content` and `PUT …/thumbnail`, which are read as a stream and keep
-their own limits (`eds.stream.max.object.size`, and 256 KiB for a thumbnail).
+but `PUT …/content`, which is read as a stream and keeps its own limit
+(`eds.stream.max.object.size`); a thumbnail (`PUT …/thumbnail`) has 256 KiB.
 
 **From the headers** (`BodyLimit`, eds-quarkus, a filter in front of all routes),
 before any of the body is read:
@@ -638,35 +662,125 @@ before any of the body is read:
 - a body with a `Transfer-Encoding` (chunked, HTTP/1.1) is answered with 411, as it
   can't be measured first. Rune, Tolk and the generated clients send the length of
   a body;
-- the uploads are told by the normalized path, the one requests are routed by, as
+- the upload is told by the normalized path, the one requests are routed by, as
   otherwise `PUT /data/./content` would reach the JSON `PUT /data/{dataId}` as an
   upload.
 
-**While it is read** (`BodyCounter`, eds-core, a reader interceptor). In
-HTTP/2, which the stone speaks on both ports, a body needs no length, and a request
-without a body has none either: the generated Java client sends POST and PUT
-without a body so, and FitNesse failed when they were refused. The headers can't
-tell the two apart, and a body read by the filter can't be handed on to RESTEasy (it
-answered 500). So `BodyLimit` lets a request without a length pass, and
-`BodyCounter` counts every body RESTEasy reads into an object: past the limit, the
-reading stops and the stream of the request is reset (below). RESTEasy holds only a small
-buffer of the body before it hands the rest on as a stream, so at most the limit is
-held. The user chose this over switching HTTP/2 off. Measured on a stone with a heap
-of 512 MB: four HTTP/2 bodies of 300 MB without a length at once took it down
-before (`OutOfMemoryError`); with the counter, each got 413 and the stone stayed up.
-The counter runs under WildFly too, as it is listed in `EDSApplication`.
+**While it arrives** (`BodyReceiver`, eds-quarkus, built 2026-12-02). RESTEasy read
+a body on the worker thread of its endpoint, and a blocking read waits as long as
+`quarkus.http.read-timeout` (60 s) for each part, with no deadline for the whole
+body: 201 anonymous connections, each sending `{` of a login of 5000 bytes and then a
+byte a minute, held all 200 threads of the pool, and every endpoint stopped
+answering, for everybody, for as long as they trickled. The thumbnail, which its
+endpoint read before it looked at the Session, did the same. Now the body of every
+request of the API but the content upload is received whole on the event loop,
+which holds no thread while it waits, before the request is matched, and handed to
+RESTEasy as its entity stream, which the endpoint then reads from memory. So no
+thread of the worker pool waits for a client's body; the content upload holds one,
+but only after its Session is checked and within the places of the streams ("Places
+of the streams"). A body:
+- must keep up with a pace: 10 seconds of grace, then
+  `eds.stream.min.bytes.per.second` (32 KiB/s) on average, or 1 KiB/s where that is
+  switched off (`RateFloor`, as for the streams). One which falls behind is ended:
+  408 and the connection closed (HTTP/1.1), or the stream reset (HTTP/2);
+- is counted as it arrives, in HTTP/2 without a length too: past the limit it is
+  answered with 413 and its stream reset at once, so the rest is never received,
+  also for a path whose endpoint reads no body (before, `POST /version` with 1 GB
+  without a length was received to its end, and only bodies RESTEasy read into an
+  object were counted);
+- takes one of the 32 places of its source for bodies under way (`BodyGate`, the
+  source of "Fair shares by source"), and its bytes of a budget of a quarter of the
+  heap as they arrive, not as its length announces, so holding memory costs the
+  client as much bandwidth; beyond either it is answered `SERVICE_BUSY` (503).
+
+This is a filter of RESTEasy (a pre-matching `@ServerRequestFilter`), not of the HTTP
+layer: RESTEasy pauses a request when it takes it on, which an HTTP/2 request whose
+body has ended refuses; a body which the HTTP layer's filter had read could not be
+handed on (it answered 500), and before RESTEasy has the request, a body without a
+length can't be told from no body. The generated Java client sends POST and PUT
+without a body and without a length in HTTP/2, which still passes (an empty body).
+`BodyCounter` (eds-core, a reader interceptor) still counts what RESTEasy reads into
+an object, as a second line, and under WildFly, where it is listed in
+`EDSApplication`.
 
 What stays:
-- The 413 came only after the stone had received the rest of such a body: the HTTP
-  layer drains a body it closes, before the answer is written, so a gigabyte was taken
-  in to be refused, and resetting the stream after the answer was too late. Now the
-  counter tells the HTTP layer the moment the count passes the limit
-  (`BodyCounter.onOverflow`, installed by `BodyLimit`), which ends the HTTP/2 stream
-  (RST_STREAM, CANCEL) on the spot: the client gets no 413 on that stream, only the
-  reset, and the drain ends. Only a client which leaves out the length gets there;
-  Rune, Tolk and the generated clients send it.
-- Many requests just under the limit at once still cost memory, as any JSON does;
-  the worker pool bounds how many are parsed at a time.
+- A slow client of HTTP/1.1 needs a connection for each body, and 32 bodies of one
+  source wait at once; a source which holds them sends at least 32 KiB/s for each
+  after the grace, or reopens them every 10 seconds. Many sources (a botnet, an IPv6
+  range of many /64) can each take their 32, and the connections themselves are
+  bounded by the proxy in front of the stone (RUNNING.md). They hold no thread and
+  no more memory than they send.
+- The proxy templates of `stone help proxy` let nginx receive a body before it is
+  passed on, except for the content upload, so a slow body costs the proxy, not the
+  stone; Caddy passes bodies on as they arrive, which the stone bounds itself.
+- Many requests just under the limit at once still cost memory, up to the budget.
+
+## Places of the streams
+
+Built 2026-12-02. A download or upload of content holds a worker thread and a
+connection of the database while it runs, so the stone streams at most
+`eds.stream.max.downloads` (16) at once and a Member at most
+`eds.stream.max.downloads.per.member` (6) (`StreamLimit`, PLAN.md). A write which the
+client doesn't take within `eds.stream.write.timeout.seconds` (60 s), and a stream
+slower than `eds.stream.min.bytes.per.second` on average after that grace, is ended.
+That bounds one request, not a client which asks again: three Members opened 6, 6 and
+4 downloads of a large object with a small receive buffer, never read, closed each
+after 58 s and asked again at once, polling every 50 ms on a busy answer. They held all
+16 places for as long as they liked, and the Stone Administrator got 503 on each of 38
+downloads over 75 s. The pace can't tell them apart from a reader: the stone counts
+the bytes handed to the socket, and the buffers of the kernel and of the HTTP layer
+take some megabytes of a download without the client reading one, so a client which
+never reads holds a place for the grace and those megabytes at the pace, whatever the
+grace is; and a shorter grace ends the slow mobile clients first.
+
+**Fair shares, by source and then by Member.** The places are not first come first
+served any more. When every place is taken, a new request looks at who holds them:
+- by source (the address of the request, `RequestSource`, as for the passphrase
+  places): if the source which holds most holds two or more than the request's own
+  source, the request gets a place of that source;
+- else within the request's own source, by Member: if the Member who holds most there
+  holds two or more than the requester, the request gets a place of that Member;
+- the place it gets is, of that source's Member who holds most, the one which moved the
+  fewest bytes a second so far (a download never read, first). That place is revoked:
+  the stream which holds it brackets each write to the client and each read of the body
+  (`Place.enter`/`leave`), so the revocation interrupts it while it waits in one, and
+  only then (the interrupt is cleared before the database follows), and its next write
+  or read fails. The download is cut off, the upload rolled back; neither counts as
+  damage;
+- otherwise the shares are even, and the request is answered `SERVICE_BUSY` as before.
+  The limit of a Member (6) is checked first and is unchanged.
+
+Measured with the attack above on a throwaway stone (all from one address, so the
+Members' shares decided): the Stone Administrator's 36 downloads over 75 s were all
+answered 200, while the three kept asking. The "two or more" keeps it from swinging:
+a request only takes from one who holds two more, so after it the two differ by at
+most one, and the loser asking again finds the shares even.
+
+The trade-offs, decided:
+- A family or an office behind one router is one source. Among other sources it gets
+  an even share of the places, not one per Member, and within it the Members share
+  evenly. Rune reads six at once (a gallery): with sixteen places a source alone gets
+  them all; with three busy sources each gets about five, and Rune's further reads are
+  answered 503 and repeated. A source is never kept below an even share by others.
+- Shares by source first, not by Member first: a Member can make accounts (by inviting
+  into an own Circle), so shares by Member alone are shares by how many accounts one
+  has made; accounts cost nothing, addresses cost something. The Members within a
+  source still share evenly, so one Member of a family can't keep the others out.
+- A legitimate stream can lose its place, when its source or Member holds more than an
+  even share while the stone is full: that is the cost of not letting the first comers
+  keep everything. The slowest goes first, so a download being read at speed is kept
+  where a stalled one can go instead.
+- Many sources (a botnet, an IPv6 range of many /64) can each hold a place, and when
+  every source holds one or two, nobody takes from anybody: the shares are even. That
+  is the documented limit of shares by source, as for the passphrase places; the proxy
+  in front should limit requests by address.
+- The lifetime of a place stays the stream transaction timeout (an hour), as the bound
+  for a place whose response was never written; the grace and the pace are unchanged,
+  as they end the stream which stalls, and the shares end the client which comes back.
+  Rejected: a queue for the freed places (it serves whoever polls fastest no worse than
+  now, but leaves the holders holding), and penalties for a Member whose downloads were
+  ended (a client which closes them itself before the end is never ended, and a mobile
+  client which loses its network would be punished).
 - The socket's frames have limits of their own ("The socket before and after AUTH").
 
 ## The socket before and after AUTH
@@ -1480,7 +1594,14 @@ readable on the way, as with any redirect; HSTS closes it for the next.
 
 **Other origins** (`eds.cors.value`): empty by default, so no page of another origin
 may call a stone until it is named, one origin or a list, in the setting. Rune of the
-stone itself comes from the stone's address and needs none.
+stone itself comes from the stone's address and needs none. The settings request
+takes origins only (`Origins`): `https://` with a host and an optional port, or plain
+`http://` on the loopback for a Rune in development; no path, and neither `*`, which
+let every page read the answers, nor `null`, the origin of sandboxed frames and of
+`data:` and `file:` pages, nor free text, which were all stored before (2026-12-02).
+The filter (`OriginFilter`) answers only an origin of the list which is one, so a
+value stored before allows nothing beyond its origins. The API takes no cookies, so
+an allowed page still needs a Session or a status key of its own.
 
 **The answers of the API** (`ApiHeaders`, eds-quarkus). Every answer under `/api/v1`,
 the errors of the HTTP layer (404, 413) included, carries `Cache-Control: no-store`,

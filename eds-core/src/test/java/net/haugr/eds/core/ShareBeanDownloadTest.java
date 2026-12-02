@@ -34,6 +34,7 @@ import java.lang.reflect.Proxy;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.Arrays;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -352,6 +353,74 @@ final class ShareBeanDownloadTest extends DatabaseSetup {
                 settings.set(key, StandardSetting.STREAM_WRITE_TIMEOUT.getValue());
             }
         }
+    }
+
+    /**
+     * A download whose place goes to somebody who held fewer, while the stone
+     * streams all it allows, is ended at once, also while it waits for a
+     * client which doesn't read; it is no damage, and the interrupt doesn't
+     * stay with the thread.
+     */
+    @Test
+    void testADownloadWhichLosesItsPlaceIsEnded() throws Exception {
+        final ShareBean bean = prepareShareBean();
+        final byte[] token = login(MEMBER_1);
+        final String dataId = upload(bean, token, "revoked", null, generateData(SIZE));
+        final ContentDownload download = bean.prepareContent(token, dataId, null, null);
+
+        final CountDownLatch writing = new CountDownLatch(1);
+        final CountDownLatch never = new CountDownLatch(1);
+        final StreamLimit.Place place = StreamLimit.SHARED.take(download.memberId(), "198.51.100.1", 2, 0, 3600);
+        final StreamLimit.Place other = StreamLimit.SHARED.take(download.memberId(), "198.51.100.1", 2, 0, 3600);
+        other.moved(1000);
+        StreamLimit.Place newcomer = null;
+        try (OutputStream stuck = new OutputStream() {
+            @Override
+            public void write(final int value) throws IOException {
+                block();
+            }
+
+            @Override
+            public void write(final byte[] bytes, final int offset, final int length) throws IOException {
+                block();
+            }
+
+            private void block() throws IOException {
+                writing.countDown();
+                try {
+                    never.await();
+                } catch (InterruptedException _) {
+                    throw new java.io.InterruptedIOException("Interrupted while writing");
+                }
+            }
+        }) {
+            final CompletableFuture<StreamLimit.Place> taken = new CompletableFuture<>();
+            Thread.ofVirtual().start(() -> {
+                try {
+                    if (writing.await(30, TimeUnit.SECONDS)) {
+                        taken.complete(StreamLimit.SHARED.take(-2, "203.0.113.2", 2, 0, 3600));
+                    } else {
+                        taken.completeExceptionally(new AssertionError("The download never wrote."));
+                    }
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    taken.completeExceptionally(e);
+                }
+            });
+            final ContentStreamer.ClientAbortException aborted = assertThrows(ContentStreamer.ClientAbortException.class,
+                    () -> bean.streamContent(download, stuck, place));
+            newcomer = taken.get(30, TimeUnit.SECONDS);
+            assertTrue(aborted.getMessage().contains("its place went to somebody who held fewer"), aborted.getMessage());
+            assertFalse(Thread.currentThread().isInterrupted(), "The interrupt of the revocation is cleared.");
+            assertNotEquals(SanityStatus.FAILED, statusOf(download.dataId()));
+        } finally {
+            place.release();
+            other.release();
+            if (newcomer != null) {
+                newcomer.release();
+            }
+        }
+        assertEquals(0, StreamLimit.SHARED.running());
     }
 
     /**

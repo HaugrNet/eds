@@ -262,10 +262,25 @@ public class ShareBean {
      */
     @Transactional(Transactional.TxType.NOT_SUPPORTED)
     public void streamContent(final ContentDownload download, final OutputStream output) throws IOException {
+        streamContent(download, output, null);
+    }
+
+    /**
+     * Streams a prepared download to the response as above, in its place of
+     * the streams, which ends it if the place goes to another request
+     * (StreamLimit).
+     *
+     * @param download The prepared download
+     * @param output   The response body
+     * @param place    The place of the download, null for none
+     * @throws IOException if the stream failed, the client went away, or the place went elsewhere
+     */
+    @Transactional(Transactional.TxType.NOT_SUPPORTED)
+    public void streamContent(final ContentDownload download, final OutputStream output, final StreamLimit.Place place) throws IOException {
         final DataDao dao = new DataDao(entityManager);
         try {
             StreamTransaction.run(userTransaction, settings.getStreamTransactionTimeout(),
-                    () -> dao.withConnection(connection -> stream(connection, download, output)));
+                    () -> dao.withConnection(connection -> stream(connection, download, output, place)));
         } catch (UncheckedIOException e) {
             if ((e.getCause() instanceof ContentStreamer.ContentException content) && content.isDamaged()) {
                 LOGGER.error("The content of the Data Object {} failed its check while streaming: {}", download.objectId(), content.getMessage());
@@ -280,10 +295,11 @@ public class ShareBean {
     }
 
     /** Streams within the transaction; an IOException is carried out of it unchecked, and unwrapped above. */
-    private Void stream(final Connection connection, final ContentDownload download, final OutputStream output) {
+    private Void stream(final Connection connection, final ContentDownload download, final OutputStream output, final StreamLimit.Place place) {
         try {
             final int timeout = settings.getStreamWriteTimeoutSeconds();
-            ContentStreamer.stream(connection, download, output, settings.getStreamReadBatchSize(), timeout, RateFloor.start(timeout, settings.getStreamMinRate()));
+            ContentStreamer.stream(connection, download, output, settings.getStreamReadBatchSize(), timeout, RateFloor.start(timeout, settings.getStreamMinRate()),
+                    place);
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }

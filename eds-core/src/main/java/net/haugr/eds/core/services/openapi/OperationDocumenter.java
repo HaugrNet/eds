@@ -53,6 +53,12 @@ final class OperationDocumenter {
     static final String NO_AUTHENTICATION = "NONE";
 
     private static final String SETTINGS_OPERATION = "POST /settings";
+    static final String BUSY = "The source of the request has as many request bodies under way as the stone allows, or the request changed "
+            + "the same data as another request at the same moment and nothing was changed. Send it again shortly.";
+    static final String BUSY_WITH_PASSPHRASE = "The stone is checking as many passphrases as it allows (`eds.auth.concurrent.passphrases`, "
+            + "with a share for each source), or wrong passphrases for the account came from the same source a moment ago and the next "
+            + "attempt must wait (the login delay); or, as for every operation, the source has as many request bodies under way as the stone "
+            + "allows, or the request changed the same data as another request at the same moment and nothing was changed. Send it again shortly.";
 
     private OperationDocumenter() {
         // Utility class, no instances.
@@ -123,7 +129,7 @@ final class OperationDocumenter {
 
     private static void apply(final String key, final Operation operation, final OperationDocs.Section section) {
         final String trustLevel = trustLevel(key, section.permission());
-        final Map<String, String> returnCodes = returnCodes(key, trustLevel, section.returnCodes());
+        final Map<String, String> returnCodes = returnCodes(key, trustLevel, section.returnCodes(), checksPassphrase(trustLevel, operation));
 
         operation.addExtension(PERMISSION, section.permission());
         operation.addExtension(TRUST_LEVEL, trustLevel);
@@ -156,10 +162,20 @@ final class OperationDocumenter {
     }
 
     /**
-     * SUCCESS, the operation-specific codes, then the common ones for
-     * authenticated operations. A specific entry replaces the common text.
+     * Whether the operation may check a passphrase: it authenticates with
+     * the credentials of its body, which may be a passphrase. An operation
+     * with a security requirement takes only the Session of the
+     * Authorization header (the one scheme of the API).
      */
-    private static Map<String, String> returnCodes(final String key, final String trustLevel, final Map<String, String> specific) {
+    static boolean checksPassphrase(final String trustLevel, final Operation operation) {
+        return !NO_AUTHENTICATION.equals(trustLevel) && ((operation.getSecurity() == null) || operation.getSecurity().isEmpty());
+    }
+
+    /**
+     * SUCCESS, the operation-specific codes, then the common ones. A specific
+     * entry replaces the common text.
+     */
+    private static Map<String, String> returnCodes(final String key, final String trustLevel, final Map<String, String> specific, final boolean passphrase) {
         final Map<String, String> codes = new LinkedHashMap<>();
         codes.put(ReturnCode.SUCCESS.name(), "The request was completed.");
         for (final Map.Entry<String, String> entry : specific.entrySet()) {
@@ -180,6 +196,7 @@ final class OperationDocumenter {
             codes.putIfAbsent(ReturnCode.DATABASE_ERROR.name(), "EDS is not ready (e.g. the database is invalid), or a database operation failed.");
             codes.putIfAbsent(ReturnCode.ERROR.name(), "An unexpected error occurred.");
         }
+        codes.putIfAbsent(ReturnCode.SERVICE_BUSY.name(), passphrase ? BUSY_WITH_PASSPHRASE : BUSY);
         return codes;
     }
 

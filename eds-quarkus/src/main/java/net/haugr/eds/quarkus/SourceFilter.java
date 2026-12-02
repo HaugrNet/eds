@@ -99,6 +99,10 @@ public class SourceFilter {
         RequestSource.install(SourceFilter::current);
         LOGGER.info("The source of a request is the address of its connection{}.",
                 proxies.isEmpty() ? " (no proxy is trusted: eds.proxy.trusted)" : ", or the client which a trusted proxy names (eds.proxy.trusted)");
+        if (proxies.trustsThisHost()) {
+            LOGGER.warn("eds.proxy.trusted ({} or loopback) trusts every process of this host to name the client of a request, as a proxy on this "
+                    + "host can't be told from them: keep it only where every user and service of this host is trusted.", TrustedProxies.LOCAL);
+        }
     }
 
     private static String current() {
@@ -118,7 +122,8 @@ public class SourceFilter {
         final String source = proxies.sourceOf(address, forwarded);
         if (!forwarded.isEmpty() && (address != null) && !proxies.trusts(address) && untrustedTold.compareAndSet(false, true)) {
             LOGGER.warn("A request came with {} from {}, which is no trusted proxy, so the header was not read (eds.proxy.trusted, EDS_TRUSTED_PROXIES). "
-                    + "If it is your reverse proxy, trust it, or '{}' for a proxy on this host; told once.", FORWARDED_FOR, address, TrustedProxies.LOCAL);
+                    + "If it is your reverse proxy, trust it; '{}' trusts a proxy on this host, and with it every other process of this host "
+                    + "(RUNNING.md); told once.", FORWARDED_FOR, address, TrustedProxies.LOCAL);
         }
         context.put(RequestSource.PARAMETER, source);
         if (request.getHeader(HttpHeaders.UPGRADE) != null) {

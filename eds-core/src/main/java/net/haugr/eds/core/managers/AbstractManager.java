@@ -134,6 +134,8 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
 
     /** The answer to wrong credentials, and to a locked account, so a lock tells nothing more. */
     public static final String WRONG_CREDENTIALS = "Cannot authenticate the Account from the given Credentials.";
+    /** The answer to an attempt at a passphrase which its source made too fast after the ones before. */
+    public static final String TOO_MANY_ATTEMPTS = "Too many attempts at this account came from your address just now; try again in a few seconds.";
 
     /**
      * General Constructor.
@@ -1219,8 +1221,11 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
             return;
         }
         if (!attempts.admit(account)) {
-            // The answer of a wrong passphrase, which tells nothing of the name.
-            throw new AuthenticationException(WRONG_CREDENTIALS);
+            // Only the attempts of this source are refused, so it is its own
+            // guessing which refuses it: busy, and not a wrong passphrase, which
+            // would tell an owner who shares the source to doubt the right one.
+            // It tells nothing of the name: an unknown one is refused alike.
+            throw new EDSException(ReturnCode.SERVICE_BUSY, TOO_MANY_ATTEMPTS);
         }
         admitted = foldedName(account);
     }

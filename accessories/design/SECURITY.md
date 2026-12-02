@@ -268,7 +268,7 @@ are shared out by the source of the request (`RequestSource`, set for every requ
   waiting as it may hold, and the queue holds at most four times the places, so a request
   beyond them is answered `SERVICE_BUSY` at once and holds nothing. The busy answer is given
   before the account is looked up, so it tells nothing of accounts; the wrong credential
-  answers and the delay for each account name (`LoginDelay`) are unchanged.
+  answers are unchanged; the delay of the attempts (`LoginDelay`) is kept by name and source as well.
 - A request without a source (the stone's own work, the tests) is limited by the places only.
 
 What is not solved: many sources at once (a botnet, or an IPv6 range of many /64) can still
@@ -1196,33 +1196,53 @@ stone does with nothing set must be safe, and a setting must not be able to brea
 name can keep its account locked, the Stone Administrator's included. The default
 is a delay, which no one can turn against the owner:
 
-- After `eds.auth.delay.free.attempts` (3) attempts at the same account name in a row,
-  each further one is tried a time after the one before it, `eds.auth.delay.base.millis`
-  (100 ms) doubling to `eds.auth.delay.max.millis` (5 s). Attempts at the same moment
-  take turns: each takes the next free time of its name when it comes, so one account
-  is guessed at no faster than once per 5 seconds, however many requests come at once.
-  The owner waits at most the 5 seconds, and an accepted passphrase ends the delay.
+- After `eds.auth.delay.free.attempts` (3) attempts at the same account name from the
+  same source in a row, each further one from there is tried a time after the one before
+  it, `eds.auth.delay.base.millis` (100 ms) doubling to `eds.auth.delay.max.millis`
+  (5 s). Attempts at the same moment take turns: each takes the next free time of its
+  name and source when it comes, so one account is guessed at from one source no faster
+  than once per 5 seconds, however many requests come at once. An accepted passphrase
+  ends the delay of its own source.
+- **By name and source, not by name alone.** The source is that of the request
+  (`RequestSource`: the connection's address, IPv6 by /64, or the client a trusted proxy
+  names). Kept by the name alone, a flood of wrong passphrases at a name ran the name's
+  next turn more than the ceiling ahead, and from then on every attempt at the name, from
+  anyone, was refused before it was tried: anybody who knew a name could keep its owner
+  out, the Stone Administrator and a MasterKey request included, at no cost. Kept by name
+  and source, the guesser's turns are its own, and an owner at another address is never
+  delayed or refused by them; nor does the owner's login end the guesser's delay.
+- What that gives away, decided: guessing from many sources at once is slowed per source
+  only, 3 free guesses and then one per 5 seconds for each. Its pace is bounded by the
+  places to check passphrases (`PassphraseLimit`, half the processors by default, about
+  a fifth of a CPU-second each: some tens of guesses a second for the whole stone),
+  against a passphrase of at least `eds.passphrase.min.entropy.bits` (64): out of reach.
+  Rejected: a second delay for the name across all sources (any delay that the guesses
+  of others can fill keeps the owner out again, which is the flaw); letting the
+  sources which once gave the right passphrase pass such a delay (the owner on a new
+  address, a phone, is kept out); a cookie of a known device (it needs every client to
+  keep one, and is left for later). Still open: an owner who shares the guesser's
+  address (one router, or every client when the proxy in front is not trusted, see the
+  places to check passphrases) is answered busy while the guessing there goes on.
 - The delay is by the name as it was given, case folded, not by the account: an
   unknown name is delayed exactly as a known one, so neither the answer nor its time
-  tells which names exist. The answer of a refused attempt is that of a wrong
-  passphrase.
+  tells which names exist.
 - The wait comes before the place for the check (PBKDF2) is taken, so a waiting
   request costs no derivation; it waits on its own thread, and no more than
-  `eds.auth.delay.max.waiting` (64) wait at once. An attempt which would wait longer
-  than the longest delay, or finds the waiting full, is refused at once, with the
-  answer of a wrong passphrase, and is not counted for the lock. Rejected: waiting
-  after the check (it slows no one who guesses at many requests at once), a
-  non-blocking delay (the endpoints are blocking JAX-RS; the thread of a virtual
-  thread would only move the wait, and the limit of waiters bounds it), and a hard
-  lock by default (anyone could lock out the owner).
-- It is memory only, bounded to 10,000 names, the oldest first, and a name not
-  attempted for the failed window is forgotten. A restart starts it again, at the
-  same slow pace. What it accepts: someone who guesses at an account faster than the
-  delay lets attempts through takes the turns, and the owner's own attempt may then
-  be refused as a wrong passphrase until the guessing eases off; it never locks, and
-  the account is open again at once when it does. An attacker with many known names
-  can fill the waiting; then attempts at names which are being guessed at are
-  refused, and an account nobody guesses at never waits.
+  `eds.auth.delay.max.waiting` (64) wait at once, of one source no more than its share
+  of them (`eds.auth.source.share.percent`, 25 %). An attempt which would wait longer
+  than the longest delay, or finds the waiting full, is refused at once as busy
+  (`SERVICE_BUSY`, 503) and is not counted for the lock; not as a wrong passphrase, which
+  told an owner who typed the right one to doubt it. As only the source's own guessing
+  (or the stone's waiting being full) refuses it, the answer tells nothing that source
+  didn't do. Rejected: waiting after the check (it slows no one who guesses at many
+  requests at once), a non-blocking delay (the endpoints are blocking JAX-RS; the thread
+  of a virtual thread would only move the wait, and the limit of waiters bounds it), and
+  a hard lock by default (anyone could lock out the owner).
+- It is memory only, bounded to 10,000 names with their sources, the oldest first, and
+  what was not attempted for the failed window is forgotten. A restart starts it again,
+  at the same slow pace. Many sources with many names can fill the waiting; then the
+  attempts which would wait are refused, and an attempt at a name its source hasn't
+  guessed at never waits.
 
 **HTTP and HTTPS** (`TransportPolicy`, `SecureTransport`, `PlainHttpSelection`,
 eds-quarkus). Without a certificate the stone is plain HTTP, for a quick start, the

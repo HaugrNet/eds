@@ -21,6 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.requests.Authentication;
 import net.haugr.eds.api.responses.AuthenticateResponse;
@@ -29,6 +30,7 @@ import net.haugr.eds.core.jce.Crypto;
 import net.haugr.eds.core.managers.AbstractManager;
 import net.haugr.eds.core.model.Settings;
 import net.haugr.eds.core.setup.DatabaseSetup;
+import net.haugr.eds.core.source.RequestSource;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -135,7 +137,7 @@ final class AuthenticationDelayTest extends DatabaseSetup {
     }
 
     @Test
-    void testARefusedAttemptIsAnsweredAsAWrongPassphraseWithoutBeingTried() {
+    void testARefusedAttemptIsAnsweredAsBusyWithoutBeingTried() {
         final Settings mySettings = newSettings();
         final AtomicInteger refused = new AtomicInteger();
         final AuthLimitBean refusing = new AuthLimitBean(entityManager, mySettings) {
@@ -151,11 +153,34 @@ final class AuthenticationDelayTest extends DatabaseSetup {
         // Even the right passphrase, and a name nobody has: the same answer, and nothing is derived.
         for (final String account : new String[] { MEMBER_1, "nobody-has-this-name" }) {
             final AuthenticateResponse response = authenticate(bean, account, null);
-            assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), response.getReturnCode());
-            assertEquals(AbstractManager.WRONG_CREDENTIALS, response.getReturnMessage());
+            assertEquals(ReturnCode.SERVICE_BUSY.getCode(), response.getReturnCode());
+            assertEquals(AbstractManager.TOO_MANY_ATTEMPTS, response.getReturnMessage());
         }
         assertEquals(2, refused.get());
         assertEquals(derivations, Crypto.passwordKeyDerivations());
+    }
+
+    @Test
+    void testGuessingFromOneSourceNeitherDelaysNorRefusesTheOwnerFromAnother() {
+        final Settings mySettings = newSettings();
+        mySettings.set(StandardSetting.AUTH_DELAY_FREE_ATTEMPTS, "2");
+        mySettings.set(StandardSetting.AUTH_DELAY_BASE_MILLIS, "600");
+        mySettings.set(StandardSetting.AUTH_DELAY_MAX_MILLIS, "3000");
+        final ManagementBean bean = prepareManagementBean(mySettings);
+
+        try (var _ = RequestSource.with("203.0.113.7")) {
+            // Two free guesses and one after 600 ms: the next turn of this source is 1.2 s ahead.
+            for (int i = 0; i < 3; i++) {
+                assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), authenticate(bean, Constants.ADMIN_ACCOUNT, "guess " + i).getReturnCode());
+            }
+        }
+        final long start = System.nanoTime();
+        try (var _ = RequestSource.with("198.51.100.1")) {
+            // The Stone Administrator, from another source, at once.
+            assertTrue(authenticate(bean, Constants.ADMIN_ACCOUNT, null).isOk());
+        }
+        final long elapsed = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
+        assertTrue(elapsed < 1000, "The owner waited " + elapsed + " ms for the guesser's turns");
     }
 
     @Test

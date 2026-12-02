@@ -438,6 +438,20 @@ public final class Settings {
     }
 
     /**
+     * How many requests of one source wait for their turn in the delay of the
+     * attempts at once: {@code eds.auth.source.share.percent} of
+     * {@code eds.auth.delay.max.waiting}, rounded up, so at least one.
+     *
+     * @return Requests of a source which wait at once, at most
+     */
+    public int getAuthDelaySourceWaiting() {
+        final int percent = boundedSetting(StandardSetting.AUTH_SOURCE_SHARE_PERCENT, 1, MAX_SOURCE_SHARE_PERCENT);
+        final int waiting = getAuthDelayMaxWaiting();
+
+        return Math.clamp((long) Math.ceil(waiting * percent / 100.0), 1, waiting);
+    }
+
+    /**
      * How long, in milliseconds, a request waits for a place to check its
      * passphrase, before it is answered as busy, 0 to
      * {@link #MAX_PASSPHRASE_WAIT_MILLIS}.

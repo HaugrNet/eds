@@ -24,6 +24,7 @@ import net.haugr.eds.core.managers.AuthAttempts;
 import net.haugr.eds.core.managers.LoginDelay;
 import net.haugr.eds.core.model.CommonDao;
 import net.haugr.eds.core.model.Settings;
+import net.haugr.eds.core.source.RequestSource;
 
 /**
  * <p>Keeps the count of the attempts at the passphrase of an account, which
@@ -45,10 +46,10 @@ import net.haugr.eds.core.model.Settings;
  * when an invitation is accepted, clears it at once. The lock is off when
  * {@code eds.auth.max.failed.attempts} is 0 (the default).</p>
  *
- * <p>It also keeps the progressive delay of the attempts at an account name,
- * see {@link LoginDelay}, which is on by default and in memory only, and so
- * is shared by every request of the stone: the Beans of the stone get this
- * one Bean.</p>
+ * <p>It also keeps the progressive delay of the attempts at an account name
+ * from the source of the request, see {@link LoginDelay}, which is on by
+ * default and in memory only, and so is shared by every request of the
+ * stone: the Beans of the stone get this one Bean.</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0
@@ -102,7 +103,7 @@ public class AuthLimitBean implements AuthAttempts {
      */
     @Override
     public boolean admit(final String account) {
-        return delay.admit(account, settings);
+        return delay.admit(account, RequestSource.current(), settings);
     }
 
     /**
@@ -110,7 +111,7 @@ public class AuthLimitBean implements AuthAttempts {
      */
     @Override
     public void accepted(final String account) {
-        delay.accepted(account);
+        delay.accepted(account, RequestSource.current());
     }
 
     /**

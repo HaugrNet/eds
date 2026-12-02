@@ -1783,7 +1783,13 @@ it shows one pane at a time.
   stones it uses and out again. Passphrases are never taken from a flag or another
   environment variable; where a script has to give one, it is read from standard
   input (`--passphrase-stdin`). The invitation link, which also is a secret, is read
-  from standard input (`--link-stdin`) or `TOLK_INVITE_LINK`.
+  from standard input (`--link-stdin`) or `TOLK_INVITE_LINK`, and the claim code of a
+  new stone from standard input (`--claim-code-stdin`) or `EDS_CLAIM_CODE`, which only
+  `register stone` and `update stone` read and send to that stone alone. The agent
+  inherits neither `EDS_CLAIM_CODE` nor `TOLK_ALLOW_HTTP`: each command passes its own
+  decision about plain http with its request. An account recovery code which the stone
+  answers is shown once on standard error (in `--output json` as `accountRecoveryCode`)
+  and never saved.
 - **Scripts:** `--output json` gives stable English keys, sizes in bytes and times
   as ISO-8601 UTC; data goes to standard output, messages and progress to standard
   error. Exit codes: 0 ok, 1 other, 2 usage, 3 login failed, 4 not found, 5 no

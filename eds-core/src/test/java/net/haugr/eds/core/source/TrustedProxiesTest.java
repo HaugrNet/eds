@@ -68,6 +68,21 @@ final class TrustedProxiesTest {
     }
 
     @Test
+    void testTrustingThisHostIsTold() {
+        // The review: 'local' trusted every process of the host, which the stone script set for every new stone.
+        assertFalse(TrustedProxies.none().trustsThisHost());
+        assertFalse(TrustedProxies.parse("10.0.0.5, 192.168.0.0/24 fd00::/8").trustsThisHost());
+        assertTrue(TrustedProxies.parse(TrustedProxies.LOCAL, List::of).trustsThisHost());
+        assertTrue(TrustedProxies.parse("10.0.0.5 LOCAL", List::of).trustsThisHost());
+        assertTrue(TrustedProxies.parse("127.0.0.1").trustsThisHost());
+        assertTrue(TrustedProxies.parse("127.0.0.2").trustsThisHost());
+        assertTrue(TrustedProxies.parse("127.0.0.0/8").trustsThisHost());
+        assertTrue(TrustedProxies.parse("::1").trustsThisHost());
+        assertTrue(TrustedProxies.parse("0.0.0.0/0").trustsThisHost(), "Everything holds the loopback.");
+        assertTrue(TrustedProxies.parse("::/0").trustsThisHost());
+    }
+
+    @Test
     void testAConnectionWhichIsNoTrustedProxyCannotNameItsSource() {
         final TrustedProxies proxies = TrustedProxies.parse(PROXY);
         assertEquals("198.51.100.1", proxies.sourceOf("198.51.100.1", List.of("1.2.3.4")));

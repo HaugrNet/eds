@@ -260,7 +260,8 @@ are shared out by the source of the request (`RequestSource`, set for every requ
   read at the start, and loopback, which is a proxy on the same host wherever the stone runs:
   in a rootless Podman container with pasta the host's loopback connections arrive from the
   host's own address, which the container's interface has too, so `127.0.0.1, ::1` trusted
-  nobody there; nobody elsewhere can connect from those addresses) is the source the client which `X-Forwarded-For` names, read from the
+  nobody there; nobody elsewhere can connect from those addresses, but every process of the
+  host can, see below) is the source the client which `X-Forwarded-For` names, read from the
   right: the first address which is no trusted proxy; what stands left of it was written by
   the client and is not looked at. An entry of the header which is no address makes the proxy
   the source; names are never resolved; an entry of the list which is no address or range
@@ -274,6 +275,29 @@ are shared out by the source of the request (`RequestSource`, set for every requ
   before the account is looked up, so it tells nothing of accounts; the wrong credential
   answers are unchanged; the delay of the attempts (`LoginDelay`) is kept by name and source as well.
 - A request without a source (the stone's own work, the tests) is limited by the places only.
+
+**A proxy on the same host** (decided 2026-12-02). The stone can't tell a proxy on its host
+from any other process of that host: in the rootless container every connection from the host
+comes from the host's own address, with a bridge network from the gateway, and on the host
+itself from loopback. So trusting such a proxy (`local`, a loopback address, the gateway)
+trusts every user and service of the host to name the client: a local user could guess at
+passphrases as many sources (the delay of an account by source never grows) and, naming a
+victim's address, use up that address's share and delay, so the victim's logins through the
+proxy are answered busy. The `stone` script wrote `EDS_TRUSTED_PROXIES=local` into every new
+stone, also one without a proxy, where it bought nothing. Now:
+- a new stone trusts nobody (`stone init` writes the line commented out), and `stone help
+  proxy` tells the operator to set `local` together with the proxy, and only where every user
+  and service of the host is trusted (a host of their own); else to leave it empty, or to run
+  the proxy where it has an address of its own (another host, a container of its own on a
+  network with the stone) and list only that;
+- the stone warns at its start when the list trusts the host (`TrustedProxies.trustsThisHost`:
+  `local`, or a range which holds a loopback address), and `stone check` marks it.
+- Not trusting the proxy has a price too, which is why it stays the operator's choice: every
+  client behind the proxy is then one source, with one share of the passphrase places and one
+  delay for each account, so any client can make the logins of a chosen account wait for
+  everybody. Neither is safe on a host with untrusted users; the precise ways, a socket file of
+  the stone which only the proxy may open, or a secret header which the proxy adds and the
+  stone checks before it reads `X-Forwarded-For`, are open for the owner to decide.
 
 What is not solved: many sources at once (a botnet, or an IPv6 range of many /64) can still
 take every place, as each source holds its share; and everybody behind one address (a family

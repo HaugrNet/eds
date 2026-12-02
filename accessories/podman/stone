@@ -491,10 +491,10 @@ The settings file
                              See 'help tls'
     EDS_HTTP_IDLE_TIMEOUT=5M, EDS_HTTP_READ_TIMEOUT=60S
                              Idle and slow connections, see RUNNING.md
-    EDS_TRUSTED_PROXIES=local
-                             The reverse proxy which tells the client's
-                             address, see 'help proxy'; 'local' is one on
-                             this host
+    EDS_TRUSTED_PROXIES=     The reverse proxy which tells the client's
+                             address, empty by default: nobody; see 'help
+                             proxy'. 'local' trusts every process of this
+                             host, so only where every user is trusted
 
   A variable of the environment takes precedence over the file, for one
   call: STONE_PORT=8090 @SCRIPT@ start. The directory of the settings is
@@ -670,10 +670,7 @@ HTTPS by a reverse proxy                                                [ROOT]
     - allow a request to last as long as a large file takes
     - never pass on the port 9000 (health), which the host doesn't publish
     - write the client's address into X-Forwarded-For (Caddy does by
-      itself), which the stone reads from a proxy on this host only:
-      EDS_TRUSTED_PROXIES=local in the settings, which a new stone has.
-      Without it, every client counts as the proxy, and one client which
-      sends wrong passphrases keeps the others waiting
+      itself), and be trusted by the stone to do so (at the end)
 
   AS ROOT - with Caddy, which gets and renews the certificate itself:
 
@@ -755,6 +752,28 @@ HTTPS by a reverse proxy                                                [ROOT]
   The stone alone answers only below https://stone.example.com/api/v1; with
   Rune, the web app is at https://stone.example.com/. Tolk takes the first
   as its stone URL.
+
+  AS YOU - trust the proxy, or not. A new stone trusts nobody, and then
+  every client of the proxy counts as the proxy: the stone shares its
+  places to check passphrases, and keeps its delay after wrong passphrases
+  for an account, by the address a request comes from, so one client which
+  sends wrong passphrases makes the others wait, and can delay the logins
+  of a chosen account for everybody. Trusting the proxy fixes that, at a
+  price: the stone can't tell the proxy from any other process of this
+  host (in the container every connection from this host comes from the
+  same address), so it trusts every one of them to name the client. A user
+  or a service of this host could then pass for any address: guess at
+  passphrases as many addresses, or delay the logins of a chosen client.
+  So trust it where every user and service of this host is yours to trust,
+  e.g. a host of your own which runs the stone and its proxy, by adding
+  this line to the settings file (@ENV@):
+
+      EDS_TRUSTED_PROXIES=local
+
+  and '@SCRIPT@ restart'. Where that is not so, leave it empty, or run the
+  proxy on another host (or in a container of its own, on a network with
+  the stone) and list only its address, e.g. EDS_TRUSTED_PROXIES=192.0.2.10.
+  '@SCRIPT@ check' tells which is set.
 EOF
 }
 
@@ -977,9 +996,11 @@ STONE_MASTERKEY=file
 #EDS_PUBLIC_HOST=stone.example.com:8443
 
 # The reverse proxy which tells the stone the client's address
-# (X-Forwarded-For), see '${script} help proxy': local is one on this host,
-# whose connections reach the container from this host's own address.
-EDS_TRUSTED_PROXIES=local
+# (X-Forwarded-For), see '${script} help proxy'. Empty trusts nobody. 'local'
+# trusts every process of this host, as the stone can't tell the proxy from
+# them: set it once a proxy on this host is in front of the stone, and only
+# where every user and service of this host is trusted.
+#EDS_TRUSTED_PROXIES=local
 EOF
     ) || return 1
     echo "Created ${envFile} for $(kindName "${what}"), on port ${free}."
@@ -1074,6 +1095,8 @@ function doCheck() {
         ok "Listens on ${address}:${number}"
     fi
 
+    checkTrustedProxies "${address}"
+
     # Two instances can't listen on the same port of the host
     local other otherFile
     while IFS= read -r other; do
@@ -1149,6 +1172,35 @@ function doCheck() {
     fi
     echo
     echo "[USER] is done by you; [ROOT] changes the system and needs root."
+}
+
+# Whom the stone believes the client's address (X-Forwarded-For): a proxy on
+# this host can't be told from any other process of it.
+function checkTrustedProxies() {
+    local address="${1}" proxies
+    proxies=$(setting EDS_TRUSTED_PROXIES)
+    if [[ -z "${proxies}" ]]; then
+        ok "Trusts no proxy to name the client (EDS_TRUSTED_PROXIES)"
+        if [[ "${address}" == 127.0.0.1 ]]; then
+            todoUser "Behind a reverse proxy on this host, where every user of it is trusted: EDS_TRUSTED_PROXIES=local, see '${script} help proxy'"
+        fi
+    elif trustsThisHost "${proxies}"; then
+        missing "EDS_TRUSTED_PROXIES=${proxies} trusts every process of this host to name the client of a request"
+        todoUser "Keep it only where every user and service of this host is trusted, see '${script} help proxy'"
+    else
+        ok "Trusts the proxies ${proxies} to name the client (EDS_TRUSTED_PROXIES)"
+    fi
+}
+
+# Whether the list holds 'local' or a loopback address or range.
+function trustsThisHost() {
+    local entry
+    for entry in ${1//,/ }; do
+        case "${entry,,}" in
+            local|127.*|::1|::1/*) return 0 ;;
+        esac
+    done
+    return 1
 }
 
 # A PostgreSQL on this host must listen on more than the loopback address,

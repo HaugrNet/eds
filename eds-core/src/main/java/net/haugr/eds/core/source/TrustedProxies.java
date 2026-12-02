@@ -50,7 +50,12 @@ import java.util.regex.Pattern;
  * default of Podman 5) the connections of a proxy on the host don't come
  * from 127.0.0.1 but from the host's own address, which the interface of the
  * container has as well; {@value #LOCAL} names it wherever the stone runs.
- * Nobody elsewhere can open a connection from one of these addresses.</p>
+ * Nobody elsewhere can open a connection from one of these addresses, but
+ * every process of the host can, of every user: the stone can't tell the
+ * proxy from them, and trusts each to name the client. So {@value #LOCAL}
+ * (or a loopback address) is only for a host whose users and services are
+ * all trusted; {@link #trustsThisHost()} tells it, and the stone warns at its
+ * start. Nothing trusts it by default.</p>
  *
  * <p>An IPv6 source is the /64 network of the address, as a single customer
  * holds one at least; an IPv4-mapped IPv6 address is the IPv4 address.</p>
@@ -81,7 +86,10 @@ public final class TrustedProxies {
     private static final byte[] LOOPBACK4 = { 127, 0, 0, 0 };
     private static final int LOOPBACK4_PREFIX = 8;
 
-    private static final TrustedProxies NONE = new TrustedProxies(List.of());
+    private static final byte[] LOOPBACK6 = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1 };
+
+    private static final Network LOOPBACK = new Network(LOOPBACK4, LOOPBACK4_PREFIX);
+    private static final TrustedProxies NONE = new TrustedProxies(List.of(), false);
 
     /** One address or range. */
     private static final class Network {
@@ -114,9 +122,11 @@ public final class TrustedProxies {
     }
 
     private final List<Network> networks;
+    private final boolean thisHost;
 
-    private TrustedProxies(final List<Network> networks) {
+    private TrustedProxies(final List<Network> networks, final boolean thisHost) {
         this.networks = networks;
+        this.thisHost = thisHost;
     }
 
     /**
@@ -153,8 +163,10 @@ public final class TrustedProxies {
             return NONE;
         }
         final List<Network> found = new ArrayList<>();
+        boolean thisHost = false;
         for (final String entry : SEPARATORS.split(list.trim())) {
             if (LOCAL.equalsIgnoreCase(entry)) {
+                thisHost = true;
                 found.add(new Network(LOOPBACK4, LOOPBACK4_PREFIX));
                 for (final InetAddress address : local.get()) {
                     final byte[] bytes = plain(address.getAddress());
@@ -165,7 +177,11 @@ public final class TrustedProxies {
             }
         }
 
-        return new TrustedProxies(List.copyOf(found));
+        for (final Network network : found) {
+            thisHost |= LOOPBACK.contains(network.address) || network.contains(LOOPBACK4) || network.contains(LOOPBACK6);
+        }
+
+        return new TrustedProxies(List.copyOf(found), thisHost);
     }
 
     private static Network network(final String entry) {
@@ -215,6 +231,16 @@ public final class TrustedProxies {
         final int prefix = Integer.parseInt(text);
 
         return (prefix <= max) ? prefix : -1;
+    }
+
+    /**
+     * Whether every process of the stone's host is trusted to name the
+     * client: the list holds {@value #LOCAL}, or a loopback address.
+     *
+     * @return True if so
+     */
+    public boolean trustsThisHost() {
+        return thisHost;
     }
 
     /**

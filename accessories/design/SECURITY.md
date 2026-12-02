@@ -978,7 +978,8 @@ can open and seal an outer layer without any Member. So the owner can replace a 
   Members' passphrases still stand between that copy and the content (the MasterKey layer is the outer one). Nor does it
   change anything a Member holds (passphrases, recovery codes, Circle Secrets): a Member who must be cut off is removed, and the Circle's secret
   rotated, as before.
-- **Who and how.** Only the Stone Administrator, with a passphrase, and only on a stone which was started with the new source
+- **Who and how.** Only the Stone Administrator (the first account: another account with the role of an administrator
+  is refused), with the passphrase in the request (a Session is refused), and only on a stone which was started with the new source
   (`EDS_MASTERKEY_NEXT_URL`): the new secret never passes through a request. One replacement at a time; not while the last is incomplete.
 - **What ends at the take-over:** every Session (they are sealed with the MasterKey), and the invitations which were not accepted (the stone keeps only a keyed hash of
   the token, under the old key, which it can't make anew without the token). Nothing else is noticed by a Member.

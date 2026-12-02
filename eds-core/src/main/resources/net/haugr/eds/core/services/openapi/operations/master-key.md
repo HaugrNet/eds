@@ -57,11 +57,11 @@ unlocked.
 
 ## POST /masterKey/rotation
 permission: MASTER_KEY
-- AUTHENTICATION_WARNING: The account isn't the Stone Administrator's, or the credentials are wrong.
+- AUTHENTICATION_WARNING: The account isn't the Stone Administrator's (another account with the role of an administrator isn't), the credentials are wrong, or they are a Session: only the passphrase is accepted.
 - ILLEGAL_ACTION: This stone was started without the source of the next MasterKey (`EDS_MASTERKEY_NEXT_URL`), or it was refused (it is the current MasterKey, or has less than the strength of one); another replacement is under way; or the last one is not complete.
 - CRYPTO_ERROR: EDS is locked.
 
-**Fields:** none beyond the credentials of the Stone Administrator (`accountName`, `credential`).
+**Fields:** none beyond the credentials of the Stone Administrator (`accountName`, and the passphrase as `credential`, `credentialType` `PASSPHRASE`).
 
 Starts the replacement of the MasterKey, which gives recovery from a source which leaked, for everything from then on.
 The new MasterKey is **not sent**: the operator started every stone of the database with its source beside the current one

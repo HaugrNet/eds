@@ -675,6 +675,50 @@ final class MasterKeyRotationTest extends DatabaseSetup {
     }
 
     @Test
+    void testTheRequestIsRefusedForAnotherAdministratorAndForASession() {
+        MasterKey.getInstance().setNextSecret(bytes(NEW_MASTERKEY_SECRET));
+        final String second = "second administrator";
+        final byte[] own = credentialOf("the own passphrase of the second administrator");
+        final ProcessMemberRequest create = prepareRequest(ProcessMemberRequest.class, Constants.ADMIN_ACCOUNT);
+        create.setAction(Action.CREATE);
+        create.setNewAccountName(second);
+        create.setNewCredential(credentialOf(second));
+        create.setMemberRole(net.haugr.eds.api.common.MemberRole.ADMIN);
+        assertTrue(prepareManagementBean().processMember(create).isOk());
+        final ProcessMemberRequest choose = prepareRequest(ProcessMemberRequest.class, second);
+        choose.setAction(Action.UPDATE);
+        choose.setNewCredential(own.clone());
+        assertTrue(prepareManagementBean().processMember(choose).isOk());
+
+        // Another account with the role, with its passphrase.
+        final MasterKeyRotationRequest byPassphrase = prepareRequest(MasterKeyRotationRequest.class, second);
+        byPassphrase.setCredential(own.clone());
+        assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), prepareManagementBean().masterKeyRotation(byPassphrase).getReturnCode());
+
+        // A Session, of the other administrator and of the Stone Administrator.
+        final MasterKeyRotationRequest bySecondSession = prepareSessionRequest(MasterKeyRotationRequest.class, loginWith(second, own));
+        assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), prepareManagementBean().masterKeyRotation(bySecondSession).getReturnCode());
+        final MasterKeyRotationRequest byOwnSession = prepareSessionRequest(MasterKeyRotationRequest.class, login(Constants.ADMIN_ACCOUNT));
+        final MasterKeyRotationResponse refused = prepareManagementBean().masterKeyRotation(byOwnSession);
+        assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), refused.getReturnCode());
+        assertTrue(refused.getReturnMessage().contains("passphrase"), refused.getReturnMessage());
+        entityManager.clear();
+        assertNull(dao.findNextMasterKey());
+
+        // The Stone Administrator, with the passphrase, may.
+        assertTrue(prepareManagementBean().masterKeyRotation(prepareRequest(MasterKeyRotationRequest.class, Constants.ADMIN_ACCOUNT)).isOk());
+    }
+
+    private byte[] loginWith(final String name, final byte[] passphrase) {
+        final ProcessMemberRequest request = prepareRequest(ProcessMemberRequest.class, name);
+        request.setCredential(passphrase.clone());
+        request.setAction(Action.LOGIN);
+        final ProcessMemberResponse response = prepareManagementBean().processMember(request);
+        assertTrue(response.isOk(), name + ": " + response.getReturnMessage());
+        return response.getSession();
+    }
+
+    @Test
     void testOnlyOneReplacementRunsAtATime() {
         start();
 

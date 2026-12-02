@@ -31,6 +31,11 @@ they describe is already built.
   over time ("rotating the Circle Secret"), so a member who leaves can't use a key
   they might have kept.
 
+- **`ITERATIONS.md` — how work is iterated until it is done.** The branch scheme
+  (iteration branch, a sub-branch per agent), the loop of fix, verify and review
+  rounds, and the criteria for merging into `feature/refactor`. *The process of
+  every larger piece of work.*
+
 - **`E2E.md` — chambers (end-to-end encryption).** How a room can be upgraded so the
   server never sees the keys at all — only the members' devices do. Covers how a new
   member safely receives the key, and what is and isn't hidden from the server.

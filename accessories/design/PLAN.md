@@ -166,6 +166,13 @@ isn't committed as done, and isn't described as done.
     and that is looked into and either updated or written down in the findings
     plan (rule 5).
 
+12. **Improvements don't create findings.** A change is reviewed as a whole
+    against the whole code base, and a fresh review of the result finds nothing the
+    change caused; findings caused by a change are misses, and the review is
+    repeated until a round has none. Work is made on an iteration branch with a
+    sub-branch per agent, and reaches `feature/refactor` only when every criterion
+    is met. How this is done is in `ITERATIONS.md`.
+
 ## Why this order
 
 - **OpenAPI documentation first**: it changes no behaviour, so it's low-risk, and it

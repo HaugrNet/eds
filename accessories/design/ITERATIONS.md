@@ -1,0 +1,195 @@
+# How work is iterated until it is done
+
+This plan is the basis for every larger piece of work on EDS (a package of fixes,
+a feature, a review round), whoever does it and on whichever computer. It says how
+the work is organised, when it counts as finished and how it reaches
+`feature/refactor`. The rules of what "done" means are the Definition of done in
+`PLAN.md`; this plan adds the process around them and one rule on top:
+
+> **An improvement must not result in new findings.** A fresh review of the result
+> finds nothing which the change caused. A finding caused by a change is a miss of
+> that change (the change was not good enough), not a normal finding, and it is
+> reported as one.
+
+The reason is that a change can have consequences elsewhere: callers, other
+managers, the other stone on the same database, Rune, Tolk, the documents. A fix
+is a change too, so fixes are reviewed the same way as everything else, until a
+round comes back without misses.
+
+## 1. Branches
+
+- **`feature/refactor`** receives an iteration only when the iteration meets
+  every criterion of section 4. Nothing else is merged into it.
+- **Iteration branch**, `iteration/<name>` (for example `iteration/round-2`): made
+  from `feature/refactor` (or from the state the owner names). All the work of the
+  iteration is merged here, never into `feature/refactor` directly. The iteration
+  branch is merged into `feature/refactor` once, at the end, when the owner's
+  criteria are met.
+- **Sub-branch per agent**: each agent works in its own git worktree on its own
+  branch, started from the current head of the iteration branch (the agent resets
+  its worktree branch to it first). The agent commits there, never pushes, never
+  touches another branch or worktree. The coordinator merges the sub-branches one
+  by one into the iteration branch, in the order that causes the fewest conflicts
+  (the stream which changes shared formats first), and resolves conflicts by hand
+  or by a merge agent when the code of two streams meets semantically (key
+  handling, seals, settings).
+- Generated files (`data.sql`, `openapi.json`, the golden schema file) are never
+  merged textually: take one side and regenerate them from the merged code
+  (`MemberEntityTest#testPreparingTestData -Deds.testdata=<file>`,
+  `-Deds.contract.update=true`).
+- Branches are the owner's: no history is rewritten, nothing is pushed, no branch
+  is deleted or made outside this scheme unless the owner asks, and only as
+  asked. Agent worktrees and sub-branches stay until the owner agrees to delete
+  them.
+
+## 2. The loop of an iteration
+
+```
+plan  ->  fix streams (sub-branches)  ->  merge into the iteration branch
+      ->  full verification  ->  review round  ->  findings?
+              yes: next fix streams (same iteration branch, new sub-branches)
+              no (and no misses): load test -> final verification -> report -> merge
+```
+
+1. **Plan the iteration.** The findings to fix (from the findings plan
+   `FINDINGS.md`, from a review round or from the owner), grouped into streams so
+   that two streams do not change the same code or the same formats. Questions that
+   belong to the owner (policy, defaults, naming, the data model after go-live) are
+   not decided by an agent: the safest minimal variant is built and the question is
+   listed in the report.
+2. **Fix streams.** One agent per stream, in its worktree (brief: section 5). A
+   fix is the root cause, not the proof of concept; it searches the whole code base
+   for the same pattern and other ways into the same logic; it brings tests that
+   fail without it (rule 6 of the Definition of done) and updates the documents it
+   makes untrue.
+3. **Merge** the sub-branches into the iteration branch. After the last merge the
+   tree is not yet trusted: it has not been verified as a whole.
+4. **Full verification** (section 3) of the merged iteration branch. Red results are
+   fixed on the iteration branch (by a new sub-branch, or directly when trivial)
+   and the verification is run again; the first green run of the whole tree is the
+   starting point of the review.
+5. **Review round** (section 6) of the whole code base on the verified tree.
+6. **Decide.** If the round found anything, the findings are written into
+   `FINDINGS.md`, a new set of streams fixes them on the same iteration branch, and
+   the loop continues from step 3. The loop ends when a round finds nothing which
+   a change of the iteration caused and nothing new of any severity that the owner
+   does not accept as open (an accepted finding stays in `FINDINGS.md` with the
+   reason, per rule 5 of the Definition of done).
+7. **Load test, final verification, report** (sections 3, 7 and 8) on the tree
+   which the last clean review round saw. If the tree changes after that review, the
+   review is not valid for it: a change after the last clean round means one more
+   round.
+
+The time is not a criterion. An iteration is not shortened or stopped to meet a
+deadline; it is reported as running, with where it stands.
+
+## 3. Verification of a tree
+
+Everything is run on the merged iteration branch, from a clean tree, with nothing
+else running on the computer (a build next to a verification gives timeouts that
+are not defects).
+
+- `.claude/scratch/dod.sh` (or its steps): `./eds.sh build --test --no-sonar --sbom`,
+  then `-Dstone ... install`, `-Pit install` (the integration tests, the FitNesse
+  suites, the real two-stone MasterKey replacement on PostgreSQL), SonarQube analysis
+  with the quality gate, and the test of the stone image. Logs go to
+  `.claude/scratch/`.
+- Read from the logs, with numbers: tests run, failed, skipped (with the reason of
+  every skip) per module; the quality gate and each condition (new violations 0,
+  new coverage at least 95, duplications); the open issues of the new code. A gate
+  failing on new violations is fixed with a change that removes the cause, never with
+  a suppression or `NOSONAR` without the owner's approval of that case.
+- The Sonar token is read from the environment only, never printed, never searched
+  for in files.
+- A flaky test is a defect: it is analysed (race in the test, or in the code) and
+  fixed. A test is not rerun until it passes.
+- Results are stated as they are. A step that was not run is called not run.
+
+## 4. Criteria for merging an iteration into `feature/refactor`
+
+All of them, on the same tree:
+
+1. The Definition of done of `PLAN.md` (build, all tests, coverage, SonarQube, review,
+   tests for fixes and abuse, claims checked, decisions in the plans, branches,
+   design documents, SBOM run).
+2. The last review round (section 6) found nothing which the iteration's changes
+   caused, and every other finding is fixed or recorded in `FINDINGS.md` as open or
+   accepted with its reason.
+3. The load test of section 7 passed on this tree.
+4. The final verification of section 3 is green on this tree.
+5. `FINDINGS.md` and the design documents are current: the summary table is
+   computed from the rows, fixed findings leave the plan except as the history the
+   owner wants kept, and the decisions of the iteration are written down in the
+   plans that own them (`PLAN.md`, `SECURITY.md`, `RUNNING.md`, `RUNE.md`, `TOLK.md`).
+6. The owner has the report (section 8) and the list of open questions.
+
+## 5. Brief for a fix agent
+
+- Own worktree and sub-branch, started from the head of the iteration branch.
+- Rules of the project (`.claude/scratch/work/RULES.md`: no `mvn install`, no Sonar,
+  no full integration suite, the analysers' lessons, no Optional in logic, no
+  suppressions) and the owner's constraints.
+- The findings of the stream with their reports, the streams it must not touch.
+- Root cause, whole-code-base search for the same pattern, tests that fail without
+  the fix, documents updated, no edits of `FINDINGS.md` (the coordinator owns it).
+- Own PostgreSQL only on a port and under a container name given in the brief, and
+  removed at the end.
+- Report: branch, commits, tests run with counts, per finding fixed / partly / not
+  and why, other places fixed, open owner questions. A finding fixed only by
+  reasoning is called that.
+- The agent reviews its own diff for the holes a change tends to leave (new input
+  paths, new state, new errors that tell too much, locks and ordering, the other
+  stone, the clients, the documents) before it reports.
+
+## 6. The review round
+
+- **Whole code base, not only the changes.** Seven areas, one reviewer each, in
+  parallel: authorization (accounts, sessions, roles, Circles, recovery, claim),
+  cryptography (keys, seals, replacement of the MasterKey), HTTP and availability,
+  data and peers (persistence, locks, races, the channel between stones), Rune,
+  Tolk and operations (scripts, containers, defaults, the build and its SBOM) and a
+  black-box attacker who works from the outside first.
+- **The changes of the iteration are hypotheses**: each reviewer gets the list of
+  commits and tries to show that a change introduced a hole or broke something
+  elsewhere. Findings caused by a change are marked `Caused by`.
+- **Every finding fixed in earlier rounds is attacked again**, from other angles
+  (other endpoint, encoding, race, role, restart, the other stone).
+- Reviewers prove findings with a reproduction on a throwaway stone (H2, or
+  PostgreSQL on their own port) and say what was checked and found sound and what
+  was not covered. They change no tracked file, start no process they do not stop,
+  and read no secret.
+- Reports go to `.claude/scratch/review/<area>.md` in the form of
+  `.claude/scratch/review/BRIEF.md` and `BRIEF2.md`. They are consolidated into
+  `FINDINGS.md` with new ids per area, a status column and the commit that fixed
+  them; duplicates between areas are merged into one row.
+- A reviewer is not the author of the change under review.
+
+## 7. Load test
+
+Run once per iteration, on the tree which passed the last review round, because the
+formats, the keys and the limits change what the stone does under load.
+
+- `./mvnw -B -ntp -Pload verify -pl eds-testing -Deds.load.duration=PT3H` (shorter
+  only if the owner agrees), nothing else running, the log kept outside the tree.
+- Passes when the run ends without a failed request that is not an intended refusal,
+  without an integrity error, with the stone answering at the end, and the report of
+  the run is read, including the known degradation which is parked and not
+  investigated without the owner. A failure caused by the harness is fixed in the
+  harness and the run is repeated.
+
+## 8. Report to the owner
+
+At the end of an iteration, and whenever the owner asks: what was done and where it
+lives (branch, commits); what was verified with the numbers (tests, coverage, gate,
+load test, review rounds and what each found); what is open (accepted findings,
+partly fixed ones, assumptions); the questions that belong to the owner, each with the
+options and a recommendation; the next command if one is needed. Findings caused by
+the iteration's own changes are listed as misses, with what was changed in the
+process to prevent the kind.
+
+## 9. Owner decisions are collected, not taken
+
+An agent never decides policy, defaults that change what operators see, naming, the
+data model after go-live, or whether a finding is accepted. These are collected in
+the report with a recommendation. Until the owner decides, the safest minimal
+behaviour stays.

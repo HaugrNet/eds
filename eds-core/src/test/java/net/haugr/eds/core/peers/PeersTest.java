@@ -37,6 +37,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
+import net.haugr.eds.core.LogCapture;
 import net.haugr.eds.core.enums.KeyAlgorithm;
 import net.haugr.eds.core.exceptions.CryptoException;
 import net.haugr.eds.core.jce.Crypto;
@@ -763,5 +764,81 @@ final class PeersTest {
         assertEquals(two.stone(), next(hellos).stone());
         clock.add(6_000);
         assertNull(hellos.poll(500, TimeUnit.MILLISECONDS), "a hello is answered by what the stone holds, not by a hello");
+    }
+
+    @Test
+    void testAGapOnAStoneWhichIsAloneTellsNobody() {
+        final Peers alone = stone();
+        final AtomicInteger told = new AtomicInteger();
+        alone.onGap(told::incrementAndGet);
+
+        alone.gap();
+
+        assertEquals(0, told.get());
+        assertFalse(alone.shared());
+    }
+
+    @Test
+    void testAHandlerOfAGapWhichFailsDoesNotKeepTheNextOneFromRunning() {
+        final Peers one = stone();
+        final AtomicInteger told = new AtomicInteger();
+        one.onGap(() -> {
+            throw new IllegalStateException("fails");
+        });
+        one.onGap(told::incrementAndGet);
+        one.connect(bus.join(one));
+
+        try (LogCapture log = LogCapture.of(Peers.class)) {
+            one.gap();
+
+            assertEquals(1, told.get());
+            assertEquals(1, log.warnings().size());
+            assertTrue(log.warnings().getFirst().contains("fails"), log.warnings().toString());
+        }
+    }
+
+    @Test
+    void testAHandlerWhichFailsDoesNotKeepTheNextHandlerOrTheNextMessageFromBeingHeard() throws InterruptedException {
+        final Peers one = stone();
+        final Peers two = stone();
+        two.on(NOTE, message -> {
+            throw new IllegalStateException("fails");
+        });
+        final BlockingQueue<Message> byTwo = listen(two, NOTE);
+        one.connect(bus.join(one));
+        two.connect(bus.join(two));
+
+        one.publish(NOTE, "first");
+        one.publish(NOTE, "second");
+
+        assertEquals("first", next(byTwo).body());
+        assertEquals("second", next(byTwo).body());
+    }
+
+    @Test
+    void testAPieceWhichIsNotInTheFormatIsDroppedWithoutHandling() throws InterruptedException {
+        final Peers one = stone();
+        final Peers two = stone();
+        final BlockingQueue<Message> byTwo = listen(two, NOTE);
+        one.connect(bus.join(one));
+        two.connect(bus.join(two));
+        final String sender = "0".repeat(32);
+
+        two.received(null);
+        two.received("1.too.few");
+        two.received("2." + sender + ".1.1.0.AAAA");
+        two.received("1." + sender + ".1.many.0.AAAA");
+        two.received("1." + sender + ".1.1.7.AAAA");
+        two.received("1." + sender + ".1.0.0.AAAA");
+        two.received("1." + sender + ".1.99999999.0.AAAA");
+        two.received("1.short.1.1.0.AAAA");
+        two.received("1." + sender + ".1.1.0.");
+        two.received("1." + one.stone() + ".1.1.0.AAAA");
+
+        assertTrue(two.stones().isEmpty());
+        assertEquals(0, two.incompleteMessages());
+        // What is said after is still heard.
+        one.publish(NOTE, "after");
+        assertEquals("after", next(byTwo).body());
     }
 }

@@ -3,6 +3,7 @@ import { knotRing } from './knot';
 import { LOCKED, login, LoginError, NOT_READY } from '../session';
 import { serverInfo } from '../server';
 import { t } from '../i18n';
+import { showAccountRecoveryCode } from './recovery-code-dialog';
 
 /**
  * The login (design.zip, login.html): Rune in runes, the username and the
@@ -35,8 +36,13 @@ export class EdsLogin extends HTMLElement {
       error.textContent = '';
       button.disabled = true;
       try {
-        await login(account.value.trim(), passphrase.value);
+        const code = await login(account.value.trim(), passphrase.value);
         passphrase.value = '';
+        // The first login of a new stone claims it, and the stone made the
+        // account recovery code of its first account: shown now, once.
+        if (code) {
+          await showAccountRecoveryCode(code);
+        }
         this.dispatchEvent(new CustomEvent('login', { bubbles: true }));
       } catch (e) {
         error.replaceChildren(...explain(e));

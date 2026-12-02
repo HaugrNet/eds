@@ -133,7 +133,9 @@ func (c *command) checkAndChoose(stone *config.Stone) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
-	if err := client.New(stone.URL).ChangePassphrase(ctx, stone.Account, stone.Passphrase, next); err != nil {
+	code, err := client.New(stone.URL).ChangePassphrase(ctx, stone.Account, stone.Passphrase, next)
+	c.keepIssued(stone.URL, stone.Account, code)
+	if err != nil {
 		return err
 	}
 	stone.Passphrase = next
@@ -153,14 +155,17 @@ func (c *command) checkAccount(stone config.Stone) (bool, error) {
 		}
 		return false, err
 	}
-	token, memberID, err := cl.LoginAs(ctx, stone.Account, stone.Passphrase)
+	answer, err := cl.LoginAnswer(ctx, stone.Account, stone.Passphrase)
 	if err != nil {
 		var e *exit.Error
 		if errors.As(err, &e) && e.Code == exit.Auth {
-			return false, exit.New(exit.Auth, "%s", i18n.T("The stone refused the account or the passphrase. A stone which has no account yet needs its claim code for the first login: --claim-code or EDS_CLAIM_CODE."))
+			return false, exit.New(exit.Auth, "%s", i18n.T("The stone refused the account or the passphrase. A stone which has no account yet needs its claim code for the first login: --claim-code-stdin or EDS_CLAIM_CODE."))
 		}
 		return false, err
 	}
+	// The login which claimed the stone holds the code of its first account.
+	c.keepIssued(stone.URL, stone.Account, answer.RecoveryKey)
+	token, memberID := answer.Session, answer.MemberID
 	defer func() { _ = cl.Logout(ctx, token) }()
 	if memberID == "" {
 		// A stone which doesn't say who logged in has no account to ask about.
@@ -203,6 +208,8 @@ func (c *command) change(apply func(*config.Container) error) error {
 }
 
 func (c *command) registerStone(args []string) error {
+	// A code the stone made is shown even when the registration fails after it.
+	defer c.tellIssued(true)
 	fs := c.flags("register stone")
 	rawURL := fs.String("url", "", "")
 	account := fs.String("account", "", "")
@@ -212,14 +219,17 @@ func (c *command) registerStone(args []string) error {
 	statusKey := fs.Bool("status-key", false, "")
 	statusKeyStdin := fs.Bool("status-key-stdin", false, "")
 	claimCode := fs.String("claim-code", "", "")
+	claimCodeStdin := fs.Bool("claim-code-stdin", false, "")
 	insecure := fs.Bool("insecure-http", false, "")
 	pos, err := parse(fs, args)
 	if err != nil {
 		return err
 	}
-	c.claimCode = strings.TrimSpace(*claimCode)
 	if len(pos) != 1 {
 		return usage("Use 'tolk register stone <name>'.")
+	}
+	if c.claimCode, err = c.claimCodeOf(*claimCode, *claimCodeStdin); err != nil {
+		return err
 	}
 	name := pos[0]
 	if !stoneName.MatchString(name) {
@@ -285,11 +295,16 @@ func (c *command) registerStone(args []string) error {
 	if err != nil {
 		return err
 	}
+	if code := c.tellIssued(false); c.json() {
+		return c.printJSON(recoveryJSON(map[string]any{"stone": name, "url": stone.URL, "account": stone.Account}, code))
+	}
 	c.note(i18n.T("Registered the stone %q (%s as %s).", name, stone.URL, stone.Account))
 	return nil
 }
 
 func (c *command) updateStone(args []string) error {
+	// A code the stone made is shown even when the update fails after it.
+	defer c.tellIssued(true)
 	fs := c.flags("update stone")
 	rawURL := fs.String("url", "", "")
 	account := fs.String("account", "", "")
@@ -302,14 +317,17 @@ func (c *command) updateStone(args []string) error {
 	statusKeyStdin := fs.Bool("status-key-stdin", false, "")
 	noStatusKey := fs.Bool("no-status-key", false, "")
 	claimCode := fs.String("claim-code", "", "")
+	claimCodeStdin := fs.Bool("claim-code-stdin", false, "")
 	insecure := fs.Bool("insecure-http", false, "")
 	pos, err := parse(fs, args)
 	if err != nil {
 		return err
 	}
-	c.claimCode = strings.TrimSpace(*claimCode)
 	if len(pos) != 1 {
 		return usage("Use 'tolk update stone <name>'.")
+	}
+	if c.claimCode, err = c.claimCodeOf(*claimCode, *claimCodeStdin); err != nil {
+		return err
 	}
 	name := pos[0]
 	if *rename != "" && !stoneName.MatchString(*rename) {
@@ -386,6 +404,9 @@ func (c *command) updateStone(args []string) error {
 	})
 	if err != nil {
 		return err
+	}
+	if code := c.tellIssued(false); c.json() {
+		return c.printJSON(recoveryJSON(map[string]any{"stone": firstNonEmpty(*rename, name), "url": changed.URL, "account": changed.Account}, code))
 	}
 	c.note(i18n.T("Updated the stone %q (%s as %s).", firstNonEmpty(*rename, name), changed.URL, changed.Account))
 	return nil

@@ -9,6 +9,7 @@ import { t } from '../i18n';
 import { avatar } from '../avatars';
 import { withLight } from '../presence';
 import { callButton } from './call-button';
+import { own } from '../own';
 
 /** Fired on the document when someone joined or left a room, or their access changed; detail is the circleId. */
 export const MEMBERSHIP_CHANGED = 'membership-changed';
@@ -136,7 +137,7 @@ export function roomMembersView(circle: Circle, options: RoomMembersOptions): Ro
       const why = !administrator ? undefined
         : me ? t('You cannot change your own access.')
           : t('The only administrator of a room keeps this access.');
-      access = h('span', { class: 'access', title: why }, ACCESS[isAdministrator(member) ? TrustLevel.Admin : (member.trustLevel ?? '')] ?? '');
+      access = h('span', { class: 'access', title: why }, own(ACCESS, isAdministrator(member) ? TrustLevel.Admin : member.trustLevel) ?? '');
     }
     // Administrators remove others; leaving is done with "Leave room".
     const remove = (administrator && !me)

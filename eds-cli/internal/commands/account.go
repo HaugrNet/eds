@@ -256,14 +256,16 @@ func (c *command) accept(args []string) error {
 			return exit.New(exit.Usage, "%s", i18n.T("There is a stone named %q already. Choose another name with --stone.", name))
 		}
 		c.note("%s", i18n.Rune("You were invited as {name}. Choose a passphrase to join.", "name", inv.Name))
-		c.note("%s", i18n.Rune("Use at least 15 characters; longer is better. Several random words work well. Your Stone Administrator may require more. Keep it safe: nobody can recover it."))
+		c.note("%s", i18n.Rune("Use at least 15 characters; longer is better. Several random words work well. Your Stone Administrator may require more. Keep it safe: if you forget it, only your account recovery code can replace it."))
 		passphrase, err := c.newPassphrase(*fromStdin, i18n.Rune("Passphrase"))
 		if err != nil {
 			return err
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 		defer cancel()
-		if err := client.New(apiURL).AcceptInvitation(ctx, inv.Name, inv.Token, passphrase); err != nil {
+		code, err := client.New(apiURL).AcceptInvitation(ctx, inv.Name, inv.Token, passphrase)
+		c.keepIssued(apiURL, inv.Name, code)
+		if err != nil {
 			var e *exit.Error
 			if errors.As(err, &e) && e.ReturnCode != 0 && invalidInvitation.MatchString(e.ReturnMessage) {
 				return &exit.Error{Code: e.Code, ReturnCode: e.ReturnCode, ReturnMessage: e.ReturnMessage,
@@ -301,16 +303,18 @@ func (c *command) accept(args []string) error {
 		}
 		return nil
 	})
+	// Both shown also when the container couldn't be saved: the stone has
+	// made the account recovery code, and the keys are on the stone, and
+	// only the recovery key opens them.
+	code := c.tellIssued(err != nil)
 	if accountKey != nil && !c.json() {
-		// Shown also when the container couldn't be saved: the keys are on
-		// the stone, and only this key opens them.
 		c.showRecoveryKey(name, accountKey)
 	}
 	if err != nil {
 		return err
 	}
 	if c.json() {
-		out := map[string]any{"stone": name, "url": apiURL, "account": inv.Name}
+		out := recoveryJSON(map[string]any{"stone": name, "url": apiURL, "account": inv.Name}, code)
 		if accountKey != nil {
 			out["recoveryKey"] = e2e.RecoveryKey(accountKey)
 		}
@@ -350,7 +354,9 @@ func (c *command) passphrase(args []string) error {
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 		defer cancel()
-		if err := client.New(stone.URL).ChangePassphrase(ctx, stone.Account, stone.Passphrase, next); err != nil {
+		code, err := client.New(stone.URL).ChangePassphrase(ctx, stone.Account, stone.Passphrase, next)
+		c.keepIssued(name, stone.Account, code)
+		if err != nil {
 			var e *exit.Error
 			if errors.As(err, &e) && e.ReturnCode == 401 {
 				return &exit.Error{Code: exit.Auth, ReturnCode: 401, ReturnMessage: e.ReturnMessage,
@@ -363,11 +369,12 @@ func (c *command) passphrase(args []string) error {
 		changed = name
 		return nil
 	})
+	code := c.tellIssued(err != nil)
 	if err != nil {
 		return err
 	}
 	if c.json() {
-		return c.printJSON(map[string]any{"stone": changed, "changed": true})
+		return c.printJSON(recoveryJSON(map[string]any{"stone": changed, "changed": true}, code))
 	}
 	c.note(i18n.T("The passphrase on %q is changed, and Tolk has the new one.", changed))
 	return nil

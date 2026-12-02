@@ -40,7 +40,7 @@ try {
   yes('the stone asks erin to choose', await erin.do('mustChoosePassphrase'));
   await erin.refused('nothing else is allowed meanwhile: erin sees no rooms yet', 'rooms');
   await erin.refused('the passphrase she was given is no choice', 'changePassphrase', `made ${PASS}`, `made ${PASS}`);
-  await erin.do('changePassphrase', `made ${PASS}`, PASS);
+  yes('her own first passphrase gives erin an account recovery code, shown to her', (await erin.do('changePassphrase', `made ${PASS}`, PASS)).accountCode);
   yes('erin has chosen', !(await erin.do('mustChoosePassphrase')));
   same('erin sees her rooms now', await erin.do('rooms'), []);
 
@@ -129,6 +129,7 @@ try {
   await alice.do('logout');
   const accepted = await carol.do('accept', invited.fragment, PASS);
   yes('the link carried the invite secret', accepted.hadSecret);
+  yes('carol was shown her account recovery code', accepted.accountCode);
   yes('carol got keys, and a recovery key', /^([A-Z2-7]{4}-){12}[A-Z2-7]{4}$/.test(accepted.recoveryKey));
   same('carol is in the chamber with its key', await carol.do('roomKind', chamber), { kind: 'ready', versions: [1], current: 1 });
   same('one unread for carol', await carol.do('join', chamber), 1);

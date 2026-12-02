@@ -30,11 +30,25 @@ itself at startup:
   EDS_DB_URL=jdbc:postgresql://dbserver:5432/eds \
   EDS_DB_USERNAME=eds_user \
   EDS_DB_PASSWORD=secret \
+  EDS_MASTERKEY_URL=file:///etc/eds/masterkey \
   java -jar eds-rune.jar
 
 If the database cannot be reached at startup, EDS stays not ready and retries
 until it is reachable. EDS 2.0 requires a fresh database, as earlier versions
 cannot be upgraded in place.
+
+The MasterKey protects all that is stored and is never stored itself: a file
+with at least 32 random bytes (e.g. head -c 48 /dev/urandom | base64 -w0),
+readable only by the user who runs EDS, or an https source. Without a source
+EDS starts locked, until the Stone Administrator sends the MasterKey request.
+Keep a copy of it apart from the backups of the database.
+
+A new EDS has no accounts. Whoever first logs in with its one-time claim code
+becomes its Stone Administrator: EDS prints the code in its log at each start
+while it has no accounts (or takes EDS_CLAIM_CODE, at least 16 characters).
+Claim it at once, before it can be reached from outside, and keep the log to
+yourself until then. The answer of the claim holds the account recovery code
+of the Stone Administrator, shown once: write it down.
 
 See RUNNING.md in the EDS sources for all options, including the container
 setup and the health checks.

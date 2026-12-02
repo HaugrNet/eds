@@ -45,10 +45,12 @@ type command struct {
 	env  *Env
 	opts options
 	ui   *config.UI
-	// claimCode is the one-time code of a fresh stone, from --claim-code; the
-	// environment variable EDS_CLAIM_CODE is the client's own default. It
-	// is never saved.
+	// claimCode is the one-time code of a fresh stone, for the stone of
+	// 'register stone' or 'update stone' only (claimCodeOf). It is never saved.
 	claimCode string
+	// issued are the account recovery codes the stone gave during the
+	// command, shown once at its end (tellIssued) and never saved.
+	issued []issuedCode
 }
 
 // settings are Tolk's own settings, read once.

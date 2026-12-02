@@ -9,6 +9,7 @@
 import { h } from './dom';
 import { t } from './i18n';
 import { pictureIds, sizedPicture, type AvatarKind, type PictureSize } from './avatar-pictures.ts';
+import { own } from './own';
 
 export type { AvatarKind } from './avatar-pictures.ts';
 
@@ -46,7 +47,7 @@ export function pictures(kind: AvatarKind): string[] {
 }
 
 export function describe(id: string): [string, string] {
-  return NAMES[id]?.() ?? [id, ''];
+  return own(NAMES, id)?.() ?? [id, ''];
 }
 
 /** The SVG of a picture; its markup is a constant above, never text from EDS. */

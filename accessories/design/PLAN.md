@@ -384,8 +384,10 @@ chapter named first.
     the next claim with it works; the code of a committed claim ends with the next
     request, and meanwhile it can claim nothing, as the count under the lock finds the
     account. Rune needs a first-run field for the code (RUNE.md); Tolk takes
-    `--claim-code` and `EDS_CLAIM_CODE`, `eds.sh` shows the code after a start and gives
-    it to `masterkey load`.
+    `--claim-code-stdin`, `EDS_CLAIM_CODE` (read only by `register stone` and `update
+    stone`, and sent only to that stone, never with every login) and, with a warning,
+    `--claim-code`; `eds.sh` and `stone` show the code after a start and give it to
+    `masterkey load`.
 - **Several administrators** (2026-11-18, decided by the user). A stone may have
   more than one Stone Administrator; the first (above) has a place no other has
   ("God-like", in the user's word): besides the MasterKey, it alone creates an

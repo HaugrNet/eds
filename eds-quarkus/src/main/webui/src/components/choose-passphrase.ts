@@ -2,6 +2,7 @@ import { changePassphrase } from '../account';
 import { h } from '../dom';
 import { logout } from '../session';
 import { brandMark } from './brand';
+import { showAccountRecoveryCode } from './recovery-code-dialog';
 import { t } from '../i18n';
 
 /**
@@ -24,7 +25,7 @@ export class EdsChoosePassphrase extends HTMLElement {
       h('label', {}, t('The passphrase you were given'), current),
       h('label', {}, t('New passphrase'), next),
       h('label', {}, t('Repeat the new passphrase'), repeat),
-      h('p', { class: 'muted small' }, t('Use at least 15 characters; longer is better. Several random words work well. Your Stone Administrator may require more. Keep it safe: nobody can recover it.')),
+      h('p', { class: 'muted small' }, t('Use at least 15 characters; longer is better. Several random words work well. Your Stone Administrator may require more. Keep it safe: if you forget it, only your account recovery code can replace it.')),
       error,
       submit,
       h('button', { type: 'button', class: 'link', onclick: () => { void logout(); } }, t('Log out')));
@@ -37,7 +38,7 @@ export class EdsChoosePassphrase extends HTMLElement {
       }
       submit.disabled = true;
       try {
-        await changePassphrase(current.value, next.value);
+        await changePassphrase(current.value, next.value, showAccountRecoveryCode);
         this.dispatchEvent(new CustomEvent('login', { bubbles: true }));
       } catch (e) {
         error.textContent = e instanceof Error ? e.message : String(e);

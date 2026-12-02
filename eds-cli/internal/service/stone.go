@@ -5,6 +5,7 @@ import (
 	"errors"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/HaugrNet/eds/eds-cli/internal/address"
 	"github.com/HaugrNet/eds/eds-cli/internal/agent"
@@ -16,6 +17,9 @@ import (
 // Service is what one command works with: the stones of the container, and
 // a session on each stone it uses.
 type Service struct {
+	// mu guards loaded, infos, groups and stones: the status of several
+	// stones is asked for at once.
+	mu     sync.Mutex
 	access Access
 	infos  []agent.StoneInfo
 	groups map[string][]string
@@ -32,6 +36,8 @@ func NewService(access Access) *Service {
 func (s *Service) Close() { s.access.Close() }
 
 func (s *Service) load() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if s.loaded {
 		return nil
 	}
@@ -106,7 +112,7 @@ func (s *Service) Stone(ctx context.Context, name string) (*Stone, error) {
 	if err != nil {
 		return nil, err
 	}
-	if stone, ok := s.stones[info.Name]; ok {
+	if stone := s.known(info.Name); stone != nil {
 		return stone, nil
 	}
 	if info.Account == "" {
@@ -122,8 +128,20 @@ func (s *Service) Stone(ctx context.Context, name string) (*Stone, error) {
 		return nil, err
 	}
 	stone := &Stone{Name: info.Name, URL: url, Account: info.Account, Client: client.New(url), access: s.access, token: token}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if first, ok := s.stones[info.Name]; ok {
+		return first, nil
+	}
 	s.stones[info.Name] = stone
 	return stone, nil
+}
+
+// known is the stone with a session which the command has already, or nil.
+func (s *Service) known(name string) *Stone {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.stones[name]
 }
 
 // Stone is one stone with a session on it.

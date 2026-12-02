@@ -67,8 +67,13 @@ func isReserved(name string) bool {
 	if reserved[base] {
 		return true
 	}
-	if len(base) == 4 && (strings.HasPrefix(base, "COM") || strings.HasPrefix(base, "LPT")) {
-		return base[3] >= '1' && base[3] <= '9'
+	if strings.HasPrefix(base, "COM") || strings.HasPrefix(base, "LPT") {
+		// Windows reserves COM0 to COM9 and LPT0 to LPT9, and the superscript
+		// digits one to three as well (COM¹, LPT³).
+		switch base[3:] {
+		case "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "\u00B9", "\u00B2", "\u00B3":
+			return true
+		}
 	}
 	return false
 }

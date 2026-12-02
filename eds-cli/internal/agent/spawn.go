@@ -5,10 +5,12 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/HaugrNet/eds/eds-cli/internal/config"
+	"github.com/HaugrNet/eds/eds-cli/internal/secureurl"
 )
 
 // Handover is what `tolk login` passes to the agent process on its standard
@@ -16,6 +18,23 @@ import (
 type Handover struct {
 	Container *config.Container `json:"container"`
 	Lifetime  time.Duration     `json:"lifetime"`
+}
+
+// forRunOnly are variables which hold for the run of one command, and which
+// the agent, which outlives it, must not inherit: TOLK_ALLOW_HTTP (each command
+// passes its own decision with its request) and the claim code of a new stone.
+var forRunOnly = []string{secureurl.EnvAllow, "EDS_CLAIM_CODE"}
+
+// agentEnv is the environment of the agent: the command's, without forRunOnly.
+func agentEnv(environ []string) []string {
+	kept := make([]string, 0, len(environ))
+	for _, entry := range environ {
+		name, _, _ := strings.Cut(entry, "=")
+		if !slices.ContainsFunc(forRunOnly, func(drop string) bool { return strings.EqualFold(name, drop) }) {
+			kept = append(kept, entry)
+		}
+	}
+	return kept
 }
 
 // ChildArg is the hidden command that runs the agent.
@@ -28,6 +47,7 @@ func Spawn(container *config.Container, lifetime time.Duration) error {
 		return err
 	}
 	cmd := exec.Command(self, ChildArg)
+	cmd.Env = agentEnv(os.Environ())
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return err

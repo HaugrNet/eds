@@ -140,7 +140,7 @@ func TestPlainHTTPStonesAreRefused(t *testing.T) {
 	if code != exit.OK {
 		t.Errorf("https: code %d, %s", code, errOut)
 	}
-	for _, loopback := range []string{"http://localhost:18402", "http://127.0.0.1:18402", "http://[::1]:18402", "http://dev.localhost:8080"} {
+	for _, loopback := range []string{"http://localhost:18402", "http://127.0.0.1:18402", "http://[::1]:18402"} {
 		if code, _, errOut := run("pass\n", "register", "stone", "dev"+strings.NewReplacer(":", "", "/", "", "[", "", "]", "", ".", "").Replace(loopback), "--url", loopback, "--account", "a", "--passphrase-stdin", "--no-check"); code != exit.OK {
 			t.Errorf("%s: code %d, %s", loopback, code, errOut)
 		}

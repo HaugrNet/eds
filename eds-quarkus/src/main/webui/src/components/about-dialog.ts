@@ -19,7 +19,7 @@ export function openAboutDialog(): void {
       h('p', {}, t('Rune is a place for rooms with a chat and files, kept by a stone: a Haugr EDS instance, an encrypted data store. Every message, file and thumbnail in a room is encrypted before it is stored. This is how.')),
       part(t('Your passphrase'),
         t('Your account has two pairs of keys: ML-KEM-1024, which is made to also withstand quantum computers, and the elliptic curve P-384. Both are used together, so the protection holds as long as one of them does.'),
-        t('The private keys are locked with a key made from your passphrase (PBKDF2-HMAC-SHA512). Without the passphrase they can\'t be opened, which is also why nobody can recover a forgotten one.')),
+        t('The private keys are locked with a key made from your passphrase (PBKDF2-HMAC-SHA512). Without the passphrase they can\'t be opened, which is also why nobody can reset a forgotten one. The one way back is your account recovery code: the stone keeps the same keys locked with it as well, and shows it to you once, when you have chosen your passphrase.')),
       part(t('Rooms'),
         t('Each room has a random secret of 256 bits. Every member of the room has a copy of it, locked with that member\'s keys. Who isn\'t a member has no copy and can\'t read the room; that goes for the Stone Administrator too.')),
       part(t('Messages and files'),

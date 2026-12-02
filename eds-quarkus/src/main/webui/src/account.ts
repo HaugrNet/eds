@@ -6,6 +6,7 @@ import { t } from './i18n';
 import { createKeys, loadKeys } from './e2e/identity';
 import { adoptInvitation, changeKey, ensureKeys, forgetRooms, inviteSecret, makeChamber, memberKeyState, repair, roomState, secretFor, type RoomKind } from './e2e/rooms';
 import { switchFeature } from './features/features';
+import { issuedCode } from './recovery-code';
 
 /**
  * Creates a room, or a chamber: a room whose content Rune encrypts before
@@ -86,9 +87,11 @@ export async function inviteToRoom(circleId: string, name: string, trustLevel: T
  * invitation into a chamber carries the invite secret: then the new member
  * gets keys, the room key is taken over with the invite secret and wrapped
  * to them, and the recovery key is returned, to be shown once. Nobody else
- * has to be online for any of it.
+ * has to be online for any of it. The stone answers the account recovery
+ * code of the new account, which `keep` shows at once, before anything else
+ * can fail; it is never kept.
  */
-export async function acceptInvitation(invitation: Invitation, passphrase: string): Promise<string | null> {
+export async function acceptInvitation(invitation: Invitation, passphrase: string, keep: KeepCode): Promise<string | null> {
   const response = await api.members.updateMember({ processMemberRequest: {
     accountName: invitation.name,
     credentialType: CredentialType.Invitation,
@@ -101,7 +104,8 @@ export async function acceptInvitation(invitation: Invitation, passphrase: strin
       ? t('This invitation is no longer valid. Please ask for a new one.')
       : friendly(message));
   }
-  await login(invitation.name, passphrase);
+  await keepIssued(response, keep);
+  await keepIssued({ recoveryKey: await login(invitation.name, passphrase) }, keep);
   if (!invitation.secret) {
     return null;
   }
@@ -113,9 +117,11 @@ export async function acceptInvitation(invitation: Invitation, passphrase: strin
 
 /**
  * Changes the passphrase. EDS only allows that with the current passphrase,
- * not with the session, and the old session is replaced by a new login.
+ * not with the session, and the old session is replaced by a new login. The
+ * first passphrase a Member chooses for an account an administrator made
+ * gets an account recovery code, which `keep` shows at once.
  */
-export async function changePassphrase(current: string, next: string): Promise<void> {
+export async function changePassphrase(current: string, next: string, keep: KeepCode): Promise<void> {
   const accountName = session()?.accountName ?? '';
   const response = await api.members.updateMember({ processMemberRequest: {
     accountName,
@@ -126,7 +132,19 @@ export async function changePassphrase(current: string, next: string): Promise<v
   if (response.returnCode !== 200) {
     throw new Error(response.returnCode === 401 ? t('The current passphrase is wrong.') : friendly(response.returnMessage));
   }
-  await login(accountName, next);
+  await keepIssued(response, keep);
+  await keepIssued({ recoveryKey: await login(accountName, next) }, keep);
+}
+
+/** Shows an account recovery code to its Member, once (recovery-code-dialog.ts). */
+export type KeepCode = (code: string) => Promise<void>;
+
+/** Hands the account recovery code of an answer, if it has one, to `keep`. */
+export async function keepIssued(answer: { recoveryKey?: string | null }, keep: KeepCode): Promise<void> {
+  const code = issuedCode(answer);
+  if (code) {
+    await keep(code);
+  }
 }
 
 /**

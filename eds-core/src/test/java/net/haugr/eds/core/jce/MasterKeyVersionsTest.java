@@ -119,7 +119,7 @@ final class MasterKeyVersionsTest extends DatabaseSetup {
     }
 
     @Test
-    void testARetiredVersionIsGoneAndWhatItSealedLocksTheStoneWhichTheDatabaseStillKnowsItOf() {
+    void testARetiredVersionIsGoneAndWhatItSealedIsOnlyABadValueAlsoIfTheDatabaseStillKnowsIt() {
         final byte[] before = masterKey.seal(MasterKey.Purpose.VALUES, AAD, PLAIN);
         masterKey.addVersion(other(), 2);
         masterKey.switchTo(2);
@@ -128,9 +128,117 @@ final class MasterKeyVersionsTest extends DatabaseSetup {
 
         assertEquals(List.of(2), masterKey.loadedVersions());
         assertFalse(masterKey.isLoaded(1));
-        // The database has the version (it is known), so a value which it sealed locks the stone, as one which a stone lacks the key of.
-        assertThrows(CryptoException.class, () -> masterKey.open(MasterKey.Purpose.VALUES, AAD, before));
+        // The database has the version (it is known), but it is older than the current one: the stone lacks nothing it needs.
+        final CryptoException refused = assertThrows(CryptoException.class, () -> masterKey.open(MasterKey.Purpose.VALUES, AAD, before));
+        assertFalse(refused.getMessage().contains("locked"));
+        assertTrue(masterKey.isUnlocked());
+    }
+
+    @Test
+    void testOnlyAStoredValueOfANewerVersionWhichTheDatabaseHasLocksTheStone() {
+        masterKey.addVersion(other(), 2);
+        final byte[][] newer = new byte[1][];
+        masterKey.sealingWith(2, () -> newer[0] = masterKey.seal(MasterKey.Purpose.VALUES, AAD, PLAIN));
+        installTestMasterKey();
+        masterKey.setKnownVersions(List.of(1, 2));
+
+        // What a client or another stone brings names any version it likes: it is a bad value, and the stone stays as it is.
+        final CryptoException given = assertThrows(CryptoException.class, () -> masterKey.open(MasterKey.Purpose.VALUES, AAD, newer[0], false));
+        assertFalse(given.getMessage().contains("locked"));
+        assertTrue(masterKey.isUnlocked());
+        assertThrows(CryptoException.class, () -> masterKey.openFromPeers(AAD, newer[0]));
+        assertTrue(masterKey.isUnlocked());
+
+        // The same value read from the database shows that the stone lacks the key which the database uses now.
+        final CryptoException stored = assertThrows(CryptoException.class, () -> masterKey.open(MasterKey.Purpose.VALUES, AAD, newer[0]));
+        assertTrue(stored.getMessage().contains("locked"));
         assertFalse(masterKey.isUnlocked());
+    }
+
+    @Test
+    void testTheNewerVersionSealsWhatIsWrittenAfterTheDelay() {
+        final long delay = MasterKey.newerDelayMillis();
+        try {
+            masterKey.addVersion(other(), 2);
+            // Loaded, but not yet in the database as the next one: nothing is written with it.
+            assertEquals(1, masterKey.getWriteVersion());
+
+            MasterKey.setNewerDelayMillis(60_000);
+            masterKey.writeNewer(2);
+            assertEquals(1, masterKey.getWriteVersion(), "the other stones load it meanwhile");
+            assertEquals(1, ValueSeal.versionOf(masterKey.seal(MasterKey.Purpose.VALUES, AAD, PLAIN)));
+
+            MasterKey.setNewerDelayMillis(0);
+            // Already the newer one: the moment it was learned stays.
+            masterKey.writeNewer(2);
+            assertEquals(1, masterKey.getWriteVersion());
+            masterKey.retire(2);
+            masterKey.addVersion(other(), 2);
+            masterKey.writeNewer(2);
+            assertEquals(2, masterKey.getWriteVersion());
+            assertEquals(2, ValueSeal.versionOf(masterKey.seal(MasterKey.Purpose.VALUES, AAD, PLAIN)));
+            assertTrue(RowSeal.sign(RowSeal.of("t").text("x")).startsWith("1.2."));
+            // The current version is still the one before: its HMAC key, its check value.
+            assertEquals(1, masterKey.getVersion());
+            assertEquals(test().kcv(), masterKey.getKcv());
+        } finally {
+            MasterKey.setNewerDelayMillis(delay);
+        }
+    }
+
+    @Test
+    void testOnlyALoadedNewerVersionIsWrittenWith() {
+        final long delay = MasterKey.newerDelayMillis();
+        try {
+            MasterKey.setNewerDelayMillis(0);
+            masterKey.writeNewer(2);
+            assertEquals(1, masterKey.getWriteVersion(), "not loaded");
+            masterKey.addVersion(other(), 2);
+            masterKey.switchTo(2);
+            masterKey.writeNewer(1);
+            assertEquals(2, masterKey.getWriteVersion(), "an older version is never written with");
+            masterKey.writeNewer(2);
+            assertEquals(2, masterKey.getWriteVersion());
+            masterKey.lock();
+            masterKey.writeNewer(2);
+            assertEquals(0, masterKey.getWriteVersion());
+        } finally {
+            MasterKey.setNewerDelayMillis(delay);
+        }
+    }
+
+    @Test
+    void testTheNextSecretIsForgottenWhenItsVersionBecomesCurrent() {
+        masterKey.setNextSecret(NEXT);
+        masterKey.addVersion(other(), 2);
+
+        masterKey.switchTo(1);
+        assertTrue(masterKey.hasNextSecret(), "nothing changed");
+        masterKey.switchTo(2);
+
+        assertFalse(masterKey.hasNextSecret());
+        assertNull(masterKey.getNextSecret());
+    }
+
+    @Test
+    void testAfterTheSwitchTheNewerVersionIsTheCurrentOneAndRetiringItEndsIt() {
+        final long delay = MasterKey.newerDelayMillis();
+        try {
+            MasterKey.setNewerDelayMillis(0);
+            masterKey.addVersion(other(), 2);
+            masterKey.writeNewer(2);
+            assertTrue(masterKey.retire(2));
+            assertEquals(1, masterKey.getWriteVersion(), "a newer version which was let go of is not written with");
+
+            masterKey.addVersion(other(), 2);
+            masterKey.writeNewer(2);
+            masterKey.switchTo(2);
+            assertTrue(masterKey.retire(1));
+            assertEquals(2, masterKey.getWriteVersion());
+            assertEquals(List.of(2), masterKey.loadedVersions());
+        } finally {
+            MasterKey.setNewerDelayMillis(delay);
+        }
     }
 
     @Test

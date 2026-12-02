@@ -147,7 +147,7 @@ public final class MediaManager extends AbstractManager<DataDao, EDSResponse, Au
         final byte[] payload;
         try {
             final byte[] sealed = Base64.getUrlDecoder().decode(downloadToken.trim());
-            payload = crypto.openWithMasterKey(DOWNLOAD_AAD + dataId, Base64.getEncoder().encodeToString(sealed));
+            payload = crypto.openGivenWithMasterKey(DOWNLOAD_AAD + dataId, Base64.getEncoder().encodeToString(sealed));
         } catch (RuntimeException e) {
             throw new EDSException(ReturnCode.AUTHENTICATION_WARNING, INVALID_TOKEN, e);
         }

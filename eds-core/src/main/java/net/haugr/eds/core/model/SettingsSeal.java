@@ -23,7 +23,6 @@ import net.haugr.eds.core.model.entities.SettingEntity;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
-import java.util.Objects;
 
 /**
  * <p>The seal of the settings: every row of the table is sealed, and one row
@@ -59,10 +58,14 @@ public final class SettingsSeal {
      * @return The seal of the names, in order
      */
     public static String manifestOf(final Collection<String> names) {
+        return RowSeal.sign(fieldsOf(names));
+    }
+
+    private static RowSeal.Fields fieldsOf(final Collection<String> names) {
         final RowSeal.Fields fields = RowSeal.of(MANIFEST_TABLE);
         names.stream().sorted().forEach(fields::text);
 
-        return RowSeal.sign(fields);
+        return fields;
     }
 
     /**
@@ -102,7 +105,9 @@ public final class SettingsSeal {
     }
 
     /**
-     * Whether the manifest is there and holds the seal of the names which are, without any alarm.
+     * Whether the manifest is there and holds the seal of the names which are, without any alarm. The seal is checked
+     * as the seal of a row is, with the version of the MasterKey which made it and in constant time, so a manifest of
+     * an older version holds while the MasterKey is being replaced.
      *
      * @param rows All the rows of the table
      * @return True if no row is missing and none was put in
@@ -118,7 +123,7 @@ public final class SettingsSeal {
             }
         }
 
-        return (manifest != null) && Objects.equals(manifest.getSetting(), manifestOf(names));
+        return (manifest != null) && (manifest.getSetting() != null) && RowSeal.verify(fieldsOf(names), manifest.getSetting());
     }
 
     /**

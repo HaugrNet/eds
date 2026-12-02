@@ -229,28 +229,33 @@ source, so destroy the old copies, and the old source after the replacement is d
    32 random bytes from a CSPRNG are required. Never use a phrase or a name.
 2. Start **every** stone of the database with both sources: the current one as `EDS_MASTERKEY_URL` and the new one as
    `EDS_MASTERKEY_NEXT_URL` (system property `eds.masterkey.next.url`), a `file:` or `https:` URL as for the current one;
-   a temporary URL works, the stone keeps the secret in memory. A stone which refuses the new source (it is the current MasterKey,
+   a temporary URL works, the stone keeps the secret in memory until the new MasterKey is the current one. A stone which refuses the new source (it is the current MasterKey,
    or too weak) says so in the log and goes on without it; then it can't start the replacement and, after
    it, is locked until it is restarted.
 3. Ask for the replacement, as the Stone Administrator, on any stone which has the new source:
    `POST /masterKey/rotation` with the account name and passphrase (`accountName`, `credential`, as the other
    requests; see the operation in `openapi.json`). It is refused unless that stone has the new source, no other replacement runs, and the last one was completed. There is no
    `eds.sh` or Tolk command for it yet.
-4. The job waits half a minute (for the other stones to load the new MasterKey), then seals every stored value anew in the background. Requests and logins go on. Follow `masterKeyRotationRemaining` (and
+4. The job waits half a minute (for the other stones to load the new MasterKey), then seals every stored value anew in the background. Requests and logins go on;
+   from the same moment what they write is sealed with the new MasterKey too, so the job ends however busy the stone is. Follow `masterKeyRotationRemaining` (and
    `masterKeyVersion`) in the status: the rows left of the old version, -1 when no job measured it. The job can be stopped and is taken up again
    (by any stone, within a minute), also after a restart: the rows which are left are its state.
 5. At the take-over **all Sessions end** (everyone logs in again) and **invitations which were not accepted end** (the Stone Administrator invites
-   again). Then the job waits half a minute for a stone which didn't know yet, seals what was written meanwhile, and lets go of the old
+   again). Then the job waits a minute and a half for a stone which didn't know yet, seals what was written meanwhile, and lets go of the old
    MasterKey: its row in `eds_masterkey` is `RETIRED`.
 6. **When `masterKeyVersion` is the new version on every stone and the row of the old is retired,** restart each stone with the new source as
-   `EDS_MASTERKEY_URL` and without `EDS_MASTERKEY_NEXT_URL`. Until then keep the old source: a stone which is restarted with it alone after the take-over does not
-   unlock (the log says that the new source is the current MasterKey).
+   `EDS_MASTERKEY_URL` and without `EDS_MASTERKEY_NEXT_URL`, without delay, and destroy the old source. Until then keep both: a stone which is restarted with the
+   old source alone after the take-over does not unlock (the log says that the new source is the current MasterKey); one which is restarted with both uses the
+   new one, and never the old one again. Do not leave the old source on a stone after the replacement: whoever has the database and the old source could make
+   the stone believe that the replacement is still under way.
 
 A stone which was **not** started with the new source can't open what is sealed with it: when it meets such a value, or is told that the new MasterKey is current, it locks itself and
 says so in the log, and in the answer of every request ("EDS is locked"); restart it with the new source as `EDS_MASTERKEY_URL` (or give it with the MasterKey request). A stone
 which is **down** while the replacement runs needs, when it starts, the sources of what the database uses: both while the replacement runs, the new one alone after it is done.
-Only one replacement runs at a time; a second is refused while the first runs or has not let go of the old MasterKey. A row which fails its seal stops the
-job (it names the row in the log): repair it as in the next section, and the job goes on. The start costs, as always, a stretch of each source (about half a second each).
+Only one replacement runs at a time; a second is refused while the first runs or has not let go of the old MasterKey. A row which fails its seal, or a value of
+which doesn't open where it is (a setting which was put in or deleted with SQL too), is never sealed anew: the job seals the others, names the row in the log
+(`row seal mismatch`, counted in `integrityFailures`), and the new MasterKey does not take over while it is there; the job tries again every minute. Repair the
+row as in the next section (or put back what was changed), and the job goes on. The start costs, as always, a stretch of each source (about half a second each).
 
 ### Sealed rows and repairs
 

@@ -1794,7 +1794,13 @@ Done 2026-11-21. What differs from the plan above, and details:
   - **The order of the locks** (2026-12-02; it decides what may wait for what, so no
     two requests wait for each other). From the first to the last a transaction takes:
     1. the requesting Member's own row (shared, for a request the role ADMIN may
-       authorize), then the row of another Member it changes or deletes;
+       authorize), then the row of another Member it changes or deletes; and the row
+       of every Member to whose public key it wraps a Circle Secret (shared, read
+       anew): the rotation of a Member's keys locks the row before it reads the
+       Member's Trustee rows, so it either came first, and the new key is read, or it
+       waits for the commit and then finds the new Trustee row with the others and
+       wraps it anew. A Circle Secret wrapped to keys read before a rotation committed
+       would stay unreadable for the Member, and fail every later rotation;
     2. the Circles, in the order of their IDs;
     3. the content rows of a Data Object and its thumbnails, in the order of their IDs
        (`DataDao.lockContentWithThumbnails`);
@@ -1821,11 +1827,13 @@ Done 2026-11-21. What differs from the plan above, and details:
     | Manager, operation | Locks | Checked again after the lock |
     |---|---|---|
     | `ProcessCircleManager` update, rotate, delete | own Member (shared), Circle; the delete also its content, Data Objects, Trustees | role or Trustee row (`stillAdministratorOf`); the Circle read anew; a deleted Circle is answered as gone |
-    | `ProcessCircleManager` create for another Member | own Member (shared) | role ADMIN |
-    | `ProcessTrusteeManager` add, set secrets, own secret | Circle, own Trustee row (shared) | Trustee level (`lockedOwnTrustee`) |
+    | `ProcessCircleManager` create for another Member | own Member (shared), the owner (shared) | role ADMIN; the owner read anew |
+    | `ProcessCircleManager` create an own Circle | own Member (shared) | the Member read anew |
+    | `ProcessTrusteeManager` add | the added Member (shared), Circle, own Trustee row (shared) | the added Member read anew; Trustee level (`lockedOwnTrustee`) |
+    | `ProcessTrusteeManager` set secrets, own secret | Circle, own Trustee row (shared) | Trustee level (`lockedOwnTrustee`) |
     | `ProcessTrusteeManager` alter, remove another | own Member (shared), Circle, target Trustee | role or Trustee row; the target read anew; the last Administrator counted anew |
     | `ProcessTrusteeManager` leave | Circle, own Trustee row | the last Trustee and the last Administrator counted anew |
-    | `ProcessMemberManager` invite into a Circle | Circle, inviter's Trustee row | Trustee level ADMIN |
+    | `ProcessMemberManager` invite into a Circle | an account of the name (shared), Circle, inviter's Trustee row | Trustee level ADMIN; an account of the name which wasn't one before the Circle is answered busy |
     | `ProcessMemberManager` invite without a Circle, create | own Member (shared) | role ADMIN |
     | `ProcessMemberManager` delete another | own Member (shared), the Member, its Circles | role ADMIN; the Member read anew (its role, the Stone Administrator mark, the last Trustee) |
     | `ProcessMemberManager` role of another | the Member | only the Stone Administrator, whose mark never moves |

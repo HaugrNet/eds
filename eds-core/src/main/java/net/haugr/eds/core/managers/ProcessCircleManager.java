@@ -119,13 +119,19 @@ public final class ProcessCircleManager extends AbstractManager<TrusteeDao, Proc
 
         if ((memberId != null) && (member.getMemberRole() == MemberRole.ADMIN)) {
             final MemberEntity owner = dao.find(MemberEntity.class, memberId);
-            throwConditionalException(owner == null,
+            // The role ADMIN allowed it: held, and read anew. Then the owner,
+            // to whose public key the Circle Secret is wrapped: held, and read
+            // anew, so a rotation of its keys came first, or waits for this
+            // commit and then finds the new Trustee row with the others.
+            confirmAdministratorRole();
+            throwConditionalException((owner == null) || !dao.holdMemberIfThere(owner),
                     ReturnCode.IDENTIFICATION_WARNING, "Cannot create a new Circle with a non-existing Circle Administrator.");
             refusePendingInvitation(owner);
-            // The role ADMIN allowed it: held, and read anew.
-            confirmAdministratorRole();
             response = createCircle(owner, name, request.getCircleKey(), request.getAvatar(), request.getSecret());
         } else {
+            // The Circle Secret is wrapped to the Member's own public key, as
+            // it is now: a rotation of the Member's keys came first, or waits.
+            holdOwnAccount();
             response = createCircle(member, name, request.getCircleKey(), request.getAvatar(), request.getSecret());
         }
 

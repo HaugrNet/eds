@@ -99,7 +99,12 @@ public final class ProcessTrusteeManager extends AbstractManager<TrusteeDao, Pro
         final String memberId = request.getMemberId();
         final MemberEntity newTrusteeMember = dao.find(MemberEntity.class, memberId);
 
-        if (newTrusteeMember == null) {
+        // The Circle Secret is wrapped to the new Trustee's public key, so its
+        // row is held, shared, and read anew before the Circle is locked
+        // (Members first in the order of the locks): a rotation of its keys
+        // came first, and the new key is used, or it waits for this commit,
+        // and then finds the new Trustee row with the others of the Member.
+        if ((newTrusteeMember == null) || !dao.holdMemberIfThere(newTrusteeMember)) {
             throw new EDSException(ReturnCode.IDENTIFICATION_WARNING, "No Member could be found with the given Id.");
         }
         refusePendingInvitation(newTrusteeMember);

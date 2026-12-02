@@ -251,6 +251,9 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
         }
         final boolean stoneAdministrator = member.getMemberRole() == MemberRole.ADMIN;
         final TrusteeEntity inviter = findInvitingTrustee(request.getCircleId(), stoneAdministrator);
+        final String memberName = nameOf(request.getNewAccountName());
+        // Members come before the Circle in the order of the locks.
+        final MemberEntity held = (inviter != null) ? holdAccountNamed(memberName) : null;
         if (inviter != null) {
             // The current Circle Secret is given, also if a rotation started
             // meanwhile; see PLAN.md, Crypto C6.
@@ -264,7 +267,6 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
         }
         final TrustLevel trustLevel = invitedTrustLevel(request);
 
-        final String memberName = nameOf(request.getNewAccountName());
         final MemberEntity found = dao.findMemberByName(memberName);
         final boolean expired = (found != null) && hasExpiredInvitation(found);
         if ((found != null) && !expired) {
@@ -274,6 +276,10 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
             if (inviter == null) {
                 throw new EDSException(ReturnCode.CONSTRAINT_ERROR, "Cannot create an invitation, as the account already exists.");
             }
+            // An account which wasn't there before the Circle was locked (made
+            // meanwhile) isn't held: asked again.
+            throwConditionalException((held == null) || !Objects.equals(held.getId(), found.getId()),
+                    ReturnCode.SERVICE_BUSY, "The account was made while it was invited; try again.");
             return addToCircle(found, inviter, trustLevel, request.getSecret());
         }
         checkNotReserved(memberName);
@@ -340,6 +346,27 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
         dao.saveChecked(entity, () -> new EDSException(ReturnCode.CONSTRAINT_ERROR, "Cannot create an invitation, as an account or an invitation exists for the name."), null);
 
         return entity;
+    }
+
+    /**
+     * An account of the name is added to the Circle at once, with the Circle
+     * Secret wrapped to its public key: its row is held, shared, and read
+     * anew, before the Circle is locked, so a rotation of its keys came
+     * first, or waits for this commit and then finds the new Trustee row
+     * with the others of the Member. A pending invitation of the name isn't
+     * held, as it is refused or replaced.
+     *
+     * @param memberName The name invited
+     * @return The account of the name, held, or null if the name had none
+     */
+    private MemberEntity holdAccountNamed(final String memberName) {
+        final MemberEntity named = dao.findMemberByName(memberName);
+        MemberEntity held = null;
+        if ((named != null) && !Objects.equals(named.getPrivateKey(), INVITATION_MARKER) && dao.holdMemberIfThere(named)) {
+            held = named;
+        }
+
+        return held;
     }
 
     private static boolean hasExpiredInvitation(final MemberEntity account) {

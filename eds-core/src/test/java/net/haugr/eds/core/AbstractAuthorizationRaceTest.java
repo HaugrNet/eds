@@ -480,6 +480,144 @@ abstract class AbstractAuthorizationRaceTest extends DatabaseSetup {
     }
 
     // =========================================================================
+    // A Circle Secret wrapped to a Member whose keys are rotated meanwhile
+    // =========================================================================
+
+    @Test
+    void testATrusteeAddedWhileItsKeysRotateGetsTheNewKeys() throws Exception {
+        final Account account = ownAccount("added while its keys rotate");
+        final String circleId = circleWithAdministrators("joined while the keys rotate");
+
+        whileTheKeysRotate(account, em -> add(em, MEMBER_1, circleId, account.id(), TrustLevel.WRITE));
+    }
+
+    @Test
+    void testAnAccountInvitedWhileItsKeysRotateGetsTheNewKeys() throws Exception {
+        final Account account = ownAccount("invited while its keys rotate");
+        final String circleId = circleWithAdministrators("invited into while the keys rotate");
+
+        whileTheKeysRotate(account, em -> invite(em, circleId, account.name()));
+    }
+
+    @Test
+    void testACircleMadeForAnOwnerWhoseKeysRotateHasTheNewKeys() throws Exception {
+        final Account account = ownAccount("owner while its keys rotate");
+
+        whileTheKeysRotate(account, em -> {
+            final ProcessCircleRequest request = prepareRequest(ProcessCircleRequest.class, Constants.ADMIN_ACCOUNT);
+            request.setAction(Action.CREATE);
+            request.setCircleName("made for an owner " + UUID.randomUUID());
+            request.setMemberId(account.id());
+            return prepareManagementBean(em, settings).processCircle(request);
+        });
+    }
+
+    @Test
+    void testAnOwnCircleMadeWhileTheKeysRotateHasTheNewKeys() throws Exception {
+        final Account account = ownAccount("own Circle while its keys rotate");
+
+        whileTheKeysRotate(account, em -> {
+            final ProcessCircleRequest request = prepareRequest(ProcessCircleRequest.class, account.name());
+            request.setAction(Action.CREATE);
+            request.setCircleName("own " + UUID.randomUUID());
+            return prepareManagementBean(em, settings).processCircle(request);
+        });
+    }
+
+    @Test
+    void testAnAccountMadeWhileItsNameIsInvitedIntoACircleIsAskedAgain() throws Exception {
+        final String circleId = circleWithAdministrators("invited while the account is made");
+        final String name = "made meanwhile " + UUID.randomUUID();
+
+        // The name has no account when the request looks, and has one once the request has the Circle.
+        final ProcessMemberResponse invited = whileTheHolderChanges(circleId, em -> {
+            final ProcessMemberRequest create = prepareRequest(ProcessMemberRequest.class, Constants.ADMIN_ACCOUNT);
+            create.setAction(Action.CREATE);
+            create.setNewAccountName(name);
+            create.setNewCredential(credentialOf(name));
+            assertTrue(prepareManagementBean(em, settings).processMember(create).isOk());
+            em.flush();
+        }, em -> invite(em, circleId, name));
+
+        assertEquals(ReturnCode.SERVICE_BUSY.getCode(), invited.getReturnCode(), invited.getReturnMessage());
+        assertEquals(0L, count(LockSql.TRUST_LEVEL_OF_MEMBER_IN_CIRCLE, circleId, idOfAccountNamed(name)));
+    }
+
+    private ProcessMemberResponse invite(final EntityManager em, final String circleId, final String name) {
+        final ProcessMemberRequest request = prepareRequest(ProcessMemberRequest.class, MEMBER_1);
+        request.setAction(Action.INVITE);
+        request.setCircleId(circleId);
+        request.setNewAccountName(name);
+
+        return prepareManagementBean(em, settings).processMember(request);
+    }
+
+    /**
+     * The account rotates its keys: it locks its row, makes the new keys and
+     * reads its Trustee rows, then waits for the lock of a Circle of its own,
+     * which the holder has. Meanwhile the request wraps a Circle Secret to the
+     * account. Both succeed, and the account can open every Circle Secret it
+     * has afterwards: a second rotation unwraps them all.
+     */
+    private void whileTheKeysRotate(final Account account, final Function<EntityManager, ? extends EDSResponse> request) throws Exception {
+        final String heldId = circleWithAdministrators("held while the keys rotate");
+        assertTrue(inOwnTransaction(em -> add(em, MEMBER_1, heldId, account.id(), TrustLevel.WRITE)).isOk());
+
+        final EDSResponse[] answers;
+        try (Connection holder = holder(); ExecutorService executor = Executors.newFixedThreadPool(2)) {
+            lock(holder, LockSql.LOCK_CIRCLE, circleIdOf(heldId));
+            final Future<ProcessMemberResponse> rotation = executor.submit(() -> inOwnTransaction(em -> rekey(em, account.name())));
+            awaitBlocked(1, rotation);
+            final Future<? extends EDSResponse> wrapping = executor.submit(() -> inOwnTransaction(request));
+            awaitBlocked(2, rotation, wrapping);
+            holder.commit();
+            answers = new EDSResponse[] { rotation.get(WAIT_SECONDS, TimeUnit.SECONDS), wrapping.get(WAIT_SECONDS, TimeUnit.SECONDS) };
+        }
+
+        assertTrue(answers[0].isOk(), answers[0].getReturnMessage());
+        assertTrue(answers[1].isOk(), answers[1].getReturnMessage());
+        final ProcessMemberResponse again = inOwnTransaction(em -> rekey(em, account.name()));
+        assertTrue(again.isOk(), again.getReturnMessage());
+    }
+
+    private ProcessMemberResponse rekey(final EntityManager em, final String account) {
+        final ProcessMemberRequest request = prepareRequest(ProcessMemberRequest.class, account);
+        request.setAction(Action.REKEY);
+
+        return prepareManagementBean(em, settings).processMember(request);
+    }
+
+    /** The name and ID of an account. */
+    private record Account(String name, String id) {}
+
+    /**
+     * A new account of the Stone Administrator's making, whose own passphrase
+     * (the one of {@link #credentialOf}) is chosen, committed.
+     */
+    private Account ownAccount(final String name) {
+        final String accountName = name + ' ' + UUID.randomUUID();
+        final String first = "first of " + accountName;
+        final ProcessMemberResponse created = inOwnTransaction(em -> {
+            final ProcessMemberRequest request = prepareRequest(ProcessMemberRequest.class, Constants.ADMIN_ACCOUNT);
+            request.setAction(Action.CREATE);
+            request.setNewAccountName(accountName);
+            request.setNewCredential(credentialOf(first));
+            return prepareManagementBean(em, settings).processMember(request);
+        });
+        assertTrue(created.isOk(), created.getReturnMessage());
+        final ProcessMemberResponse chosen = inOwnTransaction(em -> {
+            final ProcessMemberRequest request = prepareRequest(ProcessMemberRequest.class, accountName);
+            request.setCredential(credentialOf(first));
+            request.setAction(Action.UPDATE);
+            request.setNewCredential(credentialOf(accountName));
+            return prepareManagementBean(em, settings).processMember(request);
+        });
+        assertTrue(chosen.isOk(), chosen.getReturnMessage());
+
+        return new Account(accountName, created.getMemberId());
+    }
+
+    // =========================================================================
     // Internal helpers
     // =========================================================================
 
@@ -564,6 +702,10 @@ abstract class AbstractAuthorizationRaceTest extends DatabaseSetup {
         assertTrue(created.isOk(), created.getReturnMessage());
 
         return created.getMemberId();
+    }
+
+    private static String idOfAccountNamed(final String name) {
+        return inOwnTransaction(em -> new CommonDao(em).findMemberByName(name).getExternalId());
     }
 
     private static long idOfMember(final EntityManager em, final String externalId) {

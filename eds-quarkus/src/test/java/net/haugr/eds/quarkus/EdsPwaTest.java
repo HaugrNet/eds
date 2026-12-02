@@ -79,6 +79,18 @@ final class EdsPwaTest {
                 .then().statusCode(200).header("Cache-Control", "public, immutable, max-age=31536000");
     }
 
+    /**
+     * An asset which isn't there may come later, with the next build: its
+     * answer must not be kept for a year.
+     */
+    @Test
+    void testAMissingAssetIsNotKept() {
+        given().when().get("/assets/index-notthere0.js")
+                .then().statusCode(404).header("Cache-Control", "no-store");
+        given().when().get("/assets/")
+                .then().header("Cache-Control", "no-store");
+    }
+
     @Test
     void testRestPathsAreNotTheApp() {
         // The REST API is below /api/v1 and doesn't get the app's headers: it has a policy of its own, which allows nothing.

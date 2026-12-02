@@ -18,14 +18,22 @@ package net.haugr.eds.quarkus;
 
 import static io.restassured.RestAssured.given;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.quarkus.test.common.http.TestHTTPResource;
 import io.quarkus.test.junit.QuarkusTest;
 import io.restassured.http.ContentType;
 import io.restassured.response.Response;
 import io.vertx.core.MultiMap;
+import io.vertx.core.Vertx;
+import io.vertx.core.http.HttpClient;
+import io.vertx.core.http.HttpMethod;
+import jakarta.inject.Inject;
+import java.net.URL;
 import java.time.Duration;
+import java.util.concurrent.TimeUnit;
 import net.haugr.eds.api.common.Constants;
 import org.eclipse.microprofile.config.ConfigProvider;
 import org.junit.jupiter.api.Test;
@@ -40,6 +48,12 @@ import org.junit.jupiter.api.Test;
  */
 @QuarkusTest
 final class EdsApiHeadersTest {
+
+    @TestHTTPResource("/")
+    URL root;
+
+    @Inject
+    Vertx vertx;
 
     private static void assertApiHeaders(final Response response) {
         assertEquals("no-store", response.getHeader("Cache-Control"));
@@ -70,6 +84,59 @@ final class EdsApiHeadersTest {
         assertApiHeaders(given().get(Constants.REST_API + "/no/such/path"));
         assertApiHeaders(given().contentType(ContentType.JSON).body("{not json").post(Constants.REST_API + "/members/login"));
         assertApiHeaders(given().delete(Constants.REST_API + "/version"));
+    }
+
+    @Test
+    void testAPathWhichTheRouterNormalisesHasTheHeaders() throws Exception {
+        // The router takes these to the endpoints of /api/v1; the headers were decided on the path as sent.
+        final HttpClient client = vertx.createHttpClient();
+        try {
+            for (final String path : new String[] { "//api/v1/version", "/./api/v1/version", "/x/../api/v1/version", "/%61pi/v1/version",
+                    "/api//v1/version", "///api/v1/version" }) {
+                final MultiMap headers = post(client, path, MultiMap.caseInsensitiveMultiMap());
+                assertEquals("no-store", headers.get("Cache-Control"), path);
+                assertEquals("nosniff", headers.get("X-Content-Type-Options"), path);
+                assertEquals("default-src 'none'; frame-ancestors 'none'", headers.get("Content-Security-Policy"), path);
+            }
+        } finally {
+            client.close();
+        }
+    }
+
+    @Test
+    void testAnUpgradeHeaderDoesNotLeaveThemOut() throws Exception {
+        // Only the upgrade of the WebSocket of the stone is left alone; any other Upgrade is an API request like the rest.
+        final HttpClient client = vertx.createHttpClient();
+        try {
+            for (final String upgrade : new String[] { "foo", "websocket", "WebSocket" }) {
+                final MultiMap headers = post(client, Constants.REST_API + "/members/login", MultiMap.caseInsensitiveMultiMap().set("Upgrade", upgrade));
+                assertEquals("no-store", headers.get("Cache-Control"), upgrade);
+                assertEquals("DENY", headers.get("X-Frame-Options"), upgrade);
+            }
+        } finally {
+            client.close();
+        }
+    }
+
+    @Test
+    void testTheDecisionIsOnEitherPath() {
+        assertTrue(ApiHeaders.isApi("//api/v1/members", "//api/v1/members"));
+        assertTrue(ApiHeaders.isApi("/%61pi/v1/members", "/api/v1/members"));
+        assertTrue(ApiHeaders.isApi(Constants.REST_API, Constants.REST_API));
+        assertFalse(ApiHeaders.isApi("/index.html", "/index.html"));
+        assertFalse(ApiHeaders.isApi("/apix/v1", "/apix/v1"));
+        assertFalse(ApiHeaders.isApi(null, null));
+    }
+
+    private MultiMap post(final HttpClient client, final String path, final MultiMap extra) throws Exception {
+        return client.request(HttpMethod.POST, root.getPort(), root.getHost(), path)
+                .compose(request -> {
+                    request.headers().addAll(extra);
+                    return request.putHeader("Content-Type", "application/json")
+                            .send("{\"accountName\":\"nobody\",\"credential\":\"AAAA\"}");
+                })
+                .compose(response -> response.body().map(_ -> response.headers()))
+                .toCompletionStage().toCompletableFuture().get(10, TimeUnit.SECONDS);
     }
 
     @Test

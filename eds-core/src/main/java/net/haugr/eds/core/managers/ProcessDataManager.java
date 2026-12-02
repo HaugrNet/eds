@@ -555,6 +555,11 @@ public final class ProcessDataManager extends AbstractManager<DataDao, ProcessDa
         final MetadataEntity folder = dao.findMetadataByMemberAndExternalId(member.getId(), folderId);
         throwConditionalNullException(folder,
                 ReturnCode.INTEGRITY_WARNING, "No existing Folder could be found.");
+        // Only a folder is a parent, as for ADD, COPY and MOVE (findParent):
+        // under a Data Object, its thumbnail or an entry, an object is in no
+        // listing, and the row it is under can't be deleted.
+        throwConditionalException(!Objects.equals(Constants.FOLDER_TYPENAME, folder.getType().getName()),
+                ReturnCode.IDENTIFICATION_WARNING, "Provided FolderId '" + folderId + "' is not a folder.");
 
         final Long currentCircleId = entity.getCircle().getId();
         final Long foundCircleId = folder.getCircle().getId();

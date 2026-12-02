@@ -406,6 +406,32 @@ final class MediaTest extends DatabaseSetup {
     }
 
     @Test
+    void testNothingIsMovedUnderAnythingButAFolder() {
+        final ShareBean bean = prepareShareBean();
+        final byte[] session = login(MEMBER_1);
+        final String photoId = upload(bean, session, "photo of another.jpg", "image/jpeg", generateData(50));
+        final String thumbnailId = bean.storeThumbnail(copy(session), photoId, "image/jpeg", IMAGE.clone()).getDataId();
+        // member2 may write in circle1, and owns neither.
+        final ProcessDataResponse own = bean.processData(prepareAddDataRequest(MEMBER_2, CIRCLE_1_ID, "moved by a writer.txt", 10));
+        assertTrue(own.isOk(), own.getReturnMessage());
+
+        for (final String target : new String[] { thumbnailId, photoId }) {
+            final ProcessDataRequest move = prepareRequest(ProcessDataRequest.class, MEMBER_2);
+            move.setAction(Action.UPDATE);
+            move.setDataId(own.getDataId());
+            move.setFolderId(target);
+            final ProcessDataResponse refused = bean.processData(move);
+            assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), refused.getReturnCode(), refused.getReturnMessage());
+        }
+        // Nothing was moved: the Data Object of another can still be deleted.
+        final ProcessDataRequest delete = prepareRequest(ProcessDataRequest.class, MEMBER_1);
+        delete.setAction(Action.DELETE);
+        delete.setDataId(photoId);
+        final ProcessDataResponse deleted = bean.processData(delete);
+        assertTrue(deleted.isOk(), deleted.getReturnMessage());
+    }
+
+    @Test
     void testThumbnailGoesWithItsDataObject() {
         final ShareBean bean = prepareShareBean();
         final byte[] session = login(MEMBER_1);

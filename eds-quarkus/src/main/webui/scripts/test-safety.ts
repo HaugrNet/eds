@@ -3,7 +3,7 @@
 // answer, keys of tables which every object has, the names of a chamber, the
 // root of the app, and an invitation in the address.
 // Run by `npm run build` and `npm test`: node scripts/test-safety.ts
-import { accountRecoveryCode, issuedCode } from '../src/recovery-code.ts';
+import { accountRecoveryCode, issuedCode, readTypedCode } from '../src/recovery-code.ts';
 import { own } from '../src/own.ts';
 import { sizedPicture, pictureIds } from '../src/avatar-pictures.ts';
 import { sizedEventPicture } from '../src/event-icons.ts';
@@ -11,6 +11,9 @@ import { MAX_NAME_LENGTH, shownName } from '../src/e2e/name-rules.ts';
 import { appRoot } from '../src/app-root.ts';
 import { invitationFragment } from '../src/e2e/convention.ts';
 import { fromBase32 } from '../src/e2e/bytes.ts';
+import { noteGiven, tally, REACTIONS, type Given } from '../src/reactions.ts';
+import { hasShape } from '../src/features/shapes.ts';
+import { SecretClipboard } from '../src/secret-clipboard.ts';
 
 let checks = 0;
 const failures: string[] = [];
@@ -30,7 +33,33 @@ same('the code is 13 groups of four of Base32', /^([A-Z2-7]{4}-){12}[A-Z2-7]{4}$
 same('the code as written down is the code which was sent', [...(fromBase32(code.replaceAll('-', '')) ?? [])], [...bytes]);
 same('what is not a code of 32 bytes is shown as it came', [accountRecoveryCode('c2hvcnQ='), accountRecoveryCode('not base64!')], ['c2hvcnQ=', 'not base64!']);
 same('an answer with a code gives it', issuedCode({ recoveryKey: sent }), sent);
+// A code as the Member types it to recover the account: blanks, hyphens and case don't count.
+same('a code as written down is the code which was sent', readTypedCode(code), { code: sent });
+same('blanks, line breaks and small letters are read too', readTypedCode(` ${code.toLowerCase().replaceAll('-', ' ')}\n`), { code: sent });
+same('a look-alike digit is named, not read as a letter', [readTypedCode(code.replace(/[A-Z]/, '0')), readTypedCode(code.replace(/[A-Z]/, '1'))], [{ wrongCharacter: '0' }, { wrongCharacter: '1' }]);
+same('a code too short or too long is told by its length', [readTypedCode(code.replaceAll('-', '').slice(0, -1)), readTypedCode(`${code}A`)], [{ length: 51 }, { length: 53 }]);
+same('nothing typed is no code', readTypedCode(''), { length: 0 });
 same('an answer without one gives none', [issuedCode({}), issuedCode({ recoveryKey: '' }), issuedCode({ recoveryKey: null }), issuedCode(null), issuedCode(undefined)], [null, null, null, null, null]);
+
+// --- A secret in the clipboard ---------------------------------------------------------
+const written: string[] = [];
+let refuse = false;
+const board = { writeText: async (text: string) => { if (refuse) { throw new Error('no focus'); } written.push(text); } };
+const secretBoard = new SecretClipboard(() => board);
+await secretBoard.clear();
+same('nothing copied, nothing emptied', written, []);
+await secretBoard.copy('ABCD-EFGH');
+refuse = true;
+await secretBoard.clear();
+refuse = false;
+same('copied, and emptying refused without the focus', written, ['ABCD-EFGH']);
+await secretBoard.clear();
+same('emptied when the dialog closes', written, ['ABCD-EFGH', '']);
+await secretBoard.clear();
+same('emptied once', written.length, 2);
+let refused = '';
+await new SecretClipboard(() => undefined).copy('x').catch((e: Error) => { refused = e.message; });
+same('without a clipboard Copy says so', refused, 'No clipboard.');
 
 // --- Keys which every object has --------------------------------------------------------
 const table: Record<string, string> = { sun: 'the sun' };
@@ -45,6 +74,65 @@ for (const kind of ['user', 'room'] as const) {
   same(`a known avatar of a ${kind} is drawn large too`, typeof sizedPicture(kind, known, 'large')?.markup, 'string');
 }
 same('an event of the kind "constructor" has no picture', [sizedEventPicture('constructor', 'small'), sizedEventPicture('constructor', 'large')], [undefined, undefined]);
+
+// A reaction is what another Member wrote, with any client: one named like a
+// key every object has must not stop the chat of the room.
+const hostile = ['constructor', '__proto__', 'toString', 'hasOwnProperty', 'valueOf'];
+const byMember = new Map<string, Given>();
+noteGiven(byMember, { entryId: 'e1', position: 1, memberId: 'eve', body: { reactions: [...hostile, '👍', '👍', 7, null] } }, false);
+noteGiven(byMember, { entryId: 'e2', position: 2, memberId: 'ann', body: { reactions: ['❤️', '👍'] } }, false);
+noteGiven(byMember, { entryId: 'e3', position: 3, memberId: 'bob', body: { reactions: 'constructor' as unknown as unknown[] } }, false);
+same('only the reactions Rune offers are noted, each once', byMember.get('eve')?.reactions, ['👍']);
+same('reactions which are not a list are none', byMember.get('bob')?.reactions, []);
+same('who gave what, in the order Rune offers', [...tally(byMember)], [['👍', ['eve', 'ann']], ['❤️', ['ann']]]);
+same('a message without reactions has none', tally(undefined).size, 0);
+same('the six reactions', REACTIONS.length, 6);
+
+// --- The forms of entries ---------------------------------------------------------------
+// Entries of the right kind with fields of the wrong type are shown as damaged.
+const shapes: [string, string, unknown, boolean][] = [
+  ['chat', 'message', { v: 1, text: 'hi' }, true],
+  ['chat', 'message', { v: 1, file: 'id', reply: 'other' }, true],
+  ['chat', 'message', { v: 1, text: 7 }, false],
+  ['chat', 'message', { v: 1, text: { a: 1 } }, false],
+  ['chat', 'message', { v: 1, reply: ['x'] }, false],
+  ['chat', 'message', [1, 2], false],
+  ['chat', 'message', 'text', false],
+  ['chat', 'message', null, false],
+  ['chat', 'reaction', { v: 1, reactions: ['👍'] }, true],
+  ['chat', 'reaction', { v: 1, reactions: 'constructor' }, false],
+  ['chat', 'receipt', { v: 1, received: 3, read: 2 }, true],
+  ['chat', 'receipt', { v: 1, read: 'all' }, false],
+  ['chat', 'receipt', { v: 1, read: -1 }, false],
+  ['plans', 'plan', { v: 1, title: 'Trip', currency: 'EUR', people: ['m:a', 'g:Bo'], from: '2026-12-01' }, true],
+  ['plans', 'plan', { v: 1, title: 7, currency: 'EUR', people: [] }, false],
+  ['plans', 'plan', { v: 1, title: 'Trip', currency: 'EUR', people: 5 }, false],
+  ['plans', 'plan', { v: 1, title: 'Trip', currency: 'EUR', people: [null] }, false],
+  ['plans', 'plan', { v: 1, title: 'Trip', currency: 'EUR', people: [], place: {} }, false],
+  ['plans', 'item', { v: 1, text: 'Tent', done: false, who: 'm:a' }, true],
+  ['plans', 'item', { v: 1, text: 'Tent', done: 'no' }, false],
+  ['plans', 'expense', { v: 1, text: 'Food', amount: '12.50', currency: 'EUR', paidBy: 'm:a', split: [{ who: 'm:a', share: 1 }, { who: 'g:Bo', share: 2 }] }, true],
+  ['plans', 'expense', { v: 1, amount: '3', currency: 'EUR', paidBy: 'm:a', split: [{ who: 'm:a', share: 1 }] }, true],
+  ['plans', 'expense', { v: 1, text: 'Food', amount: 5, currency: 'EUR', paidBy: 'm:a', split: [{ who: 'm:a', share: 1 }] }, false],
+  ['plans', 'expense', { v: 1, text: 'Food', amount: '5', currency: 'EUR', paidBy: 'm:a', split: 3 }, false],
+  ['plans', 'expense', { v: 1, text: 'Food', amount: '5', currency: 'EUR', paidBy: 'm:a', split: [{ who: 'm:a', share: 0 }] }, false],
+  ['plans', 'expense', { v: 1, text: 'Food', amount: '5', currency: 'EUR', paidBy: 'm:a', split: [{ who: 'm:a', share: 1e300 }] }, false],
+  ['plans', 'expense', { v: 1, text: 'Food', amount: '5', currency: 'EUR', paidBy: 'm:a', split: [null] }, false],
+  ['plans', 'payment', { v: 1, from: 'm:a', to: 'm:b', amount: '5', currency: 'EUR' }, true],
+  ['plans', 'payment', { v: 1, from: 'm:a', to: 9, amount: '5', currency: 'EUR' }, false],
+  ['plans', 'confirmation', { v: 1 }, true],
+  ['calendar', 'event', { v: 1, ics: 'BEGIN:VEVENT' }, true],
+  ['calendar', 'activity', { v: 1, ics: 3 }, false],
+  ['location', 'position', { v: 1, lat: 1, lon: 2, at: '2026-11-15T10:00:00Z', acc: 5, note: 'here' }, true],
+  ['location', 'track', { v: 1, lat: 1, lon: 2, at: '2026-11-15T10:00:00Z', acc: 'x;y' }, false],
+  ['location', 'position', { v: 1, lat: 1, lon: 2, at: '2026-11-15T10:00:00Z', note: 7 }, false],
+  ['calls', 'relay', { v: 1, servers: [] }, true],
+  ['calls', 'relay', { v: 1, servers: 'stun:x' }, false],
+  ['someday', 'thing', { v: 1, anything: 7 }, true],
+];
+for (const [feature, kind, value, expected] of shapes) {
+  same(`${feature} ${kind} ${JSON.stringify(value)} has its form`, hasShape(feature, kind, value), expected);
+}
 
 // --- The names of a chamber -------------------------------------------------------------
 same('a right-to-left override shows that it is there', shownName('invoice\u202Efdp.exe'), 'invoice�fdp.exe');
@@ -76,16 +164,24 @@ Object.assign(globalThis, {
   location: fakeLocation,
   history: { replaceState: (_state: unknown, _title: string, url: string) => { replaced.push(url); fakeLocation.hash = ''; } },
 });
-const { forgetInvitation, takeInvitationFromLocation } = await import('../src/invitation.ts');
+const { acceptProgress, forgetInvitation, takeInvitationFromLocation } = await import('../src/invitation.ts');
 fakeLocation.hash = invitationFragment({ name: 'carol', token: 'dG9rZW4=' });
 const taken = takeInvitationFromLocation();
 same('the invitation is taken from the address', taken?.name, 'carol');
 same('and the address loses it at once', [replaced, fakeLocation.hash], [['/'], '']);
 same('it waits in memory while the page lives', takeInvitationFromLocation()?.name, 'carol');
+// The stone takes a token once: how far joining came stays with the invitation,
+// also when the page which asks for the passphrase is drawn anew.
+acceptProgress().accepted = true;
+fakeLocation.hash = invitationFragment({ name: 'carol', token: 'dG9rZW4=' });
+same('the same link again keeps how far joining came', [takeInvitationFromLocation()?.name, acceptProgress().accepted], ['carol', true]);
+fakeLocation.hash = invitationFragment({ name: 'dave', token: 'b3RoZXI=' });
+same('another invitation starts afresh', [takeInvitationFromLocation()?.name, acceptProgress().accepted], ['dave', false]);
+acceptProgress().loggedIn = true;
 forgetInvitation();
-same('once accepted or put aside it is gone', takeInvitationFromLocation(), null);
+same('once accepted or put aside it is gone', [takeInvitationFromLocation(), acceptProgress().loggedIn], [null, false]);
 fakeLocation.hash = '#device=abc';
-same('another fragment is left as it is', [takeInvitationFromLocation(), fakeLocation.hash, replaced.length], [null, '#device=abc', 1]);
+same('another fragment is left as it is', [takeInvitationFromLocation(), fakeLocation.hash, replaced.length], [null, '#device=abc', 3]);
 
 if (failures.length > 0) {
   console.error(failures.join('\n'));

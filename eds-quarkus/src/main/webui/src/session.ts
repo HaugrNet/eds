@@ -110,23 +110,30 @@ export async function login(accountName: string, passphrase: string): Promise<st
 }
 
 export async function logout(): Promise<void> {
-  const token = current?.token;
-  const memberId = current?.memberId;
+  const ended = current;
   store(null);
-  // Logging out on purpose also removes the member's paused downloads that
-  // are kept in the browser (decrypted parts), see downloads.ts.
-  if (memberId) {
-    const { forgetDownloads } = await import('./downloads');
-    await forgetDownloads(memberId);
-  }
-  if (token) {
-    try {
-      await api.members.logout({ processMemberRequest: { credentialType: CredentialType.Session, credential: token } });
-    } catch {
-      // The session is forgotten here anyway.
-    }
+  if (ended) {
+    await endSession(ended);
   }
   window.dispatchEvent(new CustomEvent('eds-logout'));
+}
+
+/**
+ * Ends a session on the stone, and removes the member's paused downloads that
+ * are kept in the browser (decrypted parts, see downloads.ts): at a logout,
+ * and for the account a tab had before it joined as another. The tab's own
+ * session is not touched.
+ */
+export async function endSession(ended: SessionInfo): Promise<void> {
+  if (ended.memberId) {
+    const { forgetDownloads } = await import('./downloads');
+    await forgetDownloads(ended.memberId);
+  }
+  try {
+    await api.members.logout({ processMemberRequest: { credentialType: CredentialType.Session, credential: ended.token } });
+  } catch {
+    // The session is forgotten here anyway.
+  }
 }
 
 /** Ends the local session when EDS no longer knows it. */

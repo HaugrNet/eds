@@ -369,7 +369,7 @@ export async function openSharedValue(value: string, circleId: string, current: 
   }
   const base = `${PREFIX}earlier|${circleId}|${current.version}`;
   const key = await hkdf(current.key, null, base);
-  const earlier = (parsed.earlier ?? {}) as Record<string, unknown>;
+  const earlier = typeof parsed.earlier === 'object' && parsed.earlier !== null && !Array.isArray(parsed.earlier) ? parsed.earlier : {};
   for (const [oldVersion, sealed] of Object.entries(earlier)) {
     if (typeof sealed === 'string' && /^[1-9][0-9]*$/.test(oldVersion)) {
       keys.set(Number(oldVersion), roomKey(await open(key, `${base}|${oldVersion}`, fromB64u(sealed), 'An earlier key of the room')));

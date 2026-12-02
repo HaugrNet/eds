@@ -380,6 +380,56 @@ func (c *command) passphrase(args []string) error {
 	return nil
 }
 
+// recovery makes a new account recovery code on a stone, which ends the one
+// before and is shown once, or removes it. Both need the passphrase, which
+// Tolk has in the container.
+func (c *command) recovery(args []string) error {
+	fs := c.flags("recovery")
+	stoneName := fs.String("stone", "", "")
+	remove := fs.Bool("remove", false, "")
+	yes := fs.Bool("yes", false, "")
+	pos, err := parse(fs, args)
+	if err != nil {
+		return err
+	}
+	if len(pos) > 0 {
+		return usage("Use 'tolk recovery [--remove] [--stone <name>]'.")
+	}
+	container, _, err := service.UnlockWithPassphrase(c.prompt())
+	if err != nil {
+		return err
+	}
+	name := firstNonEmpty(*stoneName, container.Default)
+	stone, ok := container.Stones[name]
+	if !ok {
+		return exit.New(exit.NotFound, "%s", i18n.T("No stone named %q.", name))
+	}
+	if *remove {
+		sure, err := c.confirm(*yes, i18n.T("Remove the account recovery code of %s on %s? If the passphrase is then forgotten, the account is lost.", stone.Account, name))
+		if err != nil {
+			return err
+		}
+		if !sure {
+			return exit.New(exit.Other, "%s", i18n.T("Nothing was changed."))
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	code, err := client.New(stone.URL).RenewRecoveryCode(ctx, stone.Account, stone.Passphrase, *remove)
+	c.keepIssued(name, stone.Account, code)
+	shown := c.tellIssued(err != nil)
+	if err != nil {
+		return err
+	}
+	if c.json() {
+		return c.printJSON(recoveryJSON(map[string]any{"stone": name, "account": stone.Account, "removed": *remove}, shown))
+	}
+	if *remove {
+		c.note(i18n.T("The account recovery code of %s on %q is removed: the passphrase is the only way into the account.", stone.Account, name))
+	}
+	return nil
+}
+
 // about says how a stone keeps what is in a room, in Rune's words.
 func (c *command) about(args []string) error {
 	fs := c.flags("about")

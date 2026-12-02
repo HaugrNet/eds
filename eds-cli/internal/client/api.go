@@ -40,6 +40,7 @@ var (
 	OpAlterMember  = Operation{"PUT", "/members/{memberId}", "ProcessMemberRequest", "ProcessMemberResponse"}
 	OpInvite       = Operation{"POST", "/members/inviteMember", "ProcessMemberRequest", "ProcessMemberResponse"}
 	OpUpdateMember = Operation{"POST", "/members/updateMember", "ProcessMemberRequest", "ProcessMemberResponse"}
+	OpRecovery     = Operation{"POST", "/members/recovery", "ProcessMemberRequest", "ProcessMemberResponse"}
 
 	OpListRoot   = Operation{"GET", "/data", "", "FetchDataResponse"}
 	OpListFolder = Operation{"GET", "/data/{dataId}", "", "FetchDataResponse"}
@@ -58,7 +59,7 @@ var (
 var Operations = []Operation{
 	OpVersion, OpLogin, OpLogout,
 	OpMyTrustees, OpCircles, OpCreateCircle, OpUpdateCircle, OpTrustees, OpAddTrustee, OpAlterTrustee, OpRemoveTrustee,
-	OpMembers, OpMember, OpCreateMember, OpDeleteMember, OpAlterMember, OpInvite, OpUpdateMember,
+	OpMembers, OpMember, OpCreateMember, OpDeleteMember, OpAlterMember, OpInvite, OpUpdateMember, OpRecovery,
 	OpListRoot, OpListFolder, OpAddData, OpUpdateData, OpDeleteData, OpMoveData, OpUpload, OpDownload, OpHead,
 	OpSettings,
 	OpCircle, OpSetSecrets,
@@ -99,6 +100,7 @@ type ProcessMemberRequest struct {
 	Vault          string  `json:"vault,omitempty"`
 	Secret         string  `json:"secret,omitempty"`
 	ClaimCode      string  `json:"claimCode,omitempty"`
+	Recovery       string  `json:"recovery,omitempty"`
 }
 
 // ProcessMemberResponse is the answer to it.
@@ -462,6 +464,20 @@ func (c *Client) ChangePassphrase(ctx context.Context, account, current, next st
 	out := &ProcessMemberResponse{}
 	in := ProcessMemberRequest{AccountName: account, Credential: b64(current), CredentialType: CredentialPassphrase, NewCredential: b64(next)}
 	err := c.call(ctx, OpUpdateMember, "", in, out, &out.Envelope)
+	return out.RecoveryKey, err
+}
+
+// RenewRecoveryCode makes a new account recovery code, which ends the one
+// before, and returns it (Base64); with remove, it removes the code and
+// returns "". It needs the passphrase: a stolen session must neither read a
+// new code nor end the old one.
+func (c *Client) RenewRecoveryCode(ctx context.Context, account, passphrase string, remove bool) (string, error) {
+	out := &ProcessMemberResponse{}
+	in := ProcessMemberRequest{AccountName: account, Credential: b64(passphrase), CredentialType: CredentialPassphrase, Recovery: "ISSUE"}
+	if remove {
+		in.Recovery = "REMOVE"
+	}
+	err := c.call(ctx, OpRecovery, "", in, out, &out.Envelope)
 	return out.RecoveryKey, err
 }
 

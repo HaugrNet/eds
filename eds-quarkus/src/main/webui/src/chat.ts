@@ -3,7 +3,7 @@ import { session } from './session';
 import { socket } from './socket';
 import { t } from './i18n';
 import { addEntry, changeEntry, completeEntry, decodeEntry, listEntries, allEntries, offerFeature, offeredFeatures, switchFeature, usable, type FeatureEntry } from './features/features';
-import { noteGiven, type Given } from './reactions';
+import { noteGiven, tally, type Given } from './reactions';
 
 /** A chat message, as the chat pane shows it. */
 export interface ChatMessage {
@@ -17,7 +17,7 @@ export interface ChatMessage {
   text?: string;
   dataId?: string;
   /** Who gave which reaction: the reaction, and the IDs of the members. */
-  reactions?: { [key: string]: string[] };
+  reactions?: Map<string, string[]>;
   /** The message can't be read: damaged, or in a chamber whose key this device hasn't. */
   damaged?: boolean;
   /** Its place in the chat, as the stone counts. */
@@ -276,14 +276,8 @@ export class ChatClient extends EventTarget {
     noteGiven(byMember, entry, removed);
   }
 
-  private reactionsOf(room: Room, messageId: string): { [key: string]: string[] } {
-    const reactions: { [key: string]: string[] } = {};
-    for (const [memberId, given] of room.reactions.get(messageId) ?? []) {
-      for (const reaction of given.reactions) {
-        (reactions[reaction] ??= []).push(memberId);
-      }
-    }
-    return reactions;
+  private reactionsOf(room: Room, messageId: string): Map<string, string[]> {
+    return tally(room.reactions.get(messageId));
   }
 
   private message(entry: FeatureEntry<MessageBody>): ChatMessage {

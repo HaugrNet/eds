@@ -4,6 +4,7 @@ import { LOCKED, login, LoginError, NOT_READY } from '../session';
 import { serverInfo } from '../server';
 import { t } from '../i18n';
 import { showAccountRecoveryCode } from './recovery-code-dialog';
+import { openRecoverDialog } from './account-recovery-dialog';
 
 /**
  * The login (design.zip, login.html): Rune in runes, the username and the
@@ -22,7 +23,10 @@ export class EdsLogin extends HTMLElement {
     const running = h('span', {});
     const test = h('p', { hidden: true },
       h('strong', {}, t('Test system')), ' · ', t('The data will not survive a restart of the stone.'));
+    const forgot = h('button', { type: 'button', class: 'link', onclick: () => openRecoverDialog(account.value.trim(),
+      () => this.dispatchEvent(new CustomEvent('login', { bubbles: true }))) }, t('Forgot your passphrase?'));
     const foot = h('div', { class: 'rune-foot' },
+      h('p', {}, forgot),
       h('p', {}, t('Your Rune is currently running on'), ' ', running),
       test);
     const form = h('form', { class: 'rune-form', autocomplete: 'on' },

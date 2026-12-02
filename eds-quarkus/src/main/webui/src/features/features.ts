@@ -9,6 +9,7 @@ import calendarDeclaration from './declarations/calendar.json';
 import locationDeclaration from './declarations/location.json';
 import plansDeclaration from './declarations/plans.json';
 import callsDeclaration from './declarations/calls.json';
+import { hasShape } from './shapes';
 
 /**
  * Features (FEATURES.md): what a room or chamber can have beside its files. The
@@ -124,8 +125,10 @@ export async function decodeEntry<T>(circleId: string, feature: string, entry: E
     const stored = contentBytes(entry.content);
     const plain = await reveal(decoded.circleId, `${feature}|${decoded.kind}`, stored);
     const value = JSON.parse(text(plain)) as unknown;
-    if (typeof value === 'object' && value !== null) {
+    if (hasShape(feature, decoded.kind, value)) {
       decoded.body = value as T;
+    } else {
+      decoded.problem = t('This entry is not in a form Rune knows, and is not shown.');
     }
   } catch (error) {
     decoded.problem = error instanceof Error ? error.message : String(error);

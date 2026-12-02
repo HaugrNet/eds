@@ -11,6 +11,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"slices"
 	"sync"
 	"time"
 
@@ -420,8 +421,20 @@ func (c *Client) noteReaction(ctx context.Context, circleID string, entry *clien
 	case !ok || entry.Position >= known.position:
 		// Kept also when it has no reactions, so an earlier entry which
 		// arrives late doesn't bring its own back.
-		byMember[entry.MemberID] = given{entryID: entry.EntryID, position: entry.Position, reactions: body.Reactions}
+		byMember[entry.MemberID] = given{entryID: entry.EntryID, position: entry.Position, reactions: offered(body.Reactions)}
 	}
+}
+
+// offered keeps the reactions a stone accepts, each once and in their order:
+// the content of an entry is what another Member wrote, with any client.
+func offered(reactions []string) []string {
+	var kept []string
+	for _, reaction := range client.Reactions {
+		if slices.Contains(reactions, reaction) {
+			kept = append(kept, reaction)
+		}
+	}
+	return kept
 }
 
 // reactionsOf is who gave which reaction to a message; the lock is held.

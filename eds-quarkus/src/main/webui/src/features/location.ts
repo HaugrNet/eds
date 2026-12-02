@@ -25,7 +25,9 @@ export function positionBody(lat: number, lon: number, accuracy: number | null |
 export function isPosition(value: unknown): value is PositionBody {
   const body = value as PositionBody | null;
   return !!body && typeof body.lat === 'number' && typeof body.lon === 'number'
-    && Math.abs(body.lat) <= 90 && Math.abs(body.lon) <= 180 && typeof body.at === 'string' && !Number.isNaN(Date.parse(body.at));
+    && Math.abs(body.lat) <= 90 && Math.abs(body.lon) <= 180 && typeof body.at === 'string' && !Number.isNaN(Date.parse(body.at))
+    && (body.acc === undefined || body.acc === null || (typeof body.acc === 'number' && Number.isFinite(body.acc) && body.acc >= 0))
+    && (body.note === undefined || body.note === null || typeof body.note === 'string');
 }
 
 /** The distance between two places in metres, along the surface of the earth (haversine). */

@@ -369,6 +369,22 @@ func TestReactionsAnnouncedLate(t *testing.T) {
 	}
 }
 
+// A reaction is what another Member wrote, with any client: only the
+// reactions a stone accepts are shown, each once, in their order.
+func TestReactionsOnlyOffered(t *testing.T) {
+	w := newWorld(t)
+	c := w.dial("admin", plain{})
+	content, _ := json.Marshal(reactionBody{V: 1, Reactions: []string{"constructor", "__proto__", "❤️", "\x1b[2J", "👍", "👍"}})
+	c.noteReaction(w.ctx, w.room, &client.Entry{EntryID: "e", CircleID: w.room, Kind: "reaction", Position: 1, About: "message", MemberID: "eve",
+		Content: base64.StdEncoding.EncodeToString(content)}, false)
+	c.mu.Lock()
+	shown := c.room(w.room).reactionsOf("message")
+	c.mu.Unlock()
+	if len(shown) != 2 || len(shown["👍"]) != 1 || len(shown["❤️"]) != 1 {
+		t.Errorf("shown: %+v", shown)
+	}
+}
+
 // Who is online in a room: a client which is shown is, one which isn't
 // still learns of the others, and follows who comes and goes.
 func TestOnline(t *testing.T) {

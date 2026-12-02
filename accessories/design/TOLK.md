@@ -259,6 +259,7 @@ Rune's text for it.
 | While EDS doesn't answer (no answer, or 502–504 from a proxy, twice in a row on the version operation): one page instead of the login or the panes, saying so in plain words; it says the rooms and files are safe only if EDS last reported a persistent database, and warns that the data won't survive a restart on a test system. Rune asks every 5 s and continues by itself, the session kept | a full-screen notice, retrying the same way | the error `cannot reach <url>: <cause>` (English only), exit code 5 |
 | The status line at the bottom: version of EDS, "Test system" if its data doesn't survive a restart, the live connection, who is logged in; for the Stone Administrator also the encryption in use and a warning while EDS isn't ready | the same, as the last line | `tolk stone info`: version, the URL the stone was registered with, `database` and test or production (`persistent`) from the version operation, needs no login; the same keys with `--output json` |
 | Change passphrase; choose one for an account an administrator made | yes (the page "Choose your passphrase" after the login) | `tolk passphrase` (asks for the new one twice, or `--passphrase-stdin`; the current one is in the container, which gets the new one); `tolk register stone` asks for it at once |
+| The account recovery code: a new one (shown once) or none; "Forgot your passphrase?" with the code | yes (account menu "Account recovery code…"; the login page) | `tolk recovery [--remove [--yes]] [--stone <s>]` (with the passphrase in the container); recovering with the code is Rune's, as Tolk keeps the passphrase |
 | Accept an invitation | first start with a link | `tolk accept [<link>] [--link-stdin] [--stone <name>]` (the link on standard input, in `TOLK_INVITE_LINK`, or asked for; as an argument it works but warns; asks for the passphrase twice, or `--passphrase-stdin`, the second line after the link; registers the link's stone in the container and logs in once to check) |
 
 **Rooms and users** (Rune's rooms pane: rooms over users)
@@ -1177,9 +1178,12 @@ What a stone or another member sends is data, not instructions to the terminal.
 - Practical: Go modules need a reachable module proxy or vendored dependencies
   behind the proxy, as Quinoa needed a seeded Node cache. All of Tolk's are vendored
   (L6e, L6d); run `go mod vendor` after a change of `go.mod`.
-- `TOLK_PASSPHRASE_FILE` is meant as a protected file, like an SSH key, but Tolk
-  doesn't check its mode or owner. To decide: refuse a file others can read, as
-  `ssh` does (it would refuse files that work today).
+- `TOLK_PASSPHRASE_FILE` is meant as a protected file, like an SSH key. Since
+  2026-12-02 Tolk warns on standard error, with each command which reads it, when
+  group or others have any right to it (as the stone warns of a MasterKey file
+  others can read), and still reads it; Windows has no such mode bits and gets no
+  warning. To decide: refuse such a file, as `ssh` does (it would refuse files that
+  work today).
 - `cp` within a stone streams through Tolk and doesn't use the stone's copy: since
   E5 that is the design, as content moved between rooms and chambers is
   re-encrypted by Tolk.

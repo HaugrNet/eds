@@ -61,11 +61,16 @@ export async function forgetAccountKey(memberId: string): Promise<void> {
 
 const SEEN = 'rune.keys.seen.';
 
-function seenKeys(memberId: string): Record<string, string> {
+/** The public keys this device saw, by Member; a Map, as the IDs come from the stone. */
+function seenKeys(memberId: string): Map<string, string> {
   try {
-    return JSON.parse(localStorage.getItem(SEEN + memberId) ?? '{}') as Record<string, string>;
+    const stored = JSON.parse(localStorage.getItem(SEEN + memberId) ?? '{}') as unknown;
+    if (typeof stored !== 'object' || stored === null || Array.isArray(stored)) {
+      return new Map();
+    }
+    return new Map(Object.entries(stored).filter((pair): pair is [string, string] => typeof pair[1] === 'string'));
   } catch {
-    return {};
+    return new Map();
   }
 }
 
@@ -77,19 +82,20 @@ function seenKeys(memberId: string): Record<string, string> {
  */
 export function checkKey(memberId: string, otherId: string, publicKey: string): 'new' | 'same' | 'changed' {
   const seen = seenKeys(memberId);
-  if (!seen[otherId]) {
+  const known = seen.get(otherId);
+  if (!known) {
     acceptKey(memberId, otherId, publicKey);
     return 'new';
   }
-  return seen[otherId] === publicKey ? 'same' : 'changed';
+  return known === publicKey ? 'same' : 'changed';
 }
 
 /** Remembers the public key of another Member as the one to expect. */
 export function acceptKey(memberId: string, otherId: string, publicKey: string): void {
   const seen = seenKeys(memberId);
-  seen[otherId] = publicKey;
+  seen.set(otherId, publicKey);
   try {
-    localStorage.setItem(SEEN + memberId, JSON.stringify(seen));
+    localStorage.setItem(SEEN + memberId, JSON.stringify(Object.fromEntries(seen)));
   } catch {
     // Without storage, the device forgets with the page.
   }

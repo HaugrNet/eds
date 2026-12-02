@@ -19,13 +19,16 @@ $ mvn install
 Or run FitNesse interactively, from this folder, after building the fixtures
 (target/eds-testing.jar):
 
-$ java -jar fitnesse-standalone.jar -p [ PORT ]
+$ ../eds.sh fitnesse start
 
-and open http://localhost:[ PORT ]/EDS. By default, the tests run against
+which starts it on this computer only (-lh), with a login made at each start
+(-a), from this folder so that plugins.properties turns off the responders
+which would write without the login. Never start it here without -lh and -a
+(RUNNING.md, "Running FitNesse Interactively"). Then open
+http://localhost:2080/EDS (FITNESSE_PORT). By default, the tests run against
 http://localhost:8080/api/v1; the environment variable EDS_URL replaces it.
 
-See RUNNING.md for details. To shut FitNesse down, open
-http://localhost:[ PORT ]/?shutdown
+See RUNNING.md for details. To shut FitNesse down: ../eds.sh fitnesse stop
 
 Load test
 ---------

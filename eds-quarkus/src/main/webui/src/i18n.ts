@@ -1,4 +1,5 @@
 import de from './i18n/de.json';
+import { own } from './own';
 import { clockChoice, languageChoice } from './settings';
 import { clockOptionsFor, clockText, dateText, dateTimeText, type DateStyle } from './clock';
 
@@ -28,7 +29,7 @@ function primary(tag: string): string {
 export function browserLanguage(): Language {
   for (const tag of browserLanguages()) {
     const code = primary(tag);
-    if (code in CATALOGS) {
+    if (Object.hasOwn(CATALOGS, code)) {
       return code as Language;
     }
   }
@@ -80,8 +81,10 @@ type Params = Record<string, string | number>;
 
 /** The text in the chosen language, with the `{name}` values put in. */
 export function t(text: string, params?: Params): string {
-  const translated = CATALOGS[current][text] ?? text;
-  return params ? translated.replace(/\{(\w+)\}/g, (all, name: string) => (name in params ? String(params[name]) : all)) : translated;
+  // Only the catalog's own texts and the given values count: a text may come
+  // from elsewhere, and `constructor` is no text of the catalog.
+  const translated = own(CATALOGS[current], text) ?? text;
+  return params ? translated.replace(/\{(\w+)\}/g, (all, name: string) => (Object.hasOwn(params, name) ? String(params[name]) : all)) : translated;
 }
 
 const plurals = new Intl.PluralRules(locale);

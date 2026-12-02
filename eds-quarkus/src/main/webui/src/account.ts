@@ -1,12 +1,12 @@
-import { CredentialType, MemberRole, FeatureState, TrustLevel, type Circle, type Member, type Trustee } from './api';
-import type { Invitation } from './invitation';
+import { CredentialType, MemberRole, FeatureState, RecoveryAction, TrustLevel, type Circle, type Member, type Trustee } from './api';
+import { newAcceptProgress, type AcceptProgress, type Invitation } from './invitation';
 import { friendly } from './messages';
-import { api, base64, login, session } from './session';
+import { api, base64, endSession, login, session } from './session';
 import { t } from './i18n';
 import { createKeys, loadKeys } from './e2e/identity';
 import { adoptInvitation, changeKey, ensureKeys, forgetRooms, inviteSecret, makeChamber, memberKeyState, repair, roomState, secretFor, type RoomKind } from './e2e/rooms';
 import { switchFeature } from './features/features';
-import { issuedCode } from './recovery-code';
+import { issuedCode, readTypedCode } from './recovery-code';
 
 /**
  * Creates a room, or a chamber: a room whose content Rune encrypts before
@@ -89,30 +89,63 @@ export async function inviteToRoom(circleId: string, name: string, trustLevel: T
  * to them, and the recovery key is returned, to be shown once. Nobody else
  * has to be online for any of it. The stone answers the account recovery
  * code of the new account, which `keep` shows at once, before anything else
- * can fail; it is never kept.
+ * can fail; it is never kept. `keepKey`, if given, gets the recovery key as
+ * soon as the keys are made, before the room key is taken over.
+ *
+ * `progress` notes each step done: called again after a failure, it goes on
+ * with the step which failed (the login, the keys, the room key) with the
+ * same passphrase. The session this tab had of another account is ended on
+ * the stone once the new account is logged in, as the page says.
  */
-export async function acceptInvitation(invitation: Invitation, passphrase: string, keep: KeepCode): Promise<string | null> {
-  const response = await api.members.updateMember({ processMemberRequest: {
-    accountName: invitation.name,
-    credentialType: CredentialType.Invitation,
-    credential: invitation.token,
-    newCredential: base64(passphrase),
-  } });
-  if (response.returnCode !== 200) {
-    const message = response.returnMessage ?? '';
-    throw new Error(/invitation|Account does not/i.test(message)
-      ? t('This invitation is no longer valid. Please ask for a new one.')
-      : friendly(message));
+export async function acceptInvitation(invitation: Invitation, passphrase: string, keep: KeepCode,
+    progress: AcceptProgress = newAcceptProgress(), keepKey?: KeepCode): Promise<string | null> {
+  if (!progress.accepted) {
+    const before = session();
+    progress.previous = before && before.accountName !== invitation.name ? before : null;
+    const response = await api.members.updateMember({ processMemberRequest: {
+      accountName: invitation.name,
+      credentialType: CredentialType.Invitation,
+      credential: invitation.token,
+      newCredential: base64(passphrase),
+    } });
+    if (response.returnCode !== 200) {
+      const message = response.returnMessage ?? '';
+      throw new Error(/invitation|Account does not/i.test(message)
+        ? t('This invitation is no longer valid. Please ask for a new one.')
+        : friendly(message));
+    }
+    progress.accepted = true;
+    await keepIssued(response, keep);
   }
-  await keepIssued(response, keep);
-  await keepIssued({ recoveryKey: await login(invitation.name, passphrase) }, keep);
+  if (!progress.loggedIn) {
+    try {
+      await keepIssued({ recoveryKey: await login(invitation.name, passphrase) }, keep);
+    } catch (e) {
+      throw new Error(t('Your account {name} was made, but the login failed: {reason}', { name: invitation.name, reason: friendly(e instanceof Error ? e.message : String(e)) }));
+    }
+    progress.loggedIn = true;
+  }
+  const previous = progress.previous;
+  if (previous) {
+    progress.previous = null;
+    await endSession(previous);
+  }
   if (!invitation.secret) {
     return null;
   }
-  await loadKeys();
-  const recoveryKey = await createKeys();
+  if (!progress.keysMade) {
+    await loadKeys();
+    const made = await createKeys();
+    progress.keysMade = true;
+    if (keepKey) {
+      // Shown before the room key is taken over, which may fail; not kept.
+      await keepKey(made);
+    } else {
+      progress.recoveryKey = made;
+    }
+  }
   await adoptInvitation(invitation.name, invitation.secret);
-  return recoveryKey;
+  return progress.recoveryKey;
 }
 
 /**
@@ -134,6 +167,51 @@ export async function changePassphrase(current: string, next: string, keep: Keep
   }
   await keepIssued(response, keep);
   await keepIssued({ recoveryKey: await login(accountName, next) }, keep);
+}
+
+/**
+ * Makes a new account recovery code for the logged-in Member, which ends the
+ * one before (`keep` shows it at once), or removes it. Both need the
+ * passphrase: a stolen session must neither read a new code nor end the old one.
+ */
+export async function renewRecoveryCode(passphrase: string, remove: boolean, keep: KeepCode): Promise<void> {
+  const response = await api.members.recovery({ processMemberRequest: {
+    accountName: session()?.accountName ?? '',
+    credentialType: CredentialType.Passphrase,
+    credential: base64(passphrase),
+    recovery: remove ? RecoveryAction.Remove : RecoveryAction.Issue,
+  } });
+  if (response.returnCode !== 200) {
+    throw new Error(response.returnCode === 401 ? t('The passphrase is wrong.') : friendly(response.returnMessage));
+  }
+  await keepIssued(response, keep);
+}
+
+/**
+ * Chooses a new passphrase with the account recovery code, for a Member who
+ * forgot theirs, and logs in. The stone ends the code and every session, and
+ * answers a new code, which `keep` shows at once. A code typed wrong is
+ * told here and never sent.
+ */
+export async function recoverAccount(accountName: string, typed: string, passphrase: string, keep: KeepCode): Promise<void> {
+  const read = readTypedCode(typed);
+  if ('wrongCharacter' in read) {
+    throw new Error(t('An account recovery code has only the letters A to Z and the digits 2 to 7; "{character}" is not one of them.', { character: read.wrongCharacter }));
+  }
+  if ('length' in read) {
+    throw new Error(t('An account recovery code has 52 letters and digits; this has {n}.', { n: read.length }));
+  }
+  const response = await api.members.updateMember({ processMemberRequest: {
+    accountName,
+    credentialType: CredentialType.Recovery,
+    credential: read.code,
+    newCredential: base64(passphrase),
+  } });
+  if (response.returnCode !== 200) {
+    throw new Error(friendly(response.returnMessage));
+  }
+  await keepIssued(response, keep);
+  await login(accountName, passphrase);
 }
 
 /** Shows an account recovery code to its Member, once (recovery-code-dialog.ts). */

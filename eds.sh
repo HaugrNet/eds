@@ -1084,6 +1084,19 @@ function startFitnesse() {
     # start, in a file only you can read: never on the command line. -o keeps
     # FitNesse from installing its own root page, whose properties would
     # replace those of _root.wiki; one installed before gets the marks here.
+    # Some responders of FitNesse write pages or files without asking for
+    # the login, whatever the marks say (replace, symlink, publish, ...):
+    # plugins.properties, read from the folder FitNesse starts in, turns them
+    # off. Without it the page tree could be changed by any local process.
+    local responder
+    for responder in replace symlink publish importAndView instruction; do
+        if ! grep -q "^Responders=.*\b${responder}:fitnesse.responders.NotFoundResponder" "${fitnesseDir}/plugins.properties" 2>/dev/null; then
+            echo "Error: ${fitnesseDir#"${scriptDir}"/}/plugins.properties does not turn off the responder '${responder}',"
+            echo "which writes without a login. FitNesse is not started."
+            return 1
+        fi
+    done
+
     local rootProperties="${fitnesseDir}/FitNesseRoot/properties.xml"
     if [[ -f "${rootProperties}" ]] && ! grep -q '<secure-write' "${rootProperties}"; then
         sed -i 's#</properties>#\t<secure-test/>\n\t<secure-write/>\n</properties>#' "${rootProperties}" || return 1

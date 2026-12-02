@@ -25,10 +25,19 @@ export function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Props = 
   return element;
 }
 
+/**
+ * Appends texts and nodes. What is neither (a number or an object, from the
+ * content of an entry which isn't in the form Rune knows) is shown as text,
+ * or left out, rather than stopping the pane.
+ */
 export function append(parent: Node, ...children: Child[]): void {
-  for (const child of children) {
-    if (child) {
-      parent.appendChild(typeof child === 'string' ? document.createTextNode(child) : child);
+  for (const child of children as unknown[]) {
+    if (typeof child === 'string' || typeof child === 'number') {
+      if (child !== '') {
+        parent.appendChild(document.createTextNode(String(child)));
+      }
+    } else if (child instanceof Node) {
+      parent.appendChild(child);
     }
   }
 }

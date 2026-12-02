@@ -901,6 +901,14 @@ was built. The design, the backend and the convention both clients follow are in
   the switch for this device. No map in Rune: it loads nothing from elsewhere
   (decided 2026-11-15).
 - Texts in both languages.
+- The content of an entry is what a Member wrote, with any client, and in a chamber
+  the stone can't see it. After decoding, each content is checked against the form
+  of its feature and kind (`features/shapes.ts`: every field of the right type, the
+  amounts and shares of an expense countable); one which isn't is shown as damaged
+  (the chat) or counted as an entry that can't be shown (plans), so one entry can't
+  stop a pane for everyone. Reactions count only those Rune offers, and what is keyed
+  by a text of another Member (reactions, keys seen, rooms reported to) is a `Map`,
+  never a plain object, so `constructor` or `__proto__` is a text like any other.
 
 ### Phase T4: Rune
 
@@ -1146,7 +1154,12 @@ origins, users, rooms and a chamber) and watches it under "Stones"; two users ch
 share, preview and download files, keep a calendar and plans, tell where they are,
 call each other in the room and directly, and work in the chamber; a guest comes in
 by an invitation link; a member opens the chamber on a second device with the
-recovery key; the accounts change avatar, passphrase, theme, language and panes, and
+recovery key; the account recovery code is kept at the claim, at the first own
+passphrase, at an accepted invitation and at a change of the passphrase (the dialog
+not closed by Escape, the field not selected, nothing left in the page or web storage),
+a forgotten passphrase is replaced with the code as written down (a look-alike digit is
+told first), the code from before a change is refused, and a code is made anew and
+removed from the account menu; the accounts change avatar, passphrase, theme, language and panes, and
 Rune is used at the size of a phone. A step which doesn't work fails it, and so does
 anything a page showed the developer (an exception, a console error, a request the
 stone refused unexpectedly, a dialog nobody expected) and an ERROR in the stone's log.
@@ -1199,8 +1212,19 @@ Design questions for the user.
     have written the account recovery code down", not closed by Escape, shown right after
     the answer and before anything else of the flow can fail (`acceptInvitation` and
     `changePassphrase` take the function which shows it; `login` returns the code of a
-    claim); print and download are open. The texts of the passphrase forms no longer say
+    claim); print and download are open. Copy (here and for a chamber's recovery key)
+    goes through `secret-clipboard.ts`: the clipboard is emptied when the dialog closes and
+    after a minute, without reading it first (that would ask for a permission); the
+    dialog says that a clipboard history or manager may keep it longer. The field is not
+    selected when the dialog opens, so the code doesn't go to the desktop's primary
+    selection; the tick box has the focus. The texts of the passphrase forms no longer say
     that nobody can recover a forgotten passphrase;
+  - Done since 2026-12-02 (`account-recovery-dialog.ts`, `renewRecoveryCode` and
+    `recoverAccount` in `account.ts`, `readTypedCode` in `recovery-code.ts`): "Forgot your
+    passphrase?" on the login page and "Account recovery code…" in the account menu
+    (whether there is one and since when, a new one, or none), as the two items below
+    describe, without the strength meter. Still open: the dialog after a login without a
+    code, rotating the keys, the printed sheet;
   - on the login page "Forgot the passphrase?": account name, the code (forgiving input:
     blanks, hyphens and case; say what is wrong instead of mapping 0 or 1), the new
     passphrase twice with the strength meter; `updateMember` with `credentialType`

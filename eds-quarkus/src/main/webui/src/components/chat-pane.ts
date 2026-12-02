@@ -15,9 +15,7 @@ import { setCount, setOpenRoom } from '../notifications';
 import { openPreview } from './preview';
 import { calls } from '../calls';
 import { startRoomCall } from './call-panel';
-
-/** The reactions EDS accepts (Constants.CHAT_REACTIONS). */
-const REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
+import { REACTIONS } from '../reactions';
 import { thumbnail } from './thumbnail';
 import { t, tn } from '../i18n';
 import { avatar } from '../avatars';
@@ -566,7 +564,7 @@ export class EdsChat extends HTMLElement {
 
   /** The reactions under a message; a click gives or takes back the own one. */
   private reactions(message: ChatMessage): HTMLElement | null {
-    const given = Object.entries(message.reactions ?? {}).filter(([, members]) => members.length > 0);
+    const given = [...(message.reactions ?? [])].filter(([, members]) => members.length > 0);
     if (given.length === 0) {
       return null;
     }

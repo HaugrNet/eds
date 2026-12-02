@@ -92,8 +92,8 @@ final class MasterKeyTest extends DatabaseSetup {
 
     @Test
     void testEmptySecretIsRejected() {
-        assertThrows(CryptoException.class, () -> MasterKey.derive(new byte[0], TEST_KDF_SALT, TEST_KDF_ITERATIONS));
-        assertThrows(CryptoException.class, () -> MasterKey.derive(null, TEST_KDF_SALT, TEST_KDF_ITERATIONS));
+        assertThrows(CryptoException.class, () -> MasterKey.derive(new byte[0], testKdfSalt(), TEST_KDF_ITERATIONS));
+        assertThrows(CryptoException.class, () -> MasterKey.derive(null, testKdfSalt(), TEST_KDF_ITERATIONS));
     }
 
     @Test

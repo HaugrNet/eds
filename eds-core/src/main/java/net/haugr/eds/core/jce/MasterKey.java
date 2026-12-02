@@ -471,7 +471,7 @@ public final class MasterKey {
      * @param keys The installed MasterKeys the caller works with
      * @return The version
      */
-    int writeVersion(final Installed keys) {
+    static int writeVersion(final Installed keys) {
         final Integer override = WRITING.get();
 
         return (override != null) ? override : keys.current();

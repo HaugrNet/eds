@@ -121,7 +121,16 @@ public class DatabaseSetup {
     protected static final String TEST_MASTERKEY_SECRET = passphraseOf("Test MasterKey");
     // The salt and the iterations of the stretch of the test MasterKey (stored in data.sql). If changed, please
     // re-generate the test data!
-    public static final byte[] TEST_KDF_SALT = "eds-test-masterkey-salt-0123456".getBytes(StandardCharsets.UTF_8);
+    private static final byte[] TEST_KDF_SALT = "eds-test-masterkey-salt-0123456".getBytes(StandardCharsets.UTF_8);
+    /**
+     * A copy of the salt, so the array of the test data can't be changed by a test.
+     *
+     * @return The salt
+     */
+    public static byte[] testKdfSalt() {
+        return TEST_KDF_SALT.clone();
+    }
+
     public static final int TEST_KDF_ITERATIONS = MasterKey.MIN_ITERATIONS;
     // A new MasterKey secret, which differs from the default MasterKey.
     protected static final String NEW_MASTERKEY_SECRET = passphraseOf("MasterKey");
@@ -192,7 +201,7 @@ public class DatabaseSetup {
 
     /** Derives a MasterKey as the test data has it: the salt and the few iterations of the tests, so a test isn't slowed by the stretch. */
     protected static MasterKey.Material deriveTestKey(final byte[] secret) {
-        return MasterKey.derive(secret, TEST_KDF_SALT, TEST_KDF_ITERATIONS);
+        return MasterKey.derive(secret, testKdfSalt(), TEST_KDF_ITERATIONS);
     }
 
     protected static void installTestMasterKey() {

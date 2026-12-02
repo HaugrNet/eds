@@ -119,12 +119,12 @@ final class ValueSealTest extends DatabaseSetup {
     void testTheSourceIsStretchedWithItsSaltAndIterations() {
         final byte[] secret = TEST_MASTERKEY_SECRET.getBytes(StandardCharsets.UTF_8);
         final MasterKey.Material material = test();
-        final byte[] otherSalt = TEST_KDF_SALT.clone();
+        final byte[] otherSalt = testKdfSalt();
         otherSalt[0] ^= 1;
 
         assertNotEquals(material.kcv(), MasterKey.derive(secret, otherSalt, TEST_KDF_ITERATIONS).kcv());
-        assertNotEquals(material.kcv(), MasterKey.derive(secret, TEST_KDF_SALT, TEST_KDF_ITERATIONS + 1).kcv());
-        assertEquals(material.kcv(), MasterKey.derive(secret, TEST_KDF_SALT, TEST_KDF_ITERATIONS).kcv());
+        assertNotEquals(material.kcv(), MasterKey.derive(secret, testKdfSalt(), TEST_KDF_ITERATIONS + 1).kcv());
+        assertEquals(material.kcv(), MasterKey.derive(secret, testKdfSalt(), TEST_KDF_ITERATIONS).kcv());
         assertEquals(MasterKey.SALT_BYTES, MasterKey.newSalt().length);
         assertFalse(Arrays.equals(MasterKey.newSalt(), MasterKey.newSalt()));
     }
@@ -135,8 +135,8 @@ final class ValueSealTest extends DatabaseSetup {
 
         assertThrows(CryptoException.class, () -> MasterKey.derive(secret, null, TEST_KDF_ITERATIONS));
         assertThrows(CryptoException.class, () -> MasterKey.derive(secret, new byte[15], TEST_KDF_ITERATIONS));
-        assertThrows(CryptoException.class, () -> MasterKey.derive(secret, TEST_KDF_SALT, MasterKey.MIN_ITERATIONS - 1));
-        assertThrows(CryptoException.class, () -> MasterKey.derive(secret, TEST_KDF_SALT, 0));
+        assertThrows(CryptoException.class, () -> MasterKey.derive(secret, testKdfSalt(), MasterKey.MIN_ITERATIONS - 1));
+        assertThrows(CryptoException.class, () -> MasterKey.derive(secret, testKdfSalt(), 0));
         assertEquals(MasterKey.derive(secret, new byte[16], MasterKey.MIN_ITERATIONS).kcv(),
                 MasterKey.derive(secret, new byte[16], MasterKey.MIN_ITERATIONS).kcv());
     }
@@ -159,7 +159,8 @@ final class ValueSealTest extends DatabaseSetup {
         final MasterKey masterKey = MasterKey.getInstance();
 
         // Sealed by version 2, which this stone doesn't have.
-        final CryptoException refused = assertThrows(CryptoException.class, () -> masterKey.open(MasterKey.Purpose.VALUES, AAD, decode(VALUE_V2)));
+        final byte[] fromVersion2 = decode(VALUE_V2);
+        final CryptoException refused = assertThrows(CryptoException.class, () -> masterKey.open(MasterKey.Purpose.VALUES, AAD, fromVersion2));
         assertTrue(refused.getMessage().contains("version 2"));
         // The version is not a switch: the same bytes with the version of the loaded key don't open either.
         final byte[] changed = decode(VALUE_V2);
@@ -197,11 +198,15 @@ final class ValueSealTest extends DatabaseSetup {
             assertThrows(CryptoException.class, () -> masterKey.open(MasterKey.Purpose.VALUES, AAD, changed), "byte " + position);
         }
         // Shorter, longer, empty.
-        assertThrows(CryptoException.class, () -> masterKey.open(MasterKey.Purpose.VALUES, AAD, Arrays.copyOf(sealed, sealed.length - 1)));
-        assertThrows(CryptoException.class, () -> masterKey.open(MasterKey.Purpose.VALUES, AAD, Arrays.copyOf(sealed, sealed.length + 1)));
-        assertThrows(CryptoException.class, () -> masterKey.open(MasterKey.Purpose.VALUES, AAD, new byte[0]));
+        final byte[] shorter = Arrays.copyOf(sealed, sealed.length - 1);
+        final byte[] longer = Arrays.copyOf(sealed, sealed.length + 1);
+        final byte[] empty = new byte[0];
+        final byte[] noTag = Arrays.copyOf(sealed, 3 + 16 + 15);
+        assertThrows(CryptoException.class, () -> masterKey.open(MasterKey.Purpose.VALUES, AAD, shorter));
+        assertThrows(CryptoException.class, () -> masterKey.open(MasterKey.Purpose.VALUES, AAD, longer));
+        assertThrows(CryptoException.class, () -> masterKey.open(MasterKey.Purpose.VALUES, AAD, empty));
         assertThrows(CryptoException.class, () -> masterKey.open(MasterKey.Purpose.VALUES, AAD, null));
-        assertThrows(CryptoException.class, () -> masterKey.open(MasterKey.Purpose.VALUES, AAD, Arrays.copyOf(sealed, 3 + 16 + 15)));
+        assertThrows(CryptoException.class, () -> masterKey.open(MasterKey.Purpose.VALUES, AAD, noTag));
     }
 
     @Test
@@ -216,9 +221,10 @@ final class ValueSealTest extends DatabaseSetup {
             assertEquals("The sealed value is of an unknown format.", refused.getMessage());
         }
         // What was sealed before the format existed: nonce, ciphertext, tag, no header.
-        assertThrows(CryptoException.class, () -> masterKey.open(MasterKey.Purpose.VALUES, AAD, Crypto.seal(
+        final byte[] headerless = Crypto.seal(
                 new SecretEDSKey(net.haugr.eds.core.enums.KeyAlgorithm.AES_GCM_256, new javax.crypto.spec.SecretKeySpec(test().valueKey(), "AES")),
-                AAD, PLAIN)));
+                AAD, PLAIN);
+        assertThrows(CryptoException.class, () -> masterKey.open(MasterKey.Purpose.VALUES, AAD, headerless));
     }
 
     @Test
@@ -228,7 +234,8 @@ final class ValueSealTest extends DatabaseSetup {
 
         for (final String place : new String[] { "eds/trustee-outer|circle|member-b|1", "eds/trustee-outer|circle|member-a|2",
                 "eds/trustee-outer|other|member-a|1", "eds/member/salt|member-a", "" }) {
-            assertThrows(CryptoException.class, () -> masterKey.open(MasterKey.Purpose.VALUES, place.getBytes(StandardCharsets.UTF_8), sealed), place);
+            final byte[] moved = place.getBytes(StandardCharsets.UTF_8);
+            assertThrows(CryptoException.class, () -> masterKey.open(MasterKey.Purpose.VALUES, moved, sealed), place);
         }
     }
 

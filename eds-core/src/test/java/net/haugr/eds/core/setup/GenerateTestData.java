@@ -71,7 +71,7 @@ public final class GenerateTestData {
         append(builder, "-- \"member5\", which is all used as part of the tests.");
         append(builder, "INSERT INTO eds_masterkey (version, kcv, kdf_salt, kdf_iterations) VALUES");
         append(builder, "    (1, '" + MasterKey.getInstance().getKcv() + "', '"
-                + java.util.Base64.getEncoder().encodeToString(DatabaseSetup.TEST_KDF_SALT) + "', " + DatabaseSetup.TEST_KDF_ITERATIONS + ");");
+                + java.util.Base64.getEncoder().encodeToString(DatabaseSetup.testKdfSalt()) + "', " + DatabaseSetup.TEST_KDF_ITERATIONS + ");");
         append(builder, "");
         append(builder, "INSERT INTO eds_members (external_id, name, name_lower, salt, pbe_algorithm, pbe_iterations, key_algorithm, public_key, private_key, member_role, display_name, row_mac) VALUES");
 

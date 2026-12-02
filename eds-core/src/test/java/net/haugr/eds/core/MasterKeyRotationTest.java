@@ -28,6 +28,7 @@ import jakarta.persistence.Query;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Base64;
+import jakarta.persistence.TypedQuery;
 import java.util.List;
 import java.util.function.Function;
 import net.haugr.eds.api.common.Action;
@@ -236,10 +237,8 @@ final class MasterKeyRotationTest extends DatabaseSetup {
     // =========================================================================
 
     @Test
-    void testEverythingOpensWithTheNewMasterKeyAndNothingWithTheOld() {
-        final byte[] token = populate();
-        final long members = count("SELECT COUNT(*) FROM eds_members");
-        final long trustees = count("SELECT COUNT(*) FROM eds_trustees");
+    void testTheStartOfAReplacementStoresTheNextMasterKeyBesideTheCurrent() {
+        populate();
         assertEquals(1L, count("SELECT COUNT(*) FROM eds_members WHERE private_key = 'INVITATION'"));
         assertTrue(count("SELECT COUNT(*) FROM eds_sessions") >= 6);
 
@@ -253,6 +252,12 @@ final class MasterKeyRotationTest extends DatabaseSetup {
         assertEquals(List.of(1, 2), MasterKey.getInstance().loadedVersions());
         // Until it takes over, what is written is sealed with the current version.
         assertEquals(1, MasterKey.getInstance().getVersion());
+    }
+
+    @Test
+    void testWhenTheJobIsDoneTheNewMasterKeyIsCurrentAndTheOldIsRetired() {
+        populate();
+        start();
 
         final Told told = new Told();
         assertEquals(MasterKeyRotationJob.Result.DONE, runToTheEnd(told));
@@ -266,7 +271,17 @@ final class MasterKeyRotationTest extends DatabaseSetup {
         assertEquals(2, dao.findCurrentMasterKey().getVersion());
         assertNull(dao.findNextMasterKey());
         assertEquals(0L, stale(2));
-        // Every seal of every table names the new version.
+    }
+
+    @Test
+    void testWhenTheJobIsDoneEverySealOfEveryTableNamesTheNewVersion() {
+        populate();
+        final long members = count("SELECT COUNT(*) FROM eds_members");
+        final long trustees = count("SELECT COUNT(*) FROM eds_trustees");
+        start();
+
+        assertEquals(MasterKeyRotationJob.Result.DONE, runToTheEnd(new Told()));
+
         for (final String table : List.of("eds_members", "eds_trustees", "eds_circles", "eds_settings", "eds_features", "eds_circle_features", "eds_entries")) {
             assertEquals(0L, count("SELECT COUNT(*) FROM " + table + " WHERE row_mac NOT LIKE '1.2.%'"), table);
         }
@@ -274,7 +289,15 @@ final class MasterKeyRotationTest extends DatabaseSetup {
         assertEquals(trustees, count("SELECT COUNT(*) FROM eds_trustees WHERE row_mac LIKE '1.2.%'"));
         assertEquals(0L, count("SELECT COUNT(*) FROM eds_trustees WHERE circle_key NOT LIKE 'AQAC%'"));
         assertEquals(0L, count("SELECT COUNT(*) FROM eds_members WHERE private_key <> 'INVITATION' AND private_key NOT LIKE 'AQAC%'"));
-        // The Sessions ended, and so did the invitation which was not accepted.
+    }
+
+    @Test
+    void testTheSessionsAndTheOpenInvitationEndWhenTheMasterKeyIsReplaced() {
+        final byte[] token = populate();
+        start();
+
+        assertEquals(MasterKeyRotationJob.Result.DONE, runToTheEnd(new Told()));
+
         assertEquals(0L, count("SELECT COUNT(*) FROM eds_sessions"));
         final ProcessMemberRequest accept = new ProcessMemberRequest();
         accept.setAccountName(INVITED);
@@ -283,8 +306,14 @@ final class MasterKeyRotationTest extends DatabaseSetup {
         accept.setCredential(token.clone());
         accept.setNewCredential(bytes("a passphrase for the guest, in the year 2026!"));
         assertFalse(prepareManagementBean().processMember(accept).isOk());
+    }
 
-        // A restart with the new source only: everything opens, every Member logs in and reads what was written.
+    @Test
+    void testAfterARestartWithTheNewSourceOnlyEveryMemberLogsInAndReadsWhatWasWritten() {
+        populate();
+        start();
+        assertEquals(MasterKeyRotationJob.Result.DONE, runToTheEnd(new Told()));
+
         restartWithTheNewSourceOnly(2);
         for (final String name : List.of(Constants.ADMIN_ACCOUNT, MEMBER_1, MEMBER_2, MEMBER_3, MEMBER_4, MEMBER_5)) {
             assertNotNull(login(name));
@@ -292,6 +321,14 @@ final class MasterKeyRotationTest extends DatabaseSetup {
         assertEquals("first note|second note|", notes(MEMBER_3));
         addNote(MEMBER_2, "after");
         assertEquals("first note|second note|after|", notes(MEMBER_1));
+    }
+
+    @Test
+    void testTheOldSourceOpensNothingOnceTheMasterKeyIsReplaced() {
+        populate();
+        start();
+        assertEquals(MasterKeyRotationJob.Result.DONE, runToTheEnd(new Told()));
+        restartWithTheNewSourceOnly(2);
 
         // The old source opens nothing: what the database holds is sealed with the new one.
         MasterKey.getInstance().install(deriveTestKey(bytes(TEST_MASTERKEY_SECRET)), 1);
@@ -398,11 +435,12 @@ final class MasterKeyRotationTest extends DatabaseSetup {
         start();
         final byte[] member3 = login(MEMBER_3);
         final Told told = new Told();
-        assertThrows(IllegalStateException.class, () -> job(told, batches -> {
+        final MasterKeyRotationJob stopping = job(told, batches -> {
             if (batches == 3) {
                 throw new IllegalStateException("stop");
             }
-        }).run());
+        });
+        assertThrows(IllegalStateException.class, stopping::run);
         assertTrue(features().circleFeatures(member3, CIRCLE_1_ID).isOk());
 
         // A row, of the old version or the new, which is changed with SQL: the request is refused...
@@ -410,7 +448,8 @@ final class MasterKeyRotationTest extends DatabaseSetup {
         entityManager.clear();
         assertIntegrity(features().circleFeatures(member3, CIRCLE_1_ID));
         // ...and the job does not seal it anew, which would bless the change: it stops and says why.
-        assertThrows(RecordIntegrityException.class, () -> job(told, batches -> { }).run());
+        final MasterKeyRotationJob again = job(told, batches -> { });
+        assertThrows(RecordIntegrityException.class, again::run);
         entityManager.clear();
         assertEquals(1, MasterKey.getInstance().getVersion());
         assertTrue(told.flipped.isEmpty());
@@ -491,9 +530,10 @@ final class MasterKeyRotationTest extends DatabaseSetup {
         start();
         // The new one took over, and the old one is not let go of yet.
         final Told told = new Told();
-        assertThrows(IllegalStateException.class, () -> new MasterKeyRotationJob(new Here(), told, batches -> { }, 1, millis -> {
+        final MasterKeyRotationJob waiting = new MasterKeyRotationJob(new Here(), told, batches -> { }, 1, millis -> {
             throw new IllegalStateException("stops in the wait after the take-over");
-        }).run());
+        });
+        assertThrows(IllegalStateException.class, waiting::run);
         assertEquals(List.of(2), told.flipped);
         entityManager.clear();
 
@@ -581,8 +621,9 @@ final class MasterKeyRotationTest extends DatabaseSetup {
         MasterKey.getInstance().setKnownVersions(List.of(1, 2));
         entityManager.clear();
 
-        final CryptoException refused = assertThrows(CryptoException.class,
-                () -> entityManager.createQuery("select m from MemberEntity m where m.nameLower = :n", MemberEntity.class).setParameter("n", MEMBER_1).getSingleResult());
+        final TypedQuery<MemberEntity> query = entityManager.createQuery("select m from MemberEntity m where m.nameLower = :n", MemberEntity.class)
+                .setParameter("n", MEMBER_1);
+        final CryptoException refused = assertThrows(CryptoException.class, query::getSingleResult);
 
         assertTrue(refused.getMessage().contains("version 2"));
         assertTrue(refused.getMessage().contains("locked"));

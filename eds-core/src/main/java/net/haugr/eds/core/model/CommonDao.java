@@ -36,6 +36,7 @@ import jakarta.persistence.criteria.CriteriaBuilder;
 import jakarta.persistence.criteria.CriteriaQuery;
 import jakarta.persistence.criteria.Path;
 import jakarta.persistence.criteria.Root;
+import net.haugr.eds.api.common.CredentialType;
 import net.haugr.eds.api.common.MemberRole;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.common.TrustLevel;
@@ -889,8 +890,8 @@ public class CommonDao {
      */
     public List<MemberEntity> findPendingInvitations() {
         return entityManager.createQuery("select m from MemberEntity m where m.privateKey = :marker and m.invitationExpire > :now", MemberEntity.class)
-                .setParameter("marker", net.haugr.eds.api.common.CredentialType.INVITATION.name())
-                .setParameter("now", net.haugr.eds.api.common.Utilities.newDate())
+                .setParameter("marker", CredentialType.INVITATION.name())
+                .setParameter("now", Utilities.newDate())
                 .getResultList();
     }
 

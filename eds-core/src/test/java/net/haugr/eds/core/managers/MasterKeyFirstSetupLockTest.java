@@ -68,7 +68,7 @@ final class MasterKeyFirstSetupLockTest extends DatabaseSetup {
             final MasterKeyEntity entity = new MasterKeyEntity();
             entity.setVersion(1);
             entity.setKcv(kcv);
-            entity.setKdfSalt(java.util.Base64.getEncoder().encodeToString(TEST_KDF_SALT));
+            entity.setKdfSalt(java.util.Base64.getEncoder().encodeToString(testKdfSalt()));
             entity.setKdfIterations(TEST_KDF_ITERATIONS);
             new CommonDao(manager).save(entity);
         }

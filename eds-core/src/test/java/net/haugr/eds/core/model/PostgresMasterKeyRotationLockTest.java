@@ -17,6 +17,7 @@
 package net.haugr.eds.core.model;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import jakarta.persistence.EntityManager;
@@ -57,9 +58,9 @@ final class PostgresMasterKeyRotationLockTest {
         insertCircle(database, "rotation-lock-1");
         insertCircle(database, "rotation-lock-2");
         final MasterKey masterKey = MasterKey.getInstance();
-        masterKey.install(MasterKey.derive("a secret for the test of the locks".getBytes(StandardCharsets.UTF_8), DatabaseSetup.TEST_KDF_SALT,
+        masterKey.install(MasterKey.derive("a secret for the test of the locks".getBytes(StandardCharsets.UTF_8), DatabaseSetup.testKdfSalt(),
                 DatabaseSetup.TEST_KDF_ITERATIONS), 1);
-        masterKey.addVersion(MasterKey.derive("another secret for the test of the locks".getBytes(StandardCharsets.UTF_8), DatabaseSetup.TEST_KDF_SALT,
+        masterKey.addVersion(MasterKey.derive("another secret for the test of the locks".getBytes(StandardCharsets.UTF_8), DatabaseSetup.testKdfSalt(),
                 DatabaseSetup.TEST_KDF_ITERATIONS), 2);
 
         final Properties login = Objects.requireNonNull(org.postgresql.Driver.parseURL(url, null), "The URL of the PostgreSQL test database can't be parsed.");
@@ -74,7 +75,7 @@ final class PostgresMasterKeyRotationLockTest {
             final long circles;
             try (PreparedStatement count = request.prepareStatement("SELECT COUNT(*) FROM eds_circles");
                  java.sql.ResultSet found = count.executeQuery()) {
-                found.next();
+                assertTrue(found.next(), "COUNT returns a row.");
                 circles = found.getLong(1);
             }
             request.rollback();

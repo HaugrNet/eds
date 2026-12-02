@@ -75,6 +75,7 @@ public final class PostgresClaims implements Claims.Source {
     private static final int QUERY_SECONDS = 10;
     /** The most characters of a value of the database which are logged. */
     private static final int LOGGED = 64;
+    private static final String LOGGABLE = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 .,:;-_/@()[]=+#";
     /** The application name of a session which holds a claim. */
     static final String CLAIM_NAME = "eds-claim";
     private static final String SET_NAME = "SELECT set_config('application_name', ?, false)";
@@ -237,14 +238,20 @@ public final class PostgresClaims implements Claims.Source {
                 CLAIM_NAME);
     }
 
-    /** A value of the database for the log: any session can name itself, so no line break or control character goes into a line, and not more than {@value #LOGGED} characters. */
+    /** A value of the database for the log: any session can name itself, so only letters, digits and common punctuation of ASCII go into a line, and not more than {@value #LOGGED} characters. */
     private static String clean(final String value) {
         if (value == null) {
             return "-";
         }
-        final String line = value.replaceAll("[\\r\\n]", "_").replaceAll("\\p{Cntrl}", "_");
+        final int length = Math.min(value.length(), LOGGED);
+        final StringBuilder line = new StringBuilder(length);
+        for (int i = 0; i < length; i++) {
+            // Only characters of a fixed set are copied (from the set, not from the value): all else, a line break or a control character, becomes '_'.
+            final int at = LOGGABLE.indexOf(value.charAt(i));
+            line.append((at < 0) ? '_' : LOGGABLE.charAt(at));
+        }
 
-        return (line.length() > LOGGED) ? line.substring(0, LOGGED) : line;
+        return line.toString();
     }
 
     private static boolean locked(final Connection connection, final String sql, final int kind, final int id) throws SQLException {

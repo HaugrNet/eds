@@ -87,17 +87,18 @@ final class ValueSeal {
         final byte[] salt = new byte[SALT_BYTES];
         RANDOM.nextBytes(salt);
         final byte[] derived = subkey(purposeKey, salt, label, version, aad);
+        final byte[] ciphertext;
         try {
-            final byte[] ciphertext = Crypto.seal(keyOf(derived), nonceOf(derived), authenticated(header, aad), plain);
-            final ByteArrayOutputStream out = new ByteArrayOutputStream(HEADER_BYTES + SALT_BYTES + ciphertext.length);
-            out.writeBytes(header);
-            out.writeBytes(salt);
-            out.writeBytes(ciphertext);
-
-            return out.toByteArray();
+            ciphertext = Crypto.seal(keyOf(derived), nonceOf(derived), authenticated(header, aad), plain);
         } finally {
             Arrays.fill(derived, (byte) 0);
         }
+        final byte[] out = new byte[HEADER_BYTES + SALT_BYTES + ciphertext.length];
+        System.arraycopy(header, 0, out, 0, HEADER_BYTES);
+        System.arraycopy(salt, 0, out, HEADER_BYTES, SALT_BYTES);
+        System.arraycopy(ciphertext, 0, out, HEADER_BYTES + SALT_BYTES, ciphertext.length);
+
+        return out;
     }
 
     /**

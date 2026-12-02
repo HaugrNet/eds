@@ -207,7 +207,7 @@ public final class RowSeal {
     public static String sign(final Fields fields) {
         final MasterKey masterKey = MasterKey.getInstance();
         final MasterKey.Installed keys = masterKey.current();
-        final int version = masterKey.writeVersion(keys);
+        final int version = MasterKey.writeVersion(keys);
         final MasterKey.Material material = keys.material(version);
         if (material == null) {
             throw new CryptoException("The MasterKey version " + version + " is not loaded.");

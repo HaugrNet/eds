@@ -127,25 +127,34 @@ final class RowSealTest extends DatabaseSetup {
     }
 
     @Test
-    void testASealWhichIsNotOneFails() {
-        final String sealed = RowSeal.sign(row("a", "b"));
-        final String body = sealed.substring(4);
-        final byte[] bytes = Base64.getDecoder().decode(body);
-        final byte[] flipped = bytes.clone();
-        flipped[0] ^= 1;
+    void testATextWhichIsNotInTheFormatOfASealFails() {
+        final String body = RowSeal.sign(row("a", "b")).substring(4);
 
         assertFalse(RowSeal.verify(row("a", "b"), null));
         assertFalse(RowSeal.verify(row("a", "b"), ""));
         assertFalse(RowSeal.verify(row("a", "b"), body));
         assertFalse(RowSeal.verify(row("a", "b"), "1." + body));
         assertFalse(RowSeal.verify(row("a", "b"), "2.1." + body));
-        assertFalse(RowSeal.verify(row("a", "b"), "1.1." + Base64.getEncoder().encodeToString(flipped)));
-        assertFalse(RowSeal.verify(row("a", "b"), "1.1." + Base64.getEncoder().encodeToString(Arrays.copyOf(bytes, 31))));
-        assertFalse(RowSeal.verify(row("a", "b"), "1.1." + Base64.getEncoder().encodeToString(Arrays.copyOf(bytes, 33))));
         assertFalse(RowSeal.verify(row("a", "b"), "1.1.not base64 !"));
         assertFalse(RowSeal.verify(row("a", "b"), "1.1."));
         assertFalse(RowSeal.verify(row("a", "b"), "1.1"));
-        // A version which isn't loaded, or isn't a number, has no key to be checked with.
+    }
+
+    @Test
+    void testASealWhichWasChangedOrCutFails() {
+        final byte[] bytes = Base64.getDecoder().decode(RowSeal.sign(row("a", "b")).substring(4));
+        final byte[] flipped = bytes.clone();
+        flipped[0] ^= 1;
+
+        assertFalse(RowSeal.verify(row("a", "b"), "1.1." + Base64.getEncoder().encodeToString(flipped)));
+        assertFalse(RowSeal.verify(row("a", "b"), "1.1." + Base64.getEncoder().encodeToString(Arrays.copyOf(bytes, 31))));
+        assertFalse(RowSeal.verify(row("a", "b"), "1.1." + Base64.getEncoder().encodeToString(Arrays.copyOf(bytes, 33))));
+    }
+
+    @Test
+    void testAVersionWhichIsNotLoadedOrNotANumberHasNoKeyToCheckWith() {
+        final String body = RowSeal.sign(row("a", "b")).substring(4);
+
         assertFalse(RowSeal.verify(row("a", "b"), "1.2." + body));
         assertFalse(RowSeal.verify(row("a", "b"), "1.x." + body));
         assertFalse(RowSeal.verify(row("a", "b"), "1.." + body));

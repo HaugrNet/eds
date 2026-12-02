@@ -160,7 +160,7 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
     private boolean loadStored(final byte[] secret, final byte[] nextSource, final MasterKeyEntity stored) {
         MasterKey.Material material = derive(secret, stored);
         boolean nextIsCurrent = false;
-        if (!matches(material, stored) && (nextSource != null)) {
+        if (!matches(material, stored) && (nextSource.length > 0)) {
             material = derive(nextSource, stored);
             nextIsCurrent = matches(material, stored);
             if (nextIsCurrent) {
@@ -208,7 +208,7 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
 
     private boolean loadWith(final MasterKeyEntity row, final byte[]... secrets) {
         for (final byte[] candidate : secrets) {
-            if (candidate != null) {
+            if ((candidate != null) && (candidate.length > 0)) {
                 final MasterKey.Material material = derive(candidate, row);
                 if (matches(material, row)) {
                     masterKey.addVersion(material, row.getVersion());
@@ -225,7 +225,7 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
      * The source of the MasterKey which is to replace this one, given beside it: {@value #NEXT_URL_ENV}, or the system property
      * {@code eds.masterkey.next.url}. One which can't be read is only logged: the stone is not locked for it.
      *
-     * @return The secret, or null if there is none
+     * @return The secret, or an empty array if there is none
      */
     private static byte[] readNextSource() {
         String url = System.getenv(NEXT_URL_ENV);
@@ -233,13 +233,13 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
             url = System.getProperty(NEXT_URL_PROPERTY);
         }
         if ((url == null) || url.isBlank()) {
-            return null;
+            return new byte[0];
         }
         try {
             return MasterKey.readMasterKeySecretFromUrl(url.trim());
         } catch (EDSException e) {
             LOGGER.warn("The source of the next MasterKey could not be read, the stone goes on without it: {}", e.getMessage());
-            return null;
+            return new byte[0];
         }
     }
 
@@ -248,7 +248,7 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
      */
     private void acceptNext(final byte[] nextSource, final MasterKeyEntity current) {
         masterKey.setNextSecret(null);
-        if (nextSource == null) {
+        if (nextSource.length == 0) {
             return;
         }
         try {

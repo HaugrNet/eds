@@ -359,10 +359,10 @@ public final class MasterKeyRotationManager extends AbstractManager<CommonDao, M
         if (stale(current) > 0) {
             return List.of();
         }
-        final List<Integer> retired = dao.findAllMasterKeys().stream()
-                .filter(row -> (row.getState() == MasterKeyState.ACTIVE) && (row.getVersion() < current))
-                .peek(row -> row.setState(MasterKeyState.RETIRED))
-                .map(MasterKeyEntity::getVersion).toList();
+        final List<MasterKeyEntity> older = dao.findAllMasterKeys().stream()
+                .filter(row -> (row.getState() == MasterKeyState.ACTIVE) && (row.getVersion() < current)).toList();
+        older.forEach(row -> row.setState(MasterKeyState.RETIRED));
+        final List<Integer> retired = older.stream().map(MasterKeyEntity::getVersion).toList();
         entityManager.flush();
         if (!retired.isEmpty()) {
             LOGGER.info("The MasterKey versions {} are retired: nothing is sealed with them any more.", retired);

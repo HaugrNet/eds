@@ -19,6 +19,7 @@ package net.haugr.eds.core.rotation;
 import java.util.List;
 import java.util.function.Function;
 import java.util.function.IntConsumer;
+import java.util.function.LongConsumer;
 import net.haugr.eds.core.jce.MasterKey;
 import net.haugr.eds.core.managers.MasterKeyRotationManager;
 import net.haugr.eds.core.peers.Claims;
@@ -96,18 +97,7 @@ public final class MasterKeyRotationJob {
     private final Events events;
     private final IntConsumer afterBatch;
     private final long graceMillis;
-    private final Grace grace;
-
-    /** Waits, if the job runs in the background. */
-    @FunctionalInterface
-    public interface Grace {
-        /**
-         * Waits.
-         *
-         * @param millis How long
-         */
-        void pause(long millis);
-    }
+    private final LongConsumer grace;
 
     /**
      * Makes the job.
@@ -119,7 +109,7 @@ public final class MasterKeyRotationJob {
      *                    know yet made
      * @param grace       How it waits
      */
-    public MasterKeyRotationJob(final Steps steps, final Events events, final IntConsumer afterBatch, final long graceMillis, final Grace grace) {
+    public MasterKeyRotationJob(final Steps steps, final Events events, final IntConsumer afterBatch, final long graceMillis, final LongConsumer grace) {
         this.steps = steps;
         this.events = events;
         this.afterBatch = afterBatch;
@@ -159,13 +149,13 @@ public final class MasterKeyRotationJob {
 
     /** What is left once the new MasterKey is the current one: what a writer which didn't know yet made, and the old MasterKey. */
     private Result finish() {
-        final int current = steps.run(MasterKeyRotationManager::currentVersion);
         if (steps.run(MasterKeyRotationManager::olderVersions).isEmpty()) {
             return Result.DONE;
         }
         if (graceMillis > 0) {
-            grace.pause(graceMillis);
+            grace.accept(graceMillis);
         }
+        final int current = steps.run(MasterKeyRotationManager::currentVersion);
         if (!sealWith(current, false)) {
             return Result.MORE;
         }

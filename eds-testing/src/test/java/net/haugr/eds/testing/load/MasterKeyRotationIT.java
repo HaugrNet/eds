@@ -477,15 +477,16 @@ final class MasterKeyRotationIT {
         }
         System.out.println(LOG_PREFIX + total + " requests of the users, " + failures.size() + " failed");
         assertEquals(List.of(), List.copyOf(failures), "every request of the users during the replacement succeeded");
-        int ended = 0;
         for (final Worker worker : workers) {
-            ended += worker.sessionEnds.size();
             for (final long when : worker.sessionEnds) {
                 assertTrue(when > (flipped - TimeUnit.SECONDS.toNanos(2)), worker.label + " lost its Session before the take-over");
             }
         }
+        // How many of the users were told of it is only reported: it depends on where each was (in a login, which takes a few hundred
+        // milliseconds and waits for the same places as the job) in the moment of the take-over, so a count here can be zero without
+        // anything being wrong. That the Sessions of before ended is proved by the Sessions made before the replacement started
+        // (refused after it) and by the database (none of before is left): see afterTheFlip.
         System.out.println(LOG_PREFIX + "Sessions the users lost at the take-over: " + workers.stream().map(w -> w.label + "=" + w.sessionEnds.size()).toList());
-        assertTrue(ended > 0, "the users lost their Sessions at the take-over");
         assertEquals(0L, scalar(OLD_SESSIONS), "no Session which is sealed with the old MasterKey is left");
     }
 

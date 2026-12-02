@@ -524,9 +524,9 @@ export class EdsChat extends HTMLElement {
       type: 'button', class: 'icon delete write-only', title: t('Reply'), 'aria-label': t('Reply'), onclick: () => this.replyTo(message),
     }, '↩');
     const own = message.memberId !== undefined && message.memberId === session()?.memberId;
-    // Only the author may edit or delete a message.
+    // Only the author may edit or delete a message, and only while it may write in the room.
     const remove = !own ? null : h('button', {
-      type: 'button', class: 'icon delete', title: t('Delete message'), 'aria-label': t('Delete message'),
+      type: 'button', class: 'icon delete write-only', title: t('Delete message'), 'aria-label': t('Delete message'),
       onclick: () => void this.deleteMessage(message),
     }, '🗑');
     const change = !own ? null : h('button', {

@@ -177,13 +177,14 @@ func (s *Stone) entryByID(id string) *featureEntry {
 	return nil
 }
 
-// may says whether an account may do what a rule names: "author", "adders"
-// (everyone who may add the kind) or "administrators".
+// may says whether an account may do what a rule names: "author" (while it
+// may still add the kind), "adders" (everyone who may add the kind) or
+// "administrators".
 func may(who []string, rule kindRule, level string, author bool) bool {
 	for _, w := range who {
 		switch w {
 		case "author":
-			if author {
+			if author && levels[level] >= levels[rule.Add] {
 				return true
 			}
 		case "adders":

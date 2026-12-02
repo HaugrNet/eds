@@ -50,6 +50,7 @@ import net.haugr.eds.core.exceptions.VerificationException;
 import net.haugr.eds.core.jce.EntropyVerifier;
 import net.haugr.eds.core.jce.MasterKey;
 import net.haugr.eds.core.jce.MemberKeyPair;
+import net.haugr.eds.core.jce.PassphraseLimit;
 import net.haugr.eds.core.jce.RecoveryKeys;
 import net.haugr.eds.core.enums.SanityStatus;
 import net.haugr.eds.core.jce.DataFormat;
@@ -147,6 +148,8 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
     /** The answer to a Member whose Trustee row was removed or given a lower level while the request ran. */
     public static final String NO_LONGER_PERMITTED = "The requesting Account is no longer permitted to do this in the Circle: "
             + "it was removed from it, or given a lower trust level, meanwhile.";
+    /** The answer to an Administrator whose role was taken back, or whose account was deleted, while the request ran. */
+    public static final String NO_LONGER_ADMINISTRATOR = "The requesting Account is no longer permitted to do this: it is no longer an Administrator.";
 
     /**
      * General Constructor.
@@ -245,8 +248,9 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
             //       The turn in the delay of the attempts at the name comes
             //     before the place, so a request which waits for its turn
             //     holds none.
-            admit(trim(authentication.getAccountName()));
-            try (var _ = crypto.passphrasePlace()) {
+            final String name = trim(authentication.getAccountName());
+            admit(name);
+            try (var _ = placeFor(name)) {
                 verifyAccount(authentication, circleId);
             }
         }
@@ -1288,6 +1292,27 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
         admitted = foldedName(account);
     }
 
+    /**
+     * Takes a place to check a passphrase. An attempt which gets none is
+     * answered as busy, and the turn its name took in the delay of the
+     * attempts is given back: it was not tried, so it doesn't count, and
+     * attempts which are refused so leave nothing behind (see
+     * {@link LoginDelay}).
+     *
+     * @param admittedName The name whose turn this request took for this check, or null if none
+     * @return The place
+     */
+    private PassphraseLimit.Place placeFor(final String admittedName) {
+        try {
+            return crypto.passphrasePlace();
+        } catch (EDSException e) {
+            if ((attempts != null) && (admittedName != null)) {
+                attempts.withdraw(admittedName);
+            }
+            throw e;
+        }
+    }
+
     private static String foldedName(final String account) {
         return CaseFolding.of((account != null) ? account.trim() : "");
     }
@@ -1330,7 +1355,8 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
             throw new IllegalStateException("A passphrase is checked without the count of its attempts, see limitAttempts.");
         }
         final boolean limited = !claimed && (settings.getAuthMaxFailedAttempts() > 0);
-        if (!Objects.equals(admitted, foldedName(entity.getName()))) {
+        final boolean admittedHere = !Objects.equals(admitted, foldedName(entity.getName()));
+        if (admittedHere) {
             // Not an account of the name this request came with (the MasterKey request, a passphrase asked for again).
             admit(entity.getName());
         }
@@ -1338,7 +1364,7 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
         // The attempt is counted first, so no more are tried than the limit
         // allows; after the place to check it is taken, so a busy answer is
         // no attempt.
-        try (var _ = crypto.passphrasePlace()) {
+        try (var _ = placeFor(admittedHere ? entity.getName() : null)) {
             return tryPassphrase(entity, credential, message, limited, !limited || attempts.begin(entity.getId()));
         }
     }
@@ -1575,6 +1601,57 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
     protected final void confirmTrustee(final TrusteeEntity own, final TrustLevel level) {
         if (!dao.holdTrusteeIfThere(own) || !TrustLevel.getLevels(level).contains(own.getTrustLevel())) {
             throw new AuthorizationException(NO_LONGER_PERMITTED);
+        }
+    }
+
+    /**
+     * <p>Holds the requesting Member's own row, shared, until the commit, and
+     * reads it anew (see {@link CommonDao#holdMemberIfThere}): a change of the
+     * role which comes now waits for this request, and one which came first
+     * is seen in {@code member}. The Member comes before the Circles in the
+     * order of the locks, so this is called before the first Circle is
+     * locked, by every request which the role ADMIN may authorize.</p>
+     *
+     * @throws AuthorizationException if the account was deleted meanwhile
+     */
+    protected final void holdOwnAccount() {
+        if (!dao.holdMemberIfThere(member)) {
+            throw new AuthorizationException(NO_LONGER_ADMINISTRATOR);
+        }
+    }
+
+    /**
+     * As {@link #holdOwnAccount}, and the role read anew must still be ADMIN:
+     * the check of a write which only the role ADMIN authorizes, before its
+     * first lock, or before the commit for one which takes none.
+     *
+     * @throws AuthorizationException if the Member is no longer an Administrator
+     */
+    protected final void confirmAdministratorRole() {
+        holdOwnAccount();
+        if (member.getMemberRole() != MemberRole.ADMIN) {
+            throw new AuthorizationException(NO_LONGER_ADMINISTRATOR);
+        }
+    }
+
+    /**
+     * Under the lock of the Circle, after {@link #holdOwnAccount}: the
+     * requesting Member may still administer the Circle, by the role ADMIN as
+     * it is now, or as a Trustee of the Circle with the trust level ADMIN,
+     * whose row is read anew (see {@link #confirmTrustee}).
+     *
+     * @param circleId External ID of the Circle
+     * @throws AuthorizationException if the Member may no longer administer it
+     */
+    protected final void stillAdministratorOf(final String circleId) {
+        if (member.getMemberRole() != MemberRole.ADMIN) {
+            for (final TrusteeEntity own : trustees) {
+                if (Objects.equals(own.getCircle().getExternalId(), circleId)) {
+                    confirmTrustee(own, TrustLevel.ADMIN);
+                    return;
+                }
+            }
+            throw new AuthorizationException(NO_LONGER_ADMINISTRATOR);
         }
     }
 

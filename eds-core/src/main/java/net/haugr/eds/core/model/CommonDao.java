@@ -63,6 +63,9 @@ import net.haugr.eds.core.model.entities.TrusteeEntity;
  */
 public class CommonDao {
 
+    // The content rows of a Circle, locked in the order of their IDs.
+    private static final String LOCK_CONTENT_OF_CIRCLE = "SELECT id FROM eds_data WHERE metadata_id IN "
+            + "(SELECT id FROM eds_metadata WHERE circle_id = ?) ORDER BY id FOR UPDATE";
     /** The key of the advisory lock of the first setup, fixed: "EDSSETUP", cut. */
     public static final long SETUP_LOCK = 0x4544535345545550L;
 
@@ -436,6 +439,30 @@ public class CommonDao {
     }
 
     /**
+     * Holds the row of a Member until the end of the transaction, shared (a
+     * change of its role waits for the commit), and reads it anew, if it is
+     * still there. Members come before Circles in the order of the locks, so
+     * it is held before any Circle is locked. What this transaction has to
+     * write is written first.
+     *
+     * @param member The Member, as read before
+     * @return Whether its row is still there; if so, the entity is as committed now
+     */
+    public boolean holdMemberIfThere(final MemberEntity member) {
+        entityManager.flush();
+        final boolean there = !entityManager.createQuery("select m from MemberEntity m where m.id = :id", MemberEntity.class)
+                .setParameter("id", member.getId())
+                .setLockMode(LockModeType.PESSIMISTIC_READ)
+                .getResultList()
+                .isEmpty();
+        if (there) {
+            entityManager.refresh(member);
+        }
+
+        return there;
+    }
+
+    /**
      * Holds the row of a Trustee until the end of the transaction, shared
      * (a removal or a change of its level waits for the commit), and reads it
      * anew, if it is still there. What this transaction has to write is
@@ -489,6 +516,32 @@ public class CommonDao {
     }
 
     /**
+     * Locks the rows of a Circle which its writes hold until their commit,
+     * as the deletion of the Circle takes them before it deletes the Trustee
+     * rows: first the content rows of all its Data Objects, then the rows of
+     * the Data Objects and folders, each in the order of their IDs (on
+     * PostgreSQL; H2 locks in the order it finds them), until the end of the
+     * transaction. A write holds its content rows, then the row of its Data
+     * Object (or a key share of it, or of its folder, for a row it adds), and
+     * its Trustee row last (PLAN.md, The order of the locks), so the deletion
+     * waits for the writes which hold some of them, and the writes which come
+     * later wait for the deletion, holding none: the two never wait for each
+     * other. The locks are exclusive ({@code FOR UPDATE}), so they wait for
+     * the key share which a row added to a Data Object or folder holds.
+     *
+     * @param circle The Circle
+     */
+    public void lockRowsOfCircle(final CircleEntity circle) {
+        entityManager.flush();
+        entityManager.createNativeQuery(LOCK_CONTENT_OF_CIRCLE)
+                .setParameter(1, circle.getId())
+                .getResultList();
+        entityManager.createNativeQuery("SELECT id FROM eds_metadata WHERE circle_id = ? ORDER BY id FOR UPDATE")
+                .setParameter(1, circle.getId())
+                .getResultList();
+    }
+
+    /**
      * Deletes the content of all Data Objects of a Circle, before the Circle
      * itself and its Circle Secrets are deleted. Each content row goes before
      * its parts, which the database deletes with it (a bulk delete of the
@@ -502,8 +555,7 @@ public class CommonDao {
      */
     public void deleteContentOfCircle(final CircleEntity circle) {
         entityManager.flush();
-        entityManager.createNativeQuery("SELECT id FROM eds_data WHERE metadata_id IN "
-                        + "(SELECT id FROM eds_metadata WHERE circle_id = ?) ORDER BY id FOR UPDATE")
+        entityManager.createNativeQuery(LOCK_CONTENT_OF_CIRCLE)
                 .setParameter(1, circle.getId())
                 .getResultList();
         entityManager.createNativeQuery("DELETE FROM eds_data WHERE metadata_id IN (SELECT id FROM eds_metadata WHERE circle_id = ?)")

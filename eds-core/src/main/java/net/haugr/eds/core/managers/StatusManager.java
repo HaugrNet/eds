@@ -177,6 +177,7 @@ public final class StatusManager extends AbstractManager<DataDao, EDSResponse, A
         final StatusKeyEntity entity = new StatusKeyEntity();
         entity.setLabel(trimmed);
         entity.setChecksum(checksum(key));
+        confirmAdministratorRole();
         dao.save(entity);
 
         final StatusKeyResponse response = new StatusKeyResponse("The status key '" + trimmed + "' was created. It is shown once.");
@@ -199,6 +200,7 @@ public final class StatusManager extends AbstractManager<DataDao, EDSResponse, A
         final StatusKeyEntity entity = find((label != null) ? label.trim() : "");
         throwConditionalNullException(entity,
                 ReturnCode.IDENTIFICATION_WARNING, "There is no status key with the label '" + label + "'.");
+        confirmAdministratorRole();
         withdrawn = entity.getChecksum();
         dao.delete(entity);
 

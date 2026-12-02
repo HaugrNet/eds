@@ -204,6 +204,9 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
         if ((role == MemberRole.ADMIN) && !isStoneAdministrator(member)) {
             throw new AuthorizationException(ONLY_FIRST_ADMINISTRATOR);
         }
+        // The role which allowed it is held and read anew, before the account
+        // is made: an Administrator whose role was taken back meanwhile may not.
+        confirmAdministratorRole();
         final MemberEntity created = createNewAccount(accountName, role, request.getNewCredential());
         applyDisplayName(created, request);
         // The administrator knows the passphrase: the Member chooses their
@@ -244,6 +247,9 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
             // Read anew, and checked again: an Administrator of the Circle
             // who was demoted or removed while this waited may not invite.
             confirmTrustee(inviter, TrustLevel.ADMIN);
+        } else {
+            // Without a Circle, the role ADMIN allowed it: held, and read anew.
+            confirmAdministratorRole();
         }
         final TrustLevel trustLevel = invitedTrustLevel(request);
 
@@ -881,6 +887,15 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
         if (Objects.equals(member.getId(), found.getId())) {
             throw new IllegalActionException("It is not permitted to delete yourself.");
         }
+        // The requesting Administrator's own row first, held and read anew,
+        // then the account to delete, locked and read anew (the Members in
+        // the order of the locks): both roles are checked as they are now,
+        // not as they were before this waited.
+        confirmAdministratorRole();
+        if (!dao.lockMemberIfThere(found.getId())) {
+            throw new IdentificationException("No such Account exist.");
+        }
+        dao.refresh(found);
         if (isStoneAdministrator(found)) {
             throw new IllegalActionException(STONE_ADMINISTRATOR_NOT_DELETABLE);
         }

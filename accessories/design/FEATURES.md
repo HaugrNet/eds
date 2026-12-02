@@ -121,6 +121,11 @@ The rules of a kind:
 | Size | the largest content of an entry |
 
 - **Any of** means a combination: "its author and Administrators" is one rule.
+- **The author** may change, remove or close its entry only while it may still add
+  entries of the kind: a Member whom an Administrator gave a lower trust level
+  (READ, where the kind needs WRITE) writes nothing more, through its own entries
+  either, as for its files. Checked as the change is made, under the lock of the
+  Circle, with the trust level as it is then.
 - **A closed entry** can't be changed or removed, nothing new can be about it, and
   what is about it can't be changed or removed either. That it is closed is noted
   by the stone, like author and time.

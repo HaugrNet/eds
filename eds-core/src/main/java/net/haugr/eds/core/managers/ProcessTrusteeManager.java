@@ -138,9 +138,11 @@ public final class ProcessTrusteeManager extends AbstractManager<TrusteeDao, Pro
         // Circle: a rotation of the Circle Secret (PLAN.md, Crypto C6) which
         // started meanwhile must not be undone. The requesting Member is
         // checked again under the lock too, as one who was demoted or removed
-        // meanwhile may no longer do this.
+        // meanwhile may no longer do this; the Member's own row is held
+        // before, as the Member comes first in the order of the locks.
+        holdOwnAccount();
         dao.lockCircle(trustee.getCircle());
-        stillAdministrator(request.getCircleId());
+        stillAdministratorOf(request.getCircleId());
         holdTarget(trustee);
         if (request.getSecret() != null) {
             // Sealing needs the Circle Secret, which the Stone Administrator
@@ -321,9 +323,12 @@ public final class ProcessTrusteeManager extends AbstractManager<TrusteeDao, Pro
         // before the last. Under the lock, the one who removes another is
         // checked again, and the Trustee read anew: both may have changed
         // while this waited.
+        if (!leaving) {
+            holdOwnAccount();
+        }
         dao.lockCircle(trustee.getCircle());
         if (!leaving) {
-            stillAdministrator(request.getCircleId());
+            stillAdministratorOf(request.getCircleId());
         }
         holdTarget(trustee);
         if (dao.findTrusteesByCircle(trustee.getCircle().getExternalId()).size() <= 1) {
@@ -390,17 +395,6 @@ public final class ProcessTrusteeManager extends AbstractManager<TrusteeDao, Pro
         dao.lockCircle(own.getCircle());
         confirmTrustee(own, level);
         return own;
-    }
-
-    /**
-     * Under the lock of the Circle: the requesting Member may still manage
-     * its Trustees, as the Stone Administrator, or as an Administrator of the
-     * Circle whose Trustee row is read anew.
-     */
-    private void stillAdministrator(final String circleId) {
-        if (member.getMemberRole() != MemberRole.ADMIN) {
-            confirmTrustee(findTrustee(circleId), TrustLevel.ADMIN);
-        }
     }
 
     /** Under the lock of the Circle: the Trustee which is changed or removed, read anew, if it is still there. */

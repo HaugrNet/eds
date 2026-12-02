@@ -1741,8 +1741,22 @@ Done 2026-11-21. What differs from the plan above, and details:
     (`ProcessMemberManager`), and the features and entries (`FeatureManager`, which
     also checks that the feature is still switched on). The Trustee which is changed or
     removed is read anew too, and one which is gone is answered as gone; the count of
-    the other Administrators reads each of them anew. The Stone Administrator's role is
-    not a Trustee row, and is not checked again.
+    the other Administrators reads each of them anew. The delete of a Circle is checked
+    again as well (2026-12-02; it was not, and a demoted Administrator still deleted the
+    Circle with all its data).
+  - **And the role ADMIN, held from before the first lock** (2026-12-02). The role is
+    a column of the Member's own row, which a change of the role locks, not the Circle:
+    an Administrator whose role the Stone Administrator took back while the request
+    waited for a Circle still deleted it, or changed its Trustees. Every request which
+    the role ADMIN may authorize holds the requesting Member's own row, shared (`FOR
+    SHARE`, `CommonDao.holdMemberIfThere`), and reads it anew, before it locks a Circle
+    (the Member comes first in the order of the locks): a change of the role which came
+    before is seen, one which comes after waits for the commit
+    (`AbstractManager.holdOwnAccount`; under the Circle's lock,
+    `stillAdministratorOf` accepts the role as it is now, or the Trustee row read anew).
+    A write which only the role allows, and which locks no Circle, holds and checks it
+    just before it writes (`confirmAdministratorRole`). The list is below, in "The
+    order of the locks".
   - **And before the commit, for a write which doesn't lock the Circle.** An upload
     streams for up to `eds.stream.transaction.timeout.seconds`; a Member removed
     meanwhile wrote into the Circle. Uploads, the requests of `processData` (add,
@@ -1752,6 +1766,53 @@ Done 2026-11-21. What differs from the plan above, and details:
     lower level: a removal or a demotion committed before is seen, one which comes
     after waits for the commit. Tested: `AuthorizationRaceH2Test` and
     `AuthorizationRacePostgresTest`.
+  - **The order of the locks** (2026-12-02; it decides what may wait for what, so no
+    two requests wait for each other). From the first to the last a transaction takes:
+    1. the requesting Member's own row (shared, for a request the role ADMIN may
+       authorize), then the row of another Member it changes or deletes;
+    2. the Circles, in the order of their IDs;
+    3. the content rows of a Data Object and its thumbnails, in the order of their IDs
+       (`DataDao.lockContentWithThumbnails`);
+    4. the row of the Data Object or folder (`lockObject`, `lockMetadata`), or a key
+       share of it, or of its folder, which a row added to it takes;
+    5. the stored bytes of the Circles (`eds_circle_storage`), in the order of their IDs;
+    6. the Trustee rows, shared, as the last check before the commit.
+    The delete of a Circle locks the Circle, then all its content rows, then all its
+    Data Objects and folders (exclusive, so it waits for a key share too;
+    `CommonDao.lockRowsOfCircle`), and only then deletes the Trustees: before, it
+    deleted the Trustee rows first and waited for the content rows, while an upload
+    held the content rows and waited for its Trustee row at its end. On PostgreSQL that
+    was a deadlock with every upload of the Circle (the database rolled one of the two
+    back); now the delete waits until the uploads which hold its rows are committed,
+    and uploads which come later wait for the delete without holding anything. A
+    thumbnail takes the content rows before the row of its Data Object, as the upload
+    does. On H2 (memory only, for tests and trials) the delete waits up to H2's lock
+    timeout, and is answered busy if an upload streams longer. Tested in
+    `AuthorizationRaceH2Test` and `AuthorizationRacePostgresTest` (each fails without
+    it; on PostgreSQL with "deadlock detected").
+  - **The pass over the managers** (2026-12-02), every operation which locks, and what
+    it checks again once it holds the lock:
+
+    | Manager, operation | Locks | Checked again after the lock |
+    |---|---|---|
+    | `ProcessCircleManager` update, rotate, delete | own Member (shared), Circle; the delete also its content, Data Objects, Trustees | role or Trustee row (`stillAdministratorOf`); the Circle read anew; a deleted Circle is answered as gone |
+    | `ProcessCircleManager` create for another Member | own Member (shared) | role ADMIN |
+    | `ProcessTrusteeManager` add, set secrets, own secret | Circle, own Trustee row (shared) | Trustee level (`lockedOwnTrustee`) |
+    | `ProcessTrusteeManager` alter, remove another | own Member (shared), Circle, target Trustee | role or Trustee row; the target read anew; the last Administrator counted anew |
+    | `ProcessTrusteeManager` leave | Circle, own Trustee row | the last Trustee and the last Administrator counted anew |
+    | `ProcessMemberManager` invite into a Circle | Circle, inviter's Trustee row | Trustee level ADMIN |
+    | `ProcessMemberManager` invite without a Circle, create | own Member (shared) | role ADMIN |
+    | `ProcessMemberManager` delete another | own Member (shared), the Member, its Circles | role ADMIN; the Member read anew (its role, the Stone Administrator mark, the last Trustee) |
+    | `ProcessMemberManager` role of another | the Member | only the Stone Administrator, whose mark never moves |
+    | `ProcessMemberManager` own passphrase, keys, recovery, leave, invalidate | own Member, its Circles | the keys read anew; the last Trustee counted anew |
+    | `FeatureManager` switch, remove a feature of a Circle | Circle, own Trustee row | Trustee level ADMIN; the feature read anew |
+    | `FeatureManager` add, change, remove, close an entry | Circle, own Trustee row | Trustee level (for an author, the level which adds the kind); the feature read anew; the entry read under the lock |
+    | `FeatureManager` offer, withdraw a feature | own Member (shared) | role ADMIN |
+    | `UploadDataManager`, `ProcessDataManager`, `MediaManager` | content, Data Object, stored bytes, Trustee rows last | Trustee level (`confirmUsedTrustees`) and the storage ceiling, before the commit |
+    | `ProcessDataTypeManager`, `StatusManager` keys, `SettingManager` | own Member (shared) | role ADMIN |
+    | `MasterKeyManager`, `MasterKeyRotationManager` | the setup lock | only the Stone Administrator, with the passphrase |
+    | `RotationManager` (the job) | Circle, content row | the Circle read anew; a deleted Circle ends it |
+
   - **A second line: `@DynamicUpdate` on the Circle**, so a save of one column
     (the name) writes that column only, and never the external key which a rotation
     stored. It does not replace the lock: two requests which change the same column
@@ -3498,6 +3559,14 @@ together before, and the means for the migrations after.
 - **Concurrent changes** answer `SERVICE_BUSY` (503) with a fixed message, not 500
   (`ConflictFailures`, used by `CommonService`); the stone doesn't repeat a request,
   as its credentials are cleared once verified.
+- **No raw error page** (2026-12-02): a failure which no endpoint caught is answered
+  with the EDS answer by `FailureMapper` (eds-core, a JAX-RS mapper): a conflict as
+  `SERVICE_BUSY` (503), a failure of EDS with its Return Code, anything else as `ERROR`
+  (500) with a reference which the log has with the details; the HTTP status is that
+  of the Return Code. The answers of the HTTP layer itself (an unknown path, a body
+  which isn't JSON, a media type which isn't taken) stay. The upload no longer reads
+  the ETag from an answer which has none: two uploads of one object at once were the
+  loser's 500 of Quarkus (a `ClassCastException`), not the busy answer.
 - **One content row for an object**: `UNIQUE (metadata_id)` on `eds_data`, which is also
   the index of its foreign key.
 - **Circle names the same way** (decided 2026-11-30): `eds_circles.name_lower` with

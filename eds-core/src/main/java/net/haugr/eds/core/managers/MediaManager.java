@@ -213,7 +213,11 @@ public final class MediaManager extends AbstractManager<DataDao, EDSResponse, Au
 
         // The row of the Data Object is held, so two thumbnails of it at the
         // same moment come one after the other, the second replacing the
-        // first, and a Data Object deleted meanwhile is answered as gone.
+        // first, and a Data Object deleted meanwhile is answered as gone. The
+        // content rows of the Data Object and its thumbnails come before it,
+        // in the order of the locks (PLAN.md, The order of the locks): the
+        // thumbnail which is replaced goes with its content.
+        dao.lockContentWithThumbnails(metadata);
         dao.lockObject(metadata);
         dao.deleteThumbnails(metadata);
         final MetadataEntity thumbnail = new MetadataEntity();

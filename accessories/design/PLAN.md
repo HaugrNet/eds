@@ -3917,7 +3917,15 @@ are checked again (`AccessChange.EVERYONE`, the same event the MasterKey request
 value with it. The job waits (90 s: longer than the minute after which every stone has looked at the database, so a stone which missed the
 message of the take-over has switched; it writes with the new version since its own wait anyway), goes through the database again with the new version
 as the target, and when nothing is left of the old one, marks its row `RETIRED` in one transaction and lets go of it
-(`MasterKey.retire`) here and, when it is told, on the other stones. Chosen: not to forget the old key at the flip itself, as a value
+(`MasterKey.retire`) here and, when it is told, on the other stones. The same transaction ends the Sessions whose copy of the private keys is
+not sealed with the new version: the job does not seal Sessions anew, and a login which wrote its Session with the old version behind the flip
+(on a stone which didn't know of the take-over yet, or whose transaction was under way while the flip ended the others) left one which nobody
+could open once the old key is let go of. Found by running two real stones on PostgreSQL: the second stone, which loads the new MasterKey
+about a second after the job's stone and so writes with it about a second later, wrote such a Session in the few milliseconds between the flip
+and its own switch, now and then. Chosen over a lock which holds every login against the flip (it makes requests wait, and a stone which
+doesn't know yet still writes the old version) and over the writer checking its version at the commit (a second mechanism for one table).
+What stays: a login whose transaction sealed its Session with the old version and commits only after the retirement (more than the 90 s
+after the flip) leaves a Session which doesn't open; that user is asked to log in again, as for any Session which doesn't open. Chosen: not to forget the old key at the flip itself, as a value
 written behind the flip would then be unreadable for good; a row of a retired version which turns up all the same fails to open
 with the message of an unknown version. The row of the old MasterKey stays in `eds_masterkey` as a record.
 
@@ -3964,7 +3972,7 @@ key of the version they name; a forger who has the leaked old source can make a 
 of, which is the leak the replacement is for, and is stated.
 
 **What is sealed under the MasterKey, and how each is handled:** Member private keys (outer layer), Member salts, account recovery wrappers,
-Trustee Circle Secrets (current and previous), invitation grants: sealed anew by the job. Sessions (`crypto`, `checksum`): deleted at the flip. The salt of
+Trustee Circle Secrets (current and previous), invitation grants: sealed anew by the job. Sessions (`crypto`, `checksum`): deleted at the flip; one which a login wrote with the old version behind it ends when the old version is retired. The salt of
 an invitation which was not accepted (HMAC): the invitation ends at the flip. Seals of rows (eight tables, the manifest of the settings included): made anew with the new
 version. The database holds no MasterKey source to seal anew. Download tokens, the peers' messages: stateless, expire. The
 lookup tokens of Sessions and invitations: with the Sessions and the invitations. The check value: of the new row.
@@ -3972,7 +3980,7 @@ lookup tokens of Sessions and invitations: with the Sessions and the invitations
 **Status.** `masterKeyVersion` and `masterKeyRotationRemaining` in the status numbers (`STATUS.md`).
 
 **Verified:** `MasterKeyRotationTest` (a populated database is sealed anew and everything opens with the new MasterKey alone and nothing with the old;
-a job which fails in the middle goes on; requests and writes between the batches; a tampered row refused during and after; the request refused without the
+a job which fails in the middle goes on; requests and writes between the batches; a Session which a login wrote with the old version after the take-over ends when the old one is retired; a tampered row refused during and after; the request refused without the
 next source, by a Member, with a wrong passphrase, while another runs, and while the last is not complete; the other stone's loading, switching and
 locking; the sources at the start); `PostgresMasterKeyRotationLockTest` (`SKIP LOCKED`; runs only with PostgreSQL, **not run** by the author); `MasterKeyRotationIT` (eds-testing, `-Pit`: two stones as processes on one
 PostgreSQL, four users who read, write and log in through both while the job runs, the take-over, every value read back byte for byte, the old Sessions and the

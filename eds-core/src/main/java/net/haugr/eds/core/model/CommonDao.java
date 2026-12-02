@@ -1019,6 +1019,19 @@ public class CommonDao {
     }
 
     /**
+     * Ends the Sessions whose copy of the private keys is not sealed with the given version of the MasterKey: those
+     * which a login wrote with the older one behind the take-over.
+     *
+     * @param header The first characters of every value which the version sealed ({@code MasterKey.headerOf})
+     * @return How many there were
+     */
+    public int removeSessionsNotSealedWith(final String header) {
+        return entityManager.createQuery("delete from SessionEntity s where s.crypto not like :header")
+                .setParameter("header", header + '%')
+                .executeUpdate();
+    }
+
+    /**
      * Finds every MasterKey record, the highest version first.
      *
      * @return The records of all versions the database has had

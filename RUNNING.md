@@ -291,7 +291,8 @@ source, so destroy the old copies, and the old source after the replacement is d
    (by any stone, within a minute), also after a restart: the rows which are left are its state.
 5. At the take-over **all Sessions end** (everyone logs in again) and **invitations which were not accepted end** (the Stone Administrator invites
    again). Then the job waits a minute and a half for a stone which didn't know yet, seals what was written meanwhile, and lets go of the old
-   MasterKey: its row in `eds_masterkey` is `RETIRED`.
+   MasterKey: its row in `eds_masterkey` is `RETIRED`. A Session which a login made with the old MasterKey in the moment of the take-over ends
+   then too: that user logs in once more.
 6. **When `masterKeyVersion` is the new version on every stone and the row of the old is retired,** restart each stone with the new source as
    `EDS_MASTERKEY_URL` and without `EDS_MASTERKEY_NEXT_URL`, without delay, and destroy the old source: `./eds.sh masterkey finish` /
    `stone masterkey finish` makes the `.next` file the MasterKey file and keeps the replaced one as `<MasterKey file>.retired`, then restart,

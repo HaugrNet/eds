@@ -632,6 +632,17 @@ public final class MasterKey {
     }
 
     /**
+     * The text with which every stored value which the version sealed begins: its format and its version, which are the
+     * first four characters of the Base64 text.
+     *
+     * @param version The version
+     * @return The first characters of each value it sealed
+     */
+    public static String headerOf(final int version) {
+        return Base64.getEncoder().encodeToString(ValueSeal.header(version));
+    }
+
+    /**
      * Keeps the secret of the MasterKey which is to replace this one, in memory, until the replacement is done.
      *
      * @param secret The secret, which is copied; null forgets it

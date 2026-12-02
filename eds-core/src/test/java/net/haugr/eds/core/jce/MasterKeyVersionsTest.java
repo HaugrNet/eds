@@ -63,6 +63,18 @@ final class MasterKeyVersionsTest extends DatabaseSetup {
     }
 
     @Test
+    void testEveryValueWhichAVersionSealedBeginsWithItsHeader() {
+        masterKey.addVersion(other(), 2);
+        final String[] sealed = new String[1];
+        masterKey.sealingWith(2, () -> sealed[0] = Base64.getEncoder().encodeToString(masterKey.seal(MasterKey.Purpose.VALUES,
+                "aad".getBytes(StandardCharsets.UTF_8), "value".getBytes(StandardCharsets.UTF_8))));
+
+        assertEquals("AQAC", MasterKey.headerOf(2));
+        assertTrue(sealed[0].startsWith(MasterKey.headerOf(2)), sealed[0]);
+        assertEquals(0x1234, MasterKey.versionOf(MasterKey.headerOf(0x1234)));
+    }
+
+    @Test
     void testAVersionIsAddedBesideTheCurrentOneWhichStaysCurrent() {
         masterKey.addVersion(other(), 2);
 

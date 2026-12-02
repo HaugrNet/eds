@@ -394,6 +394,9 @@ public final class MasterKeyRotationManager extends AbstractManager<CommonDao, M
 
     /**
      * Lets go of the MasterKeys before the current one, once nothing is sealed with them: their rows are kept, as a record.
+     * The Sessions which are not sealed with the current version end with it: a login which a stone made behind the flip,
+     * as it didn't know of the take-over yet or its transaction was under way while the flip ended the others, wrote its
+     * Session with the older version, which nobody could open any more once it is let go of.
      *
      * @param current The current version
      * @return The versions which were let go of
@@ -409,7 +412,9 @@ public final class MasterKeyRotationManager extends AbstractManager<CommonDao, M
         final List<Integer> retired = older.stream().map(MasterKeyEntity::getVersion).toList();
         entityManager.flush();
         if (!retired.isEmpty()) {
-            LOGGER.info("The MasterKey versions {} are retired: nothing is sealed with them any more.", retired);
+            final int ended = dao.removeSessionsNotSealedWith(MasterKey.headerOf(current));
+            LOGGER.info("The MasterKey versions {} are retired: nothing is sealed with them any more; {} Sessions which a login wrote with them after the "
+                    + "take-over ended.", retired, ended);
         }
 
         return retired;

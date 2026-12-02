@@ -1221,7 +1221,8 @@ can open and seal an outer layer without any Member. So the owner can replace a 
 - **Who and how.** Only the Stone Administrator (the first account: another account with the role of an administrator
   is refused), with the passphrase in the request (a Session is refused), and only on a stone which was started with the new source
   (`EDS_MASTERKEY_NEXT_URL`): the new secret never passes through a request. One replacement at a time; not while the last is incomplete.
-- **What ends at the take-over:** every Session (they are sealed with the MasterKey), and the invitations which were not accepted (the stone keeps only a keyed hash of
+- **What ends at the take-over:** every Session (they are sealed with the MasterKey; a Session which a login wrote with the old MasterKey just after the
+  take-over, on a stone which didn't know of it yet, ends when the old MasterKey is let go of), and the invitations which were not accepted (the stone keeps only a keyed hash of
   the token, under the old key, which it can't make anew without the token). Nothing else is noticed by a Member.
 - **Stones which weren't ready.** A stone which doesn't have the new key can't open what is sealed with it: it locks itself, with a message, when it reads such a
   value from its database or is told that the new MasterKey is current, and is put right by a restart with the new source as its MasterKey source.

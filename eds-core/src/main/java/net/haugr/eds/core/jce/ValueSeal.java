@@ -142,7 +142,7 @@ final class ValueSeal {
         return ((sealed[1] & BYTE_MASK) << BYTE_BITS) | (sealed[2] & BYTE_MASK);
     }
 
-    private static byte[] header(final int version) {
+    static byte[] header(final int version) {
         return new byte[] { (byte) FORMAT, (byte) (version >>> BYTE_BITS), (byte) version };
     }
 

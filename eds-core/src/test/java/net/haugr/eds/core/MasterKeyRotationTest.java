@@ -517,6 +517,29 @@ final class MasterKeyRotationTest extends DatabaseSetup {
     }
 
     @Test
+    void testASessionWhichALoginWroteWithTheOldVersionAfterTheTakeOverEndsWhenTheOldOneIsLetGoOf() {
+        populate();
+        start();
+        final Told told = new Told();
+        final List<byte[]> late = new ArrayList<>();
+        // After the take-over, a login on a stone which does not know it yet (or one which was under way while the flip ended
+        // the Sessions) writes its Session with the old version: the flip doesn't see it, the job's last pass must.
+        final MasterKeyRotationJob running = job(told, batches -> {
+            if (!told.flipped.isEmpty() && late.isEmpty()) {
+                MasterKey.getInstance().sealingWith(1, () -> late.add(login(MEMBER_2)));
+                late.add(login(MEMBER_3));
+            }
+        });
+
+        assertEquals(MasterKeyRotationJob.Result.DONE, running.run());
+
+        assertEquals(List.of(1), told.retired);
+        assertEquals(0L, count("SELECT COUNT(*) FROM eds_sessions WHERE crypto NOT LIKE 'AQAC%'"));
+        // A Session of the current version stays.
+        assertEquals(1L, count("SELECT COUNT(*) FROM eds_sessions WHERE crypto LIKE 'AQAC%'"));
+    }
+
+    @Test
     void testAJobWhichFindsTheMasterKeyTakenOverByAnotherStoneGoesOnToLetGoOfTheOldOne() {
         populate();
         start();

@@ -161,7 +161,8 @@ public final class ProcessMemberRequest extends Authentication implements Action
     private String publicKey = null;
 
     /** The New AccountName. */
-    @Schema(description = "The account name for a new or invited Member, or the new name when renaming.", maxLength = Constants.MAX_NAME_LENGTH, examples = { "bob" })
+    @Schema(description = "The account name for a new or invited Member, or the new name when renaming: no invisible characters, "
+            + "no space but the plain space, never two in a row, combining marks only on a letter or digit.", maxLength = Constants.MAX_NAME_LENGTH, examples = { "bob" })
     @JsonbProperty(value = Constants.FIELD_NEW_ACCOUNT_NAME)
     @JsonbNillable
     private String newAccountName = null;
@@ -176,7 +177,8 @@ public final class ProcessMemberRequest extends Authentication implements Action
     /** The Display Name. */
     @Schema(description = "The Member's display name, shown to the people who share a Circle with the Member; not unique, never empty. "
             + "When creating an account (optional, the default is the account name), when updating the own account, and when accepting an invitation: "
-            + "1 to 100 characters after trimming, no control or format characters; null leaves it as it is.",
+            + "1 to 100 characters after trimming, something visible, no invisible characters but the parts of an emoji sequence, "
+            + "no combining mark without a character before it; null leaves it as it is.",
             minLength = 1, maxLength = Constants.MAX_DISPLAY_NAME_LENGTH, examples = { "Alice Hansen" })
     @JsonbProperty(value = Constants.FIELD_DISPLAY_NAME)
     @JsonbNillable

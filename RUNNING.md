@@ -516,7 +516,11 @@ A new passphrase of an account (a new account, an accepted invitation, the first
 passphrase of an account an administrator made, a change, a recovery, a rotation of the
 keys) must have at least `eds.passphrase.min.length` characters (default 15, the NIST
 minimum) and an estimated entropy of `eds.passphrase.min.entropy.bits` (default 64), and
-must not be a blocklisted word, an account name or a keyboard run. Each Stone
+must not be a blocklisted word, an account name or a keyboard run or walk (`1q2w3e4r`,
+`1qaz2wsx`, `qazwsxedc`). Only visible characters count: invisible ones (zero-width and
+other format characters, variation selectors, Hangul fillers, the blank Braille pattern)
+and combining marks add nothing to the length or the estimate, and a passphrase which is
+one part said twice or more counts as long as that part. Each Stone
 Administrator may raise both settings (to at most 128 characters and 128 bits) and never
 lower them below the default. A new value counts at once for every passphrase chosen
 afterwards; an account which exists is not forced to change, and a Member who changes
@@ -589,7 +593,9 @@ Stone Administrator, under that name and with that passphrase. `admin` is what t
   of whoever has it: read it from the log yourself and make the first request
   at once. The passphrase must meet the strength rules.
 - **Only the first.** Once the stone has an account, an unknown name is refused,
-  whatever it is; `admin` has no meaning of its own, and may be any member's name.
+  whatever it is. `admin` grants nothing of its own, but it is only ever the Stone
+  Administrator's name: the claim may use it and the Stone Administrator may rename
+  itself to it, while no other account is created, invited or renamed with it.
 - **The Stone Administrator stays the account which claimed the stone**, whatever its name becomes
   (its row carries a sealed mark, `stone_administrator`; the order of the rows tells nothing):
   it may change its name like any member, but it can't be deleted and can't lose

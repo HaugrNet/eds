@@ -47,13 +47,19 @@ for (const kind of ['user', 'room'] as const) {
 same('an event of the kind "constructor" has no picture', [sizedEventPicture('constructor', 'small'), sizedEventPicture('constructor', 'large')], [undefined, undefined]);
 
 // --- The names of a chamber -------------------------------------------------------------
-same('a right-to-left override shows that it is there', shownName('invoice‮fdp.exe'), 'invoice�fdp.exe');
-same('zero-width, control, private-use and lone surrogates too', shownName('a​b\u0007cd\uD800e'), 'a�b�c�d�e');
+same('a right-to-left override shows that it is there', shownName('invoice\u202Efdp.exe'), 'invoice�fdp.exe');
+same('zero-width, control, private-use and lone surrogates too', shownName('a\u200Bb\u0007c\uE000d\uD800e'), 'a�b�c�d�e');
 same('an ordinary name stays', shownName('Steuererklärung 2026.pdf'), 'Steuererklärung 2026.pdf');
 same('emoji and letters of other scripts stay', shownName('📷 Фото.jpg'), '📷 Фото.jpg');
-same('trimmed and in normal form C, as the stone keeps names', shownName('  é.txt '), 'é.txt');
+same('trimmed and in normal form C, as the stone keeps names', shownName('  e\u0301.txt '), 'é.txt');
 same('a name longer than the stone takes is cut', [...shownName('x'.repeat(MAX_NAME_LENGTH + 100))].length, MAX_NAME_LENGTH);
 same('a name of the longest length stays', shownName('y'.repeat(MAX_NAME_LENGTH)), 'y'.repeat(MAX_NAME_LENGTH));
+same('invisible look-alikes show that they are there',
+  [shownName('photo\u034F.jpg'), shownName('photo\uFE0F.jpg'), shownName('photo\u3164.jpg'), shownName('photo\u2800.jpg'), shownName('a\u2028b')],
+  ['photo�.jpg', 'photo�.jpg', 'photo�.jpg', 'photo�.jpg', 'a�b']);
+same('a variation selector after a pictograph stays', shownName('❤\uFE0F trip.jpg'), '❤\uFE0F trip.jpg');
+same('a mark on nothing shows that it is there', [shownName('\u0301x.jpg'), shownName('a \u0301b')], ['�x.jpg', 'a �b']);
+same('letters with their marks stay', shownName('Zoe\u0308 न\u093F.txt'), 'Zoe\u0308 न\u093F.txt'.normalize('NFC'));
 
 // --- The root of the app ----------------------------------------------------------------
 same('the root of the stone', [appRoot('/'), appRoot('/index.html')], ['/', '/']);

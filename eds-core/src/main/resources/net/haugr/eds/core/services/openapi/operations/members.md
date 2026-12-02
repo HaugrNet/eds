@@ -2,16 +2,18 @@
 permission: PROCESS_MEMBER
 - AUTHORIZATION_WARNING: The requesting Member isn't the Stone Administrator.
 - IDENTIFICATION_WARNING: An account with the name already exists.
-- VERIFICATION_WARNING: The name or credential is missing, the name is too long, or the credential is too weak.
+- ILLEGAL_ACTION: The name is `admin` (ignoring case), which is only ever the Stone Administrator's.
+- AUTHORIZATION_WARNING: `memberRole` is `ADMIN`, and the requester isn't the Stone Administrator (the account which claimed the stone).
+- VERIFICATION_WARNING: The name or credential is missing, the name is too long or breaks the rule of an account name, the display name breaks its rule, or the credential is too weak.
 
 **Fields:**
 
 | Field | Required | Notes |
 |---|---|---|
-| `newAccountName` | yes | Up to 75 characters (after trimming every Unicode space around it and Unicode normalisation to NFC), unique (case-insensitive); no control, format, unassigned, private-use or surrogate characters; no space but the plain space, never two in a row, and no blank letter (Hangul filler, blank Braille pattern). |
+| `newAccountName` | yes | Up to 75 characters (after trimming every Unicode space around it and Unicode normalisation to NFC), unique (case-insensitive). The rule of an account name: something visible; no unassigned, private-use or surrogate code point; no invisible character (control, format, line or paragraph separator, any default-ignorable code point such as a variation selector, the combining grapheme joiner or a Hangul filler, the blank Braille pattern); no space but the plain space, never two in a row; a combining mark only after a letter or digit, not enclosing, and not the same mark twice in a row. Letters of every script with their marks, and emoji, are allowed. |
 | `newCredential` | yes | The new Member's passphrase, Base64-encoded; must meet the entropy rules. |
-| `memberRole` | no | `STANDARD` (default) or `ADMIN`. |
-| `displayName` | no | The name shown to others, 1 to 100 characters after trimming, no control or format characters; the default is the account name. The person can change it afterwards. |
+| `memberRole` | no | `STANDARD` (default) or `ADMIN` (only the Stone Administrator makes an administrator). |
+| `displayName` | no | The name shown to others, 1 to 100 characters after trimming, by the rule of `displayName` in `updateMember`; the default is the account name. The person can change it afterwards. |
 
 Stone Administrator only. Returns the new Member's ID in `memberId`.
 
@@ -27,8 +29,8 @@ has chosen their own passphrase, and returns it in the answer of that `updateMem
 ## POST /members/inviteMember
 permission: PROCESS_MEMBER
 - AUTHORIZATION_WARNING: The requesting Member isn't the Stone Administrator and gives no `circleId`, or isn't an administrator (trust level `ADMIN`) of the Circle. A Member who may not invite is always answered with this, with or without a Circle.
-- ILLEGAL_ACTION: `memberRole` is `ADMIN`; an invitation makes a user.
-- VERIFICATION_WARNING: `trustLevel` isn't `READ`, `WRITE` or `ADMIN`.
+- ILLEGAL_ACTION: `memberRole` is `ADMIN`; an invitation makes a user. Or the name of a new account is `admin` (ignoring case), which is only ever the Stone Administrator's.
+- VERIFICATION_WARNING: `trustLevel` isn't `READ`, `WRITE` or `ADMIN`, or the name breaks the rule of an account name.
 - CONSTRAINT_ERROR: An account with the name already exists (without a Circle), or has an invitation pending.
 - IDENTIFICATION_WARNING: The existing account is already a Trustee of the Circle.
 
@@ -36,10 +38,10 @@ permission: PROCESS_MEMBER
 
 | Field | Required | Notes |
 |---|---|---|
-| `newAccountName` | yes | Up to 75 characters (after trimming every Unicode space around it and Unicode normalisation to NFC), unique; no control, format, unassigned, private-use or surrogate characters; no space but the plain space, never two in a row, and no blank letter (Hangul filler, blank Braille pattern). |
+| `newAccountName` | yes | Up to 75 characters (after trimming every Unicode space around it and Unicode normalisation to NFC), unique (case-insensitive), by the rule of an account name (see `createMember`). |
 | `circleId` | for Members | The Circle the invited Member joins. Required unless the Stone Administrator invites. |
 | `trustLevel` | no | `READ`, `WRITE` (default) or `ADMIN`, in the Circle. |
-| `memberRole` | no | Stone Administrator only: `STANDARD` (default) or `ADMIN`. |
+| `memberRole` | no | `STANDARD` (default); `ADMIN` is refused, an invitation makes a user. |
 | `secret` | no | With a `circleId`: the invited Member's secret in the Circle, see `alterTrustee`. |
 
 The Stone Administrator may invite anyone; other Members invite into a Circle they
@@ -117,9 +119,9 @@ Stone Administrator only.
 
 ## POST /members/updateMember
 permission: PROCESS_MEMBER
-- ILLEGAL_ACTION: The new name is `admin` (ignoring case): the name is reserved and can't be taken by a rename.
+- ILLEGAL_ACTION: The new name is `admin` (ignoring case) and the requester isn't the Stone Administrator: the name is only ever the Stone Administrator's.
 - CONSTRAINT_ERROR: The new account name already exists.
-- VERIFICATION_WARNING: The new name is too long, or holds control, format (zero-width, bidi), unassigned, private-use or unpaired surrogate characters, or the new credential is too weak, or it is the passphrase an administrator made the account with. With a session: the credential or the account name is changed, or a public key or vault is replaced or removed, which need the passphrase. When accepting an invitation: `newCredential` is missing, or too weak.
+- VERIFICATION_WARNING: The new name is too long or breaks the rule of an account name (see `createMember`), or the display name breaks the rule of a display name, or the new credential is too weak, or it is the passphrase an administrator made the account with. With a session: the credential or the account name is changed, or a public key or vault is replaced or removed, which need the passphrase. When accepting an invitation: `newCredential` is missing, or too weak.
 - AUTHENTICATION_WARNING: When accepting an invitation: the name is unknown, the account has no invitation pending, or the token is wrong (all answered alike, `The given invitation is invalid.`, so the answer doesn't tell which accounts exist); or the token is right, but the invitation has expired.
 
 **Fields** (all optional; only the given ones change):
@@ -129,7 +131,7 @@ permission: PROCESS_MEMBER
 | `newAccountName` | New account name, up to 75 characters, by the rule of `newAccountName` above. Only allowed when authenticated with the passphrase. |
 | `newCredential` | New passphrase, Base64-encoded; must meet the entropy rules. Only allowed when authenticated with the passphrase. |
 | `publicKey` | New external public key, up to 32768 characters. With a session, only while the account has no `vault`; after that, it needs the passphrase. |
-| `displayName` | New display name, the name shown to others: 1 to 100 characters after trimming (the trimmed value is stored), no control (Cc) or format (Cf) characters, not unique, never empty. |
+| `displayName` | New display name, the name shown to others: 1 to 100 characters after trimming (the trimmed value is stored), not unique, never empty, also not to the eye: something visible, no invisible character (control, format, default-ignorable such as a variation selector, line or paragraph separator, Hangul filler, blank Braille pattern) but the parts of an emoji sequence (a variation selector after a pictograph or in a keycap, a zero-width joiner between pictographs, the tags of a flag), and no combining mark without a character before it. |
 | `avatar` | New avatar, the ID of a picture the clients know. An empty value removes it. |
 | `settings` | The Member's settings for clients, a JSON object as text of at most 4096 characters; EDS stores it as it is. An empty value removes them. |
 | `vault` | The Member's vault: text of at most 65536 characters, which EDS stores as it is and returns to the Member only, e.g. their own private key, wrapped by a client, so their other devices can fetch it. An empty value removes it. With a session, only the first one; replacing or removing it needs the passphrase. |

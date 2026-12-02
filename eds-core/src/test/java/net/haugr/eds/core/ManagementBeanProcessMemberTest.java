@@ -1163,11 +1163,54 @@ final class ManagementBeanProcessMemberTest extends DatabaseSetup {
         request.setAction(Action.UPDATE);
         request.setNewAccountName("ADMIN");
 
-        // The name admin is reserved: it can't be taken by a rename.
+        // The name admin is kept for the Stone Administrator: no other account takes it by a rename.
         final ProcessMemberResponse response = bean.processMember(request);
         assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), response.getReturnCode());
-        assertEquals("The account name admin is reserved and can't be taken by a rename.", response.getReturnMessage());
+        assertEquals(ADMIN_KEPT, response.getReturnMessage());
         assertNotNull(dao.findMemberByName(MEMBER_1));
+    }
+
+    private static final String ADMIN_KEPT = "The account name admin is kept for the Stone Administrator.";
+
+    /**
+     * Once the Stone Administrator has another name, the name admin stands for
+     * no other account: it is neither created, nor invited, nor taken by a
+     * rename of another account; the Stone Administrator may take it back.
+     */
+    @Test
+    void testTheNameAdminIsOnlyEverTheStoneAdministrators() {
+        final ManagementBean bean = prepareManagementBean();
+        final String otherAdmin = createAdministrator(bean);
+        final ProcessMemberRequest rename = prepareRequest(ProcessMemberRequest.class, Constants.ADMIN_ACCOUNT);
+        rename.setAction(Action.UPDATE);
+        rename.setNewAccountName("root");
+        assertTrue(bean.processMember(rename).isOk());
+
+        final ProcessMemberRequest create = prepareRequest(ProcessMemberRequest.class, otherAdmin);
+        create.setAction(Action.CREATE);
+        create.setNewAccountName("Admin");
+        create.setNewCredential(credentialOf("a new admin account"));
+        assertEquals(ADMIN_KEPT, bean.processMember(create).getReturnMessage());
+
+        final ProcessMemberRequest invite = prepareRequest(ProcessMemberRequest.class, Constants.ADMIN_ACCOUNT);
+        invite.setAccountName("root");
+        invite.setAction(Action.INVITE);
+        invite.setNewAccountName("admin");
+        assertEquals(ADMIN_KEPT, bean.processMember(invite).getReturnMessage());
+
+        final ProcessMemberRequest member = prepareRequest(ProcessMemberRequest.class, MEMBER_1);
+        member.setAction(Action.UPDATE);
+        member.setNewAccountName("admin");
+        assertEquals(ADMIN_KEPT, bean.processMember(member).getReturnMessage());
+        assertNull(dao.findMemberByName(Constants.ADMIN_ACCOUNT));
+
+        final ProcessMemberRequest back = prepareRequest(ProcessMemberRequest.class, Constants.ADMIN_ACCOUNT);
+        back.setAccountName("root");
+        back.setAction(Action.UPDATE);
+        back.setNewAccountName(Constants.ADMIN_ACCOUNT);
+        final ProcessMemberResponse response = bean.processMember(back);
+        assertTrue(response.isOk(), response.getReturnMessage());
+        assertEquals(ADMIN_ID, dao.findMemberByName(Constants.ADMIN_ACCOUNT).getExternalId());
     }
 
     // =========================================================================

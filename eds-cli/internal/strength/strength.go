@@ -4,8 +4,12 @@
 // Administrator may raise both; the MasterKey source of a stone needs 128
 // bits, which a person's passphrase here does not), the estimate being a
 // conservative one (the cheapest way an attacker who knows the common
-// patterns would guess it: repeats, sequences, keyboard runs, dictionary
-// words with their capitals and leetspeak, else the symbols one by one). It
+// patterns would guess it: repeats, sequences, keyboard runs and walks,
+// dictionary words with their capitals and leetspeak, else the symbols one by
+// one). Only the visible symbols count: invisible ones (format characters,
+// variation selectors and other default-ignorable code points, blank
+// symbols) and non-spacing and enclosing marks are left out, and a secret
+// which is one part said again counts as long as that part. It
 // is a port of EDS's EntropyVerifier and rates the same secrets the same way;
 // the blocklist is a copy of the stone's, which a test keeps in step.
 //
@@ -63,6 +67,37 @@ const (
 
 // keyboardRows are the rows of a US, a German and a French keyboard.
 const keyboardRows = "1234567890 qwertyuiop asdfghjkl zxcvbnm qwertzuiop yxcvbnm azertyuiop qsdfghjklm wxcvbn"
+
+// keyboards are the keyboards of the walks from key to touching key, row by
+// row, each row half a key to the right of the one above: a key touches the
+// keys beside it, the one above and the one above to the right, the one below
+// and the one below to the left.
+var keyboards = [][]string{
+	{"1234567890-=", "qwertyuiop[]", "asdfghjkl;'", "zxcvbnm,./"},
+	{"1234567890ß", "qwertzuiopü+", "asdfghjklöä#", "yxcvbnm,.-"},
+	{"1234567890", "azertyuiop", "qsdfghjklmù", "wxcvbn,;:!"},
+}
+
+const (
+	// shifted are the shifted keys of a US keyboard, unshifted the keys they are on.
+	shifted   = `!@#$%^&*()_+{}|:"<>?`
+	unshifted = `1234567890-=[]\;',./`
+	// directions a step from key to touching key can take.
+	directions = 6
+	// maxWalkPeriod is the most steps of the pattern a walk repeats.
+	maxWalkPeriod = 3
+	minWalk       = 4
+	// rowWidth: a row has fewer keys, so a place is the row times it plus the column.
+	rowWidth = 16
+)
+
+// defaultIgnorable is the Default_Ignorable_Code_Point property of Unicode 16,
+// as pairs of first and last.
+var defaultIgnorable = []rune{
+	0x00AD, 0x00AD, 0x034F, 0x034F, 0x061C, 0x061C, 0x115F, 0x1160, 0x17B4, 0x17B5, 0x180B, 0x180F,
+	0x200B, 0x200F, 0x202A, 0x202E, 0x2060, 0x206F, 0x3164, 0x3164, 0xFE00, 0xFE0F, 0xFEFF, 0xFEFF,
+	0xFFA0, 0xFFA0, 0xFFF0, 0xFFF8, 0x1BCA0, 0x1BCA3, 0x1D173, 0x1D17A, 0xE0000, 0xE0FFF,
+}
 
 // Result is what a check found.
 type Result struct {
@@ -127,6 +162,9 @@ var (
 	keyboardPatterns [][]rune
 	keyboardBitsCost float64
 	sequenceBits     = log2(2*maxStep + 1)
+	walkKeyBits      = log2(float64(countKeys()))
+	walkStepBits     = log2(directions)
+	shiftBits        = log2(float64(2 * len(keyboards)))
 	bundled          = New(strings.Split(bundledBlocklist, "\n"))
 )
 
@@ -191,10 +229,17 @@ func (v *Verifier) analyse(all []rune, binary bool, context *trie, minLength int
 	original := append([]rune{}, all[:length]...)
 	defer clear(original)
 	lowered, normalised := original, original
+	var keys [][]int
 	if !binary {
 		lowered, normalised = lowerCase(original), normalise(original)
+		keys = places(lowered)
 		defer clear(lowered)
 		defer clear(normalised)
+		defer func() {
+			for _, k := range keys {
+				clear(k)
+			}
+		}()
 	}
 
 	literal := 0.0
@@ -214,6 +259,8 @@ func (v *Verifier) analyse(all []rune, binary bool, context *trie, minLength int
 		addSequences(cost, original, i, literal)
 		if !binary {
 			addKeyboard(cost, lowered, i)
+			addWalks(cost, keys, i)
+			addShiftedRepeats(cost, keys, i)
 			addWords(cost, original, lowered, normalised, i, v.words, dictionary)
 			addWords(cost, original, lowered, normalised, i, v.reversed, dictionary+reversedBits)
 			addWords(cost, original, lowered, normalised, i, context, dictionary)
@@ -221,7 +268,7 @@ func (v *Verifier) analyse(all []rune, binary bool, context *trie, minLength int
 	}
 
 	var violations []Violation
-	if len(all) < minLength {
+	if lengthOf(all) < minLength {
 		violations = append(violations, TooShort)
 	}
 	if !binary && len(all) == length && (v.words.contains(normalised) || context.contains(normalised)) {
@@ -287,6 +334,149 @@ func addKeyboard(cost []float64, lowered []rune, i int) {
 			}
 		}
 	}
+}
+
+// addWalks: a walk from key to touching key costs the choice of the first key,
+// the steps of the pattern it repeats (each one of six directions; a line
+// repeats one, a zig-zag such as 1q2w3e two), and the length. A walk which
+// repeats no pattern pays for each step.
+func addWalks(cost []float64, keys [][]int, i int) {
+	for _, places := range keys {
+		steps := walkDirections(places, i)
+		for period := 1; period <= maxWalkPeriod; period++ {
+			n := 0
+			for n < len(steps) && (n < period || steps[n] == steps[n-period]) {
+				n++
+			}
+			for length := minWalk; length <= n+1; length++ {
+				relax(cost, i, length, walkKeyBits+float64(period)*walkStepBits+log2(float64(length)))
+			}
+		}
+		clear(steps)
+	}
+}
+
+// addShiftedRepeats: a part which repeats an earlier one a key to the right or
+// the left (wsx after qaz, 2w after 1q) costs as a repeat, and the choice of
+// keyboard and side.
+func addShiftedRepeats(cost []float64, keys [][]int, i int) {
+	longest := 0
+	for _, places := range keys {
+		for j := 0; j < i; j++ {
+			longest = max(longest, shiftedLength(places, j, i, 1), shiftedLength(places, j, i, -1))
+		}
+	}
+	for length := minPattern; length <= longest; length++ {
+		relax(cost, i, length, 1.0+shiftBits+log2(float64(i))+log2(float64(length)))
+	}
+}
+
+func shiftedLength(places []int, j, i, shift int) int {
+	matched := 0
+	for i+matched < len(places) && places[j+matched] >= 0 && places[i+matched] == places[j+matched]+shift {
+		matched++
+	}
+	return matched
+}
+
+// walkDirections are the directions of the steps from the key at i on, as long
+// as each goes to a touching key.
+func walkDirections(places []int, i int) []int {
+	var steps []int
+	for k := i; k+1 < len(places); k++ {
+		d := direction(places[k], places[k+1])
+		if d < 0 {
+			break
+		}
+		steps = append(steps, d)
+	}
+	return steps
+}
+
+// direction from one key to a touching one, 0 to 5, or -1.
+func direction(from, to int) int {
+	if from < 0 || to < 0 {
+		return -1
+	}
+	rows := to/rowWidth - from/rowWidth
+	columns := to%rowWidth - from%rowWidth
+	switch {
+	case rows == 0 && (columns == 1 || columns == -1):
+		if columns > 0 {
+			return 0
+		}
+		return 1
+	case rows == -1 && (columns == 0 || columns == 1):
+		return 2 + columns
+	case rows == 1 && (columns == -1 || columns == 0):
+		return 5 + columns
+	}
+	return -1
+}
+
+// places are where each symbol is on each keyboard: its row times rowWidth
+// plus its column, a shifted symbol on the key it is on; -1 for none.
+func places(lowered []rune) [][]int {
+	out := make([][]int, len(keyboards))
+	for k, keyboard := range keyboards {
+		out[k] = make([]int, len(lowered))
+		for s, r := range lowered {
+			out[k][s] = place(keyboard, r)
+		}
+	}
+	return out
+}
+
+func place(keyboard []string, r rune) int {
+	if i := strings.IndexRune(shifted, r); i >= 0 {
+		r = rune(unshifted[i])
+	}
+	for row, keys := range keyboard {
+		column := 0
+		for _, key := range keys {
+			if key == r {
+				return row*rowWidth + column
+			}
+			column++
+		}
+	}
+	return -1
+}
+
+func countKeys() int {
+	count := 0
+	for _, keyboard := range keyboards {
+		for _, row := range keyboard {
+			count += utf8.RuneCountInString(row)
+		}
+	}
+	return count
+}
+
+// lengthOf is the length the floor counts: the number of symbols, but of a
+// secret which is one part said again (at least twice, the last time maybe
+// cut short), only that part.
+func lengthOf(symbols []rune) int {
+	n := len(symbols)
+	if n == 0 {
+		return 0
+	}
+	// The longest proper prefix which is also a suffix (Knuth-Morris-Pratt).
+	border := make([]int, n)
+	for k := 1; k < n; k++ {
+		b := border[k-1]
+		for b > 0 && symbols[k] != symbols[b] {
+			b = border[b-1]
+		}
+		if symbols[k] == symbols[b] {
+			b++
+		}
+		border[k] = b
+	}
+	if period := n - border[n-1]; n >= 2*period {
+		return period
+	}
+	return n
 }
 
 // addWords: a dictionary word costs the choice of the word, its capitals
@@ -381,7 +571,7 @@ func decode(secret []byte) (symbols []rune, binary bool) {
 			}
 		}
 		if !control {
-			return text, false
+			return visible(text), false
 		}
 	}
 	symbols = make([]rune, len(secret))
@@ -389,6 +579,35 @@ func decode(secret []byte) (symbols []rune, binary bool) {
 		symbols[i] = rune(b)
 	}
 	return symbols, true
+}
+
+// visible is the text without the symbols which don't count: the invisible
+// ones and the non-spacing and enclosing marks. The given text is cleared.
+func visible(text []rune) []rune {
+	kept := make([]rune, 0, len(text))
+	for _, r := range text {
+		if !invisible(r) && !unicode.In(r, unicode.Mn, unicode.Me) {
+			kept = append(kept, r)
+		}
+	}
+	clear(text)
+	return kept
+}
+
+// invisible tells a symbol which shows as nothing: a control or format
+// character, a line or paragraph separator, a default-ignorable code point, or
+// a blank symbol (the blank Braille pattern, the musical null notehead, the
+// Khitan filler), as the stone's NameRule.isInvisible.
+func invisible(r rune) bool {
+	if unicode.In(r, unicode.Cc, unicode.Cf, unicode.Zl, unicode.Zp) || r == 0x2800 || r == 0x1D159 || r == 0x16FE4 {
+		return true
+	}
+	for i := 0; i < len(defaultIgnorable); i += 2 {
+		if r >= defaultIgnorable[i] && r <= defaultIgnorable[i+1] {
+			return true
+		}
+	}
+	return false
 }
 
 func lowerCase(symbols []rune) []rune {

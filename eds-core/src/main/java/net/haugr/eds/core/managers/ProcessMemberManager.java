@@ -209,6 +209,7 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
         if (found != null) {
             throw new EDSException(ReturnCode.IDENTIFICATION_WARNING, ACCOUNT_EXISTS);
         }
+        checkNotReserved(accountName);
 
         final MemberRole role = whichRole(request);
         if ((role == MemberRole.ADMIN) && !isStoneAdministrator(member)) {
@@ -269,6 +270,7 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
             }
             return addToCircle(found, inviter, trustLevel, request.getSecret());
         }
+        checkNotReserved(memberName);
 
         // The token is only returned to the inviter. EDS keeps a keyed hash
         // (HMAC with a MasterKey-derived key), so a copy of the database
@@ -650,10 +652,24 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
         return new EDSException(ReturnCode.CONSTRAINT_ERROR, "The new Account Name already exists.");
     }
 
+    /**
+     * The name {@value #RESERVED_ACCOUNT_NAME}, which scripts and examples
+     * use for the Stone Administrator, is only ever the Stone Administrator's:
+     * the claim of a stone may give it, and the Stone Administrator may take it
+     * by a rename; no other account is made with it or renamed to it, so it
+     * never stands for another account once the Stone Administrator has
+     * another name. Compared as names are, by their folded form.
+     */
+    private static void checkNotReserved(final String accountName) {
+        if (RESERVED_ACCOUNT_NAME.equals(CaseFolding.of(accountName))) {
+            throw new EDSException(ReturnCode.ILLEGAL_ACTION, "The account name " + RESERVED_ACCOUNT_NAME + " is kept for the Stone Administrator.");
+        }
+    }
+
     private void updateOwnAccountName(final String newAccountName) {
         if (!isEmpty(newAccountName)) {
-            if (RESERVED_ACCOUNT_NAME.equals(CaseFolding.of(newAccountName))) {
-                throw new EDSException(ReturnCode.ILLEGAL_ACTION, "The account name " + RESERVED_ACCOUNT_NAME + " is reserved and can't be taken by a rename.");
+            if (!member.isStoneAdministrator()) {
+                checkNotReserved(newAccountName);
             }
             final MemberEntity existing = dao.findMemberByName(newAccountName);
             if (existing != null) {

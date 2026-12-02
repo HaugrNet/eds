@@ -276,7 +276,9 @@ public class CommonDao {
     }
 
     /**
-     * The names of the Members of the given external IDs, in one query.
+     * The names of the Members of the given external IDs, in one query. The
+     * rows are read as entities, so their seals, which cover the names, are
+     * checked: a name changed in the database is not shown.
      *
      * @param externalIds External IDs of Members
      * @return The name of each Member found, by its external ID
@@ -284,10 +286,10 @@ public class CommonDao {
     public Map<String, String> findMemberNames(final Collection<String> externalIds) {
         final Map<String, String> names = HashMap.newHashMap(externalIds.size());
         if (!externalIds.isEmpty()) {
-            for (final Object[] row : entityManager.createQuery("select m.externalId, m.name from MemberEntity m where m.externalId in :ids", Object[].class)
+            for (final MemberEntity member : entityManager.createQuery("select m from MemberEntity m where m.externalId in :ids", MemberEntity.class)
                     .setParameter("ids", externalIds)
                     .getResultList()) {
-                names.put((String) row[0], (String) row[1]);
+                names.put(member.getExternalId(), member.getName());
             }
         }
         return names;
@@ -777,15 +779,16 @@ public class CommonDao {
     }
 
     /**
-     * The name of the Stone Administrator, if it has the role, read as a
-     * column and not as an entity: the seal of a row can't be checked before
-     * the MasterKey is known, and this is read while the stone is locked. It
-     * only decides whose passphrase the work is spent on; the account which
-     * is then authenticated is loaded and checked.
+     * The name of the Stone Administrator in the form names are compared in
+     * ({@code name_lower}, see {@link CaseFolding}), if it has the role, read
+     * as a column and not as an entity: the seal of a row can't be checked
+     * before the MasterKey is known, and this is read while the stone is
+     * locked. It only decides whose passphrase the work is spent on; the
+     * account which is then authenticated is loaded and checked.
      *
-     * @return The name of the Stone Administrator, or null if there is none or it isn't an Administrator
+     * @return The folded name of the Stone Administrator, or null if there is none or it isn't an Administrator
      */
-    public String findStoneAdministratorName() {
+    public String findStoneAdministratorFoldedName() {
         final List<?> found = entityManager.createNamedQuery("member.stoneAdministratorAccount").getResultList();
         if (found.isEmpty()) {
             return null;

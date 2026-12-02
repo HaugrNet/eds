@@ -25,6 +25,7 @@ import java.util.stream.Stream;
 import net.haugr.eds.api.TestUtilities;
 import net.haugr.eds.api.common.Action;
 import net.haugr.eds.api.common.Constants;
+import net.haugr.eds.api.common.NameRule;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -54,9 +55,9 @@ final class NameValidationTest {
                 Arguments.of("C1 control", "a\u0085b"),
                 Arguments.of("lone high surrogate", "a\uD800"),
                 Arguments.of("lone low surrogate", "a\uDC00b"),
-                Arguments.of("private use", "a"),
-                Arguments.of("unassigned", "a͸"),
-                Arguments.of("only a no-break space", " "),
+                Arguments.of("private use", "a\uE000"),
+                Arguments.of("unassigned", "a\u0378"),
+                Arguments.of("only a no-break space", "\u00A0"),
                 Arguments.of("only a control character", "\u0000"),
                 Arguments.of("empty", ""),
                 Arguments.of("spaces", "   "));
@@ -75,13 +76,23 @@ final class NameValidationTest {
                 Arguments.of("Hangul filler", "alice\u3164"),
                 Arguments.of("Hangul choseong filler", "\u115Falice"),
                 Arguments.of("half-width Hangul filler", "ali\uFFA0ce"),
-                Arguments.of("blank Braille pattern", "alice\u2800"));
+                Arguments.of("blank Braille pattern", "alice\u2800"),
+                Arguments.of("variation selector 15", "alice\ufe0e"),
+                Arguments.of("variation selector 16", "alice\ufe0f"),
+                Arguments.of("variation selector 17", "alice\udb40\udd00"),
+                Arguments.of("combining grapheme joiner", "fr\u034fed"),
+                Arguments.of("two combining grapheme joiners", "fred\u034f\u034f"),
+                Arguments.of("Khmer inherent vowel", "gina\u17b4"),
+                Arguments.of("Mongolian free variation selector", "gina\u180b"),
+                Arguments.of("musical null notehead", "gina\ud834\udd59"),
+                Arguments.of("the same mark twice", "gina\u0332\u0332"),
+                Arguments.of("enclosing keycap", "gina\u20e3"));
     }
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("lookAlikes")
     void testALookAlikeAccountNameIsRefused(final String description, final String name) {
-        assertEquals(AbstractRequest.ACCOUNT_NAME_NOT_PLAIN, createMember(name).get(Constants.FIELD_NEW_ACCOUNT_NAME), description);
+        assertTrue(createMember(name).get(Constants.FIELD_NEW_ACCOUNT_NAME).startsWith("The account name "), description);
 
         final ProcessMemberRequest invite = new ProcessMemberRequest();
         invite.setAccountName(Constants.ADMIN_ACCOUNT);
@@ -189,9 +200,41 @@ final class NameValidationTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"Alice", "Alice Hansen", "Åse Øster", "é", "é", "名前", "Bob 🐦", "O'Neil-Smith", "a.b_c", "Ａｌｉｃｅ"})
+    @ValueSource(strings = {"Alice", "Alice Hansen", "Åse Øster", "é", "e\u0301", "名前", "Bob 🐦", "O'Neil-Smith", "a.b_c", "Ａｌｉｃｅ"})
     void testOrdinaryNamesAreAccepted(final String name) {
         assertFalse(createMember(name).containsKey(Constants.FIELD_NEW_ACCOUNT_NAME), name);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"\u3164", "\u115F\u1160", "admin\u2800", "fred\u034F", "Fred\uFE0E", "\u2800", "\u00A0\u034F", "\u0301"})
+    void testADisplayNameIsNeverEmptyToTheEye(final String displayName) {
+        assertTrue(updateDisplayName(displayName).containsKey(Constants.FIELD_DISPLAY_NAME), displayName);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"Alice", "Mom ❤\uFE0F", "👩\u200D💻 Ada", "Zoe\u0308", "न\u093Fक\u093Fत\u093E"})
+    void testADisplayNameMayHaveEmojiSequencesAndMarks(final String displayName) {
+        assertFalse(updateDisplayName(displayName).containsKey(Constants.FIELD_DISPLAY_NAME), displayName);
+    }
+
+    private static Map<String, String> updateDisplayName(final String displayName) {
+        final ProcessMemberRequest request = new ProcessMemberRequest();
+        request.setCredential(TestUtilities.convert("token"));
+        request.setAction(Action.UPDATE);
+        request.setDisplayName(displayName);
+
+        return request.validate();
+    }
+
+    @Test
+    void testOtherNamesFollowTheRuleOfEveryName() {
+        final ProcessCircleRequest circle = new ProcessCircleRequest();
+        circle.setCredential(TestUtilities.convert("token"));
+        circle.setAction(Action.CREATE);
+        circle.setCircleName("family\u034F");
+        assertEquals("The name " + NameRule.INVISIBLE + '.', circle.validate().get(Constants.FIELD_CIRCLE_NAME));
+        circle.setCircleName("family ❤\uFE0F");
+        assertFalse(circle.validate().containsKey(Constants.FIELD_CIRCLE_NAME));
     }
 
     @Test
@@ -213,14 +256,14 @@ final class NameValidationTest {
         assertFalse(createMember(" " + max + " ").containsKey(Constants.FIELD_NEW_ACCOUNT_NAME));
         assertTrue(createMember(max + "e").containsKey(Constants.FIELD_NEW_ACCOUNT_NAME));
         // 75 letters with a combining accent are 75 characters once composed, but 150 decomposed.
-        assertFalse(createMember("é".repeat(Constants.MAX_NAME_LENGTH)).containsKey(Constants.FIELD_NEW_ACCOUNT_NAME));
+        assertFalse(createMember("e\u0301".repeat(Constants.MAX_NAME_LENGTH)).containsKey(Constants.FIELD_NEW_ACCOUNT_NAME));
     }
 
     @Test
     void testNormalisedName() {
-        assertEquals("é", AbstractRequest.normalisedName("é"));
+        assertEquals("é", AbstractRequest.normalisedName("e\u0301"));
         assertEquals("é", AbstractRequest.normalisedName("  é\n"));
-        assertEquals(AbstractRequest.normalisedName("é"), AbstractRequest.normalisedName("é"));
+        assertEquals(AbstractRequest.normalisedName("é"), AbstractRequest.normalisedName("e\u0301"));
     }
 
     @Test

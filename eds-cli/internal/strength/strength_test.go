@@ -183,3 +183,50 @@ func TestTheFloorOfAnAccount(t *testing.T) {
 		t.Errorf("15 random letters at 16 symbols: %v", r.Violations)
 	}
 }
+
+// Invisible characters and marks count for nothing, neither for the length
+// nor for the estimate, as on the stone.
+func TestOnlyTheVisibleSymbolsCount(t *testing.T) {
+	for _, secret := range []string{
+		"p\u034Fa\u034Fs\u034Fs\u034Fw\u034Fo\u034Fr\u034Fd\u034F",
+		"x\u200By\u200Bz\u200Bw\u200Bq\u200Bp\u200Br\u200Bs",
+		"h\uFE0Fd\uFE0Fk\uFE0Fx\uFE0Fz\uFE0Fv\uFE0Fb\uFE0Fm",
+		"hdkxzvb\u2800\u2800\u2800\u2800\u2800\u2800\u2800\u2800\u3164",
+		"p\u0303a\u0303s\u0303s\u0303w\u0303o\u0303r\u0303d\u0303",
+		"hdkxzvbm\u20DD\u20DD\u20DD\u20DD\u20DD\u20DD\u20DD",
+	} {
+		r := Check(secret)
+		if !slices.Contains(r.Violations, TooShort) || !slices.Contains(r.Violations, LowEntropy) {
+			t.Errorf("%q: %v, %.1f bits", secret, r.Violations, r.Bits)
+		}
+	}
+	if r := Default().VerifyWith([]byte("p\u034Fa\u034Fs\u034Fs\u034Fw\u034Fo\u034Fr\u034Fd"), 15, 128); !slices.Contains(r.Violations, Blocklisted) {
+		t.Errorf("a word with invisible characters is the word: %v", r.Violations)
+	}
+}
+
+// Walks from key to touching key, and parts which repeat another a key to the side.
+func TestKeyboardWalks(t *testing.T) {
+	for _, secret := range []string{"1q2w3e4r5t6y7u8i9o0p", "q1w2e3r4t5y6u7i8o9p0", "1qaz2wsx3edc4rfv5tgb", "zaq12wsxcde34rfvbgt5",
+		"!QAZ2wsx#EDC4rfv%TGB", "1qazxsw23edcvfr45tgb", "qazwsxedcrfvtgbyhnujm", "poiuytrewqlkjhgfdsamnbvc"} {
+		if r := Check(secret); !slices.Contains(r.Violations, LowEntropy) {
+			t.Errorf("%q: %v, %.1f bits", secret, r.Violations, r.Bits)
+		}
+	}
+}
+
+// One part said again counts as long as the part.
+func TestARepeatedPartCountsAsThePart(t *testing.T) {
+	for _, secret := range []string{"Tr0ub4dor&3Tr0ub4dor&3", "hdkxzvbmhdkxzvbmhdk", "q7#Lm2!xZp9@q7#Lm2!xZp9@q7#Lm2!xZp9@"} {
+		if r := Check(secret); !slices.Contains(r.Violations, TooShort) {
+			t.Errorf("%q: %v", secret, r.Violations)
+		}
+	}
+	const fifteen = "hdkxzvbmtpjwrfy"
+	if r := Check(fifteen + fifteen); slices.Contains(r.Violations, TooShort) {
+		t.Errorf("a long part twice: %v", r.Violations)
+	}
+	if r := Check(fifteen + "hd"); slices.Contains(r.Violations, TooShort) {
+		t.Errorf("the end repeats the start: %v", r.Violations)
+	}
+}

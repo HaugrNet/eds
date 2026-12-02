@@ -58,7 +58,7 @@ import jakarta.persistence.PreUpdate;
                 "from MemberEntity m " +
                 "where m.stoneAdministrator = true")
 @NamedQuery(name = "member.stoneAdministratorAccount",
-        query = "select m.name, m.memberRole " +
+        query = "select m.nameLower, m.memberRole " +
                 "from MemberEntity m " +
                 "where m.stoneAdministrator = true")
 @NamedQuery(name = "member.removeExpiredInvitations",
@@ -167,8 +167,10 @@ public class MemberEntity extends Externable implements Sealed {
     private LocalDateTime recoveryIssued = null;
 
     /**
-     * The seal of what grants authority: the ID, the identity, the role, whether it is the Stone Administrator, the keys,
-     * the key wrapper of the account recovery code, the salt, the expiry of an invitation and the flag of a forced change.
+     * The seal of what grants authority and of what others know the Member by: the ID, the identity, the account name
+     * (as shown and as compared), the display name and the avatar, the role, whether it is the Stone Administrator, the
+     * keys, the key wrapper of the account recovery code, the salt, the expiry of an invitation and the flag of a forced
+     * change. So a change in the database can't show one Member under the name of another.
      */
     @Column(name = "row_mac", nullable = false, length = SEAL_LENGTH)
     private String rowMac = "";
@@ -362,6 +364,9 @@ public class MemberEntity extends Externable implements Sealed {
         return RowSeal.row(TABLE, getId())
                 .text(getExternalId())
                 .text(nameLower)
+                .text(name)
+                .text(displayName)
+                .text(avatar)
                 .name(memberRole)
                 .flag(isStoneAdministrator())
                 .name(keyAlgorithm)
@@ -398,11 +403,11 @@ public class MemberEntity extends Externable implements Sealed {
         RowSealListener.sign(this);
     }
 
-    /** The seal comes first, as the listener of the seal always ran before the callbacks of the entity. */
+    /** An account given no display name gets its name as one first, as the seal covers the display name. */
     @PrePersist
     void sealBeforePersist() {
-        RowSealListener.sign(this);
         defaultDisplayName();
+        RowSealListener.sign(this);
     }
 
     /** Checks the seal of the row as it is loaded; see {@link RowSealListener}. */

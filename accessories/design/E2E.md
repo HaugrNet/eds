@@ -395,9 +395,13 @@ copies or moves into the chamber, and decrypts it to show it; a name written by 
 client that doesn't know chambers is shown as it is, as its unreadable content would
 be. The root folder keeps its `/`. The stone never sees a decrypted name, so the client
 applies the stone's rules for names to it: Rune shows each control, format (bidi and
-zero-width), unassigned or private-use character and each unpaired surrogate as U+FFFD,
-in normal form C, trimmed and at most 512 characters (`name-rules.ts`), so a name like
-`invoice<RLO>fdp.exe` shows that it hides its real end.
+zero-width), unassigned or private-use character, each unpaired surrogate, each line or
+paragraph separator, each default-ignorable code point (a variation selector only where it
+doesn't follow a pictograph) and each blank symbol (the blank Braille pattern, the musical
+null notehead, the Khitan filler) as U+FFFD, and a combining mark on nothing too, in normal
+form C, trimmed and at most 512 characters (`name-rules.ts`), so a name like
+`invoice<RLO>fdp.exe` shows that it hides its real end, and `photo.jpg` with an invisible
+character in it doesn't pass for `photo.jpg`.
 
 The stored name is longer than the name a person types (the ciphertext of a
 75-character name, Base64url encoded, is about 494 characters), so the stone's name

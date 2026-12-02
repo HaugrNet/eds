@@ -1,6 +1,6 @@
 ## POST /masterKey
 permission: MASTER_KEY
-- AUTHENTICATION_WARNING: The account isn't the Stone Administrator's (the first account of the stone, whatever its name), or the Stone Administrator's credentials are wrong, or EDS is locked and the secret doesn't match the stored key check value, or EDS is locked and the source can't be read. Every such case is answered the same way and takes as long, as nothing is authenticated yet: the answer doesn't tell whose name the Stone Administrator's is.
+- AUTHENTICATION_WARNING: The account isn't the Stone Administrator's (the account which claimed the stone, whatever its name now is), or the Stone Administrator's credentials are wrong, or EDS is locked and the secret doesn't match the stored key check value, or EDS is locked and the source can't be read. Every such case is answered the same way and takes as long, as nothing is authenticated yet: the answer doesn't tell whose name the Stone Administrator's is.
 - VERIFICATION_WARNING: Neither or both of `secret` and `url` are given, the URL is invalid, or the secret of the first setup, sent as `secret`, is too weak.
 - ILLEGAL_ACTION: EDS is unlocked and the secret is not its MasterKey, or the source of `url` can't be read or doesn't hold the MasterKey (one answer for all, after the same time). This request never changes the MasterKey; `POST /masterKey/rotation` replaces it.
 - NETWORK_ERROR: Two other sources are being read at the moment.

@@ -40,6 +40,7 @@ import net.haugr.eds.core.model.CommonDao;
 import net.haugr.eds.core.model.Settings;
 import net.haugr.eds.core.model.SettingsSeal;
 import net.haugr.eds.core.exceptions.RecordIntegrityException;
+import net.haugr.eds.core.model.entities.CaseFolding;
 import net.haugr.eds.core.model.entities.MasterKeyEntity;
 import net.haugr.eds.core.model.entities.MemberEntity;
 import net.haugr.eds.core.model.entities.RowSealAlarm;
@@ -877,9 +878,10 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
      * the name takes its turn in the delay of the attempts at it, and the work of checking a passphrase is done.
      */
     private void checkStoneAdministrator(final Authentication authentication) {
-        final String adminName = dao.findStoneAdministratorName();
+        // Compared as a login finds the account: in the folded form of the column name_lower.
+        final String adminName = dao.findStoneAdministratorFoldedName();
         final String name = nameOf(authentication.getAccountName());
-        if ((adminName == null) || !adminName.equalsIgnoreCase(name)) {
+        if ((adminName == null) || !adminName.equals(CaseFolding.of(name))) {
             admit(name);
             throw refused(authentication);
         }

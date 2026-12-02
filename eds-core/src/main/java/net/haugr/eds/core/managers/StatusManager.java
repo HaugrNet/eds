@@ -33,6 +33,7 @@ import java.util.Map;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.CredentialType;
 import net.haugr.eds.api.common.MemberRole;
+import net.haugr.eds.api.common.NameRule;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.common.Utilities;
 import net.haugr.eds.api.requests.Authentication;
@@ -169,6 +170,9 @@ public final class StatusManager extends AbstractManager<DataDao, EDSResponse, A
         final String trimmed = (label != null) ? label.trim() : "";
         throwConditionalException(trimmed.isEmpty() || (trimmed.length() > Constants.MAX_NAME_LENGTH),
                 ReturnCode.VERIFICATION_WARNING, "The label of a status key has 1 to " + Constants.MAX_NAME_LENGTH + " characters.");
+        // The rule of every name the stone shows.
+        final String flaw = NameRule.flaw(trimmed, false);
+        throwConditionalException(flaw != null, ReturnCode.VERIFICATION_WARNING, "The label of a status key " + flaw + '.');
         throwConditionalException(find(trimmed) != null,
                 ReturnCode.IDENTIFICATION_WARNING, "A status key with the label '" + trimmed + "' exists already.");
 

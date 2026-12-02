@@ -264,6 +264,27 @@ final class RowSealAttackTest extends DatabaseSetup {
         assertIntegrity(bean.fetchMembers(third));
     }
 
+    /**
+     * What others know a Member by is sealed too: a database writer can't
+     * show one Member under the account name, the display name or the
+     * avatar of another, the Stone Administrator's included.
+     */
+    @Test
+    void testTheNamesOfAMemberCanNotBeChangedWithSql() {
+        sql("UPDATE eds_members SET name = ?, display_name = ? WHERE name_lower = ?", Constants.ADMIN_ACCOUNT, Constants.ADMIN_ACCOUNT, MEMBER_1);
+        final long first = memberId(MEMBER_1);
+        assertThrows(RecordIntegrityException.class, () -> entityManager.find(MemberEntity.class, first));
+
+        sql("UPDATE eds_members SET display_name = ? WHERE name_lower = ?", "Administrator", MEMBER_3);
+        final FetchMemberRequest request = prepareRequest(FetchMemberRequest.class, MEMBER_2);
+        request.setMemberId(MEMBER_3_ID);
+        assertIntegrity(prepareManagementBean().fetchMembers(request));
+
+        sql("UPDATE eds_members SET avatar = ? WHERE name_lower = ?", "owl", MEMBER_4);
+        final long fourth = memberId(MEMBER_4);
+        assertThrows(RecordIntegrityException.class, () -> entityManager.find(MemberEntity.class, fourth));
+    }
+
     @Test
     void testTheForcedChangeOfAPassphraseCanNotBeClearedWithSql() {
         sql("UPDATE eds_members SET must_change_passphrase = TRUE WHERE name_lower = ?", MEMBER_5);

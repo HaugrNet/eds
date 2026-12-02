@@ -34,6 +34,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import net.haugr.eds.api.common.NameRule;
 import net.haugr.eds.core.exceptions.CryptoException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -63,6 +64,12 @@ import org.slf4j.LoggerFactory;
  *   <li><b>Keyboard patterns</b>, runs along a row of a US, German or French
  *       keyboard (e.g. {@code qwertz}, {@code asdfgh}), forwards or
  *       backwards. Text only.</li>
+ *   <li><b>Keyboard walks</b>, from key to touching key on such a keyboard,
+ *       repeating a pattern of up to three steps: columns ({@code 1qaz}),
+ *       zig-zags ({@code 1q2w3e4r}, {@code zaq12wsx}) and any other walk,
+ *       which pays for each step; and a part which repeats an earlier one a
+ *       key to the side ({@code wsx} after {@code qaz}, so {@code qazwsxedc}).
+ *       Text only.</li>
  *   <li><b>Dictionary words</b>, entries from the blocklist or the context
  *       (e.g. account name), case-insensitive, with common leetspeak
  *       substitutions ({@code p@ssw0rd}), forwards or backwards. Text
@@ -78,14 +85,20 @@ import org.slf4j.LoggerFactory;
  *
  * <ol>
  *   <li>It contains at least {@value #MINIMUM_LENGTH} symbols (Unicode code
- *       points for text, bytes for binary data).</li>
+ *       points for text, bytes for binary data); a secret which is one part
+ *       said again counts as long as that part.</li>
  *   <li>It is not, as a whole, a blocklisted value or a context term.</li>
  *   <li>Its estimated entropy is at least {@value #MINIMUM_ENTROPY_BITS}
  *       bits.</li>
  * </ol>
  *
  * <p>The input is treated as text if it is valid UTF-8 without control
- * characters. Otherwise it is treated as binary. Only the first
+ * characters. Otherwise it is treated as binary. Of a text, only the visible
+ * symbols count, for the length as for the estimate: the invisible ones
+ * (format characters, variation selectors and other default-ignorable code
+ * points, blank symbols) and the non-spacing and enclosing marks are left
+ * out, so {@code password} with a combining grapheme joiner after each
+ * letter is {@code password}. Only the first
  * {@value #MAX_ANALYZED_SYMBOLS} symbols are analysed, which keeps the cost
  * bounded. For longer secrets the estimate covers that prefix only, so a
  * secret is never rated higher than its prefix warrants.</p>
@@ -147,6 +160,29 @@ public final class EntropyVerifier {
     };
     private static final int[][] KEYBOARD_PATTERNS = buildKeyboardPatterns();
     private static final double KEYBOARD_BITS = log2(countKeyboardSymbols());
+
+    // The keyboards for walks from key to key, row by row, each row shifted
+    // half a key to the right of the one above (as zxcvbn models them): a
+    // key touches the two keys of its row beside it, the key above it and the
+    // one above to the right, the key below it and the one below to the left.
+    private static final String[][] KEYBOARDS = {
+            { "1234567890-=", "qwertyuiop[]", "asdfghjkl;'", "zxcvbnm,./" },
+            { "1234567890ß", "qwertzuiopü+", "asdfghjklöä#", "yxcvbnm,.-" },
+            { "1234567890", "azertyuiop", "qsdfghjklmù", "wxcvbn,;:!" }
+    };
+    // The shifted keys of a US keyboard, and the keys they are on.
+    private static final String SHIFTED = "!@#$%^&*()_+{}|:\"<>?";
+    private static final String UNSHIFTED = "1234567890-=[]\\;',./";
+    private static final int DIRECTIONS = 6;
+    // A walk repeats a pattern of at most this many steps (1q2w3e... repeats two).
+    private static final int MAX_WALK_PERIOD = 3;
+    private static final int MIN_WALK_LENGTH = 4;
+    private static final double WALK_KEY_BITS = log2(countKeys());
+    private static final double WALK_STEP_BITS = log2(DIRECTIONS);
+    // A row has fewer keys than this, so a place is the row times it plus the column.
+    private static final int ROW_WIDTH = 16;
+    // The keyboard and the side of a shifted repeat.
+    private static final double SHIFT_BITS = log2(2.0 * KEYBOARDS.length);
 
     private static final Map<Integer, Integer> LEET = Map.ofEntries(
             Map.entry((int) '4', (int) 'a'),
@@ -302,6 +338,7 @@ public final class EntropyVerifier {
         final int[] original = Arrays.copyOf(all, length);
         final int[] lowered = binary ? original : lowerCase(original);
         final int[] normalized = binary ? original : normalize(original);
+        final int[][] places = binary ? new int[0][] : places(lowered);
 
         try {
             final double literalBits = binary ? log2(Math.max(2, countDistinct(original))) : log2(textPool(original));
@@ -318,6 +355,8 @@ public final class EntropyVerifier {
                 addSequences(cost, original, i, literalBits);
                 if (!binary) {
                     addKeyboardPatterns(cost, lowered, i);
+                    addKeyboardWalks(cost, places, i);
+                    addShiftedRepeats(cost, places, i);
                     addWords(cost, original, lowered, normalized, i, words, dictionaryBits);
                     addWords(cost, original, lowered, normalized, i, reversedWords, dictionaryBits + REVERSED_BITS);
                     addWords(cost, original, lowered, normalized, i, context, dictionaryBits);
@@ -325,7 +364,7 @@ public final class EntropyVerifier {
             }
 
             final Set<Violation> violations = EnumSet.noneOf(Violation.class);
-            if (all.length < minLength) {
+            if (lengthOf(all) < minLength) {
                 violations.add(Violation.TOO_SHORT);
             }
             if (!binary && all.length == length && (words.contains(normalized) || context.contains(normalized))) {
@@ -340,6 +379,9 @@ public final class EntropyVerifier {
             Arrays.fill(original, 0);
             Arrays.fill(lowered, 0);
             Arrays.fill(normalized, 0);
+            for (final int[] keys : places) {
+                Arrays.fill(keys, 0);
+            }
         }
     }
 
@@ -403,6 +445,138 @@ public final class EntropyVerifier {
                 }
             }
         }
+    }
+
+    /**
+     * A walk from key to touching key costs the choice of the first key, the
+     * steps of the pattern it repeats (each one of six directions; a straight
+     * line repeats one step, a zig-zag such as {@code 1q2w3e} two), and the
+     * length. A walk which repeats no pattern pays for each step.
+     */
+    private static void addKeyboardWalks(final double[] cost, final int[][] places, final int i) {
+        for (final int[] keys : places) {
+            final int[] directions = walkDirections(keys, i);
+            for (int period = 1; period <= MAX_WALK_PERIOD; period++) {
+                int steps = 0;
+                while ((steps < directions.length) && ((steps < period) || (directions[steps] == directions[steps - period]))) {
+                    steps++;
+                }
+                for (int length = MIN_WALK_LENGTH; length <= steps + 1; length++) {
+                    relax(cost, i, length, WALK_KEY_BITS + (period * WALK_STEP_BITS) + log2(length));
+                }
+            }
+            Arrays.fill(directions, 0);
+        }
+    }
+
+    /**
+     * A part which repeats an earlier part one key to the right or to the
+     * left on a keyboard ({@code wsx} after {@code qaz}, {@code 2w} after
+     * {@code 1q}) costs as a repeat, and the choice of keyboard and side.
+     */
+    private static void addShiftedRepeats(final double[] cost, final int[][] places, final int i) {
+        int longest = 0;
+        for (final int[] keys : places) {
+            for (int j = 0; j < i; j++) {
+                longest = Math.max(longest, Math.max(shiftedLength(keys, j, i, 1), shiftedLength(keys, j, i, -1)));
+            }
+        }
+        for (int len = MIN_PATTERN_LENGTH; len <= longest; len++) {
+            relax(cost, i, len, 1.0 + SHIFT_BITS + log2(i) + log2(len));
+        }
+    }
+
+    private static int shiftedLength(final int[] keys, final int j, final int i, final int shift) {
+        int matched = 0;
+        while ((i + matched < keys.length) && (keys[j + matched] >= 0) && (keys[i + matched] == keys[j + matched] + shift)) {
+            matched++;
+        }
+
+        return matched;
+    }
+
+    /** The directions of the steps from the key at i on, as long as each goes to a touching key. */
+    private static int[] walkDirections(final int[] keys, final int i) {
+        final int[] directions = new int[Math.max(0, keys.length - i - 1)];
+        int steps = 0;
+        while ((steps < directions.length) && (direction(keys[i + steps], keys[i + steps + 1]) >= 0)) {
+            directions[steps] = direction(keys[i + steps], keys[i + steps + 1]);
+            steps++;
+        }
+
+        return Arrays.copyOf(directions, steps);
+    }
+
+    /** The direction from one key to a touching one, 0 to 5, or -1 if they don't touch (or aren't keys). */
+    private static int direction(final int from, final int to) {
+        int direction = -1;
+        if ((from >= 0) && (to >= 0)) {
+            final int rows = (to / ROW_WIDTH) - (from / ROW_WIDTH);
+            final int columns = (to % ROW_WIDTH) - (from % ROW_WIDTH);
+            if ((rows == 0) && (Math.abs(columns) == 1)) {
+                direction = (columns > 0) ? 0 : 1;
+            } else if ((rows == -1) && ((columns == 0) || (columns == 1))) {
+                direction = 2 + columns;
+            } else if ((rows == 1) && ((columns == -1) || (columns == 0))) {
+                direction = 5 + columns;
+            }
+        }
+
+        return direction;
+    }
+
+    /**
+     * Where each symbol is on each keyboard: its row times {@link #ROW_WIDTH}
+     * plus its column, a shifted symbol on the key it is on; -1 where the
+     * keyboard has no such key.
+     */
+    private static int[][] places(final int[] lowered) {
+        final int[][] places = new int[KEYBOARDS.length][lowered.length];
+        for (int k = 0; k < KEYBOARDS.length; k++) {
+            for (int s = 0; s < lowered.length; s++) {
+                places[k][s] = place(KEYBOARDS[k], lowered[s]);
+            }
+        }
+
+        return places;
+    }
+
+    private static int place(final String[] keyboard, final int symbol) {
+        final int shifted = SHIFTED.indexOf(symbol);
+        final int key = (shifted >= 0) ? UNSHIFTED.charAt(shifted) : symbol;
+        int place = -1;
+        for (int row = 0; (row < keyboard.length) && (place < 0); row++) {
+            final int column = keyboard[row].indexOf(key);
+            if (column >= 0) {
+                place = (row * ROW_WIDTH) + column;
+            }
+        }
+
+        return place;
+    }
+
+    /**
+     * The length the floor counts: the number of symbols, but of a secret
+     * which is one part said again (at least twice, the last time maybe cut
+     * short, such as {@code Tr0ub4dor&3Tr0ub4dor&3}), only that part.
+     */
+    private static int lengthOf(final int[] symbols) {
+        final int length = symbols.length;
+        if (length == 0) {
+            return 0;
+        }
+        // The longest proper prefix which is also a suffix, at every place (Knuth-Morris-Pratt).
+        final int[] border = new int[length];
+        for (int k = 1; k < length; k++) {
+            int b = border[k - 1];
+            while ((b > 0) && (symbols[k] != symbols[b])) {
+                b = border[b - 1];
+            }
+            border[k] = (symbols[k] == symbols[b]) ? (b + 1) : b;
+        }
+        final int period = length - border[length - 1];
+
+        return (length >= 2 * period) ? period : length;
     }
 
     /**
@@ -525,7 +699,7 @@ public final class EntropyVerifier {
                 }
             }
 
-            return codePoints;
+            return visible(codePoints);
         } catch (CharacterCodingException e) {
             // No UTF-8, so the secret is binary; the message holds no part of it.
             LOGGER.trace("The secret is checked as binary, as it is no UTF-8.", e);
@@ -535,6 +709,31 @@ public final class EntropyVerifier {
                 Arrays.fill(chars.array(), '\0');
             }
         }
+    }
+
+    /**
+     * The symbols of a text which count: without the invisible ones (format
+     * characters, variation selectors and the other default-ignorable code
+     * points, blank symbols, see {@link NameRule#isInvisible(int)}) and
+     * without the non-spacing and enclosing marks, which add a little to the
+     * look of a letter and next to nothing for whoever guesses (a precomposed
+     * letter counts as one symbol, as before). The given array is cleared.
+     */
+    private static int[] visible(final int[] codePoints) {
+        final int[] kept = new int[codePoints.length];
+        int count = 0;
+        for (final int cp : codePoints) {
+            final int type = Character.getType(cp);
+            if (!NameRule.isInvisible(cp) && (type != Character.NON_SPACING_MARK) && (type != Character.ENCLOSING_MARK)) {
+                kept[count] = cp;
+                count++;
+            }
+        }
+        final int[] result = Arrays.copyOf(kept, count);
+        Arrays.fill(kept, 0);
+        Arrays.fill(codePoints, 0);
+
+        return result;
     }
 
     private static int[] toUnsigned(final byte[] bytes) {
@@ -628,6 +827,17 @@ public final class EntropyVerifier {
         int count = 0;
         for (final int[] pattern : KEYBOARD_PATTERNS) {
             count += pattern.length;
+        }
+
+        return count;
+    }
+
+    private static int countKeys() {
+        int count = 0;
+        for (final String[] keyboard : KEYBOARDS) {
+            for (final String row : keyboard) {
+                count += row.length();
+            }
         }
 
         return count;

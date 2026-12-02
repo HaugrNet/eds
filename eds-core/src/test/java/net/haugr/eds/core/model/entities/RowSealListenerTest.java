@@ -105,7 +105,7 @@ final class RowSealListenerTest extends DatabaseSetup {
         final MemberEntity member = entityManager.createQuery("select m from MemberEntity m where m.nameLower = :n", MemberEntity.class)
                 .setParameter("n", MEMBER_1).getSingleResult();
         final String before = storedSeal("eds_members", member.getId());
-        member.setAvatar("raven");
+        member.setSettings("{\"theme\":\"dark\"}");
         entityManager.flush();
         assertEquals(before, storedSeal("eds_members", member.getId()));
 

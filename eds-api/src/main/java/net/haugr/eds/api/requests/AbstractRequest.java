@@ -24,6 +24,7 @@ import java.net.URISyntaxException;
 import java.text.Normalizer;
 import java.util.Map;
 import net.haugr.eds.api.common.Constants;
+import net.haugr.eds.api.common.NameRule;
 import org.eclipse.microprofile.openapi.annotations.media.Schema;
 
 /**
@@ -51,12 +52,10 @@ public abstract class AbstractRequest implements Serializable {
     @Serial
     private static final long serialVersionUID = Constants.SERIAL_VERSION_UID;
 
-    /** Letters which show as nothing or as a space: the Hangul fillers and the blank Braille pattern. */
-    private static final String BLANK_LETTERS = "\u115F\u1160\u3164\uFFA0\u2800";
-
     /** The answer to an account name which isn't plain, see {@link #isPlainAccountName(String)}. */
-    public static final String ACCOUNT_NAME_NOT_PLAIN = "An account name may have no space but the plain space, never two in a row, "
-            + "and no blank letter (no no-break or other space of Unicode, no Hangul filler).";
+    public static final String ACCOUNT_NAME_NOT_PLAIN = "An account name has no invisible character (no format character, variation selector, "
+            + "Hangul filler or other default-ignorable character), no space but the plain space and never two in a row, "
+            + "and each combining mark follows a letter or digit.";
 
     /**
      * Default Constructor.
@@ -177,11 +176,11 @@ public abstract class AbstractRequest implements Serializable {
     /**
      * Checks a display name, if given: after trimming (leading and trailing
      * white space removed, see {@link #trimmedDisplayName(String)}) it has 1
-     * to {@link Constants#MAX_DISPLAY_NAME_LENGTH} characters, none of them a
-     * control character (Unicode category Cc) or a format character (Cf, such
-     * as bidi overrides and zero-width joiners). Anything else is allowed. A name
-     * of nothing but space characters (such as no-break spaces, which trimming
-     * leaves) counts as empty.
+     * to {@link Constants#MAX_DISPLAY_NAME_LENGTH} characters and follows the
+     * rule of every name the stone shows ({@link NameRule}): something
+     * visible (a name of nothing but spaces, such as no-break spaces, which
+     * trimming leaves, is empty), nothing invisible but the parts of an emoji
+     * sequence, no combining mark on nothing. It need not be unique.
      *
      * @param errors Map to add the error to
      * @param value  The display name, may be null
@@ -193,8 +192,11 @@ public abstract class AbstractRequest implements Serializable {
         final String trimmed = trimmedDisplayName(value);
         if (trimmed.codePoints().allMatch(Character::isSpaceChar) || (trimmed.length() > Constants.MAX_DISPLAY_NAME_LENGTH)) {
             errors.put(Constants.FIELD_DISPLAY_NAME, "The display name must have 1 to " + Constants.MAX_DISPLAY_NAME_LENGTH + " characters, not counting white space around it.");
-        } else if (trimmed.codePoints().anyMatch(AbstractRequest::isControlOrFormat)) {
-            errors.put(Constants.FIELD_DISPLAY_NAME, "The display name may not contain control or format characters.");
+        } else {
+            final String flaw = NameRule.flaw(trimmed, false);
+            if (flaw != null) {
+                errors.put(Constants.FIELD_DISPLAY_NAME, "The display name " + flaw + '.');
+            }
         }
     }
 
@@ -209,20 +211,18 @@ public abstract class AbstractRequest implements Serializable {
         return value.strip();
     }
 
-    private static boolean isControlOrFormat(final int codePoint) {
-        final int type = Character.getType(codePoint);
-        return (type == Character.CONTROL) || (type == Character.FORMAT);
-    }
-
     /**
      * Checks a name, if given (the account, Circle, Data Object and DataType
      * names): after {@link #normalisedName(String)} (trimmed, in Unicode
-     * normal form C) it has 1 to maxLength characters, none of them a
-     * control character (Cc, which includes NUL), a format character (Cf:
-     * zero-width and bidi controls), an unassigned, private-use or
-     * surrogate code point (a lone surrogate included), and nothing but
-     * space characters (such as no-break spaces) counts as empty. Look-alike
-     * letters of different scripts are not detected.
+     * normal form C) it has 1 to maxLength characters and follows the rule
+     * of every name the stone shows, {@link NameRule}: something visible, no
+     * unassigned, private-use or surrogate code point (a lone surrogate
+     * included), nothing invisible (a control character such as NUL, a format
+     * character such as the zero-width and bidi controls, a default-ignorable
+     * character such as a variation selector, a line or paragraph separator, a
+     * Hangul filler, a blank Braille pattern) but the parts of an emoji
+     * sequence, and no combining mark on nothing. Look-alike letters of
+     * different scripts are not detected.
      *
      * @param errors    Map to add the error to
      * @param field     Key for the Error Map
@@ -231,7 +231,7 @@ public abstract class AbstractRequest implements Serializable {
      * @param message   Message to add to Error Map if the name is empty or too long
      */
     protected static void checkValidName(final Map<String, String> errors, final String field, final String value, final int maxLength, final String message) {
-        checkName(errors, field, value, maxLength, message, false);
+        checkName(errors, field, value, maxLength, message, false, false);
     }
 
     /**
@@ -246,30 +246,33 @@ public abstract class AbstractRequest implements Serializable {
      * @param message   Message to add to Error Map if the name is too long
      */
     protected static void checkValidNewName(final Map<String, String> errors, final String field, final String value, final int maxLength, final String message) {
-        checkName(errors, field, value, maxLength, message, true);
+        checkName(errors, field, value, maxLength, message, true, false);
     }
 
     private static void checkName(final Map<String, String> errors, final String field, final String value, final int maxLength, final String message,
-                                  final boolean blankMeansUnchanged) {
+                                  final boolean blankMeansUnchanged, final boolean account) {
         if (value == null) {
             return;
         }
+        // Normalising takes every space around the name, so a name of nothing but spaces is empty.
         final String name = normalisedName(value);
-        if (blankMeansUnchanged && name.codePoints().allMatch(Character::isSpaceChar) && name.codePoints().noneMatch(AbstractRequest::isForbiddenInName)) {
+        if (blankMeansUnchanged && name.isEmpty()) {
             return;
         }
-        if (name.codePoints().allMatch(Character::isSpaceChar) || (name.length() > maxLength)) {
+        if (name.isEmpty() || (name.length() > maxLength)) {
             errors.putIfAbsent(field, message);
-        } else if (name.codePoints().anyMatch(AbstractRequest::isForbiddenInName)) {
-            errors.put(field, "The name may not contain control, format, unassigned, private-use or unpaired surrogate characters.");
+        } else {
+            final String flaw = NameRule.flaw(name, account);
+            if (flaw != null) {
+                errors.put(field, (account ? "The account name " : "The name ") + flaw + '.');
+            }
         }
     }
 
     /**
      * As {@link #checkValidName(Map, String, String, int, String)}, for the
-     * name of an account, which is how one Member knows another: besides,
-     * see {@link #isPlainAccountName(String)}, it must not look like another
-     * name by its spaces or by compatibility characters.
+     * name of an account, which is how one Member knows another: it follows
+     * the stricter rule of an account name, see {@link #isPlainAccountName(String)}.
      *
      * @param errors              Map to add the error to
      * @param field               Key for the Error Map
@@ -279,21 +282,14 @@ public abstract class AbstractRequest implements Serializable {
      */
     protected static void checkValidAccountName(final Map<String, String> errors, final String field, final String value, final String message,
                                                 final boolean blankMeansUnchanged) {
-        checkName(errors, field, value, Constants.MAX_NAME_LENGTH, message, blankMeansUnchanged);
-        if ((value != null) && !errors.containsKey(field)) {
-            final String name = normalisedName(value);
-            if (!(blankMeansUnchanged && name.isEmpty()) && !isPlainAccountName(name)) {
-                errors.put(field, ACCOUNT_NAME_NOT_PLAIN);
-            }
-        }
+        checkName(errors, field, value, Constants.MAX_NAME_LENGTH, message, blankMeansUnchanged, true);
     }
 
     /**
      * Whether a name is a valid name of a new account: after
      * {@link #normalisedName(String)} it has 1 to
-     * {@link Constants#MAX_NAME_LENGTH} characters, none of those which no
-     * name may have (see {@link #checkValidName(Map, String, String, int, String)}),
-     * and it is plain, see {@link #isPlainAccountName(String)}.
+     * {@link Constants#MAX_NAME_LENGTH} characters and it is plain, see
+     * {@link #isPlainAccountName(String)}.
      *
      * @param value The name as it was given, may be null
      * @return True if an account may be made with it
@@ -304,32 +300,26 @@ public abstract class AbstractRequest implements Serializable {
         }
         final String name = normalisedName(value);
 
-        return !name.isEmpty() && (name.length() <= Constants.MAX_NAME_LENGTH)
-                && name.codePoints().noneMatch(AbstractRequest::isForbiddenInName) && isPlainAccountName(name);
+        return !name.isEmpty() && (name.length() <= Constants.MAX_NAME_LENGTH) && isPlainAccountName(name);
     }
 
     /**
-     * Whether a normalised account name is plain: the only space in it is
-     * the plain space (U+0020), never two of them in a row (they show as
-     * one), so no other space of Unicode (a no-break, wide, narrow or
-     * ideographic space, a line or paragraph separator) makes it look like
-     * another name; and no blank letter (the Hangul fillers and the blank
-     * Braille pattern, which show as nothing or as a space). Letters which
-     * look like others (of other scripts, or full-width) are not detected.
+     * Whether a normalised account name follows the rule of an account name
+     * ({@link NameRule}, with the part of an account): besides the rule of
+     * every name (something visible, no invisible character, no unassigned,
+     * private-use or surrogate code point), the only space in it is the
+     * plain space (U+0020), never two of them in a row (they show as one); it
+     * has no part of an emoji sequence (no variation selector, no joiner);
+     * and a combining mark is non-spacing or spacing, follows a letter or
+     * digit and is not the mark before it again. So no invisible character
+     * makes a name look like another one. Letters which look like others (of
+     * other scripts, or full-width) are not detected.
      *
      * @param name The name, normalised
      * @return True if it is plain
      */
     public static boolean isPlainAccountName(final String name) {
-        int previous = -1;
-        for (final int codePoint : name.codePoints().toArray()) {
-            if ((isSpace(codePoint) && ((codePoint != ' ') || (previous == ' '))) || (BLANK_LETTERS.indexOf(codePoint) >= 0)) {
-                return false;
-            }
-            previous = codePoint;
-        }
-
-        return true;
+        return NameRule.flaw(name, true) == null;
     }
 
     /**
@@ -357,12 +347,6 @@ public abstract class AbstractRequest implements Serializable {
 
     private static boolean isSpace(final int codePoint) {
         return Character.isWhitespace(codePoint) || Character.isSpaceChar(codePoint);
-    }
-
-    private static boolean isForbiddenInName(final int codePoint) {
-        final int type = Character.getType(codePoint);
-        return (type == Character.CONTROL) || (type == Character.FORMAT) || (type == Character.UNASSIGNED)
-                || (type == Character.PRIVATE_USE) || (type == Character.SURROGATE);
     }
 
     /**

@@ -33,6 +33,7 @@ import net.haugr.eds.core.setup.Seals;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 import jakarta.persistence.TypedQuery;
 
 import org.junit.jupiter.api.AfterEach;
@@ -218,15 +219,22 @@ final class RowSealListenerTest extends DatabaseSetup {
 
     @Test
     void testTheAlarmIsCalledAndRateLimited() {
-        final int[] calls = { 0 };
-        RowSealAlarm.install(() -> calls[0]++);
+        // The alarm is shared by the whole JVM: only what this thread causes is counted.
+        final Thread own = Thread.currentThread();
+        final AtomicInteger calls = new AtomicInteger();
+        RowSealAlarm.install(() -> {
+            if (Thread.currentThread() == own) {
+                calls.incrementAndGet();
+            }
+        });
         tamperTrustLevel(memberId(MEMBER_3), 1, "ADMIN");
+        final long before = RowSealAlarm.failures();
         for (int i = 0; i < 3; i++) {
             assertThrows(RecordIntegrityException.class, () -> trusteeOf(MEMBER_3, 1));
             entityManager.clear();
         }
-        assertEquals(3, calls[0]);
-        assertEquals(3, RowSealAlarm.failures());
+        assertEquals(3, calls.get());
+        assertTrue(RowSealAlarm.failures() - before >= 3);
     }
 
     @Test

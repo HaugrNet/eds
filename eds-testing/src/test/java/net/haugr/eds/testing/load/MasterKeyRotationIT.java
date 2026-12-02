@@ -153,9 +153,10 @@ final class MasterKeyRotationIT {
     private byte[] big = null;
     private String smallId = null;
     private String bigId = null;
-    /** The characters which a path or a code of an argument of a stone may have. */
+    /** The JAR of the stone, relative to eds-testing. */
     private static final String RUNNER = "../eds-quarkus/target/eds-stone.jar";
-    private static final String JAVA = Path.of(System.getProperty("java.home"), "bin", "java").toString();
+    // The java of the path, a constant: the tests run with the JDK the build uses, which is first in the path.
+    private static final String JAVA = "java";
     private final AtomicLong startedAt = new AtomicLong();
 
     /** A connection of the socket: the frames it got, and how it was closed. */

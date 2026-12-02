@@ -31,18 +31,22 @@ import org.junit.jupiter.api.Test;
 /**
  * <p>A request to the stone carries a passphrase or the MasterKey in clear, so no
  * script or example of the project may send one through the proxy of the
- * environment: curl uses {@code http_proxy} for {@code localhost} too. Every
- * {@code curl} which talks to a stone has {@code --noproxy} (and {@code -q}, so a
- * {@code .curlrc} can't add a proxy). The downloads from other hosts are not
- * covered: those may, and have to, use the proxy.</p>
+ * environment: curl uses {@code http_proxy} for {@code localhost} too. So every
+ * {@code curl} of the scripts and of the guide has {@code -q --noproxy '*'}, except
+ * the ones which fetch from a named public host (the allowed list below): those
+ * may, and have to, use the proxy. The test looks at every command which runs curl,
+ * whatever its URL looks like, so a new form can't slip past it.</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0
  */
 final class ScriptsProxyTest {
 
-    private static final Pattern CURL = Pattern.compile("(^|[\\s|(`$])curl\\s+-");
-    private static final Pattern STONE = Pattern.compile("localhost|127\\.0\\.0\\.1|\\$\\(apiUrl\\)|\\$EDS|\\$\\{PORT}");
+    // A command which runs curl: curl as a word, followed by something (not the prose "curl needs ...", not "command -v curl").
+    private static final Pattern CURL = Pattern.compile("(^|[\\s|(`$;&{])curl\\s+\\S");
+    private static final Pattern NO_PROXY_FIRST = Pattern.compile("curl\\s+-q\\s+--noproxy\\s+(['\"]?)\\*\\1(\\s|$)");
+    // Commands which fetch from a named public host use the proxy of the environment on purpose.
+    private static final List<String> PUBLIC_HOSTS = List.of("nodejs.org", "eds-quarkus/.quinoa/cache/node-");
     private static final List<String> FILES = List.of("eds.sh", "accessories/podman/stone", "RUNNING.md",
             "eds-quarkus/src/main/webui/scripts/click/run.sh");
 
@@ -58,18 +62,39 @@ final class ScriptsProxyTest {
             if (!Files.isRegularFile(file)) {
                 continue;
             }
-            for (final String command : commands(Files.readAllLines(file, StandardCharsets.UTF_8))) {
-                if (CURL.matcher(command).find() && STONE.matcher(command).find()) {
+            final List<String> lines = Files.readAllLines(file, StandardCharsets.UTF_8);
+            for (final String command : commands(name.endsWith(".md") ? fenced(lines) : lines)) {
+                if (isCurlCommand(command)) {
                     checked++;
-                    if (!command.contains("--noproxy") || !command.contains("curl -q ")) {
+                    if (!NO_PROXY_FIRST.matcher(command).find() && PUBLIC_HOSTS.stream().noneMatch(command::contains)) {
                         bad.add(name + ": " + command.strip());
                     }
                 }
             }
         }
 
-        assertTrue(checked > 0, "No curl of a script talks to a stone: the test looks at nothing.");
-        assertTrue(bad.isEmpty(), "A curl which talks to a stone has no -q --noproxy '*': " + bad);
+        assertTrue(checked > 0, "No curl of a script was found: the test looks at nothing.");
+        assertTrue(bad.isEmpty(), "A curl has not got -q --noproxy '*' first, and does not fetch from a public host: " + bad);
+    }
+
+    // The lines of the code blocks of a guide: its prose, which talks about curl, is not a command.
+    private static List<String> fenced(final List<String> lines) {
+        final List<String> code = new ArrayList<>();
+        boolean inside = false;
+        for (final String line : lines) {
+            if (line.startsWith("```")) {
+                inside = !inside;
+            } else if (inside) {
+                code.add(line);
+            }
+        }
+        return code;
+    }
+
+    // Whether the command runs curl; a line of prose or a check that curl is installed does not.
+    private static boolean isCurlCommand(final String command) {
+        final String line = command.strip();
+        return CURL.matcher(line).find() && !line.startsWith("#") && !line.contains("command -v curl") && !line.contains("This needs curl");
     }
 
     /** The lines, with a line which ends in a backslash joined to the next. */

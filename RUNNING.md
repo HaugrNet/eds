@@ -1346,10 +1346,15 @@ After starting, verify EDS is running:
 curl -q --noproxy '*' -X POST -H "Content-Type: application/json" -d '{}' http://localhost:8080/api/v1/version
 ```
 
-Every `curl` in these instructions, and in `eds.sh` and `stone`, has `-q --noproxy '*'`:
-curl sends a request for `localhost` through the proxy named in `http_proxy` too, and
-the requests of this guide carry the passphrase of an administrator or the MasterKey in
-clear; `-q` keeps a `.curlrc` from adding a proxy. Do the same in your own scripts.
+Every `curl` in these instructions which talks to a stone, and in `eds.sh` and `stone`, has
+`-q --noproxy '*'`. curl sends a request for `localhost` through the proxy named in
+`http_proxy` too (and a `no_proxy` for `localhost` doesn't cover `127.0.0.1`, nor the other
+way round), and these requests carry passphrases, session keys, status keys or the MasterKey
+in clear. `--noproxy '*'` keeps them from the proxy, also when a `.curlrc` names one; `-q`,
+which has to be the first argument, keeps the other options of a `.curlrc` out (a `trace`
+file would hold the request with the passphrase, a `resolve` or `connect-to` would send it
+elsewhere). The downloads from public hosts do not have them: those need the proxy. Do the
+same in your own scripts.
 
 The answer also tells what kind of system it is: `database` is the product
 name of the database, and `persistent` is `false` on a test system, i.e. an

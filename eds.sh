@@ -300,11 +300,15 @@ function imageExists() {
 readonly jarLabel="net.haugr.eds.jar-modified"
 
 # Builds a container image from its uber-jar. The Docker format is used, as
-# the OCI format doesn't support the HEALTHCHECK instruction.
+# the OCI format doesn't support the HEALTHCHECK instruction. The base image is
+# pulled if there is a newer one, and the layers aren't taken from an earlier
+# build: the "apk upgrade" of the Containerfile would otherwise be a layer of
+# the day it was first built, and the security fixes of Alpine published since
+# would not be in the image.
 function buildImage() {
     local jar
     jar=$(jarOf "${1}")
-    podman build -q --format docker -f "${containerFile}" -t "$(imageOf "${1}")" \
+    podman build -q --pull=newer --no-cache --format docker -f "${containerFile}" -t "$(imageOf "${1}")" \
         --build-arg "JAR=$(basename "${jar}")" \
         --label "${jarLabel}=$(stat -c %Y "${jar}")" "$(dirname "${jar}")"
 }

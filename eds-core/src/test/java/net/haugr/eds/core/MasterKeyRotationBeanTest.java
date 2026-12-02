@@ -96,7 +96,7 @@ final class MasterKeyRotationBeanTest extends DatabaseSetup {
         final AtomicInteger told = new AtomicInteger();
         MasterKeyRotations.installTeller(told::incrementAndGet);
 
-        bean(announcer(announced), 0).run();
+        bean(announcer(announced), 1).run();
 
         entityManager.clear();
         assertEquals(2, dao.findCurrentMasterKey().getVersion());

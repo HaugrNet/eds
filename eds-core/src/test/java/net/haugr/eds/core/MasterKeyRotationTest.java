@@ -55,6 +55,7 @@ import net.haugr.eds.core.managers.MasterKeyManager;
 import net.haugr.eds.core.managers.MasterKeyRotationManager;
 import net.haugr.eds.core.model.entities.MasterKeyEntity;
 import net.haugr.eds.core.model.entities.MemberEntity;
+import net.haugr.eds.core.peers.Claims;
 import net.haugr.eds.core.rotation.MasterKeyRotationJob;
 import net.haugr.eds.core.setup.DatabaseSetup;
 import org.junit.jupiter.api.AfterEach;
@@ -423,6 +424,128 @@ final class MasterKeyRotationTest extends DatabaseSetup {
         restartWithTheNewSourceOnly(2);
         final String all = notes(MEMBER_1);
         assertTrue(all.startsWith("first note|second note|" + LAST_NOTE), all);
+    }
+
+    // =========================================================================
+    // A job which can't end, or finds the work done or taken
+    // =========================================================================
+
+    @Test
+    void testAJobWhichFindsTheClaimOfAnotherStoneDoesNothing() {
+        populate();
+        start();
+        final Told told = new Told();
+
+        Claims.install((kind, id) -> null);
+        try {
+            assertEquals(MasterKeyRotationJob.Result.ELSEWHERE, runToTheEnd(told));
+        } finally {
+            Claims.install(null);
+        }
+
+        assertTrue(told.flipped.isEmpty());
+        assertEquals(1, MasterKey.getInstance().getVersion());
+        assertTrue(stale(2) > 0);
+    }
+
+    @Test
+    void testAJobWhichWritersKeepFromEndingIsTakenUpAgainAndEnds() {
+        populate();
+        start();
+        final Told told = new Told();
+        // One write in each round, sealed with the version which is current, so something is always left of it.
+        final int perRound = MasterKeyRotationManager.Table.values().length;
+        final MasterKeyRotationJob running = job(told, batches -> {
+            if (batches % perRound == 0) {
+                addNote(MEMBER_2, "written in round " + (batches / perRound));
+            }
+        });
+
+        assertEquals(MasterKeyRotationJob.Result.MORE, running.run());
+
+        assertTrue(told.flipped.isEmpty());
+        assertEquals(1, MasterKey.getInstance().getVersion());
+        assertTrue(stale(2) > 0);
+        assertEquals(MasterKeyRotationJob.Result.DONE, runToTheEnd(told));
+        assertEquals(List.of(2), told.flipped);
+        assertEquals(0L, stale(2));
+    }
+
+    @Test
+    void testAWriterWhichDidNotKnowTheNewMasterKeyYetKeepsTheOldOneFromBeingLetGoOf() {
+        populate();
+        start();
+        final Told told = new Told();
+        final int perRound = MasterKeyRotationManager.Table.values().length;
+        // After the take-over, a stone which does not know it yet writes with the old version, in every round.
+        final MasterKeyRotationJob running = job(told, batches -> {
+            if (!told.flipped.isEmpty() && (batches % perRound == 0)) {
+                MasterKey.getInstance().sealingWith(1, () -> addNote(MEMBER_2, "written with the old version in round " + batches));
+            }
+        });
+
+        assertEquals(MasterKeyRotationJob.Result.MORE, running.run());
+
+        assertEquals(List.of(2), told.flipped);
+        assertTrue(told.retired.isEmpty());
+        assertEquals(List.of(1), new MasterKeyRotationManager(settings, entityManager).olderVersions());
+        assertEquals(MasterKeyRotationJob.Result.DONE, runToTheEnd(told));
+        assertEquals(List.of(1), told.retired);
+        assertEquals(0L, stale(2));
+    }
+
+    @Test
+    void testAJobWhichFindsTheMasterKeyTakenOverByAnotherStoneGoesOnToLetGoOfTheOldOne() {
+        populate();
+        start();
+        final Told told = new Told();
+        // Another stone made the new MasterKey the current one while this job sealed.
+        final MasterKeyRotationJob running = job(told, batches -> {
+            if (batches == 2) {
+                entityManager.createNativeQuery("UPDATE eds_masterkey SET state = 'ACTIVE' WHERE version = 2").executeUpdate();
+            }
+        });
+
+        assertEquals(MasterKeyRotationJob.Result.DONE, running.run());
+
+        assertTrue(told.flipped.isEmpty());
+        assertEquals(List.of(1), told.retired);
+    }
+
+    @Test
+    void testTheTakeOverWaitsForWhatIsLeftAndIsNothingWhenNoReplacementIsUnderWay() {
+        populate();
+        final MasterKeyRotationManager manager = new MasterKeyRotationManager(settings, entityManager);
+        assertEquals(MasterKeyRotationManager.Outcome.NOTHING, manager.flip(2));
+        assertTrue(manager.retire(1).isEmpty());
+
+        start();
+
+        assertEquals(MasterKeyRotationManager.Outcome.NOTHING, manager.flip(5));
+        assertEquals(MasterKeyRotationManager.Outcome.MORE, manager.flip(2));
+        assertTrue(manager.retire(2).isEmpty());
+        assertEquals(1, dao.findCurrentMasterKey().getVersion());
+        assertEquals(MasterKeyState.NEXT, dao.findNextMasterKey().getState());
+    }
+
+    @Test
+    void testADatabaseWhichHasHadAllTheVersionsThereAreRefusesAReplacement() {
+        final MasterKeyEntity last = new MasterKeyEntity();
+        last.setVersion(0xFFFF);
+        last.setKcv("a key check value");
+        last.setKdfSalt(Base64.getEncoder().encodeToString(MasterKey.newSalt()));
+        last.setKdfIterations(MasterKey.MIN_ITERATIONS);
+        last.setState(MasterKeyState.RETIRED);
+        dao.save(last);
+        entityManager.flush();
+        MasterKey.getInstance().setNextSecret(bytes(NEW_MASTERKEY_SECRET));
+        final MasterKeyRotationRequest request = prepareRequest(MasterKeyRotationRequest.class, Constants.ADMIN_ACCOUNT);
+
+        final MasterKeyRotationResponse response = prepareManagementBean().masterKeyRotation(request);
+
+        assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), response.getReturnCode());
+        assertTrue(response.getReturnMessage().contains("as many MasterKeys"), response.getReturnMessage());
+        assertNull(dao.findNextMasterKey());
     }
 
     // =========================================================================

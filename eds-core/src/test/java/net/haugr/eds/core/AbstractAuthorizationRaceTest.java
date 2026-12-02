@@ -18,6 +18,7 @@ package net.haugr.eds.core;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
@@ -45,10 +46,12 @@ import java.util.function.Consumer;
 import java.util.function.Function;
 import net.haugr.eds.api.common.Action;
 import net.haugr.eds.api.common.Constants;
+import net.haugr.eds.api.common.CredentialType;
 import net.haugr.eds.api.common.FeatureState;
 import net.haugr.eds.api.common.MemberRole;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.common.TrustLevel;
+import net.haugr.eds.api.common.Utilities;
 import net.haugr.eds.api.requests.EntryRequest;
 import net.haugr.eds.api.requests.ProcessCircleRequest;
 import net.haugr.eds.api.requests.ProcessDataRequest;
@@ -61,13 +64,19 @@ import net.haugr.eds.api.responses.ProcessDataResponse;
 import net.haugr.eds.api.responses.ProcessMemberResponse;
 import net.haugr.eds.api.responses.ProcessTrusteeResponse;
 import net.haugr.eds.core.enums.StandardSetting;
+import net.haugr.eds.core.enums.Status;
+import net.haugr.eds.core.jce.Crypto;
+import net.haugr.eds.core.jce.SecretEDSKey;
 import net.haugr.eds.core.managers.AbstractManager;
+import net.haugr.eds.core.managers.RotationManager;
 import net.haugr.eds.core.model.CommonDao;
 import net.haugr.eds.core.model.FeatureDao;
+import net.haugr.eds.core.model.RotationDao;
 import net.haugr.eds.core.model.entities.CircleEntity;
 import net.haugr.eds.core.model.entities.CircleFeatureEntity;
 import net.haugr.eds.core.model.entities.MemberEntity;
 import net.haugr.eds.core.model.entities.TrusteeEntity;
+import net.haugr.eds.core.rotation.CircleRotations;
 import net.haugr.eds.core.setup.DatabaseSetup;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -541,6 +550,75 @@ abstract class AbstractAuthorizationRaceTest extends DatabaseSetup {
 
         assertEquals(ReturnCode.SERVICE_BUSY.getCode(), invited.getReturnCode(), invited.getReturnMessage());
         assertEquals(0L, count(LockSql.TRUST_LEVEL_OF_MEMBER_IN_CIRCLE, circleId, idOfAccountNamed(name)));
+    }
+
+    @Test
+    void testAnInvitationAcceptedWhileItsNameIsInvitedIntoACircleIsAskedAgain() throws Exception {
+        final String circleId = circleWithAdministrators("invited while accepted");
+        final String other = circleWithAdministrators("the invitation accepted meanwhile");
+        final String name = "accepted meanwhile " + UUID.randomUUID();
+        final ProcessMemberResponse pending = inOwnTransaction(em -> invite(em, other, name));
+        assertTrue(pending.isOk(), pending.getReturnMessage());
+
+        // The name is a pending invitation when the request looks, and an account once it has the Circle.
+        final ProcessMemberResponse invited;
+        try (Connection holder = holder(); ExecutorService executor = Executors.newSingleThreadExecutor()) {
+            lock(holder, LockSql.LOCK_CIRCLE, circleIdOf(circleId));
+            final Future<ProcessMemberResponse> inviting = executor.submit(() -> inOwnTransaction(em -> invite(em, circleId, name)));
+            awaitBlocked(1, inviting);
+            final ProcessMemberResponse accepted = inOwnTransaction(em -> {
+                final ProcessMemberRequest accept = new ProcessMemberRequest();
+                accept.setAccountName(name);
+                accept.setAction(Action.UPDATE);
+                accept.setCredentialType(CredentialType.INVITATION);
+                accept.setCredential(pending.getInvitation());
+                accept.setNewCredential(credentialOf(name));
+                return prepareManagementBean(em, settings).processMember(accept);
+            });
+            assertTrue(accepted.isOk(), accepted.getReturnMessage());
+            holder.commit();
+            invited = inviting.get(WAIT_SECONDS, TimeUnit.SECONDS);
+        }
+
+        assertEquals(ReturnCode.SERVICE_BUSY.getCode(), invited.getReturnCode(), invited.getReturnMessage());
+        // Asked again, the account is added.
+        assertTrue(inOwnTransaction(em -> invite(em, circleId, name)).isOk());
+    }
+
+    @Test
+    void testACircleSecretRotationWhichStartsWhileTheKeysRotateIsWrappedAnew() throws Exception {
+        final Account account = ownAccount("rotation while its keys rotate");
+        final String circleId = circleWithAdministrators("rotated while the keys rotate");
+        assertTrue(inOwnTransaction(em -> add(em, MEMBER_1, circleId, account.id(), TrustLevel.WRITE)).isOk());
+        final long internalId = circleIdOf(circleId);
+        final long keyId = inOwnTransaction(em -> {
+            final RotationDao dao = new RotationDao(em);
+            final CircleEntity circle = dao.find(CircleEntity.class, circleId);
+            circle.setRotateCircleKeyDue(Utilities.newDate().minusDays(1));
+            dao.save(circle);
+            return dao.findKey(circle, Status.ACTIVE).getId();
+        });
+
+        // The job starts the rotation, wraps the new Circle Secret to the old keys and holds the Circle; the
+        // rotation of the keys waits for it, and then wraps the Trustee row anew.
+        try (EntityManager job = own.createEntityManager(); ExecutorService executor = Executors.newSingleThreadExecutor()) {
+            try {
+                job.getTransaction().begin();
+                final SecretEDSKey secret = Crypto.generateSymmetricKey(settings.getSymmetricAlgorithm());
+                assertNotNull(new RotationManager(settings, job, null).begin(new CircleRotations.Handoff(internalId, circleId, keyId, secret, null, null)));
+                job.flush();
+                final Future<ProcessMemberResponse> rotation = executor.submit(() -> inOwnTransaction(em -> rekey(em, account.name())));
+                awaitBlocked(1, rotation);
+                job.getTransaction().commit();
+                final ProcessMemberResponse first = rotation.get(WAIT_SECONDS, TimeUnit.SECONDS);
+                assertTrue(first.isOk(), first.getReturnMessage());
+            } finally {
+                rollBackIfActive(job);
+            }
+        }
+
+        final ProcessMemberResponse again = inOwnTransaction(em -> rekey(em, account.name()));
+        assertTrue(again.isOk(), again.getReturnMessage());
     }
 
     private ProcessMemberResponse invite(final EntityManager em, final String circleId, final String name) {

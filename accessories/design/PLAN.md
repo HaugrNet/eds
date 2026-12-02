@@ -1800,7 +1800,15 @@ Done 2026-11-21. What differs from the plan above, and details:
        Member's Trustee rows, so it either came first, and the new key is read, or it
        waits for the commit and then finds the new Trustee row with the others and
        wraps it anew. A Circle Secret wrapped to keys read before a rotation committed
-       would stay unreadable for the Member, and fail every later rotation;
+       would stay unreadable for the Member, and fail every later rotation. Two wraps
+       take no Member row, and need none: the rotation of a Circle Secret (the job)
+       reads the Trustees and their Members only after it locked the Circle, in a
+       transaction of its own, and the rotation of a Member's keys locks all the
+       Member's Circles before it reads its Trustee rows anew, so a Circle Secret
+       rotation which came first is wrapped anew (the rotation of the keys still has
+       the old private key), and one which comes after reads the new public key; the
+       acceptance of an invitation wraps to the account's own new keys under its own
+       row, locked;
     2. the Circles, in the order of their IDs;
     3. the content rows of a Data Object and its thumbnails, in the order of their IDs
        (`DataDao.lockContentWithThumbnails`);
@@ -1833,7 +1841,8 @@ Done 2026-11-21. What differs from the plan above, and details:
     | `ProcessTrusteeManager` set secrets, own secret | Circle, own Trustee row (shared) | Trustee level (`lockedOwnTrustee`) |
     | `ProcessTrusteeManager` alter, remove another | own Member (shared), Circle, target Trustee | role or Trustee row; the target read anew; the last Administrator counted anew |
     | `ProcessTrusteeManager` leave | Circle, own Trustee row | the last Trustee and the last Administrator counted anew |
-    | `ProcessMemberManager` invite into a Circle | an account of the name (shared), Circle, inviter's Trustee row | Trustee level ADMIN; an account of the name which wasn't one before the Circle is answered busy |
+    | `ProcessMemberManager` invite into a Circle | an account of the name (shared), Circle, inviter's Trustee row | Trustee level ADMIN; the name read anew: an account of the name which wasn't one before the Circle (made, or its invitation accepted, meanwhile) is answered busy |
+    | `ProcessMemberManager` accept an invitation | the account | the invitation read anew; the Circle Secrets wrapped to the account's new keys under its row |
     | `ProcessMemberManager` invite without a Circle, create | own Member (shared) | role ADMIN |
     | `ProcessMemberManager` delete another | own Member (shared), the Member, its Circles | role ADMIN; the Member read anew (its role, the Stone Administrator mark, the last Trustee) |
     | `ProcessMemberManager` role of another | the Member | only the Stone Administrator, whose mark never moves |
@@ -1844,7 +1853,7 @@ Done 2026-11-21. What differs from the plan above, and details:
     | `UploadDataManager`, `ProcessDataManager`, `MediaManager` | content, Data Object, stored bytes, Trustee rows last | Trustee level (`confirmUsedTrustees`) and the storage ceiling, before the commit |
     | `ProcessDataTypeManager`, `StatusManager` keys, `SettingManager` | own Member (shared) | role ADMIN |
     | `MasterKeyManager`, `MasterKeyRotationManager` | the setup lock | only the Stone Administrator, with the passphrase |
-    | `RotationManager` (the job) | Circle, content row | the Circle read anew; a deleted Circle ends it |
+    | `RotationManager` (the job) | Circle, content row | the Circle read anew; a deleted Circle ends it; the Trustees and their public keys read after the Circle lock, so a rotation of a Member's keys which waits for the Circle wraps the row anew |
 
   - **A second line: `@DynamicUpdate` on the Circle**, so a save of one column
     (the name) writes that column only, and never the external key which a rotation

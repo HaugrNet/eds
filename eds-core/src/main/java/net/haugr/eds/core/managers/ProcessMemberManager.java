@@ -276,10 +276,10 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
             if (inviter == null) {
                 throw new EDSException(ReturnCode.CONSTRAINT_ERROR, "Cannot create an invitation, as the account already exists.");
             }
-            // An account which wasn't there before the Circle was locked (made
-            // meanwhile) isn't held: asked again.
+            // An account which wasn't one before the Circle was locked (made,
+            // or its invitation accepted, meanwhile) isn't held: asked again.
             throwConditionalException((held == null) || !Objects.equals(held.getId(), found.getId()),
-                    ReturnCode.SERVICE_BUSY, "The account was made while it was invited; try again.");
+                    ReturnCode.SERVICE_BUSY, "The name became an account while it was invited; try again.");
             return addToCircle(found, inviter, trustLevel, request.getSecret());
         }
         checkNotReserved(memberName);
@@ -354,7 +354,9 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
      * anew, before the Circle is locked, so a rotation of its keys came
      * first, or waits for this commit and then finds the new Trustee row
      * with the others of the Member. A pending invitation of the name isn't
-     * held, as it is refused or replaced.
+     * held, as it is refused or replaced; it is let go of again, so the name
+     * is read as committed once the Circle is locked (an invitation accepted
+     * meanwhile is then an account which isn't held).
      *
      * @param memberName The name invited
      * @return The account of the name, held, or null if the name had none
@@ -364,6 +366,8 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
         MemberEntity held = null;
         if ((named != null) && !Objects.equals(named.getPrivateKey(), INVITATION_MARKER) && dao.holdMemberIfThere(named)) {
             held = named;
+        } else if (named != null) {
+            dao.detach(named);
         }
 
         return held;

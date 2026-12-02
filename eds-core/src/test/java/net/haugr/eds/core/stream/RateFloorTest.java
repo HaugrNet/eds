@@ -89,7 +89,7 @@ final class RateFloorTest {
     }
 
     @Test
-    void testABodyWhichFallsBehindFailsItsRead() throws IOException {
+    void testABodyWhichFallsBehindFailsItsRead() {
         final RateFloor floor = RateFloor.start(1, 100, now::get);
         // Each read takes the client 2 seconds: 10 bytes are due every 0.1 second.
         final InputStream slow = new ByteArrayInputStream(new byte[1000]) {
@@ -140,7 +140,7 @@ final class RateFloorTest {
     }
 
     @Test
-    void testASingleByteReadCountsToo() throws IOException {
+    void testASingleByteReadCountsToo() {
         final RateFloor floor = RateFloor.start(0, 1, now::get);
         final InputStream slow = new ByteArrayInputStream(new byte[10]) {
             @Override

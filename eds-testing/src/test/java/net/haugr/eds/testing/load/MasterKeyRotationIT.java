@@ -588,7 +588,7 @@ final class MasterKeyRotationIT {
     private void locked(final TestStone stone) throws Exception {
         final String api = stone.url();
         assertTrue(eventually(STONE_SECONDS, () -> isLocked(api)), "the stone with the old source alone locked itself");
-        final long lines = count(stone, "which the database uses now: it is locked");
+        final long lines = count(stone, "it is locked. Restart it with the source of");
         assertTrue(lines > 0, "its log says why it is locked");
         System.out.println(LOG_PREFIX + "the locked stone is ready: " + stone.ready() + ", log lines of the lock: " + lines);
         stone.close();

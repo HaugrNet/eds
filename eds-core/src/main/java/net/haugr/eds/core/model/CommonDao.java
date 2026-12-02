@@ -703,14 +703,15 @@ public class CommonDao {
     }
 
     /**
-     * The first account of the stone, which has the lowest Id: its Stone
-     * Administrator.
+     * The Stone Administrator: the account which is marked so in its sealed
+     * row. The database holds the mark unique; the seal of the row which is
+     * loaded is checked.
      *
-     * @return The first account, or null on a stone without accounts
+     * @return The Stone Administrator, or null on a stone without one
      */
-    public MemberEntity findFirstMember() {
+    public MemberEntity findStoneAdministrator() {
         final List<MemberEntity> found = entityManager
-                .createNamedQuery("member.findFirst", MemberEntity.class)
+                .createNamedQuery("member.findStoneAdministrator", MemberEntity.class)
                 .setMaxResults(1)
                 .getResultList();
 
@@ -718,16 +719,16 @@ public class CommonDao {
     }
 
     /**
-     * The name of the first account, if it has the role of the Stone
-     * Administrator, read as a column and not as an entity: the seal of a row
-     * can't be checked before the MasterKey is known, and this is read while
-     * the stone is locked. It only decides whose passphrase the work is spent
-     * on; the account which is then authenticated is loaded and checked.
+     * The name of the Stone Administrator, if it has the role, read as a
+     * column and not as an entity: the seal of a row can't be checked before
+     * the MasterKey is known, and this is read while the stone is locked. It
+     * only decides whose passphrase the work is spent on; the account which
+     * is then authenticated is loaded and checked.
      *
-     * @return The name of the first account, or null if there is none or it isn't an Administrator
+     * @return The name of the Stone Administrator, or null if there is none or it isn't an Administrator
      */
-    public String findFirstAdministratorName() {
-        final List<?> found = entityManager.createNamedQuery("member.firstAccount").getResultList();
+    public String findStoneAdministratorName() {
+        final List<?> found = entityManager.createNamedQuery("member.stoneAdministratorAccount").getResultList();
         if (found.isEmpty()) {
             return null;
         }

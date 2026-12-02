@@ -31,6 +31,7 @@ import net.haugr.eds.core.model.entities.CircleFeatureEntity;
 import net.haugr.eds.core.model.entities.EntryEntity;
 import net.haugr.eds.core.model.entities.FeatureEntity;
 import net.haugr.eds.core.model.entities.MetadataEntity;
+import net.haugr.eds.core.model.entities.RowSealAlarm;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -63,11 +64,14 @@ final class EntrySealsTest {
     }
 
     @Test
-    void testAnAuthorWhichOpensWithNeitherSecretIsNone() {
+    void testAnAuthorWhichOpensWithNeitherSecretIsNoneAndIsCounted() {
+        final long failures = RowSealAlarm.failures();
         assertNull(EntrySeals.openAuthor(current, previous(retiring), CIRCLE_ID, sealedWith(other)));
         // Without a rotation there is no retiring secret.
         assertNull(EntrySeals.openAuthor(current, previous(null), CIRCLE_ID, sealedWith(retiring)));
         assertEquals(2, reads.get());
+        // Not in silence: each is a failure of its row.
+        assertTrue(RowSealAlarm.failures() >= failures + 2);
     }
 
     @Test
@@ -112,20 +116,21 @@ final class EntrySealsTest {
     @Test
     void testTheSealedAuthorOfOneEntryDoesNotOpenForAnother() {
         final EntryEntity original = sealedWith(current, ENTRY_ID, "chat");
-        assertEquals(MEMBER_ID, EntrySeals.openAuthor(current, CIRCLE_ID, original));
+        final Supplier<SecretEDSKey> none = previous(null);
+        assertEquals(MEMBER_ID, EntrySeals.openAuthor(current, none, CIRCLE_ID, original));
 
         final EntryEntity copy = entryOf(OTHER_ENTRY_ID, "chat");
         copy.setAuthor(original.getAuthor());
-        assertNull(EntrySeals.openAuthor(current, previous(null), CIRCLE_ID, copy));
+        assertNull(EntrySeals.openAuthor(current, none, CIRCLE_ID, copy));
 
         final EntryEntity otherFeature = entryOf(ENTRY_ID, "calendar");
         otherFeature.setAuthor(original.getAuthor());
-        assertNull(EntrySeals.openAuthor(current, previous(null), CIRCLE_ID, otherFeature));
+        assertNull(EntrySeals.openAuthor(current, none, CIRCLE_ID, otherFeature));
 
         final EntryEntity sameEntry = entryOf(ENTRY_ID, "chat");
         sameEntry.setAuthor(original.getAuthor());
-        assertEquals(MEMBER_ID, EntrySeals.openAuthor(current, previous(null), CIRCLE_ID, sameEntry));
-        assertNull(EntrySeals.openAuthor(current, previous(null), "0f838d7d-71e7-433d-8790-af7c080e9de9", sameEntry));
+        assertEquals(MEMBER_ID, EntrySeals.openAuthor(current, none, CIRCLE_ID, sameEntry));
+        assertNull(EntrySeals.openAuthor(current, none, "0f838d7d-71e7-433d-8790-af7c080e9de9", sameEntry));
     }
 
     @Test

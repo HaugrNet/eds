@@ -442,8 +442,8 @@ may be changed freely). What isn't solved: look-alike letters of different scrip
 sign) are different names, so a name can still be taken which looks like another one.
 Every client therefore shows the account name beside the display name where a person is
 chosen, and the Stone Administrator doesn't rely on the look of a name. The name `admin`
-can't be taken by a rename (the Stone Administrator is the first account, known by being
-first, not by a name, and may choose any other name).
+can't be taken by a rename (the Stone Administrator is the account which claimed the stone,
+known by the sealed mark of its row, not by a name, and may choose any other name).
 
 A Member's `publicKey` belongs to the clients: the stone never uses it. It is stored as
 text of the characters of an encoded key only (letters, digits and `. _ : + / = -`, at
@@ -1300,19 +1300,23 @@ the stone derives from the MasterKey for this purpose alone (HKDF label `eds/mk/
 the keys of the wrap, the lookup tokens and the key check value). The stored text is `1.`, the version
 of the MasterKey which made it, a dot and the Base64 of the bytes: the `1` is the version of the format,
 so a later format, which covers more columns, can be told from this one while the rows are sealed anew. Each covered field is
-sealed with its type and length, so no two rows have the same input, and the identity of the row
-is part of it, so the seal of one row is no seal of another.
+sealed with its type and length, so no two rows have the same input. The first covered field of every
+row is its own internal `id`, which the other rows name it by (a Trustee names its Member, Circle and
+key by their `id`): so the seal of one row is no seal of another, and neither the contents of two rows
+nor their ids can be exchanged with each seal kept. The `id` is given by the database at the insert, so
+the stone seals a new row once more right after it (`@PostPersist`), and the flush of the same
+transaction writes that seal.
 
 | Table | Covered columns |
 |---|---|
-| `eds_members` | external_id, name_lower, member_role, key_algorithm, public_key, recovery_key, external_key, salt, invitation_expire, must_change_passphrase |
-| `eds_trustees` | member_id, circle_id, key_id, trust_level |
-| `eds_invitations` | member_id, circle_id, key_id, trust_level |
-| `eds_settings` | name, setting; every row, and one row more, `eds.seal.manifest`, which holds the seal of the sorted names of the others |
-| `eds_circles` | external_id, rotate_circle_key_due (whole seconds) |
-| `eds_features` | name, version, declaration |
-| `eds_circle_features` | circle_id, feature_id, state, folder_id |
-| `eds_entries` | metadata_id, circle_feature_id, kind, position, about_id, owner_tag, author, closed |
+| `eds_members` | id, external_id, name_lower, member_role, stone_administrator, key_algorithm, public_key, recovery_key, external_key, salt, invitation_expire, must_change_passphrase |
+| `eds_trustees` | id, member_id, circle_id, key_id, trust_level |
+| `eds_invitations` | id, member_id, circle_id, key_id, trust_level |
+| `eds_settings` | id, name, setting; every row, and one row more, `eds.seal.manifest`, which holds the seal of the sorted names of the others |
+| `eds_circles` | id, external_id, rotate_circle_key_due (whole seconds) |
+| `eds_features` | id, name, version, declaration |
+| `eds_circle_features` | id, circle_id, feature_id, state, folder_id |
+| `eds_entries` | id, metadata_id, the external_id and circle_id of that content row, circle_feature_id, kind, position, about_id, owner_tag, author, closed |
 
 Not covered: the next position of a feature in a Circle (it changes with every entry), the time an entry was changed, the private key, the wrapped Circle Secrets and the data (they are encrypted and
 authenticated already), the failed logins and the lock (they change in a statement of their own at
@@ -1333,10 +1337,16 @@ with a fixed text which names no table or row. The log has one ERROR line with t
 of the row (never a value), at most once a minute for each row; the status counts them
 (`integrityFailures`). Where the caller isn't authenticated yet (a passphrase, an invitation) the
 answer is that of a wrong passphrase, after the same work, so it doesn't tell which account was
-changed. A caller with a valid Session is told. A stone with a first account which isn't an
-Administrator (the first account is the Stone Administrator, and can't lose the role) stops the same
-way, and a stone which has Circles but no accounts refuses a claim: whoever took the accounts out
-doesn't get the stone with the claim code.
+changed. A caller with a valid Session is told. A stone whose Stone Administrator isn't an
+Administrator (it can't lose the role), or which has accounts but none marked as its Stone Administrator
+(it can't be deleted), stops the same way, and a stone which has Circles but no accounts refuses a claim:
+whoever took the accounts out doesn't get the stone with the claim code.
+
+**The Stone Administrator** is a sealed fact, not a position: the claim of the stone marks the account
+it makes (`stone_administrator`, TRUE for it and NULL for every other account), the mark is covered by the
+seal of the row, and the database holds it unique (a unique constraint, which lets NULLs repeat, and a
+check that it is never FALSE). The order of the rows tells nothing: a second Administrator which someone
+gives the lowest id, or the mark, with SQL, fails its seal, and the real one stays.
 
 **The settings** are read at the start, before the MasterKey is loaded (the URL of its source is one of them), so
 they are not checked when they are read but together, once the key is there: every row, and the names (a setting
@@ -1349,12 +1359,13 @@ if what is stored doesn't hold, so a change doesn't bless what somebody else cha
 and a request can't name it.
 
 **A locked stone** can't check a row (the key isn't there): the one request which reads rows while
-the stone is locked, the MasterKey request, reads the name of the Stone Administrator as a column,
+the stone is locked, the MasterKey request, reads the name of the marked Stone Administrator as a column,
 and the account which is then authenticated is loaded after the key is installed, so it is checked.
 
 **What someone with only the database can do now.** He can't make a role, a trust level, a key, a
-salt or an invitation, nor change one, nor give one row the seal of another; each fails when the row is
-read. He can still:
+salt or an invitation, nor change one, nor give one row the seal of another, nor exchange the contents or the
+ids of two rows, nor make another account the Stone Administrator; each fails when the row is read. He can
+still:
 - *Replay* an older, valid row with its seal (a Member demoted by an administrator can be restored from
   a backup row). A seal can't tell a row from an older version of itself. A Trustee row of a retired
   Circle Secret is inert, as it names the old key.
@@ -1383,9 +1394,14 @@ the request is refused with `INTEGRITY_ERROR`, as for the first rows. Some thing
 
 - The sealed author of an entry is bound to the entry. It is sealed with a subkey of the Circle Secret whose label and
   associated data hold the Circle, the feature and the entry's own ID, so the sealed author of one entry opens
-  for no other. That alone does not stop a Member who writes to the database: every Member holds the Circle Secret
+  for no other. An author which opens with neither the Circle Secret nor the retiring one (the row holds its seal, so it was
+  written so by a holder of the MasterKey, or damaged) is counted and logged as a row which fails (`integrityFailures`),
+  and the entry is shown without an author, so it doesn't hide the others. That alone does not stop a Member who writes to the database: every Member holds the Circle Secret
   and can seal any author. It is the seal of the row, made under the MasterKey which the Member does not have, which
   stops him, and the two together make an author and an owner tag which cannot be moved.
+- The entry's seal covers its content row by its id, its external ID (which the content is bound to) and its Circle:
+  the content rows of two entries can't be exchanged, nor moved to another Circle, so the content, the place and the
+  rights to change and remove stay with the entry and its author.
 - The Circle is read when a request unwraps its Circle Secret, and again at the login of its Members: a Circle whose
   row fails its seal stops those requests for its Members, as a missing row would. The listing of the Circles, which
   reads the name and the rotation as columns, doesn't load the row and is not stopped.

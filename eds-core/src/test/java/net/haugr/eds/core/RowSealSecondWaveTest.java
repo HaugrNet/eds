@@ -287,16 +287,18 @@ final class RowSealSecondWaveTest extends DatabaseSetup {
         final Object[] firstRow = (Object[]) entityManager.createNativeQuery(ENTRY_ROW).setParameter(1, first.getEntryId()).getResultList().getFirst();
         sql("UPDATE eds_entries SET author = ?" + ENTRY_WHERE, firstRow[0], second.getEntryId());
         // What only the MasterKey does: the seal of the row made anew. The author of the first entry is sealed to the first
-        // entry, so it doesn't open as the author of the second.
+        // entry, so it doesn't open as the author of the second: it is shown without one, and counted as a row which fails.
         final Long id = ((Number) entityManager.createNativeQuery("SELECT e.id FROM eds_entries e JOIN eds_metadata m ON m.id = e.metadata_id WHERE m.external_id = ?")
                 .setParameter(1, second.getEntryId()).getSingleResult()).longValue();
         Seals.reseal(entityManager, EntryEntity.class, id);
 
+        final long failures = RowSealAlarm.failures();
         final List<Entry> listed = features.entries(session(MEMBER_3), CIRCLE_1_ID, BOARD, EntryQuery.all().oldestFirst(true)).getEntries();
         assertEquals(2, listed.size());
         assertEquals(MEMBER_1, listed.getFirst().getAccountName());
         assertNull(listed.get(1).getMemberId());
         assertNull(listed.get(1).getAccountName());
+        assertTrue(RowSealAlarm.failures() >= failures + 1);
     }
 
     private static final String CLOSE = "UPDATE eds_entries SET closed = 1" + ENTRY_WHERE;

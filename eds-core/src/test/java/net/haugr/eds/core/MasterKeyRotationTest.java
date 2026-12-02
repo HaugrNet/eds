@@ -164,6 +164,9 @@ final class MasterKeyRotationTest extends DatabaseSetup {
     private void addNote(final String account, final String text) {
         final EntryResponse response = features().addEntry(login(account), CIRCLE_1_ID, BOARD, note(text));
         assertTrue(response.isOk(), response.getReturnMessage());
+        // The end of the request: its transaction is written with the version it seals with. A new row gets its final
+        // seal at the flush (once the insert gave it its ID), so the flush is part of the write, as the commit is.
+        entityManager.flush();
     }
 
     private String notes(final String account) {

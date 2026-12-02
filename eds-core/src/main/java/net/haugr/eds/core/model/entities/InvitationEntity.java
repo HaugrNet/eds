@@ -26,6 +26,7 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.NamedQuery;
 import jakarta.persistence.Table;
 import jakarta.persistence.PostLoad;
+import jakarta.persistence.PostPersist;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.PreUpdate;
 import net.haugr.eds.api.common.TrustLevel;
@@ -143,7 +144,7 @@ public class InvitationEntity extends EDSEntity implements Sealed {
 
     @Override
     public RowSeal.Fields sealFields() {
-        return RowSeal.of(TABLE)
+        return RowSeal.row(TABLE, getId())
                 .number(idOf(member))
                 .number(idOf(circle))
                 .number(idOf(key))
@@ -164,8 +165,9 @@ public class InvitationEntity extends EDSEntity implements Sealed {
         this.rowMac = rowMac;
     }
 
-    /** Seals the row as it is written; see {@link RowSealListener}. */
+    /** Seals the row as it is written, and again once the insert gave it its ID; see {@link RowSealListener}. */
     @PrePersist
+    @PostPersist
     @PreUpdate
     void sealBeforeWrite() {
         RowSealListener.sign(this);

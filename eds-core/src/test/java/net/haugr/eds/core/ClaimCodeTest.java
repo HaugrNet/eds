@@ -117,6 +117,9 @@ final class ClaimCodeTest extends DatabaseSetup {
         assertTrue(response.isOk(), response.getReturnMessage());
         assertEquals(1L, dao.countMembers());
         assertEquals(MemberRole.ADMIN, dao.findMemberByName(CLAIMER).getMemberRole());
+        // The claim marks the account as the Stone Administrator in its sealed row.
+        assertTrue(dao.findMemberByName(CLAIMER).isStoneAdministrator());
+        assertEquals(CLAIMER, dao.findStoneAdministrator().getName());
         assertTrue(fetchMembers(CLAIMER, null).isOk());
         assertFalse(ClaimCode.getInstance().permits(CODE), "The code is spent once the claim is seen");
         assertTrue(ClaimCode.getInstance().isRequired());
@@ -172,6 +175,9 @@ final class ClaimCodeTest extends DatabaseSetup {
         assertEquals(ReturnCode.PASSPHRASE_CHANGE_REQUIRED.getCode(), fetchMembers("second", null).getReturnCode());
         assertTrue(fetchMembers(CLAIMER, null).isOk());
         assertEquals(2L, dao.countMembers());
+        // Only the claim marks an account: the second, made by the Stone Administrator, isn't it.
+        assertFalse(dao.findMemberByName("second").isStoneAdministrator());
+        assertEquals(CLAIMER, dao.findStoneAdministrator().getName());
     }
 
     @Test

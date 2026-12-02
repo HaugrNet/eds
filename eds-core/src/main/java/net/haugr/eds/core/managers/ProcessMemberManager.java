@@ -1047,11 +1047,12 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
     }
 
     /**
-     * The Stone Administrator is the first account of the stone, see
-     * {@link #stoneAdministrator()}. A stone only takes a first account
-     * while it has none, so there must always be this one: it may neither
-     * be deleted nor have its role altered. It is not known by its name,
-     * which it chose and may change like any other account.
+     * The Stone Administrator is the account which claimed the stone, see
+     * {@link #stoneAdministrator()}. A stone is only claimed while it has no
+     * account, so there must always be this one: it may neither be deleted
+     * nor have its role altered. It is not known by its name, which it chose
+     * and may change like any other account, but by the sealed mark of its
+     * row.
      */
     private boolean isStoneAdministrator(final MemberEntity entity) {
         final MemberEntity first = stoneAdministrator();

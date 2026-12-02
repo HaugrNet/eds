@@ -30,6 +30,7 @@ import jakarta.persistence.NamedQuery;
 import jakarta.persistence.Table;
 import jakarta.persistence.Transient;
 import jakarta.persistence.PostLoad;
+import jakarta.persistence.PostPersist;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.PreUpdate;
 
@@ -52,14 +53,14 @@ import jakarta.persistence.PreUpdate;
         query = "select m " +
                 "from MemberEntity m " +
                 "where m.nameLower = :nameLower")
-@NamedQuery(name = "member.findFirst",
+@NamedQuery(name = "member.findStoneAdministrator",
         query = "select m " +
                 "from MemberEntity m " +
-                "order by m.id asc")
-@NamedQuery(name = "member.firstAccount",
+                "where m.stoneAdministrator = true")
+@NamedQuery(name = "member.stoneAdministratorAccount",
         query = "select m.name, m.memberRole " +
                 "from MemberEntity m " +
-                "where m.id = (select min(f.id) from MemberEntity f)")
+                "where m.stoneAdministrator = true")
 @NamedQuery(name = "member.removeExpiredInvitations",
         query = "delete from MemberEntity " +
                 "where invitationExpire <= current_timestamp")
@@ -117,6 +118,15 @@ public class MemberEntity extends Externable implements Sealed {
     @Column(name = "must_change_passphrase", nullable = false)
     private boolean mustChangePassphrase = false;
 
+    /**
+     * True for the Stone Administrator, the account which claimed the stone,
+     * null for every other: the database keeps it unique, and the seal
+     * covers it, so neither the order of the rows nor a change in the
+     * database makes another account the Stone Administrator.
+     */
+    @Column(name = "stone_administrator", updatable = false)
+    private Boolean stoneAdministrator = null;
+
     @Column(name = "display_name", nullable = false, length = Constants.MAX_DISPLAY_NAME_LENGTH)
     private String displayName = null;
 
@@ -157,7 +167,7 @@ public class MemberEntity extends Externable implements Sealed {
     private LocalDateTime recoveryIssued = null;
 
     /**
-     * The seal of what grants authority: the identity, the role, the keys,
+     * The seal of what grants authority: the ID, the identity, the role, whether it is the Stone Administrator, the keys,
      * the key wrapper of the account recovery code, the salt, the expiry of an invitation and the flag of a forced change.
      */
     @Column(name = "row_mac", nullable = false, length = SEAL_LENGTH)
@@ -254,6 +264,18 @@ public class MemberEntity extends Externable implements Sealed {
         return mustChangePassphrase;
     }
 
+    /**
+     * Makes the account the Stone Administrator: only the claim of a stone
+     * does, for the account it makes, before it is written.
+     */
+    public void markStoneAdministrator() {
+        this.stoneAdministrator = Boolean.TRUE;
+    }
+
+    public boolean isStoneAdministrator() {
+        return Boolean.TRUE.equals(stoneAdministrator);
+    }
+
     public void setDisplayName(final String displayName) {
         this.displayName = displayName;
     }
@@ -337,10 +359,11 @@ public class MemberEntity extends Externable implements Sealed {
 
     @Override
     public RowSeal.Fields sealFields() {
-        return RowSeal.of(TABLE)
+        return RowSeal.row(TABLE, getId())
                 .text(getExternalId())
                 .text(nameLower)
                 .name(memberRole)
+                .flag(isStoneAdministrator())
                 .name(keyAlgorithm)
                 .text(publicKey)
                 .text(recoveryKey)
@@ -368,7 +391,8 @@ public class MemberEntity extends Externable implements Sealed {
         this.rowMac = rowMac;
     }
 
-    /** Seals the row as it is written; see {@link RowSealListener}. */
+    /** Seals the row as it is written, and again once the insert gave it its ID; see {@link RowSealListener}. */
+    @PostPersist
     @PreUpdate
     void sealBeforeUpdate() {
         RowSealListener.sign(this);

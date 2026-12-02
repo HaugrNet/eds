@@ -47,7 +47,10 @@ import javax.crypto.spec.SecretKeySpec;
  *
  * <p>What is sealed is the input of {@link Fields}: the table, then the
  * covered fields of the row in an order which the format fixes, each with its
- * type and length, so that two different rows never have the same input.</p>
+ * type and length, so that two different rows never have the same input. The
+ * first covered field of a row is its own internal ID ({@link #row}): the
+ * other rows name it by that ID, so the contents of two rows can't be
+ * exchanged, nor the IDs of two rows, without their seals failing.</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0
@@ -188,13 +191,27 @@ public final class RowSeal {
     }
 
     /**
-     * Starts the fields of a row of a table.
+     * Starts the fields of a sealed value which is no row of its own (the
+     * manifest of the settings); a row starts with {@link #row}.
      *
-     * @param table The name of the table
-     * @return The fields of the row, to be filled in the order of the format
+     * @param table The name of the table, or of the value
+     * @return The fields, to be filled in the order of the format
      */
     public static Fields of(final String table) {
         return new Fields(table);
+    }
+
+    /**
+     * Starts the fields of a row: its table and its own internal ID, which
+     * every seal of a row covers first. A row which isn't written yet has no
+     * ID; its seal is made once it has one (see {@code Sealed}).
+     *
+     * @param table The name of the table
+     * @param id    The internal ID of the row, null before it is written
+     * @return The fields of the row, to be filled in the order of the format
+     */
+    public static Fields row(final String table, final Long id) {
+        return new Fields(table).number(id);
     }
 
     /**

@@ -22,6 +22,7 @@ import java.util.function.Supplier;
 import net.haugr.eds.core.jce.Crypto;
 import net.haugr.eds.core.jce.SecretEDSKey;
 import net.haugr.eds.core.model.entities.EntryEntity;
+import net.haugr.eds.core.model.entities.RowSealAlarm;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -100,22 +101,6 @@ final class EntrySeals {
     }
 
     /**
-     * Opens the author of an entry.
-     *
-     * @param circleSecret The Circle Secret it was sealed with
-     * @param circleId     The Circle
-     * @param entry        The entry
-     * @return The Member's external ID, or null if it can't be opened
-     */
-    static String openAuthor(final SecretEDSKey circleSecret, final String circleId, final EntryEntity entry) {
-        final String author = tryOpenAuthor(circleSecret, circleId, entry);
-        if ((author == null) && (entry.getAuthor() != null)) {
-            LOGGER.warn("The author of the entry {} can't be read.", entry.getMetadata().getExternalId());
-        }
-        return author;
-    }
-
-    /**
      * Opens the author of an entry while the Circle Secret may be rotated
      * (PLAN.md, Crypto C6): the entries are sealed anew one by one, so it is
      * either secret.
@@ -124,7 +109,7 @@ final class EntrySeals {
      * @param previous The retiring one, read only if needed; null without a rotation
      * @param circleId The Circle
      * @param entry    The entry
-     * @return The Member's external ID, or null if it can't be opened
+     * @return The Member's external ID, or null if there is none or it opens with neither secret
      */
     static String openAuthor(final SecretEDSKey current, final Supplier<SecretEDSKey> previous, final String circleId, final EntryEntity entry) {
         String author = tryOpenAuthor(current, circleId, entry);
@@ -133,7 +118,10 @@ final class EntrySeals {
             author = tryOpenAuthor(retiring, circleId, entry);
         }
         if ((author == null) && (entry.getAuthor() != null)) {
-            LOGGER.warn("The author of the entry {} can't be read.", entry.getMetadata().getExternalId());
+            // The row holds its seal, so the author was given to it by a holder of the MasterKey, or damaged: the
+            // entry is shown without an author, so it doesn't hide the others, and the failure is counted and logged
+            // as a row which fails, never passed over in silence.
+            RowSealAlarm.failed(EntryEntity.TABLE, entry.getMetadata().getExternalId());
         }
         return author;
     }

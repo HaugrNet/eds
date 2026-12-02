@@ -667,7 +667,7 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
         if (claimed) {
             ClaimCode.getInstance().consume();
         }
-        final String adminName = claimed ? dao.findFirstAdministratorName() : null;
+        final String adminName = claimed ? dao.findStoneAdministratorName() : null;
         final boolean permitted = claimed
                 ? ((adminName != null) && adminName.equalsIgnoreCase(nameOf(authentication.getAccountName())))
                 // Also the claim code, before the secret is read from anywhere: who

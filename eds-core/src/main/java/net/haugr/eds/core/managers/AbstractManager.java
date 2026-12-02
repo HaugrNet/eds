@@ -104,6 +104,8 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
     protected static final String TRUSTEE_SECRET_LABEL = "eds/trustee/external-key|";
     /** HKDF salt for subkeys of the Circle Secret. */
     private static final String CIRCLE_SUBKEY_SALT = "eds/circle";
+    /** How the log names the Stone Administrator when no row of the stone is it. */
+    private static final String STONE_ADMINISTRATOR = "stone_administrator";
 
     /** The Settings. */
     protected final Settings settings;
@@ -577,7 +579,7 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
         // The code stays until the stone is seen to have an account (the other places which call ClaimCode.consume): a
         // claim whose transaction is rolled back leaves it for the next. The lock lets no
         // other claim in meanwhile, and one after the commit finds the account.
-        final MemberEntity created = createNewAccount(accountName, MemberRole.ADMIN, credential);
+        final MemberEntity created = newAccount(accountName, MemberRole.ADMIN, credential, true);
         claimed = true;
         return created;
     }
@@ -633,15 +635,23 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
     }
 
     /**
-     * The Stone Administrator of the stone: its first account, which has
-     * the lowest Id of those with the role. Others may be given the role;
-     * this one can't lose it, can't be deleted, and is the one who may give
-     * the MasterKey. It is known by being the first, not by a name.
+     * The Stone Administrator of the stone: the account which claimed it,
+     * marked so in its sealed row. Others may be given the role; this one
+     * can't lose it, can't be deleted, and is the one who may give the
+     * MasterKey. It is known by its mark, not by a name nor by the order of
+     * the rows.
      *
      * @return The Stone Administrator, or null on a stone without accounts
+     * @throws RecordIntegrityException if the stone has accounts and none of them is the Stone Administrator, who
+     *                                  can't be deleted through the stone, or if it isn't an Administrator
      */
     protected final MemberEntity stoneAdministrator() {
-        final MemberEntity first = dao.findFirstMember();
+        final MemberEntity first = dao.findStoneAdministrator();
+        if ((first == null) && (dao.countMembers() != 0)) {
+            // It can't be deleted through the stone: someone took it out of the database, and the stone stops.
+            RowSealAlarm.failed(MemberEntity.TABLE, STONE_ADMINISTRATOR);
+            throw new RecordIntegrityException();
+        }
         if ((first != null) && (first.getMemberRole() != MemberRole.ADMIN)) {
             // Its role can't change through the stone: this is a change in the database, and the stone stops.
             RowSealAlarm.failed(MemberEntity.TABLE, first.getExternalId());
@@ -680,9 +690,20 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
     }
 
     protected final MemberEntity createNewAccount(final String accountName, final MemberRole role, final byte[] credential) {
+        return newAccount(accountName, role, credential, false);
+    }
+
+    /**
+     * Makes and writes a new account; the Stone Administrator only by the claim of the stone, as it is
+     * marked before it is written and the mark never changes.
+     */
+    private MemberEntity newAccount(final String accountName, final MemberRole role, final byte[] credential, final boolean stoneAdministrator) {
         verifyPassphrase("Credential", credential, accountName);
 
         final MemberEntity account = new MemberEntity();
+        if (stoneAdministrator) {
+            account.markStoneAdministrator();
+        }
         account.setName(accountName);
         // Every account has a display name: its own name, until the person chooses one.
         account.setDisplayName(accountName);

@@ -265,12 +265,14 @@ status counts the failures. A request which finds such a row fails as a whole, a
 (also a setting which was deleted) are not used: the stone is not ready at the start, and keeps what it has if it
 reads them again while it runs.
 
-So the columns of the rows which are sealed (`eds_members`: external_id, name_lower, member_role,
-key_algorithm, public_key, recovery_key, external_key, salt, invitation_expire, must_change_passphrase;
-`eds_trustees`: member_id, circle_id, key_id, trust_level; `eds_invitations`: the same; `eds_circles`: external_id and
-rotate_circle_key_due; `eds_features`: name, version, declaration; `eds_circle_features`: circle_id, feature_id, state, folder_id;
-`eds_entries`: metadata_id, circle_feature_id, kind, position, about_id, owner_tag, author, closed; `eds_settings`: all
-of it, with the row `eds.seal.manifest` which holds the names) are not changed with SQL. Change settings with the
+So the columns of the rows which are sealed (in every sealed table the row's own `id` first; `eds_members`: external_id,
+name_lower, member_role, stone_administrator, key_algorithm, public_key, recovery_key, external_key, salt, invitation_expire,
+must_change_passphrase; `eds_trustees`: member_id, circle_id, key_id, trust_level; `eds_invitations`: the same; `eds_circles`:
+external_id and rotate_circle_key_due; `eds_features`: name, version, declaration; `eds_circle_features`: circle_id, feature_id,
+state, folder_id; `eds_entries`: metadata_id with the external_id and circle_id of that `eds_metadata` row, circle_feature_id,
+kind, position, about_id, owner_tag, author, closed; `eds_settings`: all of it, with the row `eds.seal.manifest` which holds the
+names) are not changed with SQL, and neither are the ids of these rows nor the external_id and circle_id of an entry's
+`eds_metadata` row. Change settings with the
 settings request, which keeps the names. If you must (a repair, or a restore into a database whose ids differ), start the stone once
 with `EDS_RESEAL_ON_START=true` (or `-Deds.reseal.on.start=true`): when the MasterKey is loaded it seals every such
 row anew (and the names of the settings), and the log tells how many rows there are in each table and which rows had a seal which was wrong
@@ -509,7 +511,8 @@ Stone Administrator, under that name and with that passphrase. `admin` is what t
   at once. The passphrase must meet the strength rules.
 - **Only the first.** Once the stone has an account, an unknown name is refused,
   whatever it is; `admin` has no meaning of its own, and may be any member's name.
-- **The Stone Administrator stays the first account**, whatever its name becomes:
+- **The Stone Administrator stays the account which claimed the stone**, whatever its name becomes
+  (its row carries a sealed mark, `stone_administrator`; the order of the rows tells nothing):
   it may change its name like any member, but it can't be deleted and can't lose
   its role, also not by another account which was given the role. Only it may give
   or change the MasterKey.

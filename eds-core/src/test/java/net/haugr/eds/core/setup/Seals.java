@@ -113,7 +113,7 @@ public final class Seals {
     public static void resealMember(final Connection connection, final long id) throws SQLException {
         final MemberEntity member = new MemberEntity();
         try (PreparedStatement select = connection.prepareStatement("SELECT external_id, name, member_role, key_algorithm, public_key, external_key, salt, "
-                + "invitation_expire, must_change_passphrase, recovery_key FROM eds_members WHERE id = ?")) {
+                + "invitation_expire, must_change_passphrase, recovery_key, stone_administrator FROM eds_members WHERE id = ?")) {
             select.setLong(1, id);
             try (ResultSet row = select.executeQuery()) {
                 if (!row.next()) {
@@ -129,8 +129,12 @@ public final class Seals {
                 member.setInvitationExpire((row.getTimestamp(8) == null) ? null : row.getTimestamp(8).toLocalDateTime());
                 member.setMustChangePassphrase(row.getBoolean(9));
                 member.setRecoveryKey(row.getString(10));
+                if (row.getBoolean(11)) {
+                    member.markStoneAdministrator();
+                }
             }
         }
+        member.setId(id);
         member.reseal();
         try (PreparedStatement update = connection.prepareStatement("UPDATE eds_members SET row_mac = ? WHERE id = ?")) {
             update.setString(1, member.getRowMac());
@@ -180,6 +184,7 @@ public final class Seals {
                 circle.setRotateCircleKeyDue((row.getTimestamp(2) == null) ? null : row.getTimestamp(2).toLocalDateTime());
             }
         }
+        circle.setId(id);
         circle.reseal();
         try (PreparedStatement update = connection.prepareStatement("UPDATE eds_circles SET rotate_circle_key_due = ?, row_mac = ? WHERE id = ?")) {
             update.setTimestamp(1, (circle.getRotateCircleKeyDue() == null) ? null : java.sql.Timestamp.valueOf(circle.getRotateCircleKeyDue()));

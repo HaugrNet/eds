@@ -18,6 +18,7 @@ package net.haugr.eds.core.model.entities;
 
 import net.haugr.eds.core.jce.RowSeal;
 import jakarta.persistence.PreUpdate;
+import jakarta.persistence.PostPersist;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.PostLoad;
 import jakarta.persistence.Column;
@@ -80,7 +81,10 @@ public class EntryEntity extends EDSEntity implements Sealed {
     @Column(name = "changed")
     private java.time.LocalDateTime changed = null;
 
-    /** The seal of what the entry is: its content row, its feature, its kind, its place, what it is about, its owner tag, its author and whether it is closed. */
+    /**
+     * The seal of what the entry is: its own ID, its content row (internal and external ID, and Circle), its feature,
+     * its kind, its place, what it is about, its owner tag, its author and whether it is closed.
+     */
     @Column(name = "row_mac", nullable = false, length = SEAL_LENGTH)
     private String rowMac = "";
 
@@ -172,8 +176,12 @@ public class EntryEntity extends EDSEntity implements Sealed {
 
     @Override
     public RowSeal.Fields sealFields() {
-        return RowSeal.of(TABLE)
+        // The content row by its internal ID, the external ID which its content is bound to, and its Circle: the
+        // content of one entry can't be given to another, nor moved to another Circle, with the seal still holding.
+        return RowSeal.row(TABLE, getId())
                 .number(idOf(metadata))
+                .text((metadata == null) ? null : metadata.getExternalId())
+                .number((metadata == null) ? null : idOf(metadata.getCircle()))
                 .number(idOf(circleFeature))
                 .text(kind)
                 .number(position)
@@ -197,8 +205,9 @@ public class EntryEntity extends EDSEntity implements Sealed {
         this.rowMac = rowMac;
     }
 
-    /** Seals the row as it is written; see {@link RowSealListener}. */
+    /** Seals the row as it is written, and again once the insert gave it its ID; see {@link RowSealListener}. */
     @PrePersist
+    @PostPersist
     @PreUpdate
     void sealBeforeWrite() {
         RowSealListener.sign(this);

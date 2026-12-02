@@ -19,6 +19,7 @@ package net.haugr.eds.core.model.entities;
 import net.haugr.eds.core.jce.RowSeal;
 import java.time.temporal.ChronoUnit;
 import jakarta.persistence.PreUpdate;
+import jakarta.persistence.PostPersist;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.PostLoad;
 import net.haugr.eds.api.common.Constants;
@@ -147,7 +148,7 @@ public class CircleEntity extends Externable implements Sealed {
 
     @Override
     public RowSeal.Fields sealFields() {
-        return RowSeal.of(TABLE)
+        return RowSeal.row(TABLE, getId())
                 .text(getExternalId())
                 .time(rotateCircleKeyDue);
     }
@@ -170,8 +171,9 @@ public class CircleEntity extends Externable implements Sealed {
         this.rowMac = rowMac;
     }
 
-    /** Seals the row as it is written; see {@link RowSealListener}. */
+    /** Seals the row as it is written, and again once the insert gave it its ID; see {@link RowSealListener}. */
     @PrePersist
+    @PostPersist
     @PreUpdate
     void sealBeforeWrite() {
         RowSealListener.sign(this);

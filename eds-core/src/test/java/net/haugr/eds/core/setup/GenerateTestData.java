@@ -45,6 +45,7 @@ public final class GenerateTestData {
 
     private final Settings settings = Settings.getInstance();
     private final Crypto crypto = new Crypto(settings);
+    private int trustees = 0;
 
     public String prepareTestData() {
         final StringBuilder builder = new StringBuilder(20000);
@@ -73,7 +74,8 @@ public final class GenerateTestData {
         append(builder, "    (1, '" + MasterKey.getInstance().getKcv() + "', '"
                 + java.util.Base64.getEncoder().encodeToString(DatabaseSetup.testKdfSalt()) + "', " + DatabaseSetup.TEST_KDF_ITERATIONS + ");");
         append(builder, "");
-        append(builder, "INSERT INTO eds_members (external_id, name, name_lower, salt, pbe_algorithm, pbe_iterations, key_algorithm, public_key, private_key, member_role, display_name, row_mac) VALUES");
+        append(builder, "INSERT INTO eds_members (external_id, name, name_lower, salt, pbe_algorithm, pbe_iterations, key_algorithm, public_key, private_key, member_role, "
+                + "stone_administrator, display_name, row_mac) VALUES");
 
         final MemberKeyPair keyPair = MemberKeyPair.generate(settings.getAsymmetricAlgorithm());
         createAndAppendMember(builder, DatabaseSetup.ADMIN_ID, Constants.ADMIN_ACCOUNT, keyPair, MemberRole.ADMIN, ',');
@@ -93,9 +95,9 @@ public final class GenerateTestData {
         append(builder, "-- imaginative names, 'circle1' to 'circle3'.");
         append(builder, "");
         append(builder, "INSERT INTO eds_circles (external_id, name, name_lower, row_mac) VALUES");
-        append(builder, "    " + circleRow(DatabaseSetup.CIRCLE_1_ID, DatabaseSetup.CIRCLE_1) + ",");
-        append(builder, "    " + circleRow(DatabaseSetup.CIRCLE_2_ID, DatabaseSetup.CIRCLE_2) + ",");
-        append(builder, "    " + circleRow(DatabaseSetup.CIRCLE_3_ID, DatabaseSetup.CIRCLE_3) + ";");
+        append(builder, "    " + circleRow(1, DatabaseSetup.CIRCLE_1_ID, DatabaseSetup.CIRCLE_1) + ",");
+        append(builder, "    " + circleRow(2, DatabaseSetup.CIRCLE_2_ID, DatabaseSetup.CIRCLE_2) + ",");
+        append(builder, "    " + circleRow(3, DatabaseSetup.CIRCLE_3_ID, DatabaseSetup.CIRCLE_3) + ";");
         append(builder, "");
         append(builder, "-- Each Circle has its row of stored bytes.");
         append(builder, "INSERT INTO eds_circle_storage (circle_id) VALUES (1), (2), (3);");
@@ -137,13 +139,15 @@ public final class GenerateTestData {
     }
 
     private static void appendSettings(final StringBuilder builder) {
-        // Every setting is sealed, and one row more holds the seal of their names (SettingsSeal).
+        // Every setting is sealed, and one row more holds the seal of their names (SettingsSeal). The rows get their
+        // IDs from the database in the order of the statement, starting at 1, and the seal covers the ID.
         final List<String> names = new ArrayList<>();
+        long id = 0;
         for (final StandardSetting setting : StandardSetting.values()) {
             names.add(setting.getKey());
-            append(builder, "    (" + settingRow(setting.getKey(), setting.getValue()) + "),");
+            append(builder, "    (" + settingRow(++id, setting.getKey(), setting.getValue()) + "),");
         }
-        append(builder, "    (" + settingRow(SettingsSeal.MANIFEST, SettingsSeal.manifestOf(names)) + ");");
+        append(builder, "    (" + settingRow(++id, SettingsSeal.MANIFEST, SettingsSeal.manifestOf(names)) + ");");
     }
 
     private void createAndAppendMember(final StringBuilder builder, final String externalId, final String name, final MemberKeyPair keyPair, final MemberRole role, final char delimiter) {
@@ -160,7 +164,13 @@ public final class GenerateTestData {
 
         // The seal of what grants authority, made with the fields of the entity
         // so the data can't drift from the code (TestDataSealTest checks it).
-        final MemberEntity member = new MemberEntity();
+        // The rows get their IDs from the database in the order of the statement, starting at 1; the first is the
+        // Stone Administrator, as the claim of the stone marks it.
+        final int id = java.util.Arrays.asList(MEMBER_IDS).indexOf(externalId) + 1;
+        final MemberEntity member = withId(new MemberEntity(), id);
+        if (id == 1) {
+            member.markStoneAdministrator();
+        }
         member.setExternalId(externalId);
         member.setName(name);
         member.setMemberRole(role);
@@ -171,7 +181,7 @@ public final class GenerateTestData {
 
         append(builder, "    ('" + externalId + "', '" + name + "', '" + name.toLowerCase(java.util.Locale.ROOT) + "', '" + encryptedSalt + "', '" + settings.getPasswordAlgorithm() + "', "
                 + settings.getPasswordIterations() + ", '" + settings.getAsymmetricAlgorithm() + "', '" + publicKey + "', '" + privateKey + "', '"
-                + role + "', '" + name + "', '" + member.getRowMac() + "')" + delimiter);
+                + role + "', " + (member.isStoneAdministrator() ? "TRUE" : "NULL") + ", '" + name + "', '" + member.getRowMac() + "')" + delimiter);
     }
 
     private static final String[] MEMBER_IDS = {
@@ -188,7 +198,8 @@ public final class GenerateTestData {
         final String inner = Crypto.wrapCircleKey(keyPair.getPublic(), Crypto.stringToBytes("eds/trustee|" + binding), circleKey);
         final String armoredKey = crypto.sealWithMasterKey("eds/trustee-outer|" + binding, Crypto.stringToBytes(inner));
 
-        final TrusteeEntity trustee = new TrusteeEntity();
+        // The Trustees get the IDs 1 to 11 in the order in which they are written.
+        final TrusteeEntity trustee = withId(new TrusteeEntity(), ++trustees);
         trustee.setMember(withId(new MemberEntity(), memberId));
         trustee.setCircle(withId(new CircleEntity(), circleId));
         trustee.setKey(withId(new KeyEntity(), keyId));
@@ -198,8 +209,8 @@ public final class GenerateTestData {
         append(builder, "    (" + memberId + ", " + circleId + ", " + keyId + ", '" + trustLevel + "', '" + armoredKey + "', '" + trustee.getRowMac() + "')" + delimiter);
     }
 
-    private static String circleRow(final String externalId, final String name) {
-        final CircleEntity entity = new CircleEntity();
+    private static String circleRow(final int id, final String externalId, final String name) {
+        final CircleEntity entity = withId(new CircleEntity(), id);
         entity.setExternalId(externalId);
         entity.setName(name);
         entity.reseal();
@@ -207,8 +218,8 @@ public final class GenerateTestData {
         return "('" + externalId + "', '" + name + "', '" + name + "', '" + entity.getRowMac() + "')";
     }
 
-    private static String settingRow(final String name, final String value) {
-        final SettingEntity entity = new SettingEntity();
+    private static String settingRow(final long id, final String name, final String value) {
+        final SettingEntity entity = withId(new SettingEntity(), (int) id);
         entity.setName(name);
         entity.setSetting(value);
         entity.reseal();

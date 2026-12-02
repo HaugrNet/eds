@@ -322,9 +322,9 @@ chapter named first.
   could not be renamed, the name was reserved, and only it could give the
   MasterKey. Now a stone without accounts makes whoever comes first its Stone
   Administrator, under the name given (`AbstractManager.claimStone`; those who
-  come at the same moment are let in one at a time). It is known by being the
-  first account, the one with the lowest Id of its role
-  (`stoneAdministrator()`): that one can't be deleted or lose its role, and only
+  come at the same moment are let in one at a time). It is known by the sealed
+  mark which the claim gives its row (`stone_administrator`, `stoneAdministrator()`;
+  see "The rows' own ids and the Stone Administrator's mark"): that one can't be deleted or lose its role, and only
   it gives the MasterKey, as before; it may change its name, and no name is
   reserved. Once a stone has an account, an unknown name is refused, `admin` as
   any other. `Constants.ADMIN_ACCOUNT` is only what the tests and examples use.
@@ -3530,8 +3530,8 @@ Decided 2026-11-30 and 2026-12-01 (the owner), built in the order below. The stu
   sealed as seconds and nanoseconds, and the entity makes it whole seconds before it seals (what a database
   keeps exactly).
 - The identity in the input is the natural one for rows which have it (`external_id`, `name_lower`) and the
-  internal ids for the Trustee and the Invitation (`member_id`, `circle_id`, `key_id`), as the identity column
-  isn't known when a row is inserted. A tool which renumbers must seal anew.
+  internal ids for the Trustee and the Invitation (`member_id`, `circle_id`, `key_id`). Since every row also
+  seals its own id (below, "The rows' own ids and the Stone Administrator's mark"), a tool which renumbers must seal anew.
 - A bad row fails the whole call, also a listing. At login (passphrase, invitation) it is answered as a
   wrong passphrase; a caller with a Session is told `INTEGRITY_ERROR`.
 - The whole settings table is sealed, not a list, and a row `eds.seal.manifest` holds the seal of the sorted
@@ -3546,8 +3546,8 @@ Decided 2026-11-30 and 2026-12-01 (the owner), built in the order below. The stu
 - Rollback of a valid old row, deletion of rows and a restore of a whole database are not covered; no
   counter, no anchor (a counter needs a trusted value to compare with; an anchor serializes every authority
   write on one row and a consistent old snapshot passes it). Stated in `SECURITY.md`.
-- Two hardenings: a claim is refused while Circles exist, and the Stone Administrator is the first account
-  and must be an Administrator, or the stone stops with `INTEGRITY_ERROR`.
+- Two hardenings: a claim is refused while Circles exist, and the Stone Administrator (now the marked account,
+  below) must be an Administrator, or the stone stops with `INTEGRITY_ERROR`.
 - A MasterKey rotation is not part of this. The MasterKey is stable; the seals are made so that a later
   re-seal of all rows (the start mode is its engine) is possible.
 
@@ -3605,6 +3605,41 @@ four more tables, each with its own `row_mac`:
   changed, a feature switched on, a feature without a seal, the author and the owner tag of one entry given to another,
   the author given to another entry with the seal made anew, the kind, the place, the owner tag, what the entry is
   about and the closed flag changed), `EntrySealsTest` (the binding of the author).
+
+**The rows' own ids and the Stone Administrator's mark** (decided 2026-12-02, built; schema version 6 changed in
+place). The rows named each other by internal id, but no row sealed its own: someone with the database could exchange
+the contents (or the ids) of two Member rows, each with its seal, and the Trustee rows of one account then named the
+other; the Stone Administrator was "the lowest id", which wasn't sealed at all; and the content rows (`eds_metadata`,
+not sealed) of two entries could be exchanged, so an entry showed another's content, its author's rights followed the
+row, and the authors which no longer opened were shown as none.
+
+- Every seal of a row starts with the row's own id (`RowSeal.row(table, id)`), in all eight sealed tables. The id
+  comes from the insert (identity column), so the entity seals once more in `@PostPersist`; the field which changed
+  is written by the flush of the same transaction (an `UPDATE` more per new sealed row). Rejected: covering the
+  external ids of the rows named instead of their ids (it doesn't reach `about_id` and `folder_id`, which name rows
+  by id too, and needs every referenced row loaded at each check), and a sequence drawn before the insert (JPA gives
+  the id only after `@PrePersist`, whatever the generator).
+- The Stone Administrator is a column of the Member, `stone_administrator`: TRUE for the account which the claim
+  makes (marked before it is written; the column isn't updatable), NULL for every other, covered by the seal, and
+  held unique by the database (`UNIQUE`, under which NULLs repeat, and a `CHECK` that it is never FALSE).
+  `stoneAdministrator()` finds it by the mark; a stone with accounts and no marked one stops with `INTEGRITY_ERROR`
+  (the Stone Administrator can't be deleted through the stone), as one whose marked account isn't an Administrator
+  does. While locked, the MasterKey request reads the name of the marked account as a column, as it did for the
+  first. Rejected: a sealed setting with its external id (the settings are checked as a whole after the start, and it
+  is a second place to keep in step at a claim). The behaviour is the one before: whoever claims the stone first is it.
+- An entry's seal covers its content row by id, by external id (the content and the sealed author are bound to it)
+  and by its Circle's id, so the content rows of two entries can't be exchanged nor moved to another Circle. An author
+  which opens with neither secret (the row holds its seal: a holder of the MasterKey wrote it, or it is damaged) is
+  counted and logged by the alarm of the seals (`integrityFailures`), and the entry is shown without an author, so a
+  damaged entry doesn't hide the others (as before); it is no longer passed over in silence.
+- The format stays `1`: 2.0 isn't out, and the start mode seals every row anew in the new form (it reseals what it
+  loads, the mark included). A database made before this change lacks the column and must be created anew.
+- Tests of the attacks: `RowSealIdentityTest` (the contents of two Member rows exchanged, a Member row given another
+  id, the ids of two Trustee rows exchanged, the contents of two Circle rows exchanged, a second Administrator given
+  the lowest id, the mark moved with SQL, a second mark refused by the database, the Stone Administrator taken out,
+  the content rows of two entries exchanged, a content row moved to another Circle), `SealedEntitiesTest` (every
+  sealed entity fails under another id; the mark and the content row are covered), `ClaimCodeTest` (the claim marks
+  its account, a second Administrator isn't marked).
 
 
 ## Limits against anonymous load

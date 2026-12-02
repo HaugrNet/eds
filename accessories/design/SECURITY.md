@@ -982,16 +982,32 @@ can open and seal an outer layer without any Member. So the owner can replace a 
   (`EDS_MASTERKEY_NEXT_URL`): the new secret never passes through a request. One replacement at a time; not while the last is incomplete.
 - **What ends at the take-over:** every Session (they are sealed with the MasterKey), and the invitations which were not accepted (the stone keeps only a keyed hash of
   the token, under the old key, which it can't make anew without the token). Nothing else is noticed by a Member.
-- **Stones which weren't ready.** A stone which doesn't have the new key can't open what is sealed with it: it locks itself, with a message, when it meets such a
-  value or is told that the new MasterKey is current, and is put right by a restart with the new source as its MasterKey source.
-  It does not read half of the database.
-- **Tampering.** The job never seals a row anew which fails its seal (it would bless the change): it stops and names the row. A seal names the
+- **Stones which weren't ready.** A stone which doesn't have the new key can't open what is sealed with it: it locks itself, with a message, when it reads such a
+  value from its database or is told that the new MasterKey is current, and is put right by a restart with the new source as its MasterKey source.
+  It does not read half of the database. Only a value read from the database, of a version which the database has and which is newer than the stone's current one,
+  locks it: a download token or a message of the channel which names such a version is only a bad value (anybody can send one), and so is a value of an older version.
+- **Tampering.** The job never seals a row anew which fails its seal, or of which a value doesn't open where it is (it would bless the change), the settings
+  included: each row is checked with the version of its seal before it is sealed anew, and the manifest of the names of the settings is made anew only if the
+  names are those its old seal holds (a setting which was put in or deleted is not forgotten). Such a row is left as it is and named in the log; the job seals the
+  others, does not take over, and goes on when the row is repaired. A seal names the
   version of the key which made it; a seal with a version which the database doesn't have is a bad seal, not a reason to lock
-  the stones. While the job runs both versions verify, so a forger who has the *old* source can make seals of the old version until the job reaches the row: that is
-  the leak which is being repaired, and the take-over ends it.
-- **Window.** In the seconds around the take-over, a stone which has not heard yet may still write one row with the old version, and an invitation made then ends with the
-  others or must be made again; the job finds the rows, and the old key is let go of only when nothing is left of it. A stone which is down for the whole
-  replacement is started with the sources of what the database uses (both while it runs, the new one after).
+  the stones. While the job runs both versions verify, so a forger who has the *old* source can make seals of the old version, which the job seals anew, until the
+  old key is let go of: that is the leak which is being repaired, and the end of the replacement ends it.
+- **An old version doesn't come back.** Whether a version is still in use is the word of a column of `eds_masterkey` which is not sealed, so a stone never loads a
+  version older than its current one when it starts or looks at the database: a stone which is started with the old source and the new one after the take-over
+  uses the new one and ignores the old one, whatever the table says; a stone doesn't go back to an older version which the table names as current, and doesn't
+  start when the newest version is marked as retired. Not solved: a stone which is started with the old source as `EDS_MASTERKEY_URL` and the new one as
+  `EDS_MASTERKEY_NEXT_URL` after the replacement, on a database whose holder has the old source and marked the new version as the next one again, can't tell
+  this from a replacement which is under way: it uses the old key, and the job seals anew what was forged with it. So the old source is removed from every stone
+  as soon as the replacement is done (`RUNNING.md`, step 6).
+- **Window.** Writers seal with the new version half a minute after their stone learned of it (when the other stones have loaded it), so the job comes to an end
+  however much is written, and a stone which misses the message of the take-over still writes with the new version. A stone which has not heard yet may write a
+  row with the old version all the same (it was started without the new source, or a request of it was under way); an invitation made then ends with the
+  others or must be made again; the job finds the rows, and lets go of the old key only when nothing is left of it, a minute and a half after the take-over,
+  longer than the minute after which every stone has looked at the database. A row which is written with the old version after that, by a stone which neither
+  heard nor looked (a process which was stopped), can't be opened. A stone which is down for the whole
+  replacement is started with the sources of what the database uses (both while it runs, the new one after). A stone which is restarted after the take-over and
+  before the old key is let go of doesn't load the old one: what is left of it is sealed anew by a stone which still holds it.
 - Tested: `MasterKeyRotationTest`, `ValueSealTest`, `RowSealTest`, `PostgresMasterKeyRotationLockTest` and `MasterKeyRotationIT` (two stones on PostgreSQL; PostgreSQL only).
 
 ## Several stones on one database
@@ -1015,15 +1031,18 @@ database's own tables are held to:
   tell late, until the next break of their connection, and every access still ends by
   the check against the database), or fill the channel (what isn't sealed is dropped
   at once, before anything is read of it). He can't make a stone tell something, and
-  he can't read what the stones tell. The pieces of messages which aren't complete are
-  kept before a seal can be checked, so they are bounded (`PartialStore`): 512
-  messages and 32 MiB in all, 64 messages and 8 MiB for one sender, 30 seconds each,
-  every piece costs a constant time (a flood of 100,000 pieces of invented senders
-  is kept to the bound and handled in seconds, where the quadratic scan took minutes), and the invented senders push out
-  only each other, not the messages of the stones which have been heard. Not solved:
-  while such a flood lasts, a new multi-piece message of a stone which has not been
-  heard yet may be dropped (it is sent again at the next hello or gap); the CPU of
-  reading the notifications themselves is the database's and the driver's.
+  he can't read what the stones tell. A message of several pieces is kept until it is complete,
+  so each piece has a seal of its own (with the sender, the number of the message, the count, the
+  index and the piece as its associated data): a piece which fails it, or whose message was heard
+  already, is dropped before anything is kept, so nobody can fill the room of a stone, also not in
+  the name of one which has been heard, nor replace one of its pieces. What is kept is bounded
+  all the same (`PartialStore`): 512 messages and 32 MiB in all, 64 messages and 8 MiB for one sender,
+  30 seconds each; every piece costs a constant time and one check of its seal (a flood of 100,000
+  pieces of invented senders is handled in seconds). Not solved: the CPU of reading the
+  notifications themselves is the database's and the driver's, and the check of the seals of a flood is the stone's.
+- **What names a version doesn't lock.** A message names the version of the MasterKey which sealed it;
+  one which names a version the stone lacks is dropped as any message which doesn't open, and never
+  locks the stone (only a value which the stone reads from its own database does, see "Replacing the MasterKey").
 - **The claims.** The rotation of a Circle's secret and the sanity job are claimed with
   advisory locks, which are of the whole database: anybody who can connect can hold one
   and so keep every stone from the work, among it the rotation which a removed Member

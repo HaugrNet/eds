@@ -300,8 +300,26 @@ public final class Crypto {
      * @return The protected value
      */
     public byte[] openWithMasterKey(final String aad, final String sealed) {
+        return openWithMasterKey(aad, sealed, true);
+    }
+
+    /**
+     * Opens a value which {@link #sealWithMasterKey(String, byte[])} sealed and which a client brought back (a token):
+     * as {@link #openWithMasterKey(String, String)}, but a version which isn't loaded here is only a bad value, as
+     * nobody vouches for what a client sends; only what the stone reads from its database can lock it (see
+     * {@link MasterKey}).
+     *
+     * @param aad    Additional authenticated data, as given when sealing
+     * @param sealed Base64 encoded sealed value
+     * @return The protected value
+     */
+    public byte[] openGivenWithMasterKey(final String aad, final String sealed) {
+        return openWithMasterKey(aad, sealed, false);
+    }
+
+    private byte[] openWithMasterKey(final String aad, final String sealed, final boolean stored) {
         try {
-            return masterKey.open(MasterKey.Purpose.VALUES, stringToBytes(aad), Base64.getDecoder().decode(sealed));
+            return masterKey.open(MasterKey.Purpose.VALUES, stringToBytes(aad), Base64.getDecoder().decode(sealed), stored);
         } catch (IllegalArgumentException e) {
             throw new CryptoException(e.getMessage(), e);
         }

@@ -72,9 +72,11 @@ The new MasterKey gets the next version, a salt of its own and the iterations of
 current one; the answer gives both versions. A job then runs in the background, on one stone of the database: it seals every
 value which is sealed under the MasterKey (private keys, salts, recovery wrappers, the Circle Secret of each Trustee,
 the grant of each invitation) and the seal of every row which has one anew with the new version, a batch at a time, each
-batch in a transaction of its own. Requests and logins go on: what is written is sealed with the current version until
-the new one takes over, and both open. The job can be stopped and started (a failure, a restart): the rows
-which are left are the state of it. Its progress is `masterKeyRotationRemaining` in the status.
+batch in a transaction of its own. Requests and logins go on: what is written is sealed with the current version for
+the first half minute (while the other stones load the new one), then with the new one, and both open. The job can be
+stopped and started (a failure, a restart): the rows which are left are the state of it. Its progress is
+`masterKeyRotationRemaining` in the status. A row which fails its seal, or a value of which doesn't open where it is, is
+never sealed anew: the job seals the others, names it in the log, and the new version does not take over until it is repaired.
 
 When nothing is left, the new version becomes the current one, in one transaction: **every Session ends** (they are sealed
 with the MasterKey), and **the invitations which were not accepted end** (an invitation is only kept as a keyed hash of its

@@ -46,14 +46,21 @@ import org.slf4j.LoggerFactory;
 public class MasterKeyRotationBean {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(MasterKeyRotationBean.class);
-    /** How long the job waits after the new MasterKey took over, for a stone which didn't know yet and wrote with the old one. */
-    private static final long GRACE_MILLIS = 30_000;
+    /** How long the job waits before it seals with the new MasterKey, for the other stones to load it. */
+    private static final long GRACE_MILLIS = MasterKey.DEFAULT_NEWER_DELAY_MILLIS;
+    /**
+     * How long the job waits after the new MasterKey took over before it lets go of the old one, for a stone which
+     * didn't know yet and wrote with the old one: longer than the minute after which every stone has looked at the
+     * database (MasterKeyRotationRunner), also one which missed the message of the take-over.
+     */
+    private static final long RETIRE_GRACE_MILLIS = 90_000;
 
     private final EntityManager entityManager;
     private final UserTransaction userTransaction;
     private final Settings settings;
     private final Event<AccessChange> accessChanges;
     private final long graceMillis;
+    private final long retireGraceMillis;
 
     public MasterKeyRotationBean() {
         this(null, null, Settings.getInstance(), null);
@@ -66,12 +73,18 @@ public class MasterKeyRotationBean {
 
     public MasterKeyRotationBean(final EntityManager entityManager, final UserTransaction userTransaction, final Settings settings,
                                  final Event<AccessChange> accessChanges) {
-        this(entityManager, userTransaction, settings, accessChanges, GRACE_MILLIS);
+        this(entityManager, userTransaction, settings, accessChanges, GRACE_MILLIS, RETIRE_GRACE_MILLIS);
     }
 
     MasterKeyRotationBean(final EntityManager entityManager, final UserTransaction userTransaction, final Settings settings,
                           final Event<AccessChange> accessChanges, final long graceMillis) {
+        this(entityManager, userTransaction, settings, accessChanges, graceMillis, graceMillis);
+    }
+
+    private MasterKeyRotationBean(final EntityManager entityManager, final UserTransaction userTransaction, final Settings settings,
+                                  final Event<AccessChange> accessChanges, final long graceMillis, final long retireGraceMillis) {
         this.graceMillis = graceMillis;
+        this.retireGraceMillis = retireGraceMillis;
         this.entityManager = entityManager;
         this.userTransaction = userTransaction;
         this.settings = settings;
@@ -87,7 +100,8 @@ public class MasterKeyRotationBean {
             if (!MasterKey.getInstance().isUnlocked()) {
                 return;
             }
-            final MasterKeyRotationJob.Result result = new MasterKeyRotationJob(this::step, new Told(), batches -> { }, graceMillis, BeanWait::sleep).run();
+            final MasterKeyRotationJob.Result result = new MasterKeyRotationJob(this::step, new Told(), batches -> { }, graceMillis, retireGraceMillis,
+                    BeanWait::sleep).run();
             if (result == MasterKeyRotationJob.Result.MORE) {
                 LOGGER.warn("The replacement of the MasterKey is not complete, it is taken up again.");
             }

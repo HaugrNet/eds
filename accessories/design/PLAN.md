@@ -3331,7 +3331,13 @@ order by one thread of the stone, which batches what has waited meanwhile.
   the messages were begun, so a piece costs the same whatever is kept. A piece of the
   wrong length (all but the last are whole, the last has something and no more than a
   piece), a sender which isn't 32 characters and a message over 2 MiB are dropped
-  before anything is kept. When the store is full a new message takes the place of
+  before anything is kept. Each piece of a message of several pieces has a seal of its
+  own (`2.<sender>.<number>.<count>.<index>.<seal>.<piece>`, the seal holding to all of
+  them; a message of one piece has none, it is checked as a whole when it comes): a piece
+  whose seal fails, or whose message number was heard already, is dropped before it is
+  kept, so the sender a piece names is believed only once a stone with the MasterKey
+  sealed it, and nobody fills the room of a stone which has been heard in its name.
+  When the store is full a new message takes the place of
   the oldest message of a sender which has not been heard (none of its messages was
   opened), and is dropped if only known senders are kept: a flood of invented
   senders pushes out only itself. What is dropped is counted and logged as one WARN a
@@ -3649,7 +3655,7 @@ Built 2026-12-02. What anybody can ask of a stone without a Session costs the st
 - **The source of a request** (`core.source`). `RequestSource` holds it for the thread, as the core is independent of the HTTP layer: `SourceFilter` (eds-quarkus) installs the reader and keeps the source with the request (the address of the connection, or, behind a trusted proxy of `eds.proxy.trusted` / `EDS_TRUSTED_PROXIES`, the rightmost address of `X-Forwarded-For` which is no trusted proxy: `TrustedProxies`), and puts it as the request parameter `eds.source` of a WebSocket, which `SocketEndpoint` reads. A thread without a source (the stone's own jobs, the tests) is limited by the global bounds only.
 - **Places to check passphrases** (`PassphraseLimit`). The global places stay the bound of the CPU. A source holds at most `eds.auth.source.share.percent` (25) of them; what waits is in a first-come queue bounded at four times the places, a source with at most twice as many waiting as it may hold; beyond that the answer is `SERVICE_BUSY` at once. The delay of each account name (`LoginDelay`) is unchanged.
 - **WebSockets before AUTH** (`PreAuthSlots`, `SocketHub`). 256 places, 8 for one source, 5 seconds for the AUTH frame; when the places are taken a source which holds fewer takes the oldest place of the source which holds most.
-- **Incomplete messages of the peers channel** (`PartialStore`). Bounded in count, characters, sender and age, found by key, expired from the front of the list in the order of beginning; unknown senders push out only each other.
+- **Incomplete messages of the peers channel** (`PartialStore`). Bounded in count, characters, sender and age, found by key, expired from the front of the list in the order of beginning; each piece is sealed and checked before it is kept; unknown senders push out only each other.
 - **Claims** (`PostgresClaims`, `ClaimWatch`). The advisory lock is tried and never waited for, every statement is limited in time, and a claim refused each time for two hours is counted (`claimsOverdue` of the status) and the holder of the lock is logged.
 - **The MasterKey request while the stone is locked** (`MasterKeyManager`). A stone with accounts reads only its configured source, once in ten seconds; a stone without accounts reads the URL of its claimer unless the address is not a public one; every failure is the same answer after the same time.
 
@@ -3701,9 +3707,14 @@ the job seals the first value with it within milliseconds of the request. So the
 which has the new source has loaded it by then, and no request of a user meets a value which its stone can't open yet. Found by running two real stones on
 PostgreSQL: without the wait the second stone met such a value 66 ms after the request, and requests failed (and the stone locked, see below).
 
-**Writers go on.** What is written is sealed with the current version until the flip, by every stone; both versions open
-(`MasterKey` holds both). The job seals with the new one on its own thread (`MasterKey.sealingWith`), nobody else
-does. A value which a writer writes with the old version behind the job is found by the next pass. The Session AADs held to the
+**Writers go on, with the new version.** Both versions open (`MasterKey` holds both). The job seals with the new one on its own thread
+(`MasterKey.sealingWith`). A stone which has the new MasterKey loaded and has seen its committed row (`NEXT`: at the start, when it looks at the database, or
+when the job starts on it) seals what its writers write with the new version too, from 30 s after that on (`MasterKey.writeNewer`, the same wait as the
+job's, for the other stones to load it); the lookup tokens and the check value stay those of the current version until the flip. So the rows of the old
+version only become fewer, and the job comes to an end however much is written (before, a writer who wrote twice a second kept it from ever ending: every
+round found something left). A value which a writer writes with the old version behind the job (a stone without the new source, or before its wait is over)
+is found by the next pass. Rejected: a flip which takes the last rows under a lock (it makes requests wait, and still needs the writers to stop writing the old
+version), and a write-free moment (an operator can't make one). The Session AADs held to the
 stored form of the Member's salt, which the job changes: they now hold to the salt itself (`saltStamp`), so a Session
 made before the job still opens during it.
 
@@ -3717,7 +3728,8 @@ and the peers' messages are stateless and simply expire. The stone then switches
 are checked again (`AccessChange.EVERYONE`, the same event the MasterKey request gave), and the other stones are told.
 
 **The last steps.** The old MasterKey is kept loaded on every stone for a while: a stone which didn't know yet may write one more
-value with it. The job waits (30 s, the longest a request holds), goes through the database again with the new version
+value with it. The job waits (90 s: longer than the minute after which every stone has looked at the database, so a stone which missed the
+message of the take-over has switched; it writes with the new version since its own wait anyway), goes through the database again with the new version
 as the target, and when nothing is left of the old one, marks its row `RETIRED` in one transaction and lets go of it
 (`MasterKey.retire`) here and, when it is told, on the other stones. Chosen: not to forget the old key at the flip itself, as a value
 written behind the flip would then be unreadable for good; a row of a retired version which turns up all the same fails to open
@@ -3729,21 +3741,36 @@ with the salt of the row, compared with its check value), the current one is swi
 **not** started with the next source can't open what is sealed with it: when it meets a value or a seal of a version which the database has and
 it hasn't, it **locks itself** (not a stone which has the next source: it loads the new MasterKey when it is told, or at the next look at the database, and
 until then only the request which met the value fails, with CRYPTO_ERROR; locking it would have kept it locked until a restart, although it has the key) (`MasterKey.unavailable`) with a message which says why and what to do (restart with the new source as
-the MasterKey source, `EDS_MASTERKEY_URL`; or give it with the MasterKey request), and when it is told that the new MasterKey is current and it lacks it. A version
+the MasterKey source, `EDS_MASTERKEY_URL`; or give it with the MasterKey request), and when it is told that the new MasterKey is current and it lacks it. Only a value **read from the database** locks it, and only one of a
+version which the database has and which is newer than the stone's current one: a download token or a message of the channel names whatever version
+its sender likes before anything of it is checked, so it is only a bad value, as is a value of an older version (one which was let go of). A version
 which the database doesn't have is only a bad value (`INTEGRITY_ERROR` for a seal), so someone who writes a seal with a
-made-up version doesn't lock the stones. At the start (the first start on an empty database included: the stone which sets the database up keeps the next source too) a stone loads every MasterKey which is not retired, with the sources it has: the current one
-with the main source (or the next source if that is the current one now: the replacement is done and both were given), and the others beside it.
+made-up version doesn't lock the stones. At the start (the first start on an empty database included: the stone which sets the database up keeps the next source too) a stone loads, with the sources it has, the current one
+with the main source (or the next source if that is the current one now: the replacement is done and both were given; the old source is then not used at all),
+and the one which replaces it (`NEXT`). **It never loads a version older than the current one**, at the start or when it looks at the database: whether
+an older version is still in use is the word of the column `state`, which is not sealed, and whoever has the database and a leaked old source could
+otherwise make it count again (and his seals with it, which the job would then seal anew). For the same reason a stone does not switch back to an older
+version which the table names as current, and does not start when the newest version is marked as retired (no replacement does that). What is left of
+the old version after the take-over is sealed anew by a stone which holds it since before. The source of the next MasterKey is forgotten when its version
+becomes the current one. Not solved: a stone started with the old source as the main one and the new as the next, on a database which says that the new
+version is the next one again, can't tell a forged replacement from a real one; so the old source is removed from the stones as soon as the replacement is done.
 
 **A stone which is down meanwhile** has no say: the job runs on the others. When it starts it needs the sources of what the
 database uses: both while the replacement runs, the new one alone after it is done. Started with the old source alone after the take-over it stays
 locked ("doesn't match the stored key check value", and the log says that the new source is the current MasterKey). Rejected: waiting for every stone: there is no
 list of them, and a stone which is down would stop the replacement of a key which leaked.
 
-**Tampered rows.** A row which fails its seal is never sealed anew by the job (it loads the row, which checks it): the job
-stops with `INTEGRITY_ERROR` and the log names the row, so the replacement can't bless a change made by somebody else; the operator repairs it
-(`EDS_RESEAL_ON_START`, `RUNNING.md`) and the job goes on. During the replacement a seal of the old version and one of the new both verify, with the
-key of the version they name; a forger who has the leaked old source can make a seal of the old version until the job reaches the row, which is the leak
-the replacement is for, and is stated.
+**Tampered rows.** A row is sealed anew only if its seal holds, with the version it names, and every value of it opens where it is; the new values are all
+made before any is set, so a row of which one doesn't open is not changed at all. The settings are checked the same way (they are not checked when they are
+loaded), and the manifest of their names is made anew only if the names which are there are those which its old seal holds, so a setting which was put in or
+deleted is not blessed with a new manifest. A row which fails is left as it is, counted by the alarm of the seals and named in the log; the job seals the
+others in the round, then stops without the take-over, and is taken up again every minute, until the operator repaired the row (`EDS_RESEAL_ON_START`, or
+what was changed put back, `RUNNING.md`). So the replacement can't bless a change made by somebody else, and one bad row doesn't make the job fail the rest
+of its batch. The job loads the rows without the check of the load for this (`RowSealListener.withoutCheck`), and checks each itself. Decided as the safe
+default: the new version doesn't take over while such a row is there (taking over and letting go of the old key would make the row unreadable for good,
+and the row may be a repair the operator still makes). During the replacement a seal of the old version and one of the new both verify, with the
+key of the version they name; a forger who has the leaked old source can make a seal of the old version, which the job seals anew, until the old key is let go
+of, which is the leak the replacement is for, and is stated.
 
 **What is sealed under the MasterKey, and how each is handled:** Member private keys (outer layer), Member salts, account recovery wrappers,
 Trustee Circle Secrets (current and previous), invitation grants: sealed anew by the job. Sessions (`crypto`, `checksum`): deleted at the flip. The salt of

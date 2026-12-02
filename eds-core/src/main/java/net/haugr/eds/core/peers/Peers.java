@@ -77,7 +77,10 @@ public class Peers {
     public static final String HELLO = "hello";
 
     private static final Logger LOGGER = LoggerFactory.getLogger(Peers.class);
-    private static final String VERSION = "1";
+    // 2: the pieces of a message of several pieces are each sealed.
+    private static final String VERSION = "2";
+    // The parts of a piece: the version, the sender, the number, the count, the index, the seal of the piece, and what it holds.
+    private static final int PARTS = 7;
     private static final String AAD = "eds/peers/v" + VERSION + "/";
     private static final long ALIVE_MILLIS = 5_000;
     private static final long GONE_MILLIS = 15_000;
@@ -412,10 +415,28 @@ public class Peers {
         final List<String> pieces = new ArrayList<>(count);
         for (int index = 0; index < count; index++) {
             final String part = text.substring(index * PIECE, Math.min(text.length(), (index + 1) * PIECE));
-            pieces.add(VERSION + '.' + stone + '.' + number + '.' + count + '.' + index + '.' + part);
+            // A message of one piece is checked as a whole when it comes; the pieces of a longer one are kept until it is complete, so each has a seal of its own.
+            final String tag = (count == 1) ? "" : Base64.getUrlEncoder().withoutPadding().encodeToString(sealer.seal(pieceAad(stone, number, count, index, part), new byte[0]));
+            pieces.add(VERSION + '.' + stone + '.' + number + '.' + count + '.' + index + '.' + tag + '.' + part);
         }
 
         return pieces;
+    }
+
+    /**
+     * What the seal of a piece of a message of several pieces holds to: the sender, the number of the message, how many
+     * pieces it has, which this is, and what it holds. Only a stone which has the MasterKey can make it, so the pieces of
+     * a message are checked before they are kept.
+     *
+     * @param sender The sender's stone ID
+     * @param number The number of the message
+     * @param count  How many pieces it has
+     * @param index  Which piece this is
+     * @param data   What the piece holds
+     * @return The associated data of the seal of the piece
+     */
+    static byte[] pieceAad(final String sender, final long number, final int count, final int index, final String data) {
+        return (AAD + "piece/" + sender + '.' + number + '.' + count + '.' + index + '.' + data).getBytes(StandardCharsets.UTF_8);
     }
 
     // =========================================================================
@@ -432,24 +453,44 @@ public class Peers {
      */
     public void received(final String piece) {
         try {
-            final String[] parts = (piece != null) ? piece.split("\\.", 6) : new String[0];
-            if ((parts.length != 6) || !VERSION.equals(parts[0]) || parts[1].equals(stone)) {
+            final String[] parts = (piece != null) ? piece.split("\\.", PARTS) : new String[0];
+            if ((parts.length != PARTS) || !VERSION.equals(parts[0]) || parts[1].equals(stone)) {
                 return;
             }
             final String sender = parts[1];
+            final long number = Long.parseLong(parts[2]);
             final int count = Integer.parseInt(parts[3]);
             final int index = Integer.parseInt(parts[4]);
+            final String data = parts[PARTS - 1];
             if ((sender.length() != 32) || (count < 1) || (index < 0) || (index >= count) || ((long) count * PIECE > MAX_BYTES)
-                    || !fits(parts[5], index, count)) {
+                    || !fits(data, index, count)) {
                 return;
             }
-            final String text = (count == 1) ? parts[5] : partials.add(sender + '.' + parts[2], sender, lastHeard.containsKey(sender), count, index, parts[5]);
+            final String text = (count == 1) ? data : keep(sender, number, count, index, parts[PARTS - 2], data);
             if (text != null) {
                 open(sender, text);
             }
         } catch (RuntimeException e) {
             LOGGER.debug("A message of the stones is dropped: {}", e.getMessage());
         }
+    }
+
+    /**
+     * Keeps a piece of a message of several pieces, if its seal is the sender's and its message has not been heard: the
+     * sender which a piece names is only believed once a stone with the MasterKey sealed it, so nobody can fill the
+     * room of a stone which has been heard with pieces in its name, nor replace one of its pieces.
+     *
+     * @return The message, when this piece completed it
+     */
+    private String keep(final String sender, final long number, final int count, final int index, final String tag, final String data) {
+        final Seen seen = lastSequence.get(sender);
+        if ((seen != null) && (number <= seen.number())) {
+            return null;
+        }
+        // The seal of a piece seals nothing: it only holds to the piece. A piece which fails it was not made by a stone of this database.
+        sealer.open(pieceAad(sender, number, count, index, data), Base64.getUrlDecoder().decode(tag));
+
+        return partials.add(sender + '.' + number, sender, lastHeard.containsKey(sender), count, index, data);
     }
 
     /** A piece is as long as a piece of this stone is: all but the last of a message are whole, the last has something. */

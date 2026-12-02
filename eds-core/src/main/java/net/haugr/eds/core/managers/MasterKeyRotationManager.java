@@ -29,6 +29,7 @@ import net.haugr.eds.api.requests.MasterKeyRotationRequest;
 import net.haugr.eds.api.responses.MasterKeyRotationResponse;
 import net.haugr.eds.core.enums.MasterKeyState;
 import net.haugr.eds.core.enums.Permission;
+import net.haugr.eds.core.exceptions.CryptoException;
 import net.haugr.eds.core.exceptions.IllegalActionException;
 import net.haugr.eds.core.jce.MasterKey;
 import net.haugr.eds.core.jce.RecoveryKeys;
@@ -40,6 +41,8 @@ import net.haugr.eds.core.model.entities.EDSEntity;
 import net.haugr.eds.core.model.entities.InvitationEntity;
 import net.haugr.eds.core.model.entities.MasterKeyEntity;
 import net.haugr.eds.core.model.entities.MemberEntity;
+import net.haugr.eds.core.model.entities.RowSealAlarm;
+import net.haugr.eds.core.model.entities.RowSealListener;
 import net.haugr.eds.core.model.entities.Sealed;
 import net.haugr.eds.core.model.entities.SettingEntity;
 import net.haugr.eds.core.model.entities.TrusteeEntity;
@@ -96,8 +99,9 @@ public final class MasterKeyRotationManager extends AbstractManager<CommonDao, M
      *
      * @param last    The ID of the last row it looked at, or -1 if there were none after the one it started from
      * @param changed How many rows it sealed anew
+     * @param failed  How many rows it left as they are, as they fail their seal or a value of theirs doesn't open
      */
-    public record Pass(long last, int changed) {
+    public record Pass(long last, int changed, int failed) {
     }
 
     /** What the job does next. */
@@ -226,17 +230,30 @@ public final class MasterKeyRotationManager extends AbstractManager<CommonDao, M
     }
 
     /**
-     * Seals the rows of a table after the given one anew with the version, a batch in this transaction. The rows are
+     * <p>Seals the rows of a table after the given one anew with the version, a batch in this transaction. The rows are
      * locked while they are sealed, those which a request holds are left to the next pass instead of waited for, so
-     * the job never makes a request wait for it or deadlocks with one.
+     * the job never makes a request wait for it or deadlocks with one.</p>
+     *
+     * <p>A row is only sealed anew if its seal holds, with the version which made it, and every value of it opens
+     * where it is: a row which someone changed, put in or moved is never blessed with a seal of the new version. Such a
+     * row is left as it is, counted, and named in the log by the alarm of the seals; the others are sealed anew, so
+     * one bad row doesn't keep the job from the rest. The rows are loaded without the check of the load, which would
+     * fail the whole batch for one of them, and checked here one by one.</p>
      *
      * @param table  The table
      * @param target The version to seal with, which must be loaded
      * @param after  The ID of the last row of the batch before, 0 for the first
      * @param limit  How many rows at most
-     * @return The last row it looked at and how many it sealed anew
+     * @return The last row it looked at, how many it sealed anew and how many it left as they fail
      */
     public Pass rewrap(final Table table, final int target, final long after, final int limit) {
+        final Pass[] pass = new Pass[1];
+        RowSealListener.withoutCheck(() -> pass[0] = rewrapUnchecked(table, target, after, limit));
+
+        return pass[0];
+    }
+
+    private Pass rewrapUnchecked(final Table table, final int target, final long after, final int limit) {
         final List<? extends EDSEntity> rows = entityManager.createQuery(table.query(), EDSEntity.class)
                 .setParameter(AFTER, after)
                 .setMaxResults(limit)
@@ -246,21 +263,24 @@ public final class MasterKeyRotationManager extends AbstractManager<CommonDao, M
         // Skipped rows leave holes in the batch: the next batch goes on from the last row, not from a count.
         if (rows.isEmpty()) {
             // Either nothing is left, or every row of the batch is held by a request: tell them apart.
-            return new Pass(lastIdAfter(table, after), 0);
+            return new Pass(lastIdAfter(table, after), 0, 0);
         }
         final long last = rows.stream().mapToLong(EDSEntity::getId).max().orElse(-1);
-        final int[] done = new int[1];
+        final int[] done = new int[2];
         masterKey.sealingWith(target, () -> {
             for (final EDSEntity row : rows) {
-                if (seal(row, target)) {
+                final Sealing sealing = seal(row, target);
+                if (sealing == Sealing.SEALED) {
                     done[0]++;
+                } else if (sealing == Sealing.FAILED) {
+                    done[1]++;
                 }
             }
             entityManager.flush();
         });
         entityManager.clear();
 
-        return new Pass(last, done[0]);
+        return new Pass(last, done[0], done[1]);
     }
 
     /** The first row after the given one, without a lock, if there is one: the last of a batch which was all skipped. */
@@ -283,6 +303,14 @@ public final class MasterKeyRotationManager extends AbstractManager<CommonDao, M
      * @return The number of rows
      */
     public long stale(final int target) {
+        // Only the versions are read: a row which fails its seal is one which is left, and is counted, not a failure of the count.
+        final long[] stale = new long[1];
+        RowSealListener.withoutCheck(() -> stale[0] = staleUnchecked(target));
+
+        return stale[0];
+    }
+
+    private long staleUnchecked(final int target) {
         long stale = 0;
         for (final Table table : Table.values()) {
             long after = 0;
@@ -375,43 +403,89 @@ public final class MasterKeyRotationManager extends AbstractManager<CommonDao, M
     // What is sealed in each row
     // =========================================================================
 
-    /** Seals what a row holds anew, if any of it is of another version; true if it did. */
-    private boolean seal(final EDSEntity row, final int target) {
-        if (!stale(row, target)) {
-            return false;
-        }
-        if (row instanceof MemberEntity member) {
-            sealMember(member, target);
-        } else if (row instanceof TrusteeEntity trustee) {
-            sealTrustee(trustee, target);
-        } else if (row instanceof InvitationEntity grant) {
-            grant.setCircleKey(rewrap(ProcessMemberManager.GRANT_OUTER_AAD + ProcessMemberManager.grantBinding(grant.getMember(), grant.getCircle()),
-                    grant.getCircleKey(), target));
-        }
-        // The seal of the row changes with every row; the other rows hold nothing more.
-        ((Sealed) row).reseal();
-
-        return true;
+    /** What became of a row. */
+    private enum Sealing {
+        /** It was of the version already. */
+        CURRENT,
+        /** It is sealed anew. */
+        SEALED,
+        /** It fails its seal, or a value of it doesn't open: it is left as it is. */
+        FAILED
     }
 
-    private void sealMember(final MemberEntity member, final int target) {
+    /**
+     * Seals what a row holds anew, if any of it is of another version, and if the row is what a stone sealed: its seal
+     * holds and every value opens. The new values are all made before any is set, so a row of which one value
+     * doesn't open is not changed at all (a change would be sealed anew when it is written).
+     */
+    private Sealing seal(final EDSEntity row, final int target) {
+        if (!stale(row, target)) {
+            return Sealing.CURRENT;
+        }
+        final Sealed sealed = (Sealed) row;
+        final Runnable change;
+        try {
+            if (!sealed.isSealed()) {
+                RowSealAlarm.failed(sealed.sealTable(), sealed.sealKey());
+                return Sealing.FAILED;
+            }
+            change = anew(row, target);
+        } catch (CryptoException e) {
+            // A value which doesn't open where it is, or a seal of a version which isn't loaded here: never blessed.
+            LOGGER.debug("A row of {} is left as it is by the replacement of the MasterKey: {}", sealed.sealTable(), e.getMessage());
+            RowSealAlarm.failed(sealed.sealTable(), sealed.sealKey());
+            return Sealing.FAILED;
+        }
+        change.run();
+        // The seal of the row changes with every row; the other rows hold nothing more.
+        sealed.reseal();
+
+        return Sealing.SEALED;
+    }
+
+    /** The values of a row sealed anew, made before any is set: what sets them. */
+    private Runnable anew(final EDSEntity row, final int target) {
+        if (row instanceof MemberEntity member) {
+            return anewMember(member, target);
+        }
+        if (row instanceof TrusteeEntity trustee) {
+            return anewTrustee(trustee, target);
+        }
+        if (row instanceof InvitationEntity grant) {
+            final String key = rewrap(ProcessMemberManager.GRANT_OUTER_AAD + ProcessMemberManager.grantBinding(grant.getMember(), grant.getCircle()),
+                    grant.getCircleKey(), target);
+            return () -> grant.setCircleKey(key);
+        }
+
+        return () -> { };
+    }
+
+    private Runnable anewMember(final MemberEntity member, final int target) {
         // An invitation which was not accepted has a keyed hash of its token as its salt and no keys: nothing to seal anew.
         if (isPending(member)) {
-            return;
+            return () -> { };
         }
-        member.setSalt(rewrap(memberSaltAad(member), member.getSalt(), target));
-        member.setPrivateKey(rewrap(memberOuterAad(member), member.getPrivateKey(), target));
-        if (member.getRecoveryKey() != null) {
-            member.setRecoveryKey(rewrap(RecoveryKeys.outerAad(member.getExternalId(), member.getKeyAlgorithm()), member.getRecoveryKey(), target));
-        }
+        final String salt = rewrap(memberSaltAad(member), member.getSalt(), target);
+        final String privateKey = rewrap(memberOuterAad(member), member.getPrivateKey(), target);
+        final String recoveryKey = (member.getRecoveryKey() == null) ? null
+                : rewrap(RecoveryKeys.outerAad(member.getExternalId(), member.getKeyAlgorithm()), member.getRecoveryKey(), target);
+
+        return () -> {
+            member.setSalt(salt);
+            member.setPrivateKey(privateKey);
+            member.setRecoveryKey(recoveryKey);
+        };
     }
 
-    private void sealTrustee(final TrusteeEntity trustee, final int target) {
-        trustee.setCircleKey(rewrap(TRUSTEE_OUTER_AAD + trusteeBinding(trustee.getCircle(), trustee.getMember(), trustee.getKey()), trustee.getCircleKey(), target));
-        if (trustee.getPreviousCircleKey() != null) {
-            trustee.setPreviousCircleKey(rewrap(TRUSTEE_OUTER_AAD + trusteeBinding(trustee.getCircle(), trustee.getMember(), trustee.getPreviousKey()),
-                    trustee.getPreviousCircleKey(), target));
-        }
+    private Runnable anewTrustee(final TrusteeEntity trustee, final int target) {
+        final String circleKey = rewrap(TRUSTEE_OUTER_AAD + trusteeBinding(trustee.getCircle(), trustee.getMember(), trustee.getKey()), trustee.getCircleKey(), target);
+        final String previous = (trustee.getPreviousCircleKey() == null) ? null
+                : rewrap(TRUSTEE_OUTER_AAD + trusteeBinding(trustee.getCircle(), trustee.getMember(), trustee.getPreviousKey()), trustee.getPreviousCircleKey(), target);
+
+        return () -> {
+            trustee.setCircleKey(circleKey);
+            trustee.setPreviousCircleKey(previous);
+        };
     }
 
     private String rewrap(final String aad, final String sealed, final int target) {
@@ -447,15 +521,23 @@ public final class MasterKeyRotationManager extends AbstractManager<CommonDao, M
     }
 
     /**
-     * Writes the manifest of the settings anew, with the version, after all rows of the table are sealed with it.
+     * Writes the manifest of the settings anew, with the version, after the rows of the table are sealed with it; only
+     * if the settings are what the stones sealed: every row with the version of its seal, and the names with the
+     * manifest as it is. A row which was deleted or put in would otherwise be blessed with the new manifest.
      *
      * @param target The version
+     * @return True if it was written; false if the settings fail, which the alarm of the seals names
      */
-    public void renewManifest(final int target) {
-        masterKey.sealingWith(target, () -> {
-            SettingsSeal.renew(dao);
-            entityManager.flush();
-        });
+    public boolean renewManifest(final int target) {
+        final boolean holds = SettingsSeal.holds(dao.findAllAscending(SettingEntity.class, "id"));
+        if (holds) {
+            masterKey.sealingWith(target, () -> {
+                SettingsSeal.renew(dao);
+                entityManager.flush();
+            });
+        }
         entityManager.clear();
+
+        return holds;
     }
 }

@@ -248,9 +248,9 @@ public final class RowSeal {
         final MasterKey.Installed keys = MasterKey.getInstance().current();
         final int version = versionOf(stored);
         final MasterKey.Material material = (version < 0) ? null : keys.material(version);
-        if ((version >= 0) && (material == null) && MasterKey.getInstance().isKnownVersion(version)) {
-            // A seal of a version which the database has and this stone doesn't: see MasterKey.unavailable.
-            throw MasterKey.getInstance().unavailable(version);
+        if ((version >= 0) && (material == null) && MasterKey.getInstance().lacksNewer(version)) {
+            // A seal (stored, as every seal is) of a newer version which the database has and this stone doesn't: see MasterKey.unavailable.
+            throw MasterKey.getInstance().unavailable(version, true);
         }
         // A seal with no key to check it is computed all the same, with the current one, so it fails after the same work.
         final byte[] key = (material != null) ? material.rowKey() : keys.material().rowKey();

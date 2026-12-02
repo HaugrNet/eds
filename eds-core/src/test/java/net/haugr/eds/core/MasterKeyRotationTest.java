@@ -26,8 +26,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import jakarta.persistence.Query;
 import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Base64;
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
 import jakarta.persistence.TypedQuery;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -49,13 +53,16 @@ import net.haugr.eds.api.responses.MasterKeyRotationResponse;
 import net.haugr.eds.api.responses.ProcessMemberResponse;
 import net.haugr.eds.core.enums.MasterKeyState;
 import net.haugr.eds.core.exceptions.CryptoException;
-import net.haugr.eds.core.exceptions.RecordIntegrityException;
+import net.haugr.eds.core.exceptions.EDSException;
 import net.haugr.eds.core.features.EntryQuery;
 import net.haugr.eds.core.jce.MasterKey;
+import net.haugr.eds.core.jce.RowSeal;
 import net.haugr.eds.core.managers.MasterKeyManager;
 import net.haugr.eds.core.managers.MasterKeyRotationManager;
+import net.haugr.eds.core.managers.MediaManager;
 import net.haugr.eds.core.model.entities.MasterKeyEntity;
 import net.haugr.eds.core.model.entities.MemberEntity;
+import net.haugr.eds.core.model.entities.RowSealAlarm;
 import net.haugr.eds.core.peers.Claims;
 import net.haugr.eds.core.rotation.MasterKeyRotationJob;
 import net.haugr.eds.core.setup.DatabaseSetup;
@@ -86,6 +93,7 @@ final class MasterKeyRotationTest extends DatabaseSetup {
     @AfterEach
     void forgetTheNextSource() {
         MasterKey.getInstance().setNextSecret(null);
+        MasterKey.setNewerDelayMillis(MasterKey.DEFAULT_NEWER_DELAY_MILLIS);
     }
 
     // =========================================================================
@@ -599,24 +607,266 @@ final class MasterKeyRotationTest extends DatabaseSetup {
         start();
         final byte[] member3 = login(MEMBER_3);
         final Told told = new Told();
+        // The job stops after the Members, before the Trustees.
         final MasterKeyRotationJob stopping = job(told, batches -> {
-            if (batches == 3) {
+            if (batches == 2) {
                 throw new IllegalStateException("stop");
             }
         });
         assertThrows(IllegalStateException.class, stopping::run);
         assertTrue(features().circleFeatures(member3, CIRCLE_1_ID).isOk());
 
-        // A row, of the old version or the new, which is changed with SQL: the request is refused...
+        // A row of the old version which is changed with SQL: the request is refused...
         entityManager.createNativeQuery("UPDATE eds_trustees SET trust_level = 'ADMIN' WHERE member_id = 4 AND circle_id = 1").executeUpdate();
         entityManager.clear();
         assertIntegrity(features().circleFeatures(member3, CIRCLE_1_ID));
-        // ...and the job does not seal it anew, which would bless the change: it stops and says why.
-        final MasterKeyRotationJob again = job(told, batches -> { });
-        assertThrows(RecordIntegrityException.class, again::run);
+        // ...and the job does not seal it anew, which would bless the change: it seals the others, and stops and says why.
+        final long failures = RowSealAlarm.failures();
+        assertEquals(MasterKeyRotationJob.Result.MORE, runToTheEnd(told));
         entityManager.clear();
         assertEquals(1, MasterKey.getInstance().getVersion());
         assertTrue(told.flipped.isEmpty());
+        assertTrue(RowSealAlarm.failures() > failures, "the row is named by the alarm");
+        assertEquals(1L, stale(2), "only the changed row is left");
+        assertEquals(1L, count("SELECT COUNT(*) FROM eds_trustees WHERE member_id = 4 AND circle_id = 1 AND row_mac NOT LIKE '1.2.%'"));
+        assertIntegrity(features().circleFeatures(member3, CIRCLE_1_ID));
+
+        // Put back as it was, the row is sealed anew by the next run, which ends the replacement.
+        entityManager.createNativeQuery("UPDATE eds_trustees SET trust_level = 'READ' WHERE member_id = 4 AND circle_id = 1").executeUpdate();
+        entityManager.clear();
+        assertEquals(MasterKeyRotationJob.Result.DONE, runToTheEnd(told));
+        assertEquals(List.of(2), told.flipped);
+        assertEquals(0L, stale(2));
+    }
+
+    @Test
+    void testAChangedSettingIsNotSealedAnewByTheJob() {
+        start();
+        entityManager.createNativeQuery("UPDATE eds_settings SET setting = '1000' WHERE name = 'eds.crypto.pbe.iterations'").executeUpdate();
+        entityManager.clear();
+        final Told told = new Told();
+
+        assertEquals(MasterKeyRotationJob.Result.MORE, runToTheEnd(told));
+
+        assertTrue(told.flipped.isEmpty());
+        assertEquals(1L, count("SELECT COUNT(*) FROM eds_settings WHERE name = 'eds.crypto.pbe.iterations' AND row_mac LIKE '1.1.%'"));
+        assertEquals(1L, count("SELECT COUNT(*) FROM eds_settings WHERE name = 'eds.seal.manifest' AND setting LIKE '1.1.%'"), "the manifest is not made anew");
+        assertFalse(new MasterKeyManager(settings, entityManager).settingsHold());
+    }
+
+    @Test
+    void testASettingWhichIsPutInIsNotSealedAnewByTheJob() {
+        start();
+        entityManager.createNativeQuery("INSERT INTO eds_settings (name, setting, row_mac) VALUES ('eds.cors.extra', 'https://evil.example', "
+                + "'1.1.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=')").executeUpdate();
+        entityManager.clear();
+        final Told told = new Told();
+
+        assertEquals(MasterKeyRotationJob.Result.MORE, runToTheEnd(told));
+
+        assertTrue(told.flipped.isEmpty());
+        assertEquals(1L, count("SELECT COUNT(*) FROM eds_settings WHERE name = 'eds.cors.extra' AND row_mac LIKE '1.1.%'"));
+        assertEquals(1L, count("SELECT COUNT(*) FROM eds_settings WHERE name = 'eds.seal.manifest' AND setting LIKE '1.1.%'"));
+        assertFalse(new MasterKeyManager(settings, entityManager).settingsHold());
+    }
+
+    @Test
+    void testASettingWhichIsDeletedIsNotForgottenByANewManifestAndTheJobEndsWhenItIsBack() {
+        start();
+        final Object[] row = (Object[]) entityManager.createNativeQuery("SELECT name, setting, row_mac FROM eds_settings WHERE name = 'eds.auth.lockout.minutes'")
+                .getSingleResult();
+        entityManager.createNativeQuery("DELETE FROM eds_settings WHERE name = 'eds.auth.lockout.minutes'").executeUpdate();
+        entityManager.clear();
+        final Told told = new Told();
+
+        assertEquals(MasterKeyRotationJob.Result.MORE, runToTheEnd(told));
+
+        assertTrue(told.flipped.isEmpty());
+        assertEquals(1L, count("SELECT COUNT(*) FROM eds_settings WHERE name = 'eds.seal.manifest' AND setting LIKE '1.1.%'"), "the manifest still names the row");
+        assertFalse(new MasterKeyManager(settings, entityManager).settingsHold());
+
+        // Put back as it was: the job seals it anew with the others, and ends.
+        entityManager.createNativeQuery("INSERT INTO eds_settings (name, setting, row_mac) VALUES (?, ?, ?)")
+                .setParameter(1, row[0]).setParameter(2, row[1]).setParameter(3, row[2]).executeUpdate();
+        entityManager.clear();
+        assertEquals(MasterKeyRotationJob.Result.DONE, runToTheEnd(told));
+        assertEquals(List.of(2), told.flipped);
+        assertTrue(new MasterKeyManager(settings, entityManager).settingsHold());
+        assertEquals(0L, count("SELECT COUNT(*) FROM eds_settings WHERE row_mac NOT LIKE '1.2.%'"));
+    }
+
+    @Test
+    void testAValueWhichDoesNotOpenWhereItIsLeavesItsRowAsItIsAndTheOthersAreSealedAnew() {
+        populate();
+        start();
+        // The Circle Secret of one Trustee is moved to another (it is bound to its place): the seal of the row still holds.
+        final String moved = (String) entityManager.createNativeQuery("SELECT circle_key FROM eds_trustees WHERE member_id = 3 AND circle_id = 1").getSingleResult();
+        final String own = (String) entityManager.createNativeQuery("SELECT circle_key FROM eds_trustees WHERE member_id = 4 AND circle_id = 1").getSingleResult();
+        entityManager.createNativeQuery("UPDATE eds_trustees SET circle_key = ? WHERE member_id = 4 AND circle_id = 1").setParameter(1, moved).executeUpdate();
+        entityManager.clear();
+        final Told told = new Told();
+
+        assertEquals(MasterKeyRotationJob.Result.MORE, runToTheEnd(told));
+
+        assertTrue(told.flipped.isEmpty());
+        assertEquals(1L, stale(2));
+        assertEquals(moved, entityManager.createNativeQuery("SELECT circle_key FROM eds_trustees WHERE member_id = 4 AND circle_id = 1").getSingleResult());
+        assertEquals(1L, count("SELECT COUNT(*) FROM eds_trustees WHERE member_id = 4 AND circle_id = 1 AND row_mac LIKE '1.1.%'"));
+        assertEquals(1L, count("SELECT COUNT(*) FROM eds_trustees WHERE member_id = 3 AND circle_id = 1 AND row_mac LIKE '1.2.%'"));
+
+        entityManager.createNativeQuery("UPDATE eds_trustees SET circle_key = ? WHERE member_id = 4 AND circle_id = 1").setParameter(1, own).executeUpdate();
+        entityManager.clear();
+        assertEquals(MasterKeyRotationJob.Result.DONE, runToTheEnd(told));
+        assertEquals(0L, stale(2));
+    }
+
+    @Test
+    void testWritersWhichWriteWithTheNewVersionDoNotKeepTheJobFromEnding() {
+        populate();
+        start();
+        MasterKey.setNewerDelayMillis(0);
+        final Told told = new Told();
+        // One write in each round, as in the test before; the job makes this stone write with the new version, as the others do.
+        final int perRound = MasterKeyRotationManager.Table.values().length;
+        final MasterKeyRotationJob running = job(told, batches -> {
+            if (batches % perRound == 0) {
+                addNote(MEMBER_2, "written in round " + (batches / perRound));
+            }
+        });
+
+        assertEquals(MasterKeyRotationJob.Result.DONE, running.run());
+
+        assertEquals(List.of(2), told.flipped);
+        assertEquals(List.of(1), told.retired);
+        assertEquals(0L, stale(2));
+    }
+
+    @Test
+    void testAStoneWhichKnowsOfTheNextVersionWritesWithItAlsoBeforeItHearsOfTheTakeOver() {
+        populate();
+        start();
+        MasterKey.setNewerDelayMillis(0);
+        // This stone is another one: it has the next source and learns of the replacement from the database, not from the job.
+        MasterKey.getInstance().retire(2);
+        MasterKey.getInstance().setNextSecret(bytes(NEW_MASTERKEY_SECRET));
+        entityManager.clear();
+        assertFalse(new MasterKeyManager(settings, entityManager).refreshVersions());
+
+        addNote(MEMBER_2, "written by a stone which is not told of the take-over");
+
+        assertEquals(1, MasterKey.getInstance().getVersion(), "the old one is still the current one");
+        assertEquals(2, MasterKey.getInstance().getWriteVersion());
+        assertEquals(0L, count("SELECT COUNT(*) FROM eds_entries WHERE row_mac NOT LIKE '1.2.%' AND id = (SELECT MAX(id) FROM eds_entries)"));
+    }
+
+    @Test
+    void testAStartWithBothSourcesAfterTheReplacementNeverLoadsTheOldOneAgain() throws java.io.IOException {
+        start();
+        assertEquals(MasterKeyRotationJob.Result.DONE, runToTheEnd(new Told()));
+        assertFalse(MasterKey.getInstance().hasNextSecret(), "the next source is the current one: its secret is let go of");
+        // Whoever has the database says the old MasterKey is in use again.
+        entityManager.createNativeQuery("UPDATE eds_masterkey SET state = 'ACTIVE' WHERE version = 1").executeUpdate();
+        entityManager.clear();
+        try {
+            writeSource("eds.masterkey.url", TEST_MASTERKEY_SECRET);
+            writeSource(MasterKeyManager.NEXT_URL_PROPERTY, NEW_MASTERKEY_SECRET);
+            MasterKey.getInstance().lock();
+
+            assertTrue(new MasterKeyManager(settings, entityManager).loadAtStartup());
+
+            assertEquals(List.of(2), MasterKey.getInstance().loadedVersions());
+            // A seal which the old key makes is a bad seal, and the stone stays as it is.
+            final MasterKey.Material old = deriveTestKey(bytes(TEST_MASTERKEY_SECRET));
+            assertFalse(RowSeal.verify(RowSeal.of("eds_settings").text("eds.show.trustees").text("true"), forgedSeal(old)));
+            assertTrue(MasterKey.getInstance().isUnlocked());
+
+            // A stone which runs, and is given the old source as the next one, doesn't load it either when it looks at the database.
+            MasterKey.getInstance().setNextSecret(bytes(TEST_MASTERKEY_SECRET));
+            assertFalse(new MasterKeyManager(settings, entityManager).refreshVersions());
+            assertEquals(List.of(2), MasterKey.getInstance().loadedVersions());
+        } finally {
+            System.clearProperty("eds.masterkey.url");
+            System.clearProperty(MasterKeyManager.NEXT_URL_PROPERTY);
+        }
+    }
+
+    /** A seal of the fields of a setting row, made with the given material as version 1, as the holder of a leaked old source would make it. */
+    private static String forgedSeal(final MasterKey.Material material) throws java.io.IOException {
+        try {
+            final Mac mac = Mac.getInstance(HMAC);
+            mac.init(new SecretKeySpec(material.rowKey(), HMAC));
+            final byte[] input = RowSeal.of("eds_settings").text("eds.show.trustees").text("true").input();
+            return "1.1." + Base64.getEncoder().encodeToString(Arrays.copyOf(mac.doFinal(input), 32));
+        } catch (GeneralSecurityException e) {
+            throw new java.io.IOException(e);
+        }
+    }
+
+    private static final String HMAC = "HmacSHA512";
+
+    @Test
+    void testTheDatabaseCanNotTakeAStoneBackToAnOlderMasterKey() throws java.io.IOException {
+        start();
+        assertEquals(MasterKeyRotationJob.Result.DONE, runToTheEnd(new Told()));
+        // The new one is made the next one again, and the old one the current one.
+        entityManager.createNativeQuery("UPDATE eds_masterkey SET state = 'NEXT' WHERE version = 2").executeUpdate();
+        entityManager.createNativeQuery("UPDATE eds_masterkey SET state = 'ACTIVE' WHERE version = 1").executeUpdate();
+        entityManager.clear();
+
+        assertFalse(new MasterKeyManager(settings, entityManager).refreshVersions());
+
+        assertEquals(2, MasterKey.getInstance().getVersion());
+        assertTrue(MasterKey.getInstance().isUnlocked());
+
+        // The newest marked as retired, which no replacement does: a stone doesn't start on it.
+        entityManager.createNativeQuery("UPDATE eds_masterkey SET state = 'RETIRED' WHERE version = 2").executeUpdate();
+        entityManager.clear();
+        try {
+            writeSource("eds.masterkey.url", TEST_MASTERKEY_SECRET);
+            MasterKey.getInstance().lock();
+            assertFalse(new MasterKeyManager(settings, entityManager).loadAtStartup());
+            assertFalse(MasterKey.getInstance().isUnlocked());
+        } finally {
+            System.clearProperty("eds.masterkey.url");
+        }
+    }
+
+    @Test
+    void testATokenOrAMessageWhichNamesAVersionTheStoneLacksDoesNotLockIt() {
+        start();
+        assertEquals(MasterKeyRotationJob.Result.DONE, runToTheEnd(new Told()));
+        // A stone which runs with the old MasterKey alone, and doesn't have the source of the new one.
+        MasterKey.getInstance().install(deriveTestKey(bytes(TEST_MASTERKEY_SECRET)), 1);
+        MasterKey.getInstance().setKnownVersions(List.of(1, 2));
+        MasterKey.getInstance().setNextSecret(null);
+        // The header of a sealed value of the version 2, and nothing which anybody sealed.
+        final byte[] crafted = new byte[3 + 16 + 16];
+        crafted[0] = 1;
+        crafted[2] = 2;
+        final String token = Base64.getUrlEncoder().withoutPadding().encodeToString(crafted);
+
+        final MediaManager media = new MediaManager(settings, entityManager);
+        final EDSException refused = assertThrows(EDSException.class, () -> media.openDownloadToken(token, CIRCLE_1_ID));
+        assertEquals(ReturnCode.AUTHENTICATION_WARNING, refused.getReturnCode());
+        assertTrue(MasterKey.getInstance().isUnlocked());
+        assertThrows(CryptoException.class, () -> MasterKey.getInstance().openFromPeers(bytes("eds/peers"), crafted));
+        assertTrue(MasterKey.getInstance().isUnlocked());
+
+        // The same value read from the database locks it: the database uses a key the stone lacks.
+        final String stored = Base64.getEncoder().encodeToString(crafted);
+        assertThrows(CryptoException.class, () -> crypto.openWithMasterKey("eds/download|x", stored));
+        assertFalse(MasterKey.getInstance().isUnlocked());
+    }
+
+    @Test
+    void testTheManifestOfTheOldVersionHoldsWhileWritersWriteWithTheNewOne() {
+        start();
+        MasterKey.setNewerDelayMillis(0);
+        MasterKey.getInstance().writeNewer(2);
+        entityManager.clear();
+
+        assertEquals(2, MasterKey.getInstance().getWriteVersion());
+        assertTrue(new MasterKeyManager(settings, entityManager).settingsHold());
     }
 
     @Test

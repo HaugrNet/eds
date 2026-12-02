@@ -97,10 +97,11 @@ public final class MasterKeyRotationJob {
     private final Events events;
     private final IntConsumer afterBatch;
     private final long graceMillis;
+    private final long retireGraceMillis;
     private final LongConsumer grace;
 
     /**
-     * Makes the job.
+     * Makes the job, which waits as long before it seals with the new MasterKey as after the take-over.
      *
      * @param steps       Where the steps run
      * @param events      What happens when the new MasterKey takes over and when the old is let go
@@ -110,10 +111,28 @@ public final class MasterKeyRotationJob {
      * @param grace       How it waits
      */
     public MasterKeyRotationJob(final Steps steps, final Events events, final IntConsumer afterBatch, final long graceMillis, final LongConsumer grace) {
+        this(steps, events, afterBatch, graceMillis, graceMillis, grace);
+    }
+
+    /**
+     * Makes the job.
+     *
+     * @param steps             Where the steps run
+     * @param events            What happens when the new MasterKey takes over and when the old is let go
+     * @param afterBatch        Called after each batch with the number of batches so far in this run, which may fail the job: for the tests
+     * @param graceMillis       How long the job waits before it seals with the new MasterKey, for the other stones to load it
+     * @param retireGraceMillis How long it waits after the new MasterKey took over before it looks for what a writer which didn't
+     *                          know yet made, and lets go of the old one: longer than a stone which missed the message takes to
+     *                          look at the database
+     * @param grace             How it waits
+     */
+    public MasterKeyRotationJob(final Steps steps, final Events events, final IntConsumer afterBatch, final long graceMillis, final long retireGraceMillis,
+                                final LongConsumer grace) {
         this.steps = steps;
         this.events = events;
         this.afterBatch = afterBatch;
         this.graceMillis = graceMillis;
+        this.retireGraceMillis = retireGraceMillis;
         this.grace = grace;
     }
 
@@ -136,6 +155,8 @@ public final class MasterKeyRotationJob {
                             + "another stone which has it runs the job.", next);
                     return Result.NO_KEY;
                 }
+                // The next version is committed: what this stone writes is sealed with it from a while after now on, as on the others.
+                MasterKey.getInstance().writeNewer(next);
                 // The other stones load the new MasterKey when they are told, which costs a stretch of the source: they must have
                 // it before the first value of the new version is written, or they meet one they can't open yet.
                 if (graceMillis > 0) {
@@ -157,8 +178,8 @@ public final class MasterKeyRotationJob {
         if (steps.run(MasterKeyRotationManager::olderVersions).isEmpty()) {
             return Result.DONE;
         }
-        if (graceMillis > 0) {
-            grace.accept(graceMillis);
+        if (retireGraceMillis > 0) {
+            grace.accept(retireGraceMillis);
         }
         final int current = steps.run(MasterKeyRotationManager::currentVersion);
         if (!sealWith(current, false)) {
@@ -179,15 +200,16 @@ public final class MasterKeyRotationJob {
      */
     private boolean sealWith(final int target, final boolean flip) {
         for (int round = 0; round < MAX_ROUNDS; round++) {
-            for (final MasterKeyRotationManager.Table table : MasterKeyRotationManager.Table.values()) {
-                sweep(table, target);
-            }
-            steps.run(manager -> {
-                manager.renewManifest(target);
-                return null;
-            });
+            final long failed = round(target);
             final long left = steps.run(manager -> manager.stale(target));
             MasterKeyRotations.remaining(left);
+            if (failed > 0) {
+                // Another round can't seal what fails; the job is taken up again, and goes on once the rows are repaired.
+                LOGGER.error("The MasterKey is not replaced yet: {} rows fail their seal, or a value of theirs doesn't open where it is (the log names them as "
+                        + "row seal mismatches). They are not sealed anew, which would bless the change; repair them (RUNNING.md, \"Sealed rows and repairs\").",
+                        failed);
+                return false;
+            }
             if (left == 0) {
                 if (!flip) {
                     return true;
@@ -208,7 +230,22 @@ public final class MasterKeyRotationJob {
         return false;
     }
 
-    private void sweep(final MasterKeyRotationManager.Table table, final int target) {
+    /** Goes through the whole database once, and makes the manifest of the settings anew; how many rows it left as they fail. */
+    private long round(final int target) {
+        long failed = 0;
+        for (final MasterKeyRotationManager.Table table : MasterKeyRotationManager.Table.values()) {
+            failed += sweep(table, target);
+        }
+        if (!steps.run(manager -> manager.renewManifest(target))) {
+            failed++;
+        }
+
+        return failed;
+    }
+
+    /** Goes through a table; how many rows it left as they fail. */
+    private long sweep(final MasterKeyRotationManager.Table table, final int target) {
+        long failed = 0;
         long after = 0;
         while (after >= 0) {
             final long from = after;
@@ -216,6 +253,9 @@ public final class MasterKeyRotationJob {
             batches++;
             afterBatch.accept(batches);
             after = pass.last();
+            failed += pass.failed();
         }
+
+        return failed;
     }
 }

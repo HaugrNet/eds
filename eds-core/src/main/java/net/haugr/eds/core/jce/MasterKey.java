@@ -90,7 +90,8 @@ import org.slf4j.LoggerFactory;
  * <p>More than one version can be loaded at the same time, while the
  * MasterKey is being replaced (PLAN.md, "Replacing the MasterKey"): a value
  * names the version which sealed it, and opens with it; what is sealed
- * is sealed with the current version.</p>
+ * is sealed with the current version, or, a while after the stone learned of
+ * it, with the one which replaces it ({@link #writeNewer}).</p>
  *
  * <p>Until a valid MasterKey is installed, EDS is locked: every operation
  * which needs the MasterKey fails.</p>
@@ -114,6 +115,9 @@ public final class MasterKey {
     public static final int MIN_ITERATIONS = 1_000;
     /** The bytes of the random salt of the stretch, stored in the database. */
     public static final int SALT_BYTES = 32;
+    /** How long a stone waits, after it learned that a version replaces the current one, before what it writes is sealed with it. */
+    public static final long DEFAULT_NEWER_DELAY_MILLIS = 30_000;
+    private static final AtomicLong NEWER_DELAY_MILLIS = new AtomicLong(DEFAULT_NEWER_DELAY_MILLIS);
 
     private static final String HKDF_ALGORITHM = "HKDF-SHA512";
     private static final String HMAC_ALGORITHM = "HmacSHA512";
@@ -217,10 +221,23 @@ public final class MasterKey {
      * as one, so an encryption never pairs the key of one version with the
      * number of another, also not while it is unlocked or locked.
      *
-     * @param versions The material of each loaded version
-     * @param current  The version which seals what is written
+     * @param versions  The material of each loaded version
+     * @param current   The version which is current: its HMAC key makes the lookup tokens, and it seals what is written
+     *                  until the version which replaces it does
+     * @param newer     The version which replaces the current one and seals what is written from {@code newerFrom} on;
+     *                  the current one when there is none
+     * @param newerFrom From when ({@link System#nanoTime()}) the newer version seals what is written
      */
-    record Installed(Map<Integer, Material> versions, int current) {
+    record Installed(Map<Integer, Material> versions, int current, int newer, long newerFrom) {
+
+        Installed(final Map<Integer, Material> versions, final int current) {
+            this(versions, current, current, 0);
+        }
+
+        /** The version which seals what is written at the given moment. */
+        int writing(final long now) {
+            return ((newer != current) && versions.containsKey(newer) && (now - newerFrom >= 0)) ? newer : current;
+        }
 
         Material material() {
             return versions.get(current);
@@ -374,8 +391,53 @@ public final class MasterKey {
      */
     public void addVersion(final Material material, final int version) {
         current();
-        installed.updateAndGet(keys -> (keys == null) ? null : new Installed(plus(keys.versions(), version, material), keys.current()));
+        installed.updateAndGet(keys -> (keys == null) ? null
+                : new Installed(plus(keys.versions(), version, material), keys.current(), keys.newer(), keys.newerFrom()));
         known.updateAndGet(versions -> withVersion(versions, version));
+    }
+
+    /**
+     * Seals what is written with the version which replaces the current one, from {@link #newerDelayMillis()} after
+     * now on: the database has it as the next one (it is committed), and the other stones load it meanwhile. So what
+     * the writers write during a replacement is of the new version: the job which seals the stored values anew comes
+     * to an end however much is written, and a stone which misses the take-over writes nothing with the old version.
+     * A version which isn't loaded, isn't newer than the current one, or is the newer one already, changes nothing.
+     *
+     * @param version The version which replaces the current one
+     */
+    public void writeNewer(final int version) {
+        final long from = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(NEWER_DELAY_MILLIS.get());
+        installed.updateAndGet(keys -> ((keys == null) || (version <= keys.current()) || (version == keys.newer()) || !keys.versions().containsKey(version))
+                ? keys : new Installed(keys.versions(), keys.current(), version, from));
+    }
+
+    /**
+     * The version which seals what is written now on threads which don't seal with another (the job does).
+     *
+     * @return The version, 0 while EDS is locked
+     */
+    public int getWriteVersion() {
+        final Installed keys = installed.get();
+
+        return (keys == null) ? 0 : keys.writing(System.nanoTime());
+    }
+
+    /**
+     * How long a stone waits before it seals with the version which replaces the current one.
+     *
+     * @return Milliseconds
+     */
+    public static long newerDelayMillis() {
+        return NEWER_DELAY_MILLIS.get();
+    }
+
+    /**
+     * Sets how long a stone waits before it seals with the version which replaces the current one; for the tests.
+     *
+     * @param millis Milliseconds
+     */
+    public static void setNewerDelayMillis(final long millis) {
+        NEWER_DELAY_MILLIS.set(millis);
     }
 
     private static Map<Integer, Material> plus(final Map<Integer, Material> versions, final int version, final Material material) {
@@ -393,10 +455,16 @@ public final class MasterKey {
      * @throws CryptoException if the version isn't loaded
      */
     public void switchTo(final int version) {
-        if (!current().versions().containsKey(version)) {
+        final Installed before = current();
+        if (!before.versions().containsKey(version)) {
             throw new CryptoException("The MasterKey version " + version + " is not loaded.");
         }
-        installed.updateAndGet(keys -> (keys == null) ? null : new Installed(keys.versions(), version));
+        installed.updateAndGet(keys -> (keys == null) ? null
+                : new Installed(keys.versions(), version, Math.max(keys.newer(), version), keys.newerFrom()));
+        if (version > before.current()) {
+            // The source of the next MasterKey made the version which is current now: its secret isn't needed any more.
+            setNextSecret(null);
+        }
     }
 
     /**
@@ -416,7 +484,8 @@ public final class MasterKey {
             }
             final Map<Integer, Material> fewer = new HashMap<>(keys.versions());
             fewer.remove(version);
-            return new Installed(Map.copyOf(fewer), keys.current());
+            return (keys.newer() == version) ? new Installed(Map.copyOf(fewer), keys.current())
+                    : new Installed(Map.copyOf(fewer), keys.current(), keys.newer(), keys.newerFrom());
         });
 
         return true;
@@ -465,8 +534,9 @@ public final class MasterKey {
     }
 
     /**
-     * The version which seals what is written on this thread now: the override of the job, else the current one of the
-     * installed keys which the caller holds, so the key and the version of one seal are always of the same snapshot.
+     * The version which seals what is written on this thread now: the override of the job, else the version which
+     * seals what is written of the installed keys which the caller holds (the current one, or the one which replaces
+     * it, see {@link #writeNewer}), so the key and the version of one seal are always of the same snapshot.
      *
      * @param keys The installed MasterKeys the caller works with
      * @return The version
@@ -474,7 +544,7 @@ public final class MasterKey {
     static int writeVersion(final Installed keys) {
         final Integer override = WRITING.get();
 
-        return (override != null) ? override : keys.current();
+        return (override != null) ? override : keys.writing(System.nanoTime());
     }
 
     /**
@@ -576,7 +646,8 @@ public final class MasterKey {
      * @throws CryptoException if it wasn't sealed with this MasterKey, or with this aad
      */
     public byte[] openFromPeers(final byte[] aad, final byte[] sealed) {
-        return open(Purpose.PEERS, aad, sealed);
+        // Anybody who can write to the database can send a message: what it names can't lock the stone.
+        return open(Purpose.PEERS, aad, sealed, false);
     }
 
     /**
@@ -600,7 +671,7 @@ public final class MasterKey {
     }
 
     /**
-     * Opens a sealed value with the version which sealed it.
+     * Opens a sealed value which was read from the database, with the version which sealed it.
      *
      * @param purpose What the value is for
      * @param aad     Where the value belongs, as given when it was sealed
@@ -610,11 +681,27 @@ public final class MasterKey {
      * @throws CryptoException if the value is of an unknown format or version, or is not what was sealed here
      */
     byte[] open(final Purpose purpose, final byte[] aad, final byte[] sealed) {
+        return open(purpose, aad, sealed, true);
+    }
+
+    /**
+     * Opens a sealed value with the version which sealed it.
+     *
+     * @param purpose What the value is for
+     * @param aad     Where the value belongs, as given when it was sealed
+     * @param sealed  The sealed value
+     * @param stored  True if the value was read from the database, false if it came from anywhere else (a request, a
+     *                message on the channel of the stones): only a stored value of a version the stone lacks locks it
+     * @return The value
+     * @throws EDSException if EDS is locked
+     * @throws CryptoException if the value is of an unknown format or version, or is not what was sealed here
+     */
+    byte[] open(final Purpose purpose, final byte[] aad, final byte[] sealed, final boolean stored) {
         final Installed keys = current();
         final int version = ValueSeal.versionOf(sealed);
         final Material material = keys.material(version);
         if (material == null) {
-            throw unavailable(version);
+            throw unavailable(version, stored);
         }
 
         return ValueSeal.open(material.purposeKey(purpose), purpose.label(), aad, sealed);
@@ -631,30 +718,47 @@ public final class MasterKey {
     }
 
     /**
+     * Whether a version which isn't loaded here is one which the database has and which is newer than the current
+     * one: a value of it shows that this stone lacks a key which the database uses now. An older version which isn't
+     * loaded was let go of (or never loaded, see {@code MasterKeyManager}), and a value of it is only a bad value.
+     *
+     * @param version The version
+     * @return True if the stone lacks it
+     */
+    boolean lacksNewer(final int version) {
+        final Installed keys = installed.get();
+
+        return (keys != null) && (version > keys.current()) && !keys.versions().containsKey(version) && known.get().contains(version);
+    }
+
+    /**
      * What a stone does which finds a value which a version of the MasterKey sealed, which it doesn't have. If the
-     * database has that version, this stone was started without a key which the database needs (the source of
-     * the new MasterKey, after it took over): it is locked, and says so, so nothing is done with half of the
-     * database; a restart with the new source puts it right. A version which the database doesn't have is
-     * only a bad value.
+     * database has that version, newer than the current one, and the value was read from the database, this stone
+     * was started without a key which the database needs (the source of the new MasterKey, after it took over): it
+     * is locked, and says so, so nothing is done with half of the database; a restart with the new source puts it
+     * right. A value which came from anywhere else (a request, a message on the channel of the stones) was checked
+     * by nobody, and doesn't lock it; nor does a version which the database doesn't have, or an older one: those are
+     * only bad values.
      *
      * @param version The version of the value
+     * @param stored  True if the value was read from the database
      * @return The exception for the caller to throw
      */
-    CryptoException unavailable(final int version) {
+    CryptoException unavailable(final int version, final boolean stored) {
         final String message = "The value is sealed with the MasterKey version " + version + ", which is not loaded.";
-        if (known.get().contains(version) && hasNextSecret()) {
+        if (!stored || !lacksNewer(version)) {
+            return new CryptoException(message);
+        }
+        if (hasNextSecret()) {
             // This stone has the source of the MasterKey which replaces the current one, and loads it when it is told: the version
             // is not loaded yet, which is no reason to lock it.
             return new CryptoException(message + " The stone has the source of the next MasterKey and loads it: try again.");
         }
-        if (known.get().contains(version)) {
-            installed.set(null);
-            LOGGER.error("This stone does not have the MasterKey version {}, which the database uses now: it is locked. Restart it with the source of "
-                    + "that MasterKey (EDS_MASTERKEY_URL), or give it with the MasterKey request.", version);
-            return new CryptoException(message + " The stone is locked until it is started with that MasterKey.");
-        }
+        installed.set(null);
+        LOGGER.error("This stone does not have the MasterKey version {}, which the database uses now: it is locked. Restart it with the source of "
+                + "that MasterKey (EDS_MASTERKEY_URL), or give it with the MasterKey request.", version);
 
-        return new CryptoException(message);
+        return new CryptoException(message + " The stone is locked until it is started with that MasterKey.");
     }
 
     /**

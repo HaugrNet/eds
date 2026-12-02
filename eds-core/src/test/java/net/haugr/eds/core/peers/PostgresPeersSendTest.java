@@ -148,7 +148,7 @@ final class PostgresPeersSendTest {
 
             // The hello of the connecting is the first text: it was sent, by the second attempt.
             assertTrue(awaitSent(), "the text which failed is sent on a fresh connection");
-            assertTrue(sent.getFirst().startsWith("1." + peers.stone() + ".1."), "it is the hello");
+            assertTrue(sent.getFirst().startsWith("2." + peers.stone() + ".1."), "it is the hello");
             // One connection for the listening, one which failed, one which sent.
             assertEquals(3, opened.get());
         }
@@ -167,7 +167,7 @@ final class PostgresPeersSendTest {
             // The hello was lost: no other text is sent, however long it is waited for.
             assertFalse(sentSignal.tryAcquire(200, TimeUnit.MILLISECONDS), "the hello isn't sent again");
             assertEquals(1, sent.size(), "only the next text was sent");
-            assertFalse(sent.getFirst().startsWith("1." + peers.stone() + ".1."), "what is sent is the note, not the hello");
+            assertFalse(sent.getFirst().startsWith("2." + peers.stone() + ".1."), "what is sent is the note, not the hello");
         }
     }
 }

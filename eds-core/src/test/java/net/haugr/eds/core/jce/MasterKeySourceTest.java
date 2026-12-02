@@ -19,6 +19,7 @@ package net.haugr.eds.core.jce;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
@@ -71,13 +72,43 @@ final class MasterKeySourceTest {
             assertFalse(MasterKey.isPublic(InetAddress.getByName(address)), address);
         }
         for (final String address : List.of("8.8.8.8", "93.184.216.34", "100.63.255.255", "100.128.0.1", "172.32.0.1", "192.169.0.1", "2606:4700::1111",
-                "2001:db8::1")) {
+                "2a00:1450:4001::200e")) {
+            assertTrue(MasterKey.isPublic(InetAddress.getByName(address)), address);
+        }
+    }
+
+    /**
+     * An IPv6 address which carries an IPv4 address (NAT64, 6to4, the old IPv4-compatible form) is public only if the
+     * IPv4 address is, and the special-purpose ranges which the internet doesn't route are not public. Fails without
+     * the change, as each of the first list was taken for a public address.
+     */
+    @Test
+    void testAddressesWhichCarryOrAreSpecialAreNotPublic() throws IOException {
+        for (final String address : List.of("64:ff9b::a9fe:a9fe", "64:ff9b::7f00:1", "64:ff9b::a00:1", "64:ff9b:1::808:808", "2002:a9fe:a9fe::1",
+                "2002:7f00:1::1", "2002:c0a8:101::1", "::127.0.0.1", "::8.8.8.8", "100::1", "2001::1", "2001:db8::1", "3fff::1", "fec0::1",
+                "198.18.0.1", "198.19.255.255", "192.0.0.1", "192.0.2.1", "198.51.100.1", "203.0.113.1", "192.88.99.1", "240.0.0.1", "255.255.255.255")) {
+            assertFalse(MasterKey.isPublic(InetAddress.getByName(address)), address);
+        }
+        for (final String address : List.of("64:ff9b::808:808", "2002:808:808::1", "198.17.255.255", "198.20.0.1", "192.0.1.1", "192.88.98.1",
+                "223.255.255.255", "2001:200::1", "2c0f:fb50::1")) {
             assertTrue(MasterKey.isPublic(InetAddress.getByName(address)), address);
         }
     }
 
     @Test
+    void testARangeIsAValue() {
+        final MasterKey.Range range = MasterKey.Range.of(12, 172, 16);
+        assertEquals(MasterKey.Range.of(12, 172, 16), range);
+        assertEquals(MasterKey.Range.of(12, 172, 16).hashCode(), range.hashCode());
+        assertNotEquals(MasterKey.Range.of(16, 172, 16), range);
+        assertNotEquals(MasterKey.Range.of(12, 172, 17), range);
+        assertEquals("Range[[-84, 16]/12]", range.toString());
+    }
+
+    @Test
     void testASourceOfARequestAtAPrivateAddressIsRefusedWithoutAConnection() throws IOException {
+        // A read of another test of the same JVM may still hold a place to read sources, until its deadline.
+        awaitUntil(() -> MasterKey.availableFetches() == MasterKey.MAX_FETCHES);
         try (LocalListener listener = LocalListener.answering()) {
             for (final String host : List.of("127.0.0.1", "localhost", "[::1]", "0.0.0.0")) {
                 final String url = "https://" + host + ":" + listener.port() + "/secret";

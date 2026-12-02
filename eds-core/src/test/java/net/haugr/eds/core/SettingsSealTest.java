@@ -29,6 +29,7 @@ import net.haugr.eds.api.responses.SettingResponse;
 import net.haugr.eds.core.enums.StandardSetting;
 import net.haugr.eds.core.exceptions.RecordIntegrityException;
 import net.haugr.eds.core.jce.MasterKey;
+import net.haugr.eds.core.managers.MasterKeyManager;
 import net.haugr.eds.core.managers.SettingManager;
 import net.haugr.eds.core.model.RowResealer;
 import net.haugr.eds.core.model.Settings;
@@ -60,6 +61,7 @@ final class SettingsSealTest extends DatabaseSetup {
 
     private static final String LIMIT = StandardSetting.AUTH_MAX_FAILED_ATTEMPTS.getKey();
     private static final String SHOW_ALL = StandardSetting.SHOW_CIRCLES.getKey();
+    private static final String OLD_SOURCE = "https://keys.example.com/masterkey?token=s3cr3t";
 
     private Settings loaded() {
         final Settings mine = Settings.independent();
@@ -157,7 +159,7 @@ final class SettingsSealTest extends DatabaseSetup {
         try {
             Files.writeString(file, TEST_MASTERKEY_SECRET, StandardCharsets.UTF_8);
             final Settings mine = Settings.independent();
-            mine.set(StandardSetting.MASTERKEY_URL.getKey(), "file://" + file);
+            System.setProperty(MasterKeyManager.MASTERKEY_URL_PROPERTY, "file://" + file);
             mine.set(StandardSetting.IS_READY.getKey(), "true");
 
             // As it was made, the stone starts.
@@ -172,6 +174,7 @@ final class SettingsSealTest extends DatabaseSetup {
             assertEquals("false", mine.get(StandardSetting.IS_READY.getKey()));
             assertFalse(MasterKey.getInstance().isUnlocked());
         } finally {
+            System.clearProperty(MasterKeyManager.MASTERKEY_URL_PROPERTY);
             Files.deleteIfExists(file);
             installTestMasterKey();
         }
@@ -183,7 +186,7 @@ final class SettingsSealTest extends DatabaseSetup {
         try {
             Files.writeString(file, TEST_MASTERKEY_SECRET, StandardCharsets.UTF_8);
             final Settings mine = Settings.independent();
-            mine.set(StandardSetting.MASTERKEY_URL.getKey(), "file://" + file);
+            System.setProperty(MasterKeyManager.MASTERKEY_URL_PROPERTY, "file://" + file);
             sql("UPDATE eds_settings SET setting = '20' WHERE name = ?", StandardSetting.AUTH_FAILED_WINDOW_MINUTES.getKey());
             sql("DELETE FROM eds_settings WHERE name = ?", StandardSetting.AUTH_LOCKOUT_MINUTES.getKey());
 
@@ -194,6 +197,7 @@ final class SettingsSealTest extends DatabaseSetup {
             assertTrue(SettingsSeal.holds(stored()));
         } finally {
             System.clearProperty(RowResealer.PROPERTY);
+            System.clearProperty(MasterKeyManager.MASTERKEY_URL_PROPERTY);
             Files.deleteIfExists(file);
             installTestMasterKey();
         }
@@ -251,23 +255,63 @@ final class SettingsSealTest extends DatabaseSetup {
         assertEquals("false", mine.get(StandardSetting.IS_READY.getKey()));
     }
 
+    /**
+     * The database keeps no source of the MasterKey: a source which an older stone stored with a MasterKey request is
+     * removed once the stone is unlocked with the Stone Administrator's passphrase, the names are sealed anew without
+     * it, and it is never shown meanwhile. Fails without the change, as the row then stays, and is shown.
+     */
     @Test
-    void testTheUrlOfTheMasterKeyIsSealedWhenItIsStored() throws IOException {
-        // The row of the URL is written with the MasterKey request, and the names are sealed anew with it.
+    void testAStoredSourceOfTheMasterKeyIsRemovedByTheUnlockAndNeverShown() {
+        storeOldSource();
+        final Settings mine = loaded();
+        assertEquals(OLD_SOURCE, mine.get(MasterKeyManager.STORED_SOURCE));
+        assertFalse(SettingManager.convert(mine).containsKey(MasterKeyManager.STORED_SOURCE));
+        MasterKey.getInstance().lock();
+
+        final MasterKeyRequest request = prepareRequest(MasterKeyRequest.class, Constants.ADMIN_ACCOUNT);
+        request.setSecret(TEST_MASTERKEY_SECRET.getBytes(StandardCharsets.UTF_8));
+        final EDSResponse response = prepareManagementBean(mine).masterKey(request);
+
+        assertTrue(response.isOk(), response.getReturnMessage());
+        final List<SettingEntity> rows = stored();
+        assertTrue(rows.stream().noneMatch(row -> MasterKeyManager.STORED_SOURCE.equals(row.getName())));
+        assertTrue(SettingsSeal.holds(rows));
+        assertFalse(mine.keys().contains(MasterKeyManager.STORED_SOURCE));
+    }
+
+    /** The start removes it too, and doesn't read it: the stone is unlocked from its own source. */
+    @Test
+    void testAStoredSourceOfTheMasterKeyIsRemovedAtTheStart() throws IOException {
+        storeOldSource();
         final Path file = Files.createTempFile("masterkey", ".txt");
         try {
             Files.writeString(file, TEST_MASTERKEY_SECRET, StandardCharsets.UTF_8);
-            final MasterKeyRequest request = prepareRequest(MasterKeyRequest.class, Constants.ADMIN_ACCOUNT);
-            request.setUrl("file://" + file);
-            final EDSResponse response = prepareManagementBean().masterKey(request);
-            assertTrue(response.isOk(), response.getReturnMessage());
+            final Settings mine = loaded();
+            MasterKey.getInstance().lock();
+            assertFalse(new ManagementBean(entityManager, schemaManager, mine, null, null).loadMasterKey(), "the stored source is not read");
+
+            System.setProperty(MasterKeyManager.MASTERKEY_URL_PROPERTY, "file://" + file);
+            assertTrue(new ManagementBean(entityManager, schemaManager, mine, null, null).loadMasterKey());
+            final List<SettingEntity> rows = stored();
+            assertTrue(rows.stream().noneMatch(row -> MasterKeyManager.STORED_SOURCE.equals(row.getName())));
+            assertTrue(SettingsSeal.holds(rows));
         } finally {
+            System.clearProperty(MasterKeyManager.MASTERKEY_URL_PROPERTY);
             Files.deleteIfExists(file);
+            installTestMasterKey();
         }
+    }
+
+    /** As an older stone stored it: a row of its own, sealed, with the names sealed anew. */
+    private void storeOldSource() {
+        final SettingEntity row = new SettingEntity();
+        row.setName(MasterKeyManager.STORED_SOURCE);
+        row.setSetting(OLD_SOURCE);
+        dao.save(row);
+        SettingsSeal.renew(dao);
+        entityManager.flush();
         entityManager.clear();
-        final List<SettingEntity> rows = entityManager.createQuery("select s from SettingEntity s", SettingEntity.class).getResultList();
-        assertTrue(rows.stream().anyMatch(row -> StandardSetting.MASTERKEY_URL.getKey().equals(row.getName())));
-        assertTrue(SettingsSeal.holds(rows));
+        assertTrue(SettingsSeal.holds(stored()));
     }
 
     /** What the database holds: what the stone wrote is flushed, and the context is forgotten. */

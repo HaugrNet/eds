@@ -311,7 +311,7 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
             throw new EDSException(ReturnCode.DATABASE_ERROR, "The Database is invalid, EDS neither can nor will work correctly until resolved.");
         }
         if (!MasterKey.getInstance().isUnlocked()) {
-            throw new EDSException(ReturnCode.CRYPTO_ERROR, "EDS is locked, the MasterKey is not loaded.");
+            throw new EDSException(ReturnCode.CRYPTO_ERROR, MasterKey.LOCKED);
         }
     }
 
@@ -1213,8 +1213,10 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
      * Takes the turn of an attempt at the account name in the progressive
      * delay of the attempts, and waits for it. A manager without the Bean has
      * no delay: it refuses to check a passphrase ({@link #checkPassphrase}).
+     *
+     * @param account The account name given
      */
-    private void admit(final String account) {
+    protected final void admit(final String account) {
         if (attempts == null) {
             return;
         }

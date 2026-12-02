@@ -52,9 +52,11 @@ import org.slf4j.LoggerFactory;
  * be updated, but if the Flag is present, it is for a good reason - as it
  * prevents a change that can affect the system.</p>
  *
- * <p>The only entry which may not be altered here is the MasterKey URL, which
- * is changed with the MasterKey request. The PBE iterations count for new
- * passphrases; each account keeps those of its own.</p>
+ * <p>The only entry which may not be altered here is whether EDS is ready,
+ * which EDS sets itself. The name of the setting in which an older stone kept
+ * the source of the MasterKey is reserved: the database keeps no source of it.
+ * The PBE iterations count for new passphrases; each account keeps those of
+ * its own.</p>
  *
  * <p>For the same reason, the request can <b>only</b> be invoked by the Stone
  * Administrator. Since changing things must be strictly limited.</p>
@@ -165,7 +167,7 @@ public final class SettingManager extends AbstractManager<CommonDao, SettingResp
             if (isEmpty(key)) {
                 throw new EDSException(ReturnCode.SETTING_WARNING, "Setting Keys may neither be null nor empty.");
             }
-            if (SettingsSeal.isManifest(key)) {
+            if (SettingsSeal.isManifest(key) || MasterKeyManager.STORED_SOURCE.equals(key)) {
                 throw new EDSException(ReturnCode.SETTING_WARNING, "The key '" + key + "' is reserved.");
             }
 
@@ -408,11 +410,9 @@ public final class SettingManager extends AbstractManager<CommonDao, SettingResp
     }
 
     private static void checkOtherSettings(final StandardSetting setting) {
-        // Two settings may not be changed with this request: the MasterKey
-        // URL, which only the MasterKey request changes, and whether EDS is
-        // ready, which EDS sets itself; set to false, every request was
-        // refused until a restart.
-        if ((setting == StandardSetting.MASTERKEY_URL) || (setting == StandardSetting.IS_READY)) {
+        // Whether EDS is ready may not be changed with this request: EDS sets
+        // it itself; set to false, every request was refused until a restart.
+        if (setting == StandardSetting.IS_READY) {
             throw new EDSException(ReturnCode.SETTING_WARNING, "The setting " + setting.getKey() + " may not be changed with this request.");
         }
     }
@@ -467,10 +467,19 @@ public final class SettingManager extends AbstractManager<CommonDao, SettingResp
         return names;
     }
 
+    /**
+     * The settings as the answer shows them; a source of the MasterKey which an older stone kept in the settings is
+     * never shown, until the stone has removed it.
+     *
+     * @param settings The settings
+     * @return Their keys and values
+     */
     public static Map<String, String> convert(final Settings settings) {
         final Map<String, String> map = new ConcurrentHashMap<>(16);
         for (final String key : settings.keys()) {
-            map.put(key, settings.get(key));
+            if (!MasterKeyManager.STORED_SOURCE.equals(key)) {
+                map.put(key, settings.get(key));
+            }
         }
 
         return map;

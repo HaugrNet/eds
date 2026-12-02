@@ -186,15 +186,6 @@ public interface Management {
      *     further login ends the Session which expires first.</i>
      *   </li>
      *   <li>
-     *     <b>eds.masterkey.url</b> - default value: ''<br>
-     *     Allowed Values: A {@code file:} URL without a host (a regular
-     *     file), or an {@code https:} URL (no redirects)<br>
-     *     <i>Reference to a series of bytes, at most 16 KiB, which will be
-     *     used as the secret when generating the MasterKey. It must be
-     *     reachable for the EDS instance(s) at startup, within 10 seconds.
-     *     It is changed with the MasterKey request, not here.</i>
-     *   </li>
-     *   <li>
      *     <b>eds.cors.value</b> - default value: '' (no other origin)<br>
      *     Allowed Values: The origins, separated by commas or blanks, or *
      *     for all; see <a href="https://enable-cors.org/">enable-cors</a><br>

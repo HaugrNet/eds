@@ -106,7 +106,7 @@ public final class HybridKem {
 
             return stream.toByteArray();
         } catch (GeneralSecurityException e) {
-            throw new CryptoException(e.getMessage(), e);
+            throw new CryptoException(e);
         }
     }
 
@@ -136,7 +136,7 @@ public final class HybridKem {
             final SecretEDSKey kek = combine(ssKem, ssEcdh, ctKem, epk, own.getPublic());
             return Crypto.open(kek, aad, sealed);
         } catch (GeneralSecurityException | IllegalArgumentException | BufferUnderflowException e) {
-            throw new CryptoException("The wrapped secret could not be unwrapped: " + e.getMessage(), e);
+            throw new CryptoException("The wrapped secret could not be unwrapped.", e);
         }
     }
 

@@ -142,7 +142,7 @@ public final class Crypto {
 
             return new SecretEDSKey(algorithm.getDerived(), secretKey);
         } catch (IllegalArgumentException | NoSuchAlgorithmException | InvalidKeySpecException e) {
-            throw new CryptoException(e.getMessage(), e);
+            throw new CryptoException(e);
         }
     }
 
@@ -215,7 +215,7 @@ public final class Crypto {
 
             return new SecretEDSKey(algorithm, key);
         } catch (IllegalArgumentException | NoSuchAlgorithmException | NoSuchProviderException e) {
-            throw new CryptoException(e.getMessage(), e);
+            throw new CryptoException(e);
         }
     }
 
@@ -226,7 +226,7 @@ public final class Crypto {
 
             return Base64.getEncoder().encodeToString(hashed);
         } catch (IllegalArgumentException | NoSuchAlgorithmException e) {
-            throw new CryptoException(e.getMessage(), e);
+            throw new CryptoException(e);
         }
     }
 
@@ -269,7 +269,7 @@ public final class Crypto {
 
             return mac.doFinal(value);
         } catch (NoSuchAlgorithmException | InvalidKeyException e) {
-            throw new CryptoException(e.getMessage(), e);
+            throw new CryptoException(e);
         }
     }
 
@@ -303,7 +303,7 @@ public final class Crypto {
         try {
             return masterKey.open(MasterKey.Purpose.VALUES, stringToBytes(aad), Base64.getDecoder().decode(sealed));
         } catch (IllegalArgumentException e) {
-            throw new CryptoException(e.getMessage(), e);
+            throw new CryptoException(e);
         }
     }
 
@@ -341,7 +341,7 @@ public final class Crypto {
             cipher.updateAAD(aad);
             return cipher.doFinal(plain);
         } catch (BadPaddingException | IllegalBlockSizeException | NoSuchPaddingException | NoSuchAlgorithmException | InvalidAlgorithmParameterException | InvalidKeyException e) {
-            throw new CryptoException(e.getMessage(), e);
+            throw new CryptoException(e);
         }
     }
 
@@ -361,7 +361,7 @@ public final class Crypto {
             cipher.updateAAD(aad);
             return cipher.doFinal(ciphertext);
         } catch (BadPaddingException | IllegalBlockSizeException | NoSuchPaddingException | NoSuchAlgorithmException | InvalidAlgorithmParameterException | InvalidKeyException e) {
-            throw new CryptoException(e.getMessage(), e);
+            throw new CryptoException(e);
         }
     }
 
@@ -489,7 +489,7 @@ public final class Crypto {
 
             return new SecretEDSKey(algorithm, key);
         } catch (IllegalArgumentException e) {
-            throw new CryptoException(e.getMessage(), e);
+            throw new CryptoException(e);
         }
     }
 
@@ -515,7 +515,7 @@ public final class Crypto {
 
             return key;
         } catch (NoSuchAlgorithmException | InvalidAlgorithmParameterException e) {
-            throw new CryptoException(e.getMessage(), e);
+            throw new CryptoException(e);
         }
     }
 
@@ -530,7 +530,7 @@ public final class Crypto {
         try {
             return Base64.getEncoder().encodeToString(MessageDigest.getInstance("SHA-256").digest(stringToBytes(text)));
         } catch (NoSuchAlgorithmException e) {
-            throw new CryptoException(e.getMessage(), e);
+            throw new CryptoException(e);
         }
     }
 

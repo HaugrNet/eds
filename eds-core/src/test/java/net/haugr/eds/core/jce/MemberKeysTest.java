@@ -235,6 +235,8 @@ final class MemberKeysTest extends DatabaseSetup {
 
     private static void assertInvalidPrivateKeys(final String reason, final MemberKeyPair.Public publicKeys, final byte[] encoded) {
         final CryptoException cause = assertThrows(CryptoException.class, () -> MemberKeyPair.of(publicKeys, encoded));
-        assertEquals("The private keys could not be read: " + reason, cause.getMessage());
+        // The text of EDS is the message; what the JCE said stays with the cause, for the log.
+        assertEquals("The private keys could not be read.", cause.getMessage());
+        assertEquals(reason, cause.getCause().getMessage());
     }
 }

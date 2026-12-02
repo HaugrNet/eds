@@ -62,8 +62,16 @@ import org.slf4j.LoggerFactory;
  */
 public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKeyResponse, MasterKeyRequest> {
 
-    /** Environment variable, which overrides the {@code eds.masterkey.url} setting. */
+    /** Environment variable of the source of the MasterKey, which the stone reads at its start. */
     public static final String MASTERKEY_URL_ENV = "EDS_MASTERKEY_URL";
+    /** System property of the same. */
+    public static final String MASTERKEY_URL_PROPERTY = "eds.masterkey.url";
+    /**
+     * The name of the setting in which a stone before EDS 2.0 kept the URL of a MasterKey request. The database keeps
+     * no source of the MasterKey: a row of this name is removed once the stone is unlocked, and no setting may take
+     * the name.
+     */
+    public static final String STORED_SOURCE = "eds.masterkey.url";
     /** The variable which lets a request read a MasterKey source at an address which isn't a public one. */
     public static final String PRIVATE_SOURCES_ENV = "EDS_MASTERKEY_PRIVATE_SOURCES";
     /** The system property of the same. */
@@ -79,11 +87,10 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
     private static final String INVALID_CREDENTIALS = "Invalid credentials.";
     /** The answer to a secret which isn't the MasterKey of an unlocked stone. */
     public static final String DIFFERENT_SECRET = "The secret is not the MasterKey of this EDS. To replace the MasterKey, start a replacement (RUNNING.md).";
+    /** The answer to a source which an unlocked stone can't confirm, whatever the reason: the log of the stone tells it. */
+    public static final String SOURCE_NOT_CONFIRMED = "The source could not be read, or it does not hold the MasterKey of this EDS.";
 
     private final MasterKey masterKey = MasterKey.getInstance();
-
-    /** The request changed the stored {@code eds.masterkey.url}, which the other stones must read again. */
-    private boolean urlChanged = false;
 
     public MasterKeyManager(final Settings settings, final EntityManager entityManager) {
         this(settings, new CommonDao(entityManager));
@@ -94,26 +101,15 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
         super(settings, dao);
     }
 
-    /**
-     * Whether the request changed the stored URL of the MasterKey, so the
-     * other stones of the database must be told (PLAN.md, Several stones on
-     * one database). Only true after the request was performed.
-     *
-     * @return True if the setting {@code eds.masterkey.url} was changed
-     */
-    public boolean urlChanged() {
-        return urlChanged;
-    }
-
     // =========================================================================
     // Startup
     // =========================================================================
 
     /**
      * <p>Loads the MasterKey from the external source at startup. The source
-     * is the URL in the environment variable {@value #MASTERKEY_URL_ENV}, the
-     * system property {@code eds.masterkey.url}, or the
-     * {@code eds.masterkey.url} setting, in this order.</p>
+     * is the URL in the environment variable {@value #MASTERKEY_URL_ENV}, or
+     * the system property {@value #MASTERKEY_URL_PROPERTY}. The database holds
+     * no source: whoever reads it must not learn where the MasterKey is.</p>
      *
      * <p>Without a source, or if the source can't be read or doesn't match
      * the stored key check value, EDS stays locked. It can then be unlocked
@@ -127,7 +123,7 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
 
         if (url.isEmpty()) {
             LOGGER.warn("No MasterKey source is configured ({} or {}), EDS is locked until it is unlocked with the MasterKey request.",
-                    MASTERKEY_URL_ENV, StandardSetting.MASTERKEY_URL.getKey());
+                    MASTERKEY_URL_ENV, MASTERKEY_URL_PROPERTY);
         } else {
             try {
                 final byte[] secret = MasterKey.readMasterKeySecretFromUrl(url);
@@ -332,16 +328,29 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
         return SettingsSeal.holds(dao.findAllAscending(SettingEntity.class, "id"));
     }
 
-    private String findMasterKeyUrl() {
+    private static String findMasterKeyUrl() {
         String url = System.getenv(MASTERKEY_URL_ENV);
         if ((url == null) || url.isBlank()) {
-            url = System.getProperty(StandardSetting.MASTERKEY_URL.getKey());
-        }
-        if ((url == null) || url.isBlank()) {
-            url = settings.getMasterKeyURL();
+            url = System.getProperty(MASTERKEY_URL_PROPERTY);
         }
 
-        return url.trim();
+        return (url == null) ? "" : url.trim();
+    }
+
+    /**
+     * Removes the source of the MasterKey which a stone before EDS 2.0 stored in the settings, as the database must
+     * not tell where the MasterKey is; it is not read any more. Only once the settings are known to be what the stone
+     * sealed, as they are sealed anew without the row.
+     */
+    public void forgetStoredSource() {
+        final SettingEntity entity = dao.findSettingByName(STORED_SOURCE);
+        if (entity != null) {
+            dao.delete(entity);
+            SettingsSeal.renew(dao);
+            settings.remove(STORED_SOURCE);
+            LOGGER.warn("The setting {} held a source of the MasterKey; it is removed, as the database keeps no source. Give the source to the stone "
+                    + "as {} instead.", STORED_SOURCE, MASTERKEY_URL_ENV);
+        }
     }
 
     // =========================================================================
@@ -362,10 +371,15 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
             // The passphrase first: nothing is read from a URL for whoever
             // doesn't know it.
             final byte[] recoveryCode = authenticateAdministrator(request);
-            response = processUnlocked(request, readRawSecret(request));
+            response = processUnlocked(request);
             response.setRecoveryKey(recoveryCode);
         } else {
-            response = processLocked(request, readSecretWhileLocked(request));
+            // Whatever the request makes a locked stone do, the read of a source and the stretch of the secret too, it
+            // does in a place to check a passphrase: so many at once at most, a share of them for each source of the
+            // requests, and a request which finds none is answered as busy.
+            try (var _ = crypto.passphrasePlace()) {
+                response = processLocked(request, readSecretWhileLocked(request));
+            }
         }
 
         return response;
@@ -379,54 +393,69 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
      * <ul>
      *   <li>a secret in the request is only compared with the key check value;</li>
      *   <li>on a stone which has accounts, a URL in the request is never read: the
-     *   stone reads the source it is configured with, whatever the request names, so
-     *   the request chooses no address, and the time and the answer don't tell whether it named
-     *   the configured one; at most one such read starts in {@value MasterKey#DEADLINE_MILLIS} ms,
+     *   stone reads the source it is configured with ({@value #MASTERKEY_URL_ENV}), whatever the request names, so
+     *   the request chooses no address; at most one such read starts in {@value MasterKey#DEADLINE_MILLIS} ms,
      *   so nobody keeps the places to read sources from the Stone Administrator, who has the secret to
-     *   send instead (Tolk, {@code eds.sh masterkey load});</li>
+     *   send instead (Tolk, {@code eds.sh masterkey load}). A failure depends on nothing the request
+     *   gave, and is answered at once, as a wrong secret;</li>
      *   <li>on a stone without accounts, which the claim code has opened for the one who claims it,
      *   a URL of the request is read, with the limits of {@link MasterKey} and, for {@code https:},
      *   not at an address which isn't a public one, unless {@code eds.masterkey.private.sources}
-     *   ({@code EDS_MASTERKEY_PRIVATE_SOURCES}) is {@code true};</li>
-     *   <li>whatever fails is answered as a wrong secret, and not before
-     *   {@link MasterKey#unauthenticatedFailureMillis()} have passed, so neither the answer nor its
-     *   time tells about files or hosts. The log tells the kind of the failure, without
-     *   the URL. Only the refusal because other sources are being read is passed on as it is.</li>
+     *   ({@code EDS_MASTERKEY_PRIVATE_SOURCES}) is {@code true}. Whatever fails, also a secret which is too weak,
+     *   is answered as a wrong secret, and not before {@link MasterKey#unauthenticatedFailureMillis()} have
+     *   passed, so neither the answer nor its time tells about files or hosts.</li>
      * </ul>
+     * <p>The log tells the kind of a failure, without the URL. Only the refusal because other sources are being read
+     * is passed on as it is: it depends on no URL.</p>
      */
     private byte[] readSecretWhileLocked(final MasterKeyRequest request) {
         final byte[] secret = request.getSecret();
         if (secret != null) {
             return secret;
         }
+
+        return (dao.countMembers() == 0) ? readClaimersSource(request.getUrl()) : readConfiguredSource();
+    }
+
+    private static byte[] readClaimersSource(final String url) {
         final long started = System.nanoTime();
         try {
-            return readLockedSource(request);
+            final byte[] secret = MasterKey.readMasterKeySecretFromUrl(url, allowPrivateSources());
+            verifyEntropy("MasterKey secret", secret);
+            return secret;
         } catch (EDSException e) {
-            if (MasterKey.SOURCES_BUSY.equals(e.getMessage())) {
-                // Depends on no URL, so it tells nothing; and the Stone
-                // Administrator must see why, not a wrong secret.
-                throw e;
-            }
-            LOGGER.warn("The MasterKey request's source could not be read while EDS is locked: {}", e.getMessage());
+            throwIfBusy(e);
+            LOGGER.warn("The source named in the MasterKey request of a stone without accounts is not used: {}", e.getMessage());
             waitOutTheFailure(started);
-            throw new AuthenticationException(INVALID_CREDENTIALS);
+            throw new AuthenticationException(INVALID_CREDENTIALS, e);
         }
     }
 
-    private byte[] readLockedSource(final MasterKeyRequest request) {
-        if (dao.countMembers() == 0) {
-            return MasterKey.readMasterKeySecretFromUrl(request.getUrl(), allowPrivateSources());
+    private static byte[] readConfiguredSource() {
+        try {
+            final String configured = findMasterKeyUrl();
+            if (configured.isEmpty()) {
+                throw new EDSException(ReturnCode.NETWORK_ERROR, "The MasterKey source is not read: none is configured, and a request names none while EDS is locked.");
+            }
+            if (!MasterKey.startUnauthenticatedRead()) {
+                throw new EDSException(ReturnCode.NETWORK_ERROR, "The MasterKey source is not read: it was read a moment ago for a request which was not authenticated.");
+            }
+            return MasterKey.readMasterKeySecretFromUrl(configured);
+        } catch (EDSException e) {
+            throwIfBusy(e);
+            LOGGER.warn("The MasterKey source the stone is configured with is not used for a request while EDS is locked: {}", e.getMessage());
+            throw new AuthenticationException(INVALID_CREDENTIALS, e);
         }
-        final String configured = findMasterKeyUrl();
-        if (configured.isEmpty()) {
-            throw new EDSException(ReturnCode.NETWORK_ERROR, "The MasterKey source is not read: none is configured, and a request names none while EDS is locked.");
-        }
-        if (!MasterKey.startUnauthenticatedRead()) {
-            throw new EDSException(ReturnCode.NETWORK_ERROR, "The MasterKey source is not read: it was read a moment ago for a request which was not authenticated.");
-        }
+    }
 
-        return MasterKey.readMasterKeySecretFromUrl(configured);
+    /**
+     * The refusal because other sources are being read is passed on as it is: it depends on no URL, and the Stone
+     * Administrator must see why. Every other failure of a source is answered as a wrong secret.
+     */
+    private static void throwIfBusy(final EDSException e) {
+        if (MasterKey.SOURCES_BUSY.equals(e.getMessage())) {
+            throw e;
+        }
     }
 
     /** Whether the stone may read a source of a request at an address which isn't a public one. */
@@ -451,49 +480,59 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
         }
     }
 
+    /**
+     * <p>Unlocks a locked stone, or sets up the MasterKey of a new one. The key which matches the key check value is
+     * tried on this thread only ({@link MasterKey#unlockIf}), and installed for the stone once the Stone Administrator
+     * is authenticated with it, or the first account of a new stone is made; nothing is installed before. So no other
+     * request is served while the passphrase is checked, and a request which fails leaves the stone as it is, also when
+     * another request unlocked it meanwhile.</p>
+     *
+     * <p>The name is checked with the key too, after the stretch of the secret: before it, the stone can't do the work
+     * of a passphrase for a name which isn't the Stone Administrator's, so the answer or its time would tell the
+     * name.</p>
+     */
     private MasterKeyResponse processLocked(final MasterKeyRequest request, final byte[] rawSecret) {
         final MasterKeyEntity stored = findOrLockFirstSetup();
+        final byte[] recoveryCode;
 
         if (stored == null) {
             // First setup of this instance, under the lock.
-            setupMasterKey(rawSecret);
+            final MasterKey.Material material = newMasterKey(rawSecret);
+            recoveryCode = masterKey.unlockIf(material, 1, () -> {
+                // The first rows of the settings are sealed, and the names with them: from now on a row which is missing is seen.
+                SettingsSeal.renew(dao);
+                return authenticateAdministrator(request);
+            });
         } else {
             final MasterKey.Material material = derive(rawSecret, stored);
             if (!matches(material, stored)) {
                 throw new AuthenticationException(INVALID_CREDENTIALS);
             }
-            masterKey.install(material, stored.getVersion());
-            loadOthers(stored.getVersion(), rawSecret, masterKey.getNextSecret());
-            if (!settingsHold()) {
-                // The settings were read before the key was there; they are not what the stone sealed.
-                masterKey.lock();
-                settings.set(StandardSetting.IS_READY, "false");
-                throw new RecordIntegrityException();
-            }
+            recoveryCode = masterKey.unlockIf(material, stored.getVersion(), () -> unlockWith(request, rawSecret, stored.getVersion()));
         }
-
-        // The MasterKey is correct; the Stone Administrator must still
-        // authenticate, otherwise EDS stays locked. It is locked again on any
-        // failure from here on, also one which isn't an EDS Exception (the
-        // count runs in transactions of its own), and also when the first
-        // account of a stone can't be made, so EDS is never left unlocked
-        // without the Stone Administrator's passphrase.
-        boolean authenticated = false;
-        final byte[] recoveryCode;
-        try {
-            recoveryCode = authenticateAdministrator(request);
-            authenticated = true;
-        } finally {
-            if (!authenticated) {
-                masterKey.lock();
-            }
-        }
-        updateMasterKeySetting(request);
 
         final MasterKeyResponse response = new MasterKeyResponse(ReturnCode.SUCCESS, "MasterKey unlocked.");
         response.setRecoveryKey(recoveryCode);
 
         return response;
+    }
+
+    /** What must hold, with the key tried, before a locked stone is unlocked; see {@link #processLocked}. */
+    private byte[] unlockWith(final MasterKeyRequest request, final byte[] rawSecret, final int version) {
+        loadOthers(version, rawSecret, masterKey.getNextSecret());
+        if (!settingsHold()) {
+            // The settings were read before the key was there; they are not what the stone sealed.
+            settings.set(StandardSetting.IS_READY, "false");
+            throw new RecordIntegrityException();
+        }
+        if (dao.countMembers() != 0) {
+            // A stone without accounts has been claimed with its claim code (checkPermitted) by whoever comes first.
+            checkStoneAdministrator(request);
+        }
+        final byte[] recoveryCode = authenticateAdministrator(request);
+        forgetStoredSource();
+
+        return recoveryCode;
     }
 
     // The passphrase is checked before the secret is read, see perform.
@@ -529,20 +568,56 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
         return claimedByThisRequest() ? issueRecoveryKeyIfEnabled(admin, pair) : null;
     }
 
-    private MasterKeyResponse processUnlocked(final MasterKeyRequest request, final byte[] rawSecret) {
+    /**
+     * <p>An unlocked stone only confirms that what the Stone Administrator gives is its MasterKey; nothing is changed
+     * or stored. A secret which isn't is refused as such.</p>
+     *
+     * <p>A source is read as one which a request named: an {@code https:} source only at a public address, unless
+     * {@code EDS_MASTERKEY_PRIVATE_SOURCES} allows the others, as the Stone Administrator is not the one who runs the
+     * host, whose network the stone must not knock on. Whatever fails, the read or the secret, is answered alike, and
+     * when the longest read would have ended, so neither the answer nor its time tells about files or hosts.</p>
+     */
+    private MasterKeyResponse processUnlocked(final MasterKeyRequest request) {
         final MasterKeyEntity stored = dao.findCurrentMasterKey();
-        // The same stretch as of the start: a request is paid for like it.
-        final MasterKey.Material material = (stored == null) ? null : derive(rawSecret, stored);
+        final byte[] secret = request.getSecret();
 
-        if ((material == null) || !MessageDigest.isEqual(Crypto.stringToBytes(material.kcv()), Crypto.stringToBytes(masterKey.getKcv()))) {
-            // The MasterKey stays what it is: a different secret, from a wrong
-            // file or a source which answered wrongly, doesn't replace it, and
-            // nothing is wrapped anew.
-            throw new IllegalActionException(DIFFERENT_SECRET);
+        // The same stretch as of the start, in a place to check a passphrase: a request is paid for like it. The place
+        // is taken before a source is read, so that a busy answer doesn't depend on the source.
+        try (var _ = crypto.passphrasePlace()) {
+            if (secret != null) {
+                if (!isTheMasterKey(secret, stored)) {
+                    // The MasterKey stays what it is: a different secret doesn't replace it, and nothing is wrapped anew.
+                    throw new IllegalActionException(DIFFERENT_SECRET);
+                }
+            } else {
+                confirmSource(request.getUrl(), stored);
+            }
         }
-        updateMasterKeySetting(request);
 
         return new MasterKeyResponse(ReturnCode.SUCCESS, "MasterKey unlocked.");
+    }
+
+    private void confirmSource(final String url, final MasterKeyEntity stored) {
+        final long started = System.nanoTime();
+        byte[] read = null;
+        try {
+            read = MasterKey.readMasterKeySecretFromUrl(url, allowPrivateSources());
+        } catch (EDSException e) {
+            throwIfBusy(e);
+            LOGGER.warn("The source named in the MasterKey request could not be read: {}", e.getMessage());
+        }
+        final boolean confirmed = (read != null) && isTheMasterKey(read, stored);
+        if (!confirmed) {
+            if (read != null) {
+                LOGGER.warn("The source named in the MasterKey request does not hold the MasterKey of this EDS.");
+            }
+            waitOutTheFailure(started);
+            throw new IllegalActionException(SOURCE_NOT_CONFIRMED);
+        }
+    }
+
+    private boolean isTheMasterKey(final byte[] secret, final MasterKeyEntity stored) {
+        return (stored != null) && MessageDigest.isEqual(Crypto.stringToBytes(derive(secret, stored).kcv()), Crypto.stringToBytes(masterKey.getKcv()));
     }
 
     // =========================================================================
@@ -567,15 +642,22 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
         return stored;
     }
 
+    /** Sets up the MasterKey of a new database at the start of the stone, and unlocks it. */
     private void setupMasterKey(final byte[] secret) {
+        masterKey.install(newMasterKey(secret), 1);
+        // The first rows of the settings are sealed, and the names with them: from now on a row which is missing is seen.
+        SettingsSeal.renew(dao);
+    }
+
+    /** Stores the version 1 of the MasterKey of a new database: its key check value, and the salt and the iterations of its stretch. */
+    private MasterKey.Material newMasterKey(final byte[] secret) {
         verifyEntropy("MasterKey secret", secret);
         final byte[] salt = MasterKey.newSalt();
         final int iterations = MasterKey.DEFAULT_ITERATIONS;
         final MasterKey.Material material = MasterKey.derive(secret, salt, iterations);
-        masterKey.install(material, 1);
         saveMasterKey(1, material.kcv(), salt, iterations);
-        // The first rows of the settings are sealed, and the names with them: from now on a row which is missing is seen.
-        SettingsSeal.renew(dao);
+
+        return material;
     }
 
     private void saveMasterKey(final int version, final String kcv, final byte[] salt, final int iterations) {
@@ -603,62 +685,15 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
         return MessageDigest.isEqual(Crypto.stringToBytes(material.kcv()), Crypto.stringToBytes(stored.getKcv()));
     }
 
-    private static byte[] readRawSecret(final MasterKeyRequest request) {
-        byte[] rawSecret = request.getSecret();
-
-        if (rawSecret == null) {
-            rawSecret = MasterKey.readMasterKeySecretFromUrl(request.getUrl());
-        }
-
-        return rawSecret;
-    }
-
-    /**
-     * Stores the URL of the MasterKey, so it is used after a restart, and
-     * sets it in the memory of this stone; the Bean tells the others, see
-     * {@link #urlChanged()}. It must only be invoked once the Stone
-     * Administrator credentials have been verified, as the URL is otherwise
-     * open for anyone to change.
-     *
-     * <p>A request with a secret leaves the stored URL as it is. The setting
-     * is shared by all stones of the database, and another stone may depend
-     * on it for its next start.</p>
-     *
-     * @param request Request Object with the MasterKey
-     */
-    private void updateMasterKeySetting(final MasterKeyRequest request) {
-        if (request.getSecret() != null) {
-            return;
-        }
-        if (!settingsHold()) {
-            // The names are sealed anew with this change: a row which was taken away must not be forgotten with it.
-            throw new RecordIntegrityException();
-        }
-        final String url = request.getUrl();
-        SettingEntity entity = dao.findSettingByKey(StandardSetting.MASTERKEY_URL);
-
-        if (entity == null) {
-            entity = new SettingEntity();
-            entity.setName(StandardSetting.MASTERKEY_URL.getKey());
-        }
-
-        urlChanged = !url.equals(entity.getSetting());
-        entity.setSetting(url);
-        dao.save(entity);
-        SettingsSeal.renew(dao);
-        settings.set(StandardSetting.MASTERKEY_URL, url);
-    }
-
     /**
      * Only the Stone Administrator may give the MasterKey: the first
      * account of the stone, whatever its name. On a stone without accounts
      * nobody is it yet, and who gives the first MasterKey becomes it. This
-     * is checked before anything is done with the secret, and needs the claim
-     * code of the stone (see {@link ClaimCode}). Any other account
-     * is answered as a wrong credential, the same as a wrong passphrase of
-     * the Stone Administrator, so that the answer doesn't tell whose name it
-     * is (nothing is authenticated at this point); it also takes as long
-     * (the work of checking a passphrase is done), so the time doesn't tell.
+     * needs the claim code of the stone (see {@link ClaimCode}), and is checked
+     * before anything is done with the secret. On an unlocked stone, the name is
+     * checked before anything is done with the secret too; on a locked one, with the
+     * key which the secret gives ({@link #processLocked}), as before it there is
+     * no account to do the work of a passphrase with.
      */
     private void checkPermitted(final Authentication authentication) {
         // Read as columns, not as an entity: the stone may be locked, and the seal of a row can't be checked without
@@ -666,23 +701,39 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
         final boolean claimed = dao.countMembers() != 0;
         if (claimed) {
             ClaimCode.getInstance().consume();
-        }
-        final String adminName = claimed ? dao.findFirstAdministratorName() : null;
-        final boolean permitted = claimed
-                ? ((adminName != null) && adminName.equalsIgnoreCase(nameOf(authentication.getAccountName())))
-                // Also the claim code, before the secret is read from anywhere: who
-                // doesn't have it has no say in the key protection of a fresh stone.
-                : ClaimCode.getInstance().permits(authentication.getClaimCode());
-        if (!permitted) {
-            if (authentication.getCredentialType() == CredentialType.RECOVERY) {
-                throw refusedRecovery(authentication.getCredential());
+            if (masterKey.isUnlocked()) {
+                checkStoneAdministrator(authentication);
             }
-            spendThePassphraseCost(authentication.getCredential());
-            throw new AuthenticationException(INVALID_CREDENTIALS);
-        }
-        if ((authentication.getCredentialType() == CredentialType.RECOVERY) && !claimed) {
+        } else if (!ClaimCode.getInstance().permits(authentication.getClaimCode())) {
+            // Also the claim code, before the secret is read from anywhere: who
+            // doesn't have it has no say in the key protection of a fresh stone.
+            throw refused(authentication);
+        } else if (authentication.getCredentialType() == CredentialType.RECOVERY) {
             throw refusedRecovery(authentication.getCredential());
         }
+    }
+
+    /**
+     * Any other account than the Stone Administrator's is answered as a wrong credential, the same as a wrong
+     * passphrase of the Stone Administrator, so that the answer doesn't tell whose name it is; it also takes as long:
+     * the name takes its turn in the delay of the attempts at it, and the work of checking a passphrase is done.
+     */
+    private void checkStoneAdministrator(final Authentication authentication) {
+        final String adminName = dao.findFirstAdministratorName();
+        final String name = nameOf(authentication.getAccountName());
+        if ((adminName == null) || !adminName.equalsIgnoreCase(name)) {
+            admit(name);
+            throw refused(authentication);
+        }
+    }
+
+    private AuthenticationException refused(final Authentication authentication) {
+        if (authentication.getCredentialType() == CredentialType.RECOVERY) {
+            return refusedRecovery(authentication.getCredential());
+        }
+        spendThePassphraseCost(authentication.getCredential());
+
+        return new AuthenticationException(INVALID_CREDENTIALS);
     }
 
     /**

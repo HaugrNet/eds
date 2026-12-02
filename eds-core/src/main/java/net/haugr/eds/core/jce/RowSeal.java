@@ -283,7 +283,7 @@ public final class RowSeal {
             mac.init(new SecretKeySpec(key, ALGORITHM));
             return Arrays.copyOf(mac.doFinal(input), SEAL_BYTES);
         } catch (NoSuchAlgorithmException | InvalidKeyException e) {
-            throw new CryptoException(e.getMessage(), e);
+            throw new CryptoException(e);
         }
     }
 }

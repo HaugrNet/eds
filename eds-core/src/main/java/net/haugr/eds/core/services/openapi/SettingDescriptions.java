@@ -91,7 +91,6 @@ final class SettingDescriptions {
                 + "A download beyond it is answered 503.");
         DESCRIPTIONS.put(StandardSetting.STREAM_WRITE_TIMEOUT, "Seconds a download waits for the client to take what is written to it, 1 to 3600, before it is ended "
                 + "and its connection of the database is given back.");
-        DESCRIPTIONS.put(StandardSetting.MASTERKEY_URL, "URL the MasterKey secret was read from. Can't be changed with this request; use the MasterKey operation.");
         DESCRIPTIONS.put(StandardSetting.STONE_NAME, "The name of the stone, at most 64 characters, for those who look after several stones; it is told with the status only. Empty for none.");
         DESCRIPTIONS.put(StandardSetting.STATUS_LOAD_INTERVAL, "Seconds between two samples of the load for the status, 0 to 3600; 0 switches the gathering off.");
         DESCRIPTIONS.put(StandardSetting.STATUS_INVENTORY_INTERVAL, "Minutes between two samples of the inventory for the status, 1 to 10080.");

@@ -41,7 +41,6 @@ import net.haugr.eds.api.common.MemberRole;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.common.TrustLevel;
 import net.haugr.eds.api.common.Utilities;
-import net.haugr.eds.core.enums.StandardSetting;
 import net.haugr.eds.core.exceptions.EDSException;
 import net.haugr.eds.core.model.entities.CaseFolding;
 import net.haugr.eds.core.model.entities.EDSEntity;
@@ -834,10 +833,10 @@ public class CommonDao {
         return findSingleRecord(query);
     }
 
-    public SettingEntity findSettingByKey(final StandardSetting setting) {
+    public SettingEntity findSettingByName(final String name) {
         final Query query = entityManager
                 .createNamedQuery("setting.findByName")
-                .setParameter("name", setting.getKey());
+                .setParameter("name", name);
 
         return findSingleRecord(query);
     }

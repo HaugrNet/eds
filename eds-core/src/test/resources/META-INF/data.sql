@@ -51,13 +51,12 @@ INSERT INTO eds_settings (name, setting, row_mac) VALUES
     ('eds.data.max.inline.size', '10485760', '1.1.nOGA3Fzl1onTE0ijzq/tIebiyGfN2WAlBjlI9DmdY6U='),
     ('eds.data.max.total.size', '0', '1.1.yMFvNvF4PM3oo3RHfytTnBCCWRZHySTtg4RF+/+4BEo='),
     ('eds.sanity.check.max.objects', '1000', '1.1.fR4H9yJBJEm1UCs7BM3XZlJftHyKqTOb27NeJhbiI94='),
-    ('eds.masterkey.url', '', '1.1.6nYHjPp8B+t62otiWxquWluxZGy14LEijoJUbBWwf9Q='),
     ('eds.stone.name', '', '1.1.GsTILiSlt2EuX4LP1jRUjsmt/4OvprfB794EThbCH1g='),
     ('eds.status.load.interval.seconds', '5', '1.1.FTdlgDev+VRBLYAYiRoH94ZE19X4brPbwWNb9NK/DL0='),
     ('eds.status.inventory.interval.minutes', '60', '1.1.3gaiSSir2AaxdQtiY0vphvjj78kc3pT7tQ3cpn8vpkg='),
     ('eds.cors.value', '', '1.1.bDPLP0VD2rzqEfS2rh5w7DDwJPWKvVJYxOi2nUT5VFU='),
     ('eds.is.ready', 'true', '1.1.P9qV4FrOoV0sTEBcmGLaqKh1abvM/kJ4dLXJDYOcuwg='),
-    ('eds.seal.manifest', '1.1.sAtPYKHR3qUz+zoBvHNd6gaA9EvOhZWeLZWg2mCOJXU=', '1.1.ymjGbtvYcLk1Anvok5qhRp4ZVwwpleBizUeOOzoxFl0=');
+    ('eds.seal.manifest', '1.1.5CeXu/eWFpb4rebvBHEsyo7P1y25ozH4A280jazrpMo=', '1.1.eB5rTDj4qJDPVP9odrCVC72AmgLIq4XC6Y0oPJ0CY7M=');
 
 -- Default Administrator User, it is set at the first request to the System, and
 -- is thus needed for loads of tests. Remaining Accounts is for "member1" to

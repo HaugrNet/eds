@@ -113,7 +113,6 @@ public enum StandardSetting {
     DATA_MAX_TOTAL_SIZE("eds.data.max.total.size", "0"),
     // Most Data Objects checked by one (hourly) sanity run; 0 for no limit.
     SANITY_MAX_OBJECTS("eds.sanity.check.max.objects", "1000"),
-    MASTERKEY_URL("eds.masterkey.url", ""),
     // The name of the stone, which may be a technical one, for those who
     // look after several stones (STATUS.md). Told with the status only.
     STONE_NAME("eds.stone.name", ""),

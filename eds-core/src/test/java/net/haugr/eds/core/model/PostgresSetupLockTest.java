@@ -42,7 +42,6 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import javax.sql.DataSource;
-import net.haugr.eds.core.enums.StandardSetting;
 import net.haugr.eds.core.jce.MasterKey;
 import net.haugr.eds.core.managers.MasterKeyManager;
 import org.junit.jupiter.api.Test;
@@ -98,7 +97,7 @@ final class PostgresSetupLockTest {
         new SecureRandom().nextBytes(secret);
         final Path source = Files.createTempFile("eds-setup-masterkey", ".key");
         Files.writeString(source, Base64.getEncoder().encodeToString(secret));
-        final String property = StandardSetting.MASTERKEY_URL.getKey();
+        final String property = MasterKeyManager.MASTERKEY_URL_PROPERTY;
         final String before = System.getProperty(property);
         System.setProperty(property, source.toUri().toString());
         final Properties login = Objects.requireNonNull(org.postgresql.Driver.parseURL(url, null), "The URL of the PostgreSQL test database can't be parsed.");

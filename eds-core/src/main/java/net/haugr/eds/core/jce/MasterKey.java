@@ -50,6 +50,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
 import javax.crypto.KDF;
 import javax.crypto.Mac;
 import javax.crypto.SecretKey;
@@ -141,6 +142,8 @@ public final class MasterKey {
     /** The most sources read at the same time. */
     public static final int MAX_FETCHES = 2;
     private static final Semaphore FETCHES = new Semaphore(MAX_FETCHES);
+    /** The answer to whatever needs the MasterKey while the stone has none. */
+    public static final String LOCKED = "EDS is locked, the MasterKey is not loaded.";
     private static final String UNREADABLE = "The MasterKey source could not be read";
     /** The answer when {@value #MAX_FETCHES} sources are being read already; it depends on no URL. */
     public static final String SOURCES_BUSY = UNREADABLE + " (other sources are being read).";
@@ -148,11 +151,27 @@ public final class MasterKey {
     private static final AtomicLong LAST_UNAUTHENTICATED = new AtomicLong(0);
     private static final int IPV4_BYTES = 4;
     private static final int BYTE_MASK = 0xFF;
-    private static final int CGNAT_FIRST = 100;
-    private static final int CGNAT_MASK = 0xC0;
-    private static final int CGNAT_SECOND = 64;
-    private static final int ULA_MASK = 0xFE;
-    private static final int ULA_PREFIX = 0xFC;
+    // The IPv4 ranges which are not reachable on the internet (IANA special-purpose registry).
+    private static final List<Range> NOT_PUBLIC_IPV4 = List.of(
+            Range.of(8, 0),                 // this network
+            Range.of(8, 10),                // private
+            Range.of(10, 100, 64),          // carrier grade NAT
+            Range.of(8, 127),               // loopback
+            Range.of(16, 169, 254),         // link-local
+            Range.of(12, 172, 16),          // private
+            Range.of(24, 192, 0, 0),        // IETF protocol assignments
+            Range.of(24, 192, 0, 2),        // documentation
+            Range.of(24, 192, 88, 99),      // the old 6to4 relays
+            Range.of(16, 192, 168),         // private
+            Range.of(15, 198, 18),          // benchmarking
+            Range.of(24, 198, 51, 100),     // documentation
+            Range.of(24, 203, 0, 113),      // documentation
+            Range.of(3, 224));              // multicast, reserved and broadcast
+    private static final Range GLOBAL_UNICAST = Range.of(3, 0x20);
+    private static final Range NAT64 = Range.of(96, 0, 0x64, 0xFF, 0x9B, 0, 0, 0, 0, 0, 0, 0, 0);
+    private static final Range SIX_TO_FOUR = Range.of(16, 0x20, 0x02);
+    // Within the global unicast range: the IETF protocol assignments (Teredo among them) and the documentation ranges.
+    private static final List<Range> NOT_PUBLIC_IPV6 = List.of(Range.of(23, 0x20, 0x01, 0), Range.of(32, 0x20, 0x01, 0x0D, 0xB8), Range.of(20, 0x3F, 0xFF, 0));
     private static final MasterKey INSTANCE = new MasterKey();
 
     /**
@@ -232,6 +251,8 @@ public final class MasterKey {
     }
 
     private final AtomicReference<Installed> installed = new AtomicReference<>();
+    // The keys a thread tries before they are installed (unlockIf).
+    private static final ThreadLocal<AtomicReference<Installed>> TRIAL = new ThreadLocal<>();
     // The versions the database has (eds_masterkey), whether loaded here or not: a value of one which isn't loaded
     // shows that this stone lacks a key which the database needs; a version which the database doesn't have is only a bad value.
     private final AtomicReference<Set<Integer>> known = new AtomicReference<>(Set.of());
@@ -297,7 +318,7 @@ public final class MasterKey {
 
             return new Material(values, hmac, rows, peers, armoredKcv);
         } catch (NoSuchAlgorithmException | InvalidAlgorithmParameterException e) {
-            throw new CryptoException(e.getMessage(), e);
+            throw new CryptoException(e);
         } finally {
             Arrays.fill(root, (byte) 0);
         }
@@ -326,7 +347,7 @@ public final class MasterKey {
 
             return result;
         } catch (NoSuchAlgorithmException | InvalidKeyException e) {
-            throw new CryptoException(e.getMessage(), e);
+            throw new CryptoException(e);
         }
     }
 
@@ -343,9 +364,55 @@ public final class MasterKey {
      * @param version  The MasterKey version, as stored in the database
      */
     public void install(final Material material, final int version) {
-        installed.set(new Installed(Map.of(version, material), version));
+        keys().set(new Installed(Map.of(version, material), version));
         // Only this one is known until the stone says what the database has (setKnownVersions).
         known.set(Set.of(version));
+    }
+
+    /**
+     * <p>Tries a MasterKey on this thread only. Within the check, this thread works with the material as if it were
+     * installed: it loads the other versions, opens and seals values and checks the seals of rows, while the stone
+     * stays as it is for every other thread. Only when the check returns is what this thread has then installed for
+     * every thread, in one step. When it throws, nothing changes, and a lock within it ends the trial only.</p>
+     *
+     * <p>A locked stone is unlocked so: the key which matches the key check value is tried until the Stone
+     * Administrator is authenticated with it, so no other request is served before, and a request which fails does
+     * not lock a stone which another request unlocked meanwhile.</p>
+     *
+     * @param material The material, which matches the key check value of the version
+     * @param version  The version
+     * @param check    What must succeed with the key before it is installed
+     * @param <T>      What the check returns
+     * @return What the check returned
+     * @throws EDSException as the check throws it, or if the check locked the trial
+     * @throws IllegalStateException if this thread tries a MasterKey already
+     */
+    public <T> T unlockIf(final Material material, final int version, final Supplier<T> check) {
+        if (TRIAL.get() != null) {
+            throw new IllegalStateException("A MasterKey is tried on this thread already.");
+        }
+        final AtomicReference<Installed> trial = new AtomicReference<>(new Installed(Map.of(version, material), version));
+        final T result;
+        TRIAL.set(trial);
+        try {
+            result = check.get();
+        } finally {
+            TRIAL.remove();
+        }
+        final Installed tried = trial.get();
+        if (tried == null) {
+            throw new EDSException(ReturnCode.CRYPTO_ERROR, LOCKED);
+        }
+        installed.set(tried);
+
+        return result;
+    }
+
+    /** The keys this thread works with: those it tries (see {@link #unlockIf}), else those of the stone. */
+    private AtomicReference<Installed> keys() {
+        final AtomicReference<Installed> trial = TRIAL.get();
+
+        return (trial != null) ? trial : installed;
     }
 
     private static Set<Integer> withVersion(final Set<Integer> versions, final int version) {
@@ -374,7 +441,7 @@ public final class MasterKey {
      */
     public void addVersion(final Material material, final int version) {
         current();
-        installed.updateAndGet(keys -> (keys == null) ? null : new Installed(plus(keys.versions(), version, material), keys.current()));
+        keys().updateAndGet(keys -> (keys == null) ? null : new Installed(plus(keys.versions(), version, material), keys.current()));
         known.updateAndGet(versions -> withVersion(versions, version));
     }
 
@@ -396,7 +463,7 @@ public final class MasterKey {
         if (!current().versions().containsKey(version)) {
             throw new CryptoException("The MasterKey version " + version + " is not loaded.");
         }
-        installed.updateAndGet(keys -> (keys == null) ? null : new Installed(keys.versions(), version));
+        keys().updateAndGet(keys -> (keys == null) ? null : new Installed(keys.versions(), version));
     }
 
     /**
@@ -406,11 +473,11 @@ public final class MasterKey {
      * @return True if it was loaded, and is gone
      */
     public boolean retire(final int version) {
-        final Installed before = installed.get();
+        final Installed before = keys().get();
         if ((before == null) || (before.current() == version) || !before.versions().containsKey(version)) {
             return false;
         }
-        installed.updateAndGet(keys -> {
+        keys().updateAndGet(keys -> {
             if ((keys == null) || (keys.current() == version)) {
                 return keys;
             }
@@ -429,7 +496,7 @@ public final class MasterKey {
      * @return True if it is
      */
     public boolean isLoaded(final int version) {
-        final Installed keys = installed.get();
+        final Installed keys = keys().get();
 
         return (keys != null) && keys.versions().containsKey(version);
     }
@@ -440,7 +507,7 @@ public final class MasterKey {
      * @return The versions, lowest first
      */
     public List<Integer> loadedVersions() {
-        final Installed keys = installed.get();
+        final Installed keys = keys().get();
 
         return (keys == null) ? List.of() : keys.versions().keySet().stream().sorted().toList();
     }
@@ -531,15 +598,15 @@ public final class MasterKey {
      * Removes the MasterKey from memory, which locks EDS.
      */
     public void lock() {
-        installed.set(null);
+        keys().set(null);
     }
 
     public boolean isUnlocked() {
-        return installed.get() != null;
+        return keys().get() != null;
     }
 
     public int getVersion() {
-        final Installed current = installed.get();
+        final Installed current = keys().get();
         return (current == null) ? 0 : current.current();
     }
 
@@ -648,7 +715,7 @@ public final class MasterKey {
             return new CryptoException(message + " The stone has the source of the next MasterKey and loads it: try again.");
         }
         if (known.get().contains(version)) {
-            installed.set(null);
+            keys().set(null);
             LOGGER.error("This stone does not have the MasterKey version {}, which the database uses now: it is locked. Restart it with the source of "
                     + "that MasterKey (EDS_MASTERKEY_URL), or give it with the MasterKey request.", version);
             return new CryptoException(message + " The stone is locked until it is started with that MasterKey.");
@@ -665,9 +732,9 @@ public final class MasterKey {
      * @throws EDSException if EDS is locked
      */
     Installed current() {
-        final Installed current = installed.get();
+        final Installed current = keys().get();
         if (current == null) {
-            throw new EDSException(ReturnCode.CRYPTO_ERROR, "EDS is locked, the MasterKey is not loaded.");
+            throw new EDSException(ReturnCode.CRYPTO_ERROR, LOCKED);
         }
 
         return current;
@@ -704,9 +771,9 @@ public final class MasterKey {
 
     /**
      * Reads the secret as {@link #readMasterKeySecretFromUrl(String)} does, for a source
-     * which somebody who isn't yet authenticated named: unless private
-     * addresses are allowed, an {@code https:} source must not be at a
-     * loopback, private (RFC 1918, unique local, carrier grade NAT), link-local, any-local or multicast address, so
+     * which a request named, not the operator: unless private
+     * addresses are allowed, an {@code https:} source must be at a public address ({@link #isPublic}), not a
+     * loopback, private, link-local or reserved one, nor one which carries such an IPv4 address (NAT64, 6to4), so
      * the stone can't be made to knock on the doors of its own network. Every address the name
      * resolves to is checked.
      *
@@ -760,8 +827,17 @@ public final class MasterKey {
     }
 
     /**
-     * Whether an address is one of the public internet: not a loopback, any-local, link-local, private, unique local
-     * (fc00::/7), carrier grade NAT (100.64.0.0/10), this-network (0.0.0.0/8) or multicast address.
+     * <p>Whether an address is one of the public internet. An IPv4 address is not, if it is in one of the ranges of
+     * the IANA special-purpose registry which aren't reachable on the internet: this network (0.0.0.0/8), private
+     * (RFC 1918), carrier grade NAT (100.64.0.0/10), loopback, link-local, the IETF protocol assignments
+     * (192.0.0.0/24), the documentation and benchmarking ranges, the old 6to4 relay (192.88.99.0/24), multicast,
+     * the reserved 240.0.0.0/4 and the broadcast address.</p>
+     *
+     * <p>An IPv6 address is public only in the global unicast range (2000::/3), so the any-local, loopback, mapped and
+     * IPv4-compatible (::/96), discard, unique local, link-local, site-local and multicast addresses are not; within
+     * it not the IETF protocol assignments (2001::/23, Teredo among them), the documentation ranges (2001:db8::/32,
+     * 3fff::/20), and a 6to4 address (2002::/16) only if the IPv4 address within it is public. A NAT64 address
+     * (64:ff9b::/96) is public if the IPv4 address within it is; the local NAT64 range (64:ff9b:1::/48) is not.</p>
      *
      * @param address The address
      * @return True if it is public
@@ -772,14 +848,69 @@ public final class MasterKey {
             return false;
         }
         final byte[] bytes = address.getAddress();
-        if (bytes.length == IPV4_BYTES) {
-            final int first = bytes[0] & BYTE_MASK;
-            final int second = bytes[1] & BYTE_MASK;
 
-            return (first != 0) && !((first == CGNAT_FIRST) && ((second & CGNAT_MASK) == CGNAT_SECOND));
+        return (bytes.length == IPV4_BYTES) ? isPublicIpv4(bytes, 0) : isPublicIpv6(bytes);
+    }
+
+    private static boolean isPublicIpv6(final byte[] bytes) {
+        if (NAT64.contains(bytes, 0)) {
+            return isPublicIpv4(bytes, bytes.length - IPV4_BYTES);
+        }
+        if (SIX_TO_FOUR.contains(bytes, 0)) {
+            return isPublicIpv4(bytes, 2);
         }
 
-        return (bytes[0] & ULA_MASK) != ULA_PREFIX;
+        return GLOBAL_UNICAST.contains(bytes, 0) && NOT_PUBLIC_IPV6.stream().noneMatch(range -> range.contains(bytes, 0));
+    }
+
+    private static boolean isPublicIpv4(final byte[] bytes, final int offset) {
+        return NOT_PUBLIC_IPV4.stream().noneMatch(range -> range.contains(bytes, offset));
+    }
+
+    /**
+     * A range of addresses: the first bytes of its prefix, and how many of its bits count.
+     *
+     * @param prefix The prefix, as many bytes as it covers
+     * @param bits   The length of the prefix in bits
+     */
+    record Range(byte[] prefix, int bits) {
+
+        static Range of(final int bits, final int... prefix) {
+            final byte[] bytes = new byte[prefix.length];
+            for (int i = 0; i < prefix.length; i++) {
+                bytes[i] = (byte) prefix[i];
+            }
+
+            return new Range(bytes, bits);
+        }
+
+        boolean contains(final byte[] address, final int offset) {
+            final int whole = bits / Byte.SIZE;
+            for (int i = 0; i < whole; i++) {
+                if (address[offset + i] != prefix[i]) {
+                    return false;
+                }
+            }
+            final int rest = bits % Byte.SIZE;
+            final int mask = (BYTE_MASK << (Byte.SIZE - rest)) & BYTE_MASK;
+
+            return (rest == 0) || ((address[offset + whole] & mask) == (prefix[whole] & mask));
+        }
+
+        @Override
+        public boolean equals(final Object other) {
+            return (other instanceof Range range) && (bits == range.bits) && Arrays.equals(prefix, range.prefix);
+        }
+
+        @Override
+        public int hashCode() {
+            return (31 * Arrays.hashCode(prefix)) + bits;
+        }
+
+        @Override
+        public String toString() {
+            return "Range[" + Arrays.toString(prefix) + '/' + bits + ']';
+        }
     }
 
     private static void checkPublic(final String host) throws IOException {

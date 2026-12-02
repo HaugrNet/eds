@@ -19,6 +19,7 @@ package net.haugr.eds.core.jce;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -64,6 +65,25 @@ final class CryptoTest extends DatabaseSetup {
         final String decrypted = Crypto.bytesToString(decryptedBytes);
 
         assertEquals(clearText, decrypted);
+    }
+
+    /**
+     * A value which doesn't open fails with the fixed text of EDS, which is what the client is told; the text of the
+     * JCE ("Tag mismatch") stays with the cause, for the log. Fails without the change, as the text of the JCE was the
+     * message.
+     */
+    @Test
+    void testAFailureOfTheJceIsToldWithTheTextOfEds() {
+        final SecretEDSKey key = Crypto.generateSymmetricKey(KeyAlgorithm.AES_GCM_256);
+        final SecretEDSKey other = Crypto.generateSymmetricKey(KeyAlgorithm.AES_GCM_256);
+        final Nonce nonce = Nonce.random();
+        final byte[] aad = Crypto.stringToBytes("test/aad");
+        final byte[] sealed = Crypto.seal(key, nonce, aad, Crypto.stringToBytes("sealed"));
+
+        final EDSException failed = assertThrows(EDSException.class, () -> Crypto.open(other, nonce, aad, sealed));
+        assertEquals(ReturnCode.CRYPTO_ERROR, failed.getReturnCode());
+        assertEquals(net.haugr.eds.core.exceptions.CryptoException.FAILED, failed.getMessage());
+        assertInstanceOf(javax.crypto.AEADBadTagException.class, failed.getCause());
     }
 
     @Test
@@ -224,7 +244,9 @@ final class CryptoTest extends DatabaseSetup {
 
         final EDSException cause = assertThrows(EDSException.class, () -> myCrypto.generatePasswordKey(KeyAlgorithm.AES_GCM_256, bytes, salt, iterations));
         assertEquals(ReturnCode.CRYPTO_ERROR, cause.getReturnCode());
-        assertEquals("AES_256/GCM/NoPadding SecretKeyFactory not available", cause.getMessage());
+        // The text of the JCE stays with the cause, for the log.
+        assertEquals(net.haugr.eds.core.exceptions.CryptoException.FAILED, cause.getMessage());
+        assertEquals("AES_256/GCM/NoPadding SecretKeyFactory not available", cause.getCause().getMessage());
     }
 
     @Test
@@ -243,7 +265,8 @@ final class CryptoTest extends DatabaseSetup {
     void testGeneratingSymmetricKeyWithInvalidAlgorithm() {
         final EDSException cause = assertThrows(EDSException.class, () -> Crypto.generateSymmetricKey(KeyAlgorithm.MLKEM1024_P384));
         assertEquals(ReturnCode.CRYPTO_ERROR, cause.getReturnCode());
-        assertEquals("no such algorithm: ML-KEM-1024+P-384 for provider SunJCE", cause.getMessage());
+        assertEquals(net.haugr.eds.core.exceptions.CryptoException.FAILED, cause.getMessage());
+        assertEquals("no such algorithm: ML-KEM-1024+P-384 for provider SunJCE", cause.getCause().getMessage());
     }
 
     @Test
@@ -255,7 +278,8 @@ final class CryptoTest extends DatabaseSetup {
 
         final EDSException cause = assertThrows(EDSException.class, () -> myCrypto.generateChecksum(bytes));
         assertEquals(ReturnCode.CRYPTO_ERROR, cause.getReturnCode());
-        assertTrue(cause.getMessage().contains("HashAlgorithm.AES_128"));
+        assertEquals(net.haugr.eds.core.exceptions.CryptoException.FAILED, cause.getMessage());
+        assertTrue(cause.getCause().getMessage().contains("HashAlgorithm.AES_128"));
     }
 
     @Test

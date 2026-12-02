@@ -497,10 +497,6 @@ public final class Settings {
         return Long.parseLong(get(StandardSetting.DOWNLOAD_TOKEN_LIFETIME.getKey()).trim());
     }
 
-    public String getMasterKeyURL() {
-        return get(StandardSetting.MASTERKEY_URL.getKey()).trim();
-    }
-
     /**
      * The origins which may call the stone from a browser.
      *

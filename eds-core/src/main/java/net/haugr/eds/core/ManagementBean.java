@@ -267,6 +267,8 @@ public class ManagementBean {
                 settings.set(StandardSetting.IS_READY, "false");
                 MasterKey.getInstance().lock();
                 unlocked = false;
+            } else if (unlocked) {
+                manager.forgetStoredSource();
             }
         } catch (EDSException e) {
             Transactions.markRollbackOnly(transactions);
@@ -277,13 +279,8 @@ public class ManagementBean {
     }
 
     public MasterKeyResponse masterKey(final MasterKeyRequest request) {
-        final MasterKeyManager manager = new MasterKeyManager(settings, entityManager);
-        final MasterKeyResponse response = execute(request, () -> manager, MasterKeyResponse::new);
+        final MasterKeyResponse response = execute(request, () -> new MasterKeyManager(settings, entityManager), MasterKeyResponse::new);
         accessChange(response, AccessChange.EVERYONE);
-        if (response.isOk() && manager.urlChanged()) {
-            // The other stones of the database read the stored URL again, once this is committed.
-            SettingsSharing.changed(transactions);
-        }
         return response;
     }
 

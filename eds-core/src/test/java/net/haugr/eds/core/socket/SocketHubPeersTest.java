@@ -404,4 +404,26 @@ final class SocketHubPeersTest extends DatabaseSetup {
             closed.countDown();
         }
     }
+
+    @Test
+    void testWhatAnotherStoneSaysWhichIsNotInTheFormatIsIgnoredAndTheNextMessageIsHeard() {
+        final Client watcher = joined(hubA, MEMBER_1);
+
+        // Bodies which are not what the stones say to each other; no connection is told, none is closed.
+        peersB.publish(SocketHub.PRESENCE, "not json");
+        peersB.publish(SocketHub.PRESENCE, "{\"c\":\"" + CIRCLE_1_ID + "\"}");
+        peersB.publish(SocketHub.PRESENCE_ALL, "not json");
+        peersB.publish(SocketHub.PRESENCE_ALL, "[1, 2]");
+        peersB.publish(SocketHub.ANNOUNCE, "no separator");
+        peersB.publish(SocketHub.SIGNALLED, "one\ntwo");
+        peersB.publish(SocketHub.ACCESS, "one");
+        assertNull(watcher.none());
+
+        // What is said after is heard.
+        final Client there = joined(hubB, MEMBER_3);
+        assertEquals(MEMBER_3_ID, watcher.expect("PRESENT").getString("memberId"));
+        there.tell(frame("LEAVE", ""));
+        there.expect("LEFT");
+        assertEquals(MEMBER_3_ID, watcher.expect("ABSENT").getString("memberId"));
+    }
 }

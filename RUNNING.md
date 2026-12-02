@@ -1343,8 +1343,13 @@ recovered or asked for a new code since should make another after a restore.
 After starting, verify EDS is running:
 
 ```bash
-curl -X POST -H "Content-Type: application/json" -d '{}' http://localhost:8080/api/v1/version
+curl -q --noproxy '*' -X POST -H "Content-Type: application/json" -d '{}' http://localhost:8080/api/v1/version
 ```
+
+Every `curl` in these instructions, and in `eds.sh` and `stone`, has `-q --noproxy '*'`:
+curl sends a request for `localhost` through the proxy named in `http_proxy` too, and
+the requests of this guide carry the passphrase of an administrator or the MasterKey in
+clear; `-q` keeps a `.curlrc` from adding a proxy. Do the same in your own scripts.
 
 The answer also tells what kind of system it is: `database` is the product
 name of the database, and `persistent` is `false` on a test system, i.e. an
@@ -1481,7 +1486,7 @@ of the suite. The environment variable `EDS_URL` replaces it, e.g.
 ### Shutdown FitNesse
 
 ```bash
-printf 'user = "%s"\n' "$(cat target/fitnesse-passwords.txt)" | curl -s -K - http://127.0.0.1:2080/?shutdown
+printf 'user = "%s"\n' "$(cat target/fitnesse-passwords.txt)" | curl -q --noproxy '*' -s -K - http://127.0.0.1:2080/?shutdown
 ```
 
 Or visit http://localhost:2080/?shutdown in a browser (it asks for the login), or use
@@ -1553,7 +1558,7 @@ no integrity protection, for one). It was run against a stone as it stands here.
 ```sh
 EDS=${EDS:-http://localhost:8080/api/v1}
 b64() { printf '%s' "$1" | base64 -w0; }
-call() { curl -s -X POST -H "Content-Type: application/json" -d "$2" "$EDS$1"; }
+call() { curl -q --noproxy '*' -s -X POST -H "Content-Type: application/json" -d "$2" "$EDS$1"; }
 
 ADMIN=$(b64 'the stone keeper has a long passphrase, 2026')
 ALICE=$(b64 'alice keeps her own counsel and passphrase, 2026')
@@ -1610,14 +1615,14 @@ told, never a name.
 
 ```sh
 # The Stone Administrator creates a status key; it is shown once.
-SESSION=$(curl -s -X POST -H "Content-Type: application/json" \
+SESSION=$(curl -q --noproxy '*' -s -X POST -H "Content-Type: application/json" \
   -d '{"accountName":"admin","credential":"'"$(printf '%s' "$PASSPHRASE" | base64 -w0)"'"}' \
   http://localhost:8080/api/v1/members/login | jq -r .session)
-KEY=$(curl -s -X POST -H "Authorization: Bearer $SESSION" -H "Content-Type: application/json" \
+KEY=$(curl -q --noproxy '*' -s -X POST -H "Authorization: Bearer $SESSION" -H "Content-Type: application/json" \
   -d '{"label":"overview at home"}' http://localhost:8080/api/v1/status/keys | jq -r .key)
 
 # The key reads the status, and nothing else.
-curl -s -H "Authorization: Bearer $KEY" "http://localhost:8080/api/v1/status?history=true" | jq .
+curl -q --noproxy '*' -s -H "Authorization: Bearer $KEY" "http://localhost:8080/api/v1/status?history=true" | jq .
 ```
 
 | Setting | Default | |

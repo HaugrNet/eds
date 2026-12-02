@@ -1693,7 +1693,7 @@ function loadMasterKey() {
     local response returnCode message
     response=$(printf '{"accountName":"%s","credential":"%s","secret":"%s"%s}' "${adminAccount}" \
             "$(printf '%s' "${adminPassphrase}" | base64 -w0)" "$(base64 -w0 < "${masterKeyFile}")" "${claim}" \
-        | curl -s -X POST -H "Content-Type: application/json" --data-binary @- "$(apiUrl)/masterKey")
+        | curl -q --noproxy '*' -s -X POST -H "Content-Type: application/json" --data-binary @- "$(apiUrl)/masterKey")
     returnCode=$(echo "${response}" | grep -o '"returnCode":[0-9]*' | cut -d: -f2)
     message=$(echo "${response}" | grep -o '"returnMessage":"[^"]*"' | cut -d'"' -f4)
 
@@ -1732,7 +1732,7 @@ function rotateMasterKey() {
     askAdministrator || return 1
     local response returnCode message
     response=$(printf '{"accountName":"%s","credential":"%s"}' "${adminAccount}" "$(printf '%s' "${adminPassphrase}" | base64 -w0)" \
-        | curl -s -X POST -H "Content-Type: application/json" --data-binary @- "$(apiUrl)/masterKey/rotation")
+        | curl -q --noproxy '*' -s -X POST -H "Content-Type: application/json" --data-binary @- "$(apiUrl)/masterKey/rotation")
     returnCode=$(echo "${response}" | grep -o '"returnCode":[0-9]*' | cut -d: -f2)
     message=$(echo "${response}" | grep -o '"returnMessage":"[^"]*"' | cut -d'"' -f4)
     if [[ "${returnCode}" == "200" ]]; then

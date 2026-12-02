@@ -369,7 +369,7 @@ function fitnessePid() {
 
 # Prints the version of the running EDS, or nothing if it doesn't respond
 function edsVersion() {
-    curl -s -X POST -H "Content-Type: application/json" \
+    curl -q --noproxy '*' -s -X POST -H "Content-Type: application/json" \
         "http://localhost:${PORT}/api/v1/version" -d '{}' 2>/dev/null \
         | grep -o '"version":"[^"]*"' | cut -d'"' -f4
 }
@@ -1115,7 +1115,7 @@ function startFitnesse() {
 
     local retries=0
     while [[ ${retries} -lt 30 ]]; do
-        if curl -s -o /dev/null "http://127.0.0.1:${FITNESSE_PORT}/"; then
+        if curl -q --noproxy '*' -s -o /dev/null "http://127.0.0.1:${FITNESSE_PORT}/"; then
             echo "FitNesse is ready at: http://localhost:${FITNESSE_PORT}/EDS (this computer only)"
             echo "Running or changing a page asks for a login: eds, with the password ${password}"
             echo "(made at this start, also in ${fitnessePasswords#"${scriptDir}"/})."
@@ -1254,7 +1254,7 @@ function loadMasterKey() {
 
     local response returnCode message
     response=$(printf '{"accountName":"%s","credential":"%s","secret":"%s"%s}' "${adminAccount}" "$(printf '%s' "${adminPassphrase}" | base64 -w0)" "$(base64 -w0 < "${masterKeyFile}")" "${claim}" \
-        | curl -s -X POST -H "Content-Type: application/json" --data-binary @- "http://localhost:${PORT}/api/v1/masterKey")
+        | curl -q --noproxy '*' -s -X POST -H "Content-Type: application/json" --data-binary @- "http://localhost:${PORT}/api/v1/masterKey")
     returnCode=$(echo "${response}" | grep -o '"returnCode":[0-9]*' | cut -d: -f2)
     message=$(echo "${response}" | grep -o '"returnMessage":"[^"]*"' | cut -d'"' -f4)
 
@@ -1289,7 +1289,7 @@ function rotateMasterKey() {
     askAdministrator || return 1
     local response returnCode message
     response=$(printf '{"accountName":"%s","credential":"%s"}' "${adminAccount}" "$(printf '%s' "${adminPassphrase}" | base64 -w0)" \
-        | curl -s -X POST -H "Content-Type: application/json" --data-binary @- "http://localhost:${PORT}/api/v1/masterKey/rotation")
+        | curl -q --noproxy '*' -s -X POST -H "Content-Type: application/json" --data-binary @- "http://localhost:${PORT}/api/v1/masterKey/rotation")
     returnCode=$(echo "${response}" | grep -o '"returnCode":[0-9]*' | cut -d: -f2)
     message=$(echo "${response}" | grep -o '"returnMessage":"[^"]*"' | cut -d'"' -f4)
     if [[ "${returnCode}" == "200" ]]; then

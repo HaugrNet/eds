@@ -33,7 +33,7 @@ stone=$!
 trap 'kill ${stone} 2>/dev/null; wait ${stone} 2>/dev/null; rm -f "${masterKey}"' EXIT
 
 for _ in $(seq 120); do
-    curl -sf "http://localhost:${management}/q/health/ready" > /dev/null && break
+    curl -q --noproxy '*' -sf "http://localhost:${management}/q/health/ready" > /dev/null && break
     kill -0 ${stone} 2>/dev/null || { echo "The stone didn't start, see ${out}/stone.log"; exit 2; }
     sleep 0.5
 done

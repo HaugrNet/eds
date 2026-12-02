@@ -122,7 +122,7 @@ first set up must be strong enough.
 |user1       |${MADE_PASSPHRASE_1}|PASSPHRASE     |UPDATE|null     |null      |null            |${PASSPHRASE_1}|null       |null      |${SUCCESS}  |The Member 'user1' was successfully updated.|
 |user2       |${MADE_PASSPHRASE_2}|PASSPHRASE     |UPDATE|null     |null      |null            |${PASSPHRASE_2}|null       |null      |${SUCCESS}  |The Member 'user2' was successfully updated.|
 |user3       |${MADE_PASSPHRASE_3}|PASSPHRASE     |UPDATE|null     |null      |null            |${PASSPHRASE_3}|null       |null      |${SUCCESS}  |The Member 'user3' was successfully updated.|
-|admin       |${ADMIN_PASSPHRASE}|PASSPHRASE     |CREATE|null     |null      |user4           |password4     |STANDARD   |null      |${VERIFICATION_WARNING}|The Credential is too weak. Use at least 20 random characters (letters, digits and symbols), or a passphrase of several random words.|
+|admin       |${ADMIN_PASSPHRASE}|PASSPHRASE     |CREATE|null     |null      |user4           |password4     |STANDARD   |null      |${VERIFICATION_WARNING}|The Credential is too weak. Use at least 15 characters and an estimated entropy of 64 bits; longer is better, and several random words work well.|
 
 *!
 

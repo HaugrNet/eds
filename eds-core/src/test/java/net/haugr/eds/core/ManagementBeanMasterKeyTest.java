@@ -271,13 +271,13 @@ final class ManagementBeanMasterKeyTest extends DatabaseSetup {
      * Administrator about files or hosts. Fails without the change, as each had an answer of its own (405, 502 with
      * the kind of failure) at once.
      */
-    // The paths are the test's own temporary files.
-    @SuppressWarnings("findsecbugs:PATH_TRAVERSAL_IN")
     @Test
     void testAnUnlockedStoneAnswersEverySourceItCantConfirmAlike() throws IOException {
         MasterKey.setUnauthenticatedFailureMillis(300);
-        final String different = tempDir() + "secret_master_key.bin";
-        Files.write(Paths.get(different), generateData(8192));
+        final Path file = Files.createTempFile("secret_master_key", ".bin");
+        file.toFile().deleteOnExit();
+        final String different = file.toString();
+        Files.write(file, generateData(8192));
         final ManagementBean bean = prepareManagementBean();
 
         for (final String url : List.of("file://" + different, "file://" + tempDir() + "not_existing_file.bin", "file://" + tempDir(),

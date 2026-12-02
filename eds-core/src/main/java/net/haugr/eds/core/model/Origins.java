@@ -62,7 +62,7 @@ public final class Origins {
         if (!matcher.matches()) {
             return false;
         }
-        final String port = (matcher.group(1) != null) ? matcher.group(1) : matcher.group(2);
+        final String port = matcher.group((matcher.group(1) != null) ? 1 : 2);
         if (port == null) {
             return true;
         }

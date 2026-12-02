@@ -41,14 +41,15 @@ package net.haugr.eds.api.common;
  * </ul>
  *
  * <p>Letters of every script stay allowed with their marks, so a decomposed
- * {@code é}, Thai, Devanagari, Arabic or Hebrew with its vowel signs are names
- * (the zero-width joiner and non-joiner of some scripts are not: they are
- * format characters). Every name but an account name may hold the parts of
- * an emoji sequence, which are invisible characters drawn as one picture
- * with the emoji they follow: a variation selector 15 or 16 directly after a
- * pictograph ({@code ❤️}) or in a keycap ({@code 1️⃣}; after a digit alone it
- * would change nothing to the eye), a zero-width joiner between two pictographs
- * ({@code 👩‍💻}), and the tags of a flag between U+1F3F4 and the cancel tag
+ * {@code e} with U+0301, Thai, Devanagari, Arabic or Hebrew with its vowel
+ * signs are names (the zero-width joiner and non-joiner of some scripts are
+ * not: they are format characters). Every name but an account name may hold
+ * the parts of an emoji sequence, which are invisible characters drawn as one
+ * picture with the emoji they follow: a variation selector 15 or 16 (U+FE0E,
+ * U+FE0F) directly after a pictograph (the red heart U+2764 U+FE0F) or in a
+ * keycap (U+0031 U+FE0F U+20E3; after a digit alone it would change nothing
+ * to the eye), a zero-width joiner U+200D between two pictographs (woman,
+ * joiner, laptop), and the tags of a flag between U+1F3F4 and the cancel tag
  * U+E007F.</p>
  *
  * <p>An account name, which is how one Member tells another apart from a

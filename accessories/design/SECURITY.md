@@ -430,30 +430,62 @@ fixed ("The MasterKey source").
 
 ## Names, invitations and Circle Administrators
 
-**Names.** Account, Circle, Data Object and DataType names go through one rule
-(`AbstractRequest.normalisedName` and `checkValidName`, used by every request which
-carries a name, and again where the stone stores or compares it): the name is trimmed
-(of every space character of Unicode, the no-break and narrow spaces included, and of
-white space) and put in Unicode normal form C, so `e` with a combining accent and the precomposed
-letter are one name; it is refused when nothing visible is left (a name of white space
-or no-break spaces, or nothing) or when it holds a control character (Cc, so NUL, newline
-and tab), a format character (Cf: zero-width and bidi controls such as U+202E), an
-unassigned or private-use code point or a surrogate (a lone one included); the length is
-that of the normalised name. The case-insensitive uniqueness (`name_lower`) is made of the
-normalised name too (`CaseFolding`), so a login in either form finds the account. A
-display name already had the Cc and Cf rule and keeps its own (it need not be unique and
-may be changed freely). An account name, how Members know each other, is held to more
-(`AbstractRequest.isPlainAccountName`, also for the first account of a claim): its only
-space is the plain space U+0020, never two in a row (a page shows them as one), so no
-no-break, figure, narrow, ideographic or other space and no line or paragraph separator
-makes a name look like that of another account; and it has no blank letter (the Hangul fillers
-U+115F, U+1160, U+3164, U+FFA0 and the blank Braille pattern U+2800). What isn't solved: look-alike letters of different scripts
-(Cyrillic `о` for Latin `o`) and compatibility forms (full-width letters, the Kelvin
-sign) are different names, so a name can still be taken which looks like another one.
-Every client therefore shows the account name beside the display name where a person is
-chosen, and the Stone Administrator doesn't rely on the look of a name. The name `admin`
-can't be taken by a rename (the Stone Administrator is the account which claimed the stone,
-known by the sealed mark of its row, not by a name, and may choose any other name).
+**Names.** Every name the stone shows follows one rule, `NameRule` (eds-api): the
+account names, the display names, the names of Circles, Data Objects, DataTypes and
+entries, the labels of status keys and the name of the stone. Account, Circle, Data
+Object and DataType names are first trimmed (of every space character of Unicode, the
+no-break and narrow spaces included, and of white space) and put in Unicode normal form C
+(`AbstractRequest.normalisedName`), so `e` with a combining accent and the precomposed
+letter are one name; the length is that of the normalised name, and the case-insensitive
+uniqueness (`name_lower`) is made of it too (`CaseFolding`), so a login in either form
+finds the account. The rule is over the Unicode general categories and properties of the
+code points, so it holds for every script:
+
+- A name has something visible: nothing, white space and no-break spaces are empty.
+- No unassigned (Cn), private-use (Co) or surrogate (Cs, a lone one included) code point.
+- Nothing invisible (`NameRule.isInvisible`): no control character (Cc: NUL, newline,
+  tab), no format character (Cf: zero-width and bidi controls such as U+202E), no line or
+  paragraph separator (Zl, Zp), no code point with the Unicode property
+  `Default_Ignorable_Code_Point` (the variation selectors U+FE00..FE0F and
+  U+E0100..E01EF, the combining grapheme joiner U+034F, the Khmer inherent vowels
+  U+17B4/17B5, the Mongolian free variation selectors, the Hangul fillers U+115F, U+1160,
+  U+3164, U+FFA0, the tags), and none of the blank symbols which aren't default-ignorable
+  but show as nothing (the blank Braille pattern U+2800, the musical null notehead
+  U+1D159, the Khitan filler U+16FE4). These are what made a name a pixel-identical copy
+  of another (`alice` with a variation selector after it), or a display name empty to the
+  eye.
+- A combining mark (Mn, Mc, Me) follows a character it is drawn on, not the start of the
+  name or a space.
+
+What stays allowed: letters of every script with their marks (a decomposed `é`, Thai,
+Devanagari, Arabic and Hebrew with their vowel signs), symbols and emoji. Every name but
+an account name may hold the invisible parts of an emoji sequence, as they draw one picture
+with the emoji they belong to: a variation selector 15 or 16 directly after a pictograph or
+in a keycap (not after a plain digit, where it changes nothing to the eye), a zero-width
+joiner between two pictographs, and the tags of a flag between U+1F3F4 and the cancel tag.
+The zero-width joiner and non-joiner which some scripts use between letters stay refused:
+they are format characters, and in a name they look like nothing.
+
+An account name, how Members know each other, is held to more (`AbstractRequest.isPlainAccountName`,
+also for the first account of a claim): its only space is the plain space U+0020, never two
+in a row (a page shows them as one), so no no-break, figure, narrow, ideographic or other
+space makes a name look like that of another account; it takes no part of an emoji sequence
+(an emoji itself is allowed); and a combining mark is non-spacing or spacing (no enclosing
+mark), follows a letter or a digit, and is never the same mark as the one before it (which
+would draw over it). What isn't solved: look-alike letters of different scripts (Cyrillic
+`о` for Latin `o`) and compatibility forms (full-width letters, the Kelvin sign) are
+different names, so a name can still be taken which looks like another one (no skeleton of
+UTS #39 is kept). Every client therefore shows the account name beside the display name
+where a person is chosen, and the Stone Administrator doesn't rely on the look of a name.
+The names of the Member are covered by the seal of its row (see "What the database
+holds"), so the database can't show one Member under the name of another.
+
+The name `admin`, which scripts and examples use for the Stone Administrator, is only ever
+the Stone Administrator's: a claim may give it and the Stone Administrator may take it by a
+rename, but no account is created or invited with it and no other account is renamed to it
+(`ILLEGAL_ACTION`), so once the Stone Administrator has chosen another name, `admin` stands
+for nobody. The Stone Administrator is the account which claimed the stone, known by the
+sealed mark of its row, not by a name.
 
 A Member's `publicKey` belongs to the clients: the stone never uses it. It is stored as
 text of the characters of an encoded key only (letters, digits and `. _ : + / = -`, at
@@ -1455,7 +1487,7 @@ transaction writes that seal.
 
 | Table | Covered columns |
 |---|---|
-| `eds_members` | id, external_id, name_lower, member_role, stone_administrator, key_algorithm, public_key, recovery_key, external_key, salt, invitation_expire, must_change_passphrase |
+| `eds_members` | id, external_id, name_lower, name, display_name, avatar, member_role, stone_administrator, key_algorithm, public_key, recovery_key, external_key, salt, invitation_expire, must_change_passphrase |
 | `eds_trustees` | id, member_id, circle_id, key_id, trust_level |
 | `eds_invitations` | id, member_id, circle_id, key_id, trust_level |
 | `eds_settings` | id, name, setting; every row, and one row more, `eds.seal.manifest`, which holds the seal of the sorted names of the others |
@@ -1464,9 +1496,18 @@ transaction writes that seal.
 | `eds_circle_features` | id, circle_id, feature_id, state, folder_id |
 | `eds_entries` | id, metadata_id, the external_id and circle_id of that content row, circle_feature_id, kind, position, about_id, owner_tag, author, closed |
 
+The names of a Member (the account name as it is shown and as it is compared, the display
+name, the avatar) are covered although they grant nothing themselves: they are what people
+grant by, choosing whom to add to a Circle or whom to believe, so a writer of the database
+mustn't show one Member, or the Stone Administrator, under the name of another. The names of
+the authors of entries are read through the sealed rows too. The one place which reads a name
+without the row is the MasterKey request of a locked stone (the seal can't be checked before
+the MasterKey is there): it reads the folded name only to choose whose passphrase the work
+is spent on, and the account it then authenticates is loaded and checked.
+
 Not covered: the next position of a feature in a Circle (it changes with every entry), the time an entry was changed, the private key, the wrapped Circle Secrets and the data (they are encrypted and
 authenticated already), the failed logins and the lock (they change in a statement of their own at
-every attempt), names, display names, avatars, settings and vaults (no authority), and the sessions
+every attempt), the names of Circles, Data Objects and entries, the settings and vaults of a Member (no authority), and the sessions
 (their key and associated data hold the expiry and the Member).
 
 **Written and checked by the entity, not by calls.** The listener seals a row each time the stone

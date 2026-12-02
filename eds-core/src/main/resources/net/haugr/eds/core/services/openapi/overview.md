@@ -11,7 +11,8 @@ All paths in this specification are relative to the API root, `/api/v1` (e.g.
 | Term | Meaning |
 |------|---------|
 | **Member** | An account in EDS, identified by an account name. Every Member has their own key pair, protected by their credentials. |
-| **Stone Administrator** | The built-in Member `admin` (role `ADMIN`). Manages Members, Circles, settings and the MasterKey, but can't read Circle data without being a Trustee. |
+| **Stone Administrator** | The account which claimed the stone: the first one, made by the first request with the stone's one-time claim code, under whatever name it gave (see `login`). A stone comes with no account, and no name makes an account the Stone Administrator: it is known by a sealed mark of its row, and keeps it when it changes its name. It has the role `ADMIN`; only it gives the MasterKey and makes or unmakes administrators, and it can't be deleted or lose its role. It manages Members, Circles, settings and features, but can't read Circle data without being a Trustee. |
+| **Administrator** | A Member with the role `ADMIN`, which only the Stone Administrator gives. Where an operation says "Stone Administrator only", an Administrator may call it as well, unless it gives the MasterKey or makes or unmakes administrators. |
 | **Circle** | A group of Members sharing data. Each Circle has its own key; data stored in a Circle is encrypted with it. |
 | **Trustee** | A Member's membership of a Circle, with a trust level: `READ` (read data), `WRITE` (also add, change and delete data) or `ADMIN` (also manage the Circle and its Trustees). |
 | **Data Object** | A named piece of data stored in a Circle. It has metadata (name, type, folder) and, optionally, encrypted content. |
@@ -180,7 +181,12 @@ The web app itself is served at the root of the stone (e.g.
 - The JSON API takes and returns `application/json`, using `POST`; the resource API
   and the content endpoints use the HTTP methods above.
 - IDs are UUIDs in their textual form, e.g. `5d2a0c7e-8c4f-4d7b-9a2e-3f1b6c0d9e8a`.
-- Names (accounts, Circles, Data Objects, Data Types) are at most 75 characters.
+- Names (accounts, Circles, Data Objects, Data Types) are at most 75 characters. Every name the stone shows (also display
+  names, the names of entries, the labels of status keys and the name of the stone) has something visible, no
+  unassigned, private-use or surrogate code point, no invisible character (control, format, line or paragraph
+  separator, any default-ignorable code point such as a variation selector, the combining grapheme joiner or a
+  Hangul filler, the blank Braille pattern) but the parts of an emoji sequence, and no combining mark without a
+  character before it; an account name is held to more, see `createMember`.
 - Binary values (credentials, data, keys) are Base64-encoded strings.
 - Timestamps are in UTC, as ISO-8601 without a time-zone suffix, e.g.
   `2026-11-01T21:12:28.510566` (format `local-date-time` in the schemas).

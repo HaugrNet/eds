@@ -335,8 +335,12 @@ chapter named first.
   come at the same moment are let in one at a time). It is known by the sealed
   mark which the claim gives its row (`stone_administrator`, `stoneAdministrator()`;
   see "The rows' own ids and the Stone Administrator's mark"): that one can't be deleted or lose its role, and only
-  it gives the MasterKey, as before; it may change its name, and no name is
-  reserved. Once a stone has an account, an unknown name is refused, `admin` as
+  it gives the MasterKey, as before; it may change its name. The name `admin` is
+  kept for it (2026-12-02, the safe variant until the owner decides otherwise): the
+  claim may give it and the Stone Administrator may take it by a rename, but no
+  account is created or invited with it and no other account is renamed to it, so
+  `admin` never stands for another account once the Stone Administrator has another
+  name. Once a stone has an account, an unknown name is refused, `admin` as
   any other. `Constants.ADMIN_ACCOUNT` is only what the tests and examples use.
   Nothing changed in the API or the schema, and Rune and Tolk know the Stone
   Administrator by its role, not its name. `eds.sh` and `stone` ask for the name
@@ -3494,12 +3498,19 @@ together before, and the means for the migrations after.
   (`AbstractRequest.checkValidName`, `normalisedName`); `CaseFolding` normalises before it
   lower-cases, so `name_lower` and the stored name agree and a precomposed and a combined
   spelling are one name. Look-alikes of different scripts aren't detected (SECURITY.md,
-  "Names, invitations and Circle Administrators"). The name `admin` can't be taken by a
-  rename; the Stone Administrator may be renamed to any other name. Trimming removes
-  every space character of Unicode (no-break spaces too), and an account name has no
-  space but U+0020, never two in a row, and no blank letter (`isPlainAccountName`):
-  full-width letters and other compatibility forms are still allowed (NFKC is not
-  applied).
+  "Names, invitations and Circle Administrators"). The name `admin` is only ever the
+  Stone Administrator's (see "The Stone Administrator has no set name"). Trimming removes
+  every space character of Unicode (no-break spaces too). One rule for every name the
+  stone shows (decided 2026-12-02, `NameRule`, the names of accounts, display names,
+  Circles, Data Objects, DataTypes, entries, status keys and the stone): over the Unicode
+  general categories and properties, something visible, no unassigned, private-use or
+  surrogate code point, nothing invisible (Cc, Cf, Zl, Zp, every
+  `Default_Ignorable_Code_Point`, the blank Braille pattern, the musical null notehead,
+  the Khitan filler) but the parts of an emoji sequence (not in account names), and no
+  combining mark on nothing; an account name has no space but U+0020, never two in a row,
+  and its marks are Mn or Mc on a letter or digit, never the same twice in a row
+  (`isPlainAccountName`). Full-width letters and other compatibility forms are still
+  allowed (NFKC is not applied).
 - **A Circle keeps an Administrator** (decided 2026-12-01): the last Member with trust
   level `ADMIN` or above can't leave, be removed, be demoted, be deleted or be
   invalidated (`ILLEGAL_ACTION`). The Stone Administrator deletes the Circle instead.

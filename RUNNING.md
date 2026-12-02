@@ -582,7 +582,9 @@ Stone Administrator, under that name and with that passphrase. `admin` is what t
   of whoever has it: read it from the log yourself and make the first request
   at once. The passphrase must meet the strength rules.
 - **Only the first.** Once the stone has an account, an unknown name is refused,
-  whatever it is; `admin` has no meaning of its own, and may be any member's name.
+  whatever it is. `admin` grants nothing of its own, but it is only ever the Stone
+  Administrator's name: the claim may use it and the Stone Administrator may rename
+  itself to it, while no other account is created, invited or renamed with it.
 - **The Stone Administrator stays the account which claimed the stone**, whatever its name becomes
   (its row carries a sealed mark, `stone_administrator`; the order of the rows tells nothing):
   it may change its name like any member, but it can't be deleted and can't lose

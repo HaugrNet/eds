@@ -113,6 +113,21 @@ final class DatabaseSelectionTest {
     }
 
     @Test
+    void testTheFlagOfATestStoneIsIgnoredWithADatabaseUrl() {
+        System.setProperty(DatabaseSelection.TEST_PROPERTY, "true");
+        assertTrue(DatabaseSelection.isTestStone());
+        assertFalse(DatabaseSelection.isTestFlagIgnored());
+
+        System.setProperty(DatabaseSelection.URL_PROPERTY, URL);
+        assertFalse(DatabaseSelection.isTestStone());
+        assertTrue(DatabaseSelection.isTestFlagIgnored());
+        assertEquals(Database.POSTGRESQL, DatabaseSelection.selected());
+
+        System.clearProperty(DatabaseSelection.TEST_PROPERTY);
+        assertFalse(DatabaseSelection.isTestFlagIgnored());
+    }
+
+    @Test
     void testNoUrlForTestStoneSelectsH2() {
         System.setProperty(DatabaseSelection.TEST_PROPERTY, "true");
 

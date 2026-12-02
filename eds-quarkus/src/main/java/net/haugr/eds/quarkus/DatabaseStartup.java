@@ -113,11 +113,15 @@ public class DatabaseStartup {
      * @param event Quarkus Startup Event
      */
     void onStart(@Observes final StartupEvent event) {
-        if (!DatabaseSelection.isTestStone()) {
+        if (database != Database.H2) {
             // A claim code which is too short stops the stone, before anything is done.
             ClaimCode.validate(ClaimCode.configuredCode());
         }
         if (database == Database.POSTGRESQL) {
+            if (DatabaseSelection.isTestFlagIgnored()) {
+                LOGGER.warnf("%s=true is IGNORED, as %s is set: this is no test stone, and its claim needs the claim code.",
+                        DatabaseSelection.TEST_VARIABLE, DatabaseSelection.URL_VARIABLE);
+            }
             LOGGER.infof("Using the PostgreSQL database at %s", loggable(DatabaseSelection.configuredUrl()));
         } else {
             LOGGER.warnf("THIS IS A TEST STONE (%s=true): it uses the in-memory H2 database, and all data is lost when it stops!", DatabaseSelection.TEST_VARIABLE);
@@ -164,7 +168,8 @@ public class DatabaseStartup {
                 if (attempts > 1) {
                     LOGGER.infof("The database is reachable, after %d attempts.", attempts);
                 }
-                startupBean.armClaim(DatabaseSelection.isTestStone());
+                // The database chosen says whether this is a test stone: one with a database URL never is.
+                startupBean.armClaim(database == Database.H2);
                 state = State.STARTED;
                 if (managementBean != null) {
                     // Without a valid MasterKey source, EDS stays locked.

@@ -46,7 +46,7 @@ databases, and selects one at startup:
 
 | `EDS_DB_URL` | `EDS_TEST_STONE` | Database |
 |--------------|------------------|----------|
-| Set | (ignored) | PostgreSQL at the given JDBC URL. If it cannot be reached, EDS stays not ready and retries until it is reachable; it never falls back to H2. |
+| Set | (ignored) | PostgreSQL at the given JDBC URL; the stone is no test stone, its claim needs the claim code, and a warning in the log says that `EDS_TEST_STONE` is ignored. If it cannot be reached, EDS stays not ready and retries until it is reachable; it never falls back to H2. |
 | Not set | `true` | In-memory H2, a test stone. All data is lost when EDS stops, so this is only meant for tests and evaluation. EDS says so in a log line at startup, and in the readiness check (below). |
 | Not set | Not set | EDS refuses to start: "No database is configured (EDS_DB_URL). To run a test stone with an in-memory database, which loses everything when it stops, set EDS_TEST_STONE=true." A lost variable never turns a real stone into a test stone. |
 
@@ -502,8 +502,9 @@ Stone Administrator, under that name and with that passphrase. `admin` is what t
   - It ends when the claim is committed, and is never stored: a stone which has accounts ignores it.
     A stone started again without accounts makes a new one. A request without the
     right code is answered as the login of an unknown account, so it tells nothing.
-  - A test stone (`EDS_TEST_STONE=true`, in-memory database) has no code: the first
-    request claims it.
+  - A test stone (`EDS_TEST_STONE=true` without `EDS_DB_URL`, in-memory database) has
+    no code: the first request claims it. Beside `EDS_DB_URL` the flag is ignored, and
+    the claim needs the code.
 - **Be the first with the code.** Until the code is used, the stone is the property
   of whoever has it: read it from the log yourself and make the first request
   at once. The passphrase must meet the strength rules.

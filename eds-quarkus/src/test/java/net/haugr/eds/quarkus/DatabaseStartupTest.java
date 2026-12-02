@@ -34,6 +34,7 @@ import net.haugr.eds.quarkus.DatabaseStartup.State;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.ResourceLock;
+import org.junit.jupiter.api.parallel.Resources;
 
 /**
  * Tests for the {@link DatabaseStartup} retry logic, with a stand-in for the
@@ -122,37 +123,60 @@ final class DatabaseStartupTest {
     @Test
     void testTheClaimIsSetWhenTheDatabaseIsReadyOnly() {
         final FakeStartupBean startupBean = new FakeStartupBean(settings, Outcome.UNREACHABLE, Outcome.READY);
-        final DatabaseStartup startup = create(startupBean);
+        final DatabaseStartup startup = new DatabaseStartup(startupBean, null, settings, Database.H2);
 
         startup.attempt();
         assertEquals(0, startupBean.claims.size());
 
         startup.retry();
-        // The tests run as a test stone (eds.test.stone), so the claim stays open.
+        // The tests run as a test stone (eds.test.stone) on H2, so the claim stays open.
         assertEquals(java.util.List.of(true), startupBean.claims);
     }
 
     @Test
-    void testAClaimCodeWhichIsTooShortStopsTheStoneBeforeTheDatabaseIsTried() {
-        final String test = System.getProperty("eds.test.stone");
-        System.setProperty("eds.test.stone", "false");
+    @ResourceLock(Resources.SYSTEM_PROPERTIES)
+    void testAStoneWithADatabaseIsNoTestStoneWhateverTheFlagSays() {
+        final String test = System.getProperty(DatabaseSelection.TEST_PROPERTY);
+        System.setProperty(DatabaseSelection.TEST_PROPERTY, "true");
+        System.setProperty(DatabaseSelection.URL_PROPERTY, "jdbc:postgresql://dbserver:5432/eds");
         System.setProperty(ClaimCode.PROPERTY, "too short");
         try {
             final FakeStartupBean startupBean = new FakeStartupBean(settings, Outcome.READY);
-            final DatabaseStartup startup = new DatabaseStartup(startupBean, null, settings, Database.H2);
+            final DatabaseStartup startup = create(startupBean);
+
+            // The claim code is checked, as for any real stone.
+            assertThrows(IllegalStateException.class, () -> startup.onStart(null));
+            assertEquals(0, startupBean.calls);
+
+            System.clearProperty(ClaimCode.PROPERTY);
+            startup.onStart(null);
+            // The claim needs the code: it is armed as for a stone which is no test stone.
+            assertEquals(java.util.List.of(false), startupBean.claims);
+        } finally {
+            System.clearProperty(ClaimCode.PROPERTY);
+            System.clearProperty(DatabaseSelection.URL_PROPERTY);
+            System.setProperty(DatabaseSelection.TEST_PROPERTY, (test != null) ? test : "true");
+        }
+    }
+
+    @Test
+    void testAClaimCodeWhichIsTooShortStopsTheStoneBeforeTheDatabaseIsTried() {
+        System.setProperty(ClaimCode.PROPERTY, "too short");
+        try {
+            final FakeStartupBean startupBean = new FakeStartupBean(settings, Outcome.READY);
+            final DatabaseStartup startup = create(startupBean);
 
             final IllegalStateException refused = assertThrows(IllegalStateException.class, () -> startup.onStart(null));
 
             assertTrue(refused.getMessage().contains("EDS_CLAIM_CODE"), refused.getMessage());
             assertEquals(0, startupBean.calls);
 
-            // A test stone doesn't care about the code.
-            System.setProperty("eds.test.stone", "true");
-            startup.onStart(null);
+            // A test stone (the in-memory database) doesn't care about the code.
+            final DatabaseStartup testStone = new DatabaseStartup(startupBean, null, settings, Database.H2);
+            testStone.onStart(null);
             assertEquals(1, startupBean.calls);
         } finally {
             System.clearProperty(ClaimCode.PROPERTY);
-            System.setProperty("eds.test.stone", (test != null) ? test : "true");
         }
     }
 

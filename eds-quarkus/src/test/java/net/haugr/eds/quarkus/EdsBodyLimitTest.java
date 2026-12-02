@@ -165,7 +165,9 @@ final class EdsBodyLimitTest {
                         writeAll(request, chunk, chunks, outcome, sent);
                     })
                     .onFailure(outcome::completeExceptionally);
-            assertEquals("reset", outcome.get(120, TimeUnit.SECONDS));
+            // The stone answers 413 and resets the stream; which the client sees first depends on the timing.
+            final String ended = outcome.get(120, TimeUnit.SECONDS);
+            assertTrue("reset".equals(ended) || "answered 413".equals(ended), ended);
             // Not much more than the limit was sent (flow control holds the client back).
             assertTrue(sent.get() < 2 * bodyLimit.limit(), "Sent: " + sent.get());
         } finally {
@@ -247,10 +249,14 @@ final class EdsBodyLimitTest {
     }
 
     @Test
-    void testOnlyTheUploadsAreExempt() {
+    void testOnlyTheUploadOfContentIsExempt() {
         final String data = Constants.REST_API + Constants.REST_DATA_BASE + "/" + UUID.randomUUID();
         assertTrue(BodyLimit.isUpload(HttpMethod.PUT, data + "/content"));
-        assertTrue(BodyLimit.isUpload(HttpMethod.PUT, data + "/thumbnail"));
+        // A thumbnail is received as any other body, with the limit of a thumbnail.
+        assertFalse(BodyLimit.isUpload(HttpMethod.PUT, data + "/thumbnail"));
+        assertTrue(BodyLimit.isThumbnail(HttpMethod.PUT, data + "/thumbnail"));
+        assertFalse(BodyLimit.isThumbnail(HttpMethod.POST, data + "/thumbnail"));
+        assertFalse(BodyLimit.isThumbnail(HttpMethod.PUT, null));
         assertFalse(BodyLimit.isUpload(HttpMethod.POST, data + "/content"));
         assertFalse(BodyLimit.isUpload(HttpMethod.PUT, data + "/content/more"));
         assertFalse(BodyLimit.isUpload(HttpMethod.PUT, Constants.REST_API + "/members/content"));

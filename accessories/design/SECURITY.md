@@ -564,8 +564,8 @@ also while it was locked.
 
 **The limit** (`BodyCounter.limit`): 16 MiB, or the Base64 of
 `eds.data.max.inline.size` plus 1 MiB if that is more. It holds for every request
-but `PUT …/content` and `PUT …/thumbnail`, which are read as a stream and keep
-their own limits (`eds.stream.max.object.size`, and 256 KiB for a thumbnail).
+but `PUT …/content`, which is read as a stream and keeps its own limit
+(`eds.stream.max.object.size`); a thumbnail (`PUT …/thumbnail`) has 256 KiB.
 
 **From the headers** (`BodyLimit`, eds-quarkus, a filter in front of all routes),
 before any of the body is read:
@@ -575,35 +575,58 @@ before any of the body is read:
 - a body with a `Transfer-Encoding` (chunked, HTTP/1.1) is answered with 411, as it
   can't be measured first. Rune, Tolk and the generated clients send the length of
   a body;
-- the uploads are told by the normalized path, the one requests are routed by, as
+- the upload is told by the normalized path, the one requests are routed by, as
   otherwise `PUT /data/./content` would reach the JSON `PUT /data/{dataId}` as an
   upload.
 
-**While it is read** (`BodyCounter`, eds-core, a reader interceptor). In
-HTTP/2, which the stone speaks on both ports, a body needs no length, and a request
-without a body has none either: the generated Java client sends POST and PUT
-without a body so, and FitNesse failed when they were refused. The headers can't
-tell the two apart, and a body read by the filter can't be handed on to RESTEasy (it
-answered 500). So `BodyLimit` lets a request without a length pass, and
-`BodyCounter` counts every body RESTEasy reads into an object: past the limit, the
-reading stops and the stream of the request is reset (below). RESTEasy holds only a small
-buffer of the body before it hands the rest on as a stream, so at most the limit is
-held. The user chose this over switching HTTP/2 off. Measured on a stone with a heap
-of 512 MB: four HTTP/2 bodies of 300 MB without a length at once took it down
-before (`OutOfMemoryError`); with the counter, each got 413 and the stone stayed up.
-The counter runs under WildFly too, as it is listed in `EDSApplication`.
+**While it arrives** (`BodyReceiver`, eds-quarkus, built 2026-12-02). RESTEasy read
+a body on the worker thread of its endpoint, and a blocking read waits as long as
+`quarkus.http.read-timeout` (60 s) for each part, with no deadline for the whole
+body: 201 anonymous connections, each sending `{` of a login of 5000 bytes and then a
+byte a minute, held all 200 threads of the pool, and every endpoint stopped
+answering, for everybody, for as long as they trickled. The thumbnail, which its
+endpoint read before it looked at the Session, did the same. Now the body of every
+request of the API but the content upload is received whole on the event loop,
+which holds no thread while it waits, before the request is matched, and handed to
+RESTEasy as its entity stream, which the endpoint then reads from memory. So no
+thread of the worker pool waits for a client's body; the content upload holds one,
+but only after its Session is checked and within the places of the streams ("Places
+of the streams"). A body:
+- must keep up with a pace: 10 seconds of grace, then
+  `eds.stream.min.bytes.per.second` (32 KiB/s) on average, or 1 KiB/s where that is
+  switched off (`RateFloor`, as for the streams). One which falls behind is ended:
+  408 and the connection closed (HTTP/1.1), or the stream reset (HTTP/2);
+- is counted as it arrives, in HTTP/2 without a length too: past the limit it is
+  answered with 413 and its stream reset at once, so the rest is never received,
+  also for a path whose endpoint reads no body (before, `POST /version` with 1 GB
+  without a length was received to its end, and only bodies RESTEasy read into an
+  object were counted);
+- takes one of the 32 places of its source for bodies under way (`BodyGate`, the
+  source of "Fair shares by source"), and its bytes of a budget of a quarter of the
+  heap as they arrive, not as its length announces, so holding memory costs the
+  client as much bandwidth; beyond either it is answered `SERVICE_BUSY` (503).
+
+This is a filter of RESTEasy (a pre-matching `@ServerRequestFilter`), not of the HTTP
+layer: RESTEasy pauses a request when it takes it on, which an HTTP/2 request whose
+body has ended refuses; a body which the HTTP layer's filter had read could not be
+handed on (it answered 500), and before RESTEasy has the request, a body without a
+length can't be told from no body. The generated Java client sends POST and PUT
+without a body and without a length in HTTP/2, which still passes (an empty body).
+`BodyCounter` (eds-core, a reader interceptor) still counts what RESTEasy reads into
+an object, as a second line, and under WildFly, where it is listed in
+`EDSApplication`.
 
 What stays:
-- The 413 came only after the stone had received the rest of such a body: the HTTP
-  layer drains a body it closes, before the answer is written, so a gigabyte was taken
-  in to be refused, and resetting the stream after the answer was too late. Now the
-  counter tells the HTTP layer the moment the count passes the limit
-  (`BodyCounter.onOverflow`, installed by `BodyLimit`), which ends the HTTP/2 stream
-  (RST_STREAM, CANCEL) on the spot: the client gets no 413 on that stream, only the
-  reset, and the drain ends. Only a client which leaves out the length gets there;
-  Rune, Tolk and the generated clients send it.
-- Many requests just under the limit at once still cost memory, as any JSON does;
-  the worker pool bounds how many are parsed at a time.
+- A slow client of HTTP/1.1 needs a connection for each body, and 32 bodies of one
+  source wait at once; a source which holds them sends at least 32 KiB/s for each
+  after the grace, or reopens them every 10 seconds. Many sources (a botnet, an IPv6
+  range of many /64) can each take their 32, and the connections themselves are
+  bounded by the proxy in front of the stone (RUNNING.md). They hold no thread and
+  no more memory than they send.
+- The proxy templates of `stone help proxy` let nginx receive a body before it is
+  passed on, except for the content upload, so a slow body costs the proxy, not the
+  stone; Caddy passes bodies on as they arrive, which the stone bounds itself.
+- Many requests just under the limit at once still cost memory, up to the budget.
 - The socket's frames have limits of their own ("The socket before and after AUTH").
 
 ## The socket before and after AUTH

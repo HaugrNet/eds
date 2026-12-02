@@ -35,8 +35,8 @@ import net.haugr.eds.core.model.Settings;
 import net.haugr.eds.core.services.BodyCounter;
 
 /**
- * <p>Limits the body of every request but the two uploads of content, before
- * any of it is read. The HTTP layer has one limit for all routes,
+ * <p>Limits the body of every request but the upload of content, before any
+ * of it is read. The HTTP layer has one limit for all routes,
  * {@code quarkus.http.limits.max-body-size}, which the content upload needs
  * to be above {@code eds.stream.max.object.size} (1100M). So every other
  * request, JSON which is parsed before anybody is authenticated, could carry
@@ -45,20 +45,22 @@ import net.haugr.eds.core.services.BodyCounter;
  *
  * <p>The limit is {@link BodyCounter#limit(Settings)}: the largest content
  * the JSON {@code data} field may hold, {@code eds.data.max.inline.size}, in
- * Base64 and with room for the rest of the request, and at least 16 MiB. A
- * body over it is answered with 413. A body without a length can't be
+ * Base64 and with room for the rest of the request, and at least 16 MiB; a
+ * thumbnail ({@code PUT .../thumbnail}) has {@link Constants#MAX_THUMBNAIL_SIZE}.
+ * A body over it is answered with 413. A body without a length can't be
  * measured before it is read: chunked, in HTTP/1.1, is answered with 411; a
  * body of HTTP/2 without {@code content-length} passes here, as the headers
- * can't tell it from no body at all, and is counted while it is read
- * ({@link BodyCounter}); once that passes the limit, the stream of the
- * request is ended ({@link #endStream()}), so the rest of the body isn't
- * received for nothing (the HTTP layer would drain it before the answer).
+ * can't tell it from no body at all, and is counted while it arrives
+ * ({@link BodyReceiver}), which resets its stream once it passes the limit.
  * Rune, Tolk and the generated clients always send the length.</p>
  *
- * <p>The uploads of content and of thumbnails ({@code PUT .../content},
- * {@code PUT .../thumbnail}) are streamed and limited by their endpoints.
- * They are told by the normalized path, the one requests are routed by, so
- * {@code /data/./content} is no upload.</p>
+ * <p>How long a body may take, and how many may be under way, is
+ * {@link BodyReceiver}'s, which receives the body of every request of the API
+ * before it is handed on.</p>
+ *
+ * <p>The upload of content ({@code PUT .../content}) is streamed and limited
+ * by its endpoint. It is told by the normalized path, the one requests are
+ * routed by, so {@code /data/./content} is no upload.</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0
@@ -72,9 +74,10 @@ public class BodyLimit {
     private static final Pattern LENGTH = Pattern.compile("\\d{1,18}");
     private static final String LENGTH_REQUIRED = "A request body needs a Content-Length.";
     // The stream of a refused request is ended, as its body is never read.
-    private static final long CANCEL = 8;
-    private static final Pattern UPLOAD = Pattern.compile(
-            Pattern.quote(Constants.REST_API + Constants.REST_DATA_BASE) + "/[^/]+/(content|thumbnail)/?");
+    static final long CANCEL = 8;
+    private static final String DATA = Pattern.quote(Constants.REST_API + Constants.REST_DATA_BASE) + "/[^/]+/";
+    private static final Pattern UPLOAD = Pattern.compile(DATA + "content/?");
+    private static final Pattern THUMBNAIL = Pattern.compile(DATA + "thumbnail/?");
 
     private final Settings settings;
 
@@ -110,7 +113,9 @@ public class BodyLimit {
     /**
      * Ends the HTTP/2 stream of the request at hand, whose body passed the
      * limit while it was read: the client is told to stop sending, and gets
-     * no answer on it. HTTP/1.1 has no body without a length here (411).
+     * no answer on it. HTTP/1.1 has no body without a length here (411). The
+     * bodies of the API are received whole before they are read
+     * ({@link BodyReceiver}), so this is the second line.
      */
     static void endStream() {
         if (!Arc.container().requestContext().isActive()) {
@@ -123,12 +128,24 @@ public class BodyLimit {
     }
 
     /**
-     * The largest body of a request which is not an upload of content.
+     * The largest body of a request which is not an upload of content or a thumbnail.
      *
      * @return Bytes
      */
     long limit() {
         return BodyCounter.limit(settings);
+    }
+
+    /**
+     * The largest body of the request.
+     *
+     * @param settings The settings
+     * @param method   The method of the request
+     * @param path     Its normalized path
+     * @return Bytes
+     */
+    static long limitOf(final Settings settings, final HttpMethod method, final String path) {
+        return isThumbnail(method, path) ? Constants.MAX_THUMBNAIL_SIZE : BodyCounter.limit(settings);
     }
 
     void check(final RoutingContext context) {
@@ -143,7 +160,7 @@ public class BodyLimit {
             // In HTTP/2 a body needs no length, and a request without a body
             // has none either (the generated Java client sends POST and PUT
             // so); the headers can't tell the two apart, so HTTP/2 passes,
-            // and its body is counted while it is read (BodyCounter).
+            // and its body is counted while it arrives (BodyReceiver).
             if (request.getHeader(HttpHeaders.TRANSFER_ENCODING) != null) {
                 refuse(context, 411, ReturnCode.VERIFICATION_WARNING, LENGTH_REQUIRED);
             } else {
@@ -152,11 +169,9 @@ public class BodyLimit {
             return;
         }
 
-        final long limit = limit();
+        final long limit = limitOf(settings, request.method(), context.normalizedPath());
         if (tooLarge(length, limit)) {
-            refuse(context, ReturnCode.CONTENT_TOO_LARGE.getHttpCode(), ReturnCode.CONTENT_TOO_LARGE,
-                    "The request body is larger than the " + limit + " bytes allowed; content is uploaded with PUT "
-                            + Constants.REST_DATA_BASE + Constants.REST_DATA_CONTENT + '.');
+            refuse(context, ReturnCode.CONTENT_TOO_LARGE.getHttpCode(), ReturnCode.CONTENT_TOO_LARGE, tooLargeMessage(limit));
         } else {
             context.next();
         }
@@ -166,6 +181,10 @@ public class BodyLimit {
         return (method == HttpMethod.PUT) && (path != null) && UPLOAD.matcher(path).matches();
     }
 
+    static boolean isThumbnail(final HttpMethod method, final String path) {
+        return (method == HttpMethod.PUT) && (path != null) && THUMBNAIL.matcher(path).matches();
+    }
+
     /**
      * True if the length is over the limit, or isn't a length at all; the
      * latter the HTTP layer refuses anyway.
@@ -173,6 +192,11 @@ public class BodyLimit {
     static boolean tooLarge(final String length, final long limit) {
         final String digits = length.trim();
         return !LENGTH.matcher(digits).matches() || (Long.parseLong(digits) > limit);
+    }
+
+    static String tooLargeMessage(final long limit) {
+        return "The request body is larger than the " + limit + " bytes allowed; content is uploaded with PUT "
+                + Constants.REST_DATA_BASE + Constants.REST_DATA_CONTENT + '.';
     }
 
     private static void refuse(final RoutingContext context, final int status, final ReturnCode returnCode, final String message) {
@@ -188,7 +212,7 @@ public class BodyLimit {
             response.putHeader(HttpHeaders.CONNECTION, "close");
         }
         response.end("{\"returnCode\":" + returnCode.getCode() + ",\"returnMessage\":\"" + message + "\"}")
-                .onComplete(sent -> {
+                .onComplete(_ -> {
                     if (http2) {
                         response.reset(CANCEL);
                     } else {

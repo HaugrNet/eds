@@ -103,8 +103,8 @@ java -Dquarkus.config.locations=/path/to/application.properties \
 | `EDS_PUBLIC_HOST` | (none) | Where `redirect` sends to: the name of the stone as the users reach it, with `:port` unless it is 443, e.g. `stone.example.com:8443`. Never the `Host` header of the request, which the client chooses. With a certificate and no public host, plain HTTP is refused with 426, as there is nowhere to send it. Only a host name or an address, no scheme and no path; anything else stops the start |
 | `EDS_TRUSTED_PROXIES` / `eds.proxy.trusted` | (empty, nobody) | The reverse proxies the stone trusts to tell the client address in `X-Forwarded-For`: addresses and CIDR ranges, separated by commas, IPv4 or IPv6, and the word `local`, which stands for the addresses of the stone's own network interfaces and loopback: a proxy on the same host. Use `local` for a proxy on the host, also in a container: in a rootless Podman container (pasta) the proxy's connections come from the host's own address, not from `127.0.0.1`. With a bridge network (Docker, rootful Podman) the proxy on the host comes from the bridge's gateway, e.g. `172.17.0.1`, which is not local: list that address. The stone logs once which address a request with `X-Forwarded-For` came from, if it isn't trusted. The limits for requests nobody has authenticated (the places to check passphrases, the WebSockets which wait for their AUTH) are kept by the source of a request: the address of its connection, or, if that is a trusted proxy, the client it names. A name is not accepted, only addresses; a wrong entry stops the start. Leave it empty if no proxy is in front of the stone: the header is then never read |
 | `EDS_HTTP_IDLE_TIMEOUT` | `5M` | A connection which sends and receives nothing for this long is closed (Rune connects its chat again). A client which opens connections and sends nothing holds each for at most this |
-| `EDS_HTTP_READ_TIMEOUT` | `60S` | How long a blocking read of a request waits for data |
-| `quarkus.http.limits.max-header-size`, `max-initial-line-length` | 20K, 4096 | The size of the headers and of the first line of a request, written down in `application.properties` at the values of the HTTP layer; the body is limited by `BodyLimit` (16 MiB, or what `eds.data.max.inline.size` needs, except the uploads of content) |
+| `EDS_HTTP_READ_TIMEOUT` | `60S` | How long a blocking read of a request waits for data: the body of a content upload; every other body is received before it is read, at the pace below ("Streaming of content") |
+| `quarkus.http.limits.max-header-size`, `max-initial-line-length` | 20K, 4096 | The size of the headers and of the first line of a request, written down in `application.properties` at the values of the HTTP layer; the body is limited by `BodyLimit` and `BodyReceiver` (16 MiB, or what `eds.data.max.inline.size` needs, except the upload of content) |
 | (fixed in the code) | `/` and `/api/v1` | Rune is served at the root; the REST API and the WebSocket are below `/api/v1` (`Constants.REST_API`). There is no context path; put a reverse proxy in front for another layout |
 | `quarkus.management.port` | 9000 | Management port, with the health endpoints |
 | `quarkus.management.host` / `QUARKUS_MANAGEMENT_HOST` | `127.0.0.1` | The address the management port listens on: `127.0.0.1` is only the host itself, `0.0.0.0` every address. The container image sets `0.0.0.0`, see Network Exposure |
@@ -126,15 +126,22 @@ Large Data Objects are uploaded and downloaded as raw streams
 10 MiB).
 
 The size of a request body:
-- The uploads of content and thumbnails (`PUT /data/{dataId}/content`,
-  `PUT /data/{dataId}/thumbnail`) are limited by their endpoints and by
-  `quarkus.http.limits.max-body-size` (1100M), which must allow
-  `eds.stream.max.object.size`.
+- The upload of content (`PUT /data/{dataId}/content`) is limited by its endpoint
+  and by `quarkus.http.limits.max-body-size` (1100M), which must allow
+  `eds.stream.max.object.size`. A thumbnail (`PUT /data/{dataId}/thumbnail`) has
+  at most 256 KiB.
 - Every other request has a body of at most 16 MiB, or the Base64 of
   `eds.data.max.inline.size` plus 1 MiB if that is more. `Content-Length` is
   checked before anything is read: over the limit is answered with 413, a chunked
-  body (HTTP/1.1) with 411. An HTTP/2 body without a length is counted while it is
-  read, and its stream is reset once it passes the limit.
+  body (HTTP/1.1) with 411. An HTTP/2 body without a length is counted while it
+  arrives, and its stream is reset once it passes the limit.
+- Every body but the content upload is received whole before a thread takes the
+  request, and must arrive at the pace of `eds.stream.min.bytes.per.second` (or
+  1 KiB/s where that is `0`) after 10 seconds: a slower one is ended (408 in
+  HTTP/1.1, a reset stream in HTTP/2). One source (see `EDS_TRUSTED_PROXIES`) has
+  at most 32 bodies under way at once, and all bodies together hold at most a
+  quarter of the heap; beyond either the answer is `503` (`SERVICE_BUSY`). So
+  clients which send their bodies slowly hold no thread of the stone.
 
 The streaming settings are EDS settings, changed with the settings request:
 
@@ -978,8 +985,11 @@ Whichever proxy it is, it must:
 
 - pass everything on to `http://127.0.0.1:8080`, with the `Host` header
 - pass on WebSocket upgrades, for `/api/v1/socket` (the chat and calls)
-- allow bodies up to the largest file of the stone (1000 MiB by default) and pass
-  them on while they arrive, without storing them first
+- allow bodies up to the largest file of the stone (1000 MiB by default), and pass the
+  upload of a file (`PUT /api/v1/data/{dataId}/content`) on while it arrives, without
+  storing it first; other bodies may be received whole first (the nginx of `stone help
+  proxy` does), so a slow client costs the proxy; the stone bounds them itself as well
+  ("Streaming of content")
 - allow a request to last as long as a large file takes
 - never pass on the port 9000 (health), which the host doesn't publish
 - write the client address at the end of `X-Forwarded-For` (Caddy does, nginx needs

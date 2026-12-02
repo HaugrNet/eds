@@ -16,6 +16,10 @@
  */
 package net.haugr.eds.core.model;
 
+import net.haugr.eds.core.model.entities.CircleEntity;
+import net.haugr.eds.core.model.entities.CircleFeatureEntity;
+import net.haugr.eds.core.model.entities.EntryEntity;
+import net.haugr.eds.core.model.entities.FeatureEntity;
 import net.haugr.eds.core.model.entities.InvitationEntity;
 import net.haugr.eds.core.model.entities.MemberEntity;
 import net.haugr.eds.core.model.entities.RowSealListener;
@@ -55,6 +59,10 @@ public final class RowResealer {
     private static final String LAST = "last";
     private static final String MEMBERS = "select e from MemberEntity e where e.id > :last order by e.id asc";
     private static final String TRUSTEES = "select e from TrusteeEntity e where e.id > :last order by e.id asc";
+    private static final String CIRCLES = "select e from CircleEntity e where e.id > :last order by e.id asc";
+    private static final String FEATURES = "select e from FeatureEntity e where e.id > :last order by e.id asc";
+    private static final String CIRCLE_FEATURES = "select e from CircleFeatureEntity e where e.id > :last order by e.id asc";
+    private static final String ENTRIES = "select e from EntryEntity e where e.id > :last order by e.id asc";
     private static final String INVITATIONS = "select e from InvitationEntity e where e.id > :last order by e.id asc";
 
     private RowResealer() {
@@ -93,6 +101,10 @@ public final class RowResealer {
             counts.add(table(entityManager, MemberEntity.TABLE, MEMBERS, MemberEntity.class));
             counts.add(table(entityManager, TrusteeEntity.TABLE, TRUSTEES, TrusteeEntity.class));
             counts.add(table(entityManager, InvitationEntity.TABLE, INVITATIONS, InvitationEntity.class));
+            counts.add(table(entityManager, CircleEntity.TABLE, CIRCLES, CircleEntity.class));
+            counts.add(table(entityManager, FeatureEntity.TABLE, FEATURES, FeatureEntity.class));
+            counts.add(table(entityManager, CircleFeatureEntity.TABLE, CIRCLE_FEATURES, CircleFeatureEntity.class));
+            counts.add(table(entityManager, EntryEntity.TABLE, ENTRIES, EntryEntity.class));
             counts.add(settings(entityManager));
         });
         for (final Count count : counts) {

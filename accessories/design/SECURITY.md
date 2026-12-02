@@ -344,7 +344,7 @@ focus (done: see TOLK.md, "Text, addresses and files from outside"); the rest ar
 Fixed: see "The MasterKey source", "Sessions, copies, folders, visibility and
 settings", "The size of a request", "The cost of a passphrase, and unknown names",
 "The socket before and after AUTH" and "Data Types". The rotation of the MasterKey
-is gone (see "The MasterKey is never changed"). Tolk's escape sequences are fixed too. Still open:
+was gone (see "Replacing the MasterKey", which brings it back, as a request of its own). Tolk's escape sequences are fixed too. Still open:
 the flagged ones (internal exception texts reaching the client, pending accounts
 without a limit, and the Info items below).
 
@@ -960,26 +960,39 @@ string.
   (a recovery against a login of the old passphrase, two recoveries with one code, a
   recovery against a new code, many guesses at once; on H2, and on PostgreSQL in -Pit).
 
-## The MasterKey is never changed
+## Replacing the MasterKey
 
-Decided 2026-11-28 (the user). The MasterKey is the secret which unlocks the stone
-and the stone's kill switch; it is set when the stone is first set up and given again
-at each start. A rotation of it would wrap every Member's keys and every Trustee's
-Circle Secret anew, which needs every Circle opened, and the Stone Administrator
-needn't have access to the individual Circles.
+Decided and built 2026-12-02 (the owner). The MasterKey is the secret which unlocks the stone and its kill switch. It used
+to be fixed for the life of the stone (2026-11-28), on the thought that a replacement would need every Circle opened; it doesn't: what the
+MasterKey seals is the outer layer of the stored copies (the inner layers are the Members', and are not touched), and the stone
+can open and seal an outer layer without any Member. So the owner can replace a source which leaked without rebuilding the stone
+(`PLAN.md`, *Replacing the MasterKey*; `RUNNING.md` for the procedure).
 
-- An unlocked stone takes its own secret again (`MasterKeyManager`: the same key
-  check value) and refuses another with `ILLEGAL_ACTION`. Nothing is wrapped anew,
-  no Session or invitation ends, and the stored source of the secret is kept. So a
-  source which answers wrongly once, or a file with a trailing newline, can't
-  replace the MasterKey of a running stone.
-- A locked stone is unlocked only by a secret which passes the key check value; the
-  Stone Administrator's passphrase is then checked too.
-- What stays: the stored version and the check value, and the version in the AAD of
-  every layer wrapped with the MasterKey (it is 1).
-- Tested: `ManagementBeanMasterKeyTest` (a different secret refused with the
-  version, check value, salt and source unchanged; Members, Circles and data as they
-  were, and the stone unlocks with its own secret afterwards) and FitNesse.
+- **What it gives.** Recovery from a leaked MasterKey source for everything from then on: once the new MasterKey has taken over,
+  the stone no longer has the old key, and every stored value and every seal of a row is sealed with the new one. Whoever has the old
+  source and the database as it is then reads nothing of the sealed layers and can't make a seal. The
+  new source has the same requirement as the first (32 random bytes, `EntropyVerifier` at 128 estimated bits at the least), and the
+  new MasterKey gets a salt of its own.
+- **What it does not give.** A whole copy of the database (a backup, a replica, a dump) from before the replacement still opens with the old source,
+  as it holds the values sealed with it: a leaked source keeps opening that copy for ever. Destroy the old copies, and know that the
+  Members' passphrases still stand between that copy and the content (the MasterKey layer is the outer one). Nor does it
+  change anything a Member holds (passphrases, recovery codes, Circle Secrets): a Member who must be cut off is removed, and the Circle's secret
+  rotated, as before.
+- **Who and how.** Only the Stone Administrator, with a passphrase, and only on a stone which was started with the new source
+  (`EDS_MASTERKEY_NEXT_URL`): the new secret never passes through a request. One replacement at a time; not while the last is incomplete.
+- **What ends at the take-over:** every Session (they are sealed with the MasterKey), and the invitations which were not accepted (the stone keeps only a keyed hash of
+  the token, under the old key, which it can't make anew without the token). Nothing else is noticed by a Member.
+- **Stones which weren't ready.** A stone which doesn't have the new key can't open what is sealed with it: it locks itself, with a message, when it meets such a
+  value or is told that the new MasterKey is current, and is put right by a restart with the new source as its MasterKey source.
+  It does not read half of the database.
+- **Tampering.** The job never seals a row anew which fails its seal (it would bless the change): it stops and names the row. A seal names the
+  version of the key which made it; a seal with a version which the database doesn't have is a bad seal, not a reason to lock
+  the stones. While the job runs both versions verify, so a forger who has the *old* source can make seals of the old version until the job reaches the row: that is
+  the leak which is being repaired, and the take-over ends it.
+- **Window.** In the seconds around the take-over, a stone which has not heard yet may still write one row with the old version, and an invitation made then ends with the
+  others or must be made again; the job finds the rows, and the old key is let go of only when nothing is left of it. A stone which is down for the whole
+  replacement is started with the sources of what the database uses (both while it runs, the new one after).
+- Tested: `MasterKeyRotationTest`, `ValueSealTest`, `RowSealTest`, `PostgresMasterKeyRotationLockTest` (PostgreSQL only).
 
 ## Several stones on one database
 
@@ -1032,6 +1045,42 @@ database's own tables are held to:
   check value which doesn't match, and stays locked: it does not read the database.
   The kill switch ends one stone or all of them: remove the source of the MasterKey
   from the stones, and each is locked at its next start.
+
+## The key schedule of the MasterKey
+
+Built 2026-12-02. The MasterKey is the one secret a database thief doesn't have. Before, it was
+only run through HKDF, and the key check value in the database was a guess oracle for any source
+which a person could write; and one AES-GCM key sealed every value with a random 96-bit nonce.
+
+- **The source is stretched once**, when it is given (start, MasterKey request): PBKDF2-HMAC-SHA512 over its
+  raw bytes, 600,000 iterations, a random 32 byte salt of the database (`eds_masterkey.kdf_salt`, with
+  `kdf_iterations`). Then HKDF-SHA512 expands a key for each purpose from that root: the sealed values,
+  the lookup tokens, the seals of rows, the channel of the stones, the check value. The cost is paid at
+  the start, never per record.
+- **What it gives against the thief of the database:** every guess of the source costs one stretch (about
+  0.6 s of one core), instead of microseconds. A source of 32 random bytes can't be guessed at that rate
+  or any other; a chosen phrase is only slowed. So the requirement is stated for the operator (`RUNNING.md`):
+  32 random bytes, which `eds.sh masterkey generate` makes. `EntropyVerifier` (128 estimated bits) stays
+  as a check against a mistake, not as a defence against a person who chooses.
+- **Every sealed value has a subkey of its own** (`ValueSeal`): HKDF of the purpose key, a random 16 byte salt
+  stored in the value, and as info the label, the version of the MasterKey and the place of the value (the
+  AAD: member, Circle, key, account). So no key sees more than one value (the limit of random nonces
+  of AES-GCM is out of reach for any number of values), and a value which a writer moves to another row or
+  account does not open. The value starts with the format and the version (three bytes), then the salt,
+  the ciphertext and the tag. A value of an unknown format, or of a version which isn't loaded, is refused.
+- **Where the MasterKey seals:** the outer layer of the Member's private keys, the Member's salt, the account
+  recovery wrapper, the Circle Secret of each Trustee (current and previous), the grant of an invitation,
+  the copy of the private keys in a Session, the download tokens, the messages between stones, and (with an
+  HMAC key of its own) the lookup tokens of sessions and invitations and the seals of rows. Each has its own
+  label and its place in the AAD, which are those it had before.
+- **Tested** (`ValueSealTest`, `RowSealTest`, `MasterKeyTest`): the whole schedule against values
+  computed in Python (PBKDF2, HKDF, AES-GCM layout), every byte of a sealed value changed, a value moved to
+  another place, two seals of one value differing, an old or unknown format, a version which isn't
+  loaded. A seal and an open of a value of 3,000 bytes with its own subkey take about 26 microseconds
+  together on the development machine.
+- **What it does not give:** a source which leaks gives everything the database holds to whoever has
+  both; that is what replacing the MasterKey is for ("Replacing the MasterKey", below). The check value is still in the
+  database, the stretch makes it dear to test, not impossible.
 
 ## The MasterKey source
 
@@ -1248,9 +1297,9 @@ single `update`, and the stone believed it. Now the rows which grant authority a
 **The seal** (`RowSeal`, `Sealed`, `RowSealListener`). Each such row has a column `row_mac`: the
 HMAC-SHA-512 (cut to 32 bytes) of the table and the covered columns of the row, with a key which
 the stone derives from the MasterKey for this purpose alone (HKDF label `eds/mk/rows`, next to
-the keys of the wrap, the lookup tokens and the key check value). The stored text is `1.` and the
-Base64 of the bytes: the `1` is the version of the format, so a later format, which covers more
-columns, can be told from this one while the rows are sealed anew. Each covered field is
+the keys of the wrap, the lookup tokens and the key check value). The stored text is `1.`, the version
+of the MasterKey which made it, a dot and the Base64 of the bytes: the `1` is the version of the format,
+so a later format, which covers more columns, can be told from this one while the rows are sealed anew. Each covered field is
 sealed with its type and length, so no two rows have the same input, and the identity of the row
 is part of it, so the seal of one row is no seal of another.
 
@@ -1260,8 +1309,12 @@ is part of it, so the seal of one row is no seal of another.
 | `eds_trustees` | member_id, circle_id, key_id, trust_level |
 | `eds_invitations` | member_id, circle_id, key_id, trust_level |
 | `eds_settings` | name, setting; every row, and one row more, `eds.seal.manifest`, which holds the seal of the sorted names of the others |
+| `eds_circles` | external_id, rotate_circle_key_due (whole seconds) |
+| `eds_features` | name, version, declaration |
+| `eds_circle_features` | circle_id, feature_id, state, folder_id |
+| `eds_entries` | metadata_id, circle_feature_id, kind, position, about_id, owner_tag, author, closed |
 
-Not covered: the private key, the wrapped Circle Secrets and the data (they are encrypted and
+Not covered: the next position of a feature in a Circle (it changes with every entry), the time an entry was changed, the private key, the wrapped Circle Secrets and the data (they are encrypted and
 authenticated already), the failed logins and the lock (they change in a statement of their own at
 every attempt), names, display names, avatars, settings and vaults (no authority), and the sessions
 (their key and associated data hold the expiry and the Member).
@@ -1312,7 +1365,7 @@ read. He can still:
 Whoever has the MasterKey, and the database, can make any row. That is the position: a database-only
 attacker can't raise rights, a MasterKey holder can do what the MasterKey is for.
 
-**The MasterKey source and the key check value** are read before the key exists, so they are not sealed.
+**The MasterKey source and the key check value** (and the salt and iterations of its stretch) are read before the key exists, so they are not sealed.
 Whoever replaces both (the stored URL and the check value) and serves his own secret unlocks the stone
 with a key which opens nothing: every wrapped key fails, every seal fails. That is a denial of service
 and not an escalation; whoever replaces the MasterKey source takes the stone down, whoever has the real
@@ -1322,9 +1375,28 @@ MasterKey wins.
 start mode `EDS_RESEAL_ON_START=true` (`RUNNING.md`) seals the rows anew once, and tells which
 rows had a wrong seal. There is no request for it.
 
-**Not sealed yet:** the Circle's due date of rotation, features, circle features and entries (PLAN.md,
-*Authenticated rows*): someone with the database can still null the date a removed Trustee's Circle Secret is due
-to be rotated, rewrite who may add or change what in a feature, or the author of an entry.
+**The second wave.** The Circle's due date of rotation, the declarations of features, the features of a Circle
+and the entries are sealed too. Someone with the database can no longer null the date a removed Trustee's Circle
+Secret is due to be rotated, rewrite who may add or change what in a feature, switch a feature of a Circle on, or
+give an entry another author, owner tag, kind, place or state: the row fails its seal when it is loaded, and
+the request is refused with `INTEGRITY_ERROR`, as for the first rows. Some things to know:
+
+- The sealed author of an entry is bound to the entry. It is sealed with a subkey of the Circle Secret whose label and
+  associated data hold the Circle, the feature and the entry's own ID, so the sealed author of one entry opens
+  for no other. That alone does not stop a Member who writes to the database: every Member holds the Circle Secret
+  and can seal any author. It is the seal of the row, made under the MasterKey which the Member does not have, which
+  stops him, and the two together make an author and an owner tag which cannot be moved.
+- The Circle is read when a request unwraps its Circle Secret, and again at the login of its Members: a Circle whose
+  row fails its seal stops those requests for its Members, as a missing row would. The listing of the Circles, which
+  reads the name and the rotation as columns, doesn't load the row and is not stopped.
+- The date is sealed in whole seconds; the stone brings it to whole seconds when it writes it, and the end of a
+  rotation compares it with the start in whole seconds, so a Trustee who leaves while a rotation runs still starts the
+  next one.
+- On PostgreSQL the same holds; what to look at: the rounding of timestamps (it stores microseconds, the date is made
+  whole seconds before it is sealed), `BYTEA` for the author (compared as bytes), and that nothing writes a covered
+  column with a statement (`SealedEntitiesTest` scans the main sources for it).
+- Rolling an old valid row back (a feature declaration from before a change, an entry as it was), deleting rows and
+  restoring a whole old database are not covered, as for the first rows.
 
 ## Open
 

@@ -68,6 +68,8 @@ final class MasterKeyFirstSetupLockTest extends DatabaseSetup {
             final MasterKeyEntity entity = new MasterKeyEntity();
             entity.setVersion(1);
             entity.setKcv(kcv);
+            entity.setKdfSalt(java.util.Base64.getEncoder().encodeToString(TEST_KDF_SALT));
+            entity.setKdfIterations(TEST_KDF_ITERATIONS);
             new CommonDao(manager).save(entity);
         }
     }
@@ -80,7 +82,7 @@ final class MasterKeyFirstSetupLockTest extends DatabaseSetup {
         entityManager.createQuery("delete from MasterKeyEntity").executeUpdate();
         MasterKey.getInstance().lock();
 
-        return new OtherStoneFirst(entityManager, MasterKey.derive(otherSecret.getBytes(StandardCharsets.UTF_8)).kcv());
+        return new OtherStoneFirst(entityManager, deriveTestKey(otherSecret.getBytes(StandardCharsets.UTF_8)).kcv());
     }
 
     private MasterKeyManager managerOn(final CommonDao stone) {

@@ -16,6 +16,10 @@
  */
 package net.haugr.eds.core.model.entities;
 
+import net.haugr.eds.core.jce.RowSeal;
+import jakarta.persistence.PreUpdate;
+import jakarta.persistence.PrePersist;
+import jakarta.persistence.PostLoad;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -35,7 +39,10 @@ import net.haugr.eds.api.common.FeatureState;
  */
 @Entity
 @Table(name = "eds_circle_features")
-public class CircleFeatureEntity extends EDSEntity {
+public class CircleFeatureEntity extends EDSEntity implements Sealed {
+
+    /** The name of the table, which is part of the seal. */
+    public static final String TABLE = "eds_circle_features";
 
     @ManyToOne(targetEntity = CircleEntity.class, fetch = FetchType.EAGER, optional = false)
     @JoinColumn(name = "circle_id", referencedColumnName = "id", nullable = false, updatable = false)
@@ -55,6 +62,10 @@ public class CircleFeatureEntity extends EDSEntity {
 
     @Column(name = "next_position", nullable = false)
     private Long nextPosition = null;
+
+    /** The seal of the Circle, the feature, its state and its folder: the policy of the feature in the Circle. Not the next position, which changes with every entry. */
+    @Column(name = "row_mac", nullable = false, length = SEAL_LENGTH)
+    private String rowMac = "";
 
     // =========================================================================
     // Entity Setters & Getters
@@ -98,5 +109,51 @@ public class CircleFeatureEntity extends EDSEntity {
 
     public Long getNextPosition() {
         return nextPosition;
+    }
+
+    @Override
+    public String sealTable() {
+        return TABLE;
+    }
+
+    @Override
+    public String sealKey() {
+        return idOf(circle) + "/" + idOf(feature);
+    }
+
+    @Override
+    public RowSeal.Fields sealFields() {
+        return RowSeal.of(TABLE)
+                .number(idOf(circle))
+                .number(idOf(feature))
+                .name(state)
+                .number(folderId);
+    }
+
+    private static Long idOf(final EDSEntity entity) {
+        return (entity == null) ? null : entity.getId();
+    }
+
+    @Override
+    public String getRowMac() {
+        return rowMac;
+    }
+
+    @Override
+    public void setRowMac(final String rowMac) {
+        this.rowMac = rowMac;
+    }
+
+    /** Seals the row as it is written; see {@link RowSealListener}. */
+    @PrePersist
+    @PreUpdate
+    void sealBeforeWrite() {
+        RowSealListener.sign(this);
+    }
+
+    /** Checks the seal of the row as it is loaded; see {@link RowSealListener}. */
+    @PostLoad
+    void checkSealAfterLoad() {
+        RowSealListener.check(this);
     }
 }

@@ -94,6 +94,7 @@ java -Dquarkus.config.locations=/path/to/application.properties \
 | `EDS_DB_POOL_SIZE` | 30 | Connections in the pool of the database. A content download holds one while it is written, at most `eds.stream.max.downloads` (16) at once, so the rest is for every other request. PostgreSQL's `max_connections` must allow this for each stone which uses it; if the pool is made smaller than the downloads at once, lower `eds.stream.max.downloads` below it |
 | `EDS_MASTERKEY_URL` / `eds.masterkey.url` | (none, locked) | URL of the MasterKey source (e.g. `file:///run/secrets/eds-masterkey`), read at startup: a `file:` URL without a host, or `https:` (no redirects), of at most 16 KiB, read within 10 s. Without it, EDS stays locked until it is unlocked with the MasterKey request; see below |
 | `EDS_MASTERKEY_PRIVATE_SOURCES` / `eds.masterkey.private.sources` | (none) | `true` lets a MasterKey request on a new stone, without accounts, name an `https:` source at a loopback, private or link-local address; see *MasterKey* below. Not needed for `EDS_MASTERKEY_URL`, which is read wherever it is |
+| `EDS_MASTERKEY_NEXT_URL` / `eds.masterkey.next.url` | (none) | URL of the source of the MasterKey which is to replace the current one, given beside it, to every stone, for a replacement (see "Replacing the MasterKey"); read as the current source, and checked for the strength of a MasterKey and not being the current one |
 | `EDS_RESEAL_ON_START` / `eds.reseal.on.start` | (none) | `true` seals the rows which grant authority anew at this start, once: for a repair of the database with SQL, see *Sealed rows and repairs* below. Remove it again afterwards |
 | `quarkus.http.port` | 8080 | HTTP port |
 | `EDS_TLS_CERT`, `EDS_TLS_KEY` | (none) | The certificate and its key, as files; with them, EDS serves HTTPS, and every answer over it carries `Strict-Transport-Security` (a year). Without them the stone is plain HTTP, for a quick start, the tests, or behind a proxy which does the TLS |
@@ -183,14 +184,21 @@ and is rolled back.
 The MasterKey is the kill-switch of EDS: everything stored is protected by it,
 and it is never stored. EDS derives it at startup from the content of
 `EDS_MASTERKEY_URL` (environment), the system property `eds.masterkey.url`, or the
-`eds.masterkey.url` setting, in that order. The content must be a high-entropy
-secret (at least 15 characters, an estimated 128 bits or more). The source is a
+`eds.masterkey.url` setting, in that order. The content must be a random secret of at
+least 32 bytes from a CSPRNG: what `eds.sh masterkey generate` makes (48 random bytes as
+Base64 text) is right, a passphrase is not. EDS refuses a source which it estimates at less than 128 bits, but
+the estimate can't tell a chosen phrase from a random one, so the source must be generated, not
+written. The source is a
 `file:` URL without a host (a regular file, not a device or a pipe; symbolic links
 are followed), or an `https:` URL, whose answer must be 200 without a redirect. It
 may hold at most 16 KiB and must be read within 10 seconds, the TLS handshake
 included; at most two sources are read at the same time. A source which doesn't
-meet this leaves EDS locked, and the log says why, without the URL. The database only
-holds a key check value, so a wrong source is detected at startup. There is no
+meet this leaves EDS locked, and the log says why, without the URL. The source is stretched once (PBKDF2-HMAC-SHA512, 600,000 iterations, a random salt
+of the database, which the database holds with the iterations), so every stone of a database derives the same
+keys, and each guess against the stored key check value costs a stretch. That costs
+about half a second of one core at each start and at each MasterKey request, nothing per request
+or record. The database only
+holds the key check value, the salt and the iterations, so a wrong source is detected at startup. There is no
 default MasterKey: without a valid source, EDS stays locked, and requests fail with
 CRYPTO_ERROR (591) until the Stone Administrator unlocks it with the MasterKey
 request. On a fresh database, the first MasterKey (from the source or the request)
@@ -206,16 +214,49 @@ accounts, reads the URL its claimer names, but not at a loopback or private addr
 secret server) unless the stone is started with `EDS_MASTERKEY_PRIVATE_SOURCES=true`; give such a
 source as `EDS_MASTERKEY_URL`, which is read wherever it is.
 
-The MasterKey is never changed. An unlocked EDS takes its own secret again, and
-refuses another with `ILLEGAL_ACTION` (405): nothing is wrapped anew, and no Session
-or invitation ends. To use another MasterKey, set up a new stone. Taking the source
-away, or losing the secret, leaves the stored data unreadable for good, which is
-what makes it the kill switch; keep a safe copy of the secret.
+An unlocked EDS takes its own secret again with the MasterKey request, and
+refuses another with `ILLEGAL_ACTION` (405): that request never changes the MasterKey. Taking the source
+away, or losing the secret, leaves the stored data unreadable for good, which is what makes it the kill switch;
+keep a safe copy of the secret. To replace it, see the next section.
+
+### Replacing the MasterKey
+
+If the source of the MasterKey leaked, or must be changed for another reason, replace it without rebuilding the stone. It gives
+recovery for everything from the moment the new MasterKey takes over. It does **not** reach back: a copy of the whole database from before still opens with the old
+source, so destroy the old copies, and the old source after the replacement is done.
+
+1. Make the new source, as the first one: `./eds.sh masterkey generate` makes 48 random bytes as Base64 text; at least
+   32 random bytes from a CSPRNG are required. Never use a phrase or a name.
+2. Start **every** stone of the database with both sources: the current one as `EDS_MASTERKEY_URL` and the new one as
+   `EDS_MASTERKEY_NEXT_URL` (system property `eds.masterkey.next.url`), a `file:` or `https:` URL as for the current one;
+   a temporary URL works, the stone keeps the secret in memory. A stone which refuses the new source (it is the current MasterKey,
+   or too weak) says so in the log and goes on without it; then it can't start the replacement and, after
+   it, is locked until it is restarted.
+3. Ask for the replacement, as the Stone Administrator, on any stone which has the new source:
+   `POST /masterKey/rotation` with the account name and passphrase (`accountName`, `credential`, as the other
+   requests; see the operation in `openapi.json`). It is refused unless that stone has the new source, no other replacement runs, and the last one was completed. There is no
+   `eds.sh` or Tolk command for it yet.
+4. The stone seals every stored value anew in the background. Requests and logins go on. Follow `masterKeyRotationRemaining` (and
+   `masterKeyVersion`) in the status: the rows left of the old version, -1 when no job measured it. The job can be stopped and is taken up again
+   (by any stone, within a minute), also after a restart: the rows which are left are its state.
+5. At the take-over **all Sessions end** (everyone logs in again) and **invitations which were not accepted end** (the Stone Administrator invites
+   again). Then the job waits half a minute for a stone which didn't know yet, seals what was written meanwhile, and lets go of the old
+   MasterKey: its row in `eds_masterkey` is `RETIRED`.
+6. **When `masterKeyVersion` is the new version on every stone and the row of the old is retired,** restart each stone with the new source as
+   `EDS_MASTERKEY_URL` and without `EDS_MASTERKEY_NEXT_URL`. Until then keep the old source: a stone which is restarted with it alone after the take-over does not
+   unlock (the log says that the new source is the current MasterKey).
+
+A stone which was **not** started with the new source can't open what is sealed with it: when it meets such a value, or is told that the new MasterKey is current, it locks itself and
+says so in the log, and in the answer of every request ("EDS is locked"); restart it with the new source as `EDS_MASTERKEY_URL` (or give it with the MasterKey request). A stone
+which is **down** while the replacement runs needs, when it starts, the sources of what the database uses: both while the replacement runs, the new one alone after it is done.
+Only one replacement runs at a time; a second is refused while the first runs or has not let go of the old MasterKey. A row which fails its seal stops the
+job (it names the row in the log): repair it as in the next section, and the job goes on. The start costs, as always, a stretch of each source (about half a second each).
 
 ### Sealed rows and repairs
 
 What grants authority in the database (a Member's role, keys and salt, the trust level of a Trustee, the
-trust level of a pending invitation, every setting) is sealed with a key which the stone derives from the
+trust level of a pending invitation, every setting, the date a Circle's secret is due to be rotated, the rules of the features,
+which features a Circle has and what an entry is) is sealed with a key which the stone derives from the
 MasterKey (`SECURITY.md`, *What the database holds*). A row which someone changed with SQL, without the
 MasterKey, fails its check when the stone loads it: the request is answered with `INTEGRITY_ERROR`
 (a login with a passphrase, and an invitation, are answered as a wrong passphrase), the log has one
@@ -226,7 +267,9 @@ reads them again while it runs.
 
 So the columns of the rows which are sealed (`eds_members`: external_id, name_lower, member_role,
 key_algorithm, public_key, recovery_key, external_key, salt, invitation_expire, must_change_passphrase;
-`eds_trustees`: member_id, circle_id, key_id, trust_level; `eds_invitations`: the same; `eds_settings`: all
+`eds_trustees`: member_id, circle_id, key_id, trust_level; `eds_invitations`: the same; `eds_circles`: external_id and
+rotate_circle_key_due; `eds_features`: name, version, declaration; `eds_circle_features`: circle_id, feature_id, state, folder_id;
+`eds_entries`: metadata_id, circle_feature_id, kind, position, about_id, owner_tag, author, closed; `eds_settings`: all
 of it, with the row `eds.seal.manifest` which holds the names) are not changed with SQL. Change settings with the
 settings request, which keeps the names. If you must (a repair, or a restore into a database whose ids differ), start the stone once
 with `EDS_RESEAL_ON_START=true` (or `-Deds.reseal.on.start=true`): when the MasterKey is loaded it seals every such
@@ -1125,8 +1168,8 @@ $ sudo -u postgres pg_dump --format=custom eds > eds-$(date +%F).dump
 ```
 
 Keep the dumps apart from the MasterKey file. Copy the MasterKey secret once, when it
-is made, and again if the way it is given changes; it never changes by itself (the
-MasterKey is never changed).
+is made, and again if the way it is given changes; it changes only by the replacement
+of "Replacing the MasterKey", which you start, and then the new secret is the one to keep.
 
 ### Restore
 

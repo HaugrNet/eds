@@ -856,17 +856,60 @@ public class CommonDao {
     }
 
     /**
-     * Finds the current MasterKey record, i.e. the one with the highest
+     * Finds the current MasterKey record, i.e. the active one with the highest
      * version, or null if no MasterKey was set up yet.
      *
      * @return Current MasterKey record, or null
      */
     public MasterKeyEntity findCurrentMasterKey() {
         final Query query = entityManager
-                .createNamedQuery("masterkey.findAllByVersion")
+                .createNamedQuery("masterkey.findCurrent")
                 .setMaxResults(1);
 
         return findSingleRecord(query);
+    }
+
+    /**
+     * Finds the MasterKey which is replacing the current one, if a replacement is under way.
+     *
+     * @return The record, or null if none is
+     */
+    public MasterKeyEntity findNextMasterKey() {
+        final Query query = entityManager
+                .createNamedQuery("masterkey.findNext")
+                .setMaxResults(1);
+
+        return findSingleRecord(query);
+    }
+
+    /**
+     * The accounts of invitations which were not accepted, and have not expired.
+     *
+     * @return The Members
+     */
+    public List<MemberEntity> findPendingInvitations() {
+        return entityManager.createQuery("select m from MemberEntity m where m.privateKey = :marker and m.invitationExpire > :now", MemberEntity.class)
+                .setParameter("marker", net.haugr.eds.api.common.CredentialType.INVITATION.name())
+                .setParameter("now", net.haugr.eds.api.common.Utilities.newDate())
+                .getResultList();
+    }
+
+    /**
+     * Ends every Session: they are sealed with the MasterKey which is replaced.
+     *
+     * @return How many there were
+     */
+    public int removeAllSessions() {
+        return entityManager.createQuery("delete from SessionEntity").executeUpdate();
+    }
+
+    /**
+     * Finds every MasterKey record, the highest version first.
+     *
+     * @return The records of all versions the database has had
+     */
+    public List<MasterKeyEntity> findAllMasterKeys() {
+        return entityManager.createNamedQuery("masterkey.findAllByVersion", MasterKeyEntity.class).getResultList();
     }
 
     // =========================================================================

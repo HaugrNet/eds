@@ -527,7 +527,7 @@ final class AccountRecoveryTest extends DatabaseSetup {
     @Test
     void testAnotherMasterKeyOpensNoWrapper() {
         final byte[] code = issue(MEMBER_1, null).getRecoveryKey();
-        MasterKey.getInstance().install(MasterKey.derive(NEW_MASTERKEY_SECRET.getBytes(StandardCharsets.UTF_8)), 1);
+        MasterKey.getInstance().install(deriveTestKey(NEW_MASTERKEY_SECRET.getBytes(StandardCharsets.UTF_8)), 1);
 
         assertRefused(recoverWith(MEMBER_1, code, FORGOTTEN_NEW));
     }

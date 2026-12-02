@@ -443,6 +443,8 @@ public final class Constants {
     public static final String FIELD_SINCE = "since";
     /** Field :: Version. */
     public static final String FIELD_VERSION = "version";
+    /** The version of the MasterKey which replaces the current one. */
+    public static final String FIELD_NEXT_VERSION = "nextVersion";
     /** Field :: Database. */
     public static final String FIELD_DATABASE = "database";
     /** Field :: Persistent. */
@@ -483,6 +485,8 @@ public final class Constants {
     public static final String REST_SETTINGS = "/settings";
     /** REST endpoint for the MasterKey Service. */
     public static final String REST_MASTERKEY = "/masterKey";
+    /** REST endpoint for the replacement of the MasterKey. */
+    public static final String REST_MASTERKEY_ROTATION = "/masterKey/rotation";
     /** REST endpoint for the Sanitized Service. */
     public static final String REST_SANITIZED = "/sanitized";
     /** REST endpoint for the Authenticated Service. */

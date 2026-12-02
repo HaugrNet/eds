@@ -21,6 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import net.haugr.eds.api.common.FeatureState;
 import net.haugr.eds.api.common.MemberRole;
 import net.haugr.eds.api.common.TrustLevel;
 import net.haugr.eds.core.enums.KeyAlgorithm;
@@ -51,10 +52,12 @@ import org.junit.jupiter.api.Test;
  */
 final class SealedEntitiesTest extends DatabaseSetup {
 
-    private static final Pattern STATEMENT = Pattern.compile("(?is)\\b(update|insert\\s+into|delete\\s+from)\\s+(eds_members|eds_trustees|eds_invitations|MemberEntity|TrusteeEntity|InvitationEntity)\\b(.*?)(\"|;)");
+    private static final Pattern STATEMENT = Pattern.compile("(?is)\\b(update|insert\\s+into|delete\\s+from)\\s+(eds_members|eds_trustees|eds_invitations|eds_circles|eds_features|eds_circle_features|eds_entries|MemberEntity|TrusteeEntity|InvitationEntity|CircleEntity|FeatureEntity|CircleFeatureEntity|EntryEntity)\\b(.*?)(\"|;)");
     private static final List<String> COVERED_COLUMNS = List.of("external_id", "name_lower", "member_role", "key_algorithm", "public_key", "recovery_key", "external_key", "salt",
             "invitation_expire", "must_change_passphrase", "member_id", "circle_id", "key_id", "trust_level", "row_mac",
-            "memberRole", "publicKey", "recoveryKey", "memberKey", "invitationExpire", "mustChangePassphrase", "trustLevel", "nameLower", "keyAlgorithm");
+            "memberRole", "publicKey", "recoveryKey", "memberKey", "invitationExpire", "mustChangePassphrase", "trustLevel", "nameLower", "keyAlgorithm",
+            "rotate_circle_key_due", "declaration", "feature_id", "folder_id", "state", "metadata_id", "circle_feature_id", "kind", "position", "about_id", "owner_tag",
+            "author", "closed", "rotateCircleKeyDue", "folderId", "ownerTag", "aboutId", "version");
 
     private static byte[] field(final int tag, final byte[] payload) {
         final ByteArrayOutputStream out = new ByteArrayOutputStream();
@@ -167,6 +170,81 @@ final class SealedEntitiesTest extends DatabaseSetup {
     }
 
     @Test
+    void testTheCoveredFieldsOfACircleAreItsIdentityAndTheDateOfItsRotation() {
+        final CircleEntity circle = new CircleEntity();
+        circle.setExternalId("circle-ext");
+        circle.setRotateCircleKeyDue(LocalDateTime.of(1970, 1, 1, 0, 0, 10, 999_999_999));
+        // Not covered: the name, the avatar and the key of the clients.
+        circle.setName("Mixed Case");
+        circle.setAvatar("raven");
+        circle.setCircleKey(new byte[] { 1 });
+
+        // The date is sealed in whole seconds, which every database keeps exactly.
+        circle.normalise();
+        assertEquals(input("eds_circles", text("circle-ext"), field(4, new byte[] { 0, 0, 0, 0, 0, 0, 0, 10, 0, 0, 0, 0 })),
+                HexFormat.of().formatHex(circle.sealFields().input()));
+        assertEquals("eds_circles", circle.sealTable());
+        assertEquals("circle-ext", circle.sealKey());
+        circle.setRotateCircleKeyDue(null);
+        assertEquals(input("eds_circles", text("circle-ext"), field(0, new byte[0])), HexFormat.of().formatHex(circle.sealFields().input()));
+    }
+
+    @Test
+    void testTheCoveredFieldsOfAFeatureAreTheNameTheVersionAndTheDeclaration() {
+        final FeatureEntity feature = new FeatureEntity();
+        feature.setName("chat");
+        feature.setVersion(3);
+        feature.setDeclaration("{\"feature\": \"chat\"}");
+
+        assertEquals(input("eds_features", text("chat"), number(3), text("{\"feature\": \"chat\"}")), HexFormat.of().formatHex(feature.sealFields().input()));
+        assertEquals("eds_features", feature.sealTable());
+        assertEquals("chat", feature.sealKey());
+    }
+
+    @Test
+    void testTheCoveredFieldsOfAFeatureOfACircleLeaveOutTheNextPosition() {
+        final CircleFeatureEntity circleFeature = new CircleFeatureEntity();
+        circleFeature.setCircle(withId(new CircleEntity(), 4));
+        circleFeature.setFeature(withId(new FeatureEntity(), 5));
+        circleFeature.setState(FeatureState.READONLY);
+        circleFeature.setFolderId(6L);
+        circleFeature.setNextPosition(77L);
+
+        final String sealed = HexFormat.of().formatHex(circleFeature.sealFields().input());
+        assertEquals(input("eds_circle_features", number(4), number(5), text("READONLY"), number(6)), sealed);
+        circleFeature.setNextPosition(78L);
+        assertEquals(sealed, HexFormat.of().formatHex(circleFeature.sealFields().input()));
+        assertEquals("eds_circle_features", circleFeature.sealTable());
+        assertEquals("4/5", circleFeature.sealKey());
+    }
+
+    @Test
+    void testTheCoveredFieldsOfAnEntryAreWhatItIs() {
+        final MetadataEntity metadata = withId(new MetadataEntity(), 10);
+        metadata.setExternalId("entry-ext");
+        final EntryEntity entry = new EntryEntity();
+        entry.setMetadata(metadata);
+        entry.setCircleFeature(withId(new CircleFeatureEntity(), 11));
+        entry.setKind("note");
+        entry.setPosition(12L);
+        entry.setAboutId(13L);
+        entry.setOwnerTag("tag");
+        entry.setAuthor(new byte[] { 1, 2, 3 });
+        entry.setClosed(true);
+        // Not covered: when it was changed.
+        entry.setChanged(LocalDateTime.of(2026, 12, 1, 10, 0, 0));
+
+        assertEquals(input("eds_entries", number(10), number(11), text("note"), number(12), number(13), text("tag"), field(3, new byte[] { 1, 2, 3 }),
+                field(5, new byte[] { 1 })), HexFormat.of().formatHex(entry.sealFields().input()));
+        assertEquals("eds_entries", entry.sealTable());
+        assertEquals("entry-ext", entry.sealKey());
+        // An entry which is about nothing has an absent value, which differs from 0.
+        entry.setAboutId(null);
+        assertNotEquals(input("eds_entries", number(10), number(11), text("note"), number(12), number(0), text("tag"), field(3, new byte[] { 1, 2, 3 }),
+                field(5, new byte[] { 1 })), HexFormat.of().formatHex(entry.sealFields().input()));
+    }
+
+    @Test
     void testAnEntityWhichIsNotSavedYetHasNoIdsToSeal() {
         // The internal Ids are what the Trustee row is bound to; before they exist the input has an absent value.
         final TrusteeEntity trustee = new TrusteeEntity();
@@ -211,6 +289,9 @@ final class SealedEntitiesTest extends DatabaseSetup {
         assertTrue(members.stream().allMatch(MemberEntity::isSealed));
         assertTrue(trustees.stream().allMatch(TrusteeEntity::isSealed));
         assertTrue(members.stream().allMatch(member -> member.getRowMac().startsWith("1.")));
+        final List<CircleEntity> circles = entityManager.createQuery("select c from CircleEntity c", CircleEntity.class).getResultList();
+        assertEquals(3, circles.size());
+        assertTrue(circles.stream().allMatch(CircleEntity::isSealed));
     }
 
     @Test

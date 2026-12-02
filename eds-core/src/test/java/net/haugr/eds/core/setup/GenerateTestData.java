@@ -69,8 +69,9 @@ public final class GenerateTestData {
         append(builder, "-- Default Administrator User, it is set at the first request to the System, and");
         append(builder, "-- is thus needed for loads of tests. Remaining Accounts is for \"member1\" to");
         append(builder, "-- \"member5\", which is all used as part of the tests.");
-        append(builder, "INSERT INTO eds_masterkey (version, kcv) VALUES");
-        append(builder, "    (1, '" + MasterKey.getInstance().getKcv() + "');");
+        append(builder, "INSERT INTO eds_masterkey (version, kcv, kdf_salt, kdf_iterations) VALUES");
+        append(builder, "    (1, '" + MasterKey.getInstance().getKcv() + "', '"
+                + java.util.Base64.getEncoder().encodeToString(DatabaseSetup.TEST_KDF_SALT) + "', " + DatabaseSetup.TEST_KDF_ITERATIONS + ");");
         append(builder, "");
         append(builder, "INSERT INTO eds_members (external_id, name, name_lower, salt, pbe_algorithm, pbe_iterations, key_algorithm, public_key, private_key, member_role, display_name, row_mac) VALUES");
 
@@ -91,10 +92,10 @@ public final class GenerateTestData {
         append(builder, "-- Default, we have 3 Circles as part of the test setup, using the very");
         append(builder, "-- imaginative names, 'circle1' to 'circle3'.");
         append(builder, "");
-        append(builder, "INSERT INTO eds_circles (external_id, name, name_lower) VALUES");
-        append(builder, "    ('" + DatabaseSetup.CIRCLE_1_ID + "', '" + DatabaseSetup.CIRCLE_1 + "', '" + DatabaseSetup.CIRCLE_1 + "'),");
-        append(builder, "    ('" + DatabaseSetup.CIRCLE_2_ID + "', '" + DatabaseSetup.CIRCLE_2 + "', '" + DatabaseSetup.CIRCLE_2 + "'),");
-        append(builder, "    ('" + DatabaseSetup.CIRCLE_3_ID + "', '" + DatabaseSetup.CIRCLE_3 + "', '" + DatabaseSetup.CIRCLE_3 + "');");
+        append(builder, "INSERT INTO eds_circles (external_id, name, name_lower, row_mac) VALUES");
+        append(builder, "    " + circleRow(DatabaseSetup.CIRCLE_1_ID, DatabaseSetup.CIRCLE_1) + ",");
+        append(builder, "    " + circleRow(DatabaseSetup.CIRCLE_2_ID, DatabaseSetup.CIRCLE_2) + ",");
+        append(builder, "    " + circleRow(DatabaseSetup.CIRCLE_3_ID, DatabaseSetup.CIRCLE_3) + ";");
         append(builder, "");
         append(builder, "-- Each Circle has its row of stored bytes.");
         append(builder, "INSERT INTO eds_circle_storage (circle_id) VALUES (1), (2), (3);");
@@ -195,6 +196,15 @@ public final class GenerateTestData {
         trustee.reseal();
 
         append(builder, "    (" + memberId + ", " + circleId + ", " + keyId + ", '" + trustLevel + "', '" + armoredKey + "', '" + trustee.getRowMac() + "')" + delimiter);
+    }
+
+    private static String circleRow(final String externalId, final String name) {
+        final CircleEntity entity = new CircleEntity();
+        entity.setExternalId(externalId);
+        entity.setName(name);
+        entity.reseal();
+
+        return "('" + externalId + "', '" + name + "', '" + name + "', '" + entity.getRowMac() + "')";
     }
 
     private static String settingRow(final String name, final String value) {

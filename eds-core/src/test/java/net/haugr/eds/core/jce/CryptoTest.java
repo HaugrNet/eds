@@ -147,7 +147,7 @@ final class CryptoTest extends DatabaseSetup {
         assertThrows(EDSException.class, () -> crypto.openWithMasterKey("eds/test|2", sealed));
 
         // The same MasterKey, but another version, can't open it either.
-        MasterKey.getInstance().install(MasterKey.derive(Crypto.stringToBytes(TEST_MASTERKEY_SECRET)), 2);
+        MasterKey.getInstance().install(deriveTestKey(Crypto.stringToBytes(TEST_MASTERKEY_SECRET)), 2);
         assertThrows(EDSException.class, () -> crypto.openWithMasterKey("eds/test|1", sealed));
     }
 
@@ -158,8 +158,8 @@ final class CryptoTest extends DatabaseSetup {
         // key and the version of one and the same MasterKey, else it can
         // never be opened again.
         final MasterKey masterKey = MasterKey.getInstance();
-        final MasterKey.Material first = MasterKey.derive(Crypto.stringToBytes(TEST_MASTERKEY_SECRET));
-        final MasterKey.Material second = MasterKey.derive(Crypto.stringToBytes(NEW_MASTERKEY_SECRET));
+        final MasterKey.Material first = deriveTestKey(Crypto.stringToBytes(TEST_MASTERKEY_SECRET));
+        final MasterKey.Material second = deriveTestKey(Crypto.stringToBytes(NEW_MASTERKEY_SECRET));
         final byte[] value = Crypto.stringToBytes("member salt");
         final Queue<String> sealed = new ConcurrentLinkedQueue<>();
         final AtomicBoolean running = new AtomicBoolean(true);
@@ -209,7 +209,7 @@ final class CryptoTest extends DatabaseSetup {
     void testMasterKeyEncryptionWithOtherMasterKeyFails() {
         final String sealed = crypto.sealWithMasterKey("eds/test", Crypto.stringToBytes("member salt"));
 
-        MasterKey.getInstance().install(MasterKey.derive(Crypto.stringToBytes(NEW_MASTERKEY_SECRET)), 1);
+        MasterKey.getInstance().install(deriveTestKey(Crypto.stringToBytes(NEW_MASTERKEY_SECRET)), 1);
         assertThrows(EDSException.class, () -> crypto.openWithMasterKey("eds/test", sealed));
     }
 

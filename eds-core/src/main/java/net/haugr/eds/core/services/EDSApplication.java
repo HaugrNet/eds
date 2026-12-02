@@ -72,6 +72,7 @@ public class EDSApplication extends Application {
         set.add(DataService.class);
         set.add(DataTypeService.class);
         set.add(MasterKeyService.class);
+        set.add(MasterKeyRotationService.class);
         set.add(MemberService.class);
         set.add(SanityService.class);
         set.add(SettingService.class);

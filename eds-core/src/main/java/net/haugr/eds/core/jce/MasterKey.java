@@ -31,9 +31,16 @@ import java.security.InvalidAlgorithmParameterException;
 import java.security.InvalidKeyException;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.security.SecureRandom;
 import java.util.Arrays;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
 import java.util.Base64;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
@@ -49,28 +56,41 @@ import javax.crypto.SecretKey;
 import javax.crypto.spec.HKDFParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
 import net.haugr.eds.api.common.ReturnCode;
-import net.haugr.eds.core.enums.KeyAlgorithm;
 import net.haugr.eds.core.exceptions.CryptoException;
 import net.haugr.eds.core.exceptions.EDSException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * <p>The MasterKey is the kill-switch of EDS (PLAN.md, Crypto §1). Its input is
  * read from an external high-entropy source, and the derived keys are only
  * kept in memory. Removing the source makes every stored secret unreadable.</p>
  *
- * <p>The raw input is never used directly. HKDF-SHA512 derives a pseudo
- * random key from it, and separate subkeys per purpose:</p>
+ * <p>The raw input is never used directly. It is stretched once, when it is
+ * given (at the start of a stone and at the MasterKey request), with
+ * PBKDF2-HMAC-SHA512, the salt and the iteration count of which are stored in
+ * the database, so every stone of a database derives the same root; then
+ * HKDF-SHA512 derives a key per purpose from that root:</p>
  * <ul>
- *   <li><b>{@value #WRAP_LABEL}</b> - AES-256-GCM key for the outer wrap of
- *   stored secrets, always with a random nonce.</li>
+ *   <li><b>{@value #WRAP_LABEL}</b> - the key from which every value sealed
+ *   under the MasterKey gets a subkey of its own (see {@link ValueSeal}): the
+ *   wrap of private keys, Circle Secrets, salts and grants.</li>
  *   <li><b>{@value #HMAC_LABEL}</b> - HMAC-SHA512 key for lookup tokens, such
  *   as sessions and invitations.</li>
  *   <li><b>{@value #ROWS_LABEL}</b> - HMAC key which seals the rows of the
  *   database which grant authority, see {@link RowSeal}.</li>
+ *   <li><b>{@value #PEERS_LABEL}</b> - the key from which the messages of the
+ *   stones of one database to each other get their subkeys.</li>
  *   <li><b>{@value #KCV_LABEL}</b> - the key check value, stored in the
  *   database together with the version, so a wrong MasterKey is detected
- *   without decrypting anything.</li>
+ *   without decrypting anything; each guess of a source costs one
+ *   stretch.</li>
  * </ul>
+ *
+ * <p>More than one version can be loaded at the same time, while the
+ * MasterKey is being replaced (PLAN.md, "Replacing the MasterKey"): a value
+ * names the version which sealed it, and opens with it; what is sealed
+ * is sealed with the current version.</p>
  *
  * <p>Until a valid MasterKey is installed, EDS is locked: every operation
  * which needs the MasterKey fails.</p>
@@ -88,13 +108,29 @@ public final class MasterKey {
     /** The label of the key which seals what the stones of one database say to each other. */
     public static final String PEERS_LABEL = "eds/mk/peers";
 
+    /** The iterations of the stretch of a new MasterKey: the cost is paid at the start, never per value. */
+    public static final int DEFAULT_ITERATIONS = 600_000;
+    /** The fewest iterations a stored MasterKey may name; a database which names fewer is refused. */
+    public static final int MIN_ITERATIONS = 1_000;
+    /** The bytes of the random salt of the stretch, stored in the database. */
+    public static final int SALT_BYTES = 32;
+
     private static final String HKDF_ALGORITHM = "HKDF-SHA512";
+    private static final String HMAC_ALGORITHM = "HmacSHA512";
     private static final byte[] HKDF_SALT = "eds/masterkey".getBytes(StandardCharsets.UTF_8);
-    private static final int WRAP_KEY_BYTES = 32;
+    private static final int VALUE_KEY_BYTES = 32;
     private static final int HMAC_KEY_BYTES = 64;
     private static final int KCV_BYTES = 32;
     private static final int ROW_KEY_BYTES = 32;
+    private static final int PEERS_KEY_BYTES = 32;
     private static final int BUFFER_SIZE = 512;
+    private static final SecureRandom RANDOM = new SecureRandom();
+    private static final Logger LOGGER = LoggerFactory.getLogger(MasterKey.class);
+    // What is written on this thread is sealed with this version instead of the current one: the job which seals the stored values anew.
+    private static final ThreadLocal<Integer> WRITING = new ThreadLocal<>();
+    // The first three bytes of a sealed value (format and version) are four Base64 characters.
+    private static final int HEADER_CHARS = 4;
+    private static final byte[] FIRST_BLOCK = {0, 0, 0, 1};
 
     /** The most a MasterKey source may hold: a secret, not a file. */
     public static final int MAX_SECRET_BYTES = 16 * 1024;
@@ -120,17 +156,38 @@ public final class MasterKey {
     private static final MasterKey INSTANCE = new MasterKey();
 
     /**
+     * What a value is sealed for: it names the purpose key of the MasterKey which its subkeys come from.
+     */
+    enum Purpose {
+        /** The wrap of stored secrets. */
+        VALUES(WRAP_LABEL),
+        /** What the stones of one database say to each other. */
+        PEERS(PEERS_LABEL);
+
+        private final String label;
+
+        Purpose(final String label) {
+            this.label = label;
+        }
+
+        String label() {
+            return label;
+        }
+    }
+
+    /**
      * The keys derived from a MasterKey secret.
      *
-     * @param wrapKey AES-256-GCM key for the outer wrap
-     * @param hmacKey HMAC-SHA512 key for lookup tokens
-     * @param rowKey  HMAC-SHA512 key for the seals of rows
-     * @param kcv     Key check value, Base64 encoded
+     * @param valueKey HKDF key of the subkeys of the sealed values
+     * @param hmacKey  HMAC-SHA512 key for lookup tokens
+     * @param rowKey   HMAC-SHA512 key for the seals of rows
+     * @param peersKey HKDF key of the subkeys of the messages between stones
+     * @param kcv      Key check value, Base64 encoded
      */
-    public record Material(SecretEDSKey wrapKey, byte[] hmacKey, byte[] rowKey, String kcv) {
+    public record Material(byte[] valueKey, byte[] hmacKey, byte[] rowKey, byte[] peersKey, String kcv) {
 
         // The key check value and the HMAC key, both derived from the same
-        // secret as the wrap key, identify the material; the HMAC key is
+        // secret as the other keys, identify the material; the HMAC key is
         // compared in constant time, and no key is ever shown.
         @Override
         public boolean equals(final Object other) {
@@ -148,21 +205,38 @@ public final class MasterKey {
         public String toString() {
             return "Material[kcv=" + kcv + ']';
         }
+
+        byte[] purposeKey(final Purpose purpose) {
+            return (purpose == Purpose.PEERS) ? peersKey : valueKey;
+        }
     }
 
     /**
-     * The installed MasterKey: its material together with its version. Both
-     * are read and replaced as one, so an encryption never pairs the key of
-     * one version with the number of another, also not while it is unlocked
-     * or locked.
+     * The installed MasterKeys: the material of every version which is loaded,
+     * and which of them seals what is written now. Both are read and replaced
+     * as one, so an encryption never pairs the key of one version with the
+     * number of another, also not while it is unlocked or locked.
      *
-     * @param material Derived key material
-     * @param version  The MasterKey version, as stored in the database
+     * @param versions The material of each loaded version
+     * @param current  The version which seals what is written
      */
-    record Installed(Material material, int version) {
+    record Installed(Map<Integer, Material> versions, int current) {
+
+        Material material() {
+            return versions.get(current);
+        }
+
+        Material material(final int version) {
+            return versions.get(version);
+        }
     }
 
     private final AtomicReference<Installed> installed = new AtomicReference<>();
+    // The versions the database has (eds_masterkey), whether loaded here or not: a value of one which isn't loaded
+    // shows that this stone lacks a key which the database needs; a version which the database doesn't have is only a bad value.
+    private final AtomicReference<Set<Integer>> known = new AtomicReference<>(Set.of());
+    // The secret of the MasterKey which is to replace this one, read at the start (PLAN.md, "Replacing the MasterKey").
+    private final AtomicReference<byte[]> nextSecret = new AtomicReference<>();
 
     private MasterKey() {
         // Singleton, the MasterKey is shared by the whole instance.
@@ -173,36 +247,85 @@ public final class MasterKey {
     }
 
     /**
-     * Derives the MasterKey material from the given secret, using
-     * HKDF-SHA512. The secret itself is not kept.
+     * A new random salt for the stretch of a MasterKey.
      *
-     * @param secret Raw MasterKey secret, from the external source
+     * @return {@value #SALT_BYTES} random bytes
+     */
+    public static byte[] newSalt() {
+        final byte[] salt = new byte[SALT_BYTES];
+        RANDOM.nextBytes(salt);
+
+        return salt;
+    }
+
+    /**
+     * Derives the MasterKey material from the given secret: PBKDF2-HMAC-SHA512
+     * over the raw bytes of the secret, then HKDF-SHA512 for each purpose.
+     * The secret itself is not kept. This costs the iterations of the
+     * stretch, so it is done when a source is given, not per value.
+     *
+     * @param secret     Raw MasterKey secret, from the external source
+     * @param salt       The random salt of the database, at least 16 bytes
+     * @param iterations The iterations of the stretch, at least {@value #MIN_ITERATIONS}
      * @return Derived key material
      */
-    public static Material derive(final byte[] secret) {
+    public static Material derive(final byte[] secret, final byte[] salt, final int iterations) {
         if ((secret == null) || (secret.length == 0)) {
             throw new CryptoException("The MasterKey secret is empty.");
         }
+        if ((salt == null) || (salt.length < SALT_BYTES / 2)) {
+            throw new CryptoException("The salt of the MasterKey is too short.");
+        }
+        if (iterations < MIN_ITERATIONS) {
+            throw new CryptoException("The MasterKey is stretched with too few iterations.");
+        }
 
+        final byte[] root = stretch(secret, salt, iterations);
         try {
             final KDF hkdf = KDF.getInstance(HKDF_ALGORITHM);
             final SecretKey prk = hkdf.deriveKey("Generic", HKDFParameterSpec.ofExtract()
-                    .addIKM(secret)
+                    .addIKM(root)
                     .addSalt(HKDF_SALT)
                     .extractOnly());
-            final byte[] wrap = expand(hkdf, prk, WRAP_LABEL, WRAP_KEY_BYTES);
+            final byte[] values = expand(hkdf, prk, WRAP_LABEL, VALUE_KEY_BYTES);
             final byte[] hmac = expand(hkdf, prk, HMAC_LABEL, HMAC_KEY_BYTES);
             final byte[] rows = expand(hkdf, prk, ROWS_LABEL, ROW_KEY_BYTES);
+            final byte[] peers = expand(hkdf, prk, PEERS_LABEL, PEERS_KEY_BYTES);
             final byte[] kcv = expand(hkdf, prk, KCV_LABEL, KCV_BYTES);
-
-            final KeyAlgorithm algorithm = KeyAlgorithm.AES_GCM_256;
-            final SecretEDSKey wrapKey = new SecretEDSKey(algorithm, new SecretKeySpec(wrap, algorithm.getName()));
             final String armoredKcv = Base64.getEncoder().encodeToString(kcv);
-            Arrays.fill(wrap, (byte) 0);
             Arrays.fill(kcv, (byte) 0);
 
-            return new Material(wrapKey, hmac, rows, armoredKcv);
+            return new Material(values, hmac, rows, peers, armoredKcv);
         } catch (NoSuchAlgorithmException | InvalidAlgorithmParameterException e) {
+            throw new CryptoException(e.getMessage(), e);
+        } finally {
+            Arrays.fill(root, (byte) 0);
+        }
+    }
+
+    /**
+     * PBKDF2-HMAC-SHA512 over the raw bytes, for one block of 64 bytes (RFC
+     * 8018, section 5.2): what the JCE gives for a char array, without the
+     * conversion of bytes to characters.
+     */
+    static byte[] stretch(final byte[] secret, final byte[] salt, final int iterations) {
+        try {
+            final Mac mac = Mac.getInstance(HMAC_ALGORITHM);
+            mac.init(new SecretKeySpec(secret, HMAC_ALGORITHM));
+            mac.update(salt);
+            mac.update(FIRST_BLOCK);
+            byte[] last = mac.doFinal();
+            final byte[] result = last.clone();
+            for (int i = 1; i < iterations; i++) {
+                last = mac.doFinal(last);
+                for (int j = 0; j < result.length; j++) {
+                    result[j] ^= last[j];
+                }
+            }
+            Arrays.fill(last, (byte) 0);
+
+            return result;
+        } catch (NoSuchAlgorithmException | InvalidKeyException e) {
             throw new CryptoException(e.getMessage(), e);
         }
     }
@@ -212,7 +335,7 @@ public final class MasterKey {
     }
 
     /**
-     * Installs the given material as the current MasterKey, which unlocks
+     * Installs the given material as the only MasterKey, which unlocks
      * EDS. The caller must have checked the material against the key check
      * value stored in the database.
      *
@@ -220,7 +343,188 @@ public final class MasterKey {
      * @param version  The MasterKey version, as stored in the database
      */
     public void install(final Material material, final int version) {
-        installed.set(new Installed(material, version));
+        installed.set(new Installed(Map.of(version, material), version));
+        // Only this one is known until the stone says what the database has (setKnownVersions).
+        known.set(Set.of(version));
+    }
+
+    private static Set<Integer> withVersion(final Set<Integer> versions, final int version) {
+        final Set<Integer> more = new HashSet<>(versions);
+        more.add(version);
+
+        return Set.copyOf(more);
+    }
+
+    /**
+     * Tells which versions of the MasterKey the database has, loaded here or not.
+     *
+     * @param versions The versions of the rows of {@code eds_masterkey}
+     */
+    public void setKnownVersions(final Collection<Integer> versions) {
+        known.set(Set.copyOf(versions));
+    }
+
+    /**
+     * Loads one more version beside the current one: the one which replaces it, or the one which it replaced
+     * until nothing is sealed with it any more. What is written is still sealed with the current version.
+     *
+     * @param material The material of the version
+     * @param version  The version
+     * @throws EDSException if EDS is locked
+     */
+    public void addVersion(final Material material, final int version) {
+        current();
+        installed.updateAndGet(keys -> (keys == null) ? null : new Installed(plus(keys.versions(), version, material), keys.current()));
+        known.updateAndGet(versions -> withVersion(versions, version));
+    }
+
+    private static Map<Integer, Material> plus(final Map<Integer, Material> versions, final int version, final Material material) {
+        final Map<Integer, Material> more = new HashMap<>(versions);
+        more.put(version, material);
+
+        return Map.copyOf(more);
+    }
+
+    /**
+     * Makes a loaded version the current one, which seals what is written from now on.
+     *
+     * @param version The version, which must be loaded
+     * @throws EDSException if EDS is locked
+     * @throws CryptoException if the version isn't loaded
+     */
+    public void switchTo(final int version) {
+        if (!current().versions().containsKey(version)) {
+            throw new CryptoException("The MasterKey version " + version + " is not loaded.");
+        }
+        installed.updateAndGet(keys -> (keys == null) ? null : new Installed(keys.versions(), version));
+    }
+
+    /**
+     * Lets go of a version which nothing is sealed with any more. The current one is not let go.
+     *
+     * @param version The version
+     * @return True if it was loaded, and is gone
+     */
+    public boolean retire(final int version) {
+        final Installed before = installed.get();
+        if ((before == null) || (before.current() == version) || !before.versions().containsKey(version)) {
+            return false;
+        }
+        installed.updateAndGet(keys -> {
+            if ((keys == null) || (keys.current() == version)) {
+                return keys;
+            }
+            final Map<Integer, Material> fewer = new HashMap<>(keys.versions());
+            fewer.remove(version);
+            return new Installed(Map.copyOf(fewer), keys.current());
+        });
+
+        return true;
+    }
+
+    /**
+     * Whether a version of the MasterKey is loaded.
+     *
+     * @param version The version
+     * @return True if it is
+     */
+    public boolean isLoaded(final int version) {
+        final Installed keys = installed.get();
+
+        return (keys != null) && keys.versions().containsKey(version);
+    }
+
+    /**
+     * The versions which are loaded, which are one while the MasterKey is as it is, two while it is being replaced.
+     *
+     * @return The versions, lowest first
+     */
+    public List<Integer> loadedVersions() {
+        final Installed keys = installed.get();
+
+        return (keys == null) ? List.of() : keys.versions().keySet().stream().sorted().toList();
+    }
+
+    /**
+     * Runs something in which what is sealed is sealed with another loaded version than the current one: the job which
+     * seals the stored values anew. Other threads go on with the current version.
+     *
+     * @param version The version to seal with, which must be loaded
+     * @param action  What to run on this thread
+     */
+    public void sealingWith(final int version, final Runnable action) {
+        if (!isLoaded(version)) {
+            throw new CryptoException("The MasterKey version " + version + " is not loaded.");
+        }
+        WRITING.set(version);
+        try {
+            action.run();
+        } finally {
+            WRITING.remove();
+        }
+    }
+
+    /**
+     * The version which seals what is written on this thread now: the override of the job, else the current one of the
+     * installed keys which the caller holds, so the key and the version of one seal are always of the same snapshot.
+     *
+     * @param keys The installed MasterKeys the caller works with
+     * @return The version
+     */
+    int writeVersion(final Installed keys) {
+        final Integer override = WRITING.get();
+
+        return (override != null) ? override : keys.current();
+    }
+
+    /**
+     * The version of the MasterKey which sealed a stored value.
+     *
+     * @param sealed The stored value, Base64 encoded
+     * @return The version, or -1 if the text isn't a sealed value
+     */
+    public static int versionOf(final String sealed) {
+        if ((sealed == null) || (sealed.length() < HEADER_CHARS)) {
+            return -1;
+        }
+        try {
+            final byte[] header = Base64.getDecoder().decode(sealed.substring(0, HEADER_CHARS));
+            return ((header[0] & 0xFF) == ValueSeal.FORMAT) ? (((header[1] & 0xFF) << 8) | (header[2] & 0xFF)) : -1;
+        } catch (IllegalArgumentException _) {
+            return -1;
+        }
+    }
+
+    /**
+     * Keeps the secret of the MasterKey which is to replace this one, in memory, until the replacement is done.
+     *
+     * @param secret The secret, which is copied; null forgets it
+     */
+    public void setNextSecret(final byte[] secret) {
+        final byte[] before = nextSecret.getAndSet((secret == null) ? null : secret.clone());
+        if (before != null) {
+            Arrays.fill(before, (byte) 0);
+        }
+    }
+
+    /**
+     * The secret of the MasterKey which is to replace this one.
+     *
+     * @return A copy of the secret, or null if this stone was started without one
+     */
+    public byte[] getNextSecret() {
+        final byte[] secret = nextSecret.get();
+
+        return (secret == null) ? null : secret.clone();
+    }
+
+    /**
+     * Whether this stone was started with the secret of the MasterKey which is to replace this one.
+     *
+     * @return True if it was
+     */
+    public boolean hasNextSecret() {
+        return nextSecret.get() != null;
     }
 
     /**
@@ -236,7 +540,7 @@ public final class MasterKey {
 
     public int getVersion() {
         final Installed current = installed.get();
-        return (current == null) ? 0 : current.version();
+        return (current == null) ? 0 : current.current();
     }
 
     public String getKcv() {
@@ -247,24 +551,19 @@ public final class MasterKey {
         return current().material().hmacKey();
     }
 
-    /** The key of the seals of rows, which never leaves this package. */
-    byte[] getRowKey() {
-        return current().material().rowKey();
-    }
-
     /**
      * Seals what the stones which share a database say to each other
-     * (PLAN.md, Several stones on one database), with a key of its own, derived
-     * from the MasterKey: only a stone with the MasterKey can read it, or make
-     * it.
+     * (PLAN.md, Several stones on one database), with a subkey of its own
+     * for each message, derived from the MasterKey: only a stone with the
+     * MasterKey can read it, or make it.
      *
      * @param aad   What the seal also holds to, which the reader must give again
      * @param plain What is said
-     * @return The nonce, the ciphertext and the tag
+     * @return The sealed message
      * @throws EDSException if EDS is locked
      */
     public byte[] sealForPeers(final byte[] aad, final byte[] plain) {
-        return Crypto.seal(peersKey(), aad, plain);
+        return seal(Purpose.PEERS, aad, plain);
     }
 
     /**
@@ -277,23 +576,80 @@ public final class MasterKey {
      * @throws CryptoException if it wasn't sealed with this MasterKey, or with this aad
      */
     public byte[] openFromPeers(final byte[] aad, final byte[] sealed) {
-        return Crypto.open(peersKey(), aad, sealed);
+        return open(Purpose.PEERS, aad, sealed);
     }
 
-    /** The key for the stones' channel: the HMAC key of the MasterKey, under a label of its own. */
-    private SecretEDSKey peersKey() {
-        final byte[] hmacKey = getHmacKey();
-        final byte[] key;
-        try {
-            final Mac mac = Mac.getInstance("HmacSHA512");
-            mac.init(new SecretKeySpec(hmacKey, "HmacSHA512"));
-            key = Arrays.copyOf(mac.doFinal(PEERS_LABEL.getBytes(StandardCharsets.UTF_8)), WRAP_KEY_BYTES);
-        } catch (NoSuchAlgorithmException | InvalidKeyException e) {
-            throw new CryptoException(e.getMessage(), e);
+    /**
+     * Seals a value with a subkey of its own, of the current version of the MasterKey.
+     *
+     * @param purpose What the value is for
+     * @param aad     Where the value belongs: the subkey and the seal both hold to it
+     * @param plain   The value
+     * @return The sealed value, with its format, its version and its salt
+     * @throws EDSException if EDS is locked
+     */
+    byte[] seal(final Purpose purpose, final byte[] aad, final byte[] plain) {
+        final Installed keys = current();
+        final int version = writeVersion(keys);
+        final Material material = keys.material(version);
+        if (material == null) {
+            throw new CryptoException("The MasterKey version " + version + " is not loaded.");
         }
-        final KeyAlgorithm algorithm = KeyAlgorithm.AES_GCM_256;
 
-        return new SecretEDSKey(algorithm, new SecretKeySpec(key, algorithm.getName()));
+        return ValueSeal.seal(material.purposeKey(purpose), purpose.label(), version, aad, plain);
+    }
+
+    /**
+     * Opens a sealed value with the version which sealed it.
+     *
+     * @param purpose What the value is for
+     * @param aad     Where the value belongs, as given when it was sealed
+     * @param sealed  The sealed value
+     * @return The value
+     * @throws EDSException if EDS is locked
+     * @throws CryptoException if the value is of an unknown format or version, or is not what was sealed here
+     */
+    byte[] open(final Purpose purpose, final byte[] aad, final byte[] sealed) {
+        final Installed keys = current();
+        final int version = ValueSeal.versionOf(sealed);
+        final Material material = keys.material(version);
+        if (material == null) {
+            throw unavailable(version);
+        }
+
+        return ValueSeal.open(material.purposeKey(purpose), purpose.label(), aad, sealed);
+    }
+
+    /**
+     * Whether the database has a version of the MasterKey, loaded here or not.
+     *
+     * @param version The version
+     * @return True if it has
+     */
+    boolean isKnownVersion(final int version) {
+        return known.get().contains(version);
+    }
+
+    /**
+     * What a stone does which finds a value which a version of the MasterKey sealed, which it doesn't have. If the
+     * database has that version, this stone was started without a key which the database needs (the source of
+     * the new MasterKey, after it took over): it is locked, and says so, so nothing is done with half of the
+     * database; a restart with the new source puts it right. A version which the database doesn't have is
+     * only a bad value.
+     *
+     * @param version The version of the value
+     * @return The exception for the caller to throw
+     */
+    CryptoException unavailable(final int version) {
+        final String message = "The value is sealed with the MasterKey version " + version + ", which is not loaded.";
+        if (known.get().contains(version)) {
+            installed.set(null);
+            LOGGER.error("This stone does not have the MasterKey version {}, which the database uses now: it is locked. Restart it with the source of "
+                    + "that MasterKey (EDS_MASTERKEY_URL), or give it with the MasterKey request.", version);
+            return new CryptoException(message + " The stone is locked until it is started with that MasterKey.");
+        }
+
+        return new CryptoException(message);
     }
 
     /**

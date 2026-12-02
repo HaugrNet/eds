@@ -63,6 +63,10 @@ import net.haugr.eds.core.managers.ProcessTrusteeManager;
 import net.haugr.eds.core.managers.SanityManager;
 import net.haugr.eds.core.model.SchemaManager;
 import net.haugr.eds.core.peers.SettingsSharing;
+import net.haugr.eds.core.rotation.MasterKeyRotations;
+import net.haugr.eds.core.managers.MasterKeyRotationManager;
+import net.haugr.eds.api.requests.MasterKeyRotationRequest;
+import net.haugr.eds.api.responses.MasterKeyRotationResponse;
 import net.haugr.eds.core.managers.SettingManager;
 import net.haugr.eds.core.enums.StandardSetting;
 import net.haugr.eds.core.jce.MasterKey;
@@ -281,6 +285,41 @@ public class ManagementBean {
             SettingsSharing.changed(transactions);
         }
         return response;
+    }
+
+    /**
+     * Starts the replacement of the MasterKey (PLAN.md, "Replacing the MasterKey"). The job which seals the stored
+     * values anew is started, and the other stones are told, when the request is committed.
+     *
+     * @param request The request of the Stone Administrator
+     * @return The versions
+     */
+    public MasterKeyRotationResponse masterKeyRotation(final MasterKeyRotationRequest request) {
+        final MasterKeyRotationResponse response = execute(request, () -> new MasterKeyRotationManager(settings, entityManager), MasterKeyRotationResponse::new);
+        if (response.isOk()) {
+            SettingsSharing.afterCommit(transactions, () -> {
+                MasterKeyRotations.tell();
+                MasterKeyRotations.start();
+            });
+        }
+
+        return response;
+    }
+
+    /**
+     * Brings the MasterKeys of this stone to what the database says, as another stone replaced the MasterKey or went
+     * on with its replacement; a new current version ends the Sessions of the connections, as they are gone.
+     *
+     * @return True if a replacement of the MasterKey is under way or not complete, so its job is to be taken up
+     */
+    public boolean reloadMasterKey() {
+        final MasterKeyManager manager = new MasterKeyManager(settings, entityManager);
+        final boolean changed = manager.refreshVersions();
+        if ((accessChanges != null) && changed) {
+            accessChanges.fire(AccessChange.EVERYONE);
+        }
+
+        return manager.replacementUnderWay();
     }
 
     public SanityResponse sanity(final SanityRequest request) {

@@ -629,7 +629,8 @@ Done 2026-11-15:
 - **An entry** is a Data Object of the type `entry` in the feature's folder, with a
   row of its own for what the stone notes: kind, position, the entry it is about,
   closed, the time of the last change. The author is sealed with a subkey of the
-  Circle Secret (`eds/entry/author|circleId`), and the Member's own entries are
+  Circle Secret which is also of the entry (`eds/entry/author|circleId|feature|entryId`), so it opens for that
+  entry only; the row is sealed under the MasterKey too (`SECURITY.md`, *The second wave*). The Member's own entries are
   found by a keyed value of it (`eds/entry/owner|circleId|memberId`). The
   database shows kinds, positions, what is about what, times and sizes; neither
   author nor content.

@@ -144,6 +144,8 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
         // to the rotation, which shows when it happens.
         try (Connection connection = database.dataSource().getConnection()) {
             update(connection, LockSql.DUE_YESTERDAY, circle);
+            // Written with SQL, so the row is sealed anew, as an operator's tool would.
+            Seals.resealCircle(connection, circle);
         }
         final List<CircleRotations.Handoff> offered = new CopyOnWriteArrayList<>();
         CircleRotations.install(offered::add);

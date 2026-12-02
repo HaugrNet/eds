@@ -18,6 +18,8 @@ package net.haugr.eds.core.managers;
 
 import java.security.MessageDigest;
 import java.util.Arrays;
+import java.util.Base64;
+import java.util.List;
 import java.util.concurrent.TimeUnit;
 import jakarta.persistence.EntityManager;
 import net.haugr.eds.api.common.CredentialType;
@@ -25,8 +27,10 @@ import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.requests.Authentication;
 import net.haugr.eds.api.requests.MasterKeyRequest;
 import net.haugr.eds.api.responses.MasterKeyResponse;
+import net.haugr.eds.core.enums.MasterKeyState;
 import net.haugr.eds.core.enums.StandardSetting;
 import net.haugr.eds.core.exceptions.AuthenticationException;
+import net.haugr.eds.core.exceptions.CryptoException;
 import net.haugr.eds.core.exceptions.EDSException;
 import net.haugr.eds.core.exceptions.IllegalActionException;
 import net.haugr.eds.core.jce.Crypto;
@@ -65,10 +69,16 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
     /** The system property of the same. */
     public static final String PRIVATE_SOURCES_PROPERTY = "eds.masterkey.private.sources";
 
+    /** Environment variable of the source of the MasterKey which is to replace the current one (RUNNING.md). */
+    public static final String NEXT_URL_ENV = "EDS_MASTERKEY_NEXT_URL";
+
+    /** System property of the same. */
+    public static final String NEXT_URL_PROPERTY = "eds.masterkey.next.url";
+
     private static final Logger LOGGER = LoggerFactory.getLogger(MasterKeyManager.class);
     private static final String INVALID_CREDENTIALS = "Invalid credentials.";
     /** The answer to a secret which isn't the MasterKey of an unlocked stone. */
-    static final String DIFFERENT_SECRET = "The secret is not the MasterKey of this EDS, and the MasterKey can't be changed.";
+    public static final String DIFFERENT_SECRET = "The secret is not the MasterKey of this EDS. To replace the MasterKey, start a replacement (RUNNING.md).";
 
     private final MasterKey masterKey = MasterKey.getInstance();
 
@@ -129,12 +139,8 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
                     setupMasterKey(secret);
                     LOGGER.info("The MasterKey was set up, version 1.");
                     unlocked = true;
-                } else if (matches(MasterKey.derive(secret), stored)) {
-                    masterKey.install(MasterKey.derive(secret), stored.getVersion());
-                    LOGGER.info("The MasterKey was loaded, version {}.", stored.getVersion());
-                    unlocked = true;
                 } else {
-                    LOGGER.error("The MasterKey from the configured source doesn't match the stored key check value, EDS is locked.");
+                    unlocked = loadStored(secret, readNextSource(), stored);
                 }
             } catch (EDSException e) {
                 LOGGER.error("The MasterKey could not be loaded, EDS is locked: {}", e.getMessage(), e);
@@ -143,6 +149,175 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
         }
 
         return unlocked;
+    }
+
+    /**
+     * Loads the MasterKeys of the database from the sources the stone has: the current one with the source it was given
+     * (one stretch, the cost of the start), or with the next source if that is the current one now (the replacement
+     * is done and the operator started with both); and the others which are still needed beside it, while a replacement is
+     * under way or its last steps are not done.
+     */
+    private boolean loadStored(final byte[] secret, final byte[] nextSource, final MasterKeyEntity stored) {
+        MasterKey.Material material = derive(secret, stored);
+        boolean nextIsCurrent = false;
+        if (!matches(material, stored) && (nextSource != null)) {
+            material = derive(nextSource, stored);
+            nextIsCurrent = matches(material, stored);
+            if (nextIsCurrent) {
+                LOGGER.warn("The source of the MasterKey which was given is not the current MasterKey any more, the next source is: the replacement is done. "
+                        + "Start with the next source as the MasterKey source (EDS_MASTERKEY_URL) and without the old one.");
+            }
+        }
+        if (!matches(material, stored)) {
+            LOGGER.error("The MasterKey from the configured source doesn't match the stored key check value, EDS is locked.");
+            return false;
+        }
+
+        masterKey.install(material, stored.getVersion());
+        LOGGER.info("The MasterKey was loaded, version {}.", stored.getVersion());
+        loadOthers(stored.getVersion(), secret, nextSource);
+        if (!nextIsCurrent) {
+            acceptNext(nextSource, stored);
+        }
+
+        return true;
+    }
+
+    /**
+     * Loads the other MasterKeys which are not retired beside the current one, with the sources the stone has; one it
+     * has no source for is not loaded, and a value sealed with it will lock the stone (see {@link MasterKey}).
+     */
+    private void loadOthers(final int current, final byte[]... secrets) {
+        final List<MasterKeyEntity> rows = dao.findAllMasterKeys();
+        masterKey.setKnownVersions(unretired(rows));
+        for (final MasterKeyEntity row : rows) {
+            if ((row.getState() == MasterKeyState.RETIRED) || (row.getVersion() == current) || masterKey.isLoaded(row.getVersion())) {
+                continue;
+            }
+            if (!loadWith(row, secrets)) {
+                LOGGER.warn("This stone has no source for the MasterKey version {} ({}), which the database still uses: it is locked when it meets a value "
+                        + "sealed with it. Start it with the sources of both ({} and {}).", row.getVersion(), row.getState(), MASTERKEY_URL_ENV, NEXT_URL_ENV);
+            }
+        }
+    }
+
+    /** The versions which the database still uses: a value of a retired one is a bad value, not a stone which lacks a key. */
+    private static List<Integer> unretired(final List<MasterKeyEntity> rows) {
+        return rows.stream().filter(row -> row.getState() != MasterKeyState.RETIRED).map(MasterKeyEntity::getVersion).toList();
+    }
+
+    private boolean loadWith(final MasterKeyEntity row, final byte[]... secrets) {
+        for (final byte[] candidate : secrets) {
+            if (candidate != null) {
+                final MasterKey.Material material = derive(candidate, row);
+                if (matches(material, row)) {
+                    masterKey.addVersion(material, row.getVersion());
+                    LOGGER.info("The MasterKey version {} ({}) is loaded beside the current one.", row.getVersion(), row.getState());
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * The source of the MasterKey which is to replace this one, given beside it: {@value #NEXT_URL_ENV}, or the system property
+     * {@code eds.masterkey.next.url}. One which can't be read is only logged: the stone is not locked for it.
+     *
+     * @return The secret, or null if there is none
+     */
+    private static byte[] readNextSource() {
+        String url = System.getenv(NEXT_URL_ENV);
+        if ((url == null) || url.isBlank()) {
+            url = System.getProperty(NEXT_URL_PROPERTY);
+        }
+        if ((url == null) || url.isBlank()) {
+            return null;
+        }
+        try {
+            return MasterKey.readMasterKeySecretFromUrl(url.trim());
+        } catch (EDSException e) {
+            LOGGER.warn("The source of the next MasterKey could not be read, the stone goes on without it: {}", e.getMessage());
+            return null;
+        }
+    }
+
+    /**
+     * Keeps the source of the next MasterKey for a replacement, if it has the strength of a MasterKey and is not the current one.
+     */
+    private void acceptNext(final byte[] nextSource, final MasterKeyEntity current) {
+        masterKey.setNextSecret(null);
+        if (nextSource == null) {
+            return;
+        }
+        try {
+            verifyEntropy("Next MasterKey secret", nextSource);
+            if (matches(derive(nextSource, current), current)) {
+                LOGGER.error("The source of the next MasterKey is the current MasterKey: it is not used. A replacement needs another secret.");
+                return;
+            }
+        } catch (EDSException e) {
+            LOGGER.error("The source of the next MasterKey is refused: {}", e.getMessage());
+            return;
+        }
+        masterKey.setNextSecret(nextSource);
+        LOGGER.info("The source of the next MasterKey is loaded: a replacement of the MasterKey can be started.");
+    }
+
+    /**
+     * Whether a replacement of the MasterKey is under way, or its last steps are not done: a MasterKey is the next one, or
+     * an older one is still in use beside the current one.
+     *
+     * @return True if the job which replaces the MasterKey has work to do
+     */
+    public boolean replacementUnderWay() {
+        return masterKey.isUnlocked() && ((dao.findNextMasterKey() != null)
+                || (dao.findAllMasterKeys().stream().filter(row -> row.getState() == MasterKeyState.ACTIVE).count() > 1));
+    }
+
+    /**
+     * Brings the MasterKeys of this stone to what the database says, when another stone changed it: the one which
+     * replaces the current one is loaded (with the source of the next MasterKey, if this stone has it), a version which
+     * became the current one is made so, and one which is retired is let go of. A stone which doesn't have the key of
+     * the version which is current now is locked, with a message which tells what to do.
+     *
+     * @return True if the current version changed here
+     */
+    public boolean refreshVersions() {
+        if (!masterKey.isUnlocked()) {
+            return false;
+        }
+        final List<MasterKeyEntity> rows = dao.findAllMasterKeys();
+        masterKey.setKnownVersions(unretired(rows));
+        final MasterKeyEntity current = dao.findCurrentMasterKey();
+        if (current == null) {
+            return false;
+        }
+        final byte[] next = masterKey.getNextSecret();
+        for (final MasterKeyEntity row : rows) {
+            if ((row.getState() != MasterKeyState.RETIRED) && !masterKey.isLoaded(row.getVersion())) {
+                loadWith(row, next);
+            }
+        }
+        boolean changed = false;
+        if (current.getVersion() != masterKey.getVersion()) {
+            if (masterKey.isLoaded(current.getVersion())) {
+                masterKey.switchTo(current.getVersion());
+                LOGGER.info("The MasterKey version {} is the current one now.", current.getVersion());
+                changed = true;
+            } else {
+                masterKey.lock();
+                LOGGER.error("The database uses the MasterKey version {} now, which this stone does not have: it is locked. Restart it with the source of "
+                        + "that MasterKey (EDS_MASTERKEY_URL).", current.getVersion());
+            }
+        }
+        rows.stream().filter(row -> row.getState() == MasterKeyState.RETIRED).forEach(row -> masterKey.retire(row.getVersion()));
+        if (next != null) {
+            Arrays.fill(next, (byte) 0);
+        }
+
+        return changed;
     }
 
     /**
@@ -275,22 +450,24 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
     }
 
     private MasterKeyResponse processLocked(final MasterKeyRequest request, final byte[] rawSecret) {
-        final MasterKey.Material material = MasterKey.derive(rawSecret);
         final MasterKeyEntity stored = findOrLockFirstSetup();
 
         if (stored == null) {
             // First setup of this instance, under the lock.
             setupMasterKey(rawSecret);
-        } else if (matches(material, stored)) {
+        } else {
+            final MasterKey.Material material = derive(rawSecret, stored);
+            if (!matches(material, stored)) {
+                throw new AuthenticationException(INVALID_CREDENTIALS);
+            }
             masterKey.install(material, stored.getVersion());
+            loadOthers(stored.getVersion(), rawSecret, masterKey.getNextSecret());
             if (!settingsHold()) {
                 // The settings were read before the key was there; they are not what the stone sealed.
                 masterKey.lock();
                 settings.set(StandardSetting.IS_READY, "false");
                 throw new RecordIntegrityException();
             }
-        } else {
-            throw new AuthenticationException(INVALID_CREDENTIALS);
         }
 
         // The MasterKey is correct; the Stone Administrator must still
@@ -351,9 +528,11 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
     }
 
     private MasterKeyResponse processUnlocked(final MasterKeyRequest request, final byte[] rawSecret) {
-        final MasterKey.Material material = MasterKey.derive(rawSecret);
+        final MasterKeyEntity stored = dao.findCurrentMasterKey();
+        // The same stretch as of the start: a request is paid for like it.
+        final MasterKey.Material material = (stored == null) ? null : derive(rawSecret, stored);
 
-        if (!MessageDigest.isEqual(Crypto.stringToBytes(material.kcv()), Crypto.stringToBytes(masterKey.getKcv()))) {
+        if ((material == null) || !MessageDigest.isEqual(Crypto.stringToBytes(material.kcv()), Crypto.stringToBytes(masterKey.getKcv()))) {
             // The MasterKey stays what it is: a different secret, from a wrong
             // file or a source which answered wrongly, doesn't replace it, and
             // nothing is wrapped anew.
@@ -388,18 +567,34 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
 
     private void setupMasterKey(final byte[] secret) {
         verifyEntropy("MasterKey secret", secret);
-        final MasterKey.Material material = MasterKey.derive(secret);
+        final byte[] salt = MasterKey.newSalt();
+        final int iterations = MasterKey.DEFAULT_ITERATIONS;
+        final MasterKey.Material material = MasterKey.derive(secret, salt, iterations);
         masterKey.install(material, 1);
-        saveMasterKey(1, material.kcv());
+        saveMasterKey(1, material.kcv(), salt, iterations);
         // The first rows of the settings are sealed, and the names with them: from now on a row which is missing is seen.
         SettingsSeal.renew(dao);
     }
 
-    private void saveMasterKey(final int version, final String kcv) {
+    private void saveMasterKey(final int version, final String kcv, final byte[] salt, final int iterations) {
         final MasterKeyEntity entity = new MasterKeyEntity();
         entity.setVersion(version);
         entity.setKcv(kcv);
+        entity.setKdfSalt(Base64.getEncoder().encodeToString(salt));
+        entity.setKdfIterations(iterations);
         dao.save(entity);
+    }
+
+    /** Stretches the secret with the salt and the iterations the database names. */
+    private static MasterKey.Material derive(final byte[] secret, final MasterKeyEntity stored) {
+        final byte[] salt;
+        try {
+            salt = Base64.getDecoder().decode(stored.getKdfSalt());
+        } catch (IllegalArgumentException e) {
+            throw new CryptoException("The salt of the MasterKey in the database is not Base64.", e);
+        }
+
+        return MasterKey.derive(secret, salt, stored.getKdfIterations());
     }
 
     private static boolean matches(final MasterKey.Material material, final MasterKeyEntity stored) {

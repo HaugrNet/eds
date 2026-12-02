@@ -44,6 +44,9 @@ public final class Claims {
     /** The kind of the claim of the sanity job: "EDSS". */
     public static final int SANITY = 0x45445353;
 
+    /** The job which replaces the MasterKey: one stone of the database runs it. */
+    public static final int MASTERKEY = 0x45445354;
+
     private static final AtomicReference<Source> SOURCE = new AtomicReference<>();
     private static final Claim ALONE = () -> { };
 

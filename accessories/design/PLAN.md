@@ -863,7 +863,7 @@ the clients refer to it.
   against").
 - The MasterKey is never persisted. It's loaded at startup from an external
   high-entropy source (`eds.masterkey.url`) and kept in memory only. Removing that
-  source makes every stored secret unreadable (kill-switch). It is never changed.
+  source makes every stored secret unreadable (kill-switch). It can be replaced while the stone runs ("Replacing the MasterKey").
 - DB-only attacker: must learn nothing usable, and must not be able to run offline
   password guessing.
 - Attacker with the MasterKey but no user credentials: must not be able to read circle
@@ -874,6 +874,8 @@ the clients refer to it.
 | Purpose                         | Algorithm                                         |
 |---------------------------------|---------------------------------------------------|
 | Symmetric encryption (keys)     | AES-256-GCM, random 96-bit IV per encryption, AAD |
+| Values sealed under the MasterKey | AES-256-GCM, a subkey of its own for each value (HKDF, random 16 byte salt), AAD |
+| Stretch of the MasterKey source | PBKDF2-HMAC-SHA512, 600,000 iterations, random salt per database, once per start |
 | Data object encryption          | Chunked AES-256-GCM (STREAM construction), AAD    |
 | KDF for high-entropy input      | HKDF-SHA512 (`javax.crypto.KDF`)                  |
 | KDF for user passwords          | PBKDF2-HMAC-SHA512 (iterations configurable)      |
@@ -967,24 +969,48 @@ External source (eds.masterkey.url)
 
 - Input comes from the external source only. **No `ADMIN_ACCOUNT` / `"admin"`
   fallback**: if the source is missing or empty, EDS refuses to start (or stays locked).
-- Input must pass `EntropyVerifier` (same rules as passwords, see below).
-- Derived with HKDF-SHA512; separate subkeys per purpose via `info` labels
-  (`eds/mk/wrap`, `eds/mk/hmac`, …). The raw input is never used directly.
-- Stored in the DB: only a **version** and a **key check value** (KCV, e.g. HMAC of a
-  fixed label with a dedicated subkey), so a wrong MasterKey is detected at startup
-  without decrypting anything.
+- Input must pass `EntropyVerifier` (same rules as passwords, see below), which is 128 estimated bits at
+  least. The requirement on the source, stated in `RUNNING.md`: at least 32 random bytes from a CSPRNG
+  (`eds.sh masterkey generate` makes 48, as Base64 text). A source which a person could remember is not a
+  MasterKey: the estimate lets some through, and the stretch below only makes each guess cost.
+- **Stretched once, then derived.** The raw input is never used directly. When it is given (the start of a
+  stone, the MasterKey request) it is stretched with PBKDF2-HMAC-SHA512 over its raw bytes (not through a
+  char array: CRYPTO-style conversions of bytes to characters are avoided), 600,000 iterations, a random 32
+  byte salt made when the database is set up. The salt and the iterations are columns of `eds_masterkey`
+  (`kdf_salt`, `kdf_iterations`), so every stone of a database derives the same root; a stored count below
+  1,000 is refused (the unit tests use 1,000). The cost (about 0.6 s on the development machine) is paid
+  at the start and at the MasterKey request, never per record. HKDF-SHA512 then extracts a PRK from the root
+  (salt `eds/masterkey`) and expands one key per purpose with separate `info` labels: `eds/mk/wrap` (the
+  key of the sealed values), `eds/mk/hmac` (lookup tokens), `eds/mk/rows` (seals of rows), `eds/mk/peers`
+  (the stones' channel) and `eds/mk/kcv`. The peers key is an expansion of the PRK like the others.
+  Rejected: Argon2id (not in the JCE, and no new library), `PBKDF2WithHmacSHA512` through a `char[]`
+  (a source of arbitrary bytes has no faithful text form; the conversion is what makes other
+  implementations unable to reproduce a key), a stretch for each record (the cost would be paid per request).
+- **Every sealed value has a subkey of its own** (`ValueSeal`). The key and the nonce of a value are 44
+  bytes of `HKDF-SHA512(ikm = purpose key, salt = random 16 bytes, info = label | 0 | version | 0 | aad)`,
+  so no key meets the limit of random 96-bit nonces, and a value which is moved to another row or account
+  has another subkey and does not open. The AAD strings of the old seals are kept as they were (they name the
+  purpose and the place: member, circle, key, account), and GCM holds to them and to the header too. The
+  sealed value is `format (1 byte, 1) | key version (2 bytes) | salt (16) | ciphertext | tag (16)`, Base64
+  in the database for the wraps. Format and version are the first three bytes, which is four Base64
+  characters, so the database can find the values of a version with `LIKE`; an unknown format or a version
+  which is not loaded is refused. The two-byte version limits the MasterKeys of a database to 65,535.
+  Rejected: a random nonce under a shared key with a counter (a counter needs state which several stones
+  don't share); XChaCha or AES-GCM-SIV (not in the JCE).
+- Stored in the DB: a **version**, the stretch parameters and a **key check value** (HKDF of the PRK with its
+  own label), so a wrong MasterKey is detected at startup without decrypting anything. The KCV stays a
+  verifier a database thief can test guesses against, but each guess now costs a stretch (about 0.6 s a core),
+  which with a source of 32 random bytes is out of reach, and with a weak source is slowed, not stopped.
 - **Fixes the fixed-IV nonce reuse** (finding 2026-10-22): every MasterKey encryption
   uses a random IV. Values that today are encrypted deterministically for lookup
   (e.g. `session_checksum`) become HMAC-SHA512 tokens with the `hmac` subkey instead.
-- **The MasterKey is never changed.** It is the secret which unlocks the stone, set
-  when the stone is first set up, and given again at each start. An unlocked stone
-  takes only its own secret again (the same KCV) and refuses another with
-  `ILLEGAL_ACTION`: nothing is wrapped anew, no Session or invitation ends. A
-  rotation would need every Circle opened, and the Stone Administrator needn't have
-  access to the individual Circles; and a stone which doesn't get its MasterKey is a
-  stone whose data can't be read, which is the kill switch. The AAD of every
-  MasterKey layer includes `mkVersion` (the stored version, 1), so a layer of
-  another version fails to open.
+- **The MasterKey is replaced by its own request** (decided 2026-12-02, "Replacing the MasterKey"). The request
+  which gives the MasterKey, with a secret or a URL, never changes it: an unlocked stone takes only its own secret
+  again (the same KCV) and refuses another with `ILLEGAL_ACTION`. The earlier decision, never to change it, rested on the
+  thought that a replacement would need every Circle opened; it doesn't, as only the outer layer, under the MasterKey,
+  of each stored copy is sealed anew, and the inner layers (the Member's passphrase, the Member's keys) are not
+  touched. The version of the MasterKey is part of each sealed value and of each seal of a row; a value of another
+  version opens with the key of that version.
 - **The MasterKey stays out of the data path.** The kill-switch still covers data,
   because the object key comes from the Circle Secret, and every stored copy of the
   Circle Secret has a MasterKey outer layer. Mixing MasterKey material into object keys
@@ -1341,8 +1367,8 @@ Done 2026-11-02. Decisions and details:
   HybridKem(AAD eds/trustee|circleId|memberId)`. The external Circle key uses an HKDF
   subkey of the Circle Secret (`eds/circle/external-key|circleId`) instead of the
   Circle Secret itself.
-- **The MasterKey is never changed** (§1): an unlocked stone refuses a different
-  secret with ILLEGAL_ACTION, and nothing is wrapped anew.
+- **The MasterKey request never changes the MasterKey** (§1): an unlocked stone refuses a different
+  secret with ILLEGAL_ACTION; it is replaced by its own request ("Replacing the MasterKey").
 - `eds_data.initial_vector` is dropped. The Circle Secret is the
   existing per-circle key (`eds_keys`, its id is the `circleSecretVersion`).
 - Tests: `DataFormatTest` (vectors, round trips around the chunk size, binding to
@@ -3488,7 +3514,7 @@ Decided 2026-11-30 and 2026-12-01 (the owner), built in the order below. The stu
 **Decisions.**
 - A seal is an HMAC-SHA-512 cut to 32 bytes, key `HKDF-Expand(PRK, "eds/mk/rows", 32)` of the MasterKey
   (`MasterKey.Material.rowKey`, which never leaves the `jce` package; `RowSeal` is the one user). Text
-  `"1." + Base64`; the `1` is the format, and a later column is a new format with its own number, sealed
+  `"1." + version of the MasterKey + "." + Base64`; the `1` is the format, and a later column is a new format with its own number, sealed
   anew by the start mode. The Member's covered columns include `recovery_key` (the wrapper of the account
   recovery code; NULL is sealed as absent, which differs from an empty text), not `recovery_issued` (shown
   to the Member only, it grants nothing). A request for recovery whose account fails its seal is answered
@@ -3543,8 +3569,42 @@ tests which write a covered column with SQL seal the row anew (`Seals`), and the
 same entities (`GenerateTestData`; `SealedEntitiesTest` checks every row of it).
 
 **Built.** The rows of the Members, Trustees, Invitations and Settings; the start mode; the failure counter in
-the status; the reading of the Trustee rows behind the queries which use them as a filter. **Not yet:** the due
-date of the rotation of a Circle, features, circle features and entries (a second wave of the same kind).
+the status; the reading of the Trustee rows behind the queries which use them as a filter.
+
+**The second wave** (decided 2026-12-02, built). The same seal, the same listener and the same failure behaviour, for
+four more tables, each with its own `row_mac`:
+
+| Table | Covered, in this order |
+|---|---|
+| `eds_circles` | external_id, rotate_circle_key_due |
+| `eds_features` | name, version, declaration |
+| `eds_circle_features` | circle_id, feature_id, state, folder_id (not next_position, which changes with every entry) |
+| `eds_entries` | metadata_id, circle_feature_id, kind, position, about_id, owner_tag, author, closed (not `changed`, `added`) |
+
+- The identity is the external ID where there is one (a Circle), the internal IDs of the rows the entry names
+  otherwise (they are known when the row is written, as the Trustee's are). An entry's own ID in the seal is its
+  content row, which exists before the entry does.
+- The date of the rotation is made whole seconds before it is sealed (`normalise`), as the invitation expiry is,
+  by truncation, not by rounding up: a date which moved later would delay a rotation which is due now. The end of a
+  rotation (`RotationManager.end`) compares the date with the start of the rotation in whole seconds too, so a due
+  date which was set after the start is still after it once both are whole seconds. `CircleEntity` updates only the
+  columns which changed (`@DynamicUpdate`): the seal is written with the covered column which changed, and a change
+  of the name alone leaves it as it is.
+- The sealed author is bound to its entry: subkey label and associated data are
+  `eds/entry/author|circle|feature|entry` (the external ID of the entry's content row, which never changes), so
+  copying the sealed author of one entry to another gives no author. Rotation seals it anew under the new Circle
+  Secret with the same binding. Rejected: binding it to the internal ID (not known when the entry is made, and
+  the entry is saved after it is sealed) and to a hash of the content (the author changes the content, and the
+  author would have to be sealed anew with every change). The binding alone does not stop a Member who writes the
+  database, as he has the Circle Secret; the seal of the row does.
+- A listing, or a request which loads a Circle, a feature, a feature of a Circle or an entry which fails its seal, fails
+  whole, as for the other tables. The login of a Member of a Circle whose row fails also fails, as it reads the Circle.
+- The start mode seals these rows anew too; the test helper `Seals` and `GenerateTestData` do, and
+  `SealedEntitiesTest` scans the main sources for a statement which writes a covered column of these tables.
+- Tests of the attacks: `RowSealSecondWaveTest` (the date taken away or put off, a declaration rewritten, a version
+  changed, a feature switched on, a feature without a seal, the author and the owner tag of one entry given to another,
+  the author given to another entry with the seal made anew, the kind, the place, the owner tag, what the entry is
+  about and the closed flag changed), `EntrySealsTest` (the binding of the author).
 
 
 ## Limits against anonymous load
@@ -3557,3 +3617,104 @@ Built 2026-12-02. What anybody can ask of a stone without a Session costs the st
 - **Incomplete messages of the peers channel** (`PartialStore`). Bounded in count, characters, sender and age, found by key, expired from the front of the list in the order of beginning; unknown senders push out only each other.
 - **Claims** (`PostgresClaims`, `ClaimWatch`). The advisory lock is tried and never waited for, every statement is limited in time, and a claim refused each time for two hours is counted (`claimsOverdue` of the status) and the holder of the lock is logged.
 - **The MasterKey request while the stone is locked** (`MasterKeyManager`). A stone with accounts reads only its configured source, once in ten seconds; a stone without accounts reads the URL of its claimer unless the address is not a public one; every failure is the same answer after the same time.
+
+## Replacing the MasterKey
+
+Decided and built 2026-12-02 (the owner's requirement: the owner can replace the MasterKey source without rebuilding the
+stone). The key schedule is in *Crypto* §1; this is what the replacement does and why.
+
+**What a replacement gives, and what it does not.** From the moment the new MasterKey takes over, a leaked old source opens
+nothing which is written from then on, and nothing in the database as it is then. It does not reach back: a copy of the whole
+database (or of a part of it) from before the replacement still opens with the old source, as it holds values sealed
+with it. That is the nature of a key which was leaked, and it is stated in `SECURITY.md` and `RUNNING.md`.
+
+**The operator's part.** Every stone of the database is started with the new source beside the current one:
+`EDS_MASTERKEY_NEXT_URL` (or `eds.masterkey.next.url`), a source of the same kind as the current one and read the same way
+(`MasterKey.readMasterKeySecretFromUrl`, so a temporary URL works: the secret is kept in memory). Each stone checks
+it when it reads it: the strength of a MasterKey (`EntropyVerifier`, as for the current source), and that it is not the current
+MasterKey (a stretch with the stored salt must not give the stored check value). One which fails is only logged, the stone
+starts as before without it. Rejected: a request which carries the new secret (the secret would pass through a
+request, and through every proxy and log in front of the stone; the source mechanism is the one the owner trusts), and
+a stored URL for the next source (it would sit in the database, which is what the MasterKey is meant to be kept away from).
+
+**The request.** `POST /masterKey/rotation` (`MasterKeyRotationManager`), with the Stone Administrator's credentials
+(permission `MASTER_KEY`, as the MasterKey request). It is refused unless this stone has the next source, no other
+replacement is under way (a row of `eds_masterkey` in state `NEXT`; taken under the setup lock, so two at once make one) and the last is
+complete (no second active row). It makes a salt of its own and the iterations of a new MasterKey, stores a new row
+`NEXT` with the next version, loads the new MasterKey beside the current one on this stone, and, once committed, tells the
+other stones and starts the job. Rejected: the request on the existing MasterKey operation (a different meaning behind a
+field makes the contract dangerous to read: the old operation says "never changes" and tests it), and an action
+on a Circle (it is not a Circle's).
+
+**The job** (`MasterKeyRotationJob`, run on a stone by `MasterKeyRotationBean`, claim `Claims.MASTERKEY`: an advisory
+lock on PostgreSQL, the simple claim of a stone alone on H2, as the rotation of Circle Secrets does). It goes through the tables
+`eds_members`, `eds_trustees`, `eds_invitations`, `eds_circles`, `eds_features`, `eds_circle_features`,
+`eds_entries` and `eds_settings`, a batch of 100 rows in a transaction of its own. Each row of the batch is locked, and a
+row which a request holds is left to the next pass (`SKIP LOCKED`, which Hibernate gives on PostgreSQL; H2 waits instead,
+which a stone alone can afford), so the job neither makes a request wait nor deadlocks with it. In a row it seals anew with the new version
+each value which is sealed under the MasterKey (Member: private keys' outer layer, salt, recovery wrapper; Trustee:
+the Circle Secret and the previous one; invitation: the grant) and the seal of the row (`row_mac`, whose text names the
+version). The manifest of the settings is made anew after the settings. It repeats until a pass finds nothing of another
+version; **the state of the job is the database**: what is not yet of the new version is what is left, so a job which
+stops (a failure, a restart, the death of the stone which ran it) is started again by any stone (once a minute the stones
+look, `MasterKeyRotationRunner`) and goes on from there, which is why no cursor is stored. Rejected: a stored cursor
+(it says what was done, not what is left, and goes wrong the first time a writer writes an old value behind it), a
+queue table (a second thing to keep right), and one big transaction (it would hold every row of the database).
+
+**Writers go on.** What is written is sealed with the current version until the flip, by every stone; both versions open
+(`MasterKey` holds both). The job seals with the new one on its own thread (`MasterKey.sealingWith`), nobody else
+does. A value which a writer writes with the old version behind the job is found by the next pass. The Session AADs held to the
+stored form of the Member's salt, which the job changes: they now hold to the salt itself (`saltStamp`), so a Session
+made before the job still opens during it.
+
+**The flip.** When a pass finds nothing left (counted by reading, no lock), one transaction, under the setup lock, makes
+the new row `ACTIVE` (the current MasterKey is the highest active), **deletes all Sessions** (their private-key copy is
+sealed with the MasterKey, and a lookup token is an HMAC of the old MasterKey's HMAC key, so none could be found again), and
+**ends the invitations which were not accepted** (the salt of such an account is a keyed hash of the token under the
+old HMAC key, which can't be made anew without the token). Decided: end them, so the Stone Administrator invites again,
+over keeping a second HMAC check forever or leaving invitations which can't be accepted without saying so. Download tokens
+and the peers' messages are stateless and simply expire. The stone then switches (`MasterKey.switchTo`), the connections
+are checked again (`AccessChange.EVERYONE`, the same event the MasterKey request gave), and the other stones are told.
+
+**The last steps.** The old MasterKey is kept loaded on every stone for a while: a stone which didn't know yet may write one more
+value with it. The job waits (30 s, the longest a request holds), goes through the database again with the new version
+as the target, and when nothing is left of the old one, marks its row `RETIRED` in one transaction and lets go of it
+(`MasterKey.retire`) here and, when it is told, on the other stones. Chosen: not to forget the old key at the flip itself, as a value
+written behind the flip would then be unreadable for good; a row of a retired version which turns up all the same fails to open
+with the message of an unknown version. The row of the old MasterKey stays in `eds_masterkey` as a record.
+
+**Other stones.** They learn over the peers' channel ("masterkey": a version added, taken over, retired), at a gap, and from
+the database once a minute (`refreshVersions`): the new MasterKey is loaded when a stone has the next source (a stretch
+with the salt of the row, compared with its check value), the current one is switched, a retired one is let go of. A stone which is
+**not** started with the next source can't open what is sealed with it: when it meets a value or a seal of a version which the database has and
+it hasn't, it **locks itself** (`MasterKey.unavailable`) with a message which says why and what to do (restart with the new source as
+the MasterKey source, `EDS_MASTERKEY_URL`; or give it with the MasterKey request), and when it is told that the new MasterKey is current and it lacks it. A version
+which the database doesn't have is only a bad value (`INTEGRITY_ERROR` for a seal), so someone who writes a seal with a
+made-up version doesn't lock the stones. At the start a stone loads every MasterKey which is not retired, with the sources it has: the current one
+with the main source (or the next source if that is the current one now: the replacement is done and both were given), and the others beside it.
+
+**A stone which is down meanwhile** has no say: the job runs on the others. When it starts it needs the sources of what the
+database uses: both while the replacement runs, the new one alone after it is done. Started with the old source alone after the take-over it stays
+locked ("doesn't match the stored key check value", and the log says that the new source is the current MasterKey). Rejected: waiting for every stone: there is no
+list of them, and a stone which is down would stop the replacement of a key which leaked.
+
+**Tampered rows.** A row which fails its seal is never sealed anew by the job (it loads the row, which checks it): the job
+stops with `INTEGRITY_ERROR` and the log names the row, so the replacement can't bless a change made by somebody else; the operator repairs it
+(`EDS_RESEAL_ON_START`, `RUNNING.md`) and the job goes on. During the replacement a seal of the old version and one of the new both verify, with the
+key of the version they name; a forger who has the leaked old source can make a seal of the old version until the job reaches the row, which is the leak
+the replacement is for, and is stated.
+
+**What is sealed under the MasterKey, and how each is handled:** Member private keys (outer layer), Member salts, account recovery wrappers,
+Trustee Circle Secrets (current and previous), invitation grants: sealed anew by the job. Sessions (`crypto`, `checksum`): deleted at the flip. The salt of
+an invitation which was not accepted (HMAC): the invitation ends at the flip. Seals of rows (eight tables, the manifest of the settings included): made anew with the new
+version. The stored MasterKey URL setting: it is an ordinary sealed setting row, sealed anew with the others; its value is not changed (a
+source whose address stays the same and whose content the operator replaced keeps working). Download tokens, the peers' messages: stateless, expire. The
+lookup tokens of Sessions and invitations: with the Sessions and the invitations. The check value: of the new row.
+
+**Status.** `masterKeyVersion` and `masterKeyRotationRemaining` in the status numbers (`STATUS.md`).
+
+**Verified:** `MasterKeyRotationTest` (a populated database is sealed anew and everything opens with the new MasterKey alone and nothing with the old;
+a job which fails in the middle goes on; requests and writes between the batches; a tampered row refused during and after; the request refused without the
+next source, by a Member, with a wrong passphrase, while another runs, and while the last is not complete; the other stone's loading, switching and
+locking; the sources at the start); `PostgresMasterKeyRotationLockTest` (`SKIP LOCKED`; runs only with PostgreSQL, **not run** by the author). The FitNesse
+pages for the MasterKey request were changed for the text of the refusal; **FitNesse was not run**.

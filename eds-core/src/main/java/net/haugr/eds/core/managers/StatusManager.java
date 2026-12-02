@@ -275,6 +275,10 @@ public final class StatusManager extends AbstractManager<DataDao, EDSResponse, A
                 .getSingleResult());
         // The rows which failed their seal since the start (SECURITY.md): it should always be 0.
         values.put("integrityFailures", (double) RowSealAlarm.failures());
+        // The MasterKey this stone seals with (0 while it is locked), and how many rows the job which replaces it still has to seal
+        // anew as of its last pass (-1: none under way, or this stone doesn't run the job).
+        values.put("masterKeyVersion", (double) net.haugr.eds.core.jce.MasterKey.getInstance().getVersion());
+        values.put("masterKeyRotationRemaining", (double) net.haugr.eds.core.rotation.MasterKeyRotations.remaining());
         values.put("rotationObjects", (double) dao.entityManager()
                 .createQuery("select count(d.id) from DataEntity d where d.key.status = :retiring", Long.class)
                 .setParameter(RETIRING, Status.RETIRING)

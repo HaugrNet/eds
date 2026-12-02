@@ -274,39 +274,55 @@ public final class Crypto {
     }
 
     /**
-     * <p>Encrypts the value with the MasterKey wrap key, using a random nonce
-     * and the given AAD extended with the MasterKey version. Two encryptions
-     * of the same value never give the same result.</p>
+     * <p>Seals the value under the MasterKey (see {@link ValueSeal}): with a
+     * subkey of its own, which comes from the purpose key of the current
+     * MasterKey version, a random salt and the given AAD, which names the
+     * place of the value. The version is part of the sealed value. Two
+     * seals of the same value never give the same result.</p>
      *
-     * @param aad   Additional authenticated data, binding the value to its use
+     * @param aad   Additional authenticated data, binding the value to its use and its place
      * @param value The value to protect
-     * @return Base64 encoded nonce and ciphertext
+     * @return Base64 encoded format, version, salt, ciphertext and tag
      */
     public String sealWithMasterKey(final String aad, final byte[] value) {
-        final MasterKey.Installed current = masterKey.current();
-        final byte[] sealed = seal(current.material().wrapKey(), masterKeyAad(aad, current.version()), value);
+        final byte[] sealed = masterKey.seal(MasterKey.Purpose.VALUES, stringToBytes(aad), value);
         return Base64.getEncoder().encodeToString(sealed);
     }
 
     /**
-     * Reverses {@link #sealWithMasterKey(String, byte[])}. Fails if the AAD,
-     * the MasterKey or its version differ.
+     * Reverses {@link #sealWithMasterKey(String, byte[])}, with the MasterKey
+     * version which sealed the value. Fails if the AAD, the MasterKey or the
+     * format differ, or if the value was sealed by a version which isn't
+     * loaded.
      *
      * @param aad    Additional authenticated data, as given when sealing
-     * @param sealed Base64 encoded nonce and ciphertext
+     * @param sealed Base64 encoded sealed value
      * @return The protected value
      */
     public byte[] openWithMasterKey(final String aad, final String sealed) {
         try {
-            final MasterKey.Installed current = masterKey.current();
-            return open(current.material().wrapKey(), masterKeyAad(aad, current.version()), Base64.getDecoder().decode(sealed));
+            return masterKey.open(MasterKey.Purpose.VALUES, stringToBytes(aad), Base64.getDecoder().decode(sealed));
         } catch (IllegalArgumentException e) {
             throw new CryptoException(e.getMessage(), e);
         }
     }
 
-    private static byte[] masterKeyAad(final String aad, final int version) {
-        return stringToBytes(aad + "|mk" + version + '|' + KeyAlgorithm.AES_GCM_256.name());
+    /**
+     * Seals a value which is sealed under the MasterKey anew: opens it with the version which sealed it and seals
+     * it again, for the same place, with the version which seals what is written on this thread (which is another
+     * one while the stored values are sealed anew, see {@link MasterKey#sealingWith}).
+     *
+     * @param aad    Additional authenticated data, as given when sealing
+     * @param sealed Base64 encoded sealed value
+     * @return The value sealed anew
+     */
+    public String rewrapWithMasterKey(final String aad, final String sealed) {
+        final byte[] plain = openWithMasterKey(aad, sealed);
+        try {
+            return sealWithMasterKey(aad, plain);
+        } finally {
+            Arrays.fill(plain, (byte) 0);
+        }
     }
 
     /**

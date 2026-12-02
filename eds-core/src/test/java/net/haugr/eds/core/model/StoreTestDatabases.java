@@ -16,6 +16,7 @@
  */
 package net.haugr.eds.core.model;
 
+import net.haugr.eds.core.setup.Seals;
 import java.io.InputStream;
 import java.security.MessageDigest;
 import java.sql.Connection;
@@ -131,6 +132,7 @@ public final class StoreTestDatabases {
             circle.setString(2, "circle " + unique);
             circle.setString(3, "circle " + unique);
             circle.executeUpdate();
+            Seals.resealCircle(connection, unique);
             storage.executeUpdate();
             key.executeUpdate();
             // The root of the Circle is its own parent, the object is in it.

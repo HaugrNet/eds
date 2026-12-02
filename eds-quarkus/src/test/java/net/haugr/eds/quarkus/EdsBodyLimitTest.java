@@ -35,6 +35,7 @@ import io.vertx.core.http.HttpClientRequest;
 import io.vertx.core.http.HttpClientResponse;
 import io.vertx.core.http.HttpMethod;
 import io.vertx.core.http.HttpVersion;
+import io.vertx.core.http.StreamResetException;
 import jakarta.inject.Inject;
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -45,7 +46,9 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.core.enums.StandardSetting;
@@ -141,35 +144,51 @@ final class EdsBodyLimitTest {
     }
 
     @Test
-    void testAnHttp2BodyWithoutALengthIsCountedWhileRead() throws Exception {
-        // In HTTP/2 a body needs no length; it is counted while it
-        // is read, and the request refused once the count passes the limit.
+    void testAnHttp2BodyWithoutALengthIsCountedAndItsStreamEndedAtTheLimit() throws Exception {
+        // In HTTP/2 a body needs no length; it is counted while it is read,
+        // and once the count passes the limit the stream is ended: before, the
+        // stone answered 413 only after it had taken in the rest, 1 GiB in the review.
         final HttpClient client = vertx.createHttpClient(new HttpClientOptions()
                 .setProtocolVersion(HttpVersion.HTTP_2).setHttp2ClearTextUpgrade(false));
         try {
             final Buffer chunk = Buffer.buffer("A".repeat(64 * 1024));
-            final long chunks = bodyLimit.limit() / chunk.length() + 64;
-            final String answer = client.request(HttpMethod.POST, root.getPort(), root.getHost(), Constants.REST_API + "/members/login")
-                    .compose(request -> {
+            final long chunks = 8 * (bodyLimit.limit() / chunk.length());
+            final CompletableFuture<String> outcome = new CompletableFuture<>();
+            final AtomicLong sent = new AtomicLong();
+            client.request(HttpMethod.POST, root.getPort(), root.getHost(), Constants.REST_API + "/members/login")
+                    .onSuccess(request -> {
+                        request.exceptionHandler(e -> outcome.complete(e instanceof StreamResetException ? "reset" : e.toString()));
+                        request.response().onSuccess(response -> outcome.complete("answered " + response.statusCode()));
                         // In HTTP/2, "chunked" is a body without a length.
                         request.setChunked(true).putHeader("Content-Type", "application/json");
                         request.write("{\"accountName\":\"nobody\",\"credential\":\"");
-                        writeChunks(request, chunk, chunks);
-                        return request.response();
+                        writeAll(request, chunk, chunks, outcome, sent);
                     })
-                    .compose(response -> response.body().map(body -> response.version() + " " + response.statusCode() + " " + body))
-                    .toCompletionStage().toCompletableFuture().get(60, TimeUnit.SECONDS);
-            assertTrue(answer.startsWith("HTTP_2 413 "), answer);
+                    .onFailure(outcome::completeExceptionally);
+            assertEquals("reset", outcome.get(120, TimeUnit.SECONDS));
+            // Not much more than the limit was sent (flow control holds the client back).
+            assertTrue(sent.get() < 2 * bodyLimit.limit(), "Sent: " + sent.get());
         } finally {
             client.close();
         }
     }
 
-    private static void writeChunks(final HttpClientRequest request, final Buffer chunk, final long left) {
+    private static void writeAll(final HttpClientRequest request, final Buffer chunk, final long left, final CompletableFuture<String> outcome,
+                                 final AtomicLong sent) {
+        if (outcome.isDone()) {
+            return;
+        }
         if (left == 0) {
-            request.end("\"}");
+            request.end("\"}").onComplete(_ -> outcome.complete("all of it was sent"));
         } else {
-            request.write(chunk).onSuccess(written -> writeChunks(request, chunk, left - 1));
+            request.write(chunk).onComplete(written -> {
+                if (written.succeeded()) {
+                    sent.addAndGet(chunk.length());
+                    writeAll(request, chunk, left - 1, outcome, sent);
+                } else {
+                    outcome.complete(written.cause() instanceof StreamResetException ? "reset" : written.cause().toString());
+                }
+            });
         }
     }
 

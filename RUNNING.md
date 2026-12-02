@@ -134,7 +134,7 @@ The size of a request body:
   `eds.data.max.inline.size` plus 1 MiB if that is more. `Content-Length` is
   checked before anything is read: over the limit is answered with 413, a chunked
   body (HTTP/1.1) with 411. An HTTP/2 body without a length is counted while it is
-  read, and answered with 413 once it passes the limit.
+  read, and its stream is reset once it passes the limit.
 
 The streaming settings are EDS settings, changed with the settings request:
 

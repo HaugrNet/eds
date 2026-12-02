@@ -569,7 +569,7 @@ without a body so, and FitNesse failed when they were refused. The headers can't
 tell the two apart, and a body read by the filter can't be handed on to RESTEasy (it
 answered 500). So `BodyLimit` lets a request without a length pass, and
 `BodyCounter` counts every body RESTEasy reads into an object: past the limit, the
-reading stops and the request is answered with 413. RESTEasy holds only a small
+reading stops and the stream of the request is reset (below). RESTEasy holds only a small
 buffer of the body before it hands the rest on as a stream, so at most the limit is
 held. The user chose this over switching HTTP/2 off. Measured on a stone with a heap
 of 512 MB: four HTTP/2 bodies of 300 MB without a length at once took it down
@@ -577,9 +577,14 @@ before (`OutOfMemoryError`); with the counter, each got 413 and the stone stayed
 The counter runs under WildFly too, as it is listed in `EDSApplication`.
 
 What stays:
-- After the 413 the stone still receives the rest of such a body, and throws it
-  away: a client may keep sending it, costing bandwidth, not memory. Resetting the
-  HTTP/2 stream after the answer didn't stop curl (tried 2026-11-24).
+- The 413 came only after the stone had received the rest of such a body: the HTTP
+  layer drains a body it closes, before the answer is written, so a gigabyte was taken
+  in to be refused, and resetting the stream after the answer was too late. Now the
+  counter tells the HTTP layer the moment the count passes the limit
+  (`BodyCounter.onOverflow`, installed by `BodyLimit`), which ends the HTTP/2 stream
+  (RST_STREAM, CANCEL) on the spot: the client gets no 413 on that stream, only the
+  reset, and the drain ends. Only a client which leaves out the length gets there;
+  Rune, Tolk and the generated clients send it.
 - Many requests just under the limit at once still cost memory, as any JSON does;
   the worker pool bounds how many are parsed at a time.
 - The socket's frames have limits of their own ("The socket before and after AUTH").

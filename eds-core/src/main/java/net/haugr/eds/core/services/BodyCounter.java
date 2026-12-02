@@ -25,6 +25,7 @@ import jakarta.ws.rs.ext.ReaderInterceptorContext;
 import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.concurrent.atomic.AtomicReference;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.core.model.Settings;
@@ -36,6 +37,12 @@ import net.haugr.eds.core.model.Settings;
  * measured so, and is counted here instead: once it passes the limit, the
  * reading stops, and the request is answered with 413. So at most the limit is
  * held of it, however long it is.</p>
+ *
+ * <p>Once the count passes the limit, the HTTP layer is told
+ * ({@link #onOverflow(Runnable)}): the stream of the body would otherwise be
+ * read to its end before the answer, as the HTTP layer drains a body it
+ * closes, and a client could send a gigabyte to be refused; the stone's
+ * HTTP layer ends the stream (HTTP/2) there.</p>
  *
  * <p>The reader of the JSON wraps what the stream throws (Jackson answers
  * 400), so the refusal is made once the reader gave up. The uploads, which
@@ -53,7 +60,20 @@ public final class BodyCounter implements ReaderInterceptor {
     /** Room for the fields around the Base64 of the largest inline content. */
     public static final long ROOM = 1024L * 1024;
 
+    private static final AtomicReference<Runnable> OVERFLOW = new AtomicReference<>();
+
     private final Settings settings;
+
+    /**
+     * Installs what is done when a body passes the limit, on the thread which
+     * reads it, before the reading fails: the HTTP layer ends the stream of
+     * the request, so the rest isn't received. Null removes it.
+     *
+     * @param action What is done, or null for nothing
+     */
+    public static void onOverflow(final Runnable action) {
+        OVERFLOW.set(action);
+    }
 
     /**
      * Default Constructor.
@@ -150,6 +170,10 @@ public final class BodyCounter implements ReaderInterceptor {
         private void counted(final long read) throws IOException {
             count += read;
             if (count > limit) {
+                final Runnable overflow = OVERFLOW.get();
+                if (overflow != null) {
+                    overflow.run();
+                }
                 throw new IOException("The request body is larger than " + limit + " bytes.");
             }
         }

@@ -16,6 +16,9 @@
  */
 package net.haugr.eds.quarkus;
 
+import io.quarkus.arc.Arc;
+import io.quarkus.runtime.StartupEvent;
+import io.quarkus.vertx.http.runtime.CurrentVertxRequest;
 import io.quarkus.vertx.http.runtime.filters.Filters;
 import io.vertx.core.http.HttpHeaders;
 import io.vertx.core.http.HttpMethod;
@@ -47,7 +50,9 @@ import net.haugr.eds.core.services.BodyCounter;
  * measured before it is read: chunked, in HTTP/1.1, is answered with 411; a
  * body of HTTP/2 without {@code content-length} passes here, as the headers
  * can't tell it from no body at all, and is counted while it is read
- * ({@link BodyCounter}).
+ * ({@link BodyCounter}); once that passes the limit, the stream of the
+ * request is ended ({@link #endStream()}), so the rest of the body isn't
+ * received for nothing (the HTTP layer would drain it before the answer).
  * Rune, Tolk and the generated clients always send the length.</p>
  *
  * <p>The uploads of content and of thumbnails ({@code PUT .../content},
@@ -91,6 +96,30 @@ public class BodyLimit {
      */
     void register(@Observes final Filters filters) {
         filters.register(this::check, PRIORITY);
+    }
+
+    /**
+     * Tells the counter of the bodies how to end a stream.
+     *
+     * @param event The start of the stone
+     */
+    void start(@Observes final StartupEvent event) {
+        BodyCounter.onOverflow(BodyLimit::endStream);
+    }
+
+    /**
+     * Ends the HTTP/2 stream of the request at hand, whose body passed the
+     * limit while it was read: the client is told to stop sending, and gets
+     * no answer on it. HTTP/1.1 has no body without a length here (411).
+     */
+    static void endStream() {
+        if (!Arc.container().requestContext().isActive()) {
+            return;
+        }
+        final RoutingContext context = Arc.container().instance(CurrentVertxRequest.class).get().getCurrent();
+        if ((context != null) && (context.request().version() == HttpVersion.HTTP_2) && !context.request().isEnded()) {
+            context.response().reset(CANCEL);
+        }
     }
 
     /**

@@ -1269,7 +1269,12 @@ the errors of the HTTP layer (404, 413) included, carries `Cache-Control: no-sto
 and a content security policy which loads nothing; they hold sessions, public keys and
 vaults. A header the endpoint set itself is kept (the content endpoints' policy and
 `Cache-Control`), never doubled. Not `Cross-Origin-Resource-Policy`, which would also
-bind the pages which are allowed by `eds.cors.value`.
+bind the pages which are allowed by `eds.cors.value`. "Under `/api/v1`" is decided on
+the path as sent and on the path as the router takes it (normalised, repeated slashes
+collapsed): `//api/v1/…`, `/./api/v1/…`, `/x/../api/v1/…` and `/%61pi/v1/…` reach the
+endpoints, so they get the headers too. Only the upgrade of the WebSocket
+(`Upgrade: websocket` on `/api/v1/socket`) is left alone; any other `Upgrade` header
+changes nothing.
 
 **Slow and idle connections.** `quarkus.http.idle-timeout` is 5 minutes (the HTTP
 layer's 30), `quarkus.http.read-timeout` 60 seconds, the headers 20K and the first line

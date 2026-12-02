@@ -27,6 +27,7 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.List;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -62,6 +63,7 @@ final class PeersTest {
     private static final String NOTE = "note";
 
     private final SecretEDSKey key = Crypto.generateSymmetricKey(KeyAlgorithm.AES_GCM_256);
+    private final SecretEDSKey other = Crypto.generateSymmetricKey(KeyAlgorithm.AES_GCM_256);
     private final Bus bus = new Bus();
     private final List<Peers> started = new CopyOnWriteArrayList<>();
 
@@ -182,7 +184,7 @@ final class PeersTest {
 
         assertFalse(alone.shared());
         assertFalse(alone.publish(NOTE, "to nobody"));
-        alone.received("1." + "0".repeat(32) + ".1.1.0.AAAA");
+        alone.received("2." + "0".repeat(32) + ".1.1.0..AAAA");
         assertTrue(alone.stones().isEmpty());
     }
 
@@ -265,11 +267,12 @@ final class PeersTest {
         one.publish("flush", "");
         assertNotNull(next(flushed));
 
-        // Every piece is of another sender with a message of 299 pieces, which no seal can say is false before it is complete.
+        // Every piece is of another sender with a message of 299 pieces, with a seal of the piece made with the wrong key.
         final String data = "A".repeat(Peers.PIECE);
+        final String forged = tag(other, one.stone(), 1, 299, 0, data);
         final long begun = System.nanoTime();
         for (int i = 0; i < 100_000; i++) {
-            two.received("1." + String.format("%032x", i) + ".1.299.0." + data);
+            two.received("2." + String.format("%032x", i) + ".1.299.0." + forged + '.' + data);
         }
         final long millis = (System.nanoTime() - begun) / 1_000_000;
         assertTrue(two.incompleteMessages() <= Peers.INCOMPLETE.messages(), "kept: " + two.incompleteMessages());
@@ -287,14 +290,65 @@ final class PeersTest {
         final String whole = "A".repeat(Peers.PIECE);
         final String sender = "0".repeat(32);
         // A piece which isn't the last is whole; the last has something, and not more than a piece.
-        two.received("1." + sender + ".1.3.0." + whole.substring(1));
-        two.received("1." + sender + ".1.3.0." + whole + "A");
-        two.received("1." + sender + ".1.3.2." + whole + "A");
-        two.received("1." + sender + ".1.3.2.");
-        two.received("1." + "0".repeat(31) + ".1.3.0." + whole);
+        two.received("2." + sender + ".1.3.0." + tag(key, sender, 1, 3, 0, whole.substring(1)) + '.' + whole.substring(1));
+        two.received("2." + sender + ".1.3.0." + tag(key, sender, 1, 3, 0, whole + "A") + '.' + whole + "A");
+        two.received("2." + sender + ".1.3.2." + tag(key, sender, 1, 3, 2, whole + "A") + '.' + whole + "A");
+        two.received("2." + sender + ".1.3.2." + tag(key, sender, 1, 3, 2, "") + '.');
+        final String shorter = "0".repeat(31);
+        two.received("2." + shorter + ".1.3.0." + tag(key, shorter, 1, 3, 0, whole) + '.' + whole);
         assertEquals(0, two.incompleteMessages());
-        two.received("1." + sender + ".1.3.0." + whole);
+        two.received("2." + sender + ".1.3.0." + tag(key, sender, 1, 3, 0, whole) + '.' + whole);
         assertEquals(1, two.incompleteMessages());
+    }
+
+    /** The seal of a piece, as a stone with the given key makes it. */
+    private static String tag(final SecretEDSKey with, final String sender, final long number, final int count, final int index, final String data) {
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(Crypto.seal(with, Peers.pieceAad(sender, number, count, index, data), new byte[0]));
+    }
+
+    @Test
+    void testPiecesInTheNameOfAStoneWhichHasBeenHeardAreNotKeptWithoutItsSeal() throws InterruptedException {
+        final Peers one = stone();
+        final Peers two = stone();
+        final BlockingQueue<Message> byTwo = listen(two, NOTE);
+        final BlockingQueue<Message> flushed = listen(two, "flush");
+        one.connect(bus.join(one));
+        two.connect(bus.join(two));
+        one.publish("flush", "");
+        assertNotNull(next(flushed));
+        final String data = "A".repeat(Peers.PIECE);
+
+        // Every first piece the stone one would send next, in its name: without a seal, with a seal of another key, with a seal of another piece.
+        for (int number = 2; number < 200; number++) {
+            two.received("2." + one.stone() + '.' + number + ".2.0..Z" + data.substring(1));
+            two.received("2." + one.stone() + '.' + number + ".2.0." + tag(other, one.stone(), number, 2, 0, data) + '.' + data);
+            two.received("2." + one.stone() + '.' + number + ".2.0." + tag(key, one.stone(), number, 2, 1, data) + '.' + data);
+        }
+        assertEquals(0, two.incompleteMessages());
+
+        // The real message of several pieces comes through.
+        final String body = "x".repeat(Peers.PIECE * 2);
+        one.publish(NOTE, body);
+        assertEquals(body, next(byTwo).body());
+    }
+
+    @Test
+    void testPiecesOfAMessageWhichWasHeardAreNotKeptAgain() throws InterruptedException {
+        final Peers one = stone();
+        final Peers two = stone();
+        final BlockingQueue<Message> byTwo = listen(two, NOTE);
+        one.connect(bus.join(one));
+        two.connect(bus.join(two));
+        final int before = bus.pieces.size();
+        one.publish(NOTE, "z".repeat(Peers.PIECE * 2));
+        assertNotNull(next(byTwo));
+        final List<String> sent = new ArrayList<>(bus.pieces.subList(before, bus.pieces.size()));
+        assertTrue(sent.size() > 1);
+
+        // The pieces again, with their true seals: the message was heard, nothing of it is kept.
+        sent.forEach(two::received);
+        assertEquals(0, two.incompleteMessages());
+        assertNull(byTwo.poll(200, TimeUnit.MILLISECONDS));
     }
 
     @Test
@@ -825,15 +879,17 @@ final class PeersTest {
         final String sender = "0".repeat(32);
 
         two.received(null);
-        two.received("1.too.few");
+        two.received("2.too.few");
+        two.received("1." + sender + ".1.1.0..AAAA");
         two.received("2." + sender + ".1.1.0.AAAA");
-        two.received("1." + sender + ".1.many.0.AAAA");
-        two.received("1." + sender + ".1.1.7.AAAA");
-        two.received("1." + sender + ".1.0.0.AAAA");
-        two.received("1." + sender + ".1.99999999.0.AAAA");
-        two.received("1.short.1.1.0.AAAA");
-        two.received("1." + sender + ".1.1.0.");
-        two.received("1." + one.stone() + ".1.1.0.AAAA");
+        two.received("2." + sender + ".1.many.0..AAAA");
+        two.received("2." + sender + ".1.1.7..AAAA");
+        two.received("2." + sender + ".1.0.0..AAAA");
+        two.received("2." + sender + ".1.99999999.0..AAAA");
+        two.received("2.short.1.1.0..AAAA");
+        two.received("2." + sender + ".1.1.0..");
+        two.received("2." + one.stone() + ".1.1.0..AAAA");
+        two.received("2." + sender + ".x.2.1..AAAA");
 
         assertTrue(two.stones().isEmpty());
         assertEquals(0, two.incompleteMessages());

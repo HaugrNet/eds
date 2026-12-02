@@ -28,9 +28,9 @@ import org.slf4j.LoggerFactory;
 
 /**
  * <p>The pieces of the messages of the stones which are not yet complete.
- * Anybody who can connect to the database can send pieces, and the pieces are
- * kept before anything of them can be checked (the seal is of the whole
- * message), so what is kept is bounded in every way: how many messages are
+ * Anybody who can connect to the database can send pieces; {@link Peers}
+ * keeps only those whose own seal holds, but the message itself is checked
+ * only when it is complete, so what is kept is bounded in every way: how many messages are
  * incomplete in all and for one sender, how many characters they hold in all
  * and for one sender, and for how long. Every operation takes the same time
  * however much is kept: the messages are found by their key, and ordered by the

@@ -101,7 +101,7 @@ java -Dquarkus.config.locations=/path/to/application.properties \
 | `quarkus.http.ssl-port` | 8443 | HTTPS port |
 | `EDS_INSECURE_REQUESTS` | `redirect` with a certificate, otherwise `enabled` | Plain HTTP beside HTTPS: `redirect` sends it to HTTPS (status 308), `enabled` answers it as before (credentials and sessions then cross the network readable), `disabled` opens no plain port. `redirect` needs a certificate |
 | `EDS_PUBLIC_HOST` | (none) | Where `redirect` sends to: the name of the stone as the users reach it, with `:port` unless it is 443, e.g. `stone.example.com:8443`. Never the `Host` header of the request, which the client chooses. With a certificate and no public host, plain HTTP is refused with 426, as there is nowhere to send it. Only a host name or an address, no scheme and no path; anything else stops the start |
-| `EDS_TRUSTED_PROXIES` / `eds.proxy.trusted` | (empty, nobody) | The reverse proxies the stone trusts to tell the client address in `X-Forwarded-For`: addresses and CIDR ranges, separated by commas, IPv4 or IPv6, e.g. `127.0.0.1, ::1` for a proxy on the host. The limits for requests nobody has authenticated (the places to check passphrases, the WebSockets which wait for their AUTH) are kept by the source of a request: the address of its connection, or, if that is a trusted proxy, the client it names. A name is not accepted, only addresses; a wrong entry stops the start. Leave it empty if no proxy is in front of the stone: the header is then never read |
+| `EDS_TRUSTED_PROXIES` / `eds.proxy.trusted` | (empty, nobody) | The reverse proxies the stone trusts to tell the client address in `X-Forwarded-For`: addresses and CIDR ranges, separated by commas, IPv4 or IPv6, and the word `local`, which stands for the addresses of the stone's own network interfaces and loopback: a proxy on the same host. Use `local` for a proxy on the host, also in a container: in a rootless Podman container (pasta) the proxy's connections come from the host's own address, not from `127.0.0.1`. The stone logs once which address a request with `X-Forwarded-For` came from, if it isn't trusted. The limits for requests nobody has authenticated (the places to check passphrases, the WebSockets which wait for their AUTH) are kept by the source of a request: the address of its connection, or, if that is a trusted proxy, the client it names. A name is not accepted, only addresses; a wrong entry stops the start. Leave it empty if no proxy is in front of the stone: the header is then never read |
 | `EDS_HTTP_IDLE_TIMEOUT` | `5M` | A connection which sends and receives nothing for this long is closed (Rune connects its chat again). A client which opens connections and sends nothing holds each for at most this |
 | `EDS_HTTP_READ_TIMEOUT` | `60S` | How long a blocking read of a request waits for data |
 | `quarkus.http.limits.max-header-size`, `max-initial-line-length` | 20K, 4096 | The size of the headers and of the first line of a request, written down in `application.properties` at the values of the HTTP layer; the body is limited by `BodyLimit` (16 MiB, or what `eds.data.max.inline.size` needs, except the uploads of content) |
@@ -315,7 +315,8 @@ quarter of the places (`eds.auth.source.share.percent`); the others still find t
 what waits is served first come first served in a short queue, a source over its share
 being answered `503` at once. The source is the address of the connection. With a reverse
 proxy in front, every request comes from the proxy, so the stone must be told which proxies
-to trust (`EDS_TRUSTED_PROXIES`, e.g. `127.0.0.1, ::1`): it then takes the client from the end
+to trust (`EDS_TRUSTED_PROXIES`, `local` for a proxy on the same host, also when the stone runs
+in a container, see the table above): it then takes the client from the end
 of `X-Forwarded-For`, where the proxy writes it (Caddy does; with nginx add
 `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`). If the proxy isn't listed, all clients are
 one source and share one quarter; if the proxy is listed but doesn't write the header, the
@@ -902,7 +903,8 @@ Whichever proxy it is, it must:
 - never pass on the port 9000 (health), which the host doesn't publish
 - write the client address at the end of `X-Forwarded-For` (Caddy does, nginx needs
   `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`) and be listed in
-  `EDS_TRUSTED_PROXIES` (`127.0.0.1, ::1` for a proxy on the host): without it the stone
+  `EDS_TRUSTED_PROXIES` (`local` for a proxy on the host; `stone` writes it into the settings
+  of a new stone): without it the stone
   sees every client as the proxy and shares the places to check passphrases between all
 - limit the requests by client address, if the stone is on the internet: the stone shares
   its places out by source, but a flood from many addresses is for the proxy to stop

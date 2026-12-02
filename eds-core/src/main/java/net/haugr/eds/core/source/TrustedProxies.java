@@ -17,9 +17,14 @@
 package net.haugr.eds.core.source;
 
 import java.net.InetAddress;
+import java.net.NetworkInterface;
+import java.net.SocketException;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.Enumeration;
 import java.util.List;
+import java.util.function.Supplier;
 import java.util.regex.Pattern;
 
 /**
@@ -38,6 +43,14 @@ import java.util.regex.Pattern;
  * header which has an entry that is no address makes the source the proxy
  * itself, so a request cannot choose its source by writing nonsense. Only
  * literal addresses are accepted, a name is never looked up.</p>
+ *
+ * <p>The word {@value #LOCAL} stands for the addresses of the stone's own
+ * network interfaces, as they are when the list is read, and loopback: a
+ * proxy on the same host. In a rootless container (Podman with pasta, the
+ * default of Podman 5) the connections of a proxy on the host don't come
+ * from 127.0.0.1 but from the host's own address, which the interface of the
+ * container has as well; {@value #LOCAL} names it wherever the stone runs.
+ * Nobody elsewhere can open a connection from one of these addresses.</p>
  *
  * <p>An IPv6 source is the /64 network of the address, as a single customer
  * holds one at least; an IPv4-mapped IPv6 address is the IPv4 address.</p>
@@ -62,6 +75,11 @@ public final class TrustedProxies {
     private static final int BYTE_BITS = 8;
     private static final int MAPPED_ZEROS = 10;
     private static final int BYTE_MASK = 0xFF;
+
+    /** The entry of the list which stands for the addresses of the stone's own interfaces. */
+    public static final String LOCAL = "local";
+    private static final byte[] LOOPBACK4 = { 127, 0, 0, 0 };
+    private static final int LOOPBACK4_PREFIX = 8;
 
     private static final TrustedProxies NONE = new TrustedProxies(List.of());
 
@@ -118,12 +136,33 @@ public final class TrustedProxies {
      * @throws IllegalArgumentException naming the entry which is no address or range
      */
     public static TrustedProxies parse(final String list) {
+        return parse(list, TrustedProxies::interfaceAddresses);
+    }
+
+    /**
+     * Reads the list of the setting, with the addresses which {@value #LOCAL}
+     * stands for from the given supplier.
+     *
+     * @param list  Addresses and CIDR ranges, separated by commas or blanks; null or blank for none
+     * @param local The addresses of the stone's own interfaces
+     * @return The proxies
+     * @throws IllegalArgumentException naming the entry which is no address or range
+     */
+    static TrustedProxies parse(final String list, final Supplier<List<InetAddress>> local) {
         if ((list == null) || list.isBlank()) {
             return NONE;
         }
         final List<Network> found = new ArrayList<>();
         for (final String entry : SEPARATORS.split(list.trim())) {
-            found.add(network(entry));
+            if (LOCAL.equalsIgnoreCase(entry)) {
+                found.add(new Network(LOOPBACK4, LOOPBACK4_PREFIX));
+                for (final InetAddress address : local.get()) {
+                    final byte[] bytes = plain(address.getAddress());
+                    found.add(new Network(bytes, bytes.length * BYTE_BITS));
+                }
+            } else {
+                found.add(network(entry));
+            }
         }
 
         return new TrustedProxies(List.copyOf(found));
@@ -145,6 +184,28 @@ public final class TrustedProxies {
         }
 
         return new Network(address, prefix);
+    }
+
+    /**
+     * The addresses of the interfaces of this host, or of the container,
+     * and loopback.
+     *
+     * @return The addresses
+     * @throws IllegalArgumentException if they can't be read
+     */
+    static List<InetAddress> interfaceAddresses() {
+        final List<InetAddress> addresses = new ArrayList<>();
+        try {
+            final Enumeration<NetworkInterface> interfaces = NetworkInterface.getNetworkInterfaces();
+            while ((interfaces != null) && interfaces.hasMoreElements()) {
+                addresses.addAll(Collections.list(interfaces.nextElement().getInetAddresses()));
+            }
+        } catch (SocketException e) {
+            throw new IllegalArgumentException("The addresses of the network interfaces, which '" + LOCAL + "' stands for, can't be read.", e);
+        }
+        addresses.add(InetAddress.getLoopbackAddress());
+
+        return addresses;
     }
 
     private static int prefix(final String text, final int max) {
@@ -270,10 +331,15 @@ public final class TrustedProxies {
         }
         try {
             final byte[] bytes = InetAddress.ofLiteral(text).getAddress();
-            return mapped(bytes) ? Arrays.copyOfRange(bytes, IPV6 - IPV4, IPV6) : bytes;
+            return plain(bytes);
         } catch (IllegalArgumentException _) {
             return NOT_AN_ADDRESS;
         }
+    }
+
+    /** An IPv4-mapped IPv6 address as the IPv4 address, any other as it is. */
+    private static byte[] plain(final byte[] bytes) {
+        return mapped(bytes) ? Arrays.copyOfRange(bytes, IPV6 - IPV4, IPV6) : bytes;
     }
 
     private static boolean mapped(final byte[] bytes) {

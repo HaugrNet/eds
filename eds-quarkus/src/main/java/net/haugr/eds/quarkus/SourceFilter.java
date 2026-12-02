@@ -27,6 +27,8 @@ import io.vertx.ext.web.RoutingContext;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.event.Observes;
 import jakarta.inject.Inject;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 import net.haugr.eds.core.source.RequestSource;
 import net.haugr.eds.core.source.TrustedProxies;
 import org.eclipse.microprofile.config.Config;
@@ -48,6 +50,13 @@ import org.slf4j.LoggerFactory;
  * as a proxy which silently isn't trusted would put every client in one
  * source.</p>
  *
+ * <p>The first request which carries {@code X-Forwarded-For} from a connection
+ * that is no trusted proxy is told in the log, once, with the address of the
+ * connection: a proxy which isn't trusted puts every client in one source,
+ * and the address it really comes from is not always the one expected (in a
+ * rootless container it is the host's own; {@value TrustedProxies#LOCAL}
+ * names it).</p>
+ *
  * @author Kim Jensen
  * @since EDS 2.0
  */
@@ -60,6 +69,7 @@ public class SourceFilter {
     private static final String FORWARDED_FOR = "X-Forwarded-For";
 
     private final TrustedProxies proxies;
+    private final AtomicBoolean untrustedTold = new AtomicBoolean(false);
 
     /**
      * CDI Constructor.
@@ -103,7 +113,13 @@ public class SourceFilter {
     void check(final RoutingContext context) {
         final HttpServerRequest request = context.request();
         final SocketAddress remote = request.remoteAddress();
-        final String source = proxies.sourceOf((remote != null) ? remote.hostAddress() : null, request.headers().getAll(FORWARDED_FOR));
+        final String address = (remote != null) ? remote.hostAddress() : null;
+        final List<String> forwarded = request.headers().getAll(FORWARDED_FOR);
+        final String source = proxies.sourceOf(address, forwarded);
+        if (!forwarded.isEmpty() && (address != null) && !proxies.trusts(address) && untrustedTold.compareAndSet(false, true)) {
+            LOGGER.warn("A request came with {} from {}, which is no trusted proxy, so the header was not read (eds.proxy.trusted, EDS_TRUSTED_PROXIES). "
+                    + "If it is your reverse proxy, trust it, or '{}' for a proxy on this host; told once.", FORWARDED_FOR, address, TrustedProxies.LOCAL);
+        }
         context.put(RequestSource.PARAMETER, source);
         if (request.getHeader(HttpHeaders.UPGRADE) != null) {
             // The client can't choose it: a parameter of the same name is replaced.

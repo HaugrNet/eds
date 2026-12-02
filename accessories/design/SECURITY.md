@@ -256,7 +256,11 @@ are shared out by the source of the request (`RequestSource`, set for every requ
 - The source is the address of the connection; an IPv6 address counts as its /64 network and
   an IPv4-mapped one as IPv4. Only if the connection comes from a trusted proxy
   (`eds.proxy.trusted`, `EDS_TRUSTED_PROXIES`, a list of addresses and CIDR ranges, empty by
-  default: nobody) is the source the client which `X-Forwarded-For` names, read from the
+  default: nobody; the word `local` stands for the addresses of the stone's own interfaces,
+  read at the start, and loopback, which is a proxy on the same host wherever the stone runs:
+  in a rootless Podman container with pasta the host's loopback connections arrive from the
+  host's own address, which the container's interface has too, so `127.0.0.1, ::1` trusted
+  nobody there; nobody elsewhere can connect from those addresses) is the source the client which `X-Forwarded-For` names, read from the
   right: the first address which is no trusted proxy; what stands left of it was written by
   the client and is not looked at. An entry of the header which is no address makes the proxy
   the source; names are never resolved; an entry of the list which is no address or range

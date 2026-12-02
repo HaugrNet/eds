@@ -454,7 +454,7 @@ public class Peers {
 
     /** A piece is as long as a piece of this stone is: all but the last of a message are whole, the last has something. */
     private static boolean fits(final String data, final int index, final int count) {
-        return (index < count - 1) ? (data.length() == PIECE) : ((data.length() >= 1) && (data.length() <= PIECE));
+        return (index < count - 1) ? (data.length() == PIECE) : (!data.isEmpty() && (data.length() <= PIECE));
     }
 
     /**
@@ -462,7 +462,7 @@ public class Peers {
      *
      * @return Messages of which not all pieces are here
      */
-    int incomplete() {
+    int incompleteMessages() {
         return partials.size();
     }
 

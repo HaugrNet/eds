@@ -50,17 +50,14 @@ final class ClaimWatch {
     /** How often an overdue claim is told again. */
     static final long TELL_MILLIS = 60L * 60 * 1000;
 
-    /** What is known of a claim which is refused. */
-    private static final class Refused {
-        private long since;
-        private long last;
-        private long told;
-
-        Refused(final long since) {
-            this.since = since;
-            this.last = since;
-            this.told = Long.MIN_VALUE;
-        }
+    /**
+     * What is known of a claim which is refused.
+     *
+     * @param since When the refusals began
+     * @param last  When it was refused last
+     * @param told  When it was told last, {@link Long#MIN_VALUE} if it was not
+     */
+    private record Refused(long since, long last, long told) {
     }
 
     private final LongSupplier clock;
@@ -103,24 +100,15 @@ final class ClaimWatch {
                 if (refused.size() >= MAX_WATCHED) {
                     return false;
                 }
-                found = new Refused(now);
-                refused.put(key, found);
-            }
-            if (now - found.last > FORGET_MILLIS) {
+                found = new Refused(now, now, Long.MIN_VALUE);
+            } else if (now - found.last() > FORGET_MILLIS) {
                 // It was not asked for meanwhile: the refusals before are of another time.
-                found.since = now;
-                found.told = Long.MIN_VALUE;
+                found = new Refused(now, now, Long.MIN_VALUE);
             }
-            found.last = now;
-            if (now - found.since < OVERDUE_MILLIS) {
-                return false;
-            }
-            if ((found.told == Long.MIN_VALUE) || (now - found.told >= TELL_MILLIS)) {
-                found.told = now;
-                return true;
-            }
+            final boolean tell = (now - found.since() >= OVERDUE_MILLIS) && ((found.told() == Long.MIN_VALUE) || (now - found.told() >= TELL_MILLIS));
+            refused.put(key, new Refused(found.since(), now, tell ? now : found.told()));
 
-            return false;
+            return tell;
         }
     }
 
@@ -134,7 +122,7 @@ final class ClaimWatch {
             final long now = clock.getAsLong();
             int count = 0;
             for (final Refused found : refused.values()) {
-                count += ((now - found.since >= OVERDUE_MILLIS) && (now - found.last <= FORGET_MILLIS)) ? 1 : 0;
+                count += ((now - found.since() >= OVERDUE_MILLIS) && (now - found.last() <= FORGET_MILLIS)) ? 1 : 0;
             }
 
             return count;

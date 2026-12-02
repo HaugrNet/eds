@@ -266,12 +266,12 @@ final class PeersTest {
 
         // Every piece is of another sender with a message of 299 pieces, which no seal can say is false before it is complete.
         final String data = "A".repeat(Peers.PIECE);
-        final long started = System.nanoTime();
+        final long begun = System.nanoTime();
         for (int i = 0; i < 100_000; i++) {
             two.received("1." + String.format("%032x", i) + ".1.299.0." + data);
         }
-        final long millis = (System.nanoTime() - started) / 1_000_000;
-        assertTrue(two.incomplete() <= Peers.INCOMPLETE.messages(), "kept: " + two.incomplete());
+        final long millis = (System.nanoTime() - begun) / 1_000_000;
+        assertTrue(two.incompleteMessages() <= Peers.INCOMPLETE.messages(), "kept: " + two.incompleteMessages());
         assertTrue(millis < 10_000, "100000 pieces took " + millis + " ms");
 
         // The channel is as before: a long message of a stone which is known is assembled and handled.
@@ -291,9 +291,9 @@ final class PeersTest {
         two.received("1." + sender + ".1.3.2." + whole + "A");
         two.received("1." + sender + ".1.3.2.");
         two.received("1." + "0".repeat(31) + ".1.3.0." + whole);
-        assertEquals(0, two.incomplete());
+        assertEquals(0, two.incompleteMessages());
         two.received("1." + sender + ".1.3.0." + whole);
-        assertEquals(1, two.incomplete());
+        assertEquals(1, two.incompleteMessages());
     }
 
     @Test

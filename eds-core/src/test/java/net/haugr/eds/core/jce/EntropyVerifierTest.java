@@ -226,7 +226,7 @@ final class EntropyVerifierTest {
     @Test
     void testTheMasterKeyBarIsUnchanged() {
         assertEquals(15, EntropyVerifier.MINIMUM_LENGTH);
-        assertEquals(128.0, EntropyVerifier.MINIMUM_ENTROPY_BITS);
+        assertEquals(128.0, EntropyVerifier.MINIMUM_ENTROPY_BITS, 0.0);
         assertEquals(VERIFIER.verify(bytes("Password123!")), VERIFIER.verify(bytes("Password123!"), 15, 128.0));
     }
 

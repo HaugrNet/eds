@@ -53,8 +53,9 @@ public final class TrustedProxies {
     static final int MAX_HOPS = 32;
     private static final Pattern SEPARATORS = Pattern.compile("[,\\s]+");
     private static final Pattern LITERAL = Pattern.compile("[0-9a-fA-F:.]+");
-    private static final Pattern DOTTED = Pattern.compile("[0-9]{1,3}(\\.[0-9]{1,3}){3}");
-    private static final Pattern PREFIX = Pattern.compile("[0-9]{1,3}");
+    private static final Pattern DOTTED = Pattern.compile("\\d{1,3}(\\.\\d{1,3}){3}");
+    private static final Pattern PREFIX = Pattern.compile("\\d{1,3}");
+    private static final byte[] NOT_AN_ADDRESS = new byte[0];
     private static final int IPV4 = 4;
     private static final int IPV6 = 16;
     private static final int IPV6_PREFIX_BYTES = 8;
@@ -70,7 +71,7 @@ public final class TrustedProxies {
         private final int prefix;
 
         Network(final byte[] address, final int prefix) {
-            this.address = address;
+            this.address = address.clone();
             this.prefix = prefix;
         }
 
@@ -132,7 +133,7 @@ public final class TrustedProxies {
         final int slash = entry.indexOf('/');
         final String text = (slash < 0) ? entry : entry.substring(0, slash);
         final byte[] address = bytes(text);
-        if (address == null) {
+        if (address.length == 0) {
             throw new IllegalArgumentException("'" + entry + "' is no IP address or CIDR range; names are not looked up, give the address.");
         }
         if (slash < 0) {
@@ -173,7 +174,7 @@ public final class TrustedProxies {
     public boolean trusts(final String address) {
         final byte[] bytes = bytes(address);
 
-        return (bytes != null) && trusts(bytes);
+        return (bytes.length > 0) && trusts(bytes);
     }
 
     private boolean trusts(final byte[] address) {
@@ -195,7 +196,7 @@ public final class TrustedProxies {
      */
     public String sourceOf(final String remote, final List<String> forwarded) {
         final byte[] connection = bytes(remote);
-        if (connection == null) {
+        if (connection.length == 0) {
             return UNKNOWN;
         }
         if (networks.isEmpty() || (forwarded == null) || forwarded.isEmpty() || !trusts(connection)) {
@@ -212,7 +213,7 @@ public final class TrustedProxies {
         final int stop = Math.max(0, hops.size() - MAX_HOPS);
         for (int i = hops.size() - 1; i >= stop; i--) {
             final byte[] hop = bytes(hops.get(i));
-            if (hop == null) {
+            if (hop.length == 0) {
                 // Not an address: the proxy cannot be believed, it is the source.
                 return key(connection);
             }
@@ -234,7 +235,7 @@ public final class TrustedProxies {
     public static String key(final String address) {
         final byte[] bytes = bytes(address);
 
-        return (bytes != null) ? key(bytes) : UNKNOWN;
+        return (bytes.length > 0) ? key(bytes) : UNKNOWN;
     }
 
     private static String key(final byte[] address) {
@@ -252,10 +253,10 @@ public final class TrustedProxies {
         return key.append(":/64").toString();
     }
 
-    /** The bytes of a literal address, 4 for IPv4 (also when it came IPv4-mapped), 16 for IPv6; null if it is none. */
+    /** The bytes of a literal address, 4 for IPv4 (also when it came IPv4-mapped), 16 for IPv6; none if it is no address. */
     private static byte[] bytes(final String address) {
         if (address == null) {
-            return null;
+            return NOT_AN_ADDRESS;
         }
         String text = address.trim();
         final int zone = text.indexOf('%');
@@ -265,13 +266,13 @@ public final class TrustedProxies {
         // IPv4 only as four numbers: the shorter forms of the platform ("10.1") are other addresses than they look.
         final boolean v6 = text.indexOf(':') >= 0;
         if (text.isEmpty() || !LITERAL.matcher(text).matches() || (!v6 && !DOTTED.matcher(text).matches())) {
-            return null;
+            return NOT_AN_ADDRESS;
         }
         try {
             final byte[] bytes = InetAddress.ofLiteral(text).getAddress();
             return mapped(bytes) ? Arrays.copyOfRange(bytes, IPV6 - IPV4, IPV6) : bytes;
         } catch (IllegalArgumentException _) {
-            return null;
+            return NOT_AN_ADDRESS;
         }
     }
 

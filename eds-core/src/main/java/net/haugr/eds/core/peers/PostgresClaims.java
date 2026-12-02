@@ -73,6 +73,8 @@ public final class PostgresClaims implements Claims.Source {
     private static final long TAKE_SECONDS = 20;
     /** How long a statement of a claim may take. */
     private static final int QUERY_SECONDS = 10;
+    /** The most characters of a value of the database which are logged. */
+    private static final int LOGGED = 64;
     /** The application name of a session which holds a claim. */
     static final String CLAIM_NAME = "eds-claim";
     private static final String SET_NAME = "SELECT set_config('application_name', ?, false)";
@@ -218,13 +220,14 @@ public final class PostgresClaims implements Claims.Source {
             statement.setQueryTimeout(QUERY_SECONDS);
             try (ResultSet result = statement.executeQuery()) {
                 while (result.next()) {
-                    holders.append("[pid ").append(result.getInt(1)).append(", user ").append(result.getString(2))
-                            .append(", application ").append(result.getString(3)).append(", from ").append(result.getString(4))
-                            .append(", since ").append(result.getString(5)).append(", state ").append(result.getString(6)).append("] ");
+                    holders.append("[pid ").append(result.getInt(1)).append(", user ").append(clean(result.getString(2)))
+                            .append(", application ").append(clean(result.getString(3))).append(", from ").append(clean(result.getString(4)))
+                            .append(", since ").append(clean(result.getString(5))).append(", state ").append(clean(result.getString(6))).append("] ");
                 }
             }
         } catch (SQLException | RuntimeException e) {
-            holders.append("(the holder couldn't be read: ").append(e.getMessage()).append(')');
+            LOGGER.debug("The holder of the claim {}/{} couldn't be read.", kind, id, e);
+            holders.append("(the holder couldn't be read)");
         }
         LOGGER.warn("The claim {}/{} has been refused each time for more than {} minutes: a session of the database holds its advisory lock, "
                 + "so the work (a rotation of a Circle Secret, or the sanity check) is not done by any stone. Holder: {}. If it is not a stone which "
@@ -232,6 +235,16 @@ public final class PostgresClaims implements Claims.Source {
                 + "and the roles which may connect to the database reviewed.",
                 kind, id, ClaimWatch.OVERDUE_MILLIS / 60_000, holders.isEmpty() ? "(none found: the lock may be let go of since)" : holders.toString().trim(),
                 CLAIM_NAME);
+    }
+
+    /** A value of the database for the log: any session can name itself, so no line break or control character goes into a line, and not more than {@value #LOGGED} characters. */
+    private static String clean(final String value) {
+        if (value == null) {
+            return "-";
+        }
+        final String line = value.replaceAll("[\\r\\n]", "_").replaceAll("\\p{Cntrl}", "_");
+
+        return (line.length() > LOGGED) ? line.substring(0, LOGGED) : line;
     }
 
     private static boolean locked(final Connection connection, final String sql, final int kind, final int id) throws SQLException {

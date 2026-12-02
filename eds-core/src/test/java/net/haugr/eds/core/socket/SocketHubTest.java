@@ -1198,7 +1198,7 @@ final class SocketHubTest extends DatabaseSetup {
     }
 
     @Test
-    void testARealUserIsNotRefusedWhenAnonymousSourcesHoldAllTheSlots() throws InterruptedException {
+    void testARealUserIsNotRefusedWhenAnonymousSourcesHoldAllTheSlots() {
         // 32 sources hold 8 each: every place.
         final List<Peer> held = new java.util.ArrayList<>();
         for (int source = 0; source < SocketHub.MAX_WAITING_FOR_AUTH / SocketHub.MAX_WAITING_PER_SOURCE; source++) {

@@ -20,6 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.lang.reflect.Proxy;
@@ -191,17 +192,17 @@ final class PostgresClaimsTest {
             }
         }
 
-        final Claims.Claim claim = stone.tryClaim(KIND, id);
-        assertNotNull(claim);
-        try (Connection connection = database.getConnection();
+        try (Claims.Claim claim = stone.tryClaim(KIND, id);
+             Connection connection = database.getConnection();
              PreparedStatement statement = connection.prepareStatement("SELECT count(*) FROM pg_stat_activity WHERE application_name = ?")) {
+            assertNotNull(claim);
             statement.setString(1, PostgresClaims.CLAIM_NAME);
             try (ResultSet result = statement.executeQuery()) {
-                assertTrue(result.next());
+                if (!result.next()) {
+                    fail("The count of the sessions is missing.");
+                }
                 assertTrue(result.getInt(1) >= 1, "the session of a claim is named");
             }
-        } finally {
-            claim.close();
         }
         assertEquals(0, stone.overdue());
     }

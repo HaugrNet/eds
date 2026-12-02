@@ -87,8 +87,9 @@ final class MasterKeySourceTest {
             assertEquals(0, listener.accepted());
 
             // The source of the operator is read wherever it is, and so is one which an operator allows.
-            assertThrows(EDSException.class, () -> MasterKey.readMasterKeySecretFromUrl("https://127.0.0.1:" + listener.port() + "/secret"));
-            assertThrows(EDSException.class, () -> MasterKey.readMasterKeySecretFromUrl("https://127.0.0.1:" + listener.port() + "/secret", true));
+            final String secret = "https://127.0.0.1:" + listener.port() + "/secret";
+            assertThrows(EDSException.class, () -> MasterKey.readMasterKeySecretFromUrl(secret));
+            assertThrows(EDSException.class, () -> MasterKey.readMasterKeySecretFromUrl(secret, true));
             assertEquals(2, listener.accepted());
         }
     }

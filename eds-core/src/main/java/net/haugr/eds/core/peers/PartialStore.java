@@ -20,6 +20,8 @@ import java.util.HashMap;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.LongSupplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -71,8 +73,8 @@ final class PartialStore {
         private final boolean known;
         private final String[] pieces;
         private final long created;
-        private int filled = 0;
-        private long characters = 0;
+        private final AtomicInteger filled = new AtomicInteger(0);
+        private final AtomicLong characters = new AtomicLong(0);
 
         Partial(final String sender, final boolean known, final int count, final long created) {
             this.sender = sender;
@@ -84,8 +86,8 @@ final class PartialStore {
 
     /** What is held of one sender. */
     private static final class Held {
-        private int messages = 0;
-        private long characters = 0;
+        private final AtomicInteger messages = new AtomicInteger(0);
+        private final AtomicLong characters = new AtomicLong(0);
     }
 
     private final Limits limits;
@@ -98,7 +100,6 @@ final class PartialStore {
     private long dropped = 0;
     private long droppedTotal = 0;
     private long lastSummary = 0;
-    private String lastReason = null;
 
     PartialStore(final Limits limits, final LongSupplier clock) {
         this.limits = limits;
@@ -132,7 +133,7 @@ final class PartialStore {
                 return null;
             }
             final Held held = senders.get(sender);
-            if ((characters + data.length() > limits.characters()) || (held.characters + data.length() > limits.perSenderChars())) {
+            if ((characters + data.length() > limits.characters()) || (held.characters.get() + data.length() > limits.perSenderChars())) {
                 remove(key, partial);
                 drop("the characters kept were over the limit");
                 return null;
@@ -140,17 +141,17 @@ final class PartialStore {
             final String before = partial.pieces[index];
             if (before != null) {
                 // The same piece again: it replaces the one it repeats.
-                partial.characters -= before.length();
-                held.characters -= before.length();
+                partial.characters.addAndGet(-before.length());
+                held.characters.addAndGet(-before.length());
                 characters -= before.length();
             } else {
-                partial.filled++;
+                partial.filled.incrementAndGet();
             }
             partial.pieces[index] = data;
-            partial.characters += data.length();
-            held.characters += data.length();
+            partial.characters.addAndGet(data.length());
+            held.characters.addAndGet(data.length());
             characters += data.length();
-            if (partial.filled < count) {
+            if (partial.filled.get() < count) {
                 return null;
             }
             remove(key, partial);
@@ -162,7 +163,7 @@ final class PartialStore {
     // Called within the lock: a message which is not kept yet; null if there is no room for it.
     private Partial begin(final String key, final String sender, final boolean known, final int count, final long now) {
         final Held held = senders.get(sender);
-        if ((held != null) && (held.messages >= limits.perSender())) {
+        if ((held != null) && (held.messages.get() >= limits.perSender())) {
             drop("a sender had too many incomplete messages");
             return null;
         }
@@ -172,7 +173,7 @@ final class PartialStore {
         }
         final Partial partial = new Partial(sender, known, count, now);
         partials.put(key, partial);
-        senders.computeIfAbsent(sender, _ -> new Held()).messages++;
+        senders.computeIfAbsent(sender, _ -> new Held()).messages.incrementAndGet();
 
         return partial;
     }
@@ -221,12 +222,11 @@ final class PartialStore {
 
     // Called within the lock: the message is no longer in the order.
     private void forget(final Partial partial) {
-        characters -= partial.characters;
+        characters -= partial.characters.get();
         final Held held = senders.get(partial.sender);
         if (held != null) {
-            held.messages--;
-            held.characters -= partial.characters;
-            if (held.messages <= 0) {
+            held.characters.addAndGet(-partial.characters.get());
+            if (held.messages.decrementAndGet() <= 0) {
                 senders.remove(partial.sender);
             }
         }
@@ -236,11 +236,10 @@ final class PartialStore {
     private void drop(final String reason) {
         dropped++;
         droppedTotal++;
-        lastReason = reason;
         final long now = clock.getAsLong();
         if (now - lastSummary >= SUMMARY_MILLIS) {
             LOGGER.warn("{} piece(s) of messages of other stones were dropped since the last such message, the last because {}: "
-                    + "the pieces which are kept are limited, and someone who can write to the database may have sent many.", dropped, lastReason);
+                    + "the pieces which are kept are limited, and someone who can write to the database may have sent many.", dropped, reason);
             dropped = 0;
             lastSummary = now;
         }

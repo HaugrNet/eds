@@ -22,6 +22,7 @@ import java.util.HashMap;
 import java.util.Iterator;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.ReentrantLock;
 import net.haugr.eds.api.common.ReturnCode;
@@ -94,7 +95,7 @@ public final class PassphraseLimit {
     private static final class Holding {
         private final PassphraseLimit limit;
         private final String source;
-        private int takes = 1;
+        private final AtomicInteger takes = new AtomicInteger(1);
 
         Holding(final PassphraseLimit limit, final String source) {
             this.limit = limit;
@@ -123,7 +124,7 @@ public final class PassphraseLimit {
 
     private final ReentrantLock lock = new ReentrantLock();
     private final Deque<Waiter> queue = new ArrayDeque<>();
-    private final Map<String, Integer> held = new HashMap<>();
+    private final Map<String, Integer> heldBySource = new HashMap<>();
     private final Map<String, Integer> waiting = new HashMap<>();
     private int running = 0;
     private long refused = 0;
@@ -208,14 +209,14 @@ public final class PassphraseLimit {
 
     // Called with the lock held.
     private boolean overShare(final String source, final int share) {
-        return (source != null) && (held.getOrDefault(source, 0) >= share);
+        return (source != null) && (heldBySource.getOrDefault(source, 0) >= share);
     }
 
     // Called with the lock held.
     private void take(final String source) {
         running++;
         if (source != null) {
-            held.merge(source, 1, Integer::sum);
+            heldBySource.merge(source, 1, Integer::sum);
         }
     }
 
@@ -253,7 +254,7 @@ public final class PassphraseLimit {
     public Place take(final int places, final long waitMillis, final String source, final int share) {
         final Holding holding = HELD.get();
         if ((holding != null) && (holding.limit == this)) {
-            holding.takes++;
+            holding.takes.incrementAndGet();
             return this::leave;
         }
         acquire(places, waitMillis, source, share);
@@ -269,8 +270,7 @@ public final class PassphraseLimit {
 
     private void leave() {
         final Holding holding = HELD.get();
-        holding.takes--;
-        if (holding.takes == 0) {
+        if (holding.takes.decrementAndGet() == 0) {
             HELD.remove();
             release(holding.source);
         }
@@ -294,7 +294,7 @@ public final class PassphraseLimit {
         try {
             running--;
             if (source != null) {
-                held.computeIfPresent(source, (_, count) -> (count > 1) ? (count - 1) : null);
+                heldBySource.computeIfPresent(source, (_, count) -> (count > 1) ? (count - 1) : null);
             }
             grant();
         } finally {
@@ -312,7 +312,7 @@ public final class PassphraseLimit {
                 forgetWaiting(waiter.source);
                 take(waiter.source);
                 waiter.granted = true;
-                waiter.condition.signal();
+                waiter.condition.signalAll();
                 return;
             }
         }

@@ -23,7 +23,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -70,9 +69,8 @@ final class PassphraseSourceShareTest {
         limit.acquire(PLACES, 0, "a", SHARE);
         limit.acquire(PLACES, 0, "b", SHARE);
         limit.acquire(PLACES, 0, "c", SHARE);
-        // The flood of "a" waits in the queue (one at most), the rest of it is refused at once.
-        final ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor();
-        try {
+        // The flood of "a" waits in the queue (two at most), the rest of it is refused at once.
+        try (ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor()) {
             final Future<?> waiting = pool.submit(() -> limit.acquire(PLACES, 30_000, "a", SHARE));
             final Future<?> alsoWaiting = pool.submit(() -> limit.acquire(PLACES, 30_000, "a", SHARE));
             awaitQueued(limit, 2);
@@ -90,8 +88,6 @@ final class PassphraseSourceShareTest {
             limit.release("a");
             alsoWaiting.get(WAIT_SECONDS, TimeUnit.SECONDS);
             assertEquals(0, limit.queued());
-        } finally {
-            pool.shutdownNow();
         }
     }
 
@@ -100,8 +96,7 @@ final class PassphraseSourceShareTest {
         final PassphraseLimit limit = new PassphraseLimit();
         limit.acquire(1, 0, "x", 1);
         final List<String> order = new ArrayList<>();
-        final ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor();
-        try {
+        try (ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor()) {
             final List<Future<?>> waiting = new ArrayList<>();
             for (final String source : List.of("first", "second", "third")) {
                 waiting.add(pool.submit(() -> {
@@ -117,8 +112,6 @@ final class PassphraseSourceShareTest {
             for (final Future<?> done : waiting) {
                 done.get(WAIT_SECONDS, TimeUnit.SECONDS);
             }
-        } finally {
-            pool.shutdownNow();
         }
         assertEquals(List.of("first", "second", "third"), order);
     }
@@ -127,24 +120,28 @@ final class PassphraseSourceShareTest {
     void testTheQueueIsBounded() throws Exception {
         final PassphraseLimit limit = new PassphraseLimit();
         limit.acquire(1, 0, "holder", 1);
-        final ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor();
-        final CountDownLatch done = new CountDownLatch(1);
-        try {
-            for (int i = 0; i < PassphraseLimit.QUEUE_PER_PLACE; i++) {
-                final String source = "w" + i;
-                pool.submit(() -> {
-                    limit.acquire(1, 30_000, source, 1);
-                    return done.await(WAIT_SECONDS, TimeUnit.SECONDS);
-                });
+        try (ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor()) {
+            final List<Future<?>> waiting = new ArrayList<>();
+            try {
+                for (int i = 0; i < PassphraseLimit.QUEUE_PER_PLACE; i++) {
+                    final String source = "w" + i;
+                    waiting.add(pool.submit(() -> {
+                        limit.acquire(1, 30_000, source, 1);
+                        limit.release(source);
+                    }));
+                }
+                awaitQueued(limit, PassphraseLimit.QUEUE_PER_PLACE);
+                // No room: answered as busy at once, not after the wait.
+                final long started = System.nanoTime();
+                assertThrows(EDSException.class, () -> limit.acquire(1, 30_000, "late", 1));
+                assertTrue(TimeUnit.NANOSECONDS.toSeconds(System.nanoTime() - started) < 5);
+            } finally {
+                // The waiting ones are served one after the other, and are done.
+                limit.release("holder");
             }
-            awaitQueued(limit, PassphraseLimit.QUEUE_PER_PLACE);
-            // No room: answered as busy at once, not after the wait.
-            final long started = System.nanoTime();
-            assertThrows(EDSException.class, () -> limit.acquire(1, 30_000, "late", 1));
-            assertTrue(TimeUnit.NANOSECONDS.toSeconds(System.nanoTime() - started) < 5);
-        } finally {
-            done.countDown();
-            pool.shutdownNow();
+            for (final Future<?> done : waiting) {
+                done.get(WAIT_SECONDS, TimeUnit.SECONDS);
+            }
         }
     }
 
@@ -198,7 +195,7 @@ final class PassphraseSourceShareTest {
         assertFalse(settings.getAuthSourceShare() < 1);
     }
 
-    private static void awaitQueued(final PassphraseLimit limit, final int count) throws InterruptedException {
+    private static void awaitQueued(final PassphraseLimit limit, final int count) {
         final long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(WAIT_SECONDS);
         while ((limit.queued() < count) && (System.nanoTime() < deadline)) {
             Thread.onSpinWait();

@@ -110,7 +110,7 @@ final class PostgresClaimsBoundedTest {
     }
 
     @Test
-    void testAClaimWhichTheDatabaseDoesNotAnswerLeavesTheWorkAndLetsGoOfALateClaim() throws Exception {
+    void testAClaimWhichTheDatabaseDoesNotAnswerLeavesTheWorkAndLetsGoOfALateClaim() {
         final Database database = new Database(false);
         final CountDownLatch answer = new CountDownLatch(1);
         final PostgresClaims claims = new PostgresClaims(() -> {
@@ -141,9 +141,9 @@ final class PostgresClaimsBoundedTest {
         }
         assertTrue(database.statements.stream().anyMatch(sql -> sql.contains("pg_advisory_unlock")), "the late claim was let go of");
         for (int i = 0; i < PostgresClaims.MAX_HELD; i++) {
-            final Claims.Claim claim = claims.tryClaim(KIND, 100 + i);
-            assertNotNull(claim, "every permit is back");
-            claim.close();
+            try (Claims.Claim claim = claims.tryClaim(KIND, 100 + i)) {
+                assertNotNull(claim, "every permit is back");
+            }
         }
     }
 
@@ -151,9 +151,9 @@ final class PostgresClaimsBoundedTest {
     void testEveryStatementOfAClaimHasATimeLimit() {
         final Database database = new Database(false);
         final PostgresClaims claims = new PostgresClaims(database::connection, 5_000, System::currentTimeMillis, Runnable::run);
-        final Claims.Claim claim = claims.tryClaim(KIND, 8);
-        assertNotNull(claim);
-        claim.close();
+        try (Claims.Claim claim = claims.tryClaim(KIND, 8)) {
+            assertNotNull(claim);
+        }
 
         // The lock, the name of the session, the unlock and the reset of the name.
         assertEquals(4, database.statements.size(), database.statements.toString());
@@ -193,9 +193,9 @@ final class PostgresClaimsBoundedTest {
 
             // It is given when the lock is let go of, and ends it.
             database.lockHeld = false;
-            final Claims.Claim claim = claims.tryClaim(KIND, 9);
-            assertNotNull(claim);
-            claim.close();
+            try (Claims.Claim claim = claims.tryClaim(KIND, 9)) {
+                assertNotNull(claim);
+            }
             assertEquals(0, claims.overdue());
         }
     }

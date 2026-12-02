@@ -123,10 +123,9 @@ final class EdsSourceTest {
 
     @Test
     void testOneSourceCannotFillThePlacesOfTheConnectionsWhichWaitForTheirAuth() throws Exception {
-        final HttpClient client = HttpClient.newHttpClient();
         final List<WebSocket> opened = new ArrayList<>();
         final List<CompletableFuture<Integer>> closes = new ArrayList<>();
-        try {
+        try (HttpClient client = HttpClient.newHttpClient()) {
             // Eight at most wait for their AUTH, whatever source they claim in a parameter of their own.
             for (int i = 0; i <= 8; i++) {
                 final CompletableFuture<Integer> closed = new CompletableFuture<>();

@@ -231,7 +231,7 @@ func (c *command) plan(args []string) error {
 			}
 			return map[string]any{"plans": out}, nil
 		case "new":
-			plan := features.Plan{V: 1, Title: pos[0], Place: *place}
+			plan := features.Plan{V: 1, Title: pos[0], Place: *place, People: []string{}}
 			if plan.From, err = day(*from); err != nil {
 				return nil, err
 			}

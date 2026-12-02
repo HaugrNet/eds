@@ -44,7 +44,7 @@ const CHECKS = new Map<string, Check>([
   ['plans|plan', (body) => isText(body.title) && isText(body.currency) && isTexts(body.people)
     && optionalText(body.from) && optionalText(body.to) && optionalText(body.place)],
   ['plans|item', (body) => isText(body.text) && typeof body.done === 'boolean' && optionalText(body.who)],
-  ['plans|expense', (body) => isText(body.text) && isText(body.amount) && isText(body.currency) && isText(body.paidBy)
+  ['plans|expense', (body) => optionalText(body.text) && isText(body.amount) && isText(body.currency) && isText(body.paidBy)
     && Array.isArray(body.split) && body.split.every(isShare) && optionalText(body.at)],
   ['plans|payment', (body) => isText(body.from) && isText(body.to) && isText(body.amount) && isText(body.currency) && optionalText(body.at)],
   ['plans|confirmation', () => true],

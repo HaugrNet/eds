@@ -169,7 +169,7 @@ export class EdsPlans extends FeaturePane {
           e.at ? ` · ${showDay(e.at)}` : '', expense.changed && expense.changed !== expense.added ? ` · ${t('corrected')}` : '')),
         h('span', { class: 'amount' }, money(e.amount, e.currency)),
         write && mine(expense) ? h('button', { type: 'button', class: 'icon', title: t('Correct'), 'aria-label': t('Correct'), onclick: () => this.editExpense(plan, expense) }, '✎') : null,
-        write && mine(expense) ? remove(expense, t('Remove the expense "{text}"? The shares of everyone change.', { text: e.text })) : null);
+        write && mine(expense) ? remove(expense, t('Remove the expense "{text}"? The shares of everyone change.', { text: e.text ?? '' })) : null);
     }));
 
     // Who owes whom.

@@ -112,6 +112,7 @@ const shapes: [string, string, unknown, boolean][] = [
   ['plans', 'item', { v: 1, text: 'Tent', done: false, who: 'm:a' }, true],
   ['plans', 'item', { v: 1, text: 'Tent', done: 'no' }, false],
   ['plans', 'expense', { v: 1, text: 'Food', amount: '12.50', currency: 'EUR', paidBy: 'm:a', split: [{ who: 'm:a', share: 1 }, { who: 'g:Bo', share: 2 }] }, true],
+  ['plans', 'expense', { v: 1, amount: '3', currency: 'EUR', paidBy: 'm:a', split: [{ who: 'm:a', share: 1 }] }, true],
   ['plans', 'expense', { v: 1, text: 'Food', amount: 5, currency: 'EUR', paidBy: 'm:a', split: [{ who: 'm:a', share: 1 }] }, false],
   ['plans', 'expense', { v: 1, text: 'Food', amount: '5', currency: 'EUR', paidBy: 'm:a', split: 3 }, false],
   ['plans', 'expense', { v: 1, text: 'Food', amount: '5', currency: 'EUR', paidBy: 'm:a', split: [{ who: 'm:a', share: 0 }] }, false],

@@ -29,6 +29,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
 import jakarta.persistence.EntityManager;
 import net.haugr.eds.api.common.Constants;
+import net.haugr.eds.api.common.NameRule;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.requests.SettingRequest;
 import net.haugr.eds.api.responses.SettingResponse;
@@ -292,6 +293,7 @@ public final class SettingManager extends AbstractManager<CommonDao, SettingResp
                 if (value.trim().length() > Constants.MAX_STONE_NAME_LENGTH) {
                     throw new EDSException(ReturnCode.SETTING_WARNING, THE_VALUE_FOR + setting.getKey() + "' has at most " + Constants.MAX_STONE_NAME_LENGTH + " characters.");
                 }
+                checkStoneName(setting, value);
                 break;
             case STATUS_LOAD_INTERVAL:
                 checkRange(setting, value, 0, 3600);
@@ -344,6 +346,14 @@ public final class SettingManager extends AbstractManager<CommonDao, SettingResp
             default:
                 checkOtherSettings(setting);
                 break;
+        }
+    }
+
+    /** The name of the stone is shown as any name, so it follows their rule. */
+    private static void checkStoneName(final StandardSetting setting, final String value) {
+        final String flaw = NameRule.flaw(value.trim(), false);
+        if (flaw != null) {
+            throw new EDSException(ReturnCode.SETTING_WARNING, THE_VALUE_FOR + setting.getKey() + "' " + flaw + '.');
         }
     }
 

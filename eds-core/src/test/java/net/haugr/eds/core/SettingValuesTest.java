@@ -66,6 +66,8 @@ final class SettingValuesTest extends DatabaseSetup {
                 Arguments.of(StandardSetting.PASSPHRASE_MIN_LENGTH, "1"),
                 Arguments.of(StandardSetting.PASSPHRASE_MIN_ENTROPY_BITS, "1"),
                 Arguments.of(StandardSetting.STONE_NAME, "n".repeat(Constants.MAX_STONE_NAME_LENGTH + 1)),
+                Arguments.of(StandardSetting.STONE_NAME, "home͏"),
+                Arguments.of(StandardSetting.STONE_NAME, "ㅤ"),
                 Arguments.of(StandardSetting.STATUS_LOAD_INTERVAL, "3601"),
                 Arguments.of(StandardSetting.STATUS_INVENTORY_INTERVAL, "0"),
                 Arguments.of(StandardSetting.CIRCLE_SECRET_ROTATION_DAYS, "36501"),

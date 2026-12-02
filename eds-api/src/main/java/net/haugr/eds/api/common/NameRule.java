@@ -1,0 +1,284 @@
+/*
+ * EDS, Encrypted Data Share - open source Cryptographic Sharing system.
+ * Copyright (c) 2016-2026, haugr.net
+ * mailto: eds AT haugr DOT net
+ *
+ * EDS is free software; you can redistribute it and/or modify it under the
+ * terms of the Apache License, as published by the Apache Software Foundation.
+ *
+ * EDS is distributed in the hope that it will be useful, but WITHOUT ANY
+ * WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+ * FOR A PARTICULAR PURPOSE. See the Apache License for more details.
+ *
+ * You should have received a copy of the Apache License, version 2, along with
+ * this program; If not, you can download a copy of the License
+ * here: https://www.apache.org/licenses/
+ */
+package net.haugr.eds.api.common;
+
+/**
+ * <p>The one rule of what a name the stone shows may hold: the names of
+ * accounts, the display names, the names of Circles, Data Objects, DataTypes
+ * and entries, the labels of status keys and the name of the stone. A name
+ * is checked as it is stored (trimmed, and for most names in normal form C),
+ * and the rule is over the Unicode general categories and properties of its
+ * code points:</p>
+ *
+ * <ul>
+ *   <li>It has something visible: a name of nothing but spaces is empty.</li>
+ *   <li>It holds no unassigned (Cn), private-use (Co) or surrogate (Cs) code
+ *       point.</li>
+ *   <li>It holds nothing invisible (see {@link #isInvisible(int)}): no control
+ *       (Cc) or format (Cf) character, no line or paragraph separator (Zl, Zp),
+ *       no {@code Default_Ignorable_Code_Point} of Unicode (the variation
+ *       selectors, the combining grapheme joiner, the Khmer inherent vowels, the
+ *       Mongolian free variation selectors, the Hangul fillers, the tags), and
+ *       none of the blank symbols which show as nothing (the blank Braille
+ *       pattern U+2800, the musical null notehead U+1D159, the Khitan filler
+ *       U+16FE4).</li>
+ *   <li>A combining mark (Mn, Mc, Me) follows a character it is drawn on: not
+ *       at the start, not after a space.</li>
+ * </ul>
+ *
+ * <p>Letters of every script stay allowed with their marks, so a decomposed
+ * {@code é}, Thai, Devanagari, Arabic or Hebrew with its vowel signs are names
+ * (the zero-width joiner and non-joiner of some scripts are not: they are
+ * format characters). Every name but an account name may hold the parts of
+ * an emoji sequence, which are invisible characters drawn as one picture
+ * with the emoji they follow: a variation selector 15 or 16 directly after a
+ * pictograph ({@code ❤️}) or in a keycap ({@code 1️⃣}; after a digit alone it
+ * would change nothing to the eye), a zero-width joiner between two pictographs
+ * ({@code 👩‍💻}), and the tags of a flag between U+1F3F4 and the cancel tag
+ * U+E007F.</p>
+ *
+ * <p>An account name, which is how one Member tells another apart from a
+ * look-alike, is held to more: its only space is the plain space U+0020,
+ * never two in a row; it takes no part of an emoji sequence (an emoji
+ * itself is allowed); and a combining mark is a non-spacing or spacing one
+ * (Mn, Mc, no enclosing mark), follows a letter or a digit, and is never the
+ * same mark as the one before it (which draws over it). Look-alike letters
+ * of other scripts (Cyrillic {@code о} for Latin {@code o}) and compatibility
+ * forms (full-width letters) are not detected.</p>
+ *
+ * @author Kim Jensen
+ * @since EDS 2.0
+ */
+public final class NameRule {
+
+    /** The reason of a name which has nothing visible. */
+    public static final String NOTHING_VISIBLE = "has nothing visible";
+    /** The reason of a name with a code point which isn't a character. */
+    public static final String NO_CHARACTER = "holds an unassigned, private-use or unpaired surrogate code point";
+    /** The reason of a name with an invisible character. */
+    public static final String INVISIBLE = "holds an invisible character (a control or format character, a line or paragraph separator, "
+            + "a variation selector or other default-ignorable character, a Hangul filler or a blank Braille pattern)";
+    /** The reason of a name with a combining mark on nothing. */
+    public static final String LOOSE_MARK = "holds a combining mark which follows no character";
+    /** The reason of an account name with a space which isn't plain. */
+    public static final String SPACE = "holds a space other than the plain space, or two in a row";
+    /** The reason of an account name with a mark which isn't on a letter or digit. */
+    public static final String ACCOUNT_MARK = "holds an enclosing mark, a combining mark which follows no letter or digit, or the same mark twice in a row";
+
+    // The Default_Ignorable_Code_Point property of Unicode 16 (DerivedCoreProperties.txt), as pairs of first and last.
+    private static final int[] DEFAULT_IGNORABLE = {
+            0x00AD, 0x00AD, 0x034F, 0x034F, 0x061C, 0x061C, 0x115F, 0x1160, 0x17B4, 0x17B5, 0x180B, 0x180F,
+            0x200B, 0x200F, 0x202A, 0x202E, 0x2060, 0x206F, 0x3164, 0x3164, 0xFE00, 0xFE0F, 0xFEFF, 0xFEFF,
+            0xFFA0, 0xFFA0, 0xFFF0, 0xFFF8, 0x1BCA0, 0x1BCA3, 0x1D173, 0x1D17A, 0xE0000, 0xE0FFF };
+    // Symbols and letters which show as nothing, but aren't default-ignorable.
+    private static final int BLANK_BRAILLE = 0x2800;
+    private static final int NULL_NOTEHEAD = 0x1D159;
+    private static final int KHITAN_FILLER = 0x16FE4;
+
+    private static final int VARIATION_SELECTOR_15 = 0xFE0E;
+    private static final int VARIATION_SELECTOR_16 = 0xFE0F;
+    private static final int ZERO_WIDTH_JOINER = 0x200D;
+    private static final int ENCLOSING_KEYCAP = 0x20E3;
+    private static final int BLACK_FLAG = 0x1F3F4;
+    private static final int FIRST_TAG = 0xE0020;
+    private static final int LAST_TAG = 0xE007E;
+    private static final int CANCEL_TAG = 0xE007F;
+
+    private NameRule() {
+        // Utility class, no instances.
+    }
+
+    /**
+     * What is wrong with a name, by the rule of this class.
+     *
+     * @param name    The name as it is stored, not null
+     * @param account Whether it is the name of an account, which is held to more
+     * @return The reason, to follow "The name", or null if the name is fine
+     */
+    public static String flaw(final String name, final boolean account) {
+        final int[] codePoints = name.codePoints().toArray();
+        boolean visible = false;
+        String flaw = null;
+        for (int i = 0; (i < codePoints.length) && (flaw == null); i++) {
+            visible |= !Character.isSpaceChar(codePoints[i]) && !Character.isWhitespace(codePoints[i]);
+            flaw = account ? accountFlawAt(codePoints, i) : flawAt(codePoints, i);
+        }
+        if ((flaw == null) && !visible) {
+            flaw = NOTHING_VISIBLE;
+        }
+
+        return flaw;
+    }
+
+    /**
+     * Whether a code point shows as nothing: a control or format character,
+     * a line or paragraph separator, a default-ignorable code point (which
+     * includes the variation selectors, the Hangul fillers and the tags), or a
+     * blank symbol (the blank Braille pattern, the musical null notehead, the
+     * Khitan filler). Spaces are not counted here.
+     *
+     * @param codePoint The code point
+     * @return True if it is invisible
+     */
+    public static boolean isInvisible(final int codePoint) {
+        final int type = Character.getType(codePoint);
+
+        return (type == Character.CONTROL) || (type == Character.FORMAT) || (type == Character.LINE_SEPARATOR)
+                || (type == Character.PARAGRAPH_SEPARATOR) || isDefaultIgnorable(codePoint)
+                || (codePoint == BLANK_BRAILLE) || (codePoint == NULL_NOTEHEAD) || (codePoint == KHITAN_FILLER);
+    }
+
+    /**
+     * Whether a code point has the Unicode property
+     * {@code Default_Ignorable_Code_Point}.
+     *
+     * @param codePoint The code point
+     * @return True if it is default-ignorable
+     */
+    public static boolean isDefaultIgnorable(final int codePoint) {
+        for (int i = 0; i < DEFAULT_IGNORABLE.length; i += 2) {
+            if ((codePoint >= DEFAULT_IGNORABLE[i]) && (codePoint <= DEFAULT_IGNORABLE[i + 1])) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Whether a code point is a combining mark: non-spacing (Mn), spacing
+     * (Mc) or enclosing (Me).
+     *
+     * @param codePoint The code point
+     * @return True if it is a mark
+     */
+    public static boolean isMark(final int codePoint) {
+        final int type = Character.getType(codePoint);
+
+        return (type == Character.NON_SPACING_MARK) || (type == Character.COMBINING_SPACING_MARK) || (type == Character.ENCLOSING_MARK);
+    }
+
+    private static String flawAt(final int[] codePoints, final int i) {
+        final int codePoint = codePoints[i];
+        final String flaw;
+        if (isNoCharacter(codePoint)) {
+            flaw = NO_CHARACTER;
+        } else if (isInvisible(codePoint) && !isEmojiPart(codePoints, i)) {
+            flaw = INVISIBLE;
+        } else if (isMark(codePoint) && !hasBase(codePoints, i)) {
+            flaw = LOOSE_MARK;
+        } else {
+            flaw = null;
+        }
+
+        return flaw;
+    }
+
+    private static String accountFlawAt(final int[] codePoints, final int i) {
+        final int codePoint = codePoints[i];
+        final String flaw;
+        if (isNoCharacter(codePoint)) {
+            flaw = NO_CHARACTER;
+        } else if (isInvisible(codePoint)) {
+            flaw = INVISIBLE;
+        } else if (Character.isSpaceChar(codePoint) || Character.isWhitespace(codePoint)) {
+            flaw = ((codePoint != ' ') || ((i > 0) && (codePoints[i - 1] == ' '))) ? SPACE : null;
+        } else if (isMark(codePoint) && !isAccountMark(codePoints, i)) {
+            flaw = ACCOUNT_MARK;
+        } else {
+            flaw = null;
+        }
+
+        return flaw;
+    }
+
+    private static boolean isNoCharacter(final int codePoint) {
+        final int type = Character.getType(codePoint);
+
+        return ((type == Character.UNASSIGNED) && !isDefaultIgnorable(codePoint)) || (type == Character.PRIVATE_USE) || (type == Character.SURROGATE);
+    }
+
+    /** A mark of any kind follows something which isn't a space, maybe with other marks between. */
+    private static boolean hasBase(final int[] codePoints, final int i) {
+        final int base = base(codePoints, i);
+
+        return (base >= 0) && !Character.isSpaceChar(codePoints[base]) && !Character.isWhitespace(codePoints[base]);
+    }
+
+    /** A mark of an account name: not enclosing, not the one before it again, on a letter or digit. */
+    private static boolean isAccountMark(final int[] codePoints, final int i) {
+        final int base = base(codePoints, i);
+        final boolean repeated = (i > 0) && (codePoints[i - 1] == codePoints[i]);
+
+        return (Character.getType(codePoints[i]) != Character.ENCLOSING_MARK) && !repeated && (base >= 0) && Character.isLetterOrDigit(codePoints[base]);
+    }
+
+    /** The index of the character the mark at i is drawn on: the first before it which isn't a mark, -1 for none. */
+    private static int base(final int[] codePoints, final int i) {
+        int base = i - 1;
+        while ((base >= 0) && isMark(codePoints[base])) {
+            base--;
+        }
+
+        return base;
+    }
+
+    /** Whether the invisible character at i is a part of an emoji sequence. */
+    private static boolean isEmojiPart(final int[] codePoints, final int i) {
+        final int codePoint = codePoints[i];
+        final boolean part;
+        if ((codePoint == VARIATION_SELECTOR_15) || (codePoint == VARIATION_SELECTOR_16)) {
+            part = (i > 0) && (Character.isExtendedPictographic(codePoints[i - 1]) || isKeycap(codePoints, i));
+        } else if (codePoint == ZERO_WIDTH_JOINER) {
+            part = (i > 0) && (i + 1 < codePoints.length) && Character.isExtendedPictographic(codePoints[i + 1])
+                    && (Character.isExtendedPictographic(codePoints[i - 1]) || (codePoints[i - 1] == VARIATION_SELECTOR_16)
+                    || Character.isEmojiModifier(codePoints[i - 1]));
+        } else if ((codePoint >= FIRST_TAG) && (codePoint <= CANCEL_TAG)) {
+            part = isInFlag(codePoints, i);
+        } else {
+            part = false;
+        }
+
+        return part;
+    }
+
+    /** Whether the variation selector at i is in a keycap: a digit, '#' or '*', the selector, the enclosing keycap. */
+    private static boolean isKeycap(final int[] codePoints, final int i) {
+        final int key = codePoints[i - 1];
+
+        return ((Character.isDigit(key) && (key < 0x80)) || (key == '#') || (key == '*'))
+                && (i + 1 < codePoints.length) && (codePoints[i + 1] == ENCLOSING_KEYCAP);
+    }
+
+    /** Whether the tag at i is in a flag: U+1F3F4, then tags, then the cancel tag. */
+    private static boolean isInFlag(final int[] codePoints, final int i) {
+        int start = i;
+        while ((start > 0) && isTag(codePoints[start - 1])) {
+            start--;
+        }
+        int end = i;
+        while ((end < codePoints.length) && isTag(codePoints[end])) {
+            end++;
+        }
+
+        return (start > 0) && (codePoints[start - 1] == BLACK_FLAG) && (end < codePoints.length) && (codePoints[end] == CANCEL_TAG) && (end > start);
+    }
+
+    private static boolean isTag(final int codePoint) {
+        return (codePoint >= FIRST_TAG) && (codePoint <= LAST_TAG);
+    }
+}

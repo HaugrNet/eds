@@ -106,6 +106,9 @@ final class StatusTest extends DatabaseSetup {
         assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), status.createKey(session(Constants.ADMIN_ACCOUNT), "  ").getReturnCode());
         assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), status.createKey(session(Constants.ADMIN_ACCOUNT), null).getReturnCode());
         assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), status.createKey(session(Constants.ADMIN_ACCOUNT), "x".repeat(76)).getReturnCode());
+        // No invisible look-alike of a label, nor one empty to the eye.
+        assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), status.createKey(session(Constants.ADMIN_ACCOUNT), "a script️").getReturnCode());
+        assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), status.createKey(session(Constants.ADMIN_ACCOUNT), " ⠀").getReturnCode());
         assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), status.deleteKey(session(Constants.ADMIN_ACCOUNT), "unknown").getReturnCode());
     }
 

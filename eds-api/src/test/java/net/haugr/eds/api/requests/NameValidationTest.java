@@ -25,6 +25,7 @@ import java.util.stream.Stream;
 import net.haugr.eds.api.TestUtilities;
 import net.haugr.eds.api.common.Action;
 import net.haugr.eds.api.common.Constants;
+import net.haugr.eds.api.common.NameRule;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -75,13 +76,23 @@ final class NameValidationTest {
                 Arguments.of("Hangul filler", "alice\u3164"),
                 Arguments.of("Hangul choseong filler", "\u115Falice"),
                 Arguments.of("half-width Hangul filler", "ali\uFFA0ce"),
-                Arguments.of("blank Braille pattern", "alice\u2800"));
+                Arguments.of("blank Braille pattern", "alice\u2800"),
+                Arguments.of("variation selector 15", "alice\ufe0e"),
+                Arguments.of("variation selector 16", "alice\ufe0f"),
+                Arguments.of("variation selector 17", "alice\udb40\udd00"),
+                Arguments.of("combining grapheme joiner", "fr\u034fed"),
+                Arguments.of("two combining grapheme joiners", "fred\u034f\u034f"),
+                Arguments.of("Khmer inherent vowel", "gina\u17b4"),
+                Arguments.of("Mongolian free variation selector", "gina\u180b"),
+                Arguments.of("musical null notehead", "gina\ud834\udd59"),
+                Arguments.of("the same mark twice", "gina\u0332\u0332"),
+                Arguments.of("enclosing keycap", "gina\u20e3"));
     }
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("lookAlikes")
     void testALookAlikeAccountNameIsRefused(final String description, final String name) {
-        assertEquals(AbstractRequest.ACCOUNT_NAME_NOT_PLAIN, createMember(name).get(Constants.FIELD_NEW_ACCOUNT_NAME), description);
+        assertTrue(createMember(name).get(Constants.FIELD_NEW_ACCOUNT_NAME).startsWith("The account name "), description);
 
         final ProcessMemberRequest invite = new ProcessMemberRequest();
         invite.setAccountName(Constants.ADMIN_ACCOUNT);
@@ -192,6 +203,38 @@ final class NameValidationTest {
     @ValueSource(strings = {"Alice", "Alice Hansen", "Åse Øster", "é", "é", "名前", "Bob 🐦", "O'Neil-Smith", "a.b_c", "Ａｌｉｃｅ"})
     void testOrdinaryNamesAreAccepted(final String name) {
         assertFalse(createMember(name).containsKey(Constants.FIELD_NEW_ACCOUNT_NAME), name);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"ㅤ", "ᅟᅠ", "admin⠀", "fred͏", "Fred︎", "⠀", " ͏", "́"})
+    void testADisplayNameIsNeverEmptyToTheEye(final String displayName) {
+        assertTrue(updateDisplayName(displayName).containsKey(Constants.FIELD_DISPLAY_NAME), displayName);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"Alice", "Mom ❤️", "👩‍💻 Ada", "Zoë", "निकिता"})
+    void testADisplayNameMayHaveEmojiSequencesAndMarks(final String displayName) {
+        assertFalse(updateDisplayName(displayName).containsKey(Constants.FIELD_DISPLAY_NAME), displayName);
+    }
+
+    private static Map<String, String> updateDisplayName(final String displayName) {
+        final ProcessMemberRequest request = new ProcessMemberRequest();
+        request.setCredential(TestUtilities.convert("token"));
+        request.setAction(Action.UPDATE);
+        request.setDisplayName(displayName);
+
+        return request.validate();
+    }
+
+    @Test
+    void testOtherNamesFollowTheRuleOfEveryName() {
+        final ProcessCircleRequest circle = new ProcessCircleRequest();
+        circle.setCredential(TestUtilities.convert("token"));
+        circle.setAction(Action.CREATE);
+        circle.setCircleName("family͏");
+        assertEquals("The name " + NameRule.INVISIBLE + '.', circle.validate().get(Constants.FIELD_CIRCLE_NAME));
+        circle.setCircleName("family ❤️");
+        assertFalse(circle.validate().containsKey(Constants.FIELD_CIRCLE_NAME));
     }
 
     @Test

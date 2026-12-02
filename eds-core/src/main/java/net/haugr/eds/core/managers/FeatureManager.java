@@ -33,6 +33,7 @@ import java.util.Set;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.CredentialType;
 import net.haugr.eds.api.common.MemberRole;
+import net.haugr.eds.api.common.NameRule;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.common.FeatureState;
 import net.haugr.eds.api.common.TrustLevel;
@@ -816,6 +817,9 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
         final String trimmed = name.trim();
         throwConditionalException(trimmed.isEmpty() || (trimmed.length() > Constants.MAX_NAME_LENGTH),
                 ReturnCode.VERIFICATION_WARNING, "The name of an entry has 1 to " + Constants.MAX_NAME_LENGTH + " characters.");
+        // The rule of every name the stone shows.
+        final String flaw = NameRule.flaw(trimmed, false);
+        throwConditionalException(flaw != null, ReturnCode.VERIFICATION_WARNING, "The name of an entry " + flaw + '.');
 
         return trimmed;
     }

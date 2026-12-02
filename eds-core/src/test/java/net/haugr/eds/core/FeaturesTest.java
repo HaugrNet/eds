@@ -403,6 +403,10 @@ final class FeaturesTest extends DatabaseSetup {
         assertTrue(add(features, MEMBER_2, "note", null, "2026-11/first", "x").isOk());
         assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), add(features, MEMBER_2, "note", null, "2026-11/first", "x").getReturnCode());
         assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), add(features, MEMBER_2, "note", null, "n".repeat(76), "x").getReturnCode());
+        // Not an invisible look-alike of a name, nor a name empty to the eye.
+        assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), add(features, MEMBER_2, "note", null, "2026-11/first͏", "x").getReturnCode());
+        assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), add(features, MEMBER_2, "note", null, "2026-11/‮first", "x").getReturnCode());
+        assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), add(features, MEMBER_2, "note", null, "ㅤ", "x").getReturnCode());
     }
 
     @Test

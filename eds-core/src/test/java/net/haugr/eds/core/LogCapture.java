@@ -48,7 +48,7 @@ public final class LogCapture implements AutoCloseable {
         appender.start();
         logger.addAppender(appender);
         logger.setAdditive(false);
-        logger.setLevel(Level.WARN);
+        logger.setLevel(Level.INFO);
     }
 
     /**
@@ -59,6 +59,18 @@ public final class LogCapture implements AutoCloseable {
      */
     public static LogCapture of(final Class<?> type) {
         return new LogCapture(type);
+    }
+
+    /**
+     * The messages logged as INFO, formatted.
+     *
+     * @return The messages, in order
+     */
+    public List<String> infos() {
+        return appender.list.stream()
+                .filter(event -> (event.getLevel() == Level.INFO) && thread.equals(event.getThreadName()))
+                .map(ILoggingEvent::getFormattedMessage)
+                .toList();
     }
 
     /**

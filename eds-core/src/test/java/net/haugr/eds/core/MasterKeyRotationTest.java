@@ -850,7 +850,12 @@ final class MasterKeyRotationTest extends DatabaseSetup {
             writeSource(MasterKeyManager.NEXT_URL_PROPERTY, NEW_MASTERKEY_SECRET);
             MasterKey.getInstance().lock();
 
-            assertTrue(new MasterKeyManager(settings, entityManager).loadAtStartup());
+            try (LogCapture log = LogCapture.of(MasterKeyManager.class)) {
+                assertTrue(new MasterKeyManager(settings, entityManager).loadAtStartup());
+                // As the table tells, version 1 is not retired: the operator is not told the replacement is done.
+                assertTrue(log.warnings().stream().anyMatch(line -> line.contains("the version(s) [1] it replaces are not retired yet")), String.valueOf(log.warnings()));
+                assertTrue(log.warnings().stream().noneMatch(line -> line.contains("the replacement is done")), String.valueOf(log.warnings()));
+            }
 
             assertEquals(List.of(2), MasterKey.getInstance().loadedVersions());
             // A seal which the old key makes is a bad seal, and the stone stays as it is.
@@ -1380,7 +1385,11 @@ final class MasterKeyRotationTest extends DatabaseSetup {
             MasterKey.getInstance().lock();
             entityManager.clear();
 
-            assertTrue(new MasterKeyManager(settings, entityManager).loadAtStartup());
+            try (LogCapture log = LogCapture.of(MasterKeyManager.class)) {
+                assertTrue(new MasterKeyManager(settings, entityManager).loadAtStartup());
+                // Not "can be started": one runs.
+                assertTrue(log.infos().stream().anyMatch(line -> line.contains("the replacement of the MasterKey by version 2 is under way")), String.valueOf(log.infos()));
+            }
 
             assertEquals(List.of(1, 2), MasterKey.getInstance().loadedVersions());
             assertEquals(1, MasterKey.getInstance().getVersion());
@@ -1414,7 +1423,10 @@ final class MasterKeyRotationTest extends DatabaseSetup {
             writeSource("eds.masterkey.url", TEST_MASTERKEY_SECRET);
             writeSource(MasterKeyManager.NEXT_URL_PROPERTY, NEW_MASTERKEY_SECRET);
             MasterKey.getInstance().lock();
-            assertTrue(new MasterKeyManager(settings, entityManager).loadAtStartup());
+            try (LogCapture log = LogCapture.of(MasterKeyManager.class)) {
+                assertTrue(new MasterKeyManager(settings, entityManager).loadAtStartup());
+                assertTrue(log.warnings().stream().anyMatch(line -> line.contains("the replacement is done")), String.valueOf(log.warnings()));
+            }
             assertEquals(2, MasterKey.getInstance().getVersion());
 
             // The old source alone does not open the database any more.

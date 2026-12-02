@@ -185,8 +185,7 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
             material = derive(nextSource, stored);
             nextIsCurrent = matches(material, stored);
             if (nextIsCurrent) {
-                LOGGER.warn("The source of the MasterKey which was given is not the current MasterKey any more, the next source is: the replacement is done. "
-                        + "Start with the next source as the MasterKey source (EDS_MASTERKEY_URL) and without the old one.");
+                tellTakenOver(stored.getVersion());
             }
         }
         if (!matches(material, stored)) {
@@ -204,6 +203,23 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
         }
 
         return true;
+    }
+
+    /**
+     * Tells the operator where a replacement stands which the next source took over: the old source is needed until
+     * every older version is retired, as the stones which hold it still open what is sealed with it.
+     */
+    private void tellTakenOver(final int current) {
+        final List<Integer> older = dao.findAllMasterKeys().stream()
+                .filter(row -> (row.getVersion() < current) && (row.getState() != MasterKeyState.RETIRED))
+                .map(MasterKeyEntity::getVersion).toList();
+        if (older.isEmpty()) {
+            LOGGER.warn("The source of the MasterKey which was given is not the current MasterKey any more, the next source is: the replacement is done. "
+                    + "Start with the next source as the MasterKey source ({}) and without the old one.", MASTERKEY_URL_ENV);
+        } else {
+            LOGGER.warn("The next source is the current MasterKey now, version {}, which took over; the version(s) {} it replaces are not retired yet. "
+                    + "Keep both sources until they are, then start with the next source as the MasterKey source ({}) alone.", current, older, MASTERKEY_URL_ENV);
+        }
     }
 
     /**
@@ -312,7 +328,12 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
             return;
         }
         masterKey.setNextSecret(nextSource);
-        LOGGER.info("The source of the next MasterKey is loaded: a replacement of the MasterKey can be started.");
+        final MasterKeyEntity running = rows.stream().filter(row -> row.getState() == MasterKeyState.NEXT).findFirst().orElse(null);
+        if (running != null) {
+            LOGGER.info("The source of the next MasterKey is loaded: the replacement of the MasterKey by version {} is under way.", running.getVersion());
+        } else {
+            LOGGER.info("The source of the next MasterKey is loaded: a replacement of the MasterKey can be started.");
+        }
     }
 
     /**

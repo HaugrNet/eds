@@ -648,11 +648,13 @@ final class MasterKeyRotationIT {
         }
         final String claim = TestStone.newClaimCode();
         final Path log = TARGET.resolve(name + "-stone.log");
-        final ProcessBuilder builder = new ProcessBuilder(JAVA, "-Dquarkus.log.level=DEBUG",
-                "-Dquarkus.http.port=" + httpPort, "-Dquarkus.http.ssl-port=" + (httpPort + 100), "-Dquarkus.management.port=" + managementPort,
-                "-jar", RUNNER).redirectErrorStream(true).redirectOutput(log.toFile());
-        // The database is handed over in the environment, as the stone reads it (EDS_DB_URL), not in an argument.
+        final ProcessBuilder builder = new ProcessBuilder(JAVA, "-jar", RUNNER).redirectErrorStream(true).redirectOutput(log.toFile());
+        // The settings are handed over in the environment, as the stone reads them, so the command line holds only constants.
         builder.environment().put("EDS_DB_URL", url);
+        builder.environment().put("QUARKUS_LOG_LEVEL", "DEBUG");
+        builder.environment().put("QUARKUS_HTTP_PORT", Integer.toString(httpPort));
+        builder.environment().put("QUARKUS_HTTP_SSL_PORT", Integer.toString(httpPort + 100));
+        builder.environment().put("QUARKUS_MANAGEMENT_PORT", Integer.toString(managementPort));
         builder.environment().put("EDS_CLAIM_CODE", claim);
         builder.environment().put("EDS_MASTERKEY_URL", source.toAbsolutePath().toUri().toString());
         if (next != null) {

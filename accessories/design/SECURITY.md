@@ -429,7 +429,8 @@ fixed ("The MasterKey source").
 **Names.** Account, Circle, Data Object and DataType names go through one rule
 (`AbstractRequest.normalisedName` and `checkValidName`, used by every request which
 carries a name, and again where the stone stores or compares it): the name is trimmed
-and put in Unicode normal form C, so `e` with a combining accent and the precomposed
+(of every space character of Unicode, the no-break and narrow spaces included, and of
+white space) and put in Unicode normal form C, so `e` with a combining accent and the precomposed
 letter are one name; it is refused when nothing visible is left (a name of white space
 or no-break spaces, or nothing) or when it holds a control character (Cc, so NUL, newline
 and tab), a format character (Cf: zero-width and bidi controls such as U+202E), an
@@ -437,7 +438,12 @@ unassigned or private-use code point or a surrogate (a lone one included); the l
 that of the normalised name. The case-insensitive uniqueness (`name_lower`) is made of the
 normalised name too (`CaseFolding`), so a login in either form finds the account. A
 display name already had the Cc and Cf rule and keeps its own (it need not be unique and
-may be changed freely). What isn't solved: look-alike letters of different scripts
+may be changed freely). An account name, how Members know each other, is held to more
+(`AbstractRequest.isPlainAccountName`, also for the first account of a claim): its only
+space is the plain space U+0020, never two in a row (a page shows them as one), so no
+no-break, figure, narrow, ideographic or other space and no line or paragraph separator
+makes a name look like that of another account; and it has no blank letter (the Hangul fillers
+U+115F, U+1160, U+3164, U+FFA0 and the blank Braille pattern U+2800). What isn't solved: look-alike letters of different scripts
 (Cyrillic `о` for Latin `o`) and compatibility forms (full-width letters, the Kelvin
 sign) are different names, so a name can still be taken which looks like another one.
 Every client therefore shows the account name beside the display name where a person is

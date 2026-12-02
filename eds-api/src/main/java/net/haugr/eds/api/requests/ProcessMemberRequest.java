@@ -404,13 +404,13 @@ public final class ProcessMemberRequest extends Authentication implements Action
             switch (action) {
                 case CREATE:
                     checkNotNullOrEmpty(errors, Constants.FIELD_NEW_ACCOUNT_NAME, newAccountName, "The New Account Name is missing.");
-                    checkValidName(errors, Constants.FIELD_NEW_ACCOUNT_NAME, newAccountName, Constants.MAX_NAME_LENGTH, newAccountErrorMessage);
+                    checkValidAccountName(errors, Constants.FIELD_NEW_ACCOUNT_NAME, newAccountName, newAccountErrorMessage, false);
                     checkNotNullOrEmpty(errors, Constants.FIELD_NEW_CREDENTIAL, newCredential, "The Credentials are required to create new Account.");
                     checkValidDisplayName(errors, displayName);
                     break;
                 case INVITE:
                     checkNotNullOrEmpty(errors, Constants.FIELD_NEW_ACCOUNT_NAME, newAccountName, "The New Account Name is missing.");
-                    checkValidName(errors, Constants.FIELD_NEW_ACCOUNT_NAME, newAccountName, Constants.MAX_NAME_LENGTH, newAccountErrorMessage);
+                    checkValidAccountName(errors, Constants.FIELD_NEW_ACCOUNT_NAME, newAccountName, newAccountErrorMessage, false);
                     checkValidId(errors, Constants.FIELD_CIRCLE_ID, circleId, "The given circleId is invalid.");
                     checkNotTooLong(errors, Constants.FIELD_SECRET, secret, Constants.MAX_SECRET_LENGTH, "The secret must be at most " + Constants.MAX_SECRET_LENGTH + CHARACTERS);
                     if ((secret != null) && (circleId == null)) {
@@ -443,7 +443,7 @@ public final class ProcessMemberRequest extends Authentication implements Action
 
     private void validateUpdate(final Map<String, String> errors) {
         final String newAccountErrorMessage = "The " + Constants.FIELD_NEW_ACCOUNT_NAME + " may not exceed " + Constants.MAX_NAME_LENGTH + CHARACTERS;
-        checkValidNewName(errors, Constants.FIELD_NEW_ACCOUNT_NAME, newAccountName, Constants.MAX_NAME_LENGTH, newAccountErrorMessage);
+        checkValidAccountName(errors, Constants.FIELD_NEW_ACCOUNT_NAME, newAccountName, newAccountErrorMessage, true);
         checkValidDisplayName(errors, displayName);
         checkValidAvatar(errors, avatar);
         checkNotTooLong(errors, Constants.FIELD_SETTINGS, settings, Constants.MAX_MEMBER_SETTINGS_LENGTH,

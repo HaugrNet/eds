@@ -563,6 +563,10 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
             ClaimCode.getInstance().consume();
             throw unknownAccount(credential);
         }
+        // The first account's name follows the rule of every account name; only who has the code learns of it.
+        if (!AbstractRequest.isValidAccountName(accountName)) {
+            throw new VerificationException("The account name is not valid. " + AbstractRequest.ACCOUNT_NAME_NOT_PLAIN);
+        }
         dao.lockForTheFirstAccount();
         if (dao.countMembers() != 0) {
             ClaimCode.getInstance().consume();

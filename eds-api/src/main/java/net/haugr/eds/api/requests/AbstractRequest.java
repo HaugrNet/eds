@@ -51,6 +51,13 @@ public abstract class AbstractRequest implements Serializable {
     @Serial
     private static final long serialVersionUID = Constants.SERIAL_VERSION_UID;
 
+    /** Letters which show as nothing or as a space: the Hangul fillers and the blank Braille pattern. */
+    private static final String BLANK_LETTERS = "\u115F\u1160\u3164\uFFA0\u2800";
+
+    /** The answer to an account name which isn't plain, see {@link #isPlainAccountName(String)}. */
+    public static final String ACCOUNT_NAME_NOT_PLAIN = "An account name may have no space but the plain space, never two in a row, "
+            + "and no blank letter (no no-break or other space of Unicode, no Hangul filler).";
+
     /**
      * Default Constructor.
      */
@@ -259,15 +266,97 @@ public abstract class AbstractRequest implements Serializable {
     }
 
     /**
+     * As {@link #checkValidName(Map, String, String, int, String)}, for the
+     * name of an account, which is how one Member knows another: besides,
+     * see {@link #isPlainAccountName(String)}, it must not look like another
+     * name by its spaces or by compatibility characters.
+     *
+     * @param errors              Map to add the error to
+     * @param field               Key for the Error Map
+     * @param value               The name, may be null
+     * @param message             Message to add to Error Map if the name is too long
+     * @param blankMeansUnchanged Whether a name of nothing but white space means that the name is not changed
+     */
+    protected static void checkValidAccountName(final Map<String, String> errors, final String field, final String value, final String message,
+                                                final boolean blankMeansUnchanged) {
+        checkName(errors, field, value, Constants.MAX_NAME_LENGTH, message, blankMeansUnchanged);
+        if ((value != null) && !errors.containsKey(field)) {
+            final String name = normalisedName(value);
+            if (!(blankMeansUnchanged && name.isEmpty()) && !isPlainAccountName(name)) {
+                errors.put(field, ACCOUNT_NAME_NOT_PLAIN);
+            }
+        }
+    }
+
+    /**
+     * Whether a name is a valid name of a new account: after
+     * {@link #normalisedName(String)} it has 1 to
+     * {@link Constants#MAX_NAME_LENGTH} characters, none of those which no
+     * name may have (see {@link #checkValidName(Map, String, String, int, String)}),
+     * and it is plain, see {@link #isPlainAccountName(String)}.
+     *
+     * @param value The name as it was given, may be null
+     * @return True if an account may be made with it
+     */
+    public static boolean isValidAccountName(final String value) {
+        if (value == null) {
+            return false;
+        }
+        final String name = normalisedName(value);
+
+        return !name.isEmpty() && (name.length() <= Constants.MAX_NAME_LENGTH)
+                && name.codePoints().noneMatch(AbstractRequest::isForbiddenInName) && isPlainAccountName(name);
+    }
+
+    /**
+     * Whether a normalised account name is plain: the only space in it is
+     * the plain space (U+0020), never two of them in a row (they show as
+     * one), so no other space of Unicode (a no-break, wide, narrow or
+     * ideographic space, a line or paragraph separator) makes it look like
+     * another name; and no blank letter (the Hangul fillers and the blank
+     * Braille pattern, which show as nothing or as a space). Letters which
+     * look like others (of other scripts, or full-width) are not detected.
+     *
+     * @param name The name, normalised
+     * @return True if it is plain
+     */
+    public static boolean isPlainAccountName(final String name) {
+        int previous = -1;
+        for (final int codePoint : name.codePoints().toArray()) {
+            if ((isSpace(codePoint) && ((codePoint != ' ') || (previous == ' '))) || (BLANK_LETTERS.indexOf(codePoint) >= 0)) {
+                return false;
+            }
+            previous = codePoint;
+        }
+
+        return true;
+    }
+
+    /**
      * A name as it is checked, compared and stored: with the white space
-     * around it removed, and in Unicode normal form C, so the same name
-     * written with precomposed or combining characters is one name.
+     * around it removed (every space character of Unicode, such as no-break
+     * spaces, as well as what Java counts as white space), and in Unicode
+     * normal form C, so the same name written with precomposed or combining
+     * characters is one name.
      *
      * @param value The name, not null
      * @return The normalised name
      */
     public static String normalisedName(final String value) {
-        return Normalizer.normalize(value.strip(), Normalizer.Form.NFC);
+        int start = 0;
+        int end = value.length();
+        while ((start < end) && isSpace(value.codePointAt(start))) {
+            start += Character.charCount(value.codePointAt(start));
+        }
+        while ((end > start) && isSpace(value.codePointBefore(end))) {
+            end -= Character.charCount(value.codePointBefore(end));
+        }
+
+        return Normalizer.normalize(value.substring(start, end), Normalizer.Form.NFC);
+    }
+
+    private static boolean isSpace(final int codePoint) {
+        return Character.isWhitespace(codePoint) || Character.isSpaceChar(codePoint);
     }
 
     private static boolean isForbiddenInName(final int codePoint) {

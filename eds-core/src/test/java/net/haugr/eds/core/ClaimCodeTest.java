@@ -123,6 +123,18 @@ final class ClaimCodeTest extends DatabaseSetup {
     }
 
     @Test
+    void testTheFirstAccountFollowsTheRuleOfAccountNames() {
+        freshStone();
+        armed();
+
+        final EDSResponse response = fetchMembers("clai\u00A0mer", CODE);
+
+        assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), response.getReturnCode(), response.getReturnMessage());
+        assertEquals(0L, dao.countMembers());
+        assertTrue(ClaimCode.getInstance().permits(CODE), "A refused name doesn't spend the code");
+    }
+
+    @Test
     void testTheRightCodeStillNeedsAStrongPassphraseAndIsKept() {
         freshStone();
         armed();

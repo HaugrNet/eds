@@ -8,7 +8,7 @@ permission: PROCESS_MEMBER
 
 | Field | Required | Notes |
 |---|---|---|
-| `newAccountName` | yes | Up to 75 characters (after trimming and Unicode normalisation to NFC), unique (case-insensitive); no control, format, unassigned, private-use or surrogate characters. |
+| `newAccountName` | yes | Up to 75 characters (after trimming every Unicode space around it and Unicode normalisation to NFC), unique (case-insensitive); no control, format, unassigned, private-use or surrogate characters; no space but the plain space, never two in a row, and no blank letter (Hangul filler, blank Braille pattern). |
 | `newCredential` | yes | The new Member's passphrase, Base64-encoded; must meet the entropy rules. |
 | `memberRole` | no | `STANDARD` (default) or `ADMIN`. |
 | `displayName` | no | The name shown to others, 1 to 100 characters after trimming, no control or format characters; the default is the account name. The person can change it afterwards. |
@@ -36,7 +36,7 @@ permission: PROCESS_MEMBER
 
 | Field | Required | Notes |
 |---|---|---|
-| `newAccountName` | yes | Up to 75 characters (after trimming and Unicode normalisation to NFC), unique; no control, format, unassigned, private-use or surrogate characters. |
+| `newAccountName` | yes | Up to 75 characters (after trimming every Unicode space around it and Unicode normalisation to NFC), unique; no control, format, unassigned, private-use or surrogate characters; no space but the plain space, never two in a row, and no blank letter (Hangul filler, blank Braille pattern). |
 | `circleId` | for Members | The Circle the invited Member joins. Required unless the Stone Administrator invites. |
 | `trustLevel` | no | `READ`, `WRITE` (default) or `ADMIN`, in the Circle. |
 | `memberRole` | no | Stone Administrator only: `STANDARD` (default) or `ADMIN`. |
@@ -126,7 +126,7 @@ permission: PROCESS_MEMBER
 
 | Field | Notes |
 |---|---|
-| `newAccountName` | New account name, up to 75 characters. Only allowed when authenticated with the passphrase. |
+| `newAccountName` | New account name, up to 75 characters, by the rule of `newAccountName` above. Only allowed when authenticated with the passphrase. |
 | `newCredential` | New passphrase, Base64-encoded; must meet the entropy rules. Only allowed when authenticated with the passphrase. |
 | `publicKey` | New external public key, up to 32768 characters. With a session, only while the account has no `vault`; after that, it needs the passphrase. |
 | `displayName` | New display name, the name shown to others: 1 to 100 characters after trimming (the trimmed value is stored), no control (Cc) or format (Cf) characters, not unique, never empty. |

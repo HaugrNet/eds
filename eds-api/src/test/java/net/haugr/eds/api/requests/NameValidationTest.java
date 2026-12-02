@@ -62,6 +62,68 @@ final class NameValidationTest {
                 Arguments.of("spaces", "   "));
     }
 
+    private static Stream<Arguments> lookAlikes() {
+        return Stream.of(
+                Arguments.of("no-break space inside", "ali\u00A0ce"),
+                Arguments.of("figure space inside", "ali\u2007ce"),
+                Arguments.of("narrow no-break space inside", "ali\u202Fce"),
+                Arguments.of("ideographic space inside", "ali\u3000ce"),
+                Arguments.of("en quad inside", "ali\u2000ce"),
+                Arguments.of("line separator inside", "ali\u2028ce"),
+                Arguments.of("paragraph separator inside", "ali\u2029ce"),
+                Arguments.of("two spaces in a row", "alice  hansen"),
+                Arguments.of("Hangul filler", "alice\u3164"),
+                Arguments.of("Hangul choseong filler", "\u115Falice"),
+                Arguments.of("half-width Hangul filler", "ali\uFFA0ce"),
+                Arguments.of("blank Braille pattern", "alice\u2800"));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("lookAlikes")
+    void testALookAlikeAccountNameIsRefused(final String description, final String name) {
+        assertEquals(AbstractRequest.ACCOUNT_NAME_NOT_PLAIN, createMember(name).get(Constants.FIELD_NEW_ACCOUNT_NAME), description);
+
+        final ProcessMemberRequest invite = new ProcessMemberRequest();
+        invite.setAccountName(Constants.ADMIN_ACCOUNT);
+        invite.setCredential(TestUtilities.convert(Constants.ADMIN_ACCOUNT));
+        invite.setAction(Action.INVITE);
+        invite.setNewAccountName(name);
+        assertTrue(invite.validate().containsKey(Constants.FIELD_NEW_ACCOUNT_NAME), description);
+
+        final ProcessMemberRequest rename = new ProcessMemberRequest();
+        rename.setCredential(TestUtilities.convert("token"));
+        rename.setAction(Action.UPDATE);
+        rename.setNewAccountName(name);
+        assertTrue(rename.validate().containsKey(Constants.FIELD_NEW_ACCOUNT_NAME), description);
+
+        assertFalse(AbstractRequest.isValidAccountName(name), description);
+    }
+
+    @Test
+    void testEverySpaceOfUnicodeAroundANameIsRemoved() {
+        assertEquals("alice", AbstractRequest.normalisedName("\u00A0alice\u202F"));
+        assertEquals("alice", AbstractRequest.normalisedName("\u3000\u2007 alice\u2029\n"));
+        assertEquals("", AbstractRequest.normalisedName("\u00A0\u2007"));
+        // So a name with them around it is the name without them.
+        assertFalse(createMember("alice\u00A0").containsKey(Constants.FIELD_NEW_ACCOUNT_NAME));
+        assertTrue(AbstractRequest.isValidAccountName("\u00A0alice "));
+    }
+
+    @Test
+    void testTheRuleOfAnAccountName() {
+        assertTrue(AbstractRequest.isValidAccountName("Alice Hansen"));
+        assertFalse(AbstractRequest.isValidAccountName(null));
+        assertFalse(AbstractRequest.isValidAccountName("\u00A0 "));
+        assertFalse(AbstractRequest.isValidAccountName("e".repeat(Constants.MAX_NAME_LENGTH + 1)));
+        assertFalse(AbstractRequest.isValidAccountName("bob\u200B"));
+        // Other names keep the rule of every name: a no-break space inside a Circle name is allowed.
+        final ProcessCircleRequest circle = new ProcessCircleRequest();
+        circle.setCredential(TestUtilities.convert("token"));
+        circle.setAction(Action.CREATE);
+        circle.setCircleName("Hansen\u00A0family");
+        assertFalse(circle.validate().containsKey(Constants.FIELD_CIRCLE_NAME));
+    }
+
     private static Map<String, String> createMember(final String name) {
         final ProcessMemberRequest request = new ProcessMemberRequest();
         request.setAccountName(Constants.ADMIN_ACCOUNT);

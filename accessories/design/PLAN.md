@@ -3408,7 +3408,11 @@ together before, and the means for the migrations after.
   lower-cases, so `name_lower` and the stored name agree and a precomposed and a combined
   spelling are one name. Look-alikes of different scripts aren't detected (SECURITY.md,
   "Names, invitations and Circle Administrators"). The name `admin` can't be taken by a
-  rename; the Stone Administrator may be renamed to any other name.
+  rename; the Stone Administrator may be renamed to any other name. Trimming removes
+  every space character of Unicode (no-break spaces too), and an account name has no
+  space but U+0020, never two in a row, and no blank letter (`isPlainAccountName`):
+  full-width letters and other compatibility forms are still allowed (NFKC is not
+  applied).
 - **A Circle keeps an Administrator** (decided 2026-12-01): the last Member with trust
   level `ADMIN` or above can't leave, be removed, be demoted, be deleted or be
   invalidated (`ILLEGAL_ACTION`). The Stone Administrator deletes the Circle instead.

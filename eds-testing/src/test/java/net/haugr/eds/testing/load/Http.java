@@ -30,7 +30,6 @@ import java.time.Duration;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.Executors;
-import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.LockSupport;
 
@@ -139,7 +138,8 @@ final class Http implements AutoCloseable {
     Reply postPatiently(final String operation, final String path, final JsonNode body) {
         Reply reply = json(operation, "POST", path, body, Set.of(BUSY));
         for (int attempt = 0; (attempt < BUSY_TRIES) && (reply.code() == BUSY); attempt++) {
-            LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(200L + ThreadLocalRandom.current().nextInt(800)));
+            // A longer wait for each try, and a spread by the clock so that the users do not all come back in the same moment.
+            LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(200L + (attempt * 50L) + (System.nanoTime() % 300L)));
             reply = json(operation, "POST", path, body, Set.of(BUSY));
         }
         return (reply.code() == BUSY) ? post(operation, path, body) : reply;

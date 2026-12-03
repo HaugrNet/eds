@@ -17,11 +17,17 @@
 package net.haugr.eds.core.managers;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.sql.SQLException;
+import jakarta.persistence.PersistenceException;
 import javax.crypto.AEADBadTagException;
+import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.core.exceptions.CryptoException;
+import net.haugr.eds.core.exceptions.EDSException;
+import net.haugr.eds.core.services.ConflictFailures;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -46,5 +52,35 @@ final class UploadFailureMessageTest {
     void testAnyOtherCauseIsToldWithItsOwnText() {
         assertEquals("Early EOF", UploadDataManager.rootMessage(new UncheckedIOException(new IOException("Early EOF"))));
         assertEquals("closed", UploadDataManager.rootMessage(new IllegalStateException("closed")));
+    }
+
+    /**
+     * An upload which lost a deadlock (a rotation of the Circle Secret which
+     * ended meanwhile, or other writes) is busy, try again: before, it was
+     * answered 406 with the database's own text (process IDs, relation OIDs).
+     */
+    @Test
+    void testAnUploadWhichConflictedIsAnsweredBusyWithoutTheTextOfTheDatabase() {
+        final String database = "ERROR: deadlock detected Detail: Process 1079 waits for ExclusiveLock on tuple (1,115) of relation 27496";
+        final EDSException answer = UploadDataManager.rolledBack(new PersistenceException("could not execute statement", new SQLException(database, "40P01")));
+        assertEquals(ReturnCode.SERVICE_BUSY, answer.getReturnCode());
+        assertEquals(ConflictFailures.MESSAGE, answer.getMessage());
+    }
+
+    @Test
+    void testAnUploadWhichTheDatabaseFailedIsToldWithoutTheTextOfTheDatabase() {
+        final String database = "ERROR: could not extend file \"base/25804/27496\": No space left on device";
+        final EDSException answer = UploadDataManager.rolledBack(new PersistenceException("could not execute statement", new SQLException(database, "53100")));
+        assertEquals(ReturnCode.DATABASE_ERROR, answer.getReturnCode());
+        assertEquals(UploadDataManager.DATABASE_FAILED, answer.getMessage());
+        assertFalse(answer.getMessage().contains("27496"));
+    }
+
+    @Test
+    void testABodyWhichEndedEarlyIsToldAsBefore() {
+        // The driver reports the failed read of the body as a failure of the write; the cause is the client's.
+        final EDSException answer = UploadDataManager.rolledBack(new PersistenceException(new SQLException("I/O error", "08006", new IOException("Early EOF"))));
+        assertEquals(ReturnCode.VERIFICATION_WARNING, answer.getReturnCode());
+        assertEquals("The upload failed and was rolled back: Early EOF", answer.getMessage());
     }
 }

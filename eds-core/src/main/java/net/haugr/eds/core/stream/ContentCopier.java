@@ -37,6 +37,7 @@ import net.haugr.eds.core.jce.DataStreams;
 import net.haugr.eds.core.jce.SecretEDSKey;
 import net.haugr.eds.core.model.ConnectionSource;
 import net.haugr.eds.core.model.EncryptedDataStore;
+import net.haugr.eds.core.services.ConflictFailures;
 
 /**
  * <p>Copies the content of a Data Object to another one, re-encrypting it
@@ -59,6 +60,9 @@ import net.haugr.eds.core.model.EncryptedDataStore;
  * @since EDS 2.0
  */
 public final class ContentCopier {
+
+    /** The answer to a copy which the database failed while the source was read, without the database's own text. */
+    static final String COPY_DATABASE_FAILED = "The content could not be copied, as the database failed while it was read; the stone's log has the cause.";
 
     /** Bytes per chunk handed from the reader to the writer. */
     private static final int CHUNK_BYTES = 65536;
@@ -176,11 +180,17 @@ public final class ContentCopier {
                 : DataStreams.reencrypt(source.circleSecret(), source.context(), stored, source.storedLength(), target.circleSecret(), target.context());
     }
 
-    private static EDSException copyFailed(final Exception e) {
-        // A database failure while reading the source, or else the source
+    static EDSException copyFailed(final Exception e) {
+        // A database failure while reading the source, told without the
+        // database's text (a conflict as busy, try again), or else the source
         // failed its check.
-        final ReturnCode returnCode = (e.getCause() instanceof SQLException) ? ReturnCode.DATABASE_ERROR : ReturnCode.INTEGRITY_ERROR;
-        return new EDSException(returnCode, "The content could not be copied: " + e.getMessage(), e);
+        if (ConflictFailures.isConflict(e)) {
+            return new EDSException(ReturnCode.SERVICE_BUSY, ConflictFailures.MESSAGE, e);
+        }
+        if (e.getCause() instanceof SQLException) {
+            return new EDSException(ReturnCode.DATABASE_ERROR, COPY_DATABASE_FAILED, e);
+        }
+        return new EDSException(ReturnCode.INTEGRITY_ERROR, "The content could not be copied: " + e.getMessage(), e);
     }
 
     /**

@@ -34,10 +34,10 @@ import java.util.Set;
  * @author Kim Jensen
  * @since EDS 2.0
  */
-final class ConflictFailures {
+public final class ConflictFailures {
 
     /** The message of a request which conflicted, the same for every cause, so nothing of the database is told. */
-    static final String MESSAGE = "The request conflicted with another change of the same data and was not carried out; try again shortly.";
+    public static final String MESSAGE = "The request conflicted with another change of the same data and was not carried out; try again shortly.";
 
     // 40001 serialization failure, 40P01 deadlock (PostgreSQL), 55P03 lock not available, 23503 and 23506 a foreign
     // key (PostgreSQL, H2), 23505 a unique constraint, 90131 a concurrent update (H2).
@@ -63,7 +63,7 @@ final class ConflictFailures {
      * @param failure The failure
      * @return True for a conflict with another request
      */
-    static boolean isConflict(final Throwable failure) {
+    public static boolean isConflict(final Throwable failure) {
         Throwable cause = failure;
         for (int depth = 0; (cause != null) && (depth < MAX_CAUSES); depth++) {
             if (TYPES.contains(cause.getClass().getName())) {

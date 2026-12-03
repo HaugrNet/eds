@@ -1539,12 +1539,34 @@ while the write holds its Trustee row waits for it, and then finds the content o
 retiring secret: `eds_data.key_id` references the key row, so its delete fails, and
 the next round re-encrypts the content. A write which inserts its content row only
 after the end deleted the secret fails on the same reference, also answered busy. On
-PostgreSQL the reference alone keeps a write's uncommitted row on the retiring secret
-(the insert holds a key share of the key row; the end then waits, or is rolled back as
-a deadlock and tried again); H2 takes no such share, and relies on the check of the
-Trustee row. Tested in `RotationLockOrderH2Test` and `RotationLockOrderPostgresTest`,
-for each kind of write: the write is held right after it unwrapped the secret while a
-whole rotation runs.
+PostgreSQL the reference alone keeps a write's uncommitted row on the retiring secret:
+the insert holds a key share of the key row, and the end waits for it in the delete of
+the key, holding the Circle and its Trustee rows. When the write then comes to hold its
+Trustee row, the two wait for each other, and PostgreSQL rolls one back: the one whose
+deadlock check (`deadlock_timeout`, 1 s) runs once both wait. For a short write, which
+goes on within that second, that is the end, which is tried again in the next round,
+and the write is stored; for a write which still streams longer, it is the write. H2
+takes no such share, and relies on the check of the Trustee row. The check runs for
+every `processData` action, so a rename or a delete which outlasts a whole rotation of
+its Circle (the 5 s grace at least) is answered busy too, though it wrote nothing with
+the secret; it is rare, and a retry succeeds. Tested in `RotationLockOrderH2Test` and
+`RotationLockOrderPostgresTest`, for each kind of write: the write is held right after
+it unwrapped the secret while a whole rotation runs, and on PostgreSQL also a copy and
+a move which go on only after the end has waited 3 s (busy, and a retry stores them).
+
+**A known limit: a long write when the rotation ends (PostgreSQL).** The end of a
+rotation counts the content left on the retiring secret, then changes the Trustee rows,
+then deletes the key row. A write which put a content row on the retiring secret before
+(an upload of new content, a copy or move into the Circle) and still streams makes the
+end wait in that delete, while it holds the Circle and every Trustee row of it. Until the
+write ends, every other write into that Circle waits for its Trustee row before its
+commit, and every request which locks the Circle (a rename, entries of features, changes
+of Trustees, invitations) waits for the Circle: up to `eds.stream.transaction.timeout.seconds`
+(3600) for a slow sender. Then the long write is rolled back as the deadlock's victim and
+answered busy (503 `SERVICE_BUSY`, try again; a client sends it again), the end goes on,
+and the waiting requests proceed. Nothing is lost or left unreadable. It needs a rotation
+of the Circle (yearly, after a Trustee left, or asked for) to end while such a write runs,
+after the 5 s grace of the job; it is accepted for small groups, and not changed here.
 
 **A download prepared before a rotation ended.** The response is built from the
 preparation, a place is taken, and the stream starts later in a snapshot of its own;
@@ -1838,7 +1860,11 @@ Done 2026-11-21. What differs from the plan above, and details:
     4. the row of the Data Object or folder (`lockObject`, `lockMetadata`), or a key
        share of it, or of its folder, which a row added to it takes;
     5. the stored bytes of the Circles (`eds_circle_storage`), in the order of their IDs;
-    6. the Trustee rows, shared, as the last check before the commit.
+    6. the Trustee rows, shared, as the last check before the commit; a copy or move
+       between two Circles holds two Trustee rows of the Member, in the order of their
+       IDs, while the rotation of the Member's keys (which locks the Member's Circles
+       first) changes them in the order it read them: if the two meet, one is rolled
+       back as a deadlock and answered busy, and a retry succeeds.
     The delete of a Circle locks the Circle, then all its content rows, then all its
     Data Objects and folders (exclusive, so it waits for a key share too;
     `CommonDao.lockRowsOfCircle`), and only then deletes the Trustees: before, it

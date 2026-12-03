@@ -26,6 +26,8 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.fail;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -81,6 +83,7 @@ import net.haugr.eds.core.model.Settings;
 import net.haugr.eds.core.model.entities.CircleEntity;
 import net.haugr.eds.core.model.entities.MetadataEntity;
 import net.haugr.eds.core.rotation.CircleRotations;
+import net.haugr.eds.core.services.ConflictFailures;
 import net.haugr.eds.core.setup.DatabaseSetup;
 import net.haugr.eds.core.setup.Seals;
 import org.junit.jupiter.api.AfterAll;
@@ -1037,9 +1040,11 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
         final Raced raced = raceAWholeRotation(circleId, uploadOf(objectId, content));
         // The write held its new content row, on the retiring secret, while the
         // end came. On PostgreSQL the end waits for the row's key share of the
-        // secret (or is rolled back as a deadlock), and the write is stored; H2
-        // takes no key share, the end deletes the secret, and the write, which
-        // finds it gone from its Trustee row, is refused.
+        // secret; here the write goes on at once, so the end, which waited
+        // first, is the deadlock victim and the write is stored (a write which
+        // goes on longer is the victim instead, see the test of a long copy).
+        // H2 takes no key share, the end deletes the secret, and the write,
+        // which finds it gone from its Trustee row, is refused.
         assertStoredOrBusy(raced, objectId, content, null);
     }
 
@@ -1124,6 +1129,51 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
         }
     }
 
+    /**
+     * On PostgreSQL a copy whose target row is on the retiring secret, and which
+     * still writes when the end of the rotation waits for that row's key share,
+     * is the deadlock victim: the end holds the Trustee rows, and the copy waits
+     * for its target row before the commit. The copy is answered busy (try
+     * again), nothing of it stays, the rotation ends, and a retry stores it.
+     */
+    @Test
+    void testALongCopyIntoTheCircleWhoseRotationEndsMeanwhileIsBusyAndARetryStoresIt() throws Exception {
+        checkALongWriteIntoTheCircleWhoseRotationEndsMeanwhile("copied long", Action.COPY);
+    }
+
+    @Test
+    void testALongMoveIntoTheCircleWhoseRotationEndsMeanwhileIsBusyAndARetryStoresIt() throws Exception {
+        checkALongWriteIntoTheCircleWhoseRotationEndsMeanwhile("moved long", Action.MOVE);
+    }
+
+    private void checkALongWriteIntoTheCircleWhoseRotationEndsMeanwhile(final String name, final Action action) throws Exception {
+        assumeTrue(database.locksTheParentOfAForeignKey(), "The end of a rotation waits for the write only where an insert holds a key share of its key row");
+        final String from = createCircleWithContent(name + " from");
+        final String objectId = objectOf(dataRowOf(circleIdOf(from)));
+        final byte[] content = read(objectId);
+        final String to = createCircle(name + " into a rotation");
+        final ProcessDataRequest request = prepareRequest(ProcessDataRequest.class, MEMBER_1);
+        request.setAction(action);
+        request.setDataId(objectId);
+        request.setTargetCircleId(to);
+
+        final Raced raced = raceAWholeRotation(to, processed(request), true);
+        assertFalse(raced.stored(), raced.toString());
+        // What the stone answers busy (503, ConflictFailures.MESSAGE), without the database's text.
+        assertTrue(ConflictFailures.isConflict(raced.failure()), raced.toString());
+        assertEquals(0L, single(LockSql.COUNT_DATA_OF_CIRCLE, circleIdOf(to)));
+        assertArrayEquals(content, read(objectId));
+
+        final ProcessDataRequest retry = prepareRequest(ProcessDataRequest.class, MEMBER_1);
+        retry.setAction(action);
+        retry.setDataId(objectId);
+        retry.setTargetCircleId(to);
+        final ProcessDataResponse retried = inOwnTransaction(processed(retry));
+        assertTrue(retried.isOk(), retried.getReturnMessage());
+        assertArrayEquals(content, read(retried.getDataId()));
+        assertEquals(0L, single(LockSql.COUNT_DATA_OFF_THE_ACTIVE_KEY, circleIdOf(to)));
+    }
+
     @Test
     void testAThumbnailDuringAWholeRotationIsNotLeftOnTheRetiredSecret() throws Exception {
         final String circleId = createCircleWithContent("thumbnail");
@@ -1205,6 +1255,16 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
      * @return What came of the write
      */
     private Raced raceAWholeRotation(final String circleId, final Function<EntityManager, ProcessDataResponse> write) throws Exception {
+        return raceAWholeRotation(circleId, write, false);
+    }
+
+    /**
+     * As {@link #raceAWholeRotation(String, Function)}; with {@code outlasting},
+     * the write goes on only once the end of the rotation has waited for it
+     * longer than PostgreSQL's deadlock check (deadlock_timeout, 1 s), as a write
+     * which still streams then: the end must still be waiting after 3 s.
+     */
+    private Raced raceAWholeRotation(final String circleId, final Function<EntityManager, ProcessDataResponse> write, final boolean outlasting) throws Exception {
         final long circle = circleIdOf(circleId);
         try (Connection connection = database.dataSource().getConnection()) {
             update(connection, LockSql.DUE_YESTERDAY, circle);
@@ -1228,6 +1288,9 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
             final Future<Rotated> rotating = executor.submit(() -> wholeRotation(handed.get()));
             // The rotation ends, or waits for a row of the write.
             awaitBlocked(1, rotating);
+            if (outlasting) {
+                assertThrows(TimeoutException.class, () -> rotating.get(3, TimeUnit.SECONDS), "The end of the rotation didn't wait for the write");
+            }
             proceed.countDown();
             raced = written.get(60, TimeUnit.SECONDS);
             rotated = rotating.get(60, TimeUnit.SECONDS);

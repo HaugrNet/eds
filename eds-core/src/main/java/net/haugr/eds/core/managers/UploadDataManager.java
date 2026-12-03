@@ -21,6 +21,7 @@ import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.security.GeneralSecurityException;
+import java.sql.SQLException;
 import java.util.Objects;
 import net.haugr.eds.api.common.Action;
 import net.haugr.eds.api.common.Constants;
@@ -42,6 +43,7 @@ import net.haugr.eds.core.model.Settings;
 import net.haugr.eds.core.model.entities.DataEntity;
 import net.haugr.eds.core.model.entities.MetadataEntity;
 import net.haugr.eds.core.model.entities.TrusteeEntity;
+import net.haugr.eds.core.services.ConflictFailures;
 import net.haugr.eds.core.stream.PacedInput;
 import net.haugr.eds.core.stream.RateFloor;
 import net.haugr.eds.core.stream.StreamLimit;
@@ -65,6 +67,9 @@ import net.haugr.eds.core.stream.StreamLimit;
  * @since EDS 2.0
  */
 public final class UploadDataManager extends AbstractManager<DataDao, ProcessDataResponse, ProcessDataRequest> {
+
+    /** The answer to an upload which the database failed, without the database's own text. */
+    static final String DATABASE_FAILED = "The upload failed and was rolled back, as the database failed; the stone's log has the cause.";
 
     private final InputStream content;
     private final long length;
@@ -260,7 +265,20 @@ public final class UploadDataManager extends AbstractManager<DataDao, ProcessDat
         return new EDSException(ReturnCode.CONTENT_TOO_LARGE, "The content is larger than the allowed " + maxSize + " bytes.");
     }
 
-    private static EDSException rolledBack(final RuntimeException e) {
+    /**
+     * The answer to an upload which failed while it was written: a conflict
+     * with another request (a deadlock, a lock given up) as busy, try again;
+     * any other failure of the database without its text, which tells of the
+     * database's inside; else (the body ended early, the client failed) with
+     * the cause.
+     */
+    static EDSException rolledBack(final RuntimeException e) {
+        if (ConflictFailures.isConflict(e)) {
+            return new EDSException(ReturnCode.SERVICE_BUSY, ConflictFailures.MESSAGE, e);
+        }
+        if (rootCause(e) instanceof SQLException) {
+            return new EDSException(ReturnCode.DATABASE_ERROR, DATABASE_FAILED, e);
+        }
         return new EDSException(ReturnCode.VERIFICATION_WARNING, "The upload failed and was rolled back: " + rootMessage(e), e);
     }
 
@@ -332,12 +350,17 @@ public final class UploadDataManager extends AbstractManager<DataDao, ProcessDat
      * the JCE is told with the fixed text of a cryptographic failure, as its own text tells how the library works inside.
      */
     static String rootMessage(final Throwable throwable) {
+        final Throwable cause = rootCause(throwable);
+        return (cause instanceof GeneralSecurityException) ? CryptoException.FAILED : cause.getMessage();
+    }
+
+    /** The first failure of EDS or of the JCE in the chain, else its root. */
+    private static Throwable rootCause(final Throwable throwable) {
         Throwable cause = throwable;
         while (!(cause instanceof EDSException) && !(cause instanceof GeneralSecurityException) && (cause.getCause() != null)) {
             cause = cause.getCause();
         }
-
-        return (cause instanceof GeneralSecurityException) ? CryptoException.FAILED : cause.getMessage();
+        return cause;
     }
 
     private static String theDataObject(final MetadataEntity metadata) {

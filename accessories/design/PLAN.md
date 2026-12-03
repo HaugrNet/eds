@@ -118,6 +118,11 @@ and Tolk, each as its plan and what was built from it, and what operates all thr
 
 ### Definition of done (2026-11-22)
 
+Since 2026-12-03 the work on a ticket follows the levels of `DOD-LEVELS.md`
+(requirements, then the solution reviewed before any code, then the change, then
+the verification and the review after); the rules below all stay, and that file
+says at which level each is checked.
+
 The user's rules for every change, of the backend, Rune or Tolk, whoever makes
 it and on whichever computer. A change which doesn't meet all of them isn't done,
 isn't committed as done, and isn't described as done.

@@ -31,6 +31,11 @@ they describe is already built.
   over time ("rotating the Circle Secret"), so a member who leaves can't use a key
   they might have kept.
 
+- **`DOD-LEVELS.md` — the Definition of done by levels.** How a ticket is worked: the
+  requirement and the solution are reviewed before any code, a change has a budget and
+  stop rules, and the review after the change checks what it touches. In force since
+  2026-12-03; it sits on top of the twelve rules of `PLAN.md`.
+
 - **`ITERATIONS.md` — how work is iterated until it is done.** The branch scheme
   (iteration branch, a sub-branch per agent), the loop of fix, verify and review
   rounds, and the criteria for merging into `feature/refactor`. *The process of

@@ -4,7 +4,9 @@ This plan is the basis for every larger piece of work on EDS (a package of fixes
 a feature, a review round), whoever does it and on whichever computer. It says how
 the work is organised, when it counts as finished and how it reaches
 `feature/refactor`. The rules of what "done" means are the Definition of done in
-`PLAN.md`; this plan adds the process around them and one rule on top:
+`PLAN.md`, and since 2026-12-03 the levels of `DOD-LEVELS.md` say in which order a
+ticket is worked and reviewed (the requirement and the solution before any code);
+this plan adds the process around them and one rule on top:
 
 > **An improvement must not result in new findings.** A fresh review of the result
 > finds nothing which the change caused. A finding caused by a change is a miss of

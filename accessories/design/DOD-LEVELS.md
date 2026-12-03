@@ -1,9 +1,11 @@
-# Definition of done by levels (DRAFT for the owner's decision)
+# Definition of done by levels
 
-Status: draft of 2026-12-03. It does not replace the Definition of done in
-`PLAN.md` (rules 1 to 12) and the process in `ITERATIONS.md` until the owner
-decides; it puts them into levels and adds what was missing: a review of the
-requirement and of the solution BEFORE anything is built.
+Status: **in force since 2026-12-03** (adopted by the owner). This is the process
+for every ticket, of the backend, Rune or Tolk, whoever works on it. It sits on top
+of the Definition of done in `PLAN.md` (rules 1 to 12, which all stay) and of the
+branch scheme and review rounds in `ITERATIONS.md`: it puts them into levels and
+adds what was missing, a review of the requirement and of the solution BEFORE
+anything is built. Where this file and an older text disagree, this file rules.
 
 ## Why this exists
 
@@ -235,15 +237,30 @@ L4 Verified:    <numbers>   R4: <reviewer, misses>                              
 L5 Closed:      <merge commit, FINDINGS rows, report>
 ```
 
-## Open decisions for the owner
+## Defaults in force (the owner may change any of them)
 
-1. The budgets: the default time and size per ticket, and how many tickets an
-   unattended run may take.
-2. Who confirms G1 (the owner each time, or the coordinator for tickets which stay
-   inside a written lens).
-3. Whether the second-look pattern list and a read-only reviewer agent are adopted
-   (see the blueprint "wilma").
-4. Whether the whole-code review per set of tickets stays, or is replaced by the
-   reviews per ticket plus one at the release candidate.
-5. Whether this replaces the rules of `PLAN.md` and `ITERATIONS.md`, or sits on top
-   of them (this draft assumes it sits on top, and keeps all twelve rules).
+The parameters which the draft left open have these values until the owner sets
+others. Each ticket may carry its own budget; where it does not, these apply.
+
+1. **Budget of a ticket**: at most 4 hours of working time of the agents and about
+   300 changed lines (without generated files, test data and documents), unless the
+   ticket says otherwise. Past it, the stop rules of L3 apply: stop, report, ask.
+   An unattended run takes at most 3 tickets, all of which have passed G2.
+2. **G1 (requirement confirmed)**: the owner confirms. For a ticket which stays
+   inside a lens the owner has written down (for example "small groups under 50
+   trusted Members; stone first") the coordinator may confirm and log it in the
+   ticket; the owner can overrule at any time, and anything accepted as a limit or
+   touching policy, the schema or a format goes to the owner in any case.
+3. **Whole-code review per set of closed tickets**: stays; one review of the whole
+   code base per set of closed tickets, and a full one with the load test at a
+   release candidate.
+4. **This file sits on top of `PLAN.md` and `ITERATIONS.md`**: all twelve rules stay,
+   and the levels decide when each is checked (table above).
+
+## Not decided yet
+
+- Whether a standing read-only reviewer agent and a pattern list along the lines of
+  the blueprint "wilma" (`wilma-blueprint-en-2026-12-04.md`) are set up. Until the
+  owner decides, the coordinator briefs a fresh reviewer for R2 and R4 as described
+  above and keeps the list of recurring mistakes in "The second look and the
+  pattern list".

@@ -47,7 +47,8 @@ enum LockSql {
     EXTERNAL_KEY_OF_MEMBER, COUNT_TRUSTEES_OF_MEMBER, LAST_DATA_OF_CIRCLE,
     DELETE_DATA_BY_ID, DELETE_PARTS_OF_DATA, EXTERNAL_KEY_OF_CIRCLE,
     STORE_EXTERNAL_KEY_OF_CIRCLE, AVATAR_OF_CIRCLE, LOCK_STORAGE,
-    SUM_OF_STORED_BYTES, BLOCKED_SESSIONS_NAMED, COUNT_ADMINISTRATORS_OF_CIRCLE, TRUST_LEVEL_OF_MEMBER_IN_CIRCLE;
+    SUM_OF_STORED_BYTES, BLOCKED_SESSIONS_NAMED, COUNT_ADMINISTRATORS_OF_CIRCLE, TRUST_LEVEL_OF_MEMBER_IN_CIRCLE,
+    COUNT_DATA_OF_CIRCLE, COUNT_DATA_OFF_THE_ACTIVE_KEY, COUNT_KEYS_OF_CIRCLE;
 
     /** The databases the tests run on. */
     enum Dialect { H2, POSTGRESQL }
@@ -153,6 +154,11 @@ enum LockSql {
                     + "WHERE c.external_id = ? AND t.trust_level IN ('ADMIN', 'SYSOP')";
             case TRUST_LEVEL_OF_MEMBER_IN_CIRCLE -> "SELECT t.trust_level FROM eds_trustees t JOIN eds_circles c ON c.id = t.circle_id "
                     + "JOIN eds_members m ON m.id = t.member_id WHERE c.external_id = ? AND m.external_id = ?";
+            case COUNT_DATA_OF_CIRCLE -> "SELECT COUNT(*) FROM eds_data d JOIN eds_metadata m ON m.id = d.metadata_id WHERE m.circle_id = ?";
+            // Content on a secret which isn't the Circle's current one, or on none (a key row which is gone).
+            case COUNT_DATA_OFF_THE_ACTIVE_KEY -> "SELECT COUNT(*) FROM eds_data d JOIN eds_metadata m ON m.id = d.metadata_id "
+                    + "LEFT JOIN eds_keys k ON k.id = d.key_id AND k.circle_id = m.circle_id AND k.status = 'ACTIVE' WHERE m.circle_id = ? AND k.id IS NULL";
+            case COUNT_KEYS_OF_CIRCLE -> "SELECT COUNT(*) FROM eds_keys WHERE circle_id = ?";
             default -> throw new IllegalStateException("The statement is database specific: " + name());
         };
     }

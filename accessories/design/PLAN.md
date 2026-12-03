@@ -1526,6 +1526,26 @@ is switched over finishes on its snapshot (PostgreSQL, `REPEATABLE READ`). The
 re-encryption keeps the header of the content, so the ETag stays and a client which
 resumes with `If-Range` is served the range.
 
+**A write which took the secret before the rotation started.** The writes of content
+(uploads, `processData` add, update, copy and move, thumbnails) lock no Circle: they
+take the Circle Secret from the Trustee row they read at their start, and may commit
+after a whole rotation ran meanwhile. Before the commit each holds the Trustee rows
+it used, read anew (below, "And before the commit"), and the secret it took must still
+be one of the row's: the current one, or the retiring one, which the job then
+re-encrypts. A rotation which started and ended meanwhile has deleted the secret, and
+the write is refused as busy (503 `SERVICE_BUSY`, try again) and rolled back; content
+written with a deleted secret could never be read. The end of a rotation which comes
+while the write holds its Trustee row waits for it, and then finds the content on the
+retiring secret: `eds_data.key_id` references the key row, so its delete fails, and
+the next round re-encrypts the content. A write which inserts its content row only
+after the end deleted the secret fails on the same reference, also answered busy. On
+PostgreSQL the reference alone keeps a write's uncommitted row on the retiring secret
+(the insert holds a key share of the key row; the end then waits, or is rolled back as
+a deadlock and tried again); H2 takes no such share, and relies on the check of the
+Trustee row. Tested in `RotationLockOrderH2Test` and `RotationLockOrderPostgresTest`,
+for each kind of write: the write is held right after it unwrapped the secret while a
+whole rotation runs.
+
 **A download prepared before a rotation ended.** The response is built from the
 preparation, a place is taken, and the stream starts later in a snapshot of its own;
 a rotation may have re-encrypted the content in between (the preparation then had no
@@ -1789,7 +1809,10 @@ Done 2026-11-21. What differs from the plan above, and details:
     (`FOR SHARE`, `CommonDao.holdTrusteeIfThere`), as the last thing before the commit
     (`AbstractManager.confirmUsedTrustees`), and are refused if it is gone or has a
     lower level: a removal or a demotion committed before is seen, one which comes
-    after waits for the commit. Tested: `AuthorizationRaceH2Test` and
+    after waits for the commit. The row of the target Circle of a copy or move is one
+    of them. The same check refuses a write whose Circle Secret was rotated, from
+    start to end, meanwhile (see "A write which took the secret before the rotation
+    started"). Tested: `AuthorizationRaceH2Test` and
     `AuthorizationRacePostgresTest`.
   - **The order of the locks** (2026-12-02; it decides what may wait for what, so no
     two requests wait for each other). From the first to the last a transaction takes:
@@ -1850,7 +1873,7 @@ Done 2026-11-21. What differs from the plan above, and details:
     | `FeatureManager` switch, remove a feature of a Circle | Circle, own Trustee row | Trustee level ADMIN; the feature read anew |
     | `FeatureManager` add, change, remove, close an entry | Circle, own Trustee row | Trustee level (for an author, the level which adds the kind); the feature read anew; the entry read under the lock |
     | `FeatureManager` offer, withdraw a feature | own Member (shared) | role ADMIN |
-    | `UploadDataManager`, `ProcessDataManager`, `MediaManager` | content, Data Object, stored bytes, Trustee rows last | Trustee level (`confirmUsedTrustees`) and the storage ceiling, before the commit |
+    | `UploadDataManager`, `ProcessDataManager`, `MediaManager` | content, Data Object, stored bytes, Trustee rows last | Trustee level and the Circle Secret written with, still the row's current or retiring one (`confirmUsedTrustees`), and the storage ceiling, before the commit |
     | `ProcessDataTypeManager`, `StatusManager` keys, `SettingManager` | own Member (shared) | role ADMIN |
     | `MasterKeyManager`, `MasterKeyRotationManager` | the setup lock | only the Stone Administrator, with the passphrase |
     | `RotationManager` (the job) | Circle, content row | the Circle read anew; a deleted Circle ends it; the Trustees and their public keys read after the Circle lock, so a rotation of a Member's keys which waits for the Circle wraps the row anew |

@@ -279,7 +279,9 @@ public final class ProcessDataManager extends AbstractManager<DataDao, ProcessDa
             throw new EDSException(ReturnCode.AUTHORIZATION_WARNING, "Member is not permitted to perform this action for the target Circle.");
         }
 
-        return trustee;
+        // Confirmed before the commit, as the source's row: the content is
+        // written with the Circle Secret taken from it.
+        return useTrustee(trustee);
     }
 
     /**

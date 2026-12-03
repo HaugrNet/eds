@@ -334,6 +334,38 @@ abstract class AbstractAuthorizationRaceTest extends DatabaseSetup {
         assertEquals(AbstractManager.NO_LONGER_PERMITTED, uploaded.getReturnMessage());
     }
 
+    @Test
+    void testACopyOfAMemberRemovedFromTheTargetMeanwhileIsRefused() throws Exception {
+        // The copy writes with the Circle Secret of the target, taken from the
+        // Trustee row there: that row is confirmed before the commit, as the source's.
+        final String source = circleWithAdministrators("copied from");
+        final String target = circleWithAdministrators("copied to, by a removed Member");
+        final ProcessDataResponse object = inOwnTransaction(em -> prepareShareBean(em, settings).processData(prepareAddDataRequest(MEMBER_2, source, "copied", 10)));
+        assertTrue(object.isOk(), object.getReturnMessage());
+        final ProcessDataRequest copy = prepareRequest(ProcessDataRequest.class, MEMBER_2);
+        copy.setAction(Action.COPY);
+        copy.setDataId(object.getDataId());
+        copy.setTargetCircleId(target);
+
+        final ProcessDataResponse copied;
+        try (EntityManager holder = own.createEntityManager(); ExecutorService executor = Executors.newSingleThreadExecutor()) {
+            try {
+                holder.getTransaction().begin();
+                remove(target, MEMBER_2_ID).accept(holder);
+                final Future<ProcessDataResponse> copying = executor.submit(() -> inOwnTransaction(em -> prepareShareBean(em, settings).processData(copy)));
+                awaitBlocked(1, copying);
+                holder.getTransaction().commit();
+                copied = copying.get(WAIT_SECONDS, TimeUnit.SECONDS);
+            } catch (Exception | Error e) {
+                rollBackIfActive(holder);
+                throw e;
+            }
+        }
+
+        assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), copied.getReturnCode(), copied.getReturnMessage());
+        assertEquals(AbstractManager.NO_LONGER_PERMITTED, copied.getReturnMessage());
+    }
+
     // The removal holds the lock of the Circle while the upload waits for it; if anything fails, the holder is rolled back, so the
     // failure can't leave the upload waiting.
     private ProcessDataResponse uploadWhileTheMemberIsBeingRemoved(final EntityManager holder, final ExecutorService executor,

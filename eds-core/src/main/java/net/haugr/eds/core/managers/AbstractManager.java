@@ -150,6 +150,8 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
             + "it was removed from it, or given a lower trust level, meanwhile.";
     /** The answer to an Administrator whose role was taken back, or whose account was deleted, while the request ran. */
     public static final String NO_LONGER_ADMINISTRATOR = "The requesting Account is no longer permitted to do this: it is no longer an Administrator.";
+    /** The answer to a write whose Circle Secret was rotated, from start to end, while it ran. */
+    public static final String ROTATED_MEANWHILE = "The Circle Secret was renewed while the request ran; try again.";
 
     /**
      * General Constructor.
@@ -1586,10 +1588,7 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
     protected final TrusteeEntity findTrustee(final String externalCircleId) {
         for (final TrusteeEntity trustee : trustees) {
             if (Objects.equals(trustee.getCircle().getExternalId(), externalCircleId)) {
-                if (!usedTrustees.contains(trustee)) {
-                    usedTrustees.add(trustee);
-                }
-                return trustee;
+                return useTrustee(trustee);
             }
         }
 
@@ -1672,18 +1671,50 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
     }
 
     /**
-     * As {@link #confirmTrustee}, for every Trustee row of the requesting
+     * <p>As {@link #confirmTrustee}, for every Trustee row of the requesting
      * Member which the request used (see {@link #findTrustee}), with the
      * level it was authorized for: the last check of a write which doesn't
      * lock its Circles, made just before the commit. The rows are held in the
-     * order of their IDs.
+     * order of their IDs.</p>
+     *
+     * <p>The Circle Secret the request took from a row, and wrote content
+     * with, must still be one of the row's as it is read anew: the current
+     * one, or the retiring one of a rotation under way, which the rotation
+     * re-encrypts. A rotation which started and ended meanwhile has deleted
+     * the secret, and content written with it could never be read: the
+     * request is refused as busy, try again. A rotation whose end comes now
+     * waits for the held row, and then finds the content (on PostgreSQL the
+     * database may end the wait as a deadlock with the key of the content
+     * row, and roll one of the two back; neither is left half done).</p>
+     *
+     * @throws EDSException with SERVICE_BUSY, if the Circle Secret was rotated meanwhile
      */
     protected final void confirmUsedTrustees() {
         final List<TrusteeEntity> used = new ArrayList<>(usedTrustees);
         used.sort(Comparator.comparing(TrusteeEntity::getId));
         for (final TrusteeEntity trustee : used) {
+            final Long secret = trustee.getKey().getId();
             confirmTrustee(trustee, authorizedLevel);
+            final KeyEntity retiring = trustee.getPreviousKey();
+            if (!Objects.equals(trustee.getKey().getId(), secret) && ((retiring == null) || !Objects.equals(retiring.getId(), secret))) {
+                throw new EDSException(ReturnCode.SERVICE_BUSY, ROTATED_MEANWHILE);
+            }
         }
+    }
+
+    /**
+     * Counts a Trustee row which the request found by itself, not with
+     * {@link #findTrustee} (the target of a copy or move), as used, so it is
+     * confirmed before the commit (see {@link #confirmUsedTrustees}).
+     *
+     * @param trustee The requesting Member's Trustee row
+     * @return The same row
+     */
+    protected final TrusteeEntity useTrustee(final TrusteeEntity trustee) {
+        if (!usedTrustees.contains(trustee)) {
+            usedTrustees.add(trustee);
+        }
+        return trustee;
     }
 
     private List<TrusteeEntity> findTrustees(final MemberEntity member, final String circleId, final Set<TrustLevel> permissions) {

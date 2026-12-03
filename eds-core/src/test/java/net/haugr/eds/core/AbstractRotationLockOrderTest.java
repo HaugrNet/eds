@@ -31,6 +31,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.FeatureState;
@@ -52,6 +53,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -105,6 +107,8 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
 
     // How long the holder waits for a row, before it counts as a deadlock.
     private static final int HOLDER_TIMEOUT_MILLIS = 3000;
+    // The states the stone answers as busy, try again: a deadlock (PostgreSQL), a foreign key (PostgreSQL, H2).
+    private static final Set<String> CONFLICTS = Set.of("40P01", "23503", "23506");
     // The database of the run: H2 in the plain build, PostgreSQL in -Pit; set by the class of the database.
     private static LockDatabase database;
     private static EntityManagerFactory own;
@@ -1008,6 +1012,299 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
             }
         }
         assertEquals(0L, single(LockSql.COUNT_DATA_BY_ID, thumbnail));
+    }
+
+    // =========================================================================
+    // A write which unwrapped the Circle Secret just before a rotation started
+    // =========================================================================
+
+    /*
+     * The writes of content lock no Circle: they take the Circle Secret from
+     * the Trustee row they read at their start, and commit later. Each test
+     * holds the write right where it has unwrapped the secret (the secret is
+     * offered to the rotation, which is due), lets a whole rotation run
+     * meanwhile (start, re-encryption of what is committed, end), and then
+     * lets the write go on. Whatever comes of it, the write is stored or
+     * refused as a whole, and once the rotation is complete no content of
+     * the Circle is left on a secret which is gone.
+     */
+
+    @Test
+    void testAnUploadOfNewContentDuringAWholeRotationIsNotLeftOnTheRetiredSecret() throws Exception {
+        final String circleId = createCircle("upload of new content");
+        final String objectId = emptyObject(circleId, "new content");
+        final byte[] content = { 4, 5, 6, 7 };
+        final Raced raced = raceAWholeRotation(circleId, uploadOf(objectId, content));
+        // The write held its new content row, on the retiring secret, while the
+        // end came. On PostgreSQL the end waits for the row's key share of the
+        // secret (or is rolled back as a deadlock), and the write is stored; H2
+        // takes no key share, the end deletes the secret, and the write, which
+        // finds it gone from its Trustee row, is refused.
+        assertStoredOrBusy(raced, objectId, content, null);
+    }
+
+    @Test
+    void testAnUploadOverContentDuringAWholeRotationIsNotLeftOnTheRetiredSecret() throws Exception {
+        final String circleId = createCircleWithContent("upload over content");
+        final String objectId = objectOf(dataRowOf(circleIdOf(circleId)));
+        final byte[] before = read(objectId);
+        final byte[] content = { 8, 9 };
+        final Raced raced = raceAWholeRotation(circleId, uploadOf(objectId, content));
+        // The re-encryption of the content waits for the row the upload holds.
+        assertTrue(raced.stored(), raced.toString());
+        assertStoredOrBusy(raced, objectId, content, before);
+    }
+
+    @Test
+    void testAnAddDuringAWholeRotationIsNotLeftOnTheRetiredSecret() throws Exception {
+        final String circleId = createCircle("add");
+        final ProcessDataRequest add = prepareAddDataRequest(MEMBER_1, circleId, "added during the rotation", 50);
+        final Raced raced = raceAWholeRotation(circleId, processed(add));
+        // Its secret was gone before the content was written: refused.
+        assertFalse(raced.stored(), raced.toString());
+        assertTrue(isConflict(raced), raced.toString());
+        assertEquals(0L, single(LockSql.COUNT_DATA_OF_CIRCLE, circleIdOf(circleId)));
+    }
+
+    @Test
+    void testAnUpdateDuringAWholeRotationIsNotLeftOnTheRetiredSecret() throws Exception {
+        final String circleId = createCircleWithContent("update");
+        final String objectId = objectOf(dataRowOf(circleIdOf(circleId)));
+        final byte[] before = read(objectId);
+        final byte[] content = { 3, 1, 4, 1, 5 };
+        final ProcessDataRequest request = prepareRequest(ProcessDataRequest.class, MEMBER_1);
+        request.setAction(Action.UPDATE);
+        request.setDataId(objectId);
+        request.setData(content.clone());
+        final Raced raced = raceAWholeRotation(circleId, processed(request));
+        // The re-encryption of the old content waits for the row the update deletes.
+        assertTrue(raced.stored(), raced.toString());
+        assertStoredOrBusy(raced, objectId, content, before);
+    }
+
+    @Test
+    void testACopyIntoTheCircleDuringAWholeRotationIsNotLeftOnTheRetiredSecret() throws Exception {
+        final String from = createCircleWithContent("copied into a rotation");
+        final String objectId = objectOf(dataRowOf(circleIdOf(from)));
+        final byte[] content = read(objectId);
+        final String to = createCircle("rotated while copied into");
+        final ProcessDataRequest copy = prepareRequest(ProcessDataRequest.class, MEMBER_1);
+        copy.setAction(Action.COPY);
+        copy.setDataId(objectId);
+        copy.setTargetCircleId(to);
+        final Raced raced = raceAWholeRotation(to, processed(copy));
+        // As the upload of new content: its row was there when the end came.
+        if (raced.stored()) {
+            assertArrayEquals(content, read(raced.response().getDataId()));
+        } else {
+            assertTrue(isConflict(raced), raced.toString());
+            assertEquals(0L, single(LockSql.COUNT_DATA_OF_CIRCLE, circleIdOf(to)));
+        }
+        assertArrayEquals(content, read(objectId));
+    }
+
+    @Test
+    void testAMoveIntoTheCircleDuringAWholeRotationIsNotLeftOnTheRetiredSecret() throws Exception {
+        final String from = createCircleWithContent("moved into a rotation");
+        final String objectId = objectOf(dataRowOf(circleIdOf(from)));
+        final byte[] content = read(objectId);
+        final String to = createCircle("rotated while moved into");
+        final ProcessDataRequest move = prepareRequest(ProcessDataRequest.class, MEMBER_1);
+        move.setAction(Action.MOVE);
+        move.setDataId(objectId);
+        move.setTargetCircleId(to);
+        final Raced raced = raceAWholeRotation(to, processed(move));
+        if (raced.stored()) {
+            assertArrayEquals(content, read(raced.response().getDataId()));
+        } else {
+            // Refused: the object stays where it was.
+            assertTrue(isConflict(raced), raced.toString());
+            assertEquals(0L, single(LockSql.COUNT_DATA_OF_CIRCLE, circleIdOf(to)));
+            assertArrayEquals(content, read(objectId));
+        }
+    }
+
+    @Test
+    void testAThumbnailDuringAWholeRotationIsNotLeftOnTheRetiredSecret() throws Exception {
+        final String circleId = createCircleWithContent("thumbnail");
+        final long circle = circleIdOf(circleId);
+        final String objectId = objectOf(dataRowOf(circle));
+        final byte[] content = read(objectId);
+        final byte[] session = inOwnTransaction(em -> sessionIn(em, MEMBER_1));
+        final Raced raced = raceAWholeRotation(circleId, em -> prepareShareBean(em, settings).storeThumbnail(session, objectId, "image/png", new byte[] { 1, 2, 3 }));
+        // The re-encryption of the content waits for the rows the thumbnail holds.
+        assertTrue(raced.stored(), raced.toString());
+        assertEquals(2L, single(LockSql.COUNT_DATA_OF_CIRCLE, circle));
+        assertArrayEquals(content, read(objectId));
+    }
+
+    /** What came of a write which raced a whole rotation: its answer, or what it threw. */
+    private record Raced(ProcessDataResponse response, Throwable failure) {
+
+        boolean stored() {
+            return (response != null) && response.isOk();
+        }
+
+        @Override
+        public String toString() {
+            return (response != null) ? (response.getReturnCode() + " " + response.getReturnMessage()) : String.valueOf(failure);
+        }
+    }
+
+    /**
+     * The write stored its content, readable with the secret it is on now;
+     * or it was refused as busy (try again), with the content as before.
+     */
+    private void assertStoredOrBusy(final Raced raced, final String objectId, final byte[] content, final byte[] before) {
+        if (raced.stored()) {
+            assertArrayEquals(content, read(objectId));
+        } else {
+            assertTrue(isConflict(raced), "Refused, but not as a conflict: " + raced);
+            if (before != null) {
+                assertArrayEquals(before, read(objectId));
+            }
+        }
+    }
+
+    /** Refused as busy, or failed as the stone answers busy: a deadlock, or a key which went meanwhile (see ConflictFailures). */
+    private static boolean isConflict(final Raced raced) {
+        if (raced.response() != null) {
+            return raced.response().getReturnCode() == ReturnCode.SERVICE_BUSY.getCode();
+        }
+        Throwable cause = raced.failure();
+        for (int depth = 0; (cause != null) && (depth < 12); depth++) {
+            if ((cause instanceof SQLException sql) && CONFLICTS.contains(sql.getSQLState())) {
+                return true;
+            }
+            cause = cause.getCause();
+        }
+        return false;
+    }
+
+    private Function<EntityManager, ProcessDataResponse> uploadOf(final String objectId, final byte[] content) {
+        final byte[] session = inOwnTransaction(em -> sessionIn(em, MEMBER_1));
+        return em -> prepareShareBean(em, settings).uploadContent(session, objectId, new ByteArrayInputStream(content), content.length, null);
+    }
+
+    /** A Data Object of member1 without content, committed; its ID. */
+    private String emptyObject(final String circleId, final String name) {
+        final ProcessDataRequest add = prepareAddDataRequest(MEMBER_1, circleId, name, 0);
+        add.setData(null);
+        final ProcessDataResponse added = inOwnTransaction(em -> prepareShareBean(em, settings).processData(add));
+        assertTrue(added.isOk(), added.getReturnMessage());
+        return added.getDataId();
+    }
+
+    /**
+     * Runs the write in a thread of its own, holds it where it has unwrapped
+     * the Circle Secret of the Circle, and runs a whole rotation of the secret
+     * meanwhile, with the secret the write offered it; then lets the write go
+     * on. The rotation is then completed, and nothing of the Circle may be
+     * left on another secret than the current one.
+     *
+     * @return What came of the write
+     */
+    private Raced raceAWholeRotation(final String circleId, final Function<EntityManager, ProcessDataResponse> write) throws Exception {
+        final long circle = circleIdOf(circleId);
+        try (Connection connection = database.dataSource().getConnection()) {
+            update(connection, LockSql.DUE_YESTERDAY, circle);
+            Seals.resealCircle(connection, circle);
+        }
+        final CountDownLatch offered = new CountDownLatch(1);
+        final CountDownLatch proceed = new CountDownLatch(1);
+        final AtomicReference<CircleRotations.Handoff> handed = new AtomicReference<>();
+        CircleRotations.install(handoff -> {
+            if (handoff.circleId() == circle) {
+                handed.set(handoff);
+                offered.countDown();
+                awaitQuietly(proceed);
+            }
+        });
+        final Raced raced;
+        final Rotated rotated;
+        try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
+            final Future<Raced> written = executor.submit(() -> attempt(write));
+            assertTrue(offered.await(20, TimeUnit.SECONDS), "The write didn't unwrap the Circle Secret");
+            final Future<Rotated> rotating = executor.submit(() -> wholeRotation(handed.get()));
+            // The rotation ends, or waits for a row of the write.
+            awaitBlocked(1, rotating);
+            proceed.countDown();
+            raced = written.get(60, TimeUnit.SECONDS);
+            rotated = rotating.get(60, TimeUnit.SECONDS);
+        } finally {
+            proceed.countDown();
+            CircleRotations.install(null);
+            CircleRotations.forget(circle);
+        }
+
+        // As the rotation's job goes on (RotationBean): more rounds only while
+        // its end finds content left on the retiring secret; once it has
+        // ended, nothing re-encrypts the retiring secret any more.
+        RotationManager.Outcome outcome = rotated.outcome();
+        for (int round = 0; (round < 3) && (outcome == RotationManager.Outcome.MORE); round++) {
+            reencryptAll(rotated.rotation());
+            outcome = endOrMore(rotated.rotation());
+        }
+        assertNotEquals(RotationManager.Outcome.MORE, outcome, "The rotation didn't end");
+        assertEquals(0L, single(LockSql.COUNT_DATA_OFF_THE_ACTIVE_KEY, circle), "Content is left on a secret which is gone: " + raced);
+        assertEquals(1L, single(LockSql.COUNT_KEYS_OF_CIRCLE, circle));
+        return raced;
+    }
+
+    /** A rotation, and what its first end found. */
+    private record Rotated(RotationManager.Rotation rotation, RotationManager.Outcome outcome) {
+    }
+
+    /** The write in a transaction of its own, rolled back if it is refused, as the container does it (Transactions.markRollbackOnly). */
+    private static Raced attempt(final Function<EntityManager, ProcessDataResponse> write) {
+        try (EntityManager em = own.createEntityManager()) {
+            em.getTransaction().begin();
+            try {
+                final ProcessDataResponse response = write.apply(em);
+                if (response.isOk()) {
+                    em.getTransaction().commit();
+                }
+                return new Raced(response, null);
+            } catch (RuntimeException e) {
+                return new Raced(null, e);
+            } finally {
+                if (em.getTransaction().isActive()) {
+                    em.getTransaction().rollback();
+                }
+            }
+        }
+    }
+
+    /** Start, re-encryption of what is committed, and end, each in a transaction of its own, as the job runs them. */
+    private Rotated wholeRotation(final CircleRotations.Handoff handoff) {
+        final RotationManager.Rotation rotation = inOwnTransaction(em -> new RotationManager(settings, em, null).begin(handoff));
+        assertNotNull(rotation, "The rotation didn't start");
+        reencryptAll(rotation);
+        return new Rotated(rotation, endOrMore(rotation));
+    }
+
+    private void reencryptAll(final RotationManager.Rotation rotation) {
+        for (final Long id : inOwnTransaction(em -> new RotationManager(settings, em, null).next(rotation, 100))) {
+            inOwnTransaction(em -> new RotationManager(settings, em, null).reencrypt(rotation, id));
+        }
+    }
+
+    /** The end, or MORE if it failed, as the job takes a failed end (RotationBean). */
+    private RotationManager.Outcome endOrMore(final RotationManager.Rotation rotation) {
+        try {
+            return inOwnTransaction(em -> new RotationManager(settings, em, null).end(rotation));
+        } catch (RuntimeException _) {
+            return RotationManager.Outcome.MORE;
+        }
+    }
+
+    private static void awaitQuietly(final CountDownLatch latch) {
+        try {
+            assertTrue(latch.await(60, TimeUnit.SECONDS));
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(e);
+        }
     }
 
     // =========================================================================

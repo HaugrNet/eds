@@ -1698,16 +1698,34 @@ is spent on, and the account it then authenticates is loaded and checked.
 The names of a Circle (as shown and as compared) and its avatar are covered for the same reason: a
 Member chooses the Circle to post into by them. A writer of the database who swapped the names of two
 Circles would have a Member post private content into the Circle shown under the other's name, one the
-writer, or an account he controls, is a Trustee of. Now the Circle fails its seal when it is read: the
-list of Circles and every request about the Circle answer `INTEGRITY_ERROR`, and nothing is posted.
+writer, or an account he controls, is a Trustee of. Now the Circle fails its seal when it is read, and
+nothing is posted.
+
+A Circle row which fails its seal fails closed, and that costs availability, by design. Every Trustee of
+that Circle gets `INTEGRITY_ERROR` at the login (a login reads the Member's Circles) and at every request
+which reads the Circle, with a Session made before as well, also for their other Circles; a request with
+a passphrase which names a Circle is answered as a wrong passphrase, as every failure before the caller is
+authenticated is. Members who aren't Trustees of that Circle are not affected. Every list which loads all
+Circles fails while one of them fails: the Stone Administrator's list of Circles and the fetch of any one
+Circle, and every Member's list with `eds.show.all.circles`. The log names the row (one ERROR line, at most
+once a minute), and it stays so until the row is repaired (*Repair*, below) or the Circle deleted.
 
 The names of Data Objects stay open, and so do the names of entries. A writer of the database can rename a
 Data Object, or swap the names of two in one Circle, so a Member sees the wrong name on a file and opens, or
-replaces, the other one. That doesn't break the promise: the content stays encrypted with the Secret of its
-Circle, bound to its own row, and readable by the Trustees of that Circle alone, which the Member chose by
-its sealed name. A Data Object which he moves to another Circle with SQL brings ciphertext which that
-Circle's Secret doesn't open, and what a Member writes into it goes to the Circle the Member sees it in. Showing one file of a Circle in place of another is what a
-stone which lies can do anyway, also in a chamber (*What a chamber protects against*, above).
+replaces, the other one; the content stays encrypted with the Secret of its Circle and bound to its own row.
+Showing one file of a Circle in place of another is what a stone which lies can do anyway, also in a
+chamber (*What a chamber protects against*, above).
+
+**A known open gap: where a Data Object is.** The rows of `eds_metadata` are not sealed at all, so neither
+its Circle (`circle_id`) nor its folder (`parent_id`) is. A writer of the database who is himself, or
+through an account he controls, a Trustee of a Circle which a victim Member also belongs to can move a Data
+Object of the victim's private Circle into that shared Circle with SQL (its `circle_id`), and leave it in the
+private Circle's folder (its `parent_id`). The victim still sees it there; the old content stays unreadable
+in the shared Circle (it is bound to its own Circle), but new content which the victim writes into it (a
+replacement of the content, as the API and Tolk offer) is encrypted with the Circle Secret of the row's
+Circle, the shared one, and the writer reads it. It needs a Circle shared with the victim. Sealing the rows
+of `eds_metadata` (their Circle, folder and type) closes it; that is planned, and is a schema change (a
+seal column of their own).
 
 Not covered: the next position of a feature in a Circle (it changes with every entry), the time an entry was changed, the private key, the wrapped Circle Secrets and the data (they are encrypted and
 authenticated already), the failed logins and the lock (they change in a statement of their own at
@@ -1765,7 +1783,7 @@ still:
 - *Restore a whole older database*, the same: nothing in the database can tell.
 - Change what isn't covered: failed logins and the lock (to start the count anew; each guess still
   costs a PBKDF2, behind the MasterKey), the names of Data Objects and entries (a Member sees the wrong
-  name on a file of the Circle, see above).
+  name on a file of the Circle), and the Circle and folder of a Data Object (the open gap above).
 Whoever has the MasterKey, and the database, can make any row. That is the position: a database-only
 attacker can't raise rights, a MasterKey holder can do what the MasterKey is for.
 
@@ -1779,7 +1797,10 @@ MasterKey wins.
 start mode `EDS_RESEAL_ON_START=true` (`RUNNING.md`) seals the rows anew once, and tells which
 rows had a wrong seal. There is no request for it. A database whose Circles were sealed before the seal
 covered their names (a test database of a 2.0 build before the release) fails at every Circle the same way;
-it is either made anew or started once in this mode.
+it is either made anew or started once in this mode. The format number of the seal didn't change with the
+names, so such a database, and stones of different builds on one database, show as tampering until the rows
+are sealed anew: acceptable before the release; after go-live a change of the covered columns needs a new
+format number and a migration.
 
 **The second wave.** The Circle's due date of rotation, the declarations of features, the features of a Circle
 and the entries are sealed too. Someone with the database can no longer null the date a removed Trustee's Circle

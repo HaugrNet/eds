@@ -1237,7 +1237,9 @@ Design questions for the user.
     blanks, hyphens and case; say what is wrong instead of mapping 0 or 1), the new
     passphrase twice with the strength meter; `updateMember` with `credentialType`
     `RECOVERY`; the **new** code of the answer shown at once ("the old one no longer
-    works"), then back to the login; all sessions ended, so the login is needed;
+    works"), then back to the login; all sessions ended, so the login is needed. When
+    that login fails after the stone took the code, the dialog keeps that state (the code
+    emptied, the fields locked, the button "Sign in") and the next press only signs in;
   - a change of the passphrase of an account which has a code ends that code and answers
     a new one in `recoveryKey` (SECURITY.md, "A code never outlives its passphrase"):
     the change dialog shows it at once, as above ("the old one no longer works");

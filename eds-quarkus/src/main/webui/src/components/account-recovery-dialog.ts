@@ -1,5 +1,5 @@
 import type { Member } from '../api';
-import { myAccount, recoverAccount, renewRecoveryCode } from '../account';
+import { myAccount, recoverAccount, renewRecoveryCode, type RecoverProgress } from '../account';
 import { formatDateTime, t } from '../i18n';
 import { h } from '../dom';
 import { formDialog } from './form-dialog';
@@ -42,13 +42,17 @@ export async function openAccountRecoveryDialog(known: Member | undefined): Prom
  * "Forgot your passphrase?" on the login: the account name, the account
  * recovery code as written down, and a new passphrase. The stone answers a
  * new code, shown at once; then the Member is logged in, and `done` runs.
+ * Once the stone set the new passphrase, the typed code is emptied, the
+ * fields can't be changed, and the button only logs in again: the code
+ * would no longer be taken.
  */
 export function openRecoverDialog(accountName: string, done: () => void): void {
   const account = h('input', { type: 'text', autocomplete: 'username', required: true, maxlength: 75, value: accountName });
   const code = h('textarea', { rows: 3, required: true, autocomplete: 'off', spellcheck: false, class: 'recovery-key' });
   const next = h('input', { type: 'password', autocomplete: 'new-password', required: true, minlength: 15 });
   const repeat = h('input', { type: 'password', autocomplete: 'new-password', required: true });
-  formDialog(t('Forgot your passphrase?'), [
+  const progress: RecoverProgress = { recovered: false };
+  const dialog = formDialog(t('Forgot your passphrase?'), [
     h('p', {}, t('With the account recovery code you wrote down, you choose a new passphrase. The code then no longer works: you get a new one.')),
     h('label', {}, t('Username'), account),
     h('label', {}, t('Account recovery code'), code),
@@ -58,7 +62,21 @@ export function openRecoverDialog(accountName: string, done: () => void): void {
     if (next.value !== repeat.value) {
       throw new Error(t('The new passphrases are not the same.'));
     }
-    await recoverAccount(account.value.trim(), code.value, next.value, showAccountRecoveryCode);
+    try {
+      await recoverAccount(account.value.trim(), code.value, next.value, showAccountRecoveryCode, progress);
+    } catch (e) {
+      if (progress.recovered) {
+        code.value = '';
+        for (const field of [account, code, next, repeat]) {
+          field.readOnly = true;
+        }
+        const button = dialog.querySelector<HTMLButtonElement>('button[type="submit"]');
+        if (button) {
+          button.textContent = t('Sign in');
+        }
+      }
+      throw e;
+    }
     code.value = '';
     done();
   }, [], { field: accountName ? code : account });

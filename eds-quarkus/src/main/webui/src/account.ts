@@ -187,31 +187,46 @@ export async function renewRecoveryCode(passphrase: string, remove: boolean, kee
   await keepIssued(response, keep);
 }
 
+/** How far a recovery came: a call after a failed login only logs in again. */
+export interface RecoverProgress {
+  /** The stone took the code and set the new passphrase. */
+  recovered: boolean;
+}
+
 /**
  * Chooses a new passphrase with the account recovery code, for a Member who
  * forgot theirs, and logs in. The stone ends the code and every session, and
  * answers a new code, which `keep` shows at once. A code typed wrong is
- * told here and never sent.
+ * told here and never sent. Once the stone set the passphrase (`progress`),
+ * a further call only logs in with it: the code is no longer taken.
  */
-export async function recoverAccount(accountName: string, typed: string, passphrase: string, keep: KeepCode): Promise<void> {
-  const read = readTypedCode(typed);
-  if ('wrongCharacter' in read) {
-    throw new Error(t('An account recovery code has only the letters A to Z and the digits 2 to 7; "{character}" is not one of them.', { character: read.wrongCharacter }));
+export async function recoverAccount(accountName: string, typed: string, passphrase: string, keep: KeepCode,
+    progress: RecoverProgress = { recovered: false }): Promise<void> {
+  if (!progress.recovered) {
+    const read = readTypedCode(typed);
+    if ('wrongCharacter' in read) {
+      throw new Error(t('An account recovery code has only the letters A to Z and the digits 2 to 7; "{character}" is not one of them.', { character: read.wrongCharacter }));
+    }
+    if ('length' in read) {
+      throw new Error(t('An account recovery code has 52 letters and digits; this has {n}.', { n: read.length }));
+    }
+    const response = await api.members.updateMember({ processMemberRequest: {
+      accountName,
+      credentialType: CredentialType.Recovery,
+      credential: read.code,
+      newCredential: base64(passphrase),
+    } });
+    if (response.returnCode !== 200) {
+      throw new Error(friendly(response.returnMessage));
+    }
+    progress.recovered = true;
+    await keepIssued(response, keep);
   }
-  if ('length' in read) {
-    throw new Error(t('An account recovery code has 52 letters and digits; this has {n}.', { n: read.length }));
+  try {
+    await login(accountName, passphrase);
+  } catch (e) {
+    throw new Error(t('Your new passphrase is set, but the login failed: {reason} Press the button again to sign in with it.', { reason: friendly(e instanceof Error ? e.message : String(e)) }));
   }
-  const response = await api.members.updateMember({ processMemberRequest: {
-    accountName,
-    credentialType: CredentialType.Recovery,
-    credential: read.code,
-    newCredential: base64(passphrase),
-  } });
-  if (response.returnCode !== 200) {
-    throw new Error(friendly(response.returnMessage));
-  }
-  await keepIssued(response, keep);
-  await login(accountName, passphrase);
 }
 
 /** Shows an account recovery code to its Member, once (recovery-code-dialog.ts). */

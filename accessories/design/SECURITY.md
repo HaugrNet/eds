@@ -1681,7 +1681,7 @@ transaction writes that seal.
 | `eds_trustees` | id, member_id, circle_id, key_id, trust_level |
 | `eds_invitations` | id, member_id, circle_id, key_id, trust_level |
 | `eds_settings` | id, name, setting; every row, and one row more, `eds.seal.manifest`, which holds the seal of the sorted names of the others |
-| `eds_circles` | id, external_id, rotate_circle_key_due (whole seconds) |
+| `eds_circles` | id, external_id, name_lower, name, avatar, rotate_circle_key_due (whole seconds) |
 | `eds_features` | id, name, version, declaration |
 | `eds_circle_features` | id, circle_id, feature_id, state, folder_id |
 | `eds_entries` | id, metadata_id, the external_id and circle_id of that content row, circle_feature_id, kind, position, about_id, owner_tag, author, closed |
@@ -1695,9 +1695,23 @@ without the row is the MasterKey request of a locked stone (the seal can't be ch
 the MasterKey is there): it reads the folded name only to choose whose passphrase the work
 is spent on, and the account it then authenticates is loaded and checked.
 
+The names of a Circle (as shown and as compared) and its avatar are covered for the same reason: a
+Member chooses the Circle to post into by them. A writer of the database who swapped the names of two
+Circles would have a Member post private content into the Circle shown under the other's name, one the
+writer, or an account he controls, is a Trustee of. Now the Circle fails its seal when it is read: the
+list of Circles and every request about the Circle answer `INTEGRITY_ERROR`, and nothing is posted.
+
+The names of Data Objects stay open, and so do the names of entries. A writer of the database can rename a
+Data Object, or swap the names of two in one Circle, so a Member sees the wrong name on a file and opens, or
+replaces, the other one. That doesn't break the promise: the content stays encrypted with the Secret of its
+Circle, bound to its own row, and readable by the Trustees of that Circle alone, which the Member chose by
+its sealed name. A Data Object which he moves to another Circle with SQL brings ciphertext which that
+Circle's Secret doesn't open, and what a Member writes into it goes to the Circle the Member sees it in. Showing one file of a Circle in place of another is what a
+stone which lies can do anyway, also in a chamber (*What a chamber protects against*, above).
+
 Not covered: the next position of a feature in a Circle (it changes with every entry), the time an entry was changed, the private key, the wrapped Circle Secrets and the data (they are encrypted and
 authenticated already), the failed logins and the lock (they change in a statement of their own at
-every attempt), the names of Circles, Data Objects and entries, the settings and vaults of a Member (no authority), and the sessions
+every attempt), the names of Data Objects and entries, the settings and vaults of a Member (no authority), and the sessions
 (their key and associated data hold the expiry and the Member).
 
 **Written and checked by the entity, not by calls.** The listener seals a row each time the stone
@@ -1750,7 +1764,8 @@ still:
 - *Delete* rows (access is removed, which he can always do), and
 - *Restore a whole older database*, the same: nothing in the database can tell.
 - Change what isn't covered: failed logins and the lock (to start the count anew; each guess still
-  costs a PBKDF2, behind the MasterKey), display names, avatars.
+  costs a PBKDF2, behind the MasterKey), the names of Data Objects and entries (a Member sees the wrong
+  name on a file of the Circle, see above).
 Whoever has the MasterKey, and the database, can make any row. That is the position: a database-only
 attacker can't raise rights, a MasterKey holder can do what the MasterKey is for.
 
@@ -1762,7 +1777,9 @@ MasterKey wins.
 
 **Repair.** A row which is changed with SQL for a good reason fails like any other. The stone's
 start mode `EDS_RESEAL_ON_START=true` (`RUNNING.md`) seals the rows anew once, and tells which
-rows had a wrong seal. There is no request for it.
+rows had a wrong seal. There is no request for it. A database whose Circles were sealed before the seal
+covered their names (a test database of a 2.0 build before the release) fails at every Circle the same way;
+it is either made anew or started once in this mode.
 
 **The second wave.** The Circle's due date of rotation, the declarations of features, the features of a Circle
 and the entries are sealed too. Someone with the database can no longer null the date a removed Trustee's Circle

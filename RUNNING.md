@@ -339,7 +339,7 @@ reads them again while it runs.
 So the columns of the rows which are sealed (in every sealed table the row's own `id` first; `eds_members`: external_id,
 name_lower, member_role, stone_administrator, key_algorithm, public_key, recovery_key, external_key, salt, invitation_expire,
 must_change_passphrase; `eds_trustees`: member_id, circle_id, key_id, trust_level; `eds_invitations`: the same; `eds_circles`:
-external_id and rotate_circle_key_due; `eds_features`: name, version, declaration; `eds_circle_features`: circle_id, feature_id,
+external_id, name_lower, name, avatar and rotate_circle_key_due; `eds_features`: name, version, declaration; `eds_circle_features`: circle_id, feature_id,
 state, folder_id; `eds_entries`: metadata_id with the external_id and circle_id of that `eds_metadata` row, circle_feature_id,
 kind, position, about_id, owner_tag, author, closed; `eds_settings`: all of it, with the row `eds.seal.manifest` which holds the
 names) are not changed with SQL, and neither are the ids of these rows nor the external_id and circle_id of an entry's
@@ -350,6 +350,11 @@ row anew (and the names of the settings), and the log tells how many rows there 
 (`The seal was wrong, it is made anew: table=... key=...`), so you see what your repair changed, and what somebody
 else did. Then restart without it. The mode is the start of the stone alone, there is no request for it: whoever can
 start the stone with it can give it a MasterKey source too. Without the MasterKey, nothing is sealed.
+
+A test database of a 2.0 build from before the seal of a Circle covered its name and avatar answers
+`INTEGRITY_ERROR` at every Circle (the log names each `table=eds_circles` row). Make it anew, or start the stone
+once with `EDS_RESEAL_ON_START=true` and then without it; the names of the Circles in it are taken as they are, so
+check them in the list of Circles afterwards.
 
 The columns for failed logins, the lock and the display of a Member are not sealed, and change as before; neither is `recovery_issued` (when the account recovery code was made), which is only shown to the Member. A stone which finds the wrapper of an account recovery code changed with SQL answers a recovery for that account as a wrong code.
 

@@ -168,13 +168,12 @@ final class RowSealSecondWaveTest extends DatabaseSetup {
     }
 
     @Test
-    void testTheNameOfACircleIsNotCoveredSoItCanBeChangedByTheStone() {
+    void testTheNameOfACircleIsCoveredSoOnlyTheStoneChangesIt() {
+        // A Member chooses the Circle to post into by its name.
         sql("UPDATE eds_circles SET name = 'Shown Name' WHERE external_id = ?", CIRCLE_1_ID);
 
-        final CircleEntity circle = entityManager.createQuery("select c from CircleEntity c where c.externalId = :id", CircleEntity.class)
-                .setParameter("id", CIRCLE_1_ID).getSingleResult();
-        assertEquals("Shown Name", circle.getName());
-        assertTrue(circle.isSealed());
+        assertThrowsIntegrity(() -> entityManager.createQuery("select c from CircleEntity c where c.externalId = :id", CircleEntity.class)
+                .setParameter("id", CIRCLE_1_ID).getSingleResult());
     }
 
     private void assertThrowsIntegrity(final Runnable action) {

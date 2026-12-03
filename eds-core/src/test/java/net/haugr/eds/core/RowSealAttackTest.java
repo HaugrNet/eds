@@ -35,6 +35,7 @@ import net.haugr.eds.api.requests.FetchMemberRequest;
 import net.haugr.eds.api.requests.FetchTrusteeRequest;
 import net.haugr.eds.api.requests.MasterKeyRequest;
 import net.haugr.eds.api.requests.ProcessCircleRequest;
+import net.haugr.eds.api.requests.ProcessDataRequest;
 import net.haugr.eds.api.requests.ProcessMemberRequest;
 import net.haugr.eds.api.requests.ProcessTrusteeRequest;
 import net.haugr.eds.api.requests.SettingRequest;
@@ -74,6 +75,10 @@ final class RowSealAttackTest extends DatabaseSetup {
     private static final String SET_LEVEL = "UPDATE eds_trustees SET trust_level = 'ADMIN' WHERE member_id = ? AND circle_id = ?";
     private static final int CIRCLE_1 = 1;
     private static final int CIRCLE_3 = 3;
+    private static final String RENAME_CIRCLE = "UPDATE eds_circles SET name = ?, name_lower = ? WHERE name_lower = ?";
+    private static final String CIRCLE_1_NAME = DatabaseSetup.CIRCLE_1;
+    private static final String CIRCLE_2_NAME = DatabaseSetup.CIRCLE_2;
+    private static final String CIRCLE_3_NAME = DatabaseSetup.CIRCLE_3;
     private static final String GUEST = "late guest";
     private static final String PASSPHRASE = "a fresh passphrase for the guest, 2026 edition!";
 
@@ -283,6 +288,38 @@ final class RowSealAttackTest extends DatabaseSetup {
         sql("UPDATE eds_members SET avatar = ? WHERE name_lower = ?", "owl", MEMBER_4);
         final long fourth = memberId(MEMBER_4);
         assertThrows(RecordIntegrityException.class, () -> entityManager.find(MemberEntity.class, fourth));
+    }
+
+    /**
+     * A Member chooses the Circle to post into by its name and avatar: a writer of the database who swaps the names of
+     * two Circles would have the Member post private content into the other one.
+     */
+    @Test
+    void testTheNamesOfTwoCirclesCanNotBeSwappedWithSql() {
+        assertTrue(prepareManagementBean().fetchCircles(prepareRequest(FetchCircleRequest.class, MEMBER_2)).isOk());
+        // The session is made before: a login of a Member of the Circle reads the Circle too, and fails with it.
+        final byte[] session = sessionOf(prepareManagementBean(), MEMBER_2);
+        entityManager.clear();
+
+        sql(RENAME_CIRCLE, "swapping", "swapping", CIRCLE_1_NAME);
+        sql(RENAME_CIRCLE, CIRCLE_1_NAME, CIRCLE_1_NAME, CIRCLE_2_NAME);
+        sql(RENAME_CIRCLE, CIRCLE_2_NAME, CIRCLE_2_NAME, "swapping");
+        assertIntegrity(prepareManagementBean().fetchCircles(prepareSessionRequest(FetchCircleRequest.class, session)));
+        // The Member posts into the Circle shown under the other's name: refused, nothing is stored.
+        final ProcessDataRequest post = prepareSessionRequest(ProcessDataRequest.class, session);
+        post.setAction(Action.ADD);
+        post.setCircleId(CIRCLE_2_ID);
+        post.setDataName("diary.txt");
+        post.setTypeName(Constants.DATA_TYPENAME);
+        post.setData(generateData(16));
+        assertIntegrity(prepareShareBean().processData(post));
+        assertEquals(0L, ((Number) entityManager.createNativeQuery("SELECT COUNT(*) FROM eds_metadata WHERE name = 'diary.txt'").getSingleResult()).longValue());
+    }
+
+    @Test
+    void testTheAvatarOfACircleCanNotBeChangedWithSql() {
+        sql("UPDATE eds_circles SET avatar = ? WHERE name_lower = ?", "owl", CIRCLE_3_NAME);
+        assertIntegrity(prepareManagementBean().fetchCircles(prepareRequest(FetchCircleRequest.class, MEMBER_4)));
     }
 
     @Test

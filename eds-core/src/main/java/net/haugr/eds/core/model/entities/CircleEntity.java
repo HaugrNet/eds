@@ -80,7 +80,10 @@ public class CircleEntity extends Externable implements Sealed {
     @Column(name = "rotate_circle_key_due")
     private LocalDateTime rotateCircleKeyDue = null;
 
-    /** The seal of the identity and the date the Circle Secret is due to be rotated: whoever removed a Trustee relies on it. */
+    /**
+     * The seal of the identity, the names, the avatar and the date the Circle Secret is due to be rotated: whoever
+     * removed a Trustee relies on the date, and a Member chooses the Circle to post into by its name and avatar.
+     */
     @Column(name = "row_mac", nullable = false, length = SEAL_LENGTH)
     private String rowMac = "";
 
@@ -150,6 +153,9 @@ public class CircleEntity extends Externable implements Sealed {
     public RowSeal.Fields sealFields() {
         return RowSeal.row(TABLE, getId())
                 .text(getExternalId())
+                .text(nameLower)
+                .text(name)
+                .text(avatar)
                 .time(rotateCircleKeyDue);
     }
 

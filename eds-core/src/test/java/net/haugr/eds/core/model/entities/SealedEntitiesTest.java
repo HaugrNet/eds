@@ -57,7 +57,8 @@ final class SealedEntitiesTest extends DatabaseSetup {
             "invitation_expire", "must_change_passphrase", "member_id", "circle_id", "key_id", "trust_level", "row_mac",
             "memberRole", "publicKey", "recoveryKey", "memberKey", "invitationExpire", "mustChangePassphrase", "trustLevel", "nameLower", "keyAlgorithm",
             "rotate_circle_key_due", "declaration", "feature_id", "folder_id", "state", "metadata_id", "circle_feature_id", "kind", "position", "about_id", "owner_tag",
-            "author", "closed", "rotateCircleKeyDue", "folderId", "ownerTag", "aboutId", "version");
+            "author", "closed", "rotateCircleKeyDue", "folderId", "ownerTag", "aboutId", "version",
+            "avatar", "display_name", "displayName", " name ", ".name ");
 
     private static byte[] field(final int tag, final byte[] payload) {
         final ByteArrayOutputStream out = new ByteArrayOutputStream();
@@ -181,23 +182,26 @@ final class SealedEntitiesTest extends DatabaseSetup {
     }
 
     @Test
-    void testTheCoveredFieldsOfACircleAreItsIdentityAndTheDateOfItsRotation() {
+    void testTheCoveredFieldsOfACircleAreItsIdentityItsNamesAndTheDateOfItsRotation() {
         final CircleEntity circle = withId(new CircleEntity(), 24);
         circle.setExternalId("circle-ext");
         circle.setRotateCircleKeyDue(LocalDateTime.of(1970, 1, 1, 0, 0, 10, 999_999_999));
-        // Not covered: the name, the avatar and the key of the clients.
+        // The names and the avatar are what a Member chooses the Circle by: covered.
         circle.setName("Mixed Case");
         circle.setAvatar("raven");
+        // Not covered: the key of the clients.
         circle.setCircleKey(new byte[] { 1 });
 
         // The date is sealed in whole seconds, which every database keeps exactly.
         circle.normalise();
-        assertEquals(input("eds_circles", number(24), text("circle-ext"), field(4, new byte[] { 0, 0, 0, 0, 0, 0, 0, 10, 0, 0, 0, 0 })),
-                HexFormat.of().formatHex(circle.sealFields().input()));
+        assertEquals(input("eds_circles", number(24), text("circle-ext"), text("mixed case"), text("Mixed Case"), text("raven"),
+                field(4, new byte[] { 0, 0, 0, 0, 0, 0, 0, 10, 0, 0, 0, 0 })), HexFormat.of().formatHex(circle.sealFields().input()));
         assertEquals("eds_circles", circle.sealTable());
         assertEquals("circle-ext", circle.sealKey());
         circle.setRotateCircleKeyDue(null);
-        assertEquals(input("eds_circles", number(24), text("circle-ext"), absent()), HexFormat.of().formatHex(circle.sealFields().input()));
+        circle.setAvatar(null);
+        assertEquals(input("eds_circles", number(24), text("circle-ext"), text("mixed case"), text("Mixed Case"), absent(), absent()),
+                HexFormat.of().formatHex(circle.sealFields().input()));
     }
 
     @Test

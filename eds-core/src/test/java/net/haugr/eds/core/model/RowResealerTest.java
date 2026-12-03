@@ -25,6 +25,7 @@ import net.haugr.eds.api.common.MemberRole;
 import net.haugr.eds.core.LogCapture;
 import net.haugr.eds.core.enums.StandardSetting;
 import net.haugr.eds.core.exceptions.RecordIntegrityException;
+import net.haugr.eds.core.model.entities.CircleEntity;
 import net.haugr.eds.core.model.entities.MemberEntity;
 import net.haugr.eds.core.model.entities.TrusteeEntity;
 import net.haugr.eds.core.setup.DatabaseSetup;
@@ -60,7 +61,8 @@ final class RowResealerTest extends DatabaseSetup {
     void testRowsWhichAnOperatorChangedAreSealedAnewAndSaidInTheLog() {
         entityManager.createNativeQuery("UPDATE eds_members SET member_role = 'ADMIN' WHERE name_lower = ?").setParameter(1, MEMBER_1).executeUpdate();
         entityManager.createNativeQuery("UPDATE eds_trustees SET trust_level = 'READ' WHERE member_id = 2 AND circle_id = 1").executeUpdate();
-        entityManager.createNativeQuery("UPDATE eds_circles SET rotate_circle_key_due = DATEADD('DAY', 1, CURRENT_TIMESTAMP) WHERE id = 3").executeUpdate();
+        // A Circle sealed before its name and avatar were covered fails as one whose avatar was changed: both are sealed anew.
+        entityManager.createNativeQuery("UPDATE eds_circles SET rotate_circle_key_due = DATEADD('DAY', 1, CURRENT_TIMESTAMP), avatar = 'owl' WHERE id = 3").executeUpdate();
         entityManager.flush();
         entityManager.clear();
         final jakarta.persistence.TypedQuery<MemberEntity> everyMember = entityManager.createQuery("select m from MemberEntity m", MemberEntity.class);
@@ -83,6 +85,7 @@ final class RowResealerTest extends DatabaseSetup {
         assertEquals(MemberRole.ADMIN, entityManager.createQuery("select m from MemberEntity m where m.nameLower = :n", MemberEntity.class)
                 .setParameter("n", MEMBER_1).getSingleResult().getMemberRole());
         assertEquals(11, entityManager.createQuery("select t from TrusteeEntity t", TrusteeEntity.class).getResultList().size());
+        assertEquals("owl", entityManager.find(CircleEntity.class, 3L).getAvatar());
     }
 
     @Test

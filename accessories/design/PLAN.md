@@ -3782,7 +3782,7 @@ four more tables, each with its own `row_mac`:
 
 | Table | Covered, in this order |
 |---|---|
-| `eds_circles` | external_id, rotate_circle_key_due |
+| `eds_circles` | external_id, name_lower, name, avatar, rotate_circle_key_due (the names and the avatar since 2026-12-03: a Member chooses the Circle to post into by them) |
 | `eds_features` | name, version, declaration |
 | `eds_circle_features` | circle_id, feature_id, state, folder_id (not next_position, which changes with every entry) |
 | `eds_entries` | metadata_id, circle_feature_id, kind, position, about_id, owner_tag, author, closed (not `changed`, `added`) |
@@ -3794,8 +3794,9 @@ four more tables, each with its own `row_mac`:
   by truncation, not by rounding up: a date which moved later would delay a rotation which is due now. The end of a
   rotation (`RotationManager.end`) compares the date with the start of the rotation in whole seconds too, so a due
   date which was set after the start is still after it once both are whole seconds. `CircleEntity` updates only the
-  columns which changed (`@DynamicUpdate`): the seal is written with the covered column which changed, and a change
-  of the name alone leaves it as it is.
+  columns which changed (`@DynamicUpdate`): the seal is written with the covered column which changed (a rename
+  too, as the names are covered). The names of Data Objects stay unsealed (a seal of their own would need a new column); what
+  that leaves a writer of the database is in `SECURITY.md`, *What the database holds*.
 - The sealed author is bound to its entry: subkey label and associated data are
   `eds/entry/author|circle|feature|entry` (the external ID of the entry's content row, which never changes), so
   copying the sealed author of one entry to another gives no author. Rotation seals it anew under the new Circle

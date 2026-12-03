@@ -167,7 +167,7 @@ public final class Seals {
 
     /**
      * Seals one Circle anew on a connection of its own, in the transaction of the connection, for the tests which write
-     * the date of the rotation with SQL. The date is brought to whole seconds in the row too, as the entity does, so
+     * the date of the rotation, or a name, with SQL. The date is brought to whole seconds in the row too, as the entity does, so
      * the stored value is the sealed one on every database.
      *
      * @param connection The connection, of the transaction which wrote the row
@@ -176,7 +176,7 @@ public final class Seals {
      */
     public static void resealCircle(final Connection connection, final long id) throws SQLException {
         final CircleEntity circle = new CircleEntity();
-        try (PreparedStatement select = connection.prepareStatement("SELECT external_id, rotate_circle_key_due FROM eds_circles WHERE id = ?")) {
+        try (PreparedStatement select = connection.prepareStatement("SELECT external_id, rotate_circle_key_due, name, avatar FROM eds_circles WHERE id = ?")) {
             select.setLong(1, id);
             try (ResultSet row = select.executeQuery()) {
                 if (!row.next()) {
@@ -184,6 +184,8 @@ public final class Seals {
                 }
                 circle.setExternalId(row.getString(1));
                 circle.setRotateCircleKeyDue((row.getTimestamp(2) == null) ? null : row.getTimestamp(2).toLocalDateTime());
+                circle.setName(row.getString(3));
+                circle.setAvatar(row.getString(4));
             }
         }
         circle.setId(id);

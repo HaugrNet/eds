@@ -142,17 +142,26 @@ Written by the implementer, in a branch of its own, from the accepted design.
    and 11 of the Definition of done: build, all tests, coverage, Sonar gate, SBOM.
    A flaky test is a defect to be understood, not rerun.
 2. **Review R4, after**: a reviewer who wrote neither the design nor the code
-   attacks the implemented change and what it touches directly: the proof against
-   the change and against the base, other ways into the same logic, locks and
-   their order on the real database, the other stone, the clients, the documents and
-   the contract. Findings that the change caused (**misses**) are fixed in the same
-   ticket; findings that exist independently become tickets of their own and are not
-   fixed on the way.
+   attacks the implemented change **and the code it affects**, not the diff alone.
+   The affected code is everything which calls the changed code, is called by it,
+   shares its state, locks, formats, settings, contract or documents, or relies on
+   the same rule somewhere else (the other stone, the clients, scripts, tests,
+   generated files). The reviewer works through it: the proof against the change
+   and against the base, other ways into the same logic, locks and their order on
+   the real database, and what each affected place did before and does now.
+   A fault found in code which the change did not touch is **not** assumed to be
+   independent: if the change altered what that code receives, relies on, waits for
+   or is allowed to do, it is a **regression** of the change (a **miss**). Misses
+   are fixed in the same ticket, at once, whether the code was touched or not. Only
+   a finding the reviewer shows to be independent of the change (it behaves the same
+   on the base and nothing the change altered reaches it) becomes a ticket of its
+   own and is not fixed on the way. The burden of showing independence is on the
+   reviewer and the coordinator, not on the change.
 3. A miss is also a signal about L2: the coordinator writes in one line which
    question of the solution review would have caught it, and the pattern list gets
    it (see the second look below).
 
-**G4 (done)**: verification green on the final commit; R4 has no open miss; the
+**G4 (done)**: verification green on the final commit; R4 covered the affected code and has no open miss or regression; the
 claims in the commit message and the documents were checked (rule 7).
 
 ### L5: close

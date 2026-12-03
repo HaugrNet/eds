@@ -445,8 +445,8 @@ export async function restoreDownloads(): Promise<void> {
 }
 
 /**
- * At logout: the member's downloads stop, and their staged files (decrypted
- * content) and details are deleted.
+ * At logout, and when the session ends by itself: the member's downloads
+ * stop, and their staged files (decrypted content) and details are deleted.
  */
 export async function forgetDownloads(memberId: string): Promise<void> {
   for (const t of transfers.values()) {

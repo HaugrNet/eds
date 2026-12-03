@@ -259,7 +259,8 @@ As of 2026-11-17.
   while they run, with their state in IndexedDB, so they survive a reload; on
   Chromium they are saved through the file picker. This is decrypted content on the
   person's device. It is removed when the download is saved or dropped, and all of
-  it at logout; not when a session merely expires or the tab is closed (see "Open").
+  it at logout and when the session ends by itself (it expires, or the stone answers
+  401); not when the tab is closed (see "Open").
 - **Uploads** aren't resumable (non-goal, the user, 2026-11-08: for gigabytes use
   other means and share the keys through EDS).
 - **Session**: the session token is kept in `sessionStorage`, so per tab, and
@@ -1180,8 +1181,11 @@ Design questions for the user.
   - whether the stone should refuse it;
   - whether removing the only administrator should be refused rather than asked
     about.
-- **Staged downloads** stay on the device when a session expires or the tab is
-  closed; only a logout removes them. To decide whether an ended session should too.
+- **Staged downloads** stay on the device when the tab is closed, until the Member
+  logs in again and out. Removing them at a closed tab needs a sweep at the start of
+  a tab without a session, which would also remove what another tab of the same
+  browser has staged (OPFS is shared by the tabs), and `pagehide` would remove the
+  paused downloads at a reload, which they are meant to survive. To decide.
 - **The claim code of a new stone** (decided 2026-11-30, `PLAN.md`, "A one-time claim
   code for a fresh stone"). Rune is not changed yet; its frontend round needs:
   - a first-run field for the code on the login page, for a stone which has no

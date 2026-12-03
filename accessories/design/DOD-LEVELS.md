@@ -50,8 +50,9 @@ can name. It has:
 - **Relevance**: the likelihood lens. Does it break the promise, lose data in normal
   use, or fail a group with no ops person? If it needs a hostile Member or a
   sustained attacker, it is not a blocker: it becomes an accepted limit, written down.
-- **Budget**: the most time and the largest size (lines, files) the owner is willing
-  to spend. Without a budget the ticket is not ready.
+- **Budget**: the most working time the owner is willing to spend, and how many load
+  tests (see "Defaults in force"). There is no limit of lines. Without a budget the
+  ticket is not ready.
 - **Acceptance in the owner's words**: how the owner would see that it is solved.
 
 **G0 (ready for analysis)**: why, scope, relevance and budget are written, and the
@@ -90,8 +91,9 @@ Written by the coordinator, at most two pages:
 - The **proof plan**: how we will know it works, written before the code: the
   failing case on the unchanged code (a test or a proof of concept that fails now
   and must pass after), the cases that must stay green, and what cannot be tested.
-- The **size**: the files expected to change and the number of lines. This is the
-  budget check.
+- The **size**: the files expected to change and roughly how many lines. It is
+  information for the reviewer and the owner (a design which has grown past what
+  was expected is a signal), not a limit.
 
 **Review R2, before any code**: a reviewer who did not write the design tries to
 reject it. It reads the code, searches for everyone else the change takes effect
@@ -107,7 +109,7 @@ findings and evidence only; "nothing found" is a complete answer.
   has been bypassed before;
 - it changes the schema, a seal format or the contract after the model freeze
   without the owner's decision;
-- it is larger than the budget;
+- its working time is expected to be longer than the budget (then the owner is asked first);
 - the proof would also pass without the change.
 
 Implementation does not start before G2.
@@ -227,7 +229,7 @@ Whether to set up a standing reviewer with a larger list is a decision of its ow
 Ticket:        <name, one thing>
 Why:           <one paragraph, for the users>
 Scope:         stone | Rune | Tolk | ops      Relevance: blocks | fix if cheap | accept
-Budget:        <hours, files, lines>
+Budget:        <hours of working time; load tests (default 3)>
 Acceptance:    <in the owner's words>
 
 L1 Requirement: <invariants, tolerated failures, affected parties, questions + answers>   G1: <owner, date>
@@ -242,10 +244,15 @@ L5 Closed:      <merge commit, FINDINGS rows, report>
 The parameters which the draft left open have these values until the owner sets
 others. Each ticket may carry its own budget; where it does not, these apply.
 
-1. **Budget of a ticket**: at most 4 hours of working time of the agents and about
-   300 changed lines (without generated files, test data and documents), unless the
-   ticket says otherwise. Past it, the stop rules of L3 apply: stop, report, ask.
-   An unattended run takes at most 3 tickets, all of which have passed G2.
+1. **Budget of a ticket**: at most 4 hours of working time of the agents, unless the
+   ticket says otherwise. There is no limit of changed lines. The time of a load
+   test (and of the waiting for it) does not count; the time of the other
+   verification (the full suite, Sonar) does. A ticket may use at most **3 load
+   tests**; before a fourth is started, the coordinator stops and asks the owner
+   what to do, with the results of the three. Past the time budget, the stop rules
+   of L3 apply: stop, report, ask; over budget is a question to the owner, never a
+   rejection by itself. An unattended run takes at most 3 tickets, all of which
+   have passed G2.
 2. **G1 (requirement confirmed)**: the owner confirms. For a ticket which stays
    inside a lens the owner has written down (for example "small groups under 50
    trusted Members; stone first") the coordinator may confirm and log it in the

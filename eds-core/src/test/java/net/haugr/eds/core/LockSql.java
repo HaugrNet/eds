@@ -28,7 +28,7 @@ package net.haugr.eds.core;
  */
 enum LockSql {
     DUE_YESTERDAY, LOCK_CIRCLE, LOCK_DATA_KEY,
-    LOCK_MEMBER, LOCK_DATA, BLOCKED_SESSIONS,
+    LOCK_MEMBER, LOCK_DATA,
     GIVE_UP_AFTER_3S, GIVE_UP_AFTER_10S, RESTART_CIRCLE_IDS_NAME_RACE,
     RESTART_CIRCLE_IDS_ROTATION, COUNT_RACED, COUNT_RENAMED,
     COUNT_MOVED_UNDER_TARGET, COUNT_MOVED_IN_CIRCLE, DELETE_MOVED,
@@ -71,7 +71,6 @@ enum LockSql {
             case LOCK_MEMBER -> "SELECT id FROM eds_members WHERE id = ? FOR UPDATE";
             case LOCK_DATA -> "SELECT id FROM eds_data WHERE id = ? FOR UPDATE";
             case LOCK_STORAGE -> "SELECT circle_id FROM eds_circle_storage WHERE circle_id = ? FOR UPDATE";
-            case BLOCKED_SESSIONS -> "SELECT COUNT(*) FROM INFORMATION_SCHEMA.SESSIONS WHERE BLOCKER_ID IS NOT NULL";
             // A database in memory of the test class alone: its sessions are the test's.
             case BLOCKED_SESSIONS_NAMED -> "SELECT COUNT(*) FROM INFORMATION_SCHEMA.SESSIONS WHERE BLOCKER_ID IS NOT NULL AND CAST(? AS VARCHAR) IS NOT NULL";
             case GIVE_UP_AFTER_3S -> "SET LOCK_TIMEOUT 3000";
@@ -88,7 +87,6 @@ enum LockSql {
             case LOCK_MEMBER -> "SELECT id FROM eds_members WHERE id = ? FOR NO KEY UPDATE";
             case LOCK_DATA -> "SELECT id FROM eds_data WHERE id = ? FOR NO KEY UPDATE";
             case LOCK_STORAGE -> "SELECT circle_id FROM eds_circle_storage WHERE circle_id = ? FOR NO KEY UPDATE";
-            case BLOCKED_SESSIONS -> "SELECT COUNT(*) FROM pg_stat_activity WHERE application_name = 'eds-lock-order' AND wait_event_type = 'Lock'";
             case BLOCKED_SESSIONS_NAMED -> "SELECT COUNT(*) FROM pg_stat_activity WHERE application_name = ? AND wait_event_type = 'Lock'";
             case GIVE_UP_AFTER_3S -> "SELECT set_config('lock_timeout', '3000', false)";
             case GIVE_UP_AFTER_10S -> "SELECT set_config('lock_timeout', '10000', false)";

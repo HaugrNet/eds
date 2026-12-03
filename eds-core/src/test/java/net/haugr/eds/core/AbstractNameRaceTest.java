@@ -766,7 +766,8 @@ abstract class AbstractNameRaceTest extends DatabaseSetup {
         final long start = System.currentTimeMillis();
         final long until = start + 20_000;
         try (Connection connection = database.dataSource().getConnection();
-             PreparedStatement statement = connection.prepareStatement(LockSql.BLOCKED_SESSIONS.text(database.dialect()))) {
+             PreparedStatement statement = connection.prepareStatement(LockSql.BLOCKED_SESSIONS_NAMED.text(database.dialect()))) {
+            statement.setString(1, database.sessionName());
             while (System.currentTimeMillis() < until) {
                 try (ResultSet result = statement.executeQuery()) {
                     if (result.next() && (result.getLong(1) >= 1)) {

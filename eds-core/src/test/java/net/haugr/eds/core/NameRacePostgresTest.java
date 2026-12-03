@@ -37,6 +37,6 @@ final class NameRacePostgresTest extends AbstractNameRaceTest {
     static void openDatabase() throws SQLException {
         final String url = StoreTestDatabases.postgresqlUrl("eds_name_races");
         assumeTrue(url != null, "No PostgreSQL test database configured");
-        use(LockDatabase.postgresql(url));
+        use(LockDatabase.postgresql(url, "eds-name-races"));
     }
 }

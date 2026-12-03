@@ -129,24 +129,14 @@ interface LockDatabase {
 
     /**
      * PostgreSQL, the test database of -Pit ({@link StoreTestDatabases}), in a
-     * schema of its own, made anew with the test data. Its sessions are named,
-     * so the ones which wait for a lock are the ones of these tests.
-     *
-     * @param url The URL of the test database, with a schema
-     * @return The database
-     * @throws SQLException if it can't be made
-     */
-    static LockDatabase postgresql(final String url) throws SQLException {
-        return postgresql(url, "eds-lock-order");
-    }
-
-    /**
-     * As {@link #postgresql(String)}, with sessions of a name of their own,
-     * so the sessions which wait for a lock can be counted apart from those
-     * of the tests which run at the same time (see {@link LockSql#BLOCKED_SESSIONS_NAMED}).
+     * schema of its own, made anew with the test data. Its sessions have a
+     * name of their own, one for each test class: the classes run at the same
+     * time on the same database (in forks of their own), so the sessions
+     * which wait for a lock are counted by the name of the class's sessions
+     * alone (see {@link LockSql#BLOCKED_SESSIONS_NAMED}).
      *
      * @param url  The URL of the test database, with a schema
-     * @param name The name of the sessions
+     * @param name The name of the sessions, which no other test class uses
      * @return The database
      * @throws SQLException if it can't be made
      */

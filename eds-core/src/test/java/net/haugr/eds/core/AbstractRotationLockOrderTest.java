@@ -1253,7 +1253,8 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
     private static void awaitBlocked(final int sessions, final Future<?>... steps) throws SQLException {
         final long until = System.currentTimeMillis() + 20_000;
         try (Connection connection = database.dataSource().getConnection();
-             PreparedStatement statement = connection.prepareStatement(LockSql.BLOCKED_SESSIONS.text(database.dialect()))) {
+             PreparedStatement statement = connection.prepareStatement(LockSql.BLOCKED_SESSIONS_NAMED.text(database.dialect()))) {
+            statement.setString(1, database.sessionName());
             while (System.currentTimeMillis() < until) {
                 try (ResultSet result = statement.executeQuery()) {
                     if (result.next() && (result.getLong(1) >= sessions)) {

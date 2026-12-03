@@ -36,7 +36,9 @@
 -- nothing, so less differs when one of them is to be supported:
 --   * "NOT NULL" on the column, not a CHECK constraint.
 --   * "DEFAULT CURRENT_TIMESTAMP", not now().
---   * No BOOLEAN: a flag is an INTEGER, 0 or 1.
+--   * A flag is an INTEGER, 0 or 1, not a BOOLEAN; the exceptions are the two
+--     BOOLEAN columns of eds_members, stone_administrator and
+--     must_change_passphrase.
 --   * No large value in one row: the content of a Data Object is stored in
 --     parts (eds_data_parts), so nothing is read with substring() or
 --     measured with octet_length(), which differ between databases.
@@ -146,21 +148,13 @@ CREATE TABLE eds_settings (
 -- Administrator (stone_administrator, covered by the seal of the row and held
 -- unique by the database), whatever its name becomes; the order of the rows
 -- tells nothing.
---   Note, that the first version of the EDS is not holding any mechanisms to
--- prevent Authentication Attacks. This is a deliberate design decision as the
--- EDS is only supposed to be a Data Storage Facility, and this be further down
--- the entire Application Layer.
+--   The columns failed_logins, first_failed_at and locked_until count the
+-- failed passphrase attempts, for the lock of an account (off unless
+-- eds.auth.max.failed.attempts is above 0). The delay after failed attempts is
+-- not kept here, but in memory.
 --   The Member Role is giving a pointer towards what kinds of permissions that
--- a member has, it can be either admin, standard, session or guest.
---   Sessions are important for websites, where a user is logging in and then
--- just works with a session onwards. To better integrate EDS into websites, it
--- is important EDS also supports Sessions. This is done by having 3 fields in
--- this table, the session_checksum, which is generated using the MasterKey and
--- used to find the member account. Secondly, the member's private key is
--- encrypted using both a PBKDF2 symmetric key and the MasterKey. And finally,
--- the expiry flag, which is pre-calculated with the "login time" and the maximum
--- lifetime of a session. So a Timed service can stop any existing sessions that
--- have not been logged out.
+-- a member has, it is either ADMIN or STANDARD.
+--   The Sessions of a Member are in eds_sessions.
 -- =============================================================================
 -- =============================================================================
 -- The MasterKey table holds the version and key check value (KCV) of each
@@ -222,9 +216,9 @@ CREATE TABLE eds_members (
   recovery_key     VARCHAR(16384), -- The private keys sealed with the account recovery code, then the MasterKey; NULL: no recovery code
   recovery_issued  TIMESTAMP,      -- When the current account recovery code was made, shown to the Member
   row_mac          VARCHAR(64) DEFAULT '' NOT NULL, -- Seal of the id, identity, role, Stone Administrator mark, keys, recovery wrapper, salt, invitation expiry and forced-change flag, made with a key of the MasterKey
-  failed_logins    INTEGER DEFAULT 0 NOT NULL, -- Failed passphrase attempts in the current window (#68)
-  first_failed_at  TIMESTAMP,      -- Start of the current failed-attempt window (#68)
-  locked_until     TIMESTAMP,      -- The account is locked until this time, after too many failures (#68)
+  failed_logins    INTEGER DEFAULT 0 NOT NULL, -- Failed passphrase attempts in the current window
+  first_failed_at  TIMESTAMP,      -- Start of the current failed-attempt window
+  locked_until     TIMESTAMP,      -- The account is locked until this time, after too many failures
   altered          TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL,
   added            TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL,
 
@@ -684,7 +678,7 @@ CREATE TABLE eds_entries (
   about_id         INTEGER,        -- The entry (eds_entries) this one is about
   owner_tag        VARCHAR(64) NOT NULL,
   author           BYTEA NOT NULL,
-  closed           INTEGER DEFAULT 0 NOT NULL,  -- 1 if the entry is closed; not every database has BOOLEAN
+  closed           INTEGER DEFAULT 0 NOT NULL,  -- 1 if the entry is closed
   row_mac          VARCHAR(64) DEFAULT '' NOT NULL, -- Seal of the id, the content row (its id, external ID and Circle), the feature, the kind, the place, what it is about, the owner tag, the author and the closed flag, made with a key of the MasterKey
   changed          TIMESTAMP,
   altered          TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL,

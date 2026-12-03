@@ -79,8 +79,8 @@ recovery code in `recoveryKey`. A
 login needs the passphrase: a session can't make another session, so one that is
 stolen ends when it expires.
 
-**Claiming a new stone.** On a stone without accounts, a login (as any request with an
-account name and a passphrase) makes that account the Stone Administrator, if the
+**Claiming a new stone.** On a stone without accounts, a login or the MasterKey request (no
+other request) makes that account the Stone Administrator, if the
 request carries the stone's one-time `claimCode`: the code the stone printed in its log at
 startup, or the operator set as `EDS_CLAIM_CODE`. Without the right code the request is
 answered exactly as a login of an unknown account (AUTHENTICATION_WARNING, the same message),

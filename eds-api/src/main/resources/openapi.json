@@ -1126,7 +1126,7 @@
               "example" : "Xo3f0Qm8tVd2bJcR1uYk7nWz5aLpE4sHgC9vT6yNqMI"
             },
             "folderId" : {
-              "description" : "ID of the folder to add the Data Object to; omit for the Circle's root folder.",
+              "description" : "ID of the folder to add the Data Object to, or to move it to when it is updated; omit for the Circle's root folder when adding, and to keep the folder when updating.",
               "pattern" : "\\b[0-9a-fA-F]{8}\\b-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-\\b[0-9a-fA-F]{12}\\b",
               "type" : "string",
               "example" : "5d2a0c7e-8c4f-4d7b-9a2e-3f1b6c0d9e8a"

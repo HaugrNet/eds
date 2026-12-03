@@ -30,6 +30,9 @@ import java.time.Duration;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ThreadLocalRandom;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.LockSupport;
 
 /**
  * <p>The HTTP side of one user of the load test: its own connections (an
@@ -46,6 +49,8 @@ import java.util.concurrent.Executors;
 final class Http implements AutoCloseable {
 
     static final ObjectMapper JSON = new ObjectMapper();
+    private static final int BUSY = 503;
+    private static final int BUSY_TRIES = 30;
     private static final Duration TIMEOUT = Duration.ofMinutes(5);
 
     private final String base;
@@ -124,6 +129,20 @@ final class Http implements AutoCloseable {
 
     Reply post(final String operation, final String path, final JsonNode body) {
         return json(operation, "POST", path, body, Set.of());
+    }
+
+    /**
+     * A POST which is sent again when the stone answers that it is busy (503, the places to check passphrases of this
+     * source are taken): a real client waits a moment and tries again, so the load test does too. The busy answers are
+     * expected outcomes; one which stays after the tries is a failure.
+     */
+    Reply postPatiently(final String operation, final String path, final JsonNode body) {
+        Reply reply = json(operation, "POST", path, body, Set.of(BUSY));
+        for (int attempt = 0; (attempt < BUSY_TRIES) && (reply.code() == BUSY); attempt++) {
+            LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(200L + ThreadLocalRandom.current().nextInt(800)));
+            reply = json(operation, "POST", path, body, Set.of(BUSY));
+        }
+        return (reply.code() == BUSY) ? post(operation, path, body) : reply;
     }
 
     Reply put(final String operation, final String path, final JsonNode body) {

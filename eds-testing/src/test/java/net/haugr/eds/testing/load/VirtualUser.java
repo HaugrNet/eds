@@ -29,6 +29,7 @@ import java.util.Set;
 import java.util.SplittableRandom;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedDeque;
+import java.util.concurrent.Semaphore;
 import java.util.function.Consumer;
 
 /**
@@ -176,7 +177,7 @@ final class VirtualUser implements Runnable {
 
     /** Logs in; false if it failed (recorded). */
     boolean login() {
-        final Http.Reply reply = http.post("account.login", "/members/login",
+        final Http.Reply reply = http.postPatiently("account.login", "/members/login",
                 Http.object().put("accountName", name).put("credential", World.base64(passphrase)));
         if (!reply.ok()) {
             return false;
@@ -187,9 +188,25 @@ final class VirtualUser implements Runnable {
     }
 
     /** Opens the socket and joins the rooms. */
+    // The stone lets a source have only a few connections which wait for their AUTH at the same moment (a real client sends it
+    // within milliseconds): all the users of the load test come from one address, so they open their sockets a few at a time.
+    private static final Semaphore OPENING = new Semaphore(4);
+
     boolean connect() {
         socket = new Socket(world.metrics, frameListener());
-        if (!socket.open(http)) {
+        final boolean open;
+        try {
+            OPENING.acquire();
+        } catch (InterruptedException _) {
+            Thread.currentThread().interrupt();
+            return false;
+        }
+        try {
+            open = socket.open(http);
+        } finally {
+            OPENING.release();
+        }
+        if (!open) {
             return false;
         }
         for (final String circleId : circles) {

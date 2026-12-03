@@ -75,7 +75,7 @@ final class Administrator implements Runnable {
         if (world.settings.claimCode() != null) {
             body.put("claimCode", world.settings.claimCode());
         }
-        final Http.Reply reply = http.post("admin.login", "/members/login", body);
+        final Http.Reply reply = http.postPatiently("admin.login", "/members/login", body);
         if (!reply.ok()) {
             throw new IllegalStateException("The Stone Administrator '" + world.settings.admin() + "' can't log in: " + reply.describe());
         }
@@ -212,7 +212,7 @@ final class Administrator implements Runnable {
             if (circleId != null) {
                 http.post("churn.trustee.add", "/circles/" + circleId + "/trustees", Http.object().put("memberId", memberId).put("trustLevel", "WRITE"));
             }
-            final Http.Reply login = user.post("churn.login", "/members/login", Http.object().put("accountName", name).put("credential", World.base64(passphrase)));
+            final Http.Reply login = user.postPatiently("churn.login", "/members/login", Http.object().put("accountName", name).put("credential", World.base64(passphrase)));
             if (login.ok() && (circleId != null)) {
                 user.session(login.text("session"));
                 churnWork(user, circleId);
@@ -272,7 +272,7 @@ final class Administrator implements Runnable {
                 final Http.Reply accepted = user.post("invite.accept", "/members/updateMember", Http.object().put("accountName", name)
                         .put("credential", invited.text("invitation")).put("credentialType", "INVITATION").put("newCredential", World.base64(passphrase)));
                 if (accepted.ok()) {
-                    final Http.Reply login = user.post("invite.login", "/members/login", Http.object().put("accountName", name).put("credential", World.base64(passphrase)));
+                    final Http.Reply login = user.postPatiently("invite.login", "/members/login", Http.object().put("accountName", name).put("credential", World.base64(passphrase)));
                     if (login.ok()) {
                         user.session(login.text("session"));
                         user.get("invite.read", "/data?circleId=" + circleId + "&pageSize=10&pageNumber=1");

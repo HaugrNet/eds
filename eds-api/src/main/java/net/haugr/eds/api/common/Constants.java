@@ -30,6 +30,9 @@ public final class Constants {
      * <p>The current version of the EDS, this is used to tell Clients which
      * version is being communicated with, and the same number is also being
      * used to generate the SerialVersionUID for all API Classes.</p>
+     *
+     * <p>It is the version of the project (pom.xml); VersionTest fails if they
+     * differ.</p>
      */
     public static final String EDS_VERSION = "2.0-SNAPSHOT";
 

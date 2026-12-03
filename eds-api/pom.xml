@@ -46,6 +46,9 @@
                     <parallel>methods</parallel>
                     <threadCount>8</threadCount>
                     <forkCount>8</forkCount>
+                    <systemPropertyVariables>
+                        <eds.project.version>${project.version}</eds.project.version>
+                    </systemPropertyVariables>
                 </configuration>
             </plugin>
             <plugin>

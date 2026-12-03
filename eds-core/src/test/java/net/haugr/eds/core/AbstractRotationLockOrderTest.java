@@ -1018,16 +1018,14 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
     // A write which unwrapped the Circle Secret just before a rotation started
     // =========================================================================
 
-    /*
-     * The writes of content lock no Circle: they take the Circle Secret from
-     * the Trustee row they read at their start, and commit later. Each test
-     * holds the write right where it has unwrapped the secret (the secret is
-     * offered to the rotation, which is due), lets a whole rotation run
-     * meanwhile (start, re-encryption of what is committed, end), and then
-     * lets the write go on. Whatever comes of it, the write is stored or
-     * refused as a whole, and once the rotation is complete no content of
-     * the Circle is left on a secret which is gone.
-     */
+    // The writes of content lock no Circle. They take the Circle Secret from the
+    // Trustee row they read at their start, and commit later. Each test holds the
+    // write right where it has unwrapped the secret, and the rotation is due.
+    // Then a whole rotation runs meanwhile, with its start, the re-encryption of
+    // what is committed, and its end, and the write goes on after it. Whatever
+    // comes of it, the write is stored or refused as a whole, and once the
+    // rotation is complete no content of the Circle is left on a secret which is
+    // gone.
 
     @Test
     void testAnUploadOfNewContentDuringAWholeRotationIsNotLeftOnTheRetiredSecret() throws Exception {

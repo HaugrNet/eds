@@ -564,7 +564,12 @@ The database: PostgreSQL                                                [ROOT]
        EDS_DB_URL=jdbc:postgresql://dbserver:5432/eds?sslmode=verify-full&sslrootcert=/path/to/root.crt
 
   The server needs a certificate for the name in the URL, signed by that root,
-  and the file must be readable inside the container (mounted into it).
+  and the file must be readable inside the container. This script mounts into
+  the container only the logs, the MasterKey files and, when EDS_TLS_CERT is
+  set, the directory @HOME@/certs (as /app/certs, read-only), and it has no
+  setting for another file. So put the root certificate in that directory, set
+  EDS_TLS_CERT (see 'help tls'), and use sslrootcert=/app/certs/root.crt in the
+  URL.
 
   A stone which can't reach its database doesn't fall back to memory: it
   stays not ready and tries again, by default every ten seconds, and says so

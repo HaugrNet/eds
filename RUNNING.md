@@ -172,7 +172,10 @@ the server offers it, and doesn't check its certificate, so someone on the netwo
 could read and change what the stone and the database send. Use
 `EDS_DB_URL=jdbc:postgresql://dbserver:5432/eds?sslmode=verify-full&sslrootcert=/path/to/root.crt`
 (the server needs a certificate for the name in the URL, signed by that root; in a container,
-the file must be mounted into it). A database on the host of the stone, reached over its own
+the file must be readable inside it. The `stone` script mounts into the container only the logs, the
+MasterKey files and, when `EDS_TLS_CERT` is set, the `certs` directory of the stone's home (as
+`/app/certs`, read-only), and has no setting for another file: put the root certificate in that
+directory, set `EDS_TLS_CERT`, and use `sslrootcert=/app/certs/root.crt`). A database on the host of the stone, reached over its own
 address, has no network in between.
 
 Nothing else is needed: at startup, EDS detects an empty database, and

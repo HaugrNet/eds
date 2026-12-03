@@ -136,19 +136,9 @@ export async function endSession(ended: SessionInfo): Promise<void> {
   }
 }
 
-/**
- * Ends the local session when EDS no longer knows it. The member's paused
- * downloads and staged files are removed as at a logout.
- */
+/** Ends the local session when EDS no longer knows it. */
 export function sessionEnded(): void {
-  const ended = current;
   store(null);
-  const memberId = ended?.memberId;
-  if (memberId) {
-    void import('./downloads').then(({ forgetDownloads }) => forgetDownloads(memberId)).catch(() => {
-      // What stays is swept at the next logout.
-    });
-  }
   window.dispatchEvent(new CustomEvent('eds-logout'));
 }
 

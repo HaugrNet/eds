@@ -201,8 +201,8 @@ after review. The first entries come from our own rounds, for example:
 - A generated file was merged as text.
 - A document or an answer text claims more than the code does.
 
-The blueprint "wilma" (`wilma-blueprint-en-2026-12-04.md`) describes such a reviewer
-and a larger starter list; adopting it is a decision of its own.
+Whether to set up a standing reviewer with a larger list is a decision of its own
+(see "Not decided yet").
 
 ## The existing rules by level
 
@@ -259,8 +259,7 @@ others. Each ticket may carry its own budget; where it does not, these apply.
 
 ## Not decided yet
 
-- Whether a standing read-only reviewer agent and a pattern list along the lines of
-  the blueprint "wilma" (`wilma-blueprint-en-2026-12-04.md`) are set up. Until the
+- Whether a standing read-only reviewer agent and a pattern list are set up. Until the
   owner decides, the coordinator briefs a fresh reviewer for R2 and R4 as described
   above and keeps the list of recurring mistakes in "The second look and the
   pattern list".

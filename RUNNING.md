@@ -4,6 +4,147 @@ EDS runs on Quarkus, either directly as a JAR, or as a container. It uses
 PostgreSQL, and refuses to start without a database, unless it is told that
 it is a test stone, which uses an in-memory H2 database for tests and demos.
 
+## Building from Source
+
+The build requires Java 25 and [Maven](https://maven.apache.org/) (the wrapper
+`./mvnw` is in the root folder). The final version 1.2 can be downloaded from
+[haugr.net](https://haugr.net/); version 2.0 is a breaking upgrade, with a new
+domain and project name.
+
+In the root folder, there exists a small script, ```eds.sh```, which can be used to
+build EDS, Rune and Tolk, and to control the EDS container:
+
+```bash
+./eds.sh build [eds] [rune] [stone] [tolk] [--test [--no-sonar]] [--sbom] [--podman]
+./eds.sh start [stone] [--masterkey] | stop [--remove] | restart
+./eds.sh status | logs
+./eds.sh fitnesse start | fitnesse stop
+./eds.sh masterkey generate [--force] | masterkey load
+./eds.sh install [--remove] | completion
+```
+
+Without a name, ```build``` builds all of them; the tests only run with ```--test```.
+With the tests of EDS, SonarQube analyses the code as well, and the build fails unless
+its quality gate passes (```SONAR_HOST_URL``` and ```SONAR_TOKEN``` name the server and
+the token; ```--no-sonar``` leaves it out).
+Rune, the web app, is part of the EDS JAR and served by the EDS container, so
+```build rune``` also builds the container image.
+```install``` puts ```eds.sh``` and Tolk on the PATH, in ```~/.local/bin```, with the bash
+completion of both and the manual pages of Tolk; Tolk is built first if it is missing
+or older than its sources. ```~/.bashrc``` is only changed when ```~/.local/bin``` isn't
+on the PATH or bash-completion is missing, and ```install --remove``` takes all of it out
+again. ```completion``` prints the bash completion of the script alone.
+
+The stone alone is the server without the web app, for where only the API is
+wanted. ```build stone``` builds it as a JAR and a container image of its own
+(```eds-quarkus/target/eds-stone.jar```, ```eds-stone:local```), which hold
+neither Rune nor Quinoa, the library which serves it: this is decided when it is
+built, so nothing in a running stone can switch the web app on.
+```start stone``` runs it. See [RUNNING.md](RUNNING.md), "The Stone Alone".
+
+```eds.sh``` is for the machine EDS is built on. On a host which only runs a stone,
+with or without Rune, the script ```accessories/podman/stone``` is all that is needed
+beside the image: it is put in the PATH, and sets up and controls the container as
+a normal user. ```stone help setup``` tells the steps, from the database to HTTPS,
+and which of them need root. See [RUNNING.md](RUNNING.md), "Setting Up a Stone on
+a Host".
+
+Tolk, the command line for the terminal and for scripts, is written in Go and
+built with ```./eds.sh build tolk```, or ```mvn -Pcli install``` (Go must be
+installed); its binaries for Linux, macOS and Windows are written to
+```eds-cli/target/dist/```. See [RUNNING.md](RUNNING.md), "Tolk, the Command Line".
+
+With ```--podman```, the Maven build runs in the Podman build container,
+```build.container```, so only Podman is needed instead of a local Java. The
+container image and the SBOM scans are still built and run on the host. The
+build container has no Go, so Tolk is not built with it.
+
+### OpenAPI Specification
+The OpenAPI Specification of the REST API is ```eds-api/src/main/resources/openapi.json```.
+It is the API contract: the build fails if the API in the code differs from it, so
+every API change is also a reviewed change of this file. It can be used to generate
+client code or documentation. After an intended API change, update it with
+```mvn install -Deds.contract.update=true```.
+
+### Software Bill of Materials (SBOM)
+The build can generate [CycloneDX](https://cyclonedx.org/) SBOM files
+(specification 1.6), in both JSON and XML format, via the
+[CycloneDX Maven Plugin](https://github.com/CycloneDX/cyclonedx-maven-plugin).
+SBOM generation is disabled by default, and is enabled with the ```sbom```
+profile:
+
+```bash
+mvn clean package -Psbom -DskipTests
+```
+
+This produces the following files:
+
+* ```target/eds-<version>-cyclonedx.(json|xml)``` – the aggregated SBOM,
+  covering the modules of the project which are shipped; the test module
+  (eds-testing) is left out.
+* ```<module>/target/<module>-<version>-cyclonedx.(json|xml)``` – an SBOM for
+  each individual module, e.g. ```eds-quarkus/target/eds-quarkus-2.0-SNAPSHOT-cyclonedx.json```.
+
+The SBOM files are attached to the build, so they will also be installed or
+deployed together with the other artifacts when running ```mvn install -Psbom```
+or ```mvn deploy -Psbom -Prelease```. Test scoped dependencies are not included.
+
+Note, the plugin needs online access to Maven repositories, so it is skipped
+when Maven runs in offline mode (```-o```).
+
+The CI Build scans the aggregated SBOM with [Grype](https://github.com/anchore/grype),
+and fails if a vulnerability with severity High or Critical is found. The same
+scan can be run locally with:
+
+```bash
+grype sbom:target/eds-2.0-SNAPSHOT-cyclonedx.json --fail-on high
+```
+
+Vulnerabilities which have been reviewed and found not to apply to EDS, can be
+suppressed in ```.grype.yaml```, together with a justification.
+
+#### Container SBOM
+The Maven SBOM only covers the Java libraries. The EDS container image, built
+from ```accessories/podman/Containerfile```, also contains operating
+system packages and a Java runtime, so the CI Build generates a CycloneDX SBOM
+for it with [Syft](https://github.com/anchore/syft), written to
+```target/container-eds-quarkus-cyclonedx.json```. EDS does not ship a database
+container, it uses an existing PostgreSQL database.
+
+The container SBOM is scanned with Grype, and fails the build on High or
+Critical findings, like the Maven SBOM. All SBOMs and vulnerability reports are
+available as build artifacts. The container SBOM can be generated locally,
+after the Maven build, with:
+
+```bash
+#  It's built with --format docker, because Podman's default OCI format silently drops the HEALTHCHECK
+podman build --format docker -f accessories/podman/Containerfile -t eds-quarkus:local eds-quarkus/target
+podman save --format oci-archive -o target/eds-quarkus.tar eds-quarkus:local
+syft scan oci-archive:target/eds-quarkus.tar -o cyclonedx-json=target/container-eds-quarkus-cyclonedx.json
+grype sbom:target/container-eds-quarkus-cyclonedx.json --fail-on high
+```
+
+#### Rune SBOM
+The web app Rune is built with npm, so its packages are not in the Maven SBOM.
+Syft reads them from its lockfile, and only those which are part of the web
+app: the tools which build it (devDependencies) are not shipped, and are left
+out. The SBOM is written to ```target/rune-npm-cyclonedx.json```, and is
+scanned like the others:
+
+```bash
+syft scan file:eds-quarkus/src/main/webui/package-lock.json -o cyclonedx-json=target/rune-npm-cyclonedx.json
+grype sbom:target/rune-npm-cyclonedx.json --fail-on high
+```
+
+All of the above, the Maven build, the container images, the SBOMs and the
+scans, can also be run in one step, with the same pass/fail rules as the CI
+Build. It requires Syft, Grype and jq, and Podman for the images:
+
+```bash
+./eds.sh build --sbom            # Maven, Rune & container SBOMs and scans
+./eds.sh build eds --sbom        # Only the Maven and Rune SBOMs and scans
+```
+
 ## Prerequisites
 
 ### Java
@@ -337,7 +478,7 @@ status counts the failures. A request which finds such a row fails as a whole, a
 reads them again while it runs.
 
 So the columns of the rows which are sealed (in every sealed table the row's own `id` first; `eds_members`: external_id,
-name_lower, member_role, stone_administrator, key_algorithm, public_key, recovery_key, external_key, salt, invitation_expire,
+name_lower, name, display_name, avatar, member_role, stone_administrator, key_algorithm, public_key, recovery_key, external_key, salt, invitation_expire,
 must_change_passphrase; `eds_trustees`: member_id, circle_id, key_id, trust_level; `eds_invitations`: the same; `eds_circles`:
 external_id, name_lower, name, avatar and rotate_circle_key_due; `eds_features`: name, version, declaration; `eds_circle_features`: circle_id, feature_id,
 state, folder_id; `eds_entries`: metadata_id with the external_id and circle_id of that `eds_metadata` row, circle_feature_id,

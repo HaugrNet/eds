@@ -13,7 +13,7 @@ words, rules and what it can do (`RUNE.md`); crypto and data transfer are decide
 `PLAN.md` (chapters "Crypto" and "Streaming").
 
 For the review Tolk is two commits, after the backend's and Rune's (`PLAN.md`,
-"Handed over for review"): this file, and then what was built from it: `eds-cli`,
+"The backend"): this file, and then what was built from it: `eds-cli`,
 the Maven profile `cli` and the section of `RUNNING.md` about the command line. It
 needs Rune's commits, as it keeps copies of files Rune owns.
 

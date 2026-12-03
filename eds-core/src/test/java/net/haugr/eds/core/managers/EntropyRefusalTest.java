@@ -31,8 +31,9 @@ final class EntropyRefusalTest {
 
     @Test
     void testTheRefusalNamesTheRuleWhichIsKept() {
+        final byte[] weak = "aaaa".getBytes(StandardCharsets.UTF_8);
         final VerificationException refused = assertThrows(VerificationException.class,
-                () -> AbstractManager.verifyEntropy("MasterKey secret", "aaaa".getBytes(StandardCharsets.UTF_8)));
+                () -> AbstractManager.verifyEntropy("MasterKey secret", weak));
 
         assertEquals("The MasterKey secret is too weak. Use at least 15 characters and an estimated entropy of 128 bits;"
                 + " random characters of all kinds or several random words work well.", refused.getMessage());

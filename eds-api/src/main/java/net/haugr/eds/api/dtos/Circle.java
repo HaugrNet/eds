@@ -241,7 +241,6 @@ public final class Circle implements Serializable {
         return "Circle{" +
                 "circleId='" + circleId + '\'' +
                 ", circleName='" + circleName + '\'' +
-                ", circleKey='" + circleKey + '\'' +
                 ", added=" + added +
                 '}';
     }

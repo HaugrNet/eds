@@ -17,6 +17,7 @@
 package net.haugr.eds.api.dtos;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 
 import net.haugr.eds.api.common.Utilities;
@@ -66,5 +67,15 @@ final class CircleTest {
 
         assertEquals(sameCircle.toString(), circle.toString());
         assertNotEquals(emptyCircle.toString(), circle.toString());
+    }
+
+    @Test
+    void testToStringDoesNotPrintTheCircleKey() {
+        final Circle circle = new Circle();
+        final String key = UUID.randomUUID().toString();
+        circle.setCircleId(UUID.randomUUID().toString());
+        circle.setCircleKey(key);
+
+        assertFalse(circle.toString().contains(key));
     }
 }

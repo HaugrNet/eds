@@ -17,11 +17,55 @@ export const MAX_NAME_LENGTH = 512;
  * notehead, the Khitan filler): what would make a name look like another, or
  * like nothing.
  */
-const FORBIDDEN = /[\p{Cc}\p{Cf}\p{Cn}\p{Co}\p{Cs}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u2800\u{1D159}\u{16FE4}]/gu;
+const FORBIDDEN = /[\p{Cc}\p{Cf}\p{Cn}\p{Co}\p{Cs}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u2800\u{1D159}\u{16FE4}]/u;
 
-/** A variation selector 15 or 16, which draws the pictograph before it as text or as emoji: kept there. */
-const EMOJI_SELECTOR = /^[\uFE0E\uFE0F]$/u;
-const PICTOGRAPH_BEFORE = /\p{Extended_Pictographic}$/u;
+const ZERO_WIDTH_JOINER = 0x200D;
+const ENCLOSING_KEYCAP = 0x20E3;
+const BLACK_FLAG = 0x1F3F4;
+const FIRST_TAG = 0xE0020;
+const LAST_TAG = 0xE007E;
+const CANCEL_TAG = 0xE007F;
+const PICTOGRAPH = /^\p{Extended_Pictographic}$/u;
+const EMOJI_MODIFIER = /^\p{Emoji_Modifier}$/u;
+const KEY = /^[0-9#*]$/;
+
+const isPictograph = (character: string | undefined): boolean => character !== undefined && PICTOGRAPH.test(character);
+const isTag = (character: string | undefined): boolean => {
+  const point = character?.codePointAt(0) ?? 0;
+  return point >= FIRST_TAG && point <= LAST_TAG;
+};
+
+/** A tag in a flag: U+1F3F4, then tags, then the cancel tag. */
+function isInFlag(characters: string[], at: number): boolean {
+  let start = at;
+  while (start > 0 && isTag(characters[start - 1])) {
+    start--;
+  }
+  let end = at;
+  while (end < characters.length && isTag(characters[end])) {
+    end++;
+  }
+  return start > 0 && characters[start - 1].codePointAt(0) === BLACK_FLAG && end > start && characters[end]?.codePointAt(0) === CANCEL_TAG;
+}
+
+/**
+ * Whether the invisible character at the place is a part of an emoji
+ * sequence, as the stone's NameRule.isEmojiPart: a variation selector 15 or
+ * 16 directly after a pictograph or in a keycap, a zero-width joiner between
+ * two pictographs (after a selector 16 or a skin tone too), the tags of a flag.
+ */
+function isEmojiPart(characters: string[], at: number): boolean {
+  const point = characters[at].codePointAt(0) as number;
+  const before = characters[at - 1];
+  if (point === 0xFE0E || point === 0xFE0F) {
+    return at > 0 && (isPictograph(before) || (KEY.test(before) && characters[at + 1]?.codePointAt(0) === ENCLOSING_KEYCAP));
+  }
+  if (point === ZERO_WIDTH_JOINER) {
+    return at > 0 && isPictograph(characters[at + 1])
+      && (isPictograph(before) || before === '\uFE0F' || EMOJI_MODIFIER.test(before));
+  }
+  return point >= FIRST_TAG && point <= CANCEL_TAG && isInFlag(characters, at);
+}
 
 /** Combining marks on nothing: at the start of the name, or after a space. */
 const LOOSE_MARKS = /(^|\s)\p{M}+/gu;
@@ -36,9 +80,8 @@ const REPLACEMENT = '�';
  * MAX_NAME_LENGTH characters. An empty name stays empty.
  */
 export function shownName(name: string): string {
-  const shown = name.normalize('NFC').trim()
-    .replace(FORBIDDEN, (found: string, at: number, whole: string) =>
-      (EMOJI_SELECTOR.test(found) && PICTOGRAPH_BEFORE.test(whole.slice(0, at))) ? found : REPLACEMENT)
+  const characters = [...name.normalize('NFC').trim()];
+  const shown = characters.map((character, at) => FORBIDDEN.test(character) && !isEmojiPart(characters, at) ? REPLACEMENT : character).join('')
     .replace(LOOSE_MARKS, (_found: string, before: string) => `${before}${REPLACEMENT}`);
   const points = [...shown];
   return points.length > MAX_NAME_LENGTH ? `${points.slice(0, MAX_NAME_LENGTH - 1).join('')}…` : shown;

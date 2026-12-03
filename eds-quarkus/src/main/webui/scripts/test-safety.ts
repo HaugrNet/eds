@@ -204,6 +204,11 @@ same('invisible look-alikes show that they are there',
   [shownName('photo\u034F.jpg'), shownName('photo\uFE0F.jpg'), shownName('photo\u3164.jpg'), shownName('photo\u2800.jpg'), shownName('a\u2028b')],
   ['photo�.jpg', 'photo�.jpg', 'photo�.jpg', 'photo�.jpg', 'a�b']);
 same('a variation selector after a pictograph stays', shownName('❤\uFE0F trip.jpg'), '❤\uFE0F trip.jpg');
+same('the emoji sequences the stone takes stay', [shownName('👩\u200D💻 notes'), shownName('1\uFE0F\u20E3 first'), shownName('👩🏽\u200D💻'), shownName('🏳\uFE0F\u200D🌈'),
+  shownName('🏴\u{E0067}\u{E0062}\u{E0073}\u{E0063}\u{E0074}\u{E007F} trip')],
+  ['👩\u200D💻 notes', '1\uFE0F\u20E3 first', '👩🏽\u200D💻', '🏳\uFE0F\u200D🌈', '🏴\u{E0067}\u{E0062}\u{E0073}\u{E0063}\u{E0074}\u{E007F} trip']);
+same('a joiner or a tag outside a sequence shows that it is there', [shownName('a\u200Db'), shownName('❤\u200Dx'), shownName('x\u{E0067}\u{E007F}'), shownName('1\uFE0F'), shownName('👩\u200D')],
+  ['a\uFFFDb', '❤\uFFFDx', 'x\uFFFD\uFFFD', '1\uFFFD', '👩\uFFFD']);
 same('a mark on nothing shows that it is there', [shownName('\u0301x.jpg'), shownName('a \u0301b')], ['�x.jpg', 'a �b']);
 same('letters with their marks stay', shownName('Zoe\u0308 न\u093F.txt'), 'Zoe\u0308 न\u093F.txt'.normalize('NFC'));
 

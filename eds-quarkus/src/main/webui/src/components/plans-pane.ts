@@ -8,6 +8,7 @@ import {
   amountText, balances, confirms, guestPerson, memberPerson, minor, personMember, settle,
   type ConfirmationBody, type ExpenseBody, type ItemBody, type PaymentBody, type Person, type PlanBody, type Share,
 } from '../features/plans';
+import { shownName } from '../e2e/name-rules';
 import { formDialog } from './form-dialog';
 import { FeaturePane } from './feature-pane';
 
@@ -70,7 +71,8 @@ export class EdsPlans extends FeaturePane {
 
   private person(person: Person): string {
     const memberId = personMember(person);
-    return memberId ? this.nameOf(memberId) : t('{name} (guest)', { name: person.slice(2) });
+    // A guest's name is decrypted text which no stone checked: shown as a name of a chamber is.
+    return memberId ? this.nameOf(memberId) : t('{name} (guest)', { name: shownName(person.slice(2)) });
   }
 
   private showList(): void {

@@ -1,8 +1,8 @@
 # EDS 2.0: findings plan
 
-Date: 2026-12-03. The statuses refer to `feature/refactor` at **89f4b180** (the topics 1 to 9 and the round 2 and 3 work); scope and relevance were classified on 2026-12-02.
+Date: 2026-12-03. The statuses refer to `feature/refactor` at **165d48a4** (the topics 1 to 10 and the round 2 and 3 work); scope and relevance were classified on 2026-12-02.
 
-Verification of 89f4b180: green. `eds.sh build` with the SBOM run; eds-core 1942 tests (1 skipped); `-Pit` 116 (3 skipped) and 28; EdsStoneTest 3; SonarQube quality gate OK with 0 new violations and 95.9 % coverage of the new code (the 79 open Sonar issues of older code are not part of this file). **Not run on this head:** the load test (`ITERATIONS.md`, section 7) and a review of the whole code base (section 6); the last whole-code-base round (round 4) saw 572d3580, before the nine topics.
+Verification of 165d48a4: green. `eds.sh build` with the SBOM run; eds-core 1966 tests (3 skipped); `-Pit` 116 (3 skipped) and 28; EdsStoneTest 3; SonarQube quality gate OK with 0 new violations and 95.9 % coverage of the new code (the 79 open Sonar issues of older code are not part of this file). **Not run on this head:** the load test (`ITERATIONS.md`, section 7) and a review of the whole code base (section 6); the last whole-code-base round (round 4) saw 572d3580, before the nine topics.
 
 This plan is temporary (`ITERATIONS.md`, `PLAN.md` Definition of done, rule 5): a finding which is fixed keeps one row in the Overview with the commit(s) of its fix and nothing else; its details are in the commit messages and the history of this file. At the end the plan holds only the issues which are still open and accepted as non-blocking for 2.0.
 
@@ -37,10 +37,10 @@ Computed from the Overview rows by a script (one row per underlying flaw) and ch
 |---|---|---|---|---|---|
 | Critical | 0 | 0 | 0 | 0 | 0 |
 | High | 2 | 1 | 5 | 0 | 8 |
-| Medium | 11 | 15 | 27 | 4 | 57 |
-| Low | 21 | 17 | 55 | 20 | 113 |
-| Info | 17 | 6 | 28 | 8 | 59 |
-| **Total** | 51 | 39 | 115 | 32 | 237 |
+| Medium | 12 | 15 | 27 | 4 | 58 |
+| Low | 20 | 17 | 57 | 20 | 114 |
+| Info | 18 | 6 | 28 | 8 | 60 |
+| **Total** | 52 | 39 | 117 | 32 | 240 |
 
 ### Relevance for 2.0 (classification of 2026-12-02)
 
@@ -50,16 +50,17 @@ Scope (`Backend`, `Rune`, `Tolk`, `Ops`, `Docs`) is the main place of the change
 
 | Scope | Blocks | Fix if cheap | Owner decision | Accept | Total |
 |---|---|---|---|---|---|
-| Backend | 1 | 44 | 13 | 19 | 77 |
+| Backend | 0 | 46 | 13 | 19 | 78 |
 | Rune | 1 | 7 | 1 | 5 | 14 |
 | Tolk | 0 | 1 | 3 | 3 | 7 |
 | Ops | 0 | 0 | 0 | 19 | 19 |
 | Docs | 0 | 5 | 0 | 0 | 5 |
-| **Total** | 2 | 57 | 17 | 46 | 122 |
+| **Total** | 1 | 59 | 17 | 46 | 123 |
 
 ### Backend blockers
 
-- **DATA-6** (SUSPECTED): content written during a Circle Secret rotation may be sealed under the retiring secret. Topic: re-read the Trustee key row under the Circle lock before encrypting, with a deterministic race test. Parked fix: 58710626.
+None: the last backend blocker (DATA-6) is fixed. What the backend still has is 'fix if cheap' and 'owner decision' (below).
+
 
 Not in the backend but classified Blocks: one Rune row (see "Parked" below), because it breaks the promise in a chamber.
 
@@ -96,7 +97,7 @@ The rows stay in the Overview; counts only here.
 | ID | Severity | Status | Scope | Relevance | Title | Where |
 |---|---|---|---|---|---|---|
 | DATA-3 | Low | Fixed (f9ed7aa8, 1a6f9dea, 505c7823, 4886af52, 1f798093, 4b37a23d) | Backend | - | Roles, trust levels and settings are not authenticated in the database: a user with write access promotes themselves without any key | eds-schema.sql (eds_trustees.trust_level, eds_members.member_role, eds_settings), row seals (RowSeal) |
-| DATA-6 | Low | Open (parked fix) | Backend | Blocks | Data encrypted just as a rotation starts: the Trustee is unwrapped before the Circle lock, so content may be sealed under a secret being replaced | managers/MediaManager.java, ProcessDataManager.java, UploadDataManager.java |
+| DATA-6 | Low | Fixed (a9ef37bb, 643dc93e) | Backend | - | Data encrypted just as a rotation starts: the Trustee is unwrapped before the Circle lock, so content may be sealed under a secret being replaced | managers/MediaManager.java, ProcessDataManager.java, UploadDataManager.java |
 | AUTHZ4-1 | Medium | Fixed (7e627324, e437304a) | Backend | - | A Trustee row added while the Member rotates their keys is wrapped to the old keys: the Circle stays unreadable and every later key rotation fails | eds-core/.../managers/ProcessTrusteeManager.java:100-124; ProcessMemberManager.java:718-751 rekeyMember |
 | CRYPTO4-1 | Low | Fixed (4b37a23d) | Backend | - | Circle names (and Data Object names) are not sealed: a database writer swaps two Circle names and a Member posts private content into the other Circle | eds-core/.../model/entities/CircleEntity.java:150-154; MetadataEntity (no seal) |
 | RUNE4-2 | Medium | Open (parked fix) | Rune | Blocks | In a chamber, the "passed on and not kept" positions cross the stone as plain JSON, and Rune doesn't say so | webui/src/features/reporter.ts:76-82; components/location-pane.ts:84-94, 167 |
@@ -332,6 +333,9 @@ The rows stay in the Overview; counts only here.
 | NEW-10 | Low | Accepted (small groups: operations, parked) | Ops | Accept | stone check does not test the owner of masterkey.next: a copy owned by another user is unreadable in the container and the stone runs without a next source | accessories/podman/stone:1188-1193 (check); eds-core/.../managers/MasterKeyManager.java:269-281 |
 | TOPIC8-1 | Medium | Open | Backend | Owner decision | eds_metadata.circle_id and parent_id (and type) are not sealed: a database writer who is a Trustee of a Circle which a victim Member also belongs to moves a Data Object of the victim's private Circle into the shared Circle and reads what the victim then writes into it (a content replacement) | eds-core/.../model/entities/MetadataEntity.java (no seal); ProcessDataManager.java, UploadDataManager.java |
 | TOPIC9-1 | Low | Accepted (small groups: rolled back, nothing damaged, needs a Member deletion and a Circle deletion at the same moment) | Backend | Accept | A Member deletion running at the same moment as a Circle deletion can answer DATABASE_ERROR instead of passing over the Circle (the Circle is gone between the trustee query and its eager load) | CommonDao.findList; ProcessMemberManager (delete of a Member) |
+| TOPIC10-1 / TOPIC10-2 | Medium | Open | Backend | Fix if cheap | A rotation end during a long write (PostgreSQL): every other write into the Circle and every request which locks it wait until that write finishes (up to the transaction timeout, after the 5 s grace), and the long write (upload, copy, move) is then the deadlock victim, answered busy and resent; nothing is lost | RotationManager.java end; UploadDataManager.java; ContentCopier; PLAN.md 'A known limit: a long write when the rotation ends' |
+| TOPIC10-3 | Low | Fixed (643dc93e) | Backend | - | An upload or copy which loses a deadlock or hits a database conflict was answered 406 with the raw PostgreSQL message | UploadDataManager.rolledBack; ContentCopier.copyFailed |
+| TOPIC10-7 | Info | Open | Backend | Fix if cheap | SanityManager puts e.getMessage() into an INTEGRITY_ERROR answer (check for database text, as in TOPIC10-3) | SanityManager.java:183, 215 |
 
 ## Owner decisions waiting
 
@@ -417,17 +421,6 @@ Documented limits, not defects; each is written in the document named, and the r
 ## Details
 
 Only the rows which are not Fixed, the `Blocks` rows first. Each says how to reproduce it, what closes it, whether it waits for the owner, its scope and its relevance for 2.0.
-
-### DATA-6: Data encrypted just as a rotation starts: the Trustee is unwrapped before the Circle lock, so content may be sealed under a secret being replaced
-
-- Severity: Low; SUSPECTED
-- Status: Open (parked fix). Not verified in detail: pinned for analysis in this file; 00ae132a re-checks the trust level under the lock, not the key row (FeatureManager.circleSecret re-reads it, the data managers were not seen to); no later report re-attacked it
-- Scope: Backend
-- Relevance: Blocks: a rare race in normal use (an upload or entry during a Circle Secret rotation) may store content under the retiring secret: permanent unreadability (SUSPECTED: prove it with a race test first)
-- Where: managers/MediaManager.java, ProcessDataManager.java, UploadDataManager.java
-- Reproduction: A request unwraps K1 from its Trustee row, a rotation then re-wraps to K2 under the lock, and the request stores new content under K1.
-- To close it: Re-read the Trustee's key row under the Circle lock before encrypting (as FeatureManager.circleSecret does) and add a deterministic race test
-- Fix reviewed on iteration/round-2: 58710626 (related: an upload re-reads its Trustee row after its content rows and holds the secret it wrote with; F3; combined tree RED)
 
 ### RUNE4-2: In a chamber, the "passed on and not kept" positions cross the stone as plain JSON, and Rune doesn't say so
 
@@ -1744,4 +1737,23 @@ Only the rows which are not Fixed, the `Blocks` rows first. Each says how to rep
 - Relevance: Accept: needs a Member deletion and a Circle deletion in the same moment; the answer is a refusal after a rollback, nothing is damaged
 - Where: CommonDao.findList (turns the failed eager load into DATABASE_ERROR); ProcessMemberManager (delete of a Member)
 - To close it: pass over a Circle which is gone between the trustee query and its load (answer busy and let the caller retry)
+
+### TOPIC10-1 / TOPIC10-2: A rotation end during a long write stalls the Circle's other writes and the long write loses the deadlock (PostgreSQL)
+
+- Severity: Medium; CONFIRMED (found by the narrow review of topic 10; TOPIC10-2 existed before the change, TOPIC10-1 is how the DATA-6 fix shows for a long copy or move)
+- Status: Open
+- Scope: Backend
+- Relevance: Fix if cheap: needs a long write and a Circle Secret rotation ending in the same period (rare in a small group); nothing is lost, the long write is answered busy (no database text) and is resent
+- Where: RotationManager.java:269-296 (end: Circle lock, update of every Trustee row, deleteKey waits for the write's key share); UploadDataManager.java; ProcessDataManager (copy, move: target Trustee row hold); documented in PLAN.md 'A known limit: a long write when the rotation ends (PostgreSQL)' and RUNNING.md (rotation)
+- Reproduction: a 2 MB upload at 66 KB/s into a Circle, one rotateCircle at t=2 s: after the 5 s grace the end waits for the upload, another Member's add waits 23 s, updateCircle 22 s, then the upload is answered busy.
+- To close it: the end skips a Circle which has an uncommitted writer (FOR UPDATE SKIP LOCKED on the retiring key row and a later round), as the parked 58710626 did; or accept the documented limit.
+
+### TOPIC10-7: SanityManager puts the exception text into an INTEGRITY_ERROR answer
+
+- Severity: Info; SUSPECTED (found while fixing TOPIC10-3; not looked into)
+- Status: Open
+- Scope: Backend
+- Relevance: Fix if cheap: answers of the Stone Administrator's sanity check only
+- Where: SanityManager.java:183, 215
+- To close it: answer with a fixed text and keep the exception in the log.
 

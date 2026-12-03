@@ -405,7 +405,7 @@ public class DataService {
     @Operation(operationId = "createDownloadToken", summary = "Create a download token",
             description = "Creates a short-lived token, which reads the content of this one Data Object without an Authorization header: "
                     + "GET or HEAD /data/{dataId}/content?token=... For media elements of a browser, like img and video, which can't send headers. "
-                    + "The token holds the Session, sealed with the MasterKey, and ends at its expiry (setting eds.download.token.lifetime.minutes, "
+                    + "The token holds the key of this one content and the ID of the Session (not the Session token), sealed with the MasterKey, and ends at its expiry (setting eds.download.token.lifetime.minutes, "
                     + "at most the end of the Session), at logout, or when the MasterKey changes.")
     @APIResponse(responseCode = "200", description = CommonService.RESOURCE_SUCCESS,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = DownloadTokenResponse.class)))

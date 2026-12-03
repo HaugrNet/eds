@@ -1,7 +1,7 @@
 EDS, Encrypted Data Share, stores data encrypted and shares it between Members who
 belong to the same Circle. All encryption happens in EDS: clients send and receive
-plain data over the API, and EDS stores it encrypted, so a copy of the database alone
-is not readable.
+plain data over the API, and EDS stores it encrypted, so the content in a copy of the
+database alone is not readable (the names, the sizes and who belongs to which Circle are).
 
 All paths in this specification are relative to the API root, `/api/v1` (e.g.
 `http://localhost:8080/api/v1/version`).
@@ -120,13 +120,16 @@ the `type` from `SocketFrameType`), with entries as the schema `Entry`. Each fra
 a JSON object in a text frame of at most 256 KiB; fields which don't apply are
 omitted, and `ref`, chosen by the client, is returned in the answer to the frame.
 
-1. The first frame must be `AUTH`, with the session as `token` (Base64), within 10
+1. The first frame must be `AUTH`, with the session as `token` (Base64), within 5
    seconds; EDS answers `READY` with the Member. Browsers can't send an
    `Authorization` header on a WebSocket, hence the frame. Any other first frame, or
    an AUTH which fails, is answered with `ERROR` (with its `ref`) and the connection
    is closed: 1008 when the session or the frame is wrong, 1013 when EDS can't
    check it now (e.g. it is locked). At most 256 connections may wait for their
-   AUTH at once; one more is closed at once (1013).
+   AUTH at once, and at most 8 of one source (the address they come from). When the 256
+   places are taken, a new connection takes the place of the oldest waiting connection of
+   the source which holds most, which is closed (1013); a new connection of a source which
+   holds its 8 places already is closed at once (1013).
 2. `JOIN` with a `circleId` subscribes to the Circle (trust level `READ`); `JOINED`
    brings the `features` of the Circle with their state, and in `present` the IDs of
    the Members who are present in it. `LEAVE` ends it. A client may join all its

@@ -1,6 +1,6 @@
 ## POST /settings
 permission: SETTING
-- SETTING_WARNING: A key is empty, a standard setting has an empty or invalid value, a locked setting is changed after Members exist, `eds.is.ready` is changed (EDS sets it itself), or a reserved key is given (`eds.seal.manifest`, and `eds.masterkey.url`: the database keeps no source of the MasterKey).
+- SETTING_WARNING: A key is empty, a standard setting has an empty or invalid value, `eds.is.ready` is changed (EDS sets it itself), or a reserved key is given (`eds.seal.manifest`, and `eds.masterkey.url`: the database keeps no source of the MasterKey).
 
 **Fields:**
 

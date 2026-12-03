@@ -138,10 +138,8 @@ permission: PROCESS_DATA
 Uploads the content of a Data Object as a raw stream, replacing any existing
 content. Register the Data Object first with `addData` (without `data`). The content
 is encrypted chunk by chunk while it arrives (PLAN.md, Crypto §4), so the server doesn't
-hold it in memory. Content without `Content-Length` is encrypted the same way, but
-PostgreSQL needs the length of a value up front, so its driver first spools the
-encrypted content to a temporary file on the server, up to the size limit; the
-plaintext is never written to disk. The upload runs in one transaction with its own timeout
+hold it in memory. Content without `Content-Length` is encrypted the same way; the
+content is stored in parts, and EDS writes no temporary file. The upload runs in one transaction with its own timeout
 (`eds.stream.transaction.timeout.seconds`): a failed or interrupted upload is rolled
 back, and the previous content stays. Requires the trust level `WRITE` in the
 Circle. New content removes the thumbnail of the Data Object, as it no longer

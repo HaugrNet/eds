@@ -40,8 +40,9 @@ import org.slf4j.LoggerFactory;
  * claim was made and seen committed; a restart of a stone without accounts arms
  * it again with a new code.</p>
  *
- * <p>The code is kept in memory only, is never logged again and never
- * answered. It is compared in constant time. The gate does not decide who is
+ * <p>The stone keeps the code in memory only; it is printed once in the log,
+ * which keeps it (until the claim, whoever reads the log can claim the
+ * stone), never printed again and never answered. It is compared in constant time. The gate does not decide who is
  * first: that is the lock of the database, which lets one claim through (also
  * with several stones on one database), so every stone has its own code and
  * none is shared.</p>
@@ -194,7 +195,7 @@ public final class ClaimCode {
                     ==============================================================================
                      THIS STONE HAS NOT BEEN CLAIMED YET.
                      The first account to claim it becomes its Stone Administrator, and the
-                     request needs this one-time claim code (shown this once, kept in memory only):
+                     request needs this one-time claim code (printed this once, in the log):
 
                          {}
 

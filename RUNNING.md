@@ -614,8 +614,8 @@ chosen the passphrase: the Stone Administrator of a new stone with the first log
 a Member who accepts an invitation, and a Member whose account an administrator made
 when they choose their own passphrase. An administrator never sees the code of an
 account he made. With the code and the account name the Member chooses a new
-passphrase (Rune: "Forgot the passphrase", Tolk: `tolk passphrase recover`; both are
-still to come, see RUNE.md and TOLK.md; until then the API: `updateMember` with
+passphrase (Rune: "Forgot your passphrase?" on the login page; Tolk makes and removes the
+code, `tolk recovery`, but recovering with it is Rune's, or the API: `updateMember` with
 `credentialType` RECOVERY), and gets a **new** code, as the one they used is burned.
 Their rooms are not touched: it is the same key, under a new passphrase.
 

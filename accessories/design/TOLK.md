@@ -191,7 +191,7 @@ Non-interactive (default for every subcommand):
   length whenever it can know it: a local file, `tolk send - < file` (stdin is a
   regular file), or a source on another stone (from its metadata). Only a true pipe
   (`pg_dump | tolk send - …`) has none; the stone then accepts the upload without
-  `Content-Length` and spools ciphertext only (a stone change, see `PLAN.md`, Streaming).
+  `Content-Length` and stores the ciphertext in parts as it arrives (a stone change, see `PLAN.md`, Streaming).
 - `tolk get -o <file>` resumes an interrupted download with `Range` and `If-Range`.
 - `--output json` for machine-readable output: stable English keys, times as ISO-8601
   UTC, sizes in bytes, whatever language and clock are chosen. Errors carry
@@ -1143,16 +1143,15 @@ What a stone or another member sends is data, not instructions to the terminal.
     commands take it; `status` reads `hasRecoveryKey` and `recoveryIssued` of the own
     `Member`; `create` and `remove` are `POST /members/recovery` with `recovery` ISSUE or
     REMOVE) and `tolk account rotate-keys` (`POST /members/rotateKeys`);
-  - `tolk passphrase recover <account>`: the code is read like a passphrase (a prompt, stdin
-    or an environment variable, never a flag, as the shell keeps it), the new passphrase
-    twice; `updateMember` with `credentialType` `RECOVERY`; it prints the new code with the
-    warning to keep it, and never stores either;
+  - Tolk does not recover an account: it makes and removes the code (above), and Rune
+    chooses a new passphrase from the code and the account name (no `tolk passphrase
+    recover`);
   - the German texts of `de.json`, with "Wiederherstellungscode für das Konto" apart from
     the chamber's "Wiederherstellungsschlüssel".
 
 - `tolk send -` from a true pipe (unknown length): decided 2026-11-10 (the user, "a
-  big fan of pipes"): the stone accepts uploads without `Content-Length` and spools
-  ciphertext only; no plaintext on the client's disk. Done as a stone change before
+  big fan of pipes"): the stone accepts uploads without `Content-Length` and stores
+  the ciphertext in parts as it arrives; no plaintext on the client's disk. Done as a stone change before
   the `send` command (L6b).
 - CLI, decided 2026-11-10 (the user):
   - General rule: what can be done on Go's standard library without a third-party

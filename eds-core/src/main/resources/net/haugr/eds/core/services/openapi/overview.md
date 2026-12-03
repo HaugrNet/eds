@@ -128,8 +128,11 @@ omitted, and `ref`, chosen by the client, is returned in the answer to the frame
    check it now (e.g. it is locked). At most 256 connections may wait for their
    AUTH at once, and at most 8 of one source (the address they come from). When the 256
    places are taken, a new connection takes the place of the oldest waiting connection of
-   the source which holds most, which is closed (1013); a new connection of a source which
-   holds its 8 places already is closed at once (1013).
+   the source which holds most, if that source holds more places than the new connection's
+   source would hold with it; otherwise it takes the place of the oldest waiting connection
+   of another source, and it is closed itself (1013) if there is none. The connection which
+   lost its place is closed (1013); a new connection of a source which holds its 8 places
+   already is closed at once (1013).
 2. `JOIN` with a `circleId` subscribes to the Circle (trust level `READ`); `JOINED`
    brings the `features` of the Circle with their state, and in `present` the IDs of
    the Members who are present in it. `LEAVE` ends it. A client may join all its

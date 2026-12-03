@@ -25,8 +25,10 @@ import java.util.function.Supplier;
  * IPv6, the /64 prefix {@code 2001:db8:1:2::/64}. The core is independent of
  * the HTTP layer, so the layer tells it: the HTTP layer of the stone installs
  * a provider which reads the source from the request at hand
- * ({@link #install(Supplier)}), and the socket layer, which handles frames on
- * threads of its own, sets it for the frame ({@link #with(String)}).</p>
+ * ({@link #install(Supplier)}); {@link #with(String)} sets it for the calling
+ * thread, as the tests do. The socket layer does not call it: it keeps the
+ * source of a connection from the request parameter
+ * {@value #PARAMETER}.</p>
  *
  * <p>The source is what the limits of the stone for requests nobody has
  * authenticated are kept by (the passphrase places, the WebSockets which wait

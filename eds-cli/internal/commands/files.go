@@ -378,10 +378,18 @@ func (c *command) mv(args []string) error {
 				id, err = t.stone.Client.MoveData(ctx, token, entry.DataID, client.ProcessDataRequest{TargetCircleID: to[0].room.ID, TargetFolderID: dest.folderID})
 				return err
 			}
+			// In one room the move and the new name are one request, so both are done or neither.
+			update := client.ProcessDataRequest{}
 			if folderID != "" && folderID != entry.FolderID {
-				return t.stone.Client.UpdateData(ctx, token, entry.DataID, client.ProcessDataRequest{FolderID: folderID})
+				update.FolderID = folderID
 			}
-			return nil
+			if dest.name != entry.DataName {
+				update.DataName = dest.name
+			}
+			if update.FolderID == "" && update.DataName == "" {
+				return nil
+			}
+			return t.stone.Client.UpdateData(ctx, token, entry.DataID, update)
 		})
 		if err != nil {
 			return nil, err
@@ -389,7 +397,7 @@ func (c *command) mv(args []string) error {
 		if id == "" {
 			id = entry.DataID
 		}
-		if dest.name != entry.DataName {
+		if !sameRoom && dest.name != entry.DataName {
 			err = t.stone.Do(ctx, func(token string) error {
 				return t.stone.Client.UpdateData(ctx, token, id, client.ProcessDataRequest{DataName: dest.name})
 			})

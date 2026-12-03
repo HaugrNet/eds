@@ -3,6 +3,7 @@ package commands
 import (
 	"bytes"
 	"encoding/json"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -231,6 +232,28 @@ func TestGetContinuesAnInterruptedDownload(t *testing.T) {
 		t.Error("the restarted download differs")
 	}
 	_ = work
+}
+
+// A move into a folder under a new name is one request, so it is done as a whole or not at all.
+func TestMoveAndRenameInOneRequest(t *testing.T) {
+	work, _ := world(t)
+	must(t, "one", "send", "-", "Projects/a.txt")
+	must(t, "", "mkdir", "Projects/docs")
+	var puts []string
+	handler := work.Server.Config.Handler
+	work.Server.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPut && strings.Contains(r.URL.Path, "/data/") {
+			puts = append(puts, r.URL.Path)
+		}
+		handler.ServeHTTP(w, r)
+	})
+	must(t, "", "mv", "Projects/a.txt", "Projects/docs/b.txt")
+	if got, ok := work.File("Projects", "docs", "b.txt"); !ok || string(got) != "one" {
+		t.Error("not moved into the folder under the new name")
+	}
+	if len(puts) != 1 {
+		t.Errorf("the move and the new name took %d requests: %v", len(puts), puts)
+	}
 }
 
 func TestMoveRenameDelete(t *testing.T) {

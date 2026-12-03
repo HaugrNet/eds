@@ -120,7 +120,8 @@ public final class ProcessDataRequest extends Authentication implements CircleId
     private String nameKey = null;
 
     /** The FolderId. */
-    @Schema(description = "ID of the folder to add the Data Object to, or to move it to when it is updated; omit for the Circle's root folder when adding, and to keep the folder when updating.", pattern = Constants.ID_PATTERN_REGEX, examples = { "5d2a0c7e-8c4f-4d7b-9a2e-3f1b6c0d9e8a" })
+    @Schema(description = "ID of the folder to add the Data Object to, or to move it to when it is updated; "
+            + "omit for the Circle's root folder when adding, and to keep the folder when updating.", pattern = Constants.ID_PATTERN_REGEX, examples = { "5d2a0c7e-8c4f-4d7b-9a2e-3f1b6c0d9e8a" })
     @JsonbProperty(value = Constants.FIELD_FOLDER_ID)
     @JsonbNillable
     private String folderId = null;

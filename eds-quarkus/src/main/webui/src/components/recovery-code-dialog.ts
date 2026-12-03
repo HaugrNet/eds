@@ -36,7 +36,7 @@ export function showAccountRecoveryCode(sent: string): Promise<void> {
         h('p', {}, t('Write it down, and keep it apart from your passphrase and as safe: whoever has it can take your account. It is not the recovery key of a chamber.')),
         field,
         h('div', { class: 'actions' }, copy, copied),
-        h('p', { class: 'muted small' }, t('Copy puts it into the clipboard of this device. Rune empties the clipboard when this dialog closes, or after a minute; a clipboard history or manager may keep it longer. Writing it down is safer.')),
+        h('p', { class: 'muted small' }, t('Copy puts it into the clipboard of this device. Rune tries to empty the clipboard when this dialog closes, unless it can see that it holds something else by then; after a minute only where the browser lets Rune see that it still holds this. A browser refuses while the page is not in front, and Rune tries again when it is. A clipboard history or manager may keep it longer. Writing it down is safer.')),
         h('label', { class: 'check' }, kept, t('I have written the account recovery code down.')),
         h('div', { class: 'actions' }, done)));
     // Not closed by Escape: the code isn't shown again.

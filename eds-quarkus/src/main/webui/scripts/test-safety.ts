@@ -42,21 +42,79 @@ same('nothing typed is no code', readTypedCode(''), { length: 0 });
 same('an answer without one gives none', [issuedCode({}), issuedCode({ recoveryKey: '' }), issuedCode({ recoveryKey: null }), issuedCode(null), issuedCode(undefined)], [null, null, null, null, null]);
 
 // --- A secret in the clipboard ---------------------------------------------------------
-const written: string[] = [];
-let refuse = false;
-const board = { writeText: async (text: string) => { if (refuse) { throw new Error('no focus'); } written.push(text); } };
-const secretBoard = new SecretClipboard(() => board);
+// A board which, like a browser's, reads and writes only while its page has the focus.
+const board = {
+  held: '', focused: true, writes: 0,
+  writeText: async (text: string) => { if (!board.focused) { throw new Error('no focus'); } board.held = text; board.writes++; },
+  readText: async () => { if (!board.focused) { throw new Error('no focus'); } return board.held; },
+};
+let readable = false;
+let retry: (() => Promise<void>) | undefined;
+let watching = 0;
+const watch = (again: () => Promise<void>) => { retry = again; watching++; return () => { retry = undefined; watching--; }; };
+const tick = () => new Promise((resolve) => setImmediate(resolve));
+const moment = async () => { await retry?.(); };
+const realSetTimeout = globalThis.setTimeout;
+let minute: (() => void) | undefined;
+globalThis.setTimeout = ((callback: () => void) => { minute = callback; return 0; }) as unknown as typeof setTimeout;
+const secretBoard = new SecretClipboard(() => board, async () => readable, watch);
 await secretBoard.clear();
-same('nothing copied, nothing emptied', written, []);
+same('nothing copied, nothing emptied', [board.writes, watching], [0, 0]);
 await secretBoard.copy('ABCD-EFGH');
-refuse = true;
+same('copied', [board.held, watching], ['ABCD-EFGH', 1]);
+// Closing the dialog where the clipboard can't be read empties it.
 await secretBoard.clear();
-refuse = false;
-same('copied, and emptying refused without the focus', written, ['ABCD-EFGH']);
+same('closed unseen: emptied, and no longer watching', [board.held, watching], ['', 0]);
 await secretBoard.clear();
-same('emptied when the dialog closes', written, ['ABCD-EFGH', '']);
+same('emptied once', board.writes, 2);
+// A write the browser refuses without the focus is made when the focus is back.
+await secretBoard.copy('ABCD-EFGH');
+board.focused = false;
 await secretBoard.clear();
-same('emptied once', written.length, 2);
+same('closed without the focus: refused, the code stays', [board.held, watching], ['ABCD-EFGH', 1]);
+board.focused = true;
+await moment();
+same('and emptied when the focus is back', [board.held, watching], ['', 0]);
+// What the person copied since is left where Rune can see it.
+readable = true;
+await secretBoard.copy('ABCD-EFGH');
+board.held = 'something else';
+await secretBoard.clear();
+same('closed seen with something else in it: left', [board.held, watching], ['something else', 0]);
+await secretBoard.copy('ABCD-EFGH');
+await secretBoard.clear();
+same('closed seen with the code in it: emptied', board.held, '');
+await secretBoard.copy('ABCD-EFGH');
+board.focused = false;
+await secretBoard.clear();
+board.focused = true;
+board.held = 'something else';
+await moment();
+same('refused close, something else copied before the focus is back: left', [board.held, watching], ['something else', 0]);
+// After a minute, only where Rune can see that the code is still there.
+readable = true;
+await secretBoard.copy('ABCD-EFGH');
+minute?.();
+await tick();
+same('the minute, seen: emptied', [board.held, watching], ['', 0]);
+await secretBoard.copy('ABCD-EFGH');
+board.held = 'something else';
+minute?.();
+await tick();
+same('the minute, something else seen: left', [board.held, watching], ['something else', 0]);
+readable = false;
+await secretBoard.copy('ABCD-EFGH');
+minute?.();
+await tick();
+same('the minute, unseen: left until the dialog closes', [board.held, watching], ['ABCD-EFGH', 1]);
+readable = true;
+board.focused = false;
+minute?.();
+await tick();
+board.focused = true;
+await moment();
+same('the minute without the focus: emptied at the next focus', [board.held, watching], ['', 0]);
+globalThis.setTimeout = realSetTimeout;
 let refused = '';
 await new SecretClipboard(() => undefined).copy('x').catch((e: Error) => { refused = e.message; });
 same('without a clipboard Copy says so', refused, 'No clipboard.');

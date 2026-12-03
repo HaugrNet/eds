@@ -1217,9 +1217,13 @@ Design questions for the user.
     the answer and before anything else of the flow can fail (`acceptInvitation` and
     `changePassphrase` take the function which shows it; `login` returns the code of a
     claim); print and download are open. Copy (here and for a chamber's recovery key)
-    goes through `secret-clipboard.ts`: the clipboard is emptied when the dialog closes and
-    after a minute, without reading it first (that would ask for a permission); the
-    dialog says that a clipboard history or manager may keep it longer. The field is not
+    goes through `secret-clipboard.ts`: when the dialog closes the clipboard is emptied,
+    unless Rune can see that it holds something else (it reads the clipboard only where
+    the browser already granted that; elsewhere it empties it anyway, as the secret is
+    the greater harm); after a minute only if Rune can see that it still holds the
+    secret. A browser refuses to read or write while the page has no focus: that is
+    tried again when the page gets the focus or is shown. The dialog says that Rune
+    tries, and that a clipboard history or manager may keep it longer. The field is not
     selected when the dialog opens, so the code doesn't go to the desktop's primary
     selection; the tick box has the focus. The texts of the passphrase forms no longer say
     that nobody can recover a forgotten passphrase;

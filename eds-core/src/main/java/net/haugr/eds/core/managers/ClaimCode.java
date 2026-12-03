@@ -34,17 +34,18 @@ import org.slf4j.LoggerFactory;
  * <p>The gate has three states. <b>Open</b>: the claim needs no code, as on a
  * test stone, and in the unit tests, which don't start a stone. <b>Armed</b>:
  * a stone without accounts, started as a stone of its own; the code is the
- * operator's ({@value #ENV}) or a random 128-bit code, printed once in the
- * log of the start. <b>Spent</b>: nothing claims the stone with a code any
- * more, because it was claimed, the stone had accounts when it started, or the
+ * operator's ({@value #ENV}, never printed) or a random 128-bit code, printed
+ * once in the log of the start. <b>Spent</b>: nothing claims the stone with a
+ * code any more, because it was claimed, the stone had accounts when it started, or the
  * claim was made and seen committed; a restart of a stone without accounts arms
- * it again with a new code.</p>
+ * it again (a random code is made anew).</p>
  *
- * <p>The stone keeps the code in memory only; it is printed once in the log,
- * which keeps it (until the claim, whoever reads the log can claim the
- * stone), never printed again and never answered. It is compared in constant time. The gate does not decide who is
- * first: that is the lock of the database, which lets one claim through (also
- * with several stones on one database), so every stone has its own code and
+ * <p>The stone keeps the code in memory only. A random code is printed once in
+ * the log, which keeps it (until the claim, whoever reads the log can claim the
+ * stone); an operator's code is not printed at all, only that it is needed. A
+ * code is never printed again and never answered. It is compared in constant
+ * time. The gate does not decide who is first: that is the lock of the
+ * database, which lets one claim through (also with several stones on one database), so every stone has its own code and
  * none is shared.</p>
  *
  * @author Kim Jensen

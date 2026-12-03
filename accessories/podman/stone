@@ -561,15 +561,17 @@ The database: PostgreSQL                                                [ROOT]
   TLS only if the server offers it and doesn't check its certificate, so
   someone on the network between could read and change what is sent:
 
-       EDS_DB_URL=jdbc:postgresql://dbserver:5432/eds?sslmode=verify-full&sslrootcert=/path/to/root.crt
+       EDS_DB_URL=jdbc:postgresql://dbserver:5432/eds?sslmode=verify-full&sslfactory=org.postgresql.ssl.DefaultJavaSSLFactory
 
-  The server needs a certificate for the name in the URL, signed by that root,
-  and the file must be readable inside the container. This script mounts into
-  the container only the logs, the MasterKey files and, when EDS_TLS_CERT is
-  set, the directory @HOME@/certs (as /app/certs, read-only), and it has no
-  setting for another file. So put the root certificate in that directory, set
-  EDS_TLS_CERT (see 'help tls'), and use sslrootcert=/app/certs/root.crt in the
-  URL.
+  The server needs a certificate for the name in the URL, signed by an
+  authority in the Java trust store of the container (that is what the
+  sslfactory setting says). Without it the driver trusts only the root
+  certificate in a file (sslrootcert=, by default .postgresql/root.crt in
+  the user's home in the container), and the container has none. A private
+  root certificate would need a file in the container, and this script has
+  no setting for one: it mounts only the logs, the MasterKey files and, when
+  EDS_TLS_CERT is set, the directory @HOME@/certs, and EDS_TLS_CERT also
+  turns on HTTPS of the stone itself (see 'help tls').
 
   A stone which can't reach its database doesn't fall back to memory: it
   stays not ready and tries again, by default every ten seconds, and says so

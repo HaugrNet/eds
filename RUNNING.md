@@ -170,12 +170,14 @@ For a database on **another host**, say in the URL that the connection is encryp
 server is the one meant: the PostgreSQL driver's default (`sslmode=prefer`) uses TLS only if
 the server offers it, and doesn't check its certificate, so someone on the network between
 could read and change what the stone and the database send. Use
-`EDS_DB_URL=jdbc:postgresql://dbserver:5432/eds?sslmode=verify-full&sslrootcert=/path/to/root.crt`
-(the server needs a certificate for the name in the URL, signed by that root; in a container,
-the file must be readable inside it. The `stone` script mounts into the container only the logs, the
-MasterKey files and, when `EDS_TLS_CERT` is set, the `certs` directory of the stone's home (as
-`/app/certs`, read-only), and has no setting for another file: put the root certificate in that
-directory, set `EDS_TLS_CERT`, and use `sslrootcert=/app/certs/root.crt`). A database on the host of the stone, reached over its own
+`EDS_DB_URL=jdbc:postgresql://dbserver:5432/eds?sslmode=verify-full&sslfactory=org.postgresql.ssl.DefaultJavaSSLFactory`
+(the server needs a certificate for the name in the URL, signed by an authority in the Java trust
+store of the container; that is what `sslfactory` says. Without it the driver trusts only the
+root certificate in a file (`sslrootcert`, by default `.postgresql/root.crt` in the user's home in
+the container), and the container has none. A private root certificate would need a file in the
+container, and the `stone` script has no setting for one: it mounts only the logs, the MasterKey
+files and, when `EDS_TLS_CERT` is set, the `certs` directory of the stone's home, and
+`EDS_TLS_CERT` also turns on HTTPS of the stone itself, see `stone help tls`). A database on the host of the stone, reached over its own
 address, has no network in between.
 
 Nothing else is needed: at startup, EDS detects an empty database, and

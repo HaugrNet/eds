@@ -481,7 +481,7 @@ check of the next source one stretch for each row of `eds_masterkey`.
 A replacement after a **leak** does not tell which rows someone who had the old source wrote while it was valid: a row sealed with the old key passes its seal check and is sealed anew
 with the new one, so it stays. Before you trust the stone again, check by hand what was written with SQL since the leak could have begun, at least: the roles and the Stone
 Administrator mark of `eds_members`, the `trust_level` of `eds_trustees` and `eds_invitations`, the Circles' due dates of rotation, and the settings (`eds_settings`),
-and, because every field in the seal of a row can be forged and sealed anew in the same way, also the rest of these rows: of a Member the public key (the one clients wrap to),
+and, because every field in the seal of a row can be forged and sealed anew in the same way, also the other sealed columns (see *Sealed rows and repairs* below), among them: of a Member the public key (the one clients wrap to),
 the member key, the recovery key and the salt, and the names, display names and avatars of Members and Circles, the rules of the Features (`eds_features`) and their
 state in a Circle (`eds_circle_features`), and the author and the owner tag of the entries. Check them
 against what you know they should be, or against a backup made before the leak.

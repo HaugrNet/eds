@@ -29,6 +29,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Predicate;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -292,5 +293,19 @@ final class PostgresObserverTest {
                 "ERROR:  deadlock detected"));
         assertTrue(text.contains(": 2, deadlocks 1; of 2 which got their lock, the wait was 600 ms as a mean, 900 at most."), text);
         assertTrue(text.contains("         2  select a for update"), text);
+    }
+
+    @Test
+    void testTheLogOfHoursIsFilteredLineByLine() {
+        final String wait = "2026-11-25 10:00:01.000 UTC [77] LOG:  process 77 still waiting for ShareLock on transaction 9 after 200.1 ms";
+        final String detail = "2026-11-25 10:00:01.000 UTC [77] STATEMENT:  select 1";
+        final String noise = "2026-11-25 10:00:00.000 UTC [1] LOG:  checkpoint complete";
+        // Millions of lines which are not about lock waits, with one wait in the middle: only the wait is kept, and it reads like the text form.
+        final Stream<String> log = Stream.concat(
+                Stream.concat(Stream.generate(() -> noise).limit(2_000_000), Stream.of(wait, detail)),
+                Stream.generate(() -> noise).limit(2_000_000));
+
+        assertEquals(wait + "\n" + detail + "\n", PostgresObserver.lockWaitLines(log));
+        assertEquals(PostgresObserver.lockWaitLines(wait + "\n" + detail + "\n" + noise), PostgresObserver.lockWaitLines(Stream.of(wait, detail, noise)));
     }
 }

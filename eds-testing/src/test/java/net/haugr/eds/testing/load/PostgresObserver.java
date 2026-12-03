@@ -41,6 +41,7 @@ import java.util.TreeMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -108,6 +109,8 @@ final class PostgresObserver implements AutoCloseable {
     /** The settings, and the values the run gives them. */
     private static final Map<String, String> SETTINGS = settings();
     private static final Duration COMMAND = Duration.ofMinutes(2);
+    /** The log of the container since the start of a run of hours is read by podman or docker at its own pace: it gets more time. */
+    private static final Duration LOGS = Duration.ofMinutes(45);
     private static final int TOP = 5;
     private static final int STATEMENT = 120;
 
@@ -462,9 +465,17 @@ final class PostgresObserver implements AutoCloseable {
             try (OutputStream stdin = process.getOutputStream()) {
                 stdin.write(input.getBytes(StandardCharsets.UTF_8));
             }
-            if (!process.waitFor(COMMAND.toSeconds(), TimeUnit.SECONDS)) {
+            final boolean reading = command.contains("logs");
+            final Duration deadline = reading ? LOGS : COMMAND;
+            if (!process.waitFor(deadline.toSeconds(), TimeUnit.SECONDS)) {
                 process.destroyForcibly();
-                throw new IOException("No answer within " + COMMAND + ": " + String.join(" ", command));
+                throw new IOException("No answer within " + deadline + ": " + String.join(" ", command));
+            }
+            // The log of hours is big: only the lines about lock waits are kept, read line by line.
+            if (reading) {
+                try (Stream<String> lines = Files.lines(output, StandardCharsets.UTF_8)) {
+                    return new Output(process.exitValue(), lockWaitLines(lines));
+                }
             }
             return new Output(process.exitValue(), Files.readString(output));
         } finally {
@@ -518,9 +529,14 @@ final class PostgresObserver implements AutoCloseable {
 
     /** The lines of the server's log about lock waits and deadlocks, each with the lines which go with it. */
     static String lockWaitLines(final String log) {
+        return lockWaitLines(Stream.of(log.split("\n")));
+    }
+
+    static String lockWaitLines(final Stream<String> log) {
         final StringBuilder lines = new StringBuilder();
-        boolean inWait = false;
-        for (final String line : log.split("\n")) {
+        final boolean[] inWaitFlag = { false };
+        log.forEachOrdered(line -> {
+            boolean inWait = inWaitFlag[0];
             if (line.contains("still waiting for") || line.contains(" acquired ") || line.contains("deadlock detected")) {
                 inWait = true;
                 lines.append(line).append('\n');
@@ -530,7 +546,8 @@ final class PostgresObserver implements AutoCloseable {
             } else {
                 inWait = false;
             }
-        }
+            inWaitFlag[0] = inWait;
+        });
         return lines.toString();
     }
 

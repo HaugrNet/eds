@@ -53,7 +53,7 @@ An administrator cannot add itself as Trustee ("without membership"), cannot inv
 By design, also for a chamber, the stone, a dump and the operator see:
 
 - the names of rooms; the media types, sizes and times of files; the names of files and folders in a room which is not a chamber (in a chamber a client encrypts the name and the stone stores ciphertext, and takes a Name Key to keep names unique without learning them);
-- who is in a room, who wrote when, reactions, receipts and typing;
+- who is in a room, who wrote when, reactions, receipts and typing; the owner tag of an entry is the same for all entries of one Member in a room, so a copy of the database groups entries by author without naming the Member;
 - who is connected, to which rooms, and in a call who calls whom and when, never what is said;
 - that a room is a chamber.
 

@@ -54,10 +54,10 @@ Computed from the Overview rows by a script (one row per underlying flaw) and ch
 |---|---|---|---|---|---|
 | Critical | 0 | 0 | 0 | 0 | 0 |
 | High | 2 | 2 | 4 | 0 | 8 |
-| Medium | 19 | 15 | 27 | 4 | 65 |
-| Low | 42 | 18 | 56 | 20 | 136 |
+| Medium | 19 | 15 | 27 | 5 | 66 |
+| Low | 42 | 18 | 56 | 22 | 138 |
 | Info | 29 | 7 | 28 | 8 | 72 |
-| **Total** | 92 | 42 | 115 | 32 | 281 |
+| **Total** | 92 | 42 | 115 | 35 | 284 |
 
 ### Relevance for 2.0 (classification of 2026-12-02; the rows of round 5 and DOC5 of 2026-12-03)
 
@@ -68,11 +68,11 @@ Scope (`Backend`, `Rune`, `Tolk`, `Ops`, `Docs`) is the main place of the change
 | Scope | Blocks | Fix if cheap | Owner decision | Accept | Total |
 |---|---|---|---|---|---|
 | Backend | 1 | 77 | 17 | 22 | 117 |
-| Rune | 1 | 7 | 1 | 5 | 14 |
+| Rune | 1 | 7 | 1 | 7 | 16 |
 | Tolk | 0 | 1 | 3 | 3 | 7 |
-| Ops | 0 | 0 | 0 | 20 | 20 |
+| Ops | 0 | 0 | 0 | 21 | 21 |
 | Docs | 0 | 8 | 0 | 0 | 8 |
-| **Total** | 2 | 93 | 21 | 50 | 166 |
+| **Total** | 2 | 93 | 21 | 53 | 169 |
 
 ### Backend blockers
 
@@ -106,9 +106,9 @@ Added in round 5: R5-CRYPTO-1 (freshness of the row seals: a schema change, deci
 
 The rows stay in the Overview; counts only here.
 
-- Rune: 14 rows (1 Blocks, 7 Fix if cheap, 1 Owner decision, 5 Accept).
+- Rune: 16 rows (1 Blocks, 7 Fix if cheap, 1 Owner decision, 7 Accept).
 - Tolk: 7 rows (1 Fix if cheap, 3 Owner decision, 3 Accept).
-- Ops: 20 rows (20 Accept).
+- Ops: 21 rows (21 Accept).
 - Docs: 8 rows (8 Fix if cheap).
 - The Rune row classified Blocks is RUNE4-2 (positions in a chamber cross the stone in clear).
 
@@ -316,6 +316,9 @@ The rows stay in the Overview; counts only here.
 | OPS4-9 / R5-BBOX-12 | Info | Open (parked fix) | Docs | Fix if cheap | Docs not following the round-3 changes: Rune's account recovery "still to come", the claim banner "kept in memory only" | RUNNING.md:446-450, 767; ClaimCode.java:197 |
 | OPS4-10 | Info | Accepted (small groups: build tooling, parked) | Ops | Accept | The image build can't work offline: --no-cache and apk upgrade --no-cache need the Alpine mirrors, and nothing says so | eds.sh:311; accessories/podman/Containerfile:35 |
 | OPS4-11 | Info | Accepted (small groups: build tooling only) | Ops | Accept | The CVE suppressions of .grype.yaml no longer match anything, so they can't be told from live ones | .grype.yaml |
+| F4-2 | Medium | Accepted (small groups: developer tooling only). parked fix 5c81a19e | Ops | Accept | FitNesse started by eds.sh: while the developer's browser holds the login, any web page can save a page with a COMMAND_PATTERN and run it, so a page visited in that browser runs commands as the developer | eds.sh:1116 (`-a` Basic login); eds-testing/plugins.properties (`saveData`, `test` on); RUNNING.md:1648 |
+| F4-3 | Low | Accepted (small groups: hostile Member needed). parked fix 6b0dc415 | Rune | Accept | Rune and Tolk read the same entry differently: a position's `at` (Rune `Date.parse`, Tolk RFC 3339), and numbers beyond float64 and deep nesting (Tolk fails, Rune reads) | webui/src/features/location.ts:28; eds-cli/internal/features/location.go:38 |
+| F4-4 | Low | Accepted (small groups: hostile Member needed). parked fix 1eb1433e | Rune | Accept | The same RRULE repeats differently in Rune and Tolk: INTERVAL, COUNT and UNTIL are read by different rules (`INTERVAL=2.9`, `COUNT=1e3`, `UNTIL=20261231X`) | webui/src/features/calendar.ts:242-250; eds-cli/internal/features/calendar.go:333-339 |
 | BLACKBOX4-3 | Low | Accepted (small groups: only the operator with the claim code names the source) | Backend | Accept | The claim accepts file:///proc/self/environ as the MasterKey source: the key is the stone's environment | eds-core/.../jce/MasterKeyFileMode.java:61-113; MasterKeyManager claim path |
 | BLACKBOX4-4 / R5-DATA-1 | Low | Open (parked fix) | Backend | Fix if cheap | A concurrency failure without an SQL state becomes a 500 (NullPointerException in CommonDao.refusal) instead of the busy answer | eds-core/.../model/CommonDao.java:167, 216-226 |
 | BLACKBOX4-6 | Low | Open (parked fix) | Backend | Fix if cheap | Circle, entry, data and status-key names take other spaces and double spaces inside: unique Circle names have look-alikes | eds-api/.../common/NameRule.java:56, 79, 200 |
@@ -465,7 +468,7 @@ Nothing here is decided; until the owner decides, the safest minimal behaviour s
 
 DATA4-4, OPS4-1, OPS4-2/HTTP4-3 (in part) and OPS4-3 (in part) were since closed in `feature/refactor` by topics 1, 2, 5 and 6, on their own simpler fixes; their parked commits are superseded.
 
-The stream reviews found 29 findings in the parked code (F1-1 to F1-5, F2-1 to F2-9, F3-1 to F3-8, F4-1 to F4-7). 28 were fixed by the review-fix commits above, **none of which was reviewed again**; F2-6 is open there (existing rows keep their old `name_lower`, so a name with a mapped look-alike can't log in until the stone is restarted with `EDS_RESEAL_ON_START`; no automatic migration). Seven of them describe a flaw which exists in `feature/refactor` in a worse form and is carried by a row here: F1-1 (HTTP4-1), F2-5 (BLACKBOX4-6, BLACKBOX4-7), F3-1 (AUTH-7), F3-2 (AUTH-2), F4-1 (RUNE4-1), F4-3 (RUNE4-6), F4-5 (AUTHZ4-8). The others came with the streams' own code. d6e6f09e reports one failure of PostgresPeersListenTest which passed when run alone (a flaky test, not analysed).
+The stream reviews found 29 findings in the parked code (F1-1 to F1-5, F2-1 to F2-9, F3-1 to F3-8, F4-1 to F4-7). 28 were fixed by the review-fix commits above, **none of which was reviewed again**; F2-6 is open there (existing rows keep their old `name_lower`, so a name with a mapped look-alike can't log in until the stone is restarted with `EDS_RESEAL_ON_START`; no automatic migration). Ten of them describe a flaw which exists in `feature/refactor` (some in a worse form) and are carried by a row here: F1-1 (HTTP4-1), F2-5 (BLACKBOX4-6, BLACKBOX4-7), F3-1 (AUTH-7), F3-2 (AUTH-2), F4-1 (RUNE4-1), F4-2 (own row), F4-3 (own row; related RUNE4-6), F4-4 (own row), F4-5 (AUTHZ4-8), and the empty passphrase file of F4-7 (AUTHZ4-9). F4-2 to F4-4 were triaged on 2026-12-03 from the F4 review of 770ae229; F4-6 and the rest of F4-7 concern code which exists only on `iteration/round-2` (the proxy check of `stone check`, Tolk's `--passing` notice and the Windows owner check), and F4-1 and F4-5 are the parked fixes' own gaps in rows which already exist. The others came with the streams' own code. d6e6f09e reports one failure of PostgresPeersListenTest which passed when run alone (a flaky test, not analysed).
 
 ## Known limits
 
@@ -1282,6 +1285,7 @@ Only the rows which are not Fixed, the `Blocks` rows first. Each says how to rep
 - Reproduction: chmod 644 the TOLK_PASSPHRASE_FILE and run tolk: a warning is printed and the file is used.
 - To close it: Refuse when mode & 0o077 != 0 unless an explicit override is set
 - Owner decision: Tolk refuses an exposed TOLK_PASSPHRASE_FILE without override? (the owner backlog)
+- Also (F4-7, read in `feature/refactor`): an empty TOLK_PASSPHRASE_FILE is read as the passphrase "" without a word (access.go ContainerPassphrase); the error that follows is a wrong-passphrase answer. Info, same file.
 - Fix reviewed on iteration/round-2: 33abc91d, 88b1093b (F4 review: held; empty file F4-7 fixed by 88b1093b)
 
 ### AUTHZ4-10: Dense scripts (CJK) are refused below 15 code points regardless of their entropy
@@ -1521,6 +1525,27 @@ Only the rows which are not Fixed, the `Blocks` rows first. Each says how to rep
 - To close it: Show the stone's value, or no number
 - Fix reviewed on iteration/round-2: d0b7ecbd (F4 review: held)
 
+### F4-3: Rune and Tolk read entries by different rules: the `at` of a position, very large numbers, deep nesting
+
+- Severity: Low; CONFIRMED on the parked tree (PoC `.f4/shape-poc.ts` and the Go twin over `shape-cases.json`: 10 of 24 crafted cases differ; all 57 shared examples agree); in `feature/refactor` for `at` by reading both checks
+- Status: Accepted (small groups: hostile Member needed). parked fix 6b0dc415 (the F4 review of 770ae229 found it; related to RUNE4-6)
+- Scope: Rune (touches Tolk)
+- Relevance: Accept: needs a hostile Member writing entries by hand; one client shows what the other hides, nothing is lost or readable that was not
+- Where: webui/src/features/location.ts:28 (`Date.parse`); eds-cli/internal/features/location.go:38 (`time.Parse(time.RFC3339, ...)`); Tolk's JSON decoding of entries (numbers beyond float64, nesting beyond 10,000)
+- Reproduction: Write positions with `"at"` as `"2026-11-15"`, `"2026"`, `"2026-02-30T10:00:00Z"`, `"2026-11-15t10:00:00z"` (Rune reads, Tolk damaged) or `"2026-11-15T10:00:00+24:00"` (the other way round); any entry with `1e400` or nesting deeper than 10,000 in an unknown field (Rune reads, Tolk damaged).
+- To close it: One strict rule for `at` in both (RFC 3339 with `Z` or an offset within 23:59, a real calendar date; in Rune a pattern and a round-trip, not `Date.parse`); Tolk decodes with `UseNumber` and both apply one depth limit; the cases go into shapes-examples.json.
+- Not re-run on `feature/refactor`: the number and nesting cases (the decoders are the parked tree's); the `at` difference is read from both sources there.
+
+### F4-4: The same RRULE repeats differently in Rune and Tolk (INTERVAL, COUNT, UNTIL read by different rules)
+
+- Severity: Low; CONFIRMED on the parked tree (PoC `.f4/rule-poc.ts` and the Go test of the same lines); in `feature/refactor` by reading both parsers
+- Status: Accepted (small groups: hostile Member needed). parked fix 1eb1433e (one grammar for both)
+- Scope: Rune (touches Tolk)
+- Relevance: Accept: needs a hostile Member writing an event by hand; the room's calendar says different things to Rune and Tolk users, nothing else
+- Where: webui/src/features/calendar.ts:242-250 (`Number()`, a prefix pattern for UNTIL); eds-cli/internal/features/calendar.go:333-339 (`strconv.Atoi`, a full match of the time)
+- Reproduction: `FREQ=DAILY;INTERVAL=2.9`, `COUNT=1e3`, `COUNT= 3`, `UNTIL=20261231X`: Rune reads an interval, a count and an end; Tolk reads every day, forever, for all four. `UNTIL=20261399` is taken by both as 2026-13-99.
+- To close it: One grammar: digits only for INTERVAL and COUNT, a full and valid date or date-time for UNTIL, else the rule is unknown in both; a shared example set like shapes-examples.json.
+
 ### OPS4-3: stone help masterkey tells every stone to run masterkey generate --next; each gets a different next MasterKey and all but one lock at the take-over
 
 - Severity: Medium; CONFIRMED; caused by independent (help text from 9d98cab1)
@@ -1553,6 +1578,16 @@ Only the rows which are not Fixed, the `Blocks` rows first. Each says how to rep
 - Reproduction: curl -u eds:whatever -d 'changePassword=1&...' 'http://127.0.0.1:2080/?responder=saveAccount': 303 and eds-testing/passwords.txt written.
 - To close it: Map saveAccount and account to NotFoundResponder, check them in eds.sh, ignore passwords.txt in git
 - Fix reviewed on iteration/round-2: d9235b94 (F4 review: held; CSRF F4-2 addressed by 5c81a19e)
+
+### F4-2: FitNesse started by eds.sh: while the developer's browser holds the login, any web page can save a page with a COMMAND_PATTERN and run it
+
+- Severity: Medium; CONFIRMED (PoC `.f4/fit-csrf.sh` against FitNesse started as eds.sh does: the server side, as a browser with cached Basic credentials sends it)
+- Status: Accepted (small groups: developer tooling only). parked fix 5c81a19e (a guard of the login refuses what asks for it when the browser says it comes from another site); there before the parked streams, and RUNNING.md:1648 names the COMMAND_PATTERN but not that a form in the browser can send it
+- Scope: Ops
+- Relevance: Accept: FitNesse, developer tooling only; needs a developer who is logged in to FitNesse in the browser and visits a hostile page
+- Where: eds.sh:1116 (`-lh -o -a`, Basic login); eds-testing/plugins.properties (`saveData` and `test` stay on, by design)
+- Reproduction: With FitNesse started as eds.sh does and the login cached in the browser: `POST /AnyPageTest?responder=saveData` (form, foreign `Origin`) with `!define COMMAND_PATTERN {touch /tmp/proof}` and a slim table, then `GET /AnyPageTest?responder=test`: the command runs as the developer. FitNesse checks neither Origin, Referer nor a token.
+- To close it: Say plainly in RUNNING.md and in the start message that a page in that browser can run commands as you, and open FitNesse in a separate profile or a private window; better, refuse POSTs and test/suite GETs whose Origin or Referer is not FitNesse's own (the parked guard), or a per-start random path prefix. Related: R2-OPS-2, OPS3-2, OPS4-5.
 
 ### OPS4-7: The scripts strip every blank from an operator-chosen claim code; the stone trims only, so a code with an inner space can't be claimed with masterkey load
 

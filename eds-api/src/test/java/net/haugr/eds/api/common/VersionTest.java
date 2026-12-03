@@ -35,6 +35,6 @@ final class VersionTest {
         final String project = System.getProperty("eds.project.version");
 
         assertNotNull(project, "The build gives the project version as the system property eds.project.version (see the surefire configuration of eds-api).");
-        assertEquals(project, Constants.EDS_VERSION, "Constants.EDS_VERSION is not the version of the project.");
+        assertEquals(Constants.EDS_VERSION, project, "Constants.EDS_VERSION is not the version of the project.");
     }
 }

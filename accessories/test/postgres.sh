@@ -57,6 +57,13 @@ fi
 
 start() {
     "${engine}" rm -fv "${name}" >/dev/null 2>&1 || true
+    # The container which was removed just before (the build starts one for each module) may still hold the
+    # port for a moment: its network helper lets go of it after the container is gone.
+    local waited=0
+    while ((waited < 30)) && (exec 3<>"/dev/tcp/127.0.0.1/${port}") 2>/dev/null; do
+        sleep 1
+        ((waited++)) || true
+    done
     "${engine}" run -d --name "${name}" \
         -p "127.0.0.1:${port}:5432" \
         -e POSTGRES_USER="${user}" -e POSTGRES_PASSWORD="${user}" -e POSTGRES_DB="${user}" \

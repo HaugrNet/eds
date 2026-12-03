@@ -1,0 +1,249 @@
+# Definition of done by levels (DRAFT for the owner's decision)
+
+Status: draft of 2026-12-03. It does not replace the Definition of done in
+`PLAN.md` (rules 1 to 12) and the process in `ITERATIONS.md` until the owner
+decides; it puts them into levels and adds what was missing: a review of the
+requirement and of the solution BEFORE anything is built.
+
+## Why this exists
+
+Three weeks of work on the backend showed the same pattern: a solution was built,
+then reviewed, and the review found that it was too big, solved the wrong problem,
+or opened new problems (rounds of 61, 39 and 58 findings, most of them caused by the
+fixes of the round before). A review after the code is the most expensive place to
+learn that a solution does not work. And long unattended runs (24 hours and more)
+multiply that cost, because nobody stops a wrong direction.
+
+The principle: **a solution which will not work is rejected at the earliest level at
+which that can be seen, by someone who did not make it.** Every level has an entry
+gate (ready) and an exit gate (done); a level does not start before the gate of the
+level before it is passed, and every gate is checked by a second pair of eyes.
+
+## The levels
+
+```
+L0 Ticket        why (owner)               -> gate G0  ready for analysis
+L1 Requirements  why and how it must behave -> gate G1  requirement confirmed
+L2 Solution      what can be done           -> gate G2  solution accepted BEFORE code
+L3 Implementation the smallest change       -> gate G3  built as designed
+L4 Verification  proof + independent review -> gate G4  done
+L5 Close         merge, plans, report       -> (end)
+```
+
+Roles: **owner** (decides why, priority, policy, schema and model changes, what is
+accepted as a limit), **coordinator** (Claude: runs the process, writes the notes,
+decides nothing that belongs to the owner), **implementer** (writes the change),
+**reviewer** (a fresh context which did not take part in the level it reviews; reads,
+runs proofs of concept, never fixes). The implementer and the reviewer of a level are
+never the same agent.
+
+### L0: the ticket (the why)
+
+Written by the owner or taken from `FINDINGS.md`. One ticket is one thing the owner
+can name. It has:
+
+- **Why**: one paragraph, in terms of the users (small groups, usually fewer than 50
+  trusted people; the promise is that whoever runs the server sees only ciphertext).
+- **Scope**: which part (the stone, Rune, Tolk, tooling); everything else is out.
+- **Relevance**: the likelihood lens. Does it break the promise, lose data in normal
+  use, or fail a group with no ops person? If it needs a hostile Member or a
+  sustained attacker, it is not a blocker: it becomes an accepted limit, written down.
+- **Budget**: the most time and the largest size (lines, files) the owner is willing
+  to spend. Without a budget the ticket is not ready.
+- **Acceptance in the owner's words**: how the owner would see that it is solved.
+
+**G0 (ready for analysis)**: why, scope, relevance and budget are written, and the
+ticket is small enough for one change. If it is two things, it is two tickets.
+Reviewer: the coordinator checks the ticket against the lens; the owner confirms
+anything that is accepted as a limit.
+
+### L1: requirements (why and how it must behave)
+
+The coordinator clarifies, in at most one page:
+
+- the **behaviour that must hold** (invariants: the server admin sees only ciphertext;
+  no data is lost; a request is either done or refused as a whole; nothing is stored
+  unsealed that must be sealed), and the **failures that are tolerated**
+  (answered busy, retried, a log line);
+- who and what is affected: callers, the other stone on the same database, Rune,
+  Tolk, scripts, the contract, the documents, the data model;
+- **open questions for the owner**, asked now, before any design. A question that
+  comes up during implementation is a failure of this level.
+
+**G1 (requirement confirmed)**: the requirement note exists and the owner has
+answered the open questions or said which default stands. Reviewer: the owner.
+If the answer is "accept as a limit", the ticket ends here with the limit written
+into `FINDINGS.md` and the documents.
+
+### L2: the solution (what can be done)
+
+Written by the coordinator, at most two pages:
+
+- **Options**, at least two, always including "accept and document" and "the
+  simplest change". For each: what it changes, what it costs, **what new surface it
+  opens** (locks and their order, state, errors and their texts, settings, answers
+  in the contract, the other stone, clients, generated files, schema and model),
+  and how it is undone.
+- The **chosen option** and why the others were rejected.
+- The **proof plan**: how we will know it works, written before the code: the
+  failing case on the unchanged code (a test or a proof of concept that fails now
+  and must pass after), the cases that must stay green, and what cannot be tested.
+- The **size**: the files expected to change and the number of lines. This is the
+  budget check.
+
+**Review R2, before any code**: a reviewer who did not write the design tries to
+reject it. It reads the code, searches for everyone else the change takes effect
+for (callers, other stone, clients, documents, tests, generated files), runs the
+failing case against the unchanged code to confirm the problem is real, and
+checks that the proof would actually fail without the fix. It answers with
+findings and evidence only; "nothing found" is a complete answer.
+
+**G2 (solution accepted)**: R2 has no open finding, and none of these is true:
+
+- the solution is a new mechanism for something which is a limit or a Low;
+- it is a heuristic (name rules, pattern estimators, source-keyed fairness) which
+  has been bypassed before;
+- it changes the schema, a seal format or the contract after the model freeze
+  without the owner's decision;
+- it is larger than the budget;
+- the proof would also pass without the change.
+
+Implementation does not start before G2.
+
+### L3: implementation
+
+Written by the implementer, in a branch of its own, from the accepted design.
+
+- Tests first: the failing case fails before and passes after.
+- The smallest change; no other topic; no clean-up on the way.
+- Documents and generated files (contract, test data, golden schema) are changed in
+  the same commit, regenerated and never merged as text.
+- The implementer compares its diff with the design note and reports every
+  deviation.
+
+**Stop rules** (they replace "keep going until it works"):
+
+- The change grows past the size of the design by half, or needs a second mechanism:
+  stop, go back to L2.
+- A round of fixes of the change itself fails (a flaky test, a new finding of the
+  same kind): the second time, stop and go back to L2. A third round of corrections
+  is never made.
+- The time budget is used up: stop and report the state; the owner decides.
+
+**G3 (built as designed)**: no deviation, or each deviation went back through R2.
+
+### L4: verification and the review after
+
+1. **Verification of the tree**, as in `ITERATIONS.md` section 3 and rules 1 to 4
+   and 11 of the Definition of done: build, all tests, coverage, Sonar gate, SBOM.
+   A flaky test is a defect to be understood, not rerun.
+2. **Review R4, after**: a reviewer who wrote neither the design nor the code
+   attacks the implemented change and what it touches directly: the proof against
+   the change and against the base, other ways into the same logic, locks and
+   their order on the real database, the other stone, the clients, the documents and
+   the contract. Findings that the change caused (**misses**) are fixed in the same
+   ticket; findings that exist independently become tickets of their own and are not
+   fixed on the way.
+3. A miss is also a signal about L2: the coordinator writes in one line which
+   question of the solution review would have caught it, and the pattern list gets
+   it (see the second look below).
+
+**G4 (done)**: verification green on the final commit; R4 has no open miss; the
+claims in the commit message and the documents were checked (rule 7).
+
+### L5: close
+
+Merge into the integration branch (`feature/refactor`), update `FINDINGS.md`
+(status with the commits, counts computed by script), move decisions into the
+plans, write the report: what was done and where, what was verified with numbers,
+what is open, the questions for the owner with a recommendation. The branch and
+worktree clean-up is the owner's.
+
+## Rules across the levels
+
+- **One ticket at a time.** Work in parallel only on tickets which change disjoint
+  files and no shared format; the coordinator merges one by one.
+- **Unattended runs** run only tickets which have passed G2, are small, and have a
+  budget; at most a few per run; the run ends with a report, never with a new
+  topic. No ticket is started because a review found something: it is written down
+  and waits for the owner.
+- **What runs when** (cost control): per ticket the verification and the narrow
+  review (about 30 minutes plus the review); per set of closed tickets one review of
+  the whole code base; per release candidate the long load test (hours) and the full
+  review. The load test is an acceptance check of a clean branch, not a debugging
+  tool per ticket.
+- **Honest reporting** (rule 7): a step that was not run is called not run; what was
+  only reasoned is called reasoned; a count is a number from a log.
+- **Independence**: the reviewer gets the diff or the design and the goal, never the
+  desired answer ("check whether it is safe" yields "it is safe"); the author of a
+  level never reviews it.
+- **Owner decisions** are never taken by an agent; the safest minimal behaviour stays
+  until the owner decides, and the question is written down with a recommendation.
+
+## The second look and the pattern list
+
+The reviewers of R2 and R4 work from a short pattern list of the mistakes this
+project has made, each with a check question. It grows only with new classes of
+mistake (never single cases), proposed by a reviewer and added by the coordinator
+after review. The first entries come from our own rounds, for example:
+
+- A check is made, then the thing is used, without checking again after the lock.
+- A heuristic was bypassed twice; promise less, or replace it.
+- A fix adds locks, state or answer codes nobody checked (and the contract and the
+  documents do not say so).
+- The same rule lives in two places (stone, Rune, Tolk) and they differ.
+- A test would also pass without the change; a proof which was not run against the
+  base.
+- The test stone (H2) behaves differently from the real database (PostgreSQL).
+- A harness or a script assumes the old limits.
+- A generated file was merged as text.
+- A document or an answer text claims more than the code does.
+
+The blueprint "wilma" (`wilma-blueprint-en-2026-12-04.md`) describes such a reviewer
+and a larger starter list; adopting it is a decision of its own.
+
+## The existing rules by level
+
+| Rule of `PLAN.md` | Level where it is checked |
+|---|---|
+| 1 The build is green | L4 verification |
+| 2 All tests pass | L4 verification |
+| 3 Coverage at least 95 % | L4 verification |
+| 4 SonarQube finds nothing new | L4 verification |
+| 5 The review is thorough | R2 before, R4 after, whole-code review per set |
+| 6 A bug gets a test which fails without its fix | L2 proof plan, L3 tests first |
+| 7 What is claimed was checked | every gate, L5 report |
+| 8 Decisions are written into the plans | L5, with the change |
+| 9 The branches are the user's (exception: iteration merge) | L5 |
+| 10 The design documents say how the system is built | L3 documents in the same commit |
+| 11 The SBOM run is made | L4 verification |
+| 12 Improvements don't create findings | G4 (no open miss), and the earlier gates exist to prevent it |
+
+## A ticket in one screen (template)
+
+```
+Ticket:        <name, one thing>
+Why:           <one paragraph, for the users>
+Scope:         stone | Rune | Tolk | ops      Relevance: blocks | fix if cheap | accept
+Budget:        <hours, files, lines>
+Acceptance:    <in the owner's words>
+
+L1 Requirement: <invariants, tolerated failures, affected parties, questions + answers>   G1: <owner, date>
+L2 Solution:    <options, chosen, rejected, proof plan, size>                             R2: <reviewer, result>  G2: <date>
+L3 Change:      <branch, commits, deviations>                                             G3
+L4 Verified:    <numbers>   R4: <reviewer, misses>                                        G4
+L5 Closed:      <merge commit, FINDINGS rows, report>
+```
+
+## Open decisions for the owner
+
+1. The budgets: the default time and size per ticket, and how many tickets an
+   unattended run may take.
+2. Who confirms G1 (the owner each time, or the coordinator for tickets which stay
+   inside a written lens).
+3. Whether the second-look pattern list and a read-only reviewer agent are adopted
+   (see the blueprint "wilma").
+4. Whether the whole-code review per set of tickets stays, or is replaced by the
+   reviews per ticket plus one at the release candidate.
+5. Whether this replaces the rules of `PLAN.md` and `ITERATIONS.md`, or sits on top
+   of them (this draft assumes it sits on top, and keeps all twelve rules).

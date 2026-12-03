@@ -1479,6 +1479,8 @@ $ sudo -u postgres pg_dump --format=custom eds > eds-$(date +%F).dump
 Keep the dumps apart from the MasterKey file. Copy the MasterKey secret once, when it
 is made, and again if the way it is given changes; it changes only by the replacement
 of "Replacing the MasterKey", which you start, and then the new secret is the one to keep.
+Keep each replaced secret as long as a dump made under it is kept: a dump from before
+the replacement opens only with the secret it was made with.
 
 ### Restore
 

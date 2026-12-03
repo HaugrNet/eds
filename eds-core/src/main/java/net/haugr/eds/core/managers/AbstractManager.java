@@ -784,10 +784,11 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
      */
     protected static void verifyEntropy(final String name, final byte[] secret) {
         if (!ENTROPY_VERIFIER.verify(secret).isAcceptable()) {
-            // The bar is the estimated entropy (128 bits), not the minimum
-            // length: 20 random characters of all classes give about 131 bits.
-            throw new VerificationException("The " + name + " is too weak. Use at least 20 random characters"
-                    + " (letters, digits and symbols), or a passphrase of several random words.");
+            // The bar is 15 characters and the estimated entropy (128 bits);
+            // 20 random characters of all classes give about 131 bits.
+            throw new VerificationException("The " + name + " is too weak. Use at least " + EntropyVerifier.MINIMUM_LENGTH
+                    + " characters and an estimated entropy of " + (int) EntropyVerifier.MINIMUM_ENTROPY_BITS
+                    + " bits; random characters of all kinds or several random words work well.");
         }
     }
 

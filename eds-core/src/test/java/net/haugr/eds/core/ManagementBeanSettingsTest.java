@@ -201,7 +201,7 @@ final class ManagementBeanSettingsTest extends DatabaseSetup {
 
         final SettingResponse negativeResponse = bean.settings(negativeRequest);
         assertEquals(ReturnCode.SETTING_WARNING.getCode(), negativeResponse.getReturnCode());
-        assertEquals("Invalid Integer value for 'PBE_ITERATIONS'.", negativeResponse.getReturnMessage());
+        assertEquals("Invalid Integer value for 'eds.crypto.pbe.iterations'.", negativeResponse.getReturnMessage());
     }
 
     @Test
@@ -451,7 +451,7 @@ final class ManagementBeanSettingsTest extends DatabaseSetup {
 
         final SettingResponse response3 = bean.settings(request3);
         assertEquals(ReturnCode.SETTING_WARNING.getCode(), response3.getReturnCode());
-        assertEquals("Invalid Integer value for 'SANITY_INTERVAL'.", response3.getReturnMessage());
+        assertEquals("Invalid Integer value for 'eds.sanity.check.interval.days'.", response3.getReturnMessage());
     }
 
     /** The database keeps no source of the MasterKey, so the name an older stone kept one under is no setting either. */

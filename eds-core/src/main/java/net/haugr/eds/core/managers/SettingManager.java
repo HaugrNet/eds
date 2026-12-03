@@ -426,7 +426,7 @@ public final class SettingManager extends AbstractManager<CommonDao, SettingResp
 
     private static void checkNumber(final StandardSetting setting, final String value) {
         if (!PATTERN_NUMBER.matcher(value).matches()) {
-            throw new EDSException(ReturnCode.SETTING_WARNING, "Invalid Integer value for '" + setting + "'.");
+            throw new EDSException(ReturnCode.SETTING_WARNING, "Invalid Integer value for '" + setting.getKey() + "'.");
         }
     }
 

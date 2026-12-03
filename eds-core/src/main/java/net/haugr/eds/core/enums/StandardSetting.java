@@ -91,8 +91,8 @@ public enum StandardSetting {
     CIRCLE_SECRET_ROTATION_DAYS("eds.circle.secret.rotation.days", "365"),
     CIRCLE_SECRET_ROTATION_THREADS("eds.circle.secret.rotation.threads", "2"),
     // Streaming of Data Object content, see PLAN.md, Streaming. The maximum is
-    // 1000 MiB, below PostgreSQL's 1 GB field limit including the format
-    // overhead; quarkus.http.limits.max-body-size must allow it.
+    // 1000 MiB (the content is stored in parts, so no limit of the database
+    // sets it); quarkus.http.limits.max-body-size must allow it.
     STREAM_MAX_OBJECT_SIZE("eds.stream.max.object.size", "1048576000"),
     STREAM_TRANSACTION_TIMEOUT("eds.stream.transaction.timeout.seconds", "3600"),
     STREAM_READ_BATCH_SIZE("eds.stream.read.batch.size", "4194304"),

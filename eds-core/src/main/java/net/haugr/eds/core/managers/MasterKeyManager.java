@@ -54,10 +54,11 @@ import org.slf4j.LoggerFactory;
  *
  * <p>The database only holds the version and key check value (KCV) of the
  * MasterKey. A secret whose KCV doesn't match the stored one is rejected,
- * without decrypting anything. The MasterKey is never changed: it is the
- * secret which unlocks the stone, and a stone without it is a stone whose
- * data can't be read (PLAN.md, Crypto §1). An unlocked stone refuses a
- * secret which differs from its own.</p>
+ * without decrypting anything. The MasterKey is not changed by this class: it
+ * is the secret which unlocks the stone, and a stone without it is a stone
+ * whose data can't be read (PLAN.md, Crypto §1); it is replaced only by the
+ * replacement, see {@link MasterKeyRotationManager}. An unlocked stone refuses
+ * a secret which differs from its own.</p>
  *
  * @author Kim Jensen
  * @since EDS 1.0

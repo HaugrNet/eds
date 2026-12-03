@@ -198,8 +198,8 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
     }
 
     private ProcessMemberResponse createMember(final ProcessMemberRequest request) {
-        // Creating new Members can only be performed by the Stone
-        // Administrator, not by anyone else.
+        // Creating new Members can only be performed by a Member with the
+        // role ADMIN, not by anyone else.
         if (member.getMemberRole() != MemberRole.ADMIN) {
             throw new AuthorizationException("Members are not permitted to create new Accounts.");
         }

@@ -95,13 +95,12 @@ public final class ProcessCircleManager extends AbstractManager<TrusteeDao, Proc
     }
 
     /**
-     * <p>Creation of Circles can be made by the Stone Administrator provided
-     * that the Stone Administrator has set the Id of the initial Circle
-     * Administrator, which cannot be the Stone Administrator.</p>
+     * <p>A Member with the role ADMIN may give the Id of the initial Circle
+     * Administrator, any Member of the stone (not one with a pending
+     * invitation).</p>
      *
-     * <p>Creation of Circles can also be made by other members, and if that
-     * is the case, then they will be set themselves as the initial Circle
-     * Administrator.</p>
+     * <p>Without an Id, and for other Members, the requesting Member is set as
+     * the initial Circle Administrator.</p>
      *
      * @param request Request Object with the Circle Name and Administrator
      * @return Response from the creation.
@@ -339,8 +338,9 @@ public final class ProcessCircleManager extends AbstractManager<TrusteeDao, Proc
      * <p>Deleting an existing Circle is an irreversible process, by which all
      * the data, keys, and trustees will also be deleted alongside the Circle.</p>
      *
-     * <p>The operation can only be performed by the Stone Administrator, due
-     * to the nature of it.</p>
+     * <p>The operation can be performed by a Member with the role ADMIN, and
+     * by an administrator of the Circle, who is checked again once the Circle
+     * is locked.</p>
      *
      * @param request Request Object with the ID of the Circle to delete
      * @return Response Object with error information

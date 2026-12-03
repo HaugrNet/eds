@@ -1750,7 +1750,11 @@ no integrity protection, for one). It was run against a stone as it stands here.
 ```sh
 EDS=${EDS:-http://localhost:8080/api/v1}
 b64() { printf '%s' "$1" | base64 -w0; }
-call() { curl -q --noproxy '*' -s -X POST -H "Content-Type: application/json" -d "$2" "$EDS$1"; }
+call() {
+  r=$(curl -q --noproxy '*' -s -X POST -H "Content-Type: application/json" -d "$2" "$EDS$1")
+  printf '%s' "$r" | jq -e .ok >/dev/null || echo "$1 failed: $r" >&2   # every answer says returnCode and ok
+  printf '%s' "$r"
+}
 
 ADMIN=$(b64 'the stone keeper has a long passphrase, 2026')
 ALICE=$(b64 'alice keeps her own counsel and passphrase, 2026')
@@ -1766,17 +1770,17 @@ B=$(call /members/createMember "{\"accountName\":\"admin\",\"credential\":\"$ADM
 call /members/updateMember "{\"accountName\":\"alice\",\"credential\":\"$ALICE_MADE\",\"newCredential\":\"$ALICE\"}" >/dev/null
 call /members/updateMember "{\"accountName\":\"bob\",\"credential\":\"$BOB_MADE\",\"newCredential\":\"$BOB\"}" >/dev/null
 
-# Each makes a key pair and gives EDS the public half.
+# Each makes a key pair and gives EDS the public half: the DER bytes in Base64 (the field takes no PEM, which has spaces and newlines).
 for who in alice bob; do
   openssl genpkey -quiet -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out $who.pem
-  openssl pkey -in $who.pem -pubout -out $who.pub
+  openssl pkey -in $who.pem -pubout -outform DER | base64 -w0 > $who.pub
 done
 call /members/updateMember "$(jq -n --arg c "$ALICE" --rawfile k alice.pub '{accountName:"alice",credential:$c,publicKey:$k}')" >/dev/null
 call /members/updateMember "$(jq -n --arg c "$BOB" --rawfile k bob.pub '{accountName:"bob",credential:$c,publicKey:$k}')" >/dev/null
 
 # Alice makes the Circle's key, wraps it for herself, and creates the Circle.
 openssl rand -out circle.key 32
-wrap() { openssl pkeyutl -encrypt -pubin -inkey "$1" -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 -in circle.key | base64 -w0; }
+wrap() { base64 -d "$1" > wrap.der; openssl pkeyutl -encrypt -pubin -keyform DER -inkey wrap.der -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 -in circle.key | base64 -w0; }
 C=$(call /circles/createCircle "{\"accountName\":\"alice\",\"credential\":\"$ALICE\",\"circleName\":\"two friends\",\"circleKey\":\"openssl: rsa-oaep-sha256 wraps the key, aes-256-cbc the files\",\"secret\":\"$(wrap alice.pub)\"}" | jq -r .circleId)
 
 # She takes Bob's public key from EDS, wraps the key for him, and adds him.

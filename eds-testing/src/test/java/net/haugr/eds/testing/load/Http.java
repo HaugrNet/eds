@@ -27,6 +27,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.Executors;
@@ -136,13 +137,20 @@ final class Http implements AutoCloseable {
      * expected outcomes; one which stays after the tries is a failure.
      */
     Reply postPatiently(final String operation, final String path, final JsonNode body) {
-        Reply reply = json(operation, "POST", path, body, Set.of(BUSY));
+        return jsonPatiently(operation, "POST", path, body, Set.of());
+    }
+
+    /** As {@link #postPatiently}, for any method and with the outcomes which count as expected besides the busy answer. */
+    Reply jsonPatiently(final String operation, final String method, final String path, final JsonNode body, final Set<Integer> expected) {
+        final Set<Integer> orBusy = new HashSet<>(expected);
+        orBusy.add(BUSY);
+        Reply reply = json(operation, method, path, body, orBusy);
         for (int attempt = 0; (attempt < BUSY_TRIES) && (reply.code() == BUSY); attempt++) {
             // A longer wait for each try, and a spread by the clock so that the users do not all come back in the same moment.
             LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(200L + (attempt * 50L) + (System.nanoTime() % 300L)));
-            reply = json(operation, "POST", path, body, Set.of(BUSY));
+            reply = json(operation, method, path, body, orBusy);
         }
-        return (reply.code() == BUSY) ? post(operation, path, body) : reply;
+        return (reply.code() == BUSY) ? json(operation, method, path, body, expected) : reply;
     }
 
     Reply put(final String operation, final String path, final JsonNode body) {

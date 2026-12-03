@@ -901,7 +901,7 @@ final class VirtualUser implements Runnable {
     private void changePassphrase() {
         final String next = World.passphrase();
         socket.sessionEnding();
-        final Http.Reply reply = http.post("account.passphrase", "/members/updateMember", Http.object().put("accountName", name)
+        final Http.Reply reply = http.postPatiently("account.passphrase", "/members/updateMember", Http.object().put("accountName", name)
                 .put("credential", World.base64(passphrase)).put("credentialType", "PASSPHRASE").put("newCredential", World.base64(next)));
         if (reply.ok()) {
             passphrase = next;

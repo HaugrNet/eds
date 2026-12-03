@@ -104,13 +104,13 @@ final class Administrator implements Runnable {
      */
     private Http.Reply makeAccount(final String operation, final String name, final String passphrase) {
         final String made = World.passphrase();
-        final Http.Reply created = http.post(operation, "/members", Http.object()
+        final Http.Reply created = http.postPatiently(operation, "/members", Http.object()
                 .put("newAccountName", name).put("newCredential", World.base64(made)).put("memberRole", "STANDARD"));
         if (!created.ok()) {
             return created;
         }
         try (Http user = new Http(world.url, world.metrics)) {
-            final Http.Reply chosen = user.post(operation + ".choose", "/members/updateMember", Http.object().put("accountName", name)
+            final Http.Reply chosen = user.postPatiently(operation + ".choose", "/members/updateMember", Http.object().put("accountName", name)
                     .put("credential", World.base64(made)).put("credentialType", "PASSPHRASE").put("newCredential", World.base64(passphrase)));
             return chosen.ok() ? created : chosen;
         }
@@ -228,7 +228,7 @@ final class Administrator implements Runnable {
                 user.verdict("check.removed.cannot.read", !gone.ok(), "a removed trustee read the room " + circleId);
             }
             http.delete("churn.user.delete", "/members/" + memberId);
-            final Http.Reply after = user.json("churn.login.after.delete", "POST", "/members/login",
+            final Http.Reply after = user.jsonPatiently("churn.login.after.delete", "POST", "/members/login",
                     Http.object().put("accountName", name).put("credential", World.base64(passphrase)), REFUSED);
             user.verdict("check.deleted.cannot.login", !after.ok(), "the deleted account " + name + " logged in");
         }

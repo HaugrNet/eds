@@ -24,6 +24,7 @@ import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -65,6 +66,46 @@ final class HttpExpectationTest {
 
                 http.bytes("token", "GET", "/stale", null, null, Map.of(), Set.of(), false);
                 assertEquals(2, metrics.failed(), "Without the expected text it is a failure too.");
+            }
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    /** Answers busy (503) as often as {@code busy} says, then with {@code status} and its text. */
+    private static AtomicInteger busyThen(final HttpServer server, final String path, final int busy, final int status, final String message) {
+        final AtomicInteger calls = new AtomicInteger();
+        server.createContext(path, exchange -> {
+            final boolean refuse = calls.incrementAndGet() <= busy;
+            final int code = refuse ? 503 : status;
+            final byte[] body = ("{\"returnCode\":" + code + ",\"returnMessage\":\"" + (refuse ? "busy" : message) + "\"}")
+                    .getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", "application/json");
+            exchange.sendResponseHeaders(code, body.length);
+            exchange.getResponseBody().write(body);
+            exchange.close();
+        });
+        return calls;
+    }
+
+    @Test
+    void testABusyAnswerIsSentAgainAndIsNoFailureWhenTheRetryIsAnswered() throws Exception {
+        final HttpServer server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+        final AtomicInteger changed = busyThen(server, "/changed", 2, 200, "done");
+        final AtomicInteger refused = busyThen(server, "/refused", 1, 401, "no");
+        server.start();
+        try {
+            final Metrics metrics = new Metrics();
+            try (Http http = new Http("http://127.0.0.1:" + server.getAddress().getPort(), metrics)) {
+                final Http.Reply done = http.postPatiently("account.passphrase", "/changed", Http.object());
+                assertEquals(200, done.code(), "The third try is answered.");
+                assertEquals(3, changed.get(), "Two busy answers are sent again.");
+                assertEquals(0, metrics.failed(), "A busy answer which is sent again is no failure.");
+
+                final Http.Reply after = http.jsonPatiently("churn.login.after.delete", "POST", "/refused", Http.object(), Set.of(401));
+                assertEquals(401, after.code(), "The expected refusal comes after the busy answer.");
+                assertEquals(2, refused.get(), "The busy answer is sent again once.");
+                assertEquals(0, metrics.failed(), "The expected refusal is no failure.");
             }
         } finally {
             server.stop(0);

@@ -1,8 +1,8 @@
 # EDS 2.0: findings plan
 
-Date: 2026-12-02. The statuses refer to `feature/refactor` at **aa4c4c1d**; scope and relevance were classified on the same day (no code changed).
+Date: 2026-12-03. The statuses refer to `feature/refactor` at **89f4b180** (the topics 1 to 9 and the round 2 and 3 work); scope and relevance were classified on 2026-12-02.
 
-Verification of aa4c4c1d: green. `eds.sh build` with the SBOM run; eds-core 1926 tests (1 skipped); `-Pit` 116 (3 skipped) and 28; EdsStoneTest 3; SonarQube quality gate OK with 0 new violations and 95.9 % coverage of the new code (the 79 open Sonar issues of older code are not part of this file). **Not run on this head:** the load test (`ITERATIONS.md`, section 7) and a review of the whole code base (section 6); the last whole-code-base round (round 4) saw 572d3580, before the six topics.
+Verification of 89f4b180: green. `eds.sh build` with the SBOM run; eds-core 1942 tests (1 skipped); `-Pit` 116 (3 skipped) and 28; EdsStoneTest 3; SonarQube quality gate OK with 0 new violations and 95.9 % coverage of the new code (the 79 open Sonar issues of older code are not part of this file). **Not run on this head:** the load test (`ITERATIONS.md`, section 7) and a review of the whole code base (section 6); the last whole-code-base round (round 4) saw 572d3580, before the nine topics.
 
 This plan is temporary (`ITERATIONS.md`, `PLAN.md` Definition of done, rule 5): a finding which is fixed keeps one row in the Overview with the commit(s) of its fix and nothing else; its details are in the commit messages and the history of this file. At the end the plan holds only the issues which are still open and accepted as non-blocking for 2.0.
 
@@ -37,10 +37,10 @@ Computed from the Overview rows by a script (one row per underlying flaw) and ch
 |---|---|---|---|---|---|
 | Critical | 0 | 0 | 0 | 0 | 0 |
 | High | 2 | 1 | 5 | 0 | 8 |
-| Medium | 10 | 15 | 27 | 4 | 56 |
-| Low | 22 | 18 | 53 | 19 | 112 |
+| Medium | 11 | 15 | 27 | 4 | 57 |
+| Low | 21 | 17 | 55 | 20 | 113 |
 | Info | 17 | 6 | 28 | 8 | 59 |
-| **Total** | 51 | 40 | 113 | 31 | 235 |
+| **Total** | 51 | 39 | 115 | 32 | 237 |
 
 ### Relevance for 2.0 (classification of 2026-12-02)
 
@@ -50,16 +50,15 @@ Scope (`Backend`, `Rune`, `Tolk`, `Ops`, `Docs`) is the main place of the change
 
 | Scope | Blocks | Fix if cheap | Owner decision | Accept | Total |
 |---|---|---|---|---|---|
-| Backend | 3 | 44 | 12 | 18 | 77 |
+| Backend | 1 | 44 | 13 | 19 | 77 |
 | Rune | 1 | 7 | 1 | 5 | 14 |
 | Tolk | 0 | 1 | 3 | 3 | 7 |
 | Ops | 0 | 0 | 0 | 19 | 19 |
 | Docs | 0 | 5 | 0 | 0 | 5 |
-| **Total** | 4 | 57 | 16 | 45 | 122 |
+| **Total** | 2 | 57 | 17 | 46 | 122 |
 
 ### Backend blockers
 
-- **CRYPTO4-1** (with **DATA-3**, whose rest it is): Circle names unsealed; a database writer redirects Members' private content into a Circle they can read. Topic: seal Circle names (and decide on Data Object names). Parked fix: 61d72185.
 - **DATA-6** (SUSPECTED): content written during a Circle Secret rotation may be sealed under the retiring secret. Topic: re-read the Trustee key row under the Circle lock before encrypting, with a deterministic race test. Parked fix: 58710626.
 
 Not in the backend but classified Blocks: one Rune row (see "Parked" below), because it breaks the promise in a chamber.
@@ -80,7 +79,7 @@ The slow-body, stream-place and anonymous-flood cluster (AVAIL-1, AVAIL-2, AVAIL
 
 ### Backend: owner decisions
 
-AUTH-2, AUTH-4, AUTH-7 / AUTH-9 / BLACKBOX4-8, ACCESS-1, CRYPTO-7, INPUT-1, INPUT-4, INPUT-7, INPUT-10 / R2-HTTP-9, R2-HTTP-7, AUTHZ4-10, BLACKBOX4-7 (each question and the behaviour now are in the row's details; most are also in "Owner decisions waiting").
+TOPIC8-1 (seal the eds_metadata rows: a schema change, decide before go-live), AUTH-2, AUTH-4, AUTH-7 / AUTH-9 / BLACKBOX4-8, ACCESS-1, CRYPTO-7, INPUT-1, INPUT-4, INPUT-7, INPUT-10 / R2-HTTP-9, R2-HTTP-7, AUTHZ4-10, BLACKBOX4-7 (each question and the behaviour now are in the row's details; most are also in "Owner decisions waiting").
 
 ### Parked: Rune, Tolk, Ops, Docs (not the current focus)
 
@@ -96,10 +95,10 @@ The rows stay in the Overview; counts only here.
 
 | ID | Severity | Status | Scope | Relevance | Title | Where |
 |---|---|---|---|---|---|---|
-| DATA-3 | Low | Partly (f9ed7aa8, 1a6f9dea, 505c7823, 4886af52, 1f798093); rest: CRYPTO4-1 | Backend | Blocks | Roles, trust levels and settings are not authenticated in the database: a user with write access promotes themselves without any key | eds-schema.sql (eds_trustees.trust_level, eds_members.member_role, eds_settings), row seals (RowSeal) |
+| DATA-3 | Low | Fixed (f9ed7aa8, 1a6f9dea, 505c7823, 4886af52, 1f798093, 4b37a23d) | Backend | - | Roles, trust levels and settings are not authenticated in the database: a user with write access promotes themselves without any key | eds-schema.sql (eds_trustees.trust_level, eds_members.member_role, eds_settings), row seals (RowSeal) |
 | DATA-6 | Low | Open (parked fix) | Backend | Blocks | Data encrypted just as a rotation starts: the Trustee is unwrapped before the Circle lock, so content may be sealed under a secret being replaced | managers/MediaManager.java, ProcessDataManager.java, UploadDataManager.java |
 | AUTHZ4-1 | Medium | Fixed (7e627324, e437304a) | Backend | - | A Trustee row added while the Member rotates their keys is wrapped to the old keys: the Circle stays unreadable and every later key rotation fails | eds-core/.../managers/ProcessTrusteeManager.java:100-124; ProcessMemberManager.java:718-751 rekeyMember |
-| CRYPTO4-1 | Low | Open (parked fix) | Backend | Blocks | Circle names (and Data Object names) are not sealed: a database writer swaps two Circle names and a Member posts private content into the other Circle | eds-core/.../model/entities/CircleEntity.java:150-154; MetadataEntity (no seal) |
+| CRYPTO4-1 | Low | Fixed (4b37a23d) | Backend | - | Circle names (and Data Object names) are not sealed: a database writer swaps two Circle names and a Member posts private content into the other Circle | eds-core/.../model/entities/CircleEntity.java:150-154; MetadataEntity (no seal) |
 | RUNE4-2 | Medium | Open (parked fix) | Rune | Blocks | In a chamber, the "passed on and not kept" positions cross the stone as plain JSON, and Rune doesn't say so | webui/src/features/reporter.ts:76-82; components/location-pane.ts:84-94, 167 |
 | AVAIL-1 | High | Partly (95e790fe, 974b6000, 3e24b752, 996f91e0); rest: HTTP4-4 | Backend | Fix if cheap | Any Member can starve the whole stone with slow-reading downloads (DB pool and workers held by streaming) | GET /api/v1/data/{id}/content: eds-core/.../services/DataService.java, stream/ContentStreamer, StreamLimit |
 | AVAIL-2 | Medium | Partly (29a3af17, ef28b7c4); rest: AUTHZ4-4; one source behind an untrusted proxy (owner decision) | Backend | Fix if cheap | Anonymous flood of wrong-passphrase logins exhausts the PBKDF2 places: legitimate logins fail with 503 (SERVICE_BUSY) | eds-core/.../jce/PassphraseLimit.java, AbstractManager.verifyRequest/unknownAccount, POST /members/login |
@@ -331,6 +330,8 @@ The rows stay in the Overview; counts only here.
 | NEW-6 | Low | Accepted (small groups: several stones on one database during a MasterKey replacement; nothing lost) | Backend | Accept | An invitation issued behind the flip on a stone that has not switched keeps an old-version HMAC salt: the invitee can't join and the name is blocked for 7 days | eds-core/.../managers/ProcessMemberManager.java:329; MasterKeyRotationManager.java:404-420 (retire) |
 | NEW-7 | Low | Open | Backend | Fix if cheap | Values sealed by request paths behind the flip are covered only up to the retire commit: one which commits >90 s after the flip stays unreadable | MasterKeyRotationManager.java:404-420 (retire); members salt/private_key/recovery_key, trustee/invitation circle_key, row seals |
 | NEW-10 | Low | Accepted (small groups: operations, parked) | Ops | Accept | stone check does not test the owner of masterkey.next: a copy owned by another user is unreadable in the container and the stone runs without a next source | accessories/podman/stone:1188-1193 (check); eds-core/.../managers/MasterKeyManager.java:269-281 |
+| TOPIC8-1 | Medium | Open | Backend | Owner decision | eds_metadata.circle_id and parent_id (and type) are not sealed: a database writer who is a Trustee of a Circle which a victim Member also belongs to moves a Data Object of the victim's private Circle into the shared Circle and reads what the victim then writes into it (a content replacement) | eds-core/.../model/entities/MetadataEntity.java (no seal); ProcessDataManager.java, UploadDataManager.java |
+| TOPIC9-1 | Low | Accepted (small groups: rolled back, nothing damaged, needs a Member deletion and a Circle deletion at the same moment) | Backend | Accept | A Member deletion running at the same moment as a Circle deletion can answer DATABASE_ERROR instead of passing over the Circle (the Circle is gone between the trustee query and its eager load) | CommonDao.findList; ProcessMemberManager (delete of a Member) |
 
 ## Owner decisions waiting
 
@@ -417,17 +418,6 @@ Documented limits, not defects; each is written in the document named, and the r
 
 Only the rows which are not Fixed, the `Blocks` rows first. Each says how to reproduce it, what closes it, whether it waits for the owner, its scope and its relevance for 2.0.
 
-### DATA-3: Roles, trust levels and settings are not authenticated in the database: a user with write access promotes themselves without any key
-
-- Severity: Low; CONFIRMED
-- Status: Partly (f9ed7aa8, 1a6f9dea, 505c7823, 4886af52, 1f798093); rest: CRYPTO4-1. round-2 broken (R2-CRYPTO-1, R2-CRYPTO-2, R2-CRYPTO-3, R2-DATA-2, R2-DATA-3, R2-DATA-4), held round 3; round-3 BLACKBOX3-6 (names unsealed) fixed 1f798093, held round 4; round-4 CRYPTO4-1: Circle and Data Object names not sealed (open)
-- Scope: Backend
-- Relevance: Blocks: left: Circle names unsealed (CRYPTO4-1), which lets a database writer redirect private content undetected; closed with CRYPTO4-1
-- Where: eds-schema.sql (eds_trustees.trust_level, eds_members.member_role, eds_settings), row seals (RowSeal)
-- Reproduction: update eds_trustees set trust_level='ADMIN' for a READ Member with SQL; that Member's rotateCircle and addTrustee {alice, ADMIN} then succeed.
-- To close it: Seal Circle and Data Object names (CRYPTO4-1)
-- Fix reviewed on iteration/round-2: 61d72185 (F3; combined tree RED)
-
 ### DATA-6: Data encrypted just as a rotation starts: the Trustee is unwrapped before the Circle lock, so content may be sealed under a secret being replaced
 
 - Severity: Low; SUSPECTED
@@ -438,17 +428,6 @@ Only the rows which are not Fixed, the `Blocks` rows first. Each says how to rep
 - Reproduction: A request unwraps K1 from its Trustee row, a rotation then re-wraps to K2 under the lock, and the request stores new content under K1.
 - To close it: Re-read the Trustee's key row under the Circle lock before encrypting (as FeatureManager.circleSecret does) and add a deterministic race test
 - Fix reviewed on iteration/round-2: 58710626 (related: an upload re-reads its Trustee row after its content rows and holds the secret it wrote with; F3; combined tree RED)
-
-### CRYPTO4-1: Circle names (and Data Object names) are not sealed: a database writer swaps two Circle names and a Member posts private content into the other Circle
-
-- Severity: Low; CONFIRMED
-- Status: Open (parked fix). code at feature/refactor: CircleEntity.sealFields covers external id and rotate due only
-- Scope: Backend
-- Relevance: Blocks: a database writer (the server admin) swaps Circle names undetected, and Members post private content into a Circle the admin is in: plaintext for the admin
-- Where: eds-core/.../model/entities/CircleEntity.java:150-154; MetadataEntity (no seal)
-- Reproduction: As database writer swap the names of bob-room and work-with-carol; bob adds diary.txt to "bob-room" and carol reads it, no integrity error.
-- To close it: Cover eds_circles.name and avatar in the Circle seal; seal Data Object names or state why not
-- Fix reviewed on iteration/round-2: 61d72185 (F3 review: closed, swaps give 592)
 
 ### RUNE4-2: In a chamber, the "passed on and not kept" positions cross the stone as plain JSON, and Rune doesn't say so
 
@@ -1746,3 +1725,23 @@ Only the rows which are not Fixed, the `Blocks` rows first. Each says how to rep
 - Where: accessories/podman/stone:1188-1193 (check); eds-core/.../managers/MasterKeyManager.java:269-281
 - Reproduction: sudo cp a 0600 next file into the instance home and stone restart: the log says 'The source of the next MasterKey could not be read', stone check reports it OK, the stone locks at the take-over.
 - To close it: stone check flags a masterkey.next not owned by $(id -u), with the chown to-do
+
+### TOPIC8-1: eds_metadata.circle_id and parent_id are not sealed: a Data Object can be moved into a shared Circle by a database writer
+
+- Severity: Medium; CONFIRMED (found by the narrow review of the Circle-name seal, topic 8)
+- Status: Open
+- Scope: Backend
+- Relevance: Owner decision: the attack needs a database writer who is also a Trustee of a Circle that the victim shares (an insider with database access); closing it is a schema change (a row seal column on eds_metadata), which is cheap now and needs a migration after go-live
+- Where: eds-core/.../model/entities/MetadataEntity.java (no seal); ProcessDataManager.java (UPDATE with content takes the Circle and the secret from the row's circle_id), UploadDataManager.java (streamed upload, the same)
+- Reproduction: `UPDATE eds_metadata SET circle_id = <Work> WHERE external_id = '<doc>'` for a Data Object of the private Circle Family, leaving parent_id in Family's tree; the object stays listed in Family for a Member who is a Trustee of both; when that Member replaces its content, the stone encrypts it with the Circle Secret of Work, and the accomplice reads it. Old content stays unreadable there.
+- To close it: a row seal on eds_metadata covering id, circle_id, parent_id, type, external_id and the names (the same pattern as the other row seals; schema change; reseal; replacement job; test data); a reviewed variant exists on iteration/round-2 (61d72185, sealed eds_metadata and eds_datatypes). SECURITY.md states this as a known open gap ("A known open gap: where a Data Object is").
+
+### TOPIC9-1: A Member deletion at the same moment as a Circle deletion can answer DATABASE_ERROR
+
+- Severity: Low; CONFIRMED by reading (found while fixing the flaky RotationLockOrderPostgresTest, topic 9)
+- Status: Accepted (small groups: rolled back, nothing damaged)
+- Scope: Backend
+- Relevance: Accept: needs a Member deletion and a Circle deletion in the same moment; the answer is a refusal after a rollback, nothing is damaged
+- Where: CommonDao.findList (turns the failed eager load into DATABASE_ERROR); ProcessMemberManager (delete of a Member)
+- To close it: pass over a Circle which is gone between the trustee query and its load (answer busy and let the caller retry)
+

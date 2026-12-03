@@ -284,9 +284,9 @@ first.
   a client can show a test system (in-memory H2) as such (*Clients API*).
 - **Download token or session cookie** for media elements: a download token for one Data
   Object, never a cookie (*Clients API* L5).
-- **Uploads without `Content-Length`** are accepted (*Streaming*): PostgreSQL needs the length
-  of a value up front, so its driver spools the encrypted content to a temporary file up to the
-  size limit; the plaintext is never written to disk. A JSON body without a length is refused
+- **Uploads without `Content-Length`** are accepted (*Streaming*): the stone stores the
+  content in parts as it arrives, so EDS writes no temporary file, whatever the database; the
+  plaintext is never written to disk. A JSON body without a length is refused
   (411, in HTTP/1.1).
 - **Maximum object size**: `eds.stream.max.object.size` (1000 MiB by default), within the HTTP
   body limit; content is stored in parts, so no column limit applies (*Streaming*).
@@ -621,7 +621,7 @@ Resource: `GET/POST /data`, `GET/PUT/DELETE /data/{dataId}` (`GET` never returns
 
 | Operation | Needs | Notes |
 |---|---|---|
-| `POST /settings` | administrator | `settings` map; `{}` only reads; always returns all settings; locked settings can't change once Members exist; the table of standard settings and their defaults is generated into the contract |
+| `POST /settings` | administrator | `settings` map; `{}` only reads; always returns all settings; the table of standard settings and their defaults is generated into the contract |
 | `POST /masterKey` | the Stone Administrator | `secret` or `url` (`file:` or `https:`); first setup, unlock, or the same key; never changes the MasterKey (*Crypto*) |
 | `POST /masterKey/rotation` | the Stone Administrator, passphrase only | starts the replacement of the MasterKey (*Replacing the MasterKey*) |
 | `POST /sanitized` | `ADMIN` | failures found by the sanity check, for a Circle or all |

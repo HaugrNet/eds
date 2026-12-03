@@ -166,6 +166,15 @@ CREATE ROLE eds_user WITH LOGIN PASSWORD 'secret';
 CREATE DATABASE eds WITH OWNER = eds_user;
 ```
 
+For a database on **another host**, say in the URL that the connection is encrypted and the
+server is the one meant: the PostgreSQL driver's default (`sslmode=prefer`) uses TLS only if
+the server offers it, and doesn't check its certificate, so someone on the network between
+could read and change what the stone and the database send. Use
+`EDS_DB_URL=jdbc:postgresql://dbserver:5432/eds?sslmode=verify-full&sslrootcert=/path/to/root.crt`
+(the server needs a certificate for the name in the URL, signed by that root; in a container,
+the file must be mounted into it). A database on the host of the stone, reached over its own
+address, has no network in between.
+
 Nothing else is needed: at startup, EDS detects an empty database, and
 creates the tables itself, in a single transaction. If several EDS instances
 start at the same time, only one of them creates the tables.

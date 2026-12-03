@@ -158,7 +158,7 @@ func (c *command) invite(args []string) error {
 			c.note("%s", i18n.Rune("Let {name} scan this code with their phone, or send them the link. They choose their own passphrase and join the room.", "name", name))
 		}
 	}
-	c.note("%s", i18n.Rune("The invitation works once and expires after 7 days. Anyone with the link can accept it, so only share it with them."))
+	c.note("%s", i18n.Rune("The invitation works once, for as long as this stone lets invitations wait. Anyone with the link can accept it, so only share it with them."))
 	if inviteSecret != nil {
 		c.note("%s", i18n.Rune("This is a chamber: the link also carries its key for {name}. Give it to them directly, not through someone who should not read the chamber.", "name", name))
 	}

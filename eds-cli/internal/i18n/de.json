@@ -256,7 +256,7 @@
   "How rooms, files and folders are named": "Wie Räume, Dateien und Ordner benannt werden",
   "How to start": "Erste Schritte",
   "Interactive mode": "Interaktiver Modus",
-  "Invite somebody new into a room. Tolk writes the invitation link, and at a terminal its QR code. The link works once and expires after 7 days.": "Jemand Neues in einen Raum einladen. Tolk schreibt den Einladungslink und an einem Terminal seinen QR-Code. Der Link funktioniert einmal und läuft nach 7 Tagen ab.",
+  "Invite somebody new into a room. Tolk writes the invitation link, and at a terminal its QR code. The link works once, for as long as the stone lets invitations wait.": "Jemand Neues in einen Raum einladen. Tolk schreibt den Einladungslink und an einem Terminal seinen QR-Code. Der Link funktioniert einmal, so lange, wie der Stein Einladungen warten lässt.",
   "Join with an invitation: you choose your passphrase, and the stone of the invitation is added.": "Mit einer Einladung beitreten: Du wählst deine Passphrase, und der Stein der Einladung wird hinzugefügt.",
   "Leave a room.": "Einen Raum verlassen.",
   "Lines of standard input are sent as messages to the rooms, and what happens in the rooms is written to standard output as JSON lines. -m sends one message, --history first writes the last messages of each room, and --listen goes on after the input has ended.": "Zeilen der Standardeingabe werden als Nachrichten an die Räume gesendet, und was in den Räumen geschieht, wird als JSON-Zeilen auf die Standardausgabe geschrieben. -m sendet eine Nachricht, --history schreibt zuerst die letzten Nachrichten jedes Raums, und --listen läuft weiter, nachdem die Eingabe zu Ende ist.",

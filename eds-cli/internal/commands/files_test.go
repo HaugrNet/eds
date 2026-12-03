@@ -339,6 +339,10 @@ func TestInviteAcceptPassphrase(t *testing.T) {
 	if code != exit.OK || !strings.Contains(errOut, "▀") || strings.Contains(out, "▀") || strings.Count(strings.TrimSpace(out), "\n") != 0 {
 		t.Errorf("qr: code %d\n%s", code, out)
 	}
+	// The lifetime is the stone's setting: no number is said, which a stone may have set to another.
+	if note := strings.TrimSpace(strings.Join(strings.Fields(errOut), " ")); strings.Contains(note, "7 days") || !strings.Contains(note, "The invitation works once") {
+		t.Errorf("the note on the lifetime: %s", errOut)
+	}
 	must(t, "a new passphrase\n", "accept", link, "--stone", "j", "--passphrase-stdin")
 	if out := must(t, "", "rooms", "--stone", "j"); !strings.Contains(out, "Projects") || !strings.Contains(out, "Can read") {
 		t.Errorf("rooms after accepting:\n%s", out)

@@ -76,6 +76,6 @@ function showInvitation(name: string, token: string, secret?: Uint8Array): HTMLE
     h('div', { class: 'qr' }, qrSvg(link, t('Invitation for {name}', { name }))),
     h('input', { value: link, readonly: true, 'aria-label': t('Invitation link'), onfocus: (event: Event) => (event.target as HTMLInputElement).select() }),
     h('div', { class: 'actions' }, copy, share, copied),
-    h('p', { class: 'muted small' }, t('The invitation works once and expires after 7 days. Anyone with the link can accept it, so only share it with them.')),
+    h('p', { class: 'muted small' }, t('The invitation works once, for as long as this stone lets invitations wait. Anyone with the link can accept it, so only share it with them.')),
     secret ? h('p', { class: 'muted small' }, t('This is a chamber: the link also carries its key for {name}. Give it to them directly, not through someone who should not read the chamber.', { name })) : null);
 }

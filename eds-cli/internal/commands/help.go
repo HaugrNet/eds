@@ -185,7 +185,7 @@ func helpTopics() []helpTopic {
 					cmd("tolk remove <user> --room <room>",
 						i18n.T("Take a member out of a room.")),
 					cmd("tolk invite <name> --room <room> [--access read|write|admin] [--qr|--no-qr]",
-						i18n.T("Invite somebody new into a room. Tolk writes the invitation link, and at a terminal its QR code. The link works once and expires after 7 days.")),
+						i18n.T("Invite somebody new into a room. Tolk writes the invitation link, and at a terminal its QR code. The link works once, for as long as the stone lets invitations wait.")),
 				}},
 				{i18n.T("Users"), []helpItem{
 					cmd("tolk users [--stone <name>]",

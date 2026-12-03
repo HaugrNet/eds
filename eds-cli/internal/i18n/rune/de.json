@@ -145,7 +145,7 @@
   "Let {name} scan this code with their phone, or send them the link. They choose their own passphrase and join the room.": "Lass {name} diesen Code mit dem Handy scannen oder schicke den Link. Die Person wählt ihre eigene Passphrase und tritt dem Raum bei.",
   "Invitation for {name}": "Einladung für {name}",
   "Invitation link": "Einladungslink",
-  "The invitation works once and expires after 7 days. Anyone with the link can accept it, so only share it with them.": "Die Einladung gilt einmal und läuft nach 7 Tagen ab. Jeder mit dem Link kann sie annehmen, also teile ihn nur mit dieser Person.",
+  "The invitation works once, for as long as this stone lets invitations wait. Anyone with the link can accept it, so only share it with them.": "Die Einladung gilt einmal, so lange, wie dieser Stein Einladungen warten lässt. Jeder mit dem Link kann sie annehmen, also teile ihn nur mit dieser Person.",
   "Earlier messages": "Frühere Nachrichten",
   "Message": "Nachricht",
   "Share a file": "Datei teilen",

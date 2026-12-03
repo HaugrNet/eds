@@ -72,7 +72,7 @@ func (m *model) showInvitation(name, link string) {
 	}
 	lines = append(lines, i18n.Rune("Let {name} scan this code with their phone, or send them the link. They choose their own passphrase and join the room.", "name", name), "",
 		link, "",
-		i18n.Rune("The invitation works once and expires after 7 days. Anyone with the link can accept it, so only share it with them."))
+		i18n.Rune("The invitation works once, for as long as this stone lets invitations wait. Anyone with the link can accept it, so only share it with them."))
 	m.over = &overlay{kind: overPage, title: i18n.Rune("Invitation for {name}", "name", name), lines: lines, raw: true}
 }
 

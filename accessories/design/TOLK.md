@@ -103,7 +103,8 @@ Maven with the profile `cli`, or by `./eds.sh build tolk`.
     test, which fails without it;
   - Rune's shared files, which `go generate` copies into `internal/i18n/rune/`
     (see `copy.go`): the German catalog, the table of messages, the E2E vectors,
-    the plans' examples and the five feature declarations. The build never runs
+    the plans' examples, the examples of one share of an expense and the five feature
+    declarations. The build never runs
     `go generate`, so it never changes a tracked file; when Rune's file changes, the
     comparing test fails until `go generate ./...` is run by hand and the copy is
     committed. Plain `go build`, `go test` and `build.sh` work on the checked-in

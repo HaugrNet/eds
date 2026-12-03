@@ -419,6 +419,11 @@ copies, and both are tested against shared examples.
   until nothing is left; of equals the first by the person's text. The independent implementation
   is `eds-quarkus/src/main/webui/vectors/plans-v1.py`, its examples
   `src/features/plans-examples.json`.
+- A share of an expense is greater than nothing and at most 1,000,000: Rune shows an expense with
+  another share as damaged. Tolk writes whole numbers from 1 to 1,000,000, and refuses a greater
+  share and an expense shared by nobody (`tolk plan expense` or `correct` with an empty `--split`);
+  both test against
+  `src/features/share-examples.json` (Tolk keeps a copy, checked equal by a test).
 - A confirmation counts if its author is the `to` of the payment and it was added after the payment
   was last changed; the stone notes both times.
 

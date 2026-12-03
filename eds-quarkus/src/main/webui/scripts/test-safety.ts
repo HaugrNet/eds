@@ -13,6 +13,7 @@ import { invitationFragment } from '../src/e2e/convention.ts';
 import { fromBase32 } from '../src/e2e/bytes.ts';
 import { noteGiven, tally, REACTIONS, type Given } from '../src/reactions.ts';
 import { hasShape } from '../src/features/shapes.ts';
+import { readFileSync } from 'node:fs';
 import { SecretClipboard } from '../src/secret-clipboard.ts';
 
 let checks = 0;
@@ -190,6 +191,12 @@ const shapes: [string, string, unknown, boolean][] = [
 ];
 for (const [feature, kind, value, expected] of shapes) {
   same(`${feature} ${kind} ${JSON.stringify(value)} has its form`, hasShape(feature, kind, value), expected);
+}
+
+// A share of an expense: Tolk refuses to write what this shows as damaged (the same examples).
+const shareExamples = JSON.parse(readFileSync(new URL('../src/features/share-examples.json', import.meta.url), 'utf8')).shares as { share: number; ok: boolean }[];
+for (const { share, ok } of shareExamples) {
+  same(`a share of ${share} is ${ok ? 'fine' : 'damaged'}`, hasShape('plans', 'expense', { v: 1, amount: '5', currency: 'EUR', paidBy: 'm:a', split: [{ who: 'm:a', share }] }), ok);
 }
 
 // --- The names of a chamber -------------------------------------------------------------

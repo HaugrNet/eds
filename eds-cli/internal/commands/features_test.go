@@ -2,6 +2,7 @@ package commands
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/HaugrNet/eds/eds-cli/internal/e2e"
 	"github.com/HaugrNet/eds/eds-cli/internal/exit"
+	"github.com/HaugrNet/eds/eds-cli/internal/i18n/rune"
 )
 
 // result decodes the result of a command for one room.
@@ -134,6 +136,12 @@ func TestFeaturesInAChamber(t *testing.T) {
 	}
 	if code, _, _ := run("", "plan", "correct", "Weekend", cabin["id"].(string), "--amount", "1", "--room", "work:Vault"); code == exit.OK {
 		t.Error("an expense was corrected by someone else")
+	}
+	// A correction which Rune would show as damaged is refused: shared by nobody, a share above the greatest.
+	for _, split := range []string{",", "birgit:2000000"} {
+		if code, _, errOut := run("", "plan", "correct", "Weekend", cabin["id"].(string), "--split", split, "--room", "birgit:Vault"); code != exit.Usage || !strings.Contains(errOut, "hare") {
+			t.Errorf("tolk plan correct --split %s: code %d, %s", split, code, errOut)
+		}
 	}
 	must(t, "", "plan", "correct", "Weekend", cabin["id"].(string), "--amount", "120", "--room", "birgit:Vault")
 	if got := dues("work"); got != "Dana (guest) pays birgit 40.00; admin pays birgit 25.00" {
@@ -290,4 +298,35 @@ func TestCalendarKinds(t *testing.T) {
 		t.Errorf("after admin changed the activity: %s", out)
 	}
 	must(t, "", "calendar", "remove", "outing@rune", "--room", "work:Vault")
+}
+
+// One share of an expense Tolk writes is a whole number from 1 to 1,000,000, within what Rune's form check takes
+// (the shared examples), and an expense is shared by somebody.
+func TestSplitShares(t *testing.T) {
+	var doc struct {
+		Shares []struct {
+			Share int  `json:"share"`
+			OK    bool `json:"ok"`
+		} `json:"shares"`
+	}
+	if err := json.Unmarshal(rune.ShareExamples, &doc); err != nil {
+		t.Fatal(err)
+	}
+	if len(doc.Shares) < 5 {
+		t.Fatalf("only %d examples", len(doc.Shares))
+	}
+	nobody := &people{byName: map[string]string{}, names: map[string]string{}}
+	for _, example := range doc.Shares {
+		shares, err := split(fmt.Sprintf("bo:%d", example.Share), nobody)
+		if (err == nil) != example.OK {
+			t.Errorf("a share of %d: refused is %v, want %v", example.Share, err != nil, !example.OK)
+		} else if err == nil && (len(shares) != 1 || shares[0].Share != example.Share) {
+			t.Errorf("a share of %d is read as %v", example.Share, shares)
+		}
+	}
+	for _, text := range []string{"", ",", " , ,"} {
+		if _, err := split(text, nobody); err == nil {
+			t.Errorf("%q shares an expense by nobody and was taken", text)
+		}
+	}
 }

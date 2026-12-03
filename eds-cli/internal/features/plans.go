@@ -13,6 +13,10 @@ import (
 // working out of balances and of the payments which settle them, as the
 // shared examples (plans-examples.json) have them.
 
+// MaxShare is the greatest share of an expense which Rune counts with; an
+// expense with a greater one is shown there as damaged (share-examples.json).
+const MaxShare = 1_000_000
+
 // A person of a plan is "m:<memberId>" for a Member, "g:<name>" for a guest
 // without an account.
 

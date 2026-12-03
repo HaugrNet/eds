@@ -118,12 +118,15 @@ func split(text string, who *people) ([]features.Share, error) {
 		name, count := part, 1
 		if i := strings.LastIndex(part, ":"); i > 0 && !strings.HasPrefix(part, "m:") && !strings.HasPrefix(part, "g:") {
 			n, err := strconv.Atoi(part[i+1:])
-			if err != nil || n < 1 {
-				return nil, usage("%q is not a share. Write it as name, or name:2 for two shares.", part)
+			if err != nil || n < 1 || n > features.MaxShare {
+				return nil, usage("%q is not a share. Write it as name, or name:2 for two shares, at most %d.", part, features.MaxShare)
 			}
 			name, count = part[:i], n
 		}
 		shares = append(shares, features.Share{Who: who.person(name), Share: count})
+	}
+	if len(shares) == 0 {
+		return nil, usage("Someone has to share the expense: --split anna,bo.")
 	}
 	return shares, nil
 }

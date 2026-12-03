@@ -15,6 +15,7 @@ func main() {
 		"messages.json":       rune + "messages.json",
 		"vectors.json":        rune + "e2e/vectors.json",
 		"plans-examples.json": rune + "features/plans-examples.json",
+		"share-examples.json": rune + "features/share-examples.json",
 		"chat.json":           rune + "features/declarations/chat.json",
 		"calendar.json":       rune + "features/declarations/calendar.json",
 		"location.json":       rune + "features/declarations/location.json",

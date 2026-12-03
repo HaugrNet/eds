@@ -371,7 +371,7 @@
   "Your fingerprint: %s": "Dein Fingerabdruck: %s",
   "%q is not a currency. Use its three letters, such as EUR.": "%q ist keine Währung. Verwende ihre drei Buchstaben, etwa EUR.",
   "%q is not a day. Write it as 2026-12-04.": "%q ist kein Tag. Schreib ihn als 2026-12-04.",
-  "%q is not a share. Write it as name, or name:2 for two shares.": "%q ist kein Anteil. Schreib ihn als Name, oder Name:2 für zwei Anteile.",
+  "%q is not a share. Write it as name, or name:2 for two shares, at most %d.": "%q ist kein Anteil. Schreib ihn als Name, oder Name:2 für zwei Anteile, höchstens %d.",
   "%q is not a time zone, like Europe/Berlin.": "%q ist keine Zeitzone wie Europe/Berlin.",
   "%q is not a time. Write it as 2026-12-04, or \"2026-12-04 19:00\".": "%q ist keine Zeit. Schreib sie als 2026-12-04 oder \"2026-12-04 19:00\".",
   "%q is not a way to repeat. Use daily, weekly, monthly or yearly.": "%q ist keine Wiederholung. Verwende daily, weekly, monthly oder yearly.",

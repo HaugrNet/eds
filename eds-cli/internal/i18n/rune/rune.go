@@ -1,7 +1,7 @@
 // Package rune holds the files Tolk shares with Rune, so the two say the
 // same: Rune's German catalog, the table that turns EDS's messages into
 // Rune's words, the test vectors of the convention for end-to-end
-// encryption, the examples of the plans, and the declarations of the features. They are copies of the files in Rune's sources, as Go only
+// encryption, the examples of the plans and of a share, and the declarations of the features. They are copies of the files in Rune's sources, as Go only
 // embeds files of its own module; `go generate ./...` renews them, and a
 // test fails when a copy differs from its source.
 package rune
@@ -18,6 +18,7 @@ var Sources = map[string]string{
 	"messages.json":       sources + "messages.json",
 	"vectors.json":        sources + "e2e/vectors.json",
 	"plans-examples.json": sources + "features/plans-examples.json",
+	"share-examples.json": sources + "features/share-examples.json",
 	"chat.json":           sources + "features/declarations/chat.json",
 	"calendar.json":       sources + "features/declarations/calendar.json",
 	"location.json":       sources + "features/declarations/location.json",
@@ -47,6 +48,12 @@ var Vectors []byte
 //go:embed plans-examples.json
 var PlansExamples []byte
 
+// ShareExamples are the examples of one share of an expense, which Rune's form
+// check and Tolk's --split both follow (FEATURES.md, "Plans").
+//
+//go:embed share-examples.json
+var ShareExamples []byte
+
 // The declarations of the features Rune and Tolk know (FEATURES.md).
 //
 //go:embed chat.json
@@ -66,6 +73,6 @@ var CallsFeature []byte
 
 // Embedded maps each copy to what is embedded of it.
 var Embedded = map[string]*[]byte{
-	"de.json": &German, "messages.json": &Messages, "vectors.json": &Vectors, "plans-examples.json": &PlansExamples,
+	"de.json": &German, "messages.json": &Messages, "vectors.json": &Vectors, "plans-examples.json": &PlansExamples, "share-examples.json": &ShareExamples,
 	"chat.json": &ChatFeature, "calendar.json": &CalendarFeature, "location.json": &LocationFeature, "plans.json": &PlansFeature, "calls.json": &CallsFeature,
 }

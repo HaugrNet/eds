@@ -113,7 +113,9 @@ mistyped rule is never silently no rule.
   data type row `('entry', 'Entry of a Feature')` is in the schema.
 - **What the stone notes** is the kind, the position, the entry it is about, whether it is
   closed, the time of the last change (null if never) and the author. The author and the
-  owner tag are kept so that a copy of the database does not show who wrote what:
+  owner tag are kept so that a copy of the database does not name who wrote an entry; the
+  owner tag is the same for all entries of one Member in a Circle, so a copy does group
+  entries by author:
   - the **author** is the Member's ID sealed (AES-GCM) with an HKDF subkey of the Circle
     Secret with the label `eds/entry/author|<circleId>|<feature>|<entryId>`, which is also the
     associated data, so it opens for that entry only (`EntrySeals`);

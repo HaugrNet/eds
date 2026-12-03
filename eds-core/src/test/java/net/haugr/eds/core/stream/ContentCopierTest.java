@@ -24,6 +24,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.ByteArrayInputStream;
+import java.io.IOException;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
@@ -47,6 +48,7 @@ import net.haugr.eds.core.jce.SecretEDSKey;
 import net.haugr.eds.core.model.ConnectionSource;
 import net.haugr.eds.core.model.EncryptedDataStore;
 import net.haugr.eds.core.model.StoreTestDatabases;
+import net.haugr.eds.core.services.ConflictFailures;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -61,6 +63,26 @@ final class ContentCopierTest {
 
     private static final int BATCH = 10_000;
     private static final long THRESHOLD = 50_000;
+
+    /**
+     * A failure of the database while the source is read is told without the
+     * database's text, a conflict as busy (try again); before, the text of
+     * the driver was the answer.
+     */
+    @Test
+    void testAFailureOfTheDatabaseWhileTheSourceIsReadIsToldWithoutItsText() {
+        final String database = "ERROR: deadlock detected Detail: Process 1079 waits for ShareLock on transaction 78293";
+        final EDSException conflict = ContentCopier.copyFailed(new IOException(new SQLException(database, "40P01")));
+        assertEquals(ReturnCode.SERVICE_BUSY, conflict.getReturnCode());
+        assertEquals(ConflictFailures.MESSAGE, conflict.getMessage());
+
+        final EDSException failed = ContentCopier.copyFailed(new IOException(new SQLException("ERROR: relation 27496 is broken", "XX000")));
+        assertEquals(ReturnCode.DATABASE_ERROR, failed.getReturnCode());
+        assertEquals(ContentCopier.COPY_DATABASE_FAILED, failed.getMessage());
+
+        final EDSException damaged = ContentCopier.copyFailed(new IOException("The checksum of the content does not match."));
+        assertEquals(ReturnCode.INTEGRITY_ERROR, damaged.getReturnCode());
+    }
 
     @Test
     void testH2() throws Exception {

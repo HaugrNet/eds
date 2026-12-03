@@ -371,6 +371,13 @@ nobody uses waits. The Circle tells it in `rotationDue` and `rotation`, the stat
 its inventory (`rotationsDue`, `rotationsRunning`, `rotationObjects`). Pending
 invitations into a Circle are deleted when its secret is rotated.
 
+One limit: when a rotation ends (at least 5 s after it started) while a long upload, copy
+or move into the Circle still runs, the end waits for it, and meanwhile the other writes
+into that Circle, and the changes of the Circle itself, wait as well, at most until the
+long write ends (`eds.stream.transaction.timeout.seconds`). The long write is then
+answered busy (503 `SERVICE_BUSY`, try again) and must be sent again; everything else goes
+on. Nothing is lost (PLAN.md, Crypto C6, "A known limit").
+
 | Setting | Default | Description |
 |---------|---------|-------------|
 | `eds.circle.secret.rotation.days` | 365 | Days from a new Circle, or the end of a rotation, until the next, 0 to 36500; `0` rotates only after a removal or when asked. A change applies from a Circle's next rotation on |

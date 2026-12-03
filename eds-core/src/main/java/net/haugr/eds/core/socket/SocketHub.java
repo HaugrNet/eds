@@ -260,6 +260,26 @@ public class SocketHub {
     }
 
     /**
+     * Stops the hub as {@link #shutdown()} does, and waits until the work
+     * which its own threads had begun has ended. For the tests, whose hub
+     * reads through the Entity Manager of the test's transaction, which the
+     * end of the test rolls back; in the stone each read has its own.
+     *
+     * @param millis How long to wait at most
+     * @return True if the work has ended
+     * @throws InterruptedException if the wait is interrupted
+     */
+    boolean shutdownAndWait(final long millis) throws InterruptedException {
+        shutdown();
+        final long until = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(millis);
+        return ended(timer, until) && ended(checker, until) && ended(ownWork, until);
+    }
+
+    private static boolean ended(final ExecutorService service, final long until) throws InterruptedException {
+        return (service == null) || service.awaitTermination(until - System.nanoTime(), TimeUnit.NANOSECONDS);
+    }
+
+    /**
      * The number of open connections.
      *
      * @return Open connections

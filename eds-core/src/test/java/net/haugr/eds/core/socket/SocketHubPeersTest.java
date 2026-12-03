@@ -104,9 +104,13 @@ final class SocketHubPeersTest extends DatabaseSetup {
     }
 
     @AfterEach
-    void stop() {
+    void stop() throws InterruptedException {
         connected.forEach(Peers::disconnect);
-        hubs.forEach(SocketHub::shutdown);
+        // The hubs read through the test's Entity Manager, whose transaction
+        // the end of the test rolls back: their work ends first.
+        for (final SocketHub hub : hubs) {
+            assertTrue(hub.shutdownAndWait(TimeUnit.SECONDS.toMillis(WAIT_SECONDS)), "The work of the hub has ended");
+        }
     }
 
     private SocketHub hub(final Peers peers) {

@@ -37,6 +37,6 @@ final class RotationLockOrderPostgresTest extends AbstractRotationLockOrderTest 
     static void openDatabase() throws SQLException {
         final String url = StoreTestDatabases.postgresqlUrl("eds_lock_order");
         assumeTrue(url != null, "No PostgreSQL test database configured");
-        use(LockDatabase.postgresql(url));
+        use(LockDatabase.postgresql(url, "eds-lock-order"));
     }
 }

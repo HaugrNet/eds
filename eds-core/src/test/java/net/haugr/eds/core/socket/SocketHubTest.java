@@ -37,6 +37,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
@@ -104,6 +105,8 @@ final class SocketHubTest extends DatabaseSetup {
     private EntityManager shared = null;
     private FeatureBean features = null;
     private SocketHub hub = null;
+    /** The hubs which the test stopped or replaced, whose work may still run. */
+    private final List<SocketHub> stoppedHubs = new ArrayList<>();
 
     @BeforeEach
     void start() {
@@ -124,8 +127,14 @@ final class SocketHubTest extends DatabaseSetup {
     }
 
     @AfterEach
-    void stop() {
-        hub.shutdown();
+    void stop() throws InterruptedException {
+        // The hubs work on threads of their own, through the test's Entity
+        // Manager, whose transaction the end of the test rolls back: a check
+        // which still runs then would use it at the same time.
+        stoppedHubs.add(hub);
+        for (final SocketHub stopped : stoppedHubs) {
+            assertTrue(stopped.shutdownAndWait(TimeUnit.SECONDS.toMillis(WAIT_SECONDS)), "The work of the hub has ended");
+        }
     }
 
     // =========================================================================
@@ -185,6 +194,7 @@ final class SocketHubTest extends DatabaseSetup {
     @Test
     void testWithoutAuthWithinTheDeadlineTheConnectionIsClosed() throws InterruptedException {
         final SocketHub hurried = new SocketHub(features, 200, clock, 100);
+        stoppedHubs.add(hurried);
         try {
             final Peer peer = new Peer(true);
             hurried.open(peer);
@@ -1586,6 +1596,7 @@ final class SocketHubTest extends DatabaseSetup {
     /** The hub is replaced by another one, which the features tell too. */
     private void replace(final SocketHub other) {
         hub.shutdown();
+        stoppedHubs.add(hub);
         hub = other;
         listening.set(other);
     }

@@ -471,7 +471,7 @@ against what you know they should be, or against a backup made before the leak.
 
 ### Sealed rows and repairs
 
-What grants authority in the database (a Member's role, keys and salt, the trust level of a Trustee, the
+What grants authority in the database, or what people grant by (the names, display names and avatars of Members, the names and avatars of Circles, a Member's role, keys and salt, the trust level of a Trustee, the
 trust level of a pending invitation, every setting, the date a Circle's secret is due to be rotated, the rules of the features,
 which features a Circle has and what an entry is) is sealed with a key which the stone derives from the
 MasterKey (`SECURITY.md`, *What the database holds*). A row which someone changed with SQL, without the

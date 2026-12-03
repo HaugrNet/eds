@@ -464,6 +464,11 @@ an ERROR at each minute ("... is retired in the table eds_masterkey: the table w
 without the take-over; put the row back as `NEXT`, and it goes on. The start costs, as always, a stretch of each source (about half a second each), and the
 check of the next source one stretch for each row of `eds_masterkey`.
 
+A replacement after a **leak** does not tell which rows someone who had the old source wrote while it was valid: a row sealed with the old key passes its seal check and is sealed anew
+with the new one, so it stays. Before you trust the stone again, check by hand what was written with SQL since the leak could have begun: the roles and the Stone
+Administrator mark of `eds_members`, the `trust_level` of `eds_trustees` and `eds_invitations`, the Circles' due dates of rotation, and the settings (`eds_settings`),
+against what you know they should be, or against a backup made before the leak.
+
 ### Sealed rows and repairs
 
 What grants authority in the database (a Member's role, keys and salt, the trust level of a Trustee, the

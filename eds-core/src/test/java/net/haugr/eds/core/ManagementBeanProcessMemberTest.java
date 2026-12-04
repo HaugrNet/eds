@@ -51,6 +51,7 @@ import org.junit.jupiter.api.Test;
 import java.security.SecureRandom;
 import java.util.Arrays;
 import java.util.Base64;
+import java.util.Locale;
 import java.util.UUID;
 
 /**
@@ -917,6 +918,36 @@ final class ManagementBeanProcessMemberTest extends DatabaseSetup {
         final ProcessMemberResponse response = bean.processMember(request);
         assertEquals(ReturnCode.CONSTRAINT_ERROR.getCode(), response.getReturnCode());
         assertEquals("The new Account Name already exists.", response.getReturnMessage());
+    }
+
+    @Test
+    void testProcessSelfChangeTheCaseOfTheOwnAccountName() {
+        final String newName = MEMBER_1.toUpperCase(Locale.ROOT);
+        final ManagementBean bean = prepareManagementBean();
+        final ProcessMemberRequest request = prepareRequest(ProcessMemberRequest.class, MEMBER_1);
+        request.setAction(Action.UPDATE);
+        request.setNewAccountName(newName);
+
+        final ProcessMemberResponse response = bean.processMember(request);
+        assertEquals(ReturnCode.SUCCESS.getCode(), response.getReturnCode(), response.getReturnMessage());
+
+        // Both spellings are the same account, and the list shows the new one.
+        for (final String spelling : new String[] { MEMBER_1, newName }) {
+            final FetchMemberRequest fetch = prepareRequest(FetchMemberRequest.class, MEMBER_1);
+            fetch.setAccountName(spelling);
+            final FetchMemberResponse members = bean.fetchMembers(fetch);
+            assertTrue(members.isOk(), members.getReturnMessage());
+            assertTrue(members.getMembers().stream().anyMatch(m -> newName.equals(m.getAccountName())));
+        }
+
+        // Another account's name stays taken, also in another case.
+        final ProcessMemberRequest other = prepareRequest(ProcessMemberRequest.class, MEMBER_1);
+        other.setAccountName(newName);
+        other.setAction(Action.UPDATE);
+        other.setNewAccountName(MEMBER_2.toUpperCase(Locale.ROOT));
+        final ProcessMemberResponse refused = bean.processMember(other);
+        assertEquals(ReturnCode.CONSTRAINT_ERROR.getCode(), refused.getReturnCode());
+        assertEquals("The new Account Name already exists.", refused.getReturnMessage());
     }
 
     /**

@@ -709,7 +709,7 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
                 checkNotReserved(newAccountName);
             }
             final MemberEntity existing = dao.findMemberByName(newAccountName);
-            if (existing != null) {
+            if ((existing != null) && !Objects.equals(existing.getId(), member.getId())) {
                 throw accountNameExists();
             }
 

@@ -69,22 +69,9 @@ final class EdsStreamingTest {
 
     @Test
     void testUploadOverHttp() throws IOException, InterruptedException {
-        final String circleId = prepareMemberAndCircle();
-        final String token = given().contentType(ContentType.JSON)
-                .body("""
-                        {"accountName": "stream-member", "credential": "%s"}
-                        """.formatted(MEMBER_CREDENTIAL))
-                .when().post("/members/login")
-                .then().statusCode(200).body("returnCode", equalTo(200))
-                .extract().path("session");
-        final String dataId = given().contentType(ContentType.JSON)
-                .body("""
-                        {"accountName": "stream-member", "credential": "%s", "circleId": "%s", "dataName": "streamed"}
-                        """.formatted(MEMBER_CREDENTIAL, circleId))
-                .when().post("/data/addData")
-                .then().statusCode(200).body("returnCode", equalTo(200))
-                .extract().path("dataId");
-
+        final Target target = newTarget("stream-member");
+        final String token = target.token();
+        final String dataId = target.dataId();
         // Upload, more than three chunks, with a partial last chunk.
         final byte[] content = bytes(200_000);
         final Response uploaded = given().header("Authorization", "Bearer " + token)
@@ -108,13 +95,33 @@ final class EdsStreamingTest {
                 .then().statusCode(412).body("returnCode", equalTo(412));
         assertArrayEquals(second, fetch(dataId));
 
+        // Errors with their HTTP status.
+        given().contentType("application/octet-stream").body(bytes(10))
+                .when().put(CONTENT, dataId)
+                .then().statusCode(401).body("returnCode", equalTo(401));
+        given().header("Authorization", "Bearer " + token)
+                .contentType("application/octet-stream").body(bytes(10))
+                .when().put(CONTENT, "4c5bc2c6-0fa5-4c3a-9d1e-1a2b3c4d5e6f")
+                .then().statusCode(404);
+    }
+
+    @Test
+    void testIfMatchWithAListOfETags() {
+        final Target target = newTarget("etag-member");
+        final String token = target.token();
+        final String dataId = target.dataId();
+        final String newEtag = given().header("Authorization", "Bearer " + token)
+                .contentType("application/octet-stream").body(bytes(1_000))
+                .when().put(CONTENT, dataId)
+                .then().statusCode(200).extract().header("ETag");
+
         // A list of ETags in one header line, as RFC 9110 has it, replaces if one of them is the current one.
         final byte[] third = bytes(2_000);
         final String thirdEtag = given().header("Authorization", "Bearer " + token).header("If-Match", "\"stale\", " + newEtag)
                 .contentType("application/octet-stream").body(third)
                 .when().put(CONTENT, dataId)
                 .then().statusCode(200).extract().header("ETag");
-        assertArrayEquals(third, fetch(dataId));
+        assertArrayEquals(third, fetch("etag-member", dataId));
         given().header("Authorization", "Bearer " + token).header("If-Match", "\"stale\", " + newEtag)
                 .contentType("application/octet-stream").body(bytes(10))
                 .when().put(CONTENT, dataId)
@@ -124,22 +131,26 @@ final class EdsStreamingTest {
                 .contentType("application/octet-stream").body(bytes(10))
                 .when().put(CONTENT, dataId)
                 .then().statusCode(412);
-        assertArrayEquals(third, fetch(dataId));
+        assertArrayEquals(third, fetch("etag-member", dataId));
         final byte[] fourth = bytes(3_000);
         given().header("Authorization", "Bearer " + token).header("If-Match", thirdEtag).header("If-Match", "\"stale\"")
                 .contentType("application/octet-stream").body(fourth)
                 .when().put(CONTENT, dataId)
                 .then().statusCode(200);
-        assertArrayEquals(fourth, fetch(dataId));
+        assertArrayEquals(fourth, fetch("etag-member", dataId));
+    }
 
-        // Errors with their HTTP status.
-        given().contentType("application/octet-stream").body(bytes(10))
-                .when().put(CONTENT, dataId)
-                .then().statusCode(401).body("returnCode", equalTo(401));
+    @Test
+    void testChunkedAndAbortedUploads() throws IOException, InterruptedException {
+        final Target target = newTarget("chunk-member");
+        final String token = target.token();
+        final String dataId = target.dataId();
+        final byte[] second = bytes(1_000);
         given().header("Authorization", "Bearer " + token)
-                .contentType("application/octet-stream").body(bytes(10))
-                .when().put(CONTENT, "4c5bc2c6-0fa5-4c3a-9d1e-1a2b3c4d5e6f")
-                .then().statusCode(404);
+                .contentType("application/octet-stream").body(second)
+                .when().put(CONTENT, dataId)
+                .then().statusCode(200);
+
         // A streamed body without Content-Length (chunked transfer), as from
         // a pipe: it is read to its end. The JDK client is used, as
         // RestAssured would set the length itself.
@@ -153,7 +164,7 @@ final class EdsStreamingTest {
                 HttpResponse.BodyHandlers.ofString());
         assertEquals(200, chunked.statusCode(), chunked.body());
         assertTrue(chunked.headers().firstValue("ETag").isPresent(), "ETag");
-        assertArrayEquals(piped, fetch(dataId));
+        assertArrayEquals(piped, fetch("chunk-member", dataId));
         given().header("Authorization", "Bearer " + token)
                 .contentType("application/octet-stream").body(second)
                 .when().put(CONTENT, dataId)
@@ -177,8 +188,25 @@ final class EdsStreamingTest {
             // Waits for the end of the request; that the client fails it is expected.
             aborted.exceptionally(error -> null).join();
         }
-        assertArrayEquals(second, fetch(dataId));
-        assertArrayEquals(second, fetch(dataId));
+        assertArrayEquals(second, fetch("chunk-member", dataId));
+        assertArrayEquals(second, fetch("chunk-member", dataId));
+    }
+
+    private record Target(String token, String dataId) {
+    }
+
+    // A Member with a Circle and a Data object in it, which has no content yet.
+    private static Target newTarget(final String member) {
+        final String circleId = prepareMemberAndCircle(member, member + " Circle");
+        final String token = login(member);
+        final String dataId = given().contentType(ContentType.JSON)
+                .body("""
+                        {"accountName": "%s", "credential": "%s", "circleId": "%s", "dataName": "streamed"}
+                        """.formatted(member, MEMBER_CREDENTIAL, circleId))
+                .when().post("/data/addData")
+                .then().statusCode(200).body("returnCode", equalTo(200))
+                .extract().path("dataId");
+        return new Target(token, dataId);
     }
 
     private static String prepareMemberAndCircle() {
@@ -397,10 +425,14 @@ final class EdsStreamingTest {
     }
 
     private static byte[] fetch(final String dataId) {
+        return fetch("stream-member", dataId);
+    }
+
+    private static byte[] fetch(final String member, final String dataId) {
         final String data = given().contentType(ContentType.JSON)
                 .body("""
-                        {"accountName": "stream-member", "credential": "%s", "dataId": "%s"}
-                        """.formatted(MEMBER_CREDENTIAL, dataId))
+                        {"accountName": "%s", "credential": "%s", "dataId": "%s"}
+                        """.formatted(member, MEMBER_CREDENTIAL, dataId))
                 .when().post("/data/fetchData")
                 .then().statusCode(200).body("returnCode", equalTo(200))
                 .extract().path("data");

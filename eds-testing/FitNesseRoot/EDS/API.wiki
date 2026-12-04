@@ -325,7 +325,9 @@ An account which an administrator made has the passphrase which the administrato
 must choose their own at once: until they have, only a LOGIN, an UPDATE with a new passphrase, the reading
 of the own account and a LOGOUT are allowed, and every other request is answered with
 PASSPHRASE_CHANGE_REQUIRED. The new passphrase can't be the one the account was made with. An administrator
-can't set or reset a passphrase. A Member who forgot theirs uses the account recovery code which !-EDS-! made when they chose
+can't set or reset a passphrase. The first passphrase the Member chooses gives the account a new key pair, and until
+then the account can't be made a Trustee, the owner of a Circle or be added to a Circle by its name (ILLEGAL_ACTION): the
+accounts are made, their Members choose, and only then are they put into Circles. A Member who forgot theirs uses the account recovery code which !-EDS-! made when they chose
 the passphrase (see below); one which is lost together with the code is lost.
 
 It should be noted, that it is not possible to change the credentials for an Account

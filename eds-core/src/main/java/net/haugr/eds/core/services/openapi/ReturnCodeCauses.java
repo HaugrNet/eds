@@ -45,7 +45,7 @@ final class ReturnCodeCauses {
                 "Type does not exist or is not visible to the Member, or a name is already in use (new Member, Circle " +
                 "or Data Object).");
         CAUSES.put(ReturnCode.ILLEGAL_ACTION, "The operation is not allowed in this situation, e.g. copying or " +
-                "moving folders, changing the Stone Administrator account, changing or deleting a default Data Type, or giving an unlocked EDS a MasterKey other than its own.");
+                "moving folders, changing the Stone Administrator account, changing or deleting a default Data Type, making a Trustee of an account whose Member has not accepted the invitation or chosen their own passphrase yet, or giving an unlocked EDS a MasterKey other than its own.");
         CAUSES.put(ReturnCode.VERIFICATION_WARNING, "The request failed validation: required fields are missing, values " +
                 "are too long or IDs are invalid. returnMessage lists the fields.");
         CAUSES.put(ReturnCode.INTEGRITY_WARNING, "The operation would break the data structure, e.g. deleting a folder " +

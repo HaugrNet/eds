@@ -1,7 +1,7 @@
 ## POST /circles/createCircle
 permission: PROCESS_CIRCLE
 - IDENTIFICATION_WARNING: A Circle with the name already exists, ignoring case (also one made by a request which was just before this one), or the given `memberId` doesn't exist.
-- ILLEGAL_ACTION: The given `memberId` is an account whose invitation is not accepted yet.
+- ILLEGAL_ACTION: The given `memberId` is an account whose invitation is not accepted yet, or whose Member has not chosen their own passphrase yet.
 
 **Fields:**
 

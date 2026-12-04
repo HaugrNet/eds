@@ -689,8 +689,17 @@ printf '%s====' "$(printf '%s' 'AAAQ-EAYE-…-DYPQ' | tr -d ' -' | tr a-z A-Z)" 
   into an account. Codes which exist stay dormant while it is off and work again if you
   switch it on; the Members who want theirs gone remove it themselves.
 - **Rotating the keys.** If a Member fears that the keys of the account have been
-  copied (a changed passphrase keeps the keys), `rotateKeys` gives them a new key pair
-  and a new code, and all their sessions end.
+  copied (a changed passphrase keeps the keys, except the first passphrase a Member
+  chooses for an account an administrator made, which gives the account a new key pair),
+  `rotateKeys` gives them a new key pair and a new code, and all their sessions end.
+- **The order for an administrator.** Make the accounts, let the people log in and choose
+  their own passphrase, then put them into rooms: an account which has not chosen yet
+  can't be added to a room (`addTrustee`, `createCircle` with `memberId`, `inviteMember` of
+  an existing name; the answer is `ILLEGAL_ACTION`), as nothing of a room may be wrapped to
+  keys which the first passphrase, one the administrator knew, opens. Whoever makes the
+  first choice owns the account, so ask the person to log in before adding them to a room.
+  Where the administrator must not be able to make the first choice, invite the person
+  instead (`SECURITY.md`, "A change of the passphrase keeps the keys").
 - **The Stone Administrator** may give the code in the MasterKey request in place
   of the passphrase (`credentialType` RECOVERY, with a new passphrase), so a stone which
   restarts locked is not lost with the passphrase. A stone which starts by itself (a

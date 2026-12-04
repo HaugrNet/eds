@@ -25,12 +25,14 @@ own account and a logout are allowed; every other request answers
 PASSPHRASE_CHANGE_REQUIRED. A passphrase can't be reset by an administrator, and the
 administrator never sees the account recovery code: the stone makes it when the Member
 has chosen their own passphrase, and returns it in the answer of that `updateMember`
-(`recoveryKey`).
+(`recoveryKey`). Nothing of a Circle is wrapped to the keys of an account which has not
+chosen yet: it can't be made a Trustee, the owner of a Circle which the Stone Administrator
+makes for it, or be added to a Circle by its name (`ILLEGAL_ACTION`), until its Member has chosen.
 
 ## POST /members/inviteMember
 permission: PROCESS_MEMBER
 - AUTHORIZATION_WARNING: The requesting Member isn't the Stone Administrator and gives no `circleId`, or isn't an administrator (trust level `ADMIN`) of the Circle. A Member who may not invite is always answered with this, with or without a Circle.
-- ILLEGAL_ACTION: `memberRole` is `ADMIN`; an invitation makes a user. Or the name of a new account is `admin` (ignoring case), which is only ever the Stone Administrator's.
+- ILLEGAL_ACTION: `memberRole` is `ADMIN`; an invitation makes a user. Or the name of a new account is `admin` (ignoring case), which is only ever the Stone Administrator's. Or the name is of an existing account whose Member has not chosen their own passphrase yet (`mustChangePassphrase`), which can't be added to a Circle until then.
 - VERIFICATION_WARNING: `trustLevel` isn't `READ`, `WRITE` or `ADMIN`, or the name breaks the rule of an account name.
 - CONSTRAINT_ERROR: An account with the name already exists (without a Circle), or has an invitation pending.
 - IDENTIFICATION_WARNING: The existing account is already a Trustee of the Circle.
@@ -139,7 +141,9 @@ permission: PROCESS_MEMBER
 | `vault` | The Member's vault: text of at most 65536 characters, which EDS stores as it is and returns to the Member only, e.g. their own private key, wrapped by a client, so their other devices can fetch it. An empty value removes it. With a session, only the first one; replacing or removing it needs the passphrase. |
 
 Updates the requesting Member's own account. `memberId` is not used: a `memberId` in the request is ignored, so the request changes the requesting account, whoever is named. Changing the passphrase keeps the Member's keys,
-so the access to all their Circles stays as it is, and ends all sessions; it also ends the
+so the access to all their Circles stays as it is, and ends all sessions; the one exception is
+the first passphrase of an account an administrator made, which gives the account a new key pair
+(its Circles are wrapped anew to it). It also ends the
 `mustChangePassphrase` of an account an administrator made, and the answer then holds the
 account's first account recovery code in `recoveryKey`. Any later change of the passphrase ends
 the account recovery code the account has, and the answer holds a new one in `recoveryKey`

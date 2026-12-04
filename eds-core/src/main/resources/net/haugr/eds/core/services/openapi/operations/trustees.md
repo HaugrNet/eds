@@ -2,7 +2,7 @@
 permission: PROCESS_TRUSTEE
 - ILLEGAL_ACTION: The requesting Member isn't a Trustee of the Circle (e.g. the Stone Administrator without membership).
 - IDENTIFICATION_WARNING: The Member doesn't exist, or is already a Trustee of the Circle.
-- ILLEGAL_ACTION: The Member has an invitation which is not accepted yet; such an account has no keys to wrap the Circle's secret to.
+- ILLEGAL_ACTION: The Member has an invitation which is not accepted yet; such an account has no keys to wrap the Circle's secret to. Or the Member has not chosen their own passphrase yet (`mustChangePassphrase`): the keys of such an account are opened by a passphrase somebody else knows, so nothing of a Circle is wrapped to them.
 
 **Fields:**
 

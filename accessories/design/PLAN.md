@@ -563,7 +563,7 @@ and other chapters rely on. "Needs" is the base permission and the checks of the
 |---|---|---|
 | `login` | the passphrase | starts a session (`session`); the first login of a claimed stone returns the first account recovery code in `recoveryKey`; never with a session |
 | `logout` | any | ends the session of the request; the others stay |
-| `createMember` | administrator | `newAccountName`, `newCredential`, `memberRole` (`ADMIN` only by the Stone Administrator), `displayName`; the account has `mustChangePassphrase` until its Member chooses a passphrase |
+| `createMember` | administrator | `newAccountName`, `newCredential`, `memberRole` (`ADMIN` only by the Stone Administrator), `displayName`; the account has `mustChangePassphrase` until its Member chooses a passphrase, and can't be a Trustee or a Circle owner until then |
 | `inviteMember` | administrator; into a Circle: its administrator | returns the one-time `invitation` token (stored only as a keyed hash; expires after `eds.invitation.timeout.hours`, default 168); with `circleId` the invited Member joins the Circle when accepting, an existing account is added at once; always makes a user |
 | `updateMember` | the Member | own account: passphrase, name, display name, avatar, settings, `publicKey`, `vault`; also accepts an invitation (`INVITATION`) and recovers an account (`RECOVERY`); a new passphrase ends all sessions and renews the recovery code |
 | `alterMember` | first administrator | changes a role; not the Stone Administrator, not oneself |
@@ -579,7 +579,7 @@ Resource: `GET/POST /members`, `GET/PUT/DELETE /members/{memberId}` (`PUT` chang
 
 | Operation | Needs | Notes |
 |---|---|---|
-| `POST /circles/createCircle` | any Member | `circleName` (unique, ignoring case), optional `circleKey`, `secret`; the creator is the first Circle administrator, or the Member `memberId` named by an administrator |
+| `POST /circles/createCircle` | any Member | `circleName` (unique, ignoring case), optional `circleKey`, `secret`; the creator is the first Circle administrator, or the Member `memberId` named by an administrator, who must have chosen a passphrase (`ILLEGAL_ACTION` otherwise) |
 | `POST /circles/updateCircle` | a Circle administrator or an administrator | name, `circleKey` (omitting it keeps the key; given by a non-Trustee: `ILLEGAL_ACTION`), avatar |
 | `POST /circles/deleteCircle` | the same | deletes keys, Trustees and Data Objects |
 | `POST /circles/rotateCircle` | the same | sets the rotation of the Circle Secret due and starts it (*Crypto* C6) |
@@ -939,8 +939,12 @@ Base64.
 - **The key pair is stable across a change of the passphrase.** A change of the passphrase is a new salt and
   the same private key wrapped under the new password key (`AbstractManager.changePassphrase`); the public
   key and every Trustee copy stay, and nothing of the Circles is read or written. A new pair is made only
-  when an account is made, claimed, accepts an invitation, is invalidated, or its Member asks for it
-  (`rotateKeys`, which wraps every Trustee copy to the new pair and makes a new recovery code). The reason is
+  when an account is made, claimed, accepts an invitation, is invalidated, its Member asks for it
+  (`rotateKeys`, which wraps every Trustee copy to the new pair and makes a new recovery code), or its Member
+  chooses the first passphrase of an account an administrator made (the same code, `rekeyAndRewrap`; the
+  recovery code of that choice seals the new pair). No Circle Secret is wrapped to an account which has not
+  chosen yet (`addTrustee`, `createCircle` with `memberId` and `inviteMember` of an existing name are refused
+  with `ILLEGAL_ACTION`), so the first choice has Trustee rows to wrap only for rows of an earlier build. The reason is
   the recovery code: a wrapper made once must stay valid, and with a stable pair a recovery touches no
   Circle. What the stable pair gives up is in `SECURITY.md` ("A change of the passphrase keeps the keys").
 - **The account recovery code** is a second wrapper of the same private key (`eds_members.recovery_key`,
@@ -1588,7 +1592,7 @@ Every operation which locks, and what it checks again once it holds the lock:
 | `ProcessMemberManager` delete another | own Member (shared), the Member, its Circles | role ADMIN; the Member read anew (its role, the Stone Administrator mark, the last Trustee) |
 | `ProcessMemberManager` role of another | the Member | only the Stone Administrator, whose mark never moves |
 | `ProcessMemberManager` own passphrase, recovery code, recovery by code (`AbstractManager.lockAndConfirmUnchanged`) | own Member (exclusive) | the account read anew: the keys (or the wrapper the code opened) are those which were opened, else a wrong passphrase or code |
-| `ProcessMemberManager` own keys (`rotateKeys`), delete self, invalidate | own Member (exclusive), then its Circles in the order of their IDs | the keys read anew; the Trustee rows read anew; the last Trustee and the last Administrator counted anew |
+| `ProcessMemberManager` own keys (`rotateKeys`), the first passphrase of an account an administrator made, delete self, invalidate | own Member (exclusive), then its Circles in the order of their IDs (for the first passphrase the list is empty unless the account has rows of an earlier build) | the keys read anew; the Trustee rows read anew; the last Trustee and the last Administrator counted anew |
 | `AbstractManager.claimStone` (a fresh stone) | the rows of `eds_versions` | the stone still has no account and no Circle |
 | `FeatureManager` switch, remove a feature of a Circle | Circle, own Trustee row | Trustee level ADMIN; the feature read anew |
 | `FeatureManager` add, change, remove, close an entry | Circle, own Trustee row | Trustee level (for an author, the level which adds the kind); the feature read anew; the entry read under the lock |
@@ -2360,7 +2364,10 @@ Every request is authenticated; `login` is the only operation which starts a ses
   `fetchMembers` of the own account and `logout` are allowed; every other request answers
   `428` `PASSPHRASE_CHANGE_REQUIRED` ("The account has the passphrase which an
   administrator made it with; choose a new passphrase first."; a new passphrase equal to
-  it: "The new passphrase is the one the account was made with; choose another.").
+  it: "The new passphrase is the one the account was made with; choose another."). Such an
+  account can't be a Trustee, the owner of a Circle made for it, or be added to a Circle by its name
+  until it has chosen (`ILLEGAL_ACTION`: "The Member has not chosen their own passphrase yet, so can't
+  be a Trustee."), and the first choice gives it a new key pair.
 - **Roles and trust levels.** Role: `STANDARD` or `ADMIN`; the **Stone Administrator** is
   the account which claimed the stone (a sealed mark of its row, kept when it is renamed),
   has `ADMIN`, can't be deleted or lose the role, and alone gives the MasterKey and makes or
@@ -2602,7 +2609,7 @@ Operations of the JSON API without a resource form: `version`, `authenticated`, 
   it adds the Trustee at once), `login`, `logout` (ends the session of the request),
   `updateMember` (the own account: name, passphrase, `publicKey`, `displayName`, `avatar`,
   `settings`, `vault`; also accepts an invitation (`INVITATION`) and recovers an account
-  (`RECOVERY`); a changed passphrase keeps the keys, ends all sessions, and returns a new
+  (`RECOVERY`); a changed passphrase keeps the keys (the first passphrase of an account an administrator made gives a new key pair), ends all sessions, and returns a new
   `recoveryKey` once), `recovery` (`ISSUE` or `REMOVE` the own recovery code), `rotateKeys`
   (a new key pair, a new recovery code, all sessions end), `invalidate` (the own
   credentials become random; the account leaves its Circles), `deleteMember` (the Stone

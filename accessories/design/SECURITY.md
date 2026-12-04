@@ -46,7 +46,7 @@ Fetch by data or Circle ID, resource GET, content stream, a download token, a cr
 
 ### What an operator cannot do
 
-An administrator cannot add itself as Trustee ("without membership"), cannot invite an accomplice into a Circle without being its Circle Administrator, cannot remove the last Trustee or the last Circle Administrator, and a rotation of a Circle Secret re-wraps for the existing Trustees only. No administrator can set or reset a passphrase.
+An administrator cannot add itself as Trustee ("without membership"), cannot invite an accomplice into a Circle without being its Circle Administrator, cannot remove the last Trustee or the last Circle Administrator, and a rotation of a Circle Secret re-wraps for the existing Trustees only. No administrator can set or reset a passphrase, except that whoever knows the first passphrase of an account which has not chosen can make the first choice (see "Accepted: whoever makes the first choice owns the account").
 
 ## What the stone still sees
 
@@ -154,7 +154,7 @@ What stays:
 
 ### A passphrase is the Member's alone
 
-An administrator cannot set or reset the passphrase of an account. The keys of an account (its private key, and through it the keys of its Circles) are sealed by the passphrase, so a passphrase somebody else chose would leave them closed or give that somebody the keys. This holds for every Member and for the Stone Administrator. The one way back from a forgotten passphrase is a second wrapper of the same private key, which only the Member holds the key to: the account recovery code. Nothing an administrator or the stone can do opens a Member's keys.
+An administrator cannot set or reset the passphrase of an account, except that whoever knows the first passphrase of an account which has not chosen can make the first choice himself (see "Accepted: whoever makes the first choice owns the account" below). The keys of an account (its private key, and through it the keys of its Circles) are sealed by the passphrase, so a passphrase somebody else chose would leave them closed or give that somebody the keys. This holds for every Member and for the Stone Administrator. The one way back from a forgotten passphrase is a second wrapper of the same private key, which only the Member holds the key to: the account recovery code. Nothing else an administrator or the stone can do opens the keys of a Member who has chosen.
 
 No request sets the passphrase of another account: `createMember` sets it for a new account, `updateMember` changes the caller's own, an invitation lets its holder choose, a recovery lets the holder of the code choose, and `invalidate` gives the caller's own account a random passphrase nobody knows.
 

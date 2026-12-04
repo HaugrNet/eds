@@ -651,7 +651,7 @@ properties of the start.
 
 ### The Account Recovery Code
 
-A passphrase can't be reset by anyone but its Member, so a Member who forgets it
+A passphrase can't be reset by anyone but its Member (except that whoever knows the first passphrase of an account which has not chosen can make the first choice, see `SECURITY.md`), so a Member who forgets it
 needs something they kept. The stone makes each account an **account recovery code**
 (256 bits, shown as a long code the Member writes down or prints) when the Member has
 chosen the passphrase: the Stone Administrator of a new stone with the first login,
@@ -1592,7 +1592,7 @@ on it with a copy of the MasterKey: a backup which has never been restored is a 
 | The MasterKey secret, with no copy | Everything the database holds stays unreadable for good. That is what makes it the kill switch, and there is no way round it |
 | The backup of the database, and the database | What was stored is gone. The MasterKey alone opens nothing |
 | The **passphrase of a Member**, with the account recovery code | Not lost: the Member chooses a new passphrase with the code and gets a new code; their rooms are as they were (`SECURITY.md`, "The account recovery code") |
-| The **passphrase of a Member** and its account recovery code (never made, removed, or the paper lost) | It stays lost. An administrator can't reset it: the keys of the account are sealed by the passphrase and the code, so nothing else opens them (`SECURITY.md`, "A passphrase is the Member's alone"). The way on is a new account: the Stone Administrator deletes the old one, invites the name again, and an administrator of each Circle adds the new account. What the lost account alone could read is lost: a Circle where it was the only Trustee, its files and chat |
+| The **passphrase of a Member** and its account recovery code (never made, removed, or the paper lost) | It stays lost. An administrator can't reset it (but see the first choice in `SECURITY.md`): the keys of the account are sealed by the passphrase and the code, so nothing else opens them (`SECURITY.md`, "A passphrase is the Member's alone"). The way on is a new account: the Stone Administrator deletes the old one, invites the name again, and an administrator of each Circle adds the new account. What the lost account alone could read is lost: a Circle where it was the only Trustee, its files and chat |
 | The passphrase of the **first administrator**, with its account recovery code | The first administrator recovers the account with the code, in `updateMember`, or in the MasterKey request of a stone which restarted locked |
 | The passphrase of the **first administrator** and its code | The same as for a Member. It also alone gives the MasterKey and makes administrators. The other administrators run the users, Circles and settings, but can't take its place. Let the stone start by itself (a MasterKey file on the host, or a source at an `https:` address) so a restart doesn't need that passphrase, and keep the passphrase and the code as carefully as the MasterKey |
 | The recovery key of a chamber, and every device with its keys | The private key of the account in the chamber is gone. The person sets up new keys, and an administrator of the chamber gives them its key again; a chamber where they were alone is lost |

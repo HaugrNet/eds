@@ -22,7 +22,8 @@ The administrator knows the passphrase the account is made with, so the Member m
 choose their own at once: the account has `mustChangePassphrase` until they have, and
 until then only a login, `updateMember` with a new passphrase, `fetchMembers` of the
 own account and a logout are allowed; every other request answers
-PASSPHRASE_CHANGE_REQUIRED. A passphrase can't be reset by an administrator, and the
+PASSPHRASE_CHANGE_REQUIRED. A passphrase can't be reset by an administrator, except that whoever knows the first
+passphrase of an account which has not chosen can make the first choice himself (see "Accepted: whoever makes the first choice owns the account" in SECURITY.md), and the
 administrator never sees the account recovery code: the stone makes it when the Member
 has chosen their own passphrase, and returns it in the answer of that `updateMember`
 (`recoveryKey`). Nothing of a Circle is wrapped to the keys of an account which has not

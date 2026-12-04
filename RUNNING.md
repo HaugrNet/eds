@@ -375,11 +375,15 @@ and it is never stored. EDS derives it at startup from the content of
 `EDS_MASTERKEY_URL` (environment), or the system property `eds.masterkey.url`. The database
 holds no source: whoever reads it must not learn where the MasterKey is (a setting
 `eds.masterkey.url` which an older stone stored is removed once the stone is unlocked; give that
-source as `EDS_MASTERKEY_URL`). The content must be a random secret of at
-least 32 bytes from a CSPRNG: what `eds.sh masterkey generate` makes (48 random bytes as
+source as `EDS_MASTERKEY_URL`). The content must be a random secret from a CSPRNG, 32
+bytes or more recommended: what `eds.sh masterkey generate` makes (48 random bytes as
 Base64 text) is right, a passphrase is not. EDS refuses a source which it estimates at less than 128 bits, but
 the estimate can't tell a chosen phrase from a random one, so the source must be generated, not
-written. The source is a
+written. A random binary source of 16 bytes or more reaches the bar (one of 15 bytes or fewer never
+does); a source of 16 bytes is 128 bits only if it is random, and of such a short source the estimate can
+only say that no pattern was found. Write a source of your own without a final line feed
+(`printf '%s'`, as `masterkey generate` does): a source which holds a control character, a line feed
+included, is rated as binary data, and the checks for text (words, keyboard runs) do not run. The source is a
 `file:` URL without a host (a regular file, not a device or a pipe; symbolic links
 are followed), or an `https:` URL, whose answer must be 200 without a redirect. A file
 should be readable only by the user who runs EDS (mode 600 or 400): one which its group or
@@ -442,7 +446,8 @@ source, so destroy the old copies, and the old source after the replacement is d
    byte for byte to each stone's `.next` file): a stone whose next source is another than the one the database uses can't take
    over, and locks itself when the replacement is done. `./eds.sh masterkey generate --next` (`stone masterkey generate --next`)
    makes 48 random bytes as Base64 text in a file of its own, `<MasterKey file>.next`, and leaves the current file
-   alone; at least 32 random bytes from a CSPRNG are required. Never use a phrase or a name. (`masterkey generate`
+   alone; the requirement is that of the first source (a random secret from a CSPRNG, 32 bytes or more
+   recommended, see "MasterKey"). Never use a phrase or a name. (`masterkey generate`
    without `--next` refuses to touch the current file, and `--force` would destroy it, which steps 2 to 6 still need.)
    Copy the file to another host by a channel which keeps no copy on the way, for example
    `ssh host2 'umask 077; cat > ~/.config/stone/masterkey.next' < ~/.config/stone/masterkey.next`, and to another instance on
@@ -739,6 +744,16 @@ lower them below the default. A new value counts at once for every passphrase ch
 afterwards; an account which exists is not forced to change, and a Member who changes
 the passphrase later meets the raised floor. The refusal tells the numbers of the stone.
 
+A passphrase which holds a control character (a tab, a line feed, a carriage return, an escape,
+or any other character from U+0000 to U+001F or from U+007F to U+009F) or bytes which are not valid
+UTF-8 is not rated as text but as binary data: the blocklist, the account name and the keyboard runs
+and walks are not looked for, the length counts bytes, and the estimate is only the number of bytes
+times the base 2 logarithm of the number of different bytes in it, less repeats and runs of up to two
+steps. Such a passphrase can pass the floor although the same words without the control character are
+refused (for example a keyboard row followed by a line feed, or a common phrase followed by a tab).
+Tolk's check is a port and does the same. Do not use control characters; a long random passphrase from
+a password manager, or several random words written with plain spaces or hyphens, is rated as text.
+
 Advice to give your Members: the floor is a minimum. A longer passphrase is better, and
 several random words work well; a long passphrase which follows a pattern is not
 better than a short random one, as people repeat patterns. EDS never forces a periodic
@@ -985,7 +1000,7 @@ asks for the Stone Administrator's account name and passphrase (or takes
 `EDS_ADMIN_ACCOUNT` and `EDS_ADMIN_PASSPHRASE`); on a new EDS, the name and the
 passphrase given become those of the Stone Administrator (see below), and the
 passphrase must meet the floor of an account (see "The passphrase floor"); the MasterKey secret
-needs an estimated 128 bits (e.g. 20 random characters). The secret, the
+needs an estimated 128 bits (e.g. 20 random characters or 16 random bytes). The secret, the
 passphrase and the claim code are sent through stdin, so they don't show in the process
 list. The answer of the claim holds the account recovery code of the Stone
 Administrator: `masterkey load` shows it once, on the terminal only (never in a file or

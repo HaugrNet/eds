@@ -42,7 +42,9 @@ import org.slf4j.LoggerFactory;
 /**
  * <p>Estimates the entropy of a secret and verifies that it meets the EDS
  * minimum. The same rules apply to all secrets, regardless of whether they
- * are user passwords, passphrases or the MasterKey source data.</p>
+ * are user passwords, passphrases or the MasterKey source data, with one
+ * exception: binary data given as the MasterKey source is rated as the bytes
+ * of a machine, see {@link #verify(byte[], String...)}.</p>
  *
  * <p>The true entropy of a secret is a property of how it was generated,
  * and it cannot be calculated from the value itself. This class therefore
@@ -56,11 +58,15 @@ import org.slf4j.LoggerFactory;
  *       symbol costs log2 of the character pool (lower case, upper case,
  *       digits, symbols, non-ASCII). For binary data, the pool is the number
  *       of distinct byte values actually present, as binary data has no
- *       character classes.</li>
+ *       character classes (the exception is the MasterKey source, where a
+ *       byte of binary data which is not UTF-8 costs 8 bits, see
+ *       {@link #verify(byte[], String...)}).</li>
  *   <li><b>Repeats</b>, a part that also occurs earlier in the secret
  *       (e.g. {@code abcabc} or {@code aaaa}).</li>
  *   <li><b>Sequences</b>, symbols with a constant step of up to 2
- *       (e.g. {@code 12345}, {@code fedcba}, {@code 13579}).</li>
+ *       (e.g. {@code 12345}, {@code fedcba}, {@code 13579}). In a binary
+ *       MasterKey source which is not UTF-8, a run of at least 5 bytes with a
+ *       constant step of any size.</li>
  *   <li><b>Keyboard patterns</b>, runs along a row of a US, German or French
  *       keyboard (e.g. {@code qwertz}, {@code asdfgh}), forwards or
  *       backwards. Text only.</li>
@@ -297,7 +303,20 @@ public final class EntropyVerifier {
     }
 
     /**
-     * Verifies the given secret.
+     * Verifies the given secret as a MasterKey source, with the bars
+     * {@link #MINIMUM_LENGTH} and {@link #MINIMUM_ENTROPY_BITS}. A source
+     * which is binary data and not valid UTF-8 is taken for the bytes which a
+     * machine made, as a source must be: a byte costs 8 bits (a sample of a
+     * few bytes shows too few different values for them to be the measure,
+     * so a random key of 16 bytes reaches the bar of 128 bits), unless the
+     * sample shows clearly fewer different values than random bytes of its
+     * length have, when a byte costs what the values seen cost; and a run of at least 5 bytes with a constant step
+     * of any size is a pattern. A text with a control character (such as a
+     * final line feed) is binary data too, but it is valid UTF-8, so it is
+     * rated as the passphrases of accounts are, see
+     * {@link #verify(byte[], int, double, String...)}. Whether a 16 byte
+     * source holds 128 bits depends on how it was made: no estimate tells
+     * a random one from a chosen one.
      *
      * @param secret  The secret to verify, as UTF-8 text or binary data
      * @param context Terms an attacker can guess from the context, such as
@@ -312,7 +331,12 @@ public final class EntropyVerifier {
      * Verifies the given secret against the given bars, instead of the
      * {@link #MINIMUM_LENGTH} and {@link #MINIMUM_ENTROPY_BITS} of the
      * MasterKey source: a stone sets its own for the passphrases of accounts.
-     * The estimate is the same; only what it is compared with differs.
+     * The estimate of text is the same as for the MasterKey source. Binary
+     * data is always rated by the values seen, whatever it is, as a
+     * passphrase is typed by a person: it also holds a text with a control
+     * character, for which the dictionary, blocklist and keyboard checks do
+     * not run, and a key which the MasterKey source accepts can be rated
+     * lower here.
      *
      * @param secret    The secret to verify, as UTF-8 text or binary data
      * @param minLength Fewest symbols the secret must have

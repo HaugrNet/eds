@@ -989,8 +989,9 @@ Base64.
   content, as raw bytes (no trimming, no text conversion).
 - **Strength.** The secret must pass `EntropyVerifier` with the bars of a machine-made secret: at least 15
   symbols, not on the blocklist, estimated at least 128 bits (*5. Passwords and EntropyVerifier*). The
-  requirement stated in `RUNNING.md`: at least 32 random bytes from a CSPRNG (`eds.sh masterkey generate`
-  makes 48 from `/dev/urandom`, as Base64 text). A source which a person could remember is not a MasterKey:
+  requirement stated in `RUNNING.md`: a random secret from a CSPRNG, 32 bytes or more recommended
+  (`eds.sh masterkey generate` makes 48 from `/dev/urandom`, as Base64 text); the estimate accepts a random
+  binary source of 16 bytes or more (*5. Passwords and EntropyVerifier*). A source which a person could remember is not a MasterKey:
   the estimate lets some through, and the stretch only makes each guess cost.
 - **Stretched once, then derived.** The raw input is never used directly. When it is given (the start of a
   stone, the MasterKey request) it is stretched with PBKDF2-HMAC-SHA512 over its raw bytes (implemented over
@@ -1185,7 +1186,12 @@ storage format. It is bound to the Circle, the Data Object and the version of th
   blocklisted and context words with leetspeak, forwards and backwards; text is UTF-8 without control
   characters, else binary data) with two bars:
   - the MasterKey source, which a machine generates: at least 15 symbols, not on the blocklist, estimated
-    at least 128 bits (`MINIMUM_LENGTH`, `MINIMUM_ENTROPY_BITS`);
+    at least 128 bits (`MINIMUM_LENGTH`, `MINIMUM_ENTROPY_BITS`). Binary data which is not valid UTF-8 is
+    rated as the bytes of a machine: a byte costs 8 bits, unless the data show clearly fewer different
+    byte values than random bytes of that length have (then the number of values seen, as before), and a
+    run of at least 5 bytes with a constant step of any size is a pattern, so a random key of 16 bytes or
+    more is accepted. Text with a control character, which is binary data to the verifier but valid UTF-8,
+    keeps the rating of the passphrases;
   - the passphrases of accounts: the floor of the stone, `eds.passphrase.min.length` (default 15, the NIST
     minimum) and `eds.passphrase.min.entropy.bits` (default 64), which each Stone Administrator may only
     raise (ranges 15 to 128 and 64 to 128). Longer passphrases tend to be re-used patterns, so the floor is

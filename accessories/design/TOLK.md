@@ -168,7 +168,9 @@ AES-256-GCM under a key derived from its passphrase with PBKDF2, both from Go's
 standard library. The passphrase of a new container must pass the default floor which the
 stone applies to the passphrase of an account (at least 15 symbols and an estimated
 64 bits of entropy, `internal/strength`, a port of the stone's `EntropyVerifier` with
-a copy of its blocklist, which a test keeps in step with the stone's bars); a weaker one
+a copy of its blocklist, which a test keeps in step with the stone's bars; the port rates
+binary data only as the passphrases of accounts are rated, not as the stone rates a binary
+MasterKey source, which Tolk never checks); a weaker one
 is refused. A stone whose Stone Administrator raised the floor says so in its refusal. The
 PBKDF2 count of a new container is 600,000, and no environment variable or file
 lowers it: `Seal` and `Open` refuse a container with fewer iterations (only the

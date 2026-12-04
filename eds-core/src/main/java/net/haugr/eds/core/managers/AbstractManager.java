@@ -794,7 +794,7 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
             // 20 random characters of all classes give about 131 bits.
             throw new VerificationException("The " + name + " is too weak. Use at least " + EntropyVerifier.MINIMUM_LENGTH
                     + " characters and an estimated entropy of " + (int) EntropyVerifier.MINIMUM_ENTROPY_BITS
-                    + " bits; random characters of all kinds or several random words work well.");
+                    + " bits; random characters of all kinds, several random words or at least 16 random bytes work well.");
         }
     }
 

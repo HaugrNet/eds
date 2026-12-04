@@ -846,6 +846,12 @@ The Stone Administrator creates a Member, and changes its role; a standard Membe
 |admin_session|putMemberById   |rmember_id |null    |null           |STANDARD|null|200    |${SUCCESS}               |null|
 |user1_session|postMembers     |null       |rother  |${PASSPHRASE_9}|null |rother |403    |${AUTHORIZATION_WARNING} |null|
 
+The new Member chooses their own passphrase first; until then no one can add them as Trustee.
+
+|process member                                                                                                                                                                           |
+|account name|credential|credential type|action|member id|public key|new account name|new credential|member role|member id?|return code?|return message?                                  |
+|rmember     |${PASSPHRASE_9}|PASSPHRASE     |UPDATE|null     |null      |null            |${MADE_PASSPHRASE_1}|null       |null      |${SUCCESS}  |The Member 'rmember' was successfully updated.|
+
 A Member creates two Circles, renames one, and adds the new Member as Trustee. An unknown Circle is ''404''.
 
 |resources                                                                                                                         |

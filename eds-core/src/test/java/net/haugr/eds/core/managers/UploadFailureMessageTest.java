@@ -20,6 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 
 import java.io.IOException;
+import java.io.InterruptedIOException;
 import java.io.UncheckedIOException;
 import java.sql.SQLException;
 import jakarta.persistence.PersistenceException;
@@ -28,6 +29,7 @@ import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.core.exceptions.CryptoException;
 import net.haugr.eds.core.exceptions.EDSException;
 import net.haugr.eds.core.services.ConflictFailures;
+import net.haugr.eds.core.stream.StreamLimit;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -82,5 +84,32 @@ final class UploadFailureMessageTest {
         final EDSException answer = UploadDataManager.rolledBack(new PersistenceException(new SQLException("I/O error", "08006", new IOException("Early EOF"))));
         assertEquals(ReturnCode.VERIFICATION_WARNING, answer.getReturnCode());
         assertEquals("The upload failed and was rolled back: Early EOF", answer.getMessage());
+    }
+
+    /**
+     * An upload whose place went to another request is busy, with the fixed text: before, it was answered 406 with
+     * the text of the interruption, which is none.
+     */
+    @Test
+    void testAnUploadWhichLostItsPlaceIsAnsweredBusy() {
+        final EDSException interrupted = UploadDataManager.rolledBack(new UncheckedIOException(new StreamLimit.Revoked(new InterruptedIOException())));
+        assertEquals(ReturnCode.SERVICE_BUSY, interrupted.getReturnCode());
+        assertEquals(StreamLimit.REVOKED, interrupted.getMessage());
+
+        final EDSException before = UploadDataManager.rolledBack(new UncheckedIOException(new StreamLimit.Revoked()));
+        assertEquals(ReturnCode.SERVICE_BUSY, before.getReturnCode());
+        assertEquals(StreamLimit.REVOKED, before.getMessage());
+
+        // A driver which wraps the failed read of the body in an SQLException does not hide it.
+        final EDSException wrapped = UploadDataManager.rolledBack(
+                new PersistenceException(new SQLException("I/O error", "08006", new StreamLimit.Revoked(new InterruptedIOException()))));
+        assertEquals(ReturnCode.SERVICE_BUSY, wrapped.getReturnCode());
+        assertEquals(StreamLimit.REVOKED, wrapped.getMessage());
+    }
+
+    @Test
+    void testACauseWithoutTextIsNeverToldAsNull() {
+        assertEquals("InterruptedIOException", UploadDataManager.rootMessage(new UncheckedIOException(new InterruptedIOException())));
+        assertFalse(UploadDataManager.rolledBack(new IllegalStateException(new IOException())).getMessage().contains("null"));
     }
 }

@@ -127,14 +127,14 @@ public final class PacedInput extends FilterInputStream {
     // After a read which returned: a place which went elsewhere meanwhile ends the upload all the same.
     private void left() throws IOException {
         if ((place != null) && place.leave()) {
-            throw new IOException(StreamLimit.REVOKED);
+            throw new StreamLimit.Revoked();
         }
     }
 
     // A read which failed: as the place went elsewhere, which interrupted it, or for its own reason.
     private IOException failed(final IOException cause) {
         if ((place != null) && place.leave()) {
-            return new IOException(StreamLimit.REVOKED, cause);
+            return new StreamLimit.Revoked(cause);
         }
         return cause;
     }

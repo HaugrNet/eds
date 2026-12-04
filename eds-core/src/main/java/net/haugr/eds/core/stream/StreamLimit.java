@@ -77,7 +77,7 @@ public final class StreamLimit {
     private static final Logger LOGGER = LoggerFactory.getLogger(StreamLimit.class);
     static final String STONE_BUSY = "The stone is streaming as many downloads and uploads as it allows, try again shortly.";
     static final String MEMBER_BUSY = "You have as many downloads and uploads as are allowed at once, try again shortly.";
-    static final String REVOKED = "The stream was ended: the stone streamed all it allows, and its place went to somebody who held fewer.";
+    public static final String REVOKED = "The stream was ended: the stone streamed all it allows, and its place went to somebody who held fewer.";
     static final long SUMMARY_MILLIS = 60_000;
     // The source of a request which has none (the stone's own work, the tests).
     private static final String NO_SOURCE = "";
@@ -155,7 +155,7 @@ public final class StreamLimit {
         public void enter() throws IOException {
             synchronized (guard) {
                 if (revoked) {
-                    throw new IOException(REVOKED);
+                    throw new Revoked();
                 }
                 inside = Thread.currentThread();
             }
@@ -353,6 +353,29 @@ public final class StreamLimit {
             refused = 0;
             given = 0;
             lastSummary = now;
+        }
+    }
+
+    /**
+     * A body or a write which ended because its place went to another
+     * request; an upload tells it from a failure of the client.
+     */
+    public static final class Revoked extends IOException {
+
+        private static final long serialVersionUID = 1L;
+
+        /** A place which was revoked before the read or write began. */
+        public Revoked() {
+            super(REVOKED);
+        }
+
+        /**
+         * A place which was revoked while the read or write waited.
+         *
+         * @param cause The interruption of the revocation
+         */
+        public Revoked(final IOException cause) {
+            super(REVOKED, cause);
         }
     }
 }

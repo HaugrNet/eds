@@ -70,6 +70,7 @@ public final class UploadDataManager extends AbstractManager<DataDao, ProcessDat
 
     /** The answer to an upload which the database failed, without the database's own text. */
     static final String DATABASE_FAILED = "The upload failed and was rolled back, as the database failed; the stone's log has the cause.";
+    private static final int MAX_CAUSES = 12;
 
     private final InputStream content;
     private final long length;
@@ -266,13 +267,18 @@ public final class UploadDataManager extends AbstractManager<DataDao, ProcessDat
     }
 
     /**
-     * The answer to an upload which failed while it was written: a conflict
-     * with another request (a deadlock, a lock given up) as busy, try again;
+     * The answer to an upload which failed while it was written: a place which
+     * went to another request as busy, with the fixed text of the stream
+     * limit; a conflict with another request (a deadlock, a lock given up) as busy, try again;
      * any other failure of the database without its text, which tells of the
      * database's inside; else (the body ended early, the client failed) with
      * the cause.
      */
     static EDSException rolledBack(final RuntimeException e) {
+        // First: a driver may wrap the interruption of a revocation in an SQLException.
+        if (isRevoked(e)) {
+            return new EDSException(ReturnCode.SERVICE_BUSY, StreamLimit.REVOKED, e);
+        }
         if (ConflictFailures.isConflict(e)) {
             return new EDSException(ReturnCode.SERVICE_BUSY, ConflictFailures.MESSAGE, e);
         }
@@ -351,7 +357,21 @@ public final class UploadDataManager extends AbstractManager<DataDao, ProcessDat
      */
     static String rootMessage(final Throwable throwable) {
         final Throwable cause = rootCause(throwable);
-        return (cause instanceof GeneralSecurityException) ? CryptoException.FAILED : cause.getMessage();
+        if (cause instanceof GeneralSecurityException) {
+            return CryptoException.FAILED;
+        }
+        return (cause.getMessage() != null) ? cause.getMessage() : cause.getClass().getSimpleName();
+    }
+
+    private static boolean isRevoked(final Throwable throwable) {
+        Throwable cause = throwable;
+        for (int depth = 0; (cause != null) && (depth < MAX_CAUSES); depth++) {
+            if (cause instanceof StreamLimit.Revoked) {
+                return true;
+            }
+            cause = cause.getCause();
+        }
+        return false;
     }
 
     /** The first failure of EDS or of the JCE in the chain, else its root. */

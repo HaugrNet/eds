@@ -123,7 +123,7 @@ permission: PROCESS_DATA
 - PRECONDITION_FAILED: `If-Match` doesn't match the ETag of the stored content.
 - CONTENT_TOO_LARGE: The content is larger than `eds.stream.max.object.size`. With `Content-Length`, refused before the body is read; without, when the body passes the limit.
 - INSUFFICIENT_STORAGE: The content would exceed `eds.data.max.total.size`; the content it replaces doesn't count. With `Content-Length`, checked before the body is read; without, while and after it is read.
-- SERVICE_BUSY: The Member has as many downloads and uploads at once as `eds.stream.max.downloads.per.member` allows, or the stone as `eds.stream.max.downloads` allows; answered before the body is read, try again shortly.
+- SERVICE_BUSY: The Member has as many downloads and uploads at once as `eds.stream.max.downloads.per.member` allows, or the stone as `eds.stream.max.downloads` allows; answered before the body is read, try again shortly. Also while the body arrives, if the place goes to another request: the upload is rolled back (the content it would have replaced stays), try again shortly.
 - VERIFICATION_WARNING: The upload failed and was rolled back: the body ended early, or it arrived slower than `eds.stream.min.bytes.per.second` on average (after `eds.stream.write.timeout.seconds` at the start).
 
 **Headers:**

@@ -39,6 +39,8 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * <p>The stone script reaches a stone which serves HTTPS itself on its TLS port,
@@ -175,6 +177,37 @@ final class StoneScriptTlsTest {
         assertTrue(output.contains("/app/certs"), output);
         assertFalse(output.contains(STUB_ANSWER), output);
         assertFalse(Files.exists(stubs.resolve(CURL_LOG)), "curl was run although the stone was not verified");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"../outside.crt", "sub/../tls.crt"})
+    void testACertificateWithADotDotSegmentIsNotReadAndNothingIsSent(final String path) throws IOException, InterruptedException {
+        // Without openssl the script also refuses, with another message, so the test would pass without the check.
+        assumeOpenssl();
+        // The files are there: the second path ends in the certificate of the stone, inside the directory, and
+        // is refused as well, as no path is resolved; the first one is a file beside the directory.
+        Files.createDirectories(home.resolve(CERTS).resolve("sub"));
+        Files.copy(home.resolve(CERTS).resolve(TLS_CERT_FILE), home.resolve("outside.crt"));
+        settings("EDS_TLS_CERT=/app/certs/" + path);
+
+        final String output = run(MASTERKEY, LOAD);
+
+        assertTrue(output.contains("/app/certs"), output);
+        assertFalse(output.contains(STUB_ANSWER), output);
+        assertFalse(Files.exists(stubs.resolve(CURL_LOG)), "curl was run although the certificate is named through a .. segment");
+    }
+
+    @Test
+    void testTwoDotsInANameAreNoDotDotSegment() throws IOException, GeneralSecurityException, InterruptedException {
+        assumeOpenssl();
+        Files.copy(home.resolve(CERTS).resolve(TLS_CERT_FILE), home.resolve(CERTS).resolve("v1..tls.crt"));
+        settings("EDS_TLS_CERT=/app/certs/v1..tls.crt");
+
+        final String output = run(MASTERKEY, LOAD);
+
+        assertTrue(output.contains(STUB_ANSWER), output);
+        final List<String> curl = curlArguments();
+        assertEquals(pinOfTheCertificate(), curl.get(curl.indexOf(PINNED_KEY) + 1));
     }
 
     @Test

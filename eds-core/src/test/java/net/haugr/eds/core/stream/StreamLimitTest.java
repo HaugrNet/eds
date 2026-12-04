@@ -266,37 +266,46 @@ final class StreamLimitTest {
     }
 
     @Test
-    void testEveryEndOfARevokedPlaceIsARevoked() {
+    void testEveryEndOfARevokedPlaceIsARevoked() throws IOException {
         // Before a read: the place is revoked already.
         final StreamLimit stopped = new StreamLimit();
         final StreamLimit.Place before = full(stopped);
         stopped.take(2, "203.0.113.2", 2, 0, HOUR);
         assertThrows(StreamLimit.Revoked.class, before::enter);
-        assertThrows(StreamLimit.Revoked.class, () -> new PacedInput(InputStream.nullInputStream(), RateFloor.NONE, before).read());
+        assertRevokedRead(InputStream.nullInputStream(), before);
 
         // After a read which returned: the place went meanwhile.
         final StreamLimit limitOfReturned = new StreamLimit();
         final StreamLimit.Place returned = full(limitOfReturned);
-        final InputStream returning = new InputStream() {
+        try (InputStream returning = new InputStream() {
             @Override
             public int read() {
                 limitOfReturned.take(2, "203.0.113.2", 2, 0, HOUR);
                 return 'x';
             }
-        };
-        assertThrows(StreamLimit.Revoked.class, () -> new PacedInput(returning, RateFloor.NONE, returned).read());
+        }) {
+            assertRevokedRead(returning, returned);
+        }
 
         // After a read which failed: the place went meanwhile.
         final StreamLimit limitOfFailed = new StreamLimit();
         final StreamLimit.Place failed = full(limitOfFailed);
-        final InputStream failing = new InputStream() {
+        try (InputStream failing = new InputStream() {
             @Override
             public int read() throws IOException {
                 limitOfFailed.take(2, "203.0.113.2", 2, 0, HOUR);
                 throw new IOException("Connection reset");
             }
-        };
-        assertThrows(StreamLimit.Revoked.class, () -> new PacedInput(failing, RateFloor.NONE, failed).read());
+        }) {
+            assertRevokedRead(failing, failed);
+        }
+    }
+
+    // The read of a paced input on the place is a Revoked; the input is closed after it.
+    private static void assertRevokedRead(final InputStream body, final StreamLimit.Place place) throws IOException {
+        try (PacedInput paced = new PacedInput(body, RateFloor.NONE, place)) {
+            assertThrows(StreamLimit.Revoked.class, paced::read);
+        }
     }
 
     // The place of a stone which is full, which the next request revokes.

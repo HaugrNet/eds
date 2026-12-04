@@ -65,10 +65,10 @@ Computed from the Overview rows by a script (one row per underlying flaw) and ch
 |---|---|---|---|---|---|
 | Critical | 0 | 0 | 0 | 0 | 0 |
 | High | 2 | 2 | 4 | 0 | 8 |
-| Medium | 17 | 15 | 29 | 5 | 66 |
+| Medium | 16 | 15 | 30 | 5 | 66 |
 | Low | 34 | 14 | 81 | 29 | 158 |
 | Info | 10 | 3 | 53 | 28 | 94 |
-| **Total** | 63 | 34 | 167 | 62 | 326 |
+| **Total** | 62 | 34 | 168 | 62 | 326 |
 
 ### Relevance for 2.0 (classification of 2026-12-02; the rows of round 5, DOC5 and round 6 of 2026-12-03)
 
@@ -78,16 +78,16 @@ Scope (`Backend`, `Rune`, `Tolk`, `Ops`, `Docs`) is the main place of the change
 
 | Scope | Blocks | Fix if cheap | Owner decision | Accept | Total |
 |---|---|---|---|---|---|
-| Backend | 1 | 47 | 21 | 45 | 114 |
+| Backend | 0 | 47 | 21 | 45 | 113 |
 | Rune | 1 | 0 | 2 | 8 | 11 |
 | Tolk | 0 | 0 | 3 | 3 | 6 |
 | Ops | 0 | 0 | 1 | 25 | 26 |
 | Docs | 0 | 1 | 1 | 0 | 2 |
-| **Total** | 2 | 48 | 28 | 81 | 159 |
+| **Total** | 1 | 48 | 28 | 81 | 158 |
 
 ### Backend blockers
 
-One, proposed in round 5: **R5-AUTHZ-1** (an account an administrator makes keeps its key pair when the Member chooses their own passphrase, so the operator who chose the first passphrase keeps the keys; the fix is small and needs no schema change; the owner may overrule). The blocker before it (DATA-6) is fixed. The rest of the backend is 'fix if cheap' and 'owner decision' (below).
+None. The two backend blockers of the earlier rounds are fixed: DATA-6, and **R5-AUTHZ-1** (an account an administrator makes keeps its key pair when the Member chooses their own passphrase) on 2026-12-04: the first choice makes a new key pair, and an account which has not chosen cannot be made a Trustee; what the stone cannot close, that whoever makes the first choice owns the account, is written into `SECURITY.md` as an accepted limit. The rest of the backend is 'fix if cheap' and 'owner decision' (below).
 
 Not in the backend but classified Blocks: one Rune row (see "Parked" below), because it breaks the promise in a chamber.
 
@@ -107,7 +107,7 @@ The slow-body, stream-place and anonymous-flood cluster (AVAIL-1, AVAIL-2, AVAIL
 - Small self-contained fixes (each named in its details): DATA-5, CRYPTO-1, CRYPTO-3, PEER-2, R2-AUTHZ-7, R2-DATA-12, AUTHZ3-2 / BLACKBOX3-2, DATA3-1, BLACKBOX3-5, AUTHZ4-5 / BLACKBOX4-2, AUTHZ4-7, DATA4-1, DATA4-6, BLACKBOX4-4, BLACKBOX4-6, NEW-2, NEW-7.
 - Added in round 5 (2026-12-03): R5-AUTHZ-7, R5-CRYPTO-2, R5-CRYPTO-3, R5-CRYPTO-9, R5-HTTP-3 / R5-BBOX-1, R5-DATA-2, R5-DATA-6, R5-DATA-7, R5-FEAT-2, R5-FEAT-3.
 
-- Added in round 6 (2026-12-03; the Backend rows; the Docs rows are under Parked): R6-AUTHZ-11, R6-CRYPTO-2, R6-CRYPTO-10, R6-HTTP-5, R6-HTTP-8, R6-HTTP-10, R6-DATA-4; and the Fix-if-cheap items which are extensions of existing rows (R5-AUTHZ-1: refuse a Trustee for an account with `mustChangePassphrase`; R2-HTTP-7: retry the MasterKey source; R5-CRYPTO-3: clamp `eds_masterkey.kdf_iterations`; R5-DATA-7: the facets).
+- Added in round 6 (2026-12-03; the Backend rows; the Docs rows are under Parked): R6-AUTHZ-11, R6-CRYPTO-2, R6-CRYPTO-10, R6-HTTP-5, R6-HTTP-8, R6-HTTP-10, R6-DATA-4; and the Fix-if-cheap items which are extensions of existing rows (R2-HTTP-7: retry the MasterKey source; R5-CRYPTO-3: clamp `eds_masterkey.kdf_iterations`; R5-DATA-7: the facets).
 
 ### Backend: owner decisions
 
@@ -136,7 +136,7 @@ The rows stay in the Overview; counts only here.
 | AUTHZ4-1 | Medium | Fixed (7e627324, e437304a) | Backend | - | A Trustee row added while the Member rotates their keys is wrapped to the old keys: the Circle stays unreadable and every later key rotation fails | eds-core/.../managers/ProcessTrusteeManager.java:100-124; ProcessMemberManager.java:718-751 rekeyMember |
 | CRYPTO4-1 | Low | Fixed (4b37a23d) | Backend | - | Circle names (and Data Object names) are not sealed: a database writer swaps two Circle names and a Member posts private content into the other Circle | eds-core/.../model/entities/CircleEntity.java:150-154; MetadataEntity (no seal) |
 | RUNE4-2 | Medium | Open (parked fix) | Rune | Blocks | In a chamber, the "passed on and not kept" positions cross the stone as plain JSON, and Rune doesn't say so | webui/src/features/reporter.ts:76-82; components/location-pane.ts:84-94, 167 |
-| R5-AUTHZ-1 / R6-AUTHZ-1 | Medium | Open | Backend | Blocks | An account an administrator makes keeps its key pair when the Member chooses their own passphrase: the administrator who knew the first passphrase keeps the keys | ProcessMemberManager.updateMember (first choice) -> AbstractManager.changePassphrase (keeps keyPair, :859); createMember -> newAccount (:737) |
+| R5-AUTHZ-1 / R6-AUTHZ-1 | Medium | Fixed (cd8fd0bb, 2147ee59, 137d09e3, 2f91255b, 36654011, feb19c6c, 4b703645, e6ba8505) | Backend | - | An account an administrator makes keeps its key pair when the Member chooses their own passphrase: the administrator who knew the first passphrase keeps the keys | ProcessMemberManager.updateMember (first choice) -> AbstractManager.changePassphrase (keeps keyPair, :859); createMember -> newAccount (:737) |
 | AVAIL-1 | High | Partly (95e790fe, 974b6000, 3e24b752, 996f91e0); rest: HTTP4-4 | Backend | Fix if cheap | Any Member can starve the whole stone with slow-reading downloads (DB pool and workers held by streaming) | GET /api/v1/data/{id}/content: eds-core/.../services/DataService.java, stream/ContentStreamer, StreamLimit |
 | AVAIL-2 / R5-HTTP-1 | Medium | Partly (29a3af17, ef28b7c4); rest: AUTHZ4-4; one source behind an untrusted proxy (owner decision) | Backend | Fix if cheap | Anonymous flood of wrong-passphrase logins exhausts the PBKDF2 places: legitimate logins fail with 503 (SERVICE_BUSY) | eds-core/.../jce/PassphraseLimit.java, AbstractManager.verifyRequest/unknownAccount, POST /members/login |
 | AVAIL-3 | Medium | Partly (29a3af17, 5c45a011); rest: R2-HTTP-6 | Backend | Fix if cheap | Pre-authentication WebSocket slots (256 global) can be held by anonymous clients, refusing real users | eds-core/.../socket/SocketHub.java (MAX_WAITING_FOR_AUTH, PreAuthSlots), SocketEndpoint.java |
@@ -472,7 +472,6 @@ Nothing here is decided; until the owner decides, the safest minimal behaviour s
 - Passphrase estimator: false refusals near the floors (measured on the parked estimator: 2.8 % of random 15-letter lower-case passphrases, 42 % of random 22-character alphanumerics at the 128-bit MasterKey bar; generated keys pass); dense scripts priced at 10 bits a symbol. Accept?
 - The account recovery code is replaced at every passphrase change (now). Ask for a code after login when an account has none?
 - PBKDF2 iteration floor (1000 now; recommendation 100000: R5-CRYPTO-4), Sessions of at most a week, renaming the Stone Administrator's account, the German "Stein-Administrator".
-- An account an administrator makes keeps its key pair after the Member's first passphrase (R5-AUTHZ-1, proposed Blocks). Now: the operator who chose the first passphrase keeps the keys. Recommendation: a new pair at the first choice (small, no schema change), and block 2.0 on it.
 - Entries of a Member who left or was deleted (R5-FEAT-4). Now: nobody can remove their `position`, `track` or `message` entries. Recommendation: Circle Administrators may remove them, and a leaving Member's `position` and `track` are removed.
 - The passphrase as PBKDF2 input (CRYPTO-7 / R5-BBOX-3). Now: no normalisation, so a passphrase typed in NFD does not open an account made with NFC. Decide (UTF-8 and NFKC) before the model freeze.
 
@@ -560,18 +559,6 @@ Only the rows which are not Fixed, the `Blocks` rows first. Each says how to rep
 - To close it: Seal the signal in a chamber as calls do; until then hide the passing choice or show the notice
 - Owner decision: encrypt chamber positions like call signals? (the owner backlog)
 - Fix reviewed on iteration/round-2: d0b7ecbd, 88b1093b (notice only; F4-7 Tolk notice order fixed by 88b1093b)
-
-### R5-AUTHZ-1 / R6-AUTHZ-1: An account an administrator makes keeps its key pair when the Member chooses their own passphrase: the administrator who knew the first passphrase keeps the keys
-
-- Severity: Medium; CONFIRMED; long-standing
-- Status: Open. round 5 (bddf7ff6), authz reviewer. SECURITY.md ("A change of the passphrase keeps the keys") argues the keys may stay because a new pair would only protect against an old copy of the private key, whose holder already has the Circle Secrets of that time; that holds for the Circles of the time, not for the Circles an administrator-made account joins later
-- Scope: Backend
-- Relevance: Blocks: breaks the promise on the common path (Rune "New user", Tolk, `createMember`): the operator, who holds the MasterKey and chose the first passphrase, opens the private key from a copy of the database made before the Member's first choice and unwraps every Circle Secret wrapped to that public key later, for good; only `rotateKeys` ends it and nothing tells the Member to run it; the invitation path is clean (keys are made at the acceptance); the fix is small and needs no schema change (proposal of 2026-12-03; the owner may overrule)
-- Where: ProcessMemberManager.java:updateMember (firstChoice path) -> updateOwnCredential -> AbstractManager.changePassphrase (keeps `keyPair`, :859); createMember -> AbstractManager.newAccount (:737); ProcessCircleManager.createCircle with `memberId` of a Member who has not chosen yet; SECURITY.md "A change of the passphrase keeps the keys"
-- Reproduction: PoC authz/t17.py (under .claude/scratch/review/round5/): root creates `gus` with P0 and a Circle for gus (`memberId`); gus changes to P1 and logs in; fetchCircles shows the Circle and its key decrypts: the Circle Secret wrapped to the old public key still opens, so the key pair is the one made under P0.
-- To close it: At the first choice of an account with `mustChangePassphrase` (and at a recovery of such an account) make a new pair with the code of `rekeyMember` (`rekeyAndSetPassphrase` plus `rewrapCircleSecrets` for its Trustee rows) instead of `changePassphrase`; the recovery code that first choice issues anyway then seals the new pair. Else document it and let Rune and Tolk run `rotateKeys` after the first choice.
-- Owner decision: Block 2.0 on it? Recommendation: yes (cheap, no schema change); SECURITY.md then says the first choice of an administrator-made account makes a new pair.
-- Re-found in round 6 (R6-AUTHZ-1): same flaw, from the other side, and a variant the row lacks. Variant (a), the active take-over: administrator A creates `bob` with P, a Circle Administrator adds `bob` with `addTrustee` (or invites the existing name; only a pending invitation is refused, `ProcessTrusteeManager.addTrustee :110` calls `refusePendingInvitation` only; login is allowed while `mustChangePassphrase`), A logs in as `bob` with P, makes the first choice P2 (the one request allowed), logs in with P2 and fetches the Circle's data, and `bob` can no longer log in with P. The proposed fix of this row (a new key pair at the first choice) does NOT close variant (a): the administrator makes the first choice himself and the new pair is his, so he re-wraps the Circles himself. The reviewer's fix does: refuse a Trustee (`addTrustee`, the invite of an existing name, the owner of a new Circle) for an account with `mustChangePassphrase`, the way a pending invitation is refused (ILLEGAL_ACTION). The new pair at the first choice closes variant (b), the one of this row, and the refusal closes (a): both are needed. Reviewer: Medium, likelihood medium (the usual set-up is: the administrator creates the accounts, then the rooms are filled; the window lasts until each person first logs in). Not run: a test as described would confirm it
 
 ### AVAIL-1: Any Member can starve the whole stone with slow-reading downloads (DB pool and workers held by streaming)
 

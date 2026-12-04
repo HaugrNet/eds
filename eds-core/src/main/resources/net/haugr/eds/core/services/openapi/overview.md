@@ -76,6 +76,26 @@ it comes from has as many under way as the stone allows 503 (`SERVICE_BUSY`). In
 HTTP/2 a body without a length is ended (its stream reset) when it passes the limit
 or the pace. The upload of content has limits of its own (`PUT /data/{dataId}/content`).
 
+The body of these answers is an answer of EDS with a `returnCode`: of the 413 it is 413, of
+the 503 it is 503, and of the 411 and the 408 it is 406 (`VERIFICATION_WARNING`, the request
+is invalid), with a text. A body is also answered 503 when the bodies under way together hold a
+quarter of the stone's memory (its heap), not only when the address has as many as it
+allows. These answers belong to every operation which takes a body; the JSON operations do not list
+them.
+
+What the HTTP layer answers itself has no answer of EDS: the response has the HTTP status
+and no `returnCode`, and its body is empty or a short page. Besides the statuses above (400,
+404, 405, 415), these are a request line over `quarkus.http.limits.max-initial-line-length`
+(414), headers over `quarkus.http.limits.max-header-size` (431), and a query parameter of an
+operation of the resource API which is no number where the operation takes one (for example
+`limit` or `after` of the entries of a feature), which is answered 404.
+
+A name which is taken is answered `IDENTIFICATION_WARNING` (404) for a Circle, a Data Object,
+an entry of a feature and a status key, and by creating a Member. `CONSTRAINT_ERROR` is
+answered only for an invitation which exists (or an account which exists, where an invitation
+is made) and for the new account name of a rename; there the unique key of the database
+decides. Each operation lists which of the two it answers.
+
 `SERVICE_BUSY` (503) is never the caller's fault, and the request may be sent again
 shortly as it is: every operation may answer it, when the stone is busy receiving
 bodies, or when the request changed the same data as another request at the same

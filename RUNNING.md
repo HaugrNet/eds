@@ -275,6 +275,18 @@ idle timeout lets go of connections which do nothing, and a reverse proxy in fro
 stone keeps its own connections few and bounds the clients; without one, keep the process
 limit of open files (`ulimit -n`) high.
 
+**The log of a lost race for a name.** When two requests create the same name at the same
+moment, the database refuses the second, the stone answers it correctly (the name is taken),
+and Hibernate logs two WARN lines of it on `org.hibernate.orm.jdbc.error`: the SQLState
+(23505) and the database's own message, with the name and, on H2, the statement. Names are
+not secret from whoever runs the stone, so the stone leaves the lines. They are also the only
+trace in the log of the SQLState and the message of a real failure of the database (the
+answer of the stone for those, `DATABASE_ERROR`, has a fixed text, and the cause is not
+logged), so silencing the category blinds that too. An operator who wants them quiet anyway
+sets `QUARKUS_LOG_CATEGORY__ORG_HIBERNATE_ORM_JDBC_ERROR__LEVEL=ERROR`: in the settings file
+of `stone` (`~/.config/stone/stone.env`), which is passed on to the container whole, or in
+the environment of the process.
+
 ### Streaming of content
 
 Large Data Objects are uploaded and downloaded as raw streams

@@ -801,10 +801,11 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
     /**
      * <p>Sets a passphrase for the Member, and gives the Member a new key
      * pair with it: a new account, an invitation accepted, the keys of an
-     * account which is invalidated, a rotation of the keys. If the Asymmetric
+     * account which is invalidated, a rotation of the keys, and the first
+     * passphrase the Member chooses for an account an administrator made. If the Asymmetric
      * key is used for anything, then it must also be updated in all places it
      * is being used. Otherwise, the action of invoking this request will
-     * result in an invalidated account. A passphrase which only replaces
+     * result in an invalidated account. A later passphrase which only replaces
      * another keeps the keys, see {@link #changePassphrase}.</p>
      *
      * <p>The private keys are double wrapped (PLAN.md, Crypto §2): inside with
@@ -851,7 +852,9 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
     }
 
     /**
-     * <p>Replaces the passphrase of the Member and keeps the key pair: a new
+     * <p>Replaces the passphrase of the Member and keeps the key pair (but
+     * not at the first choice of an account an administrator made, which
+     * gives new keys, see {@link #rekeyAndSetPassphrase}): a new
      * salt and the same private keys wrapped under the new passphrase. The
      * public key stays, so the Circle Secrets which are wrapped to it still
      * open (SECURITY.md, "A passphrase is the Member's alone"). Any Session

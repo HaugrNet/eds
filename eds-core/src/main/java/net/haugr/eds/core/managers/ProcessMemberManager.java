@@ -632,10 +632,10 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
             throw new AuthenticationException(WRONG_CREDENTIALS);
         }
         updateOwnAccountName(newAccountName);
-        updateOwnCredential(request);
         // The first passphrase the Member chooses for an account an administrator made: only now is a recovery code made
         // for it, as the administrator knew the passphrase before, and must never see the code.
         final boolean firstChoice = (request.getNewCredential() != null) && member.isMustChangePassphrase();
+        final MemberKeyPair pair = updateOwnCredential(request, firstChoice);
         // Any later change ends the code the account has, and gives a new one: a code never outlives the passphrase
         // it was given with, so one which somebody else took at a choice they could make (who made the account, or
         // accepted its invitation) is of no use once the Member has chosen a passphrase of their own.
@@ -649,7 +649,7 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
         updateOwnClientData(request);
         final byte[] recoveryCode;
         if (firstChoice) {
-            recoveryCode = issueRecoveryKeyIfEnabled(member, keyPair);
+            recoveryCode = issueRecoveryKeyIfEnabled(member, pair);
         } else if (replacesCode) {
             recoveryCode = replaceRecoveryKey(member, keyPair);
         } else {
@@ -725,19 +725,36 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
         }
     }
 
-    private void updateOwnCredential(final ProcessMemberRequest request) {
+    /**
+     * Sets the passphrase the request gives. A later change keeps the keys, and
+     * the first choice of an account an administrator made gives it new ones:
+     * the passphrase it was made with is one the administrator knew.
+     *
+     * @param request     The request
+     * @param firstChoice Whether it is the first passphrase the Member chooses
+     * @return The keys of the account after the change
+     */
+    private MemberKeyPair updateOwnCredential(final ProcessMemberRequest request, final boolean firstChoice) {
         final byte[] credential = request.getNewCredential();
+        MemberKeyPair pair = keyPair;
         if (credential != null) {
             if (request.getCredentialType() != CredentialType.PASSPHRASE) {
                 throw new EDSException(ReturnCode.VERIFICATION_WARNING, "It is only permitted to update the credentials when authenticating with Passphrase.");
             }
 
-            // The keys stay, only the passphrase around them is another: the
-            // Circle Secrets are wrapped to the public key, so no Circle is
-            // touched. The account recovery code is replaced by the caller.
-            changePassphrase(member, keyPair, credential);
+            if (firstChoice) {
+                // New keys, wrapped for the Circles the account has.
+                pair = rekeyAndRewrap(credential);
+            } else {
+                // The keys stay, only the passphrase around them is another: the
+                // Circle Secrets are wrapped to the public key, so no Circle is
+                // touched. The account recovery code is replaced by the caller.
+                changePassphrase(member, keyPair, credential);
+            }
             Arrays.fill(credential, (byte) 0);
         }
+
+        return pair;
     }
 
     /**
@@ -761,21 +778,7 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
             if (!lockAndRereadMember(member)) {
                 throw new AuthenticationException(WRONG_CREDENTIALS);
             }
-            // The new keys first, which takes long, for PBKDF2 and a new key
-            // pair. Then the Circles are locked, and the Trustee rows read
-            // anew. A rotation of a Circle Secret, see PLAN.md, Crypto C6,
-            // either came before and wrapped to the old keys, which are still
-            // those of this request, so it is wrapped anew here, or it comes
-            // after and wraps to the new keys. Neither undoes the other.
-            final MemberKeyPair pair = rekeyAndSetPassphrase(member, fresh);
-            final List<TrusteeEntity> list = dao.findTrusteesByMember(member, EnumSet.allOf(TrustLevel.class));
-            dao.lockCircles(list.stream().map(TrusteeEntity::getCircle).toList());
-            list.forEach(dao::refresh);
-
-            for (final TrusteeEntity trustee : list) {
-                rewrapCircleSecrets(trustee, pair.getPublic());
-                dao.save(trustee);
-            }
+            final MemberKeyPair pair = rekeyAndRewrap(fresh);
             final ProcessMemberResponse response = new ProcessMemberResponse(theMember(member) + " has new keys.");
             response.setMemberId(member.getExternalId());
             response.setRecoveryKey(issueRecoveryKeyIfEnabled(member, pair));
@@ -784,6 +787,34 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
         } finally {
             Arrays.fill(fresh, (byte) 0);
         }
+    }
+
+    /**
+     * Gives the account new keys under the passphrase, and wraps the Circle
+     * Secrets of its Circles anew to them. The account is locked and read
+     * again by the caller.
+     *
+     * @param passphrase The passphrase the new keys are sealed with
+     * @return The new keys
+     */
+    private MemberKeyPair rekeyAndRewrap(final byte[] passphrase) {
+        // The new keys first, which takes long, for PBKDF2 and a new key
+        // pair. Then the Circles are locked, and the Trustee rows read
+        // anew. A rotation of a Circle Secret, see PLAN.md, Crypto C6,
+        // either came before and wrapped to the old keys, which are still
+        // those of this request, so it is wrapped anew here, or it comes
+        // after and wraps to the new keys. Neither undoes the other.
+        final MemberKeyPair pair = rekeyAndSetPassphrase(member, passphrase);
+        final List<TrusteeEntity> list = dao.findTrusteesByMember(member, EnumSet.allOf(TrustLevel.class));
+        dao.lockCircles(list.stream().map(TrusteeEntity::getCircle).toList());
+        list.forEach(dao::refresh);
+
+        for (final TrusteeEntity trustee : list) {
+            rewrapCircleSecrets(trustee, pair.getPublic());
+            dao.save(trustee);
+        }
+
+        return pair;
     }
 
     /**

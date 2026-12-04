@@ -400,6 +400,45 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
     }
 
     @Test
+    void testTheFirstChoiceOfAnAccountWithARoomLocksTheMemberBeforeItsCircles() throws Exception {
+        // A row of an earlier build: the account still has to choose a passphrase and is in a Circle. The first
+        // choice makes new keys and wraps the row anew, so it locks the Member, then the Circles, as every change
+        // of the keys does: while it waits for the Circle it holds the Member, and another choice with the old
+        // passphrase waits for the Member and then finds the keys changed.
+        final String circleId = createCircle("left to be chosen");
+        final long circle = circleIdOf(circleId);
+        memberIn(circleId, "first chooser");
+        inOwnTransaction(em -> {
+            new CommonDao(em).findMemberByName("first chooser").setMustChangePassphrase(true);
+            return null;
+        });
+
+        try (Connection holder = holder()) {
+            lock(holder, LockSql.LOCK_CIRCLE, circle);
+            try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
+                final Future<ProcessMemberResponse> first = executor.submit(() -> inOwnTransaction(em -> firstChoice(em, "the first choice of the account, long enough")));
+                awaitBlocked(1, first);
+                assertFalse(first.isDone());
+                final Future<ProcessMemberResponse> second = executor.submit(() -> inOwnTransaction(em -> firstChoice(em, "another choice of the same account, long enough")));
+                awaitBlocked(2, first, second);
+                assertFalse(second.isDone());
+                holder.rollback();
+
+                final ProcessMemberResponse chosen = first.get(30, TimeUnit.SECONDS);
+                assertTrue(chosen.isOk(), chosen.getReturnMessage());
+                assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), second.get(30, TimeUnit.SECONDS).getReturnCode());
+            }
+        }
+    }
+
+    private ProcessMemberResponse firstChoice(final EntityManager em, final String passphrase) {
+        final ProcessMemberRequest request = prepareRequest(ProcessMemberRequest.class, "first chooser");
+        request.setAction(Action.UPDATE);
+        request.setNewCredential(credentialOf(passphrase));
+        return prepareManagementBean(em, settings).processMember(request);
+    }
+
+    @Test
     void testAMemberWhoBecameTheLastTrusteeMeanwhileIsNotDeleted() throws Exception {
         // The other Trustee leaves while the deletion
         // waits for the Circle; the deletion checks again under the lock.

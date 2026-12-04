@@ -303,11 +303,10 @@ public final class FeatureDeclaration {
             if ((kind.keep() == Keep.MEMBER_ABOUT) && (kind.about() == null)) {
                 throw new VerificationException("The kind '" + kind.name() + "' keeps one per Member about each entry, so it must say what it is about.");
             }
-        }
-        // Every kind named is declared now. A chain which comes back to a kind in it never ends, so the bound refuses it too.
-        for (final Kind kind : kinds.values()) {
+            // A chain which comes back to a kind in it never ends, so the bound refuses it too. A kind further on which
+            // is about an undeclared kind is refused when its turn comes, so the chain ends there.
             Kind current = kind;
-            for (int length = 1; current.about() != null; length++) {
+            for (int length = 1; (current != null) && (current.about() != null); length++) {
                 if (length >= MAX_ABOUT_DEPTH) {
                     throw new VerificationException("The kind '" + kind.name() + "' is about a chain of more than " + MAX_ABOUT_DEPTH + " kinds, or about itself, directly or through other kinds.");
                 }

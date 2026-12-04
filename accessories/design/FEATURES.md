@@ -67,6 +67,10 @@ mistyped rule is never silently no rule.
 | kind `about` | optional; the kind of entry an entry of this kind is about, which must be declared in the same feature; an entry about another goes when that one is removed; a chain of kinds, each about the one before, has at most 16 kinds, and none is about itself, directly or through others |
 | kind `size` | the largest content in bytes, 0 to `eds.data.max.inline.size` (default 10 MiB) |
 
+- **A stored declaration which the rules now refuse** (an `age` beyond ten years, a cycle of `about`, a
+  chain of 17 kinds or more) is parsed again on every use of its feature, so a signal, a listing
+  of entries and every add, change, remove and close answers VERIFICATION_WARNING (406) until the Stone
+  Administrator replaces it with a valid declaration.
 - **Any of** is a combination: "its author and Administrators" is one rule.
 - **The author** may change, remove or close its entry only while it may still add
   entries of the kind: a Member whom an Administrator gave a lower trust level (READ where

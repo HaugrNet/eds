@@ -1062,6 +1062,7 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
      * token is an expired invitation told.</p>
      */
     private ProcessMemberResponse processInvitation(final ProcessMemberRequest request) {
+        throwIfSystemIsNotReady();
         final MemberEntity account = findAccountUnauthenticated(request.getAccountName());
 
         final byte[] token = request.getCredential();

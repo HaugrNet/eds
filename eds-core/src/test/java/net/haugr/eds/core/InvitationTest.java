@@ -32,6 +32,7 @@ import net.haugr.eds.api.common.Utilities;
 import net.haugr.eds.api.requests.FetchDataRequest;
 import net.haugr.eds.api.requests.ProcessMemberRequest;
 import net.haugr.eds.api.responses.ProcessMemberResponse;
+import net.haugr.eds.core.enums.StandardSetting;
 import net.haugr.eds.core.enums.Status;
 import net.haugr.eds.core.model.entities.InvitationEntity;
 import net.haugr.eds.core.model.entities.MemberEntity;
@@ -207,6 +208,26 @@ final class InvitationTest extends DatabaseSetup {
         }
 
         final ProcessMemberResponse accepted = bean.processMember(accept("other route", invited.getInvitation(), PASSPHRASE));
+        assertEquals(ReturnCode.SUCCESS.getCode(), accepted.getReturnCode(), accepted.getReturnMessage());
+    }
+
+    @Test
+    void testAnInvitationIsNotAcceptedWhileTheStoneIsNotReady() {
+        final ManagementBean bean = prepareManagementBean();
+        final ProcessMemberResponse invited = bean.processMember(invite(MEMBER_1, "not ready", CIRCLE_1_ID, TrustLevel.READ));
+        assertEquals(ReturnCode.SUCCESS.getCode(), invited.getReturnCode(), invited.getReturnMessage());
+        entityManager.flush();
+
+        settings.set(StandardSetting.IS_READY, "false");
+        try {
+            final ProcessMemberResponse notReady = bean.processMember(accept("not ready", invited.getInvitation(), PASSPHRASE));
+            assertEquals(ReturnCode.DATABASE_ERROR.getCode(), notReady.getReturnCode(), notReady.getReturnMessage());
+        } finally {
+            settings.set(StandardSetting.IS_READY, "true");
+        }
+
+        assertFalse(grants("not ready").isEmpty());
+        final ProcessMemberResponse accepted = bean.processMember(accept("not ready", invited.getInvitation(), PASSPHRASE));
         assertEquals(ReturnCode.SUCCESS.getCode(), accepted.getReturnCode(), accepted.getReturnMessage());
     }
 

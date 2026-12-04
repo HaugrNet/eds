@@ -27,9 +27,9 @@ import io.quarkus.test.junit.QuarkusTest;
 import io.restassured.RestAssured;
 import io.restassured.http.ContentType;
 import io.vertx.core.Vertx;
-import io.vertx.core.http.HttpClient;
-import io.vertx.core.http.HttpClientOptions;
 import io.vertx.core.http.WebSocket;
+import io.vertx.core.http.WebSocketClient;
+import io.vertx.core.http.WebSocketClientOptions;
 import io.vertx.core.http.WebSocketConnectOptions;
 import io.vertx.core.http.WebSocketFrame;
 import jakarta.inject.Inject;
@@ -48,7 +48,7 @@ import org.junit.jupiter.api.Test;
  * sees it, and its limit is a build time property, so only the application as
  * built tells it. The JDK client splits a message into several frames and
  * would pass with any limit; a browser sends one frame per message. So this
- * test writes ONE frame on a raw socket.</p>
+ * test writes ONE frame with the Vert.x WebSocket client.</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0
@@ -101,9 +101,9 @@ final class EdsSocketFrameTest {
 
     private Frame answerToOneFrameOf(final String session, final int size) throws Exception {
         final BlockingQueue<Frame> frames = new LinkedBlockingQueue<>();
-        final HttpClient client = vertx.createHttpClient(new HttpClientOptions().setMaxWebSocketFrameSize(MAX_FRAME).setMaxWebSocketMessageSize(MAX_FRAME));
+        final WebSocketClient client = vertx.createWebSocketClient(new WebSocketClientOptions().setMaxFrameSize(MAX_FRAME).setMaxMessageSize(MAX_FRAME));
         try {
-            final WebSocket socket = client.webSocket(new WebSocketConnectOptions().setHost(socketUri.getHost()).setPort(socketUri.getPort())
+            final WebSocket socket = client.connect(new WebSocketConnectOptions().setHost(socketUri.getHost()).setPort(socketUri.getPort())
                     .setURI(socketUri.getPath())).toCompletionStage().toCompletableFuture().get(TIMEOUT_MILLIS, TimeUnit.MILLISECONDS);
             socket.textMessageHandler(text -> frames.add(new Frame(TEXT, text)));
             socket.closeHandler(_ -> frames.add(new Frame(CLOSE, "close " + socket.closeStatusCode() + ' ' + socket.closeReason())));

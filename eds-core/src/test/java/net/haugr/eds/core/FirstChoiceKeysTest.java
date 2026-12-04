@@ -221,6 +221,7 @@ final class FirstChoiceKeysTest extends DatabaseSetup {
         final SecretEDSKey key = crypto.generatePasswordKey(stored.pbeAlgorithm(), Crypto.stringToBytes(passphrase), salt, stored.iterations());
         final MemberKeyPair.Public publicKeys = MemberKeyPair.Public.fromArmored(stored.algorithm(), stored.publicKey());
 
-        return crypto.openPrivateKeys(key, Crypto.stringToBytes("eds/member/key|" + id + '|' + stored.algorithm()), "eds/member/key-outer|" + id + '|' + stored.algorithm(), publicKeys, stored.privateKey());
+        return crypto.openPrivateKeys(key, Crypto.stringToBytes("eds/member/key|" + id + '|' + stored.algorithm()),
+                "eds/member/key-outer|" + id + '|' + stored.algorithm(), publicKeys, stored.privateKey());
     }
 }

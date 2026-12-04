@@ -159,6 +159,27 @@ final class ProcessMemberRequestTest {
     }
 
     @Test
+    void testInvitationIsOnlyForTheUpdateRequest() {
+        for (final Action action : new Action[] { Action.LOGIN, Action.LOGOUT, Action.INVALIDATE, Action.DELETE, Action.CREATE, Action.INVITE, Action.ALTER }) {
+            final ProcessMemberRequest request = new ProcessMemberRequest();
+            request.setAccountName("alice");
+            request.setCredential(TestUtilities.convert(UUID.randomUUID().toString()));
+            request.setCredentialType(CredentialType.INVITATION);
+            request.setAction(action);
+
+            final Map<String, String> errors = request.validate();
+            assertEquals("The invitation is only for the update request which accepts it.", errors.get(Constants.FIELD_CREDENTIALTYPE), action.name());
+        }
+
+        final ProcessMemberRequest update = new ProcessMemberRequest();
+        update.setAccountName("alice");
+        update.setCredential(TestUtilities.convert(UUID.randomUUID().toString()));
+        update.setCredentialType(CredentialType.INVITATION);
+        update.setAction(Action.UPDATE);
+        assertTrue(update.validate().isEmpty());
+    }
+
+    @Test
     void testActionLogout() {
         final ProcessMemberRequest request = new ProcessMemberRequest();
         request.setCredential(TestUtilities.convert(Constants.ADMIN_ACCOUNT));

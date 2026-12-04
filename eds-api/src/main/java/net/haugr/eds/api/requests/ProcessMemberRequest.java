@@ -438,6 +438,9 @@ public final class ProcessMemberRequest extends Authentication implements Action
             if ((getCredentialType() == CredentialType.RECOVERY) && (action != Action.UPDATE)) {
                 errors.put(Constants.FIELD_CREDENTIALTYPE, "The account recovery code is only for the update request which chooses a new passphrase.");
             }
+            if ((getCredentialType() == CredentialType.INVITATION) && (action != Action.UPDATE)) {
+                errors.put(Constants.FIELD_CREDENTIALTYPE, "The invitation is only for the update request which accepts it.");
+            }
         }
 
         return errors;

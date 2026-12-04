@@ -190,6 +190,26 @@ final class InvitationTest extends DatabaseSetup {
         assertNull(entityManager.createQuery("select m from MemberEntity m where m.name = 'vault guest'", MemberEntity.class).getSingleResult().getVault());
     }
 
+    @Test
+    void testAnInvitationIsOnlyAcceptedByTheUpdateRequest() {
+        final ManagementBean bean = prepareManagementBean();
+        final ProcessMemberResponse invited = bean.processMember(invite(MEMBER_1, "other route", CIRCLE_1_ID, TrustLevel.READ));
+        assertEquals(ReturnCode.SUCCESS.getCode(), invited.getReturnCode(), invited.getReturnMessage());
+
+        for (final Action action : new Action[] { Action.LOGIN, Action.LOGOUT, Action.INVALIDATE, Action.DELETE }) {
+            final ProcessMemberRequest request = accept("other route", invited.getInvitation(), PASSPHRASE);
+            request.setAction(action);
+            request.setVault("v".repeat(70_000));
+
+            final ProcessMemberResponse refused = bean.processMember(request);
+            assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), refused.getReturnCode(), action.name());
+            assertFalse(grants("other route").isEmpty(), action.name());
+        }
+
+        final ProcessMemberResponse accepted = bean.processMember(accept("other route", invited.getInvitation(), PASSPHRASE));
+        assertEquals(ReturnCode.SUCCESS.getCode(), accepted.getReturnCode(), accepted.getReturnMessage());
+    }
+
     // =========================================================================
     // Internal helper methods
     // =========================================================================

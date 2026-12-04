@@ -1342,7 +1342,9 @@ function doStart() {
     # without it. The health port 9000 is not published.
     local address
     address=$(bindAddress)
-    local args=(run -d --name "${name}" --http-proxy=false
+    # --stop-timeout is 10 s longer than quarkus.shutdown.timeout (30 s), which
+    # the stone waits for the requests under way, so the stop is not a kill.
+    local args=(run -d --name "${name}" --http-proxy=false --stop-timeout 40
         --userns=keep-id:uid=1001,gid=1001
         -p "${address}:$(port):8080"
         -v "${logsDir}:/app/logs:Z"

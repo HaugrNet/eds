@@ -852,7 +852,9 @@ function startContainer() {
     # are not passed on, as EDS only connects to its database and the
     # MasterKey URL. The :Z and :z options relabel the mounts for SELinux, and
     # are ignored without it.
-    local args=(run -d --name "${containerName}" --http-proxy=false
+    # --stop-timeout is 10 s longer than quarkus.shutdown.timeout (30 s), which
+    # the stone waits for the requests under way, so the stop is not a kill.
+    local args=(run -d --name "${containerName}" --http-proxy=false --stop-timeout 40
         --userns=keep-id:uid=1001,gid=1001
         -p "${BIND}:${PORT}:8080" -p "${BIND}:8443:8443"
         -v "${logsDir}:/app/logs:Z"

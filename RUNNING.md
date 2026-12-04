@@ -262,6 +262,7 @@ java -Dquarkus.config.locations=/path/to/application.properties \
 | `quarkus.http.limits.max-header-size`, `max-initial-line-length` | 20K, 4096 | The size of the headers and of the first line of a request, written down in `application.properties` at the values of the HTTP layer; the body is limited by `BodyLimit` and `BodyReceiver` (16 MiB, or what `eds.data.max.inline.size` needs, except the upload of content) |
 | (fixed in the code) | `/` and `/api/v1` | Rune is served at the root; the REST API and the WebSocket are below `/api/v1` (`Constants.REST_API`). There is no context path; put a reverse proxy in front for another layout |
 | `quarkus.websocket.max-frame-size` | 262144 | The largest frame of the WebSocket (a text frame of at most 256 KiB, the size of a message). Fixed when the jar is built: a setting at start does not change it. A connection which waits for its first frame (AUTH) may send one frame of this size before the stone counts it, so up to 256 connections of that kind hold at most 256 x 256 KiB = 64 MiB at once |
+| `quarkus.shutdown.timeout` | 30S | How long a stop (SIGTERM) waits for the requests under way: a download or an upload which started is finished, then the stone stops; what is still under way after this time is cut. Nothing under way: the stop takes a second (an idle WebSocket is closed at once). A request which stalls (a body which does not arrive) makes every stop take the whole 30 s. New requests during the wait are served, with `Connection: close`, and the readiness check stays up. The container is given 10 s more (`--stop-timeout 40` of `stone` and `eds.sh`) before it is killed |
 | `quarkus.management.port` | 9000 | Management port, with the health endpoints |
 | `quarkus.management.host` / `QUARKUS_MANAGEMENT_HOST` | `127.0.0.1` | The address the management port listens on: `127.0.0.1` is only the host itself, `0.0.0.0` every address. The container image sets `0.0.0.0`, see Network Exposure |
 
@@ -893,6 +894,11 @@ The container is managed with `eds.sh` from the project root:
 ./eds.sh status           # Build, health and version of the container
 ./eds.sh logs             # Follow the container logs
 ```
+
+A stop lets the requests under way finish, for 30 s at most (`quarkus.shutdown.timeout`),
+and the container is killed only after 40 s (`--stop-timeout`); the stop of a stone
+which is busy, or has a request which stalls, takes up to 30 s, one which is idle takes
+about a second.
 
 `build` takes `eds`, `rune`, `stone` and `tolk` to build only those, and `--test`
 to also run the tests. With the tests of `eds`, SonarQube analyses the code too, and

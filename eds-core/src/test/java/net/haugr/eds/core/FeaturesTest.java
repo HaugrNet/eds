@@ -407,6 +407,12 @@ final class FeaturesTest extends DatabaseSetup {
         assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), add(features, MEMBER_2, "note", null, "2026-11/first\u034F", "x").getReturnCode());
         assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), add(features, MEMBER_2, "note", null, "2026-11/\u202Efirst", "x").getReturnCode());
         assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), add(features, MEMBER_2, "note", null, "\u3164", "x").getReturnCode());
+        // A control character at an end is not trimmed away: the name is refused, not stored as another one.
+        assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), add(features, MEMBER_2, "note", null, "2026-11/first\u0000", "x").getReturnCode());
+        assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), add(features, MEMBER_2, "note", null, "\u0000x", "x").getReturnCode());
+        assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), add(features, MEMBER_2, "note", null, "2026-11/second\u0001", "x").getReturnCode());
+        // Blanks around a name are still dropped.
+        assertEquals("x", add(features, MEMBER_2, "note", null, " x ", "x").getEntries().getFirst().getName());
     }
 
     @Test

@@ -168,7 +168,7 @@ permission: FETCH_DATA
 | `kind` | yes | The kind of the entry. |
 | `content` | yes | The content, Base64-encoded; it may be empty. |
 | `about` | by kind | ID of the entry which the new one is about, for the kinds which are about another. |
-| `name` | no | A name, up to 75 characters, unique in the feature of the Circle. Without one, EDS makes one. |
+| `name` | no | A name, up to 75 characters, unique in the feature of the Circle, stored trimmed and in Unicode normal form C like every name; a name which the rule of names refuses (a control character anywhere, at either end too) answers VERIFICATION_WARNING. Without one, EDS makes one. |
 
 Adds an entry and returns it. For a kind which keeps one entry per Member, or one
 per Member about each entry, the new entry replaces the Member's old one: it keeps

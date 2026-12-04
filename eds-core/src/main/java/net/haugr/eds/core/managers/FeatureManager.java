@@ -822,7 +822,7 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
         if (name == null) {
             return null;
         }
-        final String trimmed = name.trim();
+        final String trimmed = nameOf(name);
         throwConditionalException(trimmed.isEmpty() || (trimmed.length() > Constants.MAX_NAME_LENGTH),
                 ReturnCode.VERIFICATION_WARNING, "The name of an entry has 1 to " + Constants.MAX_NAME_LENGTH + " characters.");
         // The rule of every name the stone shows.

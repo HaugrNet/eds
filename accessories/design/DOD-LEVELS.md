@@ -182,8 +182,12 @@ worktree clean-up is the owner's.
   and waits for the owner.
 - **What runs when** (cost control): per ticket the verification and the narrow
   review (about 30 minutes plus the review); per set of closed tickets one review of
-  the whole code base; per release candidate the long load test (hours) and the full
-  review. The load test is an acceptance check of a clean branch, not a debugging
+  the whole code base; per iteration (a set of closed tickets which is merged) a
+  **15 minute load test** (40 users); per release candidate the long load test
+  (hours) and the full review. A 15 minute run is the owner's choice for the
+  development iterations (2026-12-04): short runs do not replace the long ones, they
+  catch what shows early (in the logs of the runs so far, the one stone-level
+  failure of a short run appeared after 4.5 minutes). The load test is an acceptance check of a clean branch, not a debugging
   tool per ticket.
 - **Honest reporting** (rule 7): a step that was not run is called not run; what was
   only reasoned is called reasoned; a count is a number from a log.

@@ -147,6 +147,8 @@ public final class ProcessDataManager extends AbstractManager<DataDao, ProcessDa
         if (request.getDataName() != null) {
             refuseRoot(entity);
         }
+        throwConditionalException((request.getData() != null) && Objects.equals(Constants.FOLDER_TYPENAME, entity.getType().getName()),
+                ReturnCode.ILLEGAL_ACTION, "Folders have no content.");
         if (request.getData() != null) {
             // The content and thumbnails are replaced; their rows are held
             // before the Data Object's own row changes, as a move or delete

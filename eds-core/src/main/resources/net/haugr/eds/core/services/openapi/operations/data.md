@@ -25,7 +25,7 @@ permission: PROCESS_DATA
 - IDENTIFICATION_WARNING: The Data Object doesn't exist, or the new name is already used in the target folder, ignoring case, or `folderId` is not a folder (it is a Data Object, a thumbnail or an entry): nothing is changed.
 - CONTENT_TOO_LARGE: `data` is larger than `eds.data.max.inline.size`; use the content upload.
 - INTEGRITY_WARNING: The target folder doesn't exist (or is not in a Circle of the requester: both are answered alike).
-- ILLEGAL_ACTION: The target folder is in another Circle, or is the folder of a feature (written by the feature only), or a folder is moved, or the root folder of a Circle is renamed.
+- ILLEGAL_ACTION: The target folder is in another Circle, or is the folder of a feature (written by the feature only), or a folder is moved, or the root folder of a Circle is renamed, or `data` is sent for a folder (a folder, the root folder included, has no content).
 - INSUFFICIENT_STORAGE: The new content would exceed `eds.data.max.total.size`; the old content doesn't count.
 
 **Fields:**
@@ -36,7 +36,7 @@ permission: PROCESS_DATA
 | `dataName` | no | New name, up to 512 characters once trimmed, and not empty then; unique within the folder, ignoring case. The root folder of a Circle can't be renamed. |
 | `folderId` | no | Folder to move it to, within the same Circle; only a folder is a target, never a Data Object, a thumbnail or an entry. Folders can't be moved. |
 | `mediaType` | no | New media type of the content (`type/subtype`). |
-| `data` | no | New content, Base64-encoded, up to `eds.data.max.inline.size`; replaces the old content. |
+| `data` | no | New content, Base64-encoded, up to `eds.data.max.inline.size`; replaces the old content. Not for a folder. |
 
 Requires the trust level `WRITE` in the Circle.
 

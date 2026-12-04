@@ -745,6 +745,44 @@ final class ShareBeanDataTest extends DatabaseSetup {
     }
 
     @Test
+    void testAFolderHasNoContent() {
+        final ShareBean bean = prepareShareBean();
+        final ProcessDataRequest add = prepareAddDataRequest(MEMBER_1, CIRCLE_1_ID, "no content", 0);
+        add.setTypeName(Constants.FOLDER_TYPENAME);
+        final ProcessDataResponse folder = bean.processData(add);
+        assertEquals(ReturnCode.SUCCESS.getCode(), folder.getReturnCode());
+
+        for (final byte[] content : new byte[][] { generateData(10), new byte[0] }) {
+            final ProcessDataRequest update = prepareUpdateRequest(MEMBER_1, folder.getDataId());
+            update.setData(content);
+            final ProcessDataResponse response = bean.processData(update);
+            assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), response.getReturnCode());
+            assertEquals("Folders have no content.", response.getReturnMessage());
+        }
+        assertEquals(0, contentRows(folder.getDataId()));
+
+        // Without content a folder is still renamed.
+        final ProcessDataRequest rename = prepareUpdateRequest(MEMBER_1, folder.getDataId());
+        rename.setDataName("renamed");
+        assertEquals(ReturnCode.SUCCESS.getCode(), bean.processData(rename).getReturnCode());
+    }
+
+    @Test
+    void testTheRootFolderHasNoContent() {
+        final ShareBean bean = prepareShareBean();
+        final String rootId = entityManager.createQuery("select m.externalId from MetadataEntity m where m.circle.externalId = :circle and m.name = '/' and m.parentId = m.id", String.class)
+                .setParameter("circle", CIRCLE_1_ID)
+                .getSingleResult();
+
+        final ProcessDataRequest update = prepareUpdateRequest(MEMBER_1, rootId);
+        update.setData(generateData(10));
+        final ProcessDataResponse response = bean.processData(update);
+        assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), response.getReturnCode());
+        assertEquals("Folders have no content.", response.getReturnMessage());
+        assertEquals(0, contentRows(rootId));
+    }
+
+    @Test
     void testAddSameFolder() {
         final ShareBean bean = prepareShareBean();
         final String folderName = "folder1";
@@ -1242,6 +1280,12 @@ final class ShareBeanDataTest extends DatabaseSetup {
     // =========================================================================
     // Internal Helper Methods
     // =========================================================================
+
+    private long contentRows(final String dataId) {
+        return entityManager.createQuery("select count(d.id) from DataEntity d where d.metadata.externalId = :id", Long.class)
+                .setParameter("id", dataId)
+                .getSingleResult();
+    }
 
     private static FetchDataRequest prepareReadRequest(final String account, final String circleId, final String dataId) {
         final FetchDataRequest dataRequest = prepareRequest(FetchDataRequest.class, account);

@@ -62,7 +62,7 @@ export function settingGroups(): SettingGroup[] {
       { key: 'eds.show.trustees', label: t('Users see the rooms of others'), help: t('On: every user can see every room and who is in it, though not what is in it. Off: only the rooms they share with them.'), kind: 'switch', careful: true },
     ] },
     { title: t('Storage and transfers'), settings: [
-      { key: 'eds.data.max.total.size', label: t('Storage ceiling'), help: t('Most stored content in total; 0 for the default: 2 GiB on a test system, 250 GiB on a production system.'), kind: 'number', unit: t('bytes'), bytes: true },
+      { key: 'eds.data.max.total.size', label: t('Storage ceiling'), help: t('Most stored content in total; 0 for the default: 2 GiB on a test system, 250 GiB on a production system. It must not be smaller than the largest inline content, which is not checked: content which would take the total beyond it is refused.'), kind: 'number', unit: t('bytes'), bytes: true },
       { key: 'eds.stream.max.object.size', label: t('Largest file'), help: t('Largest content of one file.'), kind: 'number', unit: t('bytes'), bytes: true },
       { key: 'eds.data.max.inline.size', label: t('Largest inline content'), help: t('Largest content inside a JSON request; larger content is streamed.'), kind: 'number', unit: t('bytes'), bytes: true },
       { key: 'eds.stream.read.batch.size', label: t('Read batch'), help: t('How much is read from the database at a time while streaming.'), kind: 'number', unit: t('bytes'), bytes: true },

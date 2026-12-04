@@ -26,18 +26,19 @@ import io.quarkus.test.common.http.TestHTTPResource;
 import io.quarkus.test.junit.QuarkusTest;
 import io.restassured.RestAssured;
 import io.restassured.http.ContentType;
-import java.io.ByteArrayOutputStream;
-import java.io.DataInputStream;
-import java.io.EOFException;
-import java.io.IOException;
-import java.io.OutputStream;
-import java.net.InetSocketAddress;
-import java.net.Socket;
-import java.net.SocketTimeoutException;
+import io.vertx.core.Vertx;
+import io.vertx.core.http.HttpClient;
+import io.vertx.core.http.HttpClientOptions;
+import io.vertx.core.http.WebSocket;
+import io.vertx.core.http.WebSocketConnectOptions;
+import io.vertx.core.http.WebSocketFrame;
+import jakarta.inject.Inject;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
-import java.security.SecureRandom;
 import java.util.Base64;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
 import net.haugr.eds.api.common.Constants;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -60,7 +61,10 @@ final class EdsSocketFrameTest {
     private static final int TEXT = 1;
     private static final int CLOSE = 8;
     private static final int TOO_BIG = 1009;
-    private static final SecureRandom RANDOM = new SecureRandom();
+    private static final int MAX_FRAME = 1024 * 1024;
+
+    @Inject
+    Vertx vertx;
 
     @TestHTTPResource("api/v1/socket")
     URI socketUri;
@@ -78,7 +82,7 @@ final class EdsSocketFrameTest {
      * shows. It does not show that a chat entry is accepted and delivered.
      */
     @Test
-    void testTheDecoderTakesOneFrameUpToTheLimitOfAMessage() throws IOException {
+    void testTheDecoderTakesOneFrameUpToTheLimitOfAMessage() throws Exception {
         final String session = given().contentType(ContentType.JSON)
                 .body("""
                         {"accountName": "admin", "credential": "%s"}
@@ -95,83 +99,34 @@ final class EdsSocketFrameTest {
         assertTrue(beyond.text().startsWith("close " + TOO_BIG), beyond.text());
     }
 
-    private Frame answerToOneFrameOf(final String session, final int size) throws IOException {
-        try (Socket socket = new Socket()) {
-            socket.connect(new InetSocketAddress(socketUri.getHost(), socketUri.getPort()), TIMEOUT_MILLIS);
-            socket.setSoTimeout(TIMEOUT_MILLIS);
-            final OutputStream out = socket.getOutputStream();
-            final DataInputStream in = new DataInputStream(socket.getInputStream());
-            handshake(out, in);
-
-            write(out, "{\"type\": \"AUTH\", \"token\": \"" + session + "\"}");
-            assertTrue(read(in).text().contains("READY"));
-
-            write(out, "{\"type\": \"SIGNAL\", \"circleId\": \"x\", \"feature\": \"notes\", \"signal\": \"" + "a".repeat(size) + "\"}");
-            return read(in);
-        }
-    }
-
-    private void handshake(final OutputStream out, final DataInputStream in) throws IOException {
-        final byte[] nonce = new byte[16];
-        RANDOM.nextBytes(nonce);
-        out.write(("GET " + socketUri.getPath() + " HTTP/1.1\r\nHost: " + socketUri.getHost() + ':' + socketUri.getPort()
-                + "\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: "
-                + Base64.getEncoder().encodeToString(nonce) + "\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
-        out.flush();
-        final StringBuilder head = new StringBuilder();
-        while (!head.toString().endsWith("\r\n\r\n")) {
-            head.append((char) in.readUnsignedByte());
-        }
-        assertEquals("HTTP/1.1 101", head.substring(0, 12), head.toString());
-    }
-
-    /** One masked text frame, however long. */
-    private static void write(final OutputStream out, final String text) throws IOException {
-        final byte[] payload = text.getBytes(StandardCharsets.UTF_8);
-        final byte[] mask = new byte[4];
-        RANDOM.nextBytes(mask);
-        final ByteArrayOutputStream frame = new ByteArrayOutputStream();
-        frame.write(0x80 | TEXT);
-        if (payload.length < 126) {
-            frame.write(0x80 | payload.length);
-        } else if (payload.length < 65536) {
-            frame.write(0x80 | 126);
-            frame.write(payload.length >> 8);
-            frame.write(payload.length);
-        } else {
-            frame.write(0x80 | 127);
-            for (int shift = 56; shift >= 0; shift -= 8) {
-                frame.write((int) ((long) payload.length >> shift));
-            }
-        }
-        frame.write(mask);
-        for (int i = 0; i < payload.length; i++) {
-            frame.write(payload[i] ^ mask[i % 4]);
-        }
-        out.write(frame.toByteArray());
-        out.flush();
-    }
-
-    /** The next frame of the stone, which is not masked; a close frame carries its code in the first two bytes. */
-    private static Frame read(final DataInputStream in) throws IOException {
+    private Frame answerToOneFrameOf(final String session, final int size) throws Exception {
+        final BlockingQueue<Frame> frames = new LinkedBlockingQueue<>();
+        final HttpClient client = vertx.createHttpClient(new HttpClientOptions().setMaxWebSocketFrameSize(MAX_FRAME).setMaxWebSocketMessageSize(MAX_FRAME));
         try {
-            final int opcode = in.readUnsignedByte() & 0x0f;
-            long length = in.readUnsignedByte() & 0x7f;
-            if (length == 126) {
-                length = in.readUnsignedShort();
-            } else if (length == 127) {
-                length = in.readLong();
-            }
-            final byte[] payload = new byte[(int) length];
-            in.readFully(payload);
-            if (opcode == CLOSE) {
-                final int code = (payload.length >= 2) ? (((payload[0] & 0xff) << 8) | (payload[1] & 0xff)) : 0;
-                return new Frame(opcode, "close " + code + ' ' + new String(payload, Math.min(2, payload.length), Math.max(0, payload.length - 2), StandardCharsets.UTF_8));
-            }
-            return new Frame(opcode, new String(payload, StandardCharsets.UTF_8));
-        } catch (EOFException | SocketTimeoutException e) {
-            return new Frame(-1, e.getClass().getSimpleName());
+            final WebSocket socket = client.webSocket(new WebSocketConnectOptions().setHost(socketUri.getHost()).setPort(socketUri.getPort())
+                    .setURI(socketUri.getPath())).toCompletionStage().toCompletableFuture().get(TIMEOUT_MILLIS, TimeUnit.MILLISECONDS);
+            socket.textMessageHandler(text -> frames.add(new Frame(TEXT, text)));
+            socket.closeHandler(_ -> frames.add(new Frame(CLOSE, "close " + socket.closeStatusCode() + ' ' + socket.closeReason())));
+
+            write(socket, "{\"type\": \"AUTH\", \"token\": \"" + session + "\"}");
+            assertTrue(next(frames).text().contains("READY"));
+
+            write(socket, "{\"type\": \"SIGNAL\", \"circleId\": \"x\", \"feature\": \"notes\", \"signal\": \"" + "a".repeat(size) + "\"}");
+            return next(frames);
+        } finally {
+            client.close().toCompletionStage().toCompletableFuture().get(TIMEOUT_MILLIS, TimeUnit.MILLISECONDS);
         }
+    }
+
+    /** One text frame, however long: writeFrame does not split it as writeTextMessage does. */
+    private static void write(final WebSocket socket, final String text) throws Exception {
+        socket.writeFrame(WebSocketFrame.textFrame(text, true)).toCompletionStage().toCompletableFuture().get(TIMEOUT_MILLIS, TimeUnit.MILLISECONDS);
+    }
+
+    /** The next text message or the close of the stone. */
+    private static Frame next(final BlockingQueue<Frame> frames) throws InterruptedException {
+        final Frame frame = frames.poll(TIMEOUT_MILLIS, TimeUnit.MILLISECONDS);
+        return (frame == null) ? new Frame(-1, "TimeoutException") : frame;
     }
 
     private record Frame(int opcode, String text) {

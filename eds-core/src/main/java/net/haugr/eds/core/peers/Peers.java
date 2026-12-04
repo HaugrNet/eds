@@ -85,6 +85,8 @@ public class Peers {
     private static final long ALIVE_MILLIS = 5_000;
     private static final long GONE_MILLIS = 15_000;
     private static final long MAX_AGE_MILLIS = 120_000;
+    /** The least time between two lines in the log which tell that a message is dropped for its time: a stone whose clock differs says it with every message. */
+    private static final long CLOCK_WARNING_MILLIS = 60_000;
     private static final long INCOMPLETE_MILLIS = 30_000;
     /** The bounds of what is kept of messages which are not complete: anybody who can write to the database can send pieces. */
     static final PartialStore.Limits INCOMPLETE = new PartialStore.Limits(512, 64, 32L * 1024 * 1024, 8L * 1024 * 1024, INCOMPLETE_MILLIS);
@@ -148,6 +150,8 @@ public class Peers {
     /** Whether the hello was said: a locked stone has no key to say it with, and says it when it is unlocked. */
     private final AtomicBoolean greeted = new AtomicBoolean(false);
     private final AtomicLong lastGap = new AtomicLong(0);
+    /** When the log last told that a message was dropped for its time; -1 when it never did. */
+    private final AtomicLong lastClockWarning = new AtomicLong(-1);
     private final AtomicBoolean gapPending = new AtomicBoolean(false);
     /** When this stone last said hello, and whether a stone was met since which is still to be asked for what it holds. */
     private final AtomicLong lastHello = new AtomicLong(0);
@@ -507,6 +511,16 @@ public class Peers {
         return partials.size();
     }
 
+    /** Tells once a minute, in the log, why messages are dropped for their time: the clocks of the stones of a database differ, or a message is sent again. */
+    private void warnAboutTheClock(final String sender, final long ahead, final long now) {
+        final long last = lastClockWarning.get();
+        if (((last < 0) || (now - last >= CLOCK_WARNING_MILLIS)) && lastClockWarning.compareAndSet(last, now)) {
+            LOGGER.warn("A message of the stone {} is dropped: its time is {} s {} this stone's clock, more than {} s. The clocks of the stones of one database must agree (NTP), "
+                    + "or the stones do not hear each other; a message which is sent again is dropped the same way.",
+                    sender, Math.abs(ahead) / 1000, (ahead > 0) ? "ahead of" : "behind", MAX_AGE_MILLIS / 1000);
+        }
+    }
+
     private void open(final String sender, final String text) {
         final JsonObject json;
         try {
@@ -521,8 +535,12 @@ public class Peers {
         }
         final long now = clock.millis();
         final long sent = json.getJsonNumber(FIELD_TIME).longValue();
-        if ((Math.abs(now - sent) > MAX_AGE_MILLIS) || (sent < connectedAt)) {
+        final boolean skewed = Math.abs(now - sent) > MAX_AGE_MILLIS;
+        if (skewed || (sent < connectedAt)) {
             LOGGER.debug("A message of the stone {} is dropped: it is too old.", sender);
+            if (skewed) {
+                warnAboutTheClock(sender, sent - now, now);
+            }
             return;
         }
         final long number = json.getJsonNumber(FIELD_SEQUENCE).longValue();

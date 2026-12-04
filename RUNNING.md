@@ -1380,7 +1380,8 @@ What the stones must have in common:
   database not matching and stays locked; it reads nothing. Removing the source from the
   stones locks each of them at its next start, which is the kill switch for all.
 - **Clocks which agree within a minute** (NTP). What the stones tell each other carries
-  the time, and a message older than two minutes is dropped.
+  the time, and a message older than two minutes is dropped. A stone which drops one for its
+  time says so in its log (a WARN, at most once a minute, naming the stone and how far its time is from its own).
 
 What each stone has of its own: its port, and where its copy of the MasterKey sources is kept. Start
 them in any order; the first one on an empty database sets the MasterKey up, and

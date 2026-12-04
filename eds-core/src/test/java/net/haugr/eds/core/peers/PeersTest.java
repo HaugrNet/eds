@@ -423,6 +423,58 @@ final class PeersTest {
         assertNull(byRestarted.poll(200, TimeUnit.MILLISECONDS));
     }
 
+    @Test
+    void testAStoneWhoseClockDiffersIsToldOnceAMinute() {
+        final SetClock senderClock = new SetClock();
+        final SetClock receiverClock = new SetClock();
+        senderClock.add(3 * 60_000);
+        final List<String> said = new CopyOnWriteArrayList<>();
+        final Peers sender = sending(senderClock, said);
+        final Peers receiver = stone(receiverClock, key, 60_000, 120_000);
+        receiver.connect(texts -> { });
+        sender.publish(NOTE, "from the future");
+
+        try (LogCapture log = LogCapture.of(Peers.class)) {
+            said.forEach(receiver::received);
+            assertEquals(1, log.warnings().size(), log.warnings().toString());
+            assertTrue(log.warnings().getFirst().contains(sender.stone()), log.warnings().getFirst());
+            assertTrue(log.warnings().getFirst().contains("ahead of this stone's clock"), log.warnings().getFirst());
+            assertTrue(receiver.stones().isEmpty());
+
+            // Said again within the minute: the same one line.
+            said.clear();
+            sender.publish(NOTE, "again");
+            said.forEach(receiver::received);
+            assertEquals(1, log.warnings().size());
+
+            // A minute later: told again.
+            senderClock.add(61_000);
+            receiverClock.add(61_000);
+            said.clear();
+            sender.publish(NOTE, "later");
+            said.forEach(receiver::received);
+            assertEquals(2, log.warnings().size());
+        }
+    }
+
+    @Test
+    void testAMessageFromBeforeTheConnectIsNotAClockWarning() {
+        final SetClock clock = new SetClock();
+        final List<String> said = new CopyOnWriteArrayList<>();
+        final Peers sender = sending(clock, said);
+        sender.publish(NOTE, "before");
+        clock.add(1_000);
+        final Peers receiver = stone(clock, key, 60_000, 120_000);
+        receiver.connect(texts -> { });
+
+        try (LogCapture log = LogCapture.of(Peers.class)) {
+            said.forEach(receiver::received);
+
+            assertTrue(log.warnings().isEmpty(), log.warnings().toString());
+            assertTrue(receiver.stones().isEmpty());
+        }
+    }
+
     /** A stone whose texts go to a list, to be given to another by hand. */
     private Peers sending(final Clock clock, final List<String> out) {
         final Peers peers = stone(clock, key, 60_000, 120_000);

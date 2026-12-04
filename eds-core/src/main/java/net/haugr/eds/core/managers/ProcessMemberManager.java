@@ -584,6 +584,11 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
         }
         // Read again once locked, so a passphrase changed meanwhile isn't undone.
         lockAndRereadMember(entity);
+        // An invitation is made a STANDARD account on purpose: a link which
+        // falls into the wrong hands must not give more than that.
+        if (hasPendingInvitation(entity)) {
+            throw new IllegalActionException("The Member has not accepted the invitation yet; the role can't be changed.");
+        }
         entity.setMemberRole(request.getMemberRole());
         dao.save(entity);
         touchedMemberId = entity.getExternalId();

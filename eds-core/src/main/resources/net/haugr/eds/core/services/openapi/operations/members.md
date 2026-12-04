@@ -107,7 +107,7 @@ Ends the session the request comes with; the Member's other sessions stay.
 ## POST /members/alterMember
 permission: PROCESS_MEMBER
 - AUTHORIZATION_WARNING: The requesting Member isn't the Stone Administrator.
-- ILLEGAL_ACTION: The Member to alter is the requester or the Stone Administrator account.
+- ILLEGAL_ACTION: The Member to alter is the requester or the Stone Administrator account, or has an invitation pending (the invitation is always for a standard account).
 
 **Fields:**
 

@@ -25,7 +25,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import net.haugr.eds.api.common.Action;
+import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.CredentialType;
+import net.haugr.eds.api.common.MemberRole;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.common.TrustLevel;
 import net.haugr.eds.api.common.Utilities;
@@ -231,6 +233,28 @@ final class InvitationTest extends DatabaseSetup {
         assertEquals(ReturnCode.SUCCESS.getCode(), accepted.getReturnCode(), accepted.getReturnMessage());
     }
 
+    @Test
+    void testTheRoleOfAnInvitationWhichIsPendingIsNotAltered() {
+        final ManagementBean bean = prepareManagementBean();
+        final ProcessMemberResponse invited = bean.processMember(invite(MEMBER_1, "pending one", CIRCLE_1_ID, TrustLevel.READ));
+        assertEquals(ReturnCode.SUCCESS.getCode(), invited.getReturnCode(), invited.getReturnMessage());
+        entityManager.flush();
+
+        final ProcessMemberResponse refused = bean.processMember(alter("pending one", MemberRole.ADMIN));
+        assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), refused.getReturnCode(), refused.getReturnMessage());
+        assertEquals("The Member has not accepted the invitation yet; the role can't be changed.", refused.getReturnMessage());
+        assertEquals(MemberRole.STANDARD, member("pending one").getMemberRole());
+
+        final ProcessMemberResponse accepted = bean.processMember(accept("pending one", invited.getInvitation(), PASSPHRASE));
+        assertEquals(ReturnCode.SUCCESS.getCode(), accepted.getReturnCode(), accepted.getReturnMessage());
+        assertEquals(MemberRole.STANDARD, member("pending one").getMemberRole());
+
+        // Once accepted, the role is changed as for any account.
+        final ProcessMemberResponse altered = bean.processMember(alter("pending one", MemberRole.ADMIN));
+        assertEquals(ReturnCode.SUCCESS.getCode(), altered.getReturnCode(), altered.getReturnMessage());
+        assertEquals(MemberRole.ADMIN, member("pending one").getMemberRole());
+    }
+
     // =========================================================================
     // Internal helper methods
     // =========================================================================
@@ -251,6 +275,19 @@ final class InvitationTest extends DatabaseSetup {
         request.setCredentialType(CredentialType.INVITATION);
         request.setCredential(token.clone());
         request.setNewCredential(passphrase.getBytes(StandardCharsets.UTF_8));
+        return request;
+    }
+
+    private MemberEntity member(final String name) {
+        return entityManager.createQuery("select m from MemberEntity m where m.name = :name", MemberEntity.class)
+                .setParameter("name", name).getSingleResult();
+    }
+
+    private ProcessMemberRequest alter(final String name, final MemberRole role) {
+        final ProcessMemberRequest request = prepareRequest(ProcessMemberRequest.class, Constants.ADMIN_ACCOUNT);
+        request.setAction(Action.ALTER);
+        request.setMemberId(member(name).getExternalId());
+        request.setMemberRole(role);
         return request;
     }
 

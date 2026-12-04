@@ -21,6 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
+import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -30,7 +31,7 @@ import java.nio.file.attribute.PosixFilePermissions;
 import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
 import java.security.cert.CertificateFactory;
-import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
@@ -204,15 +205,22 @@ final class StoneScriptTlsTest {
         assumeTrue(onThePath("openssl"), "The script needs openssl to check the key of a stone which serves HTTPS");
     }
 
-    /** Whether the script finds the program: the stubs come first on its PATH, then these two. */
+    /** The directories the test itself runs with: the script gets them after the stubs. */
+    private static String systemPath() {
+        final String path = System.getenv("PATH");
+        return (path == null) ? "" : path;
+    }
+
+    /** Whether the script finds the program: the stubs come first on its PATH, then the PATH of the test. */
     private static boolean onThePath(final String program) {
-        return Files.isExecutable(Path.of("/usr/bin", program)) || Files.isExecutable(Path.of("/bin", program));
+        return Arrays.stream(systemPath().split(File.pathSeparator))
+                .anyMatch(directory -> !directory.isEmpty() && Files.isExecutable(Path.of(directory, program)));
     }
 
     private void stub(final String name, final String script) throws IOException {
         final Path file = stubs.resolve(name);
         Files.writeString(file, script);
-        Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rwxr-xr-x"));
+        Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rwx------"));
     }
 
     private void settings(final String line) throws IOException {
@@ -221,20 +229,18 @@ final class StoneScriptTlsTest {
 
     /** Runs the script with the stubs first in the PATH and no proxy; what it prints, the standard error too. */
     private String run(final String... arguments) throws IOException, InterruptedException {
-        final Path root = Path.of("..").toAbsolutePath().normalize();
-        final Path script = root.resolve("accessories/podman/stone");
+        final Path script = Path.of("..", "accessories", "podman", "stone");
         assumeTrue(onThePath("bash"), "The script needs bash");
         assumeTrue(Files.isRegularFile(script), "The script is not next to the module");
         final Path output = temp.resolve("output-" + System.nanoTime());
-        final List<String> command = new ArrayList<>(List.of("bash", script.toString()));
-        command.addAll(List.of(arguments));
-        final ProcessBuilder builder = new ProcessBuilder(command)
+        // The command is constant, the script is next to the module; the arguments come in the environment, and the shell splits them.
+        final ProcessBuilder builder = new ProcessBuilder("bash", "-c", "exec bash ../accessories/podman/stone $STONE_ARGUMENTS")
                 .redirectErrorStream(true)
-                .redirectOutput(output.toFile())
-                .redirectInput(ProcessBuilder.Redirect.from(Path.of("/dev/null").toFile()));
+                .redirectOutput(output.toFile());
         builder.environment().clear();
         builder.environment().putAll(Map.of(
-                "PATH", stubs + ":/usr/bin:/bin",
+                "PATH", stubs + File.pathSeparator + systemPath(),
+                "STONE_ARGUMENTS", String.join(" ", arguments),
                 "HOME", temp.toString(),
                 "STUBS", stubs.toString(),
                 "STONE_HOME", home.toString(),
@@ -244,6 +250,7 @@ final class StoneScriptTlsTest {
                 "EDS_CLAIM_CODE", CLAIM_CODE));
         final Process process = builder.start();
         try {
+            process.getOutputStream().close();
             assertTrue(process.waitFor(60, TimeUnit.SECONDS), "The script did not end");
         } finally {
             process.destroyForcibly();

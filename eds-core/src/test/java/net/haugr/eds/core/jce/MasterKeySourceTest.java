@@ -46,6 +46,7 @@ import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.core.LocalListener;
 import net.haugr.eds.core.exceptions.EDSException;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
@@ -117,7 +118,7 @@ final class MasterKeySourceTest {
         try (LocalListener listener = LocalListener.answering()) {
             for (final String host : List.of("127.0.0.1", "localhost", "[::1]", "0.0.0.0")) {
                 final String url = "https://" + host + ":" + listener.port() + "/secret";
-                final EDSException e = refusedWhenAPlaceIsFree(url);
+                final EDSException e = refusedWhenAPlaceIsFree(() -> MasterKey.readMasterKeySecretFromUrl(url, false));
                 assertEquals(ReturnCode.NETWORK_ERROR, e.getReturnCode());
                 assertEquals("The MasterKey source could not be read (the address is not a public one).", e.getMessage());
             }
@@ -125,8 +126,9 @@ final class MasterKeySourceTest {
 
             // The source of the operator is read wherever it is, and so is one which an operator allows.
             final String secret = "https://127.0.0.1:" + listener.port() + "/secret";
-            assertThrows(EDSException.class, () -> MasterKey.readMasterKeySecretFromUrl(secret));
-            assertThrows(EDSException.class, () -> MasterKey.readMasterKeySecretFromUrl(secret, true));
+            // A read which got no place is refused as busy without a connection, so each is repeated until it got one.
+            refusedWhenAPlaceIsFree(() -> MasterKey.readMasterKeySecretFromUrl(secret));
+            refusedWhenAPlaceIsFree(() -> MasterKey.readMasterKeySecretFromUrl(secret, true));
             // The listener counts on a thread of its own.
             final long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
             while ((listener.accepted() < 2) && (System.nanoTime() < until)) {
@@ -277,12 +279,12 @@ final class MasterKeySourceTest {
      */
     // The places to read sources are shared by the whole JVM (a read of a stone's own refresh or of another test may hold
     // one for a moment): the refusal under test is the answer of a read which got a place.
-    private static EDSException refusedWhenAPlaceIsFree(final String url) {
+    private static EDSException refusedWhenAPlaceIsFree(final Executable read) {
         final long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
-        EDSException refused = assertThrows(EDSException.class, () -> MasterKey.readMasterKeySecretFromUrl(url, false));
+        EDSException refused = assertThrows(EDSException.class, read);
         while (MasterKey.SOURCES_BUSY.equals(refused.getMessage()) && (System.nanoTime() < until)) {
             LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(10));
-            refused = assertThrows(EDSException.class, () -> MasterKey.readMasterKeySecretFromUrl(url, false));
+            refused = assertThrows(EDSException.class, read);
         }
         return refused;
     }

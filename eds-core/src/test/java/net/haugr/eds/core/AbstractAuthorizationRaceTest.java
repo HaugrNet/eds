@@ -566,12 +566,14 @@ abstract class AbstractAuthorizationRaceTest extends DatabaseSetup {
     }
 
     @Test
-    void testATrusteeAddedWhileTheAccountMakesItsFirstChoiceGetsTheNewKeys() throws Exception {
+    void testTheCheckForAnAccountWhichHasNotChosenReadsTheFlagAfterTheHold() throws Exception {
         final Account account = unchosenAccount("added while the first choice");
         final String circleId = circleWithAdministrators("joined while the first choice");
 
-        // The first choice holds the row of the account and commits meanwhile: the add reads the account anew, which
-        // has chosen, and wraps the Circle Secret to its new keys, which a second rotation of the keys opens.
+        // The first choice holds the row of the account and commits meanwhile. The add has read the account with
+        // the flag still set and waits for the hold, so it is only not refused if it reads the account anew
+        // after the hold: it then wraps the Circle Secret to the new keys, which a second rotation of the keys
+        // opens. This is a proof of the place of the check; the base has no refusal, so it passes there as well.
         final ProcessTrusteeResponse added = whileTheRoleChanges(em -> firstChoice(em, account), em -> add(em, MEMBER_1, circleId, account.id(), TrustLevel.WRITE));
         assertTrue(added.isOk(), added.getReturnMessage());
         final ProcessMemberResponse again = inOwnTransaction(em -> rekey(em, account.name()));
@@ -579,22 +581,23 @@ abstract class AbstractAuthorizationRaceTest extends DatabaseSetup {
     }
 
     @Test
-    void testAnAccountWhichHasNotChosenIsRefusedWhileItsFirstChoiceWaits() throws Exception {
-        final Account account = unchosenAccount("refused while the first choice waits");
-        final String circleId = circleWithAdministrators("refused while the first choice waits");
+    void testAnAccountWhoseFirstChoiceIsRolledBackIsRefusedWhenTheAddHasWaited() throws Exception {
+        final Account account = unchosenAccount("refused after the first choice failed");
+        final String circleId = circleWithAdministrators("refused after the first choice failed");
 
         try (EntityManager holder = own.createEntityManager(); ExecutorService executor = Executors.newSingleThreadExecutor()) {
             try {
-                // The add holds the row of the account, and refuses it, as it has not chosen yet.
+                // The first choice is under way and holds the row of the account; the add meets it and waits.
                 holder.getTransaction().begin();
-                final ProcessTrusteeResponse refused = add(holder, MEMBER_1, circleId, account.id(), TrustLevel.WRITE);
-                assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), refused.getReturnCode(), refused.getReturnMessage());
-                final Future<ProcessMemberResponse> choosing = executor.submit(() -> inOwnTransaction(em -> firstChoice(em, account)));
-                awaitBlocked(1, choosing);
-                holder.getTransaction().commit();
+                firstChoice(holder, account);
+                holder.flush();
+                final Future<ProcessTrusteeResponse> adding = executor.submit(() -> inOwnTransaction(em -> add(em, MEMBER_1, circleId, account.id(), TrustLevel.WRITE)));
+                awaitBlocked(1, adding);
+                // The choice does not commit, so the account has still not chosen, and the add is refused.
+                holder.getTransaction().rollback();
 
-                final ProcessMemberResponse chosen = choosing.get(WAIT_SECONDS, TimeUnit.SECONDS);
-                assertTrue(chosen.isOk(), chosen.getReturnMessage());
+                final ProcessTrusteeResponse refused = adding.get(WAIT_SECONDS, TimeUnit.SECONDS);
+                assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), refused.getReturnCode(), refused.getReturnMessage());
             } finally {
                 rollBackIfActive(holder);
             }

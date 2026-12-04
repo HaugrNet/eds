@@ -31,11 +31,15 @@ import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
 import jakarta.persistence.PersistenceException;
 import net.haugr.eds.api.common.Constants;
+import net.haugr.eds.api.common.ReturnCode;
+import net.haugr.eds.core.exceptions.EDSException;
+import net.haugr.eds.core.services.ConflictFailures;
 import net.haugr.eds.core.enums.MasterKeyState;
 import net.haugr.eds.core.jce.MasterKey;
 import net.haugr.eds.core.model.entities.MasterKeyEntity;
 import net.haugr.eds.core.model.entities.MemberEntity;
 import jakarta.persistence.Query;
+import java.lang.reflect.Proxy;
 import java.sql.SQLException;
 import java.util.List;
 
@@ -56,6 +60,33 @@ final class CommonDaoTest extends DatabaseSetup {
             assertNotNull(found);
             assertTrue(found.isEmpty());
         }
+    }
+
+    @Test
+    void testAQueryWhichTheDatabaseRefusesIsAnErrorOfTheDatabase() {
+        final EDSException refused = assertThrows(EDSException.class,
+                () -> CommonDao.findList(failingQuery(new PersistenceException("wrapped", new SQLException("an error", "53100")))));
+
+        assertEquals(ReturnCode.DATABASE_ERROR, refused.getReturnCode());
+        assertEquals("The database could not answer the query.", refused.getMessage());
+    }
+
+    @Test
+    void testAQueryWithACharacterTheDatabaseCanNotStoreIsRefused() {
+        final PersistenceException failure = new PersistenceException("wrapped", new SQLException("invalid byte sequence", "22021"));
+
+        final EDSException refused = assertThrows(EDSException.class, () -> CommonDao.findList(failingQuery(failure)));
+
+        assertEquals(ReturnCode.VERIFICATION_WARNING, refused.getReturnCode());
+        assertEquals(ConflictFailures.UNSTORABLE, refused.getMessage());
+        assertSame(failure, refused.getCause());
+    }
+
+    /** A query which fails as the database's driver does, with the given failure. */
+    private static Query failingQuery(final PersistenceException failure) {
+        return (Query) Proxy.newProxyInstance(CommonDaoTest.class.getClassLoader(), new Class<?>[] { Query.class }, (proxy, method, arguments) -> {
+            throw failure;
+        });
     }
 
     private MasterKeyEntity masterKeyRow(final int version) {

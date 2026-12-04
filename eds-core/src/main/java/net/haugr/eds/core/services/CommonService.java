@@ -187,8 +187,9 @@ final class CommonService {
     /**
      * <p>The EDS answer to a request which failed with an exception, which is
      * logged: a conflict with another request (the database rolled it back)
-     * is answered as busy ({@code SERVICE_BUSY}, try again shortly), anything
-     * else unexpected as an error ({@code ERROR}) with a reference, which the
+     * is answered as busy ({@code SERVICE_BUSY}, try again shortly), a value
+     * which the database can't store as refused ({@code VERIFICATION_WARNING}),
+     * anything else unexpected as an error ({@code ERROR}) with a reference, which the
      * log has with the details; the client is told nothing of the cause.</p>
      *
      * @param failure What failed
@@ -197,7 +198,12 @@ final class CommonService {
      */
     static EDSResponse failed(final Throwable failure, final String what) {
         final EDSResponse response;
-        if (ConflictFailures.isConflict(failure)) {
+        if (ConflictFailures.isUnstorable(failure)) {
+            // The request holds a character the database refuses; a retry never helps, so it is no conflict.
+            LOGGER.info("{} and was refused, the database can't store a character of it: {}", what, failure.getClass().getSimpleName());
+            LOGGER.debug("The request was refused.", failure);
+            response = new EDSResponse(ReturnCode.VERIFICATION_WARNING, ConflictFailures.UNSTORABLE);
+        } else if (ConflictFailures.isConflict(failure)) {
             // Another request changed the same data at the same moment, and the database rolled this one back.
             LOGGER.info("{} and conflicted with another request: {}", what, failure.getClass().getSimpleName());
             LOGGER.debug("The request conflicted.", failure);

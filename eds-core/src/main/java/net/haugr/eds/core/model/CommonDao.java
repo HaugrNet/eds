@@ -42,6 +42,7 @@ import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.common.TrustLevel;
 import net.haugr.eds.api.common.Utilities;
 import net.haugr.eds.core.exceptions.EDSException;
+import net.haugr.eds.core.services.ConflictFailures;
 import net.haugr.eds.core.model.entities.CaseFolding;
 import net.haugr.eds.core.model.entities.EDSEntity;
 import net.haugr.eds.core.model.entities.CircleEntity;
@@ -1231,6 +1232,10 @@ public class CommonDao {
             // empty list. Which is always easier to deal with.
             return (list != null) ? list : new ArrayList<>(0);
         } catch (IllegalStateException | PersistenceException e) {
+            if (ConflictFailures.isUnstorable(e)) {
+                // A value of the request, which the database refuses: the request is wrong, not the database.
+                throw new EDSException(ReturnCode.VERIFICATION_WARNING, ConflictFailures.UNSTORABLE, e);
+            }
             // This should be and will hopefully remain unreachable code.
             throw new EDSException(ReturnCode.DATABASE_ERROR, "The database could not answer the query.", e);
         }

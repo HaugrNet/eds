@@ -22,11 +22,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import jakarta.persistence.OptimisticLockException;
 import jakarta.persistence.PersistenceException;
+import jakarta.transaction.RollbackException;
 import jakarta.ws.rs.core.Response;
 import java.sql.SQLException;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.responses.EDSResponse;
 import net.haugr.eds.core.model.Settings;
+import org.hibernate.exception.DataException;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -79,6 +81,36 @@ final class ConflictFailuresTest {
             assertEquals(ReturnCode.SERVICE_BUSY.getCode(), entity.getReturnCode());
             assertEquals(ConflictFailures.MESSAGE, entity.getReturnMessage());
         }
+    }
+
+    /** The database's own refusal of U+0000, as a flush at the commit reports it (a RollbackException without a constructor for a cause). */
+    private static Throwable theDatabaseRefusesNul() {
+        final RollbackException rollback = new RollbackException("Transaction rolled back");
+        rollback.initCause(new DataException("could not execute statement", new SQLException("invalid byte sequence for encoding \"UTF8\": 0x00", "22021")));
+        return rollback;
+    }
+
+    @Test
+    void testTheRefusalOfTheDatabaseForACharacterItCanNotStoreIsRecognised() {
+        assertTrue(ConflictFailures.isUnstorable(theDatabaseRefusesNul()));
+        assertTrue(ConflictFailures.isUnstorable(new PersistenceException("wrapped", new SQLException("no such character", "22021"))));
+        assertFalse(ConflictFailures.isUnstorable(new PersistenceException("wrapped", new SQLException("a deadlock", "40P01"))));
+        assertFalse(ConflictFailures.isUnstorable(new PersistenceException("wrapped", new SQLException("no state"))));
+        assertFalse(ConflictFailures.isUnstorable(new RollbackException("Transaction rolled back")));
+        assertFalse(ConflictFailures.isUnstorable(null));
+    }
+
+    @Test
+    void testAValueWhichCanNotBeStoredIsRefusedNotAnsweredAsBusyOrAsAnError() {
+        // The commit fails with a RollbackException, which alone would be called a conflict (try again).
+        assertTrue(ConflictFailures.isConflict(theDatabaseRefusesNul()));
+
+        final EDSResponse response = CommonService.failed(theDatabaseRefusesNul(), "POST /test");
+
+        assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), response.getReturnCode());
+        assertEquals(ConflictFailures.UNSTORABLE, response.getReturnMessage());
+        assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(),
+                CommonService.failed(new IllegalStateException("outer", new PersistenceException("wrapped", new SQLException("no such character", "22021"))), "POST /test").getReturnCode());
     }
 
     @Test

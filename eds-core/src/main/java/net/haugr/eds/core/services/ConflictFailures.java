@@ -28,6 +28,9 @@ import java.util.Set;
  * back and nothing of it was written, so the answer is that the stone is
  * busy and the request may be sent again, not an error of the stone.</p>
  *
+ * <p>It also tells the database's refusal of a character it can't store
+ * ({@link #isUnstorable(Throwable)}), which is no conflict and is asked first.</p>
+ *
  * <p>The request is not repeated by the stone: its credentials are cleared
  * as soon as they are verified, and so can't be used a second time.</p>
  *
@@ -51,6 +54,11 @@ public final class ConflictFailures {
             "jakarta.persistence.PessimisticLockException",
             "jakarta.persistence.LockTimeoutException",
             "jakarta.transaction.RollbackException");
+    /** The message of a request with a character the database can't store (U+0000), the same for every field. */
+    public static final String UNSTORABLE = "The request holds a character which can't be stored (U+0000).";
+
+    // 22021 character_not_in_repertoire (PostgreSQL): the database's refusal of U+0000, which H2 stores.
+    private static final String UNSTORABLE_STATE = "22021";
     private static final int MAX_CAUSES = 12;
 
     private ConflictFailures() {
@@ -70,6 +78,28 @@ public final class ConflictFailures {
                 return true;
             }
             if ((cause instanceof SQLException sql) && (sql.getSQLState() != null) && STATES.contains(sql.getSQLState())) {
+                return true;
+            }
+            cause = cause.getCause();
+        }
+
+        return false;
+    }
+
+    /**
+     * Whether the failure, or one of its causes, is the database's refusal of a
+     * character it can't store. The request can never be carried out as it is,
+     * so it is refused, and no retry helps. It has to be asked before
+     * {@link #isConflict(Throwable)}: a refusal at the commit arrives as a
+     * {@code RollbackException}, which is a conflict by its type.
+     *
+     * @param failure The failure
+     * @return True for a character which can't be stored
+     */
+    public static boolean isUnstorable(final Throwable failure) {
+        Throwable cause = failure;
+        for (int depth = 0; (cause != null) && (depth < MAX_CAUSES); depth++) {
+            if ((cause instanceof SQLException sql) && UNSTORABLE_STATE.equals(sql.getSQLState())) {
                 return true;
             }
             cause = cause.getCause();

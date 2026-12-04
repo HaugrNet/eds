@@ -566,6 +566,43 @@ abstract class AbstractAuthorizationRaceTest extends DatabaseSetup {
     }
 
     @Test
+    void testATrusteeAddedWhileTheAccountMakesItsFirstChoiceGetsTheNewKeys() throws Exception {
+        final Account account = unchosenAccount("added while the first choice");
+        final String circleId = circleWithAdministrators("joined while the first choice");
+
+        // The first choice holds the row of the account and commits meanwhile: the add reads the account anew, which
+        // has chosen, and wraps the Circle Secret to its new keys, which a second rotation of the keys opens.
+        final ProcessTrusteeResponse added = whileTheRoleChanges(em -> firstChoice(em, account), em -> add(em, MEMBER_1, circleId, account.id(), TrustLevel.WRITE));
+        assertTrue(added.isOk(), added.getReturnMessage());
+        final ProcessMemberResponse again = inOwnTransaction(em -> rekey(em, account.name()));
+        assertTrue(again.isOk(), again.getReturnMessage());
+    }
+
+    @Test
+    void testAnAccountWhichHasNotChosenIsRefusedWhileItsFirstChoiceWaits() throws Exception {
+        final Account account = unchosenAccount("refused while the first choice waits");
+        final String circleId = circleWithAdministrators("refused while the first choice waits");
+
+        try (EntityManager holder = own.createEntityManager(); ExecutorService executor = Executors.newSingleThreadExecutor()) {
+            try {
+                // The add holds the row of the account, and refuses it, as it has not chosen yet.
+                holder.getTransaction().begin();
+                final ProcessTrusteeResponse refused = add(holder, MEMBER_1, circleId, account.id(), TrustLevel.WRITE);
+                assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), refused.getReturnCode(), refused.getReturnMessage());
+                final Future<ProcessMemberResponse> choosing = executor.submit(() -> inOwnTransaction(em -> firstChoice(em, account)));
+                awaitBlocked(1, choosing);
+                holder.getTransaction().commit();
+
+                final ProcessMemberResponse chosen = choosing.get(WAIT_SECONDS, TimeUnit.SECONDS);
+                assertTrue(chosen.isOk(), chosen.getReturnMessage());
+            } finally {
+                rollBackIfActive(holder);
+            }
+        }
+        assertEquals(0L, count(LockSql.TRUST_LEVEL_OF_MEMBER_IN_CIRCLE, circleId, account.id()));
+    }
+
+    @Test
     void testAnAccountMadeWhileItsNameIsInvitedIntoACircleIsAskedAgain() throws Exception {
         final String circleId = circleWithAdministrators("invited while the account is made");
         final String name = "made meanwhile " + UUID.randomUUID();
@@ -705,26 +742,41 @@ abstract class AbstractAuthorizationRaceTest extends DatabaseSetup {
      * (the one of {@link #credentialOf}) is chosen, committed.
      */
     private Account ownAccount(final String name) {
+        final Account account = unchosenAccount(name);
+        inOwnTransaction(em -> firstChoice(em, account));
+
+        return account;
+    }
+
+    /** A new account of the Stone Administrator's making, which has not chosen its own passphrase (the first one is {@link #firstOf}), committed. */
+    private Account unchosenAccount(final String name) {
         final String accountName = name + ' ' + UUID.randomUUID();
-        final String first = "first of " + accountName;
         final ProcessMemberResponse created = inOwnTransaction(em -> {
             final ProcessMemberRequest request = prepareRequest(ProcessMemberRequest.class, Constants.ADMIN_ACCOUNT);
             request.setAction(Action.CREATE);
             request.setNewAccountName(accountName);
-            request.setNewCredential(credentialOf(first));
+            request.setNewCredential(credentialOf(firstOf(accountName)));
             return prepareManagementBean(em, settings).processMember(request);
         });
         assertTrue(created.isOk(), created.getReturnMessage());
-        final ProcessMemberResponse chosen = inOwnTransaction(em -> {
-            final ProcessMemberRequest request = prepareRequest(ProcessMemberRequest.class, accountName);
-            request.setCredential(credentialOf(first));
-            request.setAction(Action.UPDATE);
-            request.setNewCredential(credentialOf(accountName));
-            return prepareManagementBean(em, settings).processMember(request);
-        });
-        assertTrue(chosen.isOk(), chosen.getReturnMessage());
 
         return new Account(accountName, created.getMemberId());
+    }
+
+    private static String firstOf(final String accountName) {
+        return "first of " + accountName;
+    }
+
+    /** The Member chooses the passphrase of their own, the one of {@link #credentialOf} for the name. */
+    private ProcessMemberResponse firstChoice(final EntityManager em, final Account account) {
+        final ProcessMemberRequest request = prepareRequest(ProcessMemberRequest.class, account.name());
+        request.setCredential(credentialOf(firstOf(account.name())));
+        request.setAction(Action.UPDATE);
+        request.setNewCredential(credentialOf(account.name()));
+        final ProcessMemberResponse response = prepareManagementBean(em, settings).processMember(request);
+        assertTrue(response.isOk(), response.getReturnMessage());
+
+        return response;
     }
 
     // =========================================================================

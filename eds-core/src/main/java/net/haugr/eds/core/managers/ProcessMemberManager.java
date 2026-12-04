@@ -237,7 +237,8 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
      * accepting: the Circle Secret is sealed with a key derived from the
      * token, so only the person with the token can unlock it, and nobody has
      * to grant the access after the acceptance. A name which already has an
-     * account is added to the Circle at once, without an invitation.</p>
+     * account is added to the Circle at once, without an invitation, if its
+     * Member has chosen their own passphrase; otherwise it is refused.</p>
      *
      * <p>A name with a pending invitation can't be invited again, but an
      * expired invitation doesn't hold its name: it is replaced by the new
@@ -405,6 +406,7 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
     }
 
     private ProcessMemberResponse addToCircle(final MemberEntity existing, final TrusteeEntity inviter, final TrustLevel trustLevel, final String secret) {
+        refuseUnchosenPassphrase(existing);
         if (dao.findTrusteeByCircleAndMember(inviter.getCircle().getExternalId(), existing.getExternalId()) != null) {
             throw new EDSException(ReturnCode.IDENTIFICATION_WARNING, "The Member is already a trustee of the requested Circle.");
         }

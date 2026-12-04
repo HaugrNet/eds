@@ -1774,6 +1774,22 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
         }
     }
 
+    /**
+     * Refuses an account which can't be a Trustee yet, as its Member has not
+     * chosen their own passphrase: the first one is one the administrator
+     * who made the account knows, so no Circle Secret is wrapped to the keys
+     * it opens. The account is held and read anew by the caller, so a first
+     * choice which came first is seen.
+     *
+     * @param account The account which is to be a Trustee
+     * @throws EDSException With ILLEGAL_ACTION if the Member has not chosen
+     */
+    protected static void refuseUnchosenPassphrase(final MemberEntity account) {
+        if (account.isMustChangePassphrase()) {
+            throw new EDSException(ReturnCode.ILLEGAL_ACTION, "The Member has not chosen their own passphrase yet, so can't be a Trustee.");
+        }
+    }
+
     protected static String trim(final String value) {
         return (value != null) ? value.trim() : "";
     }

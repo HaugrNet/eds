@@ -126,6 +126,7 @@ public final class ProcessCircleManager extends AbstractManager<TrusteeDao, Proc
             throwConditionalException((owner == null) || !dao.holdMemberIfThere(owner),
                     ReturnCode.IDENTIFICATION_WARNING, "Cannot create a new Circle with a non-existing Circle Administrator.");
             refusePendingInvitation(owner);
+            refuseUnchosenPassphrase(owner);
             response = createCircle(owner, name, request.getCircleKey(), request.getAvatar(), request.getSecret());
         } else {
             // The Circle Secret is wrapped to the Member's own public key, as

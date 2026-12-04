@@ -108,6 +108,7 @@ public final class ProcessTrusteeManager extends AbstractManager<TrusteeDao, Pro
             throw new EDSException(ReturnCode.IDENTIFICATION_WARNING, "No Member could be found with the given Id.");
         }
         refusePendingInvitation(newTrusteeMember);
+        refuseUnchosenPassphrase(newTrusteeMember);
 
         // While the Circle Secret is rotated, the new Trustee gets both the
         // current and the retiring secret (PLAN.md, Crypto C6). The Circle is

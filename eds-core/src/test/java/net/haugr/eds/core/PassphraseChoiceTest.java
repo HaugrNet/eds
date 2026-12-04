@@ -30,6 +30,7 @@ import net.haugr.eds.api.requests.ProcessCircleRequest;
 import net.haugr.eds.api.requests.ProcessMemberRequest;
 import net.haugr.eds.api.responses.ProcessCircleResponse;
 import net.haugr.eds.api.responses.ProcessMemberResponse;
+import net.haugr.eds.core.model.entities.MemberEntity;
 import net.haugr.eds.core.setup.DatabaseSetup;
 import org.junit.jupiter.api.Test;
 
@@ -90,13 +91,16 @@ final class PassphraseChoiceTest extends DatabaseSetup {
         assertRefused(refused.getReturnCode());
         assertEquals("The account has the passphrase which an administrator made it with; choose a new passphrase first.", refused.getReturnMessage());
 
-        // Nor a Data Object in a Circle the administrator made for them.
-        final ProcessCircleRequest made = prepareRequest(ProcessCircleRequest.class, Constants.ADMIN_ACCOUNT);
-        made.setAction(Action.CREATE);
-        made.setCircleName("made for the new Member");
-        made.setMemberId(memberId);
-        final ProcessCircleResponse room = bean.processCircle(made);
+        // The administrator can't make a Circle for them, as nothing of a Circle is wrapped to the keys of an account
+        // which has not chosen. A Circle which an earlier build made for them is one they are in, and no Data Object
+        // can be added to it either.
+        assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), bean.processCircle(circleFor(memberId)).getReturnCode());
+        hasChosenPassphrase(NEW_MEMBER);
+        final ProcessCircleResponse room = bean.processCircle(circleFor(memberId));
         assertTrue(room.isOk(), room.getReturnMessage());
+        final MemberEntity unchosenAgain = dao.findMemberByName(NEW_MEMBER);
+        unchosenAgain.setMustChangePassphrase(true);
+        save(unchosenAgain);
         assertRefused(prepareShareBean().processData(prepareAddDataRequest(NEW_MEMBER, room.getCircleId(), "a file", 10)).getReturnCode());
 
         // The list of Members, and another Member's account, are not the own account.
@@ -215,6 +219,15 @@ final class PassphraseChoiceTest extends DatabaseSetup {
         assertTrue(response.isOk(), response.getReturnMessage());
 
         return response.getMemberId();
+    }
+
+    private static ProcessCircleRequest circleFor(final String memberId) {
+        final ProcessCircleRequest request = prepareRequest(ProcessCircleRequest.class, Constants.ADMIN_ACCOUNT);
+        request.setAction(Action.CREATE);
+        request.setCircleName("made for the new Member");
+        request.setMemberId(memberId);
+
+        return request;
     }
 
     private static ProcessMemberRequest memberRequest(final String account, final Action action) {

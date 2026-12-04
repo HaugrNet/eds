@@ -65,9 +65,9 @@ Computed from the Overview rows by a script (one row per underlying flaw) and ch
 | Critical | 0 | 0 | 0 | 0 | 0 |
 | High | 2 | 2 | 4 | 0 | 8 |
 | Medium | 19 | 15 | 27 | 5 | 66 |
-| Low | 54 | 16 | 61 | 25 | 156 |
-| Info | 23 | 6 | 45 | 18 | 92 |
-| **Total** | 98 | 39 | 137 | 48 | 322 |
+| Low | 52 | 16 | 63 | 25 | 156 |
+| Info | 19 | 6 | 49 | 18 | 92 |
+| **Total** | 92 | 39 | 143 | 48 | 322 |
 
 ### Relevance for 2.0 (classification of 2026-12-02; the rows of round 5, DOC5 and round 6 of 2026-12-03)
 
@@ -78,11 +78,11 @@ Scope (`Backend`, `Rune`, `Tolk`, `Ops`, `Docs`) is the main place of the change
 | Scope | Blocks | Fix if cheap | Owner decision | Accept | Total |
 |---|---|---|---|---|---|
 | Backend | 1 | 82 | 19 | 31 | 133 |
-| Rune | 1 | 7 | 1 | 7 | 16 |
-| Tolk | 0 | 1 | 3 | 3 | 7 |
+| Rune | 1 | 0 | 2 | 8 | 11 |
+| Tolk | 0 | 0 | 3 | 3 | 6 |
 | Ops | 0 | 1 | 1 | 25 | 27 |
 | Docs | 0 | 1 | 1 | 0 | 2 |
-| **Total** | 2 | 92 | 25 | 66 | 185 |
+| **Total** | 2 | 84 | 26 | 67 | 179 |
 
 ### Backend blockers
 
@@ -120,8 +120,8 @@ Added in round 6: R6-FEAT-3, R6-FEAT-7 (FEAT-3: whether the parent's remove rule
 
 The rows stay in the Overview; counts only here.
 
-- Rune: 16 rows (1 Blocks, 7 Fix if cheap, 1 Owner decision, 7 Accept).
-- Tolk: 7 rows (1 Fix if cheap, 3 Owner decision, 3 Accept).
+- Rune: 11 rows (1 Blocks, 2 Owner decision, 8 Accept).
+- Tolk: 6 rows (3 Owner decision, 3 Accept).
 - Ops: 27 rows (1 Fix if cheap, 1 Owner decision, 25 Accept).
 - Docs: 2 rows (1 Fix if cheap, 1 Owner decision).
 - The Rune row classified Blocks is RUNE4-2 (positions in a chamber cross the stone in clear).
@@ -183,7 +183,7 @@ The rows stay in the Overview; counts only here.
 | INPUT-12 / R5-FEAT-9 / R5-BBOX-9 | Info | Open | Backend | Fix if cheap | Assorted API behaviour which differs from the documentation | MemberService invalidate, ProcessMemberManager, entry update, OpenAPI texts |
 | PEER-1 | Medium | Fixed (ac85980a, 040bcccc) | Backend | - | Sealed-message assembly on the peers channel is O(n) per piece and unbounded across senders: any database user can stall the channel of all stones | eds-core/.../peers/Peers.java assemble, PartialStore, PostgresPeers.hear |
 | PEER-2 | Medium | Partly (2656fff0); rest: DATA4-6 | Backend | Fix if cheap | A database user can hold the advisory locks of the claims and so stop all rotations (and the sanity check) on all stones | peers/PostgresClaims.java, rotation/CircleRotations.java, peers/ClaimWatch.java |
-| WEB-1 | Medium | Open | Rune | Fix if cheap | Decrypted staged files and paused downloads are not removed when the session ends by itself (expiry, 401, closed tab), only at an explicit logout | eds-quarkus/src/main/webui/src/session.ts sessionEnded, downloads.ts |
+| WEB-1 | Medium | Open. an attempt (sessionEnded sweeps all staged files of the browser, which the tabs share) was reverted after its review; parked: how may a tab sweep safely (a Web Lock, a per-tab prefix)? | Rune | Owner decision | Decrypted staged files and paused downloads are not removed when the session ends by itself (expiry, 401, closed tab), only at an explicit logout | eds-quarkus/src/main/webui/src/session.ts sessionEnded, downloads.ts |
 | WEB-2 | Low | Accepted (small groups: hostile Member needed) | Rune | Accept | Calendar export and re-export pass a peer's unknown iCalendar lines through unchanged (ATTACH, URL, VALARM with ACTION) | eds-quarkus/src/main/webui/src/features/calendar.ts (parseEvent, export) |
 | WEB-3 | Low | Open | Rune | Accept | Session token (and the status keys of other stones) in web storage, readable by any script of the origin | eds-quarkus/src/main/webui/src/session.ts (sessionStorage eds.session) |
 | WEB-4 / R2-HTTP-10 | Low | Open | Rune | Owner decision | CSP allows `connect-src https:` and has no Trusted Types or COOP, so a future XSS could exfiltrate everything | eds-quarkus/src/main/resources/application.properties (CSP header) |
@@ -279,7 +279,7 @@ The rows stay in the Overview; counts only here.
 | RUNE3-2 | Medium | Fixed (90aad708, 882e9841) | Rune | - | Entries of a Member with the right kind but the wrong shape break the chat and the plans pane for everyone | eds-quarkus/src/main/webui/src/features/features.ts (decodeEntry); chat.ts; plans-pane.ts; dom.ts |
 | RUNE3-3 | Low | Fixed (e2b0a6e5) | Rune | - | An opened invitation link stays in the browser's history database with its token (and a chamber's invite secret) | eds-quarkus/src/main/webui/src/invitation.ts (takeInvitationFromLocation); main.ts |
 | RUNE3-4 | Low | Fixed (e2b0a6e5) | Rune | - | Joining logs you out of that account: the earlier account's session is only dropped from the tab and stays valid on the stone | eds-quarkus/src/main/webui/src/components/accept.ts; account.ts; session.ts |
-| RUNE3-5 | Low | Partly (bc4f9a69); rest: AUTHZ4-8 | Rune | Fix if cheap | The account recovery code goes to the system clipboard with Copy and is never cleared; selecting it on open may fill the primary selection | eds-quarkus/src/main/webui/src/components/recovery-code-dialog.ts; keys-dialog.ts |
+| RUNE3-5 | Low | Fixed (bc4f9a69, 2192daf2) | Rune | - | The account recovery code goes to the system clipboard with Copy and is never cleared; selecting it on open may fill the primary selection | eds-quarkus/src/main/webui/src/components/recovery-code-dialog.ts; keys-dialog.ts |
 | RUNE3-6 | Info | Fixed (2b0b2feb) | Rune | - | The browser flows of the account recovery code were never run: the project's click test stops at its first step since c9d08bc1 | eds-quarkus/src/main/webui/scripts/click/click.ts |
 | RUNE3-7 | Info | Fixed (e2b0a6e5) | Rune | - | When the login after an accepted invitation fails, the retry says the invitation is no longer valid and a chamber's invite secret is dropped | eds-quarkus/src/main/webui/src/account.ts (acceptInvitation); components/accept.ts |
 | RUNE3-8 | Info | Fixed (18daae8e) | Rune | - | No client can use, remove or replace an account recovery code, while SECURITY.md and Rune's About dialog say the Member can | eds-quarkus/src/main/webui/src; eds-cli; accessories/design/SECURITY.md |
@@ -297,7 +297,7 @@ The rows stay in the Overview; counts only here.
 | AUTHZ4-5 / BLACKBOX4-2 / R6-CRYPTO-13 | Medium | Open (parked fix) | Backend | Fix if cheap | The passphrase estimator is defeated by one separator between the symbols: "q w e r t y u i o p", "p a s s w o r d 1" pass the 64-bit floor | eds-core/.../jce/EntropyVerifier.java:336-448; eds-cli/internal/strength/strength.go:227-281 |
 | AUTHZ4-6 / OPS4-6 | Low | Accepted (small groups: tooling only, exotic marks) | Tolk | Accept | Tolk's estimator port and the stone disagree on marks added in Unicode 16 | EntropyVerifier.java:722-737; eds-cli/internal/strength/strength.go:586-611 |
 | AUTHZ4-7 / R5-AUTHZ-5 | Low | Open (parked fix) | Backend | Fix if cheap | Account names still accept combining marks which render as nothing, and unbounded alternating stacks of marks (AUTHZ3-2 fix partial) | eds-api/.../common/NameRule.java:84-91, isAccountMark |
-| AUTHZ4-8 / RUNE4-3 | Low | Open (parked fix) | Rune | Fix if cheap | Rune's clearing of a copied recovery code can fail silently and wipes unrelated clipboard content | webui/src/secret-clipboard.ts clear; components/recovery-code-dialog.ts |
+| AUTHZ4-8 / RUNE4-3 | Low | Partly (2192daf2); rest: where the browser has not granted reading the clipboard the close empties it anyway (a decision: the secret is the greater harm), and the invite link and the status key use the clipboard directly | Rune | Accept | Rune's clearing of a copied recovery code can fail silently and wipes unrelated clipboard content | webui/src/secret-clipboard.ts clear; components/recovery-code-dialog.ts |
 | AUTHZ4-9 | Low | Open (parked fix) | Tolk | Owner decision | Tolk reads a group- or world-readable TOLK_PASSPHRASE_FILE with only a warning | eds-cli/internal/service/access.go:106-137 |
 | AUTHZ4-10 | Info | Open (parked fix) | Backend | Owner decision | Dense scripts (CJK) are refused below 15 code points regardless of their entropy | EntropyVerifier.java:367, 650-663 |
 | CRYPTO4-2 / BLACKBOX4-11 | Info | Fixed (3c53af7e, and SECURITY.md of 2026-12-03) | Docs | - | RUNNING.md's list of sealed columns misses the names (SECURITY.md said that display names and avatars are not sealed: fixed by the rewrite of 2026-12-03) | accessories/design/SECURITY.md (fixed); RUNNING.md:328-329 |
@@ -316,11 +316,11 @@ The rows stay in the Overview; counts only here.
 | DATA4-4 | Medium | Fixed (96ff101f, 540b6fd9) | Backend | - | A WRITE Member can move a Data Object under any non-folder (another's object or thumbnail, an entry): objects hidden, target undeletable, "try again shortly" for ever | eds-core/.../managers/ProcessDataManager.java:554-568 checkFolder |
 | DATA4-6 | Info | Open (parked fix) | Backend | Fix if cheap | ClaimWatch never forgets a refused claim; after 1000 distinct ones a new hold of a claim is not watched | eds-core/.../peers/ClaimWatch.java:96-110 refused |
 | RUNE4-1 | Medium | Accepted (small groups: hostile Member needed) | Rune | Accept | Repeating calendar events written by one Member freeze every Member's Rune for tens of seconds after each login, every 30 minutes and after each change | webui/src/features/calendar.ts:116-133, 580-621; reminders.ts:56-124 |
-| RUNE4-4 | Info | Open (parked fix) | Rune | Fix if cheap | Forgot your passphrase: when the login after a successful recovery fails, Rune shows a raw error and a second press says the code is wrong | webui/src/account.ts:196-215; components/account-recovery-dialog.ts:47-65 |
-| RUNE4-5 | Info | Open (parked fix) | Rune | Fix if cheap | Rune's mirror of the name rule mangles names the stone takes (emoji sequences) and depends on the browser's Unicode version | webui/src/e2e/name-rules.ts:27-45; components/plans-pane.ts:73 |
-| RUNE4-6 | Info | Open (parked fix) | Rune | Fix if cheap | Plans written by Tolk which Rune's new form checks show as damaged | webui/src/features/shapes.ts:37-48; eds-cli/internal/commands/plan.go:112-128, 412-415 |
+| RUNE4-4 | Info | Fixed (89236e9a) | Rune | - | Forgot your passphrase: when the login after a successful recovery fails, Rune shows a raw error and a second press says the code is wrong | webui/src/account.ts:196-215; components/account-recovery-dialog.ts:47-65 |
+| RUNE4-5 | Info | Fixed (e5976307) | Rune | - | Rune's mirror of the name rule mangles names the stone takes (emoji sequences) and depends on the browser's Unicode version | webui/src/e2e/name-rules.ts:27-45; components/plans-pane.ts:73 |
+| RUNE4-6 | Info | Fixed (161ee879) | Rune | - | Plans written by Tolk which Rune's new form checks show as damaged | webui/src/features/shapes.ts:37-48; eds-cli/internal/commands/plan.go:112-128, 412-415 |
 | RUNE4-7 | Low | Accepted (small groups: hostile Member needed) | Rune | Accept | The location pane reads every track entry of the last day, and a READ Member can add them without limit | webui/src/components/location-pane.ts:72-73; features/declarations/location.json |
-| RUNE4-8 | Info | Open (parked fix) | Rune | Fix if cheap | The invitation dialog says the link expires after 7 days, whatever the stone's setting | webui/src/components/invite-dialog.ts:79 |
+| RUNE4-8 | Info | Fixed (6ea19955) | Rune | - | The invitation dialog says the link expires after 7 days, whatever the stone's setting | webui/src/components/invite-dialog.ts:79 |
 | OPS4-1 | Medium | Fixed (534ff66c, 53e543f0) | Ops | - | stone/eds.sh masterkey load\|rotate send the MasterKey secret, the Stone Administrator's passphrase and the claim code through the environment's HTTP proxy | accessories/podman/stone:1696, 1735; eds.sh:372, 1257, 1292; RUNNING.md curl examples |
 | OPS4-3 | Medium | Partly (fa5e8549, aa4c4c1d); rest: TOPIC6-6 | Ops | Accept | stone help masterkey tells every stone to run masterkey generate --next; each gets a different next MasterKey and all but one lock at the take-over | accessories/podman/stone:601-611 helpMasterKey; MasterKey.java:832 "loads it: try again" |
 | OPS4-4 | Low | Accepted (small groups: operations, parked) | Ops | Accept | stone check reports [OK] for trusted-proxy lists which trust everybody or every process of the host (0.0.0.0/0, ::/0, ::ffff:127.0.0.1, own address) | accessories/podman/stone:1179-1204 trustsThisHost; SourceFilter start warning |
@@ -364,7 +364,7 @@ The rows stay in the Overview; counts only here.
 | TOPIC6-8 | Info | Fixed (aa4c4c1d) | Ops | - | Help layout: the path line is out of alignment, and lines run past 80 columns with -i | accessories/podman/stone:608-609 |
 | NEW-1 | Medium | Fixed (43783696, bad81ed0) | Backend | - | MasterKeyRotationIT: a Session which a login sealed with the old MasterKey behind the take-over outlived the retirement | eds-core/.../managers/MasterKeyRotationManager.java:404-420 (retire); model/CommonDao.java:1028 |
 | NEW-2 | Low | Open | Backend | Fix if cheap | Upper-case external ids pass the request pattern, but lookups are case-sensitive: an existing folder is 'not found' | eds-api/.../common/Constants.java:73 (ID_PATTERN_REGEX allows A-F) |
-| NEW-3 | Low | Open | Tolk | Fix if cheap | tolk mv with a new name sends a move and then a separate rename: not atomic | eds-cli/internal/commands/files.go:375-398 |
+| NEW-3 | Low | Fixed (c29567f0) | Tolk | - | tolk mv with a new name sends a move and then a separate rename: not atomic | eds-cli/internal/commands/files.go:375-398 |
 | NEW-5 | Low | Accepted (small groups: operations, parked) | Ops | Accept | The stone script's apiUrl with an IPv6 bind address builds an invalid URL (no brackets) | accessories/podman/stone:150-164 (bindAddress, localAddress, apiUrl) |
 | NEW-6 / R5-CRYPTO-7 / R6-CRYPTO-3 | Low | Accepted (small groups: several stones on one database during a MasterKey replacement; nothing lost) | Backend | Accept | An invitation issued behind the flip on a stone that has not switched keeps an old-version HMAC salt: the invitee can't join and the name is blocked for 7 days | eds-core/.../managers/ProcessMemberManager.java:329; MasterKeyRotationManager.java:404-420 (retire) |
 | NEW-7 | Low | Open | Backend | Fix if cheap | Values sealed by request paths behind the flip are covered only up to the retire commit: one which commits >90 s after the flip stays unreadable | MasterKeyRotationManager.java:404-420 (retire); members salt/private_key/recovery_key, trustee/invitation circle_key, row seals |
@@ -920,9 +920,9 @@ Only the rows which are not Fixed, the `Blocks` rows first. Each says how to rep
 ### WEB-1: Decrypted staged files and paused downloads are not removed when the session ends by itself (expiry, 401, closed tab), only at an explicit logout
 
 - Severity: Medium; SUSPECTED
-- Status: Open. code: sessionEnded() still only clears the session and fires eds-logout (forgetDownloads only in logout()); rounds 2 and 3 rune: still as described
+- Status: Open. an attempt (sessionEnded sweeps all staged files of the browser, which the tabs share) was reverted after its review; parked: how may a tab sweep safely (a Web Lock, a per-tab prefix)?
 - Scope: Rune
-- Relevance: Fix if cheap: decrypted files stay on the Member's own device after a session ends by itself; run forgetDownloads in sessionEnded()
+- Relevance: Owner decision: question: how may a tab remove staged files and paused downloads safely, when OPFS and IndexedDB are shared by the tabs and the session is per tab? (a Web Lock, a per-tab prefix, or leave them until the next logout)
 - Where: eds-quarkus/src/main/webui/src/session.ts sessionEnded, downloads.ts
 - Reproduction: Download or preview a chamber file, then let the session expire or answer 401: the decrypted file stays in OPFS rune-downloads.
 - To close it: Run forgetDownloads in sessionEnded() and on pagehide; sweep rune-downloads at start when there is no session
@@ -1179,17 +1179,6 @@ Only the rows which are not Fixed, the `Blocks` rows first. Each says how to rep
 - Owner decision: delete of a Circle answered busy while writes are in flight, or mark the Circle as being deleted?
 - Fix reviewed on iteration/round-2: 58710626 (F3 review: DATA4-1 closed)
 
-### RUNE3-5: The account recovery code goes to the system clipboard with Copy and is never cleared; selecting it on open may fill the primary selection
-
-- Severity: Low; SUSPECTED; caused by c9d08bc1
-- Status: Partly (bc4f9a69); rest: AUTHZ4-8. round-4 re-attack: PARTLY, dialogs clear on close and no preselect, but the timer fails without focus and other secrets are not covered (RUNE4-3, also AUTHZ4-8)
-- Scope: Rune
-- Relevance: Fix if cheap: left: AUTHZ4-8; fix there
-- Where: eds-quarkus/src/main/webui/src/components/recovery-code-dialog.ts; keys-dialog.ts
-- Reproduction: Press Copy in the recovery-code dialog and close it; the code stays in the clipboard and its history.
-- To close it: Prefer print/download; clear the clipboard on close if it still holds the code; don't preselect the field
-- Fix reviewed on iteration/round-2: d0b7ecbd, b211b314 (F4 review: F4-5 overwrite/pagehide gaps remain)
-
 ### OPS3-2: FitNesse's replace responder writes pages without authentication despite the secure-write marks; COMMAND_PATTERN injection survives the lock-down
 
 - Severity: Low; CONFIRMED; caused by f4b07f46 (partial)
@@ -1300,9 +1289,9 @@ Only the rows which are not Fixed, the `Blocks` rows first. Each says how to rep
 ### AUTHZ4-8 / RUNE4-3: Rune's clearing of a copied recovery code can fail silently and wipes unrelated clipboard content
 
 - Severity: Low; SUSPECTED; caused by bc4f9a69
-- Status: Open (parked fix). round-4 fix only on iteration/round-2 (d0b7ecbd, b211b314)
+- Status: Partly (2192daf2); rest: where the browser has not granted reading the clipboard the close empties it anyway (a decision: the secret is the greater harm), and the invite link and the status key use the clipboard directly
 - Scope: Rune
-- Relevance: Fix if cheap: clear only if the clipboard still holds the code, retry on focus
+- Relevance: Accept: the rest is a decision (the secret is the greater harm), written in RUNE.md and in the dialog (proposal of 2026-12-04; the owner may overrule)
 - Where: webui/src/secret-clipboard.ts clear; components/recovery-code-dialog.ts
 - Reproduction: Copy the recovery code and switch to another app; after 60 s writeText('') is refused without focus and the code stays on the clipboard.
 - To close it: Retry on focus/visibilitychange while copied; clear only if readText still equals the secret; word the UI as tries to empty
@@ -1484,39 +1473,6 @@ Only the rows which are not Fixed, the `Blocks` rows first. Each says how to rep
 - To close it: Arithmetic skip-ahead for all rules and COUNT, cached Intl formats, a total step budget per pass, yield between rooms
 - Fix reviewed on iteration/round-2: d0b7ecbd, 057bde81, 1eb1433e, 988b01bf (F4 review: broken as F4-1 day-32 bypass, fixed by 1eb1433e, 988b01bf)
 
-### RUNE4-4: Forgot your passphrase: when the login after a successful recovery fails, Rune shows a raw error and a second press says the code is wrong
-
-- Severity: Info; CONFIRMED; caused by 18daae8e
-- Status: Open (parked fix). round-4 fix only on iteration/round-2 (d0b7ecbd)
-- Scope: Rune
-- Relevance: Fix if cheap: keep the recovered state and retry only the login
-- Where: webui/src/account.ts:196-215; components/account-recovery-dialog.ts:47-65
-- Reproduction: Recover with a valid code and drop the following login once: raw error, then "the account recovery code is not right" though the passphrase changed.
-- To close it: After updateMember succeeds keep the recovered state, retry only the login, clear the code
-- Fix reviewed on iteration/round-2: d0b7ecbd (F4 review: held)
-
-### RUNE4-5: Rune's mirror of the name rule mangles names the stone takes (emoji sequences) and depends on the browser's Unicode version
-
-- Severity: Info; CONFIRMED; caused by 94479ee5
-- Status: Open (parked fix). round-4 fix only on iteration/round-2 (2fb76ffa)
-- Scope: Rune
-- Relevance: Fix if cheap: mirror isEmojiPart in name-rules.ts
-- Where: webui/src/e2e/name-rules.ts:27-45; components/plans-pane.ts:73
-- Reproduction: A chamber name with a ZWJ emoji sequence, a keycap or a subdivision flag is shown with U+FFFD; plan guest names pass no rule.
-- To close it: Mirror isEmojiPart (ZWJ, keycap, flag tags); run guest names through shownName
-- Fix reviewed on iteration/round-2: 2fb76ffa (F2 review: not run, read only)
-
-### RUNE4-6: Plans written by Tolk which Rune's new form checks show as damaged
-
-- Severity: Info; SUSPECTED; caused by 90aad708
-- Status: Open (parked fix). round-4 fix only on iteration/round-2 (642dd87c)
-- Scope: Rune
-- Relevance: Fix if cheap: refuse an empty split and shares over 1,000,000 in Tolk (Tolk part)
-- Where: webui/src/features/shapes.ts:37-48; eds-cli/internal/commands/plan.go:112-128, 412-415
-- Reproduction: tolk plan correct <plan> <expense> --split "," (or a share of 2000000), then open the plan in Rune: the expense shows as damaged.
-- To close it: Refuse an empty split and shares over 1,000,000 in Tolk; shared examples in both test suites
-- Fix reviewed on iteration/round-2: 642dd87c, 6b0dc415 (F4 review: remaining shape differences F4-3 fixed by 6b0dc415)
-
 ### RUNE4-7: The location pane reads every track entry of the last day, and a READ Member can add them without limit
 
 - Severity: Low; SUSPECTED
@@ -1528,17 +1484,6 @@ Only the rows which are not Fixed, the `Blocks` rows first. Each says how to rep
 - To close it: Fetch tracks only for the opened Member, newest first with a bound; per-Member cap in the declaration
 - Owner decision: track 60 an hour default right? (the owner backlog)
 - Fix reviewed on iteration/round-2: 057bde81 (F3 review: per-Member rate held; pane still reads all tracks)
-
-### RUNE4-8: The invitation dialog says the link expires after 7 days, whatever the stone's setting
-
-- Severity: Info; CONFIRMED
-- Status: Open (parked fix). code at feature/refactor: invite-dialog.ts:79 literal "expires after 7 days"
-- Scope: Rune
-- Relevance: Fix if cheap: show the stone's value or no number
-- Where: webui/src/components/invite-dialog.ts:79
-- Reproduction: Set eds.invitation.timeout.hours to 24 and open the invite dialog: it still says 7 days.
-- To close it: Show the stone's value, or no number
-- Fix reviewed on iteration/round-2: d0b7ecbd (F4 review: held)
 
 ### F4-3: Rune and Tolk read entries by different rules: the `at` of a position, very large numbers, deep nesting
 
@@ -1790,16 +1735,6 @@ Only the rows which are not Fixed, the `Blocks` rows first. Each says how to rep
 - Where: eds-api/.../common/Constants.java:73 (ID_PATTERN_REGEX allows A-F)
 - Reproduction: updateData with the folderId of an existing folder written in upper case answers 409 'No existing Folder could be found.'; the same on every operation.
 - To close it: refuse upper case in ID_PATTERN_REGEX, or normalise ids to lower case at the boundary
-
-### NEW-3: tolk mv with a new name sends a move and then a separate rename: not atomic
-
-- Severity: Low; CONFIRMED
-- Status: Open. code at feature/refactor: mv sends UpdateData{FolderID} (or MoveData) and then a separate UpdateData{DataName}; a name check before it narrows but doesn't close the gap; severity judged here, not by a report
-- Scope: Tolk
-- Relevance: Fix if cheap: send one UpdateData with FolderID and DataName
-- Where: eds-cli/internal/commands/files.go:375-398
-- Reproduction: tolk mv room/a.txt room/folder/b.txt while another client creates folder/b.txt: the move succeeds, the rename fails, the file stays moved as a.txt.
-- To close it: in one room send one UpdateData with FolderID and DataName together
 
 ### NEW-5: The stone script's apiUrl with an IPv6 bind address builds an invalid URL (no brackets)
 

@@ -234,6 +234,7 @@
   "The upload failed, the connection was lost.": "Das Hochladen ist fehlgeschlagen, die Verbindung wurde unterbrochen.",
   "The video can't be read.": "Das Video kann nicht gelesen werden.",
   "You don't have permission to do that in this room.": "Dazu hast du in diesem Raum keine Berechtigung.",
+  "This user hasn't accepted the invitation yet, so the role can't be changed.": "Dieser Benutzer hat die Einladung noch nicht angenommen, deshalb lässt sich die Rolle nicht ändern.",
   "Only administrators of this room can change who has which access.": "Nur Administratoren dieses Raums können ändern, wer welchen Zugriff hat.",
   "Only the author can edit a message.": "Nur der Verfasser kann eine Nachricht bearbeiten.",
   "Only the author can delete a message.": "Nur der Verfasser kann eine Nachricht löschen.",

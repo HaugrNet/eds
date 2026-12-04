@@ -23,6 +23,7 @@
     { "pattern": "^The Folder cannot be removed as it is not empty\\.?$", "text": "Only empty folders can be deleted. Delete or move its files first." },
     { "pattern": "^The name '.*' provided is already being used in the given folder\\.?$", "text": "A file or folder with this name already exists there." },
     { "pattern": "^It is not permitted to move Folders\\.?$", "text": "Folders can't be moved, only files." },
+    { "pattern": "^The Member has not accepted the invitation yet; the role can't be changed\\.?$", "text": "This user hasn't accepted the invitation yet, so the role can't be changed." },
     { "pattern": "^Folders have no content\\.?$", "text": "Folders can't be opened as files." },
     { "pattern": "The (new )?name of (the new )?(the )?Data Object is invalid", "text": "The name is empty or too long (at most 75 characters)." },
     { "pattern": "^The account has the passphrase which an administrator made it with; choose a new passphrase first\\.?$", "text": "Choose a passphrase of your own first." },

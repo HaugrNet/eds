@@ -555,6 +555,7 @@ same('an entry of nobody is passed over', gave.size, 0);
   same('adding an activity without being an administrator', friendly("Adding an entry of the kind 'activity' needs the trust level ADMIN in the Circle."), 'Only administrators of this room make events for others and for the family.');
   same('changing or removing what one may not', [friendly('The requesting Account may not change this entry.'), friendly('The requesting Account may not remove this entry.')],
     Array(2).fill('Only the author of an event and the administrators of this room can change or remove it.'));
+  same('changing the role of an account which has not accepted its invitation', friendly("The Member has not accepted the invitation yet; the role can't be changed."), "This user hasn't accepted the invitation yet, so the role can't be changed.");
   same('the add always comes before the remove', [savePlan({ kind: EVENT, author: me, who: [me] }, [], 'pia'), savePlan({ kind: ACTIVITY, author: 'pia', who: [] }, ['pia'], 'pia')].map((plan) => plan.steps), [['add', 'remove'], ['add', 'remove']]);
 }
 

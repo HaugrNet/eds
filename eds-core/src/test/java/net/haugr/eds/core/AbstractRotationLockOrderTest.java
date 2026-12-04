@@ -110,6 +110,8 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
 
     // How long the holder waits for a row, before it counts as a deadlock.
     private static final int HOLDER_TIMEOUT_MILLIS = 3000;
+
+    private static final String CHOOSER = "first chooser";
     // The states the stone answers as busy, try again: a deadlock (PostgreSQL), a foreign key (PostgreSQL, H2).
     private static final Set<String> CONFLICTS = Set.of("40P01", "23503", "23506");
     // The database of the run: H2 in the plain build, PostgreSQL in -Pit; set by the class of the database.
@@ -400,16 +402,17 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
     }
 
     @Test
-    void testTheFirstChoiceOfAnAccountWithARoomLocksTheMemberBeforeItsCircles() throws Exception {
+    void testTheFirstChoiceOfAnAccountWithARoomWaitsForItsCircleWhileHoldingTheAccount() throws Exception {
         // A row of an earlier build: the account still has to choose a passphrase and is in a Circle. The first
-        // choice makes new keys and wraps the row anew, so it locks the Member, then the Circles, as every change
-        // of the keys does: while it waits for the Circle it holds the Member, and another choice with the old
-        // passphrase waits for the Member and then finds the keys changed.
+        // choice makes new keys and wraps the row anew, so it has to lock the Circle. This shows that it waits for
+        // the Circle, and that a second choice of the account does not get through meanwhile; it does not show
+        // the order of the two locks. That order, the Member first (ProcessMemberManager.updateMember, then
+        // rekeyAndRewrap and lockCircles), is the one of every change of the keys and is read from the code.
         final String circleId = createCircle("left to be chosen");
         final long circle = circleIdOf(circleId);
-        memberIn(circleId, "first chooser");
+        memberIn(circleId, CHOOSER);
         inOwnTransaction(em -> {
-            new CommonDao(em).findMemberByName("first chooser").setMustChangePassphrase(true);
+            new CommonDao(em).findMemberByName(CHOOSER).setMustChangePassphrase(true);
             return null;
         });
 
@@ -432,7 +435,7 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
     }
 
     private ProcessMemberResponse firstChoice(final EntityManager em, final String passphrase) {
-        final ProcessMemberRequest request = prepareRequest(ProcessMemberRequest.class, "first chooser");
+        final ProcessMemberRequest request = prepareRequest(ProcessMemberRequest.class, CHOOSER);
         request.setAction(Action.UPDATE);
         request.setNewCredential(credentialOf(passphrase));
         return prepareManagementBean(em, settings).processMember(request);

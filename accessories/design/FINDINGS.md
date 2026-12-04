@@ -65,9 +65,9 @@ Computed from the Overview rows by a script (one row per underlying flaw) and ch
 | Critical | 0 | 0 | 0 | 0 | 0 |
 | High | 2 | 2 | 4 | 0 | 8 |
 | Medium | 18 | 15 | 28 | 5 | 66 |
-| Low | 47 | 15 | 68 | 26 | 156 |
-| Info | 17 | 6 | 50 | 19 | 92 |
-| **Total** | 84 | 38 | 150 | 50 | 322 |
+| Low | 39 | 14 | 75 | 28 | 156 |
+| Info | 14 | 5 | 52 | 21 | 92 |
+| **Total** | 73 | 36 | 159 | 54 | 322 |
 
 ### Relevance for 2.0 (classification of 2026-12-02; the rows of round 5, DOC5 and round 6 of 2026-12-03)
 
@@ -77,12 +77,12 @@ Scope (`Backend`, `Rune`, `Tolk`, `Ops`, `Docs`) is the main place of the change
 
 | Scope | Blocks | Fix if cheap | Owner decision | Accept | Total |
 |---|---|---|---|---|---|
-| Backend | 1 | 71 | 21 | 33 | 126 |
+| Backend | 1 | 58 | 21 | 37 | 117 |
 | Rune | 1 | 0 | 2 | 8 | 11 |
 | Tolk | 0 | 0 | 3 | 3 | 6 |
 | Ops | 0 | 1 | 1 | 25 | 27 |
 | Docs | 0 | 1 | 1 | 0 | 2 |
-| **Total** | 2 | 73 | 28 | 69 | 172 |
+| **Total** | 2 | 60 | 28 | 73 | 163 |
 
 ### Backend blockers
 
@@ -103,8 +103,8 @@ The slow-body, stream-place and anonymous-flood cluster (AVAIL-1, AVAIL-2, AVAIL
 ### Backend: fix if cheap
 
 - With the topic above: AVAIL-1, AVAIL-2, AVAIL-3, R2-HTTP-2, R2-HTTP-6, HTTP3-2, HTTP4-1, HTTP4-2 / NEW-8, HTTP4-4 / BLACKBOX4-1, DATA4-2, T5-1, R2-HTTP-1 (rest), R5-DATA-3 / R5-DATA-4.
-- Small self-contained fixes (each named in its details): DATA-5, CRYPTO-1, CRYPTO-3, CRYPTO-6, PEER-2, R2-AUTHZ-7, R2-DATA-12, AUTHZ3-2 / BLACKBOX3-2, DATA3-1, BLACKBOX3-5, AUTHZ4-5 / BLACKBOX4-2, AUTHZ4-7, HTTP4-5, HTTP4-6 / DATA4-5 / BLACKBOX4-5, HTTP4-7 / BLACKBOX4-10, DATA4-1, DATA4-6, BLACKBOX4-4, BLACKBOX4-6, BLACKBOX4-12, TOPIC1-2, NEW-2, NEW-7.
-- Added in round 5 (2026-12-03): R2-HTTP-5 (rest, with R5-HTTP-7), R5-AUTHZ-7, R5-CRYPTO-2, R5-CRYPTO-3, R5-CRYPTO-9, R5-HTTP-2, R5-HTTP-3 / R5-BBOX-1, R5-HTTP-4, R5-HTTP-6, R5-HTTP-7 / R5-FEAT-7, R5-HTTP-8, R5-DATA-2, R5-DATA-5, R5-DATA-6, R5-DATA-7, R5-FEAT-1, R5-FEAT-2, R5-FEAT-3, R5-FEAT-5, R5-FEAT-8, R5-BBOX-8, R5-BBOX-10, DOC5-6.
+- Small self-contained fixes (each named in its details): DATA-5, CRYPTO-1, CRYPTO-3, CRYPTO-6, PEER-2, R2-AUTHZ-7, R2-DATA-12, AUTHZ3-2 / BLACKBOX3-2, DATA3-1, BLACKBOX3-5, AUTHZ4-5 / BLACKBOX4-2, AUTHZ4-7, DATA4-1, DATA4-6, BLACKBOX4-4, BLACKBOX4-6, TOPIC1-2, NEW-2, NEW-7.
+- Added in round 5 (2026-12-03): R5-AUTHZ-7, R5-CRYPTO-2, R5-CRYPTO-3, R5-CRYPTO-9, R5-HTTP-3 / R5-BBOX-1, R5-DATA-2, R5-DATA-5, R5-DATA-6, R5-DATA-7, R5-FEAT-1, R5-FEAT-2, R5-FEAT-3, R5-FEAT-5, R5-FEAT-8, R5-BBOX-8.
 
 - Added in round 6 (2026-12-03; the Backend rows; the Docs rows are under Parked): R6-AUTHZ-11, R6-CRYPTO-2, R6-CRYPTO-10, R6-HTTP-5, R6-HTTP-8, R6-HTTP-10, R6-DATA-4, R6-DATA-7, R6-DATA-9, R6-FEAT-5, R6-BBOX-14; and the Fix-if-cheap items which are extensions of existing rows (R5-AUTHZ-1: refuse a Trustee for an account with `mustChangePassphrase`; R2-HTTP-7: retry the MasterKey source; R5-CRYPTO-3: clamp `eds_masterkey.kdf_iterations`; R5-DATA-7: the facets).
 
@@ -222,7 +222,7 @@ The rows stay in the Overview; counts only here.
 | R2-HTTP-2 | Medium | Partly (974b6000); rest: HTTP4-4 | Backend | Fix if cheap | Slow-reading downloads still lock every other download out of the stone (AVAIL-1 fix bypassable) | eds-core/.../stream/ContentStreamer.java, WriteDeadline.java, StreamLimit.java |
 | R2-HTTP-3 | Medium | Fixed (6a6373b8) | Backend | - | A locked stone can be pinned by anonymous MasterKey requests (unbounded 600,000-iteration stretch, worker threads held 10 s) | eds-core/.../managers/MasterKeyManager.java (processLocked derive, readSecretWhileLocked waitOutTheFailure) |
 | R2-HTTP-4 | Low | Fixed (6a6373b8) | Backend | - | A locked stone tells anonymous clients the Stone Administrator's account name | eds-core/.../managers/MasterKeyManager.java (checkPermitted) |
-| R2-HTTP-5 / R2-RUNE-3 | Low | Partly (ef6b0461, 689ffe17); rest: R5-HTTP-7 | Backend | Fix if cheap | API security headers (no-store, nosniff, CSP, X-Frame-Options) are skipped for non-normalised paths and for any request with an Upgrade header | eds-quarkus/.../ApiHeaders.java (raw path startsWith /api/v1/, any Upgrade) |
+| R2-HTTP-5 / R2-RUNE-3 | Low | Fixed (ef6b0461, 689ffe17; checked 2026-12-04: a raw %2e%2e path gets the API headers; the rest is a documented limit, 9981f470) | Backend | - | API security headers (no-store, nosniff, CSP, X-Frame-Options) are skipped for non-normalised paths and for any request with an Upgrade header | eds-quarkus/.../ApiHeaders.java (raw path startsWith /api/v1/, any Upgrade) |
 | R2-HTTP-6 | Low | Partly (5c45a011); rest: see details | Backend | Fix if cheap | Many sources holding one pre-AUTH WebSocket place each keep every real user out of the live channel | eds-core/.../socket/PreAuthSlots.java (eviction rule); SocketHub.java |
 | R2-HTTP-7 / R5-BBOX-2 / R6-BBOX-3 | Low | Open | Backend | Owner decision | Readiness says 'EDS is ready' while the stone is locked | eds-core/.../EDSHealthCheck.java (settings.isReady only); RUNNING.md readiness |
 | R2-HTTP-8 | Info | Fixed (3f19adff, 996f91e0) | Backend | - | A JSON body without length over HTTP/2 is read to its end after it was refused | eds-quarkus/.../BodyLimit.java; eds-core/.../services/BodyCounter.java |
@@ -306,9 +306,9 @@ The rows stay in the Overview; counts only here.
 | HTTP4-2 / NEW-8 / R5-BBOX-5 / R6-HTTP-3 / R6-BBOX-2 | High | Open (parked fix) | Backend | Fix if cheap | Behind a proxy which isn't trusted (the new default), one client keeps the 32 body places of all clients with ~3 one-byte bodies a second | BodyReceiver.java:92-96; BodyGate.java start; SourceFilter/TrustedProxies; stone Caddy template |
 | HTTP4-3 / OPS4-2 | Medium | Partly (e42c5585, 6cdf603a); rest: see details | Ops | Accept | The nginx template spools any anonymous body up to 1100 MB to disk before the stone refuses it at 16 MiB | accessories/podman/stone helpProxy (nginx server block) |
 | HTTP4-4 / BLACKBOX4-1 | Medium | Open (parked fix) | Backend | Fix if cheap | The fair share of stream places is defeated by spreading the places over sources: one place per address keeps everybody else out | eds-core/.../stream/StreamLimit.java:253-266, 330-345 fairShare; TrustedProxies key |
-| HTTP4-5 / R5-HTTP-5 | Low | Open (parked fix) | Backend | Fix if cheap | Every aborted, too slow or revoked download is logged as an ERROR with a full stack trace and a reference | eds-core/.../services/FailureMapper.java:66-69; CommonService.java:206-208 |
-| HTTP4-6 / DATA4-5 / BLACKBOX4-5 | Low | Open (parked fix) | Backend | Fix if cheap | An upload whose place is revoked is answered "406 VERIFICATION_WARNING: The upload failed and was rolled back: null" | eds-core/.../managers/UploadDataManager.java:263-265, 334-341 |
-| HTTP4-7 / BLACKBOX4-10 | Low | Open (parked fix) | Backend | Fix if cheap | The answers of the body reception and of failures don't match the contract (408/411 with returnCode 406, no 408/411/413/503 in openapi, raw constraint violation) | BodyReceiver.java:268-269; BodyLimit.java:165-167; FailureMapper; openapi.json |
+| HTTP4-5 / R5-HTTP-5 | Low | Fixed (73a65869) | Backend | - | Every aborted, too slow or revoked download is logged as an ERROR with a full stack trace and a reference | eds-core/.../services/FailureMapper.java:66-69; CommonService.java:206-208 |
+| HTTP4-6 / DATA4-5 / BLACKBOX4-5 | Low | Fixed (4e38b59d, b9717dd6) | Backend | - | An upload whose place is revoked is answered "406 VERIFICATION_WARNING: The upload failed and was rolled back: null" | eds-core/.../managers/UploadDataManager.java:263-265, 334-341 |
+| HTTP4-7 / BLACKBOX4-10 | Low | Accepted (documented: 9981f470; the 408 and 411 answers keep returnCode 406 in the body) | Backend | Accept | The answers of the body reception and of failures don't match the contract (408/411 with returnCode 406, no 408/411/413/503 in openapi, raw constraint violation) | BodyReceiver.java:268-269; BodyLimit.java:165-167; FailureMapper; openapi.json |
 | HTTP4-8 | Info | Accepted (small groups: TLS configuration, parked) | Ops | Accept | TLS 1.2 still offers CBC suites with SHA-1 MACs | eds-quarkus/src/main/resources/application.properties (no cipher-suites) |
 | DATA4-1 | Low | Open (parked fix) | Backend | Fix if cheap | An upload which runs across the end of a Circle Secret rotation deadlocks with it, and the upload is lost | eds-core/.../managers/RotationManager.java:269-296; UploadDataManager.java:139-207 |
 | DATA4-2 | Medium | Open (parked fix) | Backend | Fix if cheap | Any Member can block every passphrase login of the stone for a minute at a time (own Member row held FOR SHARE while a delete of a Circle waits) | ProcessCircleManager.java:358-367; CommonDao.java:453-465, 1060-1086 beginAttempt |
@@ -338,7 +338,7 @@ The rows stay in the Overview; counts only here.
 | BLACKBOX4-6 | Low | Open (parked fix) | Backend | Fix if cheap | Circle, entry, data and status-key names take other spaces and double spaces inside: unique Circle names have look-alikes | eds-api/.../common/NameRule.java:56, 79, 200 |
 | BLACKBOX4-7 | Low | Open (parked fix) | Backend | Owner decision | The name admin, kept for the Stone Administrator, is taken by look-alikes (Cyrillic, fullwidth), also through an invitation | ProcessMemberManager reserved-name check (create, invite, rename) |
 | BLACKBOX4-9 | Low | Accepted (small groups: sustained outside attacker, temporary; no header deadline in Vert.x) | Backend | Accept | Request headers have no deadline: a trickled header keeps a connection for ever | HTTP layer settings (EDS_HTTP_IDLE_TIMEOUT); eds-quarkus/.../BodyReceiver.java |
-| BLACKBOX4-12 | Info | Partly (9d6f051d); rest: see details | Backend | Fix if cheap | Misleading MasterKey replacement log lines and ERROR lines for client hang-ups | MasterKeyManager start messages; CommonService "A request which no endpoint answered failed" |
+| BLACKBOX4-12 | Info | Fixed (9d6f051d, 73a65869) | Backend | - | Misleading MasterKey replacement log lines and ERROR lines for client hang-ups | MasterKeyManager start messages; CommonService "A request which no endpoint answered failed" |
 | TOPIC1-1 | Low | Fixed (540b6fd9, 002b0b8b, 031741ec) | Backend | - | The contract of updateData doesn't say that a target which isn't a folder (or is a feature folder) is refused | eds-core/.../openapi/operations/data.md:23-37; eds-api/.../requests/ProcessDataRequest.java:123 |
 | TOPIC1-2 | Info | Partly (540b6fd9); rest: see details | Backend | Fix if cheap | A missing target answers differently on update than on add, copy and move, and differently from a non-folder target | eds-core/.../managers/ProcessDataManager.java:555-562 (checkFolder) vs :437-441 (findParent) |
 | TOPIC1-3 | Info | Fixed (540b6fd9) | Tolk | - | Tolk's fake stone still accepts a non-folder target on PUT data/* | eds-cli/internal/fakestone/fakestone.go:563-580 |
@@ -373,7 +373,7 @@ The rows stay in the Overview; counts only here.
 | TOPIC9-1 | Low | Accepted (small groups: rolled back, nothing damaged, needs a Member deletion and a Circle deletion at the same moment) | Backend | Accept | A Member deletion running at the same moment as a Circle deletion can answer DATABASE_ERROR instead of passing over the Circle (the Circle is gone between the trustee query and its eager load) | CommonDao.findList; ProcessMemberManager (delete of a Member) |
 | TOPIC10-1 / TOPIC10-2 | Medium | Open | Backend | Fix if cheap | A rotation end during a long write (PostgreSQL): every other write into the Circle and every request which locks it wait until that write finishes (up to the transaction timeout, after the 5 s grace), and the long write (upload, copy, move) is then the deadlock victim, answered busy and resent; nothing is lost | RotationManager.java end; UploadDataManager.java; ContentCopier; PLAN.md 'A known limit: a long write when the rotation ends' |
 | TOPIC10-3 | Low | Fixed (643dc93e) | Backend | - | An upload or copy which loses a deadlock or hits a database conflict was answered 406 with the raw PostgreSQL message | UploadDataManager.rolledBack; ContentCopier.copyFailed |
-| TOPIC10-7 | Info | Open | Backend | Fix if cheap | SanityManager puts e.getMessage() into an INTEGRITY_ERROR answer (check for database text, as in TOPIC10-3) | SanityManager.java:183, 215 |
+| TOPIC10-7 | Info | Fixed (no change needed: the exception text is gone at 04182d5a, checked 2026-12-04) | Backend | - | SanityManager puts e.getMessage() into an INTEGRITY_ERROR answer (check for database text, as in TOPIC10-3) | SanityManager.java:183, 215 |
 | R5-AUTHZ-4 / R6-AUTHZ-3 | Low | Open; parked: owner question | Backend | Owner decision | A pending invitation into a Circle is deleted silently when the Circle Secret rotates; the invitee's acceptance succeeds without the Circle | RotationManager (start: "N pending invitations were deleted"); ProcessMemberManager.processInvitation |
 | R5-AUTHZ-6 | Low | Fixed (5d184bd2, 35cbb90a) | Backend | - | An administrator who alters a pending invitation to ADMIN gives the holder of the token administration | ProcessMemberManager.alterMember (~:560, no check for a pending invitation) |
 | R5-AUTHZ-7 | Low | Open | Backend | Fix if cheap | Every user-triggered rotation of a Circle Secret runs twice | RotationManager.end (~:300, `again` compares the truncated start); ProcessCircleManager.rotateCircle :324 |
@@ -383,12 +383,12 @@ The rows stay in the Overview; counts only here.
 | R5-CRYPTO-4 | Low | Open | Backend | Owner decision | The floor for `eds.crypto.pbe.iterations` is 1000: the operator can make every newly set passphrase nearly free to guess offline | managers/SettingManager.java:78 MIN_PBE_ITERATIONS; Settings.getPasswordIterations |
 | R5-CRYPTO-6 | Low | Open | Backend | Accept | A sealed value or seal of a MasterKey version which the database names but the stone lacks locks the whole stone, and a database writer can trigger it | jce/MasterKey.java:805-838 (lacksNewer, unavailable); RowSeal.java:247-260; MasterKeyManager.refreshVersions |
 | R5-CRYPTO-9 | Info | Open | Backend | Fix if cheap | The row seal's version field accepts leading zeros and five digits though versions are two bytes | RowSeal.java:268-286 (MAX_VERSION_DIGITS = 5) |
-| R5-HTTP-2 | Low | Open | Backend | Fix if cheap | Chat messages the feature allows (70000 bytes) cannot be sent over the WebSocket: the connection is closed with 1009 above about 64 KiB | socket/SocketEndpoint.java:36 (MAX_FRAME_BYTES); webui features/declarations/chat.json |
+| R5-HTTP-2 | Low | Fixed (f7d20bd9) | Backend | - | Chat messages the feature allows (70000 bytes) cannot be sent over the WebSocket: the connection is closed with 1009 above about 64 KiB | socket/SocketEndpoint.java:36 (MAX_FRAME_BYTES); webui features/declarations/chat.json |
 | R5-HTTP-3 / R5-BBOX-1 | Low | Partly (2f697b89, b208ca86); rest: a NUL in a WebSocket frame and in the feature REST paths was not tested (PostgreSQL) | Backend | Fix if cheap | A NUL character in the account name of a login, or in any id or name field which is not run through the name rule, is answered 594 or 500 on PostgreSQL | login path (Authentication.accountName, AbstractManager lookup); data/*, dataTypes/*, status/keys/*, POST /settings lookups |
-| R5-HTTP-4 | Low | Open | Backend | Fix if cheap | No graceful stop: every request in flight is cut when the stone is told to stop | application.properties (no quarkus.shutdown.timeout); ShutdownEvent observers |
-| R5-HTTP-6 | Low | Open | Backend | Fix if cheap | The CORS preflight and `Access-Control-Allow-Headers` omit `If-Match`, which the upload endpoint declares | services/OriginFilter.java:73 (VALUE_HEADERS) |
-| R5-HTTP-7 / R5-FEAT-7 / R6-HTTP-13 | Low | Open | Backend | Fix if cheap | Answers of the HTTP and REST layer which carry no EDS body or the wrong shape: 400, 404, 405, 414, 415 and 431 with an empty body, a malformed numeric query parameter answers a bare 404, and the HTML 404 of `/api/v1/%2e%2e/x` has no API headers | BodyLimit.refuse; BodyReceiver; FailureMapper; CircleFeatureService.getEntries/getEntryCount; StatusService.getStatus |
-| R5-HTTP-8 | Low | Open | Backend | Fix if cheap | `If-Match` is not read as a list and there is no 304 for `If-None-Match` | UploadDataManager.checkIfMatch; DataService.content |
+| R5-HTTP-4 | Low | Fixed (fd54046a) | Backend | - | No graceful stop: every request in flight is cut when the stone is told to stop | application.properties (no quarkus.shutdown.timeout); ShutdownEvent observers |
+| R5-HTTP-6 | Low | Fixed (4a6f386e) | Backend | - | The CORS preflight and `Access-Control-Allow-Headers` omit `If-Match`, which the upload endpoint declares | services/OriginFilter.java:73 (VALUE_HEADERS) |
+| R5-HTTP-7 / R5-FEAT-7 / R6-HTTP-13 | Low | Accepted (documented: 9981f470; answers of the HTTP layer without an EDS body are named in the overview) | Backend | Accept | Answers of the HTTP and REST layer which carry no EDS body or the wrong shape: 400, 404, 405, 414, 415 and 431 with an empty body, a malformed numeric query parameter answers a bare 404, and the HTML 404 of `/api/v1/%2e%2e/x` has no API headers | BodyLimit.refuse; BodyReceiver; FailureMapper; CircleFeatureService.getEntries/getEntryCount; StatusService.getStatus |
+| R5-HTTP-8 | Low | Fixed (253aa756; no 304: the content is no-store, documented) | Backend | - | `If-Match` is not read as a list and there is no 304 for `If-None-Match` | UploadDataManager.checkIfMatch; DataService.content |
 | R5-HTTP-9 | Low | Open | Backend | Owner decision | The default minimum pace of 32 KiB/s ends downloads and uploads of clients on slow links, and the message does not say which setting to change | Settings eds.stream.min.bytes.per.second (32768), eds.stream.write.timeout.seconds (60); RateFloor; BodyReceiver (10 s grace) |
 | R5-HTTP-11 / R6-HTTP-6 | Low | Open | Backend | Accept | The WebSocket accepts any `Origin`, has no limit of connections per Member after AUTH, and its read frames (GET, LIST, COUNT, JOIN) are not budgeted | SocketEndpoint (no origin check); SocketHub.spend; SocketWorkProducer |
 | R5-DATA-2 | Low | Open | Backend | Fix if cheap | `updateCircle`, `rotateCircle` and the other callers of `lockCircle` answer 500 for a Circle which is deleted while they wait | CommonDao.java:383-386 (lockCircle); ProcessCircleManager.java:248, 275, 322 |
@@ -405,7 +405,7 @@ The rows stay in the Overview; counts only here.
 | R5-FEAT-6 / R6-FEAT-6 | Low | Open | Backend | Accept | Signal frames have no frame-rate limit: an empty signal is free, and each signal is authenticated against the database before the interval is looked at | SocketHub.signal (~1087-1105) and Budget; FeatureManager.signal |
 | R5-FEAT-8 | Info | Open | Backend | Fix if cheap | Data Type values are not checked as media types | ProcessDataTypeManager.doProcess; ProcessDataTypeRequest |
 | R5-BBOX-8 | Info | Open | Backend | Fix if cheap | Entry name: a NUL at either end is dropped silently instead of refused | FeatureManager.java:825-830 (name.trim() before NameRule.flaw) |
-| R5-BBOX-10 | Info | Open | Backend | Fix if cheap | The log lines of a lost name race carry names and the full SQL | Hibernate logger org.hibernate.orm.jdbc.error at WARN (application.properties) |
+| R5-BBOX-10 | Info | Accepted (documented: 9981f470; Hibernate's warning stays: it is the only trace of the cause of a real database failure, the knob to silence it is documented) | Backend | Accept | The log lines of a lost name race carry names and the full SQL | Hibernate logger org.hibernate.orm.jdbc.error at WARN (application.properties) |
 | R5-BBOX-11 | Low | Fixed (810b32e0, c584668d, ab20f995) | Docs | - | PostgreSQL connection security is not covered by the documentation or the example URLs | RUNNING.md:70 (EDS_DB_URL); accessories/podman/stone (host.containers.internal) |
 | R5-BBOX-13 | Info | Open | Ops | Accept | The scripts eds.sh and `stone` build JSON by string concatenation: an account name with a quote or backslash breaks the request | eds.sh ~:1260; accessories/podman/stone (masterkey load) |
 | DOC5-1 | Info | Fixed (8a128f65) | Backend | - | The comments of eds-schema.sql disagree with the schema: "No BOOLEAN" while eds_members has two BOOLEAN columns, outdated comments above eds_members, and ticket ids | eds-core/src/main/resources/META-INF/eds-schema.sql:39, 149-152, 157-163, 225-227 |
@@ -413,7 +413,7 @@ The rows stay in the Overview; counts only here.
 | DOC5-3 | Info | Fixed (41c5f2ea, d86ba263) | Backend | - | Two texts shown to people say the wrong thing: the entropy refusal asks for "at least 20 random characters", and the refusal of a setting value names the enum, not the key | AbstractManager.java:783-790; SettingManager.java:429 |
 | DOC5-4 / R6-AUTHZ-14 / R6-BBOX-7 | Info | Partly (bdc73c90, 30a9857c, 031741ec, 889d817b); rest: the two "Stone Administrator only" texts, parked until the owner answers ACCESS-1 | Docs | Fix if cheap | Texts of the contract (and so openapi.json) which say something the code does not: the Stone Administrator only, AUTH within 10 seconds, a temporary file for PUT, the token holds the Session, a locked setting, the database alone is not readable | OperationDocumenter.java:235; AbstractManager.java:1429; overview.md:123, 3-4; operations/data.md:142; DataService.java:408; operations/settings.md:3 |
 | DOC5-5 | Info | Fixed (e4fee6b7, c23a537a, 9d92f451) | Backend | - | `Constants.EDS_VERSION` is hard-coded "2.0-SNAPSHOT" while the contract's `info.version` follows the project version: a release must change both | eds-api/.../common/Constants.java:34 (also :67 SERIAL_VERSION_UID); StatusBean.java:213; ManagementBean.java:195 |
-| DOC5-6 | Info | Open | Backend | Fix if cheap | A name or label which exists already is answered IDENTIFICATION_WARNING (404): status keys, entries, Circles and Data Objects, while an account name gets CONSTRAINT_ERROR | StatusManager.java:177; FeatureManager.java:843; ProcessCircleManager.java:302; ProcessDataManager.java:522 |
+| DOC5-6 | Info | Accepted (documented: 9981f470; a code change would turn 404 into 595, a contract change after the model freeze) | Backend | Accept | A name or label which exists already is answered IDENTIFICATION_WARNING (404): status keys, entries, Circles and Data Objects, while an account name gets CONSTRAINT_ERROR | StatusManager.java:177; FeatureManager.java:843; ProcessCircleManager.java:302; ProcessDataManager.java:522 |
 | R6-AUTHZ-6 | Info | Fixed (ac1d0950) | Backend | - | Accepting an invitation does not check that the stone is ready | ProcessMemberManager.perform (INVITATION branch) -> processInvitation (~:1064, no call of throwIfSystemIsNotReady; processRecovery :1037 calls it first) |
 | R6-AUTHZ-7 | Low | Fixed (34eea839) | Backend | - | A rename which only changes the case of the own account name is refused as "already exists" | ProcessMemberManager.updateOwnAccountName :711-713 (`findMemberByName` finds the own row by `name_lower`, `existing != null` without an id compare); compare ProcessCircleManager.checkAndUpdateCircleName |
 | R6-AUTHZ-11 | Low | Open (regression of f9ed7aa8) | Backend | Fix if cheap | A setting is applied in memory before its transaction is known to commit: a failure after it leaves this stone with a value the database does not have | SettingManager.persistAndUpdateSetting :454-460 and deleteSetting :449-452 (`settings.set` / `settings.remove` at once); ManagementBean :232 (`SettingsSharing.changed` only on success); SettingManager.perform |
@@ -430,7 +430,7 @@ The rows stay in the Overview; counts only here.
 | R6-HTTP-11 | Info | Accepted (small groups: observability only; regression of 703ce1c1, 996f91e0) | Backend | Accept | The status and the log are blind to the refusals of the first HTTP layer (413, 408, 503, the redirect and 426), and short-lived under a flood | BodyLimit.refuse, BodyReceiver, SecureTransport.check (Vert.x filters) against StatusFilter (JAX-RS, counts only what reaches it); CommonService.runRequest logs INFO per request (:174); log rotation 10M x 5 (accessories/podman/stone :1333-1336, eds.sh :860-863) |
 | R6-HTTP-12 | Info | Fixed (9f97b480) | Backend | - | `RequestSource` says the socket layer sets the source of a frame with `with(String)`, and nothing calls it | eds-core/.../source/RequestSource.java :25-34 (Javadoc), SocketHub (no use); `Crypto.passphraseLimit.take`, `StreamLimit.take` and AuthLimitBean read `RequestSource.current()` |
 | R6-HTTP-14 | Info | Accepted (small groups: operations; the deployment (TLS in the stone or at a proxy) is undecided) | Ops | Accept | The TLS certificate is read at the start only, and a vanished WebSocket client stays present for five minutes | application.properties :67-69 (`quarkus.http.ssl.certificate.files`, no `certificate.reload-period`), `quarkus.http.idle-timeout=5M`; SocketEndpoint (no ping / pong) |
-| R6-HTTP-15 | Info | Accepted (small groups: the cost is probably small (not measured); the frame is capped at 64 KiB before the AUTH) | Backend | Accept | The first WebSocket frame is parsed in full, with numbers of any length, before the AUTH is looked at | SocketCodec.parse :55-89 (every field, `longValueExact`); SocketHub.handleFirst :671-685; MAX_PENDING_RECEIVED_BEFORE_AUTH 64 KiB (:152) |
+| R6-HTTP-15 | Info | Accepted (small groups: the cost is probably small (not measured); a single frame is capped at 256 KiB and decoded in full before the hub counts it) | Backend | Accept | The first WebSocket frame is parsed in full, with numbers of any length, before the AUTH is looked at | SocketCodec.parse :55-89 (every field, `longValueExact`); SocketHub.handleFirst :671-685; MAX_PENDING_RECEIVED_BEFORE_AUTH 64 KiB (:152; a single frame up to 256 KiB is decoded before it counts) |
 | R6-DATA-4 | Low | Open | Backend | Fix if cheap | Two logins of one Member at the session limit, at the same moment, give one "busy" | ProcessMemberManager.loginMember :532-535 (`findSessions`, then `removeSession` of the oldest, no Member lock; other paths use `lockAndRereadMember`); CommonDao.removeSession :756 |
 | R6-DATA-7 | Low | Open (regression of d05fd899, b6fbd159) | Backend | Fix if cheap | A stone whose clock differs by more than two minutes from its peers hears nothing from them, with no trace above debug | peers/Peers.java :522-527 (`Math.abs(now - sent) > MAX_AGE_MILLIS` or `sent < connectedAt` returns at debug level before `check` / `lastHeard`), :87; nothing in StatusResponse tells it |
 | R6-DATA-8 | Info | Accepted (small groups: negligible: only a RuntimeException in the listener leaves a live connection LISTENing (an SQLException normally means a dead connection, which Agroal drops)) | Backend | Accept | The listening connection goes back to the pool still LISTENing when the loop ends with an exception | peers/PostgresPeers.java :177-203 (`listen`: try-with-resources on `source.open()`, no UNLISTEN; `close()` :165); DatabaseProducer.connectionSource :112-115 (pooled Agroal connections) |
@@ -1043,16 +1043,6 @@ Only the rows which are not Fixed, the `Blocks` rows first. Each says how to rep
 - To close it: Minimum throughput per download and a total deadline, places per source as well as per Member.
 - Owner decision: stream pace floor 32 KiB/s and fair shares best effort (the owner backlog)
 
-### R2-HTTP-5 / R2-RUNE-3: API security headers (no-store, nosniff, CSP, X-Frame-Options) are skipped for non-normalised paths and for any request with an Upgrade header
-
-- Severity: Low; CONFIRMED
-- Status: Partly (ef6b0461, 689ffe17); rest: R5-HTTP-7. round 5 (R5-HTTP-7, PoC http/): `/api/v1/%2e%2e/x` gives the HTTP layer's HTML "Resource not found" page without the API headers: the raw path starts with /api/v1/ but the answer is made before the filter of ApiHeaders runs; the other forms (`//api/v1`, `/./api/v1`, `/%61pi/v1`, any Upgrade header but the socket's) hold
-- Scope: Backend
-- Relevance: Fix if cheap: a 404 page without nosniff and no-store carries nothing of the API; put the API headers on every `/api` path before routing (see R5-HTTP-7)
-- Where: eds-quarkus/.../ApiHeaders.java (a filter at priority 1500)
-- Reproduction: See R5-HTTP-7: `GET /api/v1/%2e%2e/x` and look at the headers; PoC http/.
-- To close it: See R5-HTTP-7.
-
 ### R2-HTTP-6: Many sources holding one pre-AUTH WebSocket place each keep every real user out of the live channel
 
 - Severity: Low; CONFIRMED; caused by 29a3af17
@@ -1327,35 +1317,12 @@ Only the rows which are not Fixed, the `Blocks` rows first. Each says how to rep
 - Owner decision: fair shares of stream places are best effort (the owner backlog)
 - Fix reviewed on iteration/round-2: 78d4315d (F1 review: held, 6/6 served)
 
-### HTTP4-5 / R5-HTTP-5: Every aborted, too slow or revoked download is logged as an ERROR with a full stack trace and a reference
-
-- Severity: Low; CONFIRMED; caused by 4afcf2c6
-- Status: Open (parked fix). round-4 fix only on iteration/round-2 (78d4315d, fa65b8d9)
-- Scope: Backend
-- Relevance: Fix if cheap: log noise in normal use; log client aborts at DEBUG without a reference
-- Where: eds-core/.../services/FailureMapper.java:66-69; CommonService.java:206-208
-- Reproduction: Open GET /data/<id>/content and close after the first bytes in a loop: 200 aborts give 34 ERROR entries with stack (~229 KB of log).
-- To close it: Treat client aborts and response-stream IOExceptions as the client's: DEBUG or a summary, no reference
-- Fix reviewed on iteration/round-2: 78d4315d, fa65b8d9 (F1 review: held for downloads; non-download answers F1-3 fixed by fa65b8d9)
-- Re-found in round 5 (R5-HTTP-5; the cause named in this row, 4afcf2c6, with the stream limits 974b6000 and 3e24b752): PoC http/: a download read with `curl --limit-rate 1k` gives `INFO WriteDeadline A download was ended` and then `ERROR CommonService A request which no endpoint answered failed with error (reference ...) ... ClientAbortException` with a full stack trace; the response had started, so nobody sees the reference; the ERROR makes monitoring on ERROR and the StatusCollector failure counts report a fault of the stone for what the client did. Reviewer's fix: in FailureMapper (or `streamOf`) treat `ClientAbortException` and `ContentException.isRetryable()` as non-errors at INFO or DEBUG without a reference.
-
-### HTTP4-6 / DATA4-5 / BLACKBOX4-5: An upload whose place is revoked is answered "406 VERIFICATION_WARNING: The upload failed and was rolled back: null"
-
-- Severity: Low; CONFIRMED; caused by 3e24b752
-- Status: Open (parked fix). code at feature/refactor: UploadDataManager:264 still VERIFICATION_WARNING + rootMessage
-- Scope: Backend
-- Relevance: Fix if cheap: wrong answer text; map a revoked place to SERVICE_BUSY
-- Where: eds-core/.../managers/UploadDataManager.java:263-265, 334-341
-- Reproduction: 16 uploads hold every place from one source; a download from another source revokes the slowest, which is answered 406 "...rolled back: null".
-- To close it: Map a revoked place to SERVICE_BUSY with StreamLimit.REVOKED; never pass a null or foreign root message
-- Fix reviewed on iteration/round-2: 78d4315d (F1 review: held, 503 with the reason)
-
 ### HTTP4-7 / BLACKBOX4-10: The answers of the body reception and of failures don't match the contract (408/411 with returnCode 406, no 408/411/413/503 in openapi, raw constraint violation)
 
 - Severity: Low; CONFIRMED; caused by 996f91e0, 4afcf2c6
-- Status: Open (parked fix). round-4 fix only on iteration/round-2 (78d4315d, fa65b8d9)
+- Status: Accepted (documented: 9981f470; the 408 and 411 answers keep returnCode 406 in the body)
 - Scope: Backend
-- Relevance: Fix if cheap: API contract: document 408/411/413/503 with matching return codes, map ConstraintViolationException
+- Relevance: Accept: documented in the overview; changing the codes is a contract change after the model freeze (owner question open, the default stands)
 - Where: BodyReceiver.java:268-269; BodyLimit.java:165-167; FailureMapper; openapi.json
 - Reproduction: Send a slow body (HTTP 408, returnCode 406), a chunked body (411, 406), or POST /members/login with body null (400 naming login.arg0).
 - To close it: Document 408/411/413/503, matching return codes, name the stone-wide budget, map ConstraintViolationException to an EDS answer
@@ -1583,17 +1550,6 @@ Only the rows which are not Fixed, the `Blocks` rows first. Each says how to rep
 - Owner decision: header read deadline not possible with current Vert.x, mitigated in proxy templates (the owner backlog)
 - Fix reviewed on iteration/round-2: 78d4315d (client_header_timeout in the template; F1 review: closed only by the proxy)
 
-### BLACKBOX4-12: Misleading MasterKey replacement log lines and ERROR lines for client hang-ups
-
-- Severity: Info; CONFIRMED; caused by 69da6e0b, 4afcf2c6
-- Status: Partly (9d6f051d); rest: the ERROR lines for client hang-ups, parked fix on iteration/round-2 (78d4315d, fa65b8d9). The start messages are fixed: a take-over whose older version is not retired yet, and a replacement under way, are told as such (MasterKeyRotationTest)
-- Scope: Backend
-- Relevance: Fix if cheap: left: log client hang-ups at DEBUG
-- Where: MasterKeyManager start messages; CommonService "A request which no endpoint answered failed"
-- Reproduction: Restart a stone with both sources after the take-over but before retirement: it says the replacement is done; close 16 downloads early: 16 ERROR lines.
-- To close it: Log client hang-ups at DEBUG/INFO (the start messages are done)
-- Fix reviewed on iteration/round-2: 78d4315d, fa65b8d9 (F1 review: held; F1-3 fixed by fa65b8d9)
-
 ### TOPIC1-2: A missing target answers differently on update than on add, copy and move, and differently from a non-folder target
 
 - Severity: Info; CONFIRMED; caused by 96ff101f
@@ -1761,15 +1717,6 @@ Only the rows which are not Fixed, the `Blocks` rows first. Each says how to rep
 - Reproduction: a 2 MB upload at 66 KB/s into a Circle, one rotateCircle at t=2 s: after the 5 s grace the end waits for the upload, another Member's add waits 23 s, updateCircle 22 s, then the upload is answered busy.
 - To close it: the end skips a Circle which has an uncommitted writer (FOR UPDATE SKIP LOCKED on the retiring key row and a later round), as the parked 58710626 did; or accept the documented limit.
 
-### TOPIC10-7: SanityManager puts the exception text into an INTEGRITY_ERROR answer
-
-- Severity: Info; SUSPECTED (found while fixing TOPIC10-3; not looked into)
-- Status: Open
-- Scope: Backend
-- Relevance: Fix if cheap: answers of the Stone Administrator's sanity check only
-- Where: SanityManager.java:183, 215
-- To close it: answer with a fixed text and keep the exception in the log.
-
 ### R5-AUTHZ-4 / R6-AUTHZ-3: A pending invitation into a Circle is deleted silently when the Circle Secret rotates; the invitee's acceptance succeeds without the Circle
 
 - Severity: Low; CONFIRMED; long-standing
@@ -1854,16 +1801,6 @@ Only the rows which are not Fixed, the `Blocks` rows first. Each says how to rep
 - Reproduction: Read: the MAC does not cover the text of the version but selects the key, so a differently spelled version gives the same check; the job's `stale` test and the `LIKE` header tests use `versionOf` and treat both alike.
 - To close it: Accept only the canonical decimal form up to 65535.
 
-### R5-HTTP-2: Chat messages the feature allows (70000 bytes) cannot be sent over the WebSocket: the connection is closed with 1009 above about 64 KiB
-
-- Severity: Low; CONFIRMED; long-standing
-- Status: Open. round 5, http reviewer
-- Scope: Backend
-- Relevance: Fix if cheap: a pasted text can do it; a client which resends on reconnect may loop; one property and one test (proposal of 2026-12-03; the owner may overrule)
-- Where: eds-core/.../socket/SocketEndpoint.java:36 (`MAX_FRAME_BYTES = 256 * 1024`, `setMaxTextMessageBufferSize`, `@OnMessage(maxMessageSize)`); eds-quarkus/src/main/webui/src/features/declarations/chat.json (`"size": 70000`), calendar `event` 32768 plus JSON escaping; no frame size in application.properties
-- Reproduction: PoC http/ws3.mjs against a stone with `chat` on: ADD with 1000 and 60000 characters gives ADDED/DONE; with 66000: closed 1009 "Max frame length of 65536 has been exceeded". The REST route of the same entry (16 MiB) takes 70000.
-- To close it: Set the frame limit of the WebSocket in the HTTP layer (`quarkus.websocket.max-frame-size` or the extension's equivalent) to at least MAX_FRAME_BYTES, or lower the declared sizes; add an integration test with a frame of 100 KiB.
-
 ### R5-HTTP-3 / R5-BBOX-1: A NUL character in the account name of a login, or in any id or name field which is not run through the name rule, is answered 594 or 500 on PostgreSQL
 
 - Severity: Low; CONFIRMED; long-standing
@@ -1874,46 +1811,16 @@ Only the rows which are not Fixed, the `Blocks` rows first. Each says how to rep
 - Reproduction: PoC http/ (POST /members/login {"accountName":"a\u0000b"}: 594 "The database could not answer the query", log `invalid byte sequence for encoding UTF8: 0x00`); PoC blackbox/fuzz2.py (4704 requests over all endpoints, 6 hits, all NUL on PostgreSQL: 500 "unexpected error" with a stack trace; `DELETE /data/%00`, `DELETE /status/keys/a%00b`: 500; `/dataTypes/%00`: 594).
 - To close it: Reject control characters (U+0000 included) and non-UUID ids once, centrally in the request verification, for every String field; apply the name rule to the account name of every request and answer as an unknown account. The OpenAPI id `pattern` is not enforced (`GET /circles/not-a-uuid` answers 404, not 406). See R5-BBOX-8 for the entry name.
 
-### R5-HTTP-4: No graceful stop: every request in flight is cut when the stone is told to stop
-
-- Severity: Low; CONFIRMED; long-standing
-- Status: Open. round 5, http reviewer
-- Scope: Backend
-- Relevance: Fix if cheap: restarts are rare and nothing is corrupted, but a long upload is lost and a request which committed and whose answer was cut is retried by the client (add data, add trustee); one property, and the container's stop timeout (Ops) must be longer (proposal of 2026-12-03; the owner may overrule)
-- Where: eds-quarkus/src/main/resources/application.properties (no `quarkus.shutdown.timeout`); ShutdownEvent observers (RotationRunner, MasterKeyRotationRunner, PeerStartup) only stop their own work
-- Reproduction: PoC http/ (SIGTERM during a 40 MB download with a WebSocket open): the stone was gone in 1.1 s, curl ended with `size_download=10550008 err=18`. A kill -9 in the middle of a first upload left a clean state (no content, re-upload works).
-- To close it: `quarkus.shutdown.timeout` of 30 s or more (and `quarkus.shutdown.delay` if a proxy drains), so running requests finish and new ones get 503; the `podman stop` timeout of eds.sh and the stone script longer than that.
-
-### R5-HTTP-6: The CORS preflight and `Access-Control-Allow-Headers` omit `If-Match`, which the upload endpoint declares
-
-- Severity: Low; CONFIRMED; long-standing
-- Status: Open. round 5, http reviewer
-- Scope: Backend
-- Relevance: Fix if cheap: one constant; cross-origin use is only the status screen today (proposal of 2026-12-03; the owner may overrule)
-- Where: eds-core/.../services/OriginFilter.java:73 (`VALUE_HEADERS = "Content-Type, Authorization, Range, If-Range"`); DataService.uploadContent (`If-Match` parameter in openapi.json)
-- Reproduction: PoC http/: OPTIONS /api/v1/data/x/content with `Access-Control-Request-Headers: if-match, authorization` and an allowed origin: 204 with Allow-Headers without If-Match.
-- To close it: Add `If-Match` (and `If-None-Match`) to VALUE_HEADERS.
-
 ### R5-HTTP-7 / R5-FEAT-7 / R6-HTTP-13: Answers of the HTTP and REST layer which carry no EDS body or the wrong shape: 400, 404, 405, 414, 415 and 431 with an empty body, a malformed numeric query parameter answers a bare 404, and the HTML 404 of `/api/v1/%2e%2e/x` has no API headers
 
 - Severity: Low; CONFIRMED; long-standing (BodyLimit and BodyReceiver answers by 47019591 and earlier)
-- Status: Open. round 5, http and features reviewers. The 408/411 answers with returnCode 406 and the missing 408/411/413/503 in the contract are HTTP4-7 (parked); this row is the rest. R2-HTTP-5 is Partly because of the %2e%2e page
+- Status: Accepted (documented: 9981f470; answers of the HTTP layer without an EDS body are named in the overview)
 - Scope: Backend
-- Relevance: Fix if cheap: document the three answer shapes in the contract or give every refusal an EDS body; a client can't tell a wrong parameter from a missing room; health checks on the API status code see nothing (documented: HTTP 200 for 503/594/401) (proposal of 2026-12-03; the owner may overrule)
+- Relevance: Accept: documented; the HTTP layer answers before EDS is reached
 - Where: BodyLimit.refuse (411 with `returnCode` 406), BodyReceiver (408 with 406), CommonService.runRequest (always HTTP 200), FailureMapper Javadoc ("every endpoint answers with the EDS answer"); CircleFeatureService.getEntries (`after`, `before`, `limit` as Long/Integer), getEntryCount (`after`), StatusService.getStatus (`since`)
 - Reproduction: PoC http/ (chunked POST: 411 with returnCode 406; malformed JSON, `[1]`, a bad Base64 or enum: 400 with an empty body; unknown path 404, wrong method 405, media type 415, 414, 431: empty; `/api/v1/%2e%2e/x`: the HTTP layer's HTML page without the API headers). PoC features/ (`GET .../entries?limit=abc`, `?after=abc`, `.../count?after=abc`, `/status?since=abc`: 404 with an empty body).
 - To close it: Take the four parameters as String and parse them in the manager (406), or add an exception mapper for the JAX-RS conversion failure; one failure handler which renders an EDS body for 400/404/405/414/415/431, and the API headers on every `/api` path before routing; document the three shapes.
 - Re-found in round 6 (R6-HTTP-13): the same; add-on: the framework text of an HTTP-layer error tells the stack version
-
-### R5-HTTP-8: `If-Match` is not read as a list and there is no 304 for `If-None-Match`
-
-- Severity: Low; CONFIRMED; long-standing
-- Status: Open. round 5, http reviewer
-- Scope: Backend
-- Relevance: Fix if cheap: a generic client library that sends a list gets a false 412 and may overwrite or give up; split on commas (proposal of 2026-12-03; the owner may overrule)
-- Where: UploadDataManager.checkIfMatch (`ifMatch.trim()` compared whole); DataService.content (no conditional GET)
-- Reproduction: PoC http/: `If-Match: "x", "<current etag>"` gives 412 (RFC 9110 allows a list); the exact quoted ETag and `*` work, `W/` is refused correctly; `GET .../content` with `If-None-Match: <etag>` is always 200.
-- To close it: Split `If-Match` on commas before comparing; a 304 is optional.
 
 ### R5-HTTP-9: The default minimum pace of 32 KiB/s ends downloads and uploads of clients on slow links, and the message does not say which setting to change
 
@@ -2085,9 +1992,9 @@ Only the rows which are not Fixed, the `Blocks` rows first. Each says how to rep
 ### R5-BBOX-10: The log lines of a lost name race carry names and the full SQL
 
 - Severity: Info; CONFIRMED; long-standing
-- Status: Open. round 5, blackbox reviewer
+- Status: Accepted (documented: 9981f470; Hibernate's warning stays: it is the only trace of the cause of a real database failure, the knob to silence it is documented)
 - Scope: Backend
-- Relevance: Fix if cheap: one logging line; log volume and names going to wherever the logs go, nothing the database does not show (proposal of 2026-12-03; the owner may overrule)
+- Relevance: Accept: documented; owner question open, the default stands
 - Where: Hibernate logger `org.hibernate.orm.jdbc.error` at WARN for expected unique violations (12 parallel addData with one name, 8 parallel createCircle): per conflict two lines with the insert statement and its values; on PostgreSQL the DETAIL `Key (...)=(...)` too
 - Reproduction: PoC blackbox/ stone.log of the H2 run.
 - To close it: `quarkus.log.category."org.hibernate.orm.jdbc.error".level=ERROR` (or filter SQLState 23505), as the conflicts are answered correctly.
@@ -2117,9 +2024,9 @@ Only the rows which are not Fixed, the `Blocks` rows first. Each says how to rep
 ### DOC5-6: A name or label which exists already is answered IDENTIFICATION_WARNING (404): status keys, entries, Circles and Data Objects, while an account name gets CONSTRAINT_ERROR
 
 - Severity: Info; CONFIRMED (read)
-- Status: Open. found by the rewrite of the documents on 2026-12-03
+- Status: Accepted (documented: 9981f470; a code change would turn 404 into 595, a contract change after the model freeze)
 - Scope: Backend
-- Relevance: Fix if cheap: one rule or one sentence in the contract (proposal of 2026-12-03; the owner may overrule)
+- Relevance: Accept: documented; owner question open, the default stands
 - Where: managers/StatusManager.createKey:177 ("A status key with the label '...' exists already"), FeatureManager.java:843 (entry name in use, R5-FEAT-9 (b)), ProcessCircleManager.java:302, ProcessDataManager.java:522: IDENTIFICATION_WARNING, which is the answer for "not found"; ProcessMemberManager.java:277, 689: CONSTRAINT_ERROR for an account name
 - Reproduction: Read the files.
 - To close it: One return code for "the name is taken" (CONSTRAINT_ERROR) in the contract and the code, or one sentence in the contract which says that IDENTIFICATION_WARNING means taken for names; a client change if the code changes.
@@ -2233,10 +2140,10 @@ Only the rows which are not Fixed, the `Blocks` rows first. Each says how to rep
 ### R6-HTTP-15: The first WebSocket frame is parsed in full, with numbers of any length, before the AUTH is looked at
 
 - Severity: Info; SUSPECTED (read-only review, not run); long-standing (the regression check found no change of ours as the cause)
-- Status: Accepted (small groups: the cost is probably small (not measured); the frame is capped at 64 KiB before the AUTH). round 6 (read-only review, not run)
+- Status: Accepted (small groups: the cost is probably small (not measured); a single frame is capped at 256 KiB and decoded in full before the hub counts it). round 6 (read-only review, not run)
 - Scope: Backend
 - Relevance: Accept: not worth a fix unless measured (proposal of 2026-12-03; the owner may overrule)
-- Where: SocketCodec.parse :55-89 (every field, `longValueExact`); SocketHub.handleFirst :671-685; MAX_PENDING_RECEIVED_BEFORE_AUTH 64 KiB (:152)
+- Where: SocketCodec.parse :55-89 (every field, `longValueExact`); SocketHub.handleFirst :671-685; MAX_PENDING_RECEIVED_BEFORE_AUTH 64 KiB (:152; a single frame up to 256 KiB is decoded before it counts)
 - Reproduction: Would be confirmed by: connect and send `{"type":"AUTH","after":<60000 digits>}` in a loop from 8 connections and measure the CPU of the stone. Triage: PARTLY, cost of a 60,000-digit number probably a few ms, not "quadratic tens of ms". Not run.
 - To close it: Nothing unless a measurement shows more; else read the AUTH fields first.
 

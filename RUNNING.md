@@ -1614,6 +1614,10 @@ FitNesse is part of every build with tests. In the root folder:
 ./mvnw install -DskipTests  # neither
 ```
 
+One unit test of `eds-core`, `ExpirySweepZoneTest`, runs in its own surefire execution
+(`zone-east-of-utc`, with `-Duser.timezone=Pacific/Auckland`); the default execution
+leaves it out, and run on its own on a machine in UTC or west of UTC it fails by design.
+
 The build makes everything, then starts the runner JAR
 (`eds-quarkus/target/eds-rune.jar`) on the ports 18080 and 19000, runs the `EDS`
 suite against it, and stops it. The results are in `eds-testing/target/`:

@@ -42,6 +42,11 @@ import org.junit.jupiter.api.Test;
  * JVM, so the test runs in a JVM east of UTC: the surefire execution
  * "zone-east-of-utc" of the module, which the default execution leaves out.</p>
  *
+ * <p>The execution runs only this class, with <code>-Duser.timezone=Pacific/Auckland</code>,
+ * and the zone check in the test is a hard assertion on purpose: it guards that
+ * the execution really runs in that zone. A direct run of the class (from an IDE, or
+ * in the default execution) on a machine in UTC or west of UTC therefore fails by design.</p>
+ *
  * @author Kim Jensen
  * @since EDS 2.0
  */

@@ -167,6 +167,8 @@ final class EntropyVerifierTest {
         final Result result = VERIFIER.verifyMasterKeySource(new byte[] {(byte) 0xA7});
 
         assertEquals(Set.of(Violation.INSUFFICIENT_ENTROPY, Violation.TOO_SHORT), result.violations());
+        // One byte which is not valid UTF-8 costs 8 bits for the MasterKey source.
+        assertEquals(8.0, result.estimatedBits(), 0.000001);
     }
 
     @Test
@@ -181,7 +183,8 @@ final class EntropyVerifierTest {
 
     @Test
     void testLowDiversityBinaryIsRejected() {
-        // 64 random bytes, but only using the values 0 and 1, i.e. 64 bits.
+        // 64 random bytes, but only using the values 0 and 1, i.e. 64 bits. Both are valid UTF-8 and control
+        // characters, so this is the path of a text with a control character: rated by the values seen.
         final byte[] key = randomBytes(64, 2L);
         for (int i = 0; i < key.length; i++) {
             key[i] = (byte) (key[i] & 1);
@@ -468,6 +471,32 @@ final class EntropyVerifierTest {
     }
 
     @Test
+    void testTheShareOfTheAlphabetIsSeventyPercent() {
+        // 24 random bytes show about 22.98 different values, 70 % of that is 16.09: 16 different values
+        // are a small alphabet (96 bits), 17 are not (24 times 8 bits).
+        final Result below = VERIFIER.verifyMasterKeySource(withDistinct(24, 16));
+        final Result above = VERIFIER.verifyMasterKeySource(withDistinct(24, 17));
+
+        assertEquals(96.0, below.estimatedBits(), 0.000001);
+        assertFalse(below.isAcceptable());
+        assertEquals(192.0, above.estimatedBits(), 0.000001);
+        assertTrue(above.isAcceptable());
+    }
+
+    @Test
+    void testARunOfFiveBytesIsAPatternAndARunOfFourIsNot() {
+        // 16 bytes of 8 bits are 128 bits, the bar. A run of 4 bytes with the step 7 is no pattern for
+        // the MasterKey source and the key keeps its 128 bits; a run of 5 is one and costs it bits.
+        final Result four = VERIFIER.verifyMasterKeySource(withRun(4));
+        final Result five = VERIFIER.verifyMasterKeySource(withRun(5));
+
+        assertEquals(128.0, four.estimatedBits(), 0.000001);
+        assertTrue(four.isAcceptable());
+        assertEquals(107.31910757582499, five.estimatedBits(), 0.000001);
+        assertFalse(five.isAcceptable());
+    }
+
+    @Test
     void testTwoByteValuesAreRejected() {
         // 64 bytes of the values 0x80 and 0x81 are 64 bits; at 8 bits a byte this key (and not every other of this kind) would pass.
         final Result result = VERIFIER.verifyMasterKeySource(fromAlphabet(64, 2, 1L));
@@ -627,6 +656,28 @@ final class EntropyVerifierTest {
         final byte[] key = randomBytes(length, seed);
         for (int i = 0; i < length; i++) {
             key[i] = (byte) (0x80 + (key[i] & 0xFF) % values);
+        }
+
+        return key;
+    }
+
+    // 16 random bytes, except for the first ones, a run with the step 7 which starts at 0x80.
+    private static byte[] withRun(final int run) {
+        final byte[] key = randomBytes(16, 21L);
+        for (int i = 0; i < run; i++) {
+            key[i] = (byte) (0x80 + 7 * i);
+        }
+
+        return key;
+    }
+
+    // Exactly the given number of different values 0x80 ..., which are not valid UTF-8, in an order without a
+    // run or a repeat; the bytes after the first ones are drawn again from the values.
+    private static byte[] withDistinct(final int length, final int values) {
+        final byte[] key = new byte[length];
+        for (int i = 0; i < length; i++) {
+            final int place = i < values ? i : (i - values) * 5 + 1;
+            key[i] = (byte) (0x80 + place % values * 11 % values);
         }
 
         return key;

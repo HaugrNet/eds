@@ -45,10 +45,12 @@ import net.haugr.eds.api.common.Utilities;
 import net.haugr.eds.api.requests.Authentication;
 import net.haugr.eds.api.requests.FetchDataTypeRequest;
 import net.haugr.eds.api.requests.FetchMemberRequest;
+import net.haugr.eds.api.requests.FetchTrusteeRequest;
 import net.haugr.eds.api.requests.MasterKeyRequest;
 import net.haugr.eds.api.requests.ProcessMemberRequest;
 import net.haugr.eds.api.requests.SettingRequest;
 import net.haugr.eds.api.responses.AuthenticateResponse;
+import net.haugr.eds.api.responses.FetchTrusteeResponse;
 import net.haugr.eds.api.responses.MasterKeyResponse;
 import net.haugr.eds.api.responses.ProcessMemberResponse;
 import net.haugr.eds.core.enums.StandardSetting;
@@ -166,6 +168,46 @@ final class AuthenticationLimitTest extends DatabaseSetup {
         assertEquals(AbstractManager.WRONG_CREDENTIALS, response.getReturnMessage());
         // Others are not touched.
         assertTrue(authenticate(bean, MEMBER_2, null).isOk());
+    }
+
+    /**
+     * An account which is no Trustee of the Circle the request names is only
+     * told so once its passphrase is proven; with a wrong one the answer is
+     * the one of a wrong passphrase, and the attempt counts. (The lock is on
+     * here: it is off by default, and then only the answer is shown.)
+     */
+    @Test
+    void testAWrongPassphraseOfANonMemberOfTheCircleIsAnsweredAndCountedAsAnyWrongOne() {
+        final ManagementBean bean = prepareManagementBean(enabledSettings(3, 15, 15));
+
+        for (int i = 0; i < 3; i++) {
+            final FetchTrusteeRequest request = prepareRequest(FetchTrusteeRequest.class, MEMBER_1);
+            request.setCredential(credentialOf(WRONG));
+            request.setCircleId(CIRCLE_3_ID);
+
+            final FetchTrusteeResponse response = bean.fetchTrustees(request);
+            assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), response.getReturnCode(), response.getReturnMessage());
+            assertEquals(AbstractManager.WRONG_CREDENTIALS, response.getReturnMessage());
+        }
+        assertEquals(3, failedLogins(MEMBER_1));
+        assertTrue(isLocked(MEMBER_1));
+
+        // Locked: even the right passphrase is answered as a wrong one.
+        final FetchTrusteeRequest right = prepareRequest(FetchTrusteeRequest.class, MEMBER_1);
+        right.setCircleId(CIRCLE_3_ID);
+        assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), bean.fetchTrustees(right).getReturnCode());
+    }
+
+    @Test
+    void testTheRightPassphraseOfANonMemberOfTheCircleIsToldSo() {
+        final ManagementBean bean = prepareManagementBean(enabledSettings(3, 15, 15));
+        final FetchTrusteeRequest request = prepareRequest(FetchTrusteeRequest.class, MEMBER_1);
+        request.setCircleId(CIRCLE_3_ID);
+
+        final FetchTrusteeResponse response = bean.fetchTrustees(request);
+        assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), response.getReturnCode());
+        assertEquals("No Trustee information found for member 'member1' and circle '" + CIRCLE_3_ID + "'.", response.getReturnMessage());
+        assertEquals(0, failedLogins(MEMBER_1));
     }
 
     @Test

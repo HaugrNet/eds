@@ -875,6 +875,24 @@ public class CommonDao {
     }
 
     public MemberEntity findMemberByNameAndCircleId(final String name, final String externalCircleId) {
+        final MemberEntity found = findMemberByNameAndCircleIdOrNull(name, externalCircleId);
+
+        if (found == null) {
+            throw new EDSException(ReturnCode.IDENTIFICATION_WARNING,
+                    "No Trustee information found for member '" + name + "' and circle '" + externalCircleId + "'.");
+        }
+
+        return found;
+    }
+
+    /**
+     * The Member of the given name, if it is a Trustee of the Circle.
+     *
+     * @param name             The name of the account
+     * @param externalCircleId The external Id of the Circle
+     * @return The Member, or null if it is no Trustee of the Circle
+     */
+    public MemberEntity findMemberByNameAndCircleIdOrNull(final String name, final String externalCircleId) {
         final Query query = entityManager
                 .createNamedQuery("trustee.findByNameAndCircle")
                 .setParameter(NAME_LOWER, CaseFolding.of(name))
@@ -882,12 +900,7 @@ public class CommonDao {
         // The Trustee row is what is found, so its seal is checked, and the Member comes with it.
         final List<TrusteeEntity> found = findList(query);
 
-        if (found.isEmpty()) {
-            throw new EDSException(ReturnCode.IDENTIFICATION_WARNING,
-                    "No Trustee information found for member '" + name + "' and circle '" + externalCircleId + "'.");
-        }
-
-        return found.getFirst().getMember();
+        return found.isEmpty() ? null : found.getFirst().getMember();
     }
 
     public List<TrusteeEntity> findTrusteesByMember(final MemberEntity member, final Set<TrustLevel> permissions) {

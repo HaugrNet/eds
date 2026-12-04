@@ -109,9 +109,10 @@ public interface AuthAttempts {
      * @param byName           The account of the name, or null
      * @param member           The account as the request may use it; with a
      *                         Circle named, it is a Trustee of it or an
-     *                         administrator. If it is neither, findAccount
-     *                         throws IDENTIFICATION_WARNING before the
-     *                         passphrase, as before
+     *                         administrator. If it is neither, it is null: the
+     *                         caller checks the passphrase first, and only
+     *                         then says that the account is no Trustee of the
+     *                         Circle
      * @param stoneHasAccounts Whether the stone has any account
      * @param costly           For an unknown name: the account whose passphrase costs most to check (the algorithm and
      *                         iterations an unknown name takes), or null
@@ -134,7 +135,7 @@ public interface AuthAttempts {
         }
         final MemberEntity member = ((circleId == null) || (byName.getMemberRole() == MemberRole.ADMIN))
                 ? byName
-                : dao.findMemberByNameAndCircleId(byName.getName(), circleId);
+                : dao.findMemberByNameAndCircleIdOrNull(byName.getName(), circleId);
         return new Account(byName, member, true, null);
     }
 

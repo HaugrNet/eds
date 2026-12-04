@@ -1,0 +1,237 @@
+/*
+ * EDS, Encrypted Data Share - open source Cryptographic Sharing system.
+ * Copyright (c) 2016-2026, haugr.net
+ * mailto: eds AT haugr DOT net
+ *
+ * EDS is free software; you can redistribute it and/or modify it under the
+ * terms of the Apache License, as published by the Apache Software Foundation.
+ *
+ * EDS is distributed in the hope that it will be useful, but WITHOUT ANY
+ * WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+ * FOR A PARTICULAR PURPOSE. See the Apache License for more details.
+ *
+ * You should have received a copy of the Apache License, version 2, along with
+ * this program; If not, you can download a copy of the License
+ * here: https://www.apache.org/licenses/
+ */
+package net.haugr.eds.core;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
+import java.security.GeneralSecurityException;
+import java.security.MessageDigest;
+import java.security.cert.CertificateFactory;
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/**
+ * <p>The stone script reaches a stone which serves HTTPS itself on its TLS port,
+ * and only after it has checked that the key the stone shows is the one of the
+ * certificate it was given (curl's {@code --pinnedpubkey}): that stone answers
+ * 308 or 426 on the plain port, so the script was told "no answer" for a healthy
+ * stone, and what it sends (the passphrase, the MasterKey, the claim code) must
+ * not go to whatever listens on the address. The script runs against stubs of
+ * {@code podman} and {@code curl}, which record what they are asked.</p>
+ *
+ * @author Kim Jensen
+ * @since EDS 2.0
+ */
+final class StoneScriptTlsTest {
+
+    private static final String CLAIM_CODE = "ABCD-EFGH-IJKL-MNOP-QRST-UVWX-YZ";
+    private static final String CERTIFICATE = "stone-test.crt";
+    private static final String VERSION_ANSWER = "{\"version\":\"2.0.0\",\"persistent\":true,\"database\":\"H2\"}";
+    private static final String PODMAN = """
+            #!/bin/bash
+            echo "$*" >> "${STUBS}/podman.log"
+            case "$*" in
+                *"State.Running"*) echo true ;;
+                *"container exists"* | *"image exists"*) exit 0 ;;
+                *"ImageName"*) echo "localhost/eds-stone:local" ;;
+                *"exec"*"9000"*) echo '{"status": "UP"}' ;;
+                *"exec"*) echo '%s' ;;
+            esac
+            """.formatted(VERSION_ANSWER);
+    private static final String CURL = """
+            #!/bin/bash
+            { echo "--- curl"; printf '%%s\\n' "$@"; } >> "${STUBS}/curl.log"
+            cat >> "${STUBS}/curl.body"
+            case "$*" in
+                */version) echo '%s' ;;
+                *) echo '{"returnCode":200,"returnMessage":"stub answer"}' ;;
+            esac
+            """.formatted(VERSION_ANSWER);
+
+    @TempDir
+    private Path temp;
+    private Path stubs;
+    private Path home;
+
+    @BeforeEach
+    void prepare() throws IOException {
+        stubs = Files.createDirectories(temp.resolve("stubs"));
+        home = Files.createDirectories(temp.resolve("home"));
+        Files.createDirectories(home.resolve("certs"));
+        Files.writeString(home.resolve("masterkey"), "not a real MasterKey\n");
+        Files.writeString(home.resolve("masterkey.next"), "not a real next MasterKey\n");
+        try (InputStream certificate = StoneScriptTlsTest.class.getResourceAsStream(CERTIFICATE)) {
+            Files.copy(certificate, home.resolve("certs").resolve("tls.crt"));
+        }
+        stub("podman", PODMAN);
+        stub("curl", CURL);
+    }
+
+    @Test
+    void testTheMasterKeyIsLoadedOverHttpsWithTheKeyOfTheCertificatePinned() throws IOException, GeneralSecurityException, InterruptedException {
+        settings("EDS_TLS_CERT=/app/certs/tls.crt");
+
+        final String output = run("masterkey", "load");
+
+        assertTrue(output.contains("stub answer"), output);
+        final List<String> curl = curlArguments();
+        assertEquals(List.of("-q", "--noproxy", "*"), curl.subList(1, 4), curl.toString());
+        assertTrue(curl.contains("https://127.0.0.1:8444/api/v1/masterKey"), curl.toString());
+        assertTrue(curl.contains("-k"), curl.toString());
+        assertEquals(pinOfTheCertificate(), curl.get(curl.indexOf("--pinnedpubkey") + 1));
+        assertFalse(curl.stream().anyMatch(argument -> argument.startsWith("http://")), curl.toString());
+        assertTrue(Files.readString(stubs.resolve("curl.body")).contains(CLAIM_CODE));
+    }
+
+    @Test
+    void testTheReplacementIsStartedOverHttpsWithTheKeyOfTheCertificatePinned() throws IOException, GeneralSecurityException, InterruptedException {
+        settings("EDS_TLS_CERT=/app/certs/tls.crt");
+
+        final String output = run("masterkey", "rotate");
+
+        assertTrue(output.contains("stub answer"), output);
+        final List<String> curl = curlArguments();
+        assertTrue(curl.contains("https://127.0.0.1:8444/api/v1/masterKey/rotation"), curl.toString());
+        assertEquals(pinOfTheCertificate(), curl.get(curl.indexOf("--pinnedpubkey") + 1));
+    }
+
+    @Test
+    void testTheStatusAsksTheApiOverHttpsAndNotWithWgetInTheContainer() throws IOException, GeneralSecurityException, InterruptedException {
+        settings("EDS_TLS_CERT=/app/certs/tls.crt");
+
+        final String output = run("status");
+
+        assertTrue(output.contains("[OK]   EDS 2.0.0: the API at https://127.0.0.1:8444/api/v1"), output);
+        assertTrue(output.contains("Database: H2"), output);
+        assertFalse(output.contains("doesn't answer"), output);
+        final List<String> curl = curlArguments();
+        assertTrue(curl.contains("https://127.0.0.1:8444/api/v1/version"), curl.toString());
+        assertEquals(pinOfTheCertificate(), curl.get(curl.indexOf("--pinnedpubkey") + 1));
+        // The health port is plain and stays with wget in the container; the API is not asked there.
+        assertFalse(Files.readString(stubs.resolve("podman.log")).contains("8080"));
+    }
+
+    @Test
+    void testACertificateWhichTheScriptCannotFindIsNotTrustedAndNothingIsSent() throws IOException, InterruptedException {
+        settings("EDS_TLS_CERT=/somewhere/else/tls.crt");
+
+        final String output = run("masterkey", "load");
+
+        assertTrue(output.contains("/app/certs"), output);
+        assertFalse(output.contains("stub answer"), output);
+        assertFalse(Files.exists(stubs.resolve("curl.log")), "curl was run although the stone was not verified");
+    }
+
+    @Test
+    void testWithoutACertificateTheScriptAsksAsBefore() throws IOException, InterruptedException {
+        settings("STONE_KIND=stone");
+
+        final String load = run("masterkey", "load");
+        final List<String> curl = curlArguments();
+
+        assertTrue(load.contains("stub answer"), load);
+        assertEquals(List.of("-q", "--noproxy", "*", "-s", "-X"), curl.subList(1, 6), curl.toString());
+        assertTrue(curl.contains("http://127.0.0.1:8081/api/v1/masterKey"), curl.toString());
+        assertFalse(curl.contains("-k"), curl.toString());
+        assertFalse(curl.contains("--pinnedpubkey"), curl.toString());
+
+        final String status = run("status");
+        assertTrue(status.contains("[OK]   EDS 2.0.0: the API at http://127.0.0.1:8081/api/v1"), status);
+        // The version came from wget in the container, port 8080, and curl was not asked again.
+        assertTrue(Files.readString(stubs.resolve("podman.log")).contains("http://localhost:8080/api/v1/version"));
+        assertEquals(1, curlCalls());
+    }
+
+    // =========================================================================
+    // Internal helper methods
+    // =========================================================================
+
+    private void stub(final String name, final String script) throws IOException {
+        final Path file = stubs.resolve(name);
+        Files.writeString(file, script);
+        Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rwxr-xr-x"));
+    }
+
+    private void settings(final String line) throws IOException {
+        Files.writeString(home.resolve("stone.env"), "STONE_PORT=8081\nSTONE_TLS_PORT=8444\n" + line + "\n");
+    }
+
+    /** Runs the script with the stubs first in the PATH and no proxy; what it prints, the standard error too. */
+    private String run(final String... arguments) throws IOException, InterruptedException {
+        final Path root = Path.of("..").toAbsolutePath().normalize();
+        final Path script = root.resolve("accessories/podman/stone");
+        assumeTrue(Files.isRegularFile(script), "The script is not next to the module");
+        final Path output = temp.resolve("output-" + System.nanoTime());
+        final List<String> command = new ArrayList<>(List.of("bash", script.toString()));
+        command.addAll(List.of(arguments));
+        final ProcessBuilder builder = new ProcessBuilder(command)
+                .redirectErrorStream(true)
+                .redirectOutput(output.toFile())
+                .redirectInput(ProcessBuilder.Redirect.from(Path.of("/dev/null").toFile()));
+        builder.environment().clear();
+        builder.environment().putAll(Map.of(
+                "PATH", stubs + ":/usr/bin:/bin",
+                "HOME", temp.toString(),
+                "STUBS", stubs.toString(),
+                "STONE_HOME", home.toString(),
+                "STONE_STATE", temp.resolve("state").toString(),
+                "EDS_ADMIN_ACCOUNT", "admin",
+                "EDS_ADMIN_PASSPHRASE", "a passphrase for the test",
+                "EDS_CLAIM_CODE", CLAIM_CODE));
+        final Process process = builder.start();
+        try {
+            assertTrue(process.waitFor(60, TimeUnit.SECONDS), "The script did not end");
+        } finally {
+            process.destroyForcibly();
+        }
+        return Files.readString(output, StandardCharsets.UTF_8);
+    }
+
+    /** The arguments of the one curl which was run, after its marker line. */
+    private List<String> curlArguments() throws IOException {
+        final List<String> lines = Files.readAllLines(stubs.resolve("curl.log"), StandardCharsets.UTF_8);
+        final int last = lines.lastIndexOf("--- curl");
+        return lines.subList(last, lines.size());
+    }
+
+    private long curlCalls() throws IOException {
+        return Files.readAllLines(stubs.resolve("curl.log"), StandardCharsets.UTF_8).stream().filter("--- curl"::equals).count();
+    }
+
+    /** What curl wants as the pin: the SHA-256 of the DER of the public key of the certificate, in Base64. */
+    private String pinOfTheCertificate() throws IOException, GeneralSecurityException {
+        try (InputStream certificate = Files.newInputStream(home.resolve("certs").resolve("tls.crt"))) {
+            final byte[] key = CertificateFactory.getInstance("X.509").generateCertificate(certificate).getPublicKey().getEncoded();
+            return "sha256//" + Base64.getEncoder().encodeToString(MessageDigest.getInstance("SHA-256").digest(key));
+        }
+    }
+}

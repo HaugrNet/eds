@@ -161,7 +161,70 @@ function localAddress() {
     esac
 }
 
-function apiUrl() { echo "http://$(localAddress):$(port)/api/v1"; }
+# Whether the stone serves HTTPS itself. It then answers plain requests with 308 or
+# 426, and is reached on its TLS port.
+function tlsInUse() { [[ -n "$(setting EDS_TLS_CERT)" ]]; }
+
+# Where this host itself reaches the stone
+function baseUrl() {
+    if tlsInUse; then
+        echo "https://$(localAddress):$(tlsPort)"
+    else
+        echo "http://$(localAddress):$(port)"
+    fi
+}
+
+function apiUrl() { echo "$(baseUrl)/api/v1"; }
+
+# What curl pins the key of the stone to: the SHA-256 of the public key of the
+# certificate the stone was given, which is in the certs directory of this
+# stone. The certificate is for the public name of the stone, never for the
+# address used here, so its name is not checked; the key is, so what is sent
+# does not go to whatever else listens on the address.
+function stonePin() {
+    local cert file pin
+    cert="$(setting EDS_TLS_CERT)"
+    if [[ "${cert}" != /app/certs/* ]]; then
+        echo "The certificate ${cert} is not under /app/certs, so this script can't find it to check the key of the stone." >&2
+        return 1
+    fi
+    file="${certsDir}/${cert#/app/certs/}"
+    if ! command -v openssl > /dev/null 2>&1; then
+        echo "This needs openssl, to check the key of a stone which serves HTTPS." >&2
+        return 1
+    fi
+    pin=$(set -o pipefail; openssl x509 -in "${file}" -noout -pubkey 2> /dev/null | openssl pkey -pubin -outform der 2> /dev/null \
+        | openssl dgst -sha256 -binary | openssl enc -base64 -A) || pin=""
+    if [[ -z "${pin}" ]]; then
+        echo "The key of the certificate ${file} can't be read, so the key of the stone can't be checked." >&2
+        return 1
+    fi
+    echo "sha256//${pin}"
+}
+
+# Told when the stone gives no answer and serves HTTPS itself, which is asked from this host
+function tlsHint() {
+    tlsInUse || return 0
+    if command -v curl > /dev/null 2>&1; then
+        echo "         It serves HTTPS itself: it is asked on its TLS port, and trusted only if its key is the one of the certificate in ${certsDir}."
+    else
+        echo "         It serves HTTPS itself, which this script asks with curl: install curl."
+    fi
+}
+
+# Sends the JSON on the standard input to the API of the stone and prints the
+# answer. A stone which serves HTTPS itself is asked on its TLS port, and only
+# if the key it shows is the one of its certificate.
+#   $1 = the path below /api/v1
+function apiPost() {
+    local pin
+    if tlsInUse; then
+        pin=$(stonePin) || return 1
+        curl -q --noproxy '*' -s -k --pinnedpubkey "${pin}" -X POST -H "Content-Type: application/json" --data-binary @- "$(apiUrl)${1}"
+    else
+        curl -q --noproxy '*' -s -X POST -H "Content-Type: application/json" --data-binary @- "$(apiUrl)${1}"
+    fi
+}
 
 # ==============================================================================
 # Common helpers
@@ -207,10 +270,21 @@ function isReady() {
     inContainer "http://localhost:9000/q/health/ready" | grep -qE '"status":\s*"UP"'
 }
 
+# Prints the answer of the version request, or nothing if the stone doesn't
+# answer. A stone which serves HTTPS itself has no plain port for wget in the
+# container: it is asked from the host with curl.
+function versionAnswer() {
+    if tlsInUse; then
+        command -v curl > /dev/null 2>&1 || return 0
+        printf '{}' | apiPost /version
+    else
+        inContainer --header "Content-Type: application/json" --post-data '{}' "http://localhost:8080/api/v1/version"
+    fi
+}
+
 # Prints the version of the running EDS, or nothing if it doesn't answer
 function edsVersion() {
-    inContainer --header "Content-Type: application/json" --post-data '{}' \
-        "http://localhost:8080/api/v1/version" | grep -o '"version":"[^"]*"' | cut -d'"' -f4
+    versionAnswer | grep -o '"version":"[^"]*"' | cut -d'"' -f4
 }
 
 # Asks before something is removed, unless --yes was given
@@ -683,6 +757,11 @@ HTTPS by the stone itself
 
   The stone is then at https://<host>:8443/. A renewed certificate is used
   from the next restart.
+
+  This script asks the stone on that port, from this host (the commands
+  masterkey and status need curl, with openssl), and only if the key it shows
+  is the one of the certificate in @HOME@/certs: the name in the certificate
+  is for the public name of the stone, and is not checked.
 EOF
 }
 
@@ -1455,7 +1534,7 @@ function tellRecoveryCode() {
 
 function servedAt() {
     local base
-    base="http://$(localAddress):$(port)"
+    base="$(baseUrl)"
     if [[ "$(kind)" == rune ]]; then
         echo "Rune at ${base}/, the API at ${base}/api/v1"
     else
@@ -1475,7 +1554,9 @@ function waitForStone() {
         fi
         if isReady; then
             echo
-            echo "EDS $(edsVersion) is ready: $(servedAt)"
+            local version
+            version=$(edsVersion)
+            echo "EDS${version:+ ${version}} is ready: $(servedAt)"
             return 0
         fi
         echo -n "."
@@ -1522,7 +1603,7 @@ function doStatus() {
             echo "  [FAIL] Health: not ready, see '${script} logs'"
         fi
         local answer
-        answer=$(inContainer --header "Content-Type: application/json" --post-data '{}' "http://localhost:8080/api/v1/version")
+        answer=$(versionAnswer)
         if [[ -n "${answer}" ]]; then
             ok "EDS $(echo "${answer}" | grep -o '"version":"[^"]*"' | cut -d'"' -f4): $(servedAt)"
             local database
@@ -1534,6 +1615,7 @@ function doStatus() {
             fi
         else
             echo "  [FAIL] The API doesn't answer"
+            tlsHint
         fi
     elif containerExists; then
         missing "Container: stopped, start it with '${script} start'"
@@ -1740,6 +1822,7 @@ function loadMasterKey() {
         echo "The stone is not running, start it first."
         return 1
     fi
+    tlsInUse && { stonePin > /dev/null || return 1; }
     local adminAccount adminPassphrase
     askAdministrator || return 1
 
@@ -1760,7 +1843,7 @@ function loadMasterKey() {
     local response returnCode message
     response=$(printf '{"accountName":"%s","credential":"%s","secret":"%s"%s}' "${adminAccount}" \
             "$(printf '%s' "${adminPassphrase}" | base64 -w0)" "$(base64 -w0 < "${masterKeyFile}")" "${claim}" \
-        | curl -q --noproxy '*' -s -X POST -H "Content-Type: application/json" --data-binary @- "$(apiUrl)/masterKey")
+        | apiPost /masterKey)
     returnCode=$(echo "${response}" | grep -o '"returnCode":[0-9]*' | cut -d: -f2)
     message=$(echo "${response}" | grep -o '"returnMessage":"[^"]*"' | cut -d'"' -f4)
 
@@ -1770,6 +1853,7 @@ function loadMasterKey() {
         return 0
     fi
     echo "The MasterKey was not loaded: ${message:-no answer from the stone} (${returnCode:-?})"
+    [[ -z "${returnCode}" ]] && tlsHint
     if [[ "${returnCode}" == "405" ]]; then
         echo "The stone is unlocked, and this file is not its MasterKey. This request never changes the"
         echo "MasterKey: the file to use is the one the stone was set up with, kept as it was. To replace"
@@ -1796,11 +1880,12 @@ function rotateMasterKey() {
         echo "The stone is not running, start it first."
         return 1
     fi
+    tlsInUse && { stonePin > /dev/null || return 1; }
     local adminAccount adminPassphrase
     askAdministrator || return 1
     local response returnCode message
     response=$(printf '{"accountName":"%s","credential":"%s"}' "${adminAccount}" "$(printf '%s' "${adminPassphrase}" | base64 -w0)" \
-        | curl -q --noproxy '*' -s -X POST -H "Content-Type: application/json" --data-binary @- "$(apiUrl)/masterKey/rotation")
+        | apiPost /masterKey/rotation)
     returnCode=$(echo "${response}" | grep -o '"returnCode":[0-9]*' | cut -d: -f2)
     message=$(echo "${response}" | grep -o '"returnMessage":"[^"]*"' | cut -d'"' -f4)
     if [[ "${returnCode}" == "200" ]]; then
@@ -1810,6 +1895,7 @@ function rotateMasterKey() {
         return 0
     fi
     echo "The replacement was not started: ${message:-no answer from the stone} (${returnCode:-?})"
+    [[ -z "${returnCode}" ]] && tlsHint
     return 1
 }
 

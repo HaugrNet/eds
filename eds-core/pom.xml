@@ -135,6 +135,29 @@
                     <threadCount>8</threadCount>
                     <forkCount>8</forkCount>
                 </configuration>
+                <executions>
+                    <execution>
+                        <id>default-test</id>
+                        <configuration>
+                            <excludes>
+                                <exclude>**/ExpirySweepZoneTest.java</exclude>
+                            </excludes>
+                        </configuration>
+                    </execution>
+                    <!-- A JVM east of UTC, as the machine of a stone may be: the
+                         database session takes its zone. Its own execution, as the zone is
+                         that of the whole JVM and the other tests are not to run in it. -->
+                    <execution>
+                        <id>zone-east-of-utc</id>
+                        <goals>
+                            <goal>test</goal>
+                        </goals>
+                        <configuration>
+                            <argLine>-Duser.timezone=Pacific/Auckland</argLine>
+                            <test>ExpirySweepZoneTest</test>
+                        </configuration>
+                    </execution>
+                </executions>
             </plugin>
             <plugin>
                 <groupId>io.smallrye</groupId>

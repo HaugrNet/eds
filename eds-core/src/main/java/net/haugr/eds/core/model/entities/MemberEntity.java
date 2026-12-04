@@ -63,7 +63,7 @@ import jakarta.persistence.PreUpdate;
                 "where m.stoneAdministrator = true")
 @NamedQuery(name = "member.removeExpiredInvitations",
         query = "delete from MemberEntity " +
-                "where invitationExpire <= current_timestamp")
+                "where invitationExpire <= :now")
 @Table(name = "eds_members")
 public class MemberEntity extends Externable implements Sealed {
 

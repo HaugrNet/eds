@@ -49,7 +49,7 @@ import java.time.LocalDateTime;
                 "where s.member = :member")
 @NamedQuery(name = "session.removeExpired",
         query = "delete from SessionEntity s " +
-                "where s.expire <= current_timestamp")
+                "where s.expire <= :now")
 @Table(name = "eds_sessions")
 public class SessionEntity extends EDSEntity {
 

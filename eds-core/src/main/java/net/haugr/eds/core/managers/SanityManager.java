@@ -217,12 +217,13 @@ public final class SanityManager extends AbstractManager<SanityDao, SanityRespon
     }
 
     private void clearExpireSessions() {
-        final Query query = dao.createNamedQuery("session.removeExpired");
+        // The time of the stone (UTC), as the rows are written with, not the clock of the database session.
+        final Query query = dao.createNamedQuery("session.removeExpired").setParameter("now", Utilities.newDate());
         LOGGER.debug("expired {} sessions.", query.executeUpdate());
     }
 
     private void clearExpiredInvitations() {
-        final Query query = dao.createNamedQuery("member.removeExpiredInvitations");
+        final Query query = dao.createNamedQuery("member.removeExpiredInvitations").setParameter("now", Utilities.newDate());
         LOGGER.debug("removed {} expired invitations.", query.executeUpdate());
     }
 

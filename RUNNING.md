@@ -262,7 +262,7 @@ java -Dquarkus.config.locations=/path/to/application.properties \
 | `quarkus.http.limits.max-header-size`, `max-initial-line-length` | 20K, 4096 | The size of the headers and of the first line of a request, written down in `application.properties` at the values of the HTTP layer; the body is limited by `BodyLimit` and `BodyReceiver` (16 MiB, or what `eds.data.max.inline.size` needs, except the upload of content) |
 | (fixed in the code) | `/` and `/api/v1` | Rune is served at the root; the REST API and the WebSocket are below `/api/v1` (`Constants.REST_API`). There is no context path; put a reverse proxy in front for another layout |
 | `quarkus.websocket.max-frame-size` | 262144 | The largest frame of the WebSocket (a text frame of at most 256 KiB, the size of a message). Fixed when the jar is built: a setting at start does not change it. The limit is of one frame: the stone counts a message only after the WebSocket layer has delivered it, so a single frame of this size is held before the count, and a message sent as several frames is not shown to be bounded by it. The stone sets no total bound for the memory of the connections which wait for AUTH; what limits them is the time (at most 256 places, 8 for a source, and 5 seconds for the first frame) |
-| `quarkus.shutdown.timeout` | 30S | How long a stop (SIGTERM) waits for the requests under way: a download or an upload which started is finished, then the stone stops; what is still under way after this time is cut. Nothing under way: the stop takes a second (an idle WebSocket is closed at once). A request which stalls (a body which does not arrive) makes every stop take the whole 30 s. New requests during the wait are served, with `Connection: close`, and the readiness check stays up. The container is given 10 s more (`--stop-timeout 40` of `stone` and `eds.sh`) before it is killed |
+| `quarkus.shutdown.timeout` | 30S | How long a stop (SIGTERM) waits for the requests under way: a download or an upload which started is finished, then the stone stops; what is still under way after this time is cut. Nothing under way: the stop takes a second (an idle WebSocket is closed at once). A request which stalls (a body which does not arrive) makes every stop take the whole 30 s. New requests during the wait are served, with `Connection: close`, and the readiness check stays up. The container is given 10 s more (`--stop-timeout 40` of `stone` and `eds.sh`) before it is killed; a longer timeout needs a longer `--stop-timeout` in both scripts. After this time Quarkus logs the ERROR `Timed out waiting for graceful shutdown, shutting down anyway.` |
 | `quarkus.management.port` | 9000 | Management port, with the health endpoints |
 | `quarkus.management.host` / `QUARKUS_MANAGEMENT_HOST` | `127.0.0.1` | The address the management port listens on: `127.0.0.1` is only the host itself, `0.0.0.0` every address. The container image sets `0.0.0.0`, see Network Exposure |
 
@@ -910,7 +910,13 @@ The container is managed with `eds.sh` from the project root:
 A stop lets the requests under way finish, for 30 s at most (`quarkus.shutdown.timeout`),
 and the container is killed only after 40 s (`--stop-timeout`); the stop of a stone
 which is busy, or has a request which stalls, takes up to 30 s, one which is idle takes
-about a second.
+about a second. A request which still runs after the 30 s is cut, and Quarkus logs an
+ERROR line, `Timed out waiting for graceful shutdown, shutting down anyway.` The stone
+stops its rotation runners and its listening for the other stones only after this wait, so they run up to
+30 s longer than a stop without the wait. `quarkus.shutdown.timeout` can be raised through
+`QUARKUS_SHUTDOWN_TIMEOUT` in `stone.env`, but `--stop-timeout 40` is fixed in `stone` and
+`eds.sh`: raise a timeout above 30 s and the container is killed at 40 s, so change the
+two scripts with it.
 
 `build` takes `eds`, `rune`, `stone` and `tolk` to build only those, and `--test`
 to also run the tests. With the tests of `eds`, SonarQube analyses the code too, and

@@ -79,11 +79,12 @@ import net.haugr.eds.core.exceptions.VerificationException;
  *   nobody.</li>
  *   <li><b>keep</b>: "all"; "member" (one per Member, a new one replaces
  *   the old); "member-about" (one per Member about each entry);
- *   "age:&lt;seconds&gt;" (entries up to an age); "count:&lt;number&gt;"
+ *   "age:&lt;seconds&gt;" (entries up to an age, at most ten years); "count:&lt;number&gt;"
  *   (the newest up to a number). Absent means "all".</li>
  *   <li><b>about</b>: optional; the kind of entry which an entry of this
  *   kind is about. Such an entry goes when the one it is about is
- *   removed.</li>
+ *   removed. A chain of kinds has at most {@link #MAX_ABOUT_DEPTH} kinds, and
+ *   no kind is about itself.</li>
  *   <li><b>size</b>: the largest content of an entry, in bytes.</li>
  * </ul>
  *
@@ -140,6 +141,10 @@ public final class FeatureDeclaration {
     private static final Set<String> RULES = Set.of("add", "change", "remove", "close", "keep", FIELD_ABOUT, "size");
     /** A feature has at most this many kinds. */
     public static final int MAX_KINDS = 32;
+    /** The most seconds a kind may keep its entries: ten years. */
+    public static final long MAX_AGE_SECONDS = 315_360_000L;
+    /** The most kinds in a chain of kinds, each about the one before. */
+    public static final int MAX_ABOUT_DEPTH = 16;
 
     private final String name;
     private final int version;
@@ -299,6 +304,16 @@ public final class FeatureDeclaration {
                 throw new VerificationException("The kind '" + kind.name() + "' keeps one per Member about each entry, so it must say what it is about.");
             }
         }
+        // Every kind named is declared now. A chain which comes back to a kind in it never ends, so the bound refuses it too.
+        for (final Kind kind : kinds.values()) {
+            Kind current = kind;
+            for (int length = 1; current.about() != null; length++) {
+                if (length >= MAX_ABOUT_DEPTH) {
+                    throw new VerificationException("The kind '" + kind.name() + "' is about a chain of more than " + MAX_ABOUT_DEPTH + " kinds, or about itself, directly or through other kinds.");
+                }
+                current = kinds.get(current.about());
+            }
+        }
     }
 
     private static Kind kind(final String name, final JsonObject json, final int maxSize) {
@@ -368,6 +383,9 @@ public final class FeatureDeclaration {
         }
         if (value < 1) {
             throw new VerificationException(what + " needs a number from 1 in 'keep'.");
+        }
+        if ((keep == Keep.AGE) && (value > MAX_AGE_SECONDS)) {
+            throw new VerificationException(what + " needs a number from 1 to " + MAX_AGE_SECONDS + " in 'keep' for an age.");
         }
 
         return new KeepRule(keep, value);

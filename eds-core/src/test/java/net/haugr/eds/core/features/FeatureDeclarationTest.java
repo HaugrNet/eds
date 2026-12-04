@@ -164,13 +164,26 @@ final class FeatureDeclarationTest {
                 Arguments.of("\"a\":{\"add\":\"READ\",\"size\":1,\"keep\":\"member:3\"}", "'keep'"),
                 Arguments.of("\"a\":{\"add\":\"READ\",\"size\":1,\"about\":\"b\"}", "doesn't declare"),
                 Arguments.of("\"a\":{\"add\":\"READ\",\"size\":1,\"about\":\"B\"}", "names no valid kind in 'about'"),
-                Arguments.of("\"a\":{\"add\":\"READ\",\"size\":1,\"keep\":\"member-about\"}", "what it is about"));
+                Arguments.of("\"a\":{\"add\":\"READ\",\"size\":1,\"keep\":\"member-about\"}", "what it is about"),
+                Arguments.of("\"a\":{\"add\":\"READ\",\"size\":1,\"keep\":\"age:9223372036854775807\"}", "number from 1 to 315360000"),
+                Arguments.of("\"a\":{\"add\":\"READ\",\"size\":1,\"keep\":\"age:315360001\"}", "number from 1 to 315360000"),
+                Arguments.of("\"a\":{\"add\":\"READ\",\"size\":1,\"about\":\"a\"}", "about itself"),
+                Arguments.of("\"a\":{\"add\":\"READ\",\"size\":1,\"about\":\"b\"},\"b\":{\"add\":\"READ\",\"size\":1,\"about\":\"a\"}", "about itself"));
     }
 
     @ParameterizedTest
     @MethodSource("refusedKinds")
     void testWhatKindIsRefused(final String kinds, final String because) {
         refused(kind(kinds), because);
+    }
+
+    @Test
+    void testTheLargestAgeAndAChainOfTheLargestDepthAreAccepted() {
+        final FeatureDeclaration aged = FeatureDeclaration.parse(kind("\"a\":{\"add\":\"READ\",\"size\":1,\"keep\":\"age:" + FeatureDeclaration.MAX_AGE_SECONDS + "\"}"), MAX);
+        assertEquals(FeatureDeclaration.MAX_AGE_SECONDS, aged.kind("a").keepValue());
+
+        assertEquals(FeatureDeclaration.MAX_ABOUT_DEPTH, FeatureDeclaration.parse(kind(chain(FeatureDeclaration.MAX_ABOUT_DEPTH)), MAX).kinds().size());
+        refused(kind(chain(FeatureDeclaration.MAX_ABOUT_DEPTH + 1)), "a chain of more than " + FeatureDeclaration.MAX_ABOUT_DEPTH + " kinds");
     }
 
     @Test
@@ -186,6 +199,17 @@ final class FeatureDeclarationTest {
 
     private static String minimal(final String feature) {
         return "{\"feature\":\"" + feature + "\",\"version\":1,\"kinds\":{\"event\":{\"add\":\"WRITE\",\"size\":1024}}}";
+    }
+
+    /** Kinds k0 to k(length - 1), each about the one before. */
+    private static String chain(final int length) {
+        final StringBuilder kinds = new StringBuilder();
+        for (int i = 0; i < length; i++) {
+            final String about = (i > 0) ? ",\"about\":\"k" + (i - 1) + '"' : "";
+            kinds.append((i > 0) ? "," : "").append("\"k").append(i).append("\":{\"add\":\"READ\",\"size\":1").append(about).append('}');
+        }
+
+        return kinds.toString();
     }
 
     private static String kind(final String kinds) {

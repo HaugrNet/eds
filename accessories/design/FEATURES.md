@@ -63,8 +63,8 @@ mistyped rule is never silently no rule.
 | `kinds` | an object of 1 to 32 kinds, named like a feature |
 | kind `add` | the trust level needed to add: `READ`, `WRITE` or `ADMIN` (a level includes the stronger ones) |
 | kind `change`, `remove`, `close` | who may change, remove, close an entry (and open it again): a list of any of `author`, `adders` (everyone who may add the kind), `administrators` (`ADMIN` in the Circle); empty or absent: nobody |
-| kind `keep` | `all` (default); `member` (one per Member, a new one replaces the old); `member-about` (one per Member about each entry; needs `about`); `age:<seconds>` (entries up to an age, from 1); `count:<number>` (the newest, from 1) |
-| kind `about` | optional; the kind of entry an entry of this kind is about, which must be declared in the same feature; an entry about another goes when that one is removed |
+| kind `keep` | `all` (default); `member` (one per Member, a new one replaces the old); `member-about` (one per Member about each entry; needs `about`); `age:<seconds>` (entries up to an age, from 1 to 315360000, ten years); `count:<number>` (the newest, from 1) |
+| kind `about` | optional; the kind of entry an entry of this kind is about, which must be declared in the same feature; an entry about another goes when that one is removed; a chain of kinds, each about the one before, has at most 16 kinds, and none is about itself, directly or through others |
 | kind `size` | the largest content in bytes, 0 to `eds.data.max.inline.size` (default 10 MiB) |
 
 - **Any of** is a combination: "its author and Administrators" is one rule.

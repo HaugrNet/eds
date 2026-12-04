@@ -17,6 +17,7 @@
 package net.haugr.eds.core;
 
 import net.haugr.eds.core.features.EntryQuery;
+import net.haugr.eds.core.features.FeatureDeclaration;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -826,10 +827,21 @@ final class FeaturesTest extends DatabaseSetup {
     }
 
     @Test
+    void testADeclarationWhichCouldNotWorkIsRefused() {
+        final FeatureBean features = features();
+        final byte[] administrator = session(Constants.ADMIN_ACCOUNT);
+        final String aged = "{\"feature\": \"aged\", \"version\": 1, \"kinds\": {\"note\": {\"add\": \"WRITE\", \"keep\": \"age:9223372036854775807\", \"size\": 10}}}";
+        final String circle = "{\"feature\": \"circle\", \"version\": 1, \"kinds\": {\"a\": {\"add\": \"WRITE\", \"about\": \"b\", \"size\": 10}, \"b\": {\"add\": \"WRITE\", \"about\": \"a\", \"size\": 10}}}";
+
+        assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), features.putFeature(administrator, "aged", aged).getReturnCode());
+        assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), features.putFeature(administrator, "circle", circle).getReturnCode());
+    }
+
+    @Test
     void testRemovingTakesAlongWhatIsAboutItAsDeepAsItGoes() {
-        // A chain of kinds, each about the one before: as deep as removing looks.
+        // The longest chain of kinds a declaration may have, each about the one before: removing looks as deep as that.
         final StringBuilder kinds = new StringBuilder();
-        for (int i = 0; i <= 16; i++) {
+        for (int i = 0; i < FeatureDeclaration.MAX_ABOUT_DEPTH; i++) {
             final String about = (i > 0) ? ", \"about\": \"k" + (i - 1) + '"' : "";
             kinds.append((i > 0) ? ", " : "").append("\"k").append(i).append("\": {\"add\": \"WRITE\", \"remove\": [\"author\"]").append(about).append(", \"size\": 10}");
         }
@@ -840,7 +852,7 @@ final class FeaturesTest extends DatabaseSetup {
         final byte[] writer = session(MEMBER_2);
         String about = null;
         String first = null;
-        for (int i = 0; i <= 16; i++) {
+        for (int i = 0; i < FeatureDeclaration.MAX_ABOUT_DEPTH; i++) {
             final EntryResponse added = features.addEntry(writer, CIRCLE_1_ID, "chain", body("k" + i, about, null, "x"));
             assertTrue(added.isOk(), added.getReturnMessage());
             about = added.getEntries().getFirst().getEntryId();

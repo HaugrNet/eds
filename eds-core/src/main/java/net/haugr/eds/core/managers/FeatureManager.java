@@ -95,8 +95,8 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
     private static final Logger LOGGER = LoggerFactory.getLogger(FeatureManager.class);
 
     private static final String MEDIA_TYPE = "application/octet-stream";
-    /** How far the stone follows what an entry is about, when it looks for a closed one. */
-    private static final int MAX_DEPTH = 16;
+    /** How far the stone follows what an entry is about: the most kinds a declaration lets a chain have, so every entry of a chain is reached. */
+    private static final int MAX_DEPTH = FeatureDeclaration.MAX_ABOUT_DEPTH;
     /** The default number of entries in a listing. */
     public static final int DEFAULT_PAGE = 50;
 

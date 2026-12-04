@@ -83,6 +83,11 @@ final class MemberSettingsTest extends DatabaseSetup {
         assertEquals("The settings must be a JSON object.", noObject.getReturnMessage());
         assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), update(bean, MEMBER_1, "{\"language\":").getReturnCode());
 
+        // 1001 levels fit in the 4096 characters, and the parser throws a plain RuntimeException at 1000: it was a 500.
+        final ProcessMemberResponse tooDeep = update(bean, MEMBER_1, "{\"\":".repeat(1001));
+        assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), tooDeep.getReturnCode());
+        assertEquals("The settings must be a JSON object.", tooDeep.getReturnMessage());
+
         final ProcessMemberResponse tooLong = update(bean, MEMBER_1, "{\"a\":\"" + "x".repeat(4096) + "\"}");
         assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), tooLong.getReturnCode());
         assertTrue(tooLong.getReturnMessage().contains("settings"));

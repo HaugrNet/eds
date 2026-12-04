@@ -20,10 +20,8 @@ import jakarta.json.JsonArray;
 import jakarta.json.JsonException;
 import jakarta.json.JsonNumber;
 import jakarta.json.JsonObject;
-import jakarta.json.JsonReader;
 import jakarta.json.JsonString;
 import jakarta.json.JsonValue;
-import java.io.StringReader;
 import java.util.Collections;
 import java.util.EnumSet;
 import java.util.LinkedHashMap;
@@ -267,8 +265,8 @@ public final class FeatureDeclaration {
             throw new VerificationException("The declaration must be at most " + Constants.MAX_DECLARATION_LENGTH + " characters.");
         }
 
-        try (JsonReader reader = JsonFactories.READERS.createReader(new StringReader(text))) {
-            return reader.readObject();
+        try {
+            return JsonFactories.readObject(text);
         } catch (JsonException | IllegalStateException e) {
             throw invalid("The declaration must be a JSON object.", e);
         }

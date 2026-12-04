@@ -126,6 +126,46 @@ final class FirstChoiceKeysTest extends DatabaseSetup {
         assertArrayEquals(secretBefore, unwrap(row, keysOf(copyOf(dao.findMemberByName(MEMBER_2)), OWN_PASSPHRASE)).getEncoded());
     }
 
+    /**
+     * A Circle whose Circle Secret is being rotated has a Trustee row with a previous key too (the retiring secret, wrapped to the
+     * Member's keys): the first choice wraps it anew with the current one, or the Member can't read what the earlier secret sealed.
+     * The choice also ends every Session of the account: the copy of the keys in a Session is bound to the first salt.
+     */
+    @Test
+    void testARowWithAPreviousKeyIsWrappedAnewAndTheSessionsEnd() {
+        final ManagementBean bean = prepareManagementBean();
+        final ProcessMemberRequest login = prepareRequest(ProcessMemberRequest.class, MEMBER_2);
+        login.setAction(Action.LOGIN);
+        final ProcessMemberResponse session = bean.processMember(login);
+        assertTrue(session.isOk(), session.getReturnMessage());
+        assertEquals(1, sessionsOf(MEMBER_2));
+
+        // As an account of an earlier build, with the flag still set, and a rotation under way: the previous columns
+        // hold the retiring secret wrapped to the same keys (here the same secret and version, so the binding is the same).
+        final MemberEntity account = dao.findMemberByName(MEMBER_2);
+        account.setMustChangePassphrase(true);
+        save(account);
+        final TrusteeEntity before = rowOf(MEMBER_2_ID);
+        before.setPreviousKey(before.getKey());
+        before.setPreviousCircleKey(before.getCircleKey());
+        save(before);
+        entityManager.flush();
+        final Stored copy = copyOf(account);
+        final String wrappedBefore = before.getPreviousCircleKey();
+        final byte[] secretBefore = unwrapPrevious(before, keysOf(copy, passphraseOf(MEMBER_2))).getEncoded();
+
+        assertTrue(bean.processMember(request(MEMBER_2, credentialOf(MEMBER_2), OWN_PASSPHRASE)).isOk());
+
+        final TrusteeEntity row = rowOf(MEMBER_2_ID);
+        assertNotEquals(wrappedBefore, row.getPreviousCircleKey());
+        final MemberKeyPair old = keysOf(copy, passphraseOf(MEMBER_2));
+        assertThrows(EDSException.class, () -> unwrapPrevious(row, old));
+        final MemberKeyPair own = keysOf(copyOf(dao.findMemberByName(MEMBER_2)), OWN_PASSPHRASE);
+        assertArrayEquals(secretBefore, unwrapPrevious(row, own).getEncoded());
+        assertArrayEquals(secretBefore, unwrap(row, own).getEncoded());
+        assertEquals(0, sessionsOf(MEMBER_2));
+    }
+
     @Test
     void testAFailureInTheMiddleLeavesTheOldKeysAndTheFlag() {
         final MemberEntity account = dao.findMemberByName(MEMBER_2);
@@ -212,6 +252,19 @@ final class FirstChoiceKeysTest extends DatabaseSetup {
         final String inner = Crypto.bytesToString(crypto.openWithMasterKey("eds/trustee-outer|" + binding, trustee.getCircleKey()));
 
         return Crypto.unwrapCircleKey(KeyAlgorithm.AES_GCM_256, memberKeys, Crypto.stringToBytes("eds/trustee|" + binding), inner);
+    }
+
+    /** As {@link #unwrap}, for the previous key and the secret wrapped for it. */
+    private SecretEDSKey unwrapPrevious(final TrusteeEntity trustee, final MemberKeyPair memberKeys) {
+        final String binding = trustee.getCircle().getExternalId() + '|' + trustee.getMember().getExternalId() + '|' + trustee.getPreviousKey().getId();
+        final String inner = Crypto.bytesToString(crypto.openWithMasterKey("eds/trustee-outer|" + binding, trustee.getPreviousCircleKey()));
+
+        return Crypto.unwrapCircleKey(KeyAlgorithm.AES_GCM_256, memberKeys, Crypto.stringToBytes("eds/trustee|" + binding), inner);
+    }
+
+    private long sessionsOf(final String account) {
+        return entityManager.createQuery("select count(s) from SessionEntity s where s.member.name = :name", Long.class)
+                .setParameter("name", account).getSingleResult();
     }
 
     /** The keys the stored strings give with the passphrase, as the operator opens them. */

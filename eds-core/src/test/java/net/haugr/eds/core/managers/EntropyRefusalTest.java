@@ -36,6 +36,6 @@ final class EntropyRefusalTest {
                 () -> AbstractManager.verifyEntropy("MasterKey secret", weak));
 
         assertEquals("The MasterKey secret is too weak. Use at least 15 characters and an estimated entropy of 128 bits;"
-                + " random characters of all kinds, several random words or at least 16 random bytes work well.", refused.getMessage());
+                + " random characters of all kinds or at least 16 random bytes from a CSPRNG work well.", refused.getMessage());
     }
 }

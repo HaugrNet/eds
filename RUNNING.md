@@ -382,10 +382,18 @@ the estimate can't tell a chosen phrase from a random one, so the source must be
 written. A random binary source of 16 bytes or more reaches the bar (one of 15 bytes or fewer never
 does); a source of 16 bytes is 128 bits only if it is random, and of such a short source the estimate can
 only say that no pattern was found. The same holds up to 27 bytes for keys with a structure, which the
-check can not tell from random ones: measurements of this check found, as accepted, a shuffle of 16
-values at 16 bytes (about 44 real bits), 20 bytes of an alphabet of 64 values (about 120 real bits), 24
-bytes of 32 values (about 120 bits), 15 random bytes with one constant byte (120 bits) and a progression
-which wraps around 256 (the numbers are measurements, not a promise). Write a source of your own without a final line feed
+check can not tell from random ones. Measured by review probes, the structured keys which were accepted
+and are far below 128 real bits are: 16 bytes of a small alphabet (13 values, about 59 real bits, 14 percent
+of such keys accepted), 8 random bytes followed by the same 8 bytes plus one, or exclusive-or 0xFF (about 63
+bits), and a shuffle of 16 values (about 44 bits, the worst of these). A binary source which is not valid UTF-8 and is sorted as a whole
+(every byte at least the one before, or every one at most) of 16 bytes or more is refused, as a pattern (valid UTF-8 text, Base64 or hex armour and a key of sorted halves are not covered by this rule): a
+sorted key of 16 distinct bytes of a pool of 32, which the probes found accepted at about 29 real bits, is
+one of them; a random key is sorted with a chance of 1.5e-13 (16 bytes; 1.7e-18 at 20, 6.9e-28 at 27). Such a key is rated at the number of
+sorted keys of its length, so one of 28 bytes or more is accepted at the bits that number has, which are
+128 and more. So a key which does not come from a CSPRNG can be far below 128 bits, whatever the estimate
+says: the check is a net for mistakes, not a proof. Keys of 20 bytes of an alphabet of 64 values (about 120
+real bits), of 24 bytes of 32 values (about 120 bits), 15 random bytes with one constant byte (120 bits)
+and a progression which wraps around 256 are accepted too (the numbers are measurements, not a promise). Write a source of your own without a final line feed
 (`printf '%s'`, as `masterkey generate` does): a source which holds a control character, a line feed
 included, is rated as binary data, and the checks for text (words, keyboard runs) do not run. A source
 which holds a byte that is not valid UTF-8 (a file saved in Latin-1 or CP1252 or in UTF-16, or text with a

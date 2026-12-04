@@ -137,6 +137,16 @@ final class FeatureDeclarationTest {
                 Arguments.of("{\"feature\":\"a\",\"version\":1,\"signals\":-1,\"kinds\":{\"a\":{\"add\":\"READ\",\"size\":1}}}", "'signals'"));
     }
 
+    /** The parser throws a plain RuntimeException at 1000 levels: it was a 500 on PUT /features. */
+    @Test
+    void testADeclarationNestedTooDeeplyIsRefused() {
+        final String declaration = "{\"a\":".repeat(2000);
+
+        final VerificationException e = assertThrows(VerificationException.class, () -> FeatureDeclaration.parse(declaration, MAX));
+
+        assertEquals("The declaration must be a JSON object.", e.getMessage());
+    }
+
     @ParameterizedTest
     @MethodSource("refusedDeclarations")
     void testWhatIsRefused(final String declaration, final String because) {

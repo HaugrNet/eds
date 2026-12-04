@@ -16,6 +16,9 @@
  */
 package net.haugr.eds.core.managers;
 
+import jakarta.json.JsonException;
+import jakarta.json.JsonNumber;
+import jakarta.json.JsonObject;
 import java.util.Arrays;
 import java.util.ArrayList;
 import java.util.List;
@@ -30,6 +33,7 @@ import net.haugr.eds.api.common.Utilities;
 import net.haugr.eds.api.dtos.TrusteeSecret;
 import net.haugr.eds.api.requests.ProcessTrusteeRequest;
 import net.haugr.eds.api.responses.ProcessTrusteeResponse;
+import net.haugr.eds.core.JsonFactories;
 import net.haugr.eds.core.enums.Permission;
 import net.haugr.eds.core.exceptions.AuthorizationException;
 import net.haugr.eds.core.exceptions.EDSException;
@@ -281,13 +285,13 @@ public final class ProcessTrusteeManager extends AbstractManager<TrusteeDao, Pro
         if (sharedValue == null) {
             return 0;
         }
-        try (jakarta.json.JsonReader reader = net.haugr.eds.core.JsonFactories.READERS.createReader(new java.io.StringReader(sharedValue))) {
-            final jakarta.json.JsonObject value = reader.readObject();
-            if ((value.getInt("e2e", 0) != 1) || !value.containsKey("version") || !(value.get("version") instanceof jakarta.json.JsonNumber number)) {
+        try {
+            final JsonObject value = JsonFactories.readObject(sharedValue);
+            if ((value.getInt("e2e", 0) != 1) || !value.containsKey("version") || !(value.get("version") instanceof JsonNumber number)) {
                 return 0;
             }
             return number.intValue();
-        } catch (jakarta.json.JsonException | IllegalStateException | ClassCastException _) {
+        } catch (JsonException | IllegalStateException | ClassCastException _) {
             return 0;
         }
     }

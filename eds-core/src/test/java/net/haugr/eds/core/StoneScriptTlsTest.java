@@ -65,6 +65,8 @@ final class StoneScriptTlsTest {
     private static final String STUB_ANSWER = "stub answer";
     private static final String PINNED_KEY = "--pinnedpubkey";
     private static final String MASTERKEY = "masterkey";
+    private static final String NEXT = "masterkey.next";
+    private static final String PODMAN_LOG = "podman.log";
     private static final String LOAD = "load";
     private static final String STATUS = "status";
     private static final String VERSION_ANSWER = "{\"version\":\"2.0.0\",\"persistent\":true,\"database\":\"H2\"}";
@@ -100,7 +102,7 @@ final class StoneScriptTlsTest {
         home = Files.createDirectories(temp.resolve("home"));
         Files.createDirectories(home.resolve(CERTS));
         Files.writeString(home.resolve(MASTERKEY), "not a real MasterKey\n");
-        Files.writeString(home.resolve("masterkey.next"), "not a real next MasterKey\n");
+        Files.writeString(home.resolve(NEXT), "not a real next MasterKey\n");
         try (InputStream certificate = StoneScriptTlsTest.class.getResourceAsStream(CERTIFICATE)) {
             Files.copy(certificate, home.resolve(CERTS).resolve(TLS_CERT_FILE));
         }
@@ -228,6 +230,57 @@ final class StoneScriptTlsTest {
         // The version came from wget in the container, port 8080, and curl was not asked again.
         assertTrue(Files.readString(stubs.resolve("podman.log")).contains("http://localhost:8080/api/v1/version"));
         assertEquals(1, curlCalls());
+    }
+
+    // =========================================================================
+    // The MasterKey files (made in the temporary STONE_HOME, never the real one)
+    // =========================================================================
+
+    @Test
+    void testTheNextMasterKeyIsMadeBesideTheCurrentOneAndTheCurrentOneIsKept() throws IOException, InterruptedException {
+        Files.delete(home.resolve(NEXT));
+
+        final String output = run(MASTERKEY, "generate", "--next");
+
+        assertTrue(output.contains("Created the MasterKey file " + home.resolve(NEXT)), output);
+        assertTrue(Files.readString(home.resolve(NEXT)).matches("[A-Za-z0-9+/]{64}"), "48 random bytes as 64 characters of Base64, no line feed");
+        assertEquals("rw-------", PosixFilePermissions.toString(Files.getPosixFilePermissions(home.resolve(NEXT))));
+        assertEquals("not a real MasterKey\n", Files.readString(home.resolve(MASTERKEY)));
+    }
+
+    @Test
+    void testAMasterKeyWhichIsThereIsKeptUnlessForced() throws IOException, InterruptedException {
+        final String kept = run(MASTERKEY, "generate");
+        final String keptNext = run(MASTERKEY, "generate", "--next");
+
+        assertTrue(kept.contains("already exists, it is kept."), kept);
+        assertTrue(keptNext.contains("already exists, it is kept."), keptNext);
+        assertEquals("not a real MasterKey\n", Files.readString(home.resolve(MASTERKEY)));
+        assertEquals("not a real next MasterKey\n", Files.readString(home.resolve(NEXT)));
+
+        // --force replaces the file it is given, only that one (here the temporary home of the test, set as STONE_HOME).
+        final String forced = run(MASTERKEY, "generate", "--force");
+        assertTrue(forced.contains("Created the MasterKey file " + home.resolve(MASTERKEY)), forced);
+        assertTrue(Files.readString(home.resolve(MASTERKEY)).matches("[A-Za-z0-9+/]{64}"));
+        assertEquals("not a real next MasterKey\n", Files.readString(home.resolve(NEXT)));
+    }
+
+    @Test
+    void testTheNextMasterKeyIsGivenToTheStoneBesideTheCurrentOneOnlyWhenItIsThere() throws IOException, InterruptedException {
+        stub("podman", PODMAN.replace("echo true ;;", "echo false ;;"));
+
+        run("start", "--no-wait");
+        final String withNext = Files.readString(stubs.resolve(PODMAN_LOG));
+        assertTrue(withNext.contains("-v " + home.resolve(NEXT) + ":/run/secrets/eds-masterkey-next:ro,z"), withNext);
+        assertTrue(withNext.contains("-e EDS_MASTERKEY_NEXT_URL=file:///run/secrets/eds-masterkey-next"), withNext);
+        assertTrue(withNext.contains("-e EDS_MASTERKEY_URL=file:///run/secrets/eds-masterkey"), withNext);
+
+        Files.delete(stubs.resolve(PODMAN_LOG));
+        Files.delete(home.resolve(NEXT));
+        run("start", "--no-wait");
+        final String without = Files.readString(stubs.resolve(PODMAN_LOG));
+        assertTrue(without.contains("-e EDS_MASTERKEY_URL=file:///run/secrets/eds-masterkey"), without);
+        assertFalse(without.contains("eds-masterkey-next"), without);
     }
 
     // =========================================================================

@@ -116,4 +116,13 @@ final class PeerBodiesTest {
         assertNull(SocketHub.presenceOf("{\"c\":\"c1\",\"m\":\"m1\",\"a\":\"x\",\"p\":\"true\"}"));
         assertNull(SocketHub.presenceOf("{\"c\":\"c1\",\"a\":\"x\",\"p\":true}"));
     }
+
+    /** The parser throws a plain RuntimeException at 1000 levels: a body of another stone is ignored like any other which is not JSON. */
+    @Test
+    void testABodyNestedTooDeeplyIsIgnored() {
+        final String deep = "{\"\":".repeat(1500);
+
+        assertNull(SocketHub.presenceOf(deep));
+        assertThrows(IllegalArgumentException.class, () -> SocketHub.seatsOf(deep));
+    }
 }

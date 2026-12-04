@@ -110,6 +110,12 @@ final class SocketCodecTest {
         assertRefused("{\"type\":null}", "The frame has no known type.");
     }
 
+    /** The parser throws a plain RuntimeException at 1000 levels, which was a 500 and a stack trace in the log. */
+    @Test
+    void testAFrameNestedTooDeeplyIsRefused() {
+        assertRefused("{\"type\":\"GET\",\"x\":" + "{\"a\":".repeat(1500), "The frame must be a JSON object.");
+    }
+
     @Test
     void testANullFieldIsNotThere() {
         final SocketFrame frame = SocketCodec.parse("{\"type\":\"LIST\",\"circleId\":null,\"bare\":null,\"limit\":null}");

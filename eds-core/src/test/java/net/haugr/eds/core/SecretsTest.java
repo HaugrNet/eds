@@ -297,6 +297,35 @@ final class SecretsTest extends DatabaseSetup {
         assertTrue(bean.processTrustee(again).isOk());
     }
 
+    /**
+     * The key of a chamber is the Circle Administrators' own text; one nested
+     * too deeply for the parser (a plain RuntimeException at 1000 levels) read
+     * as a 500, stored with no version check and then for every later request
+     * which names a version. It is a key of version 0, as any text which is
+     * not JSON.
+     */
+    @Test
+    void testAKeyNestedTooDeeplyIsOfVersionZero() {
+        final ManagementBean bean = prepareManagementBean();
+        final ProcessTrusteeRequest deep = secretsRequest(MEMBER_1, CIRCLE_1_ID, new TrusteeSecret(MEMBER_1_ID, SECRET_1));
+        deep.setCircleKey("{\"\":".repeat(1001));
+        final ProcessTrusteeResponse stored = bean.processTrustee(deep);
+        assertTrue(stored.isOk(), stored.getReturnMessage());
+
+        // The stored key is read for the check: version 0, so a request on version 0 may go on.
+        final ProcessTrusteeRequest next = secretsRequest(MEMBER_1, CIRCLE_1_ID, new TrusteeSecret(MEMBER_1_ID, SECRET_2));
+        next.setCircleKey(chamber(1));
+        next.setKeyVersion(0);
+        final ProcessTrusteeResponse response = bean.processTrustee(next);
+        assertTrue(response.isOk(), response.getReturnMessage());
+
+        // A new key nested too deeply, on a request which names a version, is not a key of a chamber: nothing more to compare.
+        final ProcessTrusteeRequest again = secretsRequest(MEMBER_1, CIRCLE_1_ID, new TrusteeSecret(MEMBER_1_ID, SECRET_1));
+        again.setCircleKey("{\"\":".repeat(1001));
+        again.setKeyVersion(1);
+        assertTrue(bean.processTrustee(again).isOk());
+    }
+
     private static ProcessTrusteeRequest repair(final int keyVersion) {
         final ProcessTrusteeRequest repair = secretsRequest(MEMBER_1, CIRCLE_1_ID, new TrusteeSecret(MEMBER_3_ID, SECRET_3));
         repair.setKeyVersion(keyVersion);

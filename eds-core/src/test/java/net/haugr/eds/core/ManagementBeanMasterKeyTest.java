@@ -36,6 +36,7 @@ import java.nio.file.Paths;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.List;
 import java.util.Arrays;
+import java.util.stream.IntStream;
 import net.haugr.eds.api.common.Action;
 import net.haugr.eds.api.requests.FetchDataRequest;
 import net.haugr.eds.api.requests.ProcessDataRequest;
@@ -209,6 +210,36 @@ final class ManagementBeanMasterKeyTest extends DatabaseSetup {
         assertEquals(ReturnCode.SUCCESS.getCode(), response.getReturnCode());
         assertEquals("MasterKey unlocked.", response.getReturnMessage());
         assertEquals(1, MasterKey.getInstance().getVersion());
+    }
+
+    /**
+     * The secret of a request is wiped when it has been used, whatever the answer (MasterKeyManager.perform, in a finally).
+     * Only this wipe can be tested from outside: the secrets which the stone reads itself from a source (lockedWithSourceOf,
+     * confirmSource) are local arrays, which no test can reach without a hook in the production code, so their wipes are not guarded.
+     */
+    @Test
+    void testTheSecretOfARequestIsWipedWhateverTheAnswer() {
+        final ManagementBean bean = prepareManagementBean();
+
+        for (final String secret : new String[] {TEST_MASTERKEY_SECRET, NEW_MASTERKEY_SECRET}) {
+            final MasterKeyRequest request = prepareRequest(MasterKeyRequest.class, Constants.ADMIN_ACCOUNT);
+            request.setSecret(bytes(secret));
+            final byte[] held = request.getSecret();
+            assertTrue(held.length > 0 && held[0] != 0, "The request holds the secret before");
+
+            // The same secret as the stone's is unlocked-and-confirmed; another is refused.
+            final MasterKeyResponse response = bean.masterKey(request);
+
+            assertEquals(TEST_MASTERKEY_SECRET.equals(secret), response.isOk(), response.getReturnMessage());
+            assertTrue(IntStream.range(0, held.length).allMatch(i -> held[i] == 0), "The secret of the request is wiped, answered " + response.getReturnCode());
+        }
+
+        // A request which is refused before anything is read (the account is no Administrator) wipes it too.
+        final MasterKeyRequest member = prepareRequest(MasterKeyRequest.class, MEMBER_1);
+        member.setSecret(bytes(NEW_MASTERKEY_SECRET));
+        final byte[] held = member.getSecret();
+        assertFalse(bean.masterKey(member).isOk());
+        assertTrue(IntStream.range(0, held.length).allMatch(i -> held[i] == 0), "The secret of a refused request is wiped");
     }
 
     /**

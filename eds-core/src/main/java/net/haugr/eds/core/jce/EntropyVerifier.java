@@ -66,7 +66,9 @@ import org.slf4j.LoggerFactory;
  *   <li><b>Sequences</b>, symbols with a constant step of up to 2
  *       (e.g. {@code 12345}, {@code fedcba}, {@code 13579}). In a binary
  *       MasterKey source which is not UTF-8, a run of at least 5 bytes with a
- *       constant step of any size.</li>
+ *       constant step of any size, and a source of 16 bytes or more sorted as a
+ *       whole (every byte at least the one before, or every one at most),
+ *       rated at the number of sorted keys of its length.</li>
  *   <li><b>Keyboard patterns</b>, runs along a row of a US, German or French
  *       keyboard (e.g. {@code qwertz}, {@code asdfgh}), forwards or
  *       backwards. Text only.</li>
@@ -146,6 +148,8 @@ public final class EntropyVerifier {
     private static final double SEQUENCE_STEP_BITS = log2(2.0 * MAX_SEQUENCE_STEP + 1);
     // A machine made binary secret: a run of this many bytes with the same step, of any size.
     private static final int MIN_MACHINE_SEQUENCE_LENGTH = 5;
+    private static final int MIN_SORTED_LENGTH = 16;
+    private static final int BYTE_VALUES = 256;
     private static final int MAX_BYTE_STEP = 255;
     private static final double BYTE_STEP_BITS = log2(2.0 * MAX_BYTE_STEP + 1);
     // Fewer different bytes than this share of the number which random bytes have is a small alphabet.
@@ -312,8 +316,8 @@ public final class EntropyVerifier {
      * few bytes shows too few different values for them to be the measure,
      * so a random key of 16 bytes reaches the bar of 128 bits), unless the
      * sample shows clearly fewer different values than random bytes of its
-     * length have, when a byte costs what the values seen cost; and a run of at least 5 bytes with a constant step
-     * of any size is a pattern. A text with a control character (such as a
+     * length have, when a byte costs what the values seen cost; a run of at least 5 bytes with a constant step
+     * of any size is a pattern; and so is a source of 16 bytes or more which is sorted as a whole. A text with a control character (such as a
      * final line feed) is binary data too, but it is valid UTF-8, so it is
      * rated as the passphrases of accounts are, see
      * {@link #verify(byte[], int, double, String...)}. Whether a 16 byte
@@ -426,11 +430,12 @@ public final class EntropyVerifier {
             if (!binary && all.length == length && (words.contains(normalized) || context.contains(normalized))) {
                 violations.add(Violation.BLOCKLISTED);
             }
-            if (cost[length] < minBits) {
+            final double bits = Math.min(cost[length], machine ? sortedBits(original) : Double.POSITIVE_INFINITY);
+            if (bits < minBits) {
                 violations.add(Violation.INSUFFICIENT_ENTROPY);
             }
 
-            return new Result(cost[length], binary, violations);
+            return new Result(bits, binary, violations);
         } finally {
             Arrays.fill(original, 0);
             Arrays.fill(lowered, 0);
@@ -439,6 +444,39 @@ public final class EntropyVerifier {
                 Arrays.fill(keys, 0);
             }
         }
+    }
+
+    /**
+     * A source of the bytes of a machine which is sorted as a whole (every
+     * byte at least the one before, or every one at most) is a pattern: a
+     * random key is that with a chance of 2 * C(n + 255, n) / 256^n (1.5e-13 at 16
+     * bytes, 1.7e-18 at 20, 6.9e-28 at 27), a key somebody sorted is not random. It is rated at the number of sorted
+     * keys of its length, the bits of 2 * C(n + 255, n): 85 at 16 bytes and
+     * 126 at 27, so one of 16 to 27 bytes is refused, and from 28 bytes on it
+     * is as many bits as that, which the bar of 128 bits accepts.
+     *
+     * @return The bits of a sorted source, or infinity if it is shorter than
+     *         {@value #MIN_SORTED_LENGTH} bytes or not sorted
+     */
+    private static double sortedBits(final int[] symbols) {
+        if (symbols.length < MIN_SORTED_LENGTH) {
+            return Double.POSITIVE_INFINITY;
+        }
+        boolean up = true;
+        boolean down = true;
+        for (int i = 1; i < symbols.length; i++) {
+            up &= symbols[i] >= symbols[i - 1];
+            down &= symbols[i] <= symbols[i - 1];
+        }
+        if (!up && !down) {
+            return Double.POSITIVE_INFINITY;
+        }
+        double bits = 1.0;
+        for (int k = 1; k <= symbols.length; k++) {
+            bits += log2((double) (BYTE_VALUES - 1 + k) / k);
+        }
+
+        return bits;
     }
 
     // What a sequence is: its fewest symbols, its largest step, and what the choice of the step costs.

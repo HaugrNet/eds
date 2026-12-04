@@ -28,10 +28,8 @@ import jakarta.json.JsonArray;
 import jakarta.json.JsonArrayBuilder;
 import jakarta.json.JsonException;
 import jakarta.json.JsonObject;
-import jakarta.json.JsonReader;
 import jakarta.json.JsonString;
 import jakarta.json.JsonValue;
-import java.io.StringReader;
 import java.io.IOException;
 import java.time.Clock;
 import java.time.LocalDateTime;
@@ -610,8 +608,8 @@ public class SocketHub {
 
     /** The JSON object of a body; an empty one, which has nothing a reader looks for, if the body isn't one. */
     private static JsonObject read(final String body) {
-        try (JsonReader reader = JsonFactories.READERS.createReader(new StringReader(body))) {
-            return reader.readObject();
+        try {
+            return JsonFactories.readObject(body);
         } catch (JsonException | IllegalStateException _) {
             return JsonValue.EMPTY_JSON_OBJECT;
         }

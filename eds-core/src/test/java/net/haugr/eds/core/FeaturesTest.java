@@ -416,6 +416,57 @@ final class FeaturesTest extends DatabaseSetup {
         assertEquals("x", add(features, MEMBER_2, "note", null, " x ", "x").getEntries().getFirst().getName());
     }
 
+    /**
+     * What FEATURES.md says of a replaced declaration which drops a kind: the entries stay, readable, and can be neither changed nor
+     * removed until the kind is declared again, which revives them; an Administrator of the Circle who removes the feature deletes them.
+     */
+    @Test
+    void testEntriesOfADroppedKindAreStrandedUntilTheKindIsDeclaredAgain() {
+        final FeatureBean features = features();
+        on(features);
+        final byte[] admin = session(Constants.ADMIN_ACCOUNT);
+        final Entry first = add(features, MEMBER_2, "note", null, "2026-11/a", "n1").getEntries().getFirst();
+        final Entry second = add(features, MEMBER_2, "note", null, "2026-11/b", "n2").getEntries().getFirst();
+        final String withoutNotes = "{\"feature\": \"board\", \"version\": 2, \"kinds\": {\"pin\": {\"add\": \"ADMIN\", \"size\": 100}}}";
+        assertTrue(features.putFeature(admin, BOARD, withoutNotes).isOk());
+
+        // Stranded: read, but neither changed nor removed, by the author or by the Administrator of the Circle.
+        assertEquals(2, features.entries(session(MEMBER_3), CIRCLE_1_ID, BOARD, EntryQuery.all()).getEntries().size());
+        final EntryResponse changed = features.changeEntry(session(MEMBER_2), CIRCLE_1_ID, BOARD, first.getEntryId(), body(null, null, null, "changed"));
+        assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), changed.getReturnCode());
+        assertEquals("The feature 'board' declares no kind 'note'.", changed.getReturnMessage());
+        assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), features.removeEntry(session(MEMBER_2), CIRCLE_1_ID, BOARD, first.getEntryId()).getReturnCode());
+        assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), features.removeEntry(session(MEMBER_1), CIRCLE_1_ID, BOARD, first.getEntryId()).getReturnCode());
+
+        // The kind put back revives them: the declaration is parsed anew on each use.
+        assertTrue(features.putFeature(admin, BOARD, DECLARATION).isOk());
+        assertTrue(features.changeEntry(session(MEMBER_2), CIRCLE_1_ID, BOARD, first.getEntryId(), body(null, null, null, "changed")).isOk());
+        assertTrue(features.removeEntry(session(MEMBER_2), CIRCLE_1_ID, BOARD, first.getEntryId()).isOk());
+
+        // Dropped again, the Administrator of the Circle removes the feature with what is left of the entries.
+        assertTrue(features.putFeature(admin, BOARD, withoutNotes).isOk());
+        assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), features.removeEntry(session(MEMBER_2), CIRCLE_1_ID, BOARD, second.getEntryId()).getReturnCode());
+        final CircleFeatureResponse removed = features.removeCircleFeature(session(MEMBER_1), CIRCLE_1_ID, BOARD);
+        assertTrue(removed.isOk(), removed.getReturnMessage());
+        assertTrue(removed.getReturnMessage().endsWith("with 1 entries."), removed.getReturnMessage());
+    }
+
+    @Test
+    void testWhiteSpaceControlsAtAnEndOfANameAreTrimmed() {
+        final FeatureBean features = features();
+        on(features);
+        assertTrue(add(features, MEMBER_2, "note", null, "x", "x").isOk());
+
+        // What features.md says: white space controls at an end (TAB, LF, VT, FF, CR, U+001C to U+001F) are trimmed like blanks, so
+        // these names are the stored "x" (404: it exists), and a fresh name is stored without them. A pin: it fails if the ends become strict.
+        assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), add(features, MEMBER_2, "note", null, "x\t", "x").getReturnCode());
+        assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), add(features, MEMBER_2, "note", null, "\u001Fx", "x").getReturnCode());
+        assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), add(features, MEMBER_2, "note", null, "\n\u000Bx\f\r", "x").getReturnCode());
+        assertEquals("y", add(features, MEMBER_2, "note", null, "\ty\u001C", "x").getEntries().getFirst().getName());
+        // A control which is left after the trimming is still refused.
+        assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), add(features, MEMBER_2, "note", null, "x\u0000\t", "x").getReturnCode());
+    }
+
     @Test
     void testAnEntryNameIsStoredInNormalFormC() {
         final FeatureBean features = features();

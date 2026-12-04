@@ -1000,6 +1000,39 @@ final class SocketHubTest extends DatabaseSetup {
         }
     }
 
+    /**
+     * The parser throws a plain RuntimeException at 1000 levels, which the
+     * hub answered with 500 and logged as an error with its stack: it is a
+     * frame which is not one, answered 406, and logged at no level the log of
+     * the operator shows.
+     */
+    @Test
+    void testAFrameNestedTooDeeplyIsRefusedAndNotLogged() throws InterruptedException {
+        final ManualWork work = manualWork();
+        final String deep = "{\"type\":\"GET\",\"x\":" + "{\"a\":".repeat(1500);
+        final Peer first = open();
+        final Peer peer = open();
+        peer.tell("{\"type\":\"AUTH\",\"token\":\"" + Base64.getEncoder().encodeToString(session(MEMBER_3)) + "\"}");
+        work.drain();
+        peer.expect("READY");
+
+        try (LogCapture log = LogCapture.of(SocketHub.class)) {
+            peer.tell(deep);
+            work.drain();
+            assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), peer.expect("ERROR").getInt("returnCode"));
+            assertEquals(List.of(), log.errors());
+            assertEquals(List.of(), log.warnings());
+
+            // As the first frame it closes the connection, with the same answer.
+            first.tell(deep);
+            work.drain();
+            assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), first.expect("ERROR").getInt("returnCode"));
+            assertTrue(first.closed.await(WAIT_SECONDS, TimeUnit.SECONDS));
+            assertEquals(List.of(), log.errors());
+        }
+        assertEquals(1, hub.connections());
+    }
+
     @Test
     void testAnErrorBeforeAuthIsNotLoggedAsWarn() throws InterruptedException {
         final ManualWork work = new ManualWork();

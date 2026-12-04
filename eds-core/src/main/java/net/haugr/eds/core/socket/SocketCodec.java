@@ -21,10 +21,8 @@ import jakarta.json.JsonException;
 import jakarta.json.JsonNumber;
 import jakarta.json.JsonObject;
 import jakarta.json.JsonObjectBuilder;
-import jakarta.json.JsonReader;
 import jakarta.json.JsonString;
 import jakarta.json.JsonValue;
-import java.io.StringReader;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.common.SocketFrameType;
@@ -57,8 +55,8 @@ public final class SocketCodec {
      */
     public static SocketFrame parse(final String text) {
         final JsonObject json;
-        try (JsonReader reader = JsonFactories.READERS.createReader(new StringReader(text))) {
-            json = reader.readObject();
+        try {
+            json = JsonFactories.readObject(text);
         } catch (JsonException | IllegalStateException e) {
             throw invalid("The frame must be a JSON object.", e);
         }

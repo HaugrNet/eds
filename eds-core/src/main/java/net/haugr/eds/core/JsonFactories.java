@@ -17,8 +17,12 @@
 package net.haugr.eds.core;
 
 import jakarta.json.JsonBuilderFactory;
+import jakarta.json.JsonException;
+import jakarta.json.JsonObject;
+import jakarta.json.JsonReader;
 import jakarta.json.JsonReaderFactory;
 import jakarta.json.spi.JsonProvider;
+import java.io.StringReader;
 import java.util.Map;
 
 /**
@@ -40,7 +44,34 @@ public final class JsonFactories {
     /** Makes the readers of JSON text. */
     public static final JsonReaderFactory READERS = PROVIDER.createReaderFactory(Map.of());
 
+    private static final String TOO_DEEP = "The JSON is nested too deeply.";
+
     private JsonFactories() {
         // Only the factories.
+    }
+
+    /**
+     * Reads a JSON object from untrusted text. The parser (Parsson) refuses a
+     * document nested more than about 1000 levels with a plain
+     * {@code RuntimeException}, not a {@code JsonException}: that one, and
+     * only that one, is made a {@code JsonException} here, so the callers'
+     * catch of {@code JsonException} answers it as any other text which is not
+     * JSON. Any other exception, a null text (a bug of the caller) too, is
+     * not changed.
+     *
+     * @param text The text, not null
+     * @return The object
+     * @throws JsonException if the text is not a JSON object, or nested too deeply
+     * @throws IllegalStateException if the text is JSON, but not an object
+     */
+    public static JsonObject readObject(final String text) {
+        try (JsonReader reader = READERS.createReader(new StringReader(text))) {
+            return reader.readObject();
+        } catch (RuntimeException e) {
+            if (e.getClass() == RuntimeException.class) {
+                throw new JsonException(TOO_DEEP, e);
+            }
+            throw e;
+        }
     }
 }

@@ -16,6 +16,7 @@
  */
 package net.haugr.eds.core.managers;
 
+import jakarta.json.JsonException;
 import java.security.MessageDigest;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
@@ -36,6 +37,7 @@ import net.haugr.eds.api.common.Utilities;
 import net.haugr.eds.api.requests.AbstractRequest;
 import net.haugr.eds.api.requests.ProcessMemberRequest;
 import net.haugr.eds.api.responses.ProcessMemberResponse;
+import net.haugr.eds.core.JsonFactories;
 import net.haugr.eds.core.enums.KeyAlgorithm;
 import net.haugr.eds.core.enums.Permission;
 import net.haugr.eds.core.enums.Status;
@@ -603,10 +605,10 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
 
     /** The Member's settings for clients must be a JSON object; EDS doesn't look into it. */
     private static String checkedSettings(final String settings) {
-        try (jakarta.json.JsonReader reader = net.haugr.eds.core.JsonFactories.READERS.createReader(new java.io.StringReader(settings))) {
-            reader.readObject();
+        try {
+            JsonFactories.readObject(settings);
             return settings;
-        } catch (jakarta.json.JsonException | IllegalStateException e) {
+        } catch (JsonException | IllegalStateException e) {
             final VerificationException exception = new VerificationException("The settings must be a JSON object.");
             exception.initCause(e);
             throw exception;

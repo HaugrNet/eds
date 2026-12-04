@@ -96,8 +96,11 @@ public final class ProcessCircleManager extends AbstractManager<TrusteeDao, Proc
 
     /**
      * <p>A Member with the role ADMIN may give the Id of the initial Circle
-     * Administrator, any Member of the stone (not one with a pending
-     * invitation).</p>
+     * Administrator, any Member of the stone, but not one with a pending
+     * invitation (refusePendingInvitation) and not one who has not chosen
+     * their own passphrase (refuseUnchosenPassphrase): the Circle Secret
+     * is wrapped to the key pair of the owner, which such an account does not
+     * have yet.</p>
      *
      * <p>Without an Id, and for other Members, the requesting Member is set as
      * the initial Circle Administrator.</p>

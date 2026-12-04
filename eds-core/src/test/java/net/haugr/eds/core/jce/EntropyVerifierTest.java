@@ -32,6 +32,7 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Random;
 import java.util.Set;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import net.haugr.eds.core.jce.EntropyVerifier.Result;
 import net.haugr.eds.core.jce.EntropyVerifier.Violation;
@@ -381,6 +382,100 @@ final class EntropyVerifierTest {
         }
 
         assertTrue(refused <= mostRefused, refused + " of " + samples + " random keys of " + length + " bytes were refused");
+    }
+
+    /**
+     * 200,000 random keys of 16 bytes (the shortest the check accepts): the rule of a whole source in one direction
+     * costs none of them, as the chance is 1.5e-13 for one key. Those which the old rules refuse (about 94 per
+     * million: text with a control character, a repeated part, a small alphabet) stay refused, not more.
+     */
+    @Test
+    void testTheMonotoneRuleRefusesNoRandomKeyOf16Bytes() {
+        final int samples = 200_000;
+        final byte[] all = randomBytes(samples * 16, 20261205L);
+        int refused = 0;
+        for (int i = 0; i < samples; i++) {
+            final byte[] key = Arrays.copyOfRange(all, i * 16, (i + 1) * 16);
+            if (!VERIFIER.verifyMasterKeySource(key).isAcceptable()) {
+                refused++;
+                assertFalse(isMonotone(key), "A random key was refused for being sorted: " + HexFormat.of().formatHex(key));
+            }
+        }
+
+        // About 19 are expected, from the other rules; the bound is far above.
+        assertTrue(refused <= 60, refused + " of " + samples + " random keys of 16 bytes were refused");
+    }
+
+    private static Stream<Arguments> sortedKeys() {
+        return Stream.of(16, 20, 27).flatMap(n -> Stream.of(1L, 2L, 3L).flatMap(seed -> Stream.of(
+                Arguments.of("ascending, 256 values, " + n + ", seed " + seed, sorted(n, 256, seed, true)),
+                Arguments.of("descending, 256 values, " + n + ", seed " + seed, sorted(n, 256, seed, false)),
+                // The worst case of the review: 16 distinct values of a pool of 32, about 29 real bits.
+                Arguments.of("ascending, a pool of 32, " + n + ", seed " + seed, sorted(n, 32, seed, true)),
+                Arguments.of("descending, a pool of 32, " + n + ", seed " + seed, sorted(n, 32, seed, false)))));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("sortedKeys")
+    void testASortedBinaryKeyIsRefused(final String name, final byte[] key) {
+        final Result result = VERIFIER.verifyMasterKeySource(key);
+
+        assertTrue(result.binary(), name);
+        assertTrue(isMonotone(key), name);
+        assertFalse(result.isAcceptable(), name + ", estimate: " + result.estimatedBits());
+        assertTrue(result.estimatedBits() < 128.0, name);
+    }
+
+    @ParameterizedTest(name = "ascending: {0}")
+    @ValueSource(booleans = {true, false})
+    void testASortedBinaryKeyOf28BytesIsAcceptedAt129Bits(final boolean ascending) {
+        // 2 * C(28 + 255, 28) sorted keys are 129.1 bits, which the bar of 128 bits accepts (a pin).
+        final byte[] key = sorted(28, 256, 5L, ascending);
+        final Result result = VERIFIER.verifyMasterKeySource(key);
+
+        assertTrue(result.binary());
+        assertTrue(isMonotone(key));
+        assertTrue(result.isAcceptable(), "Estimate: " + result.estimatedBits());
+        assertEquals(129.1, result.estimatedBits(), 0.1);
+    }
+
+    @Test
+    void testTheMonotoneRuleIsForBytesOfAMachineOf16OrMore() {
+        // 15 bytes never reach the bar; a text is not rated by it; one byte out of order is no longer sorted.
+        final byte[] unsorted = sorted(16, 256, 9L, true);
+        final byte swap = unsorted[3];
+        unsorted[3] = unsorted[12];
+        unsorted[12] = swap;
+
+        assertFalse(isMonotone(unsorted));
+        assertTrue(VERIFIER.verifyMasterKeySource(unsorted).isAcceptable(), "Estimate: " + VERIFIER.verifyMasterKeySource(unsorted).estimatedBits());
+        assertFalse(VERIFIER.verifyMasterKeySource(sorted(15, 256, 9L, true)).isAcceptable());
+    }
+
+    private static byte[] sorted(final int length, final int pool, final long seed, final boolean ascending) {
+        // Seeded on purpose, by the helper which makes every other key of this test.
+        final byte[] drawn = randomBytes(4096, seed);
+        final int[] values = IntStream.range(0, drawn.length).map(i -> (drawn[i] & 0xFF) % pool).distinct().limit(length).sorted().toArray();
+        final byte[] key = new byte[length];
+        for (int i = 0; i < length; i++) {
+            // Spread the pool over 0..255 (a pool of 32 is every 8th value, from a start, so some are above 127).
+            final int value = values[ascending ? i : length - 1 - i];
+            key[i] = (byte) (value * (256 / pool) + (256 / pool) / 2);
+        }
+
+        return key;
+    }
+
+    /** What the rule means: every byte at least the one before (as unsigned), or every byte at most. */
+    private static boolean isMonotone(final byte[] key) {
+        boolean up = true;
+        boolean down = true;
+        for (int i = 1; i < key.length; i++) {
+            up &= (key[i] & 0xFF) >= (key[i - 1] & 0xFF);
+            down &= (key[i] & 0xFF) <= (key[i - 1] & 0xFF);
+        }
+
+        return up || down;
     }
 
     @Test

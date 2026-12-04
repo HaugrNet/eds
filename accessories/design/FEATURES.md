@@ -88,6 +88,16 @@ mistyped rule is never silently no rule.
   each use. One that a Circle has, switched on or off, cannot be removed. A stone keeps the
   declaration it was given: an older stone with an older calendar answers a kind it does
   not know with "declares no kind" (see "Calendar").
+  **A replaced declaration which drops a kind** strands the entries of that kind, in every
+  Circle which has the feature, as the declaration is the stone's and not the Circle's: they
+  can be read, listed and counted, but neither changed, removed nor pruned (the stone answers
+  "declares no kind"), and they count against the storage ceiling (`eds.data.max.total.size`).
+  Nobody can remove only them by their own kind, but they go with a parent which is still declared: removing
+  an entry removes the entries about it, whatever their kind (no kind is looked up), so the author or a Member who
+  may remove the parent takes the stranded children with it. Putting the kind back in the declaration revives them, as the
+  declaration is parsed anew on each use (a kind with `keep: age` or `keep: count` prunes at the
+  next list what its rule no longer keeps, all at once). The Administrator of a Circle who
+  removes the feature from the Circle deletes all its entries, the stranded ones too.
 - **An Administrator of a Circle** switches an offered feature in that Circle to `ON`,
   `READONLY` or `OFF`. Switching on for the first time creates the folder (a name that is
   taken in the root, ignoring case, refuses: "The Circle has something named '.x' already,

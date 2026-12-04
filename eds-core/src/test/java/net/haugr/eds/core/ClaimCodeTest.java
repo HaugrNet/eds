@@ -49,6 +49,7 @@ import net.haugr.eds.api.requests.ProcessMemberRequest;
 import net.haugr.eds.api.requests.SanityRequest;
 import net.haugr.eds.api.requests.SettingRequest;
 import net.haugr.eds.api.responses.EDSResponse;
+import net.haugr.eds.api.responses.MasterKeyResponse;
 import net.haugr.eds.api.responses.ProcessMemberResponse;
 import net.haugr.eds.core.jce.MasterKey;
 import net.haugr.eds.core.managers.ClaimCode;
@@ -329,6 +330,23 @@ final class ClaimCodeTest extends DatabaseSetup {
         assertEquals(1L, dao.countMembers());
         assertTrue(fetchMembers(CLAIMER, null).isOk());
         assertFalse(ClaimCode.getInstance().permits(CODE));
+        // The claim answers with the account recovery code of the new Stone Administrator (MasterKeyManager, the locked path).
+        assertNotNull(((MasterKeyResponse) right).getRecoveryKey(), "The claim gives the Stone Administrator the account recovery code");
+    }
+
+    @Test
+    void testTheClaimOfAnUnlockedStoneWithoutAccountsGivesTheRecoveryCode() {
+        freshStone();
+        armed();
+
+        // The unlocked path of MasterKeyManager: the account is made by the claim, and its recovery code is in the answer.
+        final MasterKeyRequest request = masterKeyRequest(CODE);
+        request.setSecret(TEST_MASTERKEY_SECRET.getBytes(StandardCharsets.UTF_8));
+        final EDSResponse right = prepareManagementBean().masterKey(request);
+
+        assertTrue(right.isOk(), right.getReturnMessage());
+        assertEquals(1L, dao.countMembers());
+        assertNotNull(((MasterKeyResponse) right).getRecoveryKey(), "The claim gives the Stone Administrator the account recovery code");
     }
 
     @Test

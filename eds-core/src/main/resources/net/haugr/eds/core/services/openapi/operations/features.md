@@ -61,8 +61,15 @@ permission: FETCH_CIRCLE
 
 Stone Administrator only. Adds a feature to those the stone offers, or replaces its
 declaration; the body has the `declaration`, a JSON object as text, see
-`GET /features`. A replaced declaration counts for what is written afterwards: entries
-of a kind which is no longer declared can still be read, but not changed.
+`GET /features`. A replaced declaration counts for what is written afterwards. The
+declaration is the stone's, so a kind it drops strands the entries of that kind in every
+Circle which has the feature: they can still be read, listed and counted, but neither
+changed, removed nor pruned (406, "declares no kind"), and they count against the storage
+ceiling. Nobody can remove them by their own kind, but removing an entry removes the entries about it
+whatever their kind, so a stranded entry about a parent which is still declared goes when the author or a
+Member who may remove the parent removes it. Putting the kind back in the declaration revives them (a kind with `keep: age` or
+`keep: count` prunes at the next list what its rule no longer keeps); an Administrator of a
+Circle who removes the feature from the Circle deletes them with all its entries.
 
 From then on the name of the feature's folder is reserved in the root folder of every
 Circle.

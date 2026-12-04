@@ -72,11 +72,13 @@ final class EdsSocketFrameTest {
     }
 
     /**
-     * A chat message of 70000 bytes is one frame of a browser; before, the stone closed the connection with 1009
-     * at 64 KiB. The frame limit is now the 256 KiB of a message, and a frame beyond it is still refused.
+     * Proves the limit of the decoder for ONE frame: a text frame of 100 KiB is not closed (before, the stone closed
+     * the connection with 1009 at 64 KiB), and a frame of 270 KiB is. The frame carries a SIGNAL for a Circle which
+     * the Member has not joined, so the hub answers with an error frame; that the frame is not closed is all this
+     * shows. It does not show that a chat entry is accepted and delivered.
      */
     @Test
-    void testOneFrameUpToTheLimitOfAMessageIsRead() throws IOException {
+    void testTheDecoderTakesOneFrameUpToTheLimitOfAMessage() throws IOException {
         final String session = given().contentType(ContentType.JSON)
                 .body("""
                         {"accountName": "admin", "credential": "%s"}

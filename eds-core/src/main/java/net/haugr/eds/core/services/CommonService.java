@@ -43,8 +43,8 @@ final class CommonService {
     private static final Logger LOGGER = LoggerFactory.getLogger(CommonService.class);
     public static final String CONSUMES = MediaType.APPLICATION_JSON;
     public static final String PRODUCES = MediaType.APPLICATION_JSON;
-    /** The answer to a download which the client left, was too slow for or lost its place in; nobody reads it. */
     private static final int MAX_CAUSES = 12;
+    /** The answer to a download which the client left, was too slow for or lost its place in; nobody reads it. */
     static final String DOWNLOAD_ENDED = "The download was ended.";
     private static final String BEARER = "Bearer ";
     /** Name of the OpenAPI security scheme of the session-based endpoints. */

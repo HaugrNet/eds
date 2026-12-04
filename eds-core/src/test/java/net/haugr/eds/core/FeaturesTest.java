@@ -417,6 +417,22 @@ final class FeaturesTest extends DatabaseSetup {
     }
 
     @Test
+    void testAnEntryNameIsStoredInNormalFormC() {
+        final FeatureBean features = features();
+        on(features);
+
+        final String decomposed = "2026-11/caf\u0065\u0301";
+        final String composed = "2026-11/caf\u00E9";
+        final Entry added = add(features, MEMBER_2, "note", null, decomposed, "x").getEntries().getFirst();
+
+        assertEquals(composed, added.getName());
+        assertEquals(composed, features.entry(session(MEMBER_3), CIRCLE_1_ID, BOARD, added.getEntryId()).getEntries().getFirst().getName());
+        // The two ways of writing one name are one name.
+        assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), add(features, MEMBER_2, "note", null, composed, "y").getReturnCode());
+        assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), add(features, MEMBER_2, "note", null, decomposed, "y").getReturnCode());
+    }
+
+    @Test
     void testAnEntryNeedsAFeatureOfTheCircle() {
         final FeatureBean features = features();
         on(features);

@@ -60,8 +60,8 @@ final class EntropyVerifierTest {
 
     @Test
     void testNullAndEmptyAreRejected() {
-        assertEquals(Set.of(Violation.EMPTY), VERIFIER.verify(null).violations());
-        assertEquals(Set.of(Violation.EMPTY), VERIFIER.verify(new byte[0]).violations());
+        assertEquals(Set.of(Violation.EMPTY), VERIFIER.verifyMasterKeySource(null).violations());
+        assertEquals(Set.of(Violation.EMPTY), VERIFIER.verifyMasterKeySource(new byte[0]).violations());
     }
 
     @Test
@@ -131,7 +131,7 @@ final class EntropyVerifierTest {
     void testContextTermsAreDetected() {
         final String secret = "KimJensenKimJensen2026";
         final Result withoutContext = verify(secret);
-        final Result withContext = VERIFIER.verify(bytes(secret), "kim", "jensen");
+        final Result withContext = VERIFIER.verifyMasterKeySource(bytes(secret), "kim", "jensen");
 
         assertTrue(withContext.estimatedBits() < withoutContext.estimatedBits());
         assertTrue(withContext.estimatedBits() < 50, "Estimate: " + withContext.estimatedBits());
@@ -139,7 +139,7 @@ final class EntropyVerifierTest {
 
     @Test
     void testContextTermAsWholeIsBlocklisted() {
-        final Result result = VERIFIER.verify(bytes("Account.Name.Example"), "account.name.example");
+        final Result result = VERIFIER.verifyMasterKeySource(bytes("Account.Name.Example"), "account.name.example");
 
         assertTrue(result.violations().contains(Violation.BLOCKLISTED));
     }
@@ -155,7 +155,7 @@ final class EntropyVerifierTest {
     @Test
     void testFifteenRandomBytesAreRejected() {
         // 120 bits: below the 128 bit bar, whatever the bytes are.
-        final Result result = VERIFIER.verify(randomBytes(15, 1L));
+        final Result result = VERIFIER.verifyMasterKeySource(randomBytes(15, 1L));
 
         assertTrue(result.binary());
         assertEquals(Set.of(Violation.INSUFFICIENT_ENTROPY), result.violations());
@@ -164,14 +164,14 @@ final class EntropyVerifierTest {
 
     @Test
     void testOneByteIsRejected() {
-        final Result result = VERIFIER.verify(new byte[] {(byte) 0xA7});
+        final Result result = VERIFIER.verifyMasterKeySource(new byte[] {(byte) 0xA7});
 
         assertEquals(Set.of(Violation.INSUFFICIENT_ENTROPY, Violation.TOO_SHORT), result.violations());
     }
 
     @Test
     void testZeroKeyIsRejected() {
-        final Result result = VERIFIER.verify(new byte[64]);
+        final Result result = VERIFIER.verifyMasterKeySource(new byte[64]);
 
         assertTrue(result.binary());
         // One byte, said 64 times: as long as the one byte.
@@ -186,7 +186,7 @@ final class EntropyVerifierTest {
         for (int i = 0; i < key.length; i++) {
             key[i] = (byte) (key[i] & 1);
         }
-        final Result result = VERIFIER.verify(key);
+        final Result result = VERIFIER.verifyMasterKeySource(key);
 
         assertTrue(result.binary());
         assertEquals(Set.of(Violation.INSUFFICIENT_ENTROPY), result.violations());
@@ -199,7 +199,7 @@ final class EntropyVerifierTest {
         final byte[] tail = randomBytes(1024, 3L);
         System.arraycopy(tail, 0, key, 1024, tail.length);
 
-        assertFalse(VERIFIER.verify(key).isAcceptable());
+        assertFalse(VERIFIER.verifyMasterKeySource(key).isAcceptable());
     }
 
     // =========================================================================
@@ -214,7 +214,7 @@ final class EntropyVerifierTest {
 
         assertTrue(result.isAcceptable(), "Estimate: " + result.estimatedBits());
         // The same letters do not reach the bar of the MasterKey source.
-        assertEquals(Set.of(Violation.INSUFFICIENT_ENTROPY), VERIFIER.verify(bytes(FIFTEEN_LOWER)).violations());
+        assertEquals(Set.of(Violation.INSUFFICIENT_ENTROPY), VERIFIER.verifyMasterKeySource(bytes(FIFTEEN_LOWER)).violations());
     }
 
     @Test
@@ -249,10 +249,10 @@ final class EntropyVerifierTest {
 
     @Test
     void testAWordWithInvisibleCharactersIsTheWord() {
-        assertTrue(VERIFIER.verify(bytes("p\u034Fa\u034Fs\u034Fs\u034Fw\u034Fo\u034Fr\u034Fd")).violations().contains(Violation.BLOCKLISTED));
+        assertTrue(VERIFIER.verifyMasterKeySource(bytes("p\u034Fa\u034Fs\u034Fs\u034Fw\u034Fo\u034Fr\u034Fd")).violations().contains(Violation.BLOCKLISTED));
         // A letter with a combining accent is rated as the letter alone, never higher than the precomposed one.
-        final double precomposed = VERIFIER.verify(bytes("Grüße aus Kopenhagen")).estimatedBits();
-        final double decomposed = VERIFIER.verify(bytes("Gru\u0308ße aus Kopenhagen")).estimatedBits();
+        final double precomposed = VERIFIER.verifyMasterKeySource(bytes("Grüße aus Kopenhagen")).estimatedBits();
+        final double decomposed = VERIFIER.verifyMasterKeySource(bytes("Gru\u0308ße aus Kopenhagen")).estimatedBits();
         assertTrue(decomposed <= precomposed, decomposed + " > " + precomposed);
     }
 
@@ -291,10 +291,22 @@ final class EntropyVerifierTest {
     void testTheMasterKeyBarIsUnchanged() {
         assertEquals(15, EntropyVerifier.MINIMUM_LENGTH);
         assertEquals(128.0, EntropyVerifier.MINIMUM_ENTROPY_BITS, 0.0);
-        assertEquals(VERIFIER.verify(bytes("Password123!")), VERIFIER.verify(bytes("Password123!"), 15, 128.0));
+        assertEquals(VERIFIER.verifyMasterKeySource(bytes("Password123!")), VERIFIER.verify(bytes("Password123!"), 15, 128.0));
         // The same bars, but a binary source of the MasterKey is rated by the byte, not by the alphabet seen,
         // so for it the two forms differ (see testBinaryKeysAreRatedByTheByteOnlyForTheMasterKeySource).
-        assertNotEquals(VERIFIER.verify(randomBytes(16, 1L)), VERIFIER.verify(randomBytes(16, 1L), 15, 128.0));
+        assertNotEquals(VERIFIER.verifyMasterKeySource(randomBytes(16, 1L)), VERIFIER.verify(randomBytes(16, 1L), 15, 128.0));
+    }
+
+    @Test
+    void testTheOneRuleOverloadHasNoMachineRule() {
+        // verify(byte[], String...) names no purpose and rates as a passphrase is rated: a caller of it
+        // can not get the rule of the MasterKey source by accident, only verifyMasterKeySource gives it.
+        final byte[] key = randomBytes(16, 1L);
+
+        assertEquals(VERIFIER.verify(key, 15, 128.0), VERIFIER.verify(key));
+        assertEquals(VERIFIER.verify(key, 15, 128.0, "kim"), VERIFIER.verify(key, "kim"));
+        assertFalse(VERIFIER.verify(key).isAcceptable());
+        assertTrue(VERIFIER.verifyMasterKeySource(key).isAcceptable());
     }
 
     // =========================================================================
@@ -326,7 +338,7 @@ final class EntropyVerifierTest {
 
     @Test
     void testRandomBinaryMasterKeyIsAccepted() {
-        final Result result = VERIFIER.verify(randomBytes(32, 5L));
+        final Result result = VERIFIER.verifyMasterKeySource(randomBytes(32, 5L));
 
         assertTrue(result.binary());
         assertTrue(result.isAcceptable(), "Estimate: " + result.estimatedBits());
@@ -335,8 +347,8 @@ final class EntropyVerifierTest {
     @Test
     void testShortBinaryKeyIsAccepted() {
         // 16 random bytes are 128 bits: a byte is worth 8 bits for a machine made key.
-        final Result sixteen = VERIFIER.verify(randomBytes(16, 1L));
-        final Result twentyFour = VERIFIER.verify(randomBytes(24, 1L));
+        final Result sixteen = VERIFIER.verifyMasterKeySource(randomBytes(16, 1L));
+        final Result twentyFour = VERIFIER.verifyMasterKeySource(randomBytes(24, 1L));
 
         assertTrue(sixteen.binary());
         assertTrue(sixteen.isAcceptable(), "Estimate: " + sixteen.estimatedBits());
@@ -360,7 +372,7 @@ final class EntropyVerifierTest {
         final byte[] all = randomBytes(samples * length, 20261204L + length);
         int refused = 0;
         for (int i = 0; i < samples; i++) {
-            if (!VERIFIER.verify(Arrays.copyOfRange(all, i * length, (i + 1) * length)).isAcceptable()) {
+            if (!VERIFIER.verifyMasterKeySource(Arrays.copyOfRange(all, i * length, (i + 1) * length)).isAcceptable()) {
                 refused++;
             }
         }
@@ -372,7 +384,7 @@ final class EntropyVerifierTest {
     void testBase64MasterKeyIsAccepted() {
         // As generated with: openssl rand -base64 48
         final byte[] key = bytes(Base64.getEncoder().encodeToString(randomBytes(48, 6L)));
-        final Result result = VERIFIER.verify(key);
+        final Result result = VERIFIER.verifyMasterKeySource(key);
 
         assertFalse(result.binary());
         assertTrue(result.isAcceptable(), "Estimate: " + result.estimatedBits());
@@ -382,14 +394,14 @@ final class EntropyVerifierTest {
     void testHexMasterKeyIsAccepted() {
         // As generated with: openssl rand -hex 32
         final byte[] key = bytes(HexFormat.of().formatHex(randomBytes(32, 7L)));
-        final Result result = VERIFIER.verify(key);
+        final Result result = VERIFIER.verifyMasterKeySource(key);
 
         assertTrue(result.isAcceptable(), "Estimate: " + result.estimatedBits());
     }
 
     @Test
     void testLongRandomKeyIsAccepted() {
-        final Result result = VERIFIER.verify(randomBytes(4096, 8L));
+        final Result result = VERIFIER.verifyMasterKeySource(randomBytes(4096, 8L));
 
         assertTrue(result.isAcceptable(), "Estimate: " + result.estimatedBits());
     }
@@ -420,7 +432,7 @@ final class EntropyVerifierTest {
     @ParameterizedTest(name = "{0}")
     @MethodSource("patternedKeys")
     void testPatternedBinaryKeysAreRejected(final String name, final byte[] key) {
-        final Result result = VERIFIER.verify(key);
+        final Result result = VERIFIER.verifyMasterKeySource(key);
 
         assertTrue(result.binary(), name);
         assertFalse(result.isAcceptable(), name + ", estimate: " + result.estimatedBits());
@@ -430,9 +442,9 @@ final class EntropyVerifierTest {
     void testATextWithAControlCharacterIsRatedAsBefore() {
         // Text with a control character (the final line feed of a file made with echo) is binary data to
         // the verifier, but it is valid UTF-8, so a person wrote it: it keeps the alphabet it was rated with.
-        final Result hex = VERIFIER.verify(bytes("3f9a62c1d7e5b840\n"));
-        final Result keyboard = VERIFIER.verify(bytes("qwertyuiopasdfghjkl\n"));
-        final Result randomHex = VERIFIER.verify(bytes("3f9a62c1d7e5b8402a6c91e4d0b7358f\n"));
+        final Result hex = VERIFIER.verifyMasterKeySource(bytes("3f9a62c1d7e5b840\n"));
+        final Result keyboard = VERIFIER.verifyMasterKeySource(bytes("qwertyuiopasdfghjkl\n"));
+        final Result randomHex = VERIFIER.verifyMasterKeySource(bytes("3f9a62c1d7e5b8402a6c91e4d0b7358f\n"));
 
         assertTrue(hex.binary());
         assertEquals(Set.of(Violation.INSUFFICIENT_ENTROPY), hex.violations());
@@ -446,8 +458,8 @@ final class EntropyVerifierTest {
     @Test
     void testASmallAlphabetIsRejectedAndALargeOneIsAccepted() {
         // 24 bytes of 16 values are 96 bits, and 24 bytes of 64 values 144 bits.
-        final Result small = VERIFIER.verify(fromAlphabet(24, 16, 3L));
-        final Result large = VERIFIER.verify(fromAlphabet(24, 64, 3L));
+        final Result small = VERIFIER.verifyMasterKeySource(fromAlphabet(24, 16, 3L));
+        final Result large = VERIFIER.verifyMasterKeySource(fromAlphabet(24, 64, 3L));
 
         assertTrue(small.binary());
         assertEquals(Set.of(Violation.INSUFFICIENT_ENTROPY), small.violations());
@@ -458,7 +470,7 @@ final class EntropyVerifierTest {
     @Test
     void testTwoByteValuesAreRejected() {
         // 64 bytes of the values 0x80 and 0x81 are 64 bits; at 8 bits a byte this key (and not every other of this kind) would pass.
-        final Result result = VERIFIER.verify(fromAlphabet(64, 2, 1L));
+        final Result result = VERIFIER.verifyMasterKeySource(fromAlphabet(64, 2, 1L));
 
         assertTrue(result.binary());
         assertEquals(Set.of(Violation.INSUFFICIENT_ENTROPY), result.violations());
@@ -488,14 +500,14 @@ final class EntropyVerifierTest {
         // same result, as the verifier has no notion of the secret's purpose.
         final String secret = randomText(30, 9L);
 
-        assertEquals(verify(secret), VERIFIER.verify(bytes(secret)));
+        assertEquals(verify(secret), VERIFIER.verifyMasterKeySource(bytes(secret)));
     }
 
     @Test
     void testInputIsNotModified() {
         final byte[] secret = randomBytes(64, 10L);
         final byte[] copy = Arrays.copyOf(secret, secret.length);
-        VERIFIER.verify(secret);
+        VERIFIER.verifyMasterKeySource(secret);
 
         assertArrayEquals(copy, secret);
     }
@@ -545,8 +557,8 @@ final class EntropyVerifierTest {
         final String secret = "KimJensenKimJensen2026";
         final double without = verify(secret).estimatedBits();
 
-        assertEquals(without, VERIFIER.verify(bytes(secret), (String[]) null).estimatedBits(), 0.000001);
-        assertEquals(VERIFIER.verify(bytes(secret), "kim").estimatedBits(), VERIFIER.verify(bytes(secret), "kim", null).estimatedBits(), 0.000001);
+        assertEquals(without, VERIFIER.verifyMasterKeySource(bytes(secret), (String[]) null).estimatedBits(), 0.000001);
+        assertEquals(VERIFIER.verifyMasterKeySource(bytes(secret), "kim").estimatedBits(), VERIFIER.verifyMasterKeySource(bytes(secret), "kim", null).estimatedBits(), 0.000001);
     }
 
     @Test
@@ -563,7 +575,7 @@ final class EntropyVerifierTest {
         // Highly repetitive input is the worst case for the repeat search.
         final byte[] secret = bytes("a".repeat(100_000));
 
-        assertTimeoutPreemptively(Duration.ofSeconds(2), () -> VERIFIER.verify(secret));
+        assertTimeoutPreemptively(Duration.ofSeconds(2), () -> VERIFIER.verifyMasterKeySource(secret));
     }
 
     // =========================================================================
@@ -571,7 +583,7 @@ final class EntropyVerifierTest {
     // =========================================================================
 
     private static Result verify(final String secret) {
-        return VERIFIER.verify(bytes(secret));
+        return VERIFIER.verifyMasterKeySource(bytes(secret));
     }
 
     private static void assertPassphraseRating(final byte[] secret, final double bits, final Set<Violation> violations) {

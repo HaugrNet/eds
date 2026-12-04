@@ -789,7 +789,7 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
      * @throws VerificationException if the secret is too weak
      */
     protected static void verifyEntropy(final String name, final byte[] secret) {
-        if (!ENTROPY_VERIFIER.verify(secret).isAcceptable()) {
+        if (!ENTROPY_VERIFIER.verifyMasterKeySource(secret).isAcceptable()) {
             // The bar is 15 characters and the estimated entropy (128 bits);
             // 20 random characters of all classes give about 131 bits.
             throw new VerificationException("The " + name + " is too weak. Use at least " + EntropyVerifier.MINIMUM_LENGTH

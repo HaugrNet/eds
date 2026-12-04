@@ -44,7 +44,7 @@ import org.slf4j.LoggerFactory;
  * minimum. The same rules apply to all secrets, regardless of whether they
  * are user passwords, passphrases or the MasterKey source data, with one
  * exception: binary data given as the MasterKey source is rated as the bytes
- * of a machine, see {@link #verify(byte[], String...)}.</p>
+ * of a machine, see {@link #verifyMasterKeySource(byte[], String...)}.</p>
  *
  * <p>The true entropy of a secret is a property of how it was generated,
  * and it cannot be calculated from the value itself. This class therefore
@@ -60,7 +60,7 @@ import org.slf4j.LoggerFactory;
  *       of distinct byte values actually present, as binary data has no
  *       character classes (the exception is the MasterKey source, where a
  *       byte of binary data which is not UTF-8 costs 8 bits, see
- *       {@link #verify(byte[], String...)}).</li>
+ *       {@link #verifyMasterKeySource(byte[], String...)}).</li>
  *   <li><b>Repeats</b>, a part that also occurs earlier in the secret
  *       (e.g. {@code abcabc} or {@code aaaa}).</li>
  *   <li><b>Sequences</b>, symbols with a constant step of up to 2
@@ -151,6 +151,8 @@ public final class EntropyVerifier {
     // Fewer different bytes than this share of the number which random bytes have is a small alphabet.
     private static final double MIN_ALPHABET_SHARE = 0.7;
     private static final double BYTE_BITS = 8.0;
+    private static final SequenceRule TEXT_SEQUENCES = new SequenceRule(MIN_PATTERN_LENGTH, MAX_SEQUENCE_STEP, SEQUENCE_STEP_BITS);
+    private static final SequenceRule MACHINE_SEQUENCES = new SequenceRule(MIN_MACHINE_SEQUENCE_LENGTH, MAX_BYTE_STEP, BYTE_STEP_BITS);
     private static final double REVERSED_BITS = 1.0;
     private static final double LEET_BITS = 1.0;
 
@@ -323,8 +325,24 @@ public final class EntropyVerifier {
      *                the account name, which are treated as dictionary words
      * @return The verification result
      */
-    public Result verify(final byte[] secret, final String... context) {
+    public Result verifyMasterKeySource(final byte[] secret, final String... context) {
         return rate(secret, MINIMUM_LENGTH, MINIMUM_ENTROPY_BITS, true, context);
+    }
+
+    /**
+     * Verifies the given secret with the bars {@link #MINIMUM_LENGTH} and
+     * {@link #MINIMUM_ENTROPY_BITS}, rated as a passphrase is rated, see
+     * {@link #verify(byte[], int, double, String...)}: it never applies the
+     * rule for the bytes of a machine, which only
+     * {@link #verifyMasterKeySource(byte[], String...)} does.
+     *
+     * @param secret  The secret to verify, as UTF-8 text or binary data
+     * @param context Terms an attacker can guess from the context, such as
+     *                the account name, which are treated as dictionary words
+     * @return The verification result
+     */
+    public Result verify(final byte[] secret, final String... context) {
+        return verify(secret, MINIMUM_LENGTH, MINIMUM_ENTROPY_BITS, context);
     }
 
     /**
@@ -379,9 +397,7 @@ public final class EntropyVerifier {
 
         try {
             final double literalBits = literalBits(original, binary, machine);
-            final int sequenceMinimum = machine ? MIN_MACHINE_SEQUENCE_LENGTH : MIN_PATTERN_LENGTH;
-            final int sequenceStep = machine ? MAX_BYTE_STEP : MAX_SEQUENCE_STEP;
-            final double sequenceStepBits = machine ? BYTE_STEP_BITS : SEQUENCE_STEP_BITS;
+            final SequenceRule sequences = machine ? MACHINE_SEQUENCES : TEXT_SEQUENCES;
             final double dictionaryBits = log2(Math.max(2, wordCount + context.size()));
             final double[] cost = new double[length + 1];
             Arrays.fill(cost, Double.POSITIVE_INFINITY);
@@ -392,7 +408,7 @@ public final class EntropyVerifier {
             for (int i = 0; i < length; i++) {
                 relax(cost, i, 1, literalBits);
                 addRepeats(cost, original, i);
-                addSequences(cost, original, i, literalBits + sequenceStepBits, sequenceMinimum, sequenceStep);
+                addSequences(cost, original, i, literalBits + sequences.stepBits(), sequences.minLength(), sequences.maxStep());
                 if (!binary) {
                     addKeyboardPatterns(cost, lowered, i);
                     addKeyboardWalks(cost, places, i);
@@ -423,6 +439,10 @@ public final class EntropyVerifier {
                 Arrays.fill(keys, 0);
             }
         }
+    }
+
+    // What a sequence is: its fewest symbols, its largest step, and what the choice of the step costs.
+    private record SequenceRule(int minLength, int maxStep, double stepBits) {
     }
 
     private static void relax(final double[] cost, final int from, final int length, final double bits) {

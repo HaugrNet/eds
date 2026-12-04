@@ -459,6 +459,23 @@ final class EntropyVerifierTest {
     }
 
     @Test
+    void testAWrittenPhraseWithAByteWhichIsNotUtf8IsAcceptedAKnownLimit() {
+        // A KNOWN, DOCUMENTED LIMIT, not a wish: the rule for the bytes of a machine takes data which is not
+        // valid UTF-8 for random bytes, and no estimate can tell a chosen phrase in Latin-1 (or with one stray
+        // byte) from them. The rule for a passphrase refuses both; the MasterKey source must come from a CSPRNG.
+        final byte[] keyboard = Arrays.copyOf(bytes("qwertyuiopasdfghjkl"), 20);
+        keyboard[19] = (byte) 0xFF;
+        final byte[] latin1 = "Grüße aus Kopenhagen, schön".getBytes(StandardCharsets.ISO_8859_1);
+
+        assertEquals(160.0, VERIFIER.verifyMasterKeySource(keyboard).estimatedBits(), 0.000001);
+        assertTrue(VERIFIER.verifyMasterKeySource(keyboard).isAcceptable());
+        assertFalse(VERIFIER.verify(keyboard).isAcceptable());
+        assertEquals(216.0, VERIFIER.verifyMasterKeySource(latin1).estimatedBits(), 0.000001);
+        assertTrue(VERIFIER.verifyMasterKeySource(latin1).isAcceptable());
+        assertFalse(VERIFIER.verify(latin1).isAcceptable());
+    }
+
+    @Test
     void testASmallAlphabetIsRejectedAndALargeOneIsAccepted() {
         // 24 bytes of 16 values are 96 bits, and 24 bytes of 64 values 144 bits.
         final Result small = VERIFIER.verifyMasterKeySource(fromAlphabet(24, 16, 3L));

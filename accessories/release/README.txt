@@ -38,9 +38,10 @@ until it is reachable. EDS 2.0 requires a fresh database, as earlier versions
 cannot be upgraded in place.
 
 The MasterKey protects all that is stored and is never stored itself: a file
-with at least 32 random bytes (e.g. head -c 48 /dev/urandom | base64 -w0),
-readable only by the user who runs EDS, or an https source. Without a source
-EDS starts locked, until the Stone Administrator sends the MasterKey request.
+of random bytes from a CSPRNG: 16 bytes is the least EDS accepts, 32 or more
+are recommended (e.g. head -c 48 /dev/urandom | base64 -w0), readable only
+by the user who runs EDS, or an https source. Without a source EDS starts
+locked, until the Stone Administrator sends the MasterKey request.
 Keep a copy of it apart from the backups of the database.
 
 A new EDS has no accounts. Whoever first logs in with its one-time claim code

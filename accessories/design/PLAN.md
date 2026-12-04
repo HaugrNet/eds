@@ -989,7 +989,7 @@ Base64.
   content, as raw bytes (no trimming, no text conversion).
 - **Strength.** The secret must pass `EntropyVerifier` with the bars of a machine-made secret: at least 15
   symbols, not on the blocklist, estimated at least 128 bits (*5. Passwords and EntropyVerifier*). The
-  requirement stated in `RUNNING.md`: a random secret from a CSPRNG, 32 bytes or more recommended
+  requirement stated in `RUNNING.md`: a random secret from a CSPRNG, 16 bytes at least and 32 bytes or more recommended
   (`eds.sh masterkey generate` makes 48 from `/dev/urandom`, as Base64 text); the estimate accepts a random
   binary source of 16 bytes or more (*5. Passwords and EntropyVerifier*). A source which a person could remember is not a MasterKey:
   the estimate lets some through, and the stretch only makes each guess cost.

@@ -55,6 +55,15 @@ final class StoneScriptTlsTest {
 
     private static final String CLAIM_CODE = "ABCD-EFGH-IJKL-MNOP-QRST-UVWX-YZ";
     private static final String CERTIFICATE = "stone-test.crt";
+    private static final String CERTS = "certs";
+    private static final String TLS_CERT_FILE = "tls.crt";
+    private static final String TLS_CERT_SETTING = "EDS_TLS_CERT=/app/certs/tls.crt";
+    private static final String CURL_LOG = "curl.log";
+    private static final String STUB_ANSWER = "stub answer";
+    private static final String PINNED_KEY = "--pinnedpubkey";
+    private static final String MASTERKEY = "masterkey";
+    private static final String LOAD = "load";
+    private static final String STATUS = "status";
     private static final String VERSION_ANSWER = "{\"version\":\"2.0.0\",\"persistent\":true,\"database\":\"H2\"}";
     private static final String PODMAN = """
             #!/bin/bash
@@ -86,11 +95,11 @@ final class StoneScriptTlsTest {
     void prepare() throws IOException {
         stubs = Files.createDirectories(temp.resolve("stubs"));
         home = Files.createDirectories(temp.resolve("home"));
-        Files.createDirectories(home.resolve("certs"));
-        Files.writeString(home.resolve("masterkey"), "not a real MasterKey\n");
+        Files.createDirectories(home.resolve(CERTS));
+        Files.writeString(home.resolve(MASTERKEY), "not a real MasterKey\n");
         Files.writeString(home.resolve("masterkey.next"), "not a real next MasterKey\n");
         try (InputStream certificate = StoneScriptTlsTest.class.getResourceAsStream(CERTIFICATE)) {
-            Files.copy(certificate, home.resolve("certs").resolve("tls.crt"));
+            Files.copy(certificate, home.resolve(CERTS).resolve(TLS_CERT_FILE));
         }
         stub("podman", PODMAN);
         stub("curl", CURL);
@@ -98,73 +107,89 @@ final class StoneScriptTlsTest {
 
     @Test
     void testTheMasterKeyIsLoadedOverHttpsWithTheKeyOfTheCertificatePinned() throws IOException, GeneralSecurityException, InterruptedException {
-        settings("EDS_TLS_CERT=/app/certs/tls.crt");
+        assumeOpenssl();
+        settings(TLS_CERT_SETTING);
 
-        final String output = run("masterkey", "load");
+        final String output = run(MASTERKEY, LOAD);
 
-        assertTrue(output.contains("stub answer"), output);
+        assertTrue(output.contains(STUB_ANSWER), output);
         final List<String> curl = curlArguments();
         assertEquals(List.of("-q", "--noproxy", "*"), curl.subList(1, 4), curl.toString());
         assertTrue(curl.contains("https://127.0.0.1:8444/api/v1/masterKey"), curl.toString());
         assertTrue(curl.contains("-k"), curl.toString());
-        assertEquals(pinOfTheCertificate(), curl.get(curl.indexOf("--pinnedpubkey") + 1));
+        assertEquals(pinOfTheCertificate(), curl.get(curl.indexOf(PINNED_KEY) + 1));
         assertFalse(curl.stream().anyMatch(argument -> argument.startsWith("http://")), curl.toString());
         assertTrue(Files.readString(stubs.resolve("curl.body")).contains(CLAIM_CODE));
     }
 
     @Test
     void testTheReplacementIsStartedOverHttpsWithTheKeyOfTheCertificatePinned() throws IOException, GeneralSecurityException, InterruptedException {
-        settings("EDS_TLS_CERT=/app/certs/tls.crt");
+        assumeOpenssl();
+        settings(TLS_CERT_SETTING);
 
-        final String output = run("masterkey", "rotate");
+        final String output = run(MASTERKEY, "rotate");
 
-        assertTrue(output.contains("stub answer"), output);
+        assertTrue(output.contains(STUB_ANSWER), output);
         final List<String> curl = curlArguments();
         assertTrue(curl.contains("https://127.0.0.1:8444/api/v1/masterKey/rotation"), curl.toString());
-        assertEquals(pinOfTheCertificate(), curl.get(curl.indexOf("--pinnedpubkey") + 1));
+        assertEquals(pinOfTheCertificate(), curl.get(curl.indexOf(PINNED_KEY) + 1));
     }
 
     @Test
     void testTheStatusAsksTheApiOverHttpsAndNotWithWgetInTheContainer() throws IOException, GeneralSecurityException, InterruptedException {
-        settings("EDS_TLS_CERT=/app/certs/tls.crt");
+        assumeOpenssl();
+        settings(TLS_CERT_SETTING);
 
-        final String output = run("status");
+        final String output = run(STATUS);
 
         assertTrue(output.contains("[OK]   EDS 2.0.0: the API at https://127.0.0.1:8444/api/v1"), output);
         assertTrue(output.contains("Database: H2"), output);
         assertFalse(output.contains("doesn't answer"), output);
         final List<String> curl = curlArguments();
         assertTrue(curl.contains("https://127.0.0.1:8444/api/v1/version"), curl.toString());
-        assertEquals(pinOfTheCertificate(), curl.get(curl.indexOf("--pinnedpubkey") + 1));
+        assertEquals(pinOfTheCertificate(), curl.get(curl.indexOf(PINNED_KEY) + 1));
         // The health port is plain and stays with wget in the container; the API is not asked there.
         assertFalse(Files.readString(stubs.resolve("podman.log")).contains("8080"));
+    }
+
+    @Test
+    void testAStoneWhichDoesNotAnswerIsToldToBeRestartedAfterACertificateIsRenewed() throws IOException, InterruptedException {
+        assumeOpenssl();
+        settings(TLS_CERT_SETTING);
+        // curl's exit code for a key which is not the pinned one: nothing is printed.
+        stub("curl", "#!/bin/bash\nexit 90\n");
+
+        final String output = run(STATUS);
+
+        assertTrue(output.contains("[FAIL] The API doesn't answer"), output);
+        assertTrue(output.contains("the certificate file was replaced and the stone has not been restarted yet: restart the stone after renewing a certificate"), output);
     }
 
     @Test
     void testACertificateWhichTheScriptCannotFindIsNotTrustedAndNothingIsSent() throws IOException, InterruptedException {
         settings("EDS_TLS_CERT=/somewhere/else/tls.crt");
 
-        final String output = run("masterkey", "load");
+        final String output = run(MASTERKEY, LOAD);
 
         assertTrue(output.contains("/app/certs"), output);
-        assertFalse(output.contains("stub answer"), output);
-        assertFalse(Files.exists(stubs.resolve("curl.log")), "curl was run although the stone was not verified");
+        assertFalse(output.contains(STUB_ANSWER), output);
+        assertFalse(Files.exists(stubs.resolve(CURL_LOG)), "curl was run although the stone was not verified");
     }
 
     @Test
     void testWithoutACertificateTheScriptAsksAsBefore() throws IOException, InterruptedException {
         settings("STONE_KIND=stone");
 
-        final String load = run("masterkey", "load");
+        final String load = run(MASTERKEY, LOAD);
         final List<String> curl = curlArguments();
 
-        assertTrue(load.contains("stub answer"), load);
+        assertTrue(load.contains(STUB_ANSWER), load);
         assertEquals(List.of("-q", "--noproxy", "*", "-s", "-X"), curl.subList(1, 6), curl.toString());
         assertTrue(curl.contains("http://127.0.0.1:8081/api/v1/masterKey"), curl.toString());
         assertFalse(curl.contains("-k"), curl.toString());
-        assertFalse(curl.contains("--pinnedpubkey"), curl.toString());
+        assertFalse(curl.contains(PINNED_KEY), curl.toString());
 
-        final String status = run("status");
+        final String status = run(STATUS);
         assertTrue(status.contains("[OK]   EDS 2.0.0: the API at http://127.0.0.1:8081/api/v1"), status);
         // The version came from wget in the container, port 8080, and curl was not asked again.
         assertTrue(Files.readString(stubs.resolve("podman.log")).contains("http://localhost:8080/api/v1/version"));
@@ -174,6 +199,15 @@ final class StoneScriptTlsTest {
     // =========================================================================
     // Internal helper methods
     // =========================================================================
+
+    private static void assumeOpenssl() {
+        assumeTrue(onThePath("openssl"), "The script needs openssl to check the key of a stone which serves HTTPS");
+    }
+
+    /** Whether the script finds the program: the stubs come first on its PATH, then these two. */
+    private static boolean onThePath(final String program) {
+        return Files.isExecutable(Path.of("/usr/bin", program)) || Files.isExecutable(Path.of("/bin", program));
+    }
 
     private void stub(final String name, final String script) throws IOException {
         final Path file = stubs.resolve(name);
@@ -189,6 +223,7 @@ final class StoneScriptTlsTest {
     private String run(final String... arguments) throws IOException, InterruptedException {
         final Path root = Path.of("..").toAbsolutePath().normalize();
         final Path script = root.resolve("accessories/podman/stone");
+        assumeTrue(onThePath("bash"), "The script needs bash");
         assumeTrue(Files.isRegularFile(script), "The script is not next to the module");
         final Path output = temp.resolve("output-" + System.nanoTime());
         final List<String> command = new ArrayList<>(List.of("bash", script.toString()));
@@ -218,18 +253,18 @@ final class StoneScriptTlsTest {
 
     /** The arguments of the one curl which was run, after its marker line. */
     private List<String> curlArguments() throws IOException {
-        final List<String> lines = Files.readAllLines(stubs.resolve("curl.log"), StandardCharsets.UTF_8);
+        final List<String> lines = Files.readAllLines(stubs.resolve(CURL_LOG), StandardCharsets.UTF_8);
         final int last = lines.lastIndexOf("--- curl");
         return lines.subList(last, lines.size());
     }
 
     private long curlCalls() throws IOException {
-        return Files.readAllLines(stubs.resolve("curl.log"), StandardCharsets.UTF_8).stream().filter("--- curl"::equals).count();
+        return Files.readAllLines(stubs.resolve(CURL_LOG), StandardCharsets.UTF_8).stream().filter("--- curl"::equals).count();
     }
 
     /** What curl wants as the pin: the SHA-256 of the DER of the public key of the certificate, in Base64. */
     private String pinOfTheCertificate() throws IOException, GeneralSecurityException {
-        try (InputStream certificate = Files.newInputStream(home.resolve("certs").resolve("tls.crt"))) {
+        try (InputStream certificate = Files.newInputStream(home.resolve(CERTS).resolve(TLS_CERT_FILE))) {
             final byte[] key = CertificateFactory.getInstance("X.509").generateCertificate(certificate).getPublicKey().getEncoded();
             return "sha256//" + Base64.getEncoder().encodeToString(MessageDigest.getInstance("SHA-256").digest(key));
         }

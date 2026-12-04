@@ -207,6 +207,7 @@ function tlsHint() {
     tlsInUse || return 0
     if command -v curl > /dev/null 2>&1; then
         echo "         It serves HTTPS itself: it is asked on its TLS port, and trusted only if its key is the one of the certificate in ${certsDir}."
+        echo "         A likely cause: the certificate file was replaced and the stone has not been restarted yet: restart the stone after renewing a certificate."
     else
         echo "         It serves HTTPS itself, which this script asks with curl: install curl."
     fi

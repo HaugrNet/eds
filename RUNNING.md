@@ -1272,6 +1272,8 @@ stone.example.com {
 `stone help proxy` has the same for nginx, and the firewall. Without a proxy and
 without root, the stone can serve HTTPS itself on a port from 1024 on, with a
 certificate in `~/.config/stone/certs`; see `stone help tls`.
+A stone which serves HTTPS itself is asked by the script with `curl`, after it has checked the key of the
+certificate with `openssl`, so the host needs both (the commands `masterkey` and `status`, as `stone help tls` says).
 
 ### 9. [ROOT, once] Start with the host
 

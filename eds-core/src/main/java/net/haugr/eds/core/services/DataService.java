@@ -157,7 +157,7 @@ public class DataService {
             // header table of the operation instead.
             @Parameter(hidden = true)
             @HeaderParam(HttpHeaders.CONTENT_LENGTH) final String contentLength,
-            @Parameter(description = "Only replace the content if its current ETag matches, or any content exists for '*'.")
+            @Parameter(description = "Only replace the content if its current ETag matches (one, or several separated by commas in one header line), or any content exists for '*' alone.")
             @HeaderParam(HttpHeaders.IF_MATCH) final String ifMatch,
             @RequestBody(description = "The raw content.", required = true,
                     content = @Content(mediaType = MediaType.APPLICATION_OCTET_STREAM,

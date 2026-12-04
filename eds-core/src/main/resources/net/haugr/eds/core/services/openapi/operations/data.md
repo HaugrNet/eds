@@ -133,7 +133,7 @@ permission: PROCESS_DATA
 | `Authorization` | yes | `Bearer <session token>`, the token from `login`, Base64-encoded. Credentials can't be used, the body is the raw content. |
 | `Content-Length` | no | Length of the content. Give it whenever it is known: the limits are then checked before the body is read, and the content goes to the database as it arrives. Without it (chunked transfer, e.g. from a pipe) the body is read to its end. |
 | `Content-Type` | yes | `application/octet-stream`. The media type for serving is part of the Data Object, not taken from here. |
-| `If-Match` | no | Only replace the content if its current ETag matches; `*` for any existing content. |
+| `If-Match` | no | Only replace the content if its current ETag matches: one ETag, or several separated by commas in one header line (a second `If-Match` line is not read); `*` alone for any existing content. A weak ETag (`W/`) never matches. |
 
 Uploads the content of a Data Object as a raw stream, replacing any existing
 content. Register the Data Object first with `addData` (without `data`). The content
@@ -165,6 +165,7 @@ permission: FETCH_DATA
 | `Authorization` | yes, or `token` | `Bearer <session token>`, as for the upload. Without it, the query parameter `token` must hold a download token for this Data Object (`POST /data/{dataId}/token`); the header wins if both are given. |
 | `Range` | no | One byte range: `bytes=first-last`, `bytes=first-` or `bytes=-suffix`. Multiple ranges, or an invalid one, give the full content. |
 | `If-Range` | no | An ETag: serve the `Range` only if the content still has it, otherwise the full content. Stops a player from mixing two uploads. |
+| `If-None-Match` | no | Not read: the content is sent with `Cache-Control: private, no-store`, and the answer is always `200` or `206`, never `304`. |
 
 Downloads the content of a Data Object as a raw stream: `200` with the full
 content, or `206 Partial Content` with `Content-Range` for a range. Only the chunks

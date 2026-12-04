@@ -22,6 +22,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.security.GeneralSecurityException;
 import java.sql.SQLException;
+import java.util.Arrays;
 import java.util.Objects;
 import net.haugr.eds.api.common.Action;
 import net.haugr.eds.api.common.Constants;
@@ -338,7 +339,9 @@ public final class UploadDataManager extends AbstractManager<DataDao, ProcessDat
     private void checkIfMatch(final long dataId) {
         if (ifMatch != null) {
             final String current = (dataId >= 0) ? etagOf(dataId) : null;
-            final boolean matches = "*".equals(ifMatch.trim()) ? (current != null) : Objects.equals(ifMatch.trim(), current);
+            // A list of ETags (RFC 9110); an ETag of ours holds no comma. The star is a value of its own, not a member of a list.
+            final boolean matches = "*".equals(ifMatch.trim()) ? (current != null)
+                    : ((current != null) && Arrays.stream(ifMatch.split(",")).anyMatch(tag -> current.equals(tag.trim())));
             if (!matches) {
                 throw new EDSException(ReturnCode.PRECONDITION_FAILED, "The content has changed (If-Match).");
             }

@@ -92,6 +92,47 @@ final class ShareBeanUploadTest extends DatabaseSetup {
         assertTrue(bean.uploadContent(token, dataId, new ByteArrayInputStream(generateData(10)), 10, "*").isOk());
     }
 
+    /** An If-Match with a list of ETags (RFC 9110) replaces the content if one of them is the current one. */
+    @Test
+    void testIfMatchWithAListOfETags() {
+        final ShareBean bean = prepareShareBean();
+        final String dataId = register(bean, "list of tags");
+        final byte[] token = login(MEMBER_1);
+        String current = bean.uploadContent(token, dataId, new ByteArrayInputStream(generateData(100)), 100, null).getEtag();
+
+        // The current one anywhere in the list, with or without blanks, replaces it.
+        for (final String list : new String[] { "\"x\", %s", "%s, \"x\"", "\"x\",%s,\"y\"", "  \"x\" ,  %s  " }) {
+            final byte[] replacement = generateData(50);
+            final ProcessDataResponse replaced = bean.uploadContent(token, dataId, new ByteArrayInputStream(replacement), 50, list.formatted(current));
+            assertTrue(replaced.isOk(), list + ": " + replaced.getReturnMessage());
+            assertNotEquals(current, replaced.getEtag());
+            current = replaced.getEtag();
+            entityManager.clear();
+            assertArrayEquals(replacement, fetch(bean, MEMBER_1, dataId));
+        }
+
+        // A list without it, a weak tag of it and a star inside a list are refused; the content stays.
+        entityManager.clear();
+        final byte[] kept = fetch(bean, MEMBER_1, dataId);
+        for (final String list : new String[] { "\"x\", \"y\"", "W/" + current, "\"x\", W/" + current, "*, \"x\"", "\"x\", *", "," }) {
+            final ProcessDataResponse refused = bean.uploadContent(token, dataId, new ByteArrayInputStream(generateData(10)), 10, list);
+            assertEquals(ReturnCode.PRECONDITION_FAILED.getCode(), refused.getReturnCode(), list);
+        }
+        entityManager.clear();
+        assertArrayEquals(kept, fetch(bean, MEMBER_1, dataId));
+        // The star alone still means any existing content.
+        assertTrue(bean.uploadContent(token, dataId, new ByteArrayInputStream(generateData(10)), 10, " * ").isOk());
+    }
+
+    @Test
+    void testIfMatchWithAListWithoutContent() {
+        final ShareBean bean = prepareShareBean();
+        final String dataId = register(bean, "no content, list");
+
+        final ProcessDataResponse response = bean.uploadContent(login(MEMBER_1), dataId, new ByteArrayInputStream(generateData(10)), 10, "\"x\", \"y\"");
+        assertEquals(ReturnCode.PRECONDITION_FAILED.getCode(), response.getReturnCode());
+    }
+
     @Test
     void testIfMatchWithoutContent() {
         final ShareBean bean = prepareShareBean();

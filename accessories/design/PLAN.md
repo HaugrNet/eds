@@ -1725,8 +1725,8 @@ Non-goals:
   below the storage ceiling (`507`), and the stored length is checked against the
   ceiling again after the write. The transaction is rolled back either way, and the
   previous content stays.
-- `If-Match: <etag>` (an exact ETag as returned earlier, or `*` for any existing
-  content) makes the upload conditional: a mismatch is `412`
+- `If-Match: <etag>` (an exact ETag as returned earlier, several of them separated by
+  commas in one header line, or `*` alone for any existing content) makes the upload conditional: a mismatch is `412`
   (`PRECONDITION_FAILED`, "The content has changed (If-Match)."). With no content
   yet, only no header passes.
 - A place among the streams is taken after the session and the Data Object are

@@ -108,6 +108,30 @@ final class EdsStreamingTest {
                 .then().statusCode(412).body("returnCode", equalTo(412));
         assertArrayEquals(second, fetch(dataId));
 
+        // A list of ETags in one header line, as RFC 9110 has it, replaces if one of them is the current one.
+        final byte[] third = bytes(2_000);
+        final String thirdEtag = given().header("Authorization", "Bearer " + token).header("If-Match", "\"stale\", " + newEtag)
+                .contentType("application/octet-stream").body(third)
+                .when().put(CONTENT, dataId)
+                .then().statusCode(200).extract().header("ETag");
+        assertArrayEquals(third, fetch(dataId));
+        given().header("Authorization", "Bearer " + token).header("If-Match", "\"stale\", " + newEtag)
+                .contentType("application/octet-stream").body(bytes(10))
+                .when().put(CONTENT, dataId)
+                .then().statusCode(412);
+        // Two header lines are not read as a list: only the first one counts (data.md says to send one line).
+        given().header("Authorization", "Bearer " + token).header("If-Match", "\"stale\"").header("If-Match", thirdEtag)
+                .contentType("application/octet-stream").body(bytes(10))
+                .when().put(CONTENT, dataId)
+                .then().statusCode(412);
+        assertArrayEquals(third, fetch(dataId));
+        final byte[] fourth = bytes(3_000);
+        given().header("Authorization", "Bearer " + token).header("If-Match", thirdEtag).header("If-Match", "\"stale\"")
+                .contentType("application/octet-stream").body(fourth)
+                .when().put(CONTENT, dataId)
+                .then().statusCode(200);
+        assertArrayEquals(fourth, fetch(dataId));
+
         // Errors with their HTTP status.
         given().contentType("application/octet-stream").body(bytes(10))
                 .when().put(CONTENT, dataId)

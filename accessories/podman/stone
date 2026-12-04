@@ -184,10 +184,14 @@ function apiUrl() { echo "$(baseUrl)/api/v1"; }
 function stonePin() {
     local cert file pin
     cert="$(setting EDS_TLS_CERT)"
-    # A path through a .. segment is not under /app/certs: it is refused, though it may end inside the directory
-    # (no path is resolved here), so the file read is the one in the certs directory and not one beside it.
-    if [[ "${cert}" != /app/certs/* || "/${cert}/" == */../* ]]; then
+    if [[ "${cert}" != /app/certs/* ]]; then
         echo "The certificate ${cert} is not under /app/certs, so this script can't find it to check the key of the stone." >&2
+        return 1
+    fi
+    # A path through a .. segment is refused, though it may end inside the directory (no path is resolved
+    # here), so the file read is the one in the certs directory and not one beside it.
+    if [[ "/${cert}/" == */../* ]]; then
+        echo "The certificate ${cert} has a .. segment, so this script does not follow it to check the key of the stone." >&2
         return 1
     fi
     file="${certsDir}/${cert#/app/certs/}"

@@ -174,7 +174,7 @@ final class StoneScriptTlsTest {
 
         final String output = run(MASTERKEY, LOAD);
 
-        assertTrue(output.contains("/app/certs"), output);
+        assertTrue(output.contains("somewhere/else/tls.crt is not under /app/certs"), output);
         assertFalse(output.contains(STUB_ANSWER), output);
         assertFalse(Files.exists(stubs.resolve(CURL_LOG)), "curl was run although the stone was not verified");
     }
@@ -192,7 +192,7 @@ final class StoneScriptTlsTest {
 
         final String output = run(MASTERKEY, LOAD);
 
-        assertTrue(output.contains("/app/certs"), output);
+        assertTrue(output.contains("/app/certs/" + path + " has a .. segment"), output);
         assertFalse(output.contains(STUB_ANSWER), output);
         assertFalse(Files.exists(stubs.resolve(CURL_LOG)), "curl was run although the certificate is named through a .. segment");
     }

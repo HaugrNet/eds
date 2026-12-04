@@ -302,7 +302,7 @@ final class StreamLimitTest {
     }
 
     // The read of a paced input on the place is a Revoked; the input is closed after it.
-    private static void assertRevokedRead(final InputStream body, final StreamLimit.Place place) throws IOException {
+    private static void assertRevokedRead(final InputStream body, final StreamLimit.Place place) {
         try (PacedInput paced = new PacedInput(body, RateFloor.NONE, place)) {
             assertThrows(StreamLimit.Revoked.class, paced::read);
         }

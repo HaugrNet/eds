@@ -68,7 +68,7 @@ final class EdsStreamingTest {
     }
 
     @Test
-    void testUploadOverHttp() throws IOException, InterruptedException {
+    void testUploadOverHttp() {
         final Target target = newTarget("stream-member");
         final String token = target.token();
         final String dataId = target.dataId();
@@ -207,10 +207,6 @@ final class EdsStreamingTest {
                 .then().statusCode(200).body("returnCode", equalTo(200))
                 .extract().path("dataId");
         return new Target(token, dataId);
-    }
-
-    private static String prepareMemberAndCircle() {
-        return prepareMemberAndCircle("stream-member", "Stream Circle");
     }
 
     private static String prepareMemberAndCircle(final String member, final String circle) {

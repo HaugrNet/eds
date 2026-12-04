@@ -19,6 +19,7 @@ package net.haugr.eds.core.jce;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
@@ -31,11 +32,14 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Random;
 import java.util.Set;
+import java.util.stream.Stream;
 import net.haugr.eds.core.jce.EntropyVerifier.Result;
 import net.haugr.eds.core.jce.EntropyVerifier.Violation;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /**
@@ -149,12 +153,20 @@ final class EntropyVerifierTest {
     }
 
     @Test
-    void testShortBinaryKeyIsRejected() {
-        // 16 random bytes; the observed alphabet keeps the estimate low.
-        final Result result = VERIFIER.verify(randomBytes(16, 1L));
+    void testFifteenRandomBytesAreRejected() {
+        // 120 bits: below the 128 bit bar, whatever the bytes are.
+        final Result result = VERIFIER.verify(randomBytes(15, 1L));
 
         assertTrue(result.binary());
-        assertTrue(result.violations().contains(Violation.INSUFFICIENT_ENTROPY));
+        assertEquals(Set.of(Violation.INSUFFICIENT_ENTROPY), result.violations());
+        assertEquals(120.0, result.estimatedBits(), 0.000001);
+    }
+
+    @Test
+    void testOneByteIsRejected() {
+        final Result result = VERIFIER.verify(new byte[] {(byte) 0xA7});
+
+        assertEquals(Set.of(Violation.INSUFFICIENT_ENTROPY, Violation.TOO_SHORT), result.violations());
     }
 
     @Test
@@ -280,6 +292,9 @@ final class EntropyVerifierTest {
         assertEquals(15, EntropyVerifier.MINIMUM_LENGTH);
         assertEquals(128.0, EntropyVerifier.MINIMUM_ENTROPY_BITS, 0.0);
         assertEquals(VERIFIER.verify(bytes("Password123!")), VERIFIER.verify(bytes("Password123!"), 15, 128.0));
+        // The same bars, but a binary source of the MasterKey is rated by the byte, not by the alphabet seen,
+        // so for it the two forms differ (see testBinaryKeysAreRatedByTheByteOnlyForTheMasterKeySource).
+        assertNotEquals(VERIFIER.verify(randomBytes(16, 1L)), VERIFIER.verify(randomBytes(16, 1L), 15, 128.0));
     }
 
     // =========================================================================
@@ -318,6 +333,42 @@ final class EntropyVerifierTest {
     }
 
     @Test
+    void testShortBinaryKeyIsAccepted() {
+        // 16 random bytes are 128 bits: a byte is worth 8 bits for a machine made key.
+        final Result sixteen = VERIFIER.verify(randomBytes(16, 1L));
+        final Result twentyFour = VERIFIER.verify(randomBytes(24, 1L));
+
+        assertTrue(sixteen.binary());
+        assertTrue(sixteen.isAcceptable(), "Estimate: " + sixteen.estimatedBits());
+        assertEquals(128.0, sixteen.estimatedBits(), 0.000001);
+        assertTrue(twentyFour.isAcceptable(), "Estimate: " + twentyFour.estimatedBits());
+    }
+
+    /**
+     * Random keys are refused only when they look like something else: a key which happens to be text
+     * with a control character (such a key is rated as it always was), a part of 3 bytes said again, a run of
+     * 5 bytes with a constant step, or a small alphabet. Measured with 2,000,000 random keys of each
+     * size: 94 per million were refused at 16 bytes, 1 or 2 per million at 24 and none at 32 bytes. The
+     * bounds (25, 3 and 0) lie above what that rate gives for the 100,000 keys of the test (about 9, 0.15
+     * and 0; with the fixed seeds 10, 0 and 0 were refused), so the test fails when the acceptance gets
+     * worse, not by chance.
+     */
+    @ParameterizedTest
+    @CsvSource({"16, 25", "24, 3", "32, 0"})
+    void testRandomBinaryKeysAreAccepted(final int length, final int mostRefused) {
+        final int samples = 100_000;
+        final byte[] all = randomBytes(samples * length, 20261204L + length);
+        int refused = 0;
+        for (int i = 0; i < samples; i++) {
+            if (!VERIFIER.verify(Arrays.copyOfRange(all, i * length, (i + 1) * length)).isAcceptable()) {
+                refused++;
+            }
+        }
+
+        assertTrue(refused <= mostRefused, refused + " of " + samples + " random keys of " + length + " bytes were refused");
+    }
+
+    @Test
     void testBase64MasterKeyIsAccepted() {
         // As generated with: openssl rand -base64 48
         final byte[] key = bytes(Base64.getEncoder().encodeToString(randomBytes(48, 6L)));
@@ -341,6 +392,90 @@ final class EntropyVerifierTest {
         final Result result = VERIFIER.verify(randomBytes(4096, 8L));
 
         assertTrue(result.isAcceptable(), "Estimate: " + result.estimatedBits());
+    }
+
+    // =========================================================================
+    // Binary data as the MasterKey source
+    // =========================================================================
+
+    private static Stream<Arguments> patternedKeys() {
+        return Stream.of(16, 24, 32).flatMap(n -> Stream.of(
+                Arguments.of("all zero " + n, new byte[n]),
+                Arguments.of("one byte repeated " + n, progression(n, 0)),
+                Arguments.of("ascending " + n, progression(n, 1)),
+                Arguments.of("descending " + n, progression(n, -1)),
+                Arguments.of("step 2 " + n, progression(n, 2)),
+                Arguments.of("step -2 " + n, progression(n, -2)),
+                Arguments.of("step 3 " + n, progression(n, 3)),
+                Arguments.of("step 4 " + n, progression(n, 4)),
+                Arguments.of("step 5 " + n, progression(n, 5)),
+                Arguments.of("step 7 " + n, progression(n, 7)),
+                Arguments.of("two values alternating " + n, repeated(n, new byte[] {(byte) 0x80, (byte) 0x81})),
+                Arguments.of("block of 2 " + n, repeated(n, randomBlock(2))),
+                Arguments.of("block of 3 " + n, repeated(n, randomBlock(3))),
+                Arguments.of("block of 4 " + n, repeated(n, randomBlock(4))),
+                Arguments.of("block of 8 " + n, repeated(n, randomBlock(8)))));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("patternedKeys")
+    void testPatternedBinaryKeysAreRejected(final String name, final byte[] key) {
+        final Result result = VERIFIER.verify(key);
+
+        assertTrue(result.binary(), name);
+        assertFalse(result.isAcceptable(), name + ", estimate: " + result.estimatedBits());
+    }
+
+    @Test
+    void testATextWithAControlCharacterIsRatedAsBefore() {
+        // Text with a control character (the final line feed of a file made with echo) is binary data to
+        // the verifier, but it is valid UTF-8, so a person wrote it: it keeps the alphabet it was rated with.
+        final Result hex = VERIFIER.verify(bytes("3f9a62c1d7e5b840\n"));
+        final Result keyboard = VERIFIER.verify(bytes("qwertyuiopasdfghjkl\n"));
+        final Result randomHex = VERIFIER.verify(bytes("3f9a62c1d7e5b8402a6c91e4d0b7358f\n"));
+
+        assertTrue(hex.binary());
+        assertEquals(Set.of(Violation.INSUFFICIENT_ENTROPY), hex.violations());
+        assertEquals(69.4868683012558, hex.estimatedBits(), 0.000001);
+        assertEquals(Set.of(Violation.INSUFFICIENT_ENTROPY), keyboard.violations());
+        assertEquals(76.96463070941485, keyboard.estimatedBits(), 0.000001);
+        assertTrue(randomHex.isAcceptable());
+        assertEquals(134.88627376126126, randomHex.estimatedBits(), 0.000001);
+    }
+
+    @Test
+    void testASmallAlphabetIsRejectedAndALargeOneIsAccepted() {
+        // 24 bytes of 16 values are 96 bits, and 24 bytes of 64 values 144 bits.
+        final Result small = VERIFIER.verify(fromAlphabet(24, 16, 3L));
+        final Result large = VERIFIER.verify(fromAlphabet(24, 64, 3L));
+
+        assertTrue(small.binary());
+        assertEquals(Set.of(Violation.INSUFFICIENT_ENTROPY), small.violations());
+        assertTrue(large.binary());
+        assertTrue(large.isAcceptable(), "Estimate: " + large.estimatedBits());
+    }
+
+    @Test
+    void testTwoByteValuesAreRejected() {
+        // 64 bytes of the values 0x80 and 0x81 are 64 bits; at 8 bits a byte this key (and not every other of this kind) would pass.
+        final Result result = VERIFIER.verify(fromAlphabet(64, 2, 1L));
+
+        assertTrue(result.binary());
+        assertEquals(Set.of(Violation.INSUFFICIENT_ENTROPY), result.violations());
+    }
+
+    @Test
+    void testBinaryKeysAreRatedByTheByteOnlyForTheMasterKeySource() {
+        // The passphrases of accounts keep the alphabet seen as the cost of a byte: a key which
+        // the MasterKey source accepts has fewer estimated bits and is refused here. The expected
+        // numbers are those of the rule before the MasterKey source was rated by the byte.
+        assertPassphraseRating(randomBytes(16, 1L), 62.510249529736285, Set.of(Violation.INSUFFICIENT_ENTROPY));
+        assertPassphraseRating(randomBytes(24, 1L), 107.02635884729513, Set.of());
+        assertPassphraseRating(fromAlphabet(24, 64, 3L), 107.02635884729513, Set.of());
+        assertPassphraseRating(progression(16, 3), 64.0, Set.of());
+        assertPassphraseRating(bytes("qwertyuiopasdfghjkl\n"), 76.96463070941485, Set.of());
+        assertPassphraseRating(bytes("3f9a62c1d7e5b840\n"), 69.4868683012558, Set.of());
+        assertPassphraseRating(bytes("correct horse battery staple\t"), 110.41329273967047, Set.of());
     }
 
     // =========================================================================
@@ -437,6 +572,52 @@ final class EntropyVerifierTest {
 
     private static Result verify(final String secret) {
         return VERIFIER.verify(bytes(secret));
+    }
+
+    private static void assertPassphraseRating(final byte[] secret, final double bits, final Set<Violation> violations) {
+        final Result result = VERIFIER.verify(secret, 15, 64.0);
+
+        assertTrue(result.binary());
+        assertEquals(bits, result.estimatedBits(), 0.000001);
+        assertEquals(violations, result.violations());
+    }
+
+    // The values start - step * (n - 1), ..., 255 for a step above 0, otherwise 255, 255 + step, ...
+    private static byte[] progression(final int length, final int step) {
+        final byte[] key = new byte[length];
+        final int start = step > 0 ? 255 - step * (length - 1) : 255;
+        for (int i = 0; i < length; i++) {
+            key[i] = (byte) (start + step * i);
+        }
+
+        return key;
+    }
+
+    private static byte[] repeated(final int length, final byte[] block) {
+        final byte[] key = new byte[length];
+        for (int i = 0; i < length; i++) {
+            key[i] = block[i % block.length];
+        }
+
+        return key;
+    }
+
+    // Random, and not valid UTF-8, so a key of repeated blocks is binary data.
+    private static byte[] randomBlock(final int length) {
+        final byte[] block = randomBytes(length, 11L);
+        block[0] = (byte) 0xFF;
+
+        return block;
+    }
+
+    // Values of the alphabet 0x80 ... 0x80 + values - 1, which are not valid UTF-8.
+    private static byte[] fromAlphabet(final int length, final int values, final long seed) {
+        final byte[] key = randomBytes(length, seed);
+        for (int i = 0; i < length; i++) {
+            key[i] = (byte) (0x80 + (key[i] & 0xFF) % values);
+        }
+
+        return key;
     }
 
     private static byte[] bytes(final String value) {

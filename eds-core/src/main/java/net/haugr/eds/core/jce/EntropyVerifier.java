@@ -138,6 +138,13 @@ public final class EntropyVerifier {
     private static final int MAX_SEQUENCE_STEP = 2;
     // Steps -2 .. +2, i.e. five choices for the attacker.
     private static final double SEQUENCE_STEP_BITS = log2(2.0 * MAX_SEQUENCE_STEP + 1);
+    // A machine made binary secret: a run of this many bytes with the same step, of any size.
+    private static final int MIN_MACHINE_SEQUENCE_LENGTH = 5;
+    private static final int MAX_BYTE_STEP = 255;
+    private static final double BYTE_STEP_BITS = log2(2.0 * MAX_BYTE_STEP + 1);
+    // Fewer different bytes than this share of the number which random bytes have is a small alphabet.
+    private static final double MIN_ALPHABET_SHARE = 0.7;
+    private static final double BYTE_BITS = 8.0;
     private static final double REVERSED_BITS = 1.0;
     private static final double LEET_BITS = 1.0;
 
@@ -298,7 +305,7 @@ public final class EntropyVerifier {
      * @return The verification result
      */
     public Result verify(final byte[] secret, final String... context) {
-        return verify(secret, MINIMUM_LENGTH, MINIMUM_ENTROPY_BITS, context);
+        return rate(secret, MINIMUM_LENGTH, MINIMUM_ENTROPY_BITS, true, context);
     }
 
     /**
@@ -314,6 +321,10 @@ public final class EntropyVerifier {
      * @return The verification result
      */
     public Result verify(final byte[] secret, final int minLength, final double minBits, final String... context) {
+        return rate(secret, minLength, minBits, false, context);
+    }
+
+    private Result rate(final byte[] secret, final int minLength, final double minBits, final boolean source, final String... context) {
         if (secret == null || secret.length == 0) {
             return new Result(0.0, false, EnumSet.of(Violation.EMPTY));
         }
@@ -321,9 +332,11 @@ public final class EntropyVerifier {
         final int[] text = decodeText(secret);
         final boolean binary = text == null;
         final int[] symbols = binary ? toUnsigned(secret) : text;
+        // Only data which is no UTF-8 at all is taken for the bytes of a machine: text with a control character was written.
+        final boolean machine = source && binary && !isUtf8(secret);
 
         try {
-            return analyse(symbols, binary, buildContext(context), minLength, minBits);
+            return analyse(symbols, binary, machine, buildContext(context), minLength, minBits);
         } finally {
             Arrays.fill(symbols, 0);
         }
@@ -333,7 +346,7 @@ public final class EntropyVerifier {
     // Internal Logic
     // =========================================================================
 
-    private Result analyse(final int[] all, final boolean binary, final Trie context, final int minLength, final double minBits) {
+    private Result analyse(final int[] all, final boolean binary, final boolean machine, final Trie context, final int minLength, final double minBits) {
         final int length = Math.min(all.length, MAX_ANALYZED_SYMBOLS);
         final int[] original = Arrays.copyOf(all, length);
         final int[] lowered = binary ? original : lowerCase(original);
@@ -341,7 +354,10 @@ public final class EntropyVerifier {
         final int[][] places = binary ? new int[0][] : places(lowered);
 
         try {
-            final double literalBits = binary ? log2(Math.max(2, countDistinct(original))) : log2(textPool(original));
+            final double literalBits = literalBits(original, binary, machine);
+            final int sequenceMinimum = machine ? MIN_MACHINE_SEQUENCE_LENGTH : MIN_PATTERN_LENGTH;
+            final int sequenceStep = machine ? MAX_BYTE_STEP : MAX_SEQUENCE_STEP;
+            final double sequenceStepBits = machine ? BYTE_STEP_BITS : SEQUENCE_STEP_BITS;
             final double dictionaryBits = log2(Math.max(2, wordCount + context.size()));
             final double[] cost = new double[length + 1];
             Arrays.fill(cost, Double.POSITIVE_INFINITY);
@@ -352,7 +368,7 @@ public final class EntropyVerifier {
             for (int i = 0; i < length; i++) {
                 relax(cost, i, 1, literalBits);
                 addRepeats(cost, original, i);
-                addSequences(cost, original, i, literalBits);
+                addSequences(cost, original, i, literalBits + sequenceStepBits, sequenceMinimum, sequenceStep);
                 if (!binary) {
                     addKeyboardPatterns(cost, lowered, i);
                     addKeyboardWalks(cost, places, i);
@@ -412,18 +428,19 @@ public final class EntropyVerifier {
     }
 
     /**
-     * A sequence costs its first symbol, the step and the length.
+     * A sequence costs its first symbol, the step (the bits given include both) and the length.
      */
-    private static void addSequences(final double[] cost, final int[] symbols, final int i, final double literalBits) {
+    private static void addSequences(final double[] cost, final int[] symbols, final int i, final double startAndStepBits,
+                                     final int minLength, final int maxStep) {
         if (i + 1 < symbols.length) {
             final int step = symbols[i + 1] - symbols[i];
-            if (Math.abs(step) <= MAX_SEQUENCE_STEP) {
+            if (Math.abs(step) <= maxStep) {
                 int len = 2;
                 while (i + len < symbols.length && symbols[i + len] - symbols[i + len - 1] == step) {
                     len++;
                 }
-                for (int l = MIN_PATTERN_LENGTH; l <= len; l++) {
-                    relax(cost, i, l, literalBits + SEQUENCE_STEP_BITS + log2(l));
+                for (int l = minLength; l <= len; l++) {
+                    relax(cost, i, l, startAndStepBits + log2(l));
                 }
             }
         }
@@ -663,6 +680,27 @@ public final class EntropyVerifier {
                 + (nonAscii ? POOL_NON_ASCII : 0);
     }
 
+    /**
+     * What a symbol costs when nothing else is known of it. Text is rated by the character pool, and
+     * binary data by the number of different byte values in it. The exception is binary data which a
+     * machine made: its bytes are not drawn from the values seen (a sample of n bytes shows at most n
+     * of them, so that rate is low for every short random key), so a byte is worth 8 bits, unless
+     * the values seen are clearly fewer than those of random bytes of that length have.
+     */
+    private static double literalBits(final int[] symbols, final boolean binary, final boolean machine) {
+        if (!binary) {
+            return log2(textPool(symbols));
+        }
+
+        final int distinct = countDistinct(symbols);
+        final double randomDistinct = 256.0 * (1.0 - Math.pow(255.0 / 256.0, symbols.length));
+        if (machine && distinct >= MIN_ALPHABET_SHARE * randomDistinct) {
+            return BYTE_BITS;
+        }
+
+        return log2(Math.max(2, distinct));
+    }
+
     private static int countDistinct(final int[] symbols) {
         final boolean[] seen = new boolean[256];
         int distinct = 0;
@@ -674,6 +712,23 @@ public final class EntropyVerifier {
         }
 
         return distinct;
+    }
+
+    private static boolean isUtf8(final byte[] secret) {
+        CharBuffer chars = null;
+        try {
+            chars = StandardCharsets.UTF_8.newDecoder()
+                    .onMalformedInput(CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(CodingErrorAction.REPORT)
+                    .decode(ByteBuffer.wrap(secret));
+            return true;
+        } catch (CharacterCodingException e) {
+            return false;
+        } finally {
+            if (chars != null && chars.hasArray()) {
+                Arrays.fill(chars.array(), '\0');
+            }
+        }
     }
 
     /**

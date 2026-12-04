@@ -109,7 +109,7 @@ mistyped rule is never silently no rule.
   unique with a cascading foreign key to the folder, `next_position` from 1; unique per
   Circle and feature); `eds_entries` (`metadata_id` unique, `circle_feature_id`, `kind`,
   `position`, `about_id`, `owner_tag`, `author`, `closed`, `changed`; unique `(circle_feature_id,
-  position)`; indexes on `about_id` and on `(circle_feature_id, kind, position)`). The
+  position)`; indexes on `about_id` and on `(circle_feature_id, kind, position)`). `about_id` has no foreign key: the stone refuses an entry about one which is not there, and removing an entry removes what is about it, as deep as a declaration lets a chain go; the column is in the row seal, so a change by someone who writes to the database is found when the entry is read. A foreign key would be a change of the schema. The
   data type row `('entry', 'Entry of a Feature')` is in the schema.
 - **What the stone notes** is the kind, the position, the entry it is about, whether it is
   closed, the time of the last change (null if never) and the author. The author and the

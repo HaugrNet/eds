@@ -780,7 +780,9 @@ Stone Administrator, under that name and with that passphrase. `admin` is what t
   - Or you choose it: set `EDS_CLAIM_CODE` (16 characters or more; a shorter one stops
     the stone with a message) in the environment of the stone, e.g. in `eds.env`, the
     compose file or your automation. Then the log does not print it. Take a long random
-    value, e.g. `openssl rand -base64 24`.
+    value, e.g. `openssl rand -base64 24`. The stone checks only the length, 16 characters: a code you
+    choose is as strong as your choice, and anyone who can reach a stone which is not claimed yet can try
+    codes, at the cost of one passphrase derivation each, until you claim it.
   - The code goes in the first login or MasterKey request, as the field `claimCode` (`POST /members/login`
     or `POST /masterKey`); no other request claims the stone (it is answered as one of an unknown
     account, also with the right code), as only these two answer the account recovery code. A

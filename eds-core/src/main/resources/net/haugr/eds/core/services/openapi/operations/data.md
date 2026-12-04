@@ -107,7 +107,7 @@ permission: FETCH_DATA
 |---|---|
 | `circleId` | List the Circle's root folder. |
 | `dataId` | Fetch this Data Object (or list this folder). |
-| `dataName` | Fetch the Data Object with this name, if no `dataId` is given. |
+| `dataName` | Fetch the Data Object with this name, if no `dataId` is given. A name is unique only within a folder: this takes the newest object of that name in any Circle of the requester. With a `circleId` as well, the answer is AUTHORIZATION_WARNING if that newest object is in another Circle. Use `dataId` when names repeat. |
 | `pageNumber` | Page of a folder listing; default 1. |
 | `pageSize` | 1 to 100, default 100. |
 

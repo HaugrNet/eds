@@ -993,6 +993,112 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
         checkAgainstTheDeleteOfTheCircle("uploaded, thumbnail before", true, this::upload);
     }
 
+    // The first content of a Data Object holds the row of the object until it
+    // commits. A delete or a move meanwhile locks the content rows first (there
+    // are none to see), then the row of the object, and so reads what is stored
+    // for the object only after the first content is committed.
+
+    @Test
+    void testADeleteDuringTheFirstContentTakesItsBytesFromTheCircle() throws Exception {
+        final String circleId = createCircle("delete during the first content");
+        final String objectId = emptyObject(circleId, "first content");
+        final long circle = circleIdOf(circleId);
+        final long metadata = single(LockSql.METADATA_ID, objectId);
+        final long before = single(LockSql.STORED_BYTES_OF_CIRCLE, circle);
+
+        try (Connection holder = holder()) {
+            lock(holder, LockSql.LOCK_METADATA, metadata);
+            insertFirstContent(holder, metadata, circle, 40);
+            try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
+                final Future<ProcessDataResponse> deleted = executor.submit(() -> inOwnTransaction(delete(objectId)));
+                awaitBlocked(1, deleted);
+                assertFalse(deleted.isDone(), "The delete waits for the row of the object.");
+                holder.commit();
+
+                final ProcessDataResponse response = deleted.get(30, TimeUnit.SECONDS);
+                assertTrue(response.isOk(), response.getReturnMessage());
+            }
+        }
+        assertEquals(0L, single(LockSql.COUNT_DATA_OF_METADATA, metadata));
+        assertEquals(before, single(LockSql.STORED_BYTES_OF_CIRCLE, circle));
+        assertEquals(single(LockSql.SUM_OF_PARTS_OF_CIRCLE, circleId), single(LockSql.STORED_BYTES_OF_CIRCLE, circle));
+    }
+
+    @Test
+    void testAMoveDuringTheFirstContentMovesTheContentAndItsBytes() throws Exception {
+        final String circleId = createCircle("move during the first content");
+        final String objectId = emptyObject(circleId, "first content");
+        final String targetId = createCircle("moved to, first content");
+        final long circle = circleIdOf(circleId);
+        final long target = circleIdOf(targetId);
+        final byte[] content = { 7, 8, 9, 10, 11 };
+        final ProcessDataRequest move = prepareRequest(ProcessDataRequest.class, MEMBER_1);
+        move.setAction(Action.MOVE);
+        move.setDataId(objectId);
+        move.setTargetCircleId(targetId);
+
+        try (Connection holder = holder()) {
+            // The upload holds the row of the object, and waits for the bytes of the Circle to be added.
+            lock(holder, LockSql.LOCK_STORAGE, circle);
+            try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
+                final Future<ProcessDataResponse> upload = executor.submit(() -> inOwnTransaction(uploadOf(objectId, content)));
+                awaitBlocked(1, upload);
+                assertFalse(upload.isDone());
+                final Future<ProcessDataResponse> moved = executor.submit(() -> inOwnTransaction(processed(move)));
+                awaitBlocked(2, upload, moved);
+                assertFalse(moved.isDone(), "The move waits for the row of the object.");
+                holder.commit();
+
+                assertTrue(upload.get(30, TimeUnit.SECONDS).isOk());
+                final ProcessDataResponse response = moved.get(30, TimeUnit.SECONDS);
+                assertTrue(response.isOk(), response.getReturnMessage());
+                assertArrayEquals(content, read(response.getDataId()));
+            }
+        }
+        assertEquals(0L, single(LockSql.STORED_BYTES_OF_CIRCLE, circle));
+        assertEquals(single(LockSql.SUM_OF_PARTS_OF_CIRCLE, targetId), single(LockSql.STORED_BYTES_OF_CIRCLE, target));
+        assertEquals(single(LockSql.SUM_OF_PARTS_OF_CIRCLE, circleId), single(LockSql.STORED_BYTES_OF_CIRCLE, circle));
+    }
+
+    @Test
+    void testADeleteAndAMoveLeaveTheRowOfTheObjectToWhoHoldsTheContentFirst() throws Exception {
+        checkTheRowOfTheObjectStaysFree("deleted", false, this::delete);
+        checkTheRowOfTheObjectStaysFree("deleted with a thumbnail", true, this::delete);
+        checkTheRowOfTheObjectStaysFree("moved", false, this::move);
+        checkTheRowOfTheObjectStaysFree("moved with a thumbnail", true, this::move);
+    }
+
+    /**
+     * A thumbnail is written by a request which holds the content rows and then
+     * the row of the object; a delete or a move which held the row of the
+     * object while it waits for the content rows would wait for it.
+     */
+    private void checkTheRowOfTheObjectStaysFree(final String name, final boolean withThumbnail,
+                                                 final Function<String, Function<EntityManager, ProcessDataResponse>> requestOf) throws Exception {
+        final String from = createCircleWithContent(name);
+        final long dataId = dataRowOf(circleIdOf(from));
+        if (withThumbnail) {
+            addThumbnail(dataId, false);
+        }
+        final long metadata = single(LockSql.METADATA_OF_DATA, dataId);
+        final Function<EntityManager, ProcessDataResponse> request = requestOf.apply(objectOf(dataId));
+
+        try (Connection holder = holder()) {
+            lock(holder, LockSql.LOCK_DATA, dataId);
+            try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
+                final Future<ProcessDataResponse> processed = executor.submit(() -> inOwnTransaction(request));
+                awaitBlocked(1, processed);
+                assertFalse(processed.isDone(), name);
+
+                assertDoesNotThrow(() -> lock(holder, LockSql.LOCK_METADATA, metadata), name);
+                holder.rollback();
+
+                final ProcessDataResponse response = processed.get(30, TimeUnit.SECONDS);
+                assertTrue(response.isOk(), response.getReturnMessage());
+            }
+        }
+    }
+
     private Function<EntityManager, ProcessDataResponse> move(final String objectId) {
         final ProcessDataRequest request = prepareRequest(ProcessDataRequest.class, MEMBER_1);
         request.setAction(Action.MOVE);
@@ -1620,6 +1726,30 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
                 insert.executeUpdate();
             }
         }
+    }
+
+    /** What an upload of the first content does: a content row with a part of the length, and the bytes added to the Circle. */
+    private static void insertFirstContent(final Connection connection, final long metadata, final long circle, final int length) throws SQLException {
+        final long keyId = single(LockSql.FIRST_KEY, circle);
+        final long dataId;
+        try (PreparedStatement insert = connection.prepareStatement("INSERT INTO eds_data (metadata_id, key_id, checksum) VALUES (?, ?, 'first')", new String[] { "id" })) {
+            insert.setLong(1, metadata);
+            insert.setLong(2, keyId);
+            insert.executeUpdate();
+            try (ResultSet keys = insert.getGeneratedKeys()) {
+                if (!keys.next()) {
+                    fail("The new content row has a key.");
+                }
+                dataId = keys.getLong(1);
+            }
+        }
+        try (PreparedStatement insert = connection.prepareStatement("INSERT INTO eds_data_parts (data_id, part_offset, part_length, part) VALUES (?, 0, ?, ?)")) {
+            insert.setLong(1, dataId);
+            insert.setInt(2, length);
+            insert.setBytes(3, new byte[length]);
+            insert.executeUpdate();
+        }
+        update(connection, LockSql.ADD_STORED_BYTES, length, circle);
     }
 
     /** What the rotation does with the row it holds: new parts for the old. */

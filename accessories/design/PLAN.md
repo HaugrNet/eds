@@ -1556,6 +1556,14 @@ transaction takes:
    taken only by a request which adds stored bytes, for the last check of the storage ceiling. The claim of a
    fresh stone takes the same rows (`lockForTheFirstAccount`), but nothing else then.
 
+The delete and the move of a Data Object take its row (4) after its content rows (3), so what is stored for
+it is read after the first content of an object which has none yet (an upload holds the row of the object
+until it commits) is counted, and the bytes of that content are taken from the Circle with it. A narrow
+window is left: if the first upload commits while the delete or the move waits for the row, the content row
+which it then finds is taken after the row of the object, and a thumbnail writer which holds that content
+row and waits for the object's row may deadlock with it. The database ends one of them (answered busy,
+503), nothing is damaged, and a retry works.
+
 The delete of a Circle locks the Circle, then all its content rows, then all its Data Objects and folders
 (exclusive, so it waits for a key share too; `CommonDao.lockRowsOfCircle`), and only then deletes the
 Trustees: an upload holds the content rows and waits for its Trustee row at its end, so deleting the Trustee

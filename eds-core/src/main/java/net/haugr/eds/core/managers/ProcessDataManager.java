@@ -214,6 +214,9 @@ public final class ProcessDataManager extends AbstractManager<DataDao, ProcessDa
         // The move deletes the content and thumbnails at its end; their rows
         // are held from the start, in the order every such request takes them.
         dao.lockContentWithThumbnails(metadataEntity);
+        // The row of the object follows, so the content which is being written
+        // as its first is seen when it is copied, and not lost with the delete.
+        dao.lockObject(metadataEntity);
         // The stored bytes of both Circles change at the end, in the order
         // of their IDs, so two moves between them can't wait for each other.
         dao.holdStoredBytes();
@@ -536,6 +539,10 @@ public final class ProcessDataManager extends AbstractManager<DataDao, ProcessDa
         // The content may be large; it is deleted without loading it. A
         // thumbnail goes with its Data Object (a moved one doesn't keep it).
         dao.lockContentWithThumbnails(entity);
+        // Then the row of the Data Object, after the content rows (the order of
+        // the locks): where the first content is being written, it holds the row,
+        // and what is stored for the object is read once that is committed.
+        dao.lockObject(entity);
         dao.deleteThumbnails(entity);
         dao.deleteContent(entity);
         dao.delete(entity);

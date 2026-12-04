@@ -48,7 +48,7 @@ enum LockSql {
     DELETE_DATA_BY_ID, DELETE_PARTS_OF_DATA, EXTERNAL_KEY_OF_CIRCLE,
     STORE_EXTERNAL_KEY_OF_CIRCLE, AVATAR_OF_CIRCLE, LOCK_STORAGE,
     SUM_OF_STORED_BYTES, BLOCKED_SESSIONS_NAMED, COUNT_ADMINISTRATORS_OF_CIRCLE, TRUST_LEVEL_OF_MEMBER_IN_CIRCLE,
-    COUNT_DATA_OF_CIRCLE, COUNT_DATA_OFF_THE_ACTIVE_KEY, COUNT_KEYS_OF_CIRCLE;
+    COUNT_DATA_OF_CIRCLE, COUNT_DATA_OFF_THE_ACTIVE_KEY, COUNT_KEYS_OF_CIRCLE, LOCK_METADATA, ADD_STORED_BYTES;
 
     /** The databases the tests run on. */
     enum Dialect { H2, POSTGRESQL }
@@ -71,6 +71,7 @@ enum LockSql {
             case LOCK_DATA_KEY -> "SELECT key_id FROM eds_data WHERE id = ? FOR UPDATE";
             case LOCK_MEMBER -> "SELECT id FROM eds_members WHERE id = ? FOR UPDATE";
             case LOCK_DATA -> "SELECT id FROM eds_data WHERE id = ? FOR UPDATE";
+            case LOCK_METADATA -> "SELECT id FROM eds_metadata WHERE id = ? FOR UPDATE";
             case LOCK_STORAGE -> "SELECT circle_id FROM eds_circle_storage WHERE circle_id = ? FOR UPDATE";
             // A database in memory of the test class alone: its sessions are the test's.
             case BLOCKED_SESSIONS_NAMED -> "SELECT COUNT(*) FROM INFORMATION_SCHEMA.SESSIONS WHERE BLOCKER_ID IS NOT NULL AND CAST(? AS VARCHAR) IS NOT NULL";
@@ -87,6 +88,7 @@ enum LockSql {
             case LOCK_DATA_KEY -> "SELECT key_id FROM eds_data WHERE id = ? FOR NO KEY UPDATE";
             case LOCK_MEMBER -> "SELECT id FROM eds_members WHERE id = ? FOR NO KEY UPDATE";
             case LOCK_DATA -> "SELECT id FROM eds_data WHERE id = ? FOR NO KEY UPDATE";
+            case LOCK_METADATA -> "SELECT id FROM eds_metadata WHERE id = ? FOR NO KEY UPDATE";
             case LOCK_STORAGE -> "SELECT circle_id FROM eds_circle_storage WHERE circle_id = ? FOR NO KEY UPDATE";
             case BLOCKED_SESSIONS_NAMED -> "SELECT COUNT(*) FROM pg_stat_activity WHERE application_name = ? AND wait_event_type = 'Lock'";
             case GIVE_UP_AFTER_3S -> "SELECT set_config('lock_timeout', '3000', false)";
@@ -158,6 +160,7 @@ enum LockSql {
             // Content on a secret which isn't the Circle's current one, or on none (a key row which is gone).
             case COUNT_DATA_OFF_THE_ACTIVE_KEY -> "SELECT COUNT(*) FROM eds_data d JOIN eds_metadata m ON m.id = d.metadata_id "
                     + "LEFT JOIN eds_keys k ON k.id = d.key_id AND k.circle_id = m.circle_id AND k.status = 'ACTIVE' WHERE m.circle_id = ? AND k.id IS NULL";
+            case ADD_STORED_BYTES -> "UPDATE eds_circle_storage SET stored_bytes = stored_bytes + ? WHERE circle_id = ?";
             case COUNT_KEYS_OF_CIRCLE -> "SELECT COUNT(*) FROM eds_keys WHERE circle_id = ?";
             default -> throw new IllegalStateException("The statement is database specific: " + name());
         };

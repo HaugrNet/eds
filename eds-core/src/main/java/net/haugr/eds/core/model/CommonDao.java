@@ -607,13 +607,20 @@ public class CommonDao {
      * with it (ON DELETE CASCADE), which the code doesn't see, so what is
      * still stored for it is taken from its Circle's total first. The
      * callers delete the content before, so normally there is nothing left.
+     * The row of a Data Object is locked before its stored length is read, so
+     * content which is being written to it is committed and counted; the caller
+     * takes the rows of the content first (the order of the locks), which this
+     * can't restore.
      *
      * @param entity The entity
      * @param <E>    Entity type
      */
     public <E extends EDSEntity> void delete(final E entity) {
         if ((entity instanceof MetadataEntity metadata) && (metadata.getId() != null)) {
-            changeStoredBytes(metadata.getCircle().getId(), -storedLengthOfObject(metadata.getId()));
+            // A row which is gone isn't counted: the remove below is then answered as a conflict.
+            if (lockMetadata(metadata)) {
+                changeStoredBytes(metadata.getCircle().getId(), -storedLengthOfObject(metadata.getId()));
+            }
         } else if ((entity instanceof DataEntity data) && (data.getId() != null)) {
             changeStoredBytes(data.getMetadata().getCircle().getId(), -storedLengthOfData(data.getId()));
         }

@@ -212,7 +212,8 @@ permission: FETCH_DATA
 
 Changes the `content` of an entry, its `name`, or both; what isn't given stays. Who
 may is a rule of the kind. EDS notes the time of the change, and the entry keeps its
-author and its position.
+author and its position. The `kind` and `about` of the request are not read here: an entry
+keeps its kind and what it is about.
 
 Part of the ID-based resource API: authenticated with the `Authorization: Bearer` header, answered with the HTTP status of the `returnCode`.
 

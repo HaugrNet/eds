@@ -16,6 +16,7 @@ permission: PROCESS_MEMBER
 | `displayName` | no | The name shown to others, 1 to 100 characters after trimming, by the rule of `displayName` in `updateMember`; the default is the account name. The person can change it afterwards. |
 
 Stone Administrator only. Returns the new Member's ID in `memberId`.
+A name which holds an invitation which has expired is still taken, and answered as one which exists, until the sanity check has removed the invitation (it runs hourly) or the name is invited again.
 
 The administrator knows the passphrase the account is made with, so the Member must
 choose their own at once: the account has `mustChangePassphrase` until they have, and
@@ -129,7 +130,7 @@ permission: PROCESS_MEMBER
 
 | Field | Notes |
 |---|---|
-| `newAccountName` | New account name, up to 75 characters, by the rule of `newAccountName` above. Only allowed when authenticated with the passphrase. |
+| `newAccountName` | New account name, up to 75 characters, by the rule of `newAccountName` above. Only allowed when authenticated with the passphrase. A name which holds an invitation which has expired is still taken, and answered as one which exists, until the sanity check has removed the invitation (it runs hourly) or the name is invited again. |
 | `newCredential` | New passphrase, Base64-encoded; must meet the entropy rules. Only allowed when authenticated with the passphrase. |
 | `publicKey` | New external public key, up to 32768 characters. With a session, only while the account has no `vault`; after that, it needs the passphrase. |
 | `displayName` | New display name, the name shown to others: 1 to 100 characters after trimming (the trimmed value is stored), not unique, never empty, also not to the eye: something visible, no invisible character (control, format, default-ignorable such as a variation selector, line or paragraph separator, Hangul filler, blank Braille pattern) but the parts of an emoji sequence (a variation selector after a pictograph or in a keycap, a zero-width joiner between pictographs, the tags of a flag), and no combining mark without a character before it. |
@@ -137,7 +138,7 @@ permission: PROCESS_MEMBER
 | `settings` | The Member's settings for clients, a JSON object as text of at most 4096 characters; EDS stores it as it is. An empty value removes them. |
 | `vault` | The Member's vault: text of at most 65536 characters, which EDS stores as it is and returns to the Member only, e.g. their own private key, wrapped by a client, so their other devices can fetch it. An empty value removes it. With a session, only the first one; replacing or removing it needs the passphrase. |
 
-Updates the requesting Member's own account. Changing the passphrase keeps the Member's keys,
+Updates the requesting Member's own account. `memberId` is not used: a `memberId` in the request is ignored, so the request changes the requesting account, whoever is named. Changing the passphrase keeps the Member's keys,
 so the access to all their Circles stays as it is, and ends all sessions; it also ends the
 `mustChangePassphrase` of an account an administrator made, and the answer then holds the
 account's first account recovery code in `recoveryKey`. Any later change of the passphrase ends

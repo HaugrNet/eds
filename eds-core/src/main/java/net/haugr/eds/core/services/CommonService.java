@@ -27,6 +27,7 @@ import net.haugr.eds.api.requests.Authentication;
 import net.haugr.eds.api.responses.EDSResponse;
 import net.haugr.eds.core.exceptions.UnexpectedError;
 import net.haugr.eds.core.model.Settings;
+import net.haugr.eds.core.stream.ContentStreamer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -42,6 +43,9 @@ final class CommonService {
     private static final Logger LOGGER = LoggerFactory.getLogger(CommonService.class);
     public static final String CONSUMES = MediaType.APPLICATION_JSON;
     public static final String PRODUCES = MediaType.APPLICATION_JSON;
+    /** The answer to a download which the client left, was too slow for or lost its place in; nobody reads it. */
+    private static final int MAX_CAUSES = 12;
+    static final String DOWNLOAD_ENDED = "The download was ended.";
     private static final String BEARER = "Bearer ";
     /** Name of the OpenAPI security scheme of the session-based endpoints. */
     public static final String SESSION_SCHEME = "session";
@@ -186,7 +190,9 @@ final class CommonService {
 
     /**
      * <p>The EDS answer to a request which failed with an exception, which is
-     * logged: a conflict with another request (the database rolled it back)
+     * logged: a client which left a download, was too slow for it or lost its
+     * place ({@code ClientAbortException}, anywhere in the causes) is no fault
+     * of the stone, logged at DEBUG without a reference; a conflict with another request (the database rolled it back)
      * is answered as busy ({@code SERVICE_BUSY}, try again shortly), a value
      * which the database can't store as refused ({@code VERIFICATION_WARNING}),
      * anything else unexpected as an error ({@code ERROR}) with a reference, which the
@@ -198,7 +204,10 @@ final class CommonService {
      */
     static EDSResponse failed(final Throwable failure, final String what) {
         final EDSResponse response;
-        if (ConflictFailures.isUnstorable(failure)) {
+        if (isClientGone(failure)) {
+            LOGGER.debug("{} and the client ended it.", what, failure);
+            response = new EDSResponse(ReturnCode.ERROR, DOWNLOAD_ENDED);
+        } else if (ConflictFailures.isUnstorable(failure)) {
             // The request holds a character the database refuses; a retry never helps, so it is no conflict.
             LOGGER.info("{} and was refused, the database can't store a character of it: {}", what, failure.getClass().getSimpleName());
             LOGGER.debug("The request was refused.", failure);
@@ -215,6 +224,17 @@ final class CommonService {
         }
 
         return response;
+    }
+
+    private static boolean isClientGone(final Throwable failure) {
+        Throwable cause = failure;
+        for (int depth = 0; (cause != null) && (depth < MAX_CAUSES); depth++) {
+            if (cause instanceof ContentStreamer.ClientAbortException) {
+                return true;
+            }
+            cause = cause.getCause();
+        }
+        return false;
     }
 
     /**

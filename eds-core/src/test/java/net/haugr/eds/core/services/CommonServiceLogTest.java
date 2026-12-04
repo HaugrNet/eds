@@ -22,12 +22,14 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import jakarta.ws.rs.core.Response;
+import java.io.IOException;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.responses.EDSResponse;
 import net.haugr.eds.core.LogCapture;
 import net.haugr.eds.core.ShareBean;
 import net.haugr.eds.core.model.Settings;
 import net.haugr.eds.core.stream.ContentDownload;
+import net.haugr.eds.core.stream.ContentStreamer.ClientAbortException;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -81,6 +83,37 @@ final class CommonServiceLogTest {
             final String reference = body.getReturnMessage().replaceAll("^.*reference (\\w+)\\.$", "$1");
             assertThat(reference).hasSize(8);
             assertThat(log.errors()).singleElement().asString().contains(reference);
+        }
+    }
+
+    /** A client which leaves, is too slow or loses its place is no fault of the stone: no error, no stack, no reference. */
+    @Test
+    void testAClientWhichAbortedIsNoError() {
+        final Throwable[] aborts = {
+                new ClientAbortException(new IOException("Broken pipe")),
+                new IllegalStateException("wrapped", new ClientAbortException(new IOException("Broken pipe"))),
+        };
+        for (final Throwable abort : aborts) {
+            try (LogCapture log = LogCapture.of(CommonService.class)) {
+                final EDSResponse answer = CommonService.failed(abort, "GET /x");
+
+                assertThat(log.errors()).isEmpty();
+                assertThat(log.warnings()).isEmpty();
+                assertEquals(ReturnCode.ERROR.getCode(), answer.getReturnCode());
+                assertThat(answer.getReturnMessage()).isEqualTo(CommonService.DOWNLOAD_ENDED).doesNotContain("reference");
+            }
+        }
+    }
+
+    @Test
+    void testAnyOtherFailureOfAStreamIsStillAnError() {
+        for (final Throwable failure : new Throwable[] { new IOException("Broken pipe"), new IllegalStateException(new IOException("The database failed.")) }) {
+            try (LogCapture log = LogCapture.of(CommonService.class)) {
+                final EDSResponse answer = CommonService.failed(failure, "GET /x");
+
+                assertThat(log.errors()).singleElement().asString().contains("with error (reference ");
+                assertThat(answer.getReturnMessage()).contains("reference");
+            }
         }
     }
 

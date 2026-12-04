@@ -62,7 +62,12 @@ public final class ContentStreamer {
 
         private static final long serialVersionUID = 1L;
 
-        ClientAbortException(final IOException cause) {
+        /**
+         * A client which went away, was too slow or lost its place.
+         *
+         * @param cause What the write failed with
+         */
+        public ClientAbortException(final IOException cause) {
             super(cause.getMessage(), cause);
         }
     }

@@ -767,6 +767,8 @@ public final class EntropyVerifier {
                     .decode(ByteBuffer.wrap(secret));
             return true;
         } catch (CharacterCodingException e) {
+            // No UTF-8; the message holds no part of the secret.
+            LOGGER.trace("The secret is no UTF-8.", e);
             return false;
         } finally {
             if (chars != null && chars.hasArray()) {

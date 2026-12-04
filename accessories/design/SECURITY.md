@@ -294,7 +294,7 @@ The socket (`SocketHub`, `FEATURES.md`) authenticates with its first frame, as a
 - Rejected: the token in the upgrade request (`Sec-WebSocket-Protocol`), as it puts the Session token in a header that proxies log and changes the protocol of every client.
 - The first frame must be a valid AUTH within 5 seconds. Anything else closes the connection: another frame, a frame which is not one, a token which is not Base64 or names no Session. The answer names the frame it answers (`ref`), so clients learn why.
 - The close code tells whose failure it was: 1008 for the client's (Rune and Tolk take it for an ended Session), 1013 for the stone's (a locked stone, a database which cannot be read), so Rune reconnects later instead of logging out.
-- Frames which already wait behind a failed first frame are not handled, so one connection cannot make hundreds of lookups. At most 64 KiB wait to be handled before AUTH (4 MiB after). A frame over 256 KiB closes the connection (1009).
+- Frames which already wait behind a failed first frame are not handled, so one connection cannot make hundreds of lookups. At most 64 KiB wait to be handled before AUTH (4 MiB after). A frame over 256 KiB closes the connection (1009); the limit is `quarkus.websocket.max-frame-size`, fixed when the jar is built. A frame is read whole before the stone counts it, so connections which wait for AUTH (at most 256, `SocketHub.MAX_WAITING_FOR_AUTH`) may hold one frame of up to 256 KiB each: 64 MiB at most.
 - Nothing of it is logged above DEBUG.
 - There is no cap for each address beyond the above: behind a reverse proxy every connection comes from the proxy's address.
 

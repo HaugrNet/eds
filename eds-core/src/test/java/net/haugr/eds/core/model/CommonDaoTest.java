@@ -64,8 +64,9 @@ final class CommonDaoTest extends DatabaseSetup {
 
     @Test
     void testAQueryWhichTheDatabaseRefusesIsAnErrorOfTheDatabase() {
-        final EDSException refused = assertThrows(EDSException.class,
-                () -> CommonDao.findList(failingQuery(new PersistenceException("wrapped", new SQLException("an error", "53100")))));
+        final Query query = failingQuery(new PersistenceException("wrapped", new SQLException("an error", "53100")));
+
+        final EDSException refused = assertThrows(EDSException.class, () -> CommonDao.findList(query));
 
         assertEquals(ReturnCode.DATABASE_ERROR, refused.getReturnCode());
         assertEquals("The database could not answer the query.", refused.getMessage());
@@ -74,8 +75,9 @@ final class CommonDaoTest extends DatabaseSetup {
     @Test
     void testAQueryWithACharacterTheDatabaseCanNotStoreIsRefused() {
         final PersistenceException failure = new PersistenceException("wrapped", new SQLException("invalid byte sequence", "22021"));
+        final Query query = failingQuery(failure);
 
-        final EDSException refused = assertThrows(EDSException.class, () -> CommonDao.findList(failingQuery(failure)));
+        final EDSException refused = assertThrows(EDSException.class, () -> CommonDao.findList(query));
 
         assertEquals(ReturnCode.VERIFICATION_WARNING, refused.getReturnCode());
         assertEquals(ConflictFailures.UNSTORABLE, refused.getMessage());

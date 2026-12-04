@@ -248,6 +248,12 @@ final class EdsStatusTest {
                 .then().statusCode(204)
                 .header("Access-Control-Allow-Origin", "http://localhost")
                 .header("Access-Control-Allow-Headers", org.hamcrest.Matchers.containsString("Authorization"));
+        // The upload of a Data Object sends If-Match, so the preflight of a page must allow it.
+        given().header("Origin", "http://localhost").header("Access-Control-Request-Method", "PUT")
+                .header("Access-Control-Request-Headers", "if-match, authorization")
+                .when().options("/data/x/content")
+                .then().statusCode(204)
+                .header("Access-Control-Allow-Headers", org.hamcrest.Matchers.containsString("If-Match"));
         given().header("Origin", "https://elsewhere.example").header("Access-Control-Request-Method", "GET")
                 .when().options("/status")
                 .then().header("Access-Control-Allow-Origin", nullValue());

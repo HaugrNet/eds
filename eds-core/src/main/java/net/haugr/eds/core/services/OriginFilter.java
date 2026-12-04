@@ -63,7 +63,7 @@ public final class OriginFilter implements ContainerRequestFilter, ContainerResp
     static final String EXPOSE_HEADERS = "Access-Control-Expose-Headers";
     static final String MAX_AGE = "Access-Control-Max-Age";
     static final String VALUE_METHODS = "GET, HEAD, POST, PUT, DELETE, OPTIONS";
-    static final String VALUE_HEADERS = "Content-Type, Authorization, Range, If-Range";
+    static final String VALUE_HEADERS = "Content-Type, Authorization, Range, If-Range, If-Match";
     static final String VALUE_EXPOSED = "Content-Length, Content-Range, Content-Disposition, ETag";
 
     private final Settings settings;

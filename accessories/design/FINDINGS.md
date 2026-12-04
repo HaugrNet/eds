@@ -64,10 +64,10 @@ Computed from the Overview rows by a script (one row per underlying flaw) and ch
 |---|---|---|---|---|---|
 | Critical | 0 | 0 | 0 | 0 | 0 |
 | High | 2 | 2 | 4 | 0 | 8 |
-| Medium | 19 | 15 | 27 | 5 | 66 |
-| Low | 52 | 16 | 63 | 25 | 156 |
-| Info | 19 | 6 | 49 | 18 | 92 |
-| **Total** | 92 | 39 | 143 | 48 | 322 |
+| Medium | 18 | 15 | 28 | 5 | 66 |
+| Low | 47 | 15 | 68 | 26 | 156 |
+| Info | 17 | 6 | 50 | 19 | 92 |
+| **Total** | 84 | 38 | 150 | 50 | 322 |
 
 ### Relevance for 2.0 (classification of 2026-12-02; the rows of round 5, DOC5 and round 6 of 2026-12-03)
 
@@ -77,12 +77,12 @@ Scope (`Backend`, `Rune`, `Tolk`, `Ops`, `Docs`) is the main place of the change
 
 | Scope | Blocks | Fix if cheap | Owner decision | Accept | Total |
 |---|---|---|---|---|---|
-| Backend | 1 | 82 | 19 | 31 | 133 |
+| Backend | 1 | 71 | 21 | 33 | 126 |
 | Rune | 1 | 0 | 2 | 8 | 11 |
 | Tolk | 0 | 0 | 3 | 3 | 6 |
 | Ops | 0 | 1 | 1 | 25 | 27 |
 | Docs | 0 | 1 | 1 | 0 | 2 |
-| **Total** | 2 | 84 | 26 | 67 | 179 |
+| **Total** | 2 | 73 | 28 | 69 | 172 |
 
 ### Backend blockers
 
@@ -103,10 +103,10 @@ The slow-body, stream-place and anonymous-flood cluster (AVAIL-1, AVAIL-2, AVAIL
 ### Backend: fix if cheap
 
 - With the topic above: AVAIL-1, AVAIL-2, AVAIL-3, R2-HTTP-2, R2-HTTP-6, HTTP3-2, HTTP4-1, HTTP4-2 / NEW-8, HTTP4-4 / BLACKBOX4-1, DATA4-2, T5-1, R2-HTTP-1 (rest), R5-DATA-3 / R5-DATA-4.
-- Small self-contained fixes (each named in its details): DATA-5, AUTH-3, CRYPTO-1, CRYPTO-3, CRYPTO-6, INPUT-3, INPUT-6, INPUT-12, PEER-2, R2-AUTHZ-7, R2-DATA-12, AUTHZ3-2 / BLACKBOX3-2, DATA3-1, BLACKBOX3-5, AUTHZ4-3, AUTHZ4-4, AUTHZ4-5 / BLACKBOX4-2, AUTHZ4-7, HTTP4-5, HTTP4-6 / DATA4-5 / BLACKBOX4-5, HTTP4-7 / BLACKBOX4-10, DATA4-1, DATA4-6, BLACKBOX4-4, BLACKBOX4-6, BLACKBOX4-12, TOPIC1-2, NEW-2, NEW-7.
-- Added in round 5 (2026-12-03): R2-HTTP-5 (rest, with R5-HTTP-7), R5-AUTHZ-4, R5-AUTHZ-6, R5-AUTHZ-7, R5-CRYPTO-2, R5-CRYPTO-3, R5-CRYPTO-9, R5-HTTP-2, R5-HTTP-3 / R5-BBOX-1, R5-HTTP-4, R5-HTTP-6, R5-HTTP-7 / R5-FEAT-7, R5-HTTP-8, R5-DATA-2, R5-DATA-5, R5-DATA-6, R5-DATA-7, R5-FEAT-1, R5-FEAT-2, R5-FEAT-3, R5-FEAT-5, R5-FEAT-8, R5-BBOX-8, R5-BBOX-10, DOC5-6.
+- Small self-contained fixes (each named in its details): DATA-5, CRYPTO-1, CRYPTO-3, CRYPTO-6, PEER-2, R2-AUTHZ-7, R2-DATA-12, AUTHZ3-2 / BLACKBOX3-2, DATA3-1, BLACKBOX3-5, AUTHZ4-5 / BLACKBOX4-2, AUTHZ4-7, HTTP4-5, HTTP4-6 / DATA4-5 / BLACKBOX4-5, HTTP4-7 / BLACKBOX4-10, DATA4-1, DATA4-6, BLACKBOX4-4, BLACKBOX4-6, BLACKBOX4-12, TOPIC1-2, NEW-2, NEW-7.
+- Added in round 5 (2026-12-03): R2-HTTP-5 (rest, with R5-HTTP-7), R5-AUTHZ-7, R5-CRYPTO-2, R5-CRYPTO-3, R5-CRYPTO-9, R5-HTTP-2, R5-HTTP-3 / R5-BBOX-1, R5-HTTP-4, R5-HTTP-6, R5-HTTP-7 / R5-FEAT-7, R5-HTTP-8, R5-DATA-2, R5-DATA-5, R5-DATA-6, R5-DATA-7, R5-FEAT-1, R5-FEAT-2, R5-FEAT-3, R5-FEAT-5, R5-FEAT-8, R5-BBOX-8, R5-BBOX-10, DOC5-6.
 
-- Added in round 6 (2026-12-03; the Backend rows; the Docs rows are under Parked): R6-AUTHZ-6, R6-AUTHZ-7, R6-AUTHZ-11, R6-AUTHZ-13, R6-CRYPTO-2, R6-CRYPTO-10, R6-HTTP-5, R6-HTTP-8, R6-HTTP-10, R6-DATA-4, R6-DATA-7, R6-DATA-9, R6-FEAT-5, R6-BBOX-14; and the Fix-if-cheap items which are extensions of existing rows (R5-AUTHZ-1: refuse a Trustee for an account with `mustChangePassphrase`; R2-HTTP-7: retry the MasterKey source; R5-CRYPTO-3: clamp `eds_masterkey.kdf_iterations`; R5-DATA-7: the facets).
+- Added in round 6 (2026-12-03; the Backend rows; the Docs rows are under Parked): R6-AUTHZ-11, R6-CRYPTO-2, R6-CRYPTO-10, R6-HTTP-5, R6-HTTP-8, R6-HTTP-10, R6-DATA-4, R6-DATA-7, R6-DATA-9, R6-FEAT-5, R6-BBOX-14; and the Fix-if-cheap items which are extensions of existing rows (R5-AUTHZ-1: refuse a Trustee for an account with `mustChangePassphrase`; R2-HTTP-7: retry the MasterKey source; R5-CRYPTO-3: clamp `eds_masterkey.kdf_iterations`; R5-DATA-7: the facets).
 
 ### Backend: owner decisions
 
@@ -149,7 +149,7 @@ The rows stay in the Overview; counts only here.
 | DATA-7 | Low | Fixed (0ad136d8) | Backend | - | A download prepared just before a rotation of the Circle Secret ends answers 500 with an error id instead of succeeding | stream/ContentStreamer.java, services/DataService.java (content, streamOf) |
 | AUTH-1 | Medium | Fixed (703ce1c1, 55baa707, 73c6fde5) | Backend | - | Brute-force lock is off by default (eds.auth.max.failed.attempts = 0) | eds-core/.../enums/StandardSetting.java (eds.auth.delay.*), managers/LoginDelay.java |
 | AUTH-2 | Medium | Open (parked fix) | Backend | Owner decision | With the lock enabled, anyone can lock out any account, including the System Administrator | eds-core/.../model/CommonDao.java:beginAttempt, managers/AuthAttempts.java |
-| AUTH-3 / R5-AUTHZ-2 / R6-AUTHZ-4 | Medium | Open | Backend | Fix if cheap | Unauthenticated oracle for account names, pending invitations and Circle membership (a request with a circleId answers before the passphrase is checked) | eds-core/.../managers/AuthAttempts.java:findAccount, CommonDao.findMemberByNameAndCircleId |
+| AUTH-3 / R5-AUTHZ-2 / R6-AUTHZ-4 | Medium | Fixed (8b5cfbba) | Backend | - | Unauthenticated oracle for account names, pending invitations and Circle membership (a request with a circleId answers before the passphrase is checked) | eds-core/.../managers/AuthAttempts.java:findAccount, CommonDao.findMemberByNameAndCircleId |
 | AUTH-4 / R6-AUTHZ-9 | Medium | Open | Backend | Owner decision | A Session alone suffices for operations which create durable access or destroy data (createMember ADMIN, invite, alterMember, settings, Circle delete, rotation) | ProcessMemberManager.requirePassphraseFor, ProcessCircleManager.deleteCircle, SettingManager |
 | AUTH-5 | Medium | Fixed (b4007a18) | Backend | - | An invitation can be accepted by many parallel requests; the last writer wins the account | ProcessMemberManager.processInvitation |
 | AUTH-6 / R6-AUTHZ-2 | Medium | Accepted (small groups: hostile demoted Circle Administrator needed; invitations expire) | Backend | Accept | A pending invitation outlives the rights of the one who issued it | ProcessMemberManager.inviteMember / processInvitation, InvitationEntity |
@@ -171,16 +171,16 @@ The rows stay in the Overview; counts only here.
 | CRYPTO-9 / R6-BBOX-8 | Info | Partly (69da6e0b); rest: see details | Backend | Accept | Download token is a bearer secret in the URL query, valid 60 minutes by default | managers/MediaManager.java downloadToken/openDownloadToken, services/DataService (content?token) |
 | INPUT-1 / R5-BBOX-4 | Medium | Partly (b4007a18, 1d4bc290, c03b7113); rest: AUTHZ4-7, AUTHZ4-3, BLACKBOX4-6 | Backend | Owner decision | Names are not validated or normalised (look-alikes, zero-width, bidi, NBSP, NUL, empty); Circle, object and entry names accept control and bidi characters | eds-api/.../requests/AbstractRequest.java name checks, CaseFolding, ProcessMemberManager |
 | INPUT-2 | Low | Fixed (703ce1c1) | Backend | - | Settings are not validated: session and invitation values break every login or make Sessions endless; PBKDF2 iterations may be 1000 to 999,999,999 | managers/SettingManager.java checkAllowedValues |
-| INPUT-3 | Low | Partly (703ce1c1, 6a6373b8, 4afcf2c6); rest: HTTP4-7 | Backend | Fix if cheap | Unhandled errors return raw exception text (SQL statement, NullPointerException message); a null pageSize gives a 500 | services/CommonService.java runRequest, FailureMapper |
+| INPUT-3 | Low | Fixed (703ce1c1, 6a6373b8, 4afcf2c6; checked unchanged at f963a3a9, the rest is HTTP4-7) | Backend | - | Unhandled errors return raw exception text (SQL statement, NullPointerException message); a null pageSize gives a 500 | services/CommonService.java runRequest, FailureMapper |
 | INPUT-4 / R6-AUTHZ-8 | Low | Open | Backend | Owner decision | Circle names are an existence oracle across the stone | eds-core/.../managers/ProcessCircleManager.java (name conflict on create and rename) |
 | INPUT-5 | Low | Fixed (703ce1c1, ef6b0461) | Backend | - | API (JSON) responses carry no Cache-Control or X-Content-Type-Options; only the PWA paths and the content endpoint get security headers | ApiHeaders filter, eds-quarkus/src/main/resources/application.properties |
-| INPUT-6 | Low | Partly (b4007a18); rest: AUTHZ4-3 | Backend | Fix if cheap | A Member's `publicKey` is stored unvalidated | ProcessMemberManager setMemberKey, Constants.PUBLIC_KEY_PATTERN |
+| INPUT-6 | Low | Fixed (b4007a18, a3baaf3b) | Backend | - | A Member's `publicKey` is stored unvalidated | ProcessMemberManager setMemberKey, Constants.PUBLIC_KEY_PATTERN |
 | INPUT-7 | Low | Partly (b4007a18, 5d3f5cd1); rest: BLACKBOX4-7 | Backend | Owner decision | Documented rule "the new account name is not `admin`" is not implemented | ProcessMemberManager.updateOwnAccountName, RESERVED_ACCOUNT_NAME |
 | INPUT-8 | Info | By design | Backend | Accept | Display names can copy another Member's name | ProcessMemberManager.applyDisplayName, AbstractRequest.checkValidDisplayName |
 | INPUT-9 | Info | Fixed (b4007a18) | Backend | - | Adding a pending-invitation account as Trustee (or Circle administrator) ends in HTTP 500 with an internal message | ProcessTrusteeManager.addTrustee, ProcessCircleManager create |
 | INPUT-10 / R2-HTTP-9 / R5-HTTP-10 / R6-BBOX-12 | Info | Open | Backend | Owner decision | Unauthenticated disclosure of version, database engine, persistence and storage ceiling; full OpenAPI document exposed | POST /api/v1/version (VersionService), GET /api/v1/openapi.json |
 | INPUT-11 | Info | Fixed (703ce1c1) | Backend | - | Default eds.cors.value is http://localhost | eds-core/.../enums/StandardSetting.java (CORS) |
-| INPUT-12 / R5-FEAT-9 / R5-BBOX-9 | Info | Open | Backend | Fix if cheap | Assorted API behaviour which differs from the documentation | MemberService invalidate, ProcessMemberManager, entry update, OpenAPI texts |
+| INPUT-12 / R5-FEAT-9 / R5-BBOX-9 | Info | Open (documented: df437d17); two owner questions | Backend | Owner decision | Assorted API behaviour which differs from the documentation | MemberService invalidate, ProcessMemberManager, entry update, OpenAPI texts |
 | PEER-1 | Medium | Fixed (ac85980a, 040bcccc) | Backend | - | Sealed-message assembly on the peers channel is O(n) per piece and unbounded across senders: any database user can stall the channel of all stones | eds-core/.../peers/Peers.java assemble, PartialStore, PostgresPeers.hear |
 | PEER-2 | Medium | Partly (2656fff0); rest: DATA4-6 | Backend | Fix if cheap | A database user can hold the advisory locks of the claims and so stop all rotations (and the sanity check) on all stones | peers/PostgresClaims.java, rotation/CircleRotations.java, peers/ClaimWatch.java |
 | WEB-1 | Medium | Open. an attempt (sessionEnded sweeps all staged files of the browser, which the tabs share) was reverted after its review; parked: how may a tab sweep safely (a Web Lock, a per-tab prefix)? | Rune | Owner decision | Decrypted staged files and paused downloads are not removed when the session ends by itself (expiry, 401, closed tab), only at an explicit logout | eds-quarkus/src/main/webui/src/session.ts sessionEnded, downloads.ts |
@@ -292,8 +292,8 @@ The rows stay in the Overview; counts only here.
 | BLACKBOX3-8 | Info | Fixed (469d6148) | Backend | - | The API description still names the built-in Member admin as the Stone Administrator | eds-core/.../services/openapi/overview.md; openapi.json info.description |
 | BLACKBOX3-9 | Info | Fixed (efc3fc19, 572d3580) | Backend | - | eds.cors.value takes *, null and free text without a check | eds-core/.../managers/SettingManager.java; model/Origins.java; services/OriginFilter.java |
 | AUTHZ4-2 | Medium | Accepted (small groups: needs a hostile Member writing entries by hand) | Rune | Accept | A WRITE Member adds calendar entries for other people and room-wide days off: the stone checks only the kind, Rune places every entry by the people named in it | webui/src/features/calendar-kinds.ts; components/calendar-pane.ts:861-917; FeatureManager.java:389-395 |
-| AUTHZ4-3 / R6-AUTHZ-5 | Low | Open (parked fix) | Backend | Fix if cheap | Invitation acceptance through any endpoint but updateMember skips all field validation: bidi/NUL display names, unchecked public keys, oversized vaults | ProcessMemberManager.java:124-130; eds-api/.../requests/ProcessMemberRequest.java:404-441 |
-| AUTHZ4-4 / R6-AUTHZ-10 | Low | Open (parked fix) | Backend | Fix if cheap | A name given with a Unicode space takes a fresh turn of the login delay, then waits for the account's turn while holding a passphrase place | AbstractManager.java:251-255, 1374-1385; LoginDelay.java:299-301 |
+| AUTHZ4-3 / R6-AUTHZ-5 | Low | Fixed (a3baaf3b) | Backend | - | Invitation acceptance through any endpoint but updateMember skips all field validation: bidi/NUL display names, unchecked public keys, oversized vaults | ProcessMemberManager.java:124-130; eds-api/.../requests/ProcessMemberRequest.java:404-441 |
+| AUTHZ4-4 / R6-AUTHZ-10 | Low | Accepted (small groups: the claimed bypass of the delay does not exist for existing accounts, the second admit applies the real key; the place-holding effect could not be shown with 24 and 60 concurrent logins; reviewed 2026-12-04, no code) | Backend | Accept | A name given with a Unicode space takes a fresh turn of the login delay, then waits for the account's turn while holding a passphrase place | AbstractManager.java:251-255, 1374-1385; LoginDelay.java:299-301 |
 | AUTHZ4-5 / BLACKBOX4-2 / R6-CRYPTO-13 | Medium | Open (parked fix) | Backend | Fix if cheap | The passphrase estimator is defeated by one separator between the symbols: "q w e r t y u i o p", "p a s s w o r d 1" pass the 64-bit floor | eds-core/.../jce/EntropyVerifier.java:336-448; eds-cli/internal/strength/strength.go:227-281 |
 | AUTHZ4-6 / OPS4-6 | Low | Accepted (small groups: tooling only, exotic marks) | Tolk | Accept | Tolk's estimator port and the stone disagree on marks added in Unicode 16 | EntropyVerifier.java:722-737; eds-cli/internal/strength/strength.go:586-611 |
 | AUTHZ4-7 / R5-AUTHZ-5 | Low | Open (parked fix) | Backend | Fix if cheap | Account names still accept combining marks which render as nothing, and unbounded alternating stacks of marks (AUTHZ3-2 fix partial) | eds-api/.../common/NameRule.java:84-91, isAccountMark |
@@ -374,8 +374,8 @@ The rows stay in the Overview; counts only here.
 | TOPIC10-1 / TOPIC10-2 | Medium | Open | Backend | Fix if cheap | A rotation end during a long write (PostgreSQL): every other write into the Circle and every request which locks it wait until that write finishes (up to the transaction timeout, after the 5 s grace), and the long write (upload, copy, move) is then the deadlock victim, answered busy and resent; nothing is lost | RotationManager.java end; UploadDataManager.java; ContentCopier; PLAN.md 'A known limit: a long write when the rotation ends' |
 | TOPIC10-3 | Low | Fixed (643dc93e) | Backend | - | An upload or copy which loses a deadlock or hits a database conflict was answered 406 with the raw PostgreSQL message | UploadDataManager.rolledBack; ContentCopier.copyFailed |
 | TOPIC10-7 | Info | Open | Backend | Fix if cheap | SanityManager puts e.getMessage() into an INTEGRITY_ERROR answer (check for database text, as in TOPIC10-3) | SanityManager.java:183, 215 |
-| R5-AUTHZ-4 / R6-AUTHZ-3 | Low | Open | Backend | Fix if cheap | A pending invitation into a Circle is deleted silently when the Circle Secret rotates; the invitee's acceptance succeeds without the Circle | RotationManager (start: "N pending invitations were deleted"); ProcessMemberManager.processInvitation |
-| R5-AUTHZ-6 | Low | Open | Backend | Fix if cheap | An administrator who alters a pending invitation to ADMIN gives the holder of the token administration | ProcessMemberManager.alterMember (~:560, no check for a pending invitation) |
+| R5-AUTHZ-4 / R6-AUTHZ-3 | Low | Open; parked: owner question | Backend | Owner decision | A pending invitation into a Circle is deleted silently when the Circle Secret rotates; the invitee's acceptance succeeds without the Circle | RotationManager (start: "N pending invitations were deleted"); ProcessMemberManager.processInvitation |
+| R5-AUTHZ-6 | Low | Fixed (5d184bd2, 35cbb90a) | Backend | - | An administrator who alters a pending invitation to ADMIN gives the holder of the token administration | ProcessMemberManager.alterMember (~:560, no check for a pending invitation) |
 | R5-AUTHZ-7 | Low | Open | Backend | Fix if cheap | Every user-triggered rotation of a Circle Secret runs twice | RotationManager.end (~:300, `again` compares the truncated start); ProcessCircleManager.rotateCircle :324 |
 | R5-CRYPTO-1 | Medium | Open | Backend | Owner decision | Row seals have no freshness: an old sealed row put back with SQL is accepted (a removed or demoted Member regains access, also to data written after the removal) | jce/RowSeal.java:58-260; RowSealListener.java:62-72; RUNNING.md "Sealed rows and repairs" |
 | R5-CRYPTO-2 | Medium | Open | Backend | Fix if cheap | Changing `eds.crypto.hash.algorithm` makes every stored checksum fail: content reads answer INTEGRITY_ERROR and the sanity state is saved as FAILED | Crypto.java:222-231; FetchDataManager.java:216-249; SettingManager.java:243-245, 485 |
@@ -384,7 +384,7 @@ The rows stay in the Overview; counts only here.
 | R5-CRYPTO-6 | Low | Open | Backend | Accept | A sealed value or seal of a MasterKey version which the database names but the stone lacks locks the whole stone, and a database writer can trigger it | jce/MasterKey.java:805-838 (lacksNewer, unavailable); RowSeal.java:247-260; MasterKeyManager.refreshVersions |
 | R5-CRYPTO-9 | Info | Open | Backend | Fix if cheap | The row seal's version field accepts leading zeros and five digits though versions are two bytes | RowSeal.java:268-286 (MAX_VERSION_DIGITS = 5) |
 | R5-HTTP-2 | Low | Open | Backend | Fix if cheap | Chat messages the feature allows (70000 bytes) cannot be sent over the WebSocket: the connection is closed with 1009 above about 64 KiB | socket/SocketEndpoint.java:36 (MAX_FRAME_BYTES); webui features/declarations/chat.json |
-| R5-HTTP-3 / R5-BBOX-1 | Low | Open | Backend | Fix if cheap | A NUL character in the account name of a login, or in any id or name field which is not run through the name rule, is answered 594 or 500 on PostgreSQL | login path (Authentication.accountName, AbstractManager lookup); data/*, dataTypes/*, status/keys/*, POST /settings lookups |
+| R5-HTTP-3 / R5-BBOX-1 | Low | Partly (2f697b89, b208ca86); rest: a NUL in a WebSocket frame and in the feature REST paths was not tested (PostgreSQL) | Backend | Fix if cheap | A NUL character in the account name of a login, or in any id or name field which is not run through the name rule, is answered 594 or 500 on PostgreSQL | login path (Authentication.accountName, AbstractManager lookup); data/*, dataTypes/*, status/keys/*, POST /settings lookups |
 | R5-HTTP-4 | Low | Open | Backend | Fix if cheap | No graceful stop: every request in flight is cut when the stone is told to stop | application.properties (no quarkus.shutdown.timeout); ShutdownEvent observers |
 | R5-HTTP-6 | Low | Open | Backend | Fix if cheap | The CORS preflight and `Access-Control-Allow-Headers` omit `If-Match`, which the upload endpoint declares | services/OriginFilter.java:73 (VALUE_HEADERS) |
 | R5-HTTP-7 / R5-FEAT-7 / R6-HTTP-13 | Low | Open | Backend | Fix if cheap | Answers of the HTTP and REST layer which carry no EDS body or the wrong shape: 400, 404, 405, 414, 415 and 431 with an empty body, a malformed numeric query parameter answers a bare 404, and the HTML 404 of `/api/v1/%2e%2e/x` has no API headers | BodyLimit.refuse; BodyReceiver; FailureMapper; CircleFeatureService.getEntries/getEntryCount; StatusService.getStatus |
@@ -414,10 +414,10 @@ The rows stay in the Overview; counts only here.
 | DOC5-4 / R6-AUTHZ-14 / R6-BBOX-7 | Info | Partly (bdc73c90, 30a9857c, 031741ec, 889d817b); rest: the two "Stone Administrator only" texts, parked until the owner answers ACCESS-1 | Docs | Fix if cheap | Texts of the contract (and so openapi.json) which say something the code does not: the Stone Administrator only, AUTH within 10 seconds, a temporary file for PUT, the token holds the Session, a locked setting, the database alone is not readable | OperationDocumenter.java:235; AbstractManager.java:1429; overview.md:123, 3-4; operations/data.md:142; DataService.java:408; operations/settings.md:3 |
 | DOC5-5 | Info | Fixed (e4fee6b7, c23a537a, 9d92f451) | Backend | - | `Constants.EDS_VERSION` is hard-coded "2.0-SNAPSHOT" while the contract's `info.version` follows the project version: a release must change both | eds-api/.../common/Constants.java:34 (also :67 SERIAL_VERSION_UID); StatusBean.java:213; ManagementBean.java:195 |
 | DOC5-6 | Info | Open | Backend | Fix if cheap | A name or label which exists already is answered IDENTIFICATION_WARNING (404): status keys, entries, Circles and Data Objects, while an account name gets CONSTRAINT_ERROR | StatusManager.java:177; FeatureManager.java:843; ProcessCircleManager.java:302; ProcessDataManager.java:522 |
-| R6-AUTHZ-6 | Info | Open | Backend | Fix if cheap | Accepting an invitation does not check that the stone is ready | ProcessMemberManager.perform (INVITATION branch) -> processInvitation (~:1064, no call of throwIfSystemIsNotReady; processRecovery :1037 calls it first) |
-| R6-AUTHZ-7 | Low | Open | Backend | Fix if cheap | A rename which only changes the case of the own account name is refused as "already exists" | ProcessMemberManager.updateOwnAccountName :711-713 (`findMemberByName` finds the own row by `name_lower`, `existing != null` without an id compare); compare ProcessCircleManager.checkAndUpdateCircleName |
+| R6-AUTHZ-6 | Info | Fixed (ac1d0950) | Backend | - | Accepting an invitation does not check that the stone is ready | ProcessMemberManager.perform (INVITATION branch) -> processInvitation (~:1064, no call of throwIfSystemIsNotReady; processRecovery :1037 calls it first) |
+| R6-AUTHZ-7 | Low | Fixed (34eea839) | Backend | - | A rename which only changes the case of the own account name is refused as "already exists" | ProcessMemberManager.updateOwnAccountName :711-713 (`findMemberByName` finds the own row by `name_lower`, `existing != null` without an id compare); compare ProcessCircleManager.checkAndUpdateCircleName |
 | R6-AUTHZ-11 | Low | Open (regression of f9ed7aa8) | Backend | Fix if cheap | A setting is applied in memory before its transaction is known to commit: a failure after it leaves this stone with a value the database does not have | SettingManager.persistAndUpdateSetting :454-460 and deleteSetting :449-452 (`settings.set` / `settings.remove` at once); ManagementBean :232 (`SettingsSharing.changed` only on success); SettingManager.perform |
-| R6-AUTHZ-13 | Info | Open | Backend | Fix if cheap | An expired invitation which is not yet swept blocks createMember and a rename to its name with "already exists" | ProcessMemberManager.createMember :208 and updateOwnAccountName :711 (`findMemberByName != null`, no exception for an expired invitation) against inviteMember :271-272 (has it); the sweep is SanityManager.clearExpired, hourly (and wrong east of UTC, R5-FEAT-1) |
+| R6-AUTHZ-13 | Info | Accepted (small groups: documented in members.md; a fix needs a delete and a lock in two more places, and the block lasts at most until the hourly sweep) | Backend | Accept | An expired invitation which is not yet swept blocks createMember and a rename to its name with "already exists" | ProcessMemberManager.createMember :208 and updateOwnAccountName :711 (`findMemberByName != null`, no exception for an expired invitation) against inviteMember :271-272 (has it); the sweep is SanityManager.clearExpired, hourly (and wrong east of UTC, R5-FEAT-1) |
 | R6-CRYPTO-2 | Low | Open (regression of 17d1e24e, 6a6373b8) | Backend | Fix if cheap | The MasterKey is installed in memory before the transaction which stores its row has committed (first setup): a lost commit leaves a salt no row names, and a restart makes a new one | jce/MasterKey.unlockIf :421 (installs when the check returns); MasterKeyManager.processLocked :672-677 and setupMasterKey :824-828 (`install` inside `loadAtStartup`); ManagementBean.loadMasterKey :250-277 (on an EDSException after the install it only marks rollback and still returns `unlocked`) |
 | R6-CRYPTO-5 | Info | Fixed (8f0194e9, 008d77e4, a4ff61a8) | Docs | - | A leaked MasterKey followed by a replacement keeps every row which was forged while the old key was valid: no audit step is written down | SECURITY.md :385-395 ("What it gives", "Tampering": recovery "from then on", forgeries during the job); RUNNING.md "Replacing the MasterKey"; MasterKeyRotationManager.seal :408-428 |
 | R6-CRYPTO-9 | Info | Fixed (c8a4b752) | Docs | - | The owner tag of an entry shows to a database reader which entries have the same author | EntrySeals.ownerTag :63-67 (deterministic HKDF output per Circle Secret and Member, stored plain in `eds_entries.owner_tag`); EntryEntity.sealFields :189 (sealed against change only); FEATURES.md "What the stone notes" against SECURITY.md :56, :501 (see R6-FEAT-8) |
@@ -637,18 +637,6 @@ Only the rows which are not Fixed, the `Blocks` rows first. Each says how to rep
 - Owner decision: per-source brute-force lock (many sources get more guesses; NAT neighbours lock together); 503 for the login delay refusal
 - Fix reviewed on iteration/round-2: 03e009c1 (failed logins locked per source, after F3 review F3-2 found the same flaw; not reviewed again; combined tree RED)
 
-### AUTH-3 / R5-AUTHZ-2 / R6-AUTHZ-4: Unauthenticated oracle for account names, pending invitations and Circle membership (a request with a circleId answers before the passphrase is checked)
-
-- Severity: Medium; CONFIRMED
-- Status: Open. round-4 authz re-confirmed (alice 404 in 0.05 s vs unknown 401 in 0.20 s); code: findMemberByNameAndCircleId still throws "No Trustee information found" before the passphrase is checked
-- Scope: Backend
-- Relevance: Fix if cheap: an outsider learns account names and Circle membership, no content; small fix: with a circleId check the passphrase first and answer a non-member with the same 401
-- Where: eds-core/.../managers/AuthAttempts.java:findAccount, CommonDao.findMemberByNameAndCircleId
-- Reproduction: POST /trustees/fetchTrustees {accountName:<guess>, credential:<anything>, circleId:"00000000-..."}: an existing account gets 404 in ~5 ms, an unknown name 401 after ~200 ms.
-- To close it: With a circleId check the passphrase of the named account first and answer a non-member with the same 401 after the same work
-- Re-found in round 5 (R5-AUTHZ-2): the same flaw, PoC authz/t11.py: with a wrong passphrase and the `circleId` of Fam, member `alice` gets 401 after 0.21 s, an existing non-member `sally` gets 404 "No Trustee information found ..." after 0.00 s, an unknown name 401 after 0.22 s; so the answer and the time tell whether an account exists and belongs to the Circle, at no PBKDF2 cost and outside the delay (`fetchCircles` with `circleId` does not leak). Fix named by the reviewer: catch the identification failure in `AuthAttempts.findAccount`, go on to `checkPassphrase`, then answer. SECURITY.md ("Open") lists it.
-- Re-found in round 6 (R6-AUTHZ-4): the same flaw (`AuthAttempts.findAccount :137` answers before the passphrase when a `circleId` is given: account name and role are the oracle)
-
 ### AUTH-4 / R6-AUTHZ-9: A Session alone suffices for operations which create durable access or destroy data (createMember ADMIN, invite, alterMember, settings, Circle delete, rotation)
 
 - Severity: Medium; CONFIRMED
@@ -825,17 +813,6 @@ Only the rows which are not Fixed, the `Blocks` rows first. Each says how to rep
 - Fix reviewed on iteration/round-2: ed39641d, d6e6f09e, 22649cb9 (F2 review F2-5..F2-7: skeleton misses and old rows; combined tree RED)
 - Re-found in round 5 (R5-BBOX-4): PoC blackbox/: next to `alice` the Stone Administrator or an inviter made `аlice` (Cyrillic a), `ａlice` (full-width a), `alıce` (dotless i) and `álice` (combining accent), all 200; these are the documented look-alikes (SECURITY.md, "Accepted limits, gathered"). New: the case folding is simple, not full: `ISTANBUL` collides with `İstanbul`, but `STRASSE` does not collide with `straße`; the reviewer suggests a confusable skeleton (UTS #39) or one script plus digits, and at least full case folding. The parked skeleton would not close the ß case; decide it with the allow-list question.
 
-### INPUT-3: Unhandled errors return raw exception text (SQL statement, NullPointerException message); a null pageSize gives a 500
-
-- Severity: Low; CONFIRMED
-- Status: Partly (703ce1c1, 6a6373b8, 4afcf2c6); rest: HTTP4-7. round-2 partly broken for crypto errors, R2-CRYPTO-8 (fixed 6a6373b8, held round 3); round-3 DATA3-2 fixed 4afcf2c6; round-4 BLACKBOX4-10: malformed JSON and bad query parameters get raw 400/404/415 without an EDS body (with HTTP4-7)
-- Scope: Backend
-- Relevance: Fix if cheap: left: HTTP4-7, contract answers for failures before the endpoint
-- Where: services/CommonService.java runRequest, FailureMapper
-- Reproduction: POST /settings with a 1,000,000-character key returned the SQL statement; fetchData with pageSize null answered 500.
-- To close it: EDS answers for failures before the endpoint (JSON parse, parameters) through exception mappers
-- Fix reviewed on iteration/round-2: 78d4315d (EDS answers for the HTTP layer; F1; combined tree RED)
-
 ### INPUT-4 / R6-AUTHZ-8: Circle names are an existence oracle across the stone
 
 - Severity: Low; CONFIRMED
@@ -847,17 +824,6 @@ Only the rows which are not Fixed, the `Blocks` rows first. Each says how to rep
 - To close it: Scope uniqueness to the creator, or accept it as documented; rate-limit both operations
 - Owner decision: accept stone-wide unique Circle names (existence oracle)? (report: or accept the documented open item)
 - Re-found in round 6 (R6-AUTHZ-8): the same flaw: any Member can ask whether a Circle name exists
-
-### INPUT-6: A Member's `publicKey` is stored unvalidated
-
-- Severity: Low; CONFIRMED
-- Status: Partly (b4007a18); rest: AUTHZ4-3. pattern and length checked (b4007a18), not parsed as a key; round-4 AUTHZ4-3: acceptance of an invitation on endpoints other than updateMember skips the field checks (unchecked public keys)
-- Scope: Backend
-- Relevance: Fix if cheap: left: AUTHZ4-3; fix there
-- Where: ProcessMemberManager setMemberKey, Constants.PUBLIC_KEY_PATTERN
-- Reproduction: updateMember {publicKey:"junk"} was stored.
-- To close it: One check of every Member field on every endpoint that sets it (AUTHZ4-3)
-- Fix reviewed on iteration/round-2: ed39641d (one check of every Member field; F2; combined tree RED)
 
 ### INPUT-7: Documented rule "the new account name is not `admin`" is not implemented
 
@@ -897,9 +863,9 @@ Only the rows which are not Fixed, the `Blocks` rows first. Each says how to rep
 ### INPUT-12 / R5-FEAT-9 / R5-BBOX-9: Assorted API behaviour which differs from the documentation
 
 - Severity: Info; CONFIRMED
-- Status: Open. Not verified in detail: (a) the invalidate text now says the caller's own credentials (MemberService); (b)-(g) not checked one by one; no later round re-reported
+- Status: Open (documented: df437d17); two owner questions
 - Scope: Backend
-- Relevance: Fix if cheap: contract texts: align them and refuse an entry kind change; the disable-account question (b) stays with the owner
+- Relevance: Owner decision: questions: (1) a disable-account state for the last-Trustee case? (2) should updateMember refuse a foreign memberId (406 or 403) instead of ignoring it? Recommended: no to both; the documents now say what the code does
 - Where: MemberService invalidate, ProcessMemberManager, entry update, OpenAPI texts
 - Reproduction: POST /members/invalidate ignored memberId and invalidated the caller; a kind change on PUT .../entries/{id} was ignored with a success message.
 - To close it: Align the OpenAPI texts, refuse an entry kind change, decide (b) with a disable-account state
@@ -1226,24 +1192,12 @@ Only the rows which are not Fixed, the `Blocks` rows first. Each says how to rep
 - To close it: In Rune and Tolk show an event only in its author's column without day off (or expose a plain for-others flag to the stone)
 - Fix reviewed on iteration/round-2: 57d7c494, 217864b7 (F3 review: held; reminders gap F3-3 fixed by 217864b7)
 
-### AUTHZ4-3 / R6-AUTHZ-5: Invitation acceptance through any endpoint but updateMember skips all field validation: bidi/NUL display names, unchecked public keys, oversized vaults
-
-- Severity: Low; CONFIRMED; caused by c03b7113
-- Status: Open (parked fix). code at feature/refactor: ProcessMemberManager:124 still processes INVITATION for any action; fix only on iteration/round-2
-- Scope: Backend
-- Relevance: Fix if cheap: an invitee stores unchecked fields; accept INVITATION only with UPDATE in ProcessMemberRequest.validate
-- Where: ProcessMemberManager.java:124-130; eds-api/.../requests/ProcessMemberRequest.java:404-441
-- Reproduction: POST /members/login (or logout, invalidate) with credentialType INVITATION, a bidi/NUL display name, publicKey <script> and a 70000-byte vault: 200 and stored as given.
-- To close it: Accept INVITATION only with UPDATE in ProcessMemberRequest.validate, or validate every INVITATION request as an update
-- Fix reviewed on iteration/round-2: ed39641d (F2 review: held, other endpoints 406)
-- Re-found in round 6 (R6-AUTHZ-5): the same flaw (`ProcessMemberRequest.validate :426-432` validates only the action UPDATE; the INVITATION branch of `perform :125-130` skips it)
-
 ### AUTHZ4-4 / R6-AUTHZ-10: A name given with a Unicode space takes a fresh turn of the login delay, then waits for the account's turn while holding a passphrase place
 
 - Severity: Low; CONFIRMED; caused by independent (placeFor of d106c886 kept the second admission inside the place)
-- Status: Open (parked fix). round-4 fix only on iteration/round-2 (ed39641d); the delay key is still String.trim based at feature/refactor
+- Status: Accepted (small groups: the claimed bypass of the delay does not exist for existing accounts, the second admit applies the real key; the place-holding effect could not be shown with 24 and 60 concurrent logins; reviewed 2026-12-04, no code)
 - Scope: Backend
-- Relevance: Fix if cheap: temporary denial of logins by an outsider, no data loss; key the login delay by the normalised lookup form
+- Relevance: Accept: no effect shown, so no change (the proof would also pass without it)
 - Where: AbstractManager.java:251-255, 1374-1385; LoginDelay.java:299-301
 - Reproduction: Make alice's delay long, then send logins for alice+NBSP from the same source: each holds a passphrase place ~4.8 s and the admin's right login gets 503 busy.
 - To close it: Key the delay by the normalised lookup form, or admit the stored name before taking the place
@@ -1819,23 +1773,13 @@ Only the rows which are not Fixed, the `Blocks` rows first. Each says how to rep
 ### R5-AUTHZ-4 / R6-AUTHZ-3: A pending invitation into a Circle is deleted silently when the Circle Secret rotates; the invitee's acceptance succeeds without the Circle
 
 - Severity: Low; CONFIRMED; long-standing
-- Status: Open. round 5, authz reviewer
+- Status: Open; parked: owner question
 - Scope: Backend
-- Relevance: Fix if cheap: a rotation is frequent (every leaving or removed Trustee, a deleted account, the yearly one) and an invitation lasts 7 days, so it happens in normal use; nothing leaks, access is lost without anybody knowing; the cheap fix tells the acceptor and the inviter (proposal of 2026-12-03; the owner may overrule)
+- Relevance: Owner decision: question: accept as a documented limit (recommended), or approve a schema addition so the invitee or the inviter can be told? (a notice needs persistent state: a schema change after the freeze)
 - Where: RotationManager (start of a rotation, log "N pending invitations into it were deleted"); ProcessMemberManager.processInvitation (~:700, `grant.getKey().getStatus() != ACTIVE` -> delete)
 - Reproduction: PoC authz/t16.py: alice invites `latecomer` into Fam, then rotateCircle; latecomer accepts: 200 "successfully processed", recovery code issued, login works, `fetchCircles` is empty.
 - To close it: Tell the acceptor in the answer that the access to the Circle ended with a rotation and to ask the administrator again, and mark the invited account for the inviter (the token is not known at the rotation, so the grants cannot be re-wrapped).
 - Re-found in round 6 (R6-AUTHZ-3): the same flaw (the reviewer rated it Medium; the row keeps Low: no access widening, a lost room, the administrator can add again)
-
-### R5-AUTHZ-6: An administrator who alters a pending invitation to ADMIN gives the holder of the token administration
-
-- Severity: Low; CONFIRMED; long-standing
-- Status: Open. round 5, authz reviewer
-- Scope: Backend
-- Relevance: Fix if cheap: needs a deliberate or mistaken action of an administrator (the ID of a pending account is in the Member list); it breaks the rule "an invitation never makes an administrator" until it is accepted (proposal of 2026-12-03; the owner may overrule)
-- Where: ProcessMemberManager.alterMember (~:560) against the inviteMember Javadoc and its comment "a link which falls into the wrong hands must not give more than that"
-- Reproduction: PoC authz/t20.py: invite `pending-one`; alterMember -> ADMIN answers 200; the token holder accepts, logs in and `createMember` works as an administrator.
-- To close it: Refuse `alterMember` (and everything else which needs keys) on an account with the invitation marker (`refusePendingInvitation`), or set the role at the acceptance.
 
 ### R5-AUTHZ-7: Every user-triggered rotation of a Circle Secret runs twice
 
@@ -1923,9 +1867,9 @@ Only the rows which are not Fixed, the `Blocks` rows first. Each says how to rep
 ### R5-HTTP-3 / R5-BBOX-1: A NUL character in the account name of a login, or in any id or name field which is not run through the name rule, is answered 594 or 500 on PostgreSQL
 
 - Severity: Low; CONFIRMED; long-standing
-- Status: Open. round 5, http and blackbox reviewers; H2 accepts the value (answer 404), so the H2-based tests can't see it
+- Status: Partly (2f697b89, b208ca86); rest: a NUL in a WebSocket frame and in the feature REST paths was not tested (PostgreSQL)
 - Scope: Backend
-- Relevance: Fix if cheap: one central check; a wrong answer class and log noise (an anonymous way to raise DATABASE_ERROR in the status counters), no data effect (proposal of 2026-12-03; the owner may overrule)
+- Relevance: Fix if cheap: a test of those paths on PostgreSQL closes it; everything tested answers 406 (16 requests, 2026-12-04)
 - Where: POST /members/login (`Authentication.accountName`, lookup by account name); /data/{copyData,moveData,updateData,deleteData} `dataId`, /data/fetchData `dataName`, /dataTypes/deleteDataType `typeName`, DELETE /data/{id}, DELETE /circles/{id}/features/{feature}, DELETE /dataTypes/{name}, DELETE /status/keys/{label}, POST /settings key: the values go straight into a query
 - Reproduction: PoC http/ (POST /members/login {"accountName":"a\u0000b"}: 594 "The database could not answer the query", log `invalid byte sequence for encoding UTF8: 0x00`); PoC blackbox/fuzz2.py (4704 requests over all endpoints, 6 hits, all NUL on PostgreSQL: 500 "unexpected error" with a stack trace; `DELETE /data/%00`, `DELETE /status/keys/a%00b`: 500; `/dataTypes/%00`: 594).
 - To close it: Reject control characters (U+0000 included) and non-UUID ids once, centrally in the request verification, for every String field; apply the name rule to the account name of every request and answer as an unknown account. The OpenAPI id `pattern` is not enforced (`GET /circles/not-a-uuid` answers 404, not 406). See R5-BBOX-8 for the entry name.
@@ -2180,26 +2124,6 @@ Only the rows which are not Fixed, the `Blocks` rows first. Each says how to rep
 - Reproduction: Read the files.
 - To close it: One return code for "the name is taken" (CONSTRAINT_ERROR) in the contract and the code, or one sentence in the contract which says that IDENTIFICATION_WARNING means taken for names; a client change if the code changes.
 
-### R6-AUTHZ-6: Accepting an invitation does not check that the stone is ready
-
-- Severity: Info; SUSPECTED (read-only review, not run); long-standing (the regression check found no change of ours as the cause)
-- Status: Open. round 6 (read-only review, not run)
-- Scope: Backend
-- Relevance: Fix if cheap: one line; needs an invalid database and an unlocked MasterKey (acceptance needs the MasterKey for the HMAC and the seals, so a locked stone refuses it) (proposal of 2026-12-03; the owner may overrule)
-- Where: ProcessMemberManager.perform (INVITATION branch) -> processInvitation (~:1064, no call of throwIfSystemIsNotReady; processRecovery :1037 calls it first)
-- Reproduction: Would be confirmed by: with `eds.is.ready` false (invalid database) and the MasterKey unlocked, send an acceptance: it proceeds (the recovery branch and every authenticated request stop at `throwIfSystemIsNotReady`). Not run.
-- To close it: `throwIfSystemIsNotReady()` first in `processInvitation`. Impact if not: account, keys and Trustee rows are written into a database the stone declared invalid.
-
-### R6-AUTHZ-7: A rename which only changes the case of the own account name is refused as "already exists"
-
-- Severity: Low; SUSPECTED (read-only review, not run); long-standing (the regression check found no change of ours as the cause)
-- Status: Open. round 6 (read-only review, not run)
-- Scope: Backend
-- Relevance: Fix if cheap: wrong message, the case of an own name cannot be corrected (the Circle rename allows it); small self-contained fix (proposal of 2026-12-03; the owner may overrule)
-- Where: ProcessMemberManager.updateOwnAccountName :711-713 (`findMemberByName` finds the own row by `name_lower`, `existing != null` without an id compare); compare ProcessCircleManager.checkAndUpdateCircleName
-- Reproduction: Would be confirmed by: `updateMember` with the passphrase and `newAccountName` "Alice" for the account "alice": CONSTRAINT_ERROR "The new Account Name already exists." Not run.
-- To close it: Refuse only when `existing != null && !Objects.equals(existing.getId(), member.getId())`; a unit test in the member manager tests.
-
 ### R6-AUTHZ-11: A setting is applied in memory before its transaction is known to commit: a failure after it leaves this stone with a value the database does not have
 
 - Severity: Low; SUSPECTED (read-only review, not run); regression of f9ed7aa8
@@ -2214,9 +2138,9 @@ Only the rows which are not Fixed, the `Blocks` rows first. Each says how to rep
 ### R6-AUTHZ-13: An expired invitation which is not yet swept blocks createMember and a rename to its name with "already exists"
 
 - Severity: Info; SUSPECTED (read-only review, not run); long-standing (the regression check found no change of ours as the cause)
-- Status: Open. round 6 (read-only review, not run)
+- Status: Accepted (small groups: documented in members.md; a fix needs a delete and a lock in two more places, and the block lasts at most until the hourly sweep)
 - Scope: Backend
-- Relevance: Fix if cheap: a wrong answer for up to an hour (cleared by the sweep); an administrator retry works afterwards (proposal of 2026-12-03; the owner may overrule)
+- Relevance: Accept: documented (df437d17); the block ends with the hourly sweep
 - Where: ProcessMemberManager.createMember :208 and updateOwnAccountName :711 (`findMemberByName != null`, no exception for an expired invitation) against inviteMember :271-272 (has it); the sweep is SanityManager.clearExpired, hourly (and wrong east of UTC, R5-FEAT-1)
 - Reproduction: Would be confirmed by: invite "x", wait for the expiry, `createMember` "x" before the next sanity run: ACCOUNT_EXISTS; `inviteMember` "x" works. Not run.
 - To close it: Treat an expired invitation as free in all three places, or delete it at the check.

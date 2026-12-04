@@ -139,7 +139,9 @@ public class DataService {
             content = @Content(mediaType = MediaType.APPLICATION_JSON,
                     schema = @Schema(implementation = ProcessDataResponse.class)))
     @APIResponse(responseCode = "5xx", description = "An error; the HTTP status is the returnCode of the JSON body: 503 (SERVICE_BUSY) for an upload "
-            + "which another write of the same object or Circle held up, to send again shortly; 500 (ERROR) with a reference which the stone's log has.",
+            + "refused because the Member or the stone has as many downloads and uploads at once as it allows, for one which lost its place to another "
+            + "request while the body arrived (it is rolled back), and for one which another write of the same object or Circle held up, to send again "
+            + "shortly; 500 (ERROR) with a reference which the stone's log has.",
             content = @Content(mediaType = MediaType.APPLICATION_JSON,
                     schema = @Schema(implementation = EDSResponse.class)))
     @PUT

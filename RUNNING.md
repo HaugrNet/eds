@@ -382,10 +382,10 @@ the estimate can't tell a chosen phrase from a random one, so the source must be
 written. A random binary source of 16 bytes or more reaches the bar (one of 15 bytes or fewer never
 does); a source of 16 bytes is 128 bits only if it is random, and of such a short source the estimate can
 only say that no pattern was found. The same holds up to 27 bytes for keys with a structure, which the
-check can not tell from random ones: the review of this check measured, as accepted, a shuffle of 16
+check can not tell from random ones: measurements of this check found, as accepted, a shuffle of 16
 values at 16 bytes (about 44 real bits), 20 bytes of an alphabet of 64 values (about 120 real bits), 24
-bytes of 32 values (about 120 bits), 15 random bytes with one constant byte (120 bits), a progression
-which wraps around 256 and a palindrome (the numbers are the review's, not a promise). Write a source of your own without a final line feed
+bytes of 32 values (about 120 bits), 15 random bytes with one constant byte (120 bits) and a progression
+which wraps around 256 (the numbers are measurements, not a promise). Write a source of your own without a final line feed
 (`printf '%s'`, as `masterkey generate` does): a source which holds a control character, a line feed
 included, is rated as binary data, and the checks for text (words, keyboard runs) do not run. A source
 which holds a byte that is not valid UTF-8 (a file saved in Latin-1 or CP1252 or in UTF-16, or text with a

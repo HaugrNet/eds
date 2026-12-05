@@ -3,8 +3,12 @@ package ws
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/binary"
 	"errors"
+	"io"
+	"log"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -252,5 +256,49 @@ func TestDialRefusesPlainWebSocketToOthers(t *testing.T) {
 		if _, err := Dial(ctx, raw, nil); err == nil || !strings.Contains(err.Error(), "plain http") {
 			t.Errorf("%s: %v", raw, err)
 		}
+	}
+}
+
+// The WebSocket to a stone (wss) is made with the TLS settings of the stone
+// (stonetls): a server of TLS 1.2, or with X25519 only, is refused; one of
+// TLS 1.3 and P-384 is reached, up to its answer to the handshake.
+func TestDialSpeaksTheStoneTLSSettings(t *testing.T) {
+	serve := func(config *tls.Config) (*httptest.Server, string) {
+		server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { http.Error(w, "no", http.StatusForbidden) }))
+		server.TLS = config
+		server.Config.ErrorLog = log.New(io.Discard, "", 0)
+		server.StartTLS()
+		t.Cleanup(server.Close)
+		return server, strings.Replace(server.URL, "https://", "wss://", 1) + "/socket"
+	}
+	trust := func(server *httptest.Server) {
+		roots := x509.NewCertPool()
+		roots.AddCert(server.Certificate())
+		previous := stoneTLS
+		stoneTLS = func() *tls.Config {
+			config := previous()
+			config.RootCAs = roots
+			return config
+		}
+		t.Cleanup(func() { stoneTLS = previous })
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	good, address := serve(&tls.Config{MinVersion: tls.VersionTLS13, CurvePreferences: []tls.CurveID{tls.CurveP384}})
+	trust(good)
+	var refused *HandshakeError
+	if _, err := Dial(ctx, address, nil); !errors.As(err, &refused) || refused.Status != http.StatusForbidden {
+		t.Errorf("a TLS 1.3 server with P-384 was not reached up to the handshake of the WebSocket: %v", err)
+	}
+	old, address := serve(&tls.Config{MaxVersion: tls.VersionTLS12})
+	trust(old)
+	if _, err := Dial(ctx, address, nil); err == nil || errors.As(err, &refused) {
+		t.Errorf("a TLS 1.2 server was reached: %v", err)
+	}
+	small, address := serve(&tls.Config{MinVersion: tls.VersionTLS13, CurvePreferences: []tls.CurveID{tls.X25519}})
+	trust(small)
+	if _, err := Dial(ctx, address, nil); err == nil || errors.As(err, &refused) {
+		t.Errorf("a server with X25519 only was reached: %v", err)
 	}
 }

@@ -271,7 +271,9 @@ first.
 - **Safe defaults of the server**: guessing at an account is slowed by a progressive delay for
   each account name and source, on by default and never a lock (the lock of
   `eds.auth.max.failed.attempts` is off unless set); plain HTTP is redirected to the
-  configured public host when a certificate is set, and answers over HTTPS carry HSTS; no other
+  configured public host when a certificate is set, and answers over HTTPS carry HSTS; the stone's own
+  HTTPS is TLS 1.3 only with `TLS_AES_256_GCM_SHA384` and the groups `SecP384r1MLKEM1024` and
+  `secp384r1` (the 384-bit baseline; SECURITY.md); no other
   origin is allowed until `eds.cors.value` names it; every answer under `/api` carries
   `Cache-Control: no-store` and `nosniff`; connections have an idle timeout, and the sockets
   which wait for their AUTH a cap; credentials and the list of secrets are bounded; every
@@ -2340,6 +2342,19 @@ APIs, Hibernate ORM, PostgreSQL JDBC 42.7.13, H2 for the in-memory test system, 
   426 "This stone answers over HTTPS only." without a public host;
   `EDS_INSECURE_REQUESTS` (`enabled`, `disabled`, `redirect`) overrides; HTTPS answers
   carry `Strict-Transport-Security: max-age=31536000`. Deployment is in `RUNNING.md`.
+- **TLS of the stone**: TLS 1.3 only, `TLS_AES_256_GCM_SHA384`, the key exchange groups
+  `SecP384r1MLKEM1024,secp384r1`, set in the TLS configuration `stone` (`quarkus.tls.stone.*`,
+  selected by `quarkus.http.tls-configuration-name`, with `pqc-enforcement-policy=client-negotiated`):
+  the only place which sets the groups for the server alone. `TlsKeySelection` gives the bucket
+  the files of `EDS_TLS_CERT` and `EDS_TLS_KEY` (both or none); `SecureTransport` takes the
+  certificate from the bucket and refuses the old `quarkus.http.ssl.certificate.*` keys, which the bucket
+  silently ignores; `TlsCertificateCheck` warns at the start about a certificate whose key is not EC
+  on P-384, and does not refuse it (no restriction of the signature schemes, with which a stone
+  with another key type would start and fail every handshake). Tolk speaks TLS 1.3 with the same
+  groups (`stonetls`, on a clone of the default transport, so the proxy of the environment and HTTP/2
+  stay); an `https:` MasterKey source is read with TLS 1.3 as a minimum. The JDK must have
+  `SecP384r1MLKEM1024` (Java 25.0.5 has it; the tag `25-jre-alpine` floats, so `TlsListenerTest` tests it
+  and the loss is only the post-quantum protection of Tolk). Browsers get classical P-384 until they offer the hybrid.
 - **Headers of every API answer** (`ApiHeaders`, errors of the HTTP layer included, but
   not the socket upgrade), where the endpoint set none: `Cache-Control: no-store`,
   `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options:

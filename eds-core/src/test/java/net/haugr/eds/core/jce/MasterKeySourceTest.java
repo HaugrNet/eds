@@ -289,6 +289,44 @@ final class MasterKeySourceTest {
         return refused;
     }
 
+    /** The protocol versions which the ClientHello in a TLS record offers in its supported_versions extension. */
+    private static List<Integer> offeredVersions(final byte[] hello) {
+        // Record header 5, handshake header 4, version 2, random 32, then the session id, cipher suites, compression methods and extensions.
+        int at = 5 + 4 + 2 + 32;
+        at += 1 + (hello[at] & 0xff);
+        at += 2 + (((hello[at] & 0xff) << 8) | (hello[at + 1] & 0xff));
+        at += 1 + (hello[at] & 0xff);
+        final int end = at + 2 + (((hello[at] & 0xff) << 8) | (hello[at + 1] & 0xff));
+        at += 2;
+        final List<Integer> versions = new ArrayList<>();
+        while (at + 4 <= end) {
+            final int type = ((hello[at] & 0xff) << 8) | (hello[at + 1] & 0xff);
+            final int length = ((hello[at + 2] & 0xff) << 8) | (hello[at + 3] & 0xff);
+            if (type == 0x002b) {
+                for (int i = at + 5; i < at + 4 + length; i += 2) {
+                    versions.add(((hello[i] & 0xff) << 8) | (hello[i + 1] & 0xff));
+                }
+            }
+            at += 4 + length;
+        }
+
+        return versions;
+    }
+
+    @Test
+    void testAnHttpsSourceIsAskedForTlsOneThreeAndNothingOlder() throws IOException {
+        awaitUntil(() -> MasterKey.availableFetches() == MasterKey.MAX_FETCHES);
+        try (LocalListener listener = LocalListener.capturing()) {
+            final String url = "https://127.0.0.1:" + listener.port() + "/secret";
+            refusedWhenAPlaceIsFree(() -> MasterKey.readMasterKeySecretFromUrl(url, true));
+            awaitUntil(() -> listener.firstRecord() != null);
+
+            final List<Integer> offered = offeredVersions(listener.firstRecord());
+            // 0x0304 is TLS 1.3, 0x0303 is TLS 1.2: the source may hold the secret, and is not asked in an older protocol.
+            assertEquals(List.of(0x0304), offered);
+        }
+    }
+
     private static void awaitUntil(final BooleanSupplier condition) {
         final long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
         while (!condition.getAsBoolean()) {

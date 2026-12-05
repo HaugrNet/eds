@@ -55,6 +55,7 @@ import javax.crypto.Mac;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.HKDFParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
+import javax.net.ssl.HttpsURLConnection;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.core.exceptions.CryptoException;
 import net.haugr.eds.core.exceptions.EDSException;
@@ -1135,14 +1136,16 @@ public final class MasterKey {
     }
 
     // What the URL gives only derives the MasterKey, it is never returned.
-    // Its scheme, size, time and number are limited.
+    // Its scheme, size, time and number are limited, and it is read over TLS 1.3.
     @SuppressWarnings("findsecbugs:URLCONNECTION_SSRF_FD")
     private static byte[] readHttps(final URL url, final boolean allowPrivate) throws IOException {
         if (!allowPrivate) {
             checkPublic(url.getHost());
         }
-        final HttpURLConnection connection = (HttpURLConnection) url.openConnection();
+        // The scheme is https (sourceOf), so this is an HTTPS connection.
+        final HttpsURLConnection connection = (HttpsURLConnection) url.openConnection();
         try {
+            connection.setSSLSocketFactory(new TlsThirteenSockets());
             connection.setConnectTimeout(TIMEOUT_MILLIS);
             connection.setReadTimeout(TIMEOUT_MILLIS);
             connection.setInstanceFollowRedirects(false);

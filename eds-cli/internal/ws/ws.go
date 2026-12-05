@@ -29,6 +29,7 @@ import (
 
 	"github.com/HaugrNet/eds/eds-cli/internal/clean"
 	"github.com/HaugrNet/eds/eds-cli/internal/secureurl"
+	"github.com/HaugrNet/eds/eds-cli/internal/stonetls"
 )
 
 // The GUID of RFC 6455, section 1.3.
@@ -92,6 +93,19 @@ func acceptKey(key string) string {
 	return base64.StdEncoding.EncodeToString(sum[:])
 }
 
+// stoneTLS makes the TLS settings of a stone (TLS 1.3, its key exchange
+// groups); a variable so that a test can trust the certificate of its server.
+var stoneTLS = stonetls.Config
+
+// stoneConfig is the TLS configuration of the connection to the stone: the
+// settings of the stone, for the host, with HTTP/1.1 (the WebSocket's).
+func stoneConfig(host string) *tls.Config {
+	config := stoneTLS()
+	config.ServerName = host
+	config.NextProtos = []string{"http/1.1"}
+	return config
+}
+
 // Dial opens a WebSocket connection to a ws:// or wss:// URL (http:// and
 // https:// are taken as those). The header is sent with the handshake. A
 // proxy from the environment (HTTPS_PROXY, HTTP_PROXY, NO_PROXY) is used
@@ -131,7 +145,7 @@ func Dial(ctx context.Context, rawURL string, header http.Header) (*Conn, error)
 		return nil, err
 	}
 	if secure {
-		tlsConn := tls.Client(conn, &tls.Config{ServerName: u.Hostname(), NextProtos: []string{"http/1.1"}, MinVersion: tls.VersionTLS12})
+		tlsConn := tls.Client(conn, stoneConfig(u.Hostname()))
 		if err := tlsConn.HandshakeContext(ctx); err != nil {
 			conn.Close()
 			return nil, err

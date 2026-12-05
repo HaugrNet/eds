@@ -163,7 +163,7 @@ function localAddress() {
 
 # Whether the stone serves HTTPS itself. It then answers plain requests with 308 or
 # 426, and is reached on its TLS port.
-function tlsInUse() { [[ -n "$(setting EDS_TLS_CERT)" ]]; }
+function tlsInUse() { [[ -n "$(setting EDS_TLS_CERT | tr -d '[:space:]')" ]]; }
 
 # Where this host itself reaches the stone
 function baseUrl() {
@@ -182,19 +182,8 @@ function apiUrl() { echo "$(baseUrl)/api/v1"; }
 # address used here, so its name is not checked; the key is, so what is sent
 # does not go to whatever else listens on the address.
 function stonePin() {
-    local cert file pin
-    cert="$(setting EDS_TLS_CERT)"
-    if [[ "${cert}" != /app/certs/* ]]; then
-        echo "The certificate ${cert} is not under /app/certs, so this script can't find it to check the key of the stone." >&2
-        return 1
-    fi
-    # A path through a .. segment is refused, though it may end inside the directory (no path is resolved
-    # here), so the file read is the one in the certs directory and not one beside it.
-    if [[ "/${cert}/" == */../* ]]; then
-        echo "The certificate ${cert} has a .. segment, so this script does not follow it to check the key of the stone." >&2
-        return 1
-    fi
-    file="${certsDir}/${cert#/app/certs/}"
+    local file pin
+    file=$(certificateFile) || return 1
     if ! command -v openssl > /dev/null 2>&1; then
         echo "This needs openssl, to check the key of a stone which serves HTTPS." >&2
         return 1
@@ -208,12 +197,30 @@ function stonePin() {
     echo "sha256//${pin}"
 }
 
+# The certificate file of the stone as this host has it (in the certs directory).
+function certificateFile() {
+    local cert
+    cert="$(setting EDS_TLS_CERT)"
+    if [[ "${cert}" != /app/certs/* ]]; then
+        echo "The certificate ${cert} is not under /app/certs, so this script can't find it to check the key of the stone." >&2
+        return 1
+    fi
+    # A path through a .. segment is refused, though it may end inside the directory (no path is resolved
+    # here), so the file read is the one in the certs directory and not one beside it.
+    if [[ "/${cert}/" == */../* ]]; then
+        echo "The certificate ${cert} has a .. segment, so this script does not follow it to check the key of the stone." >&2
+        return 1
+    fi
+    echo "${certsDir}/${cert#/app/certs/}"
+}
+
 # Told when the stone gives no answer and serves HTTPS itself, which is asked from this host
 function tlsHint() {
     tlsInUse || return 0
     if command -v curl > /dev/null 2>&1; then
         echo "         It serves HTTPS itself: it is asked on its TLS port, and trusted only if its key is the one of the certificate in ${certsDir}."
         echo "         A likely cause: the certificate file was replaced and the stone has not been restarted yet: restart the stone after renewing a certificate."
+        echo "         The stone speaks TLS 1.3 only: a client without TLS 1.3 can't reach it (the TLS library behind this script's HTTP tool must be OpenSSL 1.1.1, GnuTLS 3.6.5 or newer)."
     else
         echo "         It serves HTTPS itself, which this script asks with curl: install curl."
     fi
@@ -227,7 +234,7 @@ function apiPost() {
     local pin
     if tlsInUse; then
         pin=$(stonePin) || return 1
-        curl -q --noproxy '*' -s -k --pinnedpubkey "${pin}" -X POST -H "Content-Type: application/json" --data-binary @- "$(apiUrl)${1}"
+        curl -q --noproxy '*' -s -k --tlsv1.3 --pinnedpubkey "${pin}" -X POST -H "Content-Type: application/json" --data-binary @- "$(apiUrl)${1}"
     else
         curl -q --noproxy '*' -s -X POST -H "Content-Type: application/json" --data-binary @- "$(apiUrl)${1}"
     fi
@@ -739,10 +746,26 @@ HTTPS by the stone itself
   for certificates which renew themselves, a reverse proxy is the usual way:
   see '@SCRIPT@ help proxy'.
 
-  1. Put the certificate, with its chain, and the key here, readable by you:
+  The stone speaks TLS 1.3 only, with AES-256-GCM and the key exchange
+  groups P-384 and, for clients which offer it, ML-KEM-1024 with P-384
+  (post-quantum). Clients without TLS 1.3 are refused (e.g. OpenSSL before
+  1.1.1, Android before 10), and so is a client which offers only X25519 or
+  P-256 groups. The baseline
+  certificate has an EC key on P-384. One with an RSA or P-256 key works,
+  and '@SCRIPT@ check' and the log of the stone say it is not the baseline.
+
+  1. Put the certificate, then its chain, in one file, and the key (PKCS#8 or
+     'EC PRIVATE KEY', unencrypted) here, readable by you:
 
        @HOME@/certs/tls.crt
        @HOME@/certs/tls.key
+
+     A P-384 key, and the request for a certificate authority:
+
+       $ openssl ecparam -name secp384r1 -genkey -noout -out tls.key
+       $ openssl req -new -key tls.key -subj /CN=stone.example.com -out tls.csr
+
+     certbot makes one with: --key-type ecdsa --elliptic-curve secp384r1
 
   2. In @ENV@:
 
@@ -763,12 +786,17 @@ HTTPS by the stone itself
   3.  $ @SCRIPT@ restart
 
   The stone is then at https://<host>:8443/. A renewed certificate is used
-  from the next restart.
+  from the next restart. A client which only offers TLS 1.2 or the group
+  X25519 is refused; try it with openssl:
+
+       $ openssl s_client -connect <host>:8443 -tls1_2
+       $ openssl s_client -connect <host>:8443 -tls1_3 -groups X25519
+       $ openssl s_client -connect <host>:8443 -tls1_3 -groups secp384r1
 
   This script asks the stone on that port, from this host (the commands
-  masterkey and status need curl, with openssl), and only if the key it shows
-  is the one of the certificate in @HOME@/certs: the name in the certificate
-  is for the public name of the stone, and is not checked.
+  masterkey and status need an HTTP tool with TLS 1.3, and openssl), and only if the
+  key it shows is the one of the certificate in @HOME@/certs: the name in the
+  certificate is for the public name of the stone, and is not checked.
 EOF
 }
 
@@ -794,6 +822,11 @@ HTTPS by a reverse proxy                                                [ROOT]
       17 MiB is for the stone as it comes: if eds.data.max.inline.size is
       raised above about 11 MiB, allow its Base64 (4/3 of it) plus 1 MiB
     - allow a request to last as long as a large file takes
+    - speak TLS 1.3 only, to AES-256-GCM where the proxy can restrict that, and
+      to the key exchange group P-384 (named secp384r1, P-384 or prime384v1 by
+      product), with ML-KEM-1024 and P-384 where it is offered: the baseline of
+      the stone, with a certificate which has an EC key on P-384. Tolk refuses
+      a stone which offers TLS 1.2 or X25519 only, so it fits this too
     - never pass on the port 9000 (health), which the host doesn't publish
     - write the client's address into X-Forwarded-For (Caddy does by
       itself), and be trusted by the stone to do so (at the end)
@@ -804,6 +837,11 @@ HTTPS by a reverse proxy                                                [ROOT]
 
     /etc/caddy/Caddyfile:
       stone.example.com {
+          tls {
+              protocols tls1.3
+              curves secp384r1
+              key_type p384
+          }
           @upload {
               method PUT
               path_regexp ^/api/v1/data/[^/]+/content/?$
@@ -828,6 +866,13 @@ HTTPS by a reverse proxy                                                [ROOT]
 
       # systemctl reload caddy
 
+    Caddy is written in Go, which does not let TLS 1.3 cipher suites be
+    chosen: it offers AES-128-GCM and ChaCha20-Poly1305 beside AES-256-GCM in
+    TLS 1.3, whatever is set. With 'curves secp384r1' browsers get P-384 and
+    no post-quantum protection at all (the setting replaces the hybrids the
+    default offers); without it Caddy offers X25519 first, which Tolk refuses.
+    Use nginx where the baseline needs AES-256 only.
+
   AS ROOT - with nginx, and a certificate from e.g. certbot:
 
       # apt install nginx             or: dnf install nginx
@@ -842,6 +887,14 @@ HTTPS by a reverse proxy                                                [ROOT]
           server_name stone.example.com;
           ssl_certificate     /etc/letsencrypt/live/stone.example.com/fullchain.pem;
           ssl_certificate_key /etc/letsencrypt/live/stone.example.com/privkey.pem;
+
+          # TLS 1.3 only, AES-256-GCM, the group P-384 (nginx >= 1.19.4, OpenSSL
+          # 3). With OpenSSL 3.5 the hybrid can lead: SecP384r1MLKEM1024:secp384r1
+          # (nginx does not start with a group name its OpenSSL does not know).
+          # The certificate: --key-type ecdsa --elliptic-curve secp384r1 of certbot.
+          ssl_protocols TLSv1.3;
+          ssl_ecdh_curve secp384r1;
+          ssl_conf_command Ciphersuites TLS_AES_256_GCM_SHA384;
 
           # Every body but a file's is received whole, and stored by nginx first:
           # it may be no larger than the stone takes (16 MiB), not as large as a file.
@@ -891,6 +944,22 @@ HTTPS by a reverse proxy                                                [ROOT]
       # ufw allow 80,443/tcp                                     (Ubuntu)
       # firewall-cmd --permanent --add-service=http --add-service=https
       # firewall-cmd --reload                                    (Fedora, RHEL)
+
+  AS YOU - try the TLS of the proxy: a client of TLS 1.2, and one which offers
+  X25519 only, are refused (any alert, the JDK and the proxy differ in which);
+  one with P-384 is served:
+
+      $ openssl s_client -connect stone.example.com:443 -tls1_2
+      $ openssl s_client -connect stone.example.com:443 -tls1_3 -groups X25519
+      $ openssl s_client -connect stone.example.com:443 -tls1_3 -groups secp384r1
+
+  The proxy speaks plain HTTP to the stone, which is as it should be on this
+  host only (127.0.0.1). A proxy on another host, or in another container
+  network, reaches the stone over a network: give the stone its own
+  certificate (@SCRIPT@ help tls) and let the proxy speak TLS 1.3 to it and
+  check the certificate (nginx: proxy_pass https://..., proxy_ssl_protocols
+  TLSv1.3, proxy_ssl_verify on, proxy_ssl_trusted_certificate and
+  proxy_ssl_name).
 
   AS YOU - nothing changes; the stone has no certificate and so answers plain HTTP,
   as the proxy speaks plain HTTP to it on this host only.
@@ -1245,6 +1314,7 @@ function doCheck() {
     fi
 
     checkTrustedProxies "${address}"
+    checkCertificateKey
 
     # Two instances can't listen on the same port of the host
     local other otherFile
@@ -1321,6 +1391,31 @@ function doCheck() {
     fi
     echo
     echo "[USER] is done by you; [ROOT] changes the system and needs root."
+}
+
+# The key of the certificate the stone serves: the baseline is an EC key on P-384
+# (secp384r1). Another key (RSA, P-256) works with the TLS 1.3 settings of the
+# stone, so it is told, never failed. Needs openssl and a stone with a certificate.
+function checkCertificateKey() {
+    tlsInUse || return 0
+    command -v openssl > /dev/null 2>&1 || return 0
+    local file text curve
+    file=$(certificateFile 2> /dev/null) || return 0
+    text=$(openssl x509 -in "${file}" -noout -text 2> /dev/null) || {
+        missing "The certificate ${file} can't be read by openssl"
+        return 0
+    }
+    curve=$(sed -n 's/^ *ASN1 OID: *//p' <<< "${text}" | head -n 1)
+    if [[ "${curve}" == secp384r1 ]]; then
+        ok "The certificate has an EC key on P-384 (secp384r1), the key of the baseline"
+        return 0
+    fi
+    if [[ -n "${curve}" ]]; then
+        missing "The certificate has an EC key of $(sed -n 's/^ *Public-Key: (\([0-9]*\) bit).*/\1/p' <<< "${text}" | head -n 1) bits (${curve}), which is not the baseline: the stone serves it, TLS 1.3 all the same"
+    else
+        missing "The certificate has an $(sed -n 's/^ *Public Key Algorithm: *//p' <<< "${text}" | head -n 1) key of $(sed -n 's/^ *Public-Key: (\([0-9]*\) bit).*/\1/p' <<< "${text}" | head -n 1) bits, which is not the baseline: the stone serves it, TLS 1.3 all the same"
+    fi
+    todoUser "A key on P-384: openssl ecparam -name secp384r1 -genkey -noout -out tls.key, and the certificate requested for that key, see '${script} help tls'"
 }
 
 # Whom the stone believes the client's address (X-Forwarded-For): a proxy on

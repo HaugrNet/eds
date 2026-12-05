@@ -17,6 +17,7 @@ import (
 	"github.com/HaugrNet/eds/eds-cli/internal/clean"
 	"github.com/HaugrNet/eds/eds-cli/internal/exit"
 	"github.com/HaugrNet/eds/eds-cli/internal/secureurl"
+	"github.com/HaugrNet/eds/eds-cli/internal/stonetls"
 )
 
 // Envelope is the part every EDS response has.
@@ -63,10 +64,10 @@ func (c *Client) WithClaimCode(code string) *Client {
 func New(baseURL string) *Client {
 	return &Client{
 		BaseURL: strings.TrimRight(baseURL, "/"),
-		HTTP:    &http.Client{Timeout: 60 * time.Second, CheckRedirect: secureurl.CheckRedirect},
+		HTTP:    &http.Client{Timeout: 60 * time.Second, CheckRedirect: secureurl.CheckRedirect, Transport: stonetls.Transport()},
 		// Content may take long: no limit on the whole transfer, only the
 		// caller's context.
-		Content: &http.Client{CheckRedirect: secureurl.CheckRedirect},
+		Content: &http.Client{CheckRedirect: secureurl.CheckRedirect, Transport: stonetls.Transport()},
 	}
 }
 

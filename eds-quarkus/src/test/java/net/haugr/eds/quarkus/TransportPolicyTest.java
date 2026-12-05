@@ -136,7 +136,7 @@ final class TransportPolicyTest {
         final FakeContext refused = new FakeContext(false, "/api/v1/version", null);
         new SecureTransport(TransportPolicy.of(null, true, null)).check(refused.context());
         assertEquals(List.of(426), refused.status);
-        assertEquals("TLS/1.2, HTTP/1.1", refused.headers.get("Upgrade"));
+        assertEquals("TLS/1.3, HTTP/1.1", refused.headers.get("Upgrade"));
 
         // Plain HTTP as configured: passed on, with no header which only HTTPS may have.
         final FakeContext passed = new FakeContext(false, "/api/v1/version", null);

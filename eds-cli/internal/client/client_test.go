@@ -2,8 +2,12 @@ package client
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
+	"io"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -260,5 +264,52 @@ func TestAnswersAreMadeSafeAndPlainHTTPIsRefused(t *testing.T) {
 	c.HTTP.CheckRedirect = New("").HTTP.CheckRedirect
 	if _, err := c.Version(context.Background()); err == nil || !strings.Contains(err.Error(), "plain http") {
 		t.Errorf("a redirect to plain http: %v", err)
+	}
+}
+
+// A stone is reached with TLS 1.3 and the groups of the stone (stonetls), by
+// the client of the JSON operations and by the one of the content alike.
+func TestClientsSpeakTheStoneTLSSettings(t *testing.T) {
+	reach := func(t *testing.T, server *httptest.Server, pick func(*Client) *http.Client) error {
+		t.Helper()
+		c := New(server.URL)
+		client := pick(c)
+		transport, ok := client.Transport.(*http.Transport)
+		if !ok {
+			t.Fatalf("the client has no transport of its own: %T", client.Transport)
+		}
+		if transport.Proxy == nil || !transport.ForceAttemptHTTP2 {
+			t.Error("the transport lost the proxy of the environment or HTTP/2")
+		}
+		if transport.TLSClientConfig.MinVersion != tls.VersionTLS13 {
+			t.Errorf("MinVersion = %#x, want TLS 1.3", transport.TLSClientConfig.MinVersion)
+		}
+		roots := x509.NewCertPool()
+		roots.AddCert(server.Certificate())
+		transport.TLSClientConfig.RootCAs = roots
+		response, err := client.Get(server.URL)
+		if err == nil {
+			_ = response.Body.Close()
+		}
+		return err
+	}
+	serve := func(config *tls.Config) *httptest.Server {
+		server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok")) }))
+		server.TLS = config
+		server.Config.ErrorLog = log.New(io.Discard, "", 0)
+		server.StartTLS()
+		t.Cleanup(server.Close)
+		return server
+	}
+	for name, pick := range map[string]func(*Client) *http.Client{"JSON": func(c *Client) *http.Client { return c.HTTP }, "content": func(c *Client) *http.Client { return c.Content }} {
+		if err := reach(t, serve(&tls.Config{MinVersion: tls.VersionTLS13, CurvePreferences: []tls.CurveID{tls.CurveP384}}), pick); err != nil {
+			t.Errorf("%s: a TLS 1.3 server with P-384: %v", name, err)
+		}
+		if err := reach(t, serve(&tls.Config{MaxVersion: tls.VersionTLS12}), pick); err == nil {
+			t.Errorf("%s: a TLS 1.2 server was reached", name)
+		}
+		if err := reach(t, serve(&tls.Config{MinVersion: tls.VersionTLS13, CurvePreferences: []tls.CurveID{tls.X25519}}), pick); err == nil {
+			t.Errorf("%s: a server with X25519 only was reached", name)
+		}
 	}
 }

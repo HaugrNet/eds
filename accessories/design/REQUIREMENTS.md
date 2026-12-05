@@ -112,7 +112,7 @@ L0):
   becomes its Stone Administrator, and the claim needs the one-time claim code of that
   start.
 
-**Transport.** TLS ends at the stone or at a reverse proxy. Encryption is added in
+**Transport.** TLS 1.3 only, with the 384-bit baseline (P-384, SHA-384, AES-256-GCM, ML-KEM-1024 with P-384 where a client offers it), ends at the stone or at a reverse proxy. Encryption is added in
 every layer; between a TLS terminator and the stone (when they are separate) the hop
 is clear text and only the stone's content encryption covers it. Which of these is
 the deployment of a group is **an open point** (section 13).

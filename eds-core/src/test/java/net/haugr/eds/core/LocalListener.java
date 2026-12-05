@@ -17,6 +17,7 @@
 package net.haugr.eds.core;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.InetAddress;
 import java.net.ServerSocket;
@@ -24,6 +25,7 @@ import java.net.Socket;
 import java.time.Duration;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.LockSupport;
 
 /**
@@ -32,7 +34,8 @@ import java.util.concurrent.locks.LockSupport;
  * listener is closed: it is closed at once, kept open without a word (a
  * server which never answers), or given one byte a second (a server which
  * answers too slowly for anything, but never slowly enough for a read
- * timeout: a TLS record header, then the record one byte a second).
+ * timeout: a TLS record header, then the record one byte a second), or it reads
+ * the first TLS record the client sends (its ClientHello) and closes.
  *
  * @author Kim Jensen
  * @since EDS 2.0
@@ -42,11 +45,12 @@ import java.util.concurrent.locks.LockSupport;
 @SuppressWarnings("findsecbugs:UNENCRYPTED_SERVER_SOCKET")
 public final class LocalListener implements AutoCloseable {
 
-    private enum Mode { CLOSING, SILENT, DRIPPING }
+    private enum Mode { CLOSING, SILENT, DRIPPING, CAPTURING }
 
     private final ServerSocket server;
     private final Mode mode;
     private final AtomicInteger accepted = new AtomicInteger();
+    private final AtomicReference<byte[]> firstRecord = new AtomicReference<>();
     private final Thread acceptor;
 
     private LocalListener(final Mode mode) throws IOException {
@@ -79,6 +83,21 @@ public final class LocalListener implements AutoCloseable {
         return new LocalListener(Mode.DRIPPING);
     }
 
+    /**
+     * @return A listener which keeps the first TLS record of each connection (the ClientHello of a client) and closes the connection
+     * @throws IOException if it can't listen
+     */
+    public static LocalListener capturing() throws IOException {
+        return new LocalListener(Mode.CAPTURING);
+    }
+
+    /**
+     * @return The first record (header and body) which a client sent to a capturing listener, null if none came yet
+     */
+    public byte[] firstRecord() {
+        return firstRecord.get();
+    }
+
     private void acceptAll() {
         while (!server.isClosed()) {
             try {
@@ -97,6 +116,10 @@ public final class LocalListener implements AutoCloseable {
 
     private void handle(final Socket connection) {
         try (Socket socket = connection; OutputStream out = socket.getOutputStream()) {
+            if (mode == Mode.CAPTURING) {
+                firstRecord.compareAndSet(null, readRecord(socket.getInputStream()));
+                return;
+            }
             if (mode == Mode.DRIPPING) {
                 // The header of a TLS record (handshake, TLS 1.2, 16 KiB),
                 // whose body then comes one byte a second.
@@ -114,6 +137,19 @@ public final class LocalListener implements AutoCloseable {
         } catch (IOException _) {
             // The other side went away.
         }
+    }
+
+    private static byte[] readRecord(final InputStream in) throws IOException {
+        final byte[] header = in.readNBytes(5);
+        if (header.length < 5) {
+            return header;
+        }
+        final byte[] body = in.readNBytes(((header[3] & 0xff) << 8) | (header[4] & 0xff));
+        final byte[] message = new byte[header.length + body.length];
+        System.arraycopy(header, 0, message, 0, header.length);
+        System.arraycopy(body, 0, message, header.length, body.length);
+
+        return message;
     }
 
     /**

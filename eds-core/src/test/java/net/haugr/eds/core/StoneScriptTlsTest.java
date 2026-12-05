@@ -122,6 +122,8 @@ final class StoneScriptTlsTest {
         assertEquals(List.of("-q", "--noproxy", "*"), curl.subList(1, 4), curl.toString());
         assertTrue(curl.contains("https://127.0.0.1:8444/api/v1/masterKey"), curl.toString());
         assertTrue(curl.contains("-k"), curl.toString());
+        // The stone speaks TLS 1.3 only: curl asks for nothing older.
+        assertTrue(curl.contains("--tlsv1.3"), curl.toString());
         assertEquals(pinOfTheCertificate(), curl.get(curl.indexOf(PINNED_KEY) + 1));
         assertFalse(curl.stream().anyMatch(argument -> argument.startsWith("http://")), curl.toString());
         assertTrue(Files.readString(stubs.resolve("curl.body")).contains(CLAIM_CODE));
@@ -137,6 +139,7 @@ final class StoneScriptTlsTest {
         assertTrue(output.contains(STUB_ANSWER), output);
         final List<String> curl = curlArguments();
         assertTrue(curl.contains("https://127.0.0.1:8444/api/v1/masterKey/rotation"), curl.toString());
+        assertTrue(curl.contains("--tlsv1.3"), curl.toString());
         assertEquals(pinOfTheCertificate(), curl.get(curl.indexOf(PINNED_KEY) + 1));
     }
 
@@ -152,6 +155,7 @@ final class StoneScriptTlsTest {
         assertFalse(output.contains("doesn't answer"), output);
         final List<String> curl = curlArguments();
         assertTrue(curl.contains("https://127.0.0.1:8444/api/v1/version"), curl.toString());
+        assertTrue(curl.contains("--tlsv1.3"), curl.toString());
         assertEquals(pinOfTheCertificate(), curl.get(curl.indexOf(PINNED_KEY) + 1));
         // The health port is plain and stays with wget in the container; the API is not asked there.
         assertFalse(Files.readString(stubs.resolve("podman.log")).contains("8080"));
@@ -168,6 +172,42 @@ final class StoneScriptTlsTest {
 
         assertTrue(output.contains("[FAIL] The API doesn't answer"), output);
         assertTrue(output.contains("the certificate file was replaced and the stone has not been restarted yet: restart the stone after renewing a certificate"), output);
+        assertTrue(output.contains("TLS 1.3 only: a client without TLS 1.3 can't reach it"), output);
+    }
+
+    @Test
+    void testTheCheckAcceptsACertificateOfAP384Key() throws IOException, InterruptedException {
+        assumeOpenssl();
+        certificateOfCurve("secp384r1");
+        settings(TLS_CERT_SETTING);
+
+        final String output = run("check");
+
+        assertTrue(output.contains("[OK]   The certificate has an EC key on P-384 (secp384r1), the key of the baseline"), output);
+        assertFalse(output.contains("is not the baseline"), output);
+    }
+
+    @Test
+    void testTheCheckSaysWhichKeyACertificateOfAnotherTypeHasAndWhatToDoButDoesNotRefuseIt() throws IOException, InterruptedException {
+        assumeOpenssl();
+        // The certificate of the test is a P-256 one.
+        settings(TLS_CERT_SETTING);
+
+        final String output = run("check");
+
+        assertTrue(output.contains("[--]   The certificate has an EC key of 256 bits (prime256v1), which is not the baseline: the stone serves it, TLS 1.3 all the same"), output);
+        assertTrue(output.contains("openssl ecparam -name secp384r1 -genkey -noout"), output);
+        assertTrue(output.contains("Stone check"), output);
+    }
+
+    @Test
+    void testTheCheckSaysNothingOfACertificateWhenTheStoneServesNone() throws IOException, InterruptedException {
+        settings("STONE_KIND=stone");
+
+        final String output = run("check");
+
+        assertFalse(output.contains("The certificate has"), output);
+        assertFalse(output.contains("baseline"), output);
     }
 
     @Test
@@ -213,6 +253,18 @@ final class StoneScriptTlsTest {
     }
 
     @Test
+    void testACertificateSettingOfBlanksIsNoCertificateAsForTheStone() throws IOException, InterruptedException {
+        settings("EDS_TLS_CERT=   ");
+
+        final String load = run(MASTERKEY, LOAD);
+        final List<String> curl = curlArguments();
+
+        assertTrue(load.contains(STUB_ANSWER), load);
+        assertTrue(curl.contains("http://127.0.0.1:8081/api/v1/masterKey"), curl.toString());
+        assertFalse(curl.contains("--tlsv1.3"), curl.toString());
+    }
+
+    @Test
     void testWithoutACertificateTheScriptAsksAsBefore() throws IOException, InterruptedException {
         settings("STONE_KIND=stone");
 
@@ -224,6 +276,8 @@ final class StoneScriptTlsTest {
         assertTrue(curl.contains("http://127.0.0.1:8081/api/v1/masterKey"), curl.toString());
         assertFalse(curl.contains("-k"), curl.toString());
         assertFalse(curl.contains(PINNED_KEY), curl.toString());
+        // TLS 1.3 is the stone's own listener; plain http has no protocol to ask for.
+        assertFalse(curl.contains("--tlsv1.3"), curl.toString());
 
         final String status = run(STATUS);
         assertTrue(status.contains("[OK]   EDS 2.0.0: the API at http://127.0.0.1:8081/api/v1"), status);
@@ -301,6 +355,25 @@ final class StoneScriptTlsTest {
     private static boolean onThePath(final String program) {
         return Arrays.stream(systemPath().split(File.pathSeparator))
                 .anyMatch(directory -> !directory.isEmpty() && Files.isExecutable(Path.of(directory, program)));
+    }
+
+    /** Replaces the certificate of the stone with a self-signed one of the curve, made by openssl. */
+    private void certificateOfCurve(final String curve) throws IOException, InterruptedException {
+        final Path key = temp.resolve("made.key");
+        // The command is constant; the curve and the files come in the environment, as in run.
+        final ProcessBuilder builder = new ProcessBuilder("bash", "-c",
+                "exec openssl req -x509 -newkey ec -pkeyopt \"ec_paramgen_curve:$CURVE\" -nodes -keyout \"$KEY\" -out \"$CERT\" -days 2 -subj /CN=localhost")
+                .redirectErrorStream(true).redirectOutput(temp.resolve("openssl.log").toFile());
+        builder.environment().put("CURVE", curve);
+        builder.environment().put("KEY", key.toString());
+        builder.environment().put("CERT", home.resolve(CERTS).resolve(TLS_CERT_FILE).toString());
+        final Process process = builder.start();
+        try {
+            assertTrue(process.waitFor(60, TimeUnit.SECONDS), "openssl did not end");
+            assertEquals(0, process.exitValue(), Files.readString(temp.resolve("openssl.log")));
+        } finally {
+            process.destroyForcibly();
+        }
     }
 
     private void stub(final String name, final String script) throws IOException {

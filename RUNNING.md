@@ -248,13 +248,14 @@ java -Dquarkus.config.locations=/path/to/application.properties \
 | `EDS_DB_PASSWORD` | (empty) | PostgreSQL password |
 | `EDS_DB_RETRY_INTERVAL` | 10s | How often to retry, while PostgreSQL cannot be reached |
 | `EDS_DB_POOL_SIZE` | 30 | Connections in the pool of the database. A content download holds one while it is written, at most `eds.stream.max.downloads` (16) at once, so the rest is for every other request. PostgreSQL's `max_connections` must allow this for each stone which uses it; if the pool is made smaller than the downloads at once, lower `eds.stream.max.downloads` below it |
-| `EDS_MASTERKEY_URL` / `eds.masterkey.url` | (none, locked) | URL of the MasterKey source (e.g. `file:///run/secrets/eds-masterkey`), read at startup: a `file:` URL without a host, or `https:` (no redirects), of at most 16 KiB, read within 10 s. Without it, EDS stays locked until it is unlocked with the MasterKey request; see below |
+| `EDS_MASTERKEY_URL` / `eds.masterkey.url` | (none, locked) | URL of the MasterKey source (e.g. `file:///run/secrets/eds-masterkey`), read at startup: a `file:` URL without a host, or `https:` (no redirects; the server must speak TLS 1.3, one of TLS 1.2 only is refused), of at most 16 KiB, read within 10 s. Without it, EDS stays locked until it is unlocked with the MasterKey request; see below |
 | `EDS_MASTERKEY_PRIVATE_SOURCES` / `eds.masterkey.private.sources` | (none) | `true` lets a MasterKey request name an `https:` source at an address which isn't public (loopback, private, link-local, reserved, or one which carries such an IPv4 address); see *MasterKey* below. Not needed for `EDS_MASTERKEY_URL`, which is read wherever it is |
 | `EDS_MASTERKEY_NEXT_URL` / `eds.masterkey.next.url` | (none) | URL of the source of the MasterKey which is to replace the current one, the same on every stone, given beside it, for a replacement (see "Replacing the MasterKey"); read as the current source (a `file:` source which others may read is read with the same warning), and checked for the strength of a MasterKey and for being no MasterKey this EDS used: not the current one, and not one which a replacement retired |
 | `EDS_RESEAL_ON_START` / `eds.reseal.on.start` | (none) | `true` seals the rows which grant authority anew at this start, once: for a repair of the database with SQL, see *Sealed rows and repairs* below. Remove it again afterwards |
 | `quarkus.http.port` | 8080 | HTTP port |
-| `EDS_TLS_CERT`, `EDS_TLS_KEY` | (none) | The certificate and its key, as files; with them, EDS serves HTTPS, and every answer over it carries `Strict-Transport-Security` (a year). Without them the stone is plain HTTP, for a quick start, the tests, or behind a proxy which does the TLS |
+| `EDS_TLS_CERT`, `EDS_TLS_KEY` | (none) | The certificate (the certificate first, then its chain, in one file) and its key (PKCS#8 or `EC PRIVATE KEY`, not encrypted), as files; with them, EDS serves HTTPS, and every answer over it carries `Strict-Transport-Security` (a year). **TLS 1.3 only, with `TLS_AES_256_GCM_SHA384` and the key exchange groups `SecP384r1MLKEM1024` and `secp384r1`**, see "TLS settings of the stone". The certificate should have an EC key on P-384; one with an RSA or P-256 key is served but warned about at the start and by `stone check`. Both or none: one of the two stops the start; empty is as none. Without them the stone is plain HTTP, for a quick start, the tests, or behind a proxy which does the TLS. The keys `quarkus.http.ssl.certificate.*` are not used (the stone stops at the start if one is set) |
 | `quarkus.http.ssl-port` | 8443 | HTTPS port |
+| `QUARKUS_TLS_STONE_PROTOCOLS`, `_CIPHER_SUITES`, `_KEY_EXCHANGE_GROUPS` | `TLSv1.3`, `TLS_AES_256_GCM_SHA384`, `SecP384r1MLKEM1024,secp384r1` | The TLS settings of the stone's own listener (`quarkus.tls.stone.*`, the TLS configuration `stone`), which only touch the server; the connections of the stone to PostgreSQL or a MasterKey source are not changed by them. To also give browsers a post-quantum hybrid today (it is a 256-bit class group, outside the baseline): `QUARKUS_TLS_STONE_KEY_EXCHANGE_GROUPS=X25519MLKEM768,SecP384r1MLKEM1024,secp384r1` (probed on a throwaway stone: `openssl s_client -groups X25519MLKEM768` then negotiates `X25519MLKEM768`, X25519 alone stays refused). See "TLS settings of the stone" |
 | `EDS_INSECURE_REQUESTS` | `redirect` with a certificate, otherwise `enabled` | Plain HTTP beside HTTPS: `redirect` sends it to HTTPS (status 308), `enabled` answers it as before (credentials and sessions then cross the network readable), `disabled` opens no plain port. `redirect` needs a certificate |
 | `EDS_PUBLIC_HOST` | (none) | Where `redirect` sends to: the name of the stone as the users reach it, with `:port` unless it is 443, e.g. `stone.example.com:8443`. Never the `Host` header of the request, which the client chooses. With a certificate and no public host, plain HTTP is refused with 426, as there is nowhere to send it. Only a host name or an address, no scheme and no path; anything else stops the start |
 | `EDS_TRUSTED_PROXIES` / `eds.proxy.trusted` | (empty, nobody) | The reverse proxies the stone trusts to tell the client address in `X-Forwarded-For`: addresses and CIDR ranges, separated by commas, IPv4 or IPv6, and the word `local`, which stands for the addresses of the stone's own network interfaces and loopback: a proxy on the same host. **A proxy on the same host can't be told from any other process of that host**: in a rootless Podman container (pasta) every connection from the host, the proxy's too, comes from the host's own address (so `127.0.0.1` alone trusts nobody there, `local` is needed), and with a bridge network (Docker, rootful Podman) from the bridge's gateway, e.g. `172.17.0.1`, which is not local: list that address. Either way every user and service of the host can then name any client, and so pass for any address (guess at passphrases as many sources, or use up the places of a chosen client). So trust a proxy on the host only where every user and service of the host is trusted; the stone warns at its start and `stone check` tells it. A proxy on another host, or in a container of its own on a network with the stone, has an address of its own: list that. Not trusting the proxy has its own price: every client behind it is then one source, which shares one share of the places, and one delay of the wrong passphrases for each account ("Checking Passphrases"). The stone logs once which address a request with `X-Forwarded-For` came from, if it isn't trusted. The limits for requests nobody has authenticated (the places to check passphrases, the WebSockets which wait for their AUTH) are kept by the source of a request: the address of its connection, or, if that is a trusted proxy, the client it names. A name is not accepted, only addresses; a wrong entry stops the start. Leave it empty if no proxy is in front of the stone: the header is then never read. `stone init` leaves it empty; `stone help proxy` tells when to set it. Which address to list for which setup, how to find it, and what the proxy must do for any proxy: "Behind a Reverse Proxy". `local` covers the host's own address a rootless Podman (pasta) shows for a proxy connecting to `127.0.0.1`, but not `169.254.1.2` (a connection to the host's LAN address), the gateway (`--no-splice`) nor a container's address on another network: list those |
@@ -420,7 +421,7 @@ stray byte) is rated as binary data of 8 bits a byte, and a phrase written that 
 letters `qwertyuiopasdfghjkl` and one byte 0xFF are rated 160 bits and accepted): the source must be
 generated by a CSPRNG, a written phrase is not safe whatever the estimate says. The source is a
 `file:` URL without a host (a regular file, not a device or a pipe; symbolic links
-are followed), or an `https:` URL, whose answer must be 200 without a redirect. A file
+are followed), or an `https:` URL (the server must speak TLS 1.3), whose answer must be 200 without a redirect. A file
 should be readable only by the user who runs EDS (mode 600 or 400): one which its group or
 others may read is still read, and EDS warns once in its log ("The MasterKey file can be
 read by other users of this computer"), without the path; a Kubernetes secret is mounted
@@ -972,7 +973,7 @@ EDS_DB_URL=jdbc:postgresql://host.containers.internal:5432/eds
 EDS_DB_USERNAME=eds_user
 EDS_DB_PASSWORD=...
 
-# Optional, enables TLS with the certificate and key from EDS_CERTS_DIR
+# Optional, enables HTTPS (TLS 1.3 only, a P-384 certificate is the baseline) with the certificate and key from EDS_CERTS_DIR
 EDS_CERTS_DIR=/path/to/certs
 EDS_TLS_CERT=/app/certs/tls.crt
 EDS_TLS_KEY=/app/certs/tls.key
@@ -1350,6 +1351,11 @@ With Caddy, which gets and renews the certificate itself (`/etc/caddy/Caddyfile`
 
 ```
 stone.example.com {
+    tls {
+        protocols tls1.3
+        curves secp384r1
+        key_type p384
+    }
     @upload {
         method PUT
         path_regexp ^/api/v1/data/[^/]+/content/?$
@@ -1373,11 +1379,64 @@ stone.example.com {
 }
 ```
 
+Caddy is written in Go, which does not let the TLS 1.3 cipher suites be chosen: it offers
+AES-128-GCM and ChaCha20-Poly1305 beside AES-256-GCM in TLS 1.3 whatever is set. With
+`curves secp384r1` browsers get P-384 and **no post-quantum protection at all** (the setting
+replaces the hybrid groups the default offers; whether Caddy takes the name of a hybrid group
+there is not verified here); without it Caddy offers X25519 first, which Tolk refuses. Use
+nginx where the baseline needs AES-256 only, with (OpenSSL 3, nginx 1.19.4 or newer):
+
+```
+ssl_protocols TLSv1.3;
+ssl_ecdh_curve secp384r1;      # with OpenSSL 3.5: SecP384r1MLKEM1024:secp384r1 (nginx does not start with a name its OpenSSL does not know)
+ssl_conf_command Ciphersuites TLS_AES_256_GCM_SHA384;
+```
+
 `stone help proxy` has the same for nginx, and the firewall. Without a proxy and
 without root, the stone can serve HTTPS itself on a port from 1024 on, with a
 certificate in `~/.config/stone/certs`; see `stone help tls`.
-A stone which serves HTTPS itself is asked by the script with `curl`, after it has checked the key of the
+A stone which serves HTTPS itself is asked by the script with `curl` (with TLS 1.3: `--tlsv1.3`), after it has checked the key of the
 certificate with `openssl`, so the host needs both (the commands `masterkey` and `status`, as `stone help tls` says).
+
+#### TLS settings of the stone
+
+The stone's own listener (`EDS_TLS_CERT` set) speaks TLS 1.3 only, as the baseline of EDS is 384 bits (P-384, SHA-384, AES-256):
+
+| | Offered | Refused |
+|---|---|---|
+| Protocol | TLS 1.3 | TLS 1.2 and older (every CBC and SHA-1 suite with them) |
+| Cipher suite | `TLS_AES_256_GCM_SHA384` | `TLS_AES_128_GCM_SHA256`, `TLS_CHACHA20_POLY1305_SHA256` |
+| Key exchange | `SecP384r1MLKEM1024` (ML-KEM-1024 with P-384, post-quantum), `secp384r1` | `x25519`, `secp256r1`, `secp521r1`, `x448`, `ffdhe*`, `X25519MLKEM768` |
+
+This is the TLS configuration `stone` (`quarkus.tls.stone.*`, selected by `quarkus.http.tls-configuration-name`), with `pqc-enforcement-policy=client-negotiated`: the
+post-quantum group is offered and the stone falls back to P-384 for a client without it (never `strict`, which refuses every browser of today).
+Each setting can be overridden with `QUARKUS_TLS_STONE_PROTOCOLS`, `QUARKUS_TLS_STONE_CIPHER_SUITES` and `QUARKUS_TLS_STONE_KEY_EXCHANGE_GROUPS`. A group list which does not hold the hybrid
+may still accept a hybrid group of the JDK (not understood: do not rely on "refused" for `X25519MLKEM768` after an override; check it as below). The
+settings are for the server only: the stone's connections to PostgreSQL are not touched (the TLS side of PostgreSQL is its own: `ssl_min_protocol_version = 'TLSv1.3'` from PostgreSQL 12, not verified here), and
+the stone's read of an `https:` MasterKey source asks for TLS 1.3 as a minimum (a server of TLS 1.2 only is refused) and leaves the groups to the JDK.
+
+- **Clients:** every current browser, Go (Tolk), Java 11 and later, and OpenSSL 1.1.1 and later offer TLS 1.3 and `secp384r1`. Not verified with a real browser. Their first key share is X25519 or
+  X25519MLKEM768, so the stone answers a HelloRetryRequest and the handshake takes one more round trip: for every new TLS connection, resumed or not; HTTP/2 and one WebSocket make it small. Without TLS 1.3 a client is refused:
+  e.g. Android before 10, iOS before 12.2, Internet Explorer, OpenSSL before 1.1.1, old `curl`, `wget` and Python. **Browsers get P-384 without post-quantum protection** until they offer
+  `SecP384r1MLKEM1024`; the content is end-to-end encrypted by the chamber's keys whatever carries it, so what a recording of the browser's TLS holds is the session token and the metadata. Tolk (Go 1.26)
+  gets the hybrid. Tolk refuses a stone which offers only TLS 1.2 or X25519 (nginx, with the lines above, is fine; a default Caddy or many CDNs offer X25519 first: set P-384 there).
+- **The certificate:** the TLS 1.3 handshake takes the certificate's own key. The baseline is an EC key on P-384 (`openssl ecparam -name secp384r1 -genkey -noout`; certbot: `--key-type ecdsa
+  --elliptic-curve secp384r1`; Caddy: `key_type p384`; whether a given authority issues one is for its documentation). The stone does not refuse another key (RSA, P-256: that is what many authorities give):
+  it logs one warning at the start, and `stone check` tells. What signs the certificate is the authority's choice and is not looked at.
+  Do not set `jdk.tls.server.SignatureSchemes`: with a certificate of another key type every handshake then fails while the stone starts.
+- **The JDK:** the hybrid group `SecP384r1MLKEM1024` needs a Java 25 which has it when it is named (the 25.0.5 of the build here has it; the first update is not checked). The Containerfile's base
+  is the floating tag `eclipse-temurin:25-jre-alpine`, so the floor cannot be promised by the tag: a JDK without the group is no loss for the baseline (P-384 stays), only the post-quantum protection of Tolk. The
+  build of this repository tests it (`TlsListenerTest`) and fails on a JDK without it. Verify a running stone:
+
+```bash
+openssl s_client -connect stone.example.com:8443 -tls1_2                                  # refused
+openssl s_client -connect stone.example.com:8443 -tls1_3 -groups X25519                   # refused
+openssl s_client -connect stone.example.com:8443 -tls1_3 -groups secp384r1                # TLS_AES_256_GCM_SHA384
+openssl s_client -connect stone.example.com:8443 -tls1_3 -groups SecP384r1MLKEM1024 | grep Negotiated   # needs OpenSSL 3.5
+```
+
+A refusal is any handshake failure: the JDK answers a group which does not overlap with the alert `unexpected_message`, not `handshake_failure`. The management port (9000, health) is plain HTTP, only on the
+host, and is not changed.
 
 ### 9. [ROOT, once] Start with the host
 
@@ -1687,7 +1746,13 @@ Whichever proxy it is:
   above that of the file.
 - **TLS:** end it at the proxy (the stone then speaks plain HTTP on the host, see step 8) or
   pass it through to the stone's own certificate. Where it ends at the proxy, the proxy adds
-  `Strict-Transport-Security` itself.
+  `Strict-Transport-Security` itself, and speaks the baseline: TLS 1.3 only, AES-256-GCM where it
+  can restrict the TLS 1.3 suites (nginx can, Caddy cannot, step 8), the key exchange group P-384
+  (`secp384r1`, `P-384` or `prime384v1` by product; with OpenSSL 3.5 the hybrid `SecP384r1MLKEM1024` first), and a
+  certificate with an EC key on P-384. Tolk refuses a stone behind a proxy which offers TLS 1.2 or X25519 only. The hop from the proxy to the stone is plain
+  HTTP on the same host; where it crosses a network (the proxy on another host or in another container network), give the stone its own
+  certificate and let the proxy speak TLS 1.3 to it and check the certificate (nginx: `proxy_pass https://...`, `proxy_ssl_protocols TLSv1.3`,
+  `proxy_ssl_verify on`, `proxy_ssl_trusted_certificate`, `proxy_ssl_name`; not verified here).
 - **Receive the request headers completely before it passes the request on**, and with a
   deadline. The stone has no deadline for the headers: a client which sends a byte now and
   then keeps its connection until the idle timeout (an accepted limit, below).
@@ -1788,7 +1853,8 @@ the one the table gives, and has to be in `EDS_TRUSTED_PROXIES`.
 6. Sizes: 17 MiB, 1100 MiB for the upload; port 9000 not passed on.
 7. Connections and rate limited by client address.
 8. If the proxy is on the stone's host: everybody on that host is trusted, or the proxy is somewhere else.
-9. TLS ended at the proxy with `Strict-Transport-Security`, or passed through.
+9. TLS ended at the proxy with `Strict-Transport-Security`, or passed through. A client of TLS 1.2 and one which offers only X25519 are refused
+   (`openssl s_client -connect <host>:443 -tls1_2`, and `-tls1_3 -groups X25519`), one with `-groups secp384r1` is served.
 
 ## Backup, Restore and Lost Keys
 
@@ -2442,4 +2508,6 @@ must do) is in "Behind a Reverse Proxy" above. Tolk's stone URL is the API root,
 gets `/api/v1`). Uploads from a pipe have no `Content-Length` and are sent chunked,
 which the proxy must pass on without buffering limits below the stone's largest
 file; `tolk chat` needs WebSocket upgrades on `/api/v1/socket`, as Rune does. A proxy
-from the environment (`HTTPS_PROXY`, `NO_PROXY`) is used for both.
+from the environment (`HTTPS_PROXY`, `NO_PROXY`) is used for both. Tolk speaks to a stone with TLS 1.3 only
+and the groups `SecP384r1MLKEM1024` and `secp384r1`: a proxy which offers TLS 1.2 or X25519 only is refused (see
+"TLS settings of the stone"; the hop to a proxy of your own, `HTTPS_PROXY`, may still be TLS 1.2).

@@ -39,19 +39,54 @@ import java.util.concurrent.atomic.AtomicReference;
  */
 public final class Claims {
 
-    /** The kind of the claim of a Circle's rotation: "EDSR". */
-    public static final int ROTATION = 0x45445352;
-    /** The kind of the claim of the sanity job: "EDSS". */
-    public static final int SANITY = 0x45445353;
+    /** The kind of the claim of a Circle's rotation. */
+    public static final int ROTATION = 1;
+    /** The kind of the claim of the sanity job. */
+    public static final int SANITY = 2;
 
     /** The job which replaces the MasterKey: one stone of the database runs it. */
-    public static final int MASTERKEY = 0x45445354;
+    public static final int MASTERKEY = 3;
+
+    /**
+     * The highest kind of a claim. The top byte of a key is the kind, and the
+     * keys of the locks which a transaction takes for the schema and the setup
+     * ({@code 0x45...}) have 0x45 there: a kind below 0x40 can never be equal to
+     * one of them.
+     */
+    public static final int MAX_KIND = 0x3F;
+
+    /** The number of bits of the id in a key; the kind is above them. */
+    private static final int ID_BITS = 56;
+    private static final long ID_LIMIT = 1L << ID_BITS;
 
     private static final AtomicReference<Source> SOURCE = new AtomicReference<>();
     private static final Claim ALONE = () -> { };
 
     private Claims() {
         // Utility class.
+    }
+
+    /**
+     * The key of a claim: one 64 bit number, the kind in the top byte and the
+     * id in the 56 bits below, so two claims have the same key only if they
+     * have the same kind and the same id; no hash, no collision. It is what
+     * the database locks (PLAN.md, Several stones on one database). The ids are
+     * sequences which count up from one, so 2^56 is out of reach.
+     *
+     * @param kind The kind of work, 1 to {@value #MAX_KIND}
+     * @param id   Which one of the kind, from 0 to 2^56 - 1
+     * @return The key
+     * @throws IllegalArgumentException if the kind or the id is out of its range
+     */
+    public static long key(final int kind, final long id) {
+        if ((kind < 1) || (kind > MAX_KIND)) {
+            throw new IllegalArgumentException("The kind of a claim is 1 to " + MAX_KIND + ", not " + kind);
+        }
+        if ((id < 0) || (id >= ID_LIMIT)) {
+            throw new IllegalArgumentException("The id of a claim is 0 to 2^56 - 1, not " + id);
+        }
+
+        return ((long) kind << ID_BITS) | id;
     }
 
     /** A claim, held until it is closed. */
@@ -72,7 +107,7 @@ public final class Claims {
          * @param id   Which one of the kind
          * @return The claim, or null if another stone has the work
          */
-        Claim tryClaim(int kind, int id);
+        Claim tryClaim(int kind, long id);
     }
 
     /**
@@ -90,8 +125,10 @@ public final class Claims {
      * @param kind The kind of work
      * @param id   Which one of the kind
      * @return The claim, or null if another stone has the work
+     * @throws IllegalArgumentException if the kind or the id is out of its range (see {@link #key})
      */
-    public static Claim tryClaim(final int kind, final int id) {
+    public static Claim tryClaim(final int kind, final long id) {
+        key(kind, id);
         final Source source = SOURCE.get();
 
         return (source == null) ? ALONE : source.tryClaim(kind, id);

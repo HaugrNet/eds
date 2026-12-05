@@ -220,7 +220,7 @@ public final class GenerateTestData {
     }
 
     private static String settingRow(final long id, final String name, final String value) {
-        final SettingEntity entity = withId(new SettingEntity(), (int) id);
+        final SettingEntity entity = withId(new SettingEntity(), id);
         entity.setName(name);
         entity.setSetting(value);
         entity.reseal();
@@ -228,8 +228,8 @@ public final class GenerateTestData {
         return "'" + name + "', '" + value + "', '" + entity.getRowMac() + "'";
     }
 
-    private static <T extends net.haugr.eds.core.model.entities.EDSEntity> T withId(final T entity, final int id) {
-        entity.setId((long) id);
+    private static <T extends net.haugr.eds.core.model.entities.EDSEntity> T withId(final T entity, final long id) {
+        entity.setId(id);
         return entity;
     }
 

@@ -188,8 +188,9 @@ The schema is shared between PostgreSQL and the in-memory H2 database, see
 `eds-core/src/main/resources/META-INF/eds-schema.sql`. EDS 2.0 requires a
 fresh database, as earlier versions cannot be upgraded in place.
 
-The schema has the version 6, that of EDS 2.0. A database of an older version
-(from a development build before 2.0) is refused at startup, and so is one of a
+The schema has the version 4, that of EDS 2.0, and the version is not raised while 2.0 is
+developed: a development database is created anew when the schema changes. A database of an older version
+is refused at startup, and so is one of a
 newer version than the EDS knows: EDS doesn't become ready, and says so in the log.
 Create a fresh database for the first. Later versions of EDS upgrade the schema
 themselves at startup (see *A New Version*).
@@ -1525,8 +1526,9 @@ the application name `eds-claim`; that name is a hint, as anybody can set it. If
 isn't a stone which is doing the work, end it with `SELECT pg_terminate_backend(<pid>)`
 (as a role which may), and give only the roles of the stones and the owner the right to
 connect to the database. To read the holders yourself:
-`SELECT a.pid, a.usename, a.application_name, a.client_addr, a.backend_start FROM pg_locks l JOIN pg_stat_activity a USING (pid) WHERE l.locktype = 'advisory' AND l.granted;`
-(a role sees all of it only with `pg_read_all_stats`). After the session ends the next
+`SELECT a.pid, a.usename, a.application_name, a.client_addr, a.backend_start FROM pg_locks l JOIN pg_stat_activity a USING (pid) WHERE l.locktype = 'advisory' AND l.granted;` (A role sees all of it only with `pg_read_all_stats`.)
+(The lock of a claim is one `bigint` key, `kind << 56 | Circle id` with the kind 1 for a rotation, 2 for the sanity job and 3 for the replacement of the MasterKey; `pg_locks` shows it with `objsubid` 1 and the key as `classid` (high 32 bits) and `objid` (low 32 bits).)
+After the session ends the next
 request or hour does the work.
 
 **In front of the stones**, a load balancer or reverse proxy passes requests on to any of
@@ -1585,9 +1587,11 @@ What happens at the start:
 - **There is no rollback of the database.** To go back to the old version, restore the
   backup made before it, and start the old version on it.
 - **Databases from before EDS 2.0 must be created anew.** EDS 2.0 is the first release
-  of this schema: a database from a development build (a schema version below 6) can't
+  of this schema: a database from a development build (a schema version below 4) can't
   be upgraded, and the stone refuses it with a message in its log. Make a new database,
-  and let the stone fill it.
+  and let the stone fill it. A database made before the identities of all rows were 64 bit
+  (`BIGINT`) has `INTEGER` ids under the same schema version 4 (the version is not raised while 2.0 is developed), and is not refused: drop it
+  (`dropdb`, a development H2 file, a podman volume, the load-test database) and start the stone on an empty one.
 
 ### Cleaning Up
 

@@ -660,7 +660,7 @@ abstract class AbstractNameRaceTest extends DatabaseSetup {
             statement.setString(1, UUID.randomUUID().toString());
             statement.setLong(2, parent);
             statement.setString(3, circleId);
-            statement.setInt(4, DATA_TYPE);
+            statement.setLong(4, DATA_TYPE);
             statement.setString(5, name);
             statement.setString(6, name.toLowerCase(Locale.ROOT));
             statement.executeUpdate();

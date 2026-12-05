@@ -28,9 +28,10 @@ import java.util.List;
  * new database at {@link #CURRENT_VERSION}.</p>
  *
  * <p>Version {@value #FIRST_VERSION} is the schema of EDS 2.0, the first
- * release of this model. The versions below it were made while 2.0 was
- * developed and cannot be upgraded: a database of such a version is refused
- * with a message, and has to be created anew. From 2.0 on, each change of the
+ * release of this model, and it stays so while 2.0 is developed: the schema
+ * changes without a new version, and a development database is created anew
+ * (a version below it is refused with a message). From the release of 2.0 on,
+ * each change of the
  * schema script raises the version by one and adds a {@link Migration} from
  * the version before it to the list of this class, in order, and the golden
  * file of the schema test is renewed in the same change.</p>
@@ -48,7 +49,7 @@ import java.util.List;
 public final class SchemaMigrations {
 
     /** The first schema version which is supported: the schema of EDS 2.0. */
-    public static final int FIRST_VERSION = 6;
+    public static final int FIRST_VERSION = 4;
 
     /** The upgrades, each from the version before it. EDS 2.0 has none: there is nothing older to upgrade. */
     private static final List<Migration> MIGRATIONS = List.of();

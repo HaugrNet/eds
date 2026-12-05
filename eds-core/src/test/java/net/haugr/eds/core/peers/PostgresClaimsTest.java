@@ -167,27 +167,30 @@ final class PostgresClaimsTest {
         final AtomicLong clock = new AtomicLong(1_000_000);
         final PostgresClaims stone = new PostgresClaims(database::getConnection, 20_000, clock::get, Runnable::run);
         final int id = 130;
+        // Another Circle, whose id differs from the first one by 2^32: its claim is another lock.
+        final long bigId = (1L << 32) + id;
 
         try (Connection intruder = database.getConnection(); LogCapture log = LogCapture.of(PostgresClaims.class)) {
             try (PreparedStatement name = intruder.prepareStatement("SELECT set_config('application_name', 'intruder-session', false)")) {
                 assertTrue(name.execute());
             }
-            try (PreparedStatement lock = intruder.prepareStatement("SELECT pg_advisory_lock(?, ?)")) {
-                lock.setInt(1, KIND);
-                lock.setInt(2, id);
+            try (PreparedStatement lock = intruder.prepareStatement("SELECT pg_advisory_lock(?)")) {
+                lock.setLong(1, Claims.key(KIND, id));
                 assertTrue(lock.execute());
             }
 
             assertNull(stone.tryClaim(KIND, id));
+            try (Claims.Claim other = stone.tryClaim(KIND, bigId)) {
+                assertNotNull(other, "an id which differs by 2^32 is another work");
+            }
             clock.addAndGet(ClaimWatch.OVERDUE_MILLIS + 1);
             assertNull(stone.tryClaim(KIND, id));
             assertEquals(1, stone.overdue());
             assertEquals(1, log.warnings().size(), log.warnings().toString());
             assertTrue(log.warnings().getFirst().contains("intruder-session"), log.warnings().getFirst());
 
-            try (PreparedStatement unlock = intruder.prepareStatement("SELECT pg_advisory_unlock(?, ?)")) {
-                unlock.setInt(1, KIND);
-                unlock.setInt(2, id);
+            try (PreparedStatement unlock = intruder.prepareStatement("SELECT pg_advisory_unlock(?)")) {
+                unlock.setLong(1, Claims.key(KIND, id));
                 assertTrue(unlock.execute());
             }
         }

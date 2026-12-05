@@ -29,6 +29,9 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.SQLException;
 import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.Base64;
@@ -320,16 +323,19 @@ final class CircleRotationTest extends DatabaseSetup {
     }
 
     @Test
-    void testARotationWhichAnotherStoneHasIsLeftToItAndOneWhichIsClaimedIsLetGoOfWhenItEnds() {
+    void testARotationWhichAnotherStoneHasIsLeftToItAndOneWhichIsClaimedIsLetGoOfWhenItEnds() throws SQLException {
+        // The Circle has an id above 2^32, which a claim must carry whole.
+        restartTheCircleIds();
         final String room = room("testARotationWhichAnotherStoneHasIsLeftToIt");
         final long id = circle(room).getId();
+        assertTrue(id > 0xFFFFFFFFL, "The Circle's id is above 2^32: " + id);
         final AtomicInteger asked = new AtomicInteger();
         final AtomicInteger letGo = new AtomicInteger();
         try {
             // Another stone of the database has the rotation: this stone leaves it, and doesn't ask again at once.
             Claims.install((kind, circleId) -> {
                 assertEquals(Claims.ROTATION, kind);
-                assertEquals((int) id, circleId);
+                assertEquals(id, circleId);
                 asked.incrementAndGet();
                 return null;
             });
@@ -974,6 +980,13 @@ final class CircleRotationTest extends DatabaseSetup {
 
     private ShareBean share() {
         return prepareShareBean(mine);
+    }
+
+    /** Makes the ids of the Circles which follow start above 2^32 (the database of this class is its own). */
+    private void restartTheCircleIds() throws SQLException {
+        try (Connection connection = dataSource.getConnection(); PreparedStatement statement = connection.prepareStatement(LockSql.RESTART_CIRCLE_IDS_CLAIM.text(LockSql.Dialect.H2))) {
+            statement.execute();
+        }
     }
 
     /**

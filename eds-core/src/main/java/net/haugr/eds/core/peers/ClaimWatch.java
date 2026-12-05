@@ -68,19 +68,15 @@ final class ClaimWatch {
         this.clock = clock;
     }
 
-    private static long keyOf(final int kind, final int id) {
-        return ((long) kind << Integer.SIZE) | (id & 0xFFFFFFFFL);
-    }
-
     /**
      * A claim was given, or the work is done.
      *
      * @param kind The kind of work
      * @param id   Which one of the kind
      */
-    void given(final int kind, final int id) {
+    void given(final int kind, final long id) {
         synchronized (lock) {
-            refused.remove(keyOf(kind, id));
+            refused.remove(Claims.key(kind, id));
         }
     }
 
@@ -91,10 +87,10 @@ final class ClaimWatch {
      * @param id   Which one of the kind
      * @return True if the claim is overdue and it is time to tell it (once in {@link #TELL_MILLIS}), else false
      */
-    boolean refused(final int kind, final int id) {
+    boolean refused(final int kind, final long id) {
         synchronized (lock) {
             final long now = clock.getAsLong();
-            final long key = keyOf(kind, id);
+            final long key = Claims.key(kind, id);
             Refused found = refused.get(key);
             if (found == null) {
                 if (refused.size() >= MAX_WATCHED) {

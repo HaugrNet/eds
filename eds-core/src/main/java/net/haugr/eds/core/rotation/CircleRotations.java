@@ -155,12 +155,18 @@ public final class CircleRotations {
      * the database may have it: then it is left to it, for a while.
      */
     private static boolean claimed(final Long circleId, final Handoff handoff, final LocalDateTime now) {
-        // The claim is kept in CLAIMS, and closed by release() when the rotation ends, from another thread.
-        @SuppressWarnings("pmd:CloseResource")
-        final Claims.Claim claim = Claims.tryClaim(Claims.ROTATION, circleId.intValue());
-        if (claim == null) {
+        if (!hold(circleId, Claims.tryClaim(Claims.ROTATION, circleId))) {
             RUNNING.remove(circleId, handoff);
             ELSEWHERE.put(circleId, now.plusSeconds(ELSEWHERE_SECONDS));
+            return false;
+        }
+
+        return true;
+    }
+
+    /** Keeps the claim, which release() closes when the rotation ends, from another thread; false if there is none (another stone has the rotation). */
+    private static boolean hold(final Long circleId, final Claims.Claim claim) {
+        if (claim == null) {
             return false;
         }
         CLAIMS.put(circleId, claim);
@@ -205,8 +211,10 @@ public final class CircleRotations {
     /** Lets the rotation of the Circle go to another stone, if this stone had it. */
     private static void release(final long circleId) {
         // This is where the claim of claimed() is closed.
-        @SuppressWarnings("pmd:CloseResource")
-        final Claims.Claim claim = CLAIMS.remove(circleId);
+        letGo(CLAIMS.remove(circleId));
+    }
+
+    private static void letGo(final Claims.Claim claim) {
         if (claim != null) {
             claim.close();
         }

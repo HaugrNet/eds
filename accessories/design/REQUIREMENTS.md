@@ -395,7 +395,7 @@ The stone may go live when every box is checked on the same tree.
       decided.
 
 **Model finalisation (the freeze at go-live)**
-Before go-live the schema (version 6) and the API contract are *finalised*, not
+Before go-live the schema (version 4, not raised until then) and the API contract are *finalised*, not
 locked: development databases are recreated, there are no migrations. At go-live they
 become final, and from then on every change of the schema, the contract, the stored
 formats or the peer protocol needs a migration path and a compatibility story (peers

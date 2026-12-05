@@ -30,7 +30,7 @@ enum LockSql {
     DUE_YESTERDAY, LOCK_CIRCLE, LOCK_DATA_KEY,
     LOCK_MEMBER, LOCK_DATA,
     GIVE_UP_AFTER_3S, GIVE_UP_AFTER_10S, RESTART_CIRCLE_IDS_NAME_RACE,
-    RESTART_CIRCLE_IDS_ROTATION, COUNT_RACED, COUNT_RENAMED,
+    RESTART_CIRCLE_IDS_ROTATION, RESTART_CIRCLE_IDS_CLAIM, COUNT_RACED, COUNT_RENAMED,
     COUNT_MOVED_UNDER_TARGET, COUNT_MOVED_IN_CIRCLE, DELETE_MOVED,
     COUNT_BOARD, COUNT_METADATA_NAMED, METADATA_ID,
     DELETE_METADATA, COUNT_CHILDREN, COUNT_DATA_OF_OBJECT,
@@ -99,8 +99,10 @@ enum LockSql {
 
     private String common() {
         return switch (this) {
-            case RESTART_CIRCLE_IDS_NAME_RACE -> "ALTER TABLE eds_circles ALTER COLUMN id RESTART WITH 2000001";
-            case RESTART_CIRCLE_IDS_ROTATION -> "ALTER TABLE eds_circles ALTER COLUMN id RESTART WITH 1000001";
+            // Every restart is above 2^32 (4294967296), so the ids of the tests need 64 bit; one range for each test class, as the rotations offered are kept by the Circle's ID in the JVM.
+            case RESTART_CIRCLE_IDS_NAME_RACE -> "ALTER TABLE eds_circles ALTER COLUMN id RESTART WITH 4296967297";
+            case RESTART_CIRCLE_IDS_ROTATION -> "ALTER TABLE eds_circles ALTER COLUMN id RESTART WITH 4295967297";
+            case RESTART_CIRCLE_IDS_CLAIM -> "ALTER TABLE eds_circles ALTER COLUMN id RESTART WITH 4298967297";
             case COUNT_RACED -> "SELECT COUNT(*) FROM eds_metadata WHERE parent_id = ? AND name_lower = 'raced'";
             case COUNT_RENAMED -> "SELECT COUNT(*) FROM eds_metadata WHERE parent_id = ? AND name = 'Renamed'";
             case COUNT_MOVED_UNDER_TARGET -> "SELECT COUNT(*) FROM eds_metadata WHERE parent_id = ? AND name_lower = 'moved.txt'";

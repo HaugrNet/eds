@@ -34,7 +34,8 @@ import org.slf4j.LoggerFactory;
 
 /**
  * <p>The claims of the stones of a PostgreSQL database, as advisory locks of a
- * session (PLAN.md, Several stones on one database). A claim holds one
+ * session (PLAN.md, Several stones on one database): the lock is the one bigint
+ * key of {@link Claims#key}, the kind and the id of the work. A claim holds one
  * connection of its own as long as it is held, as the lock belongs to the
  * session; if the connection or the stone dies, the lock goes with it, and
  * another stone may claim the work. At most {@value #MAX_HELD} claims are held
@@ -80,10 +81,13 @@ public final class PostgresClaims implements Claims.Source {
     static final String CLAIM_NAME = "eds-claim";
     private static final String SET_NAME = "SELECT set_config('application_name', ?, false)";
     private static final String RESET_NAME = "RESET application_name";
-    // The sessions which hold the advisory lock (kind, id), as pg_locks and pg_stat_activity show them.
+    // The lock of a claim is the one bigint key of Claims.key; pg_locks shows it as objsubid 1, with the high 32 bits in classid and the low in objid.
+    private static final String TRY_LOCK = "SELECT pg_try_advisory_lock(?)";
+    private static final String UNLOCK = "SELECT pg_advisory_unlock(?)";
+    // The sessions which hold the advisory lock of a key, as pg_locks and pg_stat_activity show them.
     private static final String HOLDER = "SELECT a.pid, a.usename, a.application_name, a.client_addr::text, a.backend_start::text, a.state "
             + "FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid "
-            + "WHERE l.locktype = 'advisory' AND l.granted AND l.objsubid = 2 AND l.classid::bigint = ? AND l.objid::bigint = ?";
+            + "WHERE l.locktype = 'advisory' AND l.granted AND l.objsubid = 1 AND ((l.classid::bigint << 32) | l.objid::bigint) = ?";
 
     private final ConnectionSource source;
     private final Semaphore held = new Semaphore(MAX_HELD);
@@ -111,11 +115,16 @@ public final class PostgresClaims implements Claims.Source {
     }
 
     @Override
-    public Claims.Claim tryClaim(final int kind, final int id) {
-        if (!held.tryAcquire()) {
-            return null;
-        }
-        final CompletableFuture<Taken> taking = CompletableFuture.supplyAsync(() -> take(kind, id), TAKING);
+    public Claims.Claim tryClaim(final int kind, final long id) {
+        // The key first: a kind or an id out of range is the caller's error, and no permit is taken for it.
+        final long key = Claims.key(kind, id);
+
+        return held.tryAcquire() ? claim(kind, id, key) : null;
+    }
+
+    /** Takes the claim, holding a permit which is given back when it is not taken or is let go of. */
+    private Claims.Claim claim(final int kind, final long id, final long key) {
+        final CompletableFuture<Taken> taking = CompletableFuture.supplyAsync(() -> take(kind, id, key), TAKING);
         final Taken taken;
         try {
             // Bounded: a database which doesn't answer leaves the work, and no request waits for it.
@@ -130,7 +139,7 @@ public final class PostgresClaims implements Claims.Source {
             held.release();
             if (taken.refused() && watch.refused(kind, id)) {
                 // Not on this thread, which is a request's: it asks the database who holds the lock.
-                telling.execute(() -> tellHolder(kind, id));
+                telling.execute(() -> tellHolder(kind, id, key));
             }
         } else {
             watch.given(kind, id);
@@ -150,7 +159,7 @@ public final class PostgresClaims implements Claims.Source {
     }
 
     /** The claim wasn't answered in time or failed: the work is left, and a claim which comes late is let go of. */
-    private Claims.Claim notTaken(final int kind, final int id, final CompletableFuture<Taken> taking, final Exception cause) {
+    private Claims.Claim notTaken(final int kind, final long id, final CompletableFuture<Taken> taking, final Exception cause) {
         LOGGER.warn("The claim {}/{} was not answered by the database within {} s ({}): the work is left to be offered again.",
                 kind, id, takeMillis / 1000.0, cause.getClass().getSimpleName());
         // A claim which was taken meanwhile must be closed by someone, as nothing else does; a permit is given back with it.
@@ -170,15 +179,15 @@ public final class PostgresClaims implements Claims.Source {
     }
 
     /** Takes the claim on a connection of its own; no claim if the work is not to be had. */
-    private Taken take(final int kind, final int id) {
+    private Taken take(final int kind, final long id, final long key) {
         Connection connection = null;
         boolean asked = false;
         try {
             connection = source.open();
             asked = true;
-            if (locked(connection, "SELECT pg_try_advisory_lock(?, ?)", kind, id)) {
+            if (locked(connection, TRY_LOCK, key)) {
                 named(connection, CLAIM_NAME);
-                return new Taken(new Held(connection, kind, id), false);
+                return new Taken(new Held(connection, kind, id, key), false);
             }
             close(connection);
 
@@ -212,12 +221,11 @@ public final class PostgresClaims implements Claims.Source {
     }
 
     /** Says in the log who holds the lock of a claim which has been refused for too long. */
-    private void tellHolder(final int kind, final int id) {
+    private void tellHolder(final int kind, final long id, final long key) {
         final StringBuilder holders = new StringBuilder();
         try (Connection connection = source.open();
              PreparedStatement statement = connection.prepareStatement(HOLDER)) {
-            statement.setLong(1, kind);
-            statement.setLong(2, id);
+            statement.setLong(1, key);
             statement.setQueryTimeout(QUERY_SECONDS);
             try (ResultSet result = statement.executeQuery()) {
                 while (result.next()) {
@@ -254,10 +262,9 @@ public final class PostgresClaims implements Claims.Source {
         return line.toString();
     }
 
-    private static boolean locked(final Connection connection, final String sql, final int kind, final int id) throws SQLException {
+    private static boolean locked(final Connection connection, final String sql, final long key) throws SQLException {
         try (PreparedStatement statement = connection.prepareStatement(sql)) {
-            statement.setInt(1, kind);
-            statement.setInt(2, id);
+            statement.setLong(1, key);
             // Bounded: the lock functions of a claim don't wait for a lock, and a database which doesn't answer doesn't hold the caller.
             statement.setQueryTimeout(QUERY_SECONDS);
             try (ResultSet result = statement.executeQuery()) {
@@ -283,7 +290,7 @@ public final class PostgresClaims implements Claims.Source {
      * drops the connection and makes a new one when it is needed, and the server lets go of the locks of a session
      * which ends. If the abort fails, the connection is closed, as it was before.
      */
-    private static void abort(final Connection connection, final int kind, final int id) {
+    private static void abort(final Connection connection, final int kind, final long id) {
         LOGGER.debug("The claim {}/{} isn't known to be let go of: the session of its connection is ended.", kind, id);
         try {
             // The abort runs on the thread which asks for it: it only closes the socket.
@@ -299,13 +306,15 @@ public final class PostgresClaims implements Claims.Source {
 
         private final Connection connection;
         private final int kind;
-        private final int id;
+        private final long id;
+        private final long key;
         private final AtomicBoolean open = new AtomicBoolean(true);
 
-        private Held(final Connection connection, final int kind, final int id) {
+        private Held(final Connection connection, final int kind, final long id, final long key) {
             this.connection = connection;
             this.kind = kind;
             this.id = id;
+            this.key = key;
         }
 
         @Override
@@ -339,7 +348,7 @@ public final class PostgresClaims implements Claims.Source {
         /** Whether the database says that the lock was let go of. */
         private boolean unlocked() {
             try {
-                return locked(connection, "SELECT pg_advisory_unlock(?, ?)", kind, id);
+                return locked(connection, UNLOCK, key);
             } catch (SQLException | RuntimeException e) {
                 LOGGER.debug("The claim {}/{} couldn't be let go of: {}", kind, id, e.getMessage());
                 return false;

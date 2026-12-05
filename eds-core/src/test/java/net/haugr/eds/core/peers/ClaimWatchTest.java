@@ -84,8 +84,25 @@ final class ClaimWatchTest {
         assertEquals(3, watch.overdue());
         watch.given(2, 1);
         assertEquals(2, watch.overdue());
-        // A negative id is its own, not another's.
-        assertFalse(watch.refused(1, -1));
+    }
+
+    /** Ids which differ by 2^32 or are the highest there is are other works, not the same one. */
+    @Test
+    void testIdsAbove32BitAreKeptApart() {
+        final long high = (1L << 56) - 1;
+        watch.refused(1, 1);
+        watch.refused(1, 1 + (1L << 32));
+        watch.refused(1, high);
+        watch.refused(2, high);
+        now.addAndGet(ClaimWatch.OVERDUE_MILLIS);
+        assertTrue(watch.refused(1, 1 + (1L << 32)));
+        assertEquals(4, watch.overdue());
+        watch.given(1, 1);
+        assertEquals(3, watch.overdue());
+        watch.given(1, high);
+        assertEquals(2, watch.overdue());
+        watch.given(1, 1 + (1L << 32));
+        assertEquals(1, watch.overdue(), "only the work given is let go of");
     }
 
     @Test

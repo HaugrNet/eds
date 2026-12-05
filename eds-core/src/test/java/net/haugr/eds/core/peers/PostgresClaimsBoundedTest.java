@@ -19,6 +19,7 @@ package net.haugr.eds.core.peers;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.lang.reflect.Proxy;
@@ -52,6 +53,8 @@ final class PostgresClaimsBoundedTest {
         private volatile boolean lockHeld;
         private final List<String> statements = new CopyOnWriteArrayList<>();
         private final List<Integer> timeouts = new CopyOnWriteArrayList<>();
+        /** The values bound to the first parameter by setLong: the keys of the locks and of the holder query. */
+        private final List<Long> keys = new CopyOnWriteArrayList<>();
 
         Database(final boolean lockHeld) {
             this.lockHeld = lockHeld;
@@ -77,6 +80,9 @@ final class PostgresClaimsBoundedTest {
                         switch (method.getName()) {
                             case "setQueryTimeout":
                                 timeouts.add((Integer) arguments[0]);
+                                return null;
+                            case "setLong":
+                                keys.add((Long) arguments[1]);
                                 return null;
                             case "executeQuery":
                                 return result(sql);
@@ -162,6 +168,39 @@ final class PostgresClaimsBoundedTest {
         assertTrue(database.statements.stream().noneMatch(sql -> sql.contains("pg_advisory_lock(")));
     }
 
+    /** The lock is one bigint key, the same to take and to let go of, and an id above 2^32 is in it whole. */
+    @Test
+    void testTheLockIsTheOneKeyOfTheKindAndTheWholeId() {
+        final Database database = new Database(false);
+        final PostgresClaims claims = new PostgresClaims(database::connection, 5_000, System::currentTimeMillis, Runnable::run);
+        final long id = (1L << 32) + 130;
+        try (Claims.Claim claim = claims.tryClaim(KIND, id)) {
+            assertNotNull(claim);
+        }
+
+        assertEquals(List.of(Claims.key(KIND, id), Claims.key(KIND, id)), database.keys, "taken and let go of by the same key");
+        assertEquals((long) KIND << 56 | id, database.keys.getFirst());
+        assertTrue(database.statements.contains("SELECT pg_try_advisory_lock(?)"), database.statements.toString());
+        assertTrue(database.statements.contains("SELECT pg_advisory_unlock(?)"), database.statements.toString());
+    }
+
+    /** An id or a kind out of range is refused before anything is taken, and costs no permit. */
+    @Test
+    void testAnIdOrAKindOutOfRangeIsRefusedAtOnceAndKeepsEveryPermit() {
+        final Database database = new Database(false);
+        final PostgresClaims claims = new PostgresClaims(database::connection, 5_000, System::currentTimeMillis, Runnable::run);
+
+        assertThrows(IllegalArgumentException.class, () -> claims.tryClaim(KIND, -1));
+        assertThrows(IllegalArgumentException.class, () -> claims.tryClaim(KIND, 1L << 56));
+        assertThrows(IllegalArgumentException.class, () -> claims.tryClaim(0, 1));
+        assertTrue(database.statements.isEmpty(), "nothing was asked of the database");
+        for (int i = 0; i < PostgresClaims.MAX_HELD; i++) {
+            try (Claims.Claim claim = claims.tryClaim(KIND, 100 + i)) {
+                assertNotNull(claim, "every permit is there");
+            }
+        }
+    }
+
     @Test
     void testAClaimRefusedEachTimeForTooLongIsCountedAndToldWithItsHolder() {
         final Database database = new Database(true);
@@ -185,6 +224,8 @@ final class PostgresClaimsBoundedTest {
             assertTrue(told.contains("9 has been refused") || told.contains(KIND + "/9"), told);
             assertTrue(told.contains("pid 4242"), told);
             assertTrue(told.contains("eds-claim"), told);
+            assertTrue(database.statements.stream().anyMatch(sql -> sql.contains("l.objsubid = 1 AND ((l.classid::bigint << 32) | l.objid::bigint) = ?")),
+                    "the holder is looked up by the one key, as pg_locks shows a bigint key: " + database.statements);
 
             // Told once in a while, not at each ask.
             assertNull(claims.tryClaim(KIND, 9));

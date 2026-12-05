@@ -78,8 +78,8 @@ Computed from the Overview rows by a script (one row per underlying flaw) and ch
 | Critical | 0 | 0 | 0 | 0 |
 | High | 1 | 2 | 0 | 3 |
 | Medium | 17 | 14 | 5 | 36 |
-| Low | 42 | 14 | 32 | 88 |
-| Info | 11 | 3 | 37 | 51 |
+| Low | 43 | 14 | 32 | 89 |
+| Info | 10 | 3 | 37 | 50 |
 | **Total** | 71 | 33 | 74 | 178 |
 
 ### Relevance for 2.0 (classification of 2026-12-02; the rows of round 5, DOC5 and round 6 of 2026-12-03; of round 7 and round 8 of 2026-12-04)
@@ -131,7 +131,7 @@ Added in round 5: R5-CRYPTO-1 (freshness of the row seals: a schema change, deci
 
 Added in round 6: R6-FEAT-3, R6-FEAT-7 (FEAT-3: whether the parent's remove rule covers its descendants; FEAT-7: a new position for an edit and a close, or the relist rule).
 
-Added in round 8: R8-FEAT-5 (`keep: member` replace against `change` and `remove`). `R8-CRYPTO-1` was closed in cce255e5 (the sorted-source rule, the corrected numbers and text); `R8-FEAT-8` is Accepted as a written limit in cce255e5 (the owner may still let stranded entries be removed: about 10 lines, no model change). The owner questions which round 8 added to existing rows: AUTH-6 (whether to reopen it; the inviter column is a schema change before go-live), R6-BBOX-4 (one flag). The owner question of AVAIL-2 (the default of trusted proxies) is answered for 2.0 by 00b80d9b and `AVAIL-2R` (accepted, 2.1 candidate: the trusted-proxy mechanism); the proxy question stays under `HTTP4-2`. `HTTP4-1` (with R6-HTTP-1, R6-BBOX-1, R8-HTTP-1) was closed in bb951ba0 (three body pools by class; the login is in the smallest and no flood of another class stops it; a flood of its own class, 8 MiB in 10 seconds at `-Xmx512m`, still does, which is written in SECURITY.md); the residuals are written down there: keeping the large class for the authenticated is a 2.1 candidate, `R6-HTTP-10` also covers the large pool floor (fixed at start, so a changed `eds.data.max.inline.size` is not followed), and the body is copied once more when it has arrived (the peak is twice the counted bytes, R5-DATA-3 family). The suspected truncated HTTP/2 body of the parked fix was checked on HEAD and is not a defect.
+Added in round 8: R8-FEAT-5 (`keep: member` replace against `change` and `remove`). `R8-CRYPTO-1` was closed in cce255e5 (the sorted-source rule, the corrected numbers and text); `R8-FEAT-8` is Accepted as a written limit in cce255e5 (the owner may still let stranded entries be removed: about 10 lines, no model change). The owner questions which round 8 added to existing rows: AUTH-6 (whether to reopen it; the inviter column is a schema change before go-live), R6-BBOX-4 (one flag). The owner question of AVAIL-2 (the default of trusted proxies) is answered for 2.0 by 00b80d9b and `AVAIL-2R` (accepted, 2.1 candidate: the trusted-proxy mechanism); the proxy question stays under `HTTP4-2`. `DATA-5` (with R6-DATA-11, R8-DATA-6) was closed in 89f1862a (BIGINT identities, one bigint claim key; the schema version stays 4 while 2.0 is developed). `HTTP4-1` (with R6-HTTP-1, R6-BBOX-1, R8-HTTP-1) was closed in bb951ba0 (three body pools by class; the login is in the smallest and no flood of another class stops it; a flood of its own class, 8 MiB in 10 seconds at `-Xmx512m`, still does, which is written in SECURITY.md); the residuals are written down there: keeping the large class for the authenticated is a 2.1 candidate, `R6-HTTP-10` also covers the large pool floor (fixed at start, so a changed `eds.data.max.inline.size` is not followed), and the body is copied once more when it has arrived (the peak is twice the counted bytes, R5-DATA-3 family). The suspected truncated HTTP/2 body of the parked fix was checked on HEAD and is not a defect.
 
 ### Backend: guard tests missing
 
@@ -161,7 +161,6 @@ The rows stay in the Overview; counts only here.
 | AVAIL-3 | Medium | Partly (29a3af17, 5c45a011); rest: R2-HTTP-6 | Backend | Fix if cheap | Pre-authentication WebSocket slots (256 global) can be held by anonymous clients, refusing real users | eds-core/.../socket/SocketHub.java (MAX_WAITING_FOR_AUTH, PreAuthSlots), SocketEndpoint.java |
 | AVAIL-2R | Low | Accepted (2.0, by the owner; 2.1 candidate; 00b80d9b) | Backend | Accept | The login delay no longer slows parallel guessers: their pace is the passphrase places' (about 5 a second per source, 5 to 40 stone-wide), and a sustained flood from a shared address still fills that source's share of the places | eds-core/.../managers/LoginDelay.java, AbstractManager.verifyRequest/settleDelay, jce/PassphraseLimit.java |
 | AVAIL-4 / R6-HTTP-9 / R8-HTTP-8 | Low | Partly (703ce1c1, 996f91e0); rest: BLACKBOX4-9 | Backend | Accept | No read/idle timeout and no connection cap: slow-request (slowloris) connections stay open indefinitely | eds-quarkus/src/main/resources/application.properties (idle/read timeouts; no connection cap, no header deadline) |
-| DATA-5 / R6-DATA-11 / R8-DATA-6 | Info | Open | Backend | Fix if cheap | Integer identities (eds_sessions.id and all others) are 32 bit | eds-core/src/main/resources/META-INF/eds-schema.sql (INTEGER GENERATED BY DEFAULT AS IDENTITY) |
 | AUTH-2 | Medium | Open (parked fix) | Backend | Owner decision | With the lock enabled, anyone can lock out any account, including the System Administrator | eds-core/.../model/CommonDao.java:beginAttempt, managers/AuthAttempts.java |
 | AUTH-4 / R6-AUTHZ-9 | Medium | Open | Backend | Owner decision | A Session alone suffices for operations which create durable access or destroy data (createMember ADMIN, invite, alterMember, settings, Circle delete, rotation) | ProcessMemberManager.requirePassphraseFor, ProcessCircleManager.deleteCircle, SettingManager |
 | AUTH-6 / R6-AUTHZ-2 / R8-AUTHZ-1 | Medium | Accepted (small groups: hostile demoted Circle Administrator needed; invitations expire) | Backend | Accept | A pending invitation outlives the rights of the one who issued it | ProcessMemberManager.inviteMember / processInvitation, InvitationEntity |
@@ -333,6 +332,7 @@ The rows stay in the Overview; counts only here.
 | REV3-6 | Low | Open | Backend | Fix if cheap | The lock-order guard test locks `eds_metadata` with `FOR NO KEY UPDATE` on PostgreSQL where `CommonDao.lockMetadata` takes `FOR UPDATE` | eds-core/src/test/.../LockSql.java :91 (LOCK_METADATA, a deliberate match of what Hibernate takes for PESSIMISTIC_WRITE) against CommonDao.java :258 (native `FOR UPDATE`) |
 | REV3-7 | Low | Open | Backend | Fix if cheap | `JsonFactories.readObject` answers every plain RuntimeException of the parser as "nested too deeply" | JsonFactories.java :47 (TOO_DEEP), :64; the plain-RuntimeException branch has no test of another cause |
 | REV3-8 / REV3-9 | Info | Open | Backend | Fix if cheap | The branch of `CommonDao.delete` for a row which is gone is not reachable on the data path (`lockObject` throws first), and `Peers.open` builds its JSON reader directly instead of through `JsonFactories.readObject` | CommonDao.delete (comment only); Peers.java :525-529 (safe today: the text is sealed with our MasterKey first) |
+| REV3-10 | Low | Open | Backend | Fix if cheap | `@SuppressWarnings` remains in main code and one test, against the owner rule of none | SchemaManager.java :126 (`java:S1166`), PeerStartup.java :78 (findbugs), three `java:S3437` in eds-api, one `pmd:CloseResource` in PostgresClaimsTest; the two of CircleRotations went in 89f1862a |
 | R8-HTTP-11 | Info | Accepted (no thread is held (the HTTP layer drains the body); only a descriptor, which the idle timeout ends) | Backend | Accept | A refused upload or thumbnail request does not carry `Connection: close`: the connection stays open and swallows the unread body | DataService.uploadContent; BodyLimit.check (uploads skip the pre-check) |
 
 ## Owner decisions waiting
@@ -493,18 +493,6 @@ Only the rows which are not Fixed, the `Blocks` rows first. Each says how to rep
 - Owner decision: header read deadline not possible with current Vert.x (mitigated in proxy templates): accept?
 - Re-found in round 6 (R6-HTTP-9): no connection cap; the reviewer adds that a comment in application.properties :89-97 calls an earlier stall of the HTTP layer's connection limit "not understood" (a leaked counter is speculation, nothing found to check)
 - Re-found in round 8 (R8-HTTP-8; PoC): 4000 connections with half a request line sent were accepted from one address (4046 descriptors in the stone; a POST was answered in 10 ms meanwhile). New facet: the container image sets no `--ulimit nofile`, so a default of 1024 is reached by one source (with the WebSockets of R5-HTTP-11 too). Fix named: document `ulimit -n` or `--ulimit nofile` in the `stone` script, or a per-source connection cap in the proxy.
-
-### DATA-5 / R6-DATA-11 / R8-DATA-6: Integer identities (eds_sessions.id and all others) are 32 bit
-
-- Severity: Info; SUSPECTED
-- Status: Open. code: eds-schema.sql at feature/refactor still has 16 `INTEGER GENERATED BY DEFAULT AS IDENTITY` columns; no later round touched it
-- Scope: Backend
-- Relevance: Fix if cheap: unreachable for small groups, but the schema freezes at go-live: BIGINT identities in eds-schema.sql now are the cheap moment
-- Where: eds-core/src/main/resources/META-INF/eds-schema.sql (INTEGER GENERATED BY DEFAULT AS IDENTITY)
-- Reproduction: Each login inserts a session row; after 2^31 ids every insert of that table fails.
-- To close it: BIGINT identities before go-live (the model is frozen afterwards)
-- Re-found in round 6 (R6-DATA-11): more detail: `data_id INTEGER` in the parts, `circleId.intValue()` in the claims, the advisory-lock key as two ints; decide before go-live (model freeze)
-- Re-found in round 8 (R8-DATA-6; SUSPECTED, by reading and `\d`): `id integer generated by default as identity` for members, sessions, trustees, metadata, data and the rest; `CircleRotations.claimed` uses `circleId.intValue()`. A login makes a Session row and a chat entry a metadata row, so those ids pass 2^31 after about two billion rows; the insert fails when the identity is out. The model freeze at go-live is the last cheap moment for `bigint`. The status and the decision before go-live are unchanged.
 
 ### AUTH-2: With the lock enabled, anyone can lock out any account, including the System Administrator
 
@@ -767,7 +755,7 @@ Only the rows which are not Fixed, the `Blocks` rows first. Each says how to rep
 - Scope: Backend
 - Relevance: Fix if cheap: left: DATA4-6 (ClaimWatch forgets nothing); the hold itself needs database access and only stops work, it is a documented limit
 - Where: peers/PostgresClaims.java, rotation/CircleRotations.java, peers/ClaimWatch.java
-- Reproduction: select pg_advisory_lock(1162105682, <circle internal id>) in any database session; rotateCircle on that Circle then never runs while it is held.
+- Reproduction: select pg_advisory_lock(<1 << 56 | circle internal id>) (one bigint key since 89f1862a; the kind 1 is the rotation) in any database session; rotateCircle on that Circle then never runs while it is held.
 - To close it: Let ClaimWatch forget old claims (DATA4-6); consider a lock key space derived from the MasterKey or a lease row
 - Fix reviewed on iteration/round-2: 8d034fb8 (F3; combined tree RED)
 
@@ -2022,6 +2010,15 @@ Only the rows which are not Fixed, the `Blocks` rows first. Each says how to rep
 - Relevance: Fix if cheap: tidy-ups, nothing is reachable
 - Where: CommonDao.delete (the row-gone branch after `lockObject`); Peers.java :525-529
 - To close it: A comment or the removal of the branch; `JsonFactories.readObject` in `Peers.open`.
+
+### REV3-10: `@SuppressWarnings` remains in the code, against the rule of none
+
+- Severity: Low; found by the DATA-5 implementer and review
+- Status: Open
+- Scope: Backend
+- Relevance: Fix if cheap: an owner rule, no effect on behaviour; each needs an honest fix or a written reason
+- Where: SchemaManager.java :126 (`java:S1166`), PeerStartup.java :78 (findbugs), eds-api (three `java:S3437`), PostgresClaimsTest (`pmd:CloseResource`)
+- To close it: Remove the cause of each warning, or report to the owner which can't be fixed.
 
 ### R6-HTTP-11: The status and the log are blind to the refusals of the first HTTP layer (413, 408, 503, the redirect and 426), and short-lived under a flood
 

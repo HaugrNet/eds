@@ -25,6 +25,7 @@ import jakarta.transaction.Transactional;
 import net.haugr.eds.core.socket.AccessChange;
 import net.haugr.eds.api.common.Action;
 import net.haugr.eds.api.common.Constants;
+import net.haugr.eds.api.common.CredentialType;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.requests.Authentication;
 import net.haugr.eds.api.requests.FetchCircleRequest;
@@ -190,16 +191,51 @@ public class ManagementBean {
         return response;
     }
 
+    /**
+     * The version of the stone, for anybody (also a liveness check). Which
+     * database the stone runs on, whether it keeps the data and its storage
+     * ceiling are not for anybody: {@link #version(byte[])} (INPUT-10).
+     *
+     * @return The version only
+     */
     public VersionResponse version() {
         final VersionResponse response = new VersionResponse();
         response.setVersion(Constants.EDS_VERSION);
-        if (schemaManager != null) {
+
+        return response;
+    }
+
+    /**
+     * The version, and for a valid Session the database, whether it is persistent and the
+     * storage ceiling. A missing or invalid Session is no failure: the answer is the one of
+     * {@link #version()}, so the call stays a liveness check.
+     *
+     * @param session The Session token of the Authorization header, or null
+     * @return The version, and the database information for a valid Session
+     */
+    public VersionResponse version(final byte[] session) {
+        final VersionResponse response = version();
+        if ((schemaManager != null) && (session != null) && (session.length > 0) && isValidSession(session)) {
             response.setDatabase(schemaManager.getDatabaseProduct());
             response.setPersistent(schemaManager.isPersistent());
             response.setStorageCeiling(storageCeiling());
         }
 
         return response;
+    }
+
+    private boolean isValidSession(final byte[] session) {
+        final Authentication request = new Authentication();
+        request.setCredentialType(CredentialType.SESSION);
+        request.setCredential(session.clone());
+
+        try {
+            return authenticated(request).isOk();
+        } catch (RuntimeException e) {
+            // A database which fails is no reason to fail a liveness check: the answer is the anonymous one.
+            LOGGER.debug("The Session of the version request could not be checked: {}", e.getMessage());
+            return false;
+        }
     }
 
     /** The effective storage ceiling, or null if the database has not been reached since EDS started. */

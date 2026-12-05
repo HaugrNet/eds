@@ -49,19 +49,25 @@ public class VersionService {
     }
 
     /**
-     * The REST Version Endpoint.
+     * The REST Version Endpoint. Anybody gets the version; a valid Session in
+     * the Authorization header gets the database, whether it is persistent and the storage
+     * ceiling as well (INPUT-10).
      *
+     * @param authorization Authorization header with a Session token, may be missing
      * @return Version Response
      */
     @org.eclipse.microprofile.openapi.annotations.Operation(
             summary = "Get version",
-            description = "Returns the version of the running EDS; also usable as a simple liveness check.")
+            description = "Returns the version of the running EDS; also usable as a simple liveness check. "
+                    + "With a valid Session in the Authorization header it also returns the database, whether it is persistent and the storage ceiling.")
     @org.eclipse.microprofile.openapi.annotations.responses.APIResponse(responseCode = "200", description = "The outcome of the request; see returnCode.",
             content = @org.eclipse.microprofile.openapi.annotations.media.Content(mediaType = jakarta.ws.rs.core.MediaType.APPLICATION_JSON,
                     schema = @org.eclipse.microprofile.openapi.annotations.media.Schema(implementation = net.haugr.eds.api.responses.VersionResponse.class)))
     @POST
     @Produces(CommonService.PRODUCES)
-    public Response version() {
-        return CommonService.runRequest(settings, managementBean::version, Constants.REST_VERSION);
+    public Response version(@org.eclipse.microprofile.openapi.annotations.parameters.Parameter(hidden = true) @jakarta.ws.rs.HeaderParam(jakarta.ws.rs.core.HttpHeaders.AUTHORIZATION) final String authorization) {
+        final byte[] session = CommonService.bearerToken(authorization);
+
+        return CommonService.runRequest(settings, () -> managementBean.version(session), Constants.REST_VERSION);
     }
 }

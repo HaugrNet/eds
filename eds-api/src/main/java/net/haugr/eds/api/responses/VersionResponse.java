@@ -48,21 +48,21 @@ public final class VersionResponse extends EDSResponse {
 
     /** The product name of the database behind the EDS instance. */
     @Schema(description = "The product name of the database EDS is running on, as reported by the JDBC driver. "
-            + "Absent if the database has not been reached since EDS started.",
+            + "Only for a valid Session; absent for anybody, and if the database has not been reached since EDS started.",
             examples = { "PostgreSQL" })
     @JsonbProperty(Constants.FIELD_DATABASE)
     private String database = null;
 
     /** Whether the data survives a restart of EDS. */
     @Schema(description = "False if this is a test system on an in-memory database (H2), where all data is lost when EDS stops; "
-            + "true if the database is persistent, which makes this a production-grade system. Absent if the database has not been reached since EDS started.",
+            + "true if the database is persistent, which makes this a production-grade system. Only for a valid Session; absent for anybody, and if the database has not been reached since EDS started.",
             examples = { "true" })
     @JsonbProperty(Constants.FIELD_PERSISTENT)
     private Boolean persistent = null;
 
     /** The storage ceiling. */
     @Schema(description = "The ceiling for all stored content together, in bytes of encrypted content: eds.data.max.total.size if it is positive, "
-            + "otherwise 2 GiB on a test system and 250 GiB on a production system. Absent if the database has not been reached since EDS started.",
+            + "otherwise 2 GiB on a test system and 250 GiB on a production system. Only for a valid Session; absent for anybody, and if the database has not been reached since EDS started.",
             examples = { "268435456000" })
     @JsonbProperty(Constants.FIELD_STORAGE_CEILING)
     private Long storageCeiling = null;

@@ -533,7 +533,7 @@ permission of each operation; the text of an operation may restrict it further.
 
 | Trust level | Who | Permissions |
 |---|---|---|
-| `NONE` | no authentication | `/version`, `/openapi.json` |
+| `NONE` | no authentication | `/version` (the version only; the database information needs a Session), `/openapi.json` |
 | `ALL` | any authenticated Member | `FETCH_CIRCLE`, `FETCH_MEMBER`, `PROCESS_MEMBER`, `PROCESS_CIRCLE` |
 | `READ`, `WRITE`, `ADMIN` | a Trustee of the Circle of the request with at least this level (without a Circle, in at least one Circle; each level includes the ones before it) | `READ`: `FETCH_TRUSTEE`, `FETCH_DATA`, `FETCH_DATA_TYPE`; `WRITE`: `PROCESS_DATA`; `ADMIN`: `PROCESS_TRUSTEE`, `SANITY` |
 | `SYSOP` | a Member with the role `ADMIN` | `PROCESS_DATA_TYPE`, `SETTING`, `MASTER_KEY` |
@@ -558,7 +558,7 @@ and other chapters rely on. "Needs" is the base permission and the checks of the
 | Operation | Needs | Notes |
 |---|---|---|
 | `POST /authenticated` | any Member | checks the credentials, returns the Member's ID (`AuthenticateResponse`) |
-| `POST /version` | none | `VersionResponse`: `version`, `database`, `persistent`, `storageCeiling`; body may be omitted or `{}`; usable as a liveness check |
+| `POST /version` | none; a Session adds the database information | `VersionResponse`: `version`; with a valid Session in the `Authorization` header also `database`, `persistent`, `storageCeiling`; body may be omitted or `{}`; usable as a liveness check (a token which is no Session, or a database which fails, gives the answer for anybody) |
 | `GET /openapi.json` | none | the contract, unchanged |
 
 **Members** (`/members/...`, all JSON API; `ProcessMemberRequest`, `FetchMemberRequest`)
@@ -2647,10 +2647,12 @@ Operations of the JSON API without a resource form: `version`, `authenticated`, 
 `settings`, `sanitized`, `masterKey`, `masterKey/rotation` (all `POST`), and `GET
 /openapi.json`. The **groups**, with their rules:
 
-- **Version, no authentication** (`POST /version`): `version`, `database` (the product
-  name), `persistent` (false for in-memory H2), `storageCeiling`; `database` and
-  `persistent` are absent until the database has been reached. Every client shows a test
-  system as such.
+- **Version** (`POST /version`): without a credential only `version` (INPUT-10, decided 2026-12-05: the
+  product of the database, whether it keeps the data and the storage ceiling are not for anybody, who
+  would learn a test stone from a production stone). With a valid Session in the `Authorization` header also `database`
+  (the product name), `persistent` (false for in-memory H2) and `storageCeiling`; `database` and `persistent` are
+  absent until the database has been reached. A client shows a test system as such once it has a Session; the page
+  of the login can't, as it has none (the status of the stone, with a status key, tells it as well: STATUS.md).
 - **Members**: `createMember` (Administrators; the new account must choose its own
   passphrase, `mustChangePassphrase`; role `ADMIN` only by the Stone Administrator),
   `inviteMember` (the Stone Administrator, or an administrator of the Circle named, into

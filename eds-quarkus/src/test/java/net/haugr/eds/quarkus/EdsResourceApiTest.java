@@ -19,6 +19,7 @@ package net.haugr.eds.quarkus;
 import static io.restassured.RestAssured.given;
 import static org.hamcrest.Matchers.equalTo;
 import static org.hamcrest.Matchers.hasItem;
+import static org.hamcrest.Matchers.notNullValue;
 import static org.hamcrest.Matchers.nullValue;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 
@@ -89,6 +90,7 @@ final class EdsResourceApiTest {
                         {"circleName": "Resource Target"}
                         """).when().post("/circles")
                 .then().statusCode(200).extract().path("circleId");
+        version(owner);
         circles(owner, circleId);
         trustees(owner, circleId, otherId);
         data(owner, circleId, targetId);
@@ -111,6 +113,19 @@ final class EdsResourceApiTest {
                         {"memberRole": "ADMIN"}
                         """).when().put("/members/{memberId}", otherId)
                 .then().statusCode(200);
+    }
+
+    /** INPUT-10: anybody gets the version; the database, persistence and ceiling are for a Session. */
+    private static void version(final String session) {
+        given().contentType(ContentType.JSON).body("{}").when().post("/version")
+                .then().statusCode(200).body("version", notNullValue()).body("database", nullValue())
+                .body("persistent", nullValue()).body("storageCeiling", nullValue());
+        // A token which is no Session is no failure: the liveness check answers as for anybody.
+        given().contentType(ContentType.JSON).header("Authorization", "Bearer " + encode("not a session")).body("{}").when().post("/version")
+                .then().statusCode(200).body("version", notNullValue()).body("database", nullValue());
+        as(session).body("{}").when().post("/version")
+                .then().statusCode(200).body("version", notNullValue()).body("database", notNullValue())
+                .body("persistent", notNullValue()).body("storageCeiling", notNullValue());
     }
 
     /** Circles: read and update; an unknown Circle is 404. */

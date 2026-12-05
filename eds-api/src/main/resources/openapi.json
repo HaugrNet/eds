@@ -1964,18 +1964,18 @@
               "example" : "2.0-SNAPSHOT"
             },
             "database" : {
-              "description" : "The product name of the database EDS is running on, as reported by the JDBC driver. Absent if the database has not been reached since EDS started.",
+              "description" : "The product name of the database EDS is running on, as reported by the JDBC driver. Only for a valid Session; absent for anybody, and if the database has not been reached since EDS started.",
               "type" : "string",
               "example" : "PostgreSQL"
             },
             "persistent" : {
-              "description" : "False if this is a test system on an in-memory database (H2), where all data is lost when EDS stops; true if the database is persistent, which makes this a production-grade system. Absent if the database has not been reached since EDS started.",
+              "description" : "False if this is a test system on an in-memory database (H2), where all data is lost when EDS stops; true if the database is persistent, which makes this a production-grade system. Only for a valid Session; absent for anybody, and if the database has not been reached since EDS started.",
               "type" : "boolean",
               "example" : true
             },
             "storageCeiling" : {
               "format" : "int64",
-              "description" : "The ceiling for all stored content together, in bytes of encrypted content: eds.data.max.total.size if it is positive, otherwise 2 GiB on a test system and 250 GiB on a production system. Absent if the database has not been reached since EDS started.",
+              "description" : "The ceiling for all stored content together, in bytes of encrypted content: eds.data.max.total.size if it is positive, otherwise 2 GiB on a test system and 250 GiB on a production system. Only for a valid Session; absent for anybody, and if the database has not been reached since EDS started.",
               "type" : "integer",
               "example" : 268435456000
             }
@@ -10092,7 +10092,7 @@
     "/version" : {
       "post" : {
         "summary" : "Get version",
-        "description" : "Returns the version of the running EDS; also usable as a simple liveness check.\n\nNeeds no authentication and no request body; the body may be omitted or `{}`.\n\n**Base permission:** none, no authentication needed.\n\n**Return codes:**\n\n| returnCode | Name | When |\n|---|---|---|\n| 200 | `SUCCESS` | The request was completed. |\n| 503 | `SERVICE_BUSY` | The source of the request has as many request bodies under way as the stone allows, or the request changed the same data as another request at the same moment and nothing was changed. Send it again shortly. |",
+        "description" : "Returns the version of the running EDS; also usable as a simple liveness check. With a valid Session in the Authorization header it also returns the database, whether it is persistent and the storage ceiling.\n\nNeeds no authentication and no request body; the body may be omitted or `{}`. Anybody gets the `version`. A valid Session in the `Authorization` header gets `database`, `persistent` and `storageCeiling` as well; a missing or invalid token is no failure, the answer is the one for anybody.\n\n**Base permission:** none, no authentication needed.\n\n**Return codes:**\n\n| returnCode | Name | When |\n|---|---|---|\n| 200 | `SUCCESS` | The request was completed. |\n| 503 | `SERVICE_BUSY` | The source of the request has as many request bodies under way as the stone allows, or the request changed the same data as another request at the same moment and nothing was changed. Send it again shortly. |",
         "tags" : [ "Version" ],
         "responses" : {
           "200" : {

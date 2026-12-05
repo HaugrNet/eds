@@ -127,6 +127,8 @@ public class DataEntity extends EDSEntity {
     @CollectionTable(name = "eds_data_parts", joinColumns = @JoinColumn(name = "data_id", referencedColumnName = "id"))
     private List<DataPart> parts = new java.util.ArrayList<>();
 
+    // The checksum of the encrypted data with its algorithm, see Checksum:
+    // <algorithm>:<Base64 digest>. Not sealed, the GCM tags are the control.
     @Column(name = "checksum", nullable = false, length = Constants.MAX_STRING_LENGTH)
     private String checksum = null;
 

@@ -24,6 +24,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.common.Utilities;
 import net.haugr.eds.api.responses.ProcessDataResponse;
+import net.haugr.eds.core.enums.HashAlgorithm;
 import net.haugr.eds.core.enums.SanityStatus;
 import net.haugr.eds.core.enums.StandardSetting;
 import net.haugr.eds.core.exceptions.EDSException;
@@ -38,6 +39,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 import org.junit.jupiter.api.Assertions;
 import java.io.ByteArrayInputStream;
+import net.haugr.eds.core.model.Checksum;
 import net.haugr.eds.core.model.DataDao;
 import net.haugr.eds.core.model.EncryptedDataStore;
 import org.junit.jupiter.api.Test;
@@ -172,7 +174,7 @@ final class SanitizerBeanTest extends DatabaseSetup {
         final byte[] stored = dao.withConnection(connection -> EncryptedDataStore.read(connection, id, 0, 400_000));
         stored[stored.length / 2] ^= 1;
         final String checksum = (String) entityManager.createQuery("select d.checksum from DataEntity d where d.id = :id").setParameter("id", id).getSingleResult();
-        dao.withConnection(connection -> EncryptedDataStore.write(connection, id, new ByteArrayInputStream(stored), stored.length, "SHA-512"));
+        dao.withConnection(connection -> EncryptedDataStore.write(connection, id, new ByteArrayInputStream(stored), stored.length, HashAlgorithm.SHA_512));
         entityManager.createQuery("update DataEntity d set d.checksum = :checksum, d.sanityChecked = :checked where d.id = :id")
                 .setParameter("checksum", checksum)
                 .setParameter("checked", Utilities.newDate().minusYears(10))
@@ -203,10 +205,10 @@ final class SanitizerBeanTest extends DatabaseSetup {
         final DataDao dao = new DataDao(entityManager);
         final long id = (Long) dao.findContentInfo(dao.findMetadataByMemberAndExternalId(dao.findMemberByName(MEMBER_1).getId(), added.getDataId()))[0];
 
-        // The checksum as the other algorithm than the current one stores it.
-        final String other = "SHA-512".equals(settings.getHashAlgorithm().getAlgorithm()) ? "SHA-384" : "SHA-512";
+        // The checksum as the other algorithm than the current one stores it, with its tag.
+        final HashAlgorithm other = (settings.getHashAlgorithm() == HashAlgorithm.SHA_512) ? HashAlgorithm.SHA_384 : HashAlgorithm.SHA_512;
         final byte[] stored = dao.withConnection(connection -> EncryptedDataStore.read(connection, id, 0, 200_000));
-        final String checksum = java.util.Base64.getEncoder().encodeToString(java.security.MessageDigest.getInstance(other).digest(stored));
+        final String checksum = Checksum.format(other, java.security.MessageDigest.getInstance(other.getAlgorithm()).digest(stored));
         entityManager.createQuery("update DataEntity d set d.checksum = :checksum where d.id = :id")
                 .setParameter("checksum", checksum)
                 .setParameter("id", id)

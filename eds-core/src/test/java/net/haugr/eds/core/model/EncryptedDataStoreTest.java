@@ -39,12 +39,12 @@ import java.sql.SQLException;
 import java.sql.SQLFeatureNotSupportedException;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Base64;
 import java.util.List;
 import java.util.Random;
 import java.util.concurrent.TimeUnit;
 import javax.sql.DataSource;
 import net.haugr.eds.api.common.ReturnCode;
+import net.haugr.eds.core.enums.HashAlgorithm;
 import net.haugr.eds.core.exceptions.EDSException;
 import net.haugr.eds.core.model.entities.DataPart;
 import org.junit.jupiter.api.Test;
@@ -73,12 +73,12 @@ final class EncryptedDataStoreTest {
             final long id = StoreTestDatabases.createDataRow(connection);
             final byte[] small = new byte[100];
             // The first write loads the classes and prepares the statements.
-            EncryptedDataStore.write(connection, id, new ByteArrayInputStream(small), small.length, "SHA-512");
+            EncryptedDataStore.write(connection, id, new ByteArrayInputStream(small), small.length, HashAlgorithm.SHA_512);
 
             final long known = allocatedBy(threads, () ->
-                    EncryptedDataStore.write(connection, id, new ByteArrayInputStream(small), small.length, "SHA-512"));
+                    EncryptedDataStore.write(connection, id, new ByteArrayInputStream(small), small.length, HashAlgorithm.SHA_512));
             final long unknown = allocatedBy(threads, () ->
-                    EncryptedDataStore.writeToTheEnd(connection, id, new ByteArrayInputStream(small), "SHA-512"));
+                    EncryptedDataStore.writeToTheEnd(connection, id, new ByteArrayInputStream(small), HashAlgorithm.SHA_512));
             assertTrue(known < MB, "A write of 100 bytes with their length allocated " + known + " bytes");
             assertTrue(unknown < MB, "A write of 100 bytes without their length allocated " + unknown + " bytes");
 
@@ -88,9 +88,55 @@ final class EncryptedDataStoreTest {
             for (int i = 0; i < large.length; i++) {
                 large[i] = (byte) (i * 31 + i / 251);
             }
-            assertEquals(large.length, EncryptedDataStore.writeToTheEnd(connection, id, new ByteArrayInputStream(large), "SHA-512"));
+            assertEquals(large.length, EncryptedDataStore.writeToTheEnd(connection, id, new ByteArrayInputStream(large), HashAlgorithm.SHA_512));
             assertArrayEquals(large, EncryptedDataStore.read(connection, id, 0, large.length));
             connection.rollback();
+        }
+    }
+
+    @Test
+    void testTheChecksumIsStoredWithItsAlgorithm() throws Exception {
+        final DataSource dataSource = StoreTestDatabases.h2("store-checksum");
+        StoreTestDatabases.freshSchema(dataSource);
+        try (Connection connection = dataSource.getConnection()) {
+            connection.setAutoCommit(false);
+            final long id = StoreTestDatabases.createDataRow(connection);
+            final byte[] content = new byte[300];
+            new Random(5).nextBytes(content);
+
+            for (final HashAlgorithm algorithm : HashAlgorithm.values()) {
+                final String expected = Checksum.format(algorithm, MessageDigest.getInstance(algorithm.getAlgorithm()).digest(content));
+
+                assertEquals(expected, EncryptedDataStore.write(connection, id, new ByteArrayInputStream(content), content.length, algorithm));
+                assertEquals(expected, storedChecksum(connection, id));
+                assertTrue(Checksum.isWellFormed(storedChecksum(connection, id)));
+
+                EncryptedDataStore.write(connection, id, new ByteArrayInputStream(new byte[1]), 1, algorithm);
+                assertEquals(content.length, EncryptedDataStore.writeToTheEnd(connection, id, new ByteArrayInputStream(content), algorithm));
+                assertEquals(expected, storedChecksum(connection, id));
+            }
+
+            // A stream which fails is rolled back: the placeholder is never what is left.
+            final String before = storedChecksum(connection, id);
+            final InputStream failing = new InputStream() {
+                @Override
+                public int read() throws IOException {
+                    throw new IOException("failing");
+                }
+            };
+            assertThrows(SQLException.class, () -> EncryptedDataStore.write(connection, id, failing, 10, HashAlgorithm.SHA_512));
+            assertEquals(before, storedChecksum(connection, id));
+            connection.rollback();
+        }
+    }
+
+    private static String storedChecksum(final Connection connection, final long id) throws SQLException {
+        try (PreparedStatement statement = connection.prepareStatement("SELECT checksum FROM eds_data WHERE id = ?")) {
+            statement.setLong(1, id);
+            try (ResultSet result = statement.executeQuery()) {
+                assertTrue(result.next());
+                return result.getString(1);
+            }
         }
     }
 
@@ -131,17 +177,17 @@ final class EncryptedDataStoreTest {
             // Without savepoints a write works, and a failed one is undone by
             // the rollback of the caller.
             try (Connection noSavepoints = failing(connection, "setSavepoint")) {
-                EncryptedDataStore.write(noSavepoints, id, new ByteArrayInputStream(value), value.length, "SHA-512");
+                EncryptedDataStore.write(noSavepoints, id, new ByteArrayInputStream(value), value.length, HashAlgorithm.SHA_512);
                 connection.commit();
                 final ByteArrayInputStream shorter = new ByteArrayInputStream(new byte[5]);
-                assertThrows(SQLException.class, () -> EncryptedDataStore.write(noSavepoints, id, shorter, 10, "SHA-512"));
+                assertThrows(SQLException.class, () -> EncryptedDataStore.write(noSavepoints, id, shorter, 10, HashAlgorithm.SHA_512));
                 connection.rollback();
                 assertArrayEquals(value, EncryptedDataStore.read(connection, id, 0, value.length));
             }
 
             // A savepoint which isn't released ends with the transaction.
             try (Connection noRelease = failing(connection, "releaseSavepoint")) {
-                EncryptedDataStore.write(noRelease, id, new ByteArrayInputStream(other), other.length, "SHA-512");
+                EncryptedDataStore.write(noRelease, id, new ByteArrayInputStream(other), other.length, HashAlgorithm.SHA_512);
                 connection.commit();
                 assertArrayEquals(other, EncryptedDataStore.read(connection, id, 0, other.length));
             }
@@ -153,7 +199,7 @@ final class EncryptedDataStoreTest {
 
             // A stream which ends with the first part, before the declared length.
             final ByteArrayInputStream onePart = new ByteArrayInputStream(new byte[DataPart.HEAD_SIZE]);
-            final SQLException ended = assertThrows(SQLException.class, () -> EncryptedDataStore.write(connection, empty, onePart, DataPart.HEAD_SIZE + 10L, "SHA-512"));
+            final SQLException ended = assertThrows(SQLException.class, () -> EncryptedDataStore.write(connection, empty, onePart, DataPart.HEAD_SIZE + 10L, HashAlgorithm.SHA_512));
             assertEquals("The stream ended after " + DataPart.HEAD_SIZE + " bytes, expected " + (DataPart.HEAD_SIZE + 10) + '.', ended.getMessage());
             connection.rollback();
 
@@ -235,7 +281,7 @@ final class EncryptedDataStoreTest {
             final long id = StoreTestDatabases.createDataRow(writer);
             final byte[] first = generated(11, size, MessageDigest.getInstance("SHA-512"));
             final byte[] second = generated(12, size, MessageDigest.getInstance("SHA-512"));
-            EncryptedDataStore.write(writer, id, new ByteArrayInputStream(first), size, "SHA-512");
+            EncryptedDataStore.write(writer, id, new ByteArrayInputStream(first), size, HashAlgorithm.SHA_512);
             writer.commit();
 
             // With the snapshot: the rest still comes from the first content.
@@ -243,7 +289,7 @@ final class EncryptedDataStoreTest {
                 statement.execute();
             }
             final byte[] snapshotHead = EncryptedDataStore.read(reader, id, 0, MB);
-            EncryptedDataStore.write(writer, id, new ByteArrayInputStream(second), size, "SHA-512");
+            EncryptedDataStore.write(writer, id, new ByteArrayInputStream(second), size, HashAlgorithm.SHA_512);
             writer.commit();
             final byte[] snapshotRest = readAll(reader, id, MB, size - MB, MB);
             reader.commit();
@@ -251,13 +297,13 @@ final class EncryptedDataStoreTest {
             assertArrayEquals(Arrays.copyOfRange(first, MB, (int) size), snapshotRest);
 
             // Back to the first content, for the case without a snapshot.
-            EncryptedDataStore.write(writer, id, new ByteArrayInputStream(first), size, "SHA-512");
+            EncryptedDataStore.write(writer, id, new ByteArrayInputStream(first), size, HashAlgorithm.SHA_512);
             writer.commit();
 
             // Without a snapshot, an upload in between is visible: the rest
             // comes from the new content.
             final byte[] head = EncryptedDataStore.read(reader, id, 0, MB);
-            EncryptedDataStore.write(writer, id, new ByteArrayInputStream(second), size, "SHA-512");
+            EncryptedDataStore.write(writer, id, new ByteArrayInputStream(second), size, HashAlgorithm.SHA_512);
             writer.commit();
             final byte[] rest = readAll(reader, id, MB, size - MB, MB);
             reader.commit();
@@ -280,9 +326,9 @@ final class EncryptedDataStoreTest {
             final MessageDigest expected = MessageDigest.getInstance("SHA-512");
             final String checksum;
             try (InputStream generated = new StoreTestDatabases.GeneratedStream(7, size, expected)) {
-                checksum = EncryptedDataStore.write(connection, id, generated, size, "SHA-512");
+                checksum = EncryptedDataStore.write(connection, id, generated, size, HashAlgorithm.SHA_512);
             }
-            assertEquals(Base64.getEncoder().encodeToString(expected.digest()), checksum);
+            assertEquals(Checksum.format(HashAlgorithm.SHA_512, expected.digest()), checksum);
             assertEquals(size, EncryptedDataStore.length(connection, id));
             connection.commit();
 
@@ -310,7 +356,7 @@ final class EncryptedDataStoreTest {
             final long other = StoreTestDatabases.createDataRow(connection);
             final MessageDigest otherWritten = MessageDigest.getInstance("SHA-512");
             try (InputStream generated = new StoreTestDatabases.GeneratedStream(7, size, otherWritten)) {
-                assertEquals(size, EncryptedDataStore.writeToTheEnd(connection, other, generated, "SHA-512", MB));
+                assertEquals(size, EncryptedDataStore.writeToTheEnd(connection, other, generated, HashAlgorithm.SHA_512, MB));
             }
             connection.commit();
             assertEquals(size, EncryptedDataStore.length(connection, other));
@@ -325,7 +371,7 @@ final class EncryptedDataStoreTest {
             final long empty = StoreTestDatabases.createDataRow(connection);
             assertEquals(0, EncryptedDataStore.length(connection, empty));
             assertEquals(0, EncryptedDataStore.read(connection, empty, 0, 10).length);
-            EncryptedDataStore.write(connection, empty, new ByteArrayInputStream(new byte[0]), 0, "SHA-512");
+            EncryptedDataStore.write(connection, empty, new ByteArrayInputStream(new byte[0]), 0, HashAlgorithm.SHA_512);
             assertEquals(0, EncryptedDataStore.length(connection, empty));
             connection.commit();
 
@@ -356,7 +402,7 @@ final class EncryptedDataStoreTest {
             final byte[] small = new byte[100];
             new Random(1).nextBytes(small);
             final ByteArrayInputStream shorter = new ByteArrayInputStream(small);
-            assertThrows(Exception.class, () -> EncryptedDataStore.write(connection, id, shorter, 200, "SHA-512"));
+            assertThrows(Exception.class, () -> EncryptedDataStore.write(connection, id, shorter, 200, HashAlgorithm.SHA_512));
             // Also without a rollback: the failed write was undone by itself.
             assertEquals(size, EncryptedDataStore.length(connection, id));
             connection.rollback();
@@ -365,7 +411,7 @@ final class EncryptedDataStoreTest {
             // An unknown row.
             assertEquals(-1, EncryptedDataStore.length(connection, id + 1000));
             final ByteArrayInputStream content = new ByteArrayInputStream(small);
-            assertThrows(EDSException.class, () -> EncryptedDataStore.write(connection, id + 1000, content, 100, "SHA-512"));
+            assertThrows(EDSException.class, () -> EncryptedDataStore.write(connection, id + 1000, content, 100, HashAlgorithm.SHA_512));
             connection.rollback();
         }
     }
@@ -381,7 +427,7 @@ final class EncryptedDataStoreTest {
             assertTrue(connection.getAutoCommit());
             final long id = StoreTestDatabases.createDataRow(connection);
             final byte[] value = "The content of the row".getBytes(StandardCharsets.UTF_8);
-            assertEquals(value.length, EncryptedDataStore.writeToTheEnd(connection, id, new ByteArrayInputStream(value), "SHA-512"));
+            assertEquals(value.length, EncryptedDataStore.writeToTheEnd(connection, id, new ByteArrayInputStream(value), HashAlgorithm.SHA_512));
             assertTrue(connection.getAutoCommit());
             try (Connection other = dataSource.getConnection()) {
                 assertArrayEquals(value, EncryptedDataStore.read(other, id, 0, value.length));
@@ -389,12 +435,12 @@ final class EncryptedDataStoreTest {
 
             // A failed write is undone, and the connection still commits by itself.
             final ByteArrayInputStream shorter = new ByteArrayInputStream(new byte[5]);
-            assertThrows(Exception.class, () -> EncryptedDataStore.write(connection, id, shorter, 10, "SHA-512"));
+            assertThrows(Exception.class, () -> EncryptedDataStore.write(connection, id, shorter, 10, HashAlgorithm.SHA_512));
             assertTrue(connection.getAutoCommit());
             assertArrayEquals(value, EncryptedDataStore.read(connection, id, 0, value.length));
 
             final ByteArrayInputStream any = new ByteArrayInputStream(value);
-            assertThrows(IllegalArgumentException.class, () -> EncryptedDataStore.write(connection, id, any, -1, "SHA-512"));
+            assertThrows(IllegalArgumentException.class, () -> EncryptedDataStore.write(connection, id, any, -1, HashAlgorithm.SHA_512));
             assertThrows(IllegalArgumentException.class, () -> EncryptedDataStore.read(connection, id, -1, 1));
             assertThrows(IllegalArgumentException.class, () -> EncryptedDataStore.read(connection, id, 0, -1));
             assertThrows(IllegalArgumentException.class, () -> EncryptedDataStore.open(connection, id, -1, 1, 64));

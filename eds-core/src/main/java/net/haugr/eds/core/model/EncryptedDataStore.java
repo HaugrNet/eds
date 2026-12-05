@@ -28,13 +28,13 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Savepoint;
 import java.util.Arrays;
-import java.util.Base64;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
 import net.haugr.eds.api.common.ReturnCode;
+import net.haugr.eds.core.enums.HashAlgorithm;
 import net.haugr.eds.core.exceptions.CryptoException;
 import net.haugr.eds.core.exceptions.EDSException;
 import net.haugr.eds.core.model.entities.DataPart;
@@ -91,36 +91,36 @@ public final class EncryptedDataStore {
     /**
      * Writes the encrypted data of an existing row as a stream of exactly
      * the given length, in parts of the default size, and stores the digest
-     * of the bytes written as the checksum (for the sanity job, PLAN.md,
+     * of the bytes written, with its algorithm, as the checksum (for the sanity job, PLAN.md,
      * Crypto §4). What was stored for the row is replaced.
      *
      * @param connection      JDBC Connection, in the caller's transaction
      * @param dataId          Internal Id of the eds_data row
      * @param encrypted       Stream of the encrypted data
      * @param length          Exact length of the stream
-     * @param digestAlgorithm Digest algorithm for the checksum, e.g. SHA-512
-     * @return The checksum, Base64 encoded
+     * @param digestAlgorithm Hash algorithm for the checksum, which is stored with it
+     * @return The checksum as it is stored, {@code <algorithm>:<Base64 digest>}, see {@link Checksum}
      * @throws SQLException if the database write fails, or the stream fails or ends early
      */
-    public static String write(final Connection connection, final long dataId, final InputStream encrypted, final long length, final String digestAlgorithm) throws SQLException {
+    public static String write(final Connection connection, final long dataId, final InputStream encrypted, final long length, final HashAlgorithm digestAlgorithm) throws SQLException {
         return write(connection, dataId, encrypted, length, digestAlgorithm, DataPart.DEFAULT_SIZE);
     }
 
     /**
      * Writes the encrypted data of an existing row as a stream of exactly
-     * the given length, as {@link #write(Connection, long, InputStream, long, String)}
+     * the given length, as {@link #write(Connection, long, InputStream, long, HashAlgorithm)}
      * does, in parts of the given size.
      *
      * @param connection      JDBC Connection, in the caller's transaction
      * @param dataId          Internal Id of the eds_data row
      * @param encrypted       Stream of the encrypted data
      * @param length          Exact length of the stream
-     * @param digestAlgorithm Digest algorithm for the checksum, e.g. SHA-512
+     * @param digestAlgorithm Hash algorithm for the checksum, which is stored with it
      * @param partSize        Bytes of a part, see {@link DataPart#size(int)}
-     * @return The checksum, Base64 encoded
+     * @return The checksum as it is stored, {@code <algorithm>:<Base64 digest>}, see {@link Checksum}
      * @throws SQLException if the database write fails, or the stream fails or ends early
      */
-    public static String write(final Connection connection, final long dataId, final InputStream encrypted, final long length, final String digestAlgorithm, final int partSize) throws SQLException {
+    public static String write(final Connection connection, final long dataId, final InputStream encrypted, final long length, final HashAlgorithm digestAlgorithm, final int partSize) throws SQLException {
         if (length < 0) {
             throw new IllegalArgumentException("Invalid length.");
         }
@@ -129,7 +129,7 @@ public final class EncryptedDataStore {
         final String[] checksum = new String[1];
         atomic(connection, () -> {
             store(connection, dataId, stream, digest, length, partSize);
-            checksum[0] = Base64.getEncoder().encodeToString(digest.digest());
+            checksum[0] = Checksum.format(digestAlgorithm, digest.digest());
             writeChecksum(connection, dataId, checksum[0]);
         });
 
@@ -140,40 +140,40 @@ public final class EncryptedDataStore {
      * Writes the encrypted data of an existing row as a stream which is
      * read to its end, for content of unknown length (a pipe), in parts of
      * the default size, and stores the digest as
-     * {@link #write(Connection, long, InputStream, long, String)} does.
+     * {@link #write(Connection, long, InputStream, long, HashAlgorithm)} does.
      *
      * @param connection      JDBC Connection, in the caller's transaction
      * @param dataId          Internal Id of the eds_data row
      * @param encrypted       Stream of the encrypted data
-     * @param digestAlgorithm Digest algorithm for the checksum, e.g. SHA-512
+     * @param digestAlgorithm Hash algorithm for the checksum, which is stored with it
      * @return The number of bytes written
      * @throws SQLException if the database write fails, or the stream fails
      */
-    public static long writeToTheEnd(final Connection connection, final long dataId, final InputStream encrypted, final String digestAlgorithm) throws SQLException {
+    public static long writeToTheEnd(final Connection connection, final long dataId, final InputStream encrypted, final HashAlgorithm digestAlgorithm) throws SQLException {
         return writeToTheEnd(connection, dataId, encrypted, digestAlgorithm, DataPart.DEFAULT_SIZE);
     }
 
     /**
      * Writes the encrypted data of an existing row as a stream which is
-     * read to its end, as {@link #writeToTheEnd(Connection, long, InputStream, String)}
+     * read to its end, as {@link #writeToTheEnd(Connection, long, InputStream, HashAlgorithm)}
      * does, in parts of the given size. Each part is written as it has
      * arrived, so nothing is spooled, whatever the database.
      *
      * @param connection      JDBC Connection, in the caller's transaction
      * @param dataId          Internal Id of the eds_data row
      * @param encrypted       Stream of the encrypted data
-     * @param digestAlgorithm Digest algorithm for the checksum, e.g. SHA-512
+     * @param digestAlgorithm Hash algorithm for the checksum, which is stored with it
      * @param partSize        Bytes of a part, see {@link DataPart#size(int)}
      * @return The number of bytes written
      * @throws SQLException if the database write fails, or the stream fails
      */
-    public static long writeToTheEnd(final Connection connection, final long dataId, final InputStream encrypted, final String digestAlgorithm, final int partSize) throws SQLException {
+    public static long writeToTheEnd(final Connection connection, final long dataId, final InputStream encrypted, final HashAlgorithm digestAlgorithm, final int partSize) throws SQLException {
         final MessageDigest digest = newDigest(digestAlgorithm);
         final InputStream stream = Objects.requireNonNull(encrypted);
         final long[] written = new long[1];
         atomic(connection, () -> {
             written[0] = store(connection, dataId, stream, digest, TO_THE_END, partSize);
-            writeChecksum(connection, dataId, Base64.getEncoder().encodeToString(digest.digest()));
+            writeChecksum(connection, dataId, Checksum.format(digestAlgorithm, digest.digest()));
         });
 
         return written[0];
@@ -531,9 +531,9 @@ public final class EncryptedDataStore {
         }
     }
 
-    private static MessageDigest newDigest(final String algorithm) {
+    private static MessageDigest newDigest(final HashAlgorithm algorithm) {
         try {
-            return MessageDigest.getInstance(algorithm);
+            return MessageDigest.getInstance(algorithm.getAlgorithm());
         } catch (NoSuchAlgorithmException e) {
             throw new CryptoException(e);
         }

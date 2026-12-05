@@ -31,6 +31,7 @@ import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.common.Utilities;
 import net.haugr.eds.api.requests.ProcessDataRequest;
 import net.haugr.eds.api.responses.ProcessDataResponse;
+import net.haugr.eds.core.enums.HashAlgorithm;
 import net.haugr.eds.core.enums.Permission;
 import net.haugr.eds.core.enums.SanityStatus;
 import net.haugr.eds.core.exceptions.CryptoException;
@@ -182,7 +183,7 @@ public final class UploadDataManager extends AbstractManager<DataDao, ProcessDat
         final SecretEDSKey circleSecret = unwrapCircleKey(trustee);
         final long circleId = metadata.getCircle().getId();
         final DataFormat.Context context = new DataFormat.Context(metadata.getCircle().getExternalId(), metadata.getExternalId(), trustee.getKey().getId());
-        final String algorithm = settings.getHashAlgorithm().getAlgorithm();
+        final HashAlgorithm algorithm = settings.getHashAlgorithm();
         // The stream reads the body of the request, which the HTTP layer
         // owns and closes; closing it here would close that body.
         @SuppressWarnings("PMD.CloseResource")
@@ -229,7 +230,7 @@ public final class UploadDataManager extends AbstractManager<DataDao, ProcessDat
      * rolled back, and the previous content stays. Nothing is spooled on
      * the way: each part is written as it has arrived.
      */
-    private DataStreams.EncryptingStream writeToTheEnd(final InputStream body, final Target target, final long maxSize, final String algorithm) {
+    private DataStreams.EncryptingStream writeToTheEnd(final InputStream body, final Target target, final long maxSize, final HashAlgorithm algorithm) {
         final long id = target.id();
         final long room = StorageCeiling.remaining(settings, dao, id);
         if (room <= 0) {

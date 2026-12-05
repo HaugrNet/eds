@@ -34,6 +34,7 @@ import net.haugr.eds.api.requests.ProcessMemberRequest;
 import net.haugr.eds.api.responses.FetchDataResponse;
 import net.haugr.eds.api.responses.ProcessDataResponse;
 import net.haugr.eds.api.responses.ProcessMemberResponse;
+import net.haugr.eds.core.enums.HashAlgorithm;
 import net.haugr.eds.core.enums.StandardSetting;
 import net.haugr.eds.core.jce.DataFormat;
 import net.haugr.eds.core.model.DataDao;
@@ -354,7 +355,7 @@ final class ShareBeanUploadTest extends DatabaseSetup {
         assertTrue(bean.uploadContent(token, dataId, new ByteArrayInputStream(generateData(100)), 100, null).isOk());
         final long id = bean.prepareContent(token, dataId, null, null).dataId();
         final byte[] damaged = new byte[DataFormat.HEADER_BYTES - 1];
-        new DataDao(entityManager).withConnection(connection -> EncryptedDataStore.write(connection, id, new ByteArrayInputStream(damaged), damaged.length, "SHA-512"));
+        new DataDao(entityManager).withConnection(connection -> EncryptedDataStore.write(connection, id, new ByteArrayInputStream(damaged), damaged.length, HashAlgorithm.SHA_512));
 
         final ProcessDataResponse response = bean.uploadContent(token, dataId, new ByteArrayInputStream(generateData(10)), 10, "*");
         assertEquals(ReturnCode.PRECONDITION_FAILED.getCode(), response.getReturnCode());

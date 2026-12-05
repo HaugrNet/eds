@@ -46,6 +46,7 @@ import net.haugr.eds.api.requests.FetchDataRequest;
 import net.haugr.eds.api.requests.ProcessDataRequest;
 import net.haugr.eds.api.requests.ProcessMemberRequest;
 import net.haugr.eds.api.responses.ProcessDataResponse;
+import net.haugr.eds.core.enums.HashAlgorithm;
 import net.haugr.eds.core.enums.SanityStatus;
 import net.haugr.eds.core.enums.StandardSetting;
 import net.haugr.eds.core.exceptions.EDSException;
@@ -191,7 +192,7 @@ final class ShareBeanDownloadTest extends DatabaseSetup {
 
         final long id = bean.prepareContent(token, dataId, null, null).dataId();
         final byte[] damaged = new byte[DataFormat.HEADER_BYTES - 1];
-        new DataDao(entityManager).withConnection(connection -> EncryptedDataStore.write(connection, id, new ByteArrayInputStream(damaged), damaged.length, "SHA-512"));
+        new DataDao(entityManager).withConnection(connection -> EncryptedDataStore.write(connection, id, new ByteArrayInputStream(damaged), damaged.length, HashAlgorithm.SHA_512));
         final ContentDownload ofDamaged = bean.prepareContent(token, dataId, null, null);
         assertEquals(ReturnCode.INTEGRITY_ERROR.getCode(), ofDamaged.error().getReturnCode());
         assertEquals("The stored content is damaged.", ofDamaged.error().getReturnMessage());
@@ -221,7 +222,7 @@ final class ShareBeanDownloadTest extends DatabaseSetup {
         final byte[] stored = dao.withConnection(connection -> EncryptedDataStore.read(connection, id, 0, (int) download.storedLength()));
         final int position = DataFormat.HEADER_BYTES + 2 * (CHUNK + DataFormat.TAG_BYTES) + 100;
         stored[position] ^= 1;
-        dao.withConnection(connection -> EncryptedDataStore.write(connection, id, new ByteArrayInputStream(stored), stored.length, "SHA-512"));
+        dao.withConnection(connection -> EncryptedDataStore.write(connection, id, new ByteArrayInputStream(stored), stored.length, HashAlgorithm.SHA_512));
 
         final ByteArrayOutputStream output = new ByteArrayOutputStream();
         final ContentStreamer.ContentException cause = assertThrows(ContentStreamer.ContentException.class, () -> bean.streamContent(download, output));
@@ -505,7 +506,7 @@ final class ShareBeanDownloadTest extends DatabaseSetup {
         // first part are one part, read before the first chunk goes out.
         final byte[] stored = dao.withConnection(connection -> EncryptedDataStore.read(connection, id, 0, (int) download.storedLength()));
         stored[DataFormat.HEADER_BYTES + 2 * (CHUNK + DataFormat.TAG_BYTES) + 100] ^= 1;
-        dao.withConnection(connection -> EncryptedDataStore.write(connection, id, new ByteArrayInputStream(stored), stored.length, "SHA-512"));
+        dao.withConnection(connection -> EncryptedDataStore.write(connection, id, new ByteArrayInputStream(stored), stored.length, HashAlgorithm.SHA_512));
         final AtomicBoolean lost = new AtomicBoolean(false);
 
         final UncheckedIOException thrown = assertThrows(UncheckedIOException.class, () -> dao.withConnection(connection -> {
@@ -689,7 +690,7 @@ final class ShareBeanDownloadTest extends DatabaseSetup {
 
     private static void replace(final Connection connection, final long id, final byte[] stored) {
         try {
-            EncryptedDataStore.write(connection, id, new ByteArrayInputStream(stored), stored.length, "SHA-512");
+            EncryptedDataStore.write(connection, id, new ByteArrayInputStream(stored), stored.length, HashAlgorithm.SHA_512);
         } catch (SQLException e) {
             throw new IllegalStateException(e);
         }

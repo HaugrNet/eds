@@ -381,7 +381,7 @@
   "Passphrase algorithm": "Passphrasen-Algorithmus",
   "Protects the keys of users with their passphrases.": "Schützt die Schlüssel der Benutzer mit ihren Passphrasen.",
   "Hash algorithm": "Hash-Algorithmus",
-  "For checksums and fingerprints.": "Für Prüfsummen und Fingerabdrücke.",
+  "For the checksums of new content.": "Für die Prüfsummen neuer Inhalte.",
   "Passphrase iterations": "Passphrasen-Iterationen",
   "The version of EDS": "Die Version von EDS",
   "Your Rune is running on Haugr": "Dein Rune läuft auf Haugr",

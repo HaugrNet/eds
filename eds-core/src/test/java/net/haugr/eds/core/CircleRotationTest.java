@@ -65,6 +65,7 @@ import net.haugr.eds.api.responses.ProcessDataResponse;
 import net.haugr.eds.api.responses.ProcessMemberResponse;
 import net.haugr.eds.api.responses.ProcessTrusteeResponse;
 import net.haugr.eds.core.enums.SanityStatus;
+import net.haugr.eds.core.enums.HashAlgorithm;
 import net.haugr.eds.core.enums.StandardSetting;
 import net.haugr.eds.core.enums.Status;
 import net.haugr.eds.core.exceptions.EDSException;
@@ -298,6 +299,26 @@ final class CircleRotationTest extends DatabaseSetup {
         assertNotNull(after.getSecretRotated());
         assertNotNull(after.getRotationDue());
         assertEquals(before.get("rotationsRunning"), new StatusManager(mine, entityManager).inventory().get("rotationsRunning"));
+    }
+
+    @Test
+    void testTheRotationTagsWhatItRewritesWithTheCurrentAlgorithm() {
+        final String room = room("testTheRotationTagsWhatItRewritesWithTheCurrentAlgorithm");
+        mine.set(StandardSetting.HASH_ALGORITHM.getKey(), HashAlgorithm.SHA_512.name());
+        final Stored one = add(MEMBER_1, room, "one", 100);
+        final Stored two = add(MEMBER_1, room, "two", 200);
+        final RotationManager.Rotation rotation = begin(room);
+        mine.set(StandardSetting.HASH_ALGORITHM.getKey(), HashAlgorithm.SHA_384.name());
+        entityManager.clear();
+        assertTrue(dataEntity(one.dataId()).getChecksum().startsWith("SHA-512:"));
+        assertArrayEquals(one.bytes(), read(MEMBER_3, one.dataId()));
+
+        assertTrue(new RotationManager(mine, entityManager, null).reencrypt(rotation, dataEntity(one.dataId()).getId()));
+        entityManager.clear();
+        assertTrue(dataEntity(one.dataId()).getChecksum().startsWith("SHA-384:"), dataEntity(one.dataId()).getChecksum());
+        assertTrue(dataEntity(two.dataId()).getChecksum().startsWith("SHA-512:"), "Not yet rotated, not rewritten.");
+        assertArrayEquals(one.bytes(), read(MEMBER_3, one.dataId()));
+        assertArrayEquals(two.bytes(), read(MEMBER_3, two.dataId()));
     }
 
     @Test

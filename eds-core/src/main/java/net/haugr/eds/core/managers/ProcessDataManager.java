@@ -27,6 +27,7 @@ import net.haugr.eds.api.common.TrustLevel;
 import net.haugr.eds.api.common.Utilities;
 import net.haugr.eds.api.requests.ProcessDataRequest;
 import net.haugr.eds.api.responses.ProcessDataResponse;
+import net.haugr.eds.core.enums.HashAlgorithm;
 import net.haugr.eds.core.enums.Permission;
 import net.haugr.eds.core.enums.SanityStatus;
 import net.haugr.eds.core.exceptions.EDSException;
@@ -369,7 +370,7 @@ public final class ProcessDataManager extends AbstractManager<DataDao, ProcessDa
             final long targetId = target.getId();
             final DataFormat.Context targetContext = dataContext(target);
             final SecretEDSKey targetSecret = unwrapCircleKey(trustee);
-            final String algorithm = settings.getHashAlgorithm().getAlgorithm();
+            final HashAlgorithm algorithm = settings.getHashAlgorithm();
             dao.writeContent(trustee.getCircle().getId(), targetId, connection -> {
                 dao.detach(target);
                 return ContentCopier.copy(connection, readers, source, new ContentCopier.Target(targetId, targetSecret, targetContext),

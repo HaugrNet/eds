@@ -1660,6 +1660,19 @@ What happens at the start:
   and let the stone fill it. A database made before the identities of all rows were 64 bit
   (`BIGINT`) has `INTEGER` ids under the same schema version 4 (the version is not raised while 2.0 is developed), and is not refused: drop it
   (`dropdb`, a development H2 file, a podman volume, the load-test database) and start the stone on an empty one.
+- **The hash algorithm is stored with each checksum of content.** `eds_data.checksum` holds
+  `<algorithm>:<Base64 digest>` (`SHA-512:...`). A database made before this holds checksums without a tag:
+  every such Data Object turns `FAILED` when it is read (a small content answers `INTEGRITY_ERROR`, 592) or
+  checked by the sanity job (which then only picks `OK` objects, so it doesn't look again), `/q/health/group/sanity`
+  goes DOWN, and the rotation of the Circle Secret of a Circle with such an object never ends (the object is skipped, but counted).
+  There is no migration: make the database anew (`dropdb` as above). Do not run stones of the version before
+  and of this version on one database while content is written: the old one reads a tagged checksum as damage and
+  saves `FAILED`.
+  A change of `eds.crypto.hash.algorithm` applies to the content written from then on (an upload, a replace, a copy or
+  move to another Circle, the re-encryption of a rotation of a Circle Secret); content stored before keeps verifying
+  with the algorithm it names, so the change fails nothing. Two stones with different values at one moment each write their own tag and
+  each verifies by the tag. A value which is no checksum of this stone is told in the log of the sanity job by the id of the
+  Data Object only, as `unknown hash algorithm or malformed checksum`.
 
 ### Cleaning Up
 

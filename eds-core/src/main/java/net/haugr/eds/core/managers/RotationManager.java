@@ -24,6 +24,7 @@ import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.common.Utilities;
 import net.haugr.eds.api.requests.Authentication;
 import net.haugr.eds.api.responses.EDSResponse;
+import net.haugr.eds.core.enums.HashAlgorithm;
 import net.haugr.eds.core.enums.SanityStatus;
 import net.haugr.eds.core.enums.Status;
 import net.haugr.eds.core.exceptions.EDSException;
@@ -212,7 +213,7 @@ public final class RotationManager extends AbstractManager<RotationDao, EDSRespo
                 new DataFormat.Context(rotation.externalId(), objectId, rotation.previousKeyId()));
         final ContentCopier.Target to = new ContentCopier.Target(dataId, rotation.current(),
                 new DataFormat.Context(rotation.externalId(), objectId, rotation.keyId()), true);
-        final String algorithm = settings.getHashAlgorithm().getAlgorithm();
+        final HashAlgorithm algorithm = settings.getHashAlgorithm();
         dao.writeContent(rotation.circleId(), dataId, connection ->
                 ContentCopier.copy(connection, readers, from, to, settings.getStreamReadBatchSize(), algorithm, settings.getDataMaxInlineSize()));
         dao.updateContentKey(dataId, dao.getReference(KeyEntity.class, rotation.keyId()));

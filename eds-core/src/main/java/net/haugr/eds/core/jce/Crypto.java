@@ -40,8 +40,10 @@ import javax.crypto.spec.HKDFParameterSpec;
 import javax.crypto.spec.PBEKeySpec;
 import javax.crypto.spec.SecretKeySpec;
 import net.haugr.eds.api.common.Constants;
+import net.haugr.eds.core.enums.HashAlgorithm;
 import net.haugr.eds.core.enums.KeyAlgorithm;
 import net.haugr.eds.core.exceptions.CryptoException;
+import net.haugr.eds.core.model.Checksum;
 import net.haugr.eds.core.model.Settings;
 import net.haugr.eds.core.source.RequestSource;
 
@@ -219,13 +221,34 @@ public final class Crypto {
         }
     }
 
+    /**
+     * Makes the checksum of encrypted content with the hash algorithm of the
+     * settings, which is read once. The result carries the algorithm, see
+     * {@link Checksum}.
+     *
+     * @param bytes The encrypted content
+     * @return The checksum as it is stored, {@code <algorithm>:<Base64 digest>}
+     */
     public String generateChecksum(final byte[] bytes) {
         try {
-            final MessageDigest digest = MessageDigest.getInstance(settings.getHashAlgorithm().getAlgorithm());
-            final byte[] hashed = digest.digest(bytes);
+            return generateChecksum(bytes, settings.getHashAlgorithm());
+        } catch (IllegalArgumentException e) {
+            throw new CryptoException(e);
+        }
+    }
 
-            return Base64.getEncoder().encodeToString(hashed);
-        } catch (IllegalArgumentException | NoSuchAlgorithmException e) {
+    /**
+     * Makes the checksum of encrypted content with the given algorithm, as
+     * a stored checksum is checked with the algorithm it names.
+     *
+     * @param bytes     The encrypted content
+     * @param algorithm The hash algorithm
+     * @return The checksum as it is stored, {@code <algorithm>:<Base64 digest>}
+     */
+    public String generateChecksum(final byte[] bytes, final HashAlgorithm algorithm) {
+        try {
+            return Checksum.format(algorithm, MessageDigest.getInstance(algorithm.getAlgorithm()).digest(bytes));
+        } catch (NoSuchAlgorithmException e) {
             throw new CryptoException(e);
         }
     }

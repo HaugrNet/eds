@@ -845,7 +845,7 @@ made here are in the OpenAPI description (*OpenAPI*, "Rule for the later chapter
 | Key encapsulation                    | Hybrid ML-KEM-1024 + ECDH P-384 (`KeyAlgorithm.MLKEM1024_P384`, `HybridKem`)             |
 | MAC / lookup tokens                  | HMAC-SHA512 with a key derived from the MasterKey                                        |
 | Seals of rows                        | HMAC-SHA512 cut to 32 bytes, key derived from the MasterKey (*Authenticated rows*)       |
-| Hashes                               | SHA-384 / SHA-512 for content checksums (`eds.crypto.hash.algorithm`, default SHA-512); SHA-512 for the hybrid transcript and the ETag; SHA-256 for fingerprints bound into AADs |
+| Hashes                               | SHA-384 / SHA-512 for content checksums (`eds.crypto.hash.algorithm`, default SHA-512, stored with each checksum); SHA-512 for the hybrid transcript and the ETag; SHA-256 for fingerprints bound into AADs |
 
 `KeyAlgorithm` has exactly three entries: `AES_GCM_256`, `PBE_GCM_256` and `MLKEM1024_P384`. The settings
 `eds.crypto.symmetric.algorithm`, `eds.crypto.asymmetric.algorithm` and `eds.crypto.pbe.algorithm` accept
@@ -1181,12 +1181,20 @@ storage format. It is bound to the Circle, the Data Object and the version of th
   array path, ranges at and around chunk boundaries, bounded read-ahead on a 64 MiB object, and tampered,
   reordered, truncated and extended streams.
 - **Integrity:** GCM tags protect the content against tampering, but only someone with the object key can
-  check them. The keyless sanity job keeps a hash of the ciphertext (`eds_data.checksum`: Base64 of
-  `eds.crypto.hash.algorithm`, SHA-512 by default or SHA-384), computed while streaming the upload and
-  checked by the sanity job, not on every read (a range read can't check a hash over the whole blob). The
-  job checks with the algorithm the checksum was stored with, told by its length, so the setting can change
-  while content exists. It is not a security control (someone with database write access can recompute the
-  hash); it finds silent corruption in data nobody reads, while a good backup exists. Scheduling, health
+  check them. The keyless sanity job keeps a hash of the ciphertext (`eds_data.checksum`:
+  `<algorithm>:<Base64 digest>`, e.g. `SHA-512:` and 88 characters; the algorithm is
+  `eds.crypto.hash.algorithm`, SHA-512 by default or SHA-384), computed while streaming the upload. It is
+  checked by the sanity job and by every read of inline content (`readSmallDataObject`, before decrypting);
+  a streamed download, ranged or whole, is not checked against it (a range read can't check a hash over the
+  whole blob), only by the GCM tags. The algorithm is stored with the checksum and the value is checked with
+  the algorithm it names, never the setting's, so the setting can change while content exists: it applies to
+  content written, copied or re-encrypted by a Circle Secret rotation from then on, and nothing stored is
+  failed by the change. The allowed tags are the members of `HashAlgorithm`, spelled exactly (`Checksum`); a
+  value which names another algorithm, has no tag (a database made before the tag), or is not the canonical
+  Base64 of a digest of the right length, fails the content (`FAILED`, 592 on a read), and is never checked
+  with the setting's algorithm. It is not a security control (someone with database write access can
+  recompute the hash, and the form is bounded, not authenticated: see "Authenticated rows", `eds_data` is not
+  sealed); it finds silent corruption in data nobody reads, while a good backup exists. Scheduling, health
   group and status are in *Streaming* S4.
 - Moving or copying an object to another Circle re-encrypts it chunk by chunk (the Circle Secret and
   `circleId` differ). The stored bytes live in `eds_data_parts` (*Streaming*, "Content in parts"); no
@@ -1892,7 +1900,8 @@ parts are not the chunks of the format (*Crypto* §4).
   64 KiB and doubling up to the part size without one (`PartBuffer`). Every failure
   of the stream is passed on as an `SQLException`/`IOException` which the driver
   handles cleanly. The SHA-512 (or the setting's hash) of the ciphertext is computed
-  while writing and stored as `eds_data.checksum`, for the sanity job.
+  while writing and stored with its algorithm as `eds_data.checksum` (`<algorithm>:<Base64 digest>`),
+  for the sanity job.
 - **Reading.** One query per part, by the offset (`part_offset <= ? AND part_offset +
   part_length > ?`); `EncryptedDataStore.open(…, batchSize)` is an `InputStream` over
   them.
@@ -2180,8 +2189,10 @@ worked in Java:
   computes the digest over the stored ciphertext while reading it part by part and
   compares it with `eds_data.checksum`. No key is needed; it finds silent corruption and
   isn't a security control (the GCM tags are). The digest uses the algorithm the
-  checksum was stored with, told by its Base64 length (SHA-384: 64 characters, SHA-512:
-  88), so changing `eds.crypto.hash.algorithm` fails nothing stored before. Every object
+  checksum names (the tag before the colon, `Checksum`), so changing `eds.crypto.hash.algorithm`
+  fails nothing stored before. A value which is no checksum of this stone (no tag, an unknown
+  tag, malformed Base64, the wrong length) is `FAILED`, logged by the object's id only,
+  never by the stored text, and is not checked again (only `OK` objects are picked). Every object
   is checked in its own transaction with the stream timeout; a run checks at most
   `eds.sanity.check.max.objects` (1000; 0: no limit) and never loops on an object it
   can't check (status BLOCKED, tried again later); the check date is set whatever the
@@ -2546,7 +2557,7 @@ database*). The rows are sealed (*Authenticated rows*).
 | `eds.crypto.asymmetric.algorithm` | `MLKEM1024_P384` | supported asymmetric algorithms | *Crypto* |
 | `eds.crypto.pbe.algorithm` | `PBE_GCM_256` | supported password algorithms | *Crypto* |
 | `eds.crypto.pbe.iterations` | `210000` | 100,000 to 5,000,000 | PBKDF2 iterations of new passphrases (each Member keeps their own) |
-| `eds.crypto.hash.algorithm` | `SHA_512` | supported hashes | Checksums of content |
+| `eds.crypto.hash.algorithm` | `SHA_512` | supported hashes | Checksums of new content; stored content keeps its algorithm |
 | `eds.system.locale` | `EN` | not checked | Locale of log numbers |
 | `eds.show.all.circles` | `false` | not checked | Members see every Circle's name, not only their own |
 | `eds.show.trustees` | `false` | not checked | A Member sees every Circle of every Member, not only shared ones |
@@ -3340,7 +3351,8 @@ to be made anew: the stone compares the version number of the schema only, which
 `eds_metadata` `CASCADE`, `UNIQUE`: one content row for an object, also the index of the
 key); `key_id` (FK `eds_keys`, no cascade; `CREATE INDEX data_key_idx (key_id, id)`, which
 lets the rotation take the next content of a key in id order from the index alone);
-`checksum` VARCHAR(256); `sanity_status` VARCHAR(256) default `Ok`; `sanity_checked`
+`checksum` VARCHAR(256), `<algorithm>:<Base64 digest>` (at most 95 characters; not sealed, see
+"Authenticated rows"); `sanity_status` VARCHAR(256) default `Ok`; `sanity_checked`
 TIMESTAMP default now.
 
 **`eds_data_parts`**: the encrypted bytes, in parts. `data_id` (FK `eds_data` `CASCADE`),
@@ -3589,7 +3601,10 @@ wrapper `recovery_key` is covered) are authenticated by their own wrapping, whos
 them to the Member, Circle and key row; `recovery_issued`, `settings`,
 the vault, the failed-login counters, `next_position`, `changed`, the timestamps, and
 `eds_circle_storage`, `eds_sessions`, `eds_keys`, `eds_data*`, `eds_datatypes` (see below),
-`eds_masterkey`, `eds_status_keys`; and of `eds_metadata` the `name`, `name_lower`, `name_key`,
+`eds_masterkey`, `eds_status_keys`; and of `eds_data` the `checksum` (unkeyed, and a writer who rewrites tag
+and digest gains nothing: the GCM tags with the Circle Secret decide, and the only tags accepted are
+SHA-384 and SHA-512; a sealed checksum would need a column and a walk of the largest table for no
+gain; `RowSeal.FORMAT` is not touched); and of `eds_metadata` the `name`, `name_lower`, `name_key`,
 `media_type` and the timestamps.
 
 **Where a Data Object is, and what it is.** The Circle of a row of `eds_metadata` decides which

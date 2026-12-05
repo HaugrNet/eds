@@ -112,9 +112,11 @@ public interface Management {
      *   <li>
      *     <b>eds.crypto.hash.algorithm</b> - default value: 'SHA_512'<br>
      *     Allowed Values: 'SHA_384' or 'SHA_512'<br>
-     *     <i>For the CheckSums or Fingerprints we're generating - for stored
-     *     Data Objects, it is a simple mechanism to ensure the integrity of
-     *     the stored data.</i>
+     *     <i>For the checksums of the content of stored Data Objects, a simple
+     *     mechanism to ensure the integrity of the stored data. The algorithm
+     *     is stored with each checksum, so a change applies to the content
+     *     written from then on, and stored content keeps the algorithm it was
+     *     written with.</i>
      *   </li>
      *   <li>
      *     <b>eds.system.locale</b> - default value: 'EN'<br>

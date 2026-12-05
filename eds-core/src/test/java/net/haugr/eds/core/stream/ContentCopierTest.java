@@ -39,6 +39,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import javax.sql.DataSource;
 import net.haugr.eds.api.common.ReturnCode;
+import net.haugr.eds.core.enums.HashAlgorithm;
 import net.haugr.eds.core.enums.KeyAlgorithm;
 import net.haugr.eds.core.exceptions.EDSException;
 import net.haugr.eds.core.jce.Crypto;
@@ -134,7 +135,7 @@ final class ContentCopierTest {
             final SecretEDSKey targetSecret = Crypto.generateSymmetricKey(KeyAlgorithm.AES_GCM_256);
             final DataFormat.Context targetContext = new DataFormat.Context("c2", "m2", 2);
             ContentCopier.copy(connection, dataSource::getConnection, fixture.source(),
-                    new ContentCopier.Target(targetId, targetSecret, targetContext), BATCH, "SHA-512", THRESHOLD);
+                    new ContentCopier.Target(targetId, targetSecret, targetContext), BATCH, HashAlgorithm.SHA_512, THRESHOLD);
             connection.commit();
 
             final long stored = EncryptedDataStore.length(connection, targetId);
@@ -171,7 +172,7 @@ final class ContentCopierTest {
             connection.commit();
             final ContentCopier.Target target = new ContentCopier.Target(targetId, Crypto.generateSymmetricKey(KeyAlgorithm.AES_GCM_256), new DataFormat.Context("c2", "m3", 2));
             final ContentCopier.Source source = fixture.source();
-            final EDSException e = assertThrows(EDSException.class, () -> ContentCopier.copy(connection, dataSource::getConnection, source, target, BATCH, "SHA-512", THRESHOLD));
+            final EDSException e = assertThrows(EDSException.class, () -> ContentCopier.copy(connection, dataSource::getConnection, source, target, BATCH, HashAlgorithm.SHA_512, THRESHOLD));
             assertEquals(ReturnCode.INTEGRITY_ERROR, e.getReturnCode());
             connection.rollback();
             assertEquals(0, EncryptedDataStore.length(connection, targetId));
@@ -198,7 +199,7 @@ final class ContentCopierTest {
             connection.commit();
             final ContentCopier.Target target = new ContentCopier.Target(targetId, Crypto.generateSymmetricKey(KeyAlgorithm.AES_GCM_256), new DataFormat.Context("c2", "m4", 2));
             final ContentCopier.Source source = fixture.source();
-            final EDSException e = assertThrows(EDSException.class, () -> ContentCopier.copy(connection, exhausted, source, target, BATCH, "SHA-512", THRESHOLD));
+            final EDSException e = assertThrows(EDSException.class, () -> ContentCopier.copy(connection, exhausted, source, target, BATCH, HashAlgorithm.SHA_512, THRESHOLD));
             assertEquals(ReturnCode.DATABASE_ERROR, e.getReturnCode(), e.getMessage());
             connection.rollback();
             assertEquals(0, EncryptedDataStore.length(connection, targetId));
@@ -229,7 +230,7 @@ final class ContentCopierTest {
             final ContentCopier.Target target = new ContentCopier.Target(targetId, Crypto.generateSymmetricKey(KeyAlgorithm.AES_GCM_256), new DataFormat.Context("c2", "m5", 2));
             final ContentCopier.Source source = fixture.source();
             try (Connection failing = failingStatements(connection)) {
-                final SQLException e = assertThrows(SQLException.class, () -> ContentCopier.copy(failing, readers, source, target, BATCH, "SHA-512", THRESHOLD));
+                final SQLException e = assertThrows(SQLException.class, () -> ContentCopier.copy(failing, readers, source, target, BATCH, HashAlgorithm.SHA_512, THRESHOLD));
                 assertEquals("The target can't be written.", e.getMessage());
             }
             assertTrue(reader.get().join(Duration.ofSeconds(10)), "The reader stops.");
@@ -264,7 +265,7 @@ final class ContentCopierTest {
             connection.commit();
             final ContentCopier.Target target = new ContentCopier.Target(targetId, Crypto.generateSymmetricKey(KeyAlgorithm.AES_GCM_256), new DataFormat.Context("c2", "m6", 2));
             final ContentCopier.Source source = fixture.source();
-            final EDSException e = assertThrows(EDSException.class, () -> ContentCopier.copy(connection, readers, source, target, BATCH, "SHA-512", THRESHOLD));
+            final EDSException e = assertThrows(EDSException.class, () -> ContentCopier.copy(connection, readers, source, target, BATCH, HashAlgorithm.SHA_512, THRESHOLD));
             assertTrue(Thread.interrupted(), "The interrupt is kept.");
             assertTrue(e.getMessage().contains("Interrupted while reading the source."), e.getMessage());
             assertTrue(reader.get().join(Duration.ofSeconds(10)), "The reader stops.");
@@ -311,7 +312,7 @@ final class ContentCopierTest {
             connection.commit();
             final ContentCopier.Target target = new ContentCopier.Target(targetId, Crypto.generateSymmetricKey(KeyAlgorithm.AES_GCM_256), new DataFormat.Context("c2", "m7", 2));
             final ContentCopier.Source source = fixture.source();
-            final EDSException e = assertThrows(EDSException.class, () -> ContentCopier.copy(connection, readers, source, target, BATCH, "SHA-512", THRESHOLD));
+            final EDSException e = assertThrows(EDSException.class, () -> ContentCopier.copy(connection, readers, source, target, BATCH, HashAlgorithm.SHA_512, THRESHOLD));
             assertTrue(e.getMessage().contains("The source reader stopped unexpectedly."), e.getMessage());
             connection.rollback();
             assertEquals(0, EncryptedDataStore.length(connection, targetId));
@@ -368,7 +369,7 @@ final class ContentCopierTest {
                 final SecretEDSKey secret = Crypto.generateSymmetricKey(KeyAlgorithm.AES_GCM_256);
                 final DataFormat.Context context = new DataFormat.Context("c1", "m" + id, 1);
                 final DataStreams.EncryptingStream encrypting = DataStreams.encrypt(secret, context, new ByteArrayInputStream(plain), plain.length);
-                EncryptedDataStore.write(connection, id, encrypting, encrypting.storedLength(), "SHA-512");
+                EncryptedDataStore.write(connection, id, encrypting, encrypting.storedLength(), HashAlgorithm.SHA_512);
                 connection.commit();
                 return new Fixture(id, new ContentCopier.Source(id, encrypting.storedLength(), secret, context));
             }

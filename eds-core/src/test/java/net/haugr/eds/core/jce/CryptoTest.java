@@ -35,9 +35,11 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import javax.crypto.KeyGenerator;
 import javax.crypto.SecretKey;
 import net.haugr.eds.api.common.ReturnCode;
+import net.haugr.eds.core.enums.HashAlgorithm;
 import net.haugr.eds.core.enums.KeyAlgorithm;
 import net.haugr.eds.core.enums.StandardSetting;
 import net.haugr.eds.core.exceptions.EDSException;
+import net.haugr.eds.core.model.Checksum;
 import net.haugr.eds.core.model.Settings;
 import net.haugr.eds.core.setup.DatabaseSetup;
 import org.junit.jupiter.api.Test;
@@ -267,6 +269,24 @@ final class CryptoTest extends DatabaseSetup {
         assertEquals(ReturnCode.CRYPTO_ERROR, cause.getReturnCode());
         assertEquals(net.haugr.eds.core.exceptions.CryptoException.FAILED, cause.getMessage());
         assertEquals("no such algorithm: ML-KEM-1024+P-384 for provider SunJCE", cause.getCause().getMessage());
+    }
+
+    @Test
+    void testChecksumIsTaggedWithItsAlgorithm() throws Exception {
+        final byte[] bytes = "Bla bla bla".getBytes(Settings.getCharset());
+        for (final HashAlgorithm algorithm : HashAlgorithm.values()) {
+            final String expected = Checksum.format(algorithm, java.security.MessageDigest.getInstance(algorithm.getAlgorithm()).digest(bytes));
+            final Settings mySettings = newSettings();
+            mySettings.set(StandardSetting.HASH_ALGORITHM.getKey(), algorithm.name());
+            final Crypto myCrypto = new Crypto(mySettings);
+
+            assertEquals(expected, myCrypto.generateChecksum(bytes));
+            assertTrue(expected.startsWith(algorithm.getAlgorithm() + ':'));
+            // The algorithm asked for decides, not the setting.
+            for (final HashAlgorithm asked : HashAlgorithm.values()) {
+                assertEquals(Checksum.format(asked, java.security.MessageDigest.getInstance(asked.getAlgorithm()).digest(bytes)), myCrypto.generateChecksum(bytes, asked));
+            }
+        }
     }
 
     @Test

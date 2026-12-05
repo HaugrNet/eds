@@ -38,7 +38,7 @@ final class SettingDescriptions {
         DESCRIPTIONS.put(StandardSetting.ASYMMETRIC_ALGORITHM, "Algorithm for the Members' key pairs. Must be an asymmetric algorithm known to EDS.");
         DESCRIPTIONS.put(StandardSetting.PBE_ALGORITHM, "Algorithm for deriving keys from passphrases.");
         DESCRIPTIONS.put(StandardSetting.PBE_ITERATIONS, "Iterations for deriving keys from new passphrases, 100000 to 5000000. Each account keeps the iterations of its passphrase.");
-        DESCRIPTIONS.put(StandardSetting.HASH_ALGORITHM, "Algorithm for checksums.");
+        DESCRIPTIONS.put(StandardSetting.HASH_ALGORITHM, "Algorithm for the checksums of new content; stored content keeps the algorithm it was written with.");
         DESCRIPTIONS.put(StandardSetting.EDS_LOCALE, "Locale for formatting.");
         DESCRIPTIONS.put(StandardSetting.SHOW_CIRCLES, "If true, every Member can list all Circles, not only their own.");
         DESCRIPTIONS.put(StandardSetting.SHOW_TRUSTEES, "If true, Members can see all Circles of another Member, not only the shared ones. "

@@ -21,6 +21,7 @@ import java.security.MessageDigest;
 import java.sql.Connection;
 import java.util.Arrays;
 import javax.sql.DataSource;
+import net.haugr.eds.core.enums.HashAlgorithm;
 
 /**
  * <p>Run as a separate JVM with a small heap by
@@ -60,12 +61,12 @@ public final class HeapLimitedStoreCheck {
                 if (format) {
                     try (net.haugr.eds.core.jce.DataStreams.EncryptingStream encrypting = net.haugr.eds.core.jce.DataStreams.encrypt(secret, context, generated, size)) {
                         storedLength = encrypting.storedLength();
-                        EncryptedDataStore.write(connection, id, encrypting, storedLength, "SHA-512");
+                        EncryptedDataStore.write(connection, id, encrypting, storedLength, HashAlgorithm.SHA_512);
                     }
                 } else if (withoutLength) {
-                    EncryptedDataStore.writeToTheEnd(connection, id, generated, "SHA-512");
+                    EncryptedDataStore.writeToTheEnd(connection, id, generated, HashAlgorithm.SHA_512);
                 } else {
-                    EncryptedDataStore.write(connection, id, generated, size, "SHA-512");
+                    EncryptedDataStore.write(connection, id, generated, size, HashAlgorithm.SHA_512);
                 }
             }
             connection.commit();
@@ -81,7 +82,7 @@ public final class HeapLimitedStoreCheck {
                 readSecret = net.haugr.eds.core.jce.Crypto.generateSymmetricKey(net.haugr.eds.core.enums.KeyAlgorithm.AES_GCM_256);
                 readContext = new net.haugr.eds.core.jce.DataFormat.Context("c2", "m2", 2);
                 net.haugr.eds.core.stream.ContentCopier.copy(connection, dataSource::getConnection, new net.haugr.eds.core.stream.ContentCopier.Source(id, storedLength, secret, context),
-                        new net.haugr.eds.core.stream.ContentCopier.Target(target, readSecret, readContext), 4 * 1024 * 1024, "SHA-512", 10L * 1024 * 1024);
+                        new net.haugr.eds.core.stream.ContentCopier.Target(target, readSecret, readContext), 4 * 1024 * 1024, HashAlgorithm.SHA_512, 10L * 1024 * 1024);
                 connection.commit();
                 readId = target;
                 storedLength = EncryptedDataStore.length(connection, target);

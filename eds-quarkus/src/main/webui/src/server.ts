@@ -81,7 +81,7 @@ export function settingGroups(): SettingGroup[] {
       { key: SYMMETRIC_ALGORITHM, label: t('Symmetric algorithm'), help: t('Encrypts the data.'), kind: 'choice', careful: true },
       { key: ASYMMETRIC_ALGORITHM, label: t('Asymmetric algorithm'), help: t('The key pairs of users, which protect the room keys.'), kind: 'choice', careful: true },
       { key: 'eds.crypto.pbe.algorithm', label: t('Passphrase algorithm'), help: t('Protects the keys of users with their passphrases.'), kind: 'choice', careful: true },
-      { key: 'eds.crypto.hash.algorithm', label: t('Hash algorithm'), help: t('For checksums and fingerprints.'), kind: 'choice', careful: true },
+      { key: 'eds.crypto.hash.algorithm', label: t('Hash algorithm'), help: t('For the checksums of new content.'), kind: 'choice', careful: true },
       { key: 'eds.crypto.pbe.iterations', label: t('Passphrase iterations'), help: t('For new passphrases, at least 100000. Each account keeps its own until its passphrase changes.'), kind: 'number' },
     ] },
   ];

@@ -30,6 +30,7 @@ import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import net.haugr.eds.api.common.ReturnCode;
+import net.haugr.eds.core.enums.HashAlgorithm;
 import net.haugr.eds.core.exceptions.CryptoException;
 import net.haugr.eds.core.exceptions.EDSException;
 import net.haugr.eds.core.jce.DataFormat;
@@ -117,13 +118,13 @@ public final class ContentCopier {
      * @param source          The source
      * @param target          The target
      * @param batchSize       Bytes of a part the copy is stored in, which is what a query reads
-     * @param digestAlgorithm Digest for the checksum
+     * @param digestAlgorithm Hash algorithm for the checksum, which is stored with it
      * @param memoryThreshold Largest source copied in memory
-     * @return Checksum of the target
+     * @return Checksum of the target, as it is stored (see {@code Checksum})
      * @throws SQLException if the database fails
      */
     public static String copy(final Connection connection, final ConnectionSource readers, final Source source, final Target target,
-                              final int batchSize, final String digestAlgorithm, final long memoryThreshold) throws SQLException {
+                              final int batchSize, final HashAlgorithm digestAlgorithm, final long memoryThreshold) throws SQLException {
         if (source.storedLength() <= memoryThreshold) {
             return copyInMemory(connection, source, target, batchSize, digestAlgorithm);
         }
@@ -134,7 +135,7 @@ public final class ContentCopier {
         return copyStreamed(connection, readers, source, target, batchSize, digestAlgorithm);
     }
 
-    private static String copyInMemory(final Connection connection, final Source source, final Target target, final int batchSize, final String digestAlgorithm) throws SQLException {
+    private static String copyInMemory(final Connection connection, final Source source, final Target target, final int batchSize, final HashAlgorithm digestAlgorithm) throws SQLException {
         // Closing the streams frees nothing, as they only read from the
         // connection, which is the caller's; it is done for good order.
         try (DataStreams.EncryptingStream encrypting = reencrypt(source, target,
@@ -148,14 +149,14 @@ public final class ContentCopier {
     }
 
     private static String copyStreamed(final Connection connection, final ConnectionSource readers, final Source source, final Target target,
-                                       final int batchSize, final String digestAlgorithm) throws SQLException {
+                                       final int batchSize, final HashAlgorithm digestAlgorithm) throws SQLException {
         try (Reader reader = Reader.start(readers, source, batchSize)) {
             return write(connection, reader, source, target, batchSize, digestAlgorithm);
         }
     }
 
     private static String write(final Connection connection, final Reader reader, final Source source, final Target target,
-                                final int batchSize, final String digestAlgorithm) throws SQLException {
+                                final int batchSize, final HashAlgorithm digestAlgorithm) throws SQLException {
         TrackingStream tracking = null;
         // Closing the streams frees nothing, as the reader is closed by the
         // caller; it is done for good order.

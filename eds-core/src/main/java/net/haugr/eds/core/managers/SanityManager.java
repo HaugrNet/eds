@@ -25,6 +25,7 @@ import net.haugr.eds.api.responses.SanityResponse;
 import net.haugr.eds.core.enums.HashAlgorithm;
 import net.haugr.eds.core.enums.Permission;
 import net.haugr.eds.core.enums.SanityStatus;
+import net.haugr.eds.core.model.Checksum;
 import net.haugr.eds.core.model.CommonDao;
 import net.haugr.eds.core.model.DataDao;
 import net.haugr.eds.core.model.EncryptedDataStore;
@@ -132,9 +133,12 @@ public final class SanityManager extends AbstractManager<SanityDao, SanityRespon
      * compared with the stored checksum. No key is needed. Not a security
      * control, the GCM tags are (PLAN.md, Crypto §4); it finds silent corruption.</p>
      *
-     * <p>The digest is made with the algorithm the checksum was stored with,
-     * which is told by its length. So changing the hash algorithm setting
-     * doesn't fail the content stored before the change.</p>
+     * <p>The digest is made with the algorithm the checksum was stored with
+     * (the tag in front of it), so changing the hash algorithm setting
+     * doesn't fail the content stored before the change. A stored value which
+     * is not a checksum of this stone, such as one without a tag or with an
+     * unknown one, fails the content, and is never checked with the current
+     * algorithm. It is logged by the id only, never the stored text.</p>
      *
      * @param id Internal Id of the content
      * @return The new Sanity status
@@ -144,14 +148,18 @@ public final class SanityManager extends AbstractManager<SanityDao, SanityRespon
 
         try {
             final String stored = (String) dao.createNamedQuery("data.findChecksum").setParameter("id", id).getSingleResult();
-            final String algorithm = checksumAlgorithm(stored, settings.getHashAlgorithm());
-            final int batchSize = settings.getStreamReadBatchSize();
+            final HashAlgorithm algorithm = Checksum.isWellFormed(stored) ? Checksum.algorithmOf(stored) : null;
             final DataDao dataDao = new DataDao(dao.getEntityManager());
-            final String checksum = dataDao.withConnection(connection -> digest(connection, id, algorithm, batchSize));
-
-            status = Objects.equals(checksum, stored) ? SanityStatus.OK : SanityStatus.FAILED;
-            if (status == SanityStatus.FAILED) {
-                LOGGER.error("The Data Object with the internal Id {} failed the sanity check; its stored data is damaged.", id);
+            if (algorithm == null) {
+                status = SanityStatus.FAILED;
+                LOGGER.error("The Data Object with the internal Id {} failed the sanity check; unknown hash algorithm or malformed checksum.", id);
+            } else {
+                final int batchSize = settings.getStreamReadBatchSize();
+                final String checksum = dataDao.withConnection(connection -> digest(connection, id, algorithm, batchSize));
+                status = Objects.equals(checksum, stored) ? SanityStatus.OK : SanityStatus.FAILED;
+                if (status == SanityStatus.FAILED) {
+                    LOGGER.error("The Data Object with the internal Id {} failed the sanity check; its stored data is damaged.", id);
+                }
             }
             // Regardless, the check date is set, so the record is not checked
             // again for a while.
@@ -166,9 +174,9 @@ public final class SanityManager extends AbstractManager<SanityDao, SanityRespon
         return status;
     }
 
-    private static String digest(final java.sql.Connection connection, final long id, final String algorithm, final int batchSize) throws java.sql.SQLException {
+    private static String digest(final java.sql.Connection connection, final long id, final HashAlgorithm algorithm, final int batchSize) throws java.sql.SQLException {
         try {
-            final java.security.MessageDigest digest = java.security.MessageDigest.getInstance(algorithm);
+            final java.security.MessageDigest digest = java.security.MessageDigest.getInstance(algorithm.getAlgorithm());
             final long length = EncryptedDataStore.length(connection, id);
             try (java.io.InputStream stream = EncryptedDataStore.open(connection, id, 0, Math.max(0, length), batchSize)) {
                 final byte[] buffer = new byte[64 * 1024];
@@ -178,40 +186,8 @@ public final class SanityManager extends AbstractManager<SanityDao, SanityRespon
                     read = stream.read(buffer);
                 }
             }
-            return java.util.Base64.getEncoder().encodeToString(digest.digest());
+            return Checksum.format(algorithm, digest.digest());
         } catch (java.security.NoSuchAlgorithmException | java.io.IOException e) {
-            throw new net.haugr.eds.core.exceptions.EDSException(net.haugr.eds.api.common.ReturnCode.INTEGRITY_ERROR, e.getMessage(), e);
-        }
-    }
-
-    /**
-     * <p>The algorithm a stored checksum was made with. The checksums are
-     * Base64 encoded digests, and the supported algorithms differ in the
-     * length of their digest (SHA-384: 48 bytes, SHA-512: 64 bytes), so the
-     * length of the checksum tells the algorithm. A checksum of any other
-     * length is checked with the current algorithm, and fails.</p>
-     *
-     * @param stored  The stored checksum
-     * @param current The hash algorithm of the settings
-     * @return Name of the digest algorithm to check the content with
-     */
-    static String checksumAlgorithm(final String stored, final HashAlgorithm current) {
-        if (stored != null) {
-            for (final HashAlgorithm candidate : HashAlgorithm.values()) {
-                if (stored.length() == checksumLength(candidate)) {
-                    return candidate.getAlgorithm();
-                }
-            }
-        }
-
-        return current.getAlgorithm();
-    }
-
-    private static int checksumLength(final HashAlgorithm algorithm) {
-        try {
-            final int bytes = java.security.MessageDigest.getInstance(algorithm.getAlgorithm()).getDigestLength();
-            return ((bytes + 2) / 3) * 4;
-        } catch (java.security.NoSuchAlgorithmException e) {
             throw new net.haugr.eds.core.exceptions.EDSException(net.haugr.eds.api.common.ReturnCode.INTEGRITY_ERROR, e.getMessage(), e);
         }
     }

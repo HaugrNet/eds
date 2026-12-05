@@ -1067,10 +1067,10 @@ Base64.
 - Passphrase handling (`Crypto.generatePasswordKey`): the credential is the passphrase's UTF-8 bytes (Base64
   in the API, at most 1,024 bytes). The stone decodes them as strict UTF-8, normalises the text to NFKC (NIST
   SP 800-63B; CRYPTO-7, decided 2026-12-05) and gives the chars to `PBEKeySpec`, which JCE encodes as UTF-8: the
-  PBKDF2 input is the NFKC text in UTF-8, which any implementation reproduces (for ASCII, the passphrase itself),
+  PBKDF2 input is the NFKC text in UTF-8, which any implementation reproduces for a valid UTF-8 passphrase (for ASCII, the passphrase itself),
   and a passphrase typed in another form (an accent as a letter and a combining mark, full width letters, a
   non-breaking space) opens the same account. A secret which is no UTF-8 is binary (the strength check allows it)
-  and is taken as it is, one char per byte. The chars are not made over a String unless the text is not normalised
+  and is taken as it is, one char per byte, not normalised (a lone Latin-1 byte is such a secret; the same person on a client which sends UTF-8 would have another key, so a client sends UTF-8 always). The chars are not made over a String unless the text is not normalised
   already, so they are wiped; a text which NFKC changes leaves the normaliser's String until the next garbage
   collection. Rune and Tolk send the typed passphrase as it is and need no normalisation of their own. There
   is no migration: an account made before has its keys from the old input and is made anew if its passphrase

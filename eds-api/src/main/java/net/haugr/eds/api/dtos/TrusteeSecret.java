@@ -72,7 +72,7 @@ public final class TrusteeSecret implements Serializable {
      * @param secret   The Trustee's secret
      */
     public TrusteeSecret(final String memberId, final String secret) {
-        this.memberId = memberId;
+        this.memberId = Constants.lowerId(memberId);
         this.secret = secret;
     }
 

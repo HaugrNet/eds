@@ -84,12 +84,19 @@ mistyped rule is never silently no rule.
   under the lock of the Circle); a kind which nobody may remove stays so, a closed entry is opened first, and an
   author who is only lowered to READ is still a Trustee, so the rule of the kind decides. Re-adding the Member gives
   the entries back to them (the tag is derived from the Member's id). The entries are not removed when the Member leaves.
+  Both rules together: while a comment about the post is closed, nobody can remove the post, the Administrator for
+  a departed author too, until that comment is opened, and only its author or the roles its kind's `close` rule names
+  can open it (the shipped kinds name the author). If that author has left too, the post stays. That is accepted for
+  2.0 (it takes a closed comment of an author who left, under a post of one who left), and not solved by the
+  Administrator opening an entry, which would give them the right to open what its author closed.
 - **A closed entry** cannot be changed or removed, nothing new can be about it, and what
   is about it cannot be changed or removed either (the stone follows the chain of `about`
   up to 16 levels). That it is closed is noted by the stone, like author and time.
   **Removing an entry refuses (`ILLEGAL_ACTION`, "An entry about this one is closed; open it first.")
   while anything about it, as deep as the removal goes, is closed** (R6-FEAT-3, decided 2026-12-05), so a closed entry
-  does not go with its open parent; the check is before anything is removed. The removal of a feature from a Circle, and
+  does not go with its open parent; the check is before anything is removed. It asks the database once for each entry
+  about the post (the removal then walks the same tree), under the lock of the Circle: a post with thousands of
+  comments is thousands of queries, which the 16 levels and the size of a Circle's entries bound, and is accepted. The removal of a feature from a Circle, and
   what a kind no longer keeps (`keep: age`, `count`), do not look at it: they take closed entries too. A closed
   entry of a kind which a replaced declaration dropped can't be opened (the kind is unknown), so it holds the removal of
   its parent back until the kind is declared again.

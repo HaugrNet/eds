@@ -1709,11 +1709,14 @@ function doStatus() {
         answer=$(versionAnswer)
         if [[ -n "${answer}" ]]; then
             ok "EDS $(echo "${answer}" | grep -o '"version":"[^"]*"' | cut -d'"' -f4): $(servedAt)"
+            # The anonymous answer is the version only (INPUT-10); a Session would get the
+            # database too. Only what the answer says is reported, so a stone is no test
+            # system for the lack of a field.
             local database
             database=$(echo "${answer}" | grep -o '"database":"[^"]*"' | cut -d'"' -f4)
             if echo "${answer}" | grep -q '"persistent":true'; then
                 ok "Database: ${database}"
-            else
+            elif echo "${answer}" | grep -q '"persistent":false'; then
                 missing "Database: ${database}, in memory: everything is lost when the stone stops"
             fi
         else

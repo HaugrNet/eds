@@ -55,6 +55,11 @@ final class IdCaseTest {
     }
 
     @Test
+    void testTheConstructorOfTrusteeSecretLowersTheId() {
+        assertEquals(ID, new TrusteeSecret(UPPER, "secret").getMemberId());
+    }
+
+    @Test
     void testIdsOfTheRequests() {
         final ProcessDataRequest data = new ProcessDataRequest();
         data.setDataId(UPPER);

@@ -104,9 +104,9 @@ export async function serverInfo(): Promise<ServerInfo> {
   const info: ServerInfo = { version: response.version ?? '', database: response.database, persistent: response.persistent };
   // Remembered for the page shown while EDS doesn't answer (unavailable.ts).
   try {
-    if (info.persistent === undefined) {
-      localStorage.removeItem(PERSISTENT_KEY);
-    } else {
+    // Only a Session gets the field (INPUT-10); without one the answer says nothing, and
+    // what was remembered from a logged-in visit stays.
+    if (info.persistent !== undefined) {
       localStorage.setItem(PERSISTENT_KEY, String(info.persistent));
     }
   } catch {

@@ -982,6 +982,46 @@ final class FeaturesTest extends DatabaseSetup {
     }
 
     @Test
+    void testRemovingAnEntryRefusesWhileSomethingAboutItIsClosed() {
+        // R6-FEAT-3: a closed entry can't be removed, so it does not go with its open parent either.
+        final String declaration = """
+                {"feature": "tree", "version": 1, "kinds": {
+                  "post":    {"add": "WRITE", "remove": ["author"], "size": 100},
+                  "comment": {"add": "WRITE", "remove": ["author"], "close": ["author"], "about": "post", "size": 100},
+                  "reply":   {"add": "WRITE", "remove": ["author"], "close": ["author"], "about": "comment", "size": 100}
+                }}""";
+        final FeatureBean features = features();
+        assertTrue(features.putFeature(session(Constants.ADMIN_ACCOUNT), "tree", declaration).isOk());
+        assertTrue(features.setCircleFeature(session(MEMBER_1), CIRCLE_1_ID, "tree", FeatureState.ON).isOk());
+        final byte[] author = session(MEMBER_2);
+        final byte[] other = session(MEMBER_1);
+        final String post = features.addEntry(author, CIRCLE_1_ID, "tree", body("post", null, null, "a post")).getEntries().getFirst().getEntryId();
+        final String comment = features.addEntry(other, CIRCLE_1_ID, "tree", body("comment", post, null, "a comment")).getEntries().getFirst().getEntryId();
+        final String reply = features.addEntry(author, CIRCLE_1_ID, "tree", body("reply", comment, null, "a reply")).getEntries().getFirst().getEntryId();
+
+        // The comment is closed by its author: the post stays.
+        assertTrue(features.closeEntry(other, CIRCLE_1_ID, "tree", comment, true).isOk());
+        final EntryResponse refused = features.removeEntry(author, CIRCLE_1_ID, "tree", post);
+        assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), refused.getReturnCode(), refused.getReturnMessage());
+        assertEquals("An entry about this one is closed; open it first.", refused.getReturnMessage());
+        assertEquals(3L, features.count(author, CIRCLE_1_ID, "tree", null, null).getCount());
+
+        // Open again, and a closed entry deeper down holds the removal back too.
+        assertTrue(features.closeEntry(other, CIRCLE_1_ID, "tree", comment, false).isOk());
+        assertTrue(features.closeEntry(author, CIRCLE_1_ID, "tree", reply, true).isOk());
+        assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), features.removeEntry(author, CIRCLE_1_ID, "tree", post).getReturnCode());
+        assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), features.removeEntry(other, CIRCLE_1_ID, "tree", comment).getReturnCode());
+        assertEquals(3L, features.count(author, CIRCLE_1_ID, "tree", null, null).getCount());
+
+        // Nothing closed below: the post goes with everything about it.
+        assertTrue(features.closeEntry(author, CIRCLE_1_ID, "tree", reply, false).isOk());
+        final EntryResponse removed = features.removeEntry(author, CIRCLE_1_ID, "tree", post);
+        assertTrue(removed.isOk(), removed.getReturnMessage());
+        assertEquals(3, removed.getEntries().size());
+        assertEquals(0L, features.count(author, CIRCLE_1_ID, "tree", null, null).getCount());
+    }
+
+    @Test
     void testWhatARequestLacks() {
         final FeatureBean features = features();
         on(features);

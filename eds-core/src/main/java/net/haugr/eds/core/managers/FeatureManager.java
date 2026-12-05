@@ -524,6 +524,7 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
         final SecretEDSKey circleSecret = circleSecret(trustee, early);
         allowedToRemove(kind, trustee, entry, circleSecret, circleId);
         refuseClosed(entry);
+        refuseClosedBelow(entry, 0);
 
         final EntryResponse response = new EntryResponse("The entry was successfully removed.");
         final List<Entry> removed = new ArrayList<>();
@@ -766,6 +767,22 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
         refuseClosed(about);
 
         return about;
+    }
+
+    /**
+     * Refuses if anything about the entry, as deep as the removal goes, is closed: the
+     * removal takes along what is about the entry, and a closed entry can't be removed
+     * (R6-FEAT-3). Open it first. Only for the removal of an entry; what a kind no longer
+     * keeps is pruned whatever its state.
+     */
+    private void refuseClosedBelow(final EntryEntity entry, final int depth) {
+        if (depth < MAX_DEPTH) {
+            for (final EntryEntity child : dao.findEntriesAbout(entry.getId())) {
+                throwConditionalException(Boolean.TRUE.equals(child.getClosed()),
+                        ReturnCode.ILLEGAL_ACTION, "An entry about this one is closed; open it first.");
+                refuseClosedBelow(child, depth + 1);
+            }
+        }
     }
 
     /** Refuses if the entry is closed, or what it is about, and so on upwards. */

@@ -87,6 +87,12 @@ mistyped rule is never silently no rule.
 - **A closed entry** cannot be changed or removed, nothing new can be about it, and what
   is about it cannot be changed or removed either (the stone follows the chain of `about`
   up to 16 levels). That it is closed is noted by the stone, like author and time.
+  **Removing an entry refuses (`ILLEGAL_ACTION`, "An entry about this one is closed; open it first.")
+  while anything about it, as deep as the removal goes, is closed** (R6-FEAT-3, decided 2026-12-05), so a closed entry
+  does not go with its open parent; the check is before anything is removed. The removal of a feature from a Circle, and
+  what a kind no longer keeps (`keep: age`, `count`), do not look at it: they take closed entries too. A closed
+  entry of a kind which a replaced declaration dropped can't be opened (the kind is unknown), so it holds the removal of
+  its parent back until the kind is declared again.
 - **The Stone Administrator** adds, replaces and removes declarations (`PUT` and `DELETE
   /features/{feature}`) and so decides what the stone offers. The stone ships none: the
   clients bring their declarations (Rune owns them, `eds-quarkus/src/main/webui/src/features/declarations/*.json`,

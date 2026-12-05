@@ -248,7 +248,6 @@ The rows stay in the Overview; counts only here.
 | T5-1 | Medium | Partly (6cdf603a); rest: HTTP4-2 | Backend | Fix if cheap | The upload location matches any method and encoded/dot-segment paths: anonymous slow bodies bypass nginx's buffering and fill the stone's per-source body slots | accessories/podman/stone:681-736 (Caddy @upload, nginx content location); RUNNING.md:1039-1048 |
 | TOPIC6-3 | Low | Partly (aa4c4c1d); rest: NEW-10 | Ops | Accept | 'readable only by its user' does not give the mode or the owner the container needs | accessories/podman/stone:604,1339-1340; RUNNING.md:272-274; MasterKeyManager.java:269-281 |
 | TOPIC6-6 / R6-CRYPTO-6 | Info | Accepted (small groups: several stones on one database, operations, parked) | Ops | Accept | Nothing tells the operator early that a stone has a different next source | accessories/podman/stone:1175-1181 (stone check); MasterKeyManager.java:365-370 (refreshVersions); StatusManager.java:286-287 |
-| NEW-2 | Low | Open | Backend | Fix if cheap | Upper-case external ids pass the request pattern, but lookups are case-sensitive: an existing folder is 'not found' | eds-api/.../common/Constants.java:73 (ID_PATTERN_REGEX allows A-F) |
 | NEW-5 | Low | Accepted (small groups: operations, parked) | Ops | Accept | The stone script's apiUrl with an IPv6 bind address builds an invalid URL (no brackets) | accessories/podman/stone:150-164 (bindAddress, localAddress, apiUrl) |
 | NEW-6 / R5-CRYPTO-7 / R6-CRYPTO-3 / R8-CRYPTO-3 | Low | Accepted (small groups: several stones on one database during a MasterKey replacement; nothing lost) | Backend | Accept | An invitation issued behind the flip on a stone that has not switched keeps an old-version HMAC salt: the invitee can't join and the name is blocked for 7 days | eds-core/.../managers/ProcessMemberManager.java:329; MasterKeyRotationManager.java:404-420 (retire) |
 | NEW-7 | Low | Open | Backend | Fix if cheap | Values sealed by request paths behind the flip are covered only up to the retire commit: one which commits >90 s after the flip stays unreadable | MasterKeyRotationManager.java:404-420 (retire); members salt/private_key/recovery_key, trustee/invitation circle_key, row seals |
@@ -1486,16 +1485,6 @@ Only the rows which are not Fixed, the `Blocks` rows first. Each says how to rep
 - To close it: fingerprint of masterkey.next in stone check/generate --next to compare; ERROR in refreshVersions when the NEXT row doesn't match; a status value masterKeyNextLoaded
 - Fix reviewed on iteration/round-2: 547a3dba (stone check and 'masterkey fingerprint --next' print a fingerprint to compare; F4 review: fingerprint sound; no server ERROR)
 - Re-found in round 6 (R6-CRYPTO-6): the same flaw: the take-over does not check that every live stone has the new version (the triage also names OPS4-3)
-
-### NEW-2: Upper-case external ids pass the request pattern, but lookups are case-sensitive: an existing folder is 'not found'
-
-- Severity: Low; CONFIRMED
-- Status: Open. code at feature/refactor: ID_PATTERN_REGEX allows A-F and no external id is lower-cased at the boundary (grep for toLowerCase on ids: none); severity judged here, not by a report
-- Scope: Backend
-- Relevance: Fix if cheap: refuse upper case in ID_PATTERN_REGEX (or lower-case ids at the boundary)
-- Where: eds-api/.../common/Constants.java:73 (ID_PATTERN_REGEX allows A-F)
-- Reproduction: updateData with the folderId of an existing folder written in upper case answers 409 'No existing Folder could be found.'; the same on every operation.
-- To close it: refuse upper case in ID_PATTERN_REGEX, or normalise ids to lower case at the boundary
 
 ### NEW-5: The stone script's apiUrl with an IPv6 bind address builds an invalid URL (no brackets)
 

@@ -125,7 +125,7 @@ The slow-body, stream-place and anonymous-flood cluster (AVAIL-1, AVAIL-3, R2-HT
 
 ### Backend: owner decisions
 
-AUTH-2, AUTH-4, AUTH-7 / AUTH-9 / BLACKBOX4-8, ACCESS-1, CRYPTO-7, INPUT-1, INPUT-4, INPUT-7, INPUT-10 / R2-HTTP-9, R2-HTTP-7, AUTHZ4-10, BLACKBOX4-7 (each question and the behaviour now are in the row's details; most are also in "Owner decisions waiting").
+AUTH-2, AUTH-4, AUTH-7 / AUTH-9 / BLACKBOX4-8, ACCESS-1, INPUT-1, INPUT-4, INPUT-7, INPUT-10 / R2-HTTP-9, R2-HTTP-7, AUTHZ4-10, BLACKBOX4-7 (each question and the behaviour now are in the row's details; most are also in "Owner decisions waiting").
 
 Added in round 5: R5-CRYPTO-1 (freshness of the row seals: a schema change, decide before go-live; recommendation: accept and document), R5-CRYPTO-4 (floor of the PBKDF2 iterations; recommendation 100000), R5-HTTP-9 (default pace floor for slow links), R5-FEAT-4 (removal of a departed Member's entries).
 
@@ -173,7 +173,6 @@ The rows stay in the Overview; counts only here.
 | CRYPTO-2 / R6-BBOX-16 | Medium | Partly (04298471, 5e5a8106, 6a6373b8, 69da6e0b); rest: BLACKBOX4-3 | Backend | Accept | POST /masterKey reads its source URL before any passphrase check while the stone is locked or unclaimed: blind SSRF, timing oracle, block of the unlock path | MasterKeyManager.perform/readSecretWhileLocked/checkPermitted, jce/MasterKey source readers |
 | CRYPTO-3 | Medium | Partly (17d1e24e); rest: AUTHZ4-5 | Backend | Fix if cheap | The MasterKey is not stretched and its key check value sits in the database: offline guess oracle for a weak MasterKey source | eds-core/.../jce/MasterKey.java (derive, stretch, kcv), MasterKeyManager setup |
 | CRYPTO-6 / R5-CRYPTO-5 / R5-CRYPTO-10 / R6-CRYPTO-11 / R7-CRYPTO-1 / R8-CRYPTO-4 | Info | Accepted (documented: 82078a19; the secrets in memory are not wiped: the JCE key spec, the next MasterKey and the rotation Circle Secrets are named) | Backend | Accept | Secrets are not wiped from the heap | jce/Crypto.java derivePasswordKey (PBEKeySpec), jce/MasterKey, RotationBean |
-| CRYPTO-7 / R5-BBOX-3 / R6-CRYPTO-8 / R6-CRYPTO-15 | Info | Open | Backend | Owner decision | Key derivation details deviate from common practice | jce/Crypto.generateSecretChars, KeyAlgorithm.PBE_GCM_256, MasterKey.peersKey, StatusManager.checksum |
 | CRYPTO-8 / R5-CRYPTO-8 | Info | By design | Backend | Accept | What the database shows without the MasterKey: names and exact sizes in clear | eds-core/src/main/resources/META-INF/eds-schema.sql (eds_metadata.name, sizes) |
 | CRYPTO-9 / R6-BBOX-8 | Info | Partly (69da6e0b); rest: see details | Backend | Accept | Download token is a bearer secret in the URL query, valid 60 minutes by default | managers/MediaManager.java downloadToken/openDownloadToken, services/DataService (content?token) |
 | INPUT-1 / R5-BBOX-4 | Medium | Partly (b4007a18, 1d4bc290, c03b7113); rest: AUTHZ4-7, AUTHZ4-3, BLACKBOX4-6 | Backend | Owner decision | Names are not validated or normalised (look-alikes, zero-width, bidi, NBSP, NUL, empty); Circle, object and entry names accept control and bidi characters | eds-api/.../requests/AbstractRequest.java name checks, CaseFolding, ProcessMemberManager |
@@ -344,7 +343,6 @@ Nothing here is decided; until the owner decides, the safest minimal behaviour s
 - The account recovery code is replaced at every passphrase change (now). Ask for a code after login when an account has none?
 - Sessions of at most a week, renaming the Stone Administrator's account, the German "Stein-Administrator".
 - Entries of a Member who left or was deleted (R5-FEAT-4). Now: nobody can remove their `position`, `track` or `message` entries. Recommendation: Circle Administrators may remove them, and a leaving Member's `position` and `track` are removed.
-- The passphrase as PBKDF2 input (CRYPTO-7 / R5-BBOX-3). Now: no normalisation, so a passphrase typed in NFD does not open an account made with NFC. Decide (UTF-8 and NFKC) before the model freeze.
 
 **Limits and defaults**
 - Trusted proxies. Now: none (every client behind a proxy is one source, with one share of the passphrase places, one login delay per name and one share of the body places: HTTP4-2). Build a precise mechanism (a socket file only the proxy may open, or a secret header), or keep `local` as the scripts' default?
@@ -629,20 +627,6 @@ Only the rows which are not Fixed, the `Blocks` rows first. Each says how to rep
 - Re-found in round 6 (R6-CRYPTO-11): `Crypto.derivePasswordKey :138-141` (the PBEKeySpec is not cleared, `getEncoded` is not wiped), `MasterKey.nextSecret :275`; the next secret stays in the heap from the start until the take-over
 - Re-found in round 7 (R7-CRYPTO-1, PoC at the JDK level): `PBEKeySpec.clearPassword()` works and `SecretKeySpec.destroy()` throws, so one line, `clearPassword()` in a finally of `Crypto.derivePasswordKey`, is still available and was not taken; the rest stays a limit.
 - Re-found in round 8 (R8-CRYPTO-4; by reading): `Crypto.derivePasswordKey` (about :131-139) wipes `extendedSecret`, but `new PBEKeySpec(extendedSecret, ...)` clones it and `spec.clearPassword()` is never called, so the clone lives until the GC. Fix named (one line, as the row says): keep the spec in a variable and call `clearPassword()` in a `finally`.
-
-### CRYPTO-7 / R5-BBOX-3 / R6-CRYPTO-8 / R6-CRYPTO-15: Key derivation details deviate from common practice
-
-- Severity: Info; SUSPECTED
-- Status: Open. code: generateSecretChars still casts each byte to a char (bytes >= 0x80 become U+FF80..U+FFFF); PBKDF2-HMAC-SHA512 without normalisation; not re-reported
-- Scope: Backend
-- Relevance: Owner decision: question: keep PBKDF2-SHA512 over the current char conversion, or UTF-8/NFKC input (and Argon2id) before the model freeze? Now: no normalisation, bytes over 0x7F become U+FF80..U+FFFF
-- Where: jce/Crypto.generateSecretChars, KeyAlgorithm.PBE_GCM_256, MasterKey.peersKey, StatusManager.checksum
-- Reproduction: n/a (design reading): a passphrase with non-ASCII bytes gives a PBKDF2 input no other implementation reproduces.
-- To close it: Pass UTF-8 bytes (NFKC first) to PBKDF2; plan Argon2id while the model is not frozen
-- Owner decision: PBKDF2 iteration floor (the owner backlog)
-- Re-found in round 5 (R5-BBOX-3): the same, as a user-visible case: PoC blackbox/uni1.json: `uni` made with the NFC passphrase `café`: login with the NFC form 200, with the NFD form (another system's keyboard) 401, and each failed attempt feeds the login delay; the recovery code is the way back. Names are NFC-normalised, passphrases are not. Whether Rune or Tolk normalise before sending was not verified. A change after go-live needs a migration for accounts whose passphrase has non-ASCII characters, so decide it before the model freeze (NFKC as NIST SP 800-63B advises, in the stone and both clients).
-- Re-found in round 6 (R6-CRYPTO-8): passphrases are not Unicode-normalised and are widened per byte (`Crypto.generateSecretChars :166-173`, `(char) secret[i]`); the derived keys are stored, so decide before go-live (model freeze)
-- Re-found in round 6 (R6-CRYPTO-15): a raw-bytes MasterKey source and the zero-padding equivalence of HMAC keys (a known property of PBKDF2-HMAC; note only, not re-checked)
 
 ### CRYPTO-8 / R5-CRYPTO-8: What the database shows without the MasterKey: names and exact sizes in clear
 

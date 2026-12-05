@@ -125,7 +125,7 @@ The slow-body, stream-place and anonymous-flood cluster (AVAIL-1, AVAIL-3, R2-HT
 
 ### Backend: owner decisions
 
-TOPIC8-1 (seal the eds_metadata rows: a schema change, decide before go-live), AUTH-2, AUTH-4, AUTH-7 / AUTH-9 / BLACKBOX4-8, ACCESS-1, CRYPTO-7, INPUT-1, INPUT-4, INPUT-7, INPUT-10 / R2-HTTP-9, R2-HTTP-7, AUTHZ4-10, BLACKBOX4-7 (each question and the behaviour now are in the row's details; most are also in "Owner decisions waiting").
+AUTH-2, AUTH-4, AUTH-7 / AUTH-9 / BLACKBOX4-8, ACCESS-1, CRYPTO-7, INPUT-1, INPUT-4, INPUT-7, INPUT-10 / R2-HTTP-9, R2-HTTP-7, AUTHZ4-10, BLACKBOX4-7 (each question and the behaviour now are in the row's details; most are also in "Owner decisions waiting").
 
 Added in round 5: R5-CRYPTO-1 (freshness of the row seals: a schema change, decide before go-live; recommendation: accept and document), R5-CRYPTO-4 (floor of the PBKDF2 iterations; recommendation 100000), R5-HTTP-9 (default pace floor for slow links), R5-FEAT-4 (removal of a departed Member's entries).
 
@@ -253,7 +253,6 @@ The rows stay in the Overview; counts only here.
 | NEW-6 / R5-CRYPTO-7 / R6-CRYPTO-3 / R8-CRYPTO-3 | Low | Accepted (small groups: several stones on one database during a MasterKey replacement; nothing lost) | Backend | Accept | An invitation issued behind the flip on a stone that has not switched keeps an old-version HMAC salt: the invitee can't join and the name is blocked for 7 days | eds-core/.../managers/ProcessMemberManager.java:329; MasterKeyRotationManager.java:404-420 (retire) |
 | NEW-7 | Low | Open | Backend | Fix if cheap | Values sealed by request paths behind the flip are covered only up to the retire commit: one which commits >90 s after the flip stays unreadable | MasterKeyRotationManager.java:404-420 (retire); members salt/private_key/recovery_key, trustee/invitation circle_key, row seals |
 | NEW-10 | Low | Accepted (small groups: operations, parked) | Ops | Accept | stone check does not test the owner of masterkey.next: a copy owned by another user is unreadable in the container and the stone runs without a next source | accessories/podman/stone:1188-1193 (check); eds-core/.../managers/MasterKeyManager.java:269-281 |
-| TOPIC8-1 | Medium | Open | Backend | Owner decision | eds_metadata.circle_id and parent_id (and type) are not sealed: a database writer who is a Trustee of a Circle which a victim Member also belongs to moves a Data Object of the victim's private Circle into the shared Circle and reads what the victim then writes into it (a content replacement) | eds-core/.../model/entities/MetadataEntity.java (no seal); ProcessDataManager.java, UploadDataManager.java |
 | TOPIC9-1 | Low | Accepted (small groups: rolled back, nothing damaged, needs a Member deletion and a Circle deletion at the same moment) | Backend | Accept | A Member deletion running at the same moment as a Circle deletion can answer DATABASE_ERROR instead of passing over the Circle (the Circle is gone between the trustee query and its eager load) | CommonDao.findList; ProcessMemberManager (delete of a Member) |
 | TOPIC10-1 / TOPIC10-2 | Medium | Open | Backend | Fix if cheap | A rotation end during a long write (PostgreSQL): every other write into the Circle and every request which locks it wait until that write finishes (up to the transaction timeout, after the 5 s grace), and the long write (upload, copy, move) is then the deadlock victim, answered busy and resent; nothing is lost | RotationManager.java end; UploadDataManager.java; ContentCopier; PLAN.md 'A known limit: a long write when the rotation ends' |
 | R5-AUTHZ-4 / R6-AUTHZ-3 / R8-DATA-3 | Low | Open; parked: owner question | Backend | Owner decision | A pending invitation into a Circle is deleted silently when the Circle Secret rotates; the invitee's acceptance succeeds without the Circle | RotationManager (start: "N pending invitations were deleted"); ProcessMemberManager.processInvitation |
@@ -329,6 +328,7 @@ The rows stay in the Overview; counts only here.
 | REV3-7 | Low | Open | Backend | Fix if cheap | `JsonFactories.readObject` answers every plain RuntimeException of the parser as "nested too deeply" | JsonFactories.java :47 (TOO_DEEP), :64; the plain-RuntimeException branch has no test of another cause |
 | REV3-8 / REV3-9 | Info | Open | Backend | Fix if cheap | The branch of `CommonDao.delete` for a row which is gone is not reachable on the data path (`lockObject` throws first), and `Peers.open` builds its JSON reader directly instead of through `JsonFactories.readObject` | CommonDao.delete (comment only); Peers.java :525-529 (safe today: the text is sealed with our MasterKey first) |
 | REV3-10 | Low | Open | Backend | Fix if cheap | `@SuppressWarnings` remains in main code and one test, against the owner rule of none | SchemaManager.java :126 (`java:S1166`), PeerStartup.java :78 (findbugs), three `java:S3437` in eds-api, one `pmd:CloseResource` in PostgresClaimsTest; the two of CircleRotations went in 89f1862a |
+| REV4-1 | Low | Accepted (unsealed by decision: no authority gained, and the ids 1 to 4 are checked by name at load) | Backend | Accept | `eds_datatypes` beyond the ids 1 to 4, `datatype_value`, `media_type` and the names are not covered by a seal; the name check of ids 1 to 4 runs only when a type is loaded as an entity (not for HQL `m.type.name` or the status counts); an insert under a metadata row while the rotation job holds its batch is not tested on PostgreSQL | DataTypeEntity.java, MetadataEntity.java (ff748543) |
 | R8-HTTP-11 | Info | Accepted (no thread is held (the HTTP layer drains the body); only a descriptor, which the idle timeout ends) | Backend | Accept | A refused upload or thumbnail request does not carry `Connection: close`: the connection stays open and swallows the unread body | DataService.uploadContent; BodyLimit.check (uploads skip the pre-check) |
 
 ## Owner decisions waiting
@@ -1541,16 +1541,6 @@ Only the rows which are not Fixed, the `Blocks` rows first. Each says how to rep
 - Reproduction: sudo cp a 0600 next file into the instance home and stone restart: the log says 'The source of the next MasterKey could not be read', stone check reports it OK, the stone locks at the take-over.
 - To close it: stone check flags a masterkey.next not owned by $(id -u), with the chown to-do
 
-### TOPIC8-1: eds_metadata.circle_id and parent_id are not sealed: a Data Object can be moved into a shared Circle by a database writer
-
-- Severity: Medium; CONFIRMED (found by the narrow review of the Circle-name seal, topic 8)
-- Status: Open
-- Scope: Backend
-- Relevance: Owner decision: the attack needs a database writer who is also a Trustee of a Circle that the victim shares (an insider with database access); closing it is a schema change (a row seal column on eds_metadata), which is cheap now and needs a migration after go-live
-- Where: eds-core/.../model/entities/MetadataEntity.java (no seal); ProcessDataManager.java (UPDATE with content takes the Circle and the secret from the row's circle_id), UploadDataManager.java (streamed upload, the same)
-- Reproduction: `UPDATE eds_metadata SET circle_id = <Work> WHERE external_id = '<doc>'` for a Data Object of the private Circle Family, leaving parent_id in Family's tree; the object stays listed in Family for a Member who is a Trustee of both; when that Member replaces its content, the stone encrypts it with the Circle Secret of Work, and the accomplice reads it. Old content stays unreadable there.
-- To close it: a row seal on eds_metadata covering id, circle_id, parent_id, type, external_id and the names (the same pattern as the other row seals; schema change; reseal; replacement job; test data); a reviewed variant exists on iteration/round-2 (61d72185, sealed eds_metadata and eds_datatypes). SECURITY.md states this as a known open gap ("A known open gap: where a Data Object is").
-
 ### TOPIC9-1: A Member deletion at the same moment as a Circle deletion can answer DATABASE_ERROR
 
 - Severity: Low; CONFIRMED by reading (found while fixing the flaky RotationLockOrderPostgresTest, topic 9)
@@ -1973,6 +1963,15 @@ Only the rows which are not Fixed, the `Blocks` rows first. Each says how to rep
 - Relevance: Fix if cheap: an owner rule, no effect on behaviour; each needs an honest fix or a written reason
 - Where: SchemaManager.java :126 (`java:S1166`), PeerStartup.java :78 (findbugs, `RV_RETURN_VALUE_IGNORED_NO_SIDE_EFFECT`), eds-api (three `java:S3437`), PostgresClaimsTest (`pmd:CloseResource`), MasterKey.java (`java:S1166`, `PATH_TRAVERSAL_IN`, `URLCONNECTION_SSRF_FD`), LocalListener.java (test; `UNENCRYPTED_SERVER_SOCKET`, `PMD.CloseResource`)
 - To close it: Remove the cause of each warning, or report to the owner which can't be fixed.
+
+### REV4-1: What the metadata seal does not cover (found by the TOPIC8-1 review)
+
+- Severity: Low; reading and the PostgreSQL lock test
+- Status: Accepted (decided 2026-12-05: names and media type unsealed, no `eds_datatypes` seal)
+- Scope: Backend
+- Relevance: Accept: a database writer who changes these gains no authority; the ids 1 to 4 are checked by name when a type is loaded
+- Where: DataTypeEntity.java (`@PostLoad`), MetadataEntity.java
+- To close it: Only if the owner wants a seal on `eds_datatypes`; add the PostgreSQL case (insert under a metadata row while the rotation job holds its batch must not wait) when the lock tests are next touched.
 
 ### R6-HTTP-11: The status and the log are blind to the refusals of the first HTTP layer (413, 408, 503, the redirect and 426), and short-lived under a flood
 

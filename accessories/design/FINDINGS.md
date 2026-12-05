@@ -221,7 +221,6 @@ The rows stay in the Overview; counts only here.
 | HTTP4-3 / OPS4-2 | Medium | Partly (e42c5585, 6cdf603a); rest: see details | Ops | Accept | The nginx template spools any anonymous body up to 1100 MB to disk before the stone refuses it at 16 MiB | accessories/podman/stone helpProxy (nginx server block) |
 | HTTP4-4 / BLACKBOX4-1 | Medium | Open (parked fix) | Backend | Fix if cheap | The fair share of stream places is defeated by spreading the places over sources: one place per address keeps everybody else out | eds-core/.../stream/StreamLimit.java:253-266, 330-345 fairShare; TrustedProxies key |
 | HTTP4-7 / BLACKBOX4-10 | Low | Accepted (documented: 9981f470; the 408 and 411 answers keep returnCode 406 in the body) | Backend | Accept | The answers of the body reception and of failures don't match the contract (408/411 with returnCode 406, no 408/411/413/503 in openapi, raw constraint violation) | BodyReceiver.java:268-269; BodyLimit.java:165-167; FailureMapper; openapi.json |
-| HTTP4-8 | Info | Accepted (small groups: TLS configuration, parked) | Ops | Accept | TLS 1.2 still offers CBC suites with SHA-1 MACs | eds-quarkus/src/main/resources/application.properties (no cipher-suites) |
 | DATA4-1 | Low | Open (parked fix) | Backend | Fix if cheap | An upload which runs across the end of a Circle Secret rotation deadlocks with it, and the upload is lost | eds-core/.../managers/RotationManager.java:269-296; UploadDataManager.java:139-207 |
 | DATA4-2 | Medium | Open (parked fix) | Backend | Fix if cheap | Any Member can block every passphrase login of the stone for a minute at a time (own Member row held FOR SHARE while a delete of a Circle waits) | ProcessCircleManager.java:358-367; CommonDao.java:453-465, 1060-1086 beginAttempt |
 | DATA4-3 | Low | Accepted (small groups: two administrators deleting each other; nothing lost) | Backend | Accept | Two administrators who delete each other deadlock; the Stone Administrator's deletion is the one rolled back | eds-core/.../managers/ProcessMemberManager.java:907-932 processDeleteAsAdmin |
@@ -321,7 +320,7 @@ The rows stay in the Overview; counts only here.
 | R8-FEAT-12 | Info | Accepted (documented open decision; needs a hostile Member; the ceiling bounds the storage) | Backend | Accept | The REST API has no quota or rate per Member for entries; the stone-wide ceiling is the only bound | FEATURES.md "Open decisions" (:575); only the socket has budgets (`SocketHub` ENTRY_BURST, ENTRY_RATE); `StorageCeiling` |
 | R8-FEAT-13 | Info | Accepted (cosmetic or needs an install order which the stone does not control) | Backend | Accept | Small items of the feature code: the name length counts UTF-16 units; `?after=abc` answers an empty 404; the unknown kind is echoed; a folder named like a feature the stone does not offer yet | FeatureManager.name; the query parsing of the entry listing; the error for an undeclared kind; the folder rule of the feature folders |
 | R8-HTTP-7 | Info | Accepted (small effect: Rune reconnects) | Backend | Accept | A WebSocket gets no close frame when the stone stops | quarkus.shutdown.timeout=30S; SocketHub.shutdown() (@PreDestroy) |
-| R8-HTTP-9 | Info | Accepted (hardening: content is encrypted by the chamber clients, only the Session token and metadata travel under TLS alone) | Backend | Accept | TLS key exchange is classical only (no post-quantum hybrid) although the stone's own keys are ML-KEM | TLS settings (JDK defaults); SecureTransport.java / TransportPolicy.java |
+| R8-HTTP-9 | Info | Accepted (hardening: content is encrypted by the chamber clients, only the Session token and metadata travel under TLS alone) | Backend | Accept | The stone offers the hybrid SecP384r1MLKEM1024 (and secp384r1), Tolk prefers it; browsers (Rune) rarely offer it, so their sessions use secp384r1 | application.properties (quarkus.tls.stone); the browser's own TLS stack |
 | R8-HTTP-10 | Info | Accepted (low value: the answers say "try again shortly") | Backend | Accept | No `Retry-After` on any 503 answer (the body gate, the stream places, SERVICE_BUSY) | BodyReceiver.refuse(), StreamLimit busy answers, FailureMapper (SERVICE_BUSY) |
 | REV-N3 | Low | Open | Backend | Fix if cheap | One Trustee whose stored public key can not be read aborts the whole Circle Secret rotation, with no isolation per Trustee and no alarm | RotationManager.java :157-172 (`wrapCircleKey(trustee.getMember(), ...)` for every Trustee in one transaction); MemberKeyPair.fromArmored (a null is not covered by its catch) |
 | REV-N4 | Info | Accepted (small groups: no async consumer exists) | Backend | Accept | The limits by source fall back to "no source" when the request context is not active: BodyGate allows and LoginDelay is not keyed | SourceFilter.current() :108-115 (returns null without an active request context) |
@@ -1190,16 +1189,6 @@ Only the rows which are not Fixed, the `Blocks` rows first. Each says how to rep
 - To close it: Document 408/411/413/503, matching return codes, name the stone-wide budget, map ConstraintViolationException to an EDS answer
 - Fix reviewed on iteration/round-2: 78d4315d, fa65b8d9 (F1 review: held; F1-5 leftovers fixed by fa65b8d9)
 
-### HTTP4-8: TLS 1.2 still offers CBC suites with SHA-1 MACs
-
-- Severity: Info; CONFIRMED
-- Status: Accepted (small groups: TLS configuration, parked). code at feature/refactor: no quarkus.http.ssl.cipher-suites in application.properties
-- Scope: Ops
-- Relevance: Accept: TLS configuration, operations not yet discussed; CBC-SHA1 suites are not practically broken
-- Where: eds-quarkus/src/main/resources/application.properties (no cipher-suites)
-- Reproduction: openssl s_client -tls1_2 -cipher ECDHE-RSA-AES128-SHA against the TLS stone: handshake succeeds.
-- To close it: Set quarkus.http.ssl.cipher-suites to ECDHE AEAD suites and TLS 1.3, or document proxy TLS termination
-- Fix reviewed on iteration/round-2: b9699f1f (F1 review: held)
 
 ### DATA4-1: An upload which runs across the end of a Circle Secret rotation deadlocks with it, and the upload is lost
 
@@ -1982,7 +1971,7 @@ Only the rows which are not Fixed, the `Blocks` rows first. Each says how to rep
 - Status: Open
 - Scope: Backend
 - Relevance: Fix if cheap: an owner rule, no effect on behaviour; each needs an honest fix or a written reason
-- Where: SchemaManager.java :126 (`java:S1166`), PeerStartup.java :78 (findbugs), eds-api (three `java:S3437`), PostgresClaimsTest (`pmd:CloseResource`)
+- Where: SchemaManager.java :126 (`java:S1166`), PeerStartup.java :78 (findbugs, `RV_RETURN_VALUE_IGNORED_NO_SIDE_EFFECT`), eds-api (three `java:S3437`), PostgresClaimsTest (`pmd:CloseResource`), MasterKey.java (`java:S1166`, `PATH_TRAVERSAL_IN`, `URLCONNECTION_SSRF_FD`), LocalListener.java (test; `UNENCRYPTED_SERVER_SOCKET`, `PMD.CloseResource`)
 - To close it: Remove the cause of each warning, or report to the owner which can't be fixed.
 
 ### R6-HTTP-11: The status and the log are blind to the refusals of the first HTTP layer (413, 408, 503, the redirect and 426), and short-lived under a flood
@@ -2338,15 +2327,15 @@ Only the rows which are not Fixed, the `Blocks` rows first. Each says how to rep
 - Reproduction: `http/shut.py`: one idle authenticated WebSocket and one stalled upload, SIGTERM: a new request during the wait is answered with `connection: close`, the stalled upload keeps the stop at the full 30 s ("Timed out waiting for graceful shutdown, shutting down anyway", logged at ERROR), and the WebSocket was dropped after 30 s without a close frame (EOF). The documents say an idle WebSocket does not count as a request, which is right for the timer, but the client is told nothing.
 - To close it: Close the connections with 1001 or 1013 at the start of the shutdown (the hub already has `closeNow`).
 
-### R8-HTTP-9: TLS key exchange is classical only (no post-quantum hybrid) although the stone's own keys are ML-KEM
+### R8-HTTP-9: Browsers rarely offer the post-quantum hybrid group, so Rune sessions use classical secp384r1 (the stone and Tolk use the hybrid)
 
-- Severity: Info; CONFIRMED (PoC); long-standing; part 1 of the report finding (part 2, the redirect after a body was sent, is R8-BBOX-4; HTTP4-8 covers the cipher suites only)
+- Severity: Info; CONFIRMED (PoC); long-standing; part 1 of the report finding (part 2, the redirect after a body was sent, is R8-BBOX-4)
 - Status: Accepted (hardening: content is encrypted by the chamber clients, only the Session token and metadata travel under TLS alone). round 8
 - Scope: Backend
 - Relevance: Accept: hardening: content is encrypted by the chamber clients, only the Session token and metadata travel under TLS alone (proposal of 2026-12-04; the owner may overrule)
-- Where: TLS settings (JDK defaults); SecureTransport.java / TransportPolicy.java
+- Where: application.properties (quarkus.tls.stone); the browser's own TLS stack
 - Reproduction: With a certificate: plain requests get 308 to `https://EDS_PUBLIC_HOST/...` (a path with characters outside \x21-\x7E gets 426), HTTPS answers carry `Strict-Transport-Security: max-age=31536000` (no includeSubDomains), HTTP/2 works, TLS 1.0 and 1.1 are refused, TLS 1.2 offers only ECDHE and DHE suites (some CBC-SHA, all rated A by nmap), TLS 1.3 with secp256r1 only. Data in transit recorded today can be read later if the key exchange is broken.
-- To close it: Document it, and enable the JDK hybrid group when it is available.
+- To close it: Nothing to do in the stone: since 066ba0e9 it offers SecP384r1MLKEM1024 and secp384r1 over TLS 1.3 only. Browsers will offer the hybrid when they ship it.
 
 ### R8-HTTP-10: No `Retry-After` on any 503 answer (the body gate, the stream places, SERVICE_BUSY)
 

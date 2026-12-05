@@ -115,4 +115,14 @@ public interface Sealed {
     default boolean isSealed() {
         return RowSeal.verify(sealFields(), getRowMac());
     }
+
+    /**
+     * Whether the values of the row are within what they may be, whatever the seal says: a row which a holder of the
+     * MasterKey sealed with a value which no operation writes is no more to be trusted than one which fails its seal.
+     *
+     * @return True if the values are in their bounds, which a row without bounds always is
+     */
+    default boolean isSane() {
+        return true;
+    }
 }

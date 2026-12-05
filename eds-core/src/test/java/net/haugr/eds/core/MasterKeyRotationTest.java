@@ -718,6 +718,26 @@ final class MasterKeyRotationTest extends DatabaseSetup {
     }
 
     @Test
+    void testASealInAnotherSpellingIsAFailedSealToTheJob() {
+        populate();
+        start();
+        // The same MAC and the same MasterKey version, written with a leading zero: one seal has one spelling, so this is no seal.
+        entityManager.createNativeQuery("UPDATE eds_trustees SET row_mac = REPLACE(row_mac, '1.1.', '1.01.') WHERE member_id = 4 AND circle_id = 1").executeUpdate();
+        entityManager.clear();
+        final String spelled = (String) entityManager.createNativeQuery("SELECT row_mac FROM eds_trustees WHERE member_id = 4 AND circle_id = 1").getSingleResult();
+        assertTrue(spelled.startsWith("1.01."), spelled);
+
+        final Told told = new Told();
+        final long failures = RowSealAlarm.failures();
+        assertEquals(MasterKeyRotationJob.Result.MORE, runToTheEnd(told));
+        entityManager.clear();
+
+        assertTrue(RowSealAlarm.failures() > failures, "the row is named by the alarm");
+        assertTrue(told.flipped.isEmpty());
+        assertEquals(spelled, entityManager.createNativeQuery("SELECT row_mac FROM eds_trustees WHERE member_id = 4 AND circle_id = 1").getSingleResult());
+    }
+
+    @Test
     void testAChangedSettingIsNotSealedAnewByTheJob() {
         start();
         entityManager.createNativeQuery("UPDATE eds_settings SET setting = '1000' WHERE name = 'eds.crypto.pbe.iterations'").executeUpdate();

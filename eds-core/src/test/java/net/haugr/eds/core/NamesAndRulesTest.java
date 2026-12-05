@@ -45,6 +45,7 @@ import net.haugr.eds.api.responses.ProcessMemberResponse;
 import net.haugr.eds.api.responses.ProcessTrusteeResponse;
 import net.haugr.eds.core.enums.StandardSetting;
 import net.haugr.eds.core.jce.Crypto;
+import net.haugr.eds.core.managers.AbstractManager;
 import net.haugr.eds.core.model.Settings;
 import net.haugr.eds.core.model.entities.MemberEntity;
 import net.haugr.eds.core.setup.DatabaseSetup;
@@ -349,6 +350,55 @@ final class NamesAndRulesTest extends DatabaseSetup {
 
         assertEquals(stored, derivedForWrong, "The test accounts were made with the setting of the test data.");
         assertEquals(derivedForWrong, derivedForUnknown, "An unknown name costs what an account which was made earlier costs.");
+    }
+
+    private void tamper(final String statement, final Object... parameters) {
+        final jakarta.persistence.Query query = entityManager.createNativeQuery(statement);
+        for (int i = 0; i < parameters.length; i++) {
+            query.setParameter(i + 1, parameters[i]);
+        }
+        assertTrue(query.executeUpdate() > 0, statement);
+        entityManager.clear();
+    }
+
+    private long derivedFor(final ManagementBean bean, final String name) {
+        Crypto.takePasswordIterationsOfThisThread();
+        final AuthenticateResponse response = bean.authenticated(prepareRequest(Authentication.class, name));
+        assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), response.getReturnCode(), response.getReturnMessage());
+        assertEquals(AbstractManager.WRONG_CREDENTIALS, response.getReturnMessage());
+        assertFalse(entityManager.getTransaction().getRollbackOnly(), "A row which fails its check must not doom the transaction.");
+
+        return Crypto.takePasswordIterationsOfThisThread();
+    }
+
+    @Test
+    void testAnUnknownNameTakesTheCostOfTheVerifiedRowsNotOfATamperedOne() {
+        // The first account is the costliest (the first of equals): its cost was raised with SQL, which fails its seal.
+        tamper("UPDATE eds_members SET pbe_iterations = 50000 WHERE name_lower = ?", Constants.ADMIN_ACCOUNT);
+        final ManagementBean bean = prepareManagementBean();
+
+        assertEquals(1024, derivedFor(bean, "nobody " + UUID.randomUUID()));
+        // The tampered account itself is answered the same way.
+        assertEquals(1024, derivedFor(bean, Constants.ADMIN_ACCOUNT));
+    }
+
+    @Test
+    void testAnUnknownNameIsAnsweredAsAWrongPassphraseWhateverIsChangedOnTheCostliestRow() {
+        tamper("UPDATE eds_members SET member_role = 'STANDARD' WHERE name_lower = ?", Constants.ADMIN_ACCOUNT);
+        final ManagementBean bean = prepareManagementBean();
+
+        assertEquals(1024, derivedFor(bean, "nobody " + UUID.randomUUID()));
+        assertEquals(1024, derivedFor(bean, Constants.ADMIN_ACCOUNT));
+    }
+
+    @Test
+    void testAnUnknownNameTakesTheSettingWhenNoRowIsVerified() {
+        tamper("UPDATE eds_members SET pbe_iterations = 50000");
+        final Settings raised = newSettings();
+        raised.set(StandardSetting.PBE_ITERATIONS.getKey(), "2048");
+        final ManagementBean bean = prepareManagementBean(raised);
+
+        assertEquals(2048, derivedFor(bean, "nobody " + UUID.randomUUID()));
     }
 
     // =========================================================================

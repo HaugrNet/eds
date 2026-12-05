@@ -234,8 +234,9 @@ final class RowSealIdentityTest extends DatabaseSetup {
         createSecondAdministrator();
         assertEquals(1, sql("UPDATE eds_members SET id = -1 WHERE name_lower = ?", SECOND_ADMIN));
 
-        // The row fails its seal: the second administrator isn't let in, let alone delete the Stone Administrator.
-        assertEquals(INTEGRITY, deleteTheStoneAdministratorAs(SECOND_ADMIN).getReturnCode());
+        // The row fails its seal: the second administrator isn't let in, let alone delete the Stone Administrator. A login
+        // with a failed row is answered as a wrong passphrase, whichever row the work of the answer is taken from.
+        assertEquals(WRONG_PASSPHRASE, deleteTheStoneAdministratorAs(SECOND_ADMIN).getReturnCode());
         assertEquals(1L, members());
         assertEquals(Constants.ADMIN_ACCOUNT, dao.findStoneAdministrator().getName());
         entityManager.clear();
@@ -270,7 +271,7 @@ final class RowSealIdentityTest extends DatabaseSetup {
         sql("UPDATE eds_members SET stone_administrator = TRUE WHERE name_lower = ?", SECOND_ADMIN);
 
         final long failures = RowSealAlarm.failures();
-        assertEquals(INTEGRITY, deleteTheStoneAdministratorAs(SECOND_ADMIN).getReturnCode());
+        assertEquals(WRONG_PASSPHRASE, deleteTheStoneAdministratorAs(SECOND_ADMIN).getReturnCode());
         assertEquals(1L, members());
         final MasterKeyRequest masterKey = prepareRequest(MasterKeyRequest.class, SECOND_ADMIN);
         masterKey.setSecret(TEST_MASTERKEY_SECRET.getBytes(StandardCharsets.UTF_8));

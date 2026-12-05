@@ -154,6 +154,7 @@ public final class RowResealer {
                         LOGGER.warn("The seal was wrong, it is made anew: table={} key={}", table, row.sealKey());
                     }
                 }
+                warnIfOutOfBounds(table, row);
                 row.reseal();
                 sealed++;
                 last = row.getId();
@@ -164,6 +165,13 @@ public final class RowResealer {
         }
 
         return new Count(table, sealed, wrong);
+    }
+
+    /** A value out of its bounds is not repaired by a seal: the row fails at every load until the value is corrected. */
+    private static void warnIfOutOfBounds(final String table, final Sealed row) {
+        if (!row.isSane() && LOGGER.isWarnEnabled()) {
+            LOGGER.warn("A value is out of its bounds, sealing does not repair it, correct the column: table={} key={}", table, row.sealKey());
+        }
     }
 
     private static <E> List<E> batch(final EntityManager entityManager, final String query, final Class<E> type, final long last) {

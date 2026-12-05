@@ -58,7 +58,7 @@ final class SealedEntitiesTest extends DatabaseSetup {
             "memberRole", "publicKey", "recoveryKey", "memberKey", "invitationExpire", "mustChangePassphrase", "trustLevel", "nameLower", "keyAlgorithm",
             "rotate_circle_key_due", "declaration", "feature_id", "folder_id", "state", "metadata_id", "circle_feature_id", "kind", "position", "about_id", "owner_tag",
             "author", "closed", "rotateCircleKeyDue", "folderId", "ownerTag", "aboutId", "version",
-            "avatar", "display_name", "displayName", " name ", ".name ");
+            "avatar", "display_name", "displayName", " name ", ".name ", "pbe_algorithm", "pbe_iterations", "pbeAlgorithm", "pbeIterations");
 
     private static byte[] field(final int tag, final byte[] payload) {
         final ByteArrayOutputStream out = new ByteArrayOutputStream();
@@ -114,7 +114,7 @@ final class SealedEntitiesTest extends DatabaseSetup {
         final String absent = HexFormat.of().formatHex(member.sealFields().input());
         // A row which isn't written has no ID yet: absent, and sealed again once the insert gives it one.
         assertEquals(input("eds_members", absent(), text("ext"), text("name"), text("name"), absent(), absent(), absent(), flag(false), absent(), text("public"), absent(),
-                absent(), absent(), absent(), flag(false)), absent);
+                absent(), absent(), absent(), absent(), absent(), flag(false)), absent);
         member.setRecoveryKey("");
         final String empty = HexFormat.of().formatHex(member.sealFields().input());
         assertNotEquals(absent, empty);
@@ -134,6 +134,9 @@ final class SealedEntitiesTest extends DatabaseSetup {
         member.setRecoveryKey("wrapper");
         member.setMemberKey("client key");
         member.setSalt("salt");
+        // The cost of the passphrase is covered.
+        member.setPbeAlgorithm(KeyAlgorithm.PBE_GCM_256);
+        member.setPbeIterations(210000);
         member.setInvitationExpire(LocalDateTime.of(1970, 1, 1, 0, 0, 10));
         member.setMustChangePassphrase(true);
         // What others know the Member by is covered.
@@ -143,14 +146,34 @@ final class SealedEntitiesTest extends DatabaseSetup {
         member.setSettings("{}");
         member.setVault("vault");
         member.setPrivateKey("private");
-        member.setPbeIterations(1);
         member.setRecoveryIssued(LocalDateTime.of(2026, 12, 1, 10, 0, 0));
 
         final String expected = input("eds_members", number(21), text("ext"), text("mixed case"), text("Mixed Case"), text("shown"), text("raven"), text("ADMIN"), flag(true), text(KeyAlgorithm.MLKEM1024_P384.name()), text("public"),
-                text("wrapper"), text("client key"), text("salt"), field(4, new byte[] { 0, 0, 0, 0, 0, 0, 0, 10, 0, 0, 0, 0 }), field(5, new byte[] { 1 }));
+                text("wrapper"), text("client key"), text("salt"), text("PBE_GCM_256"), number(210000), field(4, new byte[] { 0, 0, 0, 0, 0, 0, 0, 10, 0, 0, 0, 0 }), field(5, new byte[] { 1 }));
         assertEquals(expected, HexFormat.of().formatHex(member.sealFields().input()));
         assertEquals("eds_members", member.sealTable());
         assertEquals("ext", member.sealKey());
+    }
+
+    @Test
+    void testTheCostOfThePassphraseOfAMemberIsPartOfItsSeal() {
+        final MemberEntity member = withId(new MemberEntity(), 21);
+        member.setExternalId("ext");
+        member.setName("name");
+        member.setPbeAlgorithm(KeyAlgorithm.PBE_GCM_256);
+        member.setPbeIterations(100000);
+        final String before = HexFormat.of().formatHex(member.sealFields().input());
+
+        member.setPbeIterations(100001);
+        final String moreIterations = HexFormat.of().formatHex(member.sealFields().input());
+        assertNotEquals(before, moreIterations);
+
+        // The algorithm of the passphrase, taken from the one value of its type, is covered by what it names.
+        final MemberEntity other = withId(new MemberEntity(), 21);
+        other.setExternalId("ext");
+        other.setName("name");
+        other.setPbeIterations(100000);
+        assertNotEquals(before, HexFormat.of().formatHex(other.sealFields().input()));
     }
 
     @Test

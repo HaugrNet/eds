@@ -130,6 +130,19 @@ final class ValueSealTest extends DatabaseSetup {
     }
 
     @Test
+    void testAStretchWithTooManyIterationsIsRefusedBeforeItStarts() {
+        final byte[] secret = TEST_MASTERKEY_SECRET.getBytes(StandardCharsets.UTF_8);
+        final byte[] salt = testKdfSalt();
+
+        // One more than the bound: refused at once, not after the ten million rounds.
+        final CryptoException refused = org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(java.time.Duration.ofSeconds(2),
+                () -> assertThrows(CryptoException.class, () -> MasterKey.derive(secret, salt, MasterKey.MAX_ITERATIONS + 1)));
+        assertTrue(refused.getMessage().contains("too many iterations"), refused.getMessage());
+        org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(java.time.Duration.ofSeconds(2),
+                () -> assertThrows(CryptoException.class, () -> MasterKey.derive(secret, salt, Integer.MAX_VALUE)));
+    }
+
+    @Test
     void testTheParametersOfTheStretchAreChecked() {
         final byte[] secret = TEST_MASTERKEY_SECRET.getBytes(StandardCharsets.UTF_8);
 

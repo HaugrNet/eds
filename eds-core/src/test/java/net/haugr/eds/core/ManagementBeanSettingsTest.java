@@ -253,12 +253,12 @@ final class ManagementBeanSettingsTest extends DatabaseSetup {
         final ManagementBean bean = prepareManagementBean(newSettings());
         final SettingRequest request = prepareRequest(SettingRequest.class, Constants.ADMIN_ACCOUNT);
         final Map<String, String> mySettings = new HashMap<>();
-        mySettings.put("eds.crypto.pbe.iterations", "2048");
+        mySettings.put("eds.crypto.pbe.iterations", "150000");
         request.setSettings(mySettings);
 
         final SettingResponse response = bean.settings(request);
         assertEquals(ReturnCode.SUCCESS.getCode(), response.getReturnCode());
-        assertEquals("2048", response.getSettings().get("eds.crypto.pbe.iterations"));
+        assertEquals("150000", response.getSettings().get("eds.crypto.pbe.iterations"));
 
         // The Stone Administrator still logs in, with the iterations of the account.
         final SettingResponse again = bean.settings(prepareRequest(SettingRequest.class, Constants.ADMIN_ACCOUNT));
@@ -266,10 +266,10 @@ final class ManagementBeanSettingsTest extends DatabaseSetup {
 
         // Too few iterations are refused.
         final SettingRequest weak = prepareRequest(SettingRequest.class, Constants.ADMIN_ACCOUNT);
-        weak.setSettings(Map.of("eds.crypto.pbe.iterations", "999"));
+        weak.setSettings(Map.of("eds.crypto.pbe.iterations", "99999"));
         final SettingResponse refused = bean.settings(weak);
         assertEquals(ReturnCode.SETTING_WARNING.getCode(), refused.getReturnCode());
-        assertEquals("The value for 'eds.crypto.pbe.iterations' must be from 1000 to 5000000.", refused.getReturnMessage());
+        assertEquals("The value for 'eds.crypto.pbe.iterations' must be from 100000 to 5000000.", refused.getReturnMessage());
     }
 
     @Test
@@ -538,7 +538,7 @@ final class ManagementBeanSettingsTest extends DatabaseSetup {
         refused.put("eds.session.timeout.minutes", new String[] { "abc", "99999999999", "-5", "0", "4", "10081", "2000000000" });
         refused.put("eds.invitation.timeout.hours", new String[] { "0", "721", "99999999999", "x" });
         refused.put("eds.download.token.lifetime.minutes", new String[] { "0", "1441" });
-        refused.put("eds.crypto.pbe.iterations", new String[] { "999", "5000001", "999999999" });
+        refused.put("eds.crypto.pbe.iterations", new String[] { "999", "1000", "99999", "5000001", "999999999" });
         refused.put("eds.session.max.per.member", new String[] { "0", "1001" });
         refused.put("eds.sanity.check.interval.days", new String[] { "3651", "99999999999" });
         refused.put("eds.sanity.check.max.objects", new String[] { "10000001" });
@@ -571,7 +571,7 @@ final class ManagementBeanSettingsTest extends DatabaseSetup {
         accepted.put("eds.session.timeout.minutes", new String[] { "5", "10080", "480" });
         accepted.put("eds.invitation.timeout.hours", new String[] { "1", "720", "168" });
         accepted.put("eds.download.token.lifetime.minutes", new String[] { "1", "1440", "60" });
-        accepted.put("eds.crypto.pbe.iterations", new String[] { "1000", "5000000", "210000" });
+        accepted.put("eds.crypto.pbe.iterations", new String[] { "100000", "5000000", "210000" });
         accepted.put("eds.sanity.check.interval.days", new String[] { "0", "3650", "180" });
         accepted.put("eds.data.max.total.size", new String[] { "0", "1125899906842624" });
         accepted.put("eds.auth.delay.free.attempts", new String[] { "0", "1000", "3" });

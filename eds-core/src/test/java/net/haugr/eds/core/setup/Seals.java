@@ -113,7 +113,7 @@ public final class Seals {
     public static void resealMember(final Connection connection, final long id) throws SQLException {
         final MemberEntity member = new MemberEntity();
         try (PreparedStatement select = connection.prepareStatement("SELECT external_id, name, member_role, key_algorithm, public_key, external_key, salt, "
-                + "invitation_expire, must_change_passphrase, recovery_key, stone_administrator, display_name, avatar FROM eds_members WHERE id = ?")) {
+                + "invitation_expire, must_change_passphrase, recovery_key, stone_administrator, display_name, avatar, pbe_algorithm, pbe_iterations FROM eds_members WHERE id = ?")) {
             select.setLong(1, id);
             try (ResultSet row = select.executeQuery()) {
                 if (!row.next()) {
@@ -131,6 +131,8 @@ public final class Seals {
                 member.setRecoveryKey(row.getString(10));
                 member.setDisplayName(row.getString(12));
                 member.setAvatar(row.getString(13));
+                member.setPbeAlgorithm(KeyAlgorithm.valueOf(row.getString(14)));
+                member.setPbeIterations(row.getInt(15));
                 if (row.getBoolean(11)) {
                     member.markStoneAdministrator();
                 }

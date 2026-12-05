@@ -20,6 +20,7 @@ import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.MemberRole;
 import net.haugr.eds.core.enums.KeyAlgorithm;
 import net.haugr.eds.core.jce.RowSeal;
+import net.haugr.eds.core.model.Settings;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import jakarta.persistence.Column;
@@ -47,7 +48,7 @@ import jakarta.persistence.PreUpdate;
 @NamedQuery(name = "member.findOfHighestPasswordCost",
         query = "select m " +
                 "from MemberEntity m " +
-                "where m.invitationExpire is null " +
+                "where m.invitationExpire is null and m.pbeIterations between 1 and :max " +
                 "order by m.pbeIterations desc, m.id asc")
 @NamedQuery(name = "member.findByName",
         query = "select m " +
@@ -202,7 +203,16 @@ public class MemberEntity extends Externable implements Sealed {
         return salt;
     }
 
+    /**
+     * Sets the algorithm of the passphrase.
+     *
+     * @param pbeAlgorithm A passphrase algorithm
+     * @throws IllegalArgumentException if it is null or not an algorithm of passphrases
+     */
     public void setPbeAlgorithm(final KeyAlgorithm pbeAlgorithm) {
+        if (!isPassphraseAlgorithm(pbeAlgorithm)) {
+            throw new IllegalArgumentException("The algorithm of a passphrase must be one of the passphrase algorithms.");
+        }
         this.pbeAlgorithm = pbeAlgorithm;
     }
 
@@ -210,8 +220,34 @@ public class MemberEntity extends Externable implements Sealed {
         return pbeAlgorithm;
     }
 
+    /**
+     * Sets the iterations of the passphrase.
+     *
+     * @param pbeIterations From 1 to {@link Settings#MAX_PBE_ITERATIONS}
+     * @throws IllegalArgumentException if it is null or outside the bounds
+     */
     public void setPbeIterations(final Integer pbeIterations) {
+        if (!isIterationsInBounds(pbeIterations)) {
+            throw new IllegalArgumentException("The iterations of a passphrase must be from 1 to " + Settings.MAX_PBE_ITERATIONS + '.');
+        }
         this.pbeIterations = pbeIterations;
+    }
+
+    /**
+     * The passphrase of a Member is derived with these values at each login, so they are bounded when they are written and
+     * when they are loaded: a row with a value outside is as untrusted as one which fails its seal.
+     */
+    @Override
+    public boolean isSane() {
+        return isPassphraseAlgorithm(pbeAlgorithm) && isIterationsInBounds(pbeIterations);
+    }
+
+    private static boolean isPassphraseAlgorithm(final KeyAlgorithm algorithm) {
+        return (algorithm != null) && (algorithm.getType() == KeyAlgorithm.Type.PASSWORD);
+    }
+
+    private static boolean isIterationsInBounds(final Integer iterations) {
+        return (iterations != null) && (iterations >= 1) && (iterations <= Settings.MAX_PBE_ITERATIONS);
     }
 
     public Integer getPbeIterations() {
@@ -374,6 +410,8 @@ public class MemberEntity extends Externable implements Sealed {
                 .text(recoveryKey)
                 .text(memberKey)
                 .text(salt)
+                .name(pbeAlgorithm)
+                .number((pbeIterations == null) ? null : pbeIterations.longValue())
                 .time(invitationExpire)
                 .flag(mustChangePassphrase);
     }

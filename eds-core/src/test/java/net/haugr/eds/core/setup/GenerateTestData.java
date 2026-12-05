@@ -178,6 +178,8 @@ public final class GenerateTestData {
         member.setKeyAlgorithm(settings.getAsymmetricAlgorithm());
         member.setPublicKey(publicKey);
         member.setSalt(encryptedSalt);
+        member.setPbeAlgorithm(settings.getPasswordAlgorithm());
+        member.setPbeIterations(settings.getPasswordIterations());
         member.reseal();
 
         append(builder, "    ('" + externalId + "', '" + name + "', '" + name.toLowerCase(java.util.Locale.ROOT) + "', '" + encryptedSalt + "', '" + settings.getPasswordAlgorithm() + "', "

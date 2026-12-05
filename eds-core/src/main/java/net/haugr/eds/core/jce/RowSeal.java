@@ -39,7 +39,8 @@ import javax.crypto.spec.SecretKeySpec;
  * setting, nor move the seal of one row to another.</p>
  *
  * <p>The seal is stored as text: {@code "1."}, the version of the MasterKey
- * which made it, a dot, and the Base64 of the 32 bytes. The {@code 1} is the
+ * which made it (digits, no leading zero), a dot, and the Base64 of the 32 bytes (with the padding, in no other spelling: a
+ * seal which is spelled otherwise fails, so one seal has one text). The {@code 1} is the
  * version of the format, so a later format (more fields covered) can be told
  * from this one while the rows are sealed anew; the version of the MasterKey
  * is there so the rows which a replacement of the MasterKey has not reached
@@ -65,8 +66,9 @@ public final class RowSeal {
     private static final String ALGORITHM = "HmacSHA512";
     private static final byte[] MAGIC = "EDSROW".getBytes(StandardCharsets.US_ASCII);
     private static final int SEAL_BYTES = 32;
-    // A version is two bytes: five digits.
-    private static final int MAX_VERSION_DIGITS = 5;
+    // A version is two bytes: its digits are at most those of the largest.
+    private static final int MAX_VERSION_DIGITS = Integer.toString(ValueSeal.MAX_VERSION).length();
+    private static final int RADIX = 10;
     private static final byte TAG_NULL = 0;
     private static final byte TAG_TEXT = 1;
     private static final byte TAG_NUMBER = 2;
@@ -236,7 +238,7 @@ public final class RowSeal {
     /**
      * Checks the stored seal of a row, in constant time, with the key of
      * the MasterKey version which the seal names. A seal which is empty, of
-     * another format, of a version which isn't loaded, or not Base64 is a seal
+     * another format, of a version which isn't loaded, or not the canonical Base64 of 32 bytes is a seal
      * which fails.
      *
      * @param fields The covered fields of the row as they are stored
@@ -260,7 +262,10 @@ public final class RowSeal {
     }
 
     /**
-     * The version of the MasterKey which made a stored seal.
+     * The version of the MasterKey which made a stored seal. A seal has one
+     * spelling: {@code "1."}, the version as the digits of a number from 1 to
+     * 65535 without a leading zero, and a dot. The text after the dot is not
+     * looked at here.
      *
      * @param stored The stored seal
      * @return The version, or -1 if the text is not a seal of this format
@@ -270,25 +275,38 @@ public final class RowSeal {
             return -1;
         }
         final int dot = stored.indexOf('.', PREFIX.length());
-        if ((dot <= PREFIX.length()) || (dot > PREFIX.length() + MAX_VERSION_DIGITS)) {
+        final int digits = dot - PREFIX.length();
+        if ((digits < 1) || (digits > MAX_VERSION_DIGITS) || (stored.charAt(PREFIX.length()) == '0')) {
             return -1;
         }
-        int version = 0;
-        for (int i = PREFIX.length(); i < dot; i++) {
-            final char digit = stored.charAt(i);
+        final int version = numberOf(stored, PREFIX.length(), dot);
+
+        return (version > ValueSeal.MAX_VERSION) ? -1 : version;
+    }
+
+    /** The number of the digits in a text, -1 if there is another character among them. */
+    private static int numberOf(final String text, final int from, final int to) {
+        int number = 0;
+        for (int i = from; i < to; i++) {
+            final char digit = text.charAt(i);
             if ((digit < '0') || (digit > '9')) {
                 return -1;
             }
-            version = version * 10 + (digit - '0');
+            number = number * RADIX + (digit - '0');
         }
 
-        return version;
+        return number;
     }
 
-    /** The MAC bytes of a stored seal which names a version; none if they are not Base64, which no MAC equals. */
+    /**
+     * The MAC bytes of a stored seal which names a version. Only the one spelling of 32 bytes counts: what is not
+     * canonical Base64 (no padding, bits which no byte holds) gives no bytes, which no MAC equals.
+     */
     private static byte[] decode(final String stored) {
+        final String text = stored.substring(stored.indexOf('.', PREFIX.length()) + 1);
         try {
-            return Base64.getDecoder().decode(stored.substring(stored.indexOf('.', PREFIX.length()) + 1));
+            final byte[] bytes = Base64.getDecoder().decode(text);
+            return ((bytes.length == SEAL_BYTES) && Base64.getEncoder().encodeToString(bytes).equals(text)) ? bytes : new byte[0];
         } catch (IllegalArgumentException _) {
             return new byte[0];
         }

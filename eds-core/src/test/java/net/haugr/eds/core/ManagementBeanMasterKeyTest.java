@@ -794,7 +794,8 @@ final class ManagementBeanMasterKeyTest extends DatabaseSetup {
                 { "not base64 !", TEST_KDF_ITERATIONS, "a salt which is not Base64" },
                 { "AAAA", TEST_KDF_ITERATIONS, "a salt which is too short" },
                 { salt, TEST_KDF_ITERATIONS + 1, "other iterations" },
-                { salt, MasterKey.MIN_ITERATIONS - 1, "too few iterations" } }) {
+                { salt, MasterKey.MIN_ITERATIONS - 1, "too few iterations" },
+                { salt, MasterKey.MAX_ITERATIONS + 1, "too many iterations" } }) {
             MasterKey.getInstance().lock();
             storeStretch((String) altered[0], (Integer) altered[1]);
 

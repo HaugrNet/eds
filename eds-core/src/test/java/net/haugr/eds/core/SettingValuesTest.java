@@ -51,6 +51,8 @@ final class SettingValuesTest extends DatabaseSetup {
                 Arguments.of(StandardSetting.PBE_ALGORITHM, "NOPE"),
                 Arguments.of(StandardSetting.HASH_ALGORITHM, "NOPE"),
                 Arguments.of(StandardSetting.PBE_ITERATIONS, "5"),
+                Arguments.of(StandardSetting.PBE_ITERATIONS, "1000"),
+                Arguments.of(StandardSetting.PBE_ITERATIONS, "99999"),
                 Arguments.of(StandardSetting.SESSION_TIMEOUT, "4"),
                 Arguments.of(StandardSetting.SESSION_MAX_PER_MEMBER, "0"),
                 Arguments.of(StandardSetting.INVITATION_TIMEOUT, "0"),
@@ -123,6 +125,7 @@ final class SettingValuesTest extends DatabaseSetup {
     @Test
     void testTheValuesAtTheEndsOfTheRangesAreAccepted() {
         final Map<String, String> ends = new HashMap<>();
+        ends.put(StandardSetting.PBE_ITERATIONS.getKey(), "100000");
         ends.put(StandardSetting.SESSION_TIMEOUT.getKey(), "5");
         ends.put(StandardSetting.SESSION_MAX_PER_MEMBER.getKey(), "1000");
         ends.put(StandardSetting.DOWNLOAD_TOKEN_LIFETIME.getKey(), "1");

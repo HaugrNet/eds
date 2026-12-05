@@ -70,6 +70,11 @@ public final class Settings {
     /** The longest wait for a place to check a passphrase which may be set. */
     public static final int MAX_PASSPHRASE_WAIT_MILLIS = 60_000;
 
+    /**
+     * The fewest iterations for a passphrase which may be set. The settings request checks it; what is stored with a
+     * passphrase or as the setting is checked as {@link #MAX_PBE_ITERATIONS} only (older accounts keep their iterations).
+     */
+    public static final int MIN_PBE_ITERATIONS = 100_000;
     /** The most iterations for a passphrase which may be set; each login of an account and each of an unknown name derives with them. */
     public static final int MAX_PBE_ITERATIONS = 5_000_000;
     /** The longest Session which may be set, a week, in minutes. */
@@ -187,7 +192,9 @@ public final class Settings {
      * The iterations for the passphrases which are made now, and for the
      * derivation made for an unknown name; a stored value above
      * {@link #MAX_PBE_ITERATIONS} (a new one is refused) gives the ceiling,
-     * so no stored value makes a request take minutes.
+     * so no stored value makes a request take minutes. The floor
+     * {@link #MIN_PBE_ITERATIONS} is the one of the request which changes the
+     * setting, not checked here.
      *
      * @return Iterations
      */

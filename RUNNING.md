@@ -554,8 +554,8 @@ status counts the failures. A request which finds such a row fails as a whole, a
 reads them again while it runs.
 
 So the columns of the rows which are sealed (in every sealed table the row's own `id` first; `eds_members`: external_id,
-name_lower, name, display_name, avatar, member_role, stone_administrator, key_algorithm, public_key, recovery_key, external_key, salt, invitation_expire,
-must_change_passphrase; `eds_trustees`: member_id, circle_id, key_id, trust_level; `eds_invitations`: the same; `eds_circles`:
+name_lower, name, display_name, avatar, member_role, stone_administrator, key_algorithm, public_key, recovery_key, external_key, salt, pbe_algorithm, pbe_iterations,
+invitation_expire, must_change_passphrase; `eds_trustees`: member_id, circle_id, key_id, trust_level; `eds_invitations`: the same; `eds_circles`:
 external_id, name_lower, name, avatar and rotate_circle_key_due; `eds_features`: name, version, declaration; `eds_circle_features`: circle_id, feature_id,
 state, folder_id; `eds_entries`: metadata_id with the external_id and circle_id of that `eds_metadata` row, circle_feature_id,
 kind, position, about_id, owner_tag, author, closed; `eds_settings`: all of it, with the row `eds.seal.manifest` which holds the
@@ -565,7 +565,7 @@ settings request, which keeps the names. If you must (a repair, or a restore int
 with `EDS_RESEAL_ON_START=true` (or `-Deds.reseal.on.start=true`): when the MasterKey is loaded it seals every such
 row anew (and the names of the settings), and the log tells how many rows there are in each table and which rows had a seal which was wrong
 (`The seal was wrong, it is made anew: table=... key=...`), so you see what your repair changed, and what somebody
-else did. Then restart without it. The mode is the start of the stone alone, there is no request for it: whoever can
+else did. A value out of its bounds is not repaired by the seal: the passphrase algorithm and iterations of an account (`pbe_algorithm` of the type `PASSWORD`, `pbe_iterations` from 1 to 5000000) are bounded as they are sealed, the log says `A value is out of its bounds, sealing does not repair it` and the row still fails at every load, so correct the column first. Then restart without it. The mode is the start of the stone alone, there is no request for it: whoever can
 start the stone with it can give it a MasterKey source too. Without the MasterKey, nothing is sealed.
 
 A test database of a 2.0 build from before the seal of a Circle covered its name and avatar answers
@@ -800,7 +800,7 @@ columns of the database. What was stored before stays as it is, and is read as i
 | `eds.session.max.per.member` | 10 | 1 to 1000 |
 | `eds.invitation.timeout.hours` | 168 | 1 to 720 (30 days) |
 | `eds.download.token.lifetime.minutes` | 60 | 1 to 1440 |
-| `eds.crypto.pbe.iterations` | 210000 | 1000 to 5000000 (a login takes seconds of CPU at the top). The accounts keep the iterations of their passphrase |
+| `eds.crypto.pbe.iterations` | 210000 | 100000 to 5000000 (a login takes seconds of CPU at the top). The accounts keep the iterations of their passphrase; a change counts for new passphrases only |
 | `eds.sanity.check.interval.days` | 180 | 0 to 3650; 0 switches the checks off |
 | `eds.sanity.check.max.objects` | 1000 | 0 to 10000000; 0 for no limit |
 | `eds.stream.max.object.size` | 1048576000 | 1 to 1048576000 bytes |

@@ -333,7 +333,7 @@
   "not set": "nicht gesetzt",
   "Yes": "Ja",
   "No": "Nein",
-  "For new passphrases, at least 1000. Each account keeps its own until its passphrase changes.": "Für neue Passphrasen, mindestens 1000. Jedes Konto behält seine eigenen, bis seine Passphrase geändert wird.",
+  "For new passphrases, at least 100000. Each account keeps its own until its passphrase changes.": "Für neue Passphrasen, mindestens 100000. Jedes Konto behält seine eigenen, bis seine Passphrase geändert wird.",
   "Sessions and invitations": "Sitzungen und Einladungen",
   "Session length": "Sitzungsdauer",
   "How long a login lasts.": "Wie lange eine Anmeldung gilt.",

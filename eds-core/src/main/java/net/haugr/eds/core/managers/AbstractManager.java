@@ -687,10 +687,12 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
      * leaves no difference between a name which is an account and one which
      * is not (as long as all accounts have the same cost; those older than a
      * change of the setting are cheaper until their passphrase is changed).
-     * On a stone without accounts the setting is used.
+     * The account is the one of the highest verified cost: a row which fails
+     * its seal or holds a value out of its bounds is not looked at. On a stone
+     * without accounts, or without a whole one, the setting is used.
      *
      * @param credential The passphrase given, or null
-     * @param costly     The account with the highest cost, or null if there is none
+     * @param costly     The account with the highest verified cost, or null if there is none
      */
     protected final void spendThePassphraseCost(final byte[] credential, final MemberEntity costly) {
         final KeyAlgorithm algorithm = (costly != null) ? costly.getPbeAlgorithm() : settings.getPasswordAlgorithm();

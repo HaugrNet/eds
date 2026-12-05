@@ -113,6 +113,11 @@ public final class MasterKey {
     public static final int DEFAULT_ITERATIONS = 600_000;
     /** The fewest iterations a stored MasterKey may name; a database which names fewer is refused. */
     public static final int MIN_ITERATIONS = 1_000;
+    /**
+     * The most iterations a stored MasterKey may name; a database which names more is refused before the stretch starts,
+     * so what is stored can't make a start take longer than seconds. About 17 times {@link #DEFAULT_ITERATIONS}.
+     */
+    public static final int MAX_ITERATIONS = 10_000_000;
     /** The bytes of the random salt of the stretch, stored in the database. */
     public static final int SALT_BYTES = 32;
     /** How long a stone waits, after it learned that a version replaces the current one, before what it writes is sealed with it. */
@@ -302,7 +307,7 @@ public final class MasterKey {
      *
      * @param secret     Raw MasterKey secret, from the external source
      * @param salt       The random salt of the database, at least 16 bytes
-     * @param iterations The iterations of the stretch, at least {@value #MIN_ITERATIONS}
+     * @param iterations The iterations of the stretch, from {@value #MIN_ITERATIONS} to {@value #MAX_ITERATIONS}
      * @return Derived key material
      */
     public static Material derive(final byte[] secret, final byte[] salt, final int iterations) {
@@ -314,6 +319,9 @@ public final class MasterKey {
         }
         if (iterations < MIN_ITERATIONS) {
             throw new CryptoException("The MasterKey is stretched with too few iterations.");
+        }
+        if (iterations > MAX_ITERATIONS) {
+            throw new CryptoException("The MasterKey is stretched with too many iterations.");
         }
 
         final byte[] root = stretch(secret, salt, iterations);

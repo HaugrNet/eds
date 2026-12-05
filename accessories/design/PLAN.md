@@ -848,8 +848,10 @@ made here are in the OpenAPI description (*OpenAPI*, "Rule for the later chapter
 `KeyAlgorithm` has exactly three entries: `AES_GCM_256`, `PBE_GCM_256` and `MLKEM1024_P384`. The settings
 `eds.crypto.symmetric.algorithm`, `eds.crypto.asymmetric.algorithm` and `eds.crypto.pbe.algorithm` accept
 only entries of the right type, so each has one possible value today; `eds.crypto.hash.algorithm` is
-`SHA_512` (default) or `SHA_384`; `eds.crypto.pbe.iterations` is 1,000 to 5,000,000 (default 210,000, OWASP
-for SHA-512) and counts for new passphrases only.
+`SHA_512` (default) or `SHA_384`; `eds.crypto.pbe.iterations` is 100,000 to 5,000,000 (default 210,000, OWASP
+for SHA-512) and counts for new passphrases only. The floor is checked by the settings request: a stone which
+sealed a lower value itself (a holder of the MasterKey) would use it, so the floor binds the request and not
+the holder of the MasterKey; what is stored with a Member is bounded as set out under "The seal".
 
 Decisions and rejected options:
 
@@ -1004,7 +1006,8 @@ Base64.
   `Mac`, one 64 byte block, so no conversion of bytes to characters), 600,000 iterations
   (`MasterKey.DEFAULT_ITERATIONS`), a random 32 byte salt made when the database is set up. Salt (Base64) and
   iterations are columns of `eds_masterkey` (`kdf_salt`, `kdf_iterations`), so every stone of a database
-  derives the same root; a stored count below 1,000 (`MIN_ITERATIONS`) or a salt below 16 bytes is refused
+  derives the same root; a stored count below 1,000 (`MIN_ITERATIONS`) or above 10,000,000 (`MAX_ITERATIONS`, about 17
+  times the default, refused before the stretch starts) or a salt below 16 bytes is refused
   (the unit tests use 1,000). The cost (about 0.6 s on the development machine) is paid at the start and at
   the MasterKey request, never per record. HKDF-SHA512 then extracts a PRK from the root (salt
   `eds/masterkey`) and expands one key per purpose with the `info` labels `eds/mk/wrap` (32 bytes, the key of
@@ -1064,11 +1067,13 @@ Base64.
   PBKDF2 input, others don't (open, see "Open points"). The Member's salt is 16 random bytes, sealed under
   the MasterKey (AAD `eds/member/salt|<memberId>`) in `eds_members.salt`; `pbe_algorithm` and
   `pbe_iterations` are kept per Member, so a later default or a changed setting can't lock existing Members
-  out. There is no system salt. A derivation takes a place in `PassphraseLimit` (`eds.auth.concurrent.passphrases`,
+  out; both are sealed with the row and bounded (the algorithm of the type `PASSWORD`, the iterations 1 to
+  5,000,000), so a writer of the database can't make a login derive for longer than the seal says. There is no system salt. A derivation takes a place in `PassphraseLimit` (`eds.auth.concurrent.passphrases`,
   0 = half the processors; `eds.auth.passphrase.wait.millis`, default 2000; `eds.auth.source.share.percent`,
   default 25) and is answered `SERVICE_BUSY` when none comes free; an unknown name or an invitation does the
-  same work (a derivation with a fixed salt and the cost of the most expensive account) so the answer and the
-  time tell nothing. The limits, delays and locks of attempts are in `SECURITY.md`.
+  same work (a derivation with a fixed salt and the cost of the most expensive account which verifies: up to eight
+  accounts of the highest cost are looked at for one whose seal holds and whose values are in bounds, the setting
+  is used when none does) so the answer and the time tell nothing. The limits, delays and locks of attempts are in `SECURITY.md`.
 - An account with a pending invitation has `private_key` and `public_key` = `INVITATION` and its `salt`
   holds the HMAC of the token, not a sealed salt; an invalidated account is given a random 64-byte
   passphrase nobody sees.
@@ -2525,7 +2530,7 @@ database*). The rows are sealed (*Authenticated rows*).
 | `eds.crypto.symmetric.algorithm` | `AES_GCM_256` | supported symmetric algorithms | *Crypto* |
 | `eds.crypto.asymmetric.algorithm` | `MLKEM1024_P384` | supported asymmetric algorithms | *Crypto* |
 | `eds.crypto.pbe.algorithm` | `PBE_GCM_256` | supported password algorithms | *Crypto* |
-| `eds.crypto.pbe.iterations` | `210000` | 1000 to 5,000,000 | PBKDF2 iterations of new passphrases (each Member keeps their own) |
+| `eds.crypto.pbe.iterations` | `210000` | 100,000 to 5,000,000 | PBKDF2 iterations of new passphrases (each Member keeps their own) |
 | `eds.crypto.hash.algorithm` | `SHA_512` | supported hashes | Checksums of content |
 | `eds.system.locale` | `EN` | not checked | Locale of log numbers |
 | `eds.show.all.circles` | `false` | not checked | Members see every Circle's name, not only their own |
@@ -3239,8 +3244,8 @@ answers a changed row. It never holds a key or a source.
 | `name` | VARCHAR(75) | account name, as written (NFC, trimmed) |
 | `name_lower` | VARCHAR(75) | `CaseFolding` of `name`; `UNIQUE` |
 | `salt` | VARCHAR(256) | the passphrase salt sealed under the MasterKey (AAD `eds/member/salt|<external id>`); `UNIQUE`. For an invitation which is not accepted: a keyed hash of its token |
-| `pbe_algorithm` | VARCHAR(25) | default `PBE_GCM_256` |
-| `pbe_iterations` | INTEGER | PBKDF2 iterations of the current passphrase |
+| `pbe_algorithm` | VARCHAR(25) | default `PBE_GCM_256`; sealed; the algorithm must be of the type `PASSWORD` |
+| `pbe_iterations` | INTEGER | PBKDF2 iterations of the current passphrase; sealed; 1 to 5,000,000 |
 | `key_algorithm` | VARCHAR(25) | default `MLKEM1024_P384` |
 | `external_key` | TEXT | the Member's public key for chambers, as given by a client |
 | `public_key` | VARCHAR(4096) | ML-KEM-1024 and P-384 public keys, armored |
@@ -3533,9 +3538,12 @@ never leaves the `jce` package). The stored text is `"1." + MasterKey version + 
 Base64(32 bytes)`, at most 52 characters in `row_mac VARCHAR(64) DEFAULT '' NOT NULL`; the
 `1` is the format (a later column is a new format with its own number, sealed anew by the
 start mode), the version lets the stone find the rows a MasterKey replacement has not
-reached, and verification uses the key of the version the seal names, in constant time. An
-empty seal, one of another format, one of a version which is not loaded and one which is not
-Base64 never verify.
+reached, and verification uses the key of the version the seal names, in constant time. A seal
+has one spelling: the version is the digits of a number from 1 to 65,535 with no leading zero,
+and the MAC is the canonical Base64 of its 32 bytes (with the padding, with no bits which no
+byte holds). An empty seal, one of another format, one of a version which is not loaded and
+one which is not so spelled never verify; the rotation job reports such a row as failed, as it
+does any row which fails its seal.
 
 **The input** is `"EDSROW" | format byte | table | the covered fields`. Each field is a type
 tag (null, text, number, bytes, time, flag), a four-byte length and the payload, so null and
@@ -3550,7 +3558,7 @@ anew.
 
 | Table | Covered, in this order after the id |
 |---|---|
-| `eds_members` | external_id, name_lower, name, display_name, avatar, member_role, stone_administrator (as a flag), key_algorithm, public_key, recovery_key (NULL is sealed as absent, which differs from an empty text), external_key, salt, invitation_expire, must_change_passphrase |
+| `eds_members` | external_id, name_lower, name, display_name, avatar, member_role, stone_administrator (as a flag), key_algorithm, public_key, recovery_key (NULL is sealed as absent, which differs from an empty text), external_key, salt, pbe_algorithm, pbe_iterations, invitation_expire, must_change_passphrase |
 | `eds_trustees`, `eds_invitations` | member_id, circle_id, key_id, trust_level |
 | `eds_settings` | name, setting |
 | `eds_circles` | external_id, name_lower, name, avatar, rotate_circle_key_due |
@@ -3560,11 +3568,18 @@ anew.
 
 Not covered: the wrapped keys `private_key`, `circle_key` and `previous_circle_key` (the
 wrapper `recovery_key` is covered) are authenticated by their own wrapping, whose AADs bind
-them to the Member, Circle and key row; `pbe_algorithm` and
-`pbe_iterations` (a change only makes the passphrase fail); `recovery_issued`, `settings`,
+them to the Member, Circle and key row; `recovery_issued`, `settings`,
 the vault, the failed-login counters, `next_position`, `changed`, the timestamps, and
 `eds_circle_storage`, `eds_sessions`, `eds_keys`, `eds_data*`, `eds_metadata`,
 `eds_masterkey`, `eds_status_keys`.
+
+**What is bounded besides the seal.** An entity may also say that the values of a row are in bounds
+(`Sealed.isSane`, true by default), and the load refuses a row which is not as it refuses one whose seal fails
+(a holder of the MasterKey who seals a value which no operation writes is no more to be trusted). A Member's
+`pbe_algorithm` must be of the type `PASSWORD` and `pbe_iterations` 1 to 5,000,000, and the setters refuse
+anything else. The lower bound is 1, not the floor of the setting: the floor is for what an operator may
+configure and the stored value is what the setting was when the passphrase was set. The start mode seals such a
+row anew and says in the log that it still fails: the column must be corrected first.
 
 **Where the seal is made and checked.** An entity is `Sealed` (an interface with the column in
 each entity: a `Member` is an `Externable`, so a superclass does not fit) and calls

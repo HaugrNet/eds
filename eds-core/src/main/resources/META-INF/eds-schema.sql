@@ -218,7 +218,7 @@ CREATE TABLE eds_members (
   invitation_expire TIMESTAMP,     -- Time, when a pending Invitation expires
   recovery_key     VARCHAR(16384), -- The private keys sealed with the account recovery code, then the MasterKey; NULL: no recovery code
   recovery_issued  TIMESTAMP,      -- When the current account recovery code was made, shown to the Member
-  row_mac          VARCHAR(64) DEFAULT '' NOT NULL, -- Seal of the id, identity, role, Stone Administrator mark, keys, recovery wrapper, salt, invitation expiry and forced-change flag, made with a key of the MasterKey
+  row_mac          VARCHAR(64) DEFAULT '' NOT NULL, -- Seal of the id, identity, role, Stone Administrator mark, keys, recovery wrapper, salt, PBKDF2 algorithm and iterations, invitation expiry and forced-change flag, made with a key of the MasterKey
   failed_logins    INTEGER DEFAULT 0 NOT NULL, -- Failed passphrase attempts in the current window
   first_failed_at  TIMESTAMP,      -- Start of the current failed-attempt window
   locked_until     TIMESTAMP,      -- The account is locked until this time, after too many failures

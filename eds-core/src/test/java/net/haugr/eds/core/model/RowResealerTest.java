@@ -89,6 +89,28 @@ final class RowResealerTest extends DatabaseSetup {
     }
 
     @Test
+    void testAValueOutOfItsBoundsIsSaidInTheLogAndNotRepairedBySealing() {
+        entityManager.createNativeQuery("UPDATE eds_members SET pbe_iterations = 30000000 WHERE name_lower = ?").setParameter(1, MEMBER_1).executeUpdate();
+        entityManager.clear();
+
+        try (LogCapture log = LogCapture.of(RowResealer.class)) {
+            RowResealer.reseal(entityManager);
+            assertEquals(1, log.warnings().stream().filter(line -> line.contains("out of its bounds") && line.contains("table=eds_members")).count(), log.warnings().toString());
+        }
+        entityManager.clear();
+        final jakarta.persistence.TypedQuery<MemberEntity> everyMember = entityManager.createQuery("select m from MemberEntity m", MemberEntity.class);
+        assertThrows(RecordIntegrityException.class, everyMember::getResultList);
+        entityManager.clear();
+
+        // Corrected and sealed again, the row is whole.
+        entityManager.createNativeQuery("UPDATE eds_members SET pbe_iterations = 1024 WHERE name_lower = ?").setParameter(1, MEMBER_1).executeUpdate();
+        entityManager.clear();
+        RowResealer.reseal(entityManager);
+        entityManager.clear();
+        assertEquals(6, entityManager.createQuery("select m from MemberEntity m", MemberEntity.class).getResultList().size());
+    }
+
+    @Test
     void testManyRowsAreSealedInBatches() {
         for (int i = 0; i < 520; i++) {
             entityManager.createNativeQuery("INSERT INTO eds_members (external_id, name, name_lower, salt, pbe_iterations, public_key, private_key, display_name) "

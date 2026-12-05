@@ -52,6 +52,7 @@ import net.haugr.eds.core.model.entities.Externable;
 import net.haugr.eds.core.model.entities.MasterKeyEntity;
 import net.haugr.eds.core.model.entities.MemberEntity;
 import net.haugr.eds.core.model.entities.MetadataEntity;
+import net.haugr.eds.core.model.entities.RowSealListener;
 import net.haugr.eds.core.model.entities.SessionEntity;
 import net.haugr.eds.core.model.entities.SettingEntity;
 import net.haugr.eds.core.model.entities.TrusteeEntity;
@@ -169,6 +170,8 @@ public class CommonDao {
 
     /** How deep the causes of an exception are searched for the SQL state. */
     private static final int MAX_CAUSES = 10;
+    /** How many of the accounts of the highest cost are looked at for one which holds; more than the rows a writer is likely to change. */
+    private static final int COST_CANDIDATES = 8;
 
     /** The parameter of the named queries which find by the case folded name. */
     private static final String NAME_LOWER = "nameLower";
@@ -1157,20 +1160,47 @@ public class CommonDao {
 
     /**
      * The account whose passphrase costs most to check: the most PBKDF2
-     * iterations. A name which has no account takes as much work as that,
-     * so what an account costs is no way to tell whether a name is one,
-     * also after the setting of the iterations was changed (older accounts
-     * keep the iterations they were made with). An account with an
-     * invitation pending is not one: its row is made with the setting of the day.
+     * iterations, of the accounts whose rows hold. A name which has no
+     * account takes as much work as that, so what an account costs is no way
+     * to tell whether a name is one, also after the setting of the iterations
+     * was changed (older accounts keep the iterations they were made with).
+     * An account with an invitation pending is not one: its row is made with
+     * the setting of the day.
      *
-     * @return The account, null on a stone without accounts
+     * <p>The rows are not checked when they are found, and the first of the
+     * few with the highest cost which pass the check of a load (the seal and
+     * the bounds of the values) is the answer: a row which was changed with
+     * SQL, to cost more or in any other way, neither stops the answer nor sets
+     * the work. All of the few are checked (it is a few microseconds, and no
+     * oracle), and the rows which fail are let go of, so the context holds
+     * nothing which was not checked, and no exception marks the transaction
+     * for rollback. A row which fails and was changed in this context before
+     * the call loses its change: the callers call it before they change
+     * anything.</p>
+     *
+     * @return The account, null on a stone without accounts, or where no account is whole
      */
     public MemberEntity findMemberOfHighestPasswordCost() {
-        final Query query = entityManager
-                .createNamedQuery("member.findOfHighestPasswordCost")
-                .setMaxResults(1);
+        final List<MemberEntity> found = new ArrayList<>(COST_CANDIDATES);
+        RowSealListener.withoutCheck(() -> found.addAll(entityManager
+                .createNamedQuery("member.findOfHighestPasswordCost", MemberEntity.class)
+                .setParameter("max", Settings.MAX_PBE_ITERATIONS)
+                .setMaxResults(COST_CANDIDATES)
+                .getResultList()));
+        MemberEntity costly = null;
+        for (final MemberEntity candidate : found) {
+            if (!holds(candidate)) {
+                entityManager.detach(candidate);
+            } else if (costly == null) {
+                costly = candidate;
+            }
+        }
 
-        return findSingleRecord(query);
+        return costly;
+    }
+
+    private static boolean holds(final MemberEntity member) {
+        return member.isSealed() && member.isSane();
     }
 
     /**

@@ -64,7 +64,7 @@ public final class RowSealListener {
         if (!entity.checkedOnLoad() || (SEALING.get() != null)) {
             return;
         }
-        if (!entity.isSealed()) {
+        if (!entity.isSealed() || !entity.isSane()) {
             RowSealAlarm.failed(entity.sealTable(), entity.sealKey());
             throw new RecordIntegrityException();
         }

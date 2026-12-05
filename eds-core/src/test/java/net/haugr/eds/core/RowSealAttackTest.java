@@ -42,6 +42,7 @@ import net.haugr.eds.api.requests.SettingRequest;
 import net.haugr.eds.api.responses.EDSResponse;
 import net.haugr.eds.api.responses.ProcessMemberResponse;
 import net.haugr.eds.core.exceptions.RecordIntegrityException;
+import net.haugr.eds.core.jce.Crypto;
 import net.haugr.eds.core.jce.MasterKey;
 import net.haugr.eds.core.managers.AbstractManager;
 import net.haugr.eds.core.model.DataDao;
@@ -288,6 +289,48 @@ final class RowSealAttackTest extends DatabaseSetup {
         sql("UPDATE eds_members SET avatar = ? WHERE name_lower = ?", "owl", MEMBER_4);
         final long fourth = memberId(MEMBER_4);
         assertThrows(RecordIntegrityException.class, () -> entityManager.find(MemberEntity.class, fourth));
+    }
+
+    /**
+     * The cost of the passphrase of a Member is what a login derives: a writer of the database who raised it would
+     * have every login of the Member, and every unknown name, take as long as he likes.
+     */
+    @Test
+    void testThePassphraseCostOfAMemberCanNotBeChangedWithSql() {
+        final long first = memberId(MEMBER_1);
+        sql("UPDATE eds_members SET pbe_iterations = 50000 WHERE name_lower = ?", MEMBER_1);
+        assertThrows(RecordIntegrityException.class, () -> entityManager.find(MemberEntity.class, first));
+
+        // A valid algorithm of the wrong type is no passphrase algorithm.
+        sql("UPDATE eds_members SET pbe_iterations = 1024, pbe_algorithm = 'AES_GCM_256' WHERE name_lower = ?", MEMBER_1);
+        assertThrows(RecordIntegrityException.class, () -> entityManager.find(MemberEntity.class, first));
+    }
+
+    @Test
+    void testALoginOfAMemberWhoseCostWasChangedIsAnsweredAsAWrongPassphraseAtTheVerifiedCost() {
+        sql("UPDATE eds_members SET pbe_iterations = 50000 WHERE name_lower = ?", MEMBER_1);
+
+        Crypto.takePasswordIterationsOfThisThread();
+        final EDSResponse response = prepareManagementBean().authenticated(prepareRequest(Authentication.class, MEMBER_1));
+        final long derived = Crypto.takePasswordIterationsOfThisThread();
+
+        assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), response.getReturnCode(), response.getReturnMessage());
+        assertEquals(AbstractManager.WRONG_CREDENTIALS, response.getReturnMessage());
+        // The work is that of the verified rows, not the cost which was written.
+        assertEquals(1024, derived);
+    }
+
+    /** Resealed by someone who holds the MasterKey, a cost out of its bounds is still refused at the load. */
+    @Test
+    void testACostOutOfItsBoundsIsRefusedAlsoWithAValidSeal() {
+        final long first = memberId(MEMBER_1);
+        for (final int cost : new int[] { 30_000_000, 0, -5 }) {
+            sql("UPDATE eds_members SET pbe_iterations = ? WHERE name_lower = ?", cost, MEMBER_1);
+            Seals.reseal(entityManager, MemberEntity.class, first);
+
+            assertThrows(RecordIntegrityException.class, () -> entityManager.find(MemberEntity.class, first), Integer.toString(cost));
+            entityManager.clear();
+        }
     }
 
     /**

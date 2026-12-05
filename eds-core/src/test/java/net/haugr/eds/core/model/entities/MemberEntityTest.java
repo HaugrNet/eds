@@ -45,6 +45,28 @@ import org.junit.jupiter.api.Test;
 final class MemberEntityTest extends DatabaseSetup {
 
     @Test
+    void testThePassphraseCostOfAMemberIsKeptToItsBounds() {
+        final MemberEntity member = new MemberEntity();
+
+        for (final int iterations : new int[] { 0, -1, 5_000_001, Integer.MAX_VALUE }) {
+            assertThrows(IllegalArgumentException.class, () -> member.setPbeIterations(iterations), Integer.toString(iterations));
+        }
+        assertThrows(IllegalArgumentException.class, () -> member.setPbeIterations(null));
+        assertNull(member.getPbeIterations());
+        member.setPbeIterations(1);
+        assertEquals(1, member.getPbeIterations());
+        member.setPbeIterations(5_000_000);
+        assertEquals(5_000_000, member.getPbeIterations());
+
+        assertThrows(IllegalArgumentException.class, () -> member.setPbeAlgorithm(null));
+        assertThrows(IllegalArgumentException.class, () -> member.setPbeAlgorithm(KeyAlgorithm.AES_GCM_256));
+        assertThrows(IllegalArgumentException.class, () -> member.setPbeAlgorithm(KeyAlgorithm.MLKEM1024_P384));
+        assertNull(member.getPbeAlgorithm());
+        member.setPbeAlgorithm(KeyAlgorithm.PBE_GCM_256);
+        assertEquals(KeyAlgorithm.PBE_GCM_256, member.getPbeAlgorithm());
+    }
+
+    @Test
     void testEntity() {
         final MemberKeyPair keyPair = MemberKeyPair.generate(settings.getAsymmetricAlgorithm());
         final String externalId = UUID.randomUUID().toString();

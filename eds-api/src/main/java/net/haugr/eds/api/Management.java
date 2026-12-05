@@ -96,7 +96,7 @@ public interface Management {
      *   </li>
      *   <li>
      *     <b>eds.crypto.pbe.iterations</b> - default value: '210000'<br>
-     *     Allowed Values: A number, at least 1000<br>
+     *     Allowed Values: A number, from 100000 to 5000000<br>
      *     <i>The PBE algorithm (PBKDF2 with HMAC-SHA512) is extending the Member
      *     credentials with the Salt over a number of iterations. The setting
      *     is used when a passphrase is set, and kept with the account, which

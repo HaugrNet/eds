@@ -75,9 +75,6 @@ public final class SettingManager extends AbstractManager<CommonDao, SettingResp
 
     private static final Logger LOGGER = LoggerFactory.getLogger(SettingManager.class);
     private static final Pattern PATTERN_NUMBER = Pattern.compile("\\d+");
-    private static final int MIN_PBE_ITERATIONS = 1000;
-    /** More than this makes each login take seconds of CPU; also the ceiling of the dummy derivation for unknown names. */
-    private static final int MAX_PBE_ITERATIONS = Settings.MAX_PBE_ITERATIONS;
     /** The length of a setting key and of its value: the columns of the table. */
     private static final int MAX_SETTING_LENGTH = 256;
     private static final int MAX_DIGITS_OF_LONG = 18;
@@ -432,9 +429,9 @@ public final class SettingManager extends AbstractManager<CommonDao, SettingResp
 
     private static void checkIterations(final StandardSetting setting, final String value) {
         checkNumber(setting, value);
-        // Fewer make the passphrases easy to guess; more take seconds of CPU for each login and each unknown name.
-        if ((value.length() > 9) || (Integer.parseInt(value) < MIN_PBE_ITERATIONS) || (Integer.parseInt(value) > MAX_PBE_ITERATIONS)) {
-            throw new EDSException(ReturnCode.SETTING_WARNING, THE_VALUE_FOR + setting.getKey() + "' must be from " + MIN_PBE_ITERATIONS + " to " + MAX_PBE_ITERATIONS + '.');
+        // Fewer make the passphrases easy to guess; more than the ceiling take seconds of CPU for each login and each unknown name.
+        if ((value.length() > 9) || (Integer.parseInt(value) < Settings.MIN_PBE_ITERATIONS) || (Integer.parseInt(value) > Settings.MAX_PBE_ITERATIONS)) {
+            throw new EDSException(ReturnCode.SETTING_WARNING, THE_VALUE_FOR + setting.getKey() + "' must be from " + Settings.MIN_PBE_ITERATIONS + " to " + Settings.MAX_PBE_ITERATIONS + '.');
         }
     }
 

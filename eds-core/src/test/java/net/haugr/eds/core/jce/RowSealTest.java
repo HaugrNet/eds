@@ -185,6 +185,42 @@ final class RowSealTest extends DatabaseSetup {
     }
 
     @Test
+    void testTheVersionOfASealHasOneSpelling() {
+        for (final String stored : new String[] { "1.007.x", "1.0.x", "1.01.x", "1.00001.x", "1.65536.x", "1.99999.x", "1.1", "1..x", "1.-1.x", "1.+1.x", "1. 1.x", "1.1 .x" }) {
+            assertEquals(-1, RowSeal.versionOf(stored), stored);
+        }
+        assertEquals(1, RowSeal.versionOf("1.1.x"));
+        assertEquals(7, RowSeal.versionOf("1.7.x"));
+        assertEquals(10, RowSeal.versionOf("1.10.x"));
+        assertEquals(99, RowSeal.versionOf("1.99.x"));
+        assertEquals(12345, RowSeal.versionOf("1.12345.x"));
+        assertEquals(65535, RowSeal.versionOf("1.65535.x"));
+    }
+
+    @Test
+    void testASealIsCheckedInOneSpellingOnly() {
+        final String sealed = RowSeal.sign(row("a", "b"));
+        assertTrue(RowSeal.verify(row("a", "b"), sealed));
+
+        // A leading zero in the version.
+        assertFalse(RowSeal.verify(row("a", "b"), "1.01." + sealed.substring(4)));
+        // The padding of the Base64 taken away.
+        assertTrue(sealed.endsWith("="));
+        assertFalse(RowSeal.verify(row("a", "b"), sealed.substring(0, sealed.length() - 1)));
+        // The last character with another value in the bits which no byte holds: the same 32 bytes.
+        final String alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        final char last = sealed.charAt(sealed.length() - 2);
+        final int value = alphabet.indexOf(last);
+        final char sibling = alphabet.charAt(value ^ 1);
+        final String twin = sealed.substring(0, sealed.length() - 2) + sibling + '=';
+        assertArrayEquals(Base64.getDecoder().decode(sealed.substring(4)), Base64.getDecoder().decode(twin.substring(4)));
+        assertFalse(RowSeal.verify(row("a", "b"), twin));
+        // Surrounding spaces and line breaks.
+        assertFalse(RowSeal.verify(row("a", "b"), sealed + " "));
+        assertFalse(RowSeal.verify(row("a", "b"), sealed + "\n"));
+    }
+
+    @Test
     void testASealOfAnotherMasterKeyFails() {
         final String sealed = RowSeal.sign(row("a", "b"));
         MasterKey.getInstance().install(deriveTestKey(NEW_MASTERKEY_SECRET.getBytes(StandardCharsets.UTF_8)), 1);

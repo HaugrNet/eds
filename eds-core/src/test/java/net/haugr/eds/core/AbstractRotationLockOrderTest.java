@@ -1594,6 +1594,8 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
             metadata.setString(3, "thumbnail " + external);
             metadata.setLong(4, dataId);
             assertEquals(1, metadata.executeUpdate());
+            // The row is loaded by the requests which follow (the thumbnails of an object are found and deleted with it).
+            Seals.resealMetadata(connection, external);
             data.setLong(1, id);
             data.setLong(2, dataId);
             assertEquals(1, data.executeUpdate());

@@ -52,12 +52,12 @@ import org.junit.jupiter.api.Test;
  */
 final class SealedEntitiesTest extends DatabaseSetup {
 
-    private static final Pattern STATEMENT = Pattern.compile("(?is)\\b(update|insert\\s+into|delete\\s+from)\\s+(eds_members|eds_trustees|eds_invitations|eds_circles|eds_features|eds_circle_features|eds_entries|MemberEntity|TrusteeEntity|InvitationEntity|CircleEntity|FeatureEntity|CircleFeatureEntity|EntryEntity)\\b(.*?)(\"|;)");
+    private static final Pattern STATEMENT = Pattern.compile("(?is)\\b(update|insert\\s+into|delete\\s+from)\\s+(eds_members|eds_trustees|eds_invitations|eds_circles|eds_features|eds_circle_features|eds_entries|eds_metadata|MemberEntity|TrusteeEntity|InvitationEntity|CircleEntity|FeatureEntity|CircleFeatureEntity|EntryEntity|MetadataEntity)\\b(.*?)(\"|;)");
     private static final List<String> COVERED_COLUMNS = List.of("external_id", "name_lower", "member_role", "key_algorithm", "public_key", "recovery_key", "external_key", "salt",
             "invitation_expire", "must_change_passphrase", "member_id", "circle_id", "key_id", "trust_level", "row_mac",
             "memberRole", "publicKey", "recoveryKey", "memberKey", "invitationExpire", "mustChangePassphrase", "trustLevel", "nameLower", "keyAlgorithm",
             "rotate_circle_key_due", "declaration", "feature_id", "folder_id", "state", "metadata_id", "circle_feature_id", "kind", "position", "about_id", "owner_tag",
-            "author", "closed", "rotateCircleKeyDue", "folderId", "ownerTag", "aboutId", "version",
+            "author", "closed", "rotateCircleKeyDue", "folderId", "ownerTag", "aboutId", "version", "parent_id", "datatype_id", "parentId", "datatype",
             "avatar", "display_name", "displayName", " name ", ".name ", "pbe_algorithm", "pbe_iterations", "pbeAlgorithm", "pbeIterations");
 
     private static byte[] field(final int tag, final byte[] payload) {
@@ -284,6 +284,61 @@ final class SealedEntitiesTest extends DatabaseSetup {
     }
 
     @Test
+    void testTheCoveredFieldsOfAMetadataRowAreWhereItIsAndWhatItIs() {
+        final MetadataEntity metadata = withId(new MetadataEntity(), 40);
+        metadata.setExternalId("object-ext");
+        metadata.setCircle(withId(new CircleEntity(), 14));
+        metadata.setParentId(15L);
+        metadata.setType(withId(new DataTypeEntity(), 2));
+        // Not covered: the names, the media type and the key of the name.
+        metadata.setName("Mixed Case");
+        metadata.setNameKey("key");
+        metadata.setMediaType("image/png");
+
+        final String sealed = HexFormat.of().formatHex(metadata.sealFields().input());
+        assertEquals(input("eds_metadata", number(40), text("object-ext"), number(14), number(15), number(2)), sealed);
+        assertEquals("eds_metadata", metadata.sealTable());
+        assertEquals("object-ext", metadata.sealKey());
+        metadata.setName("Another");
+        metadata.setNameKey(null);
+        metadata.setMediaType(null);
+        assertEquals(sealed, HexFormat.of().formatHex(metadata.sealFields().input()));
+
+        // A row in the middle of its insert has none of the three: absent, which differs from 0.
+        final MetadataEntity bare = new MetadataEntity();
+        bare.setExternalId("object-ext");
+        assertEquals(input("eds_metadata", absent(), text("object-ext"), absent(), absent(), absent()), HexFormat.of().formatHex(bare.sealFields().input()));
+    }
+
+    @Test
+    void testTwoMetadataRowsWhichDifferInOneCoveredFieldAreSealedDifferently() {
+        final MetadataEntity base = withId(new MetadataEntity(), 40);
+        base.setExternalId("object-ext");
+        base.setCircle(withId(new CircleEntity(), 14));
+        base.setParentId(15L);
+        base.setType(withId(new DataTypeEntity(), 2));
+        base.reseal();
+        assertTrue(base.isSealed());
+
+        base.setCircle(withId(new CircleEntity(), 16));
+        assertFalse(base.isSealed());
+        base.setCircle(withId(new CircleEntity(), 14));
+        assertTrue(base.isSealed());
+        base.setParentId(17L);
+        assertFalse(base.isSealed());
+        base.setParentId(null);
+        assertFalse(base.isSealed());
+        base.setParentId(15L);
+        base.setType(withId(new DataTypeEntity(), 1));
+        assertFalse(base.isSealed());
+        base.setType(withId(new DataTypeEntity(), 2));
+        base.setExternalId("other-ext");
+        assertFalse(base.isSealed());
+        base.setExternalId("object-ext");
+        assertTrue(base.isSealed());
+    }
+
+    @Test
     void testTheSealOfEveryRowIsOfItsOwnId() {
         // The other rows name a row by its ID: the seal made for one ID is no seal of the same contents under another.
         final MetadataEntity metadata = withId(new MetadataEntity(), 10);
@@ -293,7 +348,7 @@ final class SealedEntitiesTest extends DatabaseSetup {
         final SettingEntity setting = new SettingEntity();
         setting.setName("eds.some.setting");
         final List<EDSEntity> rows = List.of(new MemberEntity(), new TrusteeEntity(), new InvitationEntity(), setting, new CircleEntity(),
-                new FeatureEntity(), new CircleFeatureEntity(), entry);
+                new FeatureEntity(), new CircleFeatureEntity(), entry, new MetadataEntity());
         for (final EDSEntity row : rows) {
             final Sealed sealed = (Sealed) row;
             row.setId(31L);
@@ -381,6 +436,11 @@ final class SealedEntitiesTest extends DatabaseSetup {
         final List<SettingEntity> settings = entityManager.createQuery("select s from SettingEntity s", SettingEntity.class).getResultList();
         assertFalse(settings.isEmpty());
         assertTrue(settings.stream().allMatch(SettingEntity::isSealed));
+        // The root folder of each Circle, which is its own parent.
+        final List<MetadataEntity> metadata = entityManager.createQuery("select m from MetadataEntity m", MetadataEntity.class).getResultList();
+        assertEquals(3, metadata.size());
+        assertTrue(metadata.stream().allMatch(MetadataEntity::isSealed));
+        assertTrue(metadata.stream().allMatch(MetadataEntity::isRoot));
     }
 
     @Test

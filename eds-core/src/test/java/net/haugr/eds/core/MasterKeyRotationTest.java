@@ -304,7 +304,7 @@ final class MasterKeyRotationTest extends DatabaseSetup {
 
         assertEquals(MasterKeyRotationJob.Result.DONE, runToTheEnd(new Told()));
 
-        for (final String table : List.of("eds_members", "eds_trustees", "eds_circles", "eds_settings", "eds_features", "eds_circle_features", "eds_entries")) {
+        for (final String table : List.of("eds_members", "eds_trustees", "eds_circles", "eds_settings", "eds_features", "eds_circle_features", "eds_metadata", "eds_entries")) {
             assertEquals(0L, count("SELECT COUNT(*) FROM " + table + " WHERE row_mac NOT LIKE '1.2.%'"), table);
         }
         assertEquals(members, count("SELECT COUNT(*) FROM eds_members WHERE row_mac LIKE '1.2.%'"));
@@ -711,6 +711,37 @@ final class MasterKeyRotationTest extends DatabaseSetup {
 
         // Put back as it was, the row is sealed anew by the next run, which ends the replacement.
         entityManager.createNativeQuery("UPDATE eds_trustees SET trust_level = 'READ' WHERE member_id = 4 AND circle_id = 1").executeUpdate();
+        entityManager.clear();
+        assertEquals(MasterKeyRotationJob.Result.DONE, runToTheEnd(told));
+        assertEquals(List.of(2), told.flipped);
+        assertEquals(0L, stale(2));
+    }
+
+    @Test
+    void testADataObjectWhichWasMovedWithSqlIsNotSealedAnewByTheJob() {
+        populate();
+        final String dataId = prepareShareBean(entityManager, settings).processData(prepareAddDataRequest(MEMBER_2, CIRCLE_1_ID, "a file", 10)).getDataId();
+        entityManager.clear();
+        start();
+        final long metadata = count("SELECT COUNT(*) FROM eds_metadata");
+        assertTrue(metadata > 3, "the entries and the Data Object are rows of the metadata");
+        // The rows of the metadata are part of what is left to seal.
+        assertEquals(metadata, count("SELECT COUNT(*) FROM eds_metadata WHERE row_mac LIKE '1.1.%'"));
+
+        entityManager.createNativeQuery("UPDATE eds_metadata SET datatype_id = 3 WHERE external_id = ?").setParameter(1, dataId).executeUpdate();
+        entityManager.clear();
+        final Told told = new Told();
+        final long failures = RowSealAlarm.failures();
+        assertEquals(MasterKeyRotationJob.Result.MORE, runToTheEnd(told));
+        entityManager.clear();
+
+        assertTrue(told.flipped.isEmpty());
+        assertTrue(RowSealAlarm.failures() > failures, "the row is named by the alarm");
+        assertEquals(1L, stale(2), "only the changed row is left");
+        assertEquals(1L, count("SELECT COUNT(*) FROM eds_metadata WHERE row_mac NOT LIKE '1.2.%'"));
+
+        // Put back as it was, the row is sealed anew by the next run, which ends the replacement.
+        entityManager.createNativeQuery("UPDATE eds_metadata SET datatype_id = 2 WHERE external_id = ?").setParameter(1, dataId).executeUpdate();
         entityManager.clear();
         assertEquals(MasterKeyRotationJob.Result.DONE, runToTheEnd(told));
         assertEquals(List.of(2), told.flipped);

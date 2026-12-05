@@ -44,6 +44,7 @@ import net.haugr.eds.api.responses.ProcessMemberResponse;
 import net.haugr.eds.core.exceptions.RecordIntegrityException;
 import net.haugr.eds.core.features.EntryQuery;
 import net.haugr.eds.core.model.entities.MemberEntity;
+import net.haugr.eds.core.model.entities.MetadataEntity;
 import net.haugr.eds.core.model.entities.RowSealAlarm;
 import net.haugr.eds.core.model.entities.TrusteeEntity;
 import net.haugr.eds.core.setup.DatabaseSetup;
@@ -345,6 +346,11 @@ final class RowSealIdentityTest extends DatabaseSetup {
         return body;
     }
 
+    private void resealMetadata(final String externalId) {
+        final long id = ((Number) entityManager.createNativeQuery("SELECT id FROM eds_metadata WHERE external_id = ?").setParameter(1, externalId).getSingleResult()).longValue();
+        Seals.reseal(entityManager, MetadataEntity.class, id);
+    }
+
     @Test
     void testTheContentRowsOfTwoEntriesCanNotBeExchanged() {
         final FeatureBean features = board();
@@ -356,6 +362,9 @@ final class RowSealIdentityTest extends DatabaseSetup {
         sql("UPDATE eds_metadata SET external_id = 'parked' WHERE external_id = ?", mine.getEntryId());
         sql("UPDATE eds_metadata SET external_id = ? WHERE external_id = ?", mine.getEntryId(), theirs.getEntryId());
         sql("UPDATE eds_metadata SET external_id = ? WHERE external_id = 'parked'", theirs.getEntryId());
+        // The seal of the rows themselves is made anew, as somebody who holds the MasterKey would: the seal of the entry is what stands alone.
+        resealMetadata(mine.getEntryId());
+        resealMetadata(theirs.getEntryId());
 
         final long failures = RowSealAlarm.failures();
         assertIntegrity(features.entries(session(MEMBER_3), CIRCLE_1_ID, BOARD, EntryQuery.all()));
@@ -370,7 +379,20 @@ final class RowSealIdentityTest extends DatabaseSetup {
         final FeatureBean features = board();
         final Entry note = add(features, MEMBER_2, "stays in circle1");
         sql("UPDATE eds_metadata SET circle_id = 2 WHERE external_id = ?", note.getEntryId());
+        resealMetadata(note.getEntryId());
 
         assertIntegrity(features.entries(session(MEMBER_3), CIRCLE_1_ID, BOARD, EntryQuery.all()));
+    }
+
+    @Test
+    void testTheContentRowOfAnEntryWhichFailsItsOwnSealIsRefusedThroughTheEntry() {
+        final FeatureBean features = board();
+        final Entry note = add(features, MEMBER_2, "its row is moved, and not sealed again");
+        // The row is read with the entry (an association): its own seal fails first, before the seal of the entry is checked.
+        sql("UPDATE eds_metadata SET parent_id = id WHERE external_id = ?", note.getEntryId());
+
+        final long failures = RowSealAlarm.failures();
+        assertIntegrity(features.entries(session(MEMBER_3), CIRCLE_1_ID, BOARD, EntryQuery.all()));
+        assertTrue(RowSealAlarm.failures() >= failures + 1);
     }
 }

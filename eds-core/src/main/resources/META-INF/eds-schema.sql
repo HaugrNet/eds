@@ -187,7 +187,7 @@ CREATE TABLE eds_masterkey (
 -- =============================================================================
 -- What grants authority is sealed (SECURITY.md): the members, the trustees and
 -- the invitations, the settings, the circles (the due date of the rotation), the features, the features of
--- the circles and the entries each have row_mac, an HMAC with a key which is derived from
+-- the circles, the entries and the metadata (where a Data Object is) each have row_mac, an HMAC with a key which is derived from
 -- the MasterKey for this purpose, over the row's own id and the covered columns of the
 -- row (the other rows name a row by its id, so neither the contents nor the ids of two
 -- rows can be exchanged). A row
@@ -522,6 +522,7 @@ CREATE TABLE eds_metadata (
   name_lower       VARCHAR(512) NOT NULL, -- The name in lower case, for the unique check which ignores case
   name_key         VARCHAR(128),   -- Keyed hash of the name from a client of a chamber, as the name is ciphertext, see E2E.md
   media_type       VARCHAR(255),   -- Media type for serving the content, see PLAN.md, Streaming
+  row_mac          VARCHAR(64) DEFAULT '' NOT NULL, -- Seal of the id, the external ID, the Circle, the folder and the type, made with a key of the MasterKey
   altered          TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL,
   added            TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL,
 

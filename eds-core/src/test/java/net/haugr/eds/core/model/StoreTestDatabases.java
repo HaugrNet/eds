@@ -117,6 +117,7 @@ public final class StoreTestDatabases {
      * @return Internal Id of the data row
      * @throws SQLException if the inserts fail
      */
+    // The rows are not sealed (nor is their Circle): they are never loaded as entities, only through the store by ids.
     public static long createDataRow(final Connection connection) throws SQLException {
         final String unique = UUID.randomUUID().toString();
         try (PreparedStatement circle = connection.prepareStatement("INSERT INTO eds_circles (external_id, name, name_lower) VALUES (?, ?, ?)");

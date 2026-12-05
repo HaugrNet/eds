@@ -248,4 +248,80 @@ final class RowSealListenerTest extends DatabaseSetup {
         final MemberEntity loaded = entityManager.find(MemberEntity.class, member.getId());
         assertEquals(LocalDateTime.of(2030, 1, 2, 3, 4, 5), loaded.getInvitationExpire());
     }
+
+    private MetadataEntity newRow(final String name) {
+        final MetadataEntity metadata = new MetadataEntity();
+        metadata.setCircle(find(CircleEntity.class, 1L));
+        metadata.setType(find(DataTypeEntity.class, 2L));
+        metadata.setParentId(rootOfCircle1());
+        metadata.setName(name);
+        return metadata;
+    }
+
+    private long rootOfCircle1() {
+        return ((Number) entityManager.createNativeQuery("SELECT id FROM eds_metadata WHERE circle_id = 1 AND parent_id = id").getSingleResult()).longValue();
+    }
+
+    @Test
+    void testARowOfTheMetadataIsSealedWithItsIdWhenItIsInsertedAndSealedAgainWhenItBecomesRoot() {
+        final MetadataEntity metadata = newRow("sealed on insert");
+        save(metadata);
+        entityManager.flush();
+
+        // The seal was made before the insert had given the row its ID, and again after: the stored one covers the ID.
+        assertTrue(metadata.isSealed());
+        assertEquals(metadata.getRowMac(), storedSeal("eds_metadata", metadata.getId()));
+        assertTrue(metadata.getRowMac().startsWith("1."));
+        final String first = metadata.getRowMac();
+
+        // A move to another folder is written with its seal.
+        metadata.setParentId(metadata.getId());
+        save(metadata);
+        entityManager.flush();
+        assertNotEquals(first, storedSeal("eds_metadata", metadata.getId()));
+        entityManager.clear();
+
+        final MetadataEntity found = entityManager.find(MetadataEntity.class, metadata.getId());
+        assertTrue(found.isSealed());
+        assertTrue(found.isRoot());
+        entityManager.clear();
+        final TypedQuery<MetadataEntity> query = entityManager.createQuery("select m from MetadataEntity m where m.externalId = :e", MetadataEntity.class);
+        assertEquals(metadata.getId(), query.setParameter("e", metadata.getExternalId()).getSingleResult().getId());
+    }
+
+    @Test
+    void testEveryColumnOfARowOfTheMetadataWhichIsSealedMakesItFailWhenItIsChangedWithSql() {
+        final String[] statements = {
+                "UPDATE eds_metadata SET external_id = '00000000-0000-4000-8000-000000000001' WHERE id = ?",
+                "UPDATE eds_metadata SET circle_id = 2 WHERE id = ?",
+                "UPDATE eds_metadata SET parent_id = id WHERE id = ?",
+                "UPDATE eds_metadata SET datatype_id = 3 WHERE id = ?" };
+        for (final String statement : statements) {
+            final MetadataEntity metadata = newRow("tampered " + statement.length());
+            save(metadata);
+            entityManager.flush();
+            final long id = metadata.getId();
+            entityManager.clear();
+
+            assertEquals(1, entityManager.createNativeQuery(statement).setParameter(1, id).executeUpdate());
+            entityManager.clear();
+            assertThrows(RecordIntegrityException.class, () -> entityManager.find(MetadataEntity.class, id), statement);
+            entityManager.clear();
+            final TypedQuery<MetadataEntity> everyRow = entityManager.createQuery("select m from MetadataEntity m", MetadataEntity.class);
+            assertThrows(RecordIntegrityException.class, everyRow::getResultList, statement);
+            entityManager.clear();
+            // The columns which are not covered change without a failure.
+            assertEquals(1, entityManager.createNativeQuery("DELETE FROM eds_metadata WHERE id = ?").setParameter(1, id).executeUpdate());
+            entityManager.clear();
+        }
+        // The names, the media type and the key of the name are not covered.
+        final MetadataEntity open = newRow("open");
+        save(open);
+        entityManager.flush();
+        entityManager.clear();
+        assertEquals(1, entityManager.createNativeQuery("UPDATE eds_metadata SET name = 'renamed', name_lower = 'renamed', media_type = 'image/png', name_key = 'k' WHERE id = ?")
+                .setParameter(1, open.getId()).executeUpdate());
+        entityManager.clear();
+        assertEquals("renamed", entityManager.find(MetadataEntity.class, open.getId()).getName());
+    }
 }

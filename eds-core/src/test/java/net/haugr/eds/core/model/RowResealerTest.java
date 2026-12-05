@@ -27,6 +27,7 @@ import net.haugr.eds.core.enums.StandardSetting;
 import net.haugr.eds.core.exceptions.RecordIntegrityException;
 import net.haugr.eds.core.model.entities.CircleEntity;
 import net.haugr.eds.core.model.entities.MemberEntity;
+import net.haugr.eds.core.model.entities.MetadataEntity;
 import net.haugr.eds.core.model.entities.TrusteeEntity;
 import net.haugr.eds.core.setup.DatabaseSetup;
 
@@ -80,12 +81,46 @@ final class RowResealerTest extends DatabaseSetup {
 
         assertEquals(List.of(new RowResealer.Count("eds_members", 6, 1), new RowResealer.Count("eds_trustees", 11, 1),
                 new RowResealer.Count("eds_invitations", 0, 0), new RowResealer.Count("eds_circles", 3, 1), new RowResealer.Count("eds_features", 0, 0),
-                new RowResealer.Count("eds_circle_features", 0, 0), new RowResealer.Count("eds_entries", 0, 0), new RowResealer.Count("eds_settings", StandardSetting.values().length + 1, 0)), counts);
+                new RowResealer.Count("eds_circle_features", 0, 0), new RowResealer.Count("eds_metadata", 3, 0), new RowResealer.Count("eds_entries", 0, 0), new RowResealer.Count("eds_settings", StandardSetting.values().length + 1, 0)), counts);
         entityManager.clear();
         assertEquals(MemberRole.ADMIN, entityManager.createQuery("select m from MemberEntity m where m.nameLower = :n", MemberEntity.class)
                 .setParameter("n", MEMBER_1).getSingleResult().getMemberRole());
         assertEquals(11, entityManager.createQuery("select t from TrusteeEntity t", TrusteeEntity.class).getResultList().size());
         assertEquals("owl", entityManager.find(CircleEntity.class, 3L).getAvatar());
+    }
+
+    @Test
+    void testADataObjectWhichWasMovedWithSqlIsSealedAnewAndSaidInTheLog() {
+        final String dataId = prepareShareBean().processData(prepareAddDataRequest(MEMBER_2, CIRCLE_1_ID, "moved", 10)).getDataId();
+        entityManager.createNativeQuery("UPDATE eds_metadata SET circle_id = 2 WHERE external_id = ?").setParameter(1, dataId).executeUpdate();
+        entityManager.clear();
+        final jakarta.persistence.TypedQuery<MetadataEntity> everyRow = entityManager.createQuery("select m from MetadataEntity m", MetadataEntity.class);
+        assertThrows(RecordIntegrityException.class, everyRow::getResultList);
+        entityManager.clear();
+
+        final List<RowResealer.Count> counts;
+        try (LogCapture log = LogCapture.of(RowResealer.class)) {
+            counts = RowResealer.reseal(entityManager);
+            assertEquals(1, log.warnings().stream().filter(line -> line.contains("table=eds_metadata") && line.contains("key=" + dataId)).count(), log.warnings().toString());
+        }
+        assertTrue(counts.contains(new RowResealer.Count("eds_metadata", 4, 1)), counts.toString());
+        entityManager.clear();
+        assertEquals(4, entityManager.createQuery("select m from MetadataEntity m", MetadataEntity.class).getResultList().size());
+    }
+
+    @Test
+    void testTheStartModeCompletesWithASwappedStandardType() {
+        entityManager.createNativeQuery("UPDATE eds_datatypes SET datatype_name = 'parked' WHERE id = 2").executeUpdate();
+        entityManager.createNativeQuery("UPDATE eds_datatypes SET datatype_name = 'data' WHERE id = 1").executeUpdate();
+        entityManager.createNativeQuery("UPDATE eds_datatypes SET datatype_name = 'folder' WHERE id = 2").executeUpdate();
+        entityManager.clear();
+
+        final List<RowResealer.Count> counts = RowResealer.reseal(entityManager);
+
+        assertTrue(counts.contains(new RowResealer.Count("eds_metadata", 3, 0)), counts.toString());
+        // The type is not repaired by sealing: a load without the bypass still fails.
+        entityManager.clear();
+        assertThrows(RecordIntegrityException.class, () -> entityManager.find(net.haugr.eds.core.model.entities.DataTypeEntity.class, 1L));
     }
 
     @Test

@@ -20,10 +20,13 @@ import net.haugr.eds.api.common.MemberRole;
 import net.haugr.eds.core.enums.KeyAlgorithm;
 import net.haugr.eds.core.model.entities.CircleEntity;
 import net.haugr.eds.core.model.entities.CircleFeatureEntity;
+import net.haugr.eds.core.model.entities.DataTypeEntity;
+import net.haugr.eds.core.model.entities.EDSEntity;
 import net.haugr.eds.core.model.entities.EntryEntity;
 import net.haugr.eds.core.model.entities.FeatureEntity;
 import net.haugr.eds.core.model.entities.InvitationEntity;
 import net.haugr.eds.core.model.entities.MemberEntity;
+import net.haugr.eds.core.model.entities.MetadataEntity;
 import net.haugr.eds.core.model.entities.RowSealListener;
 import net.haugr.eds.core.model.entities.Sealed;
 import net.haugr.eds.core.model.entities.TrusteeEntity;
@@ -81,7 +84,7 @@ public final class Seals {
     }
 
     /**
-     * Seals every member, trustee, invitation, circle, feature, circle feature and entry anew, whatever they hold.
+     * Seals every member, trustee, invitation, circle, feature, circle feature, Data Object (metadata) and entry anew, whatever they hold.
      *
      * @param entityManager The entity manager
      */
@@ -95,6 +98,7 @@ public final class Seals {
             resealAll(entityManager.createQuery("select c from CircleEntity c", CircleEntity.class).getResultList());
             resealAll(entityManager.createQuery("select f from FeatureEntity f", FeatureEntity.class).getResultList());
             resealAll(entityManager.createQuery("select c from CircleFeatureEntity c", CircleFeatureEntity.class).getResultList());
+            resealAll(entityManager.createQuery("select m from MetadataEntity m", MetadataEntity.class).getResultList());
             resealAll(entityManager.createQuery("select e from EntryEntity e", EntryEntity.class).getResultList());
         });
         entityManager.flush();
@@ -217,6 +221,44 @@ public final class Seals {
                 resealCircle(connection, row.getLong(1));
             }
         }
+    }
+
+    /**
+     * Seals one row of the metadata anew on a connection of its own, in the transaction of the connection, for the tests which
+     * write the Circle, the folder, the type or the external ID of a Data Object with SQL.
+     *
+     * @param connection The connection, of the transaction which wrote the row
+     * @param externalId The external ID of the Data Object
+     * @throws SQLException if the row can't be read or written
+     */
+    public static void resealMetadata(final Connection connection, final String externalId) throws SQLException {
+        final MetadataEntity metadata = new MetadataEntity();
+        final long id;
+        try (PreparedStatement select = connection.prepareStatement("SELECT id, parent_id, circle_id, datatype_id FROM eds_metadata WHERE external_id = ?")) {
+            select.setString(1, externalId);
+            try (ResultSet row = select.executeQuery()) {
+                if (!row.next()) {
+                    throw new SQLException("No Data Object " + externalId);
+                }
+                id = row.getLong(1);
+                metadata.setParentId((row.getObject(2) == null) ? null : row.getLong(2));
+                metadata.setCircle(withId(new CircleEntity(), row.getLong(3)));
+                metadata.setType(withId(new DataTypeEntity(), row.getLong(4)));
+            }
+        }
+        metadata.setId(id);
+        metadata.setExternalId(externalId);
+        metadata.reseal();
+        try (PreparedStatement update = connection.prepareStatement("UPDATE eds_metadata SET row_mac = ? WHERE id = ?")) {
+            update.setString(1, metadata.getRowMac());
+            update.setLong(2, id);
+            update.executeUpdate();
+        }
+    }
+
+    private static <T extends EDSEntity> T withId(final T entity, final long id) {
+        entity.setId(id);
+        return entity;
     }
 
     private static void resealAll(final List<? extends Sealed> rows) {

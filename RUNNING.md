@@ -538,7 +538,7 @@ with the new one, so it stays. Before you trust the stone again, check by hand w
 Administrator mark of `eds_members`, the `trust_level` of `eds_trustees` and `eds_invitations`, the Circles' due dates of rotation, and the settings (`eds_settings`),
 and, because every field in the seal of a row can be forged and sealed anew in the same way, also the other sealed columns (see *Sealed rows and repairs* below), among them: of a Member the public key (the one clients wrap to),
 the member key, the recovery key and the salt, and the names, display names and avatars of Members and Circles, the rules of the Features (`eds_features`) and their
-state in a Circle (`eds_circle_features`), and the author and the owner tag of the entries. Check them
+state in a Circle (`eds_circle_features`), the author and the owner tag of the entries, and the Circle, folder, type and external id of every Data Object and entry (`eds_metadata`: a row forged and sealed anew, say moved into a Circle the writer reads, passes its seal). Check them
 against what you know they should be, or against a backup made before the leak.
 
 ### Sealed rows and repairs
@@ -558,16 +558,25 @@ So the columns of the rows which are sealed (in every sealed table the row's own
 name_lower, name, display_name, avatar, member_role, stone_administrator, key_algorithm, public_key, recovery_key, external_key, salt, pbe_algorithm, pbe_iterations,
 invitation_expire, must_change_passphrase; `eds_trustees`: member_id, circle_id, key_id, trust_level; `eds_invitations`: the same; `eds_circles`:
 external_id, name_lower, name, avatar and rotate_circle_key_due; `eds_features`: name, version, declaration; `eds_circle_features`: circle_id, feature_id,
-state, folder_id; `eds_entries`: metadata_id with the external_id and circle_id of that `eds_metadata` row, circle_feature_id,
+state, folder_id; `eds_metadata` (where a Data Object, folder, thumbnail or entry content row is): external_id, circle_id, parent_id, datatype_id (not
+the names, `media_type` and the dates); `eds_entries`: metadata_id with the external_id and circle_id of that `eds_metadata` row, circle_feature_id,
 kind, position, about_id, owner_tag, author, closed; `eds_settings`: all of it, with the row `eds.seal.manifest` which holds the
-names) are not changed with SQL, and neither are the ids of these rows nor the external_id and circle_id of an entry's
-`eds_metadata` row. Change settings with the
+names) are not changed with SQL, and neither are the ids of these rows. Moving a Data Object to another Circle or folder, or changing its type, with SQL
+is such a change: it is followed by one start with the mode below. The types of Data Objects (`eds_datatypes`) are not sealed, but the four the stone
+is made with (ids 1 to 4: `folder`, `data`, `thumbnail`, `entry`) must keep their ids and names, or a request which loads a row of that type fails with `INTEGRITY_ERROR`
+(the log names `table=eds_datatypes`); the start mode does not repair it, put the name back. Change settings with the
 settings request, which keeps the names. If you must (a repair, or a restore into a database whose ids differ), start the stone once
 with `EDS_RESEAL_ON_START=true` (or `-Deds.reseal.on.start=true`): when the MasterKey is loaded it seals every such
 row anew (and the names of the settings), and the log tells how many rows there are in each table and which rows had a seal which was wrong
 (`The seal was wrong, it is made anew: table=... key=...`), so you see what your repair changed, and what somebody
 else did. A value out of its bounds is not repaired by the seal: the passphrase algorithm and iterations of an account (`pbe_algorithm` of the type `PASSWORD`, `pbe_iterations` from 1 to 5000000) are bounded as they are sealed, the log says `A value is out of its bounds, sealing does not repair it` and the row still fails at every load, so correct the column first. Then restart without it. The mode is the start of the stone alone, there is no request for it: whoever can
 start the stone with it can give it a MasterKey source too. Without the MasterKey, nothing is sealed.
+
+A database made before the rows of `eds_metadata` were sealed has no column `row_mac` in that table. Make it anew: the stone compares the version number of the schema
+only (still 4), it does not detect the missing column, so it starts and the login works, and the first request which loads a row of the metadata fails with a
+database error. The start mode does not help, as it needs the column. A replacement of the MasterKey (above) seals every row of the metadata anew as well, and
+`eds_metadata` is the largest sealed table (every folder, Data Object, thumbnail and entry), so a stone with many objects takes proportionally longer to take over, and
+the status number of the rows left grows by them; a batch which spans many Circles reads up to one Circle row more for each row.
 
 A test database of a 2.0 build from before the seal of a Circle covered its name and avatar answers
 `INTEGRITY_ERROR` at every Circle (the log names each `table=eds_circles` row). Make it anew, or start the stone

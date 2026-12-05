@@ -3329,9 +3329,12 @@ the folder, itself for a root, or the Data Object a thumbnail shows); `circle_id
 PostgreSQL checks it first); `datatype_id` (FK `eds_datatypes`, index
 `metadata_datatype_idx`); `name` VARCHAR(512); `name_lower` VARCHAR(512); `name_key`
 VARCHAR(128) (the keyed hash of the name which a chamber's client sends, as the name is
-ciphertext there; null otherwise); `media_type` VARCHAR(255) (*Streaming*).
-`UNIQUE (parent_id, name_lower)` and `UNIQUE (parent_id, name_key)` (NULLs repeat). Names
-are not sealed (the exposure is in `SECURITY.md`, "What the database holds").
+ciphertext there; null otherwise); `media_type` VARCHAR(255) (*Streaming*); `row_mac`
+VARCHAR(64) default `''` (the seal of the id, the external id, the Circle, the folder and the
+type: *Authenticated rows*). `UNIQUE (parent_id, name_lower)` and `UNIQUE (parent_id,
+name_key)` (NULLs repeat). The names and the media type are not sealed (the exposure is in
+`SECURITY.md`, "What the database holds"). A database made before the column was added has
+to be made anew: the stone compares the version number of the schema only, which stays 4.
 
 **`eds_data`**: what is stored for an object which has content. `metadata_id` (FK
 `eds_metadata` `CASCADE`, `UNIQUE`: one content row for an object, also the index of the
@@ -3445,7 +3448,6 @@ refused as an add is.
 but the removal of a feature deletes its entries in the order of their position, parents
 first, so it would need the reverse order first, and the delete of a Circle has to be
 checked on PostgreSQL; it is a schema change, so it waits for the owner before go-live.
-`eds_metadata.circle_id`, `parent_id` and the type are not sealed (`FINDINGS.md`, TOPIC8-1).
 
 ### Versions and migrations
 
@@ -3579,14 +3581,62 @@ anew.
 | `eds_circles` | external_id, name_lower, name, avatar, rotate_circle_key_due |
 | `eds_features` | name, version, declaration |
 | `eds_circle_features` | circle_id, feature_id, state, folder_id |
+| `eds_metadata` | external_id, circle_id, parent_id (absent while a root is being made), datatype_id |
 | `eds_entries` | metadata_id, the content row's external id, the content row's Circle id, circle_feature_id, kind, position, about_id, owner_tag, author, closed |
 
 Not covered: the wrapped keys `private_key`, `circle_key` and `previous_circle_key` (the
 wrapper `recovery_key` is covered) are authenticated by their own wrapping, whose AADs bind
 them to the Member, Circle and key row; `recovery_issued`, `settings`,
 the vault, the failed-login counters, `next_position`, `changed`, the timestamps, and
-`eds_circle_storage`, `eds_sessions`, `eds_keys`, `eds_data*`, `eds_metadata`,
-`eds_masterkey`, `eds_status_keys`.
+`eds_circle_storage`, `eds_sessions`, `eds_keys`, `eds_data*`, `eds_datatypes` (see below),
+`eds_masterkey`, `eds_status_keys`; and of `eds_metadata` the `name`, `name_lower`, `name_key`,
+`media_type` and the timestamps.
+
+**Where a Data Object is, and what it is.** The Circle of a row of `eds_metadata` decides which
+secret its content is sealed with, so the row is sealed (`MetadataEntity`): a writer of the
+database who moves a row to another Circle, to another folder or into another type, or
+exchanges the external ids of two rows, makes the next load of the row fail, and so does a row
+which is put in (it has no seal which holds). Everything which loads a row of the metadata is
+checked: the named queries, the finds, and the associations (`DataEntity.metadata`,
+`EntryEntity.metadata`, so every read of an entry checks its content row too, and a tampered
+content row fails twice, once for each entity). The check needs only the ids which the row holds
+(the Circle and the type are eager associations of which only the id is read, as in
+`EntryEntity`), so it adds no read in a request (the batches of the replacement, which clear the context, are below). The seal is one HMAC over about 100 bytes for each row
+loaded (a page is at most 100 rows) and one `UPDATE` for each row which is inserted. A move is
+the `UPDATE` which it was, and writes the seal with it; `circle_id`, `datatype_id` and
+`external_id` are never updated.
+
+The seal binds `datatype_id` to a number, but the code decides by the name of the type
+(`type.name = 'folder'`, `getType().getName()`). The first four types are fixed by the schema
+and by the code (`createRootFolder` takes ID 1 to be the folder), so `DataTypeEntity` checks as
+it is loaded, with no seal and no column, that the types with the IDs 1 to 4 carry the names
+`folder`, `data`, `thumbnail` and `entry`, and fails as a row which fails its seal does if one
+does not (the start mode loads without the check, as for the seals). That stops the exchange of
+the standard names, which would make every folder a Data Object. What is left open:
+`eds_datatypes` is not sealed, a type which somebody added has no fixed name and can be
+renamed, the check runs when a type is loaded as an entity (every load of a row of the metadata
+loads its type in the context of the request) and not for a query which compares
+`m.type.name` or counts without loading (`StatusManager`, `findByName` of the types), and the
+seal of the metadata binds the number only.
+
+*Not checked, as for every sealed table, are the readers which return a column or a count:*
+`DataDao.findCircleIdOfData` (it chooses which subscribers of the hub get a change event, and
+an event is sent after the commit of a request which succeeded, so a request whose row fails
+sends none), the counts of a folder and of the status, `CommonDao.lockMetadata` and
+`lockRowsOfCircle` (ids), `DataDao.lockContentWithThumbnails` (ids), and `RotationDao`'s read
+of the external ids of the content (a swapped external id makes the content fail to open: it
+is bound to its own id). The delete of a Circle does not load its rows (native deletes), so a
+tampered row does not stop it.
+
+The replacement of the MasterKey walks the table too, and it is the largest sealed table (every
+folder, object, thumbnail and entry), so a take-over takes longer in proportion to the
+number of objects: a read of each row without a lock to count what is left each round, and one
+`UPDATE` of each row to seal it. The rows are loaded with their Circle and type; after each
+batch the persistence context is cleared, so a batch which spans many Circles reads up to one
+Circle row more for each row (and checks it, which is a second HMAC). The job reads the batch
+with `PESSIMISTIC_WRITE` and `SKIP LOCKED` on the metadata alone (`PostgresRotationLockTest`
+shows on PostgreSQL that the Circle and the type of the rows are not locked with them, so the
+order of the Circle delete, which takes the Circle first, is not turned round).
 
 **What is bounded besides the seal.** An entity may also say that the values of a row are in bounds
 (`Sealed.isSane`, true by default), and the load refuses a row which is not as it refuses one whose seal fails
@@ -3604,7 +3654,7 @@ would hold no state): it seals in `@PrePersist`/`@PreUpdate` and `@PostPersist`,
 a field which `@PreUpdate` changes is written in the same flush; `@PostLoad` runs for a query,
 a `find`, a `refresh` and for an entity which comes through an association, and what it throws
 reaches the caller unwrapped. Two things to hold to: a query which returns a column or a count
-loads no entity and is not checked, and an entity already in the persistence context is not
+loads no entity and is not checked (for the metadata: *Where a Data Object is, and what it is*), and an entity already in the persistence context is not
 loaded again, so what it holds is not checked a second time. A failing request is rolled back
 and its context dropped; the one place which goes on after the failure (the login, which
 answers as a wrong passphrase) clears the context first (`CommonDao.clear`).
@@ -3623,7 +3673,10 @@ passphrase after the same work, so the answer says nothing of the account. The f
 counted (`integrityFailures` in the status) and logged as one ERROR line `row seal mismatch
 table=… key=…` (the key names the row, never a value; at most once a minute for one row)
 by `RowSealAlarm`. The login of a Member of a Circle whose row fails also fails, as it
-reads the Circle. An entry's author which opens with neither secret (a holder of the
+reads the Circle. A listing of a folder in which one row of the metadata fails fails as a
+whole (a page is loaded and checked as one); a row moved or put into a folder fails the
+listing of that folder, not of the folder it came from, until the row is repaired (with SQL, or a seal
+which holds made by the start mode) or removed with its Circle (a request cannot delete it: the delete loads the row first). An entry's author which opens with neither secret (a holder of the
 MasterKey wrote it, or it is damaged) is counted the same way and the entry is shown without
 an author, so a damaged entry does not hide the others.
 
@@ -3641,7 +3694,7 @@ The first setup of the MasterKey writes the manifest first.
 **The start mode.** `eds.reseal.on.start` (`EDS_RESEAL_ON_START`, a start mode alone: no
 request, no setting) loads every sealed row without the check (`RowSealListener.withoutCheck`),
 seals it anew in batches of 500 in the order Members, Trustees, Invitations, Circles,
-Features, Circle features, Entries, then the settings with a new manifest, and logs for each
+Features, Circle features, Metadata, Entries, then the settings with a new manifest, and logs for each
 table how many rows were sealed and how many had a wrong seal. It is the repair after the
 operator changed a row with SQL (`RUNNING.md`, "Sealed rows and repairs").
 
@@ -3673,7 +3726,11 @@ owner tag given to another entry, the kind, the place, what the entry is about a
 flag changed), `EntrySealsTest`, `RowSealIdentityTest` (the contents or ids of two rows of
 Members, Trustees, Circles or entries exchanged, a second Administrator given the lowest id,
 the mark moved with SQL, a second mark refused by the database, the content rows of two
-entries exchanged), `ClaimCodeTest` (the claim marks its account).
+entries exchanged: the rows are sealed anew after the change, so the seal of the entry stands
+alone), `MetadataSealAttackTest` (a Data Object moved to another Circle or folder, its type or
+external id changed or exchanged, a row without a seal or with another's), `DataTypeEntityTest`
+(the standard types exchanged or renamed), `RowResealerTest` and `MasterKeyRotationTest` (the
+metadata in the start mode and in the replacement), `PostgresRotationLockTest`, `ClaimCodeTest` (the claim marks its account).
 
 ## Limits against anonymous load
 
@@ -3844,7 +3901,7 @@ would hold every row of the database).
    no next source) answer `NO_KEY`: another stone which has it runs the job.
 2. Wait 30 s (the first wait, below).
 3. Rounds, at most 10 for one run: for each table in order `eds_members`, `eds_trustees`,
-   `eds_invitations`, `eds_circles`, `eds_features`, `eds_circle_features`, `eds_entries`,
+   `eds_invitations`, `eds_circles`, `eds_features`, `eds_circle_features`, `eds_metadata`, `eds_entries`,
    `eds_settings`, batches of 100 rows, each batch in a transaction of its own. Each row of a batch is
    locked, and one which a request holds is left to the next pass (`SKIP LOCKED`, which Hibernate
    gives on PostgreSQL; H2 waits instead, which a stone alone can afford). In a row it seals anew

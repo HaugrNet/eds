@@ -22,6 +22,7 @@ import net.haugr.eds.core.model.entities.EntryEntity;
 import net.haugr.eds.core.model.entities.FeatureEntity;
 import net.haugr.eds.core.model.entities.InvitationEntity;
 import net.haugr.eds.core.model.entities.MemberEntity;
+import net.haugr.eds.core.model.entities.MetadataEntity;
 import net.haugr.eds.core.model.entities.RowSealListener;
 import net.haugr.eds.core.model.entities.SettingEntity;
 import net.haugr.eds.core.model.entities.Sealed;
@@ -62,6 +63,7 @@ public final class RowResealer {
     private static final String CIRCLES = "select e from CircleEntity e where e.id > :last order by e.id asc";
     private static final String FEATURES = "select e from FeatureEntity e where e.id > :last order by e.id asc";
     private static final String CIRCLE_FEATURES = "select e from CircleFeatureEntity e where e.id > :last order by e.id asc";
+    private static final String METADATA = "select e from MetadataEntity e where e.id > :last order by e.id asc";
     private static final String ENTRIES = "select e from EntryEntity e where e.id > :last order by e.id asc";
     private static final String INVITATIONS = "select e from InvitationEntity e where e.id > :last order by e.id asc";
 
@@ -104,6 +106,7 @@ public final class RowResealer {
             counts.add(table(entityManager, CircleEntity.TABLE, CIRCLES, CircleEntity.class));
             counts.add(table(entityManager, FeatureEntity.TABLE, FEATURES, FeatureEntity.class));
             counts.add(table(entityManager, CircleFeatureEntity.TABLE, CIRCLE_FEATURES, CircleFeatureEntity.class));
+            counts.add(table(entityManager, MetadataEntity.TABLE, METADATA, MetadataEntity.class));
             counts.add(table(entityManager, EntryEntity.TABLE, ENTRIES, EntryEntity.class));
             counts.add(settings(entityManager));
         });

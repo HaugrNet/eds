@@ -654,6 +654,7 @@ abstract class AbstractNameRaceTest extends DatabaseSetup {
         return connection;
     }
 
+    // Not sealed, like the Circles it is inserted into: the row is never loaded as an entity (a test which lists or fetches it would get INTEGRITY_ERROR).
     private static void insertMetadata(final Connection connection, final long parent, final String circleId, final String name) throws SQLException {
         try (PreparedStatement statement = connection.prepareStatement("INSERT INTO eds_metadata (external_id, parent_id, circle_id, datatype_id, name, name_lower) "
                 + "VALUES (?, ?, (SELECT id FROM eds_circles WHERE external_id = ?), ?, ?, ?)")) {

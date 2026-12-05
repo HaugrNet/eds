@@ -60,6 +60,21 @@ public final class RowSealListener {
         entity.reseal();
     }
 
+    /**
+     * Checks a row which has no seal but a fixed meaning, like the standard types: it fails as a row which fails its
+     * seal does, unless the rows are being sealed anew.
+     *
+     * @param table The table of the row
+     * @param key   The key of the row, which holds no secret
+     * @param holds Whether the row is what the code expects it to be
+     */
+    static void checkFixed(final String table, final String key, final boolean holds) {
+        if (!holds && (SEALING.get() == null)) {
+            RowSealAlarm.failed(table, key);
+            throw new RecordIntegrityException();
+        }
+    }
+
     static void check(final Sealed entity) {
         if (!entity.checkedOnLoad() || (SEALING.get() != null)) {
             return;

@@ -302,6 +302,7 @@ final class PostgresSchemaTest {
         return switch (statement) {
             case INSERT_CIRCLE -> "INSERT INTO eds_circles (external_id, name, name_lower) VALUES ('c1', 'circle', 'circle')";
             case CIRCLE_ID -> "SELECT id FROM eds_circles WHERE external_id = 'c1'";
+            // The metadata rows of these statements are not sealed: the tests are about the schema and never load them as entities.
             case INSERT_ROOT -> "INSERT INTO eds_metadata (external_id, circle_id, datatype_id, name, name_lower) VALUES ('root', ?, 1, '/', '/')";
             case ROOT_SELF_PARENT -> "UPDATE eds_metadata SET parent_id = id WHERE external_id = 'root'";
             case ROOT_ID -> "SELECT id FROM eds_metadata WHERE external_id = 'root'";

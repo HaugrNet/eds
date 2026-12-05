@@ -27,9 +27,11 @@ import net.haugr.eds.core.jce.MasterKey;
 import net.haugr.eds.core.jce.SecretEDSKey;
 import net.haugr.eds.core.model.Settings;
 import net.haugr.eds.core.model.entities.CircleEntity;
+import net.haugr.eds.core.model.entities.DataTypeEntity;
 import net.haugr.eds.core.model.entities.KeyEntity;
 import net.haugr.eds.core.model.SettingsSeal;
 import net.haugr.eds.core.model.entities.MemberEntity;
+import net.haugr.eds.core.model.entities.MetadataEntity;
 import net.haugr.eds.core.model.entities.SettingEntity;
 import net.haugr.eds.core.model.entities.TrusteeEntity;
 
@@ -109,10 +111,10 @@ public final class GenerateTestData {
         append(builder, "    (3, '" + settings.getSymmetricAlgorithm() + "', '" + Status.ACTIVE + "');");
         append(builder, "");
         append(builder, "-- For each Circle, we need to have root folder for all data. A root is its own parent.");
-        append(builder, "INSERT INTO eds_metadata (external_id, parent_id, circle_id, datatype_id, name, name_lower) VALUES");
-        append(builder, "    ('" + UUID.randomUUID() + "', 1, " + 1 + ", 1, '/', '/'),");
-        append(builder, "    ('" + UUID.randomUUID() + "', 2, " + 2 + ", 1, '/', '/'),");
-        append(builder, "    ('" + UUID.randomUUID() + "', 3, " + 3 + ", 1, '/', '/');");
+        append(builder, "INSERT INTO eds_metadata (external_id, parent_id, circle_id, datatype_id, name, name_lower, row_mac) VALUES");
+        append(builder, "    " + rootRow(1) + ",");
+        append(builder, "    " + rootRow(2) + ",");
+        append(builder, "    " + rootRow(3) + ";");
         append(builder, "");
         append(builder, "-- With the Members created, and the Circles and Keys added, it is possible to");
         append(builder, "-- also create a number of Trustees, in this case we add Member 1-3 to Circle 1,");
@@ -219,6 +221,19 @@ public final class GenerateTestData {
         entity.reseal();
 
         return "('" + externalId + "', '" + name + "', '" + name + "', '" + entity.getRowMac() + "')";
+    }
+
+    private static String rootRow(final int id) {
+        // The root of Circle n gets the ID n in the order of the statement, and is its own parent; the type is the folder, ID 1.
+        final String externalId = UUID.randomUUID().toString();
+        final MetadataEntity entity = withId(new MetadataEntity(), id);
+        entity.setExternalId(externalId);
+        entity.setCircle(withId(new CircleEntity(), id));
+        entity.setType(withId(new DataTypeEntity(), 1));
+        entity.setParentId((long) id);
+        entity.reseal();
+
+        return "('" + externalId + "', " + id + ", " + id + ", 1, '/', '/', '" + entity.getRowMac() + "')";
     }
 
     private static String settingRow(final long id, final String name, final String value) {

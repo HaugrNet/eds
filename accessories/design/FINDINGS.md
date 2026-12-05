@@ -78,9 +78,9 @@ Computed from the Overview rows by a script (one row per underlying flaw) and ch
 | Critical | 0 | 0 | 0 | 0 |
 | High | 1 | 2 | 0 | 3 |
 | Medium | 17 | 14 | 5 | 36 |
-| Low | 43 | 14 | 32 | 89 |
-| Info | 10 | 3 | 37 | 50 |
-| **Total** | 71 | 33 | 74 | 178 |
+| Low | 41 | 14 | 32 | 87 |
+| Info | 9 | 3 | 37 | 49 |
+| **Total** | 68 | 33 | 74 | 175 |
 
 ### Relevance for 2.0 (classification of 2026-12-02; the rows of round 5, DOC5 and round 6 of 2026-12-03; of round 7 and round 8 of 2026-12-04)
 
@@ -90,12 +90,12 @@ Scope (`Backend`, `Rune`, `Tolk`, `Ops`, `Docs`) is the main place of the change
 
 | Scope | Blocks | Fix if cheap | Owner decision | Accept | Total |
 |---|---|---|---|---|---|
-| Backend | 0 | 53 | 22 | 57 | 132 |
+| Backend | 0 | 51 | 21 | 57 | 129 |
 | Rune | 1 | 0 | 2 | 8 | 11 |
 | Tolk | 0 | 0 | 3 | 3 | 6 |
 | Ops | 0 | 1 | 1 | 25 | 27 |
 | Docs | 0 | 1 | 1 | 0 | 2 |
-| **Total** | 1 | 55 | 29 | 93 | 178 |
+| **Total** | 1 | 53 | 28 | 93 | 175 |
 
 ### Backend blockers
 
@@ -131,7 +131,7 @@ Added in round 5: R5-CRYPTO-1 (freshness of the row seals: a schema change, deci
 
 Added in round 6: R6-FEAT-3, R6-FEAT-7 (FEAT-3: whether the parent's remove rule covers its descendants; FEAT-7: a new position for an edit and a close, or the relist rule).
 
-Added in round 8: R8-FEAT-5 (`keep: member` replace against `change` and `remove`). `R8-CRYPTO-1` was closed in cce255e5 (the sorted-source rule, the corrected numbers and text); `R8-FEAT-8` is Accepted as a written limit in cce255e5 (the owner may still let stranded entries be removed: about 10 lines, no model change). The owner questions which round 8 added to existing rows: AUTH-6 (whether to reopen it; the inviter column is a schema change before go-live), R6-BBOX-4 (one flag). The owner question of AVAIL-2 (the default of trusted proxies) is answered for 2.0 by 00b80d9b and `AVAIL-2R` (accepted, 2.1 candidate: the trusted-proxy mechanism); the proxy question stays under `HTTP4-2`. `DATA-5` (with R6-DATA-11, R8-DATA-6) was closed in 89f1862a (BIGINT identities, one bigint claim key; the schema version stays 4 while 2.0 is developed). `HTTP4-1` (with R6-HTTP-1, R6-BBOX-1, R8-HTTP-1) was closed in bb951ba0 (three body pools by class; the login is in the smallest and no flood of another class stops it; a flood of its own class, 8 MiB in 10 seconds at `-Xmx512m`, still does, which is written in SECURITY.md); the residuals are written down there: keeping the large class for the authenticated is a 2.1 candidate, `R6-HTTP-10` also covers the large pool floor (fixed at start, so a changed `eds.data.max.inline.size` is not followed), and the body is copied once more when it has arrived (the peak is twice the counted bytes, R5-DATA-3 family). The suspected truncated HTTP/2 body of the parked fix was checked on HEAD and is not a defect.
+Added in round 8: R8-FEAT-5 (`keep: member` replace against `change` and `remove`). `R8-CRYPTO-1` was closed in cce255e5 (the sorted-source rule, the corrected numbers and text); `R8-FEAT-8` is Accepted as a written limit in cce255e5 (the owner may still let stranded entries be removed: about 10 lines, no model change). The owner questions which round 8 added to existing rows: AUTH-6 (whether to reopen it; the inviter column is a schema change before go-live), R6-BBOX-4 (one flag). The owner question of AVAIL-2 (the default of trusted proxies) is answered for 2.0 by 00b80d9b and `AVAIL-2R` (accepted, 2.1 candidate: the trusted-proxy mechanism); the proxy question stays under `HTTP4-2`. `R5-CRYPTO-3 / R6-CRYPTO-4`, `R5-CRYPTO-9` and `R5-CRYPTO-4` were closed in 5dacb3db (the PBKDF2 algorithm and iterations are sealed and bounded, the seal grammar is strict, the settable floor is 100000; a holder of the MasterKey can still reseal a lower value, written in SECURITY.md). `DATA-5` (with R6-DATA-11, R8-DATA-6) was closed in 89f1862a (BIGINT identities, one bigint claim key; the schema version stays 4 while 2.0 is developed). `HTTP4-1` (with R6-HTTP-1, R6-BBOX-1, R8-HTTP-1) was closed in bb951ba0 (three body pools by class; the login is in the smallest and no flood of another class stops it; a flood of its own class, 8 MiB in 10 seconds at `-Xmx512m`, still does, which is written in SECURITY.md); the residuals are written down there: keeping the large class for the authenticated is a 2.1 candidate, `R6-HTTP-10` also covers the large pool floor (fixed at start, so a changed `eds.data.max.inline.size` is not followed), and the body is copied once more when it has arrived (the peak is twice the counted bytes, R5-DATA-3 family). The suspected truncated HTTP/2 body of the parked fix was checked on HEAD and is not a defect.
 
 ### Backend: guard tests missing
 
@@ -261,10 +261,7 @@ The rows stay in the Overview; counts only here.
 | R5-AUTHZ-7 | Low | Open | Backend | Fix if cheap | Every user-triggered rotation of a Circle Secret runs twice | RotationManager.end (~:300, `again` compares the truncated start); ProcessCircleManager.rotateCircle :324 |
 | R5-CRYPTO-1 | Medium | Open | Backend | Owner decision | Row seals have no freshness: an old sealed row put back with SQL is accepted (a removed or demoted Member regains access, also to data written after the removal) | jce/RowSeal.java:58-260; RowSealListener.java:62-72; RUNNING.md "Sealed rows and repairs" |
 | R5-CRYPTO-2 | Medium | Open | Backend | Fix if cheap | Changing `eds.crypto.hash.algorithm` makes every stored checksum fail: content reads answer INTEGRITY_ERROR and the sanity state is saved as FAILED | Crypto.java:222-231; FetchDataManager.java:216-249; SettingManager.java:243-245, 485 |
-| R5-CRYPTO-3 / R6-CRYPTO-4 | Low | Open | Backend | Fix if cheap | A Member's `pbe_iterations` (and `pbe_algorithm`) are unsealed and unbounded when read: one SQL update slows every login of the stone | MemberEntity.java sealFields (~363-377); AbstractManager.generateMemberKey (~1233-1246); member.findOfHighestPasswordCost |
-| R5-CRYPTO-4 | Low | Open | Backend | Owner decision | The floor for `eds.crypto.pbe.iterations` is 1000: the operator can make every newly set passphrase nearly free to guess offline | managers/SettingManager.java:78 MIN_PBE_ITERATIONS; Settings.getPasswordIterations |
 | R5-CRYPTO-6 | Low | Open | Backend | Accept | A sealed value or seal of a MasterKey version which the database names but the stone lacks locks the whole stone, and a database writer can trigger it | jce/MasterKey.java:805-838 (lacksNewer, unavailable); RowSeal.java:247-260; MasterKeyManager.refreshVersions |
-| R5-CRYPTO-9 | Info | Open | Backend | Fix if cheap | The row seal's version field accepts leading zeros and five digits though versions are two bytes | RowSeal.java:268-286 (MAX_VERSION_DIGITS = 5) |
 | R5-HTTP-3 / R5-BBOX-1 | Low | Partly (2f697b89, b208ca86); rest: a NUL in a WebSocket frame and in the feature REST paths was not tested (PostgreSQL) | Backend | Fix if cheap | A NUL character in the account name of a login, or in any id or name field which is not run through the name rule, is answered 594 or 500 on PostgreSQL | login path (Authentication.accountName, AbstractManager lookup); data/*, dataTypes/*, status/keys/*, POST /settings lookups |
 | R5-HTTP-7 / R5-FEAT-7 / R6-HTTP-13 / R8-HTTP-6 | Low | Accepted (documented: 9981f470; answers of the HTTP layer without an EDS body are named in the overview) | Backend | Accept | Answers of the HTTP and REST layer which carry no EDS body or the wrong shape: 400, 404, 405, 414, 415 and 431 with an empty body, a malformed numeric query parameter answers a bare 404, and the HTML 404 of `/api/v1/%2e%2e/x` has no API headers | BodyLimit.refuse; BodyReceiver; FailureMapper; CircleFeatureService.getEntries/getEntryCount; StatusService.getStatus |
 | R5-HTTP-9 | Low | Open | Backend | Owner decision | The default minimum pace of 32 KiB/s ends downloads and uploads of clients on slow links, and the message does not say which setting to change | Settings eds.stream.min.bytes.per.second (32768), eds.stream.write.timeout.seconds (60); RateFloor; BodyReceiver (10 s grace) |
@@ -348,7 +345,7 @@ Nothing here is decided; until the owner decides, the safest minimal behaviour s
 - Account names. Now: one rule over Unicode categories; parked: an allow-list (letters, digits, single spaces, `. - _ ' @ · ・`) and a UTS #39 skeleton for uniqueness, which merges i/I/l/1 and O/0 ("ali" and "all" collide). Is `+` allowed? Accept the collisions?
 - Passphrase estimator: false refusals near the floors (measured on the parked estimator: 2.8 % of random 15-letter lower-case passphrases, 42 % of random 22-character alphanumerics at the 128-bit MasterKey bar; generated keys pass); dense scripts priced at 10 bits a symbol. Accept?
 - The account recovery code is replaced at every passphrase change (now). Ask for a code after login when an account has none?
-- PBKDF2 iteration floor (1000 now; recommendation 100000: R5-CRYPTO-4), Sessions of at most a week, renaming the Stone Administrator's account, the German "Stein-Administrator".
+- Sessions of at most a week, renaming the Stone Administrator's account, the German "Stein-Administrator".
 - Entries of a Member who left or was deleted (R5-FEAT-4). Now: nobody can remove their `position`, `track` or `message` entries. Recommendation: Circle Administrators may remove them, and a leaving Member's `position` and `track` are removed.
 - The passphrase as PBKDF2 input (CRYPTO-7 / R5-BBOX-3). Now: no normalisation, so a passphrase typed in NFD does not open an account made with NFC. Decide (UTF-8 and NFKC) before the model freeze.
 
@@ -1627,28 +1624,6 @@ Only the rows which are not Fixed, the `Blocks` rows first. Each says how to rep
 - Reproduction: PoC crypto/t9.py, t10.py: after addData, `eds.crypto.hash.algorithm=SHA_384` (200); fetchData answers 592 "The Encrypted Data Checksum is invalid" and `eds_data.sanity_status` is saved FAILED; the sanitizer keeps it FAILED; SHA_512 again restores reads, FAILED rows stay FAILED until read again or re-checked. A rotation under the other algorithm re-checksums with it while old rows hold the old one.
 - To close it: Refuse a change of the setting once data exists (or drop the setting and fix SHA-512); or store the algorithm with the checksum (`SHA-512:<b64>`) and verify with the one named.
 
-### R5-CRYPTO-3 / R6-CRYPTO-4: A Member's `pbe_iterations` (and `pbe_algorithm`) are unsealed and unbounded when read: one SQL update slows every login of the stone
-
-- Severity: Low; CONFIRMED; long-standing
-- Status: Open. round 5, crypto reviewer
-- Scope: Backend
-- Relevance: Fix if cheap: needs a database writer (who can delete as well), but the effect reaches every account; clamp on read now; adding the two columns to the seal changes the covered columns (reseal; do it before go-live) (proposal of 2026-12-03; the owner may overrule)
-- Where: MemberEntity.java (sealFields ~363-377 omit `pbeIterations`, `pbeAlgorithm`, `privateKey`); AbstractManager.generateMemberKey (~1233-1246, uses the stored count); the dummy derivation for unknown names (named query `member.findOfHighestPasswordCost`); `Settings.MAX_PBE_ITERATIONS` applies to new passphrases only
-- Reproduction: PoC crypto/t11.py: `update eds_members set pbe_iterations=30000000 where name='ytwo'`: a login for an unknown name takes 29.8 s (it equalises with the highest cost in the table), the account's own 29.5 s; a few parallel logins hold every passphrase place for that long. No MasterKey was needed.
-- To close it: Read the count through a clamp (`min(stored, MAX_PBE_ITERATIONS)`, refuse below a floor) and add `pbeAlgorithm` and `pbeIterations` to the seal.
-- Re-found in round 6 (R6-CRYPTO-4): the same flaw; extension: `eds_masterkey.kdf_iterations` (an unsealed table) has no maximum either (`MasterKey.derive :315` has only a minimum), so one edit hangs the start and `versionOf`; clamp it as well
-
-### R5-CRYPTO-4: The floor for `eds.crypto.pbe.iterations` is 1000: the operator can make every newly set passphrase nearly free to guess offline
-
-- Severity: Low; SUSPECTED (read from the code)
-- Status: Open. round 5, crypto reviewer. INPUT-2 (Fixed) bounded the range; the floor of 1000 stayed
-- Scope: Backend
-- Relevance: Owner decision: question: the floor (the owner list already has "PBKDF2 iteration floor"). Recommendation: a floor of 100000 (default 210000), one constant; the 64-bit passphrase floor keeps the practical risk low (proposal of 2026-12-03; the owner may overrule)
-- Where: managers/SettingManager.java:78 (`MIN_PBE_ITERATIONS = 1000`), Settings.getPasswordIterations
-- Reproduction: Read: default 210000 (PBKDF2-HMAC-SHA512); a floor of 1000 is accepted and each account keeps the iterations of its passphrase. Would be confirmed by setting 1000 and reading `pbe_iterations` of a new account.
-- To close it: A floor of at least 100000 that the operator cannot go under, or a displayed per-account cost.
-- Owner decision: Floor of the PBKDF2 iterations: 1000 now; 100000 recommended.
-
 ### R5-CRYPTO-6: A sealed value or seal of a MasterKey version which the database names but the stone lacks locks the whole stone, and a database writer can trigger it
 
 - Severity: Low; SUSPECTED (read); caused by 4886af52 (miss: the lock of a stored newer version is the designed answer of that fix)
@@ -1658,16 +1633,6 @@ Only the rows which are not Fixed, the `Blocks` rows first. Each says how to rep
 - Where: jce/MasterKey.java:805-838 (`lacksNewer`/`unavailable`: a stored value of a known newer version with no next secret in memory calls `keys().set(null)`); RowSeal.verify (:247-260, a seal "1.3.x"); MasterKeyManager.refreshVersions
 - Reproduction: Would be confirmed by inserting an `eds_masterkey` row of version 3 in state NEXT and putting `AQAD...` into a Member's `salt`, then logging in. Also a restore of a database taken in the middle of a replacement into a stone which lacks the next source.
 - To close it: Accept, or lock only after the same bad version is seen in rows of several tables; log once.
-
-### R5-CRYPTO-9: The row seal's version field accepts leading zeros and five digits though versions are two bytes
-
-- Severity: Info; SUSPECTED (read)
-- Status: Open. round 5, crypto reviewer
-- Scope: Backend
-- Relevance: Fix if cheap: two spellings of one seal exist, nothing is gained by it; accept only the canonical decimal form up to 65535 (proposal of 2026-12-03; the owner may overrule)
-- Where: RowSeal.java:268-286 (`versionOf`: "1.007.<mac>" reads as version 7, "1.99999.x" names version 99999)
-- Reproduction: Read: the MAC does not cover the text of the version but selects the key, so a differently spelled version gives the same check; the job's `stale` test and the `LIKE` header tests use `versionOf` and treat both alike.
-- To close it: Accept only the canonical decimal form up to 65535.
 
 ### R5-HTTP-3 / R5-BBOX-1: A NUL character in the account name of a login, or in any id or name field which is not run through the name rule, is answered 594 or 500 on PostgreSQL
 

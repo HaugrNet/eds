@@ -32,6 +32,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.List;
 import net.haugr.eds.api.common.Action;
+import net.haugr.eds.api.common.TrustLevel;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.common.FeatureState;
@@ -40,6 +41,7 @@ import net.haugr.eds.api.requests.EntryRequest;
 import net.haugr.eds.api.requests.FetchDataRequest;
 import net.haugr.eds.api.requests.ProcessDataRequest;
 import net.haugr.eds.api.requests.ProcessMemberRequest;
+import net.haugr.eds.api.requests.ProcessTrusteeRequest;
 import net.haugr.eds.api.responses.CircleFeatureResponse;
 import net.haugr.eds.api.responses.EntryResponse;
 import net.haugr.eds.api.responses.ProcessMemberResponse;
@@ -633,6 +635,54 @@ final class FeaturesTest extends DatabaseSetup {
         // An administrator removes the note of another.
         final Entry again = add(features, MEMBER_2, "note", null, null, "by member2").getEntries().getFirst();
         assertTrue(features.removeEntry(session(MEMBER_1), CIRCLE_1_ID, BOARD, again.getEntryId()).isOk());
+    }
+
+    @Test
+    void testAnAdministratorRemovesTheEntriesOfAMemberWhoLeft() {
+        // R5-FEAT-4: the author is the only one who may remove a vote, and when the author has left, nobody could.
+        final FeatureBean features = features();
+        on(features);
+        final Entry note = add(features, MEMBER_1, "note", null, null, "a note").getEntries().getFirst();
+        final Entry vote = add(features, MEMBER_2, "vote", note.getEntryId(), null, "yes").getEntries().getFirst();
+        final Entry log = add(features, MEMBER_2, "log", null, null, "a log line").getEntries().getFirst();
+        final Entry mine = add(features, MEMBER_1, "log", null, null, "my log line").getEntries().getFirst();
+
+        // While the author is a Trustee, an administrator is no author: as before.
+        assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), features.removeEntry(session(MEMBER_1), CIRCLE_1_ID, BOARD, vote.getEntryId()).getReturnCode());
+        assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), features.removeEntry(session(MEMBER_3), CIRCLE_1_ID, BOARD, vote.getEntryId()).getReturnCode());
+
+        final ProcessTrusteeRequest leave = prepareRequest(ProcessTrusteeRequest.class, MEMBER_1);
+        leave.setAction(Action.REMOVE);
+        leave.setCircleId(CIRCLE_1_ID);
+        leave.setMemberId(MEMBER_2_ID);
+        assertTrue(prepareManagementBean().processTrustee(leave).isOk());
+
+        // The author has left: an administrator may remove the entry, another Trustee may not.
+        assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), features.removeEntry(session(MEMBER_3), CIRCLE_1_ID, BOARD, vote.getEntryId()).getReturnCode());
+        final EntryResponse removed = features.removeEntry(session(MEMBER_1), CIRCLE_1_ID, BOARD, vote.getEntryId());
+        assertTrue(removed.isOk(), removed.getReturnMessage());
+        assertEquals(List.of(vote.getEntryId()), removed.getEntries().stream().map(Entry::getEntryId).toList());
+        // A kind which nobody may remove stays so, also for an entry of a Member who left.
+        assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), features.removeEntry(session(MEMBER_1), CIRCLE_1_ID, BOARD, log.getEntryId()).getReturnCode());
+        // The entry of a Trustee who is still there is not reachable this way.
+        assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), features.removeEntry(session(MEMBER_1), CIRCLE_1_ID, BOARD, mine.getEntryId()).getReturnCode());
+    }
+
+    @Test
+    void testAnAdministratorDoesNotRemoveTheEntriesOfATrusteeWhoIsOnlyLowered() {
+        // A Member lowered to READ is still a Trustee: the rule of the kind decides, not the exception for those who left.
+        final FeatureBean features = features();
+        on(features);
+        final Entry note = add(features, MEMBER_1, "note", null, null, "a note").getEntries().getFirst();
+        final Entry vote = add(features, MEMBER_2, "vote", note.getEntryId(), null, "yes").getEntries().getFirst();
+        final ProcessTrusteeRequest lower = prepareRequest(ProcessTrusteeRequest.class, MEMBER_1);
+        lower.setAction(Action.ALTER);
+        lower.setCircleId(CIRCLE_1_ID);
+        lower.setMemberId(MEMBER_2_ID);
+        lower.setTrustLevel(TrustLevel.READ);
+        assertTrue(prepareManagementBean().processTrustee(lower).isOk());
+
+        assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), features.removeEntry(session(MEMBER_1), CIRCLE_1_ID, BOARD, vote.getEntryId()).getReturnCode());
     }
 
     @Test

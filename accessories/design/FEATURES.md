@@ -77,6 +77,13 @@ mistyped rule is never silently no rule.
   the kind needs WRITE) writes nothing more, through its own entries either, as for its
   files. Checked as the change is made, under the lock of the Circle, with the trust level
   as it is then. The author is recognised by the owner tag (see "Entries").
+- **An author who has left** (R5-FEAT-4, decided 2026-12-05): an entry whose author is no longer a Trustee of
+  the Circle (removed from it, or the account deleted) may be **removed** by an Administrator of the Circle, whatever
+  the rule of its kind names, as nobody else could and the entry (a position, a message) would stay for good. Only
+  the removal, and only for an author whom no Trustee's owner tag matches (the current or the retiring secret, read
+  under the lock of the Circle); a kind which nobody may remove stays so, a closed entry is opened first, and an
+  author who is only lowered to READ is still a Trustee, so the rule of the kind decides. Re-adding the Member gives
+  the entries back to them (the tag is derived from the Member's id). The entries are not removed when the Member leaves.
 - **A closed entry** cannot be changed or removed, nothing new can be about it, and what
   is about it cannot be changed or removed either (the stone follows the chain of `about`
   up to 16 levels). That it is closed is noted by the stone, like author and time.

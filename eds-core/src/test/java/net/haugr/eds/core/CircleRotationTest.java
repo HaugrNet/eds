@@ -108,7 +108,8 @@ final class CircleRotationTest extends DatabaseSetup {
     private static final String DECLARATION = """
             {"feature": "board", "version": 1, "kinds": {
               "note": {"add": "WRITE", "change": ["author"], "remove": ["author", "administrators"], "size": 100},
-              "vote": {"add": "READ", "change": ["author"], "about": "note", "keep": "member-about", "size": 10}
+              "vote": {"add": "READ", "change": ["author"], "about": "note", "keep": "member-about", "size": 10},
+              "memo": {"add": "WRITE", "remove": ["author"], "size": 100}
             }}""";
 
     /**
@@ -726,6 +727,20 @@ final class CircleRotationTest extends DatabaseSetup {
         final EntryResponse changed = features.changeEntry(session(MEMBER_2), room, BOARD, note.getEntryId(), entry(null, null, "during"));
         assertTrue(changed.isOk(), changed.getReturnMessage());
         assertEquals("during", new String(Base64.getDecoder().decode(changed.getEntries().getFirst().getContent()), StandardCharsets.UTF_8));
+    }
+
+    @Test
+    void testAnAdministratorDoesNotRemoveTheMemoOfAPresentAuthorDuringTheRotation() {
+        // R5-FEAT-4: the entry is on the owner tag of the retiring secret until it is sealed anew; its author is no one who left.
+        final String room = room("testAnAdministratorDoesNotRemoveTheMemoOfAPresentAuthorDuringTheRotation");
+        final FeatureBean features = new FeatureBean(entityManager, mine);
+        assertTrue(features.putFeature(session(Constants.ADMIN_ACCOUNT), BOARD, DECLARATION).isOk());
+        assertTrue(features.setCircleFeature(session(MEMBER_1), room, BOARD, FeatureState.ON).isOk());
+        final Entry memo = features.addEntry(session(MEMBER_2), room, BOARD, entry("memo", null, "a memo")).getEntries().getFirst();
+        begin(room);
+
+        assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), features.removeEntry(session(MEMBER_1), room, BOARD, memo.getEntryId()).getReturnCode());
+        assertTrue(features.removeEntry(session(MEMBER_2), room, BOARD, memo.getEntryId()).isOk());
     }
 
     // =========================================================================

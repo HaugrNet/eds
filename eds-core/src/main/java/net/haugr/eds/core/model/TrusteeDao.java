@@ -50,12 +50,4 @@ public final class TrusteeDao extends CommonDao {
 
         return findList(query);
     }
-
-    public List<TrusteeEntity> findTrusteesByCircle(final String externalCircleId) {
-        final Query query = entityManager
-                .createNamedQuery("trustee.findByExternalCircleId")
-                .setParameter("externalCircleId", externalCircleId);
-
-        return findList(query);
-    }
 }

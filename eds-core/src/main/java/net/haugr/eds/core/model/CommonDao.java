@@ -971,6 +971,14 @@ public class CommonDao {
         return (long) query.getSingleResult();
     }
 
+    public List<TrusteeEntity> findTrusteesByCircle(final String externalCircleId) {
+        final Query query = entityManager
+                .createNamedQuery("trustee.findByExternalCircleId")
+                .setParameter("externalCircleId", externalCircleId);
+
+        return findList(query);
+    }
+
     public TrusteeEntity findTrusteeByCircleAndMember(final String externalCircleId, final String externalMemberId) {
         final Query query = entityManager
                 .createNamedQuery("trustee.findByCircleAndMember")

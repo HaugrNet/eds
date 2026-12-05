@@ -522,7 +522,7 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
         final EntryEntity entry = entry(circleFeature, entryId);
         final FeatureDeclaration.Kind kind = kind(circleFeature, entry.getKind());
         final SecretEDSKey circleSecret = circleSecret(trustee, early);
-        allowed(kind.remove(), kind, trustee, entry, circleSecret, circleId, "remove");
+        allowedToRemove(kind, trustee, entry, circleSecret, circleId);
         refuseClosed(entry);
 
         final EntryResponse response = new EntryResponse("The entry was successfully removed.");
@@ -799,6 +799,39 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
             }
             throw new AuthorizationException("The requesting Account may not " + what + " this entry.");
         }
+    }
+
+    /**
+     * The rule of the kind for a removal, and beyond it: an Administrator of the
+     * Circle may remove an entry whose author is no longer a Trustee of the Circle
+     * (removed from it, or the account deleted), as nobody else could, and the
+     * entry, a position for one, would stay for good (R5-FEAT-4). A kind which
+     * nobody may remove stays so. The Trustees are read under the lock of the
+     * Circle, so the author who is removed at this moment is seen as removed or not.
+     */
+    private void allowedToRemove(final FeatureDeclaration.Kind kind, final TrusteeEntity trustee, final EntryEntity entry,
+                                 final SecretEDSKey circleSecret, final String circleId) {
+        try {
+            allowed(kind.remove(), kind, trustee, entry, circleSecret, circleId, "remove");
+        } catch (AuthorizationException e) {
+            if (!has(trustee, TrustLevel.ADMIN) || !authorHasLeft(entry, circleSecret, circleId)) {
+                throw e;
+            }
+        }
+    }
+
+    /** True if no Trustee of the Circle has the owner tag of the entry, with the current or the retiring secret. */
+    private boolean authorHasLeft(final EntryEntity entry, final SecretEDSKey circleSecret, final String circleId) {
+        final SecretEDSKey previous = retiringSecret();
+        for (final TrusteeEntity other : dao.findTrusteesByCircle(circleId)) {
+            final String memberId = other.getMember().getExternalId();
+            if (entry.getOwnerTag().equals(EntrySeals.ownerTag(circleSecret, circleId, memberId))
+                    || ((previous != null) && entry.getOwnerTag().equals(EntrySeals.ownerTag(previous, circleId, memberId)))) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private static byte[] content(final String encoded, final FeatureDeclaration.Kind kind, final boolean required) {

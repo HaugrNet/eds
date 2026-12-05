@@ -76,11 +76,11 @@ Computed from the Overview rows by a script (one row per underlying flaw) and ch
 | Severity | Open | Partly | Accepted | Total |
 |---|---|---|---|---|
 | Critical | 0 | 0 | 0 | 0 |
-| High | 2 | 2 | 0 | 4 |
+| High | 1 | 2 | 0 | 3 |
 | Medium | 17 | 14 | 5 | 36 |
 | Low | 38 | 14 | 32 | 84 |
 | Info | 10 | 3 | 36 | 49 |
-| **Total** | 67 | 33 | 73 | 173 |
+| **Total** | 66 | 33 | 73 | 172 |
 
 ### Relevance for 2.0 (classification of 2026-12-02; the rows of round 5, DOC5 and round 6 of 2026-12-03; of round 7 and round 8 of 2026-12-04)
 
@@ -90,12 +90,12 @@ Scope (`Backend`, `Rune`, `Tolk`, `Ops`, `Docs`) is the main place of the change
 
 | Scope | Blocks | Fix if cheap | Owner decision | Accept | Total |
 |---|---|---|---|---|---|
-| Backend | 0 | 50 | 22 | 56 | 128 |
+| Backend | 0 | 49 | 22 | 56 | 127 |
 | Rune | 1 | 0 | 2 | 8 | 11 |
 | Tolk | 0 | 0 | 3 | 3 | 6 |
 | Ops | 0 | 0 | 1 | 25 | 26 |
 | Docs | 0 | 1 | 1 | 0 | 2 |
-| **Total** | 1 | 51 | 29 | 92 | 173 |
+| **Total** | 1 | 50 | 29 | 92 | 172 |
 
 ### Backend blockers
 
@@ -131,7 +131,7 @@ Added in round 5: R5-CRYPTO-1 (freshness of the row seals: a schema change, deci
 
 Added in round 6: R6-FEAT-3, R6-FEAT-7 (FEAT-3: whether the parent's remove rule covers its descendants; FEAT-7: a new position for an edit and a close, or the relist rule).
 
-Added in round 8: R8-FEAT-5 (`keep: member` replace against `change` and `remove`). `R8-CRYPTO-1` was closed in cce255e5 (the sorted-source rule, the corrected numbers and text); `R8-FEAT-8` is Accepted as a written limit in cce255e5 (the owner may still let stranded entries be removed: about 10 lines, no model change). The owner questions which round 8 added to existing rows: AUTH-6 (whether to reopen it; the inviter column is a schema change before go-live), R6-BBOX-4 (one flag). The owner question of AVAIL-2 (the default of trusted proxies) is answered for 2.0 by 00b80d9b and `AVAIL-2R` (accepted, 2.1 candidate: the trusted-proxy mechanism); the proxy question stays under `HTTP4-2`.
+Added in round 8: R8-FEAT-5 (`keep: member` replace against `change` and `remove`). `R8-CRYPTO-1` was closed in cce255e5 (the sorted-source rule, the corrected numbers and text); `R8-FEAT-8` is Accepted as a written limit in cce255e5 (the owner may still let stranded entries be removed: about 10 lines, no model change). The owner questions which round 8 added to existing rows: AUTH-6 (whether to reopen it; the inviter column is a schema change before go-live), R6-BBOX-4 (one flag). The owner question of AVAIL-2 (the default of trusted proxies) is answered for 2.0 by 00b80d9b and `AVAIL-2R` (accepted, 2.1 candidate: the trusted-proxy mechanism); the proxy question stays under `HTTP4-2`. `HTTP4-1` (with R6-HTTP-1, R6-BBOX-1, R8-HTTP-1) was closed in bb951ba0 (three body pools by class; the login is in the smallest and no flood of another class stops it; a flood of its own class, 8 MiB in 10 seconds at `-Xmx512m`, still does, which is written in SECURITY.md); the residuals are written down there: keeping the large class for the authenticated is a 2.1 candidate, `R6-HTTP-10` also covers the large pool floor (fixed at start, so a changed `eds.data.max.inline.size` is not followed), and the body is copied once more when it has arrived (the peak is twice the counted bytes, R5-DATA-3 family). The suspected truncated HTTP/2 body of the parked fix was checked on HEAD and is not a defect.
 
 ### Backend: guard tests missing
 
@@ -218,7 +218,6 @@ The rows stay in the Overview; counts only here.
 | AUTHZ4-8 / RUNE4-3 | Low | Partly (2192daf2); rest: where the browser has not granted reading the clipboard the close empties it anyway (a decision: the secret is the greater harm), and the invite link and the status key use the clipboard directly | Rune | Accept | Rune's clearing of a copied recovery code can fail silently and wipes unrelated clipboard content | webui/src/secret-clipboard.ts clear; components/recovery-code-dialog.ts |
 | AUTHZ4-9 | Low | Open (parked fix) | Tolk | Owner decision | Tolk reads a group- or world-readable TOLK_PASSPHRASE_FILE with only a warning | eds-cli/internal/service/access.go:106-137 |
 | AUTHZ4-10 | Info | Open (parked fix) | Backend | Owner decision | Dense scripts (CJK) are refused below 15 code points regardless of their entropy | EntropyVerifier.java:367, 650-663 |
-| HTTP4-1 / R6-HTTP-1 / R6-BBOX-1 / R8-HTTP-1 | High | Open (parked fix) | Backend | Fix if cheap | One anonymous source fills the heap budget of the request bodies, and every login and JSON request of everybody else gets 503 for minutes | eds-quarkus/.../BodyReceiver.java:96-124, 243-271; BodyGate.java take |
 | HTTP4-2 / NEW-8 / R5-BBOX-5 / R6-HTTP-3 / R6-BBOX-2 | High | Open (parked fix) | Backend | Fix if cheap | Behind a proxy which isn't trusted (the new default), one client keeps the 32 body places of all clients with ~3 one-byte bodies a second | BodyReceiver.java:92-96; BodyGate.java start; SourceFilter/TrustedProxies; stone Caddy template |
 | HTTP4-3 / OPS4-2 | Medium | Partly (e42c5585, 6cdf603a); rest: see details | Ops | Accept | The nginx template spools any anonymous body up to 1100 MB to disk before the stone refuses it at 16 MiB | accessories/podman/stone helpProxy (nginx server block) |
 | HTTP4-4 / BLACKBOX4-1 | Medium | Open (parked fix) | Backend | Fix if cheap | The fair share of stream places is defeated by spreading the places over sources: one place per address keeps everybody else out | eds-core/.../stream/StreamLimit.java:253-266, 330-345 fairShare; TrustedProxies key |
@@ -1149,21 +1148,6 @@ Only the rows which are not Fixed, the `Blocks` rows first. Each says how to rep
 - To close it: Document it, or weight the length by script
 - Owner decision: dense scripts cost 10 bits per symbol, false refusals near the floor (the owner backlog)
 - Fix reviewed on iteration/round-2: 14d3e6b6, e6ea413c (F2 review: closed; cheap dense patterns F2-2 fixed by e6ea413c)
-
-### HTTP4-1 / R6-HTTP-1 / R6-BBOX-1 / R8-HTTP-1: One anonymous source fills the heap budget of the request bodies, and every login and JSON request of everybody else gets 503 for minutes
-
-- Severity: High; CONFIRMED; caused by 996f91e0
-- Status: Open (parked fix). code at feature/refactor: BodyReceiver PER_SOURCE 32 and one budget for all sources; fix only on iteration/round-2
-- Scope: Backend
-- Relevance: Fix if cheap: temporary denial of service by an outside flood, no data loss; closes with the topic 'Simple source-independent limits on slow bodies and downloads' (whole-body deadline, size classes, stone-wide budget)
-- Where: eds-quarkus/.../BodyReceiver.java:96-124, 243-271; BodyGate.java take
-- Reproduction: From one address hold 10 login bodies of Content-Length 16 MiB, sent all but 64 KiB, then silent: every other source's login answers 503 for ~8.5 min.
-- To close it: Per-source share of the budget, revoke the largest body of the source holding most, pace from the last byte or a whole-body deadline
-- Fix reviewed on iteration/round-2: 78d4315d, fa65b8d9 (F1 review: large-body variant F1-1 broken, fixed by fa65b8d9)
-- Re-found in round 6 (R6-HTTP-1): the same flaw and fix (a per-source share of the body budget: `BodyReceiver.java :107, :122, :243-250`; `BodyLimit.limitOf` gives every JSON body 16 MiB); the point that unauthenticated endpoints need no 16 MiB limit is the size classes of the parked topic. Reviewer: Medium
-- Re-found in round 6 (R6-BBOX-1): the same flaw and fix idea (`BodyGate.take` is global, the per-source count counts bodies not bytes)
-- Regression of 996f91e0 (the body receiver and its budget), as the Severity line says; confirmed again in round 8 (R8-HTTP-1; the reviewer wrote 'long-standing since the receiver was introduced' and rated it Medium, the row keeps High).
-- Re-found in round 8 (R8-HTTP-1; PoC `http/poc_budget.py`): the same flaw. A stone with `-Xmx512m` (budget 128 MiB): `python3 poc_budget.py 35210 8 25` opens 8 connections, each `Content-Length: 16777216`, sending 16777215 bytes; a POST from 127.0.0.2 then answers `503` ('The stone is receiving as many request bodies as it allows'), still after 25 s and after 90 s; with 7 connections the same POST answers 200. New: the pace floor is an average over the whole body (`RateFloor.nanosLeft`: the deadline of byte N+1 is grace + (N+1)/rate), so a body sent almost whole may then stay silent for 10 s + 16 MiB / 32 KiB/s, about 8.7 minutes, before the 408; every non-upload body may be 16 MiB (`BodyCounter.MIN_LIMIT`). Fixes named: a share of the budget for one source (a quarter, as the passphrase places have) instead of 32 bodies of 16 MiB; bound the body size before authentication by what the endpoint needs (a login needs far less than 16 MiB); cap the idle time a body may earn (for example 30 s).
 
 ### HTTP4-2 / NEW-8 / R5-BBOX-5 / R6-HTTP-3 / R6-BBOX-2: Behind a proxy which isn't trusted (the new default), one client keeps the 32 body places of all clients with ~3 one-byte bodies a second
 

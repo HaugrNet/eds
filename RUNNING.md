@@ -257,7 +257,7 @@ java -Dquarkus.config.locations=/path/to/application.properties \
 | `quarkus.http.ssl-port` | 8443 | HTTPS port |
 | `EDS_INSECURE_REQUESTS` | `redirect` with a certificate, otherwise `enabled` | Plain HTTP beside HTTPS: `redirect` sends it to HTTPS (status 308), `enabled` answers it as before (credentials and sessions then cross the network readable), `disabled` opens no plain port. `redirect` needs a certificate |
 | `EDS_PUBLIC_HOST` | (none) | Where `redirect` sends to: the name of the stone as the users reach it, with `:port` unless it is 443, e.g. `stone.example.com:8443`. Never the `Host` header of the request, which the client chooses. With a certificate and no public host, plain HTTP is refused with 426, as there is nowhere to send it. Only a host name or an address, no scheme and no path; anything else stops the start |
-| `EDS_TRUSTED_PROXIES` / `eds.proxy.trusted` | (empty, nobody) | The reverse proxies the stone trusts to tell the client address in `X-Forwarded-For`: addresses and CIDR ranges, separated by commas, IPv4 or IPv6, and the word `local`, which stands for the addresses of the stone's own network interfaces and loopback: a proxy on the same host. **A proxy on the same host can't be told from any other process of that host**: in a rootless Podman container (pasta) every connection from the host, the proxy's too, comes from the host's own address (so `127.0.0.1` alone trusts nobody there, `local` is needed), and with a bridge network (Docker, rootful Podman) from the bridge's gateway, e.g. `172.17.0.1`, which is not local: list that address. Either way every user and service of the host can then name any client, and so pass for any address (guess at passphrases as many sources, or use up the places of a chosen client). So trust a proxy on the host only where every user and service of the host is trusted; the stone warns at its start and `stone check` tells it. A proxy on another host, or in a container of its own on a network with the stone, has an address of its own: list that. Not trusting the proxy has its own price: every client behind it is then one source, which shares one share of the places, and one delay of the wrong passphrases for each account ("Checking Passphrases"). The stone logs once which address a request with `X-Forwarded-For` came from, if it isn't trusted. The limits for requests nobody has authenticated (the places to check passphrases, the WebSockets which wait for their AUTH) are kept by the source of a request: the address of its connection, or, if that is a trusted proxy, the client it names. A name is not accepted, only addresses; a wrong entry stops the start. Leave it empty if no proxy is in front of the stone: the header is then never read. `stone init` leaves it empty; `stone help proxy` tells when to set it |
+| `EDS_TRUSTED_PROXIES` / `eds.proxy.trusted` | (empty, nobody) | The reverse proxies the stone trusts to tell the client address in `X-Forwarded-For`: addresses and CIDR ranges, separated by commas, IPv4 or IPv6, and the word `local`, which stands for the addresses of the stone's own network interfaces and loopback: a proxy on the same host. **A proxy on the same host can't be told from any other process of that host**: in a rootless Podman container (pasta) every connection from the host, the proxy's too, comes from the host's own address (so `127.0.0.1` alone trusts nobody there, `local` is needed), and with a bridge network (Docker, rootful Podman) from the bridge's gateway, e.g. `172.17.0.1`, which is not local: list that address. Either way every user and service of the host can then name any client, and so pass for any address (guess at passphrases as many sources, or use up the places of a chosen client). So trust a proxy on the host only where every user and service of the host is trusted; the stone warns at its start and `stone check` tells it. A proxy on another host, or in a container of its own on a network with the stone, has an address of its own: list that. Not trusting the proxy has its own price: every client behind it is then one source, which shares one share of the places, and one delay of the wrong passphrases for each account ("Checking Passphrases"). The stone logs once which address a request with `X-Forwarded-For` came from, if it isn't trusted. The limits for requests nobody has authenticated (the places to check passphrases, the WebSockets which wait for their AUTH) are kept by the source of a request: the address of its connection, or, if that is a trusted proxy, the client it names. A name is not accepted, only addresses; a wrong entry stops the start. Leave it empty if no proxy is in front of the stone: the header is then never read. `stone init` leaves it empty; `stone help proxy` tells when to set it. Which address to list for which setup, how to find it, and what the proxy must do for any proxy: "Behind a Reverse Proxy". `local` covers the host's own address a rootless Podman (pasta) shows for a proxy connecting to `127.0.0.1`, but not `169.254.1.2` (a connection to the host's LAN address), the gateway (`--no-splice`) nor a container's address on another network: list those |
 | `EDS_HTTP_IDLE_TIMEOUT` | `5M` | A connection which sends and receives nothing for this long is closed (Rune connects its chat again). A client which opens connections and sends nothing holds each for at most this |
 | `EDS_HTTP_READ_TIMEOUT` | `60S` | How long a blocking read of a request waits for data: the body of a content upload; every other body is received before it is read, at the pace below ("Streaming of content") |
 | `quarkus.http.limits.max-header-size`, `max-initial-line-length` | 20K, 4096 | The size of the headers and of the first line of a request, written down in `application.properties` at the values of the HTTP layer; the body is limited by `BodyLimit` and `BodyReceiver` (16 MiB, or what `eds.data.max.inline.size` needs, except the upload of content) |
@@ -617,7 +617,7 @@ quarter of the places (`eds.auth.source.share.percent`); the others still find t
 what waits is served first come first served in a short queue, a source over its share
 being answered `503` at once. The source is the address of the connection. With a reverse
 proxy in front, every request comes from the proxy, so the stone must be told which proxies
-to trust (`EDS_TRUSTED_PROXIES`, `local` for a proxy on the same host, also when the stone runs
+to trust (`EDS_TRUSTED_PROXIES`, see "Behind a Reverse Proxy"; `local` for a proxy on the same host, also when the stone runs
 in a container, which trusts every other process of the host as well, see the table above): it then takes the client from the end
 of `X-Forwarded-For`, where the proxy writes it (Caddy does; with nginx add
 `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`). If the proxy isn't listed, all clients are
@@ -1339,7 +1339,7 @@ Whichever proxy it is, it must:
   `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`) and be listed in
   `EDS_TRUSTED_PROXIES` (`local` for a proxy on the host, which trusts every other process of the
   host too, so only where every user and service of the host is trusted; `stone init` leaves it
-  empty, `stone help proxy` says how to set it): without it the stone
+  empty, `stone help proxy` says how to set it, and "Behind a Reverse Proxy" below which address to list for any proxy): without it the stone
   sees every client as the proxy and shares the places to check passphrases between all
 - limit the requests by client address, if the stone is on the internet: the stone shares
   its places out by source, but a flood from many addresses is for the proxy to stop
@@ -1606,6 +1606,189 @@ EDS are touched, never other images or containers of the user. None of them
 removes the settings or the MasterKey file, as what the database holds can never
 be read again without the MasterKey: that file is only ever removed by hand. The
 database is removed by whoever runs it (`# sudo -u postgres dropdb eds`).
+
+## Behind a Reverse Proxy
+
+Any reverse proxy or load balancer will do: nginx, Caddy, HAProxy, Traefik, Apache, the
+load balancer of a cloud. The stone asks of it what the checklist below says, and
+`stone help proxy` and step 8 above give nginx and Caddy only as examples. Where the
+stone has no proxy in front of it, none of this applies.
+
+### Why the address matters
+
+The stone keeps limits for requests nobody has authenticated by their **source**: the places
+to check passphrases (a source holds at most 25 % of them), the delay of wrong passphrases
+(by account name and source), the 32 bodies under way, the places of the streams (shared out
+by source, then by Member), the WebSockets which wait for their AUTH (8 for one source). The
+source is the address of the connection; an IPv6 address counts as its /64 network. Behind a
+proxy that is the proxy's address, unless the stone is told to trust the proxy
+(`EDS_TRUSTED_PROXIES`): then, and only for a connection from a listed address, the source is
+the client which the proxy wrote at the end of `X-Forwarded-For` (the first address, read
+from the right, which is no listed proxy; at most 32 are read). An entry of the header which
+is no address makes the proxy the source, and without the list the header is never read.
+
+- **Proxy not listed:** every client behind it is one source. The group shares one share of
+  each limit, and one flooder fills it for the others (they get `503`). The delay of wrong
+  passphrases is kept for the account name and the proxy, so it counts the wrong passphrases
+  of all clients together; it never refuses a right passphrase.
+- **Proxy listed, and it writes the header:** each client is a source of its own.
+- **Proxy listed, and it does not write the header:** the same as not listed.
+
+### What the stone sees, and what to list
+
+Measured on Podman 5.7.0, rootless, with the default network (pasta), by a probe in the
+container which printed the address of each connection, and for the rest read from the code, not run:
+
+| Setup | The stone sees the proxy as | In `EDS_TRUSTED_PROXIES` |
+|-------|-----------------------------|--------------------------|
+| Proxy on the same host, rootless Podman (pasta), connecting to the published port on `127.0.0.1` | the host's own LAN address, never `127.0.0.1` (measured; the container has this address on its interface as well) | `local` covers it; or the address itself |
+| The same, connecting to the host's LAN address, the port published on `0.0.0.0` | `169.254.1.2`, the address pasta uses for the host (measured) | **list `169.254.1.2`**: `local` does not cover it |
+| The same, with `--network=pasta:--no-splice` | the gateway of the host's network, `192.168.178.1` on the host measured | **list the gateway**: `local` does not cover it |
+| The same, with `--network=pasta:--map-guest-addr,<address>` and a connection to the LAN address | that `<address>` (`10.0.2.2` measured) | **list it**; a connection to `127.0.0.1` still came from the host's address |
+| Proxy on the same host, bridge network (Docker) or rootful Podman | the gateway of the bridge, e.g. `172.17.0.1` (not measured here; the text of `stone help proxy` says so) | **list it**: it is no address of the stone's interfaces, so `local` does not cover it |
+| Proxy in a container of its own, on a user-defined network with the stone, nothing published | the container's own address on that network, e.g. `10.89.0.5` (measured) | that address, or the network's range, which then trusts every container of the network |
+| Proxy on another machine | its own address on the network between the two (not measured) | that address |
+| Load balancer of a cloud | the address of the balancer's node, from a range the provider documents (not measured) | the range, as the provider documents it; read what it writes into `X-Forwarded-For` first |
+| No proxy, a client on another machine | the client's address; pasta documents that it keeps it (not measured here) | nothing |
+
+What `local` is, in the code (`TrustedProxies`): loopback (`127.0.0.0/8`) and the addresses
+of the stone's own network interfaces, read once at the start. So it covers `127.0.0.1` and
+whatever address the interfaces of the stone's container (or host) have; it does not cover an
+address which is no address of an interface, such as `169.254.1.2` or the gateway. A changed
+address of the host (a new lease) is not seen until the stone is restarted. Lists take
+addresses and CIDR ranges, IPv4 or IPv6, separated by commas; never names; a wrong entry
+stops the start.
+
+### Finding the address in your own setup
+
+Leave `EDS_TRUSTED_PROXIES` empty, restart the stone, and send one request through the proxy
+(any page of Rune will do), with the proxy writing `X-Forwarded-For`. The stone then warns once in its log:
+"A request came with X-Forwarded-For from `<address>`, which is no trusted proxy, ..." (`stone logs` follows
+it). That `<address>` is the one to list. It is written once for each start of the stone, so
+restart it to see it again. Try each path your clients take (the proxy may reach the stone
+by more than one, as the table shows). There is no other probe in the repository; a tool
+which prints the peer of a connection, run where the stone runs, tells the same.
+
+### What the proxy must do
+
+Whichever proxy it is:
+
+- **Write the client's address into `X-Forwarded-For`.** Best to set the header to the
+  address of the connection it received, replacing what the client sent. A proxy which appends
+  to the client's value is read correctly too, since the stone takes the address which the
+  last listed proxy appended and ignores what stands left of it; with several proxies in a chain, list
+  each of them. A proxy which does not write the header makes every client its address.
+- **Pass on the WebSocket upgrade**, for `/api/v1/socket` (the chat and calls), with `Upgrade` and `Connection`.
+- **Pass on the `Authorization` header and the others** as they are, and `Host`.
+- **Keep its idle timeouts above 5 minutes**, the stone's `quarkus.http.idle-timeout`
+  (`EDS_HTTP_IDLE_TIMEOUT`): the stone closes a connection which sends and receives nothing
+  for that long, and Rune's chat then connects again. A proxy with a shorter timeout only
+  causes more reconnects; a request which lasts as long as a large file needs a time
+  above that of the file.
+- **TLS:** end it at the proxy (the stone then speaks plain HTTP on the host, see step 8) or
+  pass it through to the stone's own certificate. Where it ends at the proxy, the proxy adds
+  `Strict-Transport-Security` itself.
+- **Receive the request headers completely before it passes the request on**, and with a
+  deadline. The stone has no deadline for the headers: a client which sends a byte now and
+  then keeps its connection until the idle timeout (an accepted limit, below).
+- **Receive request bodies whole before it passes them on, where it can**, so that a slow
+  client costs the proxy and not the stone, and so that it passes a `Content-Length`: the
+  stone answers a body with `Transfer-Encoding: chunked` (HTTP/1.1) with `411`. **Not the
+  upload of content, `PUT /api/v1/data/{dataId}/content`:** a file of up to 1000 MiB is
+  streamed through, never stored first (the stone has no deadline for it, and takes
+  chunked there).
+- **Limit the connections and the rate of requests by client address.** This is the
+  answer to the floods the stone documents as accepted (below): the stone shares its places
+  out by source but does not count what a flood of many sources costs. nginx has `limit_req`
+  and `limit_conn`, HAProxy stick tables, Traefik a rate limit middleware, Caddy a plugin.
+- **Limit sizes at least as large as the stone's, and no more for anonymous requests:**
+  17 MiB for every body but the content upload (the stone's largest class is 16 MiB, more
+  if `eds.data.max.inline.size` is raised above about 11 MiB: its Base64 plus 1 MiB), and
+  1100 MiB for the content upload (`quarkus.http.limits.max-body-size`), as in step 8.
+- **Never pass on port 9000** (health).
+
+### What the limits mean with and without trust
+
+| Limit | Proxy not listed: every client is one source | Proxy listed: each client is a source |
+|-------|-----------------------------------------------|----------------------------------------|
+| Places to check passphrases | all clients share one quarter of the places | a quarter for each client |
+| Delay of wrong passphrases | one delay for each account name, for all clients together | for each account name and client |
+| Bodies under way | 32 for all clients together, then `503` | 32 for each client |
+| Places of the streams | all clients are one source in the shares by source; the shares by Member work within it | shared out by client, then by Member |
+| WebSockets waiting for AUTH | 8 for all clients | 8 for each client |
+
+The pools of the bodies (the pre-authentication one 64 KiB per body, in all 8 MiB at
+`-Xmx512m`, with 10 seconds; JSON 1 MiB, 32 MiB, 60 seconds; large 16 MiB, 88 MiB, 130 seconds) are
+for the stone as a whole in both cases: see "Streaming of content" and `SECURITY.md`, "The
+size of a request".
+
+### A proxy on the same host: who else can name the client
+
+The stone can't tell a proxy on its host from any other process of the host. Where the
+list holds `local`, a loopback address or the address through which the host's connections
+arrive (the host's own address, `169.254.1.2`, the gateway), **every user and service of
+that host who can connect to the published port can send `X-Forwarded-For` and be taken for
+any address**: guess at passphrases as many sources, or use up the places of a chosen
+client. So list it only where every user and service of the host is trusted; the stone warns
+at its start when the list trusts the host, and `stone check` tells it. Safer: run the proxy
+on another machine, or in a container of its own on a network with the stone, and list its
+address only. A socket file which only the proxy may open, or a secret header which the proxy
+adds, would be a way too, but they are not built (`FINDINGS.md`).
+
+### The limits which stay, for 2.0
+
+Accepted for 2.0 (`SECURITY.md`, "Accepted limits, gathered"), with what answers them:
+
+- **Many sources at once** (a botnet, an IPv6 range of many /64) take the passphrase places,
+  the stream places and the places of the sockets before AUTH, and with four sources or so
+  the pool of the small bodies, which stops the logins for the seconds a body may take.
+  Each source keeps to its share; nothing counts them together. A candidate for 2.1.
+  Answer: a rate limit by address in the proxy.
+- **Spread over addresses on the stream places:** when every source holds a place or two,
+  nobody takes from anybody. Answer: the same.
+- **No deadline for the headers**, and no limit of the connections open at once: the proxy
+  bounds both. A candidate for 2.1.
+- **Guessing which doesn't wait for its answers** is bounded by the places only, and by the
+  strength of the passphrase ("Checking Passphrases"). A candidate for 2.1.
+- **Everyone behind one address** (a family, an office behind one NAT) is one source, also
+  with a trusted proxy.
+- **A stone count which is independent of the source** (a total for the stone, not by
+  source) is not there, and is a candidate for 2.1.
+
+### Two examples
+
+Only examples, as in `stone help proxy`, where each is complete, with the upload exempt from
+buffering and the sizes above. The lines which matter for the stone:
+
+nginx, in the `server` block, for a proxy on the stone's host:
+
+```
+proxy_http_version 1.1;
+proxy_set_header Host $host;
+proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;   # appends; the stone reads the end
+proxy_set_header Upgrade $http_upgrade;                         # with the map of the template
+proxy_set_header Connection $connection_upgrade;
+proxy_read_timeout 3600s;
+```
+
+Caddy writes the header itself, and passes on the upgrade; its template sets the sizes
+and `flush_interval -1`. With either, the address the stone then sees for the proxy is
+the one the table gives, and has to be in `EDS_TRUSTED_PROXIES`.
+
+### A checklist for any proxy
+
+1. Which address does the stone see for the proxy (table above, then the warning in the log)?
+   List it in `EDS_TRUSTED_PROXIES`, and restart the stone. Do not list a range wider than the proxies.
+2. Does the proxy write the client address at the end of `X-Forwarded-For`? Send a request
+   from a known address and check in the proxy's own log what it sent.
+3. WebSocket upgrade for `/api/v1/socket` passed on; `Authorization` and `Host` as they came.
+4. Idle timeouts above 5 minutes, or reconnects accepted; request time long enough for the largest file.
+5. Headers received completely, with a deadline; bodies received whole, with a `Content-Length`,
+   except `PUT .../content`, which streams.
+6. Sizes: 17 MiB, 1100 MiB for the upload; port 9000 not passed on.
+7. Connections and rate limited by client address.
+8. If the proxy is on the stone's host: everybody on that host is trusted, or the proxy is somewhere else.
+9. TLS ended at the proxy with `Strict-Transport-Security`, or passed through.
 
 ## Backup, Restore and Lost Keys
 
@@ -2252,9 +2435,10 @@ which a new login ends the one that expires first. Scripts with
 `TOLK_PASSPHRASE_FILE` log in for every call, so many of them at once are better
 given an account of their own, or the agent's session through `tolk login`.
 
-### Behind a reverse proxy
+### Tolk behind a reverse proxy
 
-Tolk's stone URL is the API root, `https://<host>/api/v1` (a URL without a path
+The stone's own side of a proxy (the address it sees, `EDS_TRUSTED_PROXIES`, what the proxy
+must do) is in "Behind a Reverse Proxy" above. Tolk's stone URL is the API root, `https://<host>/api/v1` (a URL without a path
 gets `/api/v1`). Uploads from a pipe have no `Content-Length` and are sent chunked,
 which the proxy must pass on without buffering limits below the stone's largest
 file; `tolk chat` needs WebSocket upgrades on `/api/v1/socket`, as Rune does. A proxy

@@ -283,6 +283,7 @@ Accepted:
 - A flood of one class gives 503 for that class while it runs: keeping the large pool full costs about 0.7 MiB/s (88 MiB for 130 seconds, about 5.4 Mbit/s) for as long as it lasts, the JSON pool 32 MiB in 42 to 60 seconds (about 0.5 to 0.8 MiB/s), the pre-authentication pool 8 MiB in 10 seconds (about 0.8 MiB/s, from four sources at `-Xmx512m`: one source holds at most 32 bodies of 64 KiB, 2 MiB, so on a heap of 128 MiB or less, where the pool is 2 MiB, one source fills it, and at 256 MiB two). A flood of the large class stops inline `addData` and `updateData`, `setSecrets` and entries, not the login; one of the JSON class stops every authenticated call with a JSON body of that class, including `updateMember` (the claim of an invitation and the recovery) and thumbnails; one of the pre-authentication class stops `login`, `logout`, `authenticated`, `version` and `masterKey`. When the places per source go (the option which deletes the count), the pre-authentication class needs a share of the bytes per source in its place.
 - The bytes of a body stay held until the response ends, not only until the body has arrived: a request which then waits for the database or a lock keeps them (R2-HTTP-1, R5-DATA-3). The time in all bounds the receipt.
 - The proxy templates of `stone help proxy` let nginx receive a body before it is passed on, except for the content upload, so a slow body costs the proxy; Caddy passes bodies on as they arrive, which the stone bounds itself.
+- Any proxy, not only the two templates: it should receive bodies whole where it can (not the content upload) and limit connections and rate by address; `RUNNING.md`, "Behind a Reverse Proxy", lists it as a checklist.
 - Many requests just under the limit of their class at once cost memory, up to the pool of the class.
 
 ## Places of the streams
@@ -301,7 +302,7 @@ Decided trade-offs:
 - A family or an office behind one router is one source: among other sources it gets an even share, not one per Member, and within it Members share evenly. Rune reads six at once (a gallery); with three busy sources each gets about five and Rune's further reads are answered 503 and repeated.
 - Shares by source first, not by Member first: a Member can make accounts (by inviting into an own Circle), so shares by Member alone are shares by how many accounts one has made; accounts cost nothing, addresses cost something.
 - A legitimate stream can lose its place when its source or Member holds more than an even share while the stone is full; the slowest goes first.
-- Many sources can each hold a place, and when every source holds one or two nobody takes from anybody. That is the limit of shares by source, as for the passphrase places; the proxy should limit requests by address. Fair shares are best effort.
+- Many sources can each hold a place, and when every source holds one or two nobody takes from anybody. That is the limit of shares by source, as for the passphrase places; the proxy should limit requests by address. Fair shares are best effort. With no trusted proxy every client is one source (`RUNNING.md`, "Behind a Reverse Proxy").
 - The lifetime of a place stays the stream transaction timeout (`eds.stream.transaction.timeout.seconds`, an hour), as the bound for a place whose response was never written.
 - Rejected: a queue for the freed places (it leaves the holders holding), and penalties for a Member whose downloads were ended (a mobile client which loses its network would be punished).
 
@@ -498,7 +499,7 @@ The Circle's due date of rotation, the declarations of features, the features of
 Each is argued in its chapter; this is the list.
 
 - Names of rooms, sizes, times, media types and the Trustee graph are visible to the stone and the database; file and folder names too outside chambers.
-- Many sources (a botnet, an IPv6 range of many /64) take the passphrase places, the stream places and the pre-AUTH socket places; everybody behind one address is one source. A rate limit by address in the proxy is the answer.
+- Many sources (a botnet, an IPv6 range of many /64) take the passphrase places, the stream places and the pre-AUTH socket places; everybody behind one address is one source. A rate limit by address in the proxy is the answer. `RUNNING.md`, "Behind a Reverse Proxy" says what the proxy must do and which address to trust.
 - Guessing is slowed by the delay only for a guesser which waits for its answers; a parallel one, and one from many sources, is bounded by the places only (5 a second per source on 8 processors or fewer, 10 on 16; 5, 10, 20, 40 for the stone on 2, 4, 8, 16); the floor of 64 bits makes it out of reach. Accepted for 2.0, resolved in 2.1.
 - A Session can be stolen and does everything which does not need the passphrase until it expires.
 - A leaked account recovery code is a leaked passphrase.
@@ -507,7 +508,7 @@ Each is argued in its chapter; this is the list.
 - A database holder can replay, delete, and restore an older database.
 - A MasterKey replacement does not cut off a copy of the database made before it.
 - The running stone's memory holds the MasterKey and, during a request, content of non-chamber Circles.
-- No header read deadline; no limit of connections open at once; the proxy bounds them.
+- No header read deadline; no limit of connections open at once; the proxy bounds them (`RUNNING.md`, "Behind a Reverse Proxy": headers received completely with a deadline, connections limited by address).
 - DNS rebinding of a MasterKey source, for those who may name one.
 - Claims held by a database session stop rotations and the sanity job until the owner ends it; the stone counts and tells.
 - Many requests just under the body limit cost memory up to the budget.

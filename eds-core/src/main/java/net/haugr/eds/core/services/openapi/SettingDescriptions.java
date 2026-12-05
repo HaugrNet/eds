@@ -59,7 +59,7 @@ final class SettingDescriptions {
                 + "up to eds.auth.delay.max.millis, and an accepted passphrase ends it. 0 to 60000; 0 switches the delay off. It never locks an account.");
         DESCRIPTIONS.put(StandardSetting.AUTH_DELAY_MAX_MILLIS, "The longest time, in milliseconds, the answer to a wrong passphrase waits, 1 to 60000; a right passphrase never waits.");
         DESCRIPTIONS.put(StandardSetting.AUTH_DELAY_MAX_WAITING, "Most requests which wait for their delay at once, 1 to 1024; of one source at most its share (eds.auth.source.share.percent); "
-                + "a further attempt which would wait is answered as busy (503).");
+                + "a further attempt which would wait is answered at once as a wrong passphrase.");
         DESCRIPTIONS.put(StandardSetting.AUTH_PASSPHRASE_WAIT_MILLIS, "How long, in milliseconds, a request waits for a place to check its passphrase "
                 + "before it is answered as busy (503), 0 to 60000.");
         DESCRIPTIONS.put(StandardSetting.AUTH_SOURCE_SHARE_PERCENT, "The share, in percent, of the places to check passphrases which one source (the address a request comes from) "

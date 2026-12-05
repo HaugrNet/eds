@@ -453,7 +453,9 @@ public final class EntropyVerifier {
      * bytes, 1.7e-18 at 20, 6.9e-28 at 27), a key somebody sorted is not random. It is rated at the number of sorted
      * keys of its length, the bits of 2 * C(n + 255, n): 85 at 16 bytes and
      * 126 at 27, so one of 16 to 27 bytes is refused, and from 28 bytes on it
-     * is as many bits as that, which the bar of 128 bits accepts.
+     * is as many bits as that, which the bar of 128 bits accepts, also if its bytes come from a smaller alphabet
+     * than all 256 values: the rule rates the sorting, not the alphabet (the small-alphabet rule catches only the sources which have
+     * few distinct values).
      *
      * @return The bits of a sorted source, or infinity if it is shorter than
      *         {@value #MIN_SORTED_LENGTH} bytes or not sorted

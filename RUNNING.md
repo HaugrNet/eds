@@ -341,7 +341,7 @@ The streaming settings are EDS settings, changed with the settings request:
 | `eds.stream.max.downloads.per.member` | 6 | Content downloads and uploads one Member has at once, together, 0 to 1000; `0` for no limit. A browser reads six at once, so a lower value breaks a page with many images. Beyond it: `503` |
 | `eds.stream.write.timeout.seconds` | 60 | How long a download waits for the client to take what is written to it, 1 to 3600, before it is ended and gives back its connection of the database; also the grace at the start of the slowest pace below |
 | `eds.stream.min.bytes.per.second` | 32768 | The slowest pace of an upload or a download on average, after the grace above, 0 to 104857600; `0` switches it off. A client which is slower is ended (an upload is rolled back), so nobody holds a place and a connection for the whole transaction by moving a little now and then. 32 KiB/s is 256 kbit/s; lower it for clients on very slow links |
-| `eds.data.max.inline.size` | 10485760 | Largest content in the JSON `data` field |
+| `eds.data.max.inline.size` | 10485760 | Largest content in the JSON `data` field; the body must arrive within 130 seconds, about 105 KiB/s for 10 MiB |
 | `eds.data.max.total.size` | 0 | Ceiling for all stored content together, in bytes of encrypted content. `0` means the default for the kind of system: 2 GiB on a test system (in-memory H2), 250 GiB on a production system. A positive value sets it explicitly, as the opt-in to allow more. It must not be smaller than `eds.data.max.inline.size`, which is not checked: content which would take the total beyond it is refused with `507` |
 | `eds.sanity.check.interval.days` | 180 | Days between checks of a Data Object; `0` switches the checks off |
 | `eds.sanity.check.max.objects` | 1000 | Most Data Objects checked by one hourly run; `0` for no limit |
@@ -408,7 +408,7 @@ bits), and a shuffle of 16 values (about 44 bits, the worst of these). A binary 
 sorted key of 16 distinct bytes of a pool of 32, which the probes found accepted at about 29 real bits, is
 one of them; a random key is sorted with a chance of 1.5e-13 (16 bytes; 1.7e-18 at 20, 6.9e-28 at 27). Such a key is rated at the number of
 sorted keys of its length, so one of 28 bytes or more is accepted at the bits that number has, which are
-128 and more. So a key which does not come from a CSPRNG can be far below 128 bits, whatever the estimate
+128 and more, also when its bytes come from a smaller alphabet than all 256 values (a sorted key of 32 bytes of a pool of 32 values is accepted at about 133 bits, and has about 60 if the pool is known to the one who guesses: the rule does not look at the alphabet). So a key which does not come from a CSPRNG can be far below 128 bits, whatever the estimate
 says: the check is a net for mistakes, not a proof. Keys of 20 bytes of an alphabet of 64 values (about 120
 real bits), of 24 bytes of 32 values (about 120 bits), 15 random bytes with one constant byte (120 bits)
 and a progression which wraps around 256 are accepted too (the numbers are measurements, not a promise). Write a source of your own without a final line feed

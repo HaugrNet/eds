@@ -405,7 +405,7 @@ public final class Settings {
     /**
      * The most requests which wait for their delay at once, 1 to
      * {@link #MAX_AUTH_DELAY_WAITING}; a further attempt which would wait is
-     * refused.
+     * answered at once as a wrong passphrase.
      *
      * @return Requests
      */

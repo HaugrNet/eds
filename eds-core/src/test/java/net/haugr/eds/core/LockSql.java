@@ -88,7 +88,8 @@ enum LockSql {
             case LOCK_DATA_KEY -> "SELECT key_id FROM eds_data WHERE id = ? FOR NO KEY UPDATE";
             case LOCK_MEMBER -> "SELECT id FROM eds_members WHERE id = ? FOR NO KEY UPDATE";
             case LOCK_DATA -> "SELECT id FROM eds_data WHERE id = ? FOR NO KEY UPDATE";
-            case LOCK_METADATA -> "SELECT id FROM eds_metadata WHERE id = ? FOR NO KEY UPDATE";
+            // The one lock of the stone which is the native FOR UPDATE (CommonDao.lockMetadata), not what Hibernate takes.
+            case LOCK_METADATA -> "SELECT id FROM eds_metadata WHERE id = ? FOR UPDATE";
             case LOCK_STORAGE -> "SELECT circle_id FROM eds_circle_storage WHERE circle_id = ? FOR NO KEY UPDATE";
             case BLOCKED_SESSIONS_NAMED -> "SELECT COUNT(*) FROM pg_stat_activity WHERE application_name = ? AND wait_event_type = 'Lock'";
             case GIVE_UP_AFTER_3S -> "SELECT set_config('lock_timeout', '3000', false)";

@@ -21,7 +21,6 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import java.util.Locale;
 import net.haugr.eds.api.common.Action;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.dtos.Entry;
@@ -50,8 +49,9 @@ final class IdCaseTest {
         assertEquals(ID, Constants.lowerId(ID));
         // No id: changed in case only, and still refused by the check.
         assertEquals("not-an-id", Constants.lowerId("NOT-AN-ID"));
-        assertEquals("ı", Constants.lowerId("İ").substring(0, 0) + "ı");
-        assertTrue(!Constants.ID_PATTERN.matcher(Constants.lowerId("NOT-AN-ID")).matches());
+        // The root locale, whatever the default one is (Turkish would give a dotless i).
+        assertEquals("i\u0307", Constants.lowerId("\u0130"));
+        assertFalse(Constants.ID_PATTERN.matcher(Constants.lowerId("NOT-AN-ID")).matches());
     }
 
     @Test

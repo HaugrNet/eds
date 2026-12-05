@@ -55,7 +55,8 @@ public final class VersionResponse extends EDSResponse {
 
     /** Whether the data survives a restart of EDS. */
     @Schema(description = "False if this is a test system on an in-memory database (H2), where all data is lost when EDS stops; "
-            + "true if the database is persistent, which makes this a production-grade system. Only for a valid Session; absent for anybody, and if the database has not been reached since EDS started.",
+            + "true if the database is persistent, which makes this a production-grade system. Only for a valid Session; "
+            + "absent for anybody, and if the database has not been reached since EDS started.",
             examples = { "true" })
     @JsonbProperty(Constants.FIELD_PERSISTENT)
     private Boolean persistent = null;

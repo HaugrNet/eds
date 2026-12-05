@@ -120,7 +120,8 @@ public final class EncryptedDataStore {
      * @return The checksum as it is stored, {@code <algorithm>:<Base64 digest>}, see {@link Checksum}
      * @throws SQLException if the database write fails, or the stream fails or ends early
      */
-    public static String write(final Connection connection, final long dataId, final InputStream encrypted, final long length, final HashAlgorithm digestAlgorithm, final int partSize) throws SQLException {
+    public static String write(final Connection connection, final long dataId, final InputStream encrypted, final long length,
+            final HashAlgorithm digestAlgorithm, final int partSize) throws SQLException {
         if (length < 0) {
             throw new IllegalArgumentException("Invalid length.");
         }

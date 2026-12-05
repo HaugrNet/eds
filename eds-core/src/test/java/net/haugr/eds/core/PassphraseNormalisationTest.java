@@ -17,6 +17,7 @@
 package net.haugr.eds.core;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.charset.StandardCharsets;
@@ -56,7 +57,7 @@ final class PassphraseNormalisationTest extends DatabaseSetup {
 
     @Test
     void testAnAccountOpensWithEveryFormOfTheSamePassphrase() {
-        assertTrue(!COMPOSED.equals(DECOMPOSED), "The forms must differ for the test to mean anything");
+        assertNotEquals(COMPOSED, DECOMPOSED, "The forms must differ for the test to mean anything");
 
         final ProcessMemberRequest change = prepareRequest(ProcessMemberRequest.class, MEMBER_1);
         change.setAction(Action.UPDATE);

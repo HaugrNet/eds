@@ -36,6 +36,7 @@ import net.haugr.eds.core.enums.SanityStatus;
 import net.haugr.eds.core.jce.Crypto;
 import net.haugr.eds.core.setup.DatabaseSetup;
 import java.nio.charset.StandardCharsets;
+import java.util.Locale;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
@@ -285,29 +286,31 @@ final class ShareBeanDataTest extends DatabaseSetup {
 
     @Test
     void testIdsInUpperCaseAreTheSameIds() {
+        final String upperCircle1 = CIRCLE_1_ID.toUpperCase(Locale.ROOT);
+        final String upperCircle2 = CIRCLE_2_ID.toUpperCase(Locale.ROOT);
         // NEW-2: an id in upper or mixed case is the id, in every request (it was 'not found').
         final ShareBean bean = prepareShareBean();
         final String folderId = bean.processData(addWithNameKey(MEMBER_1, CIRCLE_1_ID, null, nameKey(), Constants.FOLDER_TYPENAME)).getDataId();
 
-        final ProcessDataRequest add = addWithNameKey(MEMBER_1, CIRCLE_1_ID.toUpperCase(), folderId.toUpperCase(), nameKey(), Constants.DATA_TYPENAME);
+        final ProcessDataRequest add = addWithNameKey(MEMBER_1, upperCircle1, folderId.toUpperCase(Locale.ROOT), nameKey(), Constants.DATA_TYPENAME);
         final ProcessDataResponse added = bean.processData(add);
         assertEquals(ReturnCode.SUCCESS.getCode(), added.getReturnCode(), added.getReturnMessage());
         assertEquals(added.getDataId(), added.getDataId().toLowerCase());
 
-        final ProcessDataRequest update = updateWithNameKey(added.getDataId().toUpperCase(), null, nameKey());
-        update.setFolderId(folderId.toUpperCase());
+        final ProcessDataRequest update = updateWithNameKey(added.getDataId().toUpperCase(Locale.ROOT), null, nameKey());
+        update.setFolderId(folderId.toUpperCase(Locale.ROOT));
         final ProcessDataResponse updated = bean.processData(update);
         assertEquals(ReturnCode.SUCCESS.getCode(), updated.getReturnCode(), updated.getReturnMessage());
 
         final ProcessDataRequest copy = prepareRequest(ProcessDataRequest.class, MEMBER_1);
         copy.setAction(Action.COPY);
-        copy.setDataId(added.getDataId().toUpperCase());
-        copy.setTargetCircleId(CIRCLE_2_ID.toUpperCase());
+        copy.setDataId(added.getDataId().toUpperCase(Locale.ROOT));
+        copy.setTargetCircleId(upperCircle2);
         final ProcessDataResponse copied = bean.processData(copy);
         assertEquals(ReturnCode.SUCCESS.getCode(), copied.getReturnCode(), copied.getReturnMessage());
 
         final FetchDataRequest fetch = prepareRequest(FetchDataRequest.class, MEMBER_1);
-        fetch.setDataId(copied.getDataId().toUpperCase());
+        fetch.setDataId(copied.getDataId().toUpperCase(Locale.ROOT));
         assertEquals(ReturnCode.SUCCESS.getCode(), bean.fetchData(fetch).getReturnCode());
     }
 

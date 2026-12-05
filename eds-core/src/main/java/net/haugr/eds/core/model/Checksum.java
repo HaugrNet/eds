@@ -17,6 +17,7 @@
 package net.haugr.eds.core.model;
 
 import java.util.Base64;
+import java.util.regex.Pattern;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.core.enums.HashAlgorithm;
 
@@ -43,6 +44,7 @@ import net.haugr.eds.core.enums.HashAlgorithm;
 public final class Checksum {
 
     private static final char SEPARATOR = ':';
+    private static final Pattern BASE64 = Pattern.compile("[A-Za-z0-9+/]+={0,2}");
 
     private Checksum() {
         // Utility class.
@@ -91,12 +93,12 @@ public final class Checksum {
             return false;
         }
         final String encoded = stored.substring(stored.indexOf(SEPARATOR) + 1);
-        try {
-            final byte[] digest = Base64.getDecoder().decode(encoded);
-
-            return (digest.length == algorithm.getDigestLength()) && Base64.getEncoder().encodeToString(digest).equals(encoded);
-        } catch (IllegalArgumentException e) {
+        // The strict form only: the standard alphabet with its padding, which the decoder of the JDK accepts as the one text of the digest.
+        if ((encoded.length() != 4 * ((algorithm.getDigestLength() + 2) / 3)) || !BASE64.matcher(encoded).matches()) {
             return false;
         }
+        final byte[] digest = Base64.getDecoder().decode(encoded);
+
+        return (digest.length == algorithm.getDigestLength()) && Base64.getEncoder().encodeToString(digest).equals(encoded);
     }
 }

@@ -175,6 +175,7 @@ public class CommonDao {
 
     /** The parameter of the named queries which find by the case folded name. */
     private static final String NAME_LOWER = "nameLower";
+    private static final String EXTERNAL_CIRCLE_ID = "externalCircleId";
 
     /**
      * Saves an entity like {@link #save(EDSEntity)}, and writes it to the
@@ -907,7 +908,7 @@ public class CommonDao {
         final Query query = entityManager
                 .createNamedQuery("trustee.findByNameAndCircle")
                 .setParameter(NAME_LOWER, CaseFolding.of(name))
-                .setParameter("externalCircleId", externalCircleId);
+                .setParameter(EXTERNAL_CIRCLE_ID, externalCircleId);
         // The Trustee row is what is found, so its seal is checked, and the Member comes with it.
         final List<TrusteeEntity> found = findList(query);
 
@@ -927,7 +928,7 @@ public class CommonDao {
         final Query query = entityManager
                 .createNamedQuery("trust.findByMemberAndExternalCircleId")
                 .setParameter(MEMBER, member)
-                .setParameter("externalCircleId", externalCircleId)
+                .setParameter(EXTERNAL_CIRCLE_ID, externalCircleId)
                 .setParameter("permissions", permissions);
 
         return findList(query);
@@ -974,7 +975,7 @@ public class CommonDao {
     public List<TrusteeEntity> findTrusteesByCircle(final String externalCircleId) {
         final Query query = entityManager
                 .createNamedQuery("trustee.findByExternalCircleId")
-                .setParameter("externalCircleId", externalCircleId);
+                .setParameter(EXTERNAL_CIRCLE_ID, externalCircleId);
 
         return findList(query);
     }

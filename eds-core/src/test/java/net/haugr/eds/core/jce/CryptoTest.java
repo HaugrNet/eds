@@ -331,7 +331,7 @@ final class CryptoTest extends DatabaseSetup {
             assertTrue(expected.startsWith(algorithm.getAlgorithm() + ':'));
             // The algorithm asked for decides, not the setting.
             for (final HashAlgorithm asked : HashAlgorithm.values()) {
-                assertEquals(Checksum.format(asked, java.security.MessageDigest.getInstance(asked.getAlgorithm()).digest(bytes)), myCrypto.generateChecksum(bytes, asked));
+                assertEquals(Checksum.format(asked, java.security.MessageDigest.getInstance(asked.getAlgorithm()).digest(bytes)), Crypto.generateChecksum(bytes, asked));
             }
         }
     }

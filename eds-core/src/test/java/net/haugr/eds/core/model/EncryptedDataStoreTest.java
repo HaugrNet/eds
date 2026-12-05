@@ -102,7 +102,9 @@ final class EncryptedDataStoreTest {
             connection.setAutoCommit(false);
             final long id = StoreTestDatabases.createDataRow(connection);
             final byte[] content = new byte[300];
-            new Random(5).nextBytes(content);
+            for (int i = 0; i < content.length; i++) {
+                content[i] = (byte) (i * 31 + 7);
+            }
 
             for (final HashAlgorithm algorithm : HashAlgorithm.values()) {
                 final String expected = Checksum.format(algorithm, MessageDigest.getInstance(algorithm.getAlgorithm()).digest(content));
@@ -118,13 +120,14 @@ final class EncryptedDataStoreTest {
 
             // A stream which fails is rolled back: the placeholder is never what is left.
             final String before = storedChecksum(connection, id);
-            final InputStream failing = new InputStream() {
+            try (InputStream failing = new InputStream() {
                 @Override
                 public int read() throws IOException {
                     throw new IOException("failing");
                 }
-            };
-            assertThrows(SQLException.class, () -> EncryptedDataStore.write(connection, id, failing, 10, HashAlgorithm.SHA_512));
+            }) {
+                assertThrows(SQLException.class, () -> EncryptedDataStore.write(connection, id, failing, 10, HashAlgorithm.SHA_512));
+            }
             assertEquals(before, storedChecksum(connection, id));
             connection.rollback();
         }
@@ -134,7 +137,10 @@ final class EncryptedDataStoreTest {
         try (PreparedStatement statement = connection.prepareStatement("SELECT checksum FROM eds_data WHERE id = ?")) {
             statement.setLong(1, id);
             try (ResultSet result = statement.executeQuery()) {
-                assertTrue(result.next());
+                if (!result.next()) {
+                    throw new AssertionError("No row for the data " + id);
+                }
+
                 return result.getString(1);
             }
         }

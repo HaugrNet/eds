@@ -101,6 +101,7 @@ final class ManagementBeanVersionTest extends DatabaseSetup {
     }
 
     @Test
+    @SuppressWarnings("PMD.CloseResource") // The proxy stands for the EntityManager of the test, which the test setup closes.
     void testTheStorageCeilingIsLeftOutWhenTheDatabaseFails() {
         schemaManager.prepare();
         final byte[] session = session(prepareManagementBean());

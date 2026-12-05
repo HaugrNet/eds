@@ -22,6 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 
 import java.lang.reflect.Proxy;
 import java.net.URI;
+import java.util.Locale;
 import jakarta.ws.rs.container.ContainerRequestContext;
 import jakarta.ws.rs.core.UriInfo;
 import org.junit.jupiter.api.Test;
@@ -36,7 +37,7 @@ import org.junit.jupiter.api.Test;
 final class IdCaseFilterTest {
 
     private static final String ID = "5d2a0c7e-8c4f-4d7b-9a2e-3f1b6c0d9e8a";
-    private static final String UPPER = ID.toUpperCase();
+    private static final String UPPER = ID.toUpperCase(Locale.ROOT);
     private static final String MIXED = "5D2a0C7e-8C4f-4D7b-9A2e-3F1b6C0d9E8a";
 
     @Test

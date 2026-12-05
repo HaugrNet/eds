@@ -65,7 +65,9 @@ public class VersionService {
                     schema = @org.eclipse.microprofile.openapi.annotations.media.Schema(implementation = net.haugr.eds.api.responses.VersionResponse.class)))
     @POST
     @Produces(CommonService.PRODUCES)
-    public Response version(@org.eclipse.microprofile.openapi.annotations.parameters.Parameter(hidden = true) @jakarta.ws.rs.HeaderParam(jakarta.ws.rs.core.HttpHeaders.AUTHORIZATION) final String authorization) {
+    public Response version(
+            @org.eclipse.microprofile.openapi.annotations.parameters.Parameter(hidden = true)
+            @jakarta.ws.rs.HeaderParam(jakarta.ws.rs.core.HttpHeaders.AUTHORIZATION) final String authorization) {
         final byte[] session = CommonService.bearerToken(authorization);
 
         return CommonService.runRequest(settings, () -> managementBean.version(session), Constants.REST_VERSION);

@@ -18,7 +18,6 @@ package net.haugr.eds.core.jce;
 
 import java.nio.ByteBuffer;
 import java.nio.CharBuffer;
-import java.nio.charset.CharacterCodingException;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.security.InvalidAlgorithmParameterException;
@@ -183,44 +182,39 @@ public final class Crypto {
      * the garbage collection.</p>
      */
     static char[] generateSecretChars(final byte[] secret) {
-        final char[] text = utf8Chars(secret);
-        if (text == null) {
-            final char[] chars = new char[secret.length];
-            for (int i = 0; i < secret.length; i++) {
-                chars[i] = (char) secret[i];
+        // A UTF-8 text never has more chars than bytes.
+        final CharBuffer decoded = CharBuffer.allocate(secret.length);
+        try {
+            if (!decodeUtf8(secret, decoded)) {
+                final char[] chars = new char[secret.length];
+                for (int i = 0; i < secret.length; i++) {
+                    chars[i] = (char) secret[i];
+                }
+
+                return chars;
             }
+            decoded.flip();
+            final char[] text = new char[decoded.remaining()];
+            decoded.get(text);
+            if (Normalizer.isNormalized(CharBuffer.wrap(text), Normalizer.Form.NFKC)) {
+                return text;
+            }
+            final char[] normalised = Normalizer.normalize(CharBuffer.wrap(text), Normalizer.Form.NFKC).toCharArray();
+            Arrays.fill(text, (char) 0);
 
-            return chars;
+            return normalised;
+        } finally {
+            Arrays.fill(decoded.array(), (char) 0);
         }
-        if (Normalizer.isNormalized(CharBuffer.wrap(text), Normalizer.Form.NFKC)) {
-            return text;
-        }
-        final char[] normalised = Normalizer.normalize(CharBuffer.wrap(text), Normalizer.Form.NFKC).toCharArray();
-        Arrays.fill(text, (char) 0);
-
-        return normalised;
     }
 
-    /** The chars of strict UTF-8, or null if the bytes are no UTF-8. */
-    private static char[] utf8Chars(final byte[] secret) {
-        CharBuffer decoded = null;
-        try {
-            decoded = StandardCharsets.UTF_8.newDecoder()
-                    .onMalformedInput(CodingErrorAction.REPORT)
-                    .onUnmappableCharacter(CodingErrorAction.REPORT)
-                    .decode(ByteBuffer.wrap(secret));
-            final char[] chars = new char[decoded.remaining()];
-            decoded.get(chars);
-
-            return chars;
-        } catch (CharacterCodingException e) {
-            // No UTF-8; the message holds no part of the secret.
-            return null;
-        } finally {
-            if ((decoded != null) && decoded.hasArray()) {
-                Arrays.fill(decoded.array(), (char) 0);
-            }
-        }
+    /** Decodes strict UTF-8 into the buffer; false if the bytes are no UTF-8. No exception, which would be one more place to hold on to the secret. */
+    private static boolean decodeUtf8(final byte[] secret, final CharBuffer decoded) {
+        return !StandardCharsets.UTF_8.newDecoder()
+                .onMalformedInput(CodingErrorAction.REPORT)
+                .onUnmappableCharacter(CodingErrorAction.REPORT)
+                .decode(ByteBuffer.wrap(secret), decoded, true)
+                .isError();
     }
 
     /**
@@ -294,7 +288,7 @@ public final class Crypto {
      * @param algorithm The hash algorithm
      * @return The checksum as it is stored, {@code <algorithm>:<Base64 digest>}
      */
-    public String generateChecksum(final byte[] bytes, final HashAlgorithm algorithm) {
+    public static String generateChecksum(final byte[] bytes, final HashAlgorithm algorithm) {
         try {
             return Checksum.format(algorithm, MessageDigest.getInstance(algorithm.getAlgorithm()).digest(bytes));
         } catch (NoSuchAlgorithmException e) {

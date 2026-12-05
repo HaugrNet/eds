@@ -32,6 +32,7 @@ import net.haugr.eds.core.enums.SanityStatus;
 import net.haugr.eds.core.exceptions.EDSException;
 import net.haugr.eds.core.model.Checksum;
 import net.haugr.eds.core.model.DataDao;
+import net.haugr.eds.core.jce.Crypto;
 import net.haugr.eds.core.jce.DataFormat;
 import net.haugr.eds.core.model.EncryptedDataStore;
 import net.haugr.eds.core.model.Settings;
@@ -219,7 +220,7 @@ public final class FetchDataManager extends AbstractManager<DataDao, FetchDataRe
             // current setting; a value which names none fails the content.
             final HashAlgorithm algorithm = Checksum.algorithmOf(entity.getChecksum());
             final SanityStatus status;
-            if ((algorithm != null) && Objects.equals(crypto.generateChecksum(stored, algorithm), entity.getChecksum())) {
+            if ((algorithm != null) && Objects.equals(Crypto.generateChecksum(stored, algorithm), entity.getChecksum())) {
                 final byte[] bytes = decryptData(entity);
 
                 // The Object may have the Status Failed, but was corrected.

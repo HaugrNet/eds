@@ -1673,6 +1673,11 @@ What happens at the start:
   with the algorithm it names, so the change fails nothing. Two stones with different values at one moment each write their own tag and
   each verifies by the tag. A value which is no checksum of this stone is told in the log of the sanity job by the id of the
   Data Object only, as `unknown hash algorithm or malformed checksum`.
+- **A passphrase is normalised to NFKC before it is stretched.** The same passphrase typed on another system
+  (an accent as one character or as a letter and a combining mark, full width letters) opens the same account. A passphrase
+  of only ASCII characters gives the same key as before; an account made before whose passphrase has other
+  characters has its keys from the old input and does not open with any form of its passphrase: there is no
+  migration, make the database anew.
 
 ### Cleaning Up
 

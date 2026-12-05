@@ -1065,9 +1065,16 @@ Base64.
 - Because of the outer layer, a database dump without the MasterKey gives an attacker nothing to run
   passphrase guesses against.
 - Passphrase handling (`Crypto.generatePasswordKey`): the credential is the passphrase's UTF-8 bytes (Base64
-  in the API, at most 1,024 bytes; no normalisation is applied by the stone). Each byte is cast to a `char`
-  and given to `PBEKeySpec`, which JCE encodes as UTF-8; ASCII passphrases therefore give the standard
-  PBKDF2 input, others don't (open, see "Open points"). The Member's salt is 16 random bytes, sealed under
+  in the API, at most 1,024 bytes). The stone decodes them as strict UTF-8, normalises the text to NFKC (NIST
+  SP 800-63B; CRYPTO-7, decided 2026-12-05) and gives the chars to `PBEKeySpec`, which JCE encodes as UTF-8: the
+  PBKDF2 input is the NFKC text in UTF-8, which any implementation reproduces (for ASCII, the passphrase itself),
+  and a passphrase typed in another form (an accent as a letter and a combining mark, full width letters, a
+  non-breaking space) opens the same account. A secret which is no UTF-8 is binary (the strength check allows it)
+  and is taken as it is, one char per byte. The chars are not made over a String unless the text is not normalised
+  already, so they are wiped; a text which NFKC changes leaves the normaliser's String until the next garbage
+  collection. Rune and Tolk send the typed passphrase as it is and need no normalisation of their own. There
+  is no migration: an account made before has its keys from the old input and is made anew if its passphrase
+  is not ASCII (2.0 is a clean break). The Member's salt is 16 random bytes, sealed under
   the MasterKey (AAD `eds/member/salt|<memberId>`) in `eds_members.salt`; `pbe_algorithm` and
   `pbe_iterations` are kept per Member, so a later default or a changed setting can't lock existing Members
   out; both are sealed with the row and bounded (the algorithm of the type `PASSWORD`, the iterations 1 to
@@ -1672,10 +1679,6 @@ The heap of the stone may be set far below the amount of content, which is the p
 
 - Whether to offer pure ML-KEM-1024 as an opt-in, and how it is selected per Circle.
 - Maximum object size: *Streaming*, "Open points".
-- The passphrase is cast byte by byte to `char` before PBKDF2 (`Crypto.generateSecretChars`: bytes 0x80 to
-  0xFF become U+FF80 to U+FFFF through sign extension, and no Unicode normalisation is applied), so the PBKDF2
-  input of a non-ASCII passphrase can't be reproduced by another implementation; owner decision before the
-  model freeze (`FINDINGS.md`, CRYPTO-7).
 - Secrets are not wiped completely from the heap: the `PBEKeySpec` in `Crypto.derivePasswordKey` is not
   cleared, and JSON strings and `SecretKeySpec` copies remain (`FINDINGS.md`, CRYPTO-6).
 

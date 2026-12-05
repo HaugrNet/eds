@@ -16,6 +16,11 @@
  */
 package net.haugr.eds.core.jce;
 
+import java.nio.ByteBuffer;
+import java.nio.CharBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.CodingErrorAction;
+import java.nio.charset.StandardCharsets;
 import java.security.InvalidAlgorithmParameterException;
 import java.security.InvalidKeyException;
 import java.security.MessageDigest;
@@ -23,6 +28,7 @@ import java.security.NoSuchAlgorithmException;
 import java.security.NoSuchProviderException;
 import java.security.spec.InvalidKeySpecException;
 import java.security.spec.KeySpec;
+import java.text.Normalizer;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.concurrent.atomic.LongAdder;
@@ -162,16 +168,59 @@ public final class Crypto {
     }
 
     /**
-     * The secret as chars for PBKDF2, one char per byte, without going over a
-     * String, which couldn't be wiped afterwards.
+     * The chars which PBKDF2 gets for a passphrase (CRYPTO-7). A passphrase is
+     * text in UTF-8, which is normalised to NFKC (NIST SP 800-63B), so the same
+     * passphrase typed on another system (an accent as one character or as a
+     * letter and a combining mark, a full width letter) opens the same
+     * account; the JCE encodes the chars as UTF-8, so the input is the one any
+     * implementation of PBKDF2 over the NFKC text gives, and for ASCII, the
+     * passphrase itself. A secret which is no UTF-8 is binary and is taken as
+     * it is, one char per byte, as the strength check allows such a secret.
+     *
+     * <p>The chars are not made over a String, which couldn't be wiped
+     * afterwards, unless the text is not normalised already (the passphrase has
+     * a character which NFKC changes), when the normaliser's String lives till
+     * the garbage collection.</p>
      */
-    private static char[] generateSecretChars(final byte[] secret) {
-        final char[] chars = new char[secret.length];
-        for (int i = 0; i < secret.length; i++) {
-            chars[i] = (char) secret[i];
-        }
+    static char[] generateSecretChars(final byte[] secret) {
+        final char[] text = utf8Chars(secret);
+        if (text == null) {
+            final char[] chars = new char[secret.length];
+            for (int i = 0; i < secret.length; i++) {
+                chars[i] = (char) secret[i];
+            }
 
-        return chars;
+            return chars;
+        }
+        if (Normalizer.isNormalized(CharBuffer.wrap(text), Normalizer.Form.NFKC)) {
+            return text;
+        }
+        final char[] normalised = Normalizer.normalize(CharBuffer.wrap(text), Normalizer.Form.NFKC).toCharArray();
+        Arrays.fill(text, (char) 0);
+
+        return normalised;
+    }
+
+    /** The chars of strict UTF-8, or null if the bytes are no UTF-8. */
+    private static char[] utf8Chars(final byte[] secret) {
+        CharBuffer decoded = null;
+        try {
+            decoded = StandardCharsets.UTF_8.newDecoder()
+                    .onMalformedInput(CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(CodingErrorAction.REPORT)
+                    .decode(ByteBuffer.wrap(secret));
+            final char[] chars = new char[decoded.remaining()];
+            decoded.get(chars);
+
+            return chars;
+        } catch (CharacterCodingException e) {
+            // No UTF-8; the message holds no part of the secret.
+            return null;
+        } finally {
+            if ((decoded != null) && decoded.hasArray()) {
+                Arrays.fill(decoded.array(), (char) 0);
+            }
+        }
     }
 
     /**

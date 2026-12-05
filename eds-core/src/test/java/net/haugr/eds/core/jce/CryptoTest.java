@@ -263,6 +263,53 @@ final class CryptoTest extends DatabaseSetup {
         assertNotNull(key);
     }
 
+    /** What any implementation of PBKDF2-HMAC-SHA512 gives for the text, which the stone must match (CRYPTO-7). */
+    private static byte[] reference(final String text, final byte[] salt, final int iterations) throws Exception {
+        final javax.crypto.SecretKeyFactory factory = javax.crypto.SecretKeyFactory.getInstance("PBKDF2WithHmacSHA512");
+
+        return factory.generateSecret(new javax.crypto.spec.PBEKeySpec(text.toCharArray(), salt, iterations, KeyAlgorithm.PBE_GCM_256.getLength())).getEncoded();
+    }
+
+    private byte[] derived(final String passphrase, final byte[] salt) {
+        return crypto.generatePasswordKey(KeyAlgorithm.PBE_GCM_256, passphrase.getBytes(StandardCharsets.UTF_8), salt, 1000).getKey().getEncoded();
+    }
+
+    @Test
+    void testPassphraseIsTheStandardPbkdf2InputOfItsNfkcText() throws Exception {
+        final byte[] salt = generateData(16);
+
+        // ASCII: the passphrase itself, as before.
+        assertArrayEquals(reference("Correct-Horse-Battery-Staple-42", salt, 1000), derived("Correct-Horse-Battery-Staple-42", salt));
+        // Non-ASCII: the NFKC text, in UTF-8, which another implementation reproduces.
+        assertArrayEquals(reference("caf\u00e9 au lait \u2013 \u00fcber", salt, 1000), derived("caf\u00e9 au lait \u2013 \u00fcber", salt));
+        assertArrayEquals(reference("\u65e5\u672c\u8a9e\u306e\u30d1\u30b9\u30d5\u30ec\u30fc\u30ba", salt, 1000), derived("\u65e5\u672c\u8a9e\u306e\u30d1\u30b9\u30d5\u30ec\u30fc\u30ba", salt));
+        assertArrayEquals(reference("", salt, 1000), crypto.generatePasswordKey(KeyAlgorithm.PBE_GCM_256, new byte[0], salt, 1000).getKey().getEncoded());
+    }
+
+    @Test
+    void testTheSamePassphraseInAnotherFormOpensTheSameKey() {
+        final byte[] salt = generateData(16);
+        final byte[] composed = derived("caf\u00e9 au lait, bitte", salt);
+
+        // NFD: the accent as a combining mark (another system's keyboard).
+        assertArrayEquals(composed, derived("cafe\u0301 au lait, bitte", salt));
+        // NFKC: full width letters, a ligature and a non-breaking space.
+        assertArrayEquals(derived("ab\ufb01x 12 Abc", salt), derived("\uff41\uff42\ufb01x\u00a012 \uff21bc", salt));
+        // Another passphrase is another key.
+        assertNotEquals(Arrays.toString(composed), Arrays.toString(derived("cafe au lait, bitte", salt)));
+    }
+
+    @Test
+    void testBinarySecretIsTakenAsItIs() {
+        // Not UTF-8: one char per byte, as before (the strength check allows binary secrets).
+        final byte[] binary = { (byte) 0xff, (byte) 0xfe, 0x41, (byte) 0x80 };
+        assertArrayEquals(new char[] { '\uffff', '\ufffe', 'A', '\uff80' }, Crypto.generateSecretChars(binary));
+        // UTF-8 which is normalised already keeps its chars.
+        assertArrayEquals("Aa1-\u00e9".toCharArray(), Crypto.generateSecretChars("Aa1-\u00e9".getBytes(StandardCharsets.UTF_8)));
+        // UTF-8 which NFKC changes.
+        assertArrayEquals("fi A".toCharArray(), Crypto.generateSecretChars("\ufb01\u00a0\uff21".getBytes(StandardCharsets.UTF_8)));
+    }
+
     @Test
     void testGeneratingSymmetricKeyWithInvalidAlgorithm() {
         final EDSException cause = assertThrows(EDSException.class, () -> Crypto.generateSymmetricKey(KeyAlgorithm.MLKEM1024_P384));

@@ -537,6 +537,8 @@ final class ManagementBeanSettingsTest extends DatabaseSetup {
         final Map<String, String[]> refused = new LinkedHashMap<>();
         refused.put("eds.session.timeout.minutes", new String[] { "abc", "99999999999", "-5", "0", "4", "10081", "2000000000" });
         refused.put("eds.invitation.timeout.hours", new String[] { "0", "721", "99999999999", "x" });
+        refused.put("eds.invitation.max.pending", new String[] { "-1", "10001", "99999999999", "x" });
+        refused.put("eds.invitation.max.per.hour", new String[] { "-1", "10001", "99999999999", "x" });
         refused.put("eds.download.token.lifetime.minutes", new String[] { "0", "1441" });
         refused.put("eds.crypto.pbe.iterations", new String[] { "999", "1000", "99999", "5000001", "999999999" });
         refused.put("eds.session.max.per.member", new String[] { "0", "1001" });
@@ -570,6 +572,8 @@ final class ManagementBeanSettingsTest extends DatabaseSetup {
         final Map<String, String[]> accepted = new LinkedHashMap<>();
         accepted.put("eds.session.timeout.minutes", new String[] { "5", "10080", "480" });
         accepted.put("eds.invitation.timeout.hours", new String[] { "1", "720", "168" });
+        accepted.put("eds.invitation.max.pending", new String[] { "0", "10000", "20" });
+        accepted.put("eds.invitation.max.per.hour", new String[] { "0", "10000", "10" });
         accepted.put("eds.download.token.lifetime.minutes", new String[] { "1", "1440", "60" });
         accepted.put("eds.crypto.pbe.iterations", new String[] { "100000", "5000000", "210000" });
         accepted.put("eds.sanity.check.interval.days", new String[] { "0", "3650", "180" });

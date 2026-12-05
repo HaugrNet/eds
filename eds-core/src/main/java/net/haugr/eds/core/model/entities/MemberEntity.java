@@ -157,6 +157,17 @@ public class MemberEntity extends Externable implements Sealed {
     @Column(name = "invitation_expire")
     private LocalDateTime invitationExpire = null;
 
+    // The Member at the root of the chain of invitations this account was made
+    // by, null for an account which was not made by the invitation of a Member
+    // who is not an administrator (AUTH-7). Not sealed: it counts invitations,
+    // it grants nothing.
+    @Column(name = "invited_by")
+    private Long invitedBy = null;
+
+    // When the invitation of this account was issued; kept when it is accepted.
+    @Column(name = "invited_at")
+    private LocalDateTime invitedAt = null;
+
     // The private keys sealed with the account recovery code, then the
     // MasterKey (RecoveryKeys); null for an account without a code. Every
     // change of the public key clears it, as it holds the keys of the one.
@@ -375,6 +386,22 @@ public class MemberEntity extends Externable implements Sealed {
 
     public LocalDateTime getInvitationExpire() {
         return invitationExpire;
+    }
+
+    public void setInvitedBy(final Long invitedBy) {
+        this.invitedBy = invitedBy;
+    }
+
+    public Long getInvitedBy() {
+        return invitedBy;
+    }
+
+    public void setInvitedAt(final LocalDateTime invitedAt) {
+        this.invitedAt = invitedAt;
+    }
+
+    public LocalDateTime getInvitedAt() {
+        return invitedAt;
     }
 
     public void setVault(final String vault) {

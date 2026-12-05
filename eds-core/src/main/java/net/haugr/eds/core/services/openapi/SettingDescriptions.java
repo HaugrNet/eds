@@ -74,6 +74,10 @@ final class SettingDescriptions {
         DESCRIPTIONS.put(StandardSetting.PASSPHRASE_MIN_ENTROPY_BITS, "Lowest estimated entropy, in bits, of a new passphrase of an account, 64 to 128; 64 is the default. "
                 + "A Stone Administrator may raise it; it never applies to an account which exists, only to a passphrase chosen afterwards. The MasterKey source always needs 128 bits.");
         DESCRIPTIONS.put(StandardSetting.INVITATION_TIMEOUT, "Lifetime of an invitation, in hours, 1 to 720.");
+        DESCRIPTIONS.put(StandardSetting.INVITATION_MAX_PENDING, "Invitations of new names which a Member who is not an administrator, with everybody invited by them "
+                + "and by those, may have pending at once, 0 to 10000; 20 is the default, 0 means no limit. The Stone Administrator and the accounts with the role ADMIN are not limited.");
+        DESCRIPTIONS.put(StandardSetting.INVITATION_MAX_PER_HOUR, "Invitations of new names which a Member who is not an administrator, with everybody invited by them "
+                + "and by those, may make in an hour, 0 to 10000; 10 is the default, 0 means no limit.");
         DESCRIPTIONS.put(StandardSetting.CIRCLE_SECRET_ROTATION_DAYS, "Days from a new Circle, or the end of a rotation, until the Circle Secret is rotated again, 0 to 36500; "
                 + "0 rotates only after a Trustee left or was removed, or when a Circle administrator asks. A changed value applies from a Circle's next rotation on.");
         DESCRIPTIONS.put(StandardSetting.CIRCLE_SECRET_ROTATION_THREADS, "Data Objects re-encrypted at a time by the rotation of a Circle Secret, 1 to 64.");

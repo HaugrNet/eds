@@ -532,7 +532,7 @@ Each is argued in its chapter; this is the list.
 - A stone which lies about Members' keys, room key versions, authors of entries or which file is which (see "What a chamber protects against").
 - Hiding who is in a room, who wrote when, and who calls whom.
 - A holder of the MasterKey and the database.
-- Strangers: the model is a group which knows and trusts each other, with `eds.show.trustees` and open registration within it (`FINDINGS.md`).
+- Strangers: the model is a group which knows and trusts each other, with `eds.show.trustees` and registration by invitation within it: a Member who is not an administrator may have 20 invitations pending and make 10 an hour, counted for the whole chain of the accounts they invited (AUTH-7, `eds.invitation.max.pending` and `eds.invitation.max.per.hour`; RUNNING.md).
 - A population of untrusted users on the stone's host with a trusted local proxy.
 - A flood the proxy in front of the stone should absorb (connection floods, header trickling, rate by address).
 
@@ -551,4 +551,4 @@ A review sometimes asks for what the design decided against. Each is written her
 
 ## Open
 
-Open questions of the security design are not repeated here; `FINDINGS.md` holds each with its status and the owner's decisions. The ones which touch this document are: the account lock which an administrator cannot end (AUTH-2); whether a Session alone may do the acts which make durable access or destroy data (AUTH-4); open registration by any Member (AUTH-7); hiding room names and the uniqueness check which would then change (INPUT-4); look-alikes of different scripts (INPUT-1); the limits of the sources and the streams under many sources (AVAIL-2, AVAIL-3, AVAIL-1); the header read deadline (AVAIL-4); the clients' share of hiding names in chambers (Tolk). Deployment (servers, certificates, where TLS terminates) is not decided in this document.
+Open questions of the security design are not repeated here; `FINDINGS.md` holds each with its status and the owner's decisions. The ones which touch this document are: the account lock which an administrator cannot end (AUTH-2); whether a Session alone may do the acts which make durable access or destroy data (AUTH-4); hiding room names and the uniqueness check which would then change (INPUT-4); look-alikes of different scripts (INPUT-1); the limits of the sources and the streams under many sources (AVAIL-2, AVAIL-3, AVAIL-1); the header read deadline (AVAIL-4); the clients' share of hiding names in chambers (Tolk). Deployment (servers, certificates, where TLS terminates) is not decided in this document.

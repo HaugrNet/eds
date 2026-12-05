@@ -275,6 +275,16 @@ public final class Settings {
         return Integer.valueOf(get(StandardSetting.INVITATION_TIMEOUT.getKey()).trim());
     }
 
+    /** Pending invitations of new names per chain of invited Members; 0 for no limit. */
+    public int getInvitationMaxPending() {
+        return Integer.parseInt(get(StandardSetting.INVITATION_MAX_PENDING.getKey()).trim());
+    }
+
+    /** Invitations of new names per chain of invited Members in an hour; 0 for no limit. */
+    public int getInvitationMaxPerHour() {
+        return Integer.parseInt(get(StandardSetting.INVITATION_MAX_PER_HOUR.getKey()).trim());
+    }
+
     public long getStreamMaxObjectSize() {
         return Long.parseLong(get(StandardSetting.STREAM_MAX_OBJECT_SIZE.getKey()).trim());
     }

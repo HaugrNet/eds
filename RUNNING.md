@@ -809,6 +809,8 @@ columns of the database. What was stored before stays as it is, and is read as i
 | `eds.session.timeout.minutes` | 480 | 5 to 10080 (a week) |
 | `eds.session.max.per.member` | 10 | 1 to 1000 |
 | `eds.invitation.timeout.hours` | 168 | 1 to 720 (30 days) |
+| `eds.invitation.max.pending` | 20 | 0 to 10000; 0 for no limit. Invitations of new names a Member who is not an administrator, with all those invited by them and by those (the chain), may have pending |
+| `eds.invitation.max.per.hour` | 10 | 0 to 10000; 0 for no limit. Invitations of new names such a chain makes in an hour, accepted or not |
 | `eds.download.token.lifetime.minutes` | 60 | 1 to 1440 |
 | `eds.crypto.pbe.iterations` | 210000 | 100000 to 5000000 (a login takes seconds of CPU at the top). The accounts keep the iterations of their passphrase; a change counts for new passphrases only |
 | `eds.sanity.check.interval.days` | 180 | 0 to 3650; 0 switches the checks off |

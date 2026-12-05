@@ -75,6 +75,11 @@ public enum StandardSetting {
     // most the rest of the Session.
     DOWNLOAD_TOKEN_LIFETIME("eds.download.token.lifetime.minutes", "60"),
     INVITATION_TIMEOUT("eds.invitation.timeout.hours", "168"),
+    // How many invitations of new names a chain of invited Members may have
+    // pending, and make in an hour (AUTH-7); 0: no limit. The Stone
+    // Administrator and the accounts with the role ADMIN are not limited.
+    INVITATION_MAX_PENDING("eds.invitation.max.pending", "20"),
+    INVITATION_MAX_PER_HOUR("eds.invitation.max.per.hour", "10"),
     // Whether Members have an account recovery code, the paper with which a
     // forgotten passphrase is replaced (SECURITY.md). On: it is made for each
     // new account and any Member may ask for a new one. Off: the passphrase is

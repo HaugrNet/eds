@@ -18,6 +18,7 @@ package net.haugr.eds.core.managers;
 
 import jakarta.json.JsonException;
 import java.security.MessageDigest;
+import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -257,6 +258,7 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
         final String memberName = nameOf(request.getNewAccountName());
         // Members come before the Circle in the order of the locks.
         final MemberEntity held = (inviter != null) ? holdAccountNamed(memberName) : null;
+        lockTheChain(stoneAdministrator);
         if (inviter != null) {
             // The current Circle Secret is given, also if a rotation started
             // meanwhile; see PLAN.md, Crypto C6.
@@ -286,6 +288,7 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
             return addToCircle(found, inviter, trustLevel, request.getSecret());
         }
         checkNotReserved(memberName);
+        refuseTooManyInvitations(stoneAdministrator);
 
         // The token is only returned to the inviter. EDS keeps a keyed hash
         // (HMAC with a MasterKey-derived key), so a copy of the database
@@ -320,6 +323,52 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
         return response;
     }
 
+    /** Whether the number of invitations applies to the requester: not to an administrator, and not if both limits are off. */
+    private boolean limited(final boolean administrator) {
+        return !administrator && ((settings.getInvitationMaxPending() > 0) || (settings.getInvitationMaxPerHour() > 0));
+    }
+
+    /**
+     * The Member at the root of the chain of invitations the requester belongs to: the one who made
+     * the first account of it, or the requester, if their account wasn't made by an invitation.
+     */
+    private long chainRoot() {
+        return (member.getInvitedBy() != null) ? member.getInvitedBy() : member.getId();
+    }
+
+    /**
+     * Takes the row of the root of the chain, so two invitations of one chain at the same moment are
+     * counted one after the other. The Members come before the Circle in the order of the locks. A
+     * root which is gone (the account was deleted) leaves the requester's own row to take.
+     */
+    private void lockTheChain(final boolean administrator) {
+        if (limited(administrator) && !dao.lockMemberIfThere(chainRoot()) && !dao.lockMemberIfThere(member.getId())) {
+            throw new AuthorizationException(NO_LONGER_PERMITTED);
+        }
+    }
+
+    /**
+     * A Member who is not an administrator, with everybody invited by them and by those (the chain),
+     * may have eds.invitation.max.pending invitations of new names pending, and make
+     * eds.invitation.max.per.hour in an hour (AUTH-7; 0 is no limit). Counted under the row of the root.
+     */
+    private void refuseTooManyInvitations(final boolean administrator) {
+        if (!limited(administrator)) {
+            return;
+        }
+        final LocalDateTime now = Utilities.newDate();
+        final long root = chainRoot();
+        final int pending = settings.getInvitationMaxPending();
+        if ((pending > 0) && (dao.countPendingInvitationsOfChain(root, now) >= pending)) {
+            throw new IllegalActionException("The stone allows " + pending + " pending invitations of new names to you and those you invited; "
+                    + "one must be accepted or expire first.");
+        }
+        final int perHour = settings.getInvitationMaxPerHour();
+        if ((perHour > 0) && (dao.countInvitationsOfChainSince(root, now.minusHours(1)) >= perHour)) {
+            throw new IllegalActionException("The stone allows " + perHour + " invitations of new names an hour to you and those you invited; try again later.");
+        }
+    }
+
     /**
      * The account of an invitation, which only the token can turn into a
      * real one. An expired invitation is taken over: its token and its room
@@ -343,6 +392,10 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
         entity.setPublicKey(INVITATION_MARKER);
         entity.setMemberRole(role);
         entity.setInvitationExpire(Utilities.newDate().plusHours(settings.getInvitationTimeout()));
+        // The account stays in the chain of the Member who made it, also when it is accepted: whoever accepts
+        // their own invitations gets no new quota by it (AUTH-7).
+        entity.setInvitedAt(Utilities.newDate());
+        entity.setInvitedBy((member.getMemberRole() == MemberRole.ADMIN) ? null : chainRoot());
         // Written at once: a name which another request took at the same moment
         // is answered as the check before the invitation answers it (the same
         // code; whether it is an account or an invitation can't be told).

@@ -57,7 +57,9 @@ INSERT INTO eds_settings (name, setting, row_mac) VALUES
     ('eds.status.inventory.interval.minutes', '60', '1.1.wN3UgJKgEIxhbOQdVYYFoqi6P6Uycb1L/bs0zvKsFSY='),
     ('eds.cors.value', '', '1.1.9rcz/bqVxgw5uVCeLO196krKVwPg7YKFVNDisHVNxio='),
     ('eds.is.ready', 'true', '1.1.5v/EuISr6kz5BJyzPLpXt4+tN3QM4W/ErlUmMydQ2q0='),
-    ('eds.seal.manifest', '1.1.N5rPx6Or6vni6uxv5Tf/hIGki9j8EnAnA/bElWF6g6w=', '1.1.jOh1o9rKBHRouhsZVFLo9i77AVwsbFvlSCxb2WzfHk8=');
+    ('eds.invitation.max.pending', '20', '1.1.QEMMyLksSGRoSahmhKAS8/+BUJgmWBvnjAosNRpuK3g='),
+    ('eds.invitation.max.per.hour', '10', '1.1.BGIl/m1duWZEqEGhrYVgAc+xlVj/gwg2f1SDLK/Fr9U='),
+    ('eds.seal.manifest', '1.1.NnedCQvNIv+YJ4PJMXzn4Y9k4VGcBw1v2xH9w9l6tt8=', '1.1.YqIeQuJEVLo6PXuIwM7kFFAf2DS61BU0dBmLixufbGo=');
 
 -- Default Administrator User, it is set at the first request to the System, and
 -- is thus needed for loads of tests. Remaining Accounts is for "member1" to

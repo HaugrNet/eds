@@ -1039,6 +1039,34 @@ public class CommonDao {
     }
 
     /**
+     * The invitations of a chain of invited Members which are pending, at a time.
+     *
+     * @param root The Member at the root of the chain
+     * @param now  The time
+     * @return The number of pending invitations
+     */
+    public long countPendingInvitationsOfChain(final long root, final LocalDateTime now) {
+        return entityManager.createQuery("select count(m) from MemberEntity m where m.invitedBy = :root and m.invitationExpire > :now", Long.class)
+                .setParameter("root", root)
+                .setParameter("now", now)
+                .getSingleResult();
+    }
+
+    /**
+     * The invitations made by a chain of invited Members (accepted or not) since a time.
+     *
+     * @param root  The Member at the root of the chain
+     * @param since The start of the window
+     * @return The number of accounts invited since then
+     */
+    public long countInvitationsOfChainSince(final long root, final LocalDateTime since) {
+        return entityManager.createQuery("select count(m) from MemberEntity m where m.invitedBy = :root and m.invitedAt >= :since", Long.class)
+                .setParameter("root", root)
+                .setParameter(SINCE, since)
+                .getSingleResult();
+    }
+
+    /**
      * The accounts of invitations which were not accepted, and have not expired.
      *
      * @return The Members

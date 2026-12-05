@@ -259,6 +259,9 @@ public final class SettingManager extends AbstractManager<CommonDao, SettingResp
             case INVITATION_TIMEOUT:
                 checkRange(setting, value, 1, Settings.MAX_INVITATION_TIMEOUT_HOURS);
                 break;
+            case INVITATION_MAX_PENDING, INVITATION_MAX_PER_HOUR:
+                checkRange(setting, value, 0, 10_000);
+                break;
             case DOWNLOAD_TOKEN_LIFETIME:
                 checkRange(setting, value, 1, 1440);
                 break;

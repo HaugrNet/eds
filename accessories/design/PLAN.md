@@ -1276,6 +1276,19 @@ storage format. It is bound to the Circle, the Data Object and the version of th
   isn't an administrator must name a Circle they administer (`AUTHORIZATION_WARNING`, with or without a
   Circle), and the invited Member always gets the role STANDARD. A name that exists already is added to the
   Circle at once, without an invitation.
+- **Limits** (AUTH-7, decided 2026-12-05; the numbers are the owner's "go with your numbers"): the Stone
+  Administrator and the accounts with the role ADMIN invite without a limit. Any other Member, with everybody
+  invited by them and by those, is **one chain**: it may have `eds.invitation.max.pending` (20) invitations of
+  new names pending and make `eds.invitation.max.per.hour` (10) in an hour, accepted or not (0 switches a limit
+  off); more is refused `ILLEGAL_ACTION` with the number. An account made by an invitation keeps `invited_by`,
+  the Member at the root of its chain (null when an administrator made it), and `invited_at`; both stay when the
+  invitation is accepted, so whoever accepts their own invitations gets no new quota by it: that is how "accepting
+  one's own invitation" is held, as acceptance is anonymous (by the token) and the stone can't tell who holds it.
+  Adding an existing account to a Circle is no invitation and is not counted. The count is made under the row of
+  the root, taken before the Circle (Members come first in the order of the locks), so two invitations of one
+  chain at the same moment are counted one after the other. The columns are not sealed: they count, they grant
+  nothing. Not solved: a chain makes at most 10 accounts an hour for ever (240 a day); the stone has no total
+  for all chains, and a pending account shows in the list of Members as any account (ACCESS-3).
 
 ### Chambers: what the stone stores
 
@@ -2588,6 +2601,8 @@ database*). The rows are sealed (*Authenticated rows*).
 | `eds.auth.source.share.percent` | `25` | 1 to 100 | Share of those places one source holds at most (at least one) |
 | `eds.download.token.lifetime.minutes` | `60` | 1 to 1440 | Download token (at most the rest of the session) |
 | `eds.invitation.timeout.hours` | `168` | 1 to 720 | Invitation lifetime |
+| `eds.invitation.max.pending` | `20` | 0 to 10000 | Pending invitations of new names per chain; 0: no limit (AUTH-7) |
+| `eds.invitation.max.per.hour` | `10` | 0 to 10000 | Invitations of new names per chain in an hour; 0: no limit (AUTH-7) |
 | `eds.recovery.enabled` | `true` | `true`, `false` | Account recovery codes |
 | `eds.passphrase.min.length` | `15` | 15 to 128 | Floor of passphrase length |
 | `eds.passphrase.min.entropy.bits` | `64` | 64 to 128 | Floor of estimated entropy |

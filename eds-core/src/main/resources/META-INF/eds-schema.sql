@@ -216,6 +216,8 @@ CREATE TABLE eds_members (
   settings         VARCHAR(4096),  -- The Member's own settings for clients, a JSON object
   external_vault   TEXT,           -- The Member's vault, text of a client (E2E.md), as given
   invitation_expire TIMESTAMP,     -- Time, when a pending Invitation expires
+  invited_by       BIGINT,         -- The Member at the root of the chain of invitations which made the account, NULL if none (not sealed: it only counts)
+  invited_at       TIMESTAMP,      -- When the Invitation of the account was issued, kept when it is accepted
   recovery_key     VARCHAR(16384), -- The private keys sealed with the account recovery code, then the MasterKey; NULL: no recovery code
   recovery_issued  TIMESTAMP,      -- When the current account recovery code was made, shown to the Member
   row_mac          VARCHAR(64) DEFAULT '' NOT NULL, -- Seal of the id, identity, role, Stone Administrator mark, keys, recovery wrapper, salt, PBKDF2 algorithm and iterations, invitation expiry and forced-change flag, made with a key of the MasterKey

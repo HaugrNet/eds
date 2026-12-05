@@ -78,9 +78,9 @@ Computed from the Overview rows by a script (one row per underlying flaw) and ch
 | Critical | 0 | 0 | 0 | 0 |
 | High | 1 | 2 | 0 | 3 |
 | Medium | 17 | 14 | 5 | 36 |
-| Low | 38 | 14 | 32 | 84 |
-| Info | 10 | 3 | 36 | 49 |
-| **Total** | 66 | 33 | 73 | 172 |
+| Low | 40 | 14 | 32 | 86 |
+| Info | 10 | 3 | 37 | 50 |
+| **Total** | 68 | 33 | 74 | 175 |
 
 ### Relevance for 2.0 (classification of 2026-12-02; the rows of round 5, DOC5 and round 6 of 2026-12-03; of round 7 and round 8 of 2026-12-04)
 
@@ -90,12 +90,12 @@ Scope (`Backend`, `Rune`, `Tolk`, `Ops`, `Docs`) is the main place of the change
 
 | Scope | Blocks | Fix if cheap | Owner decision | Accept | Total |
 |---|---|---|---|---|---|
-| Backend | 0 | 49 | 22 | 56 | 127 |
+| Backend | 0 | 50 | 22 | 57 | 129 |
 | Rune | 1 | 0 | 2 | 8 | 11 |
 | Tolk | 0 | 0 | 3 | 3 | 6 |
-| Ops | 0 | 0 | 1 | 25 | 26 |
+| Ops | 0 | 1 | 1 | 25 | 27 |
 | Docs | 0 | 1 | 1 | 0 | 2 |
-| **Total** | 1 | 50 | 29 | 92 | 172 |
+| **Total** | 1 | 52 | 29 | 93 | 175 |
 
 ### Backend blockers
 
@@ -327,6 +327,9 @@ The rows stay in the Overview; counts only here.
 | R8-HTTP-7 | Info | Accepted (small effect: Rune reconnects) | Backend | Accept | A WebSocket gets no close frame when the stone stops | quarkus.shutdown.timeout=30S; SocketHub.shutdown() (@PreDestroy) |
 | R8-HTTP-9 | Info | Accepted (hardening: content is encrypted by the chamber clients, only the Session token and metadata travel under TLS alone) | Backend | Accept | TLS key exchange is classical only (no post-quantum hybrid) although the stone's own keys are ML-KEM | TLS settings (JDK defaults); SecureTransport.java / TransportPolicy.java |
 | R8-HTTP-10 | Info | Accepted (low value: the answers say "try again shortly") | Backend | Accept | No `Retry-After` on any 503 answer (the body gate, the stream places, SERVICE_BUSY) | BodyReceiver.refuse(), StreamLimit busy answers, FailureMapper (SERVICE_BUSY) |
+| REV-N3 | Low | Open | Backend | Fix if cheap | One Trustee whose stored public key can not be read aborts the whole Circle Secret rotation, with no isolation per Trustee and no alarm | RotationManager.java :157-172 (`wrapCircleKey(trustee.getMember(), ...)` for every Trustee in one transaction); MemberKeyPair.fromArmored (a null is not covered by its catch) |
+| REV-N4 | Info | Accepted (small groups: no async consumer exists) | Backend | Accept | The limits by source fall back to "no source" when the request context is not active: BodyGate allows and LoginDelay is not keyed | SourceFilter.current() :108-115 (returns null without an active request context) |
+| REV-N8 | Low | Open | Ops | Fix if cheap | The stone script posts the claim code, the admin passphrase and the raw MasterKey in clear text to a non-loopback `STONE_BIND` when TLS is off, without a warning | accessories/podman/stone: apiPost :226-233, bindAddress :150, claim/masterKey post :1845-1854, rotation :1896 |
 | R8-HTTP-11 | Info | Accepted (no thread is held (the HTTP layer drains the body); only a descriptor, which the idle timeout ends) | Backend | Accept | A refused upload or thumbnail request does not carry `Connection: close`: the connection stays open and swallows the unread body | DataService.uploadContent; BodyLimit.check (uploads skip the pre-check) |
 
 ## Owner decisions waiting
@@ -1959,6 +1962,35 @@ Only the rows which are not Fixed, the `Blocks` rows first. Each says how to rep
 - Where: SettingManager.java :280 (range 1 to 1,048,576,000 for STREAM_MAX_OBJECT_SIZE and DATA_MAX_INLINE_SIZE); BodyCounter.limit :94-98 (Base64 + 1 MiB, about 1.33 GB); BodyReceiver.budget :106-108 (heap/4); application.properties max-body-size 1100M
 - Reproduction: Would be confirmed by: set `eds.data.max.inline.size` to 1000 MiB (the check allows it), then `addData` with 20 MiB inline: every inline write above the budget answers 503, whatever the load. Not run.
 - To close it: `checkLongRange` upper bound of 64 MiB (or refuse above the budget divided by 2) for DATA_MAX_INLINE_SIZE only.
+
+### REV-N3: One Trustee whose stored public key can not be read aborts the whole Circle Secret rotation
+
+- Severity: Low; SUSPECTED (REVIEW.md N-3, read from the code; not run); long-standing
+- Status: Open. REVIEW.md (external review of 2026-12-05)
+- Scope: Backend
+- Relevance: Fix if cheap: no reachable path today (the public key of a Member is made by the stone and row-sealed); it becomes a standing availability fault only if the row seal is broken (R5-CRYPTO-1)
+- Where: RotationManager.java :157-172 (`wrapCircleKey(trustee.getMember(), circle, next, secret)` inside the loop over all Trustees); MemberKeyPair.fromArmored (null not covered by its catch)
+- Reproduction: Would be confirmed by: store an unreadable public key for one Member of a Circle and rotate its Circle Secret: the whole rotation fails and nobody is told which Trustee. Not run.
+- To close it: Name the Trustee in the refusal and log it; whether to skip that Trustee (it would lose access) is an owner decision.
+
+### REV-N4: The limits by source fall back to "no source" when there is no active request context
+
+- Severity: Info; read from the code (REVIEW.md N-4)
+- Status: Accepted (small groups: nothing in the code asks for a source outside a request; a future async consumer would have to pass it on)
+- Scope: Backend
+- Relevance: Accept
+- Where: SourceFilter.current() :108-115
+- To close it: Pass the source explicitly to any future asynchronous caller.
+
+### REV-N8: The stone script sends the root secrets in clear text to a non-loopback address when TLS is off
+
+- Severity: Low; read from the code (REVIEW.md N-8)
+- Status: Open. REVIEW.md (external review of 2026-12-05)
+- Scope: Ops
+- Relevance: Fix if cheap: with the default `STONE_BIND=127.0.0.1` the post never leaves the host; the risk is a stone bound to another address without TLS, where the claim code, the admin passphrase and the MasterKey cross the network in clear text. The other calls of the script use the pinned certificate when TLS is on
+- Where: accessories/podman/stone: apiPost :226-233 (the clear-text branch), bindAddress :150, the posts of `/masterKey` :1845-1854 and `/masterKey/rotation` :1896
+- Reproduction: Would be confirmed by: `STONE_BIND=0.0.0.0` without a certificate, then the claim command: the post goes out as plain HTTP with no warning. Not run.
+- To close it: Warn, or refuse unless the host is loopback or `--insecure` is given, before the post that carries the MasterKey.
 
 ### R6-HTTP-11: The status and the log are blind to the refusals of the first HTTP layer (413, 408, 503, the redirect and 426), and short-lived under a flood
 

@@ -652,7 +652,8 @@ replaces it, an integer).
 
 - JSON is produced and read by Jackson (`quarkus-rest-jackson`), not JSON-B: the schemas describe
   the Jackson output. Responses include `ok` and null fields; unknown request fields are ignored.
-- IDs are UUIDs in their textual form (`Constants.ID_PATTERN_REGEX`).
+- IDs are UUIDs in their textual form (`Constants.ID_PATTERN_REGEX`), written in lower case. An id sent in upper or
+  mixed case is accepted and is the same id (*Names, ids and values*).
 - `byte[]` is Base64 (`format: byte`); credentials, keys and data too.
 - Timestamps are `LocalDateTime` in UTC (`Utilities.newDate()`), ISO-8601 without a zone, e.g.
   `2026-11-01T21:12:28.510566`, in the contract as `type: string, format: local-date-time`
@@ -2512,7 +2513,13 @@ Every response body is JSON with `returnCode` and `returnMessage` (and `ok`, tru
 ### Names, ids and values
 
 - **IDs** are UUIDs in their textual form (`Constants.ID_PATTERN_REGEX`: hex digits of
-  either case; lookups are case-sensitive). Binary values are Base64 strings. Timestamps
+  either case). The stone writes them in lower case everywhere and reads them case-insensitively
+  (NEW-2, decided 2026-12-05: accept, never refuse): an id in the body of a request is put in
+  lower case by the setters (`Constants.lowerId`, `Locale.ROOT`), also in a WebSocket frame and the entries
+  of a request; an id in the address (a path segment or a query value which is a whole id) is put in
+  lower case by the filter `IdCaseFilter` before the request is matched. Limits: a path segment
+  which spells an id with percent-encoded hex digits (`%35D2...`) is not lowered by the filter (the
+  setters lower it where it goes into a request; an id used directly, as in the content paths, stays case-sensitive there), and a name which is spelled exactly like an id, in a path, is read as that id in lower case. Binary values are Base64 strings. Timestamps
   are UTC ISO-8601 without a zone suffix (`2026-11-01T21:12:28.510566`). Absent fields are
   `null`; unknown request fields are ignored.
 - **Names** (accounts, Circles, Data Types, entries, feature kinds' entries, the labels of

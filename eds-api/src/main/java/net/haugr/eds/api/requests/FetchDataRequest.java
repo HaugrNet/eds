@@ -106,7 +106,7 @@ public final class FetchDataRequest extends Authentication implements CircleIdRe
      */
     @Override
     public void setCircleId(final String circleId) {
-        this.circleId = circleId;
+        this.circleId = Constants.lowerId(circleId);
     }
 
     /**
@@ -123,7 +123,7 @@ public final class FetchDataRequest extends Authentication implements CircleIdRe
      * @param dataId DataId
      */
     public void setDataId(final String dataId) {
-        this.dataId = dataId;
+        this.dataId = Constants.lowerId(dataId);
     }
 
     /**

@@ -183,7 +183,7 @@ public final class ProcessTrusteeRequest extends Authentication implements Circl
      */
     @Override
     public void setCircleId(final String circleId) {
-        this.circleId = circleId;
+        this.circleId = Constants.lowerId(circleId);
     }
 
     /**
@@ -200,7 +200,7 @@ public final class ProcessTrusteeRequest extends Authentication implements Circl
      * @param memberId MemberId
      */
     public void setMemberId(final String memberId) {
-        this.memberId = memberId;
+        this.memberId = Constants.lowerId(memberId);
     }
 
     /**

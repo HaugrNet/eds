@@ -84,6 +84,7 @@ public class EDSApplication extends Application {
         // allowed origins may call the stone.
         set.add(StatusFilter.class);
         set.add(OriginFilter.class);
+        set.add(IdCaseFilter.class);
         set.add(BodyCounter.class);
         // A failure which no endpoint caught is answered with the EDS answer.
         set.add(FailureMapper.class);

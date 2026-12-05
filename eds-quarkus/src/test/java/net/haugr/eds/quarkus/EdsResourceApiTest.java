@@ -124,6 +124,10 @@ final class EdsResourceApiTest {
                 .then().statusCode(200).body("circles[0].circleName", equalTo("Renamed Circle"));
         as(owner).when().get("/circles/{circleId}", UNKNOWN_ID)
                 .then().statusCode(404).body("returnCode", equalTo(404));
+        // NEW-2: an id in upper case is the id, in the path, and is not 'not found'.
+        as(owner).when().get("/circles/{circleId}", circleId.toUpperCase())
+                .then().statusCode(200).body("circles[0].circleName", equalTo("Renamed Circle"))
+                .body("circles[0].circleId", equalTo(circleId));
     }
 
     private static void trustees(final String owner, final String circleId, final String otherId) {
@@ -134,9 +138,12 @@ final class EdsResourceApiTest {
                 .then().statusCode(200);
         as(owner).when().get("/circles/{circleId}/trustees", circleId)
                 .then().statusCode(200).body("trustees.memberId", hasItem(otherId));
+        // NEW-2: upper case in the path (here and in the next request), and the stone answers with the lower case id.
+        as(owner).when().get("/circles/{circleId}/trustees", circleId.toUpperCase())
+                .then().statusCode(200).body("trustees.memberId", hasItem(otherId));
         as(owner).body("""
                         {"trustLevel": "WRITE"}
-                        """).when().put("/circles/{circleId}/trustees/{memberId}", circleId, otherId)
+                        """).when().put("/circles/{circleId}/trustees/{memberId}", circleId.toUpperCase(), otherId.toUpperCase())
                 .then().statusCode(200);
         as(owner).when().delete("/circles/{circleId}/trustees/{memberId}", circleId, otherId)
                 .then().statusCode(200);

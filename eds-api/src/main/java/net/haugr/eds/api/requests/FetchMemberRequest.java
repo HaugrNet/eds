@@ -69,7 +69,7 @@ public final class FetchMemberRequest extends Authentication {
      * @param memberId MemberId
      */
     public void setMemberId(final String memberId) {
-        this.memberId = memberId;
+        this.memberId = Constants.lowerId(memberId);
     }
 
     /**

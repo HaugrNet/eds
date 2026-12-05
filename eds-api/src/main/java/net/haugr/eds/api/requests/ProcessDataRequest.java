@@ -189,7 +189,7 @@ public final class ProcessDataRequest extends Authentication implements CircleId
      * @param dataId DataId
      */
     public void setDataId(final String dataId) {
-        this.dataId = dataId;
+        this.dataId = Constants.lowerId(dataId);
     }
 
     /**
@@ -206,7 +206,7 @@ public final class ProcessDataRequest extends Authentication implements CircleId
      */
     @Override
     public void setCircleId(final String circleId) {
-        this.circleId = circleId;
+        this.circleId = Constants.lowerId(circleId);
     }
 
     /**
@@ -223,7 +223,7 @@ public final class ProcessDataRequest extends Authentication implements CircleId
      * @param targetCircleId Target CircleId
      */
     public void setTargetCircleId(final String targetCircleId) {
-        this.targetCircleId = targetCircleId;
+        this.targetCircleId = Constants.lowerId(targetCircleId);
     }
 
     /**
@@ -277,7 +277,7 @@ public final class ProcessDataRequest extends Authentication implements CircleId
      * @param folderId FolderId
      */
     public void setFolderId(final String folderId) {
-        this.folderId = folderId;
+        this.folderId = Constants.lowerId(folderId);
     }
 
     /**
@@ -295,7 +295,7 @@ public final class ProcessDataRequest extends Authentication implements CircleId
      * @param targetFolderId Target FolderId
      */
     public void setTargetFolderId(final String targetFolderId) {
-        this.targetFolderId = targetFolderId;
+        this.targetFolderId = Constants.lowerId(targetFolderId);
     }
 
     /**

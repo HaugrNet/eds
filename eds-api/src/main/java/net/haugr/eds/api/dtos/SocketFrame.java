@@ -328,7 +328,7 @@ public final class SocketFrame implements Serializable {
      * @param memberId The ID of the Member
      */
     public void setMemberId(final String memberId) {
-        this.memberId = memberId;
+        this.memberId = Constants.lowerId(memberId);
     }
 
     /**
@@ -364,7 +364,7 @@ public final class SocketFrame implements Serializable {
      * @param circleId The ID of the Circle
      */
     public void setCircleId(final String circleId) {
-        this.circleId = circleId;
+        this.circleId = Constants.lowerId(circleId);
     }
 
     /**
@@ -418,7 +418,7 @@ public final class SocketFrame implements Serializable {
      * @param entryId The ID of the entry
      */
     public void setEntryId(final String entryId) {
-        this.entryId = entryId;
+        this.entryId = Constants.lowerId(entryId);
     }
 
     /**
@@ -436,7 +436,7 @@ public final class SocketFrame implements Serializable {
      * @param about The ID of the entry which another is about
      */
     public void setAbout(final String about) {
-        this.about = about;
+        this.about = Constants.lowerId(about);
     }
 
     /**
@@ -616,7 +616,7 @@ public final class SocketFrame implements Serializable {
      * @param to The ID of the Member a signal is for
      */
     public void setTo(final String to) {
-        this.to = to;
+        this.to = Constants.lowerId(to);
     }
 
     /**
@@ -742,7 +742,7 @@ public final class SocketFrame implements Serializable {
      * @param dataId The ID of the Data Object
      */
     public void setDataId(final String dataId) {
-        this.dataId = dataId;
+        this.dataId = Constants.lowerId(dataId);
     }
 
     /**

@@ -268,7 +268,7 @@ public final class ProcessMemberRequest extends Authentication implements Action
      * @param memberId MemberId
      */
     public void setMemberId(final String memberId) {
-        this.memberId = memberId;
+        this.memberId = Constants.lowerId(memberId);
     }
 
     /**
@@ -371,7 +371,7 @@ public final class ProcessMemberRequest extends Authentication implements Action
     }
 
     public void setCircleId(final String circleId) {
-        this.circleId = circleId;
+        this.circleId = Constants.lowerId(circleId);
     }
 
     public String getCircleId() {

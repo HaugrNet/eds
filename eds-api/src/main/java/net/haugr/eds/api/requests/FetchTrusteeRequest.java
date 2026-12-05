@@ -74,7 +74,7 @@ public final class FetchTrusteeRequest extends Authentication implements CircleI
      * @param memberId MemberId
      */
     public void setMemberId(final String memberId) {
-        this.memberId = memberId;
+        this.memberId = Constants.lowerId(memberId);
     }
 
     /**
@@ -91,7 +91,7 @@ public final class FetchTrusteeRequest extends Authentication implements CircleI
      */
     @Override
     public void setCircleId(final String circleId) {
-        this.circleId = circleId;
+        this.circleId = Constants.lowerId(circleId);
     }
 
     /**

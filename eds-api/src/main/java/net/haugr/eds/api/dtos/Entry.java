@@ -164,7 +164,7 @@ public final class Entry implements Serializable {
      * @param entryId The ID of the entry
      */
     public void setEntryId(final String entryId) {
-        this.entryId = entryId;
+        this.entryId = Constants.lowerId(entryId);
     }
 
     /**
@@ -182,7 +182,7 @@ public final class Entry implements Serializable {
      * @param circleId The ID of the Circle
      */
     public void setCircleId(final String circleId) {
-        this.circleId = circleId;
+        this.circleId = Constants.lowerId(circleId);
     }
 
     /**
@@ -254,7 +254,7 @@ public final class Entry implements Serializable {
      * @param about The ID of the entry which this one is about
      */
     public void setAbout(final String about) {
-        this.about = about;
+        this.about = Constants.lowerId(about);
     }
 
     /**
@@ -290,7 +290,7 @@ public final class Entry implements Serializable {
      * @param memberId The ID of the author
      */
     public void setMemberId(final String memberId) {
-        this.memberId = memberId;
+        this.memberId = Constants.lowerId(memberId);
     }
 
     /**

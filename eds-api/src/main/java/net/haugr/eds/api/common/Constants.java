@@ -82,6 +82,21 @@ public final class Constants {
     public static final Pattern ID_PATTERN = Pattern.compile(ID_PATTERN_REGEX);
 
     /**
+     * <p>Ids are written in lower case everywhere, but a client may send them
+     * in upper or mixed case (the hexadecimal digits of a UUID are case
+     * insensitive, and some tools print them in upper case). Every id which
+     * enters the stone is put in lower case with this method, before it is
+     * checked and used. A value which is no id is changed in case only, and
+     * is refused by the check as before.</p>
+     *
+     * @param id An id as sent by a client, may be null
+     * @return The id in lower case, or null if it was null
+     */
+    public static String lowerId(final String id) {
+        return (id == null) ? null : id.toLowerCase(java.util.Locale.ROOT);
+    }
+
+    /**
      * <p>The name which the tests and the examples give the Stone
      * Administrator. A stone doesn't ask for it: it has no account to begin
      * with, and the first who comes to it becomes its Stone Administrator,

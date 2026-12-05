@@ -82,7 +82,7 @@ public final class TrusteeSecret implements Serializable {
      * @param memberId The ID of the Member
      */
     public void setMemberId(final String memberId) {
-        this.memberId = memberId;
+        this.memberId = Constants.lowerId(memberId);
     }
 
     /**

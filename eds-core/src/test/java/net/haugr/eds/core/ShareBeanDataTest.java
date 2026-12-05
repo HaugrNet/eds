@@ -284,6 +284,34 @@ final class ShareBeanDataTest extends DatabaseSetup {
     }
 
     @Test
+    void testIdsInUpperCaseAreTheSameIds() {
+        // NEW-2: an id in upper or mixed case is the id, in every request (it was 'not found').
+        final ShareBean bean = prepareShareBean();
+        final String folderId = bean.processData(addWithNameKey(MEMBER_1, CIRCLE_1_ID, null, nameKey(), Constants.FOLDER_TYPENAME)).getDataId();
+
+        final ProcessDataRequest add = addWithNameKey(MEMBER_1, CIRCLE_1_ID.toUpperCase(), folderId.toUpperCase(), nameKey(), Constants.DATA_TYPENAME);
+        final ProcessDataResponse added = bean.processData(add);
+        assertEquals(ReturnCode.SUCCESS.getCode(), added.getReturnCode(), added.getReturnMessage());
+        assertEquals(added.getDataId(), added.getDataId().toLowerCase());
+
+        final ProcessDataRequest update = updateWithNameKey(added.getDataId().toUpperCase(), null, nameKey());
+        update.setFolderId(folderId.toUpperCase());
+        final ProcessDataResponse updated = bean.processData(update);
+        assertEquals(ReturnCode.SUCCESS.getCode(), updated.getReturnCode(), updated.getReturnMessage());
+
+        final ProcessDataRequest copy = prepareRequest(ProcessDataRequest.class, MEMBER_1);
+        copy.setAction(Action.COPY);
+        copy.setDataId(added.getDataId().toUpperCase());
+        copy.setTargetCircleId(CIRCLE_2_ID.toUpperCase());
+        final ProcessDataResponse copied = bean.processData(copy);
+        assertEquals(ReturnCode.SUCCESS.getCode(), copied.getReturnCode(), copied.getReturnMessage());
+
+        final FetchDataRequest fetch = prepareRequest(FetchDataRequest.class, MEMBER_1);
+        fetch.setDataId(copied.getDataId().toUpperCase());
+        assertEquals(ReturnCode.SUCCESS.getCode(), bean.fetchData(fetch).getReturnCode());
+    }
+
+    @Test
     void testNameKeyOnCopyToAnotherCircle() {
         // The Name Key is made with a key of the Circle, so a copy or a move
         // only has the one the request gives for the target Circle.

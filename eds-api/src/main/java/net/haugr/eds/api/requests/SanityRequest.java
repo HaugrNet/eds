@@ -82,7 +82,7 @@ public final class SanityRequest extends Authentication implements CircleIdReque
      */
     @Override
     public void setCircleId(final String circleId) {
-        this.circleId = circleId;
+        this.circleId = Constants.lowerId(circleId);
     }
 
     /**

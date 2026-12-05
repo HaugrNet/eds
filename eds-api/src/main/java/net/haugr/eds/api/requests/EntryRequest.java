@@ -109,7 +109,7 @@ public final class EntryRequest implements Serializable {
      * @param about The ID of the entry which this one is about
      */
     public void setAbout(final String about) {
-        this.about = about;
+        this.about = Constants.lowerId(about);
     }
 
     /**

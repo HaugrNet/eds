@@ -1,14 +1,15 @@
 # EDS Security Review — REVIEW.md
 
 **Reviewer:** Mistral Vibe (static review; no build or tests executed)
-**Scope:** full project on `master`, then re-review on `feature/refactor` (at `1a455e68`)
+**Scope:** full project on `master`; re-review on `feature/refactor` (at `1a455e68`);
+delta review of `1a455e68..da9e99a5` (2026-12-05, see §7)
 **Focus:** weaknesses to close, security-first, with quality and release-readiness as secondary lenses.
 
 ---
 
 ## 1. Method
 
-Two rounds.
+Three rounds.
 
 **Round 1 — `master`.** Six parallel security reviewers plus line-by-line review of the
 crypto core (`Crypto`, `MasterKey`, `IVSalt`, `KeyAlgorithm`, `SettingManager`,
@@ -24,6 +25,14 @@ postdate in part — the Go CLI (`eds-cli`, vendor excluded), web UI, stone scri
 Java backend including the new crypto primitives (`ValueSeal`, `RowSeal`, `HybridKem`,
 `MemberKeyPair`, `Nonce`) and the race-prone flows — and (c) cross-checked every verdict against
 the ledger.
+
+**Round 3 — the delta `1a455e68..da9e99a5` (12 commits, 67 files, +3916/−838).** Four parallel
+deep reviewers, one per fix cluster, plus a personal verification of the DATA-1 lock-ordering
+fix: (a) the two availability fixes (HTTP4-1 body pools `bb951ba0`, AVAIL-2 login-delay reorder
+`00b80d9b`) — proven correct or broken; (b) the DATA-1 data-loss race fix (`9f7c74b4`) and the
+manager/DAO/guard-test delta; (c) the round-8 hardening (`cce255e5`: entropy rule, JSON nesting
+depth, docs); (d) an audit of the ledger itself, trying to prove `FINDINGS.md` wrong. Verdicts
+cross-checked against ledger row ids throughout.
 
 ---
 
@@ -172,9 +181,163 @@ the changed code found no new High.
 Cheap pre-release polish: N-8 (warn before clear-text masterkey post), N-9 (wire
 `forgetDownloads` into `sessionEnded`), and record N-2/N-3/N-8 as new ledger rows.
 
+*(Sections 2–7 record the state at `1a455e68`. The release assessment above is superseded by
+§7.9 for the state at `da9e99a5`.)*
+
 ---
 
-## 7. Limitations of this review
+## 7. Round 3 — review of the delta `1a455e68..da9e99a5` (2026-12-05)
+
+The delta's 12 commits close two of the four High findings (HTTP4-1, AVAIL-2), fix a data-loss
+race (DATA-1), and land the round-8 hardening (entropy rule, JSON nesting depth) with guard
+tests. All four fix clusters were reviewed for correctness and for new weaknesses they introduce;
+the ledger itself was audited as the adversary.
+
+### 7.1 DATA-1 — data-loss race fix (`9f7c74b4`): CLOSED
+
+`ProcessDataManager` now takes content rows → object row (`SELECT … FOR UPDATE`,
+`CommonDao.lockMetadata`) → stored-bytes rows in a fixed order on both delete and move;
+`CommonDao.delete` locks the metadata row before reading `storedLengthOfObject` and skips the
+byte subtraction when the row is already gone. Attacked in both directions
+(delete-while-first-upload, upload-while-delete) plus copy, folder delete, circle-delete cascade,
+sanity/sanitizer reads and storage-ceiling accounting: the race is closed on every reachable
+path, and byte sums stay consistent. The one residual (a deadlock window the database resolves
+with a 503 and a successful retry) is documented in PLAN.md by the fix commit itself. The new
+`AbstractRotationLockOrderTest` asserts state (`SUM_OF_PARTS_OF_CIRCLE == STORED_BYTES_OF_CIRCLE`)
+with real concurrent transactions on H2 and PostgreSQL — it fails without the fix and would fail
+on a deadlock.
+
+### 7.2 HTTP4-1 — body pools (`bb951ba0`): CLOSED, one new Medium
+
+Pool classification cannot be straddled or upgraded (class from a method+normalized-path table,
+`BodyLimit.classOf`, always erring toward the smallest class); accounting is leak-free (release
+on every exit path, hard error on over-give); filter order verified against Quarkus 3.40.1.1
+(SourceFilter 2500 → ApiHeaders 1500 → BodyLimit 1000 → pre-matching BodyReceiver), so
+`BodyGate.start(null)` is unreachable in production; class isolation is test-guarded.
+
+**F-NEW-1 (Medium): the PRE_AUTH pool is anonymously and cheaply exhaustible, so a flood can
+still answer every login with 503.** The pool (heap/4/16 ≈ 8 MiB ≈ 128 concurrent 64 KiB bodies
+on 512 MB) has no per-source share, and the pre-matching `BodyReceiver` receives the body of
+*any* `/api` request before routing — ~128 slow connections keep it full and every real login
+fails `gate.take`. This contradicts the closing facet at `FINDINGS.md:1169` ("The login is out
+of it (its own pool)"): the login's own pool is the attack surface. The fix direction is the
+same as HTTP4-2's (per-source shares on the pre-auth class); one fix closes both rows.
+
+**F-NEW-2 (Low): the 130 s large-body cap cuts legal bodies at the stone's own minimum pace**
+(16 MiB at the documented 32 KiB/s minimum needs 512 s; the cap answers 408 after ~4.2 MiB) —
+re-opens R5-HTTP-9 for exactly the largest legal inline bodies. Fix: cap = `max(130,
+limit/pace + grace)` or document the pace requirement.
+
+**F-NEW-3 (Low, ledger correction):** the R8-HTTP-6/R5-HTTP-7 CORS facet is half right —
+`BodyLimit` 413/411 refusals (Vert.x layer) do lack CORS headers, but `BodyReceiver` 408/503 go
+through the global abort chain and *do* get them on Quarkus 3.40.1.1. One empirical curl with an
+`Origin:` header against a 408 before amending the row.
+
+### 7.3 AVAIL-2 — login-delay reorder (`00b80d9b`): CLOSED
+
+No refusal and no wait before the passphrase check on any of the four failure sites; waits run
+in `finally` with no PBKDF2 place, no DB connection and no lock held (test-verified by acquiring
+a place on another thread during the sleep); the account lock cannot be extended by continued
+guessing; the per-source key cannot be spoofed by default (untrusted `X-Forwarded-For` never
+read; trusted-proxy parsing fail-closed). The pacing residual is correctly accepted as AVAIL-2R.
+
+**F-NEW-4 (Low): the ≤5 s delay sleep holds a request worker thread** (≤64 stone-wide) — safe
+on Quarkus defaults, a stall vector only against a lowered `quarkus.thread-pool.max-threads`.
+Add to AVAIL-2R's residual list, or run the wait on a scheduler instead of the request thread.
+
+### 7.4 Round-8 hardening (`cce255e5`): the rule was fixed, not just the doc
+
+R8-CRYPTO-1: sorted binary MasterKey sources are now rated at the sorted-key space
+(log2(2·C(n+255,n))); all documented figures independently re-computed and exact; every gaming
+attempt (restricted alphabets, block sorting, constant bytes, truncation, UTF-8 armour) either
+cannot pass, is caught by another rule, or is an explicitly documented limit with measured
+numbers in RUNNING.md. JSON nesting depth (`JsonFactories.readObject`) converts Parsson's
+too-deep throw to `JsonException` at all five untrusted parse points; the sixth
+(`Peers.java:528`) is safe by construction. The openapi.json regeneration changed descriptions
+only (six endpoints spot-checked against the resources). The stone script's 11-line diff is
+prose only; the certificate pin is untouched.
+
+**F-NEW-5 (owner-accepted design decision): a 28-byte all-distinct sorted MasterKey source is
+accepted at a claimed 129.1 bits but has ~123.8 real bits** (strictly-increasing space
+C(256,28)). The owner rules this a deliberate waiver: the 128-bit floor is already high, and a
+~5-bit waiver on exactly this case — with the documentation as it stands — is the intended
+design. Recorded here as Accepted, not open.
+
+### 7.5 Guard tests: strong
+
+`AbstractRotationLockOrderTest` (real concurrent transactions, blocking detected not slept,
+state assertions), `ClaimCodeTest`, `FirstChoiceKeysTest` (cryptographic end-to-end), the
+`AuthenticationDelayTest` additions (fixed clock, recorded sleeps, derivation counts) and
+`ManagementBeanMasterKeyTest` additions (secret wiped on every path; no place held while
+sleeping) would all fail if their named guarantees broke. Two softenings: **F-NEW-6 (Low)** the
+order test's PostgreSQL leg locks with `FOR NO KEY UPDATE` (`LockSql.java:74/77`) while
+production takes plain `FOR UPDATE` (`CommonDao.java:258`) — no KEY SHARE deadlock is currently
+reachable that it would miss, but the guard tests a slightly weaker invariant; and the
+plain-`RuntimeException` branch of `JsonFactories` (see F-NEW-7) is untested.
+
+### 7.6 Remaining minor findings
+
+- **F-NEW-7 (Low):** `JsonFactories.readObject` mislabels every plain `RuntimeException` as
+  "nested too deeply" (fail-closed; misdiagnosis only). Narrow the match or document the breadth.
+- **F-NEW-8 (Info):** `CommonDao.delete`'s "row gone" branch is unreachable on the data path
+  (`lockObject` already throws); comment-only.
+- **F-NEW-9 (Info):** `Peers.java:528` builds its JSON reader directly instead of via
+  `JsonFactories.readObject`; safe today, cheap consistency fix.
+
+### 7.7 Ledger audit (FINDINGS.md @ da9e99a5)
+
+Counts fully consistent (recounted by script: 175 rows; Critical 0; High 3). All six sampled
+round-8 rows verified real with defensible classifications; the two re-opened rows and three
+regressions are genuinely closed at HEAD; the REV-N3/N4/N8 rows added from this review match the
+code. Three corrections:
+
+1. **R2-HTTP-1 (High): the fixed-part claim is wrong at HEAD** — "the upload no longer holds a
+   connection while its body arrives" is contradicted by `UploadDataManager`'s own Javadoc and
+   by the ledger's R8-HTTP-5 line. The residual (no `lock_timeout`; waiting requests each pin a
+   pooled connection) is real. Reword the status to "the upload runs in its own bounded
+   transaction and takes a stream place; it still holds one DB connection, its worker and the
+   content-row locks while the body arrives."
+2. **HTTP4-2 (High): "renewable 10 s grace" is stale** — the grace is not renewable; the attack
+   arithmetic holds via renewed bodies (~3.2/s). Wording only.
+3. **Bookkeeping:** R6-CRYPTO-10's Overview ID cell does not fold in "REV-N2" (the match lives
+   only in the Method bullet); HTTP4-1-N1 (F-NEW-1) weakens the closing statement of both
+   HTTP4-1 and the HTTP4-2 facet and should become a facet of one of them.
+
+### 7.8 New findings this round (summary)
+
+| ID | Severity | Finding | Ledger action |
+|---|---|---|---|
+| F-NEW-1 | **Medium** | Anonymous PRE_AUTH-pool exhaustion still 503s all logins | New facet of HTTP4-2 (or of HTTP4-1's residual) |
+| F-NEW-2 | Low | 130 s cap vs 32 KiB/s minimum pace cuts legal 16 MiB bodies | Fold into R5-HTTP-9 |
+| F-NEW-3 | Low | CORS facet half right (BodyReceiver answers *do* carry ACAO) | Correct R8-HTTP-6 after an empirical check |
+| F-NEW-4 | Low | Delay sleep holds worker threads | Append to AVAIL-2R |
+| F-NEW-5 | Accepted | 28-byte all-distinct sorted source ~5 bits under the bar | Owner decision: deliberate waiver of the 128-bit floor for this case (2026-12-05) |
+| F-NEW-6 | Low | Guard test's PG lock weaker than production | One-line align or new interleaving case |
+| F-NEW-7 | Low | `JsonFactories` mislabels plain RuntimeExceptions | Narrow or document |
+| F-NEW-8/9 | Info | Unreachable branch comment; `Peers` sixth parse point | Optional tidy-ups |
+
+### 7.9 Release-readiness update (supersedes §6)
+
+With HTTP4-1 and AVAIL-2 closed, the High class is three availability rows
+(AVAIL-1, R2-HTTP-1, HTTP4-2) — now effectively one question: per-source shares on the
+body/stream places (F-NEW-1 is HTTP4-2's last facet). All four fixes in this delta are real,
+correctly built and honestly documented. The release gates reduce to:
+
+1. Close or explicitly accept the three High rows plus F-NEW-1 (one fix direction covers
+   HTTP4-2 and F-NEW-1).
+2. Go toolchain bump for the shipped client binaries (R5-BBOX-6, stdlib 1.26.8 advisories).
+3. The 4-hour load test on the final commit (still not part of the verification).
+4. Ledger corrections (§7.7) so the record matches the code.
+
+### 7.10 Round-3 limitations
+
+Same as §8, plus: the CORS verdict on `BodyReceiver` refusals is static analysis of the
+Quarkus 3.40.1.1 interceptor chain, not an empirical curl; the pool-exhaustion arithmetic
+(F-NEW-1) is derived from the code's constants, not reproduced under load.
+
+---
+
+## 8. Limitations of this review
 
 - Static review only — no build, tests, or load tests were executed by the reviewer.
 - Vendored Go dependencies (`eds-cli/vendor/`) excluded by design.

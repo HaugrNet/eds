@@ -78,9 +78,9 @@ Computed from the Overview rows by a script (one row per underlying flaw) and ch
 | Critical | 0 | 0 | 0 | 0 |
 | High | 1 | 2 | 0 | 3 |
 | Medium | 17 | 14 | 5 | 36 |
-| Low | 40 | 14 | 32 | 86 |
-| Info | 10 | 3 | 37 | 50 |
-| **Total** | 68 | 33 | 74 | 175 |
+| Low | 42 | 14 | 32 | 88 |
+| Info | 11 | 3 | 37 | 51 |
+| **Total** | 71 | 33 | 74 | 178 |
 
 ### Relevance for 2.0 (classification of 2026-12-02; the rows of round 5, DOC5 and round 6 of 2026-12-03; of round 7 and round 8 of 2026-12-04)
 
@@ -90,12 +90,12 @@ Scope (`Backend`, `Rune`, `Tolk`, `Ops`, `Docs`) is the main place of the change
 
 | Scope | Blocks | Fix if cheap | Owner decision | Accept | Total |
 |---|---|---|---|---|---|
-| Backend | 0 | 50 | 22 | 57 | 129 |
+| Backend | 0 | 53 | 22 | 57 | 132 |
 | Rune | 1 | 0 | 2 | 8 | 11 |
 | Tolk | 0 | 0 | 3 | 3 | 6 |
 | Ops | 0 | 1 | 1 | 25 | 27 |
 | Docs | 0 | 1 | 1 | 0 | 2 |
-| **Total** | 1 | 52 | 29 | 93 | 175 |
+| **Total** | 1 | 55 | 29 | 93 | 178 |
 
 ### Backend blockers
 
@@ -286,7 +286,7 @@ The rows stay in the Overview; counts only here.
 | R6-AUTHZ-11 | Low | Open (regression of f9ed7aa8) | Backend | Fix if cheap | A setting is applied in memory before its transaction is known to commit: a failure after it leaves this stone with a value the database does not have | SettingManager.persistAndUpdateSetting :454-460 and deleteSetting :449-452 (`settings.set` / `settings.remove` at once); ManagementBean :232 (`SettingsSharing.changed` only on success); SettingManager.perform |
 | R6-AUTHZ-13 | Info | Accepted (small groups: documented in members.md; a fix needs a delete and a lock in two more places, and the block lasts at most until the hourly sweep) | Backend | Accept | An expired invitation which is not yet swept blocks createMember and a rename to its name with "already exists" | ProcessMemberManager.createMember :208 and updateOwnAccountName :711 (`findMemberByName != null`, no exception for an expired invitation) against inviteMember :271-272 (has it); the sweep is SanityManager.clearExpired, hourly (and wrong east of UTC, R5-FEAT-1) |
 | R6-CRYPTO-2 | Low | Open (regression of 17d1e24e, 6a6373b8) | Backend | Fix if cheap | The MasterKey is installed in memory before the transaction which stores its row has committed (first setup): a lost commit leaves a salt no row names, and a restart makes a new one | jce/MasterKey.unlockIf :421 (installs when the check returns); MasterKeyManager.processLocked :672-677 and setupMasterKey :824-828 (`install` inside `loadAtStartup`); ManagementBean.loadMasterKey :250-277 (on an EDSException after the install it only marks rollback and still returns `unlocked`) |
-| R6-CRYPTO-10 | Info | Open (regression of 17d1e24e, 6a6373b8) | Backend | Fix if cheap | `unlockIf` and `refreshVersions` can replace each other's `Installed` (the last writer wins) | jce/MasterKey.unlockIf :405-424 (`installed.set(tried)`) against addVersion / switchTo / refreshVersions (ManagementBean :314, MasterKeyManager :376, `updateAndGet`) |
+| R6-CRYPTO-10 / REV-N2 | Info | Open (regression of 17d1e24e, 6a6373b8) | Backend | Fix if cheap | `unlockIf` and `refreshVersions` can replace each other's `Installed` (the last writer wins) | jce/MasterKey.unlockIf :405-424 (`installed.set(tried)`) against addVersion / switchTo / refreshVersions (ManagementBean :314, MasterKeyManager :376, `updateAndGet`) |
 | R6-HTTP-5 | Low | Open (regression of 95e790fe) | Backend | Fix if cheap | A stream place is taken before the response is written and given back only by the writer, with a lease of an hour: a cancelled request may keep it | DataService.java :282-293 (`reserveStream` in `content`), :332-340 (`streamOf`, the only `place.release()`); StreamLimit.take :219-254 (lease = `eds.stream.transaction.timeout.seconds`, default 3600) |
 | R6-HTTP-7 / R8-FEAT-11 | Low | Accepted (small groups: needs many concurrent large reads, a hostile Member or a very large Circle; temporary; the exposure is not larger than before; regression of 996f91e0) | Backend | Accept | Responses with inline content and pages of entries are built whole in memory with no response budget, and the body budget counts its own bodies once while holding them twice | FetchDataManager.readSmallDataObject :199-229 (decrypted byte[], then Base64 in the JSON); FeatureManager.entries with Constants.MAX_ENTRY_PAGE 200 and a 70000-byte kind; SocketHub MAX_PENDING_SENT 32 M characters (:135, :1425); ContentCopier.copyInMemory; BodyReceiver.Pending.arrived :290-298 |
 | R6-HTTP-8 | Low | Open | Backend | Fix if cheap | Upload requests do database work before the Session is verified (a transaction of an hour is opened and a query runs) | ShareBean.uploadContent :327-349 (`StreamTransaction.run(... 3600 s)`, then `findCircleIdOfData` before `perform` verifies); ShareBean.processData :386-401 (`circlesOf` before `perform`); UploadDataManager.perform :99-136; the upload is exempt from BodyLimit by path |
@@ -330,6 +330,9 @@ The rows stay in the Overview; counts only here.
 | REV-N3 | Low | Open | Backend | Fix if cheap | One Trustee whose stored public key can not be read aborts the whole Circle Secret rotation, with no isolation per Trustee and no alarm | RotationManager.java :157-172 (`wrapCircleKey(trustee.getMember(), ...)` for every Trustee in one transaction); MemberKeyPair.fromArmored (a null is not covered by its catch) |
 | REV-N4 | Info | Accepted (small groups: no async consumer exists) | Backend | Accept | The limits by source fall back to "no source" when the request context is not active: BodyGate allows and LoginDelay is not keyed | SourceFilter.current() :108-115 (returns null without an active request context) |
 | REV-N8 | Low | Open | Ops | Fix if cheap | The stone script posts the claim code, the admin passphrase and the raw MasterKey in clear text to a non-loopback `STONE_BIND` when TLS is off, without a warning | accessories/podman/stone: apiPost :226-233, bindAddress :150, claim/masterKey post :1845-1854, rotation :1896 |
+| REV3-6 | Low | Open | Backend | Fix if cheap | The lock-order guard test locks `eds_metadata` with `FOR NO KEY UPDATE` on PostgreSQL where `CommonDao.lockMetadata` takes `FOR UPDATE` | eds-core/src/test/.../LockSql.java :91 (LOCK_METADATA, a deliberate match of what Hibernate takes for PESSIMISTIC_WRITE) against CommonDao.java :258 (native `FOR UPDATE`) |
+| REV3-7 | Low | Open | Backend | Fix if cheap | `JsonFactories.readObject` answers every plain RuntimeException of the parser as "nested too deeply" | JsonFactories.java :47 (TOO_DEEP), :64; the plain-RuntimeException branch has no test of another cause |
+| REV3-8 / REV3-9 | Info | Open | Backend | Fix if cheap | The branch of `CommonDao.delete` for a row which is gone is not reachable on the data path (`lockObject` throws first), and `Peers.open` builds its JSON reader directly instead of through `JsonFactories.readObject` | CommonDao.delete (comment only); Peers.java :525-529 (safe today: the text is sealed with our MasterKey first) |
 | R8-HTTP-11 | Info | Accepted (no thread is held (the HTTP layer drains the body); only a descriptor, which the idle timeout ends) | Backend | Accept | A refused upload or thumbnail request does not carry `Connection: close`: the connection stays open and swallows the unread body | DataService.uploadContent; BodyLimit.check (uploads skip the pre-check) |
 
 ## Owner decisions waiting
@@ -911,7 +914,7 @@ Only the rows which are not Fixed, the `Blocks` rows first. Each says how to rep
 ### R2-HTTP-1: One Member takes every database connection with slow content uploads, and the whole stone stops answering
 
 - Severity: High; CONFIRMED
-- Status: Partly (974b6000, 996f91e0); rest: R5-DATA-3. round 5 (R5-DATA-3, PoC data/tL.py): the upload no longer holds a connection while its body arrives, but it holds the content rows FOR UPDATE for the whole transfer, and the requests which wait for them (copy, move, delete, replace) each hold a pooled connection with no lock timeout: logins answer 594 and /status 500 for as long as the upload runs
+- Status: Partly (974b6000, 996f91e0); rest: R5-DATA-3. round 5 (R5-DATA-3, PoC data/tL.py): the upload runs in its own bounded transaction and takes a stream place, but it still holds one database connection, its worker and the content rows FOR UPDATE while the body arrives (round 9 review, REVIEW.md 7.7; `UploadDataManager` javadoc, R8-HTTP-5), and the requests which wait for them (copy, move, delete, replace) each hold a pooled connection with no lock timeout: logins answer 594 and /status 500 for as long as the upload runs
 - Scope: Backend
 - Relevance: Fix if cheap: temporary denial of service by one Member or by accident, no data loss; closes with R5-DATA-3 (a lock timeout and a place for copy and move), in the topic 'Simple source-independent limits on slow bodies and downloads'
 - Where: eds-core/.../services/DataService.java (uploadContent, putThumbnail); ShareBean.java (StreamTransaction); DataDao.java:157-180 (lockContentWithThumbnails)
@@ -1155,18 +1158,18 @@ Only the rows which are not Fixed, the `Blocks` rows first. Each says how to rep
 ### HTTP4-2 / NEW-8 / R5-BBOX-5 / R6-HTTP-3 / R6-BBOX-2: Behind a proxy which isn't trusted (the new default), one client keeps the 32 body places of all clients with ~3 one-byte bodies a second
 
 - Severity: High; CONFIRMED; caused by ef28b7c4, 996f91e0
-- Status: Open (parked fix). code at feature/refactor: PER_SOURCE 32 with renewable 10 s grace; the owner backlog topic 5 parks the body-slot design (T5-1 shows it via nginx)
+- Status: Open (parked fix). code at feature/refactor: PER_SOURCE 32, the 10 s grace is not renewable (the attack works through renewed bodies, about 3.2 a second); the owner backlog topic 5 parks the body-slot design (T5-1 shows it via nginx)
 - Scope: Backend
 - Relevance: Fix if cheap: temporary denial of service behind an untrusted proxy, no data loss; closes with the topic 'Simple source-independent limits on slow bodies and downloads' (no renewable grace); the trusted-proxy default stays an owner decision; the Caddy part is Ops
 - Where: BodyReceiver.java:92-96; BodyGate.java start; SourceFilter/TrustedProxies; stone Caddy template
-- Reproduction: Through a streaming proxy keep 32 login bodies of Content-Length 100 open with one byte each, renewed every 8 s: the other clients' bodies get 503.
+- Reproduction: Through a streaming proxy keep 32 login bodies of Content-Length 100 open with one byte each, each replaced by a new one every 10 s: the other clients' bodies get 503.
 - To close it: Buffer non-upload bodies in the Caddy example, tell the shared body places in the docs, no fresh grace for renewals
 - Owner decision: trusted-proxy default (none now) or a precise mechanism (the owner backlog)
 - Fix reviewed on iteration/round-2: 78d4315d, fa65b8d9 (F1 review: per-source count gone; POST to content via nginx F1-2 fixed by fa65b8d9)
 - Re-found in round 5 (R5-BBOX-5): PoC blackbox/slow.py from one address: 10 slow bodies answer 200, 40 give 503 for every request of that address (`/version` included) until the stone ends the bodies (10 s grace, then the pace floor), and the attacker repeats; 25 wrong passphrases at `carol` take her next login 1.9 s, at the cap 5 s. `X-Forwarded-For` from an untrusted peer is ignored correctly (three spoofed values did not escape the delay) and warned once. Reviewer: keep the defaults, make `stone check` and the start log warn when the stone sees `X-Forwarded-For` or a private peer address and no proxy is listed, make PER_SOURCE a setting; re-triage after the deployment decision (Low, Medium if a public proxy without body buffering forwards to it).
 - Re-found in round 6 (R6-HTTP-3): behind an untrusted proxy the whole group is one source for bodies and pre-AUTH sockets (PER_SOURCE 32, `SocketHub` MAX_WAITING_PER_SOURCE 8, empty trusted list); new idea only: show the state "proxy not trusted" in the status and `/q/health`
 - Re-found in round 6 (R6-BBOX-2): all three effects (sockets, bodies, the named login) are in rows (AVAIL-2R, AVAIL-3, R2-HTTP-6); the proxy-help wording is in "To close it"
-- Facet from the closing of HTTP4-1 (bb951ba0, final review F3): one source still holds up to 32 bodies, so from one address 32 x 1 MiB fills the whole JSON pool at `-Xmx512m` (42 to 60 s, repeated: every authenticated JSON call, `updateMember` and thumbnails get 503), and 32 large bodies the large pool (130 s). The login is out of it (its own pool); the other classes are not. Written in SECURITY.md and RUNNING.md. The close is the same as above: a share of the bytes per source in place of the count of places, with the trusted-proxy mechanism (2.1 candidate); keeping the large class for the authenticated is a 2.1 candidate too.
+- Facet from the closing of HTTP4-1 (bb951ba0, final review F3): one source still holds up to 32 bodies, so from one address 32 x 1 MiB fills the whole JSON pool at `-Xmx512m` (42 to 60 s, repeated: every authenticated JSON call, `updateMember` and thumbnails get 503), and 32 large bodies the large pool (130 s). The login is out of the JSON and large floods (its own pool) but not out of its own: the pre-authentication pool is 8 MiB at `-Xmx512m`, a source holds at most 32 bodies of 64 KiB (2 MiB), so about four sources keep it full for 10 seconds at a time and every login gets 503 meanwhile (REVIEW.md F-NEW-1, which called it Medium and the pool without a share per source: the count of 32 bodies is the share; behind an untrusted proxy all clients are one source, which is then held to 2 MiB). Written in SECURITY.md; the other classes are not out of it. Written in SECURITY.md and RUNNING.md. The close is the same as above: a share of the bytes per source in place of the count of places, with the trusted-proxy mechanism (2.1 candidate); keeping the large class for the authenticated is a 2.1 candidate too.
 
 ### HTTP4-3 / OPS4-2: The nginx template spools any anonymous body up to 1100 MB to disk before the stone refuses it at 16 MiB
 
@@ -1710,6 +1713,7 @@ Only the rows which are not Fixed, the `Blocks` rows first. Each says how to rep
 - Reproduction: PoC http/: a 1 KiB/s reader is cut after about 50 s. A JSON body (login, addData with inline data up to 10 MiB) must keep 32 KiB/s after 10 s, so an inline upload of 10 MiB from a link under 256 kbit/s fails with 408.
 - To close it: Name the setting in the 408 text and in the client-visible message of a cut upload; consider a default of 8 KiB/s.
 - Owner decision: Default pace floor for slow links (R5-HTTP-9); recommendation: name the setting in the message now, decide the number with the limits topic.
+- Facet from the round 9 review (REVIEW.md F-NEW-2): the 130 second cap of the large class is shorter than the pace floor needs for the largest legal bodies: 16 MiB at 32 KiB/s needs 512 seconds, the cap ends it after about 4 MiB (408). Known and written in SECURITY.md and RUNNING.md (inline content over about 105 KiB/s goes with `PUT …/content`, which has no total time); `setSecrets` and entries of the large class have no such way. Owner decision of 2026-12-05: the pace stays at 32 KiB/s as a setting. A cap of max(130 s, limit / pace + grace) is the alternative, which would give back what the cap took from the pool.
 
 ### R5-HTTP-11 / R6-HTTP-6 / R7-HTTP-1 / R7-FEAT-3 / R8-HTTP-4: The WebSocket accepts any `Origin`, has no limit of connections per Member after AUTH, and its read frames (GET, LIST, COUNT, JOIN) are not budgeted
 
@@ -1991,6 +1995,33 @@ Only the rows which are not Fixed, the `Blocks` rows first. Each says how to rep
 - Where: accessories/podman/stone: apiPost :226-233 (the clear-text branch), bindAddress :150, the posts of `/masterKey` :1845-1854 and `/masterKey/rotation` :1896
 - Reproduction: Would be confirmed by: `STONE_BIND=0.0.0.0` without a certificate, then the claim command: the post goes out as plain HTTP with no warning. Not run.
 - To close it: Warn, or refuse unless the host is loopback or `--insecure` is given, before the post that carries the MasterKey.
+
+### REV3-6: The guard test of the lock order takes a weaker lock than production on `eds_metadata`
+
+- Severity: Low; read from the code (REVIEW.md F-NEW-6, round 9 review of 1a455e68..da9e99a5)
+- Status: Open
+- Scope: Backend
+- Relevance: Fix if cheap: no deadlock is known which the test would miss, but `FOR UPDATE` conflicts with a foreign-key insert (KEY SHARE) where `FOR NO KEY UPDATE` does not
+- Where: LockSql.java :91 against CommonDao.java :258
+- To close it: `LOCK_METADATA` as `FOR UPDATE` in the PostgreSQL leg (the others stay as Hibernate takes them), or a test of the interleaving with a child insert.
+
+### REV3-7: `JsonFactories.readObject` mislabels a plain RuntimeException as "nested too deeply"
+
+- Severity: Low; read from the code (REVIEW.md F-NEW-7)
+- Status: Open
+- Scope: Backend
+- Relevance: Fix if cheap: fail-closed, the misdiagnosis only; the text tells a client the wrong cause
+- Where: JsonFactories.java :47, :64 and the catch
+- To close it: Match the depth failure of the parser (its message or cause) and let another RuntimeException through, or word the answer for both; add the test of another cause.
+
+### REV3-8 / REV3-9: A branch which can not be reached, and a JSON reader built outside the factory
+
+- Severity: Info; read from the code (REVIEW.md F-NEW-8, F-NEW-9)
+- Status: Open
+- Scope: Backend
+- Relevance: Fix if cheap: tidy-ups, nothing is reachable
+- Where: CommonDao.delete (the row-gone branch after `lockObject`); Peers.java :525-529
+- To close it: A comment or the removal of the branch; `JsonFactories.readObject` in `Peers.open`.
 
 ### R6-HTTP-11: The status and the log are blind to the refusals of the first HTTP layer (413, 408, 503, the redirect and 426), and short-lived under a flood
 

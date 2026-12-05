@@ -50,7 +50,6 @@ import net.haugr.eds.core.exceptions.VerificationException;
 import net.haugr.eds.core.jce.EntropyVerifier;
 import net.haugr.eds.core.jce.MasterKey;
 import net.haugr.eds.core.jce.MemberKeyPair;
-import net.haugr.eds.core.jce.PassphraseLimit;
 import net.haugr.eds.core.jce.RecoveryKeys;
 import net.haugr.eds.core.enums.SanityStatus;
 import net.haugr.eds.core.jce.DataFormat;
@@ -59,7 +58,6 @@ import net.haugr.eds.core.jce.Crypto;
 import net.haugr.eds.core.jce.SecretEDSKey;
 import net.haugr.eds.core.model.CommonDao;
 import net.haugr.eds.core.model.Settings;
-import net.haugr.eds.core.model.entities.CaseFolding;
 import net.haugr.eds.core.model.entities.CircleEntity;
 import net.haugr.eds.core.model.entities.DataEntity;
 import net.haugr.eds.core.model.entities.KeyEntity;
@@ -131,8 +129,10 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
     private AuthAttempts attempts = null;
     /** The account was made by this request (claimStone), and isn't committed yet. */
     private boolean claimed = false;
-    /** The account name (case folded) whose turn in the login delay this request took, or null. */
-    private String admitted = null;
+    /** The account name the request came with, for the delay of its wrong passphrases, or null. */
+    private String attemptedAs = null;
+    /** How long the answer to this request's wrong passphrase is to wait, in nanoseconds, see {@link #settleDelay}. */
+    private long delayNanos = 0;
 
     /** The answer to a new account with a name which another has, before and after the database's own check. */
     protected static final String ACCOUNT_EXISTS = "An Account with the requested AccountName already exist.";
@@ -142,8 +142,6 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
 
     /** The answer to wrong credentials, and to a locked account, so a lock tells nothing more. */
     public static final String WRONG_CREDENTIALS = "Cannot authenticate the Account from the given Credentials.";
-    /** The answer to an attempt at a passphrase which its source made too fast after the ones before. */
-    public static final String TOO_MANY_ATTEMPTS = "Too many attempts at this account came from your address just now; try again in a few seconds.";
 
     /** The answer to a Member whose Trustee row was removed or given a lower level while the request ran. */
     public static final String NO_LONGER_PERMITTED = "The requesting Account is no longer permitted to do this in the Circle: "
@@ -247,13 +245,15 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
             //     the Account, else an Exception is thrown. The account is
             //     read in a transaction of its own, so this request holds no
             //     connection while the passphrase is checked.
-            //       The turn in the delay of the attempts at the name comes
-            //     before the place, so a request which waits for its turn
-            //     holds none.
-            final String name = trim(authentication.getAccountName());
-            admit(name);
-            try (var _ = placeFor(name)) {
+            //       The passphrase is checked first, always: nothing keeps
+            //     a request from being checked, so the right passphrase is
+            //     never refused by the delay of the wrong ones. Only the
+            //     answer to a wrong passphrase waits, and after the place is
+            //     given back, so a request which waits holds none.
+            try (var _ = crypto.passphrasePlace()) {
                 verifyAccount(authentication, circleId);
+            } finally {
+                settleDelay();
             }
         }
 
@@ -416,6 +416,7 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
     private void verifyAccount(final A authentication, final String circleId) {
         final String account = nameOf(authentication.getAccountName());
         final byte[] credential = authentication.getCredential();
+        attemptedAs = account;
         if (attempts == null) {
             // Without the Bean's transactions of their own, as before;
             // checkPassphrase refuses it.
@@ -506,7 +507,7 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
             MemberEntity memberEntity = dao.findMemberByName(account);
             if (memberEntity == null) {
                 if (!mayClaimTheStone(authentication)) {
-                    throw unknownAccount(credential);
+                    throw unclaimedStone(credential);
                 }
                 memberEntity = claimStone(account, credential, authentication.getClaimCode());
             }
@@ -595,14 +596,14 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
      */
     protected final MemberEntity claimStone(final String accountName, final byte[] credential, final String claimCode) {
         if (!ClaimCode.getInstance().permits(claimCode)) {
-            throw unknownAccount(credential);
+            throw unclaimedStone(credential);
         }
         // Once the stone has an account, it keeps one (its Stone
         // Administrator can't be deleted): an unknown name then takes no
         // lock, so many of them aren't checked one at a time.
         if (dao.countMembers() != 0) {
             ClaimCode.getInstance().consume();
-            throw unknownAccount(credential);
+            throw unclaimedStone(credential);
         }
         // The first account's name follows the rule of every account name; only who has the code learns of it.
         if (!AbstractRequest.isValidAccountName(accountName)) {
@@ -611,12 +612,12 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
         dao.lockForTheFirstAccount();
         if (dao.countMembers() != 0) {
             ClaimCode.getInstance().consume();
-            throw unknownAccount(credential);
+            throw unclaimedStone(credential);
         }
         // A stone which has Circles has had accounts: someone took them out of the database, and a claim would give
         // the stone to whoever has the code (the Circles stay unreadable, their keys were wrapped for the accounts).
         if (dao.countCircles() != 0) {
-            throw unknownAccount(credential);
+            throw unclaimedStone(credential);
         }
 
         // The code stays until the stone is seen to have an account (the other places which call ClaimCode.consume): a
@@ -641,8 +642,28 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
         return unknownAccount(credential, dao.findMemberOfHighestPasswordCost());
     }
 
+    /**
+     * The refusal of a request which reached a stone without accounts, and
+     * wasn't let claim it: answered as an unknown account, after the same
+     * work, but not counted in the delay of the wrong passphrases. A stone
+     * without accounts has no name which is one, so the delay has nothing to
+     * hide, and the claim code is a random 128-bit secret, so a wait slows
+     * no guess. The wait would be done in this request's transaction, which
+     * has read the accounts and, once it has taken the first account's lock,
+     * holds it: those who claim would wait for each other.
+     *
+     * @param credential The passphrase given
+     * @return The refusal
+     */
+    private AuthenticationException unclaimedStone(final byte[] credential) {
+        spendThePassphraseCost(credential, dao.findMemberOfHighestPasswordCost());
+        return new AuthenticationException(WRONG_CREDENTIALS);
+    }
+
     private AuthenticationException unknownAccount(final byte[] credential, final MemberEntity costly) {
         spendThePassphraseCost(credential, costly);
+        // The same delay as a wrong passphrase of a name which is an account, after the same work.
+        failedAttempt(attemptedAs);
         return new AuthenticationException(WRONG_CREDENTIALS);
     }
 
@@ -1300,49 +1321,46 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
     }
 
     /**
-     * Takes the turn of an attempt at the account name in the progressive
-     * delay of the attempts, and waits for it. A manager without the Bean has
-     * no delay: it refuses to check a passphrase ({@link #checkPassphrase}).
+     * Names the account name the request came with, for the delay of its wrong
+     * passphrases ({@link #failedAttempt}), where a refusal doesn't carry it.
      *
      * @param account The account name given
      */
-    protected final void admit(final String account) {
-        if (attempts == null) {
-            return;
-        }
-        if (!attempts.admit(account)) {
-            // Only the attempts of this source are refused, so it is its own
-            // guessing which refuses it: busy, and not a wrong passphrase, which
-            // would tell an owner who shares the source to doubt the right one.
-            // It tells nothing of the name: an unknown one is refused alike.
-            throw new EDSException(ReturnCode.SERVICE_BUSY, TOO_MANY_ATTEMPTS);
-        }
-        admitted = foldedName(account);
+    protected final void attemptingAs(final String account) {
+        attemptedAs = account;
     }
 
     /**
-     * Takes a place to check a passphrase. An attempt which gets none is
-     * answered as busy, and the turn its name took in the delay of the
-     * attempts is given back: it was not tried, so it doesn't count, and
-     * attempts which are refused so leave nothing behind (see
-     * {@link LoginDelay}).
+     * Counts a wrong passphrase for the account name in the progressive delay
+     * of the wrong passphrases, and notes how long its answer is to wait. It
+     * neither refuses nor waits: the wait is {@link #settleDelay}, done where
+     * every place to check a passphrase is given back, as this is called within
+     * them. Called where a passphrase has been found wrong, and nowhere else: a
+     * right passphrase which is refused afterwards is no failure. A manager
+     * without the Bean has no delay.
      *
-     * @param admittedName The name whose turn this request took for this check, or null if none
-     * @return The place
+     * @param account The account name given
      */
-    private PassphraseLimit.Place placeFor(final String admittedName) {
-        try {
-            return crypto.passphrasePlace();
-        } catch (EDSException e) {
-            if ((attempts != null) && (admittedName != null)) {
-                attempts.withdraw(admittedName);
-            }
-            throw e;
+    protected final void failedAttempt(final String account) {
+        if (attempts != null) {
+            delayNanos = Math.max(delayNanos, attempts.failed(account));
         }
     }
 
-    private static String foldedName(final String account) {
-        return CaseFolding.of((account != null) ? account.trim() : "");
+    /**
+     * Waits for the delay of the wrong passphrase which {@link #failedAttempt}
+     * noted, if there was one. It must be called where the request holds no
+     * place to check a passphrase: the outermost one, after they are all given
+     * back. A request which is answered at once because it would wait longer
+     * than the ceiling notes none (it isn't counted); one which finds the
+     * waiting full is counted, and the wait is skipped there.
+     */
+    protected final void settleDelay() {
+        final long nanos = delayNanos;
+        delayNanos = 0;
+        if ((attempts != null) && (nanos > 0)) {
+            attempts.pause(nanos);
+        }
     }
 
     /**
@@ -1383,16 +1401,10 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
             throw new IllegalStateException("A passphrase is checked without the count of its attempts, see limitAttempts.");
         }
         final boolean limited = !claimed && (settings.getAuthMaxFailedAttempts() > 0);
-        final boolean admittedHere = !Objects.equals(admitted, foldedName(entity.getName()));
-        if (admittedHere) {
-            // Not an account of the name this request came with (the MasterKey request, a passphrase asked for again).
-            admit(entity.getName());
-        }
-
         // The attempt is counted first, so no more are tried than the limit
         // allows; after the place to check it is taken, so a busy answer is
         // no attempt.
-        try (var _ = placeFor(admittedHere ? entity.getName() : null)) {
+        try (var _ = crypto.passphrasePlace()) {
             return tryPassphrase(entity, credential, message, limited, !limited || attempts.begin(entity.getId()));
         }
     }
@@ -1407,11 +1419,14 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
             // into an EDS Crypto Exception. If that is the case, the Member has
             // provided invalid credentials - with which it is not possible to
             // extract the KeyPair for the Account.
+            failedAttempt(entity.getName());
             throw new AuthenticationException(message, e);
         }
         if (!permitted) {
             // Locked: the passphrase was checked only so the answer takes
-            // as long as to a wrong one; even a right one is refused.
+            // as long as to a wrong one; even a right one is refused, and
+            // delayed as a wrong one.
+            failedAttempt(entity.getName());
             throw new AuthenticationException(message);
         }
         if (limited) {

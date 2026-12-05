@@ -504,6 +504,9 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
             if (request != null) {
                 wipe(request.getSecret());
             }
+            // The wait of a wrong passphrase, when no place to check a passphrase is held any longer: the request of a
+            // locked stone runs within one until here.
+            settleDelay();
         }
     }
 
@@ -515,6 +518,7 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
      */
     private MasterKeyResponse performWith(final MasterKeyRequest request) {
         verify(request);
+        attemptingAs(nameOf(request.getAccountName()));
 
         checkPermitted(request);
 
@@ -897,15 +901,16 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
     /**
      * Any other account than the Stone Administrator's is answered as a wrong credential, the same as a wrong
      * passphrase of the Stone Administrator, so that the answer doesn't tell whose name it is; it also takes as long:
-     * the name takes its turn in the delay of the attempts at it, and the work of checking a passphrase is done.
+     * the work of checking a passphrase is done, and the wrong passphrase of the name is delayed as any other.
      */
     private void checkStoneAdministrator(final Authentication authentication) {
         // Compared as a login finds the account: in the folded form of the column name_lower.
         final String adminName = dao.findStoneAdministratorFoldedName();
         final String name = nameOf(authentication.getAccountName());
         if ((adminName == null) || !adminName.equals(CaseFolding.of(name))) {
-            admit(name);
-            throw refused(authentication);
+            final AuthenticationException refusal = refused(authentication);
+            failedAttempt(name);
+            throw refusal;
         }
     }
 

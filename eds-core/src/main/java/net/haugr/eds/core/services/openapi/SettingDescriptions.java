@@ -52,11 +52,12 @@ final class SettingDescriptions {
         DESCRIPTIONS.put(StandardSetting.AUTH_FAILED_WINDOW_MINUTES, "The window, in minutes, in which the failed passphrase attempts are counted, 1 to 1440.");
         DESCRIPTIONS.put(StandardSetting.AUTH_CONCURRENT_PASSPHRASES, "How many passphrases are checked at once, 1 to 1024; 0 (the default) for half the processors. "
                 + "A passphrase check (PBKDF2) costs about a fifth of a CPU-second, so this keeps CPU for everything else when many arrive at once.");
-        DESCRIPTIONS.put(StandardSetting.AUTH_DELAY_FREE_ATTEMPTS, "Attempts at the same account name which are tried one after the other without delay, 0 to 1000; "
-                + "each further attempt waits for the one before it (see eds.auth.delay.base.millis).");
-        DESCRIPTIONS.put(StandardSetting.AUTH_DELAY_BASE_MILLIS, "The time, in milliseconds, which the first attempt after the free ones waits for the one before it; it doubles with each further, "
+        DESCRIPTIONS.put(StandardSetting.AUTH_DELAY_FREE_ATTEMPTS, "Wrong passphrases for the same account name which are answered without delay, 0 to 1000; "
+                + "the answer to each further wrong one waits for the one before it (see eds.auth.delay.base.millis). A right passphrase is never delayed.");
+        DESCRIPTIONS.put(StandardSetting.AUTH_DELAY_BASE_MILLIS, "The time, in milliseconds, which the answer to the first wrong passphrase after the free ones waits for the one before it; "
+                + "it doubles with each further, "
                 + "up to eds.auth.delay.max.millis, and an accepted passphrase ends it. 0 to 60000; 0 switches the delay off. It never locks an account.");
-        DESCRIPTIONS.put(StandardSetting.AUTH_DELAY_MAX_MILLIS, "The longest time, in milliseconds, an attempt at an account waits, 1 to 60000; the owner of an account waits no longer.");
+        DESCRIPTIONS.put(StandardSetting.AUTH_DELAY_MAX_MILLIS, "The longest time, in milliseconds, the answer to a wrong passphrase waits, 1 to 60000; a right passphrase never waits.");
         DESCRIPTIONS.put(StandardSetting.AUTH_DELAY_MAX_WAITING, "Most requests which wait for their delay at once, 1 to 1024; of one source at most its share (eds.auth.source.share.percent); "
                 + "a further attempt which would wait is answered as busy (503).");
         DESCRIPTIONS.put(StandardSetting.AUTH_PASSPHRASE_WAIT_MILLIS, "How long, in milliseconds, a request waits for a place to check its passphrase "

@@ -903,15 +903,16 @@ HTTPS by a reverse proxy                                                [ROOT]
 
   AS YOU - trust the proxy, or not. A new stone trusts nobody, and then
   every client of the proxy counts as the proxy: the stone shares its
-  places to check passphrases, and keeps its delay after wrong passphrases
+  places to check passphrases, and keeps its delay of wrong passphrases
   for an account, by the address a request comes from, so one client which
-  sends wrong passphrases makes the others wait, and can delay the logins
-  of a chosen account for everybody. Trusting the proxy fixes that, at a
-  price: the stone can't tell the proxy from any other process of this
+  floods the stone with wrong passphrases takes the places of all the
+  others, who then get busy answers; the delay never refuses a login, and
+  the right passphrase is never made to wait. Trusting the proxy fixes
+  that, at a price: the stone can't tell the proxy from any other process of this
   host (in the container every connection from this host comes from the
   same address), so it trusts every one of them to name the client. A user
   or a service of this host could then pass for any address: guess at
-  passphrases as many addresses, or delay the logins of a chosen client.
+  passphrases as many addresses, or use up the places of a chosen client.
   So trust it where every user and service of this host is yours to trust,
   e.g. a host of your own which runs the stone and its proxy, by adding
   this line to the settings file (@ENV@):

@@ -56,26 +56,27 @@ public interface AuthAttempts {
     boolean begin(long memberId);
 
     /**
-     * Takes the turn of an attempt at the passphrase of an account name, and
-     * waits for it, if the attempts at the name from the source of the
-     * request are being delayed ({@link LoginDelay}); called before a place
-     * to check a passphrase is taken, so the wait holds none. It is no
-     * database work.
+     * Counts a wrong passphrase for an account name in the progressive delay
+     * of the wrong passphrases from the source of the request
+     * ({@link LoginDelay}), after the passphrase was checked, and tells how
+     * long the answer is to wait. It never refuses, and waits for nothing: it
+     * is no database work, and it is called where the passphrase is checked,
+     * which may be within a place to check passphrases; the wait is
+     * {@link #pause}, done where none is held.
      *
      * @param account The name the attempt was made for, as given
-     * @return True if the passphrase may be checked, false if the attempt is
-     * refused, which is answered as busy
+     * @return How long the answer is to wait, in nanoseconds; 0 if it is not
      */
-    boolean admit(String account);
+    long failed(String account);
 
     /**
-     * Gives the attempt at a name back which {@link #admit} took, as it was
-     * refused before its passphrase was tried (no place to check it was
-     * free): it doesn't count in the delay.
+     * Waits for the time {@link #failed} gave, unless too many requests wait
+     * already, and then returns at once. To call with no place to check a
+     * passphrase held. An interrupt ends the wait and keeps the flag.
      *
-     * @param account The name, as given
+     * @param nanos The time to wait
      */
-    void withdraw(String account);
+    void pause(long nanos);
 
     /**
      * Ends the delay of the attempts at a name from the source of the

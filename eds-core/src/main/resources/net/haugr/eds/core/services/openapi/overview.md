@@ -100,8 +100,10 @@ decides. Each operation lists which of the two it answers.
 shortly as it is: every operation may answer it, when the stone is busy receiving
 bodies, or when the request changed the same data as another request at the same
 moment (nothing was changed); every operation which checks a passphrase also when
-the stone is busy checking others, or when wrong passphrases for the account came
-from the same address a moment ago (the login delay). Each operation lists when.
+the stone is busy checking others. Each operation lists when. (A wrong passphrase is
+answered a few seconds late when more wrong ones for the same account came from the
+same address a moment ago, the login delay; it is never answered busy for it, and the
+right passphrase is never made to wait.)
 
 ## ID-based resource API
 

@@ -26,58 +26,60 @@ import net.haugr.eds.core.model.Settings;
 import net.haugr.eds.core.model.entities.CaseFolding;
 
 /**
- * <p>The progressive delay of the attempts at the passphrase of an account:
- * the stone's guard against guessing which doesn't lock anybody out. After a
- * few attempts in a row, each further attempt at the same account name from
- * the same source is only tried a growing time after the one before it, up to
- * a ceiling; an accepted passphrase ends it for that source. So guessing at
- * one account from one source is slowed to one guess per ceiling (5 seconds
- * by default), however many requests come at the same moment, while the
- * owner, who comes from another source, is never kept out by the guessing:
- * the turns of each source are its own (the lock of
- * {@code eds.auth.max.failed.attempts} is the other guard, which is off
- * unless set).</p>
+ * <p>The progressive delay of the wrong passphrases of an account: the stone's
+ * guard against guessing which doesn't lock anybody out. The passphrase is
+ * checked first, always, and nothing here keeps a request from being checked:
+ * only the answer to a wrong passphrase is held back. After a few wrong
+ * passphrases in a row, the answer to each further wrong passphrase for the
+ * same account name from the same source is given a growing time after the
+ * one before it, up to a ceiling; an accepted passphrase ends the delay for
+ * that source. So a guesser which waits for each answer is slowed to one
+ * guess per ceiling (5 seconds by default), while a right passphrase is never
+ * delayed and never refused by the delay, also when it comes from the source
+ * which guesses: behind a proxy which the stone doesn't trust, that is every
+ * client (the lock of {@code eds.auth.max.failed.attempts} is the other guard,
+ * which is off unless set).</p>
+ *
+ * <p>What that gives away: a guesser which doesn't wait for the answers is
+ * not slowed by the delay. A wrong passphrase which would wait longer than
+ * the ceiling is answered at once and is not counted; one which finds the
+ * waiting full is answered at once as well, but is counted (it only isn't
+ * waited for). How fast guessing can go is then bounded by the places to
+ * check passphrases ({@link net.haugr.eds.core.jce.PassphraseLimit}: a few
+ * derivations at once for the whole stone, a share of them for each source),
+ * and a passphrase of the stone's minimum strength can't be guessed at that
+ * rate.</p>
  *
  * <p>The source is where the request comes from
  * ({@link net.haugr.eds.core.source.RequestSource}: the address of the
  * connection, or the client a trusted proxy names). Kept by the name alone,
- * whoever guesses fast enough would take every turn of the name, and the
- * owner's right passphrase would be refused with the guesses. Kept by the
- * name and the source, guessing delays only the guesser. What that gives
- * away: guessing from many sources at once is slowed per source only; it is
- * bounded by the places to check passphrases
- * ({@link net.haugr.eds.core.jce.PassphraseLimit}, a few derivations at once
- * for the whole stone), and a passphrase of the stone's minimum strength
- * can't be guessed at that rate.</p>
+ * the guesses of anybody would delay the owner's wrong passphrase, a typo,
+ * from any other address.</p>
  *
  * <p>The delay is kept by the account name as it was given, case folded, and
  * not by the account it names, so an unknown name is delayed exactly as a
  * known one: the answer and its time tell nothing about which names exist.
- * Every attempt takes the next free time of its name and source when it
- * comes, before its passphrase is checked and before it holds a place of the
- * passphrase limit, so a request which waits costs no derivation (PBKDF2)
- * meanwhile. It waits on its own thread; no more than
+ * A wrong passphrase is counted ({@link #failed}) once it has been checked,
+ * and told how long it is to wait; the wait itself ({@link #await}) is done by
+ * the caller when it holds no place of the passphrase limit and no lock, so
+ * that waiting costs nothing meanwhile. It waits on its own thread; no more than
  * {@code eds.auth.delay.max.waiting} requests wait at once, and of one source
- * no more than its share of them ({@code eds.auth.source.share.percent}). An
- * attempt which would have to wait longer than the ceiling, or which finds
- * the waiting full, is refused at once, as busy, and is not counted.</p>
+ * no more than its share of them ({@code eds.auth.source.share.percent}). The
+ * lock of this class is only held for the work on the tables, never while
+ * waiting, and nothing of the database is done under it.</p>
  *
  * <p>The state is memory only, and bounded: it is lost at a restart, which
  * restarts the guessing at the same slow pace, and the names which were not
  * attempted for the window of {@code eds.auth.failed.window.minutes} are
- * forgotten. The bound must not be a way to forget a delay: whoever guesses
- * at a name would otherwise fill the table with other names until the delay
- * of the one guessed at is pushed out. So an attempt which is refused before
- * its passphrase is tried (no place to check it was free) is given back
- * ({@link #withdraw}), and leaves no name behind; a source keeps at most
- * {@value #MAX_NAMES_PER_SOURCE} names; and when the table, or the names of
- * a source, are full, those which delay nothing yet (fewer attempts than the
- * free ones) go first: of the table the least recently attempted, of a
- * source its oldest. A source whose
- * names all delay is refused a new one, as busy, and only that source; the
- * whole table full of names which delay ({@value #MAX_NAMES}, from at least
- * {@value #SOURCES_TO_FILL} sources, each attempt of them a check of a
- * passphrase) gives up the least recently attempted one.</p>
+ * forgotten. A source keeps at most {@value #MAX_NAMES_PER_SOURCE} names;
+ * when the table, or the names of a source, are full, those which delay
+ * nothing yet (fewer wrong passphrases than the free ones) go first: of the
+ * table the least recently attempted, of a source its oldest. A source whose
+ * names all delay gets no new one: the wrong passphrases of a new name from it
+ * are answered at once, undelayed, and only that source; the whole table full of
+ * names which delay ({@value #MAX_NAMES}, from at least
+ * {@value #SOURCES_TO_FILL} sources, each wrong passphrase of them a check of
+ * a passphrase) gives up the least recently attempted one.</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0
@@ -98,7 +100,7 @@ public final class LoginDelay {
 
     /** How the thread waits: for the tests to see the time without spending it. */
     @FunctionalInterface
-    interface Sleeper {
+    public interface Sleeper {
         void sleep(long nanos) throws InterruptedException;
     }
 
@@ -117,11 +119,6 @@ public final class LoginDelay {
 
         String source() {
             return source;
-        }
-
-        /** Gives an attempt back, which was not tried; the delay it set stays. */
-        void withdrawn() {
-            attempts = Math.max(attempts - 1, 0);
         }
 
         /** Whether the next attempt is delayed, or the attempts before it were more than the free ones. */
@@ -169,78 +166,84 @@ public final class LoginDelay {
         this(System::nanoTime, TimeUnit.NANOSECONDS::sleep);
     }
 
-    LoginDelay(final LongSupplier clock, final Sleeper sleeper) {
+    /**
+     * The delay with a clock and a way to wait of its own, for the tests.
+     *
+     * @param clock   The time, in nanoseconds
+     * @param sleeper How the thread waits
+     */
+    public LoginDelay(final LongSupplier clock, final Sleeper sleeper) {
         this.clock = clock;
         this.sleeper = sleeper;
     }
 
     /**
-     * Takes the next free time of the name for an attempt which has no source
-     * (what the stone does itself, the tests), and waits for it.
-     *
-     * @param account  The name the attempt was made for, as given
-     * @param settings The settings of the delay
-     * @return True if the passphrase may now be checked; false if the attempt is refused
-     */
-    public boolean admit(final String account, final Settings settings) {
-        return admit(account, null, settings);
-    }
-
-    /**
-     * Takes the next free time of the name and the source for an attempt, and
-     * waits for it.
+     * Counts a wrong passphrase for the account name from the source, and tells
+     * how long its answer is to wait. It never refuses, and waits for nothing:
+     * the caller waits ({@link #await}), when it holds no place and no lock.
+     * What would wait longer than the ceiling is not counted, and is answered
+     * at once, as is a name which the source has no room for.
      *
      * @param account  The name the attempt was made for, as given
      * @param source   The source of the request, or null if it has none
      * @param settings The settings of the delay
-     * @return True if the passphrase may now be checked; false if the attempt
-     * is refused, which is answered as busy
+     * @return How long the answer is to wait, in nanoseconds; 0 if it is not
      */
-    public boolean admit(final String account, final String source, final Settings settings) {
+    public long failed(final String account, final String source, final Settings settings) {
         final long baseMillis = settings.getAuthDelayBaseMillis();
         if (baseMillis <= 0) {
-            return true;
+            return 0;
         }
         final long capNanos = TimeUnit.MILLISECONDS.toNanos(settings.getAuthDelayMaxMillis());
         final String from = (source != null) ? source : NO_SOURCE;
-        final long wait;
         synchronized (lock) {
             final long now = clock.getAsLong();
             final Name name = nameOf(key(account, from), from, now, settings);
             if (name == null) {
                 // Every name the source keeps delays: it gets no new one.
-                return false;
+                return 0;
             }
             final long slot = name.slotAt(now);
-            wait = slot - now;
-            if ((wait > capNanos) || ((wait > 0) && waitingFull(source, settings))) {
-                return false;
+            final long wait = slot - now;
+            if (wait > capNanos) {
+                return 0;
             }
 
-            // The attempt after the free ones waits for the one before it for
+            // The answer after the free ones waits for the one before it for
             // the base time, which doubles with each, up to the ceiling.
             final int doublings = name.attempts() + 1 - settings.getAuthDelayFreeAttempts();
             if (doublings >= 0) {
                 name.delayNextUntil(slot + Math.min(capNanos, TimeUnit.MILLISECONDS.toNanos(baseMillis) << Math.min(doublings, MAX_DOUBLINGS)));
             }
             name.attempted(now);
-            if (wait > 0) {
-                waiting++;
-                waitingBySource.merge(from, 1, Integer::sum);
-            }
-        }
 
-        return (wait <= 0) || sleep(wait, from);
+            return Math.max(wait, 0);
+        }
     }
 
     /**
-     * Ends the delay of the name for an attempt which has no source, as its
-     * passphrase was accepted.
+     * Waits for the time {@link #failed} gave, unless the waiting of the stone,
+     * or of the source, is full: then it returns at once. Called with no place
+     * to check a passphrase and no lock held. An interrupt ends the wait and
+     * keeps the flag.
      *
-     * @param account The name, as given
+     * @param nanos    The time to wait
+     * @param source   The source of the request, or null if it has none
+     * @param settings The settings of the delay
      */
-    public void accepted(final String account) {
-        accepted(account, null);
+    public void await(final long nanos, final String source, final Settings settings) {
+        if (nanos <= 0) {
+            return;
+        }
+        final String from = (source != null) ? source : NO_SOURCE;
+        synchronized (lock) {
+            if (waitingFull(source, settings)) {
+                return;
+            }
+            waiting++;
+            waitingBySource.merge(from, 1, Integer::sum);
+        }
+        sleep(nanos, from);
     }
 
     /**
@@ -257,39 +260,6 @@ public final class LoginDelay {
         }
     }
 
-    /**
-     * Gives an attempt at the name which has no source back, as it was
-     * refused before its passphrase was tried.
-     *
-     * @param account The name, as given
-     */
-    public void withdraw(final String account) {
-        withdraw(account, null);
-    }
-
-    /**
-     * Gives an attempt at the name from the source back, as it was refused
-     * before its passphrase was tried: no place to check it was free. It
-     * doesn't count, and a name which has no other attempt is forgotten, so
-     * attempts which are refused as busy fill nothing. The delay which the
-     * attempt set for the next one stays.
-     *
-     * @param account The name, as given
-     * @param source  The source of the request, or null if it has none
-     */
-    public void withdraw(final String account, final String source) {
-        synchronized (lock) {
-            final String key = key(account, (source != null) ? source : NO_SOURCE);
-            final Name name = names.get(key);
-            if (name != null) {
-                name.withdrawn();
-                if (name.attempts() == 0) {
-                    forget(key);
-                }
-            }
-        }
-    }
-
     // Called with the lock held: whether the waiting of the stone, or of the source, is full.
     private boolean waitingFull(final String source, final Settings settings) {
         return (waiting >= settings.getAuthDelayMaxWaiting())
@@ -300,14 +270,12 @@ public final class LoginDelay {
         return CaseFolding.of((account != null) ? account.trim() : "") + SEPARATOR + source;
     }
 
-    private boolean sleep(final long nanos, final String source) {
+    private void sleep(final long nanos, final String source) {
         try {
             sleeper.sleep(nanos);
-            return true;
         } catch (InterruptedException _) {
-            // The stone stops: the attempt is not tried.
+            // The stone stops: the answer is given at once.
             Thread.currentThread().interrupt();
-            return false;
         } finally {
             synchronized (lock) {
                 waiting--;

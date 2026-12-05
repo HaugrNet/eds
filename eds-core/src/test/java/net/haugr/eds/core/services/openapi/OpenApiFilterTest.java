@@ -87,8 +87,8 @@ final class OpenApiFilterTest {
 
     @Test
     void testEveryOperationTellsThatItMayBeBusy() throws IOException {
-        // The review: a login answered 503 SERVICE_BUSY (the login delay, the
-        // passphrase places), which its return codes didn't list.
+        // The review: a login answered 503 SERVICE_BUSY (the passphrase
+        // places), which its return codes didn't list.
         final JsonObject paths = OpenApiContractTest.read(CONTRACT).asJsonObject().getJsonObject("paths");
         final List<String> missing = new ArrayList<>();
         for (final Map.Entry<String, JsonValue> path : paths.entrySet()) {

@@ -256,7 +256,7 @@ java -Dquarkus.config.locations=/path/to/application.properties \
 | `quarkus.http.ssl-port` | 8443 | HTTPS port |
 | `EDS_INSECURE_REQUESTS` | `redirect` with a certificate, otherwise `enabled` | Plain HTTP beside HTTPS: `redirect` sends it to HTTPS (status 308), `enabled` answers it as before (credentials and sessions then cross the network readable), `disabled` opens no plain port. `redirect` needs a certificate |
 | `EDS_PUBLIC_HOST` | (none) | Where `redirect` sends to: the name of the stone as the users reach it, with `:port` unless it is 443, e.g. `stone.example.com:8443`. Never the `Host` header of the request, which the client chooses. With a certificate and no public host, plain HTTP is refused with 426, as there is nowhere to send it. Only a host name or an address, no scheme and no path; anything else stops the start |
-| `EDS_TRUSTED_PROXIES` / `eds.proxy.trusted` | (empty, nobody) | The reverse proxies the stone trusts to tell the client address in `X-Forwarded-For`: addresses and CIDR ranges, separated by commas, IPv4 or IPv6, and the word `local`, which stands for the addresses of the stone's own network interfaces and loopback: a proxy on the same host. **A proxy on the same host can't be told from any other process of that host**: in a rootless Podman container (pasta) every connection from the host, the proxy's too, comes from the host's own address (so `127.0.0.1` alone trusts nobody there, `local` is needed), and with a bridge network (Docker, rootful Podman) from the bridge's gateway, e.g. `172.17.0.1`, which is not local: list that address. Either way every user and service of the host can then name any client, and so pass for any address (guess at passphrases as many sources, or make the logins of a chosen client wait). So trust a proxy on the host only where every user and service of the host is trusted; the stone warns at its start and `stone check` tells it. A proxy on another host, or in a container of its own on a network with the stone, has an address of its own: list that. Not trusting the proxy has its own price: every client behind it is then one source, which shares one share of the places, and one delay for each account ("Checking Passphrases"). The stone logs once which address a request with `X-Forwarded-For` came from, if it isn't trusted. The limits for requests nobody has authenticated (the places to check passphrases, the WebSockets which wait for their AUTH) are kept by the source of a request: the address of its connection, or, if that is a trusted proxy, the client it names. A name is not accepted, only addresses; a wrong entry stops the start. Leave it empty if no proxy is in front of the stone: the header is then never read. `stone init` leaves it empty; `stone help proxy` tells when to set it |
+| `EDS_TRUSTED_PROXIES` / `eds.proxy.trusted` | (empty, nobody) | The reverse proxies the stone trusts to tell the client address in `X-Forwarded-For`: addresses and CIDR ranges, separated by commas, IPv4 or IPv6, and the word `local`, which stands for the addresses of the stone's own network interfaces and loopback: a proxy on the same host. **A proxy on the same host can't be told from any other process of that host**: in a rootless Podman container (pasta) every connection from the host, the proxy's too, comes from the host's own address (so `127.0.0.1` alone trusts nobody there, `local` is needed), and with a bridge network (Docker, rootful Podman) from the bridge's gateway, e.g. `172.17.0.1`, which is not local: list that address. Either way every user and service of the host can then name any client, and so pass for any address (guess at passphrases as many sources, or use up the places of a chosen client). So trust a proxy on the host only where every user and service of the host is trusted; the stone warns at its start and `stone check` tells it. A proxy on another host, or in a container of its own on a network with the stone, has an address of its own: list that. Not trusting the proxy has its own price: every client behind it is then one source, which shares one share of the places, and one delay of the wrong passphrases for each account ("Checking Passphrases"). The stone logs once which address a request with `X-Forwarded-For` came from, if it isn't trusted. The limits for requests nobody has authenticated (the places to check passphrases, the WebSockets which wait for their AUTH) are kept by the source of a request: the address of its connection, or, if that is a trusted proxy, the client it names. A name is not accepted, only addresses; a wrong entry stops the start. Leave it empty if no proxy is in front of the stone: the header is then never read. `stone init` leaves it empty; `stone help proxy` tells when to set it |
 | `EDS_HTTP_IDLE_TIMEOUT` | `5M` | A connection which sends and receives nothing for this long is closed (Rune connects its chat again). A client which opens connections and sends nothing holds each for at most this |
 | `EDS_HTTP_READ_TIMEOUT` | `60S` | How long a blocking read of a request waits for data: the body of a content upload; every other body is received before it is read, at the pace below ("Streaming of content") |
 | `quarkus.http.limits.max-header-size`, `max-initial-line-length` | 20K, 4096 | The size of the headers and of the first line of a request, written down in `application.properties` at the values of the HTTP layer; the body is limited by `BodyLimit` and `BodyReceiver` (16 MiB, or what `eds.data.max.inline.size` needs, except the upload of content) |
@@ -609,30 +609,75 @@ that is for a rate limit by address in the proxy (Caddy needs a plugin for it, n
 their first frame (AUTH, within 5 seconds) are limited the same way: at most 8 for one source.
 
 **The delay, on by default.** Guessing at an account is slowed down without locking
-anybody out: after `eds.auth.delay.free.attempts` (3) attempts at the same account
-name from the same source in a row, each further attempt from there is tried only a
+anybody out, and without ever standing between a passphrase and its check: the passphrase
+is checked first, always, and only the answer to a wrong one waits. After
+`eds.auth.delay.free.attempts` (3) wrong passphrases for the same account name from the
+same source in a row, the answer to each further wrong one from there is given only a
 growing time after the one before it, `eds.auth.delay.base.millis` (100 ms) doubling to
-at most `eds.auth.delay.max.millis` (5 s): 100, 200, 400 ... 5000 ms. Many requests at
-the same moment take turns, so guessing at one account from one source goes no faster
-than one guess per 5 seconds. The turns are kept for each source (the address, or the
-client a trusted proxy names, as above), so someone who guesses delays only themselves:
-the owner, from another address, is neither delayed nor refused by it, the Stone
-Administrator included; an accepted passphrase ends the delay of its own source only. A
-request which waits holds no place for the check (PBKDF2) meanwhile; no more than
-`eds.auth.delay.max.waiting` (64) wait at once, and of one source no more than its share
-of them (`eds.auth.source.share.percent`). An attempt which would have to wait longer than
-the longest delay, or finds the waiting full, is answered busy (`SERVICE_BUSY`, 503,
-"Too many attempts at this account came from your address just now") without being
-tried, and is no failed attempt for the lock. A name which doesn't exist is delayed
-exactly as one which does, so neither the answer nor its time tells which names exist.
-The count is kept in memory (a restart starts it again, at the same slow pace), for the
+at most `eds.auth.delay.max.millis` (5 s): 100, 200, 400 ... 5000 ms. So a guesser which
+waits for each answer goes no faster than one guess per 5 seconds from one source. The
+right passphrase is never delayed and never refused by the delay, also from the address
+which guesses; it ends the delay of its own source. The turns are kept for each source
+(the address, or the client a trusted proxy names, as above). The wait is done after the
+place for the check (PBKDF2) is given back, so a request which waits holds none
+meanwhile; no more than `eds.auth.delay.max.waiting` (64) wait at once, and of one
+source no more than its share of them (`eds.auth.source.share.percent`). A wrong
+passphrase which would have to wait longer than the longest delay, or finds the waiting
+full, or comes from a source which keeps as many delayed names as it may, is answered at
+once as a wrong passphrase (`AUTHENTICATION_WARNING`, 401): never as busy because of the
+delay. The first and the last aren't counted; the one which finds the waiting full is
+counted (it advances the name's next turn) and is only not waited for. A refusal on a stone
+without accounts (a claim without the right code) is not delayed at all: no name there is
+one, the claim code is a random 128-bit secret (one the operator sets with
+`EDS_CLAIM_CODE`, at least 16 characters and only checked for its length, is as strong
+as its choice: it can be guessed at the pace of the places, a 20-bit one in under a day,
+a 30 to 35 bit one in a few years), and a wait would hold the transaction's
+connection and the lock of the first account. A name which doesn't exist is delayed exactly as one which
+does (and a locked account, an account which is no Trustee of the Circle, and a row
+which fails its seal), so neither the answer nor its time tells which names exist. One
+thing the delay does tell: after the free failures of one name from one source, a wrong
+request on a claimed stone gets the delay and on a stone without accounts never does, so
+a prober can tell a stone without accounts from one with accounts (no name is revealed;
+no other answer of the stone tells it before the claim). The
+count is kept in memory (a restart starts it again, at the same slow pace), for the
 account name as it was written (case folded) and the source, and what was not attempted
-for the failed window (15 minutes) is forgotten. What it leaves: an owner who shares the
-guesser's address (the same network behind one router, or every client when the proxy in
-front isn't trusted) is answered busy while the guessing goes on there; and guessing from
-many addresses at once is slowed per address only, so its pace is that of the places to
-check passphrases above (a strong passphrase can't be guessed at it). To switch the delay
-off, set `eds.auth.delay.base.millis` to 0.
+for the failed window (15 minutes) is forgotten.
+
+What it leaves, written down as limits:
+
+- **Guessers which don't wait are not slowed by the delay.** Someone who sends many guesses
+  at once, without waiting for the answers, gets most of them answered at once; the pace is
+  then that of the places to check passphrases above (about a fifth of a processor-second a
+  guess; half the processors in places, a source holds 25 % of them, at least one): about 5
+  guesses a second from one source on 8 processors or fewer (10 only on 16), and for the whole
+  stone 5, 10, 20 and 40 a second on 2, 4, 8 and 16 processors, the same as before the
+  delay was added. What guards against that is the strength of the passphrase (the floor is
+  an estimated 64 bits, which is out of reach at that pace), and a rate limit by address in
+  the proxy. The delay holds back only the guesser which waits for its answers. This is accepted for 2.0
+  by the owner and resolved in 2.1 (the trusted-proxy mechanism and a better brake on the
+  guess rate).
+- **A flood from a shared address still takes that source's share of the places.** Behind a
+  proxy the stone doesn't trust, every client is one source: a sustained parallel flood of
+  wrong passphrases from any of them fills the source's share of the places (25 %, then the
+  queue, then the 2 seconds of waiting), and the owner then gets `503` from the places,
+  as before the delay. It ends when the flood ends; nothing is lost. A proxy rate limit, or
+  trusting the proxy so that each client is its own source, is the answer.
+- **The owner's login ends the guesser's delay** when both come from the same source (an
+  accepted passphrase forgets the name for that source).
+- **Waiting uses threads.** A request which waits holds a worker thread of the stone: up to
+  16 of one source (its share) and 64 in all, of the 8 threads per processor the worker
+  pool has by default (16 on a box with 2 processors), so on a small box one source can
+  hold every worker thread for up to 5 seconds at a time. A request of the MasterKey
+  request, or one whose account row failed, which waits, also holds the database
+  connection it has read with (`EDS_DB_POOL_SIZE`, 30 by default); the login does not.
+- **The longest answer to a wrong passphrase** is about 7 seconds: up to 2 seconds of
+  queue for a place, then the longest delay. Tolk gives a request 60 seconds, and Rune's
+  login has no time limit of its own.
+- **A source which keeps as many delayed names as it may** (1,000) gets no delay for a
+  new name: whoever fills it with names which delay is guessing at that many accounts at
+  once.
+
+To switch the delay off, set `eds.auth.delay.base.millis` to 0.
 
 **The lock, off by default.** With `eds.auth.max.failed.attempts` above 0, too many
 failed attempts lock an account for a while; the lock heals itself, and a new
@@ -649,10 +694,10 @@ properties of the start.
 | `eds.auth.concurrent.passphrases` | 0 | Passphrases checked at once, 0 to 1024; `0` is half the processors, at least one |
 | `eds.auth.passphrase.wait.millis` | 2000 | How long a request waits for a place, 0 to 60000 ms |
 | `eds.auth.source.share.percent` | 25 | The share of the places one source (the address a request comes from) holds at most, 1 to 100 percent, at least one place; a source over it waits in a short queue or is answered `503`. Also the share of `eds.auth.delay.max.waiting` one source has |
-| `eds.auth.delay.free.attempts` | 3 | Attempts at the same account name tried without delay, 0 to 1000 |
-| `eds.auth.delay.base.millis` | 100 | The delay of the first attempt after them, which doubles with each further, 0 to 60000 ms; `0` switches the delay off |
-| `eds.auth.delay.max.millis` | 5000 | The longest delay, 1 to 60000 ms; the longest an owner waits |
-| `eds.auth.delay.max.waiting` | 64 | Requests which wait for their delay at once, 1 to 1024; of one source at most its share (`eds.auth.source.share.percent`) |
+| `eds.auth.delay.free.attempts` | 3 | Wrong passphrases for the same account name answered without delay, 0 to 1000 |
+| `eds.auth.delay.base.millis` | 100 | The delay of the answer to the first wrong passphrase after them, which doubles with each further, 0 to 60000 ms; `0` switches the delay off |
+| `eds.auth.delay.max.millis` | 5000 | The longest delay, 1 to 60000 ms; the longest a wrong passphrase waits for its answer (a right one never waits) |
+| `eds.auth.delay.max.waiting` | 64 | Answers which wait for their delay at once, 1 to 1024; of one source at most its share (`eds.auth.source.share.percent`); one beyond them is answered at once |
 | `eds.auth.max.failed.attempts` | 0 | Failed attempts within the window before the account is locked, 0 to 1000; `0` switches the lock off |
 | `eds.auth.failed.window.minutes` | 15 | The window in which failed attempts are counted, and after which a name is forgotten by the delay, 1 to 1440 |
 | `eds.auth.lockout.minutes` | 15 | How long the lock lasts, 1 to 1440 |

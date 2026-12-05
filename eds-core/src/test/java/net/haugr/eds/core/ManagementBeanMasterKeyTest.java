@@ -54,6 +54,7 @@ import net.haugr.eds.core.enums.StandardSetting;
 import net.haugr.eds.core.exceptions.EDSException;
 import net.haugr.eds.core.jce.Crypto;
 import net.haugr.eds.core.jce.MasterKey;
+import net.haugr.eds.core.managers.LoginDelay;
 import net.haugr.eds.core.managers.MasterKeyManager;
 import net.haugr.eds.core.model.Settings;
 import net.haugr.eds.core.model.entities.MasterKeyEntity;
@@ -1026,6 +1027,62 @@ final class ManagementBeanMasterKeyTest extends DatabaseSetup {
     }
 
     /**
+     * AVAIL-2: a wrong passphrase of the MasterKey request waits for its turn in the delay with no place to check passphrases
+     * held, also on a locked stone, whose request runs inside such a place until it is answered, and the same for the
+     * Stone Administrator and for any other name (the answer and its time tell nothing of the names). Fails without the
+     * change, as the wait of a locked stone's request was inside the place.
+     */
+    @Test
+    void testAWrongPassphraseOfTheMasterKeyRequestWaitsWithNoPlaceHeld() {
+        for (final boolean locked : List.of(true, false)) {
+            if (locked) {
+                MasterKey.getInstance().lock();
+            } else {
+                installTestMasterKey();
+            }
+            final Settings mine = newSettings();
+            mine.set(StandardSetting.AUTH_DELAY_FREE_ATTEMPTS, "0");
+            mine.set(StandardSetting.AUTH_DELAY_BASE_MILLIS, "1000");
+            mine.set(StandardSetting.AUTH_DELAY_MAX_MILLIS, "1500");
+            mine.set(StandardSetting.AUTH_CONCURRENT_PASSPHRASES, "1");
+            mine.set(StandardSetting.AUTH_PASSPHRASE_WAIT_MILLIS, "0");
+            final List<Boolean> free = new java.util.ArrayList<>();
+            final List<Long> slept = new java.util.ArrayList<>();
+            final ManagementBean bean = new ManagementBean(entityManager, schemaManager, mine, null, null, new AuthLimitBean(entityManager, mine,
+                    new LoginDelay(() -> 1_000_000_000L, nanos -> {
+                        slept.add(nanos);
+                        free.add(placeIsFreeForAnotherThread(mine));
+                    })));
+
+            for (final String account : List.of(Constants.ADMIN_ACCOUNT, "nobody of this stone")) {
+                // The first is free; the second waits for the ceiling.
+                for (int i = 0; i < 2; i++) {
+                    final MasterKeyRequest request = prepareRequest(MasterKeyRequest.class, account);
+                    request.setCredential(bytes("not the passphrase of " + account));
+                    request.setSecret(bytes(TEST_MASTERKEY_SECRET));
+                    assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), bean.masterKey(request).getReturnCode(), account);
+                }
+            }
+            final long ceiling = java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(1500);
+            assertEquals(List.of(ceiling, ceiling), slept, "locked: " + locked);
+            assertEquals(List.of(true, true), free, "locked: " + locked);
+            assertEquals(!locked, MasterKey.getInstance().isUnlocked());
+        }
+    }
+
+    private static boolean placeIsFreeForAnotherThread(final Settings mine) {
+        final java.util.concurrent.atomic.AtomicBoolean free = new java.util.concurrent.atomic.AtomicBoolean();
+        onAnotherThread(() -> {
+            try (var _ = new Crypto(mine).passphrasePlace()) {
+                free.set(true);
+            } catch (EDSException _) {
+                free.set(false);
+            }
+        });
+        return free.get();
+    }
+
+    /**
      * The key is not installed before the Stone Administrator is authenticated: while the passphrase is checked, every
      * other request finds the stone locked, with a wrong passphrase and with the right one. Fails without the change,
      * as the key was installed first, and the stone served others until the passphrase failed.
@@ -1035,11 +1092,13 @@ final class ManagementBeanMasterKeyTest extends DatabaseSetup {
         for (final byte[] passphrase : List.of(bytes("not the passphrase of the administrator"), credentialOf(Constants.ADMIN_ACCOUNT))) {
             MasterKey.getInstance().lock();
             final List<Boolean> seen = new java.util.concurrent.CopyOnWriteArrayList<>();
+            // The lock is on, so that the attempt is counted, before the passphrase is checked.
+            settings.set(StandardSetting.AUTH_MAX_FAILED_ATTEMPTS, "100");
             final ManagementBean bean = beanWithAttempts(new AuthLimitBean(entityManager, settings) {
                 @Override
-                public boolean admit(final String account) {
+                public boolean begin(final long memberId) {
                     seen.add(unlockedForAnotherThread());
-                    return super.admit(account);
+                    return super.begin(memberId);
                 }
             });
             final MasterKeyRequest request = prepareRequest(MasterKeyRequest.class, Constants.ADMIN_ACCOUNT);
@@ -1059,12 +1118,14 @@ final class ManagementBeanMasterKeyTest extends DatabaseSetup {
     @Test
     void testAFailedUnlockDoesNotLockAStoneWhichAnotherUnlocked() {
         MasterKey.getInstance().lock();
+        // The lock is on, so that the attempt is counted, before the passphrase is checked.
+        settings.set(StandardSetting.AUTH_MAX_FAILED_ATTEMPTS, "100");
         final ManagementBean bean = beanWithAttempts(new AuthLimitBean(entityManager, settings) {
             @Override
-            public boolean admit(final String account) {
+            public boolean begin(final long memberId) {
                 // Another request unlocks the stone while this one's passphrase is checked.
                 onAnotherThread(DatabaseSetup::installTestMasterKey);
-                return super.admit(account);
+                return super.begin(memberId);
             }
         });
         final MasterKeyRequest request = prepareRequest(MasterKeyRequest.class, Constants.ADMIN_ACCOUNT);

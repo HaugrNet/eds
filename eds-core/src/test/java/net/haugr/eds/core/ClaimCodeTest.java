@@ -18,6 +18,7 @@ package net.haugr.eds.core;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -52,7 +53,10 @@ import net.haugr.eds.api.responses.EDSResponse;
 import net.haugr.eds.api.responses.MasterKeyResponse;
 import net.haugr.eds.api.responses.ProcessMemberResponse;
 import net.haugr.eds.core.jce.MasterKey;
+import net.haugr.eds.core.enums.StandardSetting;
 import net.haugr.eds.core.managers.ClaimCode;
+import net.haugr.eds.core.managers.LoginDelay;
+import net.haugr.eds.core.model.Settings;
 import net.haugr.eds.core.model.CommonDao;
 import net.haugr.eds.core.model.entities.MemberEntity;
 import net.haugr.eds.core.setup.DatabaseSetup;
@@ -72,6 +76,7 @@ final class ClaimCodeTest extends DatabaseSetup {
 
     private static final String CODE = "operator-chosen-claim-code-for-the-tests";
     private static final String CLAIMER = "claimer";
+    private static final String WAITED = "waited: ";
 
     @AfterEach
     void openTheGate() {
@@ -125,6 +130,77 @@ final class ClaimCodeTest extends DatabaseSetup {
         assertTrue(fetchMembers(CLAIMER, null).isOk());
         assertFalse(ClaimCode.getInstance().permits(CODE), "The code is spent once the claim is seen");
         assertTrue(ClaimCode.getInstance().isRequired());
+    }
+
+    /**
+     * A refused claim waits for no delay: the wait would be done in the request's transaction, which has read the accounts
+     * and, after the first account's lock, holds that lock, so those who claim would wait for each other. A stone without
+     * accounts has no name which is one, and the code is a random secret. Also a claim which is refused after the lock
+     * (the stone has Circles, so it has had accounts).
+     */
+    @Test
+    void testARefusedClaimDoesNotWaitWithTheTransactionOpen() {
+        final List<Long> slept = new ArrayList<>();
+        final ManagementBean bean = delayedBean(slept);
+        freshStone();
+        armed();
+
+        for (int i = 0; i < 4; i++) {
+            final EDSResponse wrong = bean.processMember(login(CLAIMER, "wrong code " + i));
+            assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), wrong.getReturnCode(), wrong.getReturnMessage());
+            final EDSResponse none = bean.processMember(login(CLAIMER, null));
+            assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), none.getReturnCode(), none.getReturnMessage());
+        }
+        assertTrue(slept.isEmpty(), WAITED + slept);
+    }
+
+    @Test
+    void testAClaimRefusedAfterTheLockDoesNotWaitWithTheLockHeld() {
+        final List<Long> slept = new ArrayList<>();
+        final ManagementBean bean = delayedBean(slept);
+        // No account, but Circles: the accounts were taken out of the database; the right code is refused after the lock.
+        for (final MemberEntity member : dao.findAllAscending(MemberEntity.class, "id")) {
+            dao.delete(member);
+        }
+        entityManager.flush();
+        assertEquals(0L, dao.countMembers());
+        assertNotEquals(0L, dao.countCircles());
+        armed();
+
+        for (int i = 0; i < 4; i++) {
+            final EDSResponse response = bean.processMember(login(CLAIMER, CODE));
+            assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), response.getReturnCode(), response.getReturnMessage());
+        }
+        assertTrue(slept.isEmpty(), WAITED + slept);
+    }
+
+    /** A request which may not claim (it is no login) is refused on a stone without accounts, at once and uncounted. */
+    @Test
+    void testARequestWhichMayNotClaimDoesNotWait() {
+        final List<Long> slept = new ArrayList<>();
+        final ManagementBean bean = delayedBean(slept);
+        freshStone();
+        armed();
+
+        for (int i = 0; i < 4; i++) {
+            final EDSResponse wrong = bean.fetchMembers(with(FetchMemberRequest.class, CLAIMER, "wrong code " + i));
+            assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), wrong.getReturnCode(), wrong.getReturnMessage());
+            final EDSResponse right = bean.fetchMembers(with(FetchMemberRequest.class, CLAIMER, CODE));
+            assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), right.getReturnCode(), right.getReturnMessage());
+        }
+        assertTrue(slept.isEmpty(), WAITED + slept);
+        assertEquals(0L, dao.countMembers());
+        assertTrue(ClaimCode.getInstance().permits(CODE));
+    }
+
+    /** Every wrong request waits the whole delay (no free attempts, a fixed clock), so a wait which is noted is a count. */
+    private ManagementBean delayedBean(final List<Long> slept) {
+        final Settings mySettings = newSettings();
+        mySettings.set(StandardSetting.AUTH_DELAY_FREE_ATTEMPTS, "0");
+        mySettings.set(StandardSetting.AUTH_DELAY_BASE_MILLIS, "1000");
+        mySettings.set(StandardSetting.AUTH_DELAY_MAX_MILLIS, "1500");
+        return new ManagementBean(entityManager, schemaManager, mySettings, null, null,
+                new AuthLimitBean(entityManager, mySettings, new LoginDelay(() -> 1_000_000_000L, slept::add)));
     }
 
     @Test

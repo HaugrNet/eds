@@ -382,8 +382,8 @@ public final class Settings {
     }
 
     /**
-     * The time, in milliseconds, which the first delayed attempt at an
-     * account waits for the one before it, and which doubles with each
+     * The time, in milliseconds, which the answer to the first delayed wrong
+     * passphrase of an account waits for the one before it, and which doubles with each
      * further, 0 to {@link #MAX_AUTH_DELAY_MILLIS}; 0 switches the delay off.
      *
      * @return Milliseconds, or 0 when the delay is off

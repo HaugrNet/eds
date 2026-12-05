@@ -56,8 +56,7 @@ final class OperationDocumenter {
     static final String BUSY = "The source of the request has as many request bodies under way as the stone allows, or the request changed "
             + "the same data as another request at the same moment and nothing was changed. Send it again shortly.";
     static final String BUSY_WITH_PASSPHRASE = "The stone is checking as many passphrases as it allows (`eds.auth.concurrent.passphrases`, "
-            + "with a share for each source), or wrong passphrases for the account came from the same source a moment ago and the next "
-            + "attempt must wait (the login delay); or, as for every operation, the source has as many request bodies under way as the stone "
+            + "with a share for each source); or, as for every operation, the source has as many request bodies under way as the stone "
             + "allows, or the request changed the same data as another request at the same moment and nothing was changed. Send it again shortly.";
 
     private OperationDocumenter() {

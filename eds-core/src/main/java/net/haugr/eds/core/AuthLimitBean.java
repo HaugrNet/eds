@@ -59,7 +59,7 @@ public class AuthLimitBean implements AuthAttempts {
 
     private final EntityManager entityManager;
     private final Settings settings;
-    private final LoginDelay delay = new LoginDelay();
+    private final LoginDelay delay;
 
     /**
      * Default Constructor, required by the CDI Container.
@@ -85,8 +85,20 @@ public class AuthLimitBean implements AuthAttempts {
      * @param settings      EDS Settings
      */
     public AuthLimitBean(final EntityManager entityManager, final Settings settings) {
+        this(entityManager, settings, new LoginDelay());
+    }
+
+    /**
+     * Constructor for testing, with a delay which has a clock and a way to wait of its own.
+     *
+     * @param entityManager Entity Manager
+     * @param settings      EDS Settings
+     * @param delay         The delay of the attempts
+     */
+    public AuthLimitBean(final EntityManager entityManager, final Settings settings, final LoginDelay delay) {
         this.entityManager = entityManager;
         this.settings = settings;
+        this.delay = delay;
     }
 
     /**
@@ -102,16 +114,16 @@ public class AuthLimitBean implements AuthAttempts {
      * {@inheritDoc}
      */
     @Override
-    public boolean admit(final String account) {
-        return delay.admit(account, RequestSource.current(), settings);
+    public long failed(final String account) {
+        return delay.failed(account, RequestSource.current(), settings);
     }
 
     /**
      * {@inheritDoc}
      */
     @Override
-    public void withdraw(final String account) {
-        delay.withdraw(account, RequestSource.current());
+    public void pause(final long nanos) {
+        delay.await(nanos, RequestSource.current(), settings);
     }
 
     /**

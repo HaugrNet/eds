@@ -311,7 +311,7 @@ requirement is that each of these exists, has a safe default and a range:
 | Stored content in all | 2 GiB test, 250 GiB production |
 | Downloads at once: stone, Member | 16, 6 |
 | Slowest pace of a transfer | 32 KiB/s |
-| Request body (not content upload) | 16 MiB, or what the inline size needs |
+| Request body (not content upload) | 64 KiB before the authentication, 1 MiB JSON, 16 MiB (or what the inline size needs) for inline content, secrets and entries |
 | Idle connection; blocking read | 5 min; 60 s |
 | Secrets in one request | 500 |
 | Display name | 1 to 100 characters |

@@ -511,12 +511,15 @@ body (400 with a `ConstraintViolationReport`: `title`, `status`, `violations` of
 are documented once as the shared responses `BadRequest`, `MethodNotAllowed` and
 `UnsupportedMediaType`, referenced from every operation (400 and 415 only from operations with
 a body). Unknown request fields are ignored. Bodies are limited before they are read
-(`BodyLimit`, `BodyReceiver`): a body larger than 16 MiB, or than the Base64 of
-`eds.data.max.inline.size` plus 1 MiB if that is more (a thumbnail: 256 KiB), is answered 413
-(`CONTENT_TOO_LARGE`); a chunked body in HTTP/1.1, 411; a body which arrives slower than
-`eds.stream.min.bytes.per.second` after 10 seconds, 408; a body while its source has as many
-under way as allowed, 503 (`SERVICE_BUSY`). In HTTP/2 a body without a length is counted as it
-arrives and its stream is reset when it passes the limit or the pace. Every answer under `/api`
+(`BodyLimit`, `BodyReceiver`): a body larger than the limit of its class (64 KiB for the login
+and the other requests before the authentication and for what is not an operation with a body,
+1 MiB for other JSON, 256 KiB for a thumbnail, and for inline content, secrets and the entries of
+the features the Base64 of `eds.data.max.inline.size` plus 1 MiB, at least 16 MiB) is answered 413
+(`CONTENT_TOO_LARGE`); a chunked body in HTTP/1.1, 411; a body which is not complete within 10, 60
+or 130 seconds by its class, or arrives slower than `eds.stream.min.bytes.per.second` after 10
+seconds, 408; a body while its source has as many under way as allowed, or its class has used its
+part of the memory, 503 (`SERVICE_BUSY`). In HTTP/2 a body without a length takes its class by the
+path, is counted as it arrives and its stream is reset when it passes the limit, the time or the pace. Every answer under `/api`
 carries `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`, `Referrer-Policy:
 no-referrer`, `X-Frame-Options: DENY` and a closed `Content-Security-Policy` (`ApiHeaders`);
 the content endpoints keep their own, stricter headers (*Streaming*).
@@ -1844,8 +1847,8 @@ parts, in the order a request meets them:
 | Part | Rule |
 |---|---|
 | HTTP layer | `quarkus.http.limits.max-body-size` 1100M (must be at least `eds.stream.max.object.size` for the upload; every other body is limited below); header size 20K, request line 4096; idle timeout `EDS_HTTP_IDLE_TIMEOUT` (5M), read timeout `EDS_HTTP_READ_TIMEOUT` (60S) |
-| `BodyLimit` (before the routes) | A body which isn't an upload (`PUT /data/{id}/content`, told by the normalized path) or a thumbnail is limited to `max(16 MiB, Base64(eds.data.max.inline.size) + 1 MiB)`; a thumbnail to 262144 bytes. A `Content-Length` over it is `413` before anything is read; a chunked body of HTTP/1.1 is `411` ("A request body needs a Content-Length."); an HTTP/2 body without a length passes and is counted as it arrives. The refusal closes the HTTP/1.1 connection or resets the HTTP/2 stream (code 8) |
-| `BodyReceiver` (pre-matching filter) | Collects the body in memory on the event loop. It must keep a pace: 10 s of grace, then `eds.stream.min.bytes.per.second` on average (1024 B/s where that is 0); a body which falls behind is answered `408` and the connection closed or the stream reset. It is counted as it arrives: past the limit it is answered `413` and not received further. At most 32 bodies of one source are under way at once, and all bodies hold at most a quarter of the heap (at least 32 MiB) as the bytes arrive; beyond either, `503` `SERVICE_BUSY` ("The stone is receiving as many request bodies as it allows, try again shortly."). It answers `100 Continue` for `Expect: 100-continue` |
+| `BodyLimit` (before the routes) | A table by method and normalized path gives every body a class (`BodyClass`); the default, for what no entry names (a body on GET/HEAD/DELETE/OPTIONS, an unknown path), is the smallest. **Pre-authentication** (`login`, `logout`, `authenticated`, `version`, `masterKey`): 64 KiB. **JSON** (every other operation with a body, `updateMember` among them): 1 MiB; a thumbnail (`PUT /data/{id}/thumbnail`) 262144 bytes, in the JSON pool. **Large** (`addData`, `updateData`, `POST /data`, `PUT /data/{id}`, `setSecrets` and `PUT /circles/{id}/secrets`, the entries of the features): `max(16 MiB, Base64(eds.data.max.inline.size) + 1 MiB)`. The content upload (`PUT /data/{id}/content`, told by the normalized path) is exempt. A `Content-Length` over the limit of the class is `413` before anything is read, with a text for the class; a chunked body of HTTP/1.1 is `411` ("A request body needs a Content-Length."); an HTTP/2 body without a length passes, takes its class by the path and is counted as it arrives. The refusal closes the HTTP/1.1 connection or resets the HTTP/2 stream (code 8) |
+| `BodyReceiver` (pre-matching filter) | Collects the body in memory on the event loop. It must be complete within the time of its class, 10 s (pre-authentication), 60 s (JSON) or 130 s (large), constants (`408`: "The request body did not arrive within N seconds."), and keep a pace as well: 10 s of grace, then `eds.stream.min.bytes.per.second` on average (1024 B/s where that is 0); a body which falls behind is answered `408` and the connection closed or the stream reset. The pace is an average, so the time in all is what ends a body which sent all but a byte at once (522 s for 16 MiB; a silent connection ends at the 5 minutes of the idle timeout). It is counted as it arrives: past the limit it is answered `413` and not received further. At most 32 bodies of one source are under way at once, and the bodies of a class hold at most the pool of the class (`BodyGate`: budget `max(heap/4, 32 MiB)`, a sixteenth for the pre-authentication class, a quarter for JSON, the rest, and at least two large bodies, for the large class: 8, 32 and 88 MiB at 512 MiB) as the bytes arrive, and give back exactly what they took to their own pool when the request ends; beyond either, `503` `SERVICE_BUSY` ("The stone is receiving as many request bodies as it allows, try again shortly."). It answers `100 Continue` for `Expect: 100-continue`. A flood of one class stops that class while it runs, no other; the bytes are held until the response ends (R2-HTTP-1 remains). Large bodies for the authenticated only is a 2.1 candidate |
 | `BodyCounter` (reader interceptor) | The second line: counts the bytes the JSON reader takes and answers `413` past the limit, ending an HTTP/2 stream |
 
 The source is the address a request comes from (`RequestSource`, *Limits against anonymous

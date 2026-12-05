@@ -37,13 +37,8 @@ import io.vertx.core.http.HttpMethod;
 import io.vertx.core.http.HttpVersion;
 import io.vertx.core.http.StreamResetException;
 import jakarta.inject.Inject;
-import java.io.BufferedReader;
 import java.io.IOException;
-import java.io.InputStreamReader;
-import java.io.OutputStream;
-import java.net.Socket;
 import java.net.URL;
-import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -68,7 +63,8 @@ import org.junit.jupiter.api.Test;
 @QuarkusTest
 final class EdsBodyLimitTest {
 
-    private static final int READ_TIMEOUT_MILLIS = 10_000;
+    // The limit of a login: the smallest class.
+    private static final long LOGIN_LIMIT = BodyClass.PRE_AUTH.limit(Settings.getInstance());
 
     @TestHTTPResource("/")
     URL root;
@@ -121,7 +117,7 @@ final class EdsBodyLimitTest {
             final HttpClientResponse tooLarge = client.request(HttpMethod.POST, root.getPort(), root.getHost(), Constants.REST_API + "/members/login")
                     .compose(request -> {
                         request.putHeader("Content-Type", "application/json");
-                        request.putHeader("Content-Length", String.valueOf(bodyLimit.limit() + 1));
+                        request.putHeader("Content-Length", String.valueOf(LOGIN_LIMIT + 1));
                         return request.sendHead().compose(sent -> request.response());
                     }).toCompletionStage().toCompletableFuture().get(10, TimeUnit.SECONDS);
             assertEquals(HttpVersion.HTTP_2, tooLarge.version());
@@ -152,7 +148,8 @@ final class EdsBodyLimitTest {
                 .setProtocolVersion(HttpVersion.HTTP_2).setHttp2ClearTextUpgrade(false));
         try {
             final Buffer chunk = Buffer.buffer("A".repeat(64 * 1024));
-            final long chunks = 8 * (bodyLimit.limit() / chunk.length());
+            // 64 MiB would follow; the stone ends the stream at the limit of a login, 64 KiB.
+            final long chunks = 1024;
             final CompletableFuture<String> outcome = new CompletableFuture<>();
             final AtomicLong sent = new AtomicLong();
             client.request(HttpMethod.POST, root.getPort(), root.getHost(), Constants.REST_API + "/members/login")
@@ -169,7 +166,7 @@ final class EdsBodyLimitTest {
             final String ended = outcome.get(120, TimeUnit.SECONDS);
             assertTrue("reset".equals(ended) || "answered 413".equals(ended), ended);
             // Not much more than the limit was sent (flow control holds the client back).
-            assertTrue(sent.get() < 2 * bodyLimit.limit(), "Sent: " + sent.get());
+            assertTrue(sent.get() < 16 * LOGIN_LIMIT, "Sent: " + sent.get());
         } finally {
             client.close();
         }
@@ -202,26 +199,38 @@ final class EdsBodyLimitTest {
     }
 
     @Test
-    void testABodyOfTheLimitIsServed() throws IOException {
-        final long limit = bodyLimit.limit();
-        assertEquals(BodyCounter.MIN_LIMIT, limit);
+    void testABodyOfTheLimitOfItsClassIsServed() throws IOException {
+        final long large = bodyLimit.limit();
+        assertEquals(BodyCounter.MIN_LIMIT, large);
 
-        // The largest inline content, in Base64, fits: it is read and answered by
-        // the endpoint, not refused for its size. A login with it is answered as an
-        // invalid request, as no credential is that long (and the small one is not).
+        // A login has the smallest class: a body of 64 KiB is read and answered by the endpoint, as an invalid
+        // request, as no credential is that long (and a small one is not).
         final int small = given().contentType(ContentType.JSON).body(loginOfLength(200))
                 .when().post("/members/login")
                 .then().statusCode(200)
                 .extract().path("returnCode");
         assertNotEquals(ReturnCode.CONTENT_TOO_LARGE.getCode(), small);
-        given().contentType(ContentType.JSON).body(loginOfLength(limit))
+        given().contentType(ContentType.JSON).body(loginOfLength(LOGIN_LIMIT))
                 .when().post("/members/login")
                 .then().statusCode(200)
                 .body("returnCode", equalTo(ReturnCode.VERIFICATION_WARNING.getCode()));
         // One byte more is answered from the headers, and the connection closed.
         final String answer = headersOnly("POST", Constants.REST_API + "/members/login",
-                "Content-Type: application/json\r\nContent-Length: " + (limit + 1) + "\r\n");
+                "Content-Type: application/json\r\nContent-Length: " + (LOGIN_LIMIT + 1) + "\r\n");
         assertTrue(answer.startsWith("HTTP/1.1 413"), answer);
+        assertTrue(answer.contains("allowed for this request."), answer);
+        assertFalse(answer.contains("PUT"), answer);
+
+        // The largest inline content, in Base64, fits where content can be inline: it is read and answered by the
+        // endpoint, not refused for its size.
+        final int status = given().contentType(ContentType.JSON).body(loginOfLength(large))
+                .when().post("/data/addData")
+                .then().extract().statusCode();
+        assertNotEquals(413, status);
+        final String refused = headersOnly("POST", Constants.REST_API + "/data/addData",
+                "Content-Type: application/json\r\nContent-Length: " + (large + 1) + "\r\n");
+        assertTrue(refused.startsWith("HTTP/1.1 413"), refused);
+        assertTrue(refused.contains("PUT /data/{dataId}/content"), refused);
     }
 
     @Test
@@ -254,9 +263,9 @@ final class EdsBodyLimitTest {
         assertTrue(BodyLimit.isUpload(HttpMethod.PUT, data + "/content"));
         // A thumbnail is received as any other body, with the limit of a thumbnail.
         assertFalse(BodyLimit.isUpload(HttpMethod.PUT, data + "/thumbnail"));
-        assertTrue(BodyLimit.isThumbnail(HttpMethod.PUT, data + "/thumbnail"));
-        assertFalse(BodyLimit.isThumbnail(HttpMethod.POST, data + "/thumbnail"));
-        assertFalse(BodyLimit.isThumbnail(HttpMethod.PUT, null));
+        assertEquals(BodyClass.THUMBNAIL, BodyLimit.classOf(HttpMethod.PUT, data + "/thumbnail"));
+        assertNotEquals(BodyClass.THUMBNAIL, BodyLimit.classOf(HttpMethod.POST, data + "/thumbnail"));
+        assertNotEquals(BodyClass.THUMBNAIL, BodyLimit.classOf(HttpMethod.PUT, null));
         assertFalse(BodyLimit.isUpload(HttpMethod.POST, data + "/content"));
         assertFalse(BodyLimit.isUpload(HttpMethod.PUT, data + "/content/more"));
         assertFalse(BodyLimit.isUpload(HttpMethod.PUT, Constants.REST_API + "/members/content"));
@@ -280,36 +289,7 @@ final class EdsBodyLimitTest {
         return json + " ".repeat((int) (length - json.length()));
     }
 
-    /**
-     * Sends only the headers of a request, and reads the answer's status line
-     * and body; fails if no answer comes within the read timeout.
-     */
-    // The test stone answers plain HTTP on the loopback; a client which can
-    // send headers without the body it announces needs a socket of its own.
-    @SuppressWarnings("findsecbugs:UNENCRYPTED_SOCKET")
     private String headersOnly(final String method, final String path, final String headers) throws IOException {
-        try (Socket socket = new Socket(root.getHost(), root.getPort());
-             OutputStream out = socket.getOutputStream();
-             BufferedReader in = new BufferedReader(new InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8))) {
-            socket.setSoTimeout(READ_TIMEOUT_MILLIS);
-            out.write((method + ' ' + path + " HTTP/1.1\r\nHost: " + root.getHost() + "\r\n" + headers + "\r\n").getBytes(StandardCharsets.US_ASCII));
-            out.flush();
-            final StringBuilder answer = new StringBuilder();
-            int length = 0;
-            for (String line = in.readLine(); (line != null) && !line.isEmpty(); line = in.readLine()) {
-                answer.append(line).append('\n');
-                if (line.toLowerCase(Locale.ROOT).startsWith("content-length:")) {
-                    length = Integer.parseInt(line.substring(line.indexOf(':') + 1).trim());
-                }
-            }
-            final char[] body = new char[length];
-            int read = 0;
-            while (read < length) {
-                final int count = in.read(body, read, length - read);
-                assertTrue(count > 0, "The answer ended early: " + answer);
-                read += count;
-            }
-            return answer.append('\n').append(body).toString();
-        }
+        return BodyTestSupport.headersOnly(root.getHost(), root.getPort(), method, path, headers);
     }
 }

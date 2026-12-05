@@ -67,20 +67,30 @@ operation) and the trust level it requires (`x-eds-trust-level`).
 Only requests that don't reach EDS get another HTTP status: malformed JSON or invalid
 field values (400), a missing request body (400, with a constraint-violation body),
 an unknown path (404), the wrong HTTP method (405) or the wrong content type (415).
-So do requests whose body EDS doesn't take, with the usual JSON body: a body larger
-than 16 MiB, or than the Base64 of `eds.data.max.inline.size` with 1 MiB more if that
-is more (a thumbnail: 256 KiB), is answered 413 (`CONTENT_TOO_LARGE`); a chunked body
-of HTTP/1.1 411 (send `Content-Length`); a body which arrives slower than
-`eds.stream.min.bytes.per.second` after 10 seconds 408; and a body while the address
-it comes from has as many under way as the stone allows 503 (`SERVICE_BUSY`). In
-HTTP/2 a body without a length is ended (its stream reset) when it passes the limit
-or the pace. The upload of content has limits of its own (`PUT /data/{dataId}/content`).
+So do requests whose body EDS doesn't take, with the usual JSON body. A body has a
+limit by the kind of request: 64 KiB for `login`, `logout`, `authenticated`, `version` and
+`masterKey` and for anything which is not an operation with a body (a body on a GET, an
+unknown path); 1 MiB for every other JSON operation (a thumbnail: 256 KiB); and, for the
+operations which can carry inline content, secrets or the content of an entry (`addData`,
+`updateData`, `setSecrets`, the entries of a feature), the Base64 of
+`eds.data.max.inline.size` with 1 MiB more, and at least 16 MiB. A body over the limit of
+its kind is answered 413 (`CONTENT_TOO_LARGE`); a chunked body of HTTP/1.1 411 (send
+`Content-Length`); a body which is not complete within 10 seconds (the 64 KiB kind), 60
+seconds (1 MiB) or 130 seconds (the large kind), or which arrives slower than the stone's
+slowest pace, 408 (a 10 MiB inline content needs about 105 KiB/s from the first second to
+arrive in 130 seconds; larger content, or a slower link, is uploaded with
+`PUT /data/{dataId}/content`, which has no such time); and a body while the address it
+comes from has as many under way as the stone allows 503 (`SERVICE_BUSY`). In HTTP/2 a body
+without a length takes its kind by the path and is ended (its stream reset) when it passes
+the limit, the time or the pace. The upload of content has limits of its own
+(`PUT /data/{dataId}/content`).
 
 The body of these answers is an answer of EDS with a `returnCode`: of the 413 it is 413, of
 the 503 it is 503, and of the 411 and the 408 it is 406 (`VERIFICATION_WARNING`, the request
-is invalid), with a text. A body is also answered 503 when the bodies under way together hold a
-quarter of the stone's memory (its heap), not only when the address has as many as it
-allows. These answers belong to every operation which takes a body; the JSON operations do not list
+is invalid), with a text. A body is also answered 503 when the bodies of its kind under way
+together hold the part of the stone's memory (its heap) which is kept for that kind (the
+three parts are a sixteenth, a quarter and the rest of a quarter of the heap), not only when
+the address has as many as it allows; a flood of one kind does not use up another's part. These answers belong to every operation which takes a body; the JSON operations do not list
 them.
 
 What the HTTP layer answers itself has no answer of EDS: the response has the HTTP status

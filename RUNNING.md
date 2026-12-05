@@ -299,18 +299,36 @@ The size of a request body:
   and by `quarkus.http.limits.max-body-size` (1100M), which must allow
   `eds.stream.max.object.size`. A thumbnail (`PUT /data/{dataId}/thumbnail`) has
   at most 256 KiB.
-- Every other request has a body of at most 16 MiB, or the Base64 of
-  `eds.data.max.inline.size` plus 1 MiB if that is more. `Content-Length` is
-  checked before anything is read: over the limit is answered with 413, a chunked
-  body (HTTP/1.1) with 411. An HTTP/2 body without a length is counted while it
-  arrives, and its stream is reset once it passes the limit.
+- Every other request has the limit of its class, told by the method and the path
+  (`SECURITY.md`, "The size of a request"): 64 KiB for the login, logout,
+  authenticated, version and masterKey requests and for anything which is not an
+  operation with a body (a body on a GET, an unknown path); 1 MiB for the other
+  JSON requests (a thumbnail 256 KiB); and for what can carry inline content,
+  secrets or the content of an entry (`addData`, `updateData`, `setSecrets`, the
+  entries of the features) the Base64 of `eds.data.max.inline.size` plus 1 MiB,
+  and at least 16 MiB. `Content-Length` is checked before anything is read: over
+  the limit is answered with 413, a chunked body (HTTP/1.1) with 411. An HTTP/2
+  body without a length takes its class by the path, is counted while it arrives,
+  and its stream is reset once it passes the limit.
 - Every body but the content upload is received whole before a thread takes the
-  request, and must arrive at the pace of `eds.stream.min.bytes.per.second` (or
-  1 KiB/s where that is `0`) after 10 seconds: a slower one is ended (408 in
-  HTTP/1.1, a reset stream in HTTP/2). One source (see `EDS_TRUSTED_PROXIES`) has
-  at most 32 bodies under way at once, and all bodies together hold at most a
-  quarter of the heap; beyond either the answer is `503` (`SERVICE_BUSY`). So
-  clients which send their bodies slowly hold no thread of the stone.
+  request. It must be complete within 10 seconds (the 64 KiB class), 60 seconds
+  (1 MiB) or 130 seconds (the large class), which are not settings, and it must
+  arrive at the pace of `eds.stream.min.bytes.per.second` (or 1 KiB/s where that
+  is `0`) on average after 10 seconds: a slower one is ended (408 in HTTP/1.1, a
+  reset stream in HTTP/2). A 10 MiB inline content, 13.98 MB of Base64, needs about
+  105 KiB/s from the first second to arrive within 130 seconds; content which a
+  slower link sends goes with `PUT /data/{dataId}/content`, which has no such time.
+  One source (see `EDS_TRUSTED_PROXIES`) has at most 32 bodies under way at once,
+  and the bodies of a class hold at most the pool of the class: a sixteenth, a
+  quarter and the rest of a budget of a quarter of the heap (at least 32 MiB),
+  8, 32 and 88 MiB at `-Xmx512m`, the large pool at least two large bodies;
+  beyond either the answer is `503` (`SERVICE_BUSY`). A flood of one class is
+  answered `503` for that class while it runs, and does not touch the others: one of
+  the smallest class (64 KiB, the login among them) stops the logins, one of the JSON
+  class the authenticated calls with a JSON body, `updateMember` and thumbnails, one
+  of the large class inline content, secrets and entries. So clients which send their bodies slowly hold no
+  thread of the stone. The bytes of a request are held until its response ends.
+  Reserving the large class for the authenticated is a candidate for 2.1.
 
 The streaming settings are EDS settings, changed with the settings request:
 

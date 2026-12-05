@@ -28,6 +28,8 @@ import io.vertx.core.http.HttpVersion;
 import io.vertx.ext.web.RoutingContext;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.event.Observes;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.regex.Pattern;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.ReturnCode;
@@ -43,15 +45,30 @@ import net.haugr.eds.core.services.BodyCounter;
  * as much: four anonymous requests of 300 MB at once took a stone with a heap
  * of 512 MB down (2026-11-23).</p>
  *
- * <p>The limit is {@link BodyCounter#limit(Settings)}: the largest content
- * the JSON {@code data} field may hold, {@code eds.data.max.inline.size}, in
- * Base64 and with room for the rest of the request, and at least 16 MiB; a
- * thumbnail ({@code PUT .../thumbnail}) has {@link Constants#MAX_THUMBNAIL_SIZE}.
- * A body over it is answered with 413. A body without a length can't be
+ * <p>The limit is that of the {@link BodyClass} of the request, which a table
+ * by method and normalized path gives, never the length it announces:</p>
+ * <ul>
+ *   <li>{@link BodyClass#PRE_AUTH}, 64 KiB: login, logout, authenticated, version, masterKey, which are answered
+ *   before anybody is authenticated; and everything which the table does not name: a body on GET, HEAD, DELETE
+ *   or OPTIONS, an unknown path, an operation nobody put in the table;</li>
+ *   <li>{@link BodyClass#JSON}, 1 MiB: every other operation of the API with a body;</li>
+ *   <li>{@link BodyClass#THUMBNAIL}, {@link Constants#MAX_THUMBNAIL_SIZE}: {@code PUT .../thumbnail};</li>
+ *   <li>{@link BodyClass#LARGE}, {@link BodyCounter#limit(Settings)}, the largest content the JSON {@code data}
+ *   field may hold, {@code eds.data.max.inline.size}, in Base64 and with room for the rest of the request, and at
+ *   least 16 MiB: the operations which can carry inline content, secrets (up to 500 of 64 KiB, of which the limit of the class lets 16 MiB through) or the content of
+ *   an entry: {@code addData}, {@code updateData} (both forms), {@code setSecrets} (both forms) and the entries
+ *   of the features.</li>
+ * </ul>
+ * <p>The class says what the request may be, not who sends it: the credential of the RPC operations is a field
+ * of the body, which has to be read to see who asks, so the large class can't be kept for the authenticated.
+ * That is a 2.1 candidate (it needs the REST forms with a verified Session, and a narrower contract).</p>
+ *
+ * <p>A body over its limit is answered with 413. A body without a length can't be
  * measured before it is read: chunked, in HTTP/1.1, is answered with 411; a
  * body of HTTP/2 without {@code content-length} passes here, as the headers
- * can't tell it from no body at all, and is counted while it arrives
- * ({@link BodyReceiver}), which resets its stream once it passes the limit.
+ * can't tell it from no body at all, takes its class by the path like any
+ * other, and is counted while it arrives ({@link BodyReceiver}), which resets
+ * its stream once it passes the limit.
  * Rune, Tolk and the generated clients always send the length.</p>
  *
  * <p>How long a body may take, and how many may be under way, is
@@ -77,7 +94,9 @@ public class BodyLimit {
     static final long CANCEL = 8;
     private static final String DATA = Pattern.quote(Constants.REST_API + Constants.REST_DATA_BASE) + "/[^/]+/";
     private static final Pattern UPLOAD = Pattern.compile(DATA + "content/?");
-    private static final Pattern THUMBNAIL = Pattern.compile(DATA + "thumbnail/?");
+    private static final String API = Constants.REST_API;
+    private static final String ONE_SEGMENT = "[^/]+";
+    private static final List<Route> ROUTES = routes();
 
     private final Settings settings;
 
@@ -128,7 +147,7 @@ public class BodyLimit {
     }
 
     /**
-     * The largest body of a request which is not an upload of content or a thumbnail.
+     * The largest body of the class {@link BodyClass#LARGE}, the one the inline content may fill.
      *
      * @return Bytes
      */
@@ -137,15 +156,103 @@ public class BodyLimit {
     }
 
     /**
-     * The largest body of the request.
+     * The class of the body of the request: that of the table entry which names the method and the path, else
+     * the smallest.
      *
-     * @param settings The settings
-     * @param method   The method of the request
-     * @param path     Its normalized path
-     * @return Bytes
+     * @param method The method of the request
+     * @param path   Its normalized path
+     * @return The class, never null
      */
-    static long limitOf(final Settings settings, final HttpMethod method, final String path) {
-        return isThumbnail(method, path) ? Constants.MAX_THUMBNAIL_SIZE : BodyCounter.limit(settings);
+    static BodyClass classOf(final HttpMethod method, final String path) {
+        final BodyClass listed = listed(method, path);
+        return (listed != null) ? listed : BodyClass.PRE_AUTH;
+    }
+
+    /**
+     * The class which the table names for the method and the path.
+     *
+     * @param method The method of the request
+     * @param path   Its normalized path
+     * @return The class, or null if no entry names them
+     */
+    static BodyClass listed(final HttpMethod method, final String path) {
+        if (path == null) {
+            return null;
+        }
+        for (final Route route : ROUTES) {
+            if ((route.method == method) && route.path.matcher(path).matches()) {
+                return route.bodyClass;
+            }
+        }
+        return null;
+    }
+
+    private record Route(HttpMethod method, Pattern path, BodyClass bodyClass) {
+    }
+
+    /**
+     * The table. One entry for every operation of the API which has a body; what is not here has the smallest
+     * class, so an operation which is added and not listed fails its test (BodyClassTableTest) and, until it is
+     * listed, accepts no more than 64 KiB.
+     */
+    private static List<Route> routes() {
+        final List<Route> routes = new ArrayList<>();
+        final String members = Constants.REST_MEMBERS_BASE;
+        final String circles = Constants.REST_CIRCLES_BASE;
+        final String circle = circles + "/{circleId}";
+        final String data = Constants.REST_DATA_BASE;
+        final String entry = circle + Constants.REST_FEATURES_BASE + "/{feature}/entries";
+
+        add(routes, BodyClass.PRE_AUTH, HttpMethod.POST, members + Constants.REST_MEMBERS_LOGIN, members + Constants.REST_MEMBERS_LOGOUT,
+                Constants.REST_AUTHENTICATED, Constants.REST_VERSION, Constants.REST_MASTERKEY);
+
+        add(routes, BodyClass.THUMBNAIL, HttpMethod.PUT, data + Constants.REST_DATA_THUMBNAIL);
+
+        add(routes, BodyClass.LARGE, HttpMethod.POST, data + Constants.REST_DATA_ADD, data + Constants.REST_DATA_UPDATE, data,
+                Constants.REST_TRUSTEES_BASE + Constants.REST_TRUSTEES_SECRETS, entry);
+        add(routes, BodyClass.LARGE, HttpMethod.PUT, data + "/{dataId}", circle + "/secrets", entry + "/{entryId}");
+
+        add(routes, BodyClass.JSON, HttpMethod.POST, Constants.REST_MASTERKEY_ROTATION, Constants.REST_SETTINGS, Constants.REST_SANITIZED,
+                Constants.REST_STATUS_BASE + Constants.REST_STATUS_KEYS, members,
+                members + Constants.REST_MEMBERS_CREATE, members + Constants.REST_MEMBERS_INVITE, members + Constants.REST_MEMBERS_ALTER,
+                members + Constants.REST_MEMBERS_UPDATE, members + Constants.REST_MEMBERS_INVALIDATE, members + Constants.REST_MEMBERS_RECOVERY,
+                members + Constants.REST_MEMBERS_ROTATE_KEYS, members + Constants.REST_MEMBERS_DELETE, members + Constants.REST_MEMBERS_FETCH,
+                circles, circles + Constants.REST_CIRCLES_CREATE, circles + Constants.REST_CIRCLES_UPDATE, circles + Constants.REST_CIRCLES_DELETE,
+                circles + Constants.REST_CIRCLES_ROTATE, circles + Constants.REST_CIRCLES_FETCH, circle + "/trustees",
+                Constants.REST_TRUSTEES_BASE + Constants.REST_TRUSTEES_ADD, Constants.REST_TRUSTEES_BASE + Constants.REST_TRUSTEES_ALTER,
+                Constants.REST_TRUSTEES_BASE + Constants.REST_TRUSTEES_REMOVE, Constants.REST_TRUSTEES_BASE + Constants.REST_TRUSTEES_FETCH,
+                Constants.REST_DATATYPES_BASE + Constants.REST_DATATYPES_PROCESS, Constants.REST_DATATYPES_BASE + Constants.REST_DATATYPES_DELETE,
+                Constants.REST_DATATYPES_BASE + Constants.REST_DATATYPES_FETCH,
+                data + Constants.REST_DATA_COPY, data + Constants.REST_DATA_MOVE, data + Constants.REST_DATA_DELETE, data + Constants.REST_DATA_FETCH,
+                data + "/{dataId}/token", data + "/{dataId}/copy", data + "/{dataId}/move");
+        add(routes, BodyClass.JSON, HttpMethod.PUT, members + "/{memberId}", circle, circle + "/rotation", circle + "/trustees/{memberId}",
+                Constants.REST_DATATYPES_BASE + "/{typeName}", circle + Constants.REST_FEATURES_BASE + "/{feature}",
+                Constants.REST_FEATURES_BASE + "/{feature}", entry + "/{entryId}/closed");
+        return List.copyOf(routes);
+    }
+
+    private static void add(final List<Route> routes, final BodyClass bodyClass, final HttpMethod method, final String... templates) {
+        for (final String template : templates) {
+            routes.add(new Route(method, templatePattern(API + template), bodyClass));
+        }
+    }
+
+    /**
+     * The pattern of a path of a resource, as the tests read it: a parameter {@code {x}} is one segment, and a
+     * trailing slash is the same path.
+     *
+     * @param template The path, with its parameters
+     * @return The pattern
+     */
+    static Pattern templatePattern(final String template) {
+        final StringBuilder regex = new StringBuilder();
+        int from = 0;
+        for (int open = template.indexOf('{'); open >= 0; open = template.indexOf('{', from)) {
+            regex.append(Pattern.quote(template.substring(from, open))).append(ONE_SEGMENT);
+            from = template.indexOf('}', open) + 1;
+        }
+        regex.append(Pattern.quote(template.substring(from))).append("/?");
+        return Pattern.compile(regex.toString());
     }
 
     void check(final RoutingContext context) {
@@ -169,9 +276,10 @@ public class BodyLimit {
             return;
         }
 
-        final long limit = limitOf(settings, request.method(), context.normalizedPath());
+        final BodyClass bodyClass = classOf(request.method(), context.normalizedPath());
+        final long limit = bodyClass.limit(settings);
         if (tooLarge(length, limit)) {
-            refuse(context, ReturnCode.CONTENT_TOO_LARGE.getHttpCode(), ReturnCode.CONTENT_TOO_LARGE, tooLargeMessage(limit));
+            refuse(context, ReturnCode.CONTENT_TOO_LARGE.getHttpCode(), ReturnCode.CONTENT_TOO_LARGE, tooLargeMessage(bodyClass, limit));
         } else {
             context.next();
         }
@@ -179,10 +287,6 @@ public class BodyLimit {
 
     static boolean isUpload(final HttpMethod method, final String path) {
         return (method == HttpMethod.PUT) && (path != null) && UPLOAD.matcher(path).matches();
-    }
-
-    static boolean isThumbnail(final HttpMethod method, final String path) {
-        return (method == HttpMethod.PUT) && (path != null) && THUMBNAIL.matcher(path).matches();
     }
 
     /**
@@ -194,9 +298,21 @@ public class BodyLimit {
         return !LENGTH.matcher(digits).matches() || (Long.parseLong(digits) > limit);
     }
 
-    static String tooLargeMessage(final long limit) {
-        return "The request body is larger than the " + limit + " bytes allowed; content is uploaded with PUT "
-                + Constants.REST_DATA_BASE + Constants.REST_DATA_CONTENT + '.';
+    /**
+     * What the answer says of a body over the limit of its class: only the large class has content to be
+     * uploaded with {@code PUT .../content} instead.
+     *
+     * @param bodyClass The class of the body
+     * @param limit     Its limit
+     * @return The message
+     */
+    static String tooLargeMessage(final BodyClass bodyClass, final long limit) {
+        return switch (bodyClass) {
+            case LARGE -> "The request body is larger than the " + limit + " bytes allowed; content is uploaded with PUT "
+                    + Constants.REST_DATA_BASE + Constants.REST_DATA_CONTENT + '.';
+            case THUMBNAIL -> "The thumbnail is larger than the " + limit + " bytes allowed.";
+            case PRE_AUTH, JSON -> "The request body is larger than the " + limit + " bytes allowed for this request.";
+        };
     }
 
     private static void refuse(final RoutingContext context, final int status, final ReturnCode returnCode, final String message) {

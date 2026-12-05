@@ -33,10 +33,10 @@ import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 import java.io.ByteArrayInputStream;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.responses.EDSResponse;
 import net.haugr.eds.core.model.Settings;
-import net.haugr.eds.core.services.BodyCounter;
 import net.haugr.eds.core.source.RequestSource;
 import net.haugr.eds.core.stream.RateFloor;
 import org.jboss.resteasy.reactive.server.ServerRequestFilter;
@@ -54,23 +54,35 @@ import org.slf4j.LoggerFactory;
  * holds no thread while it waits, so no thread of the worker pool ever waits
  * for the body of a client.</p>
  *
- * <p>A body
+ * <p>A body</p>
  * <ul>
- *   <li>must keep up with a pace ({@link RateFloor}): {@value #GRACE_SECONDS}
+ *   <li>has a class by its method and path ({@link BodyClass}), which decides its limit, the part of the memory
+ *   it takes its bytes from ({@link BodyPool}) and the longest time it may take in all: {@value #PRE_AUTH_SECONDS}
+ *   seconds for the requests before the authentication (login and the like, and what the table of
+ *   {@link BodyLimit} does not name), {@value #JSON_SECONDS} for the other JSON requests and the
+ *   thumbnails, {@value #LARGE_SECONDS} for the bodies which may carry inline content, secrets or the content of
+ *   an entry. These are constants, not settings, and do not depend on the pace below;</li>
+ *   <li>must keep up with a pace ({@link RateFloor}) as well: {@value #GRACE_SECONDS}
  *   seconds of grace, then {@code eds.stream.min.bytes.per.second} on average,
  *   or {@value #FALLBACK_PACE} bytes a second where that is switched off. One
- *   which falls behind is ended: answered with 408, and the connection closed
- *   (HTTP/1.1) or the stream reset (HTTP/2);</li>
+ *   which falls behind, or is not complete by the end of its time, is ended: answered with 408,
+ *   and the connection closed (HTTP/1.1) or the stream reset (HTTP/2). The pace is an average, so a body which
+ *   sent nearly everything at once could be silent for the rest of its length over the pace (522 seconds for
+ *   16 MiB, where the idle timeout of the connection ends a silent one after 5 minutes); the time in all is
+ *   what ends it;</li>
  *   <li>is counted as it arrives, also in HTTP/2, where a body needs no
- *   length: past the limit of {@link BodyLimit} it is answered with 413 and
+ *   length: past the limit of its class it is answered with 413 and
  *   its stream reset, so the rest is never received, also for an endpoint
  *   which reads no body at all;</li>
  *   <li>takes a place among the bodies under way of its source
  *   ({@link BodyGate}, {@value #PER_SOURCE}; the source of
- *   {@link SourceFilter}), and its bytes of a budget of the memory, a quarter
- *   of the heap, as they arrive, so holding memory costs the client as much
- *   bandwidth; beyond either it is answered as busy (503, {@code SERVICE_BUSY}).</li>
+ *   {@link SourceFilter}), and its bytes of the pool of its class, as they arrive, so holding memory costs
+ *   the client as much bandwidth; beyond either it is answered as busy (503, {@code SERVICE_BUSY}). The pools
+ *   share a quarter of the heap, and what one holds is never taken from another.</li>
  * </ul>
+ *
+ * <p>The bytes stay held until the response ends, not only until the body has arrived: a request which then
+ * waits (for a lock, the database) keeps them (the rest of R2-HTTP-1).</p>
  *
  * <p>This is a pre-matching filter of RESTEasy, not of the HTTP layer, as RESTEasy pauses
  * the request when it takes it on, which an HTTP/2 request whose body has
@@ -90,6 +102,12 @@ public class BodyReceiver {
 
     /** The time at the start of a body which needs no bytes. */
     static final long GRACE_SECONDS = 10;
+    /** The longest time of the body of a request before the authentication, in seconds. */
+    static final long PRE_AUTH_SECONDS = 10;
+    /** The longest time of the body of another JSON request or a thumbnail, in seconds. */
+    static final long JSON_SECONDS = 60;
+    /** The longest time of a large body, in seconds. */
+    static final long LARGE_SECONDS = 130;
     /** The pace of a body where the stone's slowest pace is switched off. */
     static final long FALLBACK_PACE = 1024;
     /** Bodies under way of one source at once. */
@@ -99,28 +117,36 @@ public class BodyReceiver {
 
     private final Settings settings;
     private final BodyGate gate;
+    // The time in all of each pool, in seconds; the tests make them short.
+    private final AtomicReference<Caps> caps = new AtomicReference<>();
 
     /**
      * Default Constructor.
      */
     public BodyReceiver() {
-        this(Settings.getInstance(), new BodyGate(PER_SOURCE, budget(Runtime.getRuntime().maxMemory())));
+        this(Settings.getInstance());
     }
 
-    BodyReceiver(final Settings settings, final BodyGate gate) {
+    BodyReceiver(final Settings settings) {
+        this(settings, BodyGate.forHeap(PER_SOURCE, Runtime.getRuntime().maxMemory(), BodyClass.LARGE.limit(settings)),
+                PRE_AUTH_SECONDS, JSON_SECONDS, LARGE_SECONDS);
+    }
+
+    BodyReceiver(final Settings settings, final BodyGate gate, final long preAuthSeconds, final long jsonSeconds, final long largeSeconds) {
         this.settings = settings;
         this.gate = gate;
+        this.caps.set(new Caps(preAuthSeconds, jsonSeconds, largeSeconds));
     }
 
     /**
-     * The bytes all bodies may hold at once: a quarter of the heap, and at
-     * least two bodies of the smallest limit.
+     * Sets the longest time of a body of each pool, for the tests.
      *
-     * @param maxMemory The heap, in bytes
-     * @return Bytes
+     * @param preAuthSeconds The pool of the requests before the authentication
+     * @param jsonSeconds    The pool of the JSON requests
+     * @param largeSeconds   The pool of the large bodies
      */
-    static long budget(final long maxMemory) {
-        return Math.max(maxMemory / 4, 2 * BodyCounter.MIN_LIMIT);
+    void caps(final long preAuthSeconds, final long jsonSeconds, final long largeSeconds) {
+        this.caps.set(new Caps(preAuthSeconds, jsonSeconds, largeSeconds));
     }
 
     /** What the bodies may hold; for the tests. */
@@ -129,13 +155,14 @@ public class BodyReceiver {
     }
 
     /**
-     * The pace a body must keep, from now.
+     * The pace and the time in all a body of the pool must keep, from now.
      *
-     * @return The floor
+     * @param pool The pool of the body
+     * @return The deadline
      */
-    RateFloor floor() {
+    BodyDeadline deadline(final BodyPool pool) {
         final int pace = settings.getStreamMinRate();
-        return RateFloor.start(GRACE_SECONDS, (pace > 0) ? pace : FALLBACK_PACE);
+        return new BodyDeadline(RateFloor.start(GRACE_SECONDS, (pace > 0) ? pace : FALLBACK_PACE), caps.get().seconds(pool), System::nanoTime);
     }
 
     /**
@@ -157,8 +184,8 @@ public class BodyReceiver {
         if (BodyLimit.isUpload(request.method(), path) || !hasBody(request)) {
             return Uni.createFrom().nullItem();
         }
-        final long limit = BodyLimit.limitOf(settings, request.method(), path);
-        return Uni.createFrom().emitter(outcome -> new Pending(requestContext, context, limit, outcome).start());
+        final BodyClass bodyClass = BodyLimit.classOf(request.method(), path);
+        return Uni.createFrom().emitter(outcome -> new Pending(requestContext, context, bodyClass, outcome).start());
     }
 
     /**
@@ -178,6 +205,17 @@ public class BodyReceiver {
         return request.version() == HttpVersion.HTTP_2;
     }
 
+    private record Caps(long preAuth, long json, long large) {
+
+        long seconds(final BodyPool pool) {
+            return switch (pool) {
+                case PRE_AUTH -> preAuth;
+                case JSON -> json;
+                case LARGE -> large;
+            };
+        }
+    }
+
     /**
      * A body which is being received. Everything of it runs on the event loop
      * of its request, one thing at a time.
@@ -188,9 +226,11 @@ public class BodyReceiver {
         private final RoutingContext context;
         private final UniEmitter<? super Response> outcome;
         private final String source;
+        private final BodyClass bodyClass;
+        private final BodyPool pool;
         private final long limit;
         private final boolean http2;
-        private final RateFloor floor;
+        private final BodyDeadline deadline;
         // Let go of once the body is handed on as bytes, so it is held once.
         private Buffer body = Buffer.buffer();
         private long received = 0;
@@ -199,15 +239,17 @@ public class BodyReceiver {
         private boolean over = false;
         private long timer = -1;
 
-        private Pending(final ContainerRequestContext requestContext, final RoutingContext context, final long limit,
+        private Pending(final ContainerRequestContext requestContext, final RoutingContext context, final BodyClass bodyClass,
                         final UniEmitter<? super Response> outcome) {
             this.requestContext = requestContext;
             this.context = context;
             this.outcome = outcome;
             this.source = context.get(RequestSource.PARAMETER);
-            this.limit = limit;
+            this.bodyClass = bodyClass;
+            this.pool = bodyClass.pool();
+            this.limit = bodyClass.limit(settings);
             this.http2 = context.request().version() == HttpVersion.HTTP_2;
-            this.floor = floor();
+            this.deadline = deadline(pool);
         }
 
         void start() {
@@ -227,7 +269,7 @@ public class BodyReceiver {
                 // The client waits for this before it sends the body.
                 context.response().writeContinue();
             }
-            arm(floor.nanosLeft(1));
+            arm(deadline.nanosLeft(0));
             request.resume();
         }
 
@@ -239,12 +281,12 @@ public class BodyReceiver {
             received += part.length();
             if (received > limit) {
                 LOGGER.debug("A request body was ended at {} bytes, over the {} allowed.", received, limit);
-                refuse(ReturnCode.CONTENT_TOO_LARGE.getHttpCode(), ReturnCode.CONTENT_TOO_LARGE, BodyLimit.tooLargeMessage(limit));
-            } else if (gate.take(part.length())) {
+                refuse(ReturnCode.CONTENT_TOO_LARGE.getHttpCode(), ReturnCode.CONTENT_TOO_LARGE, BodyLimit.tooLargeMessage(bodyClass, limit));
+            } else if (gate.take(pool, part.length())) {
                 taken += part.length();
                 body.appendBuffer(part);
             } else {
-                LOGGER.debug("A request body was answered as busy: the bodies under way hold {} bytes.", gate.budget());
+                LOGGER.debug("A request body was answered as busy: the bodies of the pool {} hold {} bytes.", pool, gate.budget(pool));
                 refuse(ReturnCode.SERVICE_BUSY.getHttpCode(), ReturnCode.SERVICE_BUSY, BUSY);
             }
         }
@@ -259,14 +301,18 @@ public class BodyReceiver {
             if (over) {
                 return;
             }
-            final long left = floor.nanosLeft(received + 1);
+            final long left = deadline.nanosLeft(received);
             if (left > 0) {
                 arm(left);
-            } else {
-                LOGGER.info("A request body was ended: it arrived slower than {} bytes a second after {} seconds of grace.",
-                        floor.bytesPerSecond(), GRACE_SECONDS);
+            } else if (deadline.totalLeft() <= 0) {
+                LOGGER.info("A request body of the pool {} was ended: it was not complete after {} seconds.", pool, deadline.totalSeconds());
                 refuse(REQUEST_TIMEOUT, ReturnCode.VERIFICATION_WARNING,
-                        "The request body arrived slower than " + floor.bytesPerSecond() + " bytes a second.");
+                        "The request body did not arrive within " + deadline.totalSeconds() + " seconds.");
+            } else {
+                LOGGER.info("A request body of the pool {} was ended: it arrived slower than {} bytes a second after {} seconds of grace.",
+                        pool, deadline.bytesPerSecond(), GRACE_SECONDS);
+                refuse(REQUEST_TIMEOUT, ReturnCode.VERIFICATION_WARNING,
+                        "The request body arrived slower than " + deadline.bytesPerSecond() + " bytes a second.");
             }
         }
 
@@ -320,11 +366,14 @@ public class BodyReceiver {
             }
         }
 
-        // The answer is out, or the connection gone: nothing of the body is held any more.
+        // The answer is out, or the connection gone: nothing of the body is held any more. Whatever ends the
+        // request calls it, so it gives once: what was taken goes back to the pool it came from, then no more.
         private void release() {
             stop();
-            gate.give(taken);
+            body = null;
+            final long give = taken;
             taken = 0;
+            gate.give(pool, give);
         }
     }
 }

@@ -17,7 +17,10 @@
 package net.haugr.eds.quarkus;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static net.haugr.eds.quarkus.BodyTestSupport.WAIT_SECONDS;
+import static net.haugr.eds.quarkus.BodyTestSupport.waitFor;
 
 import io.quarkus.test.common.http.TestHTTPResource;
 import io.quarkus.test.junit.QuarkusTest;
@@ -40,9 +43,8 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
-import java.util.concurrent.locks.LockSupport;
-import java.util.function.BooleanSupplier;
 import net.haugr.eds.api.common.Constants;
+import net.haugr.eds.core.model.Settings;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -59,9 +61,13 @@ import org.junit.jupiter.api.Test;
 final class EdsBodyReceiverTest {
 
     private static final String LOGIN = Constants.REST_API + "/members/login";
+    private static final String JSON_TYPE = "application/json";
+    private static final String NOBODY = "{\"accountName\":\"nobody\",\"credential\":\"AAAA\"}";
     private static final String VERSION = Constants.REST_API + "/version";
+    private static final String MEMBERS = Constants.REST_API + "/members";
+    private static final String ADD_DATA = Constants.REST_API + "/data/addData";
+    private static final String THUMBNAIL = Constants.REST_API + Constants.REST_DATA_BASE + "/c1e7c6a0-0000-4000-8000-000000000001/thumbnail";
     private static final int SLOW_BODIES = BodyReceiver.PER_SOURCE + 8;
-    private static final long WAIT_SECONDS = BodyReceiver.GRACE_SECONDS + 20;
 
     @TestHTTPResource("/")
     URL root;
@@ -71,9 +77,6 @@ final class EdsBodyReceiverTest {
 
     @Inject
     BodyReceiver receiver;
-
-    @Inject
-    BodyLimit bodyLimit;
 
     @Test
     void testSlowBodiesHoldNoThreadAndAreEnded() throws Exception {
@@ -110,11 +113,11 @@ final class EdsBodyReceiverTest {
     void testABodyWhichKeepsUpIsServed() throws Exception {
         final HttpClient client = vertx.createHttpClient(new HttpClientOptions().setProtocolVersion(HttpVersion.HTTP_1_1));
         try {
-            final String login = "{\"accountName\":\"nobody\",\"credential\":\"AAAA\"}";
+            final String login = NOBODY;
             final CompletableFuture<Integer> answer = new CompletableFuture<>();
             client.request(HttpMethod.POST, root.getPort(), root.getHost(), LOGIN)
                     .onSuccess(request -> {
-                        request.putHeader("Content-Type", "application/json").putHeader("Content-Length", String.valueOf(login.length()));
+                        request.putHeader("Content-Type", JSON_TYPE).putHeader("Content-Length", String.valueOf(login.length()));
                         request.response().onSuccess(response -> answer.complete(response.statusCode()));
                         request.write(login.substring(0, 10));
                         // The rest a second later, well within the grace.
@@ -128,20 +131,20 @@ final class EdsBodyReceiverTest {
     }
 
     @Test
-    void testTheBodiesHoldNoMoreThanTheBudget() throws Exception {
+    void testTheBodiesHoldNoMoreThanTheBudgetOfTheirPool() throws Exception {
         final BodyGate gate = receiver.gate();
-        final long budget = gate.budget();
-        // As if the bodies under way held all of it.
-        assertTrue(gate.take(budget - gate.held()));
+        final long budget = gate.budget(BodyPool.PRE_AUTH);
+        // As if the bodies of the requests before the authentication held all of it.
+        assertTrue(gate.take(BodyPool.PRE_AUTH, budget - gate.held(BodyPool.PRE_AUTH)));
         final HttpClient client = vertx.createHttpClient(new HttpClientOptions().setProtocolVersion(HttpVersion.HTTP_1_1));
         try {
             final HttpClientResponse busy = client.request(HttpMethod.POST, root.getPort(), root.getHost(), LOGIN)
-                    .compose(request -> request.putHeader("Content-Type", "application/json")
-                            .send("{\"accountName\":\"nobody\",\"credential\":\"AAAA\"}"))
+                    .compose(request -> request.putHeader("Content-Type", JSON_TYPE)
+                            .send(NOBODY))
                     .toCompletionStage().toCompletableFuture().get(WAIT_SECONDS, TimeUnit.SECONDS);
             assertEquals(503, busy.statusCode());
         } finally {
-            gate.give(budget);
+            gate.give(BodyPool.PRE_AUTH, budget);
             client.close();
         }
         assertEquals(0, gate.held());
@@ -150,9 +153,11 @@ final class EdsBodyReceiverTest {
     @Test
     void testAnHttp2BodyToAnEndpointWhichReadsNoneIsEndedAtTheLimit() throws Exception {
         // The review: POST /version with 1 GB in HTTP/2 without a length was received to its end.
-        final String outcome = http2WithoutLength(VERSION, bodyLimit.limit(), 8 * bodyLimit.limit());
+        // The class of a version request is the smallest, 64 KiB.
+        final long limit = BodyClass.PRE_AUTH.limit(Settings.getInstance());
+        final String outcome = http2WithoutLength(VERSION, limit, 1024 * limit);
         assertTrue(outcome.startsWith("ended"), outcome);
-        assertTrue(sentOf(outcome) < (2 * bodyLimit.limit()), outcome);
+        assertTrue(sentOf(outcome) < (16 * limit), outcome);
     }
 
     @Test
@@ -174,11 +179,122 @@ final class EdsBodyReceiverTest {
         }
     }
 
+    @Test
+    void testAFullLargePoolStopsOnlyTheLargeBodies() throws Exception {
+        // The flood of round 8 against addData: it fills the pool of the large bodies and, through the pool, only that.
+        final BodyGate gate = receiver.gate();
+        final long budget = gate.budget(BodyPool.LARGE);
+        assertTrue(gate.take(BodyPool.LARGE, budget - gate.held(BodyPool.LARGE)));
+        try {
+            assertEquals(200, statusOf(HttpMethod.POST, LOGIN, NOBODY));
+            assertEquals(200, statusOf(HttpMethod.POST, VERSION, "{}"));
+            assertNotEquals(503, statusOf(HttpMethod.POST, MEMBERS + "/fetchMembers", NOBODY));
+            assertNotEquals(503, statusOf(HttpMethod.PUT, THUMBNAIL, "x"));
+            assertEquals(503, statusOf(HttpMethod.POST, ADD_DATA, NOBODY));
+            assertEquals(budget, gate.held(BodyPool.LARGE), "The refused body took nothing which stays.");
+            assertEquals(0, gate.held(BodyPool.JSON) + gate.held(BodyPool.PRE_AUTH));
+        } finally {
+            gate.give(BodyPool.LARGE, budget);
+        }
+        assertEquals(0, gate.held());
+    }
+
+    @Test
+    void testAFullJsonPoolStopsNoLoginAndNoLargeBody() throws Exception {
+        final BodyGate gate = receiver.gate();
+        final long budget = gate.budget(BodyPool.JSON);
+        assertTrue(gate.take(BodyPool.JSON, budget - gate.held(BodyPool.JSON)));
+        try {
+            assertEquals(200, statusOf(HttpMethod.POST, LOGIN, NOBODY));
+            assertEquals(200, statusOf(HttpMethod.POST, VERSION, "{}"));
+            assertNotEquals(503, statusOf(HttpMethod.POST, ADD_DATA, NOBODY));
+            assertEquals(503, statusOf(HttpMethod.POST, MEMBERS + "/fetchMembers", NOBODY));
+            assertEquals(503, statusOf(HttpMethod.PUT, THUMBNAIL, "x"), "A thumbnail takes from the pool of the JSON requests.");
+            assertEquals(budget, gate.held(BodyPool.JSON));
+        } finally {
+            gate.give(BodyPool.JSON, budget);
+        }
+        assertEquals(0, gate.held());
+    }
+
+    @Test
+    void testAFullPreAuthenticationPoolStopsNoOtherBody() throws Exception {
+        final BodyGate gate = receiver.gate();
+        final long budget = gate.budget(BodyPool.PRE_AUTH);
+        assertTrue(gate.take(BodyPool.PRE_AUTH, budget - gate.held(BodyPool.PRE_AUTH)));
+        try {
+            assertEquals(503, statusOf(HttpMethod.POST, LOGIN, NOBODY));
+            assertNotEquals(503, statusOf(HttpMethod.POST, ADD_DATA, NOBODY));
+            assertNotEquals(503, statusOf(HttpMethod.POST, MEMBERS + "/fetchMembers", NOBODY));
+            assertEquals(budget, gate.held(BodyPool.PRE_AUTH));
+        } finally {
+            gate.give(BodyPool.PRE_AUTH, budget);
+        }
+        assertEquals(0, gate.held());
+    }
+
+    @Test
+    void testABodyIsEndedAtTheTimeOfItsPoolAndGivesBackExactlyWhatItHeld() throws Exception {
+        // The times of the pools are made short (2, 3 and 4 seconds): each class sends a part at once and then
+        // nothing, which the pace alone (10 seconds of grace, then 32 KiB a second) would allow for much longer.
+        receiver.caps(2, 3, 4);
+        final HttpClient client = vertx.createHttpClient(new HttpClientOptions().setProtocolVersion(HttpVersion.HTTP_1_1));
+        try {
+            final long[] lengths = { 4000, 400_000, 2_000_000 };
+            final String[] paths = { LOGIN, MEMBERS + "/fetchMembers", ADD_DATA };
+            final long[] seconds = { 2, 3, 4 };
+            final BodyPool[] pools = { BodyPool.PRE_AUTH, BodyPool.JSON, BodyPool.LARGE };
+            for (int i = 0; i < paths.length; i++) {
+                final long start = System.nanoTime();
+                final CompletableFuture<String> answer = partialBody(client, paths[i], lengths[i], lengths[i] / 2);
+                final BodyPool pool = pools[i];
+                final long part = lengths[i] / 2;
+                waitFor(() -> receiver.gate().held(pool) == part);
+                final String outcome = answer.get(WAIT_SECONDS, TimeUnit.SECONDS);
+                assertTrue(outcome.startsWith("408 "), pool + ": " + outcome);
+                assertTrue(outcome.contains("did not arrive within " + seconds[i] + " seconds"), pool + ": " + outcome);
+                assertTrue((System.nanoTime() - start) < TimeUnit.SECONDS.toNanos(seconds[i] + 5), "At its time, not at the pace.");
+                waitFor(() -> receiver.gate().held() == 0);
+                assertEquals(0, receiver.gate().held(pool));
+            }
+        } finally {
+            receiver.caps(BodyReceiver.PRE_AUTH_SECONDS, BodyReceiver.JSON_SECONDS, BodyReceiver.LARGE_SECONDS);
+            client.close();
+        }
+    }
+
+    private int statusOf(final HttpMethod method, final String path, final String body) throws Exception {
+        final HttpClient client = vertx.createHttpClient(new HttpClientOptions().setProtocolVersion(HttpVersion.HTTP_1_1));
+        try {
+            return client.request(method, root.getPort(), root.getHost(), path)
+                    .compose(request -> request.putHeader("Content-Type", JSON_TYPE).putHeader("Authorization", "Bearer AAAA").send(body))
+                    .toCompletionStage().toCompletableFuture().get(WAIT_SECONDS, TimeUnit.SECONDS).statusCode();
+        } finally {
+            client.close();
+        }
+    }
+
+    // Announces the length, sends the part at once, then nothing; completes with the status and the text of the answer.
+    private CompletableFuture<String> partialBody(final HttpClient client, final String path, final long length, final long part) {
+        final CompletableFuture<String> answer = new CompletableFuture<>();
+        client.request(HttpMethod.POST, root.getPort(), root.getHost(), path)
+                .onSuccess(request -> {
+                    request.putHeader("Content-Type", JSON_TYPE).putHeader("Content-Length", String.valueOf(length));
+                    request.response().onSuccess(response -> response.body()
+                            .onSuccess(text -> answer.complete(response.statusCode() + " " + text))
+                            .onFailure(answer::completeExceptionally));
+                    request.exceptionHandler(answer::completeExceptionally);
+                    request.write(Buffer.buffer(new byte[(int) part]));
+                })
+                .onFailure(answer::completeExceptionally);
+        return answer;
+    }
+
     private CompletableFuture<Integer> slowLogin(final HttpClient client) {
         final CompletableFuture<Integer> answer = new CompletableFuture<>();
         client.request(HttpMethod.POST, root.getPort(), root.getHost(), LOGIN)
                 .onSuccess(request -> {
-                    request.putHeader("Content-Type", "application/json").putHeader("Content-Length", "5000");
+                    request.putHeader("Content-Type", JSON_TYPE).putHeader("Content-Length", "5000");
                     request.response().onSuccess(response -> answer.complete(response.statusCode()));
                     request.exceptionHandler(answer::completeExceptionally);
                     request.write("{");
@@ -233,13 +349,5 @@ final class EdsBodyReceiverTest {
                 outcome.complete((result.cause() instanceof StreamResetException) ? "ended by reset " + sent.get() : result.cause().toString());
             }
         });
-    }
-
-    private static void waitFor(final BooleanSupplier condition) {
-        final long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(WAIT_SECONDS);
-        while (!condition.getAsBoolean() && (System.nanoTime() < until)) {
-            LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(10));
-        }
-        assertTrue(condition.getAsBoolean(), "Not reached within " + WAIT_SECONDS + " seconds.");
     }
 }

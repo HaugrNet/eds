@@ -2647,12 +2647,13 @@ Operations of the JSON API without a resource form: `version`, `authenticated`, 
 `settings`, `sanitized`, `masterKey`, `masterKey/rotation` (all `POST`), and `GET
 /openapi.json`. The **groups**, with their rules:
 
-- **Version** (`POST /version`): without a credential only `version` (INPUT-10, decided 2026-12-05: the
-  product of the database, whether it keeps the data and the storage ceiling are not for anybody, who
-  would learn a test stone from a production stone). With a valid Session in the `Authorization` header also `database`
-  (the product name), `persistent` (false for in-memory H2) and `storageCeiling`; `database` and `persistent` are
-  absent until the database has been reached. A client shows a test system as such once it has a Session; the page
-  of the login can't, as it has none (the status of the stone, with a status key, tells it as well: STATUS.md).
+- **Version** (`POST /version`): without a credential `version` and `persistent` (INPUT-10, decided 2026-12-05:
+  the product of the database and the storage ceiling are not for anybody; whether the stone keeps its data is,
+  so the login page of a client can show a test system, owner's choice B). With a valid Session in the
+  `Authorization` header also `database` (the product name) and `storageCeiling`; `database` and `persistent` are
+  absent until the database has been reached. The header is not declared in the contract (generated clients
+  send none), so only a client which sets it by hand gets `database` (the status of the stone, with a status key,
+  tells it as well: STATUS.md).
 - **Members**: `createMember` (Administrators; the new account must choose its own
   passphrase, `mustChangePassphrase`; role `ADMIN` only by the Stone Administrator),
   `inviteMember` (the Stone Administrator, or an administrator of the Circle named, into

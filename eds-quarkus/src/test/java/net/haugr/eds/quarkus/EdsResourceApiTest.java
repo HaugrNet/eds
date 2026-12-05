@@ -115,11 +115,11 @@ final class EdsResourceApiTest {
                 .then().statusCode(200);
     }
 
-    /** INPUT-10: anybody gets the version; the database, persistence and ceiling are for a Session. */
+    /** INPUT-10: anybody gets the version and whether it is persistent; the database and the ceiling are for a Session. */
     private static void version(final String session) {
         given().contentType(ContentType.JSON).body("{}").when().post("/version")
                 .then().statusCode(200).body("version", notNullValue()).body("database", nullValue())
-                .body("persistent", nullValue()).body("storageCeiling", nullValue());
+                .body("persistent", notNullValue()).body("storageCeiling", nullValue());
         // A token which is no Session is no failure: the liveness check answers as for anybody.
         given().contentType(ContentType.JSON).header("Authorization", "Bearer " + encode("not a session")).body("{}").when().post("/version")
                 .then().statusCode(200).body("version", notNullValue()).body("database", nullValue());

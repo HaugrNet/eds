@@ -69,7 +69,7 @@ final class StoneScriptTlsTest {
     private static final String PODMAN_LOG = "podman.log";
     private static final String LOAD = "load";
     private static final String STATUS = "status";
-    private static final String VERSION_ANSWER = "{\"version\":\"2.0.0\",\"persistent\":true,\"database\":\"H2\"}";
+    private static final String VERSION_ANSWER = "{\"version\":\"2.0.0\",\"persistent\":true}";
     private static final String PODMAN = """
             #!/bin/bash
             echo "$*" >> "${STUBS}/podman.log"
@@ -151,7 +151,7 @@ final class StoneScriptTlsTest {
         final String output = run(STATUS);
 
         assertTrue(output.contains("[OK]   EDS 2.0.0: the API at https://127.0.0.1:8444/api/v1"), output);
-        assertTrue(output.contains("Database: H2"), output);
+        assertTrue(output.contains("Database: persistent"), output);
         assertFalse(output.contains("doesn't answer"), output);
         final List<String> curl = curlArguments();
         assertTrue(curl.contains("https://127.0.0.1:8444/api/v1/version"), curl.toString());

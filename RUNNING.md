@@ -1975,15 +1975,14 @@ file would hold the request with the passphrase, a `resolve` or `connect-to` wou
 elsewhere). The downloads from public hosts do not have them: those need the proxy. Do the
 same in your own scripts.
 
-The anonymous answer is the version only. With a valid Session in the `Authorization`
-header it also tells what kind of system it is: `database` is the product name of the
-database, and `persistent` is `false` on a test system, i.e. an in-memory H2 database
-whose data is lost when the server stops (a test stone, `EDS_TEST_STONE=true`, which
-also says so in its log at startup and in the readiness check, `/q/health/ready`).
-The contract does not declare the header (the clients generated from it send none), so
-the web app, Tolk and `stone status` get the anonymous answer: they do not know the
-kind of the system and say nothing about it rather than guess. That the web app shows
-"Test system" again is client work (INPUT-10).
+The anonymous answer is the `version` and `persistent`: `persistent` is `false` on a test system,
+i.e. an in-memory H2 database whose data is lost when the server stops (a test stone,
+`EDS_TEST_STONE=true`, which also says so in its log at startup and in the readiness check,
+`/q/health/ready`), and `true` otherwise; it is absent until the database has been reached.
+The web app shows "Test system" in its status line and on the maintenance page, and `stone status`
+and Tolk say so, from it. With a valid Session in the `Authorization` header the answer also has
+`database`, the product name of the database, and `storageCeiling`; the contract does not declare
+the header, so the generated clients send none.
 
 ## FitNesse Integration Testing
 

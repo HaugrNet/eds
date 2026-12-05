@@ -192,21 +192,25 @@ public class ManagementBean {
     }
 
     /**
-     * The version of the stone, for anybody (also a liveness check). Which
-     * database the stone runs on, whether it keeps the data and its storage
-     * ceiling are not for anybody: {@link #version(byte[])} (INPUT-10).
+     * The version of the stone and whether it keeps the data, for anybody (also a liveness
+     * check): the login page of a client tells a test system from a production system with
+     * it. Which database the stone runs on and its storage ceiling are not for anybody:
+     * {@link #version(byte[])} (INPUT-10).
      *
-     * @return The version only
+     * @return The version, and whether the data survives a restart (null until the database was reached)
      */
     public VersionResponse version() {
         final VersionResponse response = new VersionResponse();
         response.setVersion(Constants.EDS_VERSION);
+        if (schemaManager != null) {
+            response.setPersistent(schemaManager.isPersistent());
+        }
 
         return response;
     }
 
     /**
-     * The version, and for a valid Session the database, whether it is persistent and the
+     * The version and whether it is persistent, and for a valid Session the database and the
      * storage ceiling. A missing or invalid Session is no failure: the answer is the one of
      * {@link #version()}, so the call stays a liveness check.
      *
@@ -217,7 +221,6 @@ public class ManagementBean {
         final VersionResponse response = version();
         if ((schemaManager != null) && (session != null) && (session.length > 0) && isValidSession(session)) {
             response.setDatabase(schemaManager.getDatabaseProduct());
-            response.setPersistent(schemaManager.isPersistent());
             response.setStorageCeiling(storageCeiling());
         }
 

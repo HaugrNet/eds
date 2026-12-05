@@ -53,7 +53,7 @@ final class ManagementBeanVersionTest extends DatabaseSetup {
     }
 
     @Test
-    void testAnonymousGetsTheVersionOnly() {
+    void testAnonymousGetsTheVersionAndWhetherItIsPersistent() {
         // As at the startup of EDS, which makes the database known.
         schemaManager.prepare();
         final ManagementBean bean = prepareManagementBean();
@@ -63,9 +63,9 @@ final class ManagementBeanVersionTest extends DatabaseSetup {
             assertEquals(ReturnCode.SUCCESS.getCode(), response.getReturnCode());
             assertEquals("Ok", response.getReturnMessage());
             assertEquals(Constants.EDS_VERSION, response.getVersion());
-            // INPUT-10: not the database, whether it keeps the data, nor the storage ceiling.
+            // INPUT-10: not the database, nor the storage ceiling; whether it keeps the data is for anybody (B).
             assertNull(response.getDatabase());
-            assertNull(response.getPersistent());
+            assertSame(Boolean.FALSE, response.getPersistent());
             assertNull(response.getStorageCeiling());
         }
     }
@@ -98,6 +98,15 @@ final class ManagementBeanVersionTest extends DatabaseSetup {
         assertNull(response.getDatabase());
         assertNull(response.getPersistent());
         assertNull(response.getStorageCeiling());
+    }
+
+    @Test
+    void testPersistentIsLeftOutUntilTheDatabaseWasReached() {
+        // No schemaManager.prepare(): the database has not been reached since the start.
+        final VersionResponse response = prepareManagementBean().version();
+
+        assertEquals(Constants.EDS_VERSION, response.getVersion());
+        assertNull(response.getPersistent());
     }
 
     @Test

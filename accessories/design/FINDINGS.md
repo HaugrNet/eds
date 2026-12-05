@@ -179,7 +179,7 @@ The rows stay in the Overview; counts only here.
 | INPUT-4 / R6-AUTHZ-8 | Low | Open | Backend | Owner decision | Circle names are an existence oracle across the stone | eds-core/.../managers/ProcessCircleManager.java (name conflict on create and rename) |
 | INPUT-7 | Low | Partly (b4007a18, 5d3f5cd1); rest: BLACKBOX4-7 | Backend | Owner decision | Documented rule "the new account name is not `admin`" is not implemented | ProcessMemberManager.updateOwnAccountName, RESERVED_ACCOUNT_NAME |
 | INPUT-8 | Info | By design | Backend | Accept | Display names can copy another Member's name | ProcessMemberManager.applyDisplayName, AbstractRequest.checkValidDisplayName |
-| INPUT-10 / R2-HTTP-9 / R5-HTTP-10 / R6-BBOX-12 / R8-BBOX-11 | Info | Open | Backend | Owner decision | Unauthenticated disclosure of version, database engine, persistence and storage ceiling; full OpenAPI document exposed | POST /api/v1/version (VersionService), GET /api/v1/openapi.json |
+| INPUT-10 / R2-HTTP-9 / R5-HTTP-10 / R6-BBOX-12 / R8-BBOX-11 | Info | Partly (bd227413: the anonymous `/version` answers the version only); rest: the full OpenAPI document, and the health detail of the management port | Backend | Owner decision | The OpenAPI document is public, and the management port answers the health detail (database product, driver errors with host and port) to anyone who can reach it | POST /api/v1/version (VersionService), GET /api/v1/openapi.json |
 | INPUT-12 / R5-FEAT-9 / R5-BBOX-9 / R8-BBOX-12 | Info | Open (documented: df437d17); two owner questions | Backend | Owner decision | Assorted API behaviour which differs from the documentation | MemberService invalidate, ProcessMemberManager, entry update, OpenAPI texts |
 | PEER-2 | Medium | Partly (2656fff0); rest: DATA4-6 | Backend | Fix if cheap | A database user can hold the advisory locks of the claims and so stop all rotations (and the sanity check) on all stones | peers/PostgresClaims.java, rotation/CircleRotations.java, peers/ClaimWatch.java |
 | WEB-1 | Medium | Open. an attempt (sessionEnded sweeps all staged files of the browser, which the tabs share) was reverted after its review; parked: how may a tab sweep safely (a Web Lock, a per-tab prefix)? | Rune | Owner decision | Decrypted staged files and paused downloads are not removed when the session ends by itself (expiry, 401, closed tab), only at an explicit logout | eds-quarkus/src/main/webui/src/session.ts sessionEnded, downloads.ts |
@@ -334,7 +334,7 @@ Nothing here is decided; until the owner decides, the safest minimal behaviour s
 
 **Access and accounts**
 - Readiness while the stone is locked: report not ready? Now: ready is answered as before (R2-HTTP-7).
-- Anonymous `POST /version` (version, database kind, storage ceiling) and the public OpenAPI document. Now: answered to anybody (INPUT-10).
+- The public OpenAPI document (INPUT-10; the anonymous `/version` is closed, bd227413). Now: answered to anybody.
 - Who may create accounts: any Circle Administrator invites without a limit (AUTH-7). Now: no limit; parked: 20 pending and 10 an hour per invitation chain. Are the numbers right, and the invitation lifetime of 168 h?
 - Claim rule: only a login and the MasterKey request claim a fresh stone. Now: so; test stones keep the open claim?
 - The name `admin` is reserved for the Stone Administrator. Now: case-folded only; parked: also its look-alikes (skeleton). Keep the reservation?
@@ -702,7 +702,7 @@ Only the rows which are not Fixed, the `Blocks` rows first. Each says how to rep
 ### INPUT-10 / R2-HTTP-9 / R5-HTTP-10 / R6-BBOX-12 / R8-BBOX-11: Unauthenticated disclosure of version, database engine, persistence and storage ceiling; full OpenAPI document exposed
 
 - Severity: Info; CONFIRMED
-- Status: Open. round-2 R2-HTTP-9 re-reported it as an owner question; round 3 not re-reported (owner question)
+- Status: Partly (bd227413, 2026-12-05): `POST /version` gives the version only without a Session; `database`, `persistent` and `storageCeiling` need a valid Session. Open: the public OpenAPI document (owner question) and the health detail of the management port (R5-HTTP-10, the cheap part: UP/DOWN only, no driver messages)
 - Scope: Backend
 - Relevance: Owner decision: question: answer version, database kind and storage ceiling to anonymous callers, and publish the OpenAPI document? Now: answered to anybody
 - Where: POST /api/v1/version (VersionService), GET /api/v1/openapi.json

@@ -77,10 +77,10 @@ Computed from the Overview rows by a script (one row per underlying flaw) and ch
 |---|---|---|---|---|
 | Critical | 0 | 0 | 0 | 0 |
 | High | 1 | 2 | 0 | 3 |
-| Medium | 17 | 14 | 5 | 36 |
-| Low | 41 | 14 | 32 | 87 |
-| Info | 9 | 3 | 37 | 49 |
-| **Total** | 68 | 33 | 74 | 175 |
+| Medium | 13 | 15 | 5 | 33 |
+| Low | 42 | 14 | 33 | 89 |
+| Info | 7 | 4 | 36 | 47 |
+| **Total** | 63 | 35 | 74 | 172 |
 
 ### Relevance for 2.0 (classification of 2026-12-02; the rows of round 5, DOC5 and round 6 of 2026-12-03; of round 7 and round 8 of 2026-12-04)
 
@@ -90,12 +90,12 @@ Scope (`Backend`, `Rune`, `Tolk`, `Ops`, `Docs`) is the main place of the change
 
 | Scope | Blocks | Fix if cheap | Owner decision | Accept | Total |
 |---|---|---|---|---|---|
-| Backend | 0 | 51 | 21 | 57 | 129 |
+| Backend | 0 | 50 | 19 | 58 | 127 |
 | Rune | 1 | 0 | 2 | 8 | 11 |
 | Tolk | 0 | 0 | 3 | 3 | 6 |
-| Ops | 0 | 1 | 1 | 25 | 27 |
+| Ops | 0 | 1 | 1 | 24 | 26 |
 | Docs | 0 | 1 | 1 | 0 | 2 |
-| **Total** | 1 | 53 | 28 | 93 | 175 |
+| **Total** | 1 | 52 | 26 | 93 | 172 |
 
 ### Backend blockers
 
@@ -322,8 +322,11 @@ The rows stay in the Overview; counts only here.
 | REV3-6 | Low | Open | Backend | Fix if cheap | The lock-order guard test locks `eds_metadata` with `FOR NO KEY UPDATE` on PostgreSQL where `CommonDao.lockMetadata` takes `FOR UPDATE` | eds-core/src/test/.../LockSql.java :91 (LOCK_METADATA, a deliberate match of what Hibernate takes for PESSIMISTIC_WRITE) against CommonDao.java :258 (native `FOR UPDATE`) |
 | REV3-7 | Low | Open | Backend | Fix if cheap | `JsonFactories.readObject` answers every plain RuntimeException of the parser as "nested too deeply" | JsonFactories.java :47 (TOO_DEEP), :64; the plain-RuntimeException branch has no test of another cause |
 | REV3-8 / REV3-9 | Info | Open | Backend | Fix if cheap | The branch of `CommonDao.delete` for a row which is gone is not reachable on the data path (`lockObject` throws first), and `Peers.open` builds its JSON reader directly instead of through `JsonFactories.readObject` | CommonDao.delete (comment only); Peers.java :525-529 (safe today: the text is sealed with our MasterKey first) |
-| REV3-10 | Low | Open | Backend | Fix if cheap | `@SuppressWarnings` remains in main code and one test, against the owner rule of none | SchemaManager.java :126 (`java:S1166`), PeerStartup.java :78 (findbugs), three `java:S3437` in eds-api, one `pmd:CloseResource` in PostgresClaimsTest; the two of CircleRotations went in 89f1862a |
+| REV3-10 | Low | Open | Backend | Fix if cheap | `@SuppressWarnings` remains in main code and tests, against the owner rule of none: 39 in main code across 26 files (16 of them `java:S3437` in eds-api), 75 lines in 36 test files (counted by `grep` on 2026-12-06; REVIEW.md 9.3 R4-6 counted 53 in tests) | eds-api (16 `java:S3437`), SchemaManager.java :126 (`java:S1166`), PeerStartup.java :78 (findbugs), MasterKey.java, LocalListener.java and PostgresClaimsTest (tests); the two of CircleRotations went in 89f1862a |
 | REV4-1 | Low | Accepted (unsealed by decision: no authority gained, and the ids 1 to 4 are checked by name at load) | Backend | Accept | `eds_datatypes` beyond the ids 1 to 4, `datatype_value`, `media_type` and the names are not covered by a seal; the name check of ids 1 to 4 runs only when a type is loaded as an entity (not for HQL `m.type.name` or the status counts); an insert under a metadata row while the rotation job holds its batch is not tested on PostgreSQL | DataTypeEntity.java, MetadataEntity.java (ff748543) |
+| R4-1 | Low | Open | Backend | Fix if cheap | When the root account of an invitation chain is deleted, `lockTheChain` falls back to the requester's own row, so two chain members hold different locks and can both pass the count before either inserts: the 20 pending / 10 an hour limits can be exceeded for a moment (REVIEW.md 9.3) | ProcessMemberManager.java :344-349, :355-373; CommonDao.java :448-456 |
+| R4-3 | Low | Open | Backend | Owner decision | The stone starts on a version 4 database whose id columns are still INTEGER (made before DATA-5): the start compares the version number only; the failure is visible (an error on the first id above 2^31), nothing is corrupted (REVIEW.md 9.3) | SchemaMigrations.java :52; SchemaManager.java :278-281; RUNNING.md (a database from before 2.0 is made anew) |
+| R4-4 | Low | Open | Backend | Owner decision | During a mixed restart a stone from before DATA-5 (two-int advisory lock form, `objsubid = 2`) and one after it (bigint form, `objsubid = 1`) take different PostgreSQL lock spaces, so both can run the same claim (rotation, sanity check, MasterKey job) for a moment: duplicated work, not corruption (REVIEW.md 9.3) | PostgresClaims.java (`git show 89f1862a`) |
 | R8-HTTP-11 | Info | Accepted (no thread is held (the HTTP layer drains the body); only a descriptor, which the idle timeout ends) | Backend | Accept | A refused upload or thumbnail request does not carry `Connection: close`: the connection stays open and swallows the unread body | DataService.uploadContent; BodyLimit.check (uploads skip the pre-check) |
 
 ## Owner decisions waiting
@@ -1580,6 +1583,7 @@ Only the rows which are not Fixed, the `Blocks` rows first. Each says how to rep
 - To close it: Take the four parameters as String and parse them in the manager (406), or add an exception mapper for the JAX-RS conversion failure; one failure handler which renders an EDS body for 400/404/405/414/415/431, and the API headers on every `/api` path before routing; document the three shapes.
 - Re-found in round 6 (R6-HTTP-13): the same; add-on: the framework text of an HTTP-layer error tells the stack version
 - Re-found in round 8 (R8-HTTP-6; PoC `http/probes.py`): malformed JSON answers 400 with `content-length: 0`, a wrong Content-Type 415, an unknown path 404 with no body, and 431, 414, 400 of the HTTP layer have no EDS body (the row's list). New facet (CORS): for a Rune on another origin which is in `eds.cors.value`, the refusals made by the filters which run before JAX-RS (413 and 411 of `BodyLimit`, 408 and 503 of `BodyReceiver`) carry no `Access-Control-Allow-Origin` (`OriginFilter` is a JAX-RS filter), so the browser reports a network failure instead of letting the client read `SERVICE_BUSY`; the facet was widened by 996f91e0 (the 408 and 503 of `BodyReceiver` are new). Fix named: a small `ExceptionMapper` or Vert.x failure handler for the 4xx of the HTTP layer with the EDS body, and the CORS headers in a Vert.x filter (as `ApiHeaders`) instead of the JAX-RS filter.
+- Correction of the CORS facet from the review of 2026-12-05 and 2026-12-06 (REVIEW.md F-NEW-3, R4-7; read, not run): the refusals 413 and 411 of `BodyLimit` (Vert.x layer) do lack the CORS headers, but 408 and 503 of `BodyReceiver` go through the global abort chain and do get them on Quarkus 3.40.1.1; the first sentence of the facet is therefore half wrong for `BodyReceiver`. Open: one `curl` with an `Origin:` header against a 408 before the row text is changed.
 
 ### R5-HTTP-9: The default minimum pace of 32 KiB/s ends downloads and uploads of clients on slow links, and the message does not say which setting to change
 
@@ -1907,7 +1911,7 @@ Only the rows which are not Fixed, the `Blocks` rows first. Each says how to rep
 - Status: Open
 - Scope: Backend
 - Relevance: Fix if cheap: an owner rule, no effect on behaviour; each needs an honest fix or a written reason
-- Where: SchemaManager.java :126 (`java:S1166`), PeerStartup.java :78 (findbugs, `RV_RETURN_VALUE_IGNORED_NO_SIDE_EFFECT`), eds-api (three `java:S3437`), PostgresClaimsTest (`pmd:CloseResource`), MasterKey.java (`java:S1166`, `PATH_TRAVERSAL_IN`, `URLCONNECTION_SSRF_FD`), LocalListener.java (test; `UNENCRYPTED_SERVER_SOCKET`, `PMD.CloseResource`)
+- Where: 39 `@SuppressWarnings` in main code across 26 files (16 `java:S3437` in eds-api, not three as first written; `grep -r` on 2026-12-06) and 75 lines in 36 test files (REVIEW.md 9.3 R4-6 counted 53); among them SchemaManager.java :126 (`java:S1166`), PeerStartup.java :78 (findbugs, `RV_RETURN_VALUE_IGNORED_NO_SIDE_EFFECT`), eds-api (`java:S3437`), PostgresClaimsTest (`pmd:CloseResource`), MasterKey.java (`java:S1166`, `PATH_TRAVERSAL_IN`, `URLCONNECTION_SSRF_FD`), LocalListener.java (test; `UNENCRYPTED_SERVER_SOCKET`, `PMD.CloseResource`)
 - To close it: Remove the cause of each warning, or report to the owner which can't be fixed.
 
 ### REV4-1: What the metadata seal does not cover (found by the TOPIC8-1 review)
@@ -1918,6 +1922,33 @@ Only the rows which are not Fixed, the `Blocks` rows first. Each says how to rep
 - Relevance: Accept: a database writer who changes these gains no authority; the ids 1 to 4 are checked by name when a type is loaded
 - Where: DataTypeEntity.java (`@PostLoad`), MetadataEntity.java
 - To close it: Only if the owner wants a seal on `eds_datatypes`; add the PostgreSQL case (insert under a metadata row while the rotation job holds its batch must not wait) when the lock tests are next touched.
+
+### R4-1: The limits of an invitation chain can be exceeded for a moment when the root account of the chain is deleted
+
+- Severity: Low; found by the review of Wave 1 (REVIEW.md 9.3, R4-1), read from the code, not reproduced; the Javadoc of the method admits the fallback
+- Status: Open
+- Scope: Backend
+- Relevance: Fix if cheap: the limits (20 pending, 10 an hour) stop being exact for one moment, nothing is lost or leaked; it needs two members of a chain whose root account is gone
+- Where: ProcessMemberManager.java :344-349 (the fallback to the requester's row), :355-373; CommonDao.java :448-456
+- To close it: Count under one lock for the whole chain (re-root the chain when its root is deleted), or count under the requester's own row and accept the limit per member; or write the transient excess down as accepted.
+
+### R4-3: The start does not check the width of the id columns of a version 4 database
+
+- Severity: Low; found by the review of Wave 1 (REVIEW.md 9.3, R4-3), read from the code
+- Status: Open
+- Scope: Backend
+- Relevance: Owner decision: recommendation: accept and keep it written. 2.0 is a clean break (databases from before 2.0 are made anew, RUNNING.md), the failure is visible (an error on the first id above 2^31) and nothing is corrupted; neither the code nor the ledger recorded it until now
+- Where: SchemaMigrations.java :52 (a found version equal to the current one is accepted); SchemaManager.java :278-281
+- To close it: Accept; or inspect the id column types at the start and refuse a database whose ids are INTEGER (a few lines, H2 and PostgreSQL catalog queries).
+
+### R4-4: Mixed restart of stones from before and after DATA-5 can run the same claim twice
+
+- Severity: Low; found by the review of Wave 1 (REVIEW.md 9.3, R4-4), read from the lock semantics, not reproduced
+- Status: Open
+- Scope: Backend
+- Relevance: Owner decision: recommendation: accept, not applicable to 2.0: there is no upgrade from pre-2.0 stones (clean break), so a stone of the old form never shares a database with one of the new form; duplicated work only, nothing corrupted
+- Where: PostgresClaims.java (`pg_try_advisory_lock(?, ?)` with `objsubid = 2` replaced by `pg_try_advisory_lock(?)` with `objsubid = 1` in 89f1862a)
+- To close it: Accept; or write it into the release notes for any later change of the lock form.
 
 ### R6-HTTP-11: The status and the log are blind to the refusals of the first HTTP layer (413, 408, 503, the redirect and 426), and short-lived under a flood
 

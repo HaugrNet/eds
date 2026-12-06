@@ -2,7 +2,8 @@
 
 **Reviewer:** Mistral Vibe (static review; no build or tests executed)
 **Scope:** full project on `master`; re-review on `feature/refactor` (at `1a455e68`);
-delta review of `1a455e68..da9e99a5` (2026-12-05, see §7)
+delta review of `1a455e68..da9e99a5` (2026-12-05, see §7);
+delta review of `da9e99a5..a19ab4c1` — "Wave 1" (2026-12-06, see §9)
 **Focus:** weaknesses to close, security-first, with quality and release-readiness as secondary lenses.
 
 ---
@@ -182,7 +183,7 @@ Cheap pre-release polish: N-8 (warn before clear-text masterkey post), N-9 (wire
 `forgetDownloads` into `sessionEnded`), and record N-2/N-3/N-8 as new ledger rows.
 
 *(Sections 2–7 record the state at `1a455e68`. The release assessment above is superseded by
-§7.9 for the state at `da9e99a5`.)*
+§7.9 for the state at `da9e99a5`, and by §9.6 for the state at `a19ab4c1`.)*
 
 ---
 
@@ -344,3 +345,173 @@ Quarkus 3.40.1.1 interceptor chain, not an empirical curl; the pool-exhaustion a
 - FitNesse pages, built web assets, and the full ~497k-line diff were sampled, with
   security-relevant paths read in depth.
 - The 4-hour load test noted in FINDINGS.md was not reproduced.
+
+---
+
+## 9. Round 4 — review of the delta `da9e99a5..a19ab4c1` — "Wave 1" (2026-12-06)
+
+The delta is 28 commits, 140 files (+6682/−770): the DATA-5 identity migration, the REV3-6
+lock alignment, and eleven functional increments (PBKDF2 parameters sealed and bounded; TLS 1.3
+only with 384-bit groups; the `eds_metadata` row seal; algorithm-tagged content checksums;
+case-insensitive ids; NFKC passphrase normalisation; the hardened `/version`; the
+departed-author removal rule; the closed-child removal refusal; per-chain invitation limits),
+plus the reverse-proxy documentation, a Sonar cleanup, a consequence review and eight
+ledger-maintenance commits.
+
+### 9.1 Method
+
+Four parallel deep reviewers, one per cluster — (a) identities and metadata integrity,
+(b) cryptography and TLS, (c) authorization and feature logic, (d) ledger, docs, stone script
+and client — each attacking the full diff of its commits with file:line evidence. The findings
+below were cross-checked between clusters (two duplicates merged) and the four riskiest claims
+were personally re-verified against the code at `a19ab4c1`: the dead-root invitation lock
+fallback (`ProcessMemberManager.java:344-349` — the Javadoc admits it), the silent `reseal`
+give-up vs the alarmed read path (`EntrySeals.java:115-167`), the two-int → bigint advisory-lock
+form change (`git show 89f1862a`: `pg_try_advisory_lock(?, ?)`/`objsubid = 2` replaced by
+`pg_try_advisory_lock(?)`/`objsubid = 1` — distinct lock spaces), and the R5-BBOX-6 status
+(still Accepted).
+
+### 9.2 Verdicts per increment — all genuinely closed, no Critical, no High, no Medium
+
+- **DATA-5 (89f1862a), CLOSED.** All 38 identity columns BIGINT (catalog-asserted on H2 and
+  PostgreSQL incl. sequences, `SchemaIdentityTypesTest`); no narrowing `intValue()` left on an
+  identity path; the claim lock is one bigint key `kind << 56 | id` with enforced bounds, no
+  collision with the setup/schema lock constants; `PostgresClaims` holder identification
+  (`objsubid = 1`) proven on real PostgreSQL by an intruder test; `BigIdentityTest` runs whole
+  flows above 2³².
+- **REV3-6 (95024025), CLOSED.** `LockSql.LOCK_METADATA` is now byte-identical to
+  `CommonDao.lockMetadata`; the guard tests the stronger, exact production mode. The ledger row
+  is honestly kept Open until the PostgreSQL leg runs with `-Pit`.
+- **Increment 2 (5dacb3db), CLOSED.** `pbe_algorithm`/`pbe_iterations` are sealed columns; the
+  load callback refuses an unsealed or insane row before any derivation; SQL tamper tests prove
+  the downgrade impossible; the unknown-name dummy derivation admits only verified rows and
+  detaches failures; strict seal grammar (version spelling, canonical Base64, constant-time
+  compare) kills malleability; iteration floor 100 000 enforced at the settings boundary,
+  ceiling before every stretch.
+- **Increment 3 (066ba0e9), CLOSED.** TLS 1.3-only with `TLS_AES_256_GCM_SHA384` and
+  groups `SecP384r1MLKEM1024,secp384r1` proven by live-socket tests (TLS 1.2, x25519-only,
+  P-256-only, AES-128 and ChaCha20 refused; a default client is served — browsers negotiate
+  classical P-384, so Rune keeps working; the PQ gap is ledger R8-HTTP-9, Accepted). Legacy
+  certificate keys stop the start; the MasterKey https source forces TLS 1.3 on every socket;
+  Tolk applies the same baseline to JSON, content and WebSocket clients (incl. through a CONNECT
+  tunnel) with no `InsecureSkipVerify` and the plain-http refusal intact; the stone script
+  funnels all API traffic through a `--tlsv1.3` pinned `apiPost`, certificate-pin path
+  behaviour-preserving.
+- **Increment 4 (ff748543), CLOSED.** The `eds_metadata` row seal binds id, external id, Circle,
+  parent and type; verification is on **read** (`@PostLoad`), not only on reseal; SQL-level
+  move/retype/relabel/transplant attacks all refuse; rotation rewrap never blesses a bad row and
+  walks in `SKIP_LOCKED` batches that do not block requests; the REV4-1 not-covered list is
+  honest against the code.
+- **Increment 5 (340491e0), CLOSED.** The checksum tag (`SHA-512:<Base64>`) is verified by its
+  own algorithm, never the setting; every malformed shape fails closed (592/FAILED); the
+  class Javadoc correctly scopes it as no security control (GCM tags decide), so non-constant-time
+  comparison is acceptable.
+- **Increment 6 (fc5c8e65), CLOSED.** `lowerId` is `Locale.ROOT`; ids validate after lowering
+  (UUID-shaped), so no collision path; the `@PreMatching` filter covers path and query, and
+  unlowerable encodings fail closed (404); no incoming id setter was missed.
+- **Increment 7 (70dbc6f0), CLOSED.** Strict UTF-8 (REPORT, no replacement character) → NFKC →
+  PBKDF2, one funnel for every human-secret path; recovery code, claim code and MasterKey
+  correctly skip normalisation (they are not PBKDF2 inputs); wiping improved.
+- **INPUT-10 (bd227413, 64616632), CLOSED.** Anonymous `/version` answers version +
+  `persistent` (owner's choice B, recorded); `database`/`storageCeiling` need a valid Session,
+  enforced server-side at the single call site; the fail-open branch leaks nothing (anonymous
+  answer on any failure, DEBUG only).
+- **R5-FEAT-4 (b504dbdb), CLOSED for the shipped part** (ledger keeps the row Partly honestly).
+  Only `AuthorizationException` is caught, the Circle row is locked before the trustee read, and
+  rotation normally re-tags authors.
+- **R6-FEAT-3 (ce1897f7), CLOSED.** `refuseClosedBelow` walks exactly the traversal `remove()`
+  walks, inside the Circle-locked transaction, before the first delete — no TOCTOU.
+- **AUTH-7 (bfe5dc95), CLOSED.** The chain is flat (`invitedBy = chainRoot()` at invitation
+  time): one query, no recursion, no cycles; count+insert serialise under a pessimistic lock on
+  the root taken before the Circle lock; accept-own-invitation, expired-takeover, deleted-account
+  and demotion paths all hold.
+- **Sonar cleanup (d0f2bf16) and consequence review (480c95cf), CLOSED.** Every hunk diffed for
+  semantics: no loosened assertion, no exception-to-log, no changed security constant; the
+  consequence review fixed real inconsistencies (e.g. the `TrusteeSecret` constructor id
+  lowering) and declares honestly what it did not verify.
+- **Proxy documentation (517b5a31), CLOSED.** Every checked number and semantic matches the code
+  (25 % share, 32 bodies, 8 waiting sockets, 8/32/88 MiB pools, 10/60/130 s, MAX_HOPS 32, /64
+  IPv6 key, once-per-start warning, the `local` warning); no recommended setup silently weakens
+  security.
+
+### 9.3 New findings this round
+
+No Critical, High or Medium. Seven Low (R4-1 … R4-7) and the rest Info; none is recorded in
+`FINDINGS.md` yet.
+
+| ID | Severity | Finding | Evidence |
+|---|---|---|---|
+| R4-1 | Low | **Dead-root invitation chain race:** when the chain root's account is deleted, `lockTheChain` falls back to the requester's own row, so two chain members hold different locks and can both pass the count before either inserts — the 20-pending/10-per-hour limits can be exceeded transiently (count-then-act under different locks; the Javadoc admits the fallback) | `ProcessMemberManager.java:344-349, 355-373`; `CommonDao.java:448-456` |
+| R4-2 | Low | **Stale owner tag after a failed reseal:** `EntrySeals.reseal` returns false with **no alarm** when an entry's author opens with neither the from- nor the to-secret (the read path `openAuthor` raises `RowSealAlarm.failed`); such an entry keeps a pre-rotation tag matching no Trustee, so `authorHasLeft` is true and a Circle Administrator may remove a **present** author's entry despite `remove: [author]`. Requires a rotation anomaly (interrupted batch, damaged seal) | `EntrySeals.java:153-167` vs `:115-131`; `FeatureManager.java:829-851` |
+| R4-3 | Low | **No runtime schema check:** a version-4 database with pre-DATA-5 INTEGER id columns starts silently (`found == current` accepted, no column-width inspection); the failure is fail-visible (error on an id > 2³¹), not corruption, and RUNNING.md:1663 says "drop it" — but neither code nor ledger records the residual | `SchemaMigrations.java:52`; `SchemaManager.java:278-281` |
+| R4-4 | Low | **Rolling-upgrade claim gap:** before 89f1862a stones claimed with the two-int advisory form (`pg_try_advisory_lock(?, ?)`, `objsubid = 2`), after it with the bigint form (`objsubid = 1`) — distinct PostgreSQL lock spaces, so during a mixed restart old and new stones can each hold "the same" claim and transiently double-run the rotation/sanity/masterkey job (duplicated work, not corruption) | `git show 89f1862a` on `PostgresClaims.java` |
+| R4-5 | Low | **Ledger summary tables stale:** `FINDINGS.md:76-83` and `:91-98` claim 175 rows (Medium 36 / Low 87 / Info 49); the actual overview at `a19ab4c1` is **169** (Medium 33 / Low 86 / Info 47) — drift introduced by the wave's eight row-removal commits. High class unchanged and correct: 0 Critical, 3 High (HTTP4-2 Open; AVAIL-1, R2-HTTP-1 Partly) | recount by script |
+| R4-6 | Low | **REV3-10 inventory materially wrong:** the row names ~8 `@SuppressWarnings`; reality is 39 in main code across 26 files (16 × `java:S3437` in eds-api alone, not 3) plus 53 in test code — the row's classification (Open, Fix if cheap) is right, its content is not actionable as written | `FINDINGS.md:325, 1904-1911` |
+| R4-7 | Low | **F-NEW-3 not applied:** the R8-HTTP-6 CORS facet still says `BodyReceiver` 408/503 lack CORS headers (Round 3 showed this half-wrong); d685dc70's "the empirical check is open" lives only in the commit message, not the file | `FINDINGS.md` R8-HTTP-6 |
+| R4-8 | Info | `CommonDao.findMemberOfHighestPasswordCost` runs under `RowSealListener.withoutCheck`; today every loaded row is re-verified manually, but a future eager association inside that window would load unchecked. Worth a ledger note | `CommonDao.java:1160-1241` |
+| R4-9 | Info | `stoneAdministrator` is computed from the request-start entity before `confirmAdministratorRole` refreshes it: a member demoted mid-request passes unlimited for that one request | `ProcessMemberManager.java:256, 261-291` |
+| R4-10 | Info | `refuseClosedBelow` doubles the subtree traversal while holding the Circle row lock — same class as the removal walk itself, but a longer hold on large trees | `FeatureManager.java:522-528, 778-787` |
+| R4-11 | Info | `eds_members.invited_by` is unindexed (two full-table counts per invitation, negligible at plausible sizes); the unsealed `invited_by`/`invited_at` accounting is the already-recorded accepted trade-off | `eds-schema.sql:216-221` |
+| R4-12 | Info | Bookkeeping: `FINDINGS.md:624` still says `eds_metadata`'s parent/circle/type are unsealed (stale since ff748543); REV4-1 omits the fourth seal-bypassing projection `DataDao.findCircleIdOfData` (read-only, chat-hub addressing) | `DataDao.java:543-551` |
+| R4-13 | Info | REV-N8's line references drifted after 480c95cf (`apiPost` now `stone:234-240`, masterkey post `:1926-1977`); the row itself is honest and open | `FINDINGS.md:1867-1876` |
+| R4-14 | Info | The "Backend: fix if cheap" prose still lists closed rows (DATA-5, NEW-2) without annotation | `FINDINGS.md:117-119` |
+
+**Round-3 findings disposition:** F-NEW-1 recorded as a facet of HTTP4-2 (Open, corrected
+arithmetic); F-NEW-2 recorded as a facet of R5-HTTP-9 with the owner's pace decision; F-NEW-4
+already in AVAIL-2R; F-NEW-5 the owner's recorded waiver; F-NEW-6 fixed by 95024025 (row honestly
+Open pending the `-Pit` run); F-NEW-7/8/9 recorded Open; the R2-HTTP-1 and HTTP4-2 stale wordings
+corrected. Only F-NEW-3 was left unapplied (R4-7).
+
+### 9.4 The two migration behaviours (deliberate, on the record — restate in the release notes)
+
+1. **Untagged content checksums:** a database made before increment 5 answers `FAILED` (592) on
+   every inline read of existing content; streaming downloads stay available (GCM tags only).
+   "No migration (clean break)" is stated in the commit and `PLAN.md:1200-1203`.
+2. **Member PBKDF2 seals:** a database made before increment 2 fails every member seal (two new
+   sealed columns change the MAC input). Same declared pre-2.0 clean break (`RUNNING.md:1659`,
+   `SECURITY.md:550`).
+
+Both are owner decisions consistent with the "databases from before 2.0 are created anew"
+policy; they are availability/hazards of *upgrading*, not weaknesses of a fresh 2.0 install —
+but they must be prominent in the release notes.
+
+### 9.5 Attacked and clean (highlights)
+
+Claim-key space separation and the `objsubid = 1` holder identification (proven on real
+PostgreSQL); metadata-seal read-path attacks (move, retype, external-id swap, seal transplant,
+association and query loads); iteration downgrade via SQL, via the dummy-derivation path and via
+the settings boundary; TLS downgrade on all three surfaces (stone listener, MasterKey source,
+Tolk JSON/content/WebSocket incl. CONNECT tunnels); certificate-bucket detection and legacy-key
+start failure; checksum verification bypass in ten malformed shapes; NFKC/UTF-8 cross-path
+consistency; invitation quota laundering (accept-own, takeover, deleted accounts, stale admin
+flag); the closed-child check vs concurrent close; `/version` fail-open information leakage;
+`IdCaseFilter` Unicode and encoding edges; the stone certificate pin after the refactor; the
+proxy documentation's every number.
+
+### 9.6 Release-readiness update (supersedes §7.9 for `a19ab4c1`)
+
+Wave 1 adds **no** new Critical/High/Medium weakness; every increment does what it claims and is
+well built. The release picture is unchanged in substance and sharper in detail:
+
+1. **High class:** still exactly the body/stream availability question — HTTP4-2 (Open, now with
+   the F-NEW-1 PRE_AUTH facet) plus AVAIL-1 and R2-HTTP-1 (Partly). One fix direction (per-source
+   byte shares) covers the class.
+2. **Go toolchain bump** for the shipped client binaries (R5-BBOX-6: stdlib go1.26.8, 75
+   advisories incl. 10 Critical; one `toolchain go1.26.9` line + a Go SBOM scan gate — still
+   Accepted, still cheap, still required before cutting binaries).
+3. **Verification currency:** the green run predates this delta; run the suite (and when the
+   PostgreSQL leg is wired, the `-Pit` run that closes REV3-6) and the 4-hour load test on the
+   final commit.
+4. **Ledger hygiene before release:** enter R4-1 … R4-7, fix the stale summary tables (R4-5), the
+   REV3-10 inventory (R4-6) and the R8-HTTP-6 CORS facet (R4-7).
+5. **Release notes must state the two clean-break migration behaviours (§9.4).**
+
+Cheap hardening, none blocking: alarm on `EntrySeals.reseal` give-up (R4-2, one line), re-root or
+self-row-count the dead-root chain (R4-1), a schema-width check at startup (R4-3).
+
+### 9.7 Round-4 limitations
+
+Static review only — no build, tests or load tests were executed by the reviewer (the intruder
+and live-TLS test *results* cited are the project's own). The ledger recount was done by script
+over the overview table. Vendored Go dependencies excluded by design. The R4-1/R4-4 race windows
+are reasoned from the code's lock semantics, not reproduced under load.

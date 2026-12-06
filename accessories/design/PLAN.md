@@ -484,7 +484,7 @@ caller can correct, 5xx an error of the stone):
 
 The HTTP status is `ReturnCode.getHttpCode()`: the number itself, but 400 or 500 for the
 class for the codes above 90. `SERVICE_BUSY` is never the caller's fault: every operation
-may answer it when the source has as many request bodies under way as the stone allows or
+may answer it when the source has used its whole share of the memory for request bodies, or the pool of that memory is full or
 when the request changed the same data as another at the same moment; an operation which
 checks a passphrase also when the stone is checking as many passphrases as it allows
 (`eds.auth.concurrent.passphrases`, a share for each source); content endpoints when the Member or
@@ -2295,7 +2295,8 @@ worked in Java:
   `eds.stream.max.object.size` (capped at 1000 MiB by the settings request) and
   `quarkus.http.limits.max-body-size` (1100M).
 - Members who together fill the stream places deny others streams while they keep up the
-  pace, and the fair share can be spread over sources (`FINDINGS.md`: AVAIL-1, HTTP4-4).
+  pace, and the fair share can be spread over sources (`FINDINGS.md`: HTTP4-4, accepted for
+  2.0, Q15, 2026-12-06; the other requests are not held back, see `SECURITY.md`, "Places of the streams").
 - The download token is a bearer secret in a URL (`FINDINGS.md`: CRYPTO-9, accepted).
 - The cost of `StatusManager.checkStoredBytes` on a very large stone is not measured.
 
@@ -2539,8 +2540,8 @@ Every response body is JSON with `returnCode` and `returnMessage` (and `ok`, tru
   sent. A conflict with another request (deadlock, lock given up, serialization failure,
   concurrent update) is `503` with "The request conflicted with another change of the same
   data and was not carried out; try again shortly."; nothing was changed.
-- **`SERVICE_BUSY`** (503) is answered, as the operation says, when: the source has as many
-  request bodies under way as allowed, or all bodies hold the memory budget ("Receiving
+- **`SERVICE_BUSY`** (503) is answered, as the operation says, when: the source holds its
+  whole share of the memory for request bodies, or the pools of that memory are full ("Receiving
   request bodies"); the stone checks as many passphrases as `eds.auth.concurrent.passphrases`
   allows (with a share per source); an upload or download is over the stream
   limits; the request conflicted; a socket frame is over its budget. The request may be sent

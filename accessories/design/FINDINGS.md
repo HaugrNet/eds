@@ -76,11 +76,11 @@ Computed from the Overview rows by a script (one row per underlying flaw) and ch
 | Severity | Open | Partly | Accepted | Total |
 |---|---|---|---|---|
 | Critical | 0 | 0 | 0 | 0 |
-| High | 0 | 2 | 0 | 2 |
-| Medium | 11 | 14 | 5 | 30 |
+| High | 0 | 0 | 0 | 0 |
+| Medium | 10 | 15 | 6 | 31 |
 | Low | 41 | 9 | 32 | 82 |
 | Info | 6 | 5 | 36 | 47 |
-| **Total** | 58 | 30 | 73 | 161 |
+| **Total** | 57 | 29 | 74 | 160 |
 
 ### Relevance for 2.0 (classification of 2026-12-02; the rows of round 5, DOC5 and round 6 of 2026-12-03; of round 7 and round 8 of 2026-12-04)
 
@@ -90,12 +90,12 @@ Scope (`Backend`, `Rune`, `Tolk`, `Ops`, `Docs`) is the main place of the change
 
 | Scope | Blocks | Fix if cheap | Owner decision | Accept | Total |
 |---|---|---|---|---|---|
-| Backend | 0 | 42 | 16 | 58 | 116 |
+| Backend | 0 | 40 | 16 | 59 | 115 |
 | Rune | 1 | 2 | 2 | 8 | 13 |
 | Tolk | 0 | 0 | 3 | 1 | 4 |
 | Ops | 0 | 1 | 1 | 24 | 26 |
 | Docs | 0 | 1 | 1 | 0 | 2 |
-| **Total** | 1 | 46 | 23 | 91 | 161 |
+| **Total** | 1 | 44 | 23 | 92 | 160 |
 
 ### Backend blockers
 
@@ -105,7 +105,7 @@ Not in the backend but classified Blocks: one Rune row (see "Parked" below), bec
 
 ### Backend: proposed topic "Simple source-independent limits on slow bodies and downloads"
 
-The slow-body, stream-place and anonymous-flood cluster (AVAIL-1, AVAIL-3, R2-HTTP-2, R2-HTTP-6, HTTP3-2, HTTP4-1, HTTP4-2 / NEW-8, HTTP4-4 / BLACKBOX4-1, DATA4-2, T5-1) is classified **Fix if cheap, not Blocks**: each is a temporary denial of service by an outside attacker or a hostile Member while the attack runs, with no data loss and no plaintext. The owner may overrule this and make them blockers. The proposed closing topic contains only:
+The slow-body, stream-place and anonymous-flood cluster (AVAIL-3, R2-HTTP-2, R2-HTTP-6, HTTP3-2, HTTP4-1, HTTP4-2 / NEW-8, DATA4-2, T5-1; HTTP4-4 / BLACKBOX4-1 is Accepted, Q15) is classified **Fix if cheap, not Blocks**: each is a temporary denial of service by an outside attacker or a hostile Member while the attack runs, with no data loss and no plaintext. The owner may overrule this and make them blockers. The proposed closing topic contains only:
 
 - per-stone caps with deadlines: a whole-body deadline for every request body (pace measured from the last byte, size classes: small JSON bodies with a short deadline, large bodies 60 s), one stone-wide heap budget, a per-download total deadline and the 32 KiB/s pace floor, one stone-wide cap of pre-AUTH sockets with the 5 s AUTH deadline;
 - no per-source counting and no revocation machinery: when a cap is full the request is answered 503 and the deadlines free the places;
@@ -115,7 +115,7 @@ The slow-body, stream-place and anonymous-flood cluster (AVAIL-1, AVAIL-3, R2-HT
 
 ### Backend: fix if cheap
 
-- With the topic above: AVAIL-1, AVAIL-3, R2-HTTP-2, R2-HTTP-6, HTTP3-2, HTTP4-1, HTTP4-2 / NEW-8, HTTP4-4 / BLACKBOX4-1, DATA4-2, T5-1, R5-DATA-3 / R5-DATA-4.
+- With the topic above: AVAIL-3, R2-HTTP-2, R2-HTTP-6, HTTP3-2, HTTP4-1, HTTP4-2 / NEW-8, DATA4-2, T5-1, R5-DATA-3 / R5-DATA-4.
 - Small self-contained fixes (each named in its details): DATA-5, CRYPTO-3, PEER-2, R2-DATA-12, DATA3-1, DATA4-1, DATA4-6, BLACKBOX4-4, NEW-2, NEW-7.
 - Added in round 5 (2026-12-03): R5-AUTHZ-7, R5-CRYPTO-2, R5-CRYPTO-3, R5-CRYPTO-9, R5-HTTP-3 / R5-BBOX-1, R5-DATA-2, R5-DATA-6, R5-DATA-7, R5-FEAT-2, R5-FEAT-3.
 
@@ -157,7 +157,6 @@ The rows stay in the Overview; counts only here.
 | ID | Severity | Status | Scope | Relevance | Title | Where |
 |---|---|---|---|---|---|---|
 | RUNE4-2 | Medium | Open (parked fix) | Rune | Blocks | In a chamber, the "passed on and not kept" positions cross the stone as plain JSON, and Rune doesn't say so | webui/src/features/reporter.ts:76-82; components/location-pane.ts:84-94, 167 |
-| AVAIL-1 | High | Partly (95e790fe, 974b6000, 3e24b752, 996f91e0); rest: HTTP4-4 | Backend | Fix if cheap | Any Member can starve the whole stone with slow-reading downloads (DB pool and workers held by streaming) | GET /api/v1/data/{id}/content: eds-core/.../services/DataService.java, stream/ContentStreamer, StreamLimit |
 | AVAIL-3 | Medium | Partly (29a3af17, 5c45a011); rest: R2-HTTP-6 | Backend | Fix if cheap | Pre-authentication WebSocket slots (256 global) can be held by anonymous clients, refusing real users | eds-core/.../socket/SocketHub.java (MAX_WAITING_FOR_AUTH, PreAuthSlots), SocketEndpoint.java |
 | AVAIL-2R | Low | Accepted (2.0, by the owner; 2.1 candidate; 00b80d9b) | Backend | Accept | The login delay no longer slows parallel guessers: their pace is the passphrase places' (about 5 a second per source, 5 to 40 stone-wide), and a sustained flood from a shared address still fills that source's share of the places | eds-core/.../managers/LoginDelay.java, AbstractManager.verifyRequest/settleDelay, jce/PassphraseLimit.java |
 | AVAIL-4 / R6-HTTP-9 / R8-HTTP-8 | Low | Partly (703ce1c1, 996f91e0); rest: BLACKBOX4-9 | Backend | Accept | No read/idle timeout and no connection cap: slow-request (slowloris) connections stay open indefinitely | eds-quarkus/src/main/resources/application.properties (idle/read timeouts; no connection cap, no header deadline) |
@@ -189,13 +188,13 @@ The rows stay in the Overview; counts only here.
 | OPS-4 / R6-CRYPTO-16 / R6-BBOX-15 / R8-BBOX-5 | Low | Accepted (small groups: operations, parked) | Ops | Accept | Container hardening is minimal (default capabilities, writable root file system, writable jar, unpinned base image, no process-level flags) | accessories/podman/Containerfile |
 | OPS-5 / R2-OPS-8 / R5-BBOX-6 / R5-BBOX-7 | Low | Accepted (small groups: build tooling only) | Ops | Accept | Supply chain gaps: no Go vulnerability scan, no Maven wrapper checksum, unverified Node download, CI actions not pinned | .github/workflows/build.yml, eds-cli/go.mod, mvnw |
 | OPS-6 | Low | Accepted (small groups: operations, parked) | Backend | Accept | Failed logins, locks and busy answers leave no audit trail | services/CommonService.runRequest, managers/AuthAttempts.java, LoginDelay.java |
-| R2-HTTP-2 | Medium | Partly (974b6000); rest: HTTP4-4 | Backend | Fix if cheap | Slow-reading downloads still lock every other download out of the stone (AVAIL-1 fix bypassable) | eds-core/.../stream/ContentStreamer.java, WriteDeadline.java, StreamLimit.java |
+| R2-HTTP-2 | Medium | Partly (974b6000); rest: HTTP4-4 (Accepted, Q15) | Backend | Fix if cheap | Slow-reading downloads still lock every other download out of the stone (AVAIL-1 fix bypassable) | eds-core/.../stream/ContentStreamer.java, WriteDeadline.java, StreamLimit.java |
 | R2-HTTP-6 | Low | Partly (5c45a011); rest: see details | Backend | Fix if cheap | Many sources holding one pre-AUTH WebSocket place each keep every real user out of the live channel | eds-core/.../socket/PreAuthSlots.java (eviction rule); SocketHub.java |
 | R2-HTTP-7 / R5-BBOX-2 / R6-BBOX-3 | Low | Open | Backend | Owner decision | Readiness says 'EDS is ready' while the stone is locked | eds-core/.../EDSHealthCheck.java (settings.isReady only); RUNNING.md readiness |
 | R2-DATA-8 / R6-CRYPTO-17 | Low | Accepted | Backend | Accept | One row which fails (seal or AAD) stops the MasterKey replacement for good | eds-core/.../managers/MasterKeyRotationManager.java (rewrap, stale) |
 | R2-DATA-12 / R6-CRYPTO-14 | Info | Open | Backend | Fix if cheap | EDS_RESEAL_ON_START reseals at every start while it is set | eds-core/.../ManagementBean.java (loadMasterKey); model/RowResealer.java (requested) |
 | R2-OPS-2 | Medium | Partly (f4b07f46); rest: OPS4-5 | Ops | Accept | eds.sh fitnesse start runs FitNesse on every interface without authentication, which allows remote command execution as the developer | eds.sh (fitnesse start: java -jar fitnesse-standalone.jar -p); RUNNING.md FitNesse section |
-| HTTP3-2 | Medium | Partly (3e24b752); rest: HTTP4-4 | Backend | Fix if cheap | Three Members keep every stream place with downloads they never read, renewed each minute | eds-core/.../stream/StreamLimit.java, ContentStreamer.java, RateFloor.java; DataService.java |
+| HTTP3-2 | Medium | Partly (3e24b752); rest: HTTP4-4 (Accepted, Q15) | Backend | Fix if cheap | Three Members keep every stream place with downloads they never read, renewed each minute | eds-core/.../stream/StreamLimit.java, ContentStreamer.java, RateFloor.java; DataService.java |
 | DATA3-1 | Low | Partly (d106c886); rest: DATA4-1 | Backend | Fix if cheap | An upload deadlocks with the deletion of its Circle; on H2 an upload makes the deletion fail | eds-core/.../managers/UploadDataManager.java; AbstractManager.java (confirmTrustee); ProcessCircleManager.java (deleteCircle) |
 | OPS3-2 | Low | Partly (e96ce24a); rest: OPS4-5 | Ops | Accept | FitNesse's replace responder writes pages without authentication despite the secure-write marks; COMMAND_PATTERN injection survives the lock-down | eds.sh (fitnesse start); eds-testing/FitNesseRoot properties; RUNNING.md |
 | BLACKBOX3-7 | Low | Partly (69da6e0b); rest: BLACKBOX4-3 | Backend | Accept | The claim of a fresh stone accepts a world-readable system file (e.g. /etc/os-release) as its MasterKey source | eds-core/.../managers/MasterKeyManager.java (claim path); jce/MasterKeyFileMode.java |
@@ -204,9 +203,9 @@ The rows stay in the Overview; counts only here.
 | AUTHZ4-8 / RUNE4-3 | Low | Partly (2192daf2); rest: where the browser has not granted reading the clipboard the close empties it anyway (a decision: the secret is the greater harm), and the invite link and the status key use the clipboard directly | Rune | Accept | Rune's clearing of a copied recovery code can fail silently and wipes unrelated clipboard content | webui/src/secret-clipboard.ts clear; components/recovery-code-dialog.ts |
 | AUTHZ4-9 | Low | Open (parked fix) | Tolk | Owner decision | Tolk reads a group- or world-readable TOLK_PASSPHRASE_FILE with only a warning | eds-cli/internal/service/access.go:106-137 |
 | AUTHZ4-10 | Info | Partly (the estimator of Wave 2); rest: the owner's answer | Backend | Owner decision | Dense scripts (CJK) are refused below 15 code points regardless of their entropy | EntropyVerifier.java:367, 650-663 |
-| HTTP4-2 / NEW-8 / R5-BBOX-5 / R6-HTTP-3 / R6-BBOX-2 | High | Partly (the byte shares of this increment); rest: a client who really sends a share keeps the group's bodies of that pool refused behind an untrusted proxy (trusted-proxy mechanism, 2.1; owner question: re-rate to Medium recommended) | Backend | Fix if cheap | Behind a proxy which isn't trusted (the new default), one client kept the 32 body places of all clients with ~3 one-byte bodies a second: fixed by byte shares in place of the count; left: one who really sends the share (0.4 to 3.4 Mbit/s by heap) | BodyGate.java (take/give by share); BodyReceiver.java; stone Caddy template (request_buffers) |
+| HTTP4-2 / NEW-8 / R5-BBOX-5 / R6-HTTP-3 / R6-BBOX-2 | Medium | Partly (the byte shares of this increment); rest: a client who really sends a share keeps the group's bodies of that pool refused behind an untrusted proxy (trusted-proxy mechanism, 2.1; re-rated to Medium by the owner on 2026-12-06 and accepted as a limit) | Backend | Fix if cheap | Behind a proxy which isn't trusted (the new default), one client kept the 32 body places of all clients with ~3 one-byte bodies a second: fixed by byte shares in place of the count; left: one who really sends the share (0.4 to 3.4 Mbit/s by heap) | BodyGate.java (take/give by share); BodyReceiver.java; stone Caddy template (request_buffers) |
 | HTTP4-3 / OPS4-2 | Medium | Partly (e42c5585, 6cdf603a); rest: see details | Ops | Accept | The nginx template spools any anonymous body up to 1100 MB to disk before the stone refuses it at 16 MiB | accessories/podman/stone helpProxy (nginx server block) |
-| HTTP4-4 / BLACKBOX4-1 | Medium | Open (parked fix) | Backend | Fix if cheap | The fair share of stream places is defeated by spreading the places over sources: one place per address keeps everybody else out | eds-core/.../stream/StreamLimit.java:253-266, 330-345 fairShare; TrustedProxies key |
+| HTTP4-4 / BLACKBOX4-1 | Medium | Accepted (Q15, 2026-12-06: documented limit for 2.0; the parked fix is not taken) | Backend | Accept | The fair share of stream places is defeated by spreading the places over sources: one place per address keeps everybody else out | eds-core/.../stream/StreamLimit.java (fairShare); TrustedProxies key |
 | HTTP4-7 / BLACKBOX4-10 | Low | Accepted (documented: 9981f470; the 408 and 411 answers keep returnCode 406 in the body) | Backend | Accept | The answers of the body reception and of failures don't match the contract (408/411 with returnCode 406, no 408/411/413/503 in openapi, raw constraint violation) | BodyReceiver.java:268-269; BodyLimit.java:165-167; FailureMapper; openapi.json |
 | DATA4-1 | Low | Open (parked fix) | Backend | Fix if cheap | An upload which runs across the end of a Circle Secret rotation deadlocks with it, and the upload is lost | eds-core/.../managers/RotationManager.java:269-296; UploadDataManager.java:139-207 |
 | DATA4-2 | Medium | Open (parked fix) | Backend | Fix if cheap | Any Member can block every passphrase login of the stone for a minute at a time (own Member row held FOR SHARE while a delete of a Circle waits) | ProcessCircleManager.java:358-367; CommonDao.java:453-465, 1060-1086 beginAttempt |
@@ -335,8 +334,8 @@ Nothing here is decided; until the owner decides, the safest minimal behaviour s
 - Trusted proxies. Now: none (every client behind a proxy is one source, with one share of the passphrase places, one login delay per name and one share of the body places: HTTP4-2). Build a precise mechanism (a socket file only the proxy may open, or a secret header), or keep `local` as the scripts' default?
 - `*` in `eds.cors.value`. Now: refused (origins only). Confirm.
 - The login delay never refuses (00b80d9b): it applies to the answers of failed attempts only, after the passphrase is checked. A brute-force lock per source (parked) gives many sources more guesses, and neighbours behind one NAT lock together. Parallel guessers are not slowed by the delay (`AVAIL-2R`, accepted for 2.0).
-- Stream pace floor 32 KiB/s and the body limits (now constants: 10 s grace, 32 body places per source, one heap budget; parked: size classes with 64 KiB and 60 s for large bodies). Settings or constants? A JSON body over 64 KiB must arrive within about 70 s (16 MiB inline needs about 2.2 Mbit/s). The default for slow links, and a hint of the setting in the 408 text (R5-HTTP-9): recommendation: the hint now, the number with the limits topic.
-- Fair shares of stream places are best effort, many accounts and addresses still win (HTTP4-4); the header read deadline is not possible with the current Vert.x (BLACKBOX4-9; the proxy templates mitigate). Accept both as limits?
+- Stream pace floor 32 KiB/s and the body limits (now constants: 10 s grace, 32 body places per source, one heap budget; parked: size classes with 64 KiB and 60 s for large bodies). Settings or constants? A JSON body over 64 KiB must arrive within about 70 s (16 MiB inline needs about 2.2 Mbit/s). The default for slow links, and a hint of the setting in the 408 text (R5-HTTP-9): recommendation: the hint now, the number with the limits topic. **Decided (Q14, 2026-12-06): the floor stays 32 KiB/s; only the hint in the 408 text is to come (R5-HTTP-9).**
+- Fair shares of stream places are best effort, many accounts and addresses still win (HTTP4-4); the header read deadline is not possible with the current Vert.x (BLACKBOX4-9; the proxy templates mitigate). **Decided (Q15, 2026-12-06): both are accepted as documented limits for 2.0.**
 - Feature entries: parked limits of 2000 entries a day, 500 events a day, 60 track points an hour per Member. Now: none. Defaults right?
 - Download tokens. Now: bound to the live Session. Enough, or a key per token (schema change)?
 - MasterKey file sources. Now: an exposed starting file only warns (Kubernetes mounts secrets 0644); parked: refusal of pseudo file systems and oversized files. Refuse also for the starting source? Tolk: an exposed `TOLK_PASSPHRASE_FILE` warns now, parked refuses without an override.
@@ -391,7 +390,7 @@ The stream reviews found 29 findings in the parked code (F1-1 to F1-5, F2-1 to F
 Documented limits, not defects; each is written in the document named, and the row named carries what is still open about it.
 
 - **Many sources share out the places.** The passphrase places, the login delay and the pre-AUTH sockets are shared by source: a botnet or an IPv6 range of many /64 still takes every place, and everybody behind one NAT or behind an untrusted proxy is one source. `SECURITY.md`, "The cost of a passphrase, and unknown names" (AVAIL-2R, AVAIL-3).
-- **Fair shares of the stream places are best effort.** Shares by source first, then by Member; many sources each holding a place keep everyone else out. `SECURITY.md`, "Places of the streams". `RUNNING.md` (stream limits) says only that a few Members can't keep anybody out and doesn't name the limit (HTTP4-4).
+- **Fair shares of the stream places are best effort.** Shares by source first, then by Member; many sources each holding a place keep everyone else's streams out. Accepted (Q15, 2026-12-06). `SECURITY.md`, "Places of the streams"; `RUNNING.md` (stream limits and "The limits which stay") name it (HTTP4-4).
 - **No header read deadline.** The HTTP layer of Vert.x has none, and there is no limit of the connections open at once; a client which trickles its headers keeps a connection until the idle timeout. `SECURITY.md`, "Safe defaults of the server", "Slow and idle connections"; the proxy in front absorbs it (BLACKBOX4-9, AVAIL-4).
 - **DNS rebinding of a MasterKey source.** The name checked for a public address is resolved again at the connection. `SECURITY.md`, "The MasterKey source". Re-found in round 6 (R6-CRYPTO-7): the reviewer wants the connection to use the address which was checked.
 - **Look-alikes which the table does not hold** (small capitals, two-letter pairs such as `rn` and `m`, accents, thousands of other Unicode pairs) are different names; names which differ only in `i`, `l`, `1`, `|`, `o`, `0` clash by design. `SECURITY.md`, "Names, invitations and Circle Administrators" (Wave 2 increment 12, names).
@@ -420,18 +419,6 @@ Only the rows which are not Fixed, the `Blocks` rows first. Each says how to rep
 - Owner decision: encrypt chamber positions like call signals? (the owner backlog)
 - Fix reviewed on iteration/round-2: d0b7ecbd, 88b1093b (notice only; F4-7 Tolk notice order fixed by 88b1093b)
 
-### AVAIL-1: Any Member can starve the whole stone with slow-reading downloads (DB pool and workers held by streaming)
-
-- Severity: High; CONFIRMED
-- Status: Partly (95e790fe, 974b6000, 3e24b752, 996f91e0); rest: HTTP4-4. round-2 re-attack broken (R2-HTTP-1 uploads, R2-HTTP-2 slow readers); round-3 HTTP3-1/HTTP3-2 fixed by 996f91e0/3e24b752; round-4 re-attack partly: spreading places over sources keeps everyone out, HTTP4-4 (and BLACKBOX4-1)
-- Scope: Backend
-- Relevance: Fix if cheap: temporary denial of service by a Member, no data loss; rest (HTTP4-4) closes with the topic 'Simple source-independent limits on slow bodies and downloads'
-- Where: GET /api/v1/data/{id}/content: eds-core/.../services/DataService.java, stream/ContentStreamer, StreamLimit
-- Reproduction: Log in, open ~60 connections with GET /api/v1/data/<id>/content and read nothing; login and fetchCircles then answer 594 "Unable to acquire JDBC Connection".
-- To close it: Share stream places by Member across the stone (not by source first) so many addresses cannot hold every place
-- Owner decision: fair shares of stream places are best effort (many accounts and addresses still win): accept?
-- Fix reviewed on iteration/round-2: 78d4315d, fa65b8d9 (F1 review: F1-1..F1-5 found, then fixed in fa65b8d9; combined tree RED)
-
 ### AVAIL-3: Pre-authentication WebSocket slots (256 global) can be held by anonymous clients, refusing real users
 
 - Severity: Medium; CONFIRMED
@@ -453,7 +440,7 @@ Only the rows which are not Fixed, the `Blocks` rows first. Each says how to rep
 - Residuals, named by the reviews of 00b80d9b:
   - A sustained parallel flood of wrong logins from a shared address (one source behind an untrusted proxy, one NAT) still fills that source's share of the places, and the owner's login from the same source then gets 503 (SERVICE_BUSY), checked or not: the `HTTP4-2` shape, which stays open.
   - `accepted()` ends the delay of the name and source: on a shared source (a proxy, a NAT) a guesser's delay ends when the owner logs in with the right passphrase.
-  - The sleepers are held on the worker pool: at most 16 per source and 64 in all, platform threads (Quarkus workers: 16 on 2 cores, 32 on 4, 64 on 8; a sleeper which finds the waiting full is answered at once, still counted). On 2 cores one source parks all workers; a parked request queues for a worker, up to about 5 s, and is not refused. The same number as before the change.
+  - The sleepers are held on the worker pool: at most 16 per source and 64 in all, platform threads (Quarkus workers: the larger of 200 and 8 per core, so 200 on 2 cores; a sleeper which finds the waiting full is answered at once, still counted). A source parks at most 16 of the 200 workers, all sources at most 64; the other requests find workers. The same number as before the change.
   - A sleeper of the MasterKey path, or of a row which fails its seal, holds a database connection for reads it has already done (the normal login holds none: `findAccount` and `begin` commit first); the sleep of the claim path of a stone without accounts was removed (a refusal there is not counted).
   - A weak operator-set `EDS_CLAIM_CODE` (at least 16 characters, length only) is guessable at the places' rate until the stone is claimed (20 bits in under a day, 30 to 35 bits in a few years); the generated 128-bit code is out of reach. `R6-BBOX-14` stays Accepted.
   - A prober can tell "no accounts yet" from "has accounts" after the free failures: the delay applies to a wrong request on a claimed stone and never on a stone without accounts. No other answer of the stone tells it before the claim, and no name is told.
@@ -794,9 +781,9 @@ Only the rows which are not Fixed, the `Blocks` rows first. Each says how to rep
 ### R2-HTTP-2: Slow-reading downloads still lock every other download out of the stone (AVAIL-1 fix bypassable)
 
 - Severity: Medium; CONFIRMED; caused by 95e790fe
-- Status: Partly (974b6000); rest: HTTP4-4. round-3 http re-attack: broken from another angle (never-reading client reconnecting every 58 s keeps all places): HTTP3-2
+- Status: Partly (974b6000); rest: only HTTP4-4 (Accepted, Q15, 2026-12-06). Checked against the code on 2026-12-06: the caps (16 stone, 6 Member), the write deadline, the pace floor and the fair shares are all in the code, and the reproduction below (three Members from their own addresses) is closed by the fair shares (`StreamLimitTest.testAFewAccountsCanNotKeepEveryPlace`); what keeps places out is spreading them over 16 addresses (`testSpreadOverEveryAddressIsTheAcceptedLimit`). round-3 http re-attack: broken from another angle (never-reading client reconnecting every 58 s keeps all places): HTTP3-2
 - Scope: Backend
-- Relevance: Fix if cheap: temporary denial of downloads by Members, no data loss; rest (HTTP4-4) closes with the topic 'Simple source-independent limits on slow bodies and downloads'
+- Relevance: Fix if cheap: temporary denial of downloads by Members, no data loss; rest (HTTP4-4) is an accepted limit (Q15)
 - Where: eds-core/.../stream/ContentStreamer.java, WriteDeadline.java, StreamLimit.java
 - Reproduction: Three Members open 6+6+4 downloads of a large object and read 128 KiB every 5 s: all 16 stone places stay taken and any new download gets 503.
 - To close it: Minimum throughput per download and a total deadline, places per source as well as per Member.
@@ -861,9 +848,9 @@ Only the rows which are not Fixed, the `Blocks` rows first. Each says how to rep
 ### HTTP3-2: Three Members keep every stream place with downloads they never read, renewed each minute
 
 - Severity: Medium; CONFIRMED; caused by 974b6000
-- Status: Partly (3e24b752); rest: HTTP4-4. round-4 re-attack: partly, from one source the fair share revokes but spread over 16 sources the victim gets 503 (HTTP4-4, same as BLACKBOX4-1)
+- Status: Partly (3e24b752); rest: only HTTP4-4 (Accepted, Q15, 2026-12-06). Checked against the code on 2026-12-06: from one address or three the fair shares revoke (`testAFewAccountsCanNotKeepEveryPlace`: three Members, 6+5+5, the newcomer gets places until the shares are even); spread over 16 addresses nobody takes from anybody (`testSpreadOverEveryAddressIsTheAcceptedLimit`). round-4 re-attack: partly, from one source the fair share revokes but spread over 16 sources the victim gets 503 (HTTP4-4, same as BLACKBOX4-1)
 - Scope: Backend
-- Relevance: Fix if cheap: temporary denial of downloads by Members, no data loss; rest (HTTP4-4) closes with the topic 'Simple source-independent limits on slow bodies and downloads'
+- Relevance: Fix if cheap: temporary denial of downloads by Members, no data loss; rest (HTTP4-4) is an accepted limit (Q15)
 - Where: eds-core/.../stream/StreamLimit.java, ContentStreamer.java, RateFloor.java; DataService.java
 - Reproduction: Three Members open 6+6+4 downloads of a large object without reading, close and re-ask every 58 s; the Stone Administrator gets 503 on every download.
 - To close it: Count places per source and Member with history, a short first-byte grace, and a queue for freed places
@@ -967,8 +954,8 @@ Only the rows which are not Fixed, the `Blocks` rows first. Each says how to rep
 
 ### HTTP4-2 / NEW-8 / R5-BBOX-5 / R6-HTTP-3 / R6-BBOX-2: Behind a proxy which isn't trusted (the new default), one client keeps the 32 body places of all clients with ~3 one-byte bodies a second
 
-- Severity: High; CONFIRMED; caused by ef28b7c4, 996f91e0
-- Status: Partly. Fixed at feature/refactor (HTTP4-2 increment): the count of 32 bodies of a source is gone (`PER_SOURCE`, `BodyGate.start/arrived`); a source holds a share of the bytes of each pool (a quarter of the pre-authentication and JSON pools, half of the large pool, never less than two bodies of the largest class, never more than the pool), a body takes its bytes as they arrive, so a one-byte body holds one byte and 100 slow one-byte logins from one source no longer refuse the next login (tests `testManySlowOneByteLoginsDoNotRefuseTheLoginOfTheSameSource`, `testSlowBodiesHoldNoThreadAndAreEnded`, `BodyGateTest`). The Caddy template has `request_buffers 17MiB` for ordinary bodies (verified with Caddy 2.11.9: a body sent a byte at a time reached the stone only when complete, a 20 MiB upload through the upload handle still streamed). Left, as an accepted limit tied to the trusted-proxy mechanism (2.1, AVAIL-2R): behind a proxy which is not trusted the group is one source, and one client who really sends the share of the pre-authentication pool (0.5, 1, 2, 4 MiB per 10 s at 128 m, 256 m, 512 m, 1 g: 0.4, 0.8, 1.7, 3.4 Mbit/s) keeps every login of the group answered 503 while he sends; the JSON share (2 to 16 MiB per 60 s, 0.3 to 2.2 Mbit/s) does the same for every authenticated call with a body. Pinned by `testASourceWhichSendsItsWholeShareIsRefused`; written in SECURITY.md and RUNNING.md. **Owner question (open): re-rate this row from High to Medium: recommended** (the free attack is gone, what is left costs real bandwidth, loses no data and ends with the sender); the row stays High until the owner answers.
+- Severity: Medium (re-rated from High by the owner, 2026-12-06); CONFIRMED; caused by ef28b7c4, 996f91e0
+- Status: Partly. Fixed at feature/refactor (HTTP4-2 increment): the count of 32 bodies of a source is gone (`PER_SOURCE`, `BodyGate.start/arrived`); a source holds a share of the bytes of each pool (a quarter of the pre-authentication and JSON pools, half of the large pool, never less than two bodies of the largest class, never more than the pool), a body takes its bytes as they arrive, so a one-byte body holds one byte and 100 slow one-byte logins from one source no longer refuse the next login (tests `testManySlowOneByteLoginsDoNotRefuseTheLoginOfTheSameSource`, `testSlowBodiesHoldNoThreadAndAreEnded`, `BodyGateTest`). The Caddy template has `request_buffers 17MiB` for ordinary bodies (verified with Caddy 2.11.9: a body sent a byte at a time reached the stone only when complete, a 20 MiB upload through the upload handle still streamed). Left, as an accepted limit tied to the trusted-proxy mechanism (2.1, AVAIL-2R): behind a proxy which is not trusted the group is one source, and one client who really sends the share of the pre-authentication pool (0.5, 1, 2, 4 MiB per 10 s at 128 m, 256 m, 512 m, 1 g: 0.4, 0.8, 1.7, 3.4 Mbit/s) keeps every login of the group answered 503 while he sends; the JSON share (2 to 16 MiB per 60 s, 0.3 to 2.2 Mbit/s) does the same for every authenticated call with a body. Pinned by `testASourceWhichSendsItsWholeShareIsRefused`; written in SECURITY.md and RUNNING.md. **Re-rated from High to Medium by the owner (2026-12-06) and the residual accepted as a limit for 2.0** (the free attack is gone, what is left costs real bandwidth, loses no data and ends with the sender): a sender who really sends bytes holds his source's pre-authentication share; tied to the trusted-proxy mechanism (2.1).
 - Scope: Backend
 - Relevance: Fix if cheap: temporary denial of service behind an untrusted proxy, no data loss; closes with the topic 'Simple source-independent limits on slow bodies and downloads' (no renewable grace); the trusted-proxy default stays an owner decision; the Caddy part is Ops
 - Where: BodyGate.java (`take`, `give`, `share`); BodyReceiver.java (`Pending.handle`, `release`); SourceFilter/TrustedProxies; stone Caddy template
@@ -995,13 +982,13 @@ Only the rows which are not Fixed, the `Blocks` rows first. Each says how to rep
 ### HTTP4-4 / BLACKBOX4-1: The fair share of stream places is defeated by spreading the places over sources: one place per address keeps everybody else out
 
 - Severity: Medium; CONFIRMED; caused by 3e24b752
-- Status: Open (parked fix). code at feature/refactor: StreamLimit compares Members only within the asker's source
+- Status: Accepted (Q15, owner, 2026-12-06). Code at feature/refactor: `StreamLimit.fairShare` compares sources first, then Members only within the asker's own source; the parked fix (78d4315d, fa65b8d9) is not taken. What remains and is accepted: a few Members (3 are enough, 16 never-read downloads as 6+5+5) who spread their places over 16 addresses, one place per address, keep every newcomer's stream (download or upload of content) answered 503 for as long as they renew them (each ends by itself after about a minute and is asked for again). It needs 16 addresses, which behind an untrusted proxy are one source, so it can only happen with a trusted proxy or from direct clients (an IPv6 range gives them cheaply). Only streams are refused: streams hold at most 16 of the 30 connections and the logins, reads and writes take their own (checked 2026-12-06 when AVAIL-1 was closed). Pinned by `StreamLimitTest.testSpreadOverEveryAddressIsTheAcceptedLimit`; written in `SECURITY.md` ("Places of the streams") and `RUNNING.md` (stream limits, "The limits which stay"). The answer is the proxy's rate limit by address; the 2.1 trusted-proxy mechanism helps the same way
 - Scope: Backend
-- Relevance: Fix if cheap: temporary denial of downloads by Members over many addresses, no data loss; closes with the topic 'Simple source-independent limits on slow bodies and downloads' (per-download total deadline and pace floor, stone-wide cap, no per-source shares)
+- Relevance: Accept: temporary denial of streams by Members over many addresses, no data loss, everything else works; accepted by the owner (Q15) as a documented limit for 2.0
 - Where: eds-core/.../stream/StreamLimit.java:253-266, 330-345 fairShare; TrustedProxies key
 - Reproduction: Three Members hold 16 never-read downloads, one from each of 16 addresses: the admin's download from another source gets 503 10/10.
 - To close it: Compare Members stone-wide when no source holds two more; IPv6 /56 or /48 key for this limit
-- Owner decision: fair shares of stream places are best effort (the owner backlog)
+- Owner decision: answered (Q15, 2026-12-06): accepted as a documented limit for 2.0
 - Fix reviewed on iteration/round-2: 78d4315d (F1 review: held, 6/6 served)
 
 ### HTTP4-7 / BLACKBOX4-10: The answers of the body reception and of failures don't match the contract (408/411 with returnCode 406, no 408/411/413/503 in openapi, raw constraint violation)
@@ -1421,7 +1408,7 @@ Only the rows which are not Fixed, the `Blocks` rows first. Each says how to rep
 ### R5-HTTP-9: The default minimum pace of 32 KiB/s ends downloads and uploads of clients on slow links, and the message does not say which setting to change
 
 - Severity: Low; SUSPECTED for real links (the cut itself CONFIRMED); caused by 974b6000, 3e24b752 (miss: the effect on slow links was an owner question, the missing hint in the message was not seen)
-- Status: Open. round 5, http reviewer
+- Status: Open. round 5, http reviewer Owner decision Q14 (2026-12-06): keep the pace floor at 32 KiB/s; only a hint of the setting in the 408 text is wanted (this row, still Open).
 - Scope: Backend
 - Relevance: Owner decision: question: the default pace for downloads and uploads (the owner list already asks "settings or constants?"). Recommendation: name the setting in the 408 text and in the message of a cut upload now (cheap, no policy), keep 32 KiB/s until the topic 'Simple source-independent limits' decides the defaults (proposal of 2026-12-03; the owner may overrule)
 - Where: Settings `eds.stream.min.bytes.per.second` (32768), `eds.stream.write.timeout.seconds` (60, also the grace), RateFloor, BodyReceiver (10 s grace for every JSON body)
@@ -1456,7 +1443,7 @@ Only the rows which are not Fixed, the `Blocks` rows first. Each says how to rep
 ### R5-DATA-3 / R5-DATA-4 / R6-HTTP-2 / R6-HTTP-4 / R6-DATA-6 / R8-HTTP-5: A stalled upload still holds its place, its row locks and a connection; a starved pool answers 500; the pool budget is not counted; a large copy or move takes no place of the streams
 
 - Severity: Medium; CONFIRMED; long-standing (the upload's early lock is part of the lock-order work of d106c886 and later, the missing timeout is old)
-- Status: Partly (write limit, lock timeout). round 5, data reviewer. Done: a count of the writes by Member (4) and stone (8), a lock timeout for the rows (`EDS_DB_LOCK_TIMEOUT`, 3 s, 30 s at the end of an upload), `SERVICE_BUSY` on the REST path and for a WebSocket frame, a large copy or move holds two places. R2-HTTP-1 (the stone-wide stop by slow uploads) is closed by it, for what it described: nothing which can meet a row an upload holds waits for it without a bound and without a limit on how many wait. Writes are counted (4 a Member, 8 the stone, two connections for a large copy) and timed; the fetch of inline content and the mark of damaged content after a download save the sanity status only if the row is free (`FOR UPDATE SKIP LOCKED`: skipped for any held row and written again at the next fetch, the answer of that fetch unaffected), so no read waits for a row (test: 40 concurrent fetches against a held row all answer; a damaged object gets its status when the row is free); login and logout are timed (3 s) and limited by the passphrase places; 16 streams and 8 writes fit the pool of 30. What is not limited, by reason: the work of the Stone Administrator on the stone (settings, status, MasterKey, schema), the background work (sanity, rotations; one each at a time) and the removal of an expired session at its first use. A login can still be answered 503 now and then by a Member who keeps the Member row of another busy with a trickled upload and `addTrustee` (bounded by the lock timeout; written in `SECURITY.md`). Left for the Medium round: R8-HTTP-5 (the stalled upload), R6-HTTP-4 (a starved pool or a lock timeout inside a read answered 500, not 503: the `CommonDao.findList` mapping and the Agroal acquisition timeout), R6-DATA-6 (the pool budget), the numbers 4, 8 and 3 s as settings, a stream place for the streamed copy and move, and the token taken inside the transaction (R6-HTTP-2: a counted write takes its place at the entry, so the wait is bounded by the lock timeout and not by the place)
+- Status: Partly (write limit, lock timeout); the limit "two Members can fill the stone's 8 write slots" is Accepted (owner, 2026-12-06; `SECURITY.md` "Places of the writes", `RUNNING.md` "Writes and locks"), the rest of the row stays as it is. round 5, data reviewer. Done: a count of the writes by Member (4) and stone (8), a lock timeout for the rows (`EDS_DB_LOCK_TIMEOUT`, 3 s, 30 s at the end of an upload), `SERVICE_BUSY` on the REST path and for a WebSocket frame, a large copy or move holds two places. R2-HTTP-1 (the stone-wide stop by slow uploads) is closed by it, for what it described: nothing which can meet a row an upload holds waits for it without a bound and without a limit on how many wait. Writes are counted (4 a Member, 8 the stone, two connections for a large copy) and timed; the fetch of inline content and the mark of damaged content after a download save the sanity status only if the row is free (`FOR UPDATE SKIP LOCKED`: skipped for any held row and written again at the next fetch, the answer of that fetch unaffected), so no read waits for a row (test: 40 concurrent fetches against a held row all answer; a damaged object gets its status when the row is free); login and logout are timed (3 s) and limited by the passphrase places; 16 streams and 8 writes fit the pool of 30. What is not limited, by reason: the work of the Stone Administrator on the stone (settings, status, MasterKey, schema), the background work (sanity, rotations; one each at a time) and the removal of an expired session at its first use. A login can still be answered 503 now and then by a Member who keeps the Member row of another busy with a trickled upload and `addTrustee` (bounded by the lock timeout; written in `SECURITY.md`). Left for the Medium round: R8-HTTP-5 (the stalled upload), R6-HTTP-4 (a starved pool or a lock timeout inside a read answered 500, not 503: the `CommonDao.findList` mapping and the Agroal acquisition timeout), R6-DATA-6 (the pool budget), the numbers 4, 8 and 3 s as settings, a stream place for the streamed copy and move, and the token taken inside the transaction (R6-HTTP-2: a counted write takes its place at the entry, so the wait is bounded by the lock timeout and not by the place)
 - Scope: Backend
 - Relevance: Fix if cheap: temporary denial of service by one Member or by accident with a few clients (a slow phone upload of a replaced file while another client copies or moves the object), no data loss; a lock timeout alone closes the first class; joins the topic 'Simple source-independent limits' (proposal of 2026-12-03; the owner may overrule)
 - Where: DataDao.java:157-180 (`lockContentWithThumbnails`, FOR UPDATE without timeout), :143 (`lockData`), CommonDao.java:248 (`lockMetadata`); UploadDataManager.java:134-140 (locks taken before the body is read); no `lock_timeout` anywhere; pool of 30 (`EDS_DB_POOL_SIZE`), acquisition 5 s; ProcessDataManager.java:314-376 (copy and move take no place of StreamLimit); ContentCopier.java (Reader.start opens a second connection); StandardSetting STREAM_MAX_DOWNLOADS (16) covers downloads and uploads only

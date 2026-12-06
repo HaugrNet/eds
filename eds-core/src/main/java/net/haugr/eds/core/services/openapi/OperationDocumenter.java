@@ -53,7 +53,7 @@ final class OperationDocumenter {
     static final String NO_AUTHENTICATION = "NONE";
 
     private static final String SETTINGS_OPERATION = "POST /settings";
-    private static final String BUSY_CAUSES = "as many request bodies under way as the stone allows, or the request changed the same "
+    private static final String BUSY_CAUSES = "used its whole share of the memory for request bodies, or the pool of that memory is full, or the request changed the same "
             + "data as another request at the same moment or waited for a row which another request held for longer than "
             + "`eds.db.lock.timeout` (3 seconds), or (for a write) the Member has four writes going at once or the stone has eight, "
             + "and nothing was changed. Repeat the request after a second.";

@@ -4,7 +4,7 @@ permission: MASTER_KEY
 - VERIFICATION_WARNING: Neither or both of `secret` and `url` are given, the URL is invalid, or the secret of the first setup, sent as `secret`, is too weak.
 - ILLEGAL_ACTION: EDS is unlocked and the secret is not its MasterKey, or the source of `url` can't be read or doesn't hold the MasterKey (one answer for all, after the same time). This request never changes the MasterKey; `POST /masterKey/rotation` replaces it.
 - NETWORK_ERROR: Two other sources are being read at the moment.
-- SERVICE_BUSY: As many requests as passphrases are checked at once are being worked on (`eds.auth.concurrent.passphrases`, shared fairly between the sources of the requests), also while EDS is locked; or the source has as many request bodies under way as the stone allows. Send it again shortly.
+- SERVICE_BUSY: As many requests as passphrases are checked at once are being worked on (`eds.auth.concurrent.passphrases`, shared fairly between the sources of the requests), also while EDS is locked; or the source has used its whole share of the memory for request bodies, or the pool of that memory is full. Send it again shortly.
 
 **Fields:**
 

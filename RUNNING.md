@@ -247,7 +247,7 @@ java -Dquarkus.config.locations=/path/to/application.properties \
 | `EDS_DB_USERNAME` | eds_user | PostgreSQL user |
 | `EDS_DB_PASSWORD` | (empty) | PostgreSQL password |
 | `EDS_DB_RETRY_INTERVAL` | 10s | How often to retry, while PostgreSQL cannot be reached |
-| `EDS_DB_POOL_SIZE` | 30 | Connections in the pool of the database. A content download or upload holds one while it runs, at most `eds.stream.max.downloads` (16) at once, and the writes which are in the write path hold one each, at most 8 (a copy or move of large content two), see "Writes and locks" below, so about 4 are left for the background work and everything else. PostgreSQL's `max_connections` must allow this for each stone which uses it; if the pool is made smaller than the downloads and writes at once, lower `eds.stream.max.downloads` below it. A request which finds the pool empty for its acquisition time (5 seconds) fails with an error of the stone (`500`, `ERROR`), not `503`: that answer for an empty pool is not built yet |
+| `EDS_DB_POOL_SIZE` | 30 | Connections in the pool of the database. A content download or upload holds one while it runs, at most `eds.stream.max.downloads` (16) at once, and the writes which are in the write path hold one each, at most 8 (a copy or move of large content two), see "Writes and locks" below, so 6 are left for the background work and everything else (the streams alone leave 14); the check of a passphrase takes a second connection for a moment and the peers and rotations hold a few, so in the worst case, streams and writes both full, fewer than 6 are free and a request which finds none for 5 seconds fails. A reader which keeps exactly the slowest pace holds one of the 16 stream connections for up to an hour (the transaction timeout; about 118 MB at 32 KiB/s). PostgreSQL's `max_connections` must allow this for each stone which uses it; if the pool is made smaller than the downloads and writes at once, lower `eds.stream.max.downloads` below it. A request which finds the pool empty for its acquisition time (5 seconds) fails with an error of the stone (`500`, `ERROR`), not `503`: that answer for an empty pool is not built yet |
 | `EDS_DB_LOCK_TIMEOUT` / `eds.db.lock.timeout` | 3000 | How long, in milliseconds, a write waits for a lock of the database (a row which another request holds) before it gives up and is answered `503`, 1 to 600000. On PostgreSQL it is `lock_timeout` of the transaction, for each lock it waits for, not for the whole request: a write which waits for several locks one after the other can wait several times as long. Anything but a whole number in that range is the default. See "Writes and locks" below |
 | `EDS_MASTERKEY_URL` / `eds.masterkey.url` | (none, locked) | URL of the MasterKey source (e.g. `file:///run/secrets/eds-masterkey`), read at startup: a `file:` URL without a host, or `https:` (no redirects; the server must speak TLS 1.3, one of TLS 1.2 only is refused), of at most 16 KiB, read within 10 s. Without it, EDS stays locked until it is unlocked with the MasterKey request; see below |
 | `EDS_MASTERKEY_PRIVATE_SOURCES` / `eds.masterkey.private.sources` | (none) | `true` lets a MasterKey request name an `https:` source at an address which isn't public (loopback, private, link-local, reserved, or one which carries such an IPv4 address); see *MasterKey* below. Not needed for `EDS_MASTERKEY_URL`, which is read wherever it is |
@@ -350,7 +350,7 @@ The streaming settings are EDS settings, changed with the settings request:
 | `eds.stream.max.downloads` | 16 | Content downloads and uploads the stone streams at once, together, 0 to 1000; `0` for no limit, which leaves nothing for the other requests if enough clients don't read or send slowly. One beyond it is answered `503` (`SERVICE_BUSY`) before it starts. Keep it below `EDS_DB_POOL_SIZE` |
 | `eds.stream.max.downloads.per.member` | 6 | Content downloads and uploads one Member has at once, together, 0 to 1000; `0` for no limit. A browser reads six at once, so a lower value breaks a page with many images. Beyond it: `503` |
 | `eds.stream.write.timeout.seconds` | 60 | How long a download waits for the client to take what is written to it, 1 to 3600, before it is ended and gives back its connection of the database; also the grace at the start of the slowest pace below |
-| `eds.stream.min.bytes.per.second` | 32768 | The slowest pace of an upload or a download on average, after the grace above, 0 to 104857600; `0` switches it off. A client which is slower is ended (an upload is rolled back), so nobody holds a place and a connection for the whole transaction by moving a little now and then. 32 KiB/s is 256 kbit/s; lower it for clients on very slow links |
+| `eds.stream.min.bytes.per.second` | 32768 | The slowest pace of an upload or a download on average, after the grace above, 0 to 104857600; `0` switches it off. A client which is slower is ended (an upload is rolled back), so nobody holds a place and a connection by moving less than that; one which keeps exactly this pace does hold one for up to an hour. 32 KiB/s is 256 kbit/s; lower it for clients on very slow links |
 | `eds.data.max.inline.size` | 10485760 | Largest content in the JSON `data` field; the body must arrive within 130 seconds, about 105 KiB/s for 10 MiB |
 | `eds.data.max.total.size` | 0 | Ceiling for all stored content together, in bytes of encrypted content. `0` means the default for the kind of system: 2 GiB on a test system (in-memory H2), 250 GiB on a production system. A positive value sets it explicitly, as the opt-in to allow more. It must not be smaller than `eds.data.max.inline.size`, which is not checked: content which would take the total beyond it is refused with `507` |
 | `eds.sanity.check.interval.days` | 180 | Days between checks of a Data Object; `0` switches the checks off |
@@ -372,7 +372,19 @@ of its Member who holds most, the one which moved the fewest bytes; within one s
 the same holds between its Members. The download or upload which loses its place is
 ended (a download is cut off, an upload rolled back and answered `SERVICE_BUSY`) and may be asked for again; it
 gets a place again only while the shares are uneven. So a few Members who keep every
-place with downloads they never read can't keep anybody else out.
+place with downloads they never read from one address, or from a few, can't keep anybody
+else out.
+
+**Accepted limit (Q15, for 2.0): the places spread over addresses.** Three Members who
+hold the sixteen places with one download each from sixteen different addresses (six, five
+and five, never read, each asked for again a minute after it ended) are not shared out:
+no address holds two more than another, so a newcomer, the administrator too, is answered
+`503` for a stream while they keep it up. It needs sixteen addresses; behind a proxy
+the stone does not trust all clients are one address, and the shares then work within it.
+Only streams are refused, and only while this goes on: the streams hold at most sixteen of
+the thirty connections of the database (the logins, the reads and the writes have the rest),
+so nothing else is held back, and nothing is lost. The answer is a rate limit by address
+in the proxy; the trusted-proxy mechanism (a candidate for 2.1) helps the same way.
 
 ### Writes and locks
 
@@ -788,9 +800,11 @@ What it leaves, written down as limits:
 - **The owner's login ends the guesser's delay** when both come from the same source (an
   accepted passphrase forgets the name for that source).
 - **Waiting uses threads.** A request which waits holds a worker thread of the stone: up to
-  16 of one source (its share) and 64 in all, of the 8 threads per processor the worker
-  pool has by default (16 on a box with 2 processors), so on a small box one source can
-  hold every worker thread for up to 5 seconds at a time. A request of the MasterKey
+  16 of one source (its share) and 64 in all. The worker pool of Quarkus, which the stone
+  does not change, has at most the larger of 200 and 8 threads per processor (200 on a box
+  with 2 processors, checked in Quarkus 3.40), and threads are made when they are needed,
+  so these 64 and the at most 16 streams leave the other requests their threads; the waiting
+  requests do not stop the stone, they only use up part of its pool for up to 5 seconds. A request of the MasterKey
   request, or one whose account row failed, which waits, also holds the database
   connection it has read with (`EDS_DB_POOL_SIZE`, 30 by default); the login does not.
 - **The longest answer to a wrong passphrase** is about 7 seconds: up to 2 seconds of
@@ -1966,10 +1980,10 @@ Accepted for 2.0 (`SECURITY.md`, "Accepted limits, gathered"), with what answers
   the pool of the small bodies, which stops the logins for the seconds a body may take.
   Each source keeps to its share; nothing counts them together. A candidate for 2.1.
   Answer: a rate limit by address in the proxy.
-- **Spread over addresses on the stream places:** when every source holds a place or two,
-  nobody takes from anybody. Answer: the same.
-- **No deadline for the headers**, and no limit of the connections open at once: the proxy
-  bounds both. A candidate for 2.1.
+- **Spread over addresses on the stream places** (accepted, Q15): when every source holds a place or two,
+  nobody takes from anybody; streams are refused while it lasts, everything else works. Answer: the same.
+- **No deadline for the headers** (accepted, Q15: Vert.x has none), and no limit of the connections open at once: the proxy
+  bounds both; a client which sends its headers a byte at a time keeps its connection until the idle timeout. A candidate for 2.1.
 - **Guessing which doesn't wait for its answers** is bounded by the places only, and by the
   strength of the passphrase ("Checking Passphrases"). A candidate for 2.1.
 - **Everyone behind one address** (a family, an office behind one NAT) is one source, also

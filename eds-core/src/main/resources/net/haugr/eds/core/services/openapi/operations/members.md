@@ -37,7 +37,7 @@ permission: PROCESS_MEMBER
 - VERIFICATION_WARNING: `trustLevel` isn't `READ`, `WRITE` or `ADMIN`, or the name breaks the rule of an account name.
 - CONSTRAINT_ERROR: An account with the name already exists (without a Circle), or has an invitation pending, or another account or invitation has a name which looks like it (one whose invitation has expired is replaced).
 - IDENTIFICATION_WARNING: The existing account is already a Trustee of the Circle.
-- SERVICE_BUSY: The name became an account while the invitation into the Circle was made. Or, as for every request with a passphrase, the stone is checking as many passphrases as it allows (`eds.auth.concurrent.passphrases`, with a share for each source); or, as for every operation, the source has as many request bodies under way as the stone allows, or the request changed the same data as another request at the same moment and nothing was changed. Send it again shortly.
+- SERVICE_BUSY: The name became an account while the invitation into the Circle was made. Or, as for every request with a passphrase, the stone is checking as many passphrases as it allows (`eds.auth.concurrent.passphrases`, with a share for each source); or, as for every operation, the source has used its whole share of the memory for request bodies, or the pool of that memory is full, or the request changed the same data as another request at the same moment and nothing was changed. Send it again shortly.
 
 **Fields:**
 

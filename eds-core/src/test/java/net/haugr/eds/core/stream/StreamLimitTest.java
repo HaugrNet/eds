@@ -151,6 +151,33 @@ final class StreamLimitTest {
     }
 
     @Test
+    void testSpreadOverEveryAddressIsTheAcceptedLimit() {
+        // HTTP4-4, accepted for 2.0 (Q15; SECURITY.md "Places of the streams", RUNNING.md): three Members
+        // hold all 16 places over 16 addresses, one place for each address. No address holds two more than
+        // another, so nobody takes from anybody. This test passes on the code as it is, by design: it pins
+        // the limit so that the text can't drift from the code. It fails the day the shares change.
+        final StreamLimit limit = new StreamLimit();
+        final List<StreamLimit.Place> held = new ArrayList<>();
+        for (int i = 0; i < 16; i++) {
+            held.add(limit.take(1 + (i % 3), "198.51.100." + i, 16, 6, HOUR));
+        }
+        assertEquals(16, limit.running());
+
+        // A newcomer from a 17th address is refused, and nothing is taken from the holders.
+        final EDSException newcomer = assertThrows(EDSException.class, () -> limit.take(9, "203.0.113.9", 16, 6, HOUR));
+        assertEquals(StreamLimit.STONE_BUSY, newcomer.getMessage());
+        assertEquals(0, held.stream().filter(StreamLimit.Place::revoked).count());
+
+        // A Member who holds places gets no more than six, from any address: the first holds six, the others five.
+        final EDSException six = assertThrows(EDSException.class, () -> limit.take(1, "203.0.113.1", 16, 6, HOUR));
+        assertEquals(StreamLimit.MEMBER_BUSY, six.getMessage());
+        final EDSException five = assertThrows(EDSException.class, () -> limit.take(2, "203.0.113.2", 16, 6, HOUR));
+        assertEquals(StreamLimit.STONE_BUSY, five.getMessage());
+        assertEquals(0, held.stream().filter(StreamLimit.Place::revoked).count());
+        assertEquals(16, limit.running());
+    }
+
+    @Test
     void testTheMembersBehindOneAddressShareItsPlaces() {
         // A family behind one router: one source, several Members.
         final StreamLimit limit = new StreamLimit();

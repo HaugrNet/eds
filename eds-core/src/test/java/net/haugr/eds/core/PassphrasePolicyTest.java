@@ -74,7 +74,7 @@ final class PassphrasePolicyTest extends DatabaseSetup {
 
         final ProcessMemberResponse refused = create(bean, "fourteen", FOURTEEN);
         assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), refused.getReturnCode());
-        assertEquals("The Credential is too weak. Use at least 15 characters and an estimated entropy of 64 bits" + ADVICE, refused.getReturnMessage());
+        assertEquals("The Credential is too weak. Use at least 15 characters, 8 of them different, and an estimated entropy of 64 bits" + ADVICE, refused.getReturnMessage());
         assertNull(dao.findMemberByName("fourteen"));
     }
 
@@ -107,7 +107,7 @@ final class PassphrasePolicyTest extends DatabaseSetup {
 
         final ProcessMemberResponse refused = create(bean, "raised", FIFTEEN);
         assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), refused.getReturnCode());
-        assertEquals("The Credential is too weak. Use at least 20 characters and an estimated entropy of 64 bits" + ADVICE, refused.getReturnMessage());
+        assertEquals("The Credential is too weak. Use at least 20 characters, 8 of them different, and an estimated entropy of 64 bits" + ADVICE, refused.getReturnMessage());
         assertNull(dao.findMemberByName("raised"));
 
         final ProcessMemberResponse accepted = create(bean, "raised", FIFTEEN + "ghsnc");
@@ -122,7 +122,7 @@ final class PassphrasePolicyTest extends DatabaseSetup {
 
         final ProcessMemberResponse refused = create(bean, "bits", FIFTEEN);
         assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), refused.getReturnCode());
-        assertEquals("The Credential is too weak. Use at least 15 characters and an estimated entropy of 128 bits" + ADVICE, refused.getReturnMessage());
+        assertEquals("The Credential is too weak. Use at least 15 characters, 8 of them different, and an estimated entropy of 128 bits" + ADVICE, refused.getReturnMessage());
     }
 
     @Test

@@ -414,8 +414,9 @@ sorted keys of its length, so one of 28 bytes or more is accepted at the bits th
 says: the check is a net for mistakes, not a proof. Keys of 20 bytes of an alphabet of 64 values (about 120
 real bits), of 24 bytes of 32 values (about 120 bits), 15 random bytes with one constant byte (120 bits)
 and a progression which wraps around 256 are accepted too (the numbers are measurements, not a promise). Write a source of your own without a final line feed
-(`printf '%s'`, as `masterkey generate` does): a source which holds a control character, a line feed
-included, is rated as binary data, and the checks for text (words, keyboard runs) do not run. A source
+(`printf '%s'`, as `masterkey generate` does), though one more does no harm: valid UTF-8 is text, a
+control character such as a final line feed counts for nothing, and the checks for text (words,
+keyboard runs, separators) run as for a passphrase. A source
 which holds a byte that is not valid UTF-8 (a file saved in Latin-1 or CP1252 or in UTF-16, or text with a
 stray byte) is rated as binary data of 8 bits a byte, and a phrase written that way can pass (the 19
 letters `qwertyuiopasdfghjkl` and one byte 0xFF are rated 160 bits and accepted): the source must be
@@ -834,26 +835,37 @@ written.
 A new passphrase of an account (a new account, an accepted invitation, the first
 passphrase of an account an administrator made, a change, a recovery, a rotation of the
 keys) must have at least `eds.passphrase.min.length` characters (default 15, the NIST
-minimum) and an estimated entropy of `eds.passphrase.min.entropy.bits` (default 64), and
-must not be a blocklisted word, an account name or a keyboard run or walk (`1q2w3e4r`,
-`1qaz2wsx`, `qazwsxedc`). Only visible characters count: invisible ones (zero-width and
-other format characters, variation selectors, Hangul fillers, the blank Braille pattern)
-and combining marks add nothing to the length or the estimate, and a passphrase which is
-one part said twice or more counts as long as that part. Each Stone
+minimum), 8 of them different, and an estimated entropy of
+`eds.passphrase.min.entropy.bits` (default 64), and must not be a blocklisted word, an
+account name or a keyboard run or walk (`1q2w3e4r`, `1qaz2wsx`, `qazwsxedc`), also not
+with a space, another symbol or a counter between the letters (`p a s s w o r d`,
+`q-w-e-r-t-y`, `p1a2s3s4w5o6r7d8`), with every letter doubled, in capitals, with accents,
+full-width or with look-alike letters of other scripts (`раsswоrd`), nor an alphabet or a
+list in its order (`абвгдежз…`, `一二三四五六七八`, `가나다라마바사아`). Only visible
+characters count: invisible ones (control characters such as a trailing newline, zero-width
+and other format characters, variation selectors, Hangul fillers, the blank Braille
+pattern) and combining marks add nothing to the length or the estimate, and a passphrase
+which ends with its own start (a part said twice, maybe with something between) doesn't
+count that end. A Chinese character or a Hangul syllable counts as two characters. The
+estimate is a guess at what a person who knows these patterns would have to try: it is the
+same for the stone and for Tolk (they read one fixed file of Unicode 16.0 data and check the
+same test vectors), and a random passphrase near the floor is refused now and then (about 3 %
+of 15 random lower-case letters, by an accidental pattern). Each Stone
 Administrator may raise both settings (to at most 128 characters and 128 bits) and never
 lower them below the default. A new value counts at once for every passphrase chosen
 afterwards; an account which exists is not forced to change, and a Member who changes
 the passphrase later meets the raised floor. The refusal tells the numbers of the stone.
 
-A passphrase which holds a control character (a tab, a line feed, a carriage return, an escape,
-or any other character from U+0000 to U+001F or from U+007F to U+009F) or bytes which are not valid
-UTF-8 is not rated as text but as binary data: the blocklist, the account name and the keyboard runs
-and walks are not looked for, the length counts bytes, and the estimate is only the number of bytes
-times the base 2 logarithm of the number of different bytes in it, less repeats and runs of up to two
-steps. Such a passphrase can pass the floor although the same words without the control character are
-refused (for example a keyboard row followed by a line feed, or a common phrase followed by a tab).
-Tolk's check is a port and does the same. Do not use control characters; a long random passphrase from
-a password manager, or several random words written with plain spaces or hyphens, is rated as text.
+A passphrase which is valid UTF-8 is text, also when it holds a control character (a tab, a line
+feed, a carriage return, an escape, or any other character from U+0000 to U+001F or from U+007F to
+U+009F): the character counts for nothing, so a line feed or a tab at the end changes neither the
+length nor the estimate, and the blocklist, the account name and the keyboard runs and walks are looked
+for as before. Only bytes which are not valid UTF-8 make a passphrase binary data: the blocklist, the
+account name and the keyboard runs and walks are not looked for, the length counts bytes, and the
+estimate is the number of bytes times the base 2 logarithm of the number of different bytes in it, less
+repeats and runs of up to two steps, so such a passphrase can pass the floor although the same words
+in UTF-8 are refused. Tolk's check is a port and does the same. A long random passphrase from a
+password manager, or several random words written with plain spaces or hyphens, is rated as text.
 
 Advice to give your Members: the floor is a minimum. A longer passphrase is better, and
 several random words work well; a long passphrase which follows a pattern is not
@@ -2484,7 +2496,7 @@ it shows one pane at a time.
   container's passphrase (PBKDF2-HMAC-SHA256, 600,000 iterations, which nothing in
   the environment or the file can lower: Tolk refuses a container with fewer). The
   passphrase of a new container must be as strong as that of an account on the stone
-  (by default at least 15 characters and an estimated 64 bits; longer is better, and several
+  (by default at least 15 characters, 8 of them different, and an estimated 64 bits; longer is better, and several
   random words work well); a weaker one is refused. Nothing in the file tells which stones are used.
 - **The agent:** `tolk login` asks for the container's passphrase once and starts an
   agent, like `ssh-agent`, which keeps the opened container and the sessions in

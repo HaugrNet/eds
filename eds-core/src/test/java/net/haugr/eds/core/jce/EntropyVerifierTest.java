@@ -167,7 +167,7 @@ final class EntropyVerifierTest {
     void testOneByteIsRejected() {
         final Result result = VERIFIER.verifyMasterKeySource(new byte[] {(byte) 0xA7});
 
-        assertEquals(Set.of(Violation.INSUFFICIENT_ENTROPY, Violation.TOO_SHORT), result.violations());
+        assertEquals(Set.of(Violation.INSUFFICIENT_ENTROPY, Violation.TOO_SHORT, Violation.TOO_FEW_DISTINCT), result.violations());
         // One byte which is not valid UTF-8 costs 8 bits for the MasterKey source.
         assertEquals(8.0, result.estimatedBits(), 0.000001);
     }
@@ -176,9 +176,9 @@ final class EntropyVerifierTest {
     void testZeroKeyIsRejected() {
         final Result result = VERIFIER.verifyMasterKeySource(new byte[64]);
 
-        assertTrue(result.binary());
-        // One byte, said 64 times: as long as the one byte.
-        assertEquals(Set.of(Violation.INSUFFICIENT_ENTROPY, Violation.TOO_SHORT), result.violations());
+        // Valid UTF-8, so text: 64 control characters, which count for nothing.
+        assertFalse(result.binary());
+        assertEquals(Set.of(Violation.INSUFFICIENT_ENTROPY, Violation.TOO_SHORT, Violation.TOO_FEW_DISTINCT), result.violations());
         assertTrue(result.estimatedBits() < 20, "Estimate: " + result.estimatedBits());
     }
 
@@ -192,8 +192,13 @@ final class EntropyVerifierTest {
         }
         final Result result = VERIFIER.verifyMasterKeySource(key);
 
-        assertTrue(result.binary());
-        assertEquals(Set.of(Violation.INSUFFICIENT_ENTROPY), result.violations());
+        // Valid UTF-8 of control characters only, which count for nothing.
+        assertEquals(Set.of(Violation.INSUFFICIENT_ENTROPY, Violation.TOO_SHORT, Violation.TOO_FEW_DISTINCT), result.violations());
+        // Bytes which are no UTF-8 are binary, with as few different values.
+        key[0] = (byte) 0xFF;
+        final Result binary = VERIFIER.verify(key);
+        assertTrue(binary.binary());
+        assertTrue(binary.violations().contains(Violation.TOO_FEW_DISTINCT));
     }
 
     @Test
@@ -211,6 +216,7 @@ final class EntropyVerifierTest {
     // =========================================================================
 
     private static final String FIFTEEN_LOWER = "hdkxzvbmtpjwrfy";
+    private static final int MAX_TEXT = 4096;
 
     @Test
     void testFifteenRandomLowerCaseLettersPassTheBarsOfAnAccount() {
@@ -263,7 +269,9 @@ final class EntropyVerifierTest {
     /** Walks from key to touching key, which breach lists are full of. */
     @ParameterizedTest
     @ValueSource(strings = {"1q2w3e4r5t6y7u8i9o0p", "q1w2e3r4t5y6u7i8o9p0", "1qaz2wsx3edc4rfv5tgb", "zaq12wsxcde34rfvbgt5", "!QAZ2wsx#EDC4rfv%TGB",
-            "1qazxsw23edcvfr45tgb", "qazwsxedcrfvtgbyhnujm", "poiuytrewqlkjhgfdsamnbvc"})
+            "1qazxsw23edcvfr45tgb", "qazwsxedcrfvtgbyhnujm", "poiuytrewqlkjhgfdsamnbvc",
+            // Zig-zags (BLACKBOX3-5) with a separator between the keys
+            "1 q 2 w 3 e 4 r 5 t 6 y", "q-a-z-w-s-x-e-d-c-r-f-v", "zaq12wsx zaq12wsx"})
     void testKeyboardWalksAreDetected(final String secret) {
         final Result result = VERIFIER.verify(bytes(secret), 15, 64.0);
 
@@ -532,25 +540,29 @@ final class EntropyVerifierTest {
     void testPatternedBinaryKeysAreRejected(final String name, final byte[] key) {
         final Result result = VERIFIER.verifyMasterKeySource(key);
 
-        assertTrue(result.binary(), name);
+        // Zeros are valid UTF-8, control characters which count for nothing: no text is left of them.
+        assertEquals(!name.startsWith("all zero"), result.binary(), name);
         assertFalse(result.isAcceptable(), name + ", estimate: " + result.estimatedBits());
     }
 
     @Test
-    void testATextWithAControlCharacterIsRatedAsBefore() {
-        // Text with a control character (the final line feed of a file made with echo) is binary data to
-        // the verifier, but it is valid UTF-8, so a person wrote it: it keeps the alphabet it was rated with.
-        final Result hex = VERIFIER.verifyMasterKeySource(bytes("3f9a62c1d7e5b840\n"));
-        final Result keyboard = VERIFIER.verifyMasterKeySource(bytes("qwertyuiopasdfghjkl\n"));
-        final Result randomHex = VERIFIER.verifyMasterKeySource(bytes("3f9a62c1d7e5b8402a6c91e4d0b7358f\n"));
+    void testATextWithAControlCharacterIsRatedWithoutIt() {
+        // Text with a control character (the final line feed of a file made with echo) is valid UTF-8, so a
+        // person wrote it: it is text, the character counts for nothing, and the rating is that of the text
+        // without it, for the MasterKey source and for a passphrase alike.
+        for (final String text : List.of("3f9a62c1d7e5b840", "qwertyuiopasdfghjkl", "3f9a62c1d7e5b8402a6c91e4d0b7358f",
+                "correct horse battery staple")) {
+            for (final String control : List.of("\n", "\t", "\r\n", "\u0000")) {
+                final Result source = VERIFIER.verifyMasterKeySource(bytes(text + control));
 
-        assertTrue(hex.binary());
-        assertEquals(Set.of(Violation.INSUFFICIENT_ENTROPY), hex.violations());
-        assertEquals(69.4868683012558, hex.estimatedBits(), 0.000001);
-        assertEquals(Set.of(Violation.INSUFFICIENT_ENTROPY), keyboard.violations());
-        assertEquals(76.96463070941485, keyboard.estimatedBits(), 0.000001);
-        assertTrue(randomHex.isAcceptable());
-        assertEquals(134.88627376126126, randomHex.estimatedBits(), 0.000001);
+                assertFalse(source.binary(), text);
+                assertEquals(VERIFIER.verifyMasterKeySource(bytes(text)), source, text);
+                assertEquals(VERIFIER.verify(bytes(text)), VERIFIER.verify(bytes(text + control)), text);
+                assertEquals(source, VERIFIER.verify(bytes(text + control)), text);
+            }
+        }
+        assertTrue(VERIFIER.verifyMasterKeySource(bytes("3f9a62c1d7e5b8402a6c91e4d0b7358f\n")).isAcceptable());
+        assertFalse(VERIFIER.verifyMasterKeySource(bytes("qwertyuiopasdfghjkl\n")).isAcceptable());
     }
 
     @Test
@@ -614,7 +626,7 @@ final class EntropyVerifierTest {
         final Result result = VERIFIER.verifyMasterKeySource(fromAlphabet(64, 2, 1L));
 
         assertTrue(result.binary());
-        assertEquals(Set.of(Violation.INSUFFICIENT_ENTROPY), result.violations());
+        assertEquals(Set.of(Violation.INSUFFICIENT_ENTROPY, Violation.TOO_FEW_DISTINCT), result.violations());
     }
 
     @Test
@@ -626,9 +638,6 @@ final class EntropyVerifierTest {
         assertPassphraseRating(randomBytes(24, 1L), 107.02635884729513, Set.of());
         assertPassphraseRating(fromAlphabet(24, 64, 3L), 107.02635884729513, Set.of());
         assertPassphraseRating(progression(16, 3), 64.0, Set.of());
-        assertPassphraseRating(bytes("qwertyuiopasdfghjkl\n"), 76.96463070941485, Set.of());
-        assertPassphraseRating(bytes("3f9a62c1d7e5b840\n"), 69.4868683012558, Set.of());
-        assertPassphraseRating(bytes("correct horse battery staple\t"), 110.41329273967047, Set.of());
     }
 
     // =========================================================================
@@ -720,6 +729,168 @@ final class EntropyVerifierTest {
     }
 
     // =========================================================================
+    // Separators, look-alikes, the fixed Unicode data
+    // =========================================================================
+
+    /** A symbol between the letters, regular or not, adds a few bits, not one literal per place. */
+    @ParameterizedTest
+    @ValueSource(strings = {"q w e r t y u i o p a s d f g", "p-a-s-s-w-o-r-d-1-2-3-4-5", "p1a1s1s1w1o1r1d1q1w1e1r1t1y", "p a s s  w o r d   1 2 3 4"})
+    void testSeparatorsAreTakenOut(final String secret) {
+        final Result result = VERIFIER.verify(bytes(secret), 15, 64.0);
+
+        assertTrue(result.estimatedBits() < 50, secret + ": " + result.estimatedBits());
+    }
+
+    /** One separator between the symbols (the rows of AUTHZ4-5): refused at the bar of a passphrase and at that of the MasterKey source. */
+    @ParameterizedTest
+    @ValueSource(strings = {"q w e r t y u i o p", "p a s s w o r d 1", "1 2 3 4 5 6 7 8 9", "q w e r t y u i o p a s d f g h"})
+    void testOneSeparatorBetweenTheSymbolsIsRefused(final String secret) {
+        final Result passphrase = VERIFIER.verify(bytes(secret), 15, 64.0);
+        final Result source = VERIFIER.verifyMasterKeySource(bytes(secret));
+
+        assertTrue(passphrase.violations().contains(Violation.INSUFFICIENT_ENTROPY), secret + ": " + passphrase.estimatedBits());
+        assertTrue(passphrase.estimatedBits() < 64.0, secret);
+        assertFalse(source.isAcceptable(), secret);
+        assertEquals(passphrase.estimatedBits(), source.estimatedBits(), 0.000001, secret);
+    }
+
+    /** Invisible characters between the symbols or after them change neither the estimate nor the length. */
+    @ParameterizedTest
+    @ValueSource(strings = {"​", "͏", "️", "⁠", "­", "ㅤ", "⠀"})
+    void testInvisibleCharactersChangeNothing(final String invisible) {
+        final String plain = "qwertyuiopasdfghjkl";
+        final String hidden = String.join(invisible, plain.split("")) + invisible;
+        final String readable = "hdkxzvbmtpjwrfy";
+        final String readableHidden = String.join(invisible, readable.split("")) + invisible;
+
+        assertEquals(VERIFIER.verify(bytes(plain), 15, 64.0), VERIFIER.verify(bytes(hidden), 15, 64.0));
+        assertEquals(VERIFIER.verify(bytes(readable), 15, 64.0), VERIFIER.verify(bytes(readableHidden), 15, 64.0));
+        assertEquals(VERIFIER.verifyMasterKeySource(bytes(readable)), VERIFIER.verifyMasterKeySource(bytes(readableHidden)));
+    }
+
+    /**
+     * Random secrets are still accepted at the rates which the owner accepted (FINDINGS.md, the owner decision of
+     * CRYPTO-1: about 3 % of random 15 lower case letters at the passphrase bar and about 42 % of random 22
+     * letters and digits at the 128 bit bar are refused although they are random; 20000 samples measured 3.2 %
+     * and 43 %). The bounds lie a little above the numbers of these seeds, so that the estimate cannot get
+     * worse unseen.
+     */
+    @Test
+    void testRandomSecretsAreAcceptedAtTheKnownRates() {
+        // Seeded on purpose: the test data must be the same in every run.
+        @SuppressWarnings("findsecbugs:PREDICTABLE_RANDOM")
+        final Random random = new Random(20261206L);
+        final int samples = 2000;
+        int lowerRefused = 0;
+        int alnumRefused = 0;
+        int alnumPassphraseRefused = 0;
+        for (int n = 0; n < samples; n++) {
+            final byte[] lower = bytes(randomFrom("abcdefghijklmnopqrstuvwxyz", 15, random));
+            final byte[] alnum = bytes(randomFrom("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789", 22, random));
+            lowerRefused += VERIFIER.verify(lower, 15, 64.0).isAcceptable() ? 0 : 1;
+            alnumRefused += VERIFIER.verifyMasterKeySource(alnum).isAcceptable() ? 0 : 1;
+            alnumPassphraseRefused += VERIFIER.verify(alnum, 15, 64.0).isAcceptable() ? 0 : 1;
+        }
+
+        assertTrue(lowerRefused <= samples * 0.045, "15 lower case letters refused: " + lowerRefused);
+        assertTrue(alnumRefused <= samples * 0.45, "22 letters and digits refused at 128 bits: " + alnumRefused);
+        assertTrue(alnumPassphraseRefused <= samples * 0.01, "22 letters and digits refused at 64 bits: " + alnumPassphraseRefused);
+    }
+
+    private static String randomFrom(final String alphabet, final int length, final Random random) {
+        final StringBuilder builder = new StringBuilder(length);
+        for (int i = 0; i < length; i++) {
+            builder.append(alphabet.charAt(random.nextInt(alphabet.length())));
+        }
+
+        return builder.toString();
+    }
+
+    /** A control character (a tab or a newline at the end) counts for nothing; it doesn't make the secret binary. */
+    @ParameterizedTest
+    @ValueSource(strings = {"qwertyuiopasdfghjkl\t", "monkeydragonshadow\n", "1qaz2wsx3edc4rfv\r\n", "\u0000password1234567"})
+    void testAControlCharacterCountsForNothing(final String secret) {
+        final Result result = VERIFIER.verify(bytes(secret), 15, 64.0);
+
+        assertFalse(result.binary(), secret);
+        assertTrue(result.violations().contains(Violation.INSUFFICIENT_ENTROPY), secret + ": " + result.estimatedBits());
+    }
+
+    /** A counter or another word between the letters, and every letter said twice, are found by the streams. */
+    @ParameterizedTest
+    @ValueSource(strings = {"p1a2s3s4w5o6r7d8", "i1l2o3v4e5y6o7u8", "qawbecrdteyfugihoj", "ppaasssswwoorrdd1122", "pppaaasssssswwwooorrrddd111", "p12a34s56s78w90o12r34d56"})
+    void testStreamsAndRepeatedSymbolsAreFound(final String secret) {
+        assertTrue(VERIFIER.verify(bytes(secret), 15, 64.0).estimatedBits() < 50, secret);
+    }
+
+    /** The alphabets and the lists said in their order are runs, also in the dense scripts. */
+    @ParameterizedTest
+    @ValueSource(strings = {"\u0430\u0431\u0432\u0433\u0434\u0435\u0436\u0437\u0438\u0439\u043A\u043B\u043C\u043D\u043E\u043F",
+            "\u03B1\u03B2\u03B3\u03B4\u03B5\u03B6\u03B7\u03B8\u03B9\u03BA\u03BB\u03BC\u03BD\u03BE\u03BF\u03C0",
+            "\u4E00\u4E8C\u4E09\u56DB\u4E94\u516D\u4E03\u516B", "\uAC00\uB098\uB2E4\uB77C\uB9C8\uBC14\uC0AC\uC544",
+            "\u7532\u4E59\u4E19\u4E01\u620A\u5DF1\u5E9A\u8F9B"})
+    void testRunsInOrderAreFound(final String secret) {
+        assertTrue(VERIFIER.verify(bytes(secret), 15, 64.0).estimatedBits() < 30, secret);
+    }
+
+    @Test
+    void testTooFewDifferentSymbols() {
+        assertTrue(VERIFIER.verify(bytes("abcabcabcabcabcabcdabcabcabcabc"), 15, 64.0).violations().contains(Violation.TOO_FEW_DISTINCT));
+        assertFalse(VERIFIER.verify(bytes(FIFTEEN_LOWER), 15, 64.0).violations().contains(Violation.TOO_FEW_DISTINCT));
+        // A dense letter counts twice: four different ideographs are eight.
+        assertFalse(VERIFIER.verify(bytes("鯨硯蘭霧鯨硯蘭霧"), 15, 64.0).violations().contains(Violation.TOO_FEW_DISTINCT));
+    }
+
+    @Test
+    void testDenseScriptsHaveTheirDue() {
+        final Result eight = VERIFIER.verify(bytes("鯨硯蘭霧樽岬鴎楓"), 15, 64.0);
+
+        assertTrue(eight.isAcceptable(), "Estimate: " + eight.estimatedBits());
+        assertEquals(8 * EntropyVerifier.DENSE_BITS, eight.estimatedBits(), 0.000001);
+        assertEquals(Set.of(Violation.TOO_SHORT), VERIFIER.verify(bytes("鯨硯蘭霧樽岬鴎"), 15, 64.0).violations());
+    }
+
+    /** What isn't strict UTF-8 is binary: an overlong form, a surrogate, a code point above U+10FFFF, a cut sequence, a stray byte. */
+    @ParameterizedTest
+    @ValueSource(strings = {"C0AF", "E080AF", "EDA080", "F4908080", "E282", "80", "F8888080", "41C3"})
+    void testWhatIsNotStrictUtf8IsBinary(final String hex) {
+        final byte[] prefix = bytes("Ferry-Lantern-Quietly-Orbits");
+        final byte[] tail = HexFormat.of().parseHex(hex);
+        final byte[] secret = Arrays.copyOf(prefix, prefix.length + tail.length);
+        System.arraycopy(tail, 0, secret, prefix.length, tail.length);
+
+        assertTrue(VERIFIER.verify(secret).binary(), hex);
+    }
+
+    @Test
+    void testTextOfEveryLengthOfSequence() {
+        assertFalse(VERIFIER.verify(bytes("aä€" + Character.toString(0x1F600) + " Ferry-Lantern-Quietly")).binary());
+    }
+
+    @Test
+    void testAnEntryWithSpacesIsAWordWithoutThemToo() {
+        final EntropyVerifier custom = new EntropyVerifier(List.of("rumpel stilzchen"));
+
+        assertTrue(custom.verify(bytes("rumpel stilzchen")).violations().contains(Violation.BLOCKLISTED));
+        assertTrue(custom.verify(bytes("RumpelStilzchen")).violations().contains(Violation.BLOCKLISTED));
+        assertTrue(custom.verify(bytes("r u m p e l s t i l z c h e n")).violations().contains(Violation.BLOCKLISTED));
+    }
+
+    @Test
+    void testLookAlikesAndCompatibilityFormsAreThePlainLetters() {
+        assertTrue(verify("раsswоrd").violations().contains(Violation.BLOCKLISTED));
+        assertTrue(verify("ｐａｓｓｗｏｒｄ").violations().contains(Violation.BLOCKLISTED));
+        assertTrue(verify("PÄSSWÖRD").violations().contains(Violation.BLOCKLISTED));
+    }
+
+    @Test
+    void testTheLongestTextIsFast() {
+        final byte[] secret = bytes(randomText(MAX_TEXT, 11L));
+
+        assertTimeoutPreemptively(Duration.ofSeconds(2), () -> VERIFIER.verify(secret));
+    }
+
+    // =========================================================================
     // Internal Helpers
     // =========================================================================
 
@@ -783,13 +954,19 @@ final class EntropyVerifierTest {
         return key;
     }
 
-    // Exactly the given number of different values 0x80 ..., which are not valid UTF-8, in an order without a
-    // run or a repeat; the bytes after the first ones are drawn again from the values.
+    // Exactly the given number of different values 0x80 ..., which are not valid UTF-8, in a random order
+    // (without a run, a repeat or a stream which is a sequence); the bytes after the first ones are drawn
+    // again from the values.
+    @SuppressWarnings("findsecbugs:PREDICTABLE_RANDOM")
     private static byte[] withDistinct(final int length, final int values) {
+        // Seeded on purpose: the test data must be the same in every run.
+        final Random random = new Random(5L);
+        final List<Integer> shuffled = IntStream.range(0, values).boxed().collect(java.util.stream.Collectors.toList());
+        java.util.Collections.shuffle(shuffled, random);
         final byte[] key = new byte[length];
         for (int i = 0; i < length; i++) {
-            final int place = i < values ? i : (i - values) * 5 + 1;
-            key[i] = (byte) (0x80 + place % values * 11 % values);
+            final int place = i < values ? shuffled.get(i) : shuffled.get(random.nextInt(values));
+            key[i] = (byte) (0x80 + place);
         }
 
         return key;

@@ -166,9 +166,10 @@ check them; `tolk update stone <name>`, `tolk remove stone <name>`;
 `tolk list stones` never shows passphrases. The container is encrypted with
 AES-256-GCM under a key derived from its passphrase with PBKDF2, both from Go's
 standard library. The passphrase of a new container must pass the default floor which the
-stone applies to the passphrase of an account (at least 15 symbols and an estimated
-64 bits of entropy, `internal/strength`, a port of the stone's `EntropyVerifier` with
-a copy of its blocklist, which a test keeps in step with the stone's bars; the port rates
+stone applies to the passphrase of an account (at least 15 symbols, 8 different ones, and
+an estimated 64 bits of entropy, `internal/strength`, a port of the stone's
+`EntropyVerifier` with copies of its blocklist and of its fixed Unicode data, which tests
+keep in step with the stone's, and the stone's test vectors, which both rate alike; the port rates
 binary data only as the passphrases of accounts are rated, not as the stone rates a binary
 MasterKey source, which Tolk never checks); a weaker one
 is refused. A stone whose Stone Administrator raised the floor says so in its refusal. The

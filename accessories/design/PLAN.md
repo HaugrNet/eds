@@ -1216,15 +1216,17 @@ storage format. It is bound to the Circle, the Data Object and the version of th
 
 - `EntropyVerifier` (`eds-core` `jce`) applies one estimate (zxcvbn-style dynamic programming over
   repeats, sequences with a step of up to 2, keyboard runs and walks on US, German and French keyboards,
-  blocklisted and context words with leetspeak, forwards and backwards; text is UTF-8 without control
-  characters, else binary data) with two bars:
+  blocklisted and context words with leetspeak, forwards and backwards, all on plain forms; text is valid
+  UTF-8, else binary data) with two bars:
   - the MasterKey source, which a machine generates: at least 15 symbols, not on the blocklist, estimated
     at least 128 bits (`MINIMUM_LENGTH`, `MINIMUM_ENTROPY_BITS`). Binary data which is not valid UTF-8 is
     rated as the bytes of a machine: a byte costs 8 bits, unless the data show clearly fewer different
     byte values than random bytes of that length have (then the number of values seen, as before), and a
     run of at least 5 bytes with a constant step of any size is a pattern, so a random key of 16 bytes or
-    more is accepted. Text with a control character, which is binary data to the verifier but valid UTF-8,
-    keeps the rating of the passphrases;
+    more is accepted (`verifyMasterKeySource`; `verify` never applies this rule). A source of 16 bytes or
+    more which is sorted as a whole is rated at the number of sorted keys of its length, and no symbol is
+    left out as a separator from it. Text with a control character is valid UTF-8, so it is text, the
+    character counts for nothing, and it is rated as the passphrases are;
   - the passphrases of accounts: the floor of the stone, `eds.passphrase.min.length` (default 15, the NIST
     minimum) and `eds.passphrase.min.entropy.bits` (default 64), which each Stone Administrator may only
     raise (ranges 15 to 128 and 64 to 128). Longer passphrases tend to be re-used patterns, so the floor is
@@ -1232,13 +1234,37 @@ storage format. It is bound to the Circle, the Data Object and the version of th
     passphrases chosen afterwards and never forces an account which exists. The refusal states the stone's
     own numbers. Tolk's `internal/strength` follows the defaults, with a test which keeps the Java and Go
     bars in step.
-- Only visible symbols count: of a text, the invisible code points (`NameRule.isInvisible`: format
-  characters, default-ignorables, blank symbols) and the non-spacing and enclosing marks are dropped before
-  the length and the estimate; a secret which is one part said at least twice counts as long as that part;
+- Only visible symbols count (decided 2026-12-02): of a text, the invisible code points (format
+  characters, default-ignorables, blank symbols), the control characters, the non-spacing and enclosing
+  marks and the code points Unicode 16.0 doesn't assign are dropped before the length and the estimate;
   walks from key to touching key (repeating a pattern of up to three steps, so zig-zags such as `1q2w3e4r`)
   and parts repeated a key to the side (`qazwsxedc`) are priced low. Dropping the marks is stricter for
   scripts which write vowels as marks (Devanagari, Thai); a precomposed letter counts as one. At most the
   first 512 symbols are analysed.
+- The estimate is one deterministic function of the bytes, shared by the stone and Tolk (decided
+  2026-12-02, after separators between the letters defeated the pattern checks): no Unicode table of the
+  runtime is used, only the fixed Unicode 16.0 data of `FixedUnicode` (`fixed-unicode.txt`, generated from
+  Java's tables by a test, Tolk keeping a copy which its test compares), and both test suites check one
+  table of test vectors (`entropy-vectors.txt`). Every pattern is matched on plain forms (no compatibility
+  form, accent or case; Cyrillic, Greek and Armenian look-alikes made Latin, from a list kept by hand) and
+  pays for the symbols which differ from them. The estimate is the lowest of the secret as it is and of the
+  secret without its one, two and three most regular symbols and without its spaces and ASCII punctuation;
+  the symbols left out pay for their choice and their places, which are rated as a secret of their own
+  (distances and which symbol), so a separator which repeats regularly costs a few bits. Two sequences
+  taking turns (`a1b2c3`) are a pattern. A secret needs 8 different symbols. Where it ends with its own
+  start (at least three symbols), that end doesn't count for the length. A letter of a dense script
+  (ideographs, Hangul and Yi syllables) counts as two for the length and the different symbols and is
+  priced at 10 bits, the cap; so 8 Chinese characters meet the floor. After review (decided 2026-12-02):
+  valid UTF-8 is text whatever controls it holds (they count for nothing, so one trailing tab no longer
+  makes the secret binary, without dictionary or keyboard patterns); the keyboard rows became ordered runs
+  which also hold alphabets, the CJK numbers, the stems and branches, Hangul and kana orders and some
+  layouts; sequences are found on the code points as they are too; the secret is also rated taken apart
+  into two or three streams and with every run of a symbol cut to a half or a third. The repeats use a
+  quadratic longest-common-prefix table (the worst input of 512 symbols takes about 60 ms). The rule for
+  the bytes of a machine (a byte costs 8 bits, runs of any step from 5 bytes, a sorted source, no
+  separators) is applied by `verifyMasterKeySource` to binary data which is not UTF-8, and by nothing else.
+  Accepted for 2.0 (owner): a random secret near the bar is refused now and then (about 3 % of 15 random
+  lower-case letters at 64 bits, about 4 in 10 random 22 letters and digits at 128 bits).
 - Applied to every new secret: account creation, passphrase change, invitation accept, recovery, MasterKey
   setup and the next MasterKey source. An existing passphrase is never re-checked.
 - Known gap, accepted: word-based passphrases are rated per character (see the PBKDF2 decision above); the

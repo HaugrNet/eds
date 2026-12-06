@@ -1,0 +1,2345 @@
+# EDS fixed Unicode data, read by net.haugr.eds.core.jce.FixedUnicode (the
+# passphrase estimate of the stone and the name skeleton) and, as a copy, by
+# Tolk's port of the estimate (eds-cli/internal/strength/fixed-unicode.txt).
+#
+# Lines: <kind> <first> <last> [<target> <step>], code points in hexadecimal.
+#   ignore      code points which count for nothing in a secret
+#   dense       letters of a script with a large alphabet
+#   confusable  a small letter which looks like a Latin letter (or an apostrophe), and that one (kept by hand)
+#   fold        first..last fold to target (step 0) or to target + (cp - first) (step 1)
+#
+# The confusables are kept by hand. The rest is made from Unicode 16.0 (the
+# tables of Java 25) by FixedUnicodeTest with -Deds.unicode.update=true; never
+# edit it by hand.
+
+# Confusables: Cyrillic
+confusable 0430 0430 0061 0
+confusable 0432 0432 0062 0
+confusable 0435 0435 0065 0
+confusable 043A 043A 006B 0
+confusable 043C 043C 006D 0
+confusable 043D 043D 0068 0
+confusable 043E 043E 006F 0
+confusable 0440 0440 0070 0
+confusable 0441 0441 0063 0
+confusable 0442 0442 0074 0
+confusable 0443 0443 0079 0
+confusable 0445 0445 0078 0
+confusable 0455 0455 0073 0
+confusable 0456 0456 0069 0
+confusable 0458 0458 006A 0
+confusable 0475 0475 0076 0
+confusable 04AF 04AF 0079 0
+confusable 04BB 04BB 0068 0
+confusable 04CF 04CF 006C 0
+confusable 0501 0501 0064 0
+confusable 051B 051B 0071 0
+confusable 051D 051D 0077 0
+# Confusables: Greek
+confusable 03B1 03B1 0061 0
+confusable 03B2 03B2 0062 0
+confusable 03B3 03B3 0079 0
+confusable 03B5 03B5 0065 0
+confusable 03B6 03B6 007A 0
+confusable 03B7 03B7 006E 0
+confusable 03B9 03B9 0069 0
+confusable 03BA 03BA 006B 0
+confusable 03BC 03BC 006D 0
+confusable 03BD 03BD 0076 0
+confusable 03BF 03BF 006F 0
+confusable 03C1 03C1 0070 0
+confusable 03C4 03C4 0074 0
+confusable 03C5 03C5 0075 0
+confusable 03C7 03C7 0078 0
+confusable 03C9 03C9 0077 0
+confusable 03F2 03F2 0063 0
+confusable 03F3 03F3 006A 0
+confusable 03F5 03F5 0065 0
+# Confusables: Armenian
+confusable 0570 0570 0068 0
+confusable 0578 0578 006E 0
+confusable 057D 057D 0075 0
+confusable 0581 0581 0067 0
+confusable 0585 0585 006F 0
+# Confusables: Latin letters which look like other Latin letters
+confusable 0131 0131 0069 0
+confusable 01C0 01C0 006C 0
+confusable 0237 0237 006A 0
+confusable 0251 0251 0061 0
+confusable 0261 0261 0067 0
+confusable 0262 0262 0067 0
+confusable 0269 0269 0069 0
+confusable 026A 026A 0069 0
+confusable 0274 0274 006E 0
+confusable 0280 0280 0072 0
+confusable 028F 028F 0079 0
+confusable 0299 0299 0062 0
+confusable 029C 029C 0068 0
+confusable 029F 029F 006C 0
+confusable 1D00 1D00 0061 0
+confusable 1D04 1D04 0063 0
+confusable 1D05 1D05 0064 0
+confusable 1D07 1D07 0065 0
+confusable 1D0A 1D0A 006A 0
+confusable 1D0B 1D0B 006B 0
+confusable 1D0D 1D0D 006D 0
+confusable 1D0F 1D0F 006F 0
+confusable 1D18 1D18 0070 0
+confusable 1D1B 1D1B 0074 0
+confusable 1D1C 1D1C 0075 0
+confusable 1D20 1D20 0076 0
+confusable 1D21 1D21 0077 0
+confusable 1D22 1D22 007A 0
+confusable A731 A731 0073 0
+# Confusables: Cherokee (small letters; a capital is put in lower case first)
+confusable 13FC 13FC 0062 0
+confusable AB70 AB70 0064 0
+confusable AB71 AB71 0072 0
+confusable AB72 AB72 0074 0
+confusable AB75 AB75 0069 0
+confusable AB79 AB79 0079 0
+confusable AB7A AB7A 0061 0
+confusable AB7B AB7B 006A 0
+confusable AB7C AB7C 0065 0
+confusable AB83 AB83 0077 0
+confusable AB87 AB87 006D 0
+confusable AB8B AB8B 0068 0
+confusable AB90 AB90 0067 0
+confusable AB92 AB92 0068 0
+confusable AB93 AB93 007A 0
+confusable AB9F AB9F 0062 0
+confusable ABA2 ABA2 0072 0
+confusable ABA4 ABA4 0077 0
+confusable ABA5 ABA5 0073 0
+confusable ABAA ABAA 0073 0
+confusable ABAE ABAE 006C 0
+confusable ABAF ABAF 0063 0
+confusable ABB2 ABB2 0070 0
+confusable ABB6 ABB6 006B 0
+confusable ABB7 ABB7 0064 0
+# Confusables: Lisu
+confusable A4D0 A4D0 0062 0
+confusable A4D1 A4D1 0070 0
+confusable A4D3 A4D3 0064 0
+confusable A4D4 A4D4 0074 0
+confusable A4D6 A4D6 0067 0
+confusable A4D7 A4D7 006B 0
+confusable A4D9 A4D9 006A 0
+confusable A4DA A4DA 0063 0
+confusable A4DC A4DC 007A 0
+confusable A4DD A4DD 0066 0
+confusable A4DF A4DF 006D 0
+confusable A4E0 A4E0 006E 0
+confusable A4E1 A4E1 006C 0
+confusable A4E2 A4E2 0073 0
+confusable A4E3 A4E3 0072 0
+confusable A4E6 A4E6 0076 0
+confusable A4E7 A4E7 0068 0
+confusable A4EA A4EA 0077 0
+confusable A4EB A4EB 0078 0
+confusable A4EC A4EC 0079 0
+confusable A4EE A4EE 0061 0
+confusable A4F0 A4F0 0065 0
+confusable A4F2 A4F2 0069 0
+confusable A4F3 A4F3 006F 0
+confusable A4F4 A4F4 0075 0
+# Confusables: Coptic (small letters)
+confusable 2C81 2C81 0061 0
+confusable 2C93 2C93 0069 0
+confusable 2C95 2C95 006B 0
+confusable 2C9F 2C9F 006F 0
+confusable 2CA3 2CA3 0070 0
+confusable 2CA5 2CA5 0063 0
+confusable 2CA7 2CA7 0074 0
+confusable 2CA9 2CA9 0079 0
+confusable 2CAD 2CAD 0078 0
+# Confusables: Canadian syllabics
+confusable 142F 142F 0076 0
+confusable 144E 144E 006E 0
+confusable 1455 1455 0063 0
+confusable 146D 146D 0070 0
+confusable 148D 148D 006A 0
+confusable 14AA 14AA 006C 0
+confusable 1515 1515 0073 0
+confusable 157C 157C 0068 0
+confusable 1587 1587 0072 0
+confusable 15B4 15B4 0066 0
+confusable 15C5 15C5 0061 0
+confusable 15EA 15EA 0064 0
+confusable 15EF 15EF 0077 0
+confusable 15F0 15F0 006D 0
+confusable 15F7 15F7 0062 0
+# Confusables: modifier letters which look like an apostrophe
+confusable 02B9 02B9 0027 0
+confusable 02BB 02BC 0027 0
+confusable 02C8 02C8 0027 0
+# Made from the tables of the runtime from here on.
+ignore 0000 001F
+ignore 007F 009F
+ignore 00AD 00AD
+ignore 0300 036F
+ignore 0378 0379
+ignore 0380 0383
+ignore 038B 038B
+ignore 038D 038D
+ignore 03A2 03A2
+ignore 0483 0489
+ignore 0530 0530
+ignore 0557 0558
+ignore 058B 058C
+ignore 0590 05BD
+ignore 05BF 05BF
+ignore 05C1 05C2
+ignore 05C4 05C5
+ignore 05C7 05CF
+ignore 05EB 05EE
+ignore 05F5 0605
+ignore 0610 061A
+ignore 061C 061C
+ignore 064B 065F
+ignore 0670 0670
+ignore 06D6 06DD
+ignore 06DF 06E4
+ignore 06E7 06E8
+ignore 06EA 06ED
+ignore 070E 070F
+ignore 0711 0711
+ignore 0730 074C
+ignore 07A6 07B0
+ignore 07B2 07BF
+ignore 07EB 07F3
+ignore 07FB 07FD
+ignore 0816 0819
+ignore 081B 0823
+ignore 0825 0827
+ignore 0829 082F
+ignore 083F 083F
+ignore 0859 085D
+ignore 085F 085F
+ignore 086B 086F
+ignore 088F 089F
+ignore 08CA 0902
+ignore 093A 093A
+ignore 093C 093C
+ignore 0941 0948
+ignore 094D 094D
+ignore 0951 0957
+ignore 0962 0963
+ignore 0981 0981
+ignore 0984 0984
+ignore 098D 098E
+ignore 0991 0992
+ignore 09A9 09A9
+ignore 09B1 09B1
+ignore 09B3 09B5
+ignore 09BA 09BC
+ignore 09C1 09C6
+ignore 09C9 09CA
+ignore 09CD 09CD
+ignore 09CF 09D6
+ignore 09D8 09DB
+ignore 09DE 09DE
+ignore 09E2 09E5
+ignore 09FE 0A02
+ignore 0A04 0A04
+ignore 0A0B 0A0E
+ignore 0A11 0A12
+ignore 0A29 0A29
+ignore 0A31 0A31
+ignore 0A34 0A34
+ignore 0A37 0A37
+ignore 0A3A 0A3D
+ignore 0A41 0A58
+ignore 0A5D 0A5D
+ignore 0A5F 0A65
+ignore 0A70 0A71
+ignore 0A75 0A75
+ignore 0A77 0A82
+ignore 0A84 0A84
+ignore 0A8E 0A8E
+ignore 0A92 0A92
+ignore 0AA9 0AA9
+ignore 0AB1 0AB1
+ignore 0AB4 0AB4
+ignore 0ABA 0ABC
+ignore 0AC1 0AC8
+ignore 0ACA 0ACA
+ignore 0ACD 0ACF
+ignore 0AD1 0ADF
+ignore 0AE2 0AE5
+ignore 0AF2 0AF8
+ignore 0AFA 0B01
+ignore 0B04 0B04
+ignore 0B0D 0B0E
+ignore 0B11 0B12
+ignore 0B29 0B29
+ignore 0B31 0B31
+ignore 0B34 0B34
+ignore 0B3A 0B3C
+ignore 0B3F 0B3F
+ignore 0B41 0B46
+ignore 0B49 0B4A
+ignore 0B4D 0B56
+ignore 0B58 0B5B
+ignore 0B5E 0B5E
+ignore 0B62 0B65
+ignore 0B78 0B82
+ignore 0B84 0B84
+ignore 0B8B 0B8D
+ignore 0B91 0B91
+ignore 0B96 0B98
+ignore 0B9B 0B9B
+ignore 0B9D 0B9D
+ignore 0BA0 0BA2
+ignore 0BA5 0BA7
+ignore 0BAB 0BAD
+ignore 0BBA 0BBD
+ignore 0BC0 0BC0
+ignore 0BC3 0BC5
+ignore 0BC9 0BC9
+ignore 0BCD 0BCF
+ignore 0BD1 0BD6
+ignore 0BD8 0BE5
+ignore 0BFB 0C00
+ignore 0C04 0C04
+ignore 0C0D 0C0D
+ignore 0C11 0C11
+ignore 0C29 0C29
+ignore 0C3A 0C3C
+ignore 0C3E 0C40
+ignore 0C45 0C57
+ignore 0C5B 0C5C
+ignore 0C5E 0C5F
+ignore 0C62 0C65
+ignore 0C70 0C76
+ignore 0C81 0C81
+ignore 0C8D 0C8D
+ignore 0C91 0C91
+ignore 0CA9 0CA9
+ignore 0CB4 0CB4
+ignore 0CBA 0CBC
+ignore 0CBF 0CBF
+ignore 0CC5 0CC6
+ignore 0CC9 0CC9
+ignore 0CCC 0CD4
+ignore 0CD7 0CDC
+ignore 0CDF 0CDF
+ignore 0CE2 0CE5
+ignore 0CF0 0CF0
+ignore 0CF4 0D01
+ignore 0D0D 0D0D
+ignore 0D11 0D11
+ignore 0D3B 0D3C
+ignore 0D41 0D45
+ignore 0D49 0D49
+ignore 0D4D 0D4D
+ignore 0D50 0D53
+ignore 0D62 0D65
+ignore 0D80 0D81
+ignore 0D84 0D84
+ignore 0D97 0D99
+ignore 0DB2 0DB2
+ignore 0DBC 0DBC
+ignore 0DBE 0DBF
+ignore 0DC7 0DCE
+ignore 0DD2 0DD7
+ignore 0DE0 0DE5
+ignore 0DF0 0DF1
+ignore 0DF5 0E00
+ignore 0E31 0E31
+ignore 0E34 0E3E
+ignore 0E47 0E4E
+ignore 0E5C 0E80
+ignore 0E83 0E83
+ignore 0E85 0E85
+ignore 0E8B 0E8B
+ignore 0EA4 0EA4
+ignore 0EA6 0EA6
+ignore 0EB1 0EB1
+ignore 0EB4 0EBC
+ignore 0EBE 0EBF
+ignore 0EC5 0EC5
+ignore 0EC7 0ECF
+ignore 0EDA 0EDB
+ignore 0EE0 0EFF
+ignore 0F18 0F19
+ignore 0F35 0F35
+ignore 0F37 0F37
+ignore 0F39 0F39
+ignore 0F48 0F48
+ignore 0F6D 0F7E
+ignore 0F80 0F84
+ignore 0F86 0F87
+ignore 0F8D 0FBD
+ignore 0FC6 0FC6
+ignore 0FCD 0FCD
+ignore 0FDB 0FFF
+ignore 102D 1030
+ignore 1032 1037
+ignore 1039 103A
+ignore 103D 103E
+ignore 1058 1059
+ignore 105E 1060
+ignore 1071 1074
+ignore 1082 1082
+ignore 1085 1086
+ignore 108D 108D
+ignore 109D 109D
+ignore 10C6 10C6
+ignore 10C8 10CC
+ignore 10CE 10CF
+ignore 115F 1160
+ignore 1249 1249
+ignore 124E 124F
+ignore 1257 1257
+ignore 1259 1259
+ignore 125E 125F
+ignore 1289 1289
+ignore 128E 128F
+ignore 12B1 12B1
+ignore 12B6 12B7
+ignore 12BF 12BF
+ignore 12C1 12C1
+ignore 12C6 12C7
+ignore 12D7 12D7
+ignore 1311 1311
+ignore 1316 1317
+ignore 135B 135F
+ignore 137D 137F
+ignore 139A 139F
+ignore 13F6 13F7
+ignore 13FE 13FF
+ignore 169D 169F
+ignore 16F9 16FF
+ignore 1712 1714
+ignore 1716 171E
+ignore 1732 1733
+ignore 1737 173F
+ignore 1752 175F
+ignore 176D 176D
+ignore 1771 177F
+ignore 17B4 17B5
+ignore 17B7 17BD
+ignore 17C6 17C6
+ignore 17C9 17D3
+ignore 17DD 17DF
+ignore 17EA 17EF
+ignore 17FA 17FF
+ignore 180B 180F
+ignore 181A 181F
+ignore 1879 187F
+ignore 1885 1886
+ignore 18A9 18A9
+ignore 18AB 18AF
+ignore 18F6 18FF
+ignore 191F 1922
+ignore 1927 1928
+ignore 192C 192F
+ignore 1932 1932
+ignore 1939 193F
+ignore 1941 1943
+ignore 196E 196F
+ignore 1975 197F
+ignore 19AC 19AF
+ignore 19CA 19CF
+ignore 19DB 19DD
+ignore 1A17 1A18
+ignore 1A1B 1A1D
+ignore 1A56 1A56
+ignore 1A58 1A60
+ignore 1A62 1A62
+ignore 1A65 1A6C
+ignore 1A73 1A7F
+ignore 1A8A 1A8F
+ignore 1A9A 1A9F
+ignore 1AAE 1B03
+ignore 1B34 1B34
+ignore 1B36 1B3A
+ignore 1B3C 1B3C
+ignore 1B42 1B42
+ignore 1B4D 1B4D
+ignore 1B6B 1B73
+ignore 1B80 1B81
+ignore 1BA2 1BA5
+ignore 1BA8 1BA9
+ignore 1BAB 1BAD
+ignore 1BE6 1BE6
+ignore 1BE8 1BE9
+ignore 1BED 1BED
+ignore 1BEF 1BF1
+ignore 1BF4 1BFB
+ignore 1C2C 1C33
+ignore 1C36 1C3A
+ignore 1C4A 1C4C
+ignore 1C8B 1C8F
+ignore 1CBB 1CBC
+ignore 1CC8 1CD2
+ignore 1CD4 1CE0
+ignore 1CE2 1CE8
+ignore 1CED 1CED
+ignore 1CF4 1CF4
+ignore 1CF8 1CF9
+ignore 1CFB 1CFF
+ignore 1DC0 1DFF
+ignore 1F16 1F17
+ignore 1F1E 1F1F
+ignore 1F46 1F47
+ignore 1F4E 1F4F
+ignore 1F58 1F58
+ignore 1F5A 1F5A
+ignore 1F5C 1F5C
+ignore 1F5E 1F5E
+ignore 1F7E 1F7F
+ignore 1FB5 1FB5
+ignore 1FC5 1FC5
+ignore 1FD4 1FD5
+ignore 1FDC 1FDC
+ignore 1FF0 1FF1
+ignore 1FF5 1FF5
+ignore 1FFF 1FFF
+ignore 200B 200F
+ignore 2028 202E
+ignore 2060 206F
+ignore 2072 2073
+ignore 208F 208F
+ignore 209D 209F
+ignore 20C1 20FF
+ignore 218C 218F
+ignore 242A 243F
+ignore 244B 245F
+ignore 2800 2800
+ignore 2B74 2B75
+ignore 2B96 2B96
+ignore 2CEF 2CF1
+ignore 2CF4 2CF8
+ignore 2D26 2D26
+ignore 2D28 2D2C
+ignore 2D2E 2D2F
+ignore 2D68 2D6E
+ignore 2D71 2D7F
+ignore 2D97 2D9F
+ignore 2DA7 2DA7
+ignore 2DAF 2DAF
+ignore 2DB7 2DB7
+ignore 2DBF 2DBF
+ignore 2DC7 2DC7
+ignore 2DCF 2DCF
+ignore 2DD7 2DD7
+ignore 2DDF 2DFF
+ignore 2E5E 2E7F
+ignore 2E9A 2E9A
+ignore 2EF4 2EFF
+ignore 2FD6 2FEF
+ignore 302A 302D
+ignore 3040 3040
+ignore 3097 309A
+ignore 3100 3104
+ignore 3130 3130
+ignore 3164 3164
+ignore 318F 318F
+ignore 31E6 31EE
+ignore 321F 321F
+ignore A48D A48F
+ignore A4C7 A4CF
+ignore A62C A63F
+ignore A66F A672
+ignore A674 A67D
+ignore A69E A69F
+ignore A6F0 A6F1
+ignore A6F8 A6FF
+ignore A7CE A7CF
+ignore A7D2 A7D2
+ignore A7D4 A7D4
+ignore A7DD A7F1
+ignore A802 A802
+ignore A806 A806
+ignore A80B A80B
+ignore A825 A826
+ignore A82C A82F
+ignore A83A A83F
+ignore A878 A87F
+ignore A8C4 A8CD
+ignore A8DA A8F1
+ignore A8FF A8FF
+ignore A926 A92D
+ignore A947 A951
+ignore A954 A95E
+ignore A97D A982
+ignore A9B3 A9B3
+ignore A9B6 A9B9
+ignore A9BC A9BD
+ignore A9CE A9CE
+ignore A9DA A9DD
+ignore A9E5 A9E5
+ignore A9FF A9FF
+ignore AA29 AA2E
+ignore AA31 AA32
+ignore AA35 AA3F
+ignore AA43 AA43
+ignore AA4C AA4C
+ignore AA4E AA4F
+ignore AA5A AA5B
+ignore AA7C AA7C
+ignore AAB0 AAB0
+ignore AAB2 AAB4
+ignore AAB7 AAB8
+ignore AABE AABF
+ignore AAC1 AAC1
+ignore AAC3 AADA
+ignore AAEC AAED
+ignore AAF6 AB00
+ignore AB07 AB08
+ignore AB0F AB10
+ignore AB17 AB1F
+ignore AB27 AB27
+ignore AB2F AB2F
+ignore AB6C AB6F
+ignore ABE5 ABE5
+ignore ABE8 ABE8
+ignore ABED ABEF
+ignore ABFA ABFF
+ignore D7A4 D7AF
+ignore D7C7 D7CA
+ignore D7FC F8FF
+ignore FA6E FA6F
+ignore FADA FAFF
+ignore FB07 FB12
+ignore FB18 FB1C
+ignore FB1E FB1E
+ignore FB37 FB37
+ignore FB3D FB3D
+ignore FB3F FB3F
+ignore FB42 FB42
+ignore FB45 FB45
+ignore FBC3 FBD2
+ignore FD90 FD91
+ignore FDC8 FDCE
+ignore FDD0 FDEF
+ignore FE00 FE0F
+ignore FE1A FE2F
+ignore FE53 FE53
+ignore FE67 FE67
+ignore FE6C FE6F
+ignore FE75 FE75
+ignore FEFD FF00
+ignore FFA0 FFA0
+ignore FFBF FFC1
+ignore FFC8 FFC9
+ignore FFD0 FFD1
+ignore FFD8 FFD9
+ignore FFDD FFDF
+ignore FFE7 FFE7
+ignore FFEF FFFB
+ignore FFFE FFFF
+ignore 1000C 1000C
+ignore 10027 10027
+ignore 1003B 1003B
+ignore 1003E 1003E
+ignore 1004E 1004F
+ignore 1005E 1007F
+ignore 100FB 100FF
+ignore 10103 10106
+ignore 10134 10136
+ignore 1018F 1018F
+ignore 1019D 1019F
+ignore 101A1 101CF
+ignore 101FD 1027F
+ignore 1029D 1029F
+ignore 102D1 102E0
+ignore 102FC 102FF
+ignore 10324 1032C
+ignore 1034B 1034F
+ignore 10376 1037F
+ignore 1039E 1039E
+ignore 103C4 103C7
+ignore 103D6 103FF
+ignore 1049E 1049F
+ignore 104AA 104AF
+ignore 104D4 104D7
+ignore 104FC 104FF
+ignore 10528 1052F
+ignore 10564 1056E
+ignore 1057B 1057B
+ignore 1058B 1058B
+ignore 10593 10593
+ignore 10596 10596
+ignore 105A2 105A2
+ignore 105B2 105B2
+ignore 105BA 105BA
+ignore 105BD 105BF
+ignore 105F4 105FF
+ignore 10737 1073F
+ignore 10756 1075F
+ignore 10768 1077F
+ignore 10786 10786
+ignore 107B1 107B1
+ignore 107BB 107FF
+ignore 10806 10807
+ignore 10809 10809
+ignore 10836 10836
+ignore 10839 1083B
+ignore 1083D 1083E
+ignore 10856 10856
+ignore 1089F 108A6
+ignore 108B0 108DF
+ignore 108F3 108F3
+ignore 108F6 108FA
+ignore 1091C 1091E
+ignore 1093A 1093E
+ignore 10940 1097F
+ignore 109B8 109BB
+ignore 109D0 109D1
+ignore 10A01 10A0F
+ignore 10A14 10A14
+ignore 10A18 10A18
+ignore 10A36 10A3F
+ignore 10A49 10A4F
+ignore 10A59 10A5F
+ignore 10AA0 10ABF
+ignore 10AE5 10AEA
+ignore 10AF7 10AFF
+ignore 10B36 10B38
+ignore 10B56 10B57
+ignore 10B73 10B77
+ignore 10B92 10B98
+ignore 10B9D 10BA8
+ignore 10BB0 10BFF
+ignore 10C49 10C7F
+ignore 10CB3 10CBF
+ignore 10CF3 10CF9
+ignore 10D24 10D2F
+ignore 10D3A 10D3F
+ignore 10D66 10D6D
+ignore 10D86 10D8D
+ignore 10D90 10E5F
+ignore 10E7F 10E7F
+ignore 10EAA 10EAC
+ignore 10EAE 10EAF
+ignore 10EB2 10EC1
+ignore 10EC5 10EFF
+ignore 10F28 10F2F
+ignore 10F46 10F50
+ignore 10F5A 10F6F
+ignore 10F82 10F85
+ignore 10F8A 10FAF
+ignore 10FCC 10FDF
+ignore 10FF7 10FFF
+ignore 11001 11001
+ignore 11038 11046
+ignore 1104E 11051
+ignore 11070 11070
+ignore 11073 11074
+ignore 11076 11081
+ignore 110B3 110B6
+ignore 110B9 110BA
+ignore 110BD 110BD
+ignore 110C2 110CF
+ignore 110E9 110EF
+ignore 110FA 11102
+ignore 11127 1112B
+ignore 1112D 11135
+ignore 11148 1114F
+ignore 11173 11173
+ignore 11177 11181
+ignore 111B6 111BE
+ignore 111C9 111CC
+ignore 111CF 111CF
+ignore 111E0 111E0
+ignore 111F5 111FF
+ignore 11212 11212
+ignore 1122F 11231
+ignore 11234 11234
+ignore 11236 11237
+ignore 1123E 1123E
+ignore 11241 1127F
+ignore 11287 11287
+ignore 11289 11289
+ignore 1128E 1128E
+ignore 1129E 1129E
+ignore 112AA 112AF
+ignore 112DF 112DF
+ignore 112E3 112EF
+ignore 112FA 11301
+ignore 11304 11304
+ignore 1130D 1130E
+ignore 11311 11312
+ignore 11329 11329
+ignore 11331 11331
+ignore 11334 11334
+ignore 1133A 1133C
+ignore 11340 11340
+ignore 11345 11346
+ignore 11349 1134A
+ignore 1134E 1134F
+ignore 11351 11356
+ignore 11358 1135C
+ignore 11364 1137F
+ignore 1138A 1138A
+ignore 1138C 1138D
+ignore 1138F 1138F
+ignore 113B6 113B6
+ignore 113BB 113C1
+ignore 113C3 113C4
+ignore 113C6 113C6
+ignore 113CB 113CB
+ignore 113CE 113CE
+ignore 113D0 113D0
+ignore 113D2 113D2
+ignore 113D6 113D6
+ignore 113D9 113FF
+ignore 11438 1143F
+ignore 11442 11444
+ignore 11446 11446
+ignore 1145C 1145C
+ignore 1145E 1145E
+ignore 11462 1147F
+ignore 114B3 114B8
+ignore 114BA 114BA
+ignore 114BF 114C0
+ignore 114C2 114C3
+ignore 114C8 114CF
+ignore 114DA 1157F
+ignore 115B2 115B7
+ignore 115BC 115BD
+ignore 115BF 115C0
+ignore 115DC 115FF
+ignore 11633 1163A
+ignore 1163D 1163D
+ignore 1163F 11640
+ignore 11645 1164F
+ignore 1165A 1165F
+ignore 1166D 1167F
+ignore 116AB 116AB
+ignore 116AD 116AD
+ignore 116B0 116B5
+ignore 116B7 116B7
+ignore 116BA 116BF
+ignore 116CA 116CF
+ignore 116E4 116FF
+ignore 1171B 1171D
+ignore 1171F 1171F
+ignore 11722 11725
+ignore 11727 1172F
+ignore 11747 117FF
+ignore 1182F 11837
+ignore 11839 1183A
+ignore 1183C 1189F
+ignore 118F3 118FE
+ignore 11907 11908
+ignore 1190A 1190B
+ignore 11914 11914
+ignore 11917 11917
+ignore 11936 11936
+ignore 11939 1193C
+ignore 1193E 1193E
+ignore 11943 11943
+ignore 11947 1194F
+ignore 1195A 1199F
+ignore 119A8 119A9
+ignore 119D4 119DB
+ignore 119E0 119E0
+ignore 119E5 119FF
+ignore 11A01 11A0A
+ignore 11A33 11A38
+ignore 11A3B 11A3E
+ignore 11A47 11A4F
+ignore 11A51 11A56
+ignore 11A59 11A5B
+ignore 11A8A 11A96
+ignore 11A98 11A99
+ignore 11AA3 11AAF
+ignore 11AF9 11AFF
+ignore 11B0A 11BBF
+ignore 11BE2 11BEF
+ignore 11BFA 11BFF
+ignore 11C09 11C09
+ignore 11C30 11C3D
+ignore 11C3F 11C3F
+ignore 11C46 11C4F
+ignore 11C6D 11C6F
+ignore 11C90 11CA8
+ignore 11CAA 11CB0
+ignore 11CB2 11CB3
+ignore 11CB5 11CFF
+ignore 11D07 11D07
+ignore 11D0A 11D0A
+ignore 11D31 11D45
+ignore 11D47 11D4F
+ignore 11D5A 11D5F
+ignore 11D66 11D66
+ignore 11D69 11D69
+ignore 11D8F 11D92
+ignore 11D95 11D95
+ignore 11D97 11D97
+ignore 11D99 11D9F
+ignore 11DAA 11EDF
+ignore 11EF3 11EF4
+ignore 11EF9 11F01
+ignore 11F11 11F11
+ignore 11F36 11F3D
+ignore 11F40 11F40
+ignore 11F42 11F42
+ignore 11F5A 11FAF
+ignore 11FB1 11FBF
+ignore 11FF2 11FFE
+ignore 1239A 123FF
+ignore 1246F 1246F
+ignore 12475 1247F
+ignore 12544 12F8F
+ignore 12FF3 12FFF
+ignore 13430 13440
+ignore 13447 1345F
+ignore 143FB 143FF
+ignore 14647 160FF
+ignore 1611E 16129
+ignore 1612D 1612F
+ignore 1613A 167FF
+ignore 16A39 16A3F
+ignore 16A5F 16A5F
+ignore 16A6A 16A6D
+ignore 16ABF 16ABF
+ignore 16ACA 16ACF
+ignore 16AEE 16AF4
+ignore 16AF6 16AFF
+ignore 16B30 16B36
+ignore 16B46 16B4F
+ignore 16B5A 16B5A
+ignore 16B62 16B62
+ignore 16B78 16B7C
+ignore 16B90 16D3F
+ignore 16D7A 16E3F
+ignore 16E9B 16EFF
+ignore 16F4B 16F4F
+ignore 16F88 16F92
+ignore 16FA0 16FDF
+ignore 16FE4 16FEF
+ignore 16FF2 16FFF
+ignore 187F8 187FF
+ignore 18CD6 18CFE
+ignore 18D09 1AFEF
+ignore 1AFF4 1AFF4
+ignore 1AFFC 1AFFC
+ignore 1AFFF 1AFFF
+ignore 1B123 1B131
+ignore 1B133 1B14F
+ignore 1B153 1B154
+ignore 1B156 1B163
+ignore 1B168 1B16F
+ignore 1B2FC 1BBFF
+ignore 1BC6B 1BC6F
+ignore 1BC7D 1BC7F
+ignore 1BC89 1BC8F
+ignore 1BC9A 1BC9B
+ignore 1BC9D 1BC9E
+ignore 1BCA0 1CBFF
+ignore 1CCFA 1CCFF
+ignore 1CEB4 1CF4F
+ignore 1CFC4 1CFFF
+ignore 1D0F6 1D0FF
+ignore 1D127 1D128
+ignore 1D159 1D159
+ignore 1D167 1D169
+ignore 1D173 1D182
+ignore 1D185 1D18B
+ignore 1D1AA 1D1AD
+ignore 1D1EB 1D1FF
+ignore 1D242 1D244
+ignore 1D246 1D2BF
+ignore 1D2D4 1D2DF
+ignore 1D2F4 1D2FF
+ignore 1D357 1D35F
+ignore 1D379 1D3FF
+ignore 1D455 1D455
+ignore 1D49D 1D49D
+ignore 1D4A0 1D4A1
+ignore 1D4A3 1D4A4
+ignore 1D4A7 1D4A8
+ignore 1D4AD 1D4AD
+ignore 1D4BA 1D4BA
+ignore 1D4BC 1D4BC
+ignore 1D4C4 1D4C4
+ignore 1D506 1D506
+ignore 1D50B 1D50C
+ignore 1D515 1D515
+ignore 1D51D 1D51D
+ignore 1D53A 1D53A
+ignore 1D53F 1D53F
+ignore 1D545 1D545
+ignore 1D547 1D549
+ignore 1D551 1D551
+ignore 1D6A6 1D6A7
+ignore 1D7CC 1D7CD
+ignore 1DA00 1DA36
+ignore 1DA3B 1DA6C
+ignore 1DA75 1DA75
+ignore 1DA84 1DA84
+ignore 1DA8C 1DEFF
+ignore 1DF1F 1DF24
+ignore 1DF2B 1E02F
+ignore 1E06E 1E0FF
+ignore 1E12D 1E136
+ignore 1E13E 1E13F
+ignore 1E14A 1E14D
+ignore 1E150 1E28F
+ignore 1E2AE 1E2BF
+ignore 1E2EC 1E2EF
+ignore 1E2FA 1E2FE
+ignore 1E300 1E4CF
+ignore 1E4EC 1E4EF
+ignore 1E4FA 1E5CF
+ignore 1E5EE 1E5EF
+ignore 1E5FB 1E5FE
+ignore 1E600 1E7DF
+ignore 1E7E7 1E7E7
+ignore 1E7EC 1E7EC
+ignore 1E7EF 1E7EF
+ignore 1E7FF 1E7FF
+ignore 1E8C5 1E8C6
+ignore 1E8D0 1E8FF
+ignore 1E944 1E94A
+ignore 1E94C 1E94F
+ignore 1E95A 1E95D
+ignore 1E960 1EC70
+ignore 1ECB5 1ED00
+ignore 1ED3E 1EDFF
+ignore 1EE04 1EE04
+ignore 1EE20 1EE20
+ignore 1EE23 1EE23
+ignore 1EE25 1EE26
+ignore 1EE28 1EE28
+ignore 1EE33 1EE33
+ignore 1EE38 1EE38
+ignore 1EE3A 1EE3A
+ignore 1EE3C 1EE41
+ignore 1EE43 1EE46
+ignore 1EE48 1EE48
+ignore 1EE4A 1EE4A
+ignore 1EE4C 1EE4C
+ignore 1EE50 1EE50
+ignore 1EE53 1EE53
+ignore 1EE55 1EE56
+ignore 1EE58 1EE58
+ignore 1EE5A 1EE5A
+ignore 1EE5C 1EE5C
+ignore 1EE5E 1EE5E
+ignore 1EE60 1EE60
+ignore 1EE63 1EE63
+ignore 1EE65 1EE66
+ignore 1EE6B 1EE6B
+ignore 1EE73 1EE73
+ignore 1EE78 1EE78
+ignore 1EE7D 1EE7D
+ignore 1EE7F 1EE7F
+ignore 1EE8A 1EE8A
+ignore 1EE9C 1EEA0
+ignore 1EEA4 1EEA4
+ignore 1EEAA 1EEAA
+ignore 1EEBC 1EEEF
+ignore 1EEF2 1EFFF
+ignore 1F02C 1F02F
+ignore 1F094 1F09F
+ignore 1F0AF 1F0B0
+ignore 1F0C0 1F0C0
+ignore 1F0D0 1F0D0
+ignore 1F0F6 1F0FF
+ignore 1F1AE 1F1E5
+ignore 1F203 1F20F
+ignore 1F23C 1F23F
+ignore 1F249 1F24F
+ignore 1F252 1F25F
+ignore 1F266 1F2FF
+ignore 1F6D8 1F6DB
+ignore 1F6ED 1F6EF
+ignore 1F6FD 1F6FF
+ignore 1F777 1F77A
+ignore 1F7DA 1F7DF
+ignore 1F7EC 1F7EF
+ignore 1F7F1 1F7FF
+ignore 1F80C 1F80F
+ignore 1F848 1F84F
+ignore 1F85A 1F85F
+ignore 1F888 1F88F
+ignore 1F8AE 1F8AF
+ignore 1F8BC 1F8BF
+ignore 1F8C2 1F8FF
+ignore 1FA54 1FA5F
+ignore 1FA6E 1FA6F
+ignore 1FA7D 1FA7F
+ignore 1FA8A 1FA8E
+ignore 1FAC7 1FACD
+ignore 1FADD 1FADE
+ignore 1FAEA 1FAEF
+ignore 1FAF9 1FAFF
+ignore 1FB93 1FB93
+ignore 1FBFA 1FFFF
+ignore 2A6E0 2A6FF
+ignore 2B73A 2B73F
+ignore 2B81E 2B81F
+ignore 2CEA2 2CEAF
+ignore 2EBE1 2EBEF
+ignore 2EE5E 2F7FF
+ignore 2FA1E 2FFFF
+ignore 3134B 3134F
+ignore 323B0 10FFFF
+dense 3006 3007
+dense 3021 3029
+dense 3038 303A
+dense 3400 4DBF
+dense 4E00 A48C
+dense A490 A4C6
+dense AC00 D7A3
+dense F900 FA6D
+dense FA70 FAD9
+dense 17000 187F7
+dense 18800 18CD5
+dense 18CFF 18D08
+dense 1B170 1B2FB
+dense 20000 2A6DF
+dense 2A700 2B739
+dense 2B740 2B81D
+dense 2B820 2CEA1
+dense 2CEB0 2EBE0
+dense 2EBF0 2EE5D
+dense 2F800 2FA1D
+dense 30000 3134A
+dense 31350 323AF
+fold 0041 005A 0061 1
+fold 00A0 00A0 0020 0
+fold 00A8 00A8 0020 0
+fold 00AA 00AA 0061 0
+fold 00AF 00AF 0020 0
+fold 00B2 00B3 0032 1
+fold 00B4 00B4 0020 0
+fold 00B5 00B5 006D 0
+fold 00B8 00B8 0020 0
+fold 00B9 00B9 0031 0
+fold 00BA 00BA 006F 0
+fold 00C0 00C5 0061 0
+fold 00C6 00C6 00E6 0
+fold 00C7 00C7 0063 0
+fold 00C8 00CB 0065 0
+fold 00CC 00CF 0069 0
+fold 00D0 00D0 00F0 0
+fold 00D1 00D2 006E 1
+fold 00D3 00D6 006F 0
+fold 00D8 00D8 00F8 0
+fold 00D9 00DC 0075 0
+fold 00DD 00DD 0079 0
+fold 00DE 00DE 00FE 0
+fold 00E0 00E5 0061 0
+fold 00E7 00E7 0063 0
+fold 00E8 00EB 0065 0
+fold 00EC 00EF 0069 0
+fold 00F1 00F2 006E 1
+fold 00F3 00F6 006F 0
+fold 00F9 00FC 0075 0
+fold 00FD 00FD 0079 0
+fold 00FF 00FF 0079 0
+fold 0100 0105 0061 0
+fold 0106 010D 0063 0
+fold 010E 010F 0064 0
+fold 0110 0110 0111 0
+fold 0112 011B 0065 0
+fold 011C 0123 0067 0
+fold 0124 0125 0068 0
+fold 0126 0126 0127 0
+fold 0128 0131 0069 0
+fold 0132 0132 0133 0
+fold 0134 0135 006A 0
+fold 0136 0137 006B 0
+fold 0139 013E 006C 0
+fold 013F 013F 0140 0
+fold 0141 0141 0142 0
+fold 0143 0148 006E 0
+fold 014A 014A 014B 0
+fold 014C 0151 006F 0
+fold 0152 0152 0153 0
+fold 0154 0159 0072 0
+fold 015A 0161 0073 0
+fold 0162 0165 0074 0
+fold 0166 0166 0167 0
+fold 0168 0173 0075 0
+fold 0174 0175 0077 0
+fold 0176 0178 0079 0
+fold 0179 017E 007A 0
+fold 017F 017F 0073 0
+fold 0181 0181 0253 0
+fold 0182 0182 0183 0
+fold 0184 0184 0185 0
+fold 0186 0186 0254 0
+fold 0187 0187 0188 0
+fold 0189 018A 0256 1
+fold 018B 018B 018C 0
+fold 018E 018E 01DD 0
+fold 018F 018F 0259 0
+fold 0190 0190 025B 0
+fold 0191 0191 0192 0
+fold 0193 0193 0260 0
+fold 0194 0194 0263 0
+fold 0196 0196 0069 0
+fold 0197 0197 0268 0
+fold 0198 0198 0199 0
+fold 019C 019C 026F 0
+fold 019D 019D 0272 0
+fold 019F 019F 0275 0
+fold 01A0 01A1 006F 0
+fold 01A2 01A2 01A3 0
+fold 01A4 01A4 01A5 0
+fold 01A6 01A6 0072 0
+fold 01A7 01A7 01A8 0
+fold 01A9 01A9 0283 0
+fold 01AC 01AC 01AD 0
+fold 01AE 01AE 0288 0
+fold 01AF 01B0 0075 0
+fold 01B1 01B2 028A 1
+fold 01B3 01B3 01B4 0
+fold 01B5 01B5 01B6 0
+fold 01B7 01B7 0292 0
+fold 01B8 01B8 01B9 0
+fold 01BC 01BC 01BD 0
+fold 01C0 01C0 006C 0
+fold 01C4 01C5 01C6 0
+fold 01C7 01C8 01C9 0
+fold 01CA 01CB 01CC 0
+fold 01CD 01CE 0061 0
+fold 01CF 01D0 0069 0
+fold 01D1 01D2 006F 0
+fold 01D3 01DC 0075 0
+fold 01DE 01E1 0061 0
+fold 01E2 01E3 00E6 0
+fold 01E4 01E4 01E5 0
+fold 01E6 01E7 0067 0
+fold 01E8 01E9 006B 0
+fold 01EA 01ED 006F 0
+fold 01EE 01EF 0292 0
+fold 01F0 01F0 006A 0
+fold 01F1 01F2 01F3 0
+fold 01F4 01F5 0067 0
+fold 01F6 01F6 0195 0
+fold 01F7 01F7 01BF 0
+fold 01F8 01F9 006E 0
+fold 01FA 01FB 0061 0
+fold 01FC 01FD 00E6 0
+fold 01FE 01FF 00F8 0
+fold 0200 0203 0061 0
+fold 0204 0207 0065 0
+fold 0208 020B 0069 0
+fold 020C 020F 006F 0
+fold 0210 0213 0072 0
+fold 0214 0217 0075 0
+fold 0218 0219 0073 0
+fold 021A 021B 0074 0
+fold 021C 021C 021D 0
+fold 021E 021F 0068 0
+fold 0220 0220 019E 0
+fold 0222 0222 0223 0
+fold 0224 0224 0225 0
+fold 0226 0227 0061 0
+fold 0228 0229 0065 0
+fold 022A 0231 006F 0
+fold 0232 0233 0079 0
+fold 0237 0237 006A 0
+fold 023B 023B 023C 0
+fold 023D 023D 019A 0
+fold 0241 0241 0242 0
+fold 0243 0243 0180 0
+fold 0244 0244 0289 0
+fold 0245 0245 028C 0
+fold 0246 0246 0247 0
+fold 0248 0248 0249 0
+fold 024A 024A 024B 0
+fold 024C 024C 024D 0
+fold 024E 024E 024F 0
+fold 0251 0251 0061 0
+fold 0261 0262 0067 0
+fold 0269 026A 0069 0
+fold 0274 0274 006E 0
+fold 0280 0280 0072 0
+fold 028F 028F 0079 0
+fold 0299 0299 0062 0
+fold 029C 029C 0068 0
+fold 029F 029F 006C 0
+fold 02B0 02B0 0068 0
+fold 02B1 02B1 0266 0
+fold 02B2 02B2 006A 0
+fold 02B3 02B3 0072 0
+fold 02B4 02B4 0279 0
+fold 02B5 02B5 027B 0
+fold 02B6 02B6 0281 0
+fold 02B7 02B7 0077 0
+fold 02B8 02B8 0079 0
+fold 02B9 02B9 0027 0
+fold 02BB 02BC 0027 0
+fold 02C8 02C8 0027 0
+fold 02D8 02DD 0020 0
+fold 02E0 02E0 0263 0
+fold 02E1 02E1 006C 0
+fold 02E2 02E2 0073 0
+fold 02E3 02E3 0078 0
+fold 02E4 02E4 0295 0
+fold 0370 0370 0371 0
+fold 0372 0372 0373 0
+fold 0374 0374 0027 0
+fold 0376 0376 0377 0
+fold 037A 037A 0020 0
+fold 037E 037E 003B 0
+fold 037F 037F 006A 0
+fold 0384 0385 0020 0
+fold 0386 0386 0061 0
+fold 0387 0387 00B7 0
+fold 0388 0388 0065 0
+fold 0389 0389 006E 0
+fold 038A 038A 0069 0
+fold 038C 038C 006F 0
+fold 038E 038E 0075 0
+fold 038F 038F 0077 0
+fold 0390 0390 0069 0
+fold 0391 0392 0061 1
+fold 0393 0393 0079 0
+fold 0394 0394 03B4 0
+fold 0395 0395 0065 0
+fold 0396 0396 007A 0
+fold 0397 0397 006E 0
+fold 0398 0398 03B8 0
+fold 0399 0399 0069 0
+fold 039A 039A 006B 0
+fold 039B 039B 03BB 0
+fold 039C 039C 006D 0
+fold 039D 039D 0076 0
+fold 039E 039E 03BE 0
+fold 039F 039F 006F 0
+fold 03A0 03A0 03C0 0
+fold 03A1 03A1 0070 0
+fold 03A3 03A3 03C3 0
+fold 03A4 03A5 0074 1
+fold 03A6 03A6 03C6 0
+fold 03A7 03A7 0078 0
+fold 03A8 03A8 03C8 0
+fold 03A9 03A9 0077 0
+fold 03AA 03AA 0069 0
+fold 03AB 03AB 0075 0
+fold 03AC 03AC 0061 0
+fold 03AD 03AD 0065 0
+fold 03AE 03AE 006E 0
+fold 03AF 03AF 0069 0
+fold 03B0 03B0 0075 0
+fold 03B1 03B2 0061 1
+fold 03B3 03B3 0079 0
+fold 03B5 03B5 0065 0
+fold 03B6 03B6 007A 0
+fold 03B7 03B7 006E 0
+fold 03B9 03B9 0069 0
+fold 03BA 03BA 006B 0
+fold 03BC 03BC 006D 0
+fold 03BD 03BD 0076 0
+fold 03BF 03BF 006F 0
+fold 03C1 03C1 0070 0
+fold 03C4 03C5 0074 1
+fold 03C7 03C7 0078 0
+fold 03C9 03C9 0077 0
+fold 03CA 03CA 0069 0
+fold 03CB 03CB 0075 0
+fold 03CC 03CC 006F 0
+fold 03CD 03CD 0075 0
+fold 03CE 03CE 0077 0
+fold 03CF 03CF 03D7 0
+fold 03D0 03D0 0062 0
+fold 03D1 03D1 03B8 0
+fold 03D2 03D4 0075 0
+fold 03D5 03D5 03C6 0
+fold 03D6 03D6 03C0 0
+fold 03D8 03D8 03D9 0
+fold 03DA 03DA 03DB 0
+fold 03DC 03DC 03DD 0
+fold 03DE 03DE 03DF 0
+fold 03E0 03E0 03E1 0
+fold 03E2 03E2 03E3 0
+fold 03E4 03E4 03E5 0
+fold 03E6 03E6 03E7 0
+fold 03E8 03E8 03E9 0
+fold 03EA 03EA 03EB 0
+fold 03EC 03EC 03ED 0
+fold 03EE 03EE 03EF 0
+fold 03F0 03F0 006B 0
+fold 03F1 03F1 0070 0
+fold 03F2 03F2 03C2 0
+fold 03F3 03F3 006A 0
+fold 03F4 03F4 03B8 0
+fold 03F5 03F5 0065 0
+fold 03F7 03F7 03F8 0
+fold 03F9 03F9 03C3 0
+fold 03FA 03FA 03FB 0
+fold 03FD 03FF 037B 1
+fold 0400 0401 0065 0
+fold 0402 0402 0452 0
+fold 0403 0403 0433 0
+fold 0404 0404 0454 0
+fold 0405 0405 0073 0
+fold 0406 0407 0069 0
+fold 0408 0408 006A 0
+fold 0409 040B 0459 1
+fold 040C 040C 006B 0
+fold 040D 040D 0438 0
+fold 040E 040E 0079 0
+fold 040F 040F 045F 0
+fold 0410 0410 0061 0
+fold 0411 0411 0431 0
+fold 0412 0412 0062 0
+fold 0413 0414 0433 1
+fold 0415 0415 0065 0
+fold 0416 0418 0436 1
+fold 0419 0419 0438 0
+fold 041A 041A 006B 0
+fold 041B 041B 043B 0
+fold 041C 041C 006D 0
+fold 041D 041D 0068 0
+fold 041E 041E 006F 0
+fold 041F 041F 043F 0
+fold 0420 0420 0070 0
+fold 0421 0421 0063 0
+fold 0422 0422 0074 0
+fold 0423 0423 0079 0
+fold 0424 0424 0444 0
+fold 0425 0425 0078 0
+fold 0426 042F 0446 1
+fold 0430 0430 0061 0
+fold 0432 0432 0062 0
+fold 0435 0435 0065 0
+fold 0439 0439 0438 0
+fold 043A 043A 006B 0
+fold 043C 043C 006D 0
+fold 043D 043D 0068 0
+fold 043E 043E 006F 0
+fold 0440 0440 0070 0
+fold 0441 0441 0063 0
+fold 0442 0442 0074 0
+fold 0443 0443 0079 0
+fold 0445 0445 0078 0
+fold 0450 0451 0065 0
+fold 0453 0453 0433 0
+fold 0455 0455 0073 0
+fold 0456 0457 0069 0
+fold 0458 0458 006A 0
+fold 045C 045C 006B 0
+fold 045D 045D 0438 0
+fold 045E 045E 0079 0
+fold 0460 0460 0461 0
+fold 0462 0462 0463 0
+fold 0464 0464 0465 0
+fold 0466 0466 0467 0
+fold 0468 0468 0469 0
+fold 046A 046A 046B 0
+fold 046C 046C 046D 0
+fold 046E 046E 046F 0
+fold 0470 0470 0471 0
+fold 0472 0472 0473 0
+fold 0474 0477 0076 0
+fold 0478 0478 0479 0
+fold 047A 047A 047B 0
+fold 047C 047C 047D 0
+fold 047E 047E 047F 0
+fold 0480 0480 0481 0
+fold 048A 048A 048B 0
+fold 048C 048C 048D 0
+fold 048E 048E 048F 0
+fold 0490 0490 0491 0
+fold 0492 0492 0493 0
+fold 0494 0494 0495 0
+fold 0496 0496 0497 0
+fold 0498 0498 0499 0
+fold 049A 049A 049B 0
+fold 049C 049C 049D 0
+fold 049E 049E 049F 0
+fold 04A0 04A0 04A1 0
+fold 04A2 04A2 04A3 0
+fold 04A4 04A4 04A5 0
+fold 04A6 04A6 04A7 0
+fold 04A8 04A8 04A9 0
+fold 04AA 04AA 04AB 0
+fold 04AC 04AC 04AD 0
+fold 04AE 04AF 0079 0
+fold 04B0 04B0 04B1 0
+fold 04B2 04B2 04B3 0
+fold 04B4 04B4 04B5 0
+fold 04B6 04B6 04B7 0
+fold 04B8 04B8 04B9 0
+fold 04BA 04BB 0068 0
+fold 04BC 04BC 04BD 0
+fold 04BE 04BE 04BF 0
+fold 04C0 04C0 006C 0
+fold 04C1 04C2 0436 0
+fold 04C3 04C3 04C4 0
+fold 04C5 04C5 04C6 0
+fold 04C7 04C7 04C8 0
+fold 04C9 04C9 04CA 0
+fold 04CB 04CB 04CC 0
+fold 04CD 04CD 04CE 0
+fold 04CF 04CF 006C 0
+fold 04D0 04D3 0061 0
+fold 04D4 04D4 04D5 0
+fold 04D6 04D7 0065 0
+fold 04D8 04D8 04D9 0
+fold 04DA 04DB 04D9 0
+fold 04DC 04DD 0436 0
+fold 04DE 04DF 0437 0
+fold 04E0 04E0 04E1 0
+fold 04E2 04E5 0438 0
+fold 04E6 04E7 006F 0
+fold 04E8 04E8 04E9 0
+fold 04EA 04EB 04E9 0
+fold 04EC 04ED 044D 0
+fold 04EE 04F3 0079 0
+fold 04F4 04F5 0447 0
+fold 04F6 04F6 04F7 0
+fold 04F8 04F9 044B 0
+fold 04FA 04FA 04FB 0
+fold 04FC 04FC 04FD 0
+fold 04FE 04FE 04FF 0
+fold 0500 0501 0064 0
+fold 0502 0502 0503 0
+fold 0504 0504 0505 0
+fold 0506 0506 0507 0
+fold 0508 0508 0509 0
+fold 050A 050A 050B 0
+fold 050C 050C 050D 0
+fold 050E 050E 050F 0
+fold 0510 0510 0511 0
+fold 0512 0512 0513 0
+fold 0514 0514 0515 0
+fold 0516 0516 0517 0
+fold 0518 0518 0519 0
+fold 051A 051B 0071 0
+fold 051C 051D 0077 0
+fold 051E 051E 051F 0
+fold 0520 0520 0521 0
+fold 0522 0522 0523 0
+fold 0524 0524 0525 0
+fold 0526 0526 0527 0
+fold 0528 0528 0529 0
+fold 052A 052A 052B 0
+fold 052C 052C 052D 0
+fold 052E 052E 052F 0
+fold 0531 053F 0561 1
+fold 0540 0540 0068 0
+fold 0541 0547 0571 1
+fold 0548 0548 006E 0
+fold 0549 054C 0579 1
+fold 054D 054D 0075 0
+fold 054E 0550 057E 1
+fold 0551 0551 0067 0
+fold 0552 0554 0582 1
+fold 0555 0555 006F 0
+fold 0556 0556 0586 0
+fold 0570 0570 0068 0
+fold 0578 0578 006E 0
+fold 057D 057D 0075 0
+fold 0581 0581 0067 0
+fold 0585 0585 006F 0
+fold 13A0 13A0 0064 0
+fold 13A1 13A1 0072 0
+fold 13A2 13A2 0074 0
+fold 13A5 13A5 0069 0
+fold 13A9 13A9 0079 0
+fold 13AA 13AA 0061 0
+fold 13AB 13AB 006A 0
+fold 13AC 13AC 0065 0
+fold 13B3 13B3 0077 0
+fold 13B7 13B7 006D 0
+fold 13BB 13BB 0068 0
+fold 13C0 13C0 0067 0
+fold 13C2 13C2 0068 0
+fold 13C3 13C3 007A 0
+fold 13CF 13CF 0062 0
+fold 13D2 13D2 0072 0
+fold 13D4 13D4 0077 0
+fold 13D5 13D5 0073 0
+fold 13DA 13DA 0073 0
+fold 13DE 13DE 006C 0
+fold 13DF 13DF 0063 0
+fold 13E2 13E2 0070 0
+fold 13E6 13E6 006B 0
+fold 13E7 13E7 0064 0
+fold 13F4 13F4 0062 0
+fold 13FC 13FC 0062 0
+fold 142F 142F 0076 0
+fold 144E 144E 006E 0
+fold 1455 1455 0063 0
+fold 146D 146D 0070 0
+fold 148D 148D 006A 0
+fold 14AA 14AA 006C 0
+fold 1515 1515 0073 0
+fold 157C 157C 0068 0
+fold 1587 1587 0072 0
+fold 15B4 15B4 0066 0
+fold 15C5 15C5 0061 0
+fold 15EA 15EA 0064 0
+fold 15EF 15EF 0077 0
+fold 15F0 15F0 006D 0
+fold 15F7 15F7 0062 0
+fold 1D00 1D00 0061 0
+fold 1D04 1D05 0063 1
+fold 1D07 1D07 0065 0
+fold 1D0A 1D0B 006A 1
+fold 1D0D 1D0D 006D 0
+fold 1D0F 1D0F 006F 0
+fold 1D18 1D18 0070 0
+fold 1D1B 1D1C 0074 1
+fold 1D20 1D21 0076 1
+fold 1D22 1D22 007A 0
+fold 1D2C 1D2C 0061 0
+fold 1D2D 1D2D 00E6 0
+fold 1D2E 1D2E 0062 0
+fold 1D30 1D31 0064 1
+fold 1D32 1D32 01DD 0
+fold 1D33 1D3A 0067 1
+fold 1D3C 1D3C 006F 0
+fold 1D3D 1D3D 0223 0
+fold 1D3E 1D3E 0070 0
+fold 1D3F 1D3F 0072 0
+fold 1D40 1D41 0074 1
+fold 1D42 1D42 0077 0
+fold 1D43 1D43 0061 0
+fold 1D44 1D44 0250 0
+fold 1D45 1D45 0061 0
+fold 1D47 1D47 0062 0
+fold 1D48 1D49 0064 1
+fold 1D4A 1D4A 0259 0
+fold 1D4B 1D4C 025B 1
+fold 1D4D 1D4D 0067 0
+fold 1D4F 1D4F 006B 0
+fold 1D50 1D50 006D 0
+fold 1D51 1D51 014B 0
+fold 1D52 1D52 006F 0
+fold 1D53 1D53 0254 0
+fold 1D56 1D56 0070 0
+fold 1D57 1D58 0074 1
+fold 1D5A 1D5A 026F 0
+fold 1D5B 1D5B 0076 0
+fold 1D5D 1D5D 0062 0
+fold 1D5E 1D5E 0079 0
+fold 1D5F 1D5F 03B4 0
+fold 1D60 1D60 03C6 0
+fold 1D61 1D61 0078 0
+fold 1D62 1D62 0069 0
+fold 1D63 1D63 0072 0
+fold 1D64 1D65 0075 1
+fold 1D66 1D66 0062 0
+fold 1D67 1D67 0079 0
+fold 1D68 1D68 0070 0
+fold 1D69 1D69 03C6 0
+fold 1D6A 1D6A 0078 0
+fold 1D78 1D78 0068 0
+fold 1D9B 1D9B 0252 0
+fold 1D9C 1D9C 0063 0
+fold 1D9D 1D9D 0255 0
+fold 1D9E 1D9E 00F0 0
+fold 1D9F 1D9F 025C 0
+fold 1DA0 1DA0 0066 0
+fold 1DA1 1DA1 025F 0
+fold 1DA2 1DA2 0067 0
+fold 1DA3 1DA3 0265 0
+fold 1DA4 1DA4 0268 0
+fold 1DA5 1DA6 0069 0
+fold 1DA8 1DA8 029D 0
+fold 1DA9 1DA9 026D 0
+fold 1DAB 1DAB 006C 0
+fold 1DAC 1DAC 0271 0
+fold 1DAD 1DAD 0270 0
+fold 1DAE 1DAF 0272 1
+fold 1DB0 1DB0 006E 0
+fold 1DB1 1DB1 0275 0
+fold 1DB2 1DB2 0278 0
+fold 1DB3 1DB4 0282 1
+fold 1DB5 1DB5 01AB 0
+fold 1DB6 1DB7 0289 1
+fold 1DB8 1DB8 0075 0
+fold 1DB9 1DBA 028B 1
+fold 1DBB 1DBB 007A 0
+fold 1DBC 1DBE 0290 1
+fold 1DBF 1DBF 03B8 0
+fold 1E00 1E01 0061 0
+fold 1E02 1E07 0062 0
+fold 1E08 1E09 0063 0
+fold 1E0A 1E13 0064 0
+fold 1E14 1E1D 0065 0
+fold 1E1E 1E1F 0066 0
+fold 1E20 1E21 0067 0
+fold 1E22 1E2B 0068 0
+fold 1E2C 1E2F 0069 0
+fold 1E30 1E35 006B 0
+fold 1E36 1E3D 006C 0
+fold 1E3E 1E43 006D 0
+fold 1E44 1E4B 006E 0
+fold 1E4C 1E53 006F 0
+fold 1E54 1E57 0070 0
+fold 1E58 1E5F 0072 0
+fold 1E60 1E69 0073 0
+fold 1E6A 1E71 0074 0
+fold 1E72 1E7B 0075 0
+fold 1E7C 1E7F 0076 0
+fold 1E80 1E89 0077 0
+fold 1E8A 1E8D 0078 0
+fold 1E8E 1E8F 0079 0
+fold 1E90 1E95 007A 0
+fold 1E96 1E96 0068 0
+fold 1E97 1E97 0074 0
+fold 1E98 1E98 0077 0
+fold 1E99 1E99 0079 0
+fold 1E9B 1E9B 0073 0
+fold 1E9E 1E9E 00DF 0
+fold 1EA0 1EB7 0061 0
+fold 1EB8 1EC7 0065 0
+fold 1EC8 1ECB 0069 0
+fold 1ECC 1EE3 006F 0
+fold 1EE4 1EF1 0075 0
+fold 1EF2 1EF9 0079 0
+fold 1F00 1F0F 0061 0
+fold 1F10 1F15 0065 0
+fold 1F18 1F1D 0065 0
+fold 1F20 1F2F 006E 0
+fold 1F30 1F3F 0069 0
+fold 1F40 1F45 006F 0
+fold 1F48 1F4D 006F 0
+fold 1F50 1F57 0075 0
+fold 1F59 1F59 0075 0
+fold 1F5B 1F5B 0075 0
+fold 1F5D 1F5D 0075 0
+fold 1F5F 1F5F 0075 0
+fold 1F60 1F6F 0077 0
+fold 1F70 1F71 0061 0
+fold 1F72 1F73 0065 0
+fold 1F74 1F75 006E 0
+fold 1F76 1F77 0069 0
+fold 1F78 1F79 006F 0
+fold 1F7A 1F7B 0075 0
+fold 1F7C 1F7D 0077 0
+fold 1F80 1F8F 0061 0
+fold 1F90 1F9F 006E 0
+fold 1FA0 1FAF 0077 0
+fold 1FB0 1FB4 0061 0
+fold 1FB6 1FBC 0061 0
+fold 1FBD 1FBD 0020 0
+fold 1FBE 1FBE 0069 0
+fold 1FBF 1FC1 0020 0
+fold 1FC2 1FC4 006E 0
+fold 1FC6 1FC7 006E 0
+fold 1FC8 1FC9 0065 0
+fold 1FCA 1FCC 006E 0
+fold 1FCD 1FCF 0020 0
+fold 1FD0 1FD3 0069 0
+fold 1FD6 1FDB 0069 0
+fold 1FDD 1FDF 0020 0
+fold 1FE0 1FE3 0075 0
+fold 1FE4 1FE5 0070 0
+fold 1FE6 1FEB 0075 0
+fold 1FEC 1FEC 0070 0
+fold 1FED 1FEE 0020 0
+fold 1FEF 1FEF 0060 0
+fold 1FF2 1FF4 0077 0
+fold 1FF6 1FF7 0077 0
+fold 1FF8 1FF9 006F 0
+fold 1FFA 1FFC 0077 0
+fold 1FFD 1FFE 0020 0
+fold 2000 200A 0020 0
+fold 2017 2017 0020 0
+fold 2024 2024 002E 0
+fold 202F 202F 0020 0
+fold 203E 203E 0020 0
+fold 205F 205F 0020 0
+fold 2070 2070 0030 0
+fold 2071 2071 0069 0
+fold 2074 2079 0034 1
+fold 207A 207A 002B 0
+fold 207C 207C 003D 0
+fold 207D 207E 0028 1
+fold 207F 207F 006E 0
+fold 2080 2089 0030 1
+fold 208A 208A 002B 0
+fold 208C 208C 003D 0
+fold 208D 208E 0028 1
+fold 2090 2090 0061 0
+fold 2091 2091 0065 0
+fold 2092 2092 006F 0
+fold 2093 2093 0078 0
+fold 2094 2094 0259 0
+fold 2095 2095 0068 0
+fold 2096 2099 006B 1
+fold 209A 209A 0070 0
+fold 209B 209C 0073 1
+fold 2102 2102 0063 0
+fold 2107 2107 025B 0
+fold 210A 210B 0067 1
+fold 210C 210E 0068 0
+fold 210F 210F 0127 0
+fold 2110 2111 0069 0
+fold 2112 2113 006C 0
+fold 2115 2115 006E 0
+fold 2119 211B 0070 1
+fold 211C 211D 0072 0
+fold 2124 2124 007A 0
+fold 2126 2126 0077 0
+fold 2128 2128 007A 0
+fold 212A 212A 006B 0
+fold 212B 212D 0061 1
+fold 212F 2130 0065 0
+fold 2131 2131 0066 0
+fold 2133 2133 006D 0
+fold 2134 2134 006F 0
+fold 2139 2139 0069 0
+fold 213C 213C 03C0 0
+fold 213D 213E 0079 0
+fold 213F 213F 03C0 0
+fold 2145 2146 0064 0
+fold 2147 2147 0065 0
+fold 2148 2149 0069 1
+fold 2160 2160 0069 0
+fold 2164 2164 0076 0
+fold 2169 2169 0078 0
+fold 216C 216C 006C 0
+fold 216D 216E 0063 1
+fold 216F 216F 006D 0
+fold 2170 2170 0069 0
+fold 2174 2174 0076 0
+fold 2179 2179 0078 0
+fold 217C 217C 006C 0
+fold 217D 217E 0063 1
+fold 217F 217F 006D 0
+fold 2260 2260 003D 0
+fold 226E 226E 003C 0
+fold 226F 226F 003E 0
+fold 2460 2468 0031 1
+fold 24B6 24CF 0061 1
+fold 24D0 24E9 0061 1
+fold 24EA 24EA 0030 0
+fold 2C62 2C62 026B 0
+fold 2C64 2C64 027D 0
+fold 2C6D 2C6D 0061 0
+fold 2C6E 2C6E 0271 0
+fold 2C6F 2C6F 0250 0
+fold 2C70 2C70 0252 0
+fold 2C7C 2C7C 006A 0
+fold 2C7D 2C7D 0076 0
+fold 2C7E 2C7F 023F 1
+fold 2C80 2C81 0061 0
+fold 2C92 2C93 0069 0
+fold 2C94 2C95 006B 0
+fold 2C9E 2C9F 006F 0
+fold 2CA2 2CA3 0070 0
+fold 2CA4 2CA5 0063 0
+fold 2CA6 2CA7 0074 0
+fold 2CA8 2CA9 0079 0
+fold 2CAC 2CAD 0078 0
+fold 3000 3000 0020 0
+fold 309B 309C 0020 0
+fold A4D0 A4D0 0062 0
+fold A4D1 A4D1 0070 0
+fold A4D3 A4D3 0064 0
+fold A4D4 A4D4 0074 0
+fold A4D6 A4D6 0067 0
+fold A4D7 A4D7 006B 0
+fold A4D9 A4D9 006A 0
+fold A4DA A4DA 0063 0
+fold A4DC A4DC 007A 0
+fold A4DD A4DD 0066 0
+fold A4DF A4E0 006D 1
+fold A4E1 A4E1 006C 0
+fold A4E2 A4E2 0073 0
+fold A4E3 A4E3 0072 0
+fold A4E6 A4E6 0076 0
+fold A4E7 A4E7 0068 0
+fold A4EA A4EC 0077 1
+fold A4EE A4EE 0061 0
+fold A4F0 A4F0 0065 0
+fold A4F2 A4F2 0069 0
+fold A4F3 A4F3 006F 0
+fold A4F4 A4F4 0075 0
+fold A69C A69C 044A 0
+fold A69D A69D 044C 0
+fold A731 A731 0073 0
+fold A78D A78D 0265 0
+fold A7AA A7AA 0266 0
+fold A7AB A7AB 025C 0
+fold A7AC A7AC 0067 0
+fold A7AD A7AD 026C 0
+fold A7AE A7AE 0069 0
+fold A7B0 A7B0 029E 0
+fold A7B1 A7B1 0287 0
+fold A7B2 A7B2 029D 0
+fold A7C5 A7C5 0282 0
+fold A7CB A7CB 0264 0
+fold A7DC A7DC 019B 0
+fold A7F2 A7F2 0063 0
+fold A7F3 A7F3 0066 0
+fold A7F4 A7F4 0071 0
+fold A7F8 A7F8 0127 0
+fold A7F9 A7F9 0153 0
+fold AB5E AB5E 026B 0
+fold AB69 AB69 028D 0
+fold AB70 AB70 0064 0
+fold AB71 AB71 0072 0
+fold AB72 AB72 0074 0
+fold AB75 AB75 0069 0
+fold AB79 AB79 0079 0
+fold AB7A AB7A 0061 0
+fold AB7B AB7B 006A 0
+fold AB7C AB7C 0065 0
+fold AB83 AB83 0077 0
+fold AB87 AB87 006D 0
+fold AB8B AB8B 0068 0
+fold AB90 AB90 0067 0
+fold AB92 AB92 0068 0
+fold AB93 AB93 007A 0
+fold AB9F AB9F 0062 0
+fold ABA2 ABA2 0072 0
+fold ABA4 ABA4 0077 0
+fold ABA5 ABA5 0073 0
+fold ABAA ABAA 0073 0
+fold ABAE ABAE 006C 0
+fold ABAF ABAF 0063 0
+fold ABB2 ABB2 0070 0
+fold ABB6 ABB6 006B 0
+fold ABB7 ABB7 0064 0
+fold FB29 FB29 002B 0
+fold FC5E FC63 0020 0
+fold FE10 FE10 002C 0
+fold FE13 FE14 003A 1
+fold FE15 FE15 0021 0
+fold FE16 FE16 003F 0
+fold FE33 FE34 005F 0
+fold FE35 FE36 0028 1
+fold FE37 FE37 007B 0
+fold FE38 FE38 007D 0
+fold FE47 FE47 005B 0
+fold FE48 FE48 005D 0
+fold FE49 FE4C 0020 0
+fold FE4D FE4F 005F 0
+fold FE50 FE50 002C 0
+fold FE52 FE52 002E 0
+fold FE54 FE54 003B 0
+fold FE55 FE55 003A 0
+fold FE56 FE56 003F 0
+fold FE57 FE57 0021 0
+fold FE59 FE5A 0028 1
+fold FE5B FE5B 007B 0
+fold FE5C FE5C 007D 0
+fold FE5F FE5F 0023 0
+fold FE60 FE60 0026 0
+fold FE61 FE62 002A 1
+fold FE63 FE63 002D 0
+fold FE64 FE64 003C 0
+fold FE65 FE65 003E 0
+fold FE66 FE66 003D 0
+fold FE68 FE68 005C 0
+fold FE69 FE6A 0024 1
+fold FE6B FE6B 0040 0
+fold FE70 FE70 0020 0
+fold FE72 FE72 0020 0
+fold FE74 FE74 0020 0
+fold FE76 FE76 0020 0
+fold FE78 FE78 0020 0
+fold FE7A FE7A 0020 0
+fold FE7C FE7C 0020 0
+fold FE7E FE7E 0020 0
+fold FF01 FF20 0021 1
+fold FF21 FF3A 0061 1
+fold FF3B FF5E 005B 1
+fold FFE0 FFE1 00A2 1
+fold FFE2 FFE2 00AC 0
+fold FFE3 FFE3 0020 0
+fold FFE4 FFE4 00A6 0
+fold FFE5 FFE5 00A5 0
+fold 10781 10782 02D0 1
+fold 10783 10783 00E6 0
+fold 10784 10784 0062 0
+fold 10785 10785 0253 0
+fold 10787 10787 02A3 0
+fold 10789 10789 02A5 0
+fold 1078A 1078A 02A4 0
+fold 1078B 1078C 0256 1
+fold 1078E 1078E 0258 0
+fold 1078F 1078F 025E 0
+fold 10790 10790 02A9 0
+fold 10791 10791 0264 0
+fold 10792 10792 0067 0
+fold 10793 10793 0260 0
+fold 10794 10794 029B 0
+fold 10795 10795 0127 0
+fold 10796 10796 0068 0
+fold 10797 10797 0267 0
+fold 10798 10798 0284 0
+fold 10799 1079A 02AA 1
+fold 1079B 1079B 026C 0
+fold 1079E 1079E 026E 0
+fold 107A0 107A0 028E 0
+fold 107A2 107A2 00F8 0
+fold 107A3 107A4 0276 1
+fold 107A5 107A5 0071 0
+fold 107A6 107A6 027A 0
+fold 107A8 107A9 027D 1
+fold 107AA 107AA 0072 0
+fold 107AB 107AB 02A8 0
+fold 107AC 107AC 02A6 0
+fold 107AE 107AE 02A7 0
+fold 107AF 107AF 0288 0
+fold 107B2 107B2 0079 0
+fold 107B3 107B4 02A1 1
+fold 107B5 107B5 0298 0
+fold 107B6 107B6 006C 0
+fold 107B7 107B8 01C1 1
+fold 1CCD6 1CCEF 0061 1
+fold 1CCF0 1CCF9 0030 1
+fold 1D400 1D419 0061 1
+fold 1D41A 1D433 0061 1
+fold 1D434 1D44D 0061 1
+fold 1D44E 1D454 0061 1
+fold 1D456 1D467 0069 1
+fold 1D468 1D481 0061 1
+fold 1D482 1D49B 0061 1
+fold 1D49C 1D49C 0061 0
+fold 1D49E 1D49F 0063 1
+fold 1D4A2 1D4A2 0067 0
+fold 1D4A5 1D4A6 006A 1
+fold 1D4A9 1D4AC 006E 1
+fold 1D4AE 1D4B5 0073 1
+fold 1D4B6 1D4B9 0061 1
+fold 1D4BB 1D4BB 0066 0
+fold 1D4BD 1D4C3 0068 1
+fold 1D4C5 1D4CF 0070 1
+fold 1D4D0 1D4E9 0061 1
+fold 1D4EA 1D503 0061 1
+fold 1D504 1D505 0061 1
+fold 1D507 1D50A 0064 1
+fold 1D50D 1D514 006A 1
+fold 1D516 1D51C 0073 1
+fold 1D51E 1D537 0061 1
+fold 1D538 1D539 0061 1
+fold 1D53B 1D53E 0064 1
+fold 1D540 1D544 0069 1
+fold 1D546 1D546 006F 0
+fold 1D54A 1D550 0073 1
+fold 1D552 1D56B 0061 1
+fold 1D56C 1D585 0061 1
+fold 1D586 1D59F 0061 1
+fold 1D5A0 1D5B9 0061 1
+fold 1D5BA 1D5D3 0061 1
+fold 1D5D4 1D5ED 0061 1
+fold 1D5EE 1D607 0061 1
+fold 1D608 1D621 0061 1
+fold 1D622 1D63B 0061 1
+fold 1D63C 1D655 0061 1
+fold 1D656 1D66F 0061 1
+fold 1D670 1D689 0061 1
+fold 1D68A 1D6A3 0061 1
+fold 1D6A4 1D6A5 0069 1
+fold 1D6A8 1D6A9 0061 1
+fold 1D6AA 1D6AA 0079 0
+fold 1D6AB 1D6AB 03B4 0
+fold 1D6AC 1D6AC 0065 0
+fold 1D6AD 1D6AD 007A 0
+fold 1D6AE 1D6AE 006E 0
+fold 1D6AF 1D6AF 03B8 0
+fold 1D6B0 1D6B0 0069 0
+fold 1D6B1 1D6B1 006B 0
+fold 1D6B2 1D6B2 03BB 0
+fold 1D6B3 1D6B3 006D 0
+fold 1D6B4 1D6B4 0076 0
+fold 1D6B5 1D6B5 03BE 0
+fold 1D6B6 1D6B6 006F 0
+fold 1D6B7 1D6B7 03C0 0
+fold 1D6B8 1D6B8 0070 0
+fold 1D6B9 1D6B9 03B8 0
+fold 1D6BA 1D6BA 03C3 0
+fold 1D6BB 1D6BC 0074 1
+fold 1D6BD 1D6BD 03C6 0
+fold 1D6BE 1D6BE 0078 0
+fold 1D6BF 1D6BF 03C8 0
+fold 1D6C0 1D6C0 0077 0
+fold 1D6C2 1D6C3 0061 1
+fold 1D6C4 1D6C4 0079 0
+fold 1D6C5 1D6C5 03B4 0
+fold 1D6C6 1D6C6 0065 0
+fold 1D6C7 1D6C7 007A 0
+fold 1D6C8 1D6C8 006E 0
+fold 1D6C9 1D6C9 03B8 0
+fold 1D6CA 1D6CA 0069 0
+fold 1D6CB 1D6CB 006B 0
+fold 1D6CC 1D6CC 03BB 0
+fold 1D6CD 1D6CD 006D 0
+fold 1D6CE 1D6CE 0076 0
+fold 1D6CF 1D6CF 03BE 0
+fold 1D6D0 1D6D0 006F 0
+fold 1D6D1 1D6D1 03C0 0
+fold 1D6D2 1D6D2 0070 0
+fold 1D6D3 1D6D4 03C2 1
+fold 1D6D5 1D6D6 0074 1
+fold 1D6D7 1D6D7 03C6 0
+fold 1D6D8 1D6D8 0078 0
+fold 1D6D9 1D6D9 03C8 0
+fold 1D6DA 1D6DA 0077 0
+fold 1D6DC 1D6DC 0065 0
+fold 1D6DD 1D6DD 03B8 0
+fold 1D6DE 1D6DE 006B 0
+fold 1D6DF 1D6DF 03C6 0
+fold 1D6E0 1D6E0 0070 0
+fold 1D6E1 1D6E1 03C0 0
+fold 1D6E2 1D6E3 0061 1
+fold 1D6E4 1D6E4 0079 0
+fold 1D6E5 1D6E5 03B4 0
+fold 1D6E6 1D6E6 0065 0
+fold 1D6E7 1D6E7 007A 0
+fold 1D6E8 1D6E8 006E 0
+fold 1D6E9 1D6E9 03B8 0
+fold 1D6EA 1D6EA 0069 0
+fold 1D6EB 1D6EB 006B 0
+fold 1D6EC 1D6EC 03BB 0
+fold 1D6ED 1D6ED 006D 0
+fold 1D6EE 1D6EE 0076 0
+fold 1D6EF 1D6EF 03BE 0
+fold 1D6F0 1D6F0 006F 0
+fold 1D6F1 1D6F1 03C0 0
+fold 1D6F2 1D6F2 0070 0
+fold 1D6F3 1D6F3 03B8 0
+fold 1D6F4 1D6F4 03C3 0
+fold 1D6F5 1D6F6 0074 1
+fold 1D6F7 1D6F7 03C6 0
+fold 1D6F8 1D6F8 0078 0
+fold 1D6F9 1D6F9 03C8 0
+fold 1D6FA 1D6FA 0077 0
+fold 1D6FC 1D6FD 0061 1
+fold 1D6FE 1D6FE 0079 0
+fold 1D6FF 1D6FF 03B4 0
+fold 1D700 1D700 0065 0
+fold 1D701 1D701 007A 0
+fold 1D702 1D702 006E 0
+fold 1D703 1D703 03B8 0
+fold 1D704 1D704 0069 0
+fold 1D705 1D705 006B 0
+fold 1D706 1D706 03BB 0
+fold 1D707 1D707 006D 0
+fold 1D708 1D708 0076 0
+fold 1D709 1D709 03BE 0
+fold 1D70A 1D70A 006F 0
+fold 1D70B 1D70B 03C0 0
+fold 1D70C 1D70C 0070 0
+fold 1D70D 1D70E 03C2 1
+fold 1D70F 1D710 0074 1
+fold 1D711 1D711 03C6 0
+fold 1D712 1D712 0078 0
+fold 1D713 1D713 03C8 0
+fold 1D714 1D714 0077 0
+fold 1D716 1D716 0065 0
+fold 1D717 1D717 03B8 0
+fold 1D718 1D718 006B 0
+fold 1D719 1D719 03C6 0
+fold 1D71A 1D71A 0070 0
+fold 1D71B 1D71B 03C0 0
+fold 1D71C 1D71D 0061 1
+fold 1D71E 1D71E 0079 0
+fold 1D71F 1D71F 03B4 0
+fold 1D720 1D720 0065 0
+fold 1D721 1D721 007A 0
+fold 1D722 1D722 006E 0
+fold 1D723 1D723 03B8 0
+fold 1D724 1D724 0069 0
+fold 1D725 1D725 006B 0
+fold 1D726 1D726 03BB 0
+fold 1D727 1D727 006D 0
+fold 1D728 1D728 0076 0
+fold 1D729 1D729 03BE 0
+fold 1D72A 1D72A 006F 0
+fold 1D72B 1D72B 03C0 0
+fold 1D72C 1D72C 0070 0
+fold 1D72D 1D72D 03B8 0
+fold 1D72E 1D72E 03C3 0
+fold 1D72F 1D730 0074 1
+fold 1D731 1D731 03C6 0
+fold 1D732 1D732 0078 0
+fold 1D733 1D733 03C8 0
+fold 1D734 1D734 0077 0
+fold 1D736 1D737 0061 1
+fold 1D738 1D738 0079 0
+fold 1D739 1D739 03B4 0
+fold 1D73A 1D73A 0065 0
+fold 1D73B 1D73B 007A 0
+fold 1D73C 1D73C 006E 0
+fold 1D73D 1D73D 03B8 0
+fold 1D73E 1D73E 0069 0
+fold 1D73F 1D73F 006B 0
+fold 1D740 1D740 03BB 0
+fold 1D741 1D741 006D 0
+fold 1D742 1D742 0076 0
+fold 1D743 1D743 03BE 0
+fold 1D744 1D744 006F 0
+fold 1D745 1D745 03C0 0
+fold 1D746 1D746 0070 0
+fold 1D747 1D748 03C2 1
+fold 1D749 1D74A 0074 1
+fold 1D74B 1D74B 03C6 0
+fold 1D74C 1D74C 0078 0
+fold 1D74D 1D74D 03C8 0
+fold 1D74E 1D74E 0077 0
+fold 1D750 1D750 0065 0
+fold 1D751 1D751 03B8 0
+fold 1D752 1D752 006B 0
+fold 1D753 1D753 03C6 0
+fold 1D754 1D754 0070 0
+fold 1D755 1D755 03C0 0
+fold 1D756 1D757 0061 1
+fold 1D758 1D758 0079 0
+fold 1D759 1D759 03B4 0
+fold 1D75A 1D75A 0065 0
+fold 1D75B 1D75B 007A 0
+fold 1D75C 1D75C 006E 0
+fold 1D75D 1D75D 03B8 0
+fold 1D75E 1D75E 0069 0
+fold 1D75F 1D75F 006B 0
+fold 1D760 1D760 03BB 0
+fold 1D761 1D761 006D 0
+fold 1D762 1D762 0076 0
+fold 1D763 1D763 03BE 0
+fold 1D764 1D764 006F 0
+fold 1D765 1D765 03C0 0
+fold 1D766 1D766 0070 0
+fold 1D767 1D767 03B8 0
+fold 1D768 1D768 03C3 0
+fold 1D769 1D76A 0074 1
+fold 1D76B 1D76B 03C6 0
+fold 1D76C 1D76C 0078 0
+fold 1D76D 1D76D 03C8 0
+fold 1D76E 1D76E 0077 0
+fold 1D770 1D771 0061 1
+fold 1D772 1D772 0079 0
+fold 1D773 1D773 03B4 0
+fold 1D774 1D774 0065 0
+fold 1D775 1D775 007A 0
+fold 1D776 1D776 006E 0
+fold 1D777 1D777 03B8 0
+fold 1D778 1D778 0069 0
+fold 1D779 1D779 006B 0
+fold 1D77A 1D77A 03BB 0
+fold 1D77B 1D77B 006D 0
+fold 1D77C 1D77C 0076 0
+fold 1D77D 1D77D 03BE 0
+fold 1D77E 1D77E 006F 0
+fold 1D77F 1D77F 03C0 0
+fold 1D780 1D780 0070 0
+fold 1D781 1D782 03C2 1
+fold 1D783 1D784 0074 1
+fold 1D785 1D785 03C6 0
+fold 1D786 1D786 0078 0
+fold 1D787 1D787 03C8 0
+fold 1D788 1D788 0077 0
+fold 1D78A 1D78A 0065 0
+fold 1D78B 1D78B 03B8 0
+fold 1D78C 1D78C 006B 0
+fold 1D78D 1D78D 03C6 0
+fold 1D78E 1D78E 0070 0
+fold 1D78F 1D78F 03C0 0
+fold 1D790 1D791 0061 1
+fold 1D792 1D792 0079 0
+fold 1D793 1D793 03B4 0
+fold 1D794 1D794 0065 0
+fold 1D795 1D795 007A 0
+fold 1D796 1D796 006E 0
+fold 1D797 1D797 03B8 0
+fold 1D798 1D798 0069 0
+fold 1D799 1D799 006B 0
+fold 1D79A 1D79A 03BB 0
+fold 1D79B 1D79B 006D 0
+fold 1D79C 1D79C 0076 0
+fold 1D79D 1D79D 03BE 0
+fold 1D79E 1D79E 006F 0
+fold 1D79F 1D79F 03C0 0
+fold 1D7A0 1D7A0 0070 0
+fold 1D7A1 1D7A1 03B8 0
+fold 1D7A2 1D7A2 03C3 0
+fold 1D7A3 1D7A4 0074 1
+fold 1D7A5 1D7A5 03C6 0
+fold 1D7A6 1D7A6 0078 0
+fold 1D7A7 1D7A7 03C8 0
+fold 1D7A8 1D7A8 0077 0
+fold 1D7AA 1D7AB 0061 1
+fold 1D7AC 1D7AC 0079 0
+fold 1D7AD 1D7AD 03B4 0
+fold 1D7AE 1D7AE 0065 0
+fold 1D7AF 1D7AF 007A 0
+fold 1D7B0 1D7B0 006E 0
+fold 1D7B1 1D7B1 03B8 0
+fold 1D7B2 1D7B2 0069 0
+fold 1D7B3 1D7B3 006B 0
+fold 1D7B4 1D7B4 03BB 0
+fold 1D7B5 1D7B5 006D 0
+fold 1D7B6 1D7B6 0076 0
+fold 1D7B7 1D7B7 03BE 0
+fold 1D7B8 1D7B8 006F 0
+fold 1D7B9 1D7B9 03C0 0
+fold 1D7BA 1D7BA 0070 0
+fold 1D7BB 1D7BC 03C2 1
+fold 1D7BD 1D7BE 0074 1
+fold 1D7BF 1D7BF 03C6 0
+fold 1D7C0 1D7C0 0078 0
+fold 1D7C1 1D7C1 03C8 0
+fold 1D7C2 1D7C2 0077 0
+fold 1D7C4 1D7C4 0065 0
+fold 1D7C5 1D7C5 03B8 0
+fold 1D7C6 1D7C6 006B 0
+fold 1D7C7 1D7C7 03C6 0
+fold 1D7C8 1D7C8 0070 0
+fold 1D7C9 1D7C9 03C0 0
+fold 1D7CA 1D7CB 03DD 0
+fold 1D7CE 1D7D7 0030 1
+fold 1D7D8 1D7E1 0030 1
+fold 1D7E2 1D7EB 0030 1
+fold 1D7EC 1D7F5 0030 1
+fold 1D7F6 1D7FF 0030 1
+fold 1E030 1E030 0061 0
+fold 1E031 1E031 0431 0
+fold 1E032 1E032 0062 0
+fold 1E033 1E034 0433 1
+fold 1E035 1E035 0065 0
+fold 1E036 1E038 0436 1
+fold 1E039 1E039 006B 0
+fold 1E03A 1E03A 043B 0
+fold 1E03B 1E03B 006D 0
+fold 1E03C 1E03C 006F 0
+fold 1E03D 1E03D 043F 0
+fold 1E03E 1E03E 0070 0
+fold 1E03F 1E03F 0063 0
+fold 1E040 1E040 0074 0
+fold 1E041 1E041 0079 0
+fold 1E042 1E042 0444 0
+fold 1E043 1E043 0078 0
+fold 1E044 1E046 0446 1
+fold 1E047 1E047 044B 0
+fold 1E048 1E049 044D 1
+fold 1E04B 1E04B 04D9 0
+fold 1E04C 1E04D 0069 1
+fold 1E04E 1E04E 04E9 0
+fold 1E04F 1E04F 0079 0
+fold 1E050 1E050 006C 0
+fold 1E051 1E051 0061 0
+fold 1E052 1E052 0431 0
+fold 1E053 1E053 0062 0
+fold 1E054 1E055 0433 1
+fold 1E056 1E056 0065 0
+fold 1E057 1E059 0436 1
+fold 1E05A 1E05A 006B 0
+fold 1E05B 1E05B 043B 0
+fold 1E05C 1E05C 006F 0
+fold 1E05D 1E05D 043F 0
+fold 1E05E 1E05E 0063 0
+fold 1E05F 1E05F 0079 0
+fold 1E060 1E060 0444 0
+fold 1E061 1E061 0078 0
+fold 1E062 1E064 0446 1
+fold 1E065 1E066 044A 1
+fold 1E067 1E067 0491 0
+fold 1E068 1E068 0069 0
+fold 1E069 1E069 0073 0
+fold 1E06A 1E06A 045F 0
+fold 1E06B 1E06B 04AB 0
+fold 1E06D 1E06D 04B1 0
+fold 1F12B 1F12B 0063 0
+fold 1F12C 1F12C 0072 0
+fold 1F130 1F149 0061 1
+fold 1FBF0 1FBF9 0030 1

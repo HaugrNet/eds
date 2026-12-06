@@ -806,7 +806,7 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
         final EntropyVerifier.Result result = ENTROPY_VERIFIER.verify(passphrase, minLength, minBits, context);
 
         if (!result.isAcceptable()) {
-            throw new VerificationException("The " + name + " is too weak. Use at least " + minLength + " characters"
+            throw new VerificationException("The " + name + " is too weak. Use at least " + minLength + " characters, " + EntropyVerifier.MINIMUM_DISTINCT + " of them different,"
                     + " and an estimated entropy of " + minBits + " bits; longer is better, and several random words work well.");
         }
     }

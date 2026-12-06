@@ -1248,7 +1248,7 @@ final class ManagementBeanProcessMemberTest extends DatabaseSetup {
     // Entropy Verification of new Credentials
     // =========================================================================
 
-    private static final String WEAK_CREDENTIAL_MESSAGE = "The Credential is too weak. Use at least 15 characters and an estimated entropy of 64 bits; longer is better, and several random words work well.";
+    private static final String WEAK_CREDENTIAL_MESSAGE = "The Credential is too weak. Use at least 15 characters, 8 of them different, and an estimated entropy of 64 bits; longer is better, and several random words work well.";
 
     @Test
     void testCreateMemberWithWeakCredential() {

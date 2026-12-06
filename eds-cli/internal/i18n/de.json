@@ -520,7 +520,7 @@
   "Give the invitation link on standard input with --link-stdin, or in TOLK_INVITE_LINK; nobody is at the terminal to ask.": "Gib den Einladungslink auf der Standardeingabe mit --link-stdin oder in TOLK_INVITE_LINK an; niemand ist am Terminal, der fragen könnte.",
   "Invitation link": "Einladungslink",
   "No invitation link on standard input.": "Kein Einladungslink auf der Standardeingabe.",
-  "The container passphrase is too weak. Use at least 15 characters and an estimated entropy of 64 bits; longer is better, and several random words work well.": "Die Passphrase des Containers ist zu schwach. Verwende mindestens 15 Zeichen und eine geschätzte Entropie von 64 Bit; länger ist besser, und mehrere zufällige Wörter eignen sich gut.",
+  "The container passphrase is too weak. Use at least 15 characters, 8 of them different, and an estimated entropy of 64 bits; longer is better, and several random words work well.": "Die Passphrase des Containers ist zu schwach. Verwende mindestens 15 Zeichen, davon 8 verschiedene, und eine geschätzte Entropie von 64 Bit; länger ist besser, und mehrere zufällige Wörter eignen sich gut.",
   "The stone redirected from https to plain http, which Tolk doesn't follow.": "Der Stein hat von https auf einfaches http umgeleitet; dem folgt Tolk nicht.",
   "The stone redirected too often.": "Der Stein hat zu oft umgeleitet.",
   "The stone sent more of %s than it announced or than is allowed (%s); the download was stopped and the part removed.": "Der Stein hat mehr von %s gesendet, als er angekündigt hat oder als erlaubt ist (%s); der Download wurde gestoppt und der angefangene Teil entfernt.",

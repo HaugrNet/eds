@@ -77,10 +77,10 @@ Computed from the Overview rows by a script (one row per underlying flaw) and ch
 |---|---|---|---|---|
 | Critical | 0 | 0 | 0 | 0 |
 | High | 1 | 2 | 0 | 3 |
-| Medium | 13 | 14 | 5 | 32 |
-| Low | 40 | 11 | 33 | 84 |
-| Info | 7 | 4 | 36 | 47 |
-| **Total** | 61 | 31 | 74 | 166 |
+| Medium | 12 | 13 | 5 | 30 |
+| Low | 40 | 9 | 32 | 81 |
+| Info | 6 | 5 | 36 | 47 |
+| **Total** | 59 | 29 | 73 | 161 |
 
 ### Relevance for 2.0 (classification of 2026-12-02; the rows of round 5, DOC5 and round 6 of 2026-12-03; of round 7 and round 8 of 2026-12-04)
 
@@ -90,12 +90,12 @@ Scope (`Backend`, `Rune`, `Tolk`, `Ops`, `Docs`) is the main place of the change
 
 | Scope | Blocks | Fix if cheap | Owner decision | Accept | Total |
 |---|---|---|---|---|---|
-| Backend | 0 | 46 | 16 | 58 | 120 |
+| Backend | 0 | 43 | 16 | 58 | 117 |
 | Rune | 1 | 1 | 2 | 8 | 12 |
-| Tolk | 0 | 0 | 3 | 3 | 6 |
+| Tolk | 0 | 0 | 3 | 1 | 4 |
 | Ops | 0 | 1 | 1 | 24 | 26 |
 | Docs | 0 | 1 | 1 | 0 | 2 |
-| **Total** | 1 | 49 | 23 | 93 | 166 |
+| **Total** | 1 | 46 | 23 | 91 | 161 |
 
 ### Backend blockers
 
@@ -116,7 +116,7 @@ The slow-body, stream-place and anonymous-flood cluster (AVAIL-1, AVAIL-3, R2-HT
 ### Backend: fix if cheap
 
 - With the topic above: AVAIL-1, AVAIL-3, R2-HTTP-2, R2-HTTP-6, HTTP3-2, HTTP4-1, HTTP4-2 / NEW-8, HTTP4-4 / BLACKBOX4-1, DATA4-2, T5-1, R2-HTTP-1 (rest), R5-DATA-3 / R5-DATA-4.
-- Small self-contained fixes (each named in its details): DATA-5, CRYPTO-1, CRYPTO-3, PEER-2, R2-DATA-12, DATA3-1, BLACKBOX3-5, AUTHZ4-5 / BLACKBOX4-2, DATA4-1, DATA4-6, BLACKBOX4-4, NEW-2, NEW-7.
+- Small self-contained fixes (each named in its details): DATA-5, CRYPTO-3, PEER-2, R2-DATA-12, DATA3-1, DATA4-1, DATA4-6, BLACKBOX4-4, NEW-2, NEW-7.
 - Added in round 5 (2026-12-03): R5-AUTHZ-7, R5-CRYPTO-2, R5-CRYPTO-3, R5-CRYPTO-9, R5-HTTP-3 / R5-BBOX-1, R5-DATA-2, R5-DATA-6, R5-DATA-7, R5-FEAT-2, R5-FEAT-3.
 
 - Added in round 6 (2026-12-03; the Backend rows; the Docs rows are under Parked): R6-AUTHZ-11, R6-CRYPTO-2, R6-CRYPTO-10, R6-HTTP-5, R6-HTTP-8, R6-HTTP-10, R6-DATA-4; and the Fix-if-cheap items which are extensions of existing rows (R2-HTTP-7: retry the MasterKey source; R5-CRYPTO-3: clamp `eds_masterkey.kdf_iterations`; R5-DATA-7: the facets).
@@ -168,9 +168,8 @@ The rows stay in the Overview; counts only here.
 | ACCESS-1 / R6-AUTHZ-15 | Medium | Open | Backend | Owner decision | Any ADMIN-role account (not only the first) can delete any Circle and any Member and change all settings; the Circle delete rule contradicts its Javadoc | ProcessCircleManager.hasAdminRights/deleteCircle, SettingManager, deleteMember |
 | ACCESS-2 | Medium | Accepted (small groups: hostile Circle Administrator needed; the Member can leave) | Backend | Accept | A Circle administrator can force any existing Member into a Circle without consent and chooses that Member's Circle secret | ProcessMemberManager.inviteMember -> addToCircle |
 | ACCESS-3 / R5-AUTHZ-8 | Low | Accepted (small groups: Members know each other; only Members see the list) | Backend | Accept | Every Member sees every account, including pending invitations, the first administrator and who must still change the passphrase | eds-core/.../managers/FetchMemberManager.java:perform (list branch) |
-| CRYPTO-1 / R8-CRYPTO-2 | Medium | Partly (1ef326e3, 443e12de); rest: AUTHZ4-5 | Backend | Fix if cheap | The "128 bit" entropy estimator accepts natural-language and keyboard-pattern passphrases (and MasterKey secrets) of 20-45 bits | eds-core/.../jce/EntropyVerifier.java (passphrase floor), Tolk's port |
 | CRYPTO-2 / R6-BBOX-16 | Medium | Partly (04298471, 5e5a8106, 6a6373b8, 69da6e0b); rest: BLACKBOX4-3 | Backend | Accept | POST /masterKey reads its source URL before any passphrase check while the stone is locked or unclaimed: blind SSRF, timing oracle, block of the unlock path | MasterKeyManager.perform/readSecretWhileLocked/checkPermitted, jce/MasterKey source readers |
-| CRYPTO-3 | Medium | Partly (17d1e24e); rest: AUTHZ4-5 | Backend | Fix if cheap | The MasterKey is not stretched and its key check value sits in the database: offline guess oracle for a weak MasterKey source | eds-core/.../jce/MasterKey.java (derive, stretch, kcv), MasterKeyManager setup |
+| CRYPTO-3 / R8-CRYPTO-2 | Medium | Partly (17d1e24e, the estimator of Wave 2); rest: refuse non-random sources | Backend | Fix if cheap | The MasterKey is not stretched and its key check value sits in the database: offline guess oracle for a weak MasterKey source | eds-core/.../jce/MasterKey.java (derive, stretch, kcv), MasterKeyManager setup |
 | CRYPTO-6 / R5-CRYPTO-5 / R5-CRYPTO-10 / R6-CRYPTO-11 / R7-CRYPTO-1 / R8-CRYPTO-4 | Info | Accepted (documented: 82078a19; the secrets in memory are not wiped: the JCE key spec, the next MasterKey and the rotation Circle Secrets are named) | Backend | Accept | Secrets are not wiped from the heap | jce/Crypto.java derivePasswordKey (PBEKeySpec), jce/MasterKey, RotationBean |
 | CRYPTO-8 / R5-CRYPTO-8 | Info | By design | Backend | Accept | What the database shows without the MasterKey: names and exact sizes in clear | eds-core/src/main/resources/META-INF/eds-schema.sql (eds_metadata.name, sizes) |
 | CRYPTO-9 / R6-BBOX-8 | Info | Partly (69da6e0b); rest: see details | Backend | Accept | Download token is a bearer secret in the URL query, valid 60 minutes by default | managers/MediaManager.java downloadToken/openDownloadToken, services/DataService (content?token) |
@@ -184,7 +183,6 @@ The rows stay in the Overview; counts only here.
 | WEB-3 | Low | Open | Rune | Accept | Session token (and the status keys of other stones) in web storage, readable by any script of the origin | eds-quarkus/src/main/webui/src/session.ts (sessionStorage eds.session) |
 | WEB-4 / R2-HTTP-10 | Low | Open | Rune | Owner decision | CSP allows `connect-src https:` and has no Trusted Types or COOP, so a future XSS could exfiltrate everything | eds-quarkus/src/main/resources/application.properties (CSP header) |
 | CLI-2 | Medium | Partly (002936da, 07b4599e); rest: T2-1 | Tolk | Owner decision | Plain `http://` stone URLs to any host are accepted silently; the passphrase then crosses the network in clear | eds-cli/internal/commands/stones.go normaliseURL, secureurl, agent |
-| CLI-5 | Low | Partly (002936da); rest: AUTHZ4-6 | Tolk | Accept | Container passphrase has no strength rule, and TOLK_KDF_ITERATIONS lowers the KDF cost in the release binary | eds-cli/internal/commands/container.go, Tolk's estimator port |
 | CLI-6 | Info | Partly (002936da); rest: see details | Tolk | Accept | Tolk agent has no peer check; same-user processes get sessions and E2E account keys | eds-cli/internal/agent/agent.go, socket.go |
 | OPS-2 | Low | Accepted (small groups: operations, parked) | Ops | Accept | eds.sh and container-store.sh do not check the ownership or mode of what they use in /tmp | accessories/podman/container-store.sh, eds.sh |
 | OPS-3 / R6-BBOX-13 | Low | Accepted (small groups: operations, parked) | Ops | Accept | eds.sh creates the logs directory and log files readable by other users; eds.env mode is neither set nor checked | eds.sh (logs directory), accessories/podman/logs |
@@ -201,15 +199,12 @@ The rows stay in the Overview; counts only here.
 | HTTP3-2 | Medium | Partly (3e24b752); rest: HTTP4-4 | Backend | Fix if cheap | Three Members keep every stream place with downloads they never read, renewed each minute | eds-core/.../stream/StreamLimit.java, ContentStreamer.java, RateFloor.java; DataService.java |
 | DATA3-1 | Low | Partly (d106c886); rest: DATA4-1 | Backend | Fix if cheap | An upload deadlocks with the deletion of its Circle; on H2 an upload makes the deletion fail | eds-core/.../managers/UploadDataManager.java; AbstractManager.java (confirmTrustee); ProcessCircleManager.java (deleteCircle) |
 | OPS3-2 | Low | Partly (e96ce24a); rest: OPS4-5 | Ops | Accept | FitNesse's replace responder writes pages without authentication despite the secure-write marks; COMMAND_PATTERN injection survives the lock-down | eds.sh (fitnesse start); eds-testing/FitNesseRoot properties; RUNNING.md |
-| BLACKBOX3-5 | Low | Partly (443e12de); rest: AUTHZ4-5 | Backend | Fix if cheap | The passphrase floor counts invisible characters and lets keyboard zig-zags through | eds-core/.../jce/EntropyVerifier.java; RUNNING.md (passphrase floor) |
 | BLACKBOX3-7 | Low | Partly (69da6e0b); rest: BLACKBOX4-3 | Backend | Accept | The claim of a fresh stone accepts a world-readable system file (e.g. /etc/os-release) as its MasterKey source | eds-core/.../managers/MasterKeyManager.java (claim path); jce/MasterKeyFileMode.java |
 | AUTHZ4-2 | Medium | Accepted (small groups: needs a hostile Member writing entries by hand) | Rune | Accept | A WRITE Member adds calendar entries for other people and room-wide days off: the stone checks only the kind, Rune places every entry by the people named in it | webui/src/features/calendar-kinds.ts; components/calendar-pane.ts:861-917; FeatureManager.java:389-395 |
 | AUTHZ4-4 / R6-AUTHZ-10 | Low | Accepted (small groups: the claimed bypass of the delay does not exist for existing accounts, the delay of the stored name is recorded with its real key; since 00b80d9b no place is held while a delay is slept; reviewed 2026-12-04 and 2026-12-05) | Backend | Accept | A name given with a Unicode space takes a fresh turn of the login delay (before 00b80d9b it then waited for the account's turn while holding a passphrase place) | AbstractManager.java (`verifyRequest`, `failedAttempt`); LoginDelay.java |
-| AUTHZ4-5 / BLACKBOX4-2 / R6-CRYPTO-13 | Medium | Open (parked fix) | Backend | Fix if cheap | The passphrase estimator is defeated by one separator between the symbols: "q w e r t y u i o p", "p a s s w o r d 1" pass the 64-bit floor | eds-core/.../jce/EntropyVerifier.java:336-448; eds-cli/internal/strength/strength.go:227-281 |
-| AUTHZ4-6 / OPS4-6 | Low | Accepted (small groups: tooling only, exotic marks) | Tolk | Accept | Tolk's estimator port and the stone disagree on marks added in Unicode 16 | EntropyVerifier.java:722-737; eds-cli/internal/strength/strength.go:586-611 |
 | AUTHZ4-8 / RUNE4-3 | Low | Partly (2192daf2); rest: where the browser has not granted reading the clipboard the close empties it anyway (a decision: the secret is the greater harm), and the invite link and the status key use the clipboard directly | Rune | Accept | Rune's clearing of a copied recovery code can fail silently and wipes unrelated clipboard content | webui/src/secret-clipboard.ts clear; components/recovery-code-dialog.ts |
 | AUTHZ4-9 | Low | Open (parked fix) | Tolk | Owner decision | Tolk reads a group- or world-readable TOLK_PASSPHRASE_FILE with only a warning | eds-cli/internal/service/access.go:106-137 |
-| AUTHZ4-10 | Info | Open (parked fix) | Backend | Owner decision | Dense scripts (CJK) are refused below 15 code points regardless of their entropy | EntropyVerifier.java:367, 650-663 |
+| AUTHZ4-10 | Info | Partly (the estimator of Wave 2); rest: the owner's answer | Backend | Owner decision | Dense scripts (CJK) are refused below 15 code points regardless of their entropy | EntropyVerifier.java:367, 650-663 |
 | HTTP4-2 / NEW-8 / R5-BBOX-5 / R6-HTTP-3 / R6-BBOX-2 | High | Open (parked fix) | Backend | Fix if cheap | Behind a proxy which isn't trusted (the new default), one client keeps the 32 body places of all clients with ~3 one-byte bodies a second | BodyReceiver.java:92-96; BodyGate.java start; SourceFilter/TrustedProxies; stone Caddy template |
 | HTTP4-3 / OPS4-2 | Medium | Partly (e42c5585, 6cdf603a); rest: see details | Ops | Accept | The nginx template spools any anonymous body up to 1100 MB to disk before the stone refuses it at 16 MiB | accessories/podman/stone helpProxy (nginx server block) |
 | HTTP4-4 / BLACKBOX4-1 | Medium | Open (parked fix) | Backend | Fix if cheap | The fair share of stream places is defeated by spreading the places over sources: one place per address keeps everybody else out | eds-core/.../stream/StreamLimit.java:253-266, 330-345 fairShare; TrustedProxies key |
@@ -331,7 +326,7 @@ Nothing here is decided; until the owner decides, the safest minimal behaviour s
 - Readiness while the stone is locked: report not ready? Now: ready is answered as before (R2-HTTP-7).
 - The public OpenAPI document (INPUT-10; the anonymous `/version` tells no database, bd227413). Now: answered to anybody.
 - Claim rule: only a login and the MasterKey request claim a fresh stone. Now: so; test stones keep the open claim?
-- Passphrase estimator: false refusals near the floors (measured on the parked estimator: 2.8 % of random 15-letter lower-case passphrases, 42 % of random 22-character alphanumerics at the 128-bit MasterKey bar; generated keys pass); dense scripts priced at 10 bits a symbol. Accept?
+- Passphrase estimator: false refusals near the floors (measured on the estimator of Wave 2 over 20000 samples: 3.2 % of random 15-letter lower-case passphrases at the 64-bit floor, 43 % of random 22-character alphanumerics at the 128-bit MasterKey bar, against 1.6 % and 12 % before it; generated keys pass; EntropyVerifierTest holds the bounds); dense scripts priced at 10 bits a symbol. Accept?
 - The account recovery code is replaced at every passphrase change (now). Ask for a code after login when an account has none?
 - Sessions of at most a week, renaming the Stone Administrator's account, the German "Stein-Administrator".
 - Entries of a Member who left or was deleted (R5-FEAT-4). Now: a Circle Administrator can remove them (b504dbdb); the stone does not remove a leaving Member's `position` and `track` by itself (recommendation: it does), and the remove rule of the shipped `position`, `track` and `message` still names the author only.
@@ -387,7 +382,7 @@ Nothing here is decided; until the owner decides, the safest minimal behaviour s
 | F3: locks, attempts, seals, calendar, invitation limits | 58710626, 1c3e4c85, 8d034fb8, 42796025, 61d72185, 057bde81, 57d7c494, cf472813 (merge 1b97d719) | 03e009c1, 217864b7 | AUTHZ4-1, AUTHZ4-2, CRYPTO4-1, DATA4-1 to DATA4-4, DATA4-6, BLACKBOX4-3, BLACKBOX4-8, RUNE4-1 (event cap), RUNE4-7 (per-Member cap) |
 | F4: Rune, Tolk, operations, documents | 33abc91d, 642dd87c, d0b7ecbd, 1aa1271b, 547a3dba, d9235b94, 770ae229 | 1eb1433e, 6b0dc415, b211b314, 217ce0ee, 88b1093b, 5c81a19e, 988b01bf | AUTHZ4-8, AUTHZ4-9, RUNE4-1, RUNE4-2 (notice only), RUNE4-3, RUNE4-4, RUNE4-6, RUNE4-8, OPS4-1, OPS4-3 (fingerprint), OPS4-4, OPS4-5, OPS4-8 to OPS4-11, CRYPTO4-2, CRYPTO4-3, BLACKBOX4-11 |
 
-DATA4-4, OPS4-1, OPS4-2/HTTP4-3 (in part) and OPS4-3 (in part) were since closed in `feature/refactor` by topics 1, 2, 5 and 6, on their own simpler fixes; their parked commits are superseded. BLACKBOX4-4 (18362feb) and the start messages of BLACKBOX4-12 (afe48f34) were taken from it into `feature/refactor` as `5061745d` and `9d6f051d` (2026-12-03).
+The estimator part of F2 (14d3e6b6, e6ea413c: AUTHZ4-5, BLACKBOX4-2, BLACKBOX3-5, OPS4-6, AUTHZ4-6, CLI-5, and the estimate of AUTHZ4-10) was applied to `feature/refactor` by hand in Wave 2 with the machine rule for a binary MasterKey source of 4ef8a923, e64cdaa5, cce255e5 kept; its Tolk side with it; those rows left the file. DATA4-4, OPS4-1, OPS4-2/HTTP4-3 (in part) and OPS4-3 (in part) were since closed in `feature/refactor` by topics 1, 2, 5 and 6, on their own simpler fixes; their parked commits are superseded. BLACKBOX4-4 (18362feb) and the start messages of BLACKBOX4-12 (afe48f34) were taken from it into `feature/refactor` as `5061745d` and `9d6f051d` (2026-12-03).
 
 The stream reviews found 29 findings in the parked code (F1-1 to F1-5, F2-1 to F2-9, F3-1 to F3-8, F4-1 to F4-7). 28 were fixed by the review-fix commits above, **none of which was reviewed again**; F2-6 is open there (existing rows keep their old `name_lower`, so a name with a mapped look-alike can't log in until the stone is restarted with `EDS_RESEAL_ON_START`; no automatic migration). Ten of them describe a flaw which exists in `feature/refactor` (some in a worse form) and are carried by a row here: F1-1 (HTTP4-1), F2-5 (BLACKBOX4-6, BLACKBOX4-7), F3-1 (AUTH-7, fixed), F3-2 (AUTH-2), F4-1 (RUNE4-1), F4-2 (own row), F4-3 (own row; related RUNE4-6), F4-4 (own row), F4-5 (AUTHZ4-8), and the empty passphrase file of F4-7 (AUTHZ4-9). F4-2 to F4-4 were triaged on 2026-12-03 from the F4 review of 770ae229; F4-6 and the rest of F4-7 concern code which exists only on `iteration/round-2` (the proxy check of `stone check`, Tolk's `--passing` notice and the Windows owner check), and F4-1 and F4-5 are the parked fixes' own gaps in rows which already exist. The others came with the streams' own code. d6e6f09e reports one failure of PostgresPeersListenTest which passed when run alone (a flaky test, not analysed).
 
@@ -556,19 +551,6 @@ Only the rows which are not Fixed, the `Blocks` rows first. Each says how to rep
 - To close it: Leave out pending invitations and the two flags for non-administrators; a setting to list only Members who share a Circle
 - Re-found in round 5 (R5-AUTHZ-8): the same, PoC authz/t5.py: `carol` with no Circle gets every account name, role, firstAdministrator, mustChangePassphrase, avatar, publicKey and the pending accounts, while the per-Member answer hides the Circles by `eds.show.trustees`; the list doesn't hide the Members, so that setting doesn't give the isolation its name implies. Matters only if one stone runs more than one group; the reviewer suggests to document it or to filter by shared Circle.
 
-### CRYPTO-1 / R8-CRYPTO-2: The "128 bit" entropy estimator accepts natural-language and keyboard-pattern passphrases (and MasterKey secrets) of 20-45 bits
-
-- Severity: Medium; CONFIRMED
-- Status: Partly (1ef326e3, 443e12de); rest: AUTHZ4-5. floor of 15 characters and 64 bits (1ef326e3), visible symbols and keyboard walks (443e12de); round-3 BLACKBOX3-5 partly fixed; round-4 AUTHZ4-5 (with BLACKBOX4-2): one separator between symbols passes the 64-bit floor and the 128-bit MasterKey bar
-- Scope: Backend
-- Relevance: Fix if cheap: left: AUTHZ4-5 (separators pass the floor); fix there
-- Where: eds-core/.../jce/EntropyVerifier.java (passphrase floor), Tolk's port
-- Reproduction: createMember accepted "the quick brown fox jumps over the lazy dog" and "1q2w3e4r5t6y7u8i9o0p-=[];"; now "q w e r t y u i o p" passes.
-- To close it: One estimate over fixed Unicode data that sees separators, counters and doubling, shared by stone and Tolk; MasterKey only from a random source
-- Owner decision: passphrase estimator false refusals near the floors (2.8% of random 15-letter lowercase; 42% of random 22 alphanumerics at the 128-bit bar)
-- Fix reviewed on iteration/round-2: 14d3e6b6, e6ea413c (F2 review: F2-1..F2-4 regressions/gaps, then fixed in e6ea413c; combined tree RED)
-- Re-found in round 8 (R8-CRYPTO-2; PoCs `crypto/Probe3.java`, `Probe6.java`; the MasterKey secrets part, Partly): natural-language phrases pass the MasterKey source bar with a large estimate: UTF-8 `der Hund läuft schnell` 151.1 bits accepted, `mit freundlichen Grüßen aus Köln` 206 bits, `Passwort für den Server: Müller2024` 187 bits; the same in Windows-1252 (one byte `0xFC` makes the source binary) 132.3 and 153.7; UTF-16 with BOM of `Password123456789` (what Notepad's 'Unicode' writes) 145.8, `qwertyuiopasdfghjkl` 178.4 (the zero bytes count as free diversity, no dictionary or keyboard check for binary). The real strength of these is 30 to 60 bits; the passphrase rule rates the same bytes about the same (long-standing, documented). New: the refusal text (`AbstractManager.verifyEntropy` :794-797) said 'several random words ... work well', which is the shape that scores high here (text corrected in cce255e5). Fix named (text): name only machine-made forms ('generate with `eds.sh masterkey generate` or 16 or more random bytes'); `EntropyRefusalTest` :39 asserts the text. The binary relaxation of 4ef8a923 is the new row R8-CRYPTO-1.
-
 ### CRYPTO-2 / R6-BBOX-16: POST /masterKey reads its source URL before any passphrase check while the stone is locked or unclaimed: blind SSRF, timing oracle, block of the unlock path
 
 - Severity: Medium; CONFIRMED
@@ -582,16 +564,17 @@ Only the rows which are not Fixed, the `Blocks` rows first. Each says how to rep
 - Fix reviewed on iteration/round-2: 42796025 (F3 review F3-7: /dev/shm refused too; combined tree RED)
 - Re-found in round 6 (R6-BBOX-16): an anonymous request makes a locked stone read its source (one read per `DEADLINE_MILLIS`, MasterKeyManager :578, :619-624): the designed behaviour of the CRYPTO-2 fix (R2-HTTP-3, Fixed); the reviewer proposes none
 
-### CRYPTO-3: The MasterKey is not stretched and its key check value sits in the database: offline guess oracle for a weak MasterKey source
+### CRYPTO-3 / R8-CRYPTO-2: The MasterKey is not stretched and its key check value sits in the database: offline guess oracle for a weak MasterKey source
 
 - Severity: Medium; SUSPECTED
-- Status: Partly (17d1e24e); rest: AUTHZ4-5. code: the source is stretched once with 600,000 iterations (MasterKey.DEFAULT_ITERATIONS) before any subkey; a text source is still accepted when it passes the 128-bit bar, which AUTHZ4-5 defeats with separators, and BLACKBOX4-3 takes a known file (/proc/self/environ)
+- Status: Partly (17d1e24e, and the estimator of Wave 2 which sees separators, counters and keyboard patterns); rest: a chosen text source is still accepted when it passes the 128-bit bar. code: the source is stretched once with 600,000 iterations (MasterKey.DEFAULT_ITERATIONS) before any subkey; a text source which is a phrase of real words (`der Hund läuft schnell` 134 bits, `mit freundlichen Grüßen aus Köln` 191, `Passwort für den Server: Müller2024` 178) or a Windows-1252 file (`Passwort für den Server: Müller2024` 148 bits, accepted as the bytes of a machine) is rated by its characters, which no estimate can tell from random ones; UTF-16 text is refused now (its zero bytes are control characters, which count for nothing)
 - Scope: Backend
-- Relevance: Fix if cheap: left: weak text MasterKey sources pass through AUTHZ4-5; fix there (or refuse text sources); the scripts generate random keys
+- Relevance: Fix if cheap: left: refuse text sources (CRYPTO-3's own fix), which conflicts with the accepted random 16-byte binary source of 4ef8a923 unless the rule is 'binary only' (options in the report of the estimator increment); the scripts generate random keys
 - Where: eds-core/.../jce/MasterKey.java (derive, stretch, kcv), MasterKeyManager setup
 - Reproduction: Read eds_masterkey.kcv from a database copy and test candidate secrets offline (now 600,000 PBKDF2 iterations each).
 - To close it: Refuse non-random MasterKey sources (at least 32 random bytes, no text)
-- Fix reviewed on iteration/round-2: 14d3e6b6, e6ea413c, 42796025 (F2/F3; combined tree RED)
+- Fix reviewed on iteration/round-2: 42796025 (F3; combined tree RED)
+- Re-found in round 8 (R8-CRYPTO-2; the MasterKey secrets part, Partly): natural-language phrases in UTF-8 and in Windows-1252 pass the MasterKey source bar with a large estimate (the numbers are in the Status above, measured after the estimator of Wave 2); the refusal text was corrected in cce255e5; the binary relaxation of 4ef8a923 was `R8-CRYPTO-1`, closed in cce255e5.
 
 ### CRYPTO-6 / R5-CRYPTO-5 / R5-CRYPTO-10 / R6-CRYPTO-11 / R7-CRYPTO-1 / R8-CRYPTO-4: Secrets are not wiped from the heap
 
@@ -741,17 +724,6 @@ Only the rows which are not Fixed, the `Blocks` rows first. Each says how to rep
 - Reproduction: tolk register stone x --url http://203.0.113.9 was accepted silently; the next login sent the passphrase in clear.
 - To close it: Nothing more if the chain holds; decide the proxy for plain-http stones
 - Owner decision: Tolk ProxyFromEnvironment for plain-http stones (no proxy, or leave); TOLK_ALLOW_HTTP naming
-
-### CLI-5: Container passphrase has no strength rule, and TOLK_KDF_ITERATIONS lowers the KDF cost in the release binary
-
-- Severity: Low; CONFIRMED
-- Status: Partly (002936da); rest: AUTHZ4-6. round-2 held (KDF floor 600k, strength rule); round-4 OPS4-6 (with AUTHZ4-6): Tolk's estimator port uses Go's Unicode 15 tables and accepts container passphrases the stone refuses; separators pass in Tolk too (BLACKBOX4-2)
-- Scope: Tolk
-- Relevance: Accept: left: AUTHZ4-6, Tolk's estimator port on Unicode 16 marks; tooling only
-- Where: eds-cli/internal/commands/container.go, Tolk's estimator port
-- Reproduction: A short container passphrase was accepted, and TOLK_KDF_ITERATIONS lowered the PBKDF2 cost of the release binary.
-- To close it: One estimate of fixed Unicode data shared by the stone and Tolk (OPS4-6)
-- Fix reviewed on iteration/round-2: 14d3e6b6, e6ea413c (F2; combined tree RED)
 
 ### CLI-6: Tolk agent has no peer check; same-user processes get sessions and E2E account keys
 
@@ -932,18 +904,6 @@ Only the rows which are not Fixed, the `Blocks` rows first. Each says how to rep
 - Owner decision: FitNesse guard needs javac+jar at start; which responders to remove
 - Fix reviewed on iteration/round-2: d9235b94, 5c81a19e (F4 review: all 53 writers 404/401; CSRF with a logged-in browser remains F4-2)
 
-### BLACKBOX3-5: The passphrase floor counts invisible characters and lets keyboard zig-zags through
-
-- Severity: Low; CONFIRMED
-- Status: Partly (443e12de); rest: AUTHZ4-5. round-4 re-attack: partly, invisible characters and zig-zags refused, separators and doubled parts with a separator pass (BLACKBOX4-2, same as AUTHZ4-5)
-- Scope: Backend
-- Relevance: Fix if cheap: left: AUTHZ4-5; fix there
-- Where: eds-core/.../jce/EntropyVerifier.java; RUNNING.md (passphrase floor)
-- Reproduction: createMember with password interleaved with CGJ, or 1q2w3e4r5t6y7u8i9o0p, is accepted.
-- To close it: Drop Cf/Mn/default-ignorable and NFKC-fold before measuring; detect two-row keyboard walks or check a breach list
-- Owner decision: passphrase estimator false refusals near the floors, dense scripts cost
-- Fix reviewed on iteration/round-2: 14d3e6b6, e6ea413c (F2 review: separators held; F2-1 alphabet regression and F2-4 counters remain)
-
 ### BLACKBOX3-7: The claim of a fresh stone accepts a world-readable system file (e.g. /etc/os-release) as its MasterKey source
 
 - Severity: Low; CONFIRMED
@@ -979,29 +939,6 @@ Only the rows which are not Fixed, the `Blocks` rows first. Each says how to rep
 - Fix reviewed on iteration/round-2: ed39641d (F2 review: held by reading)
 - Re-found in round 6 (R6-AUTHZ-10): the same flaw (`AbstractManager :253-254` `trim(name)` against `foldedName :1334-1336` `String.trim`; the second admission of the stored name, which ran while a passphrase place was held, is gone with 00b80d9b)
 
-### AUTHZ4-5 / BLACKBOX4-2 / R6-CRYPTO-13: The passphrase estimator is defeated by one separator between the symbols: "q w e r t y u i o p", "p a s s w o r d 1" pass the 64-bit floor
-
-- Severity: Medium; CONFIRMED; caused by independent (bypasses the keyboard-walk pricing of 443e12de)
-- Status: Open (parked fix). round-4 fix only on iteration/round-2 (14d3e6b6, e6ea413c)
-- Scope: Backend
-- Relevance: Fix if cheap: a weak passphrase which passes the floor weakens the offline protection against a database reader; estimate also with a recurring separator removed and take the minimum (Tolk's port follows, Tolk scope)
-- Where: eds-core/.../jce/EntropyVerifier.java:336-448; eds-cli/internal/strength/strength.go:227-281
-- Reproduction: createMember with passphrase "1 2 3 4 5 6 7 8 9" or "p a s s w o r d 1": 200 (92 and 75 bits estimated).
-- To close it: Also estimate with a recurring separator removed and NFKC/marks folded, take the minimum; keep the Go port in step with shared vectors
-- Fix reviewed on iteration/round-2: 14d3e6b6, e6ea413c (F2 review: held for the round-4 vectors; regression F2-1 and gap F2-4 fixed by e6ea413c)
-- Re-found in round 6 (R6-CRYPTO-13): the estimator rates random words by characters while the MasterKey message (`AbstractManager :773, :790`) recommends "several random words"; the wording of that message is the extra (neighbours: CRYPTO-1, DOC5-3)
-
-### AUTHZ4-6 / OPS4-6: Tolk's estimator port and the stone disagree on marks added in Unicode 16
-
-- Severity: Low; CONFIRMED
-- Status: Accepted (small groups: tooling only, exotic marks). round-4 fix only on iteration/round-2 (14d3e6b6, fixed Unicode table)
-- Scope: Tolk
-- Relevance: Accept: Tolk's port only, exotic Unicode 16 marks; tooling only
-- Where: EntropyVerifier.java:722-737; eds-cli/internal/strength/strength.go:586-611
-- Reproduction: kqzvmxjwbtrfh with U+10D69 after each letter: Java 61.11 bits (refused), Go 152.31 bits (accepted).
-- To close it: One fixed Unicode table for both, or refuse code points unassigned in either; shared test vector
-- Fix reviewed on iteration/round-2: 14d3e6b6 (F2 review: held, both 61.11)
-
 ### AUTHZ4-8 / RUNE4-3: Rune's clearing of a copied recovery code can fail silently and wipes unrelated clipboard content
 
 - Severity: Low; SUSPECTED; caused by bc4f9a69
@@ -1029,14 +966,14 @@ Only the rows which are not Fixed, the `Blocks` rows first. Each says how to rep
 ### AUTHZ4-10: Dense scripts (CJK) are refused below 15 code points regardless of their entropy
 
 - Severity: Info; SUSPECTED
-- Status: Open (parked fix). round-4 fix only on iteration/round-2 (14d3e6b6)
+- Status: Partly (the estimator of Wave 2: a dense letter counts as two for the length and is priced at 10 bits, so 8 hanzi meet the floor); rest: the owner's answer to the price. The code takes the proposal of the parked fix until the owner decides
 - Scope: Backend
-- Relevance: Owner decision: question: dense scripts priced at 10 bits a symbol and the 15 code point floor? Now: a 12-hanzi passphrase is refused
+- Relevance: Owner decision: question: dense scripts priced at 10 bits a symbol and the 15 code point floor? Now: 8 hanzi meet the floor (a letter counts as two, costs 10 bits)
 - Where: EntropyVerifier.java:367, 650-663
 - Reproduction: A random 12-hanzi passphrase (~150 bits) is refused as too short.
 - To close it: Document it, or weight the length by script
 - Owner decision: dense scripts cost 10 bits per symbol, false refusals near the floor (the owner backlog)
-- Fix reviewed on iteration/round-2: 14d3e6b6, e6ea413c (F2 review: closed; cheap dense patterns F2-2 fixed by e6ea413c)
+- Fix reviewed on iteration/round-2: 14d3e6b6, e6ea413c (F2 review: closed; cheap dense patterns F2-2 fixed by e6ea413c); applied to feature/refactor by hand with the machine rule of 4ef8a923
 
 ### HTTP4-2 / NEW-8 / R5-BBOX-5 / R6-HTTP-3 / R6-BBOX-2: Behind a proxy which isn't trusted (the new default), one client keeps the 32 body places of all clients with ~3 one-byte bodies a second
 

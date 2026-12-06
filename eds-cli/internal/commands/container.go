@@ -59,7 +59,7 @@ func (c *command) init(args []string) error {
 	// the rule of the stone's own accounts. "tolk" and "rune" are what an
 	// attacker guesses first.
 	if !strength.Check(passphrase, "tolk", "rune").Acceptable() {
-		return exit.New(exit.Usage, "%s", i18n.T("The container passphrase is too weak. Use at least 15 characters and an estimated entropy of 64 bits; longer is better, and several random words work well."))
+		return exit.New(exit.Usage, "%s", i18n.T("The container passphrase is too weak. Use at least 15 characters, 8 of them different, and an estimated entropy of 64 bits; longer is better, and several random words work well."))
 	}
 	file.Container, err = config.Seal(config.NewContainer(), passphrase, config.NewIterations())
 	if err != nil {

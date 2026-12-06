@@ -6,9 +6,99 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
+
+// The fixed Unicode data is a copy of the stone's; they must say the same.
+func TestFixedUnicodeIsTheStones(t *testing.T) {
+	stone, err := os.ReadFile(filepath.Join("..", "..", "..", "eds-core", "src", "main", "resources",
+		"net", "haugr", "eds", "core", "jce", "fixed-unicode.txt"))
+	if err != nil {
+		t.Fatalf("the stone's fixed Unicode data isn't here: %v", err)
+	}
+	if string(stone) != fixedUnicode {
+		t.Error("strength/fixed-unicode.txt differs from eds-core's fixed-unicode.txt: copy it again")
+	}
+}
+
+// The test vectors of the stone: Tolk rates each as the stone does.
+func TestTheVectorsOfTheStone(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", "..", "eds-core", "src", "test", "resources",
+		"net", "haugr", "eds", "core", "jce", "entropy-vectors.txt"))
+	if err != nil {
+		t.Fatalf("the stone's test vectors aren't here: %v", err)
+	}
+	names := map[Violation]string{Empty: "EMPTY", TooShort: "TOO_SHORT", TooFewDistinct: "TOO_FEW_DISTINCT",
+		Blocklisted: "BLOCKLISTED", LowEntropy: "INSUFFICIENT_ENTROPY"}
+	order := []Violation{Empty, TooShort, TooFewDistinct, Blocklisted, LowEntropy}
+	vectors := 0
+	for _, line := range strings.Split(string(data), "\n") {
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		columns := strings.Split(line, "\t")
+		if len(columns) != 6 {
+			t.Fatalf("a vector has %d columns: %q", len(columns), line)
+		}
+		minLength, _ := strconv.Atoi(columns[2])
+		minBits, _ := strconv.ParseFloat(columns[3], 64)
+		bits, _ := strconv.ParseFloat(columns[4], 64)
+		var context []string
+		if columns[1] != "-" {
+			context = strings.Split(columns[1], "|")
+		}
+		r := Default().VerifyWith(unescape(t, columns[0]), minLength, minBits, context...)
+		var found []string
+		for _, v := range order {
+			if slices.Contains(r.Violations, v) {
+				found = append(found, names[v])
+			}
+		}
+		got := strings.Join(found, ",")
+		if got == "" {
+			got = "-"
+		}
+		if math.Abs(r.Bits-bits) > 0.0001 || got != columns[5] {
+			t.Errorf("%q: %.4f bits, %s; the stone: %s bits, %s", columns[0], r.Bits, got, columns[4], columns[5])
+		}
+		vectors++
+	}
+	if vectors < 50 {
+		t.Errorf("only %d vectors", vectors)
+	}
+}
+
+// unescape reads a secret of the vectors: \u{hex} a code point, \x{hex} a raw
+// byte, \\ a backslash.
+func unescape(t *testing.T, escaped string) []byte {
+	var out []byte
+	for i := 0; i < len(escaped); {
+		switch {
+		case strings.HasPrefix(escaped[i:], `\\`):
+			out = append(out, '\\')
+			i += 2
+		case strings.HasPrefix(escaped[i:], `\u{`) || strings.HasPrefix(escaped[i:], `\x{`):
+			end := i + strings.IndexByte(escaped[i:], '}')
+			value, err := strconv.ParseUint(escaped[i+3:end], 16, 32)
+			if err != nil {
+				t.Fatalf("a bad escape in %q", escaped)
+			}
+			if escaped[i+1] == 'x' {
+				out = append(out, byte(value))
+			} else {
+				out = utf8.AppendRune(out, rune(value))
+			}
+			i = end + 1
+		default:
+			out = append(out, escaped[i])
+			i++
+		}
+	}
+	return out
+}
 
 func violations(r Result) []Violation { return r.Violations }
 
@@ -64,21 +154,23 @@ func TestAccepted(t *testing.T) {
 }
 
 func TestBinary(t *testing.T) {
+	// Valid UTF-8 is text, and its control characters count for nothing.
 	zero := Default().Verify(make([]byte, 64))
-	if !zero.Binary || zero.Acceptable() || zero.Bits >= 20 {
+	if zero.Binary || zero.Acceptable() || zero.Bits >= 20 {
 		t.Errorf("zero key: %+v", zero)
 	}
 	key := make([]byte, 32)
 	for i := range key {
 		key[i] = byte(i*7 + 3)
 	}
-	key[0], key[1] = 0x00, 0xff // not UTF-8, and a control character
+	key[0], key[1] = 0x00, 0xff // not UTF-8
 	if r := Default().Verify(key); !r.Binary {
-		t.Errorf("a key with a control character is text: %+v", r)
+		t.Errorf("a key which is no UTF-8 is text: %+v", r)
 	}
-	control := Default().Verify([]byte("Ferry-Lantern\x01Quietly-Orbits-Vintage"))
-	if !control.Binary {
-		t.Error("text with a control character is read as text")
+	for _, weak := range []string{"qwertyuiopasdfghjkl\t", "monkeydragonshadow\n", "1qaz2wsx3edc4rfv\r\n"} {
+		if r := Check(weak); r.Binary || r.Acceptable() {
+			t.Errorf("%q: a control character changed the rating: %+v", weak, r)
+		}
 	}
 }
 

@@ -1,0 +1,125 @@
+# Test vectors of the passphrase estimate, checked by the stone's tests
+# (EntropyVectorsTest) and by Tolk's (eds-cli/internal/strength), so the two
+# can't rate a secret differently. Columns, separated by a tab:
+#   secret  context  minLength  minBits  bits  violations
+# The secret is UTF-8 text with the escapes \u{hex} (a code point), \x{hex}
+# (a raw byte) and \\ (a backslash). The context is a list of terms separated
+# by '|', or '-' for none. The bits (4 decimals) and the violations (the
+# names of EntropyVerifier.Violation, separated by ',', or '-') are written by
+# EntropyVectorsTest with -Deds.vectors.update=true; only the first four
+# columns are written by hand.
+#
+# Separators between the symbols
+q w e r t y u i o p	-	15	64	23.5202	INSUFFICIENT_ENTROPY
+1 2 3 4 5 6 7 8 9	-	15	64	19.5838	INSUFFICIENT_ENTROPY
+1 2 3 4 5 6 7 8 9 0 1 2 3 4 5	-	15	64	29.9517	INSUFFICIENT_ENTROPY
+p a s s w o r d 1	-	15	64	24.2043	INSUFFICIENT_ENTROPY
+p a s s w o r d 1 2 3	-	15	64	28.4738	INSUFFICIENT_ENTROPY
+a b c d e f g h i j k l m n o	-	15	64	21.2671	INSUFFICIENT_ENTROPY
+q w e r t y u i o p a s d f	-	15	64	35.7235	INSUFFICIENT_ENTROPY
+q w e r t y u i o p a s d f g h j k l	-	15	128	37.3959	INSUFFICIENT_ENTROPY
+q-w-e-r-t-y-u-i-o-p	-	15	64	23.5202	INSUFFICIENT_ENTROPY
+p-a-s-s-w-o-r-d-1-2-3	-	15	64	28.4738	INSUFFICIENT_ENTROPY
+p.a.s.s.w.o.r.d.1.2.3	-	15	64	28.4738	INSUFFICIENT_ENTROPY
+p-a.s-s.w-o.r-d-1.2-3.4	-	15	64	39.4284	INSUFFICIENT_ENTROPY
+i l o v e y o u 1 2 3	-	15	64	28.4738	INSUFFICIENT_ENTROPY
+p\u{0903}a\u{0903}s\u{0903}s\u{0903}w\u{0903}o\u{0903}r\u{0903}d\u{0903}1\u{0903}2\u{0903}3	-	15	64	28.4317	INSUFFICIENT_ENTROPY
+p1a1s1s1w1o1r1d1q1w1e1r1t1y	-	15	64	25.1147	INSUFFICIENT_ENTROPY
+pxaxsxsxwxoxrxdxqxwxexrxtxy	-	15	64	24.6452	INSUFFICIENT_ENTROPY
+p a s s w o r d p a s s w o r d	-	15	64	25.8699	INSUFFICIENT_ENTROPY
+a l i c e a l i c e 2 0 2 6	alice	15	64	47.1427	INSUFFICIENT_ENTROPY
+q   w   e   r   t   y   u   i   o   p	-	15	64	35.6696	INSUFFICIENT_ENTROPY
+p-a.s_s,w-o.r_d,1-2.3_4,5	-	15	64	49.3664	INSUFFICIENT_ENTROPY
+p~a~s~s~w~o~r~d~1~2~3~4~5~6	-	15	64	29.8888	INSUFFICIENT_ENTROPY
+d r o w s s a p 1 2 3 4 5 6	-	15	64	30.8888	INSUFFICIENT_ENTROPY
+aaaaaaaa bbbbbbbb cccccccc pxaxsxsxwxoxrxd	-	15	64	64.5134	-
+correct horse battery staple	-	15	64	7.1799	BLOCKLISTED,INSUFFICIENT_ENTROPY
+# Look-alikes, accents and compatibility forms
+pässwörd pässwörd	-	15	64	26.0276	TOO_SHORT,INSUFFICIENT_ENTROPY
+\u{0440}\u{0430}ssw\u{043E}rd\u{0440}\u{0430}ssw\u{043E}rd12	-	15	64	32.8784	INSUFFICIENT_ENTROPY
+\u{FF51}\u{FF57}\u{FF45}\u{FF52}\u{FF54}\u{FF59}\u{FF55}\u{FF49}\u{FF4F}\u{FF50}\u{FF41}\u{FF53}\u{FF44}\u{FF46}\u{FF47}	-	15	64	25.6952	INSUFFICIENT_ENTROPY
+\u{1D429}\u{1D41A}\u{1D42C}\u{1D42C}\u{1D430}\u{1D428}\u{1D42B}\u{1D41D}\u{1D7CF}\u{1D7D0}\u{1D7D1}\u{1D7D2}\u{1D7D3}\u{1D7D4}\u{1D7D5}	-	15	64	18.3092	INSUFFICIENT_ENTROPY
+P@ssW0rd	-	15	128	13.3498	TOO_SHORT,TOO_FEW_DISTINCT,BLOCKLISTED,INSUFFICIENT_ENTROPY
+PÄSSWÖRD123456789	-	15	64	19.7592	INSUFFICIENT_ENTROPY
+# Sequences, also interleaved
+A1b2C3d4E5f6G7h8I9j0	-	15	64	33.5833	INSUFFICIENT_ENTROPY
+a1b2c3d4e5f6g7h8i9	-	15	64	19.1536	INSUFFICIENT_ENTROPY
+abcdefghijklmnopqrstuvwxyz0123456789	-	15	128	23.0061	INSUFFICIENT_ENTROPY
+zyxwvutsrqponmlkjihg	-	15	64	11.3443	INSUFFICIENT_ENTROPY
+# Keyboard runs and walks
+1q2w3e4r5t6y7u8i9o0p	-	15	64	16.5253	INSUFFICIENT_ENTROPY
+1qaz2wsx3edc4rfv5tgb	-	15	64	21.2033	INSUFFICIENT_ENTROPY
+!QAZ2wsx#EDC4rfv%TGB	-	15	64	37.0656	INSUFFICIENT_ENTROPY
+qazwsxedcrfvtgbyhnujm	-	15	64	23.4412	INSUFFICIENT_ENTROPY
+qwertzuiopasdfghjklmnbvcxy	-	15	64	36.6694	INSUFFICIENT_ENTROPY
+# Repeats and the length
+Tr0ub4dor&3Tr0ub4dor&3	-	15	64	80.1873	TOO_SHORT
+Tr0ub4dor&3 Tr0ub4dor&3	-	15	64	86.8827	TOO_SHORT
+Tr0ub4dor&3 - TR0UB4DOR&3	-	15	64	109.3766	TOO_SHORT
+hdkxzvbmhdkxzvbmhdk	-	15	64	45.0629	TOO_SHORT,INSUFFICIENT_ENTROPY
+hdkxzvbmtpjwrfyhd	-	15	64	79.9075	-
+hdkxzvbmtpjwrfyhdk	-	15	64	76.9984	-
+abababababababababab	-	15	64	15.5708	TOO_SHORT,TOO_FEW_DISTINCT,INSUFFICIENT_ENTROPY
+aabbccddaabbccddaabb	-	15	64	15.6073	TOO_SHORT,TOO_FEW_DISTINCT,INSUFFICIENT_ENTROPY
+KimJensenKimJensen2026	kim|jensen	15	64	47.5560	INSUFFICIENT_ENTROPY
+Account.Name.Example	account.name.example	15	64	17.5886	BLOCKLISTED,INSUFFICIENT_ENTROPY
+# Invisible characters and marks count for nothing
+p\u{034F}a\u{034F}s\u{034F}s\u{034F}w\u{034F}o\u{034F}r\u{034F}d\u{034F}	-	15	64	7.1799	TOO_SHORT,TOO_FEW_DISTINCT,BLOCKLISTED,INSUFFICIENT_ENTROPY
+x\u{200B}y\u{200B}z\u{200B}w\u{200B}q\u{200B}p\u{200B}r\u{200B}s	-	15	64	32.1095	TOO_SHORT,INSUFFICIENT_ENTROPY
+hdkxzvbm\u{20DD}\u{20DD}\u{20DD}\u{20DD}\u{20DD}\u{20DD}\u{20DD}	-	15	64	37.6035	TOO_SHORT,INSUFFICIENT_ENTROPY
+hdkxzvb\u{2800}\u{2800}\u{2800}\u{2800}\u{2800}\u{2800}\u{2800}\u{2800}\u{3164}	-	15	64	32.9031	TOO_SHORT,TOO_FEW_DISTINCT,INSUFFICIENT_ENTROPY
+k\u{10D69}q\u{10D69}z\u{10D69}v\u{10D69}m\u{10D69}x\u{10D69}j\u{10D69}w\u{10D69}b\u{10D69}t\u{10D69}r\u{10D69}f\u{10D69}h\u{10D69}	-	15	64	61.1057	TOO_SHORT,INSUFFICIENT_ENTROPY
+e\u{10D69}\u{10D69}\u{10D69}\u{10D69}\u{10D69}\u{10D69}\u{10D69}\u{10D69}\u{10D69}\u{10D69}\u{10D69}\u{10D69}\u{10D69}\u{10D69}Kq7#zP2w!mX4	-	15	64	85.4081	TOO_SHORT
+hdkxzvbmtpjw\u{10EFC}\u{1E5EE}\u{1611E}rfy	-	15	64	70.5066	-
+hdkxzvbmtpjwr\u{E000}\u{E001}\u{E002}	-	15	64	61.1057	TOO_SHORT,INSUFFICIENT_ENTROPY
+hdkxzvbmtpjw\u{40000}\u{40001}\u{40002}	-	15	64	56.4053	TOO_SHORT,INSUFFICIENT_ENTROPY
+# Dense scripts
+\u{9BE8}\u{786F}\u{862D}\u{9727}\u{6A3D}\u{5CAC}\u{9D0E}\u{6953}	-	15	64	80.0000	-
+\u{9BE8}\u{786F}\u{862D}\u{9727}\u{6A3D}\u{5CAC}\u{9D0E}	-	15	64	70.0000	TOO_SHORT
+\u{4E00}\u{5FC3}\u{4E00}\u{610F}\u{4E00}\u{5FC3}\u{4E00}\u{610F}	-	15	64	45.0000	TOO_SHORT,TOO_FEW_DISTINCT,INSUFFICIENT_ENTROPY
+\u{D587}\u{C0B4}\u{BC14}\u{B2E4}\u{ACE0}\u{C591}\u{C774}\u{C5F0}\u{D544}	-	15	64	90.0000	-
+\u{3055}\u{304F}\u{3089}\u{3082}\u{3061}\u{3064}\u{304D}\u{307F}\u{306A}\u{3068}\u{3072}\u{304B}\u{308A}\u{306D}\u{3053}	-	15	64	75.0000	-
+# Accepted
+correct-horse-glacier-violet-anchor	-	15	64	160.0490	-
+Wir fahren morgen frueh nach Aarhus	-	15	64	191.9645	-
+Ferry-Lantern-Quietly-Orbits-Vintage-Pebble	-	15	128	241.6611	-
+Grüße aus Kopenhagen, wo Möwen über Hafenkränen kreisen	-	15	128	333.2064	-
+q7#Lm2!xZp9@Rk4$wV8&nB5^	-	15	128	151.7704	-
+hdkxzvbmtpjwrfy	-	15	64	70.5066	-
+hdkxzvbmtpjwrfy	-	15	128	70.5066	INSUFFICIENT_ENTROPY
+Καλημέρα κόσμε, φίλε μου στη Θεσσαλονίκη	-	15	64	210.0888	-
+# Binary
+\x{00}\x{00}\x{00}\x{00}\x{00}\x{00}\x{00}\x{00}\x{00}\x{00}\x{00}\x{00}\x{00}\x{00}\x{00}\x{00}	-	15	128	0.0000	TOO_SHORT,TOO_FEW_DISTINCT,INSUFFICIENT_ENTROPY
+\x{9C}\x{3B}\x{F1}\x{07}\x{62}\x{D8}\x{4A}\x{E5}\x{11}\x{8F}\x{C3}\x{2E}\x{77}\x{B0}\x{5D}\x{A9}\x{03}\x{6E}\x{FA}\x{41}\x{98}\x{2C}\x{D6}\x{85}\x{19}\x{F4}\x{70}\x{CB}\x{36}\x{E0}\x{5A}\x{B7}	-	15	128	160.0000	-
+Ferry-Lantern\x{01}Quietly-Orbits-Vintage	-	15	128	199.4585	-
+# Found by review: alphabets and lists in order, controls, counters and doubling
+\u{0430}\u{0431}\u{0432}\u{0433}\u{0434}\u{0435}\u{0436}\u{0437}\u{0438}\u{0439}\u{043A}\u{043B}\u{043C}\u{043D}\u{043E}\u{043F}	-	15	64	11.3219	INSUFFICIENT_ENTROPY
+\u{0410}\u{0411}\u{0412}\u{0413}\u{0414}\u{0415}\u{0416}\u{0417}\u{0418}\u{0419}\u{041A}\u{041B}\u{041C}\u{041D}\u{041E}\u{041F}	-	15	64	11.3219	INSUFFICIENT_ENTROPY
+\u{0430}\u{0431}\u{0432}\u{0433}\u{0434}\u{0435}\u{0451}\u{0436}\u{0437}\u{0438}\u{0439}\u{043A}\u{043B}\u{043C}\u{043D}\u{043E}\u{043F}\u{0440}\u{0441}\u{0442}	-	15	64	25.9293	INSUFFICIENT_ENTROPY
+\u{043F}\u{043E}\u{043D}\u{043C}\u{043B}\u{043A}\u{0439}\u{0438}\u{0437}\u{0436}\u{0435}\u{0434}\u{0433}\u{0432}\u{0431}\u{0430}	-	15	64	11.3219	INSUFFICIENT_ENTROPY
+\u{03B1}\u{03B2}\u{03B3}\u{03B4}\u{03B5}\u{03B6}\u{03B7}\u{03B8}\u{03B9}\u{03BA}\u{03BB}\u{03BC}\u{03BD}\u{03BE}\u{03BF}\u{03C0}	-	15	64	11.3219	INSUFFICIENT_ENTROPY
+\u{0439}\u{0446}\u{0443}\u{043A}\u{0435}\u{043D}\u{0433}\u{0448}\u{0449}\u{0437}\u{0445}\u{044A}\u{0444}\u{044B}\u{0432}\u{0430}	-	15	64	40.3694	INSUFFICIENT_ENTROPY
+\u{4E00}\u{4E8C}\u{4E09}\u{56DB}\u{4E94}\u{516D}\u{4E03}\u{516B}	-	15	64	13.0848	INSUFFICIENT_ENTROPY
+\u{96F6}\u{4E00}\u{4E8C}\u{4E09}\u{56DB}\u{4E94}\u{516D}\u{4E03}\u{516B}\u{4E5D}	-	15	64	13.4067	INSUFFICIENT_ENTROPY
+\u{4E00}\u{4E8C}\u{4E09}\u{56DB}\u{4E94}\u{516D}\u{4E03}\u{516B}\u{4E5D}\u{5341}\u{767E}\u{5343}	-	15	64	13.6698	INSUFFICIENT_ENTROPY
+\u{AC00}\u{B098}\u{B2E4}\u{B77C}\u{B9C8}\u{BC14}\u{C0AC}\u{C544}	-	15	64	13.0848	INSUFFICIENT_ENTROPY
+\u{C77C}\u{C774}\u{C0BC}\u{C0AC}\u{C624}\u{C721}\u{CE60}\u{D314}\u{AD6C}\u{C2ED}	-	15	64	13.4067	INSUFFICIENT_ENTROPY
+\u{D558}\u{B098}\u{B458}\u{C14B}\u{B137}\u{B2E4}\u{C12F}\u{C5EC}\u{C12F}\u{C77C}\u{ACF1}\u{C5EC}\u{B35F}	-	15	64	13.7852	INSUFFICIENT_ENTROPY
+\u{7532}\u{4E59}\u{4E19}\u{4E01}\u{620A}\u{5DF1}\u{5E9A}\u{8F9B}	-	15	64	13.0848	INSUFFICIENT_ENTROPY
+\u{5B50}\u{4E11}\u{5BC5}\u{536F}\u{8FB0}\u{5DF3}\u{5348}\u{672A}	-	15	64	13.0848	INSUFFICIENT_ENTROPY
+\u{5929}\u{5730}\u{7384}\u{9EC4}\u{5B87}\u{5B99}\u{6D2A}\u{8352}	-	15	64	7.1799	BLOCKLISTED,INSUFFICIENT_ENTROPY
+\u{4E2D}\u{534E}\u{4EBA}\u{6C11}\u{5171}\u{548C}\u{56FD}\u{4E07}\u{5C81}	-	15	64	7.1799	BLOCKLISTED,INSUFFICIENT_ENTROPY
+\u{6211}\u{7231}\u{5317}\u{4EAC}\u{5929}\u{5B89}\u{95E8}!	-	15	64	12.2243	BLOCKLISTED,INSUFFICIENT_ENTROPY
+5201314\u{6211}\u{7231}\u{4F60}\u{4E00}\u{751F}\u{4E00}\u{4E16}	-	15	64	15.3598	INSUFFICIENT_ENTROPY
+\u{3044}\u{308D}\u{306F}\u{306B}\u{307B}\u{3078}\u{3068}\u{3061}\u{308A}\u{306C}\u{308B}\u{3092}\u{308F}\u{304B}\u{3088}	-	15	64	13.9917	INSUFFICIENT_ENTROPY
+qwertyuiopasdfghjkl\u{9}	-	15	64	24.2436	INSUFFICIENT_ENTROPY
+monkeydragonshadow\u{9}	-	15	64	21.5397	INSUFFICIENT_ENTROPY
+1qaz2wsx3edc4rfv\u{A}	-	15	64	20.7883	INSUFFICIENT_ENTROPY
+password123456\u{D}\u{A}	-	15	64	17.2567	TOO_SHORT,INSUFFICIENT_ENTROPY
+p1a2s3s4w5o6r7d8	-	15	64	18.6718	BLOCKLISTED,INSUFFICIENT_ENTROPY
+p9a8s7s6w5o4r3d2	-	15	64	18.6718	BLOCKLISTED,INSUFFICIENT_ENTROPY
+i1l2o3v4e5y6o7u8	-	15	64	18.6718	BLOCKLISTED,INSUFFICIENT_ENTROPY
+qawbecrdteyfugihoj	-	15	64	27.0082	INSUFFICIENT_ENTROPY
+ppaasssswwoorrdd1122	-	15	64	18.5198	INSUFFICIENT_ENTROPY
+pppaaasssssswwwooorrrddd111	-	15	64	13.9348	INSUFFICIENT_ENTROPY
+p12a34s56s78w90o12r34d56	-	15	64	42.4692	BLOCKLISTED,INSUFFICIENT_ENTROPY

@@ -142,7 +142,9 @@ final class EntrySeals {
     /**
      * Seals the author and the owner tag of an entry anew, under another
      * Circle Secret: when the Circle Secret is rotated. An entry sealed
-     * with the new secret already is left as it is.
+     * with the new secret already is left as it is. An author which opens
+     * with neither secret is left as it is and counted as a failed row
+     * (RowSealAlarm).
      *
      * @param from     The Circle Secret they may be sealed with
      * @param to       The new Circle Secret
@@ -156,6 +158,12 @@ final class EntrySeals {
         }
         final String memberId = tryOpenAuthor(from, circleId, entry);
         if (memberId == null) {
+            if (entry.getAuthor() != null) {
+                // The author opens with neither secret: the entry keeps a tag which matches no Trustee, so it would
+                // look as if its author had left. Not in silence: counted and logged as a row which fails, as
+                // when it is read (openAuthor).
+                RowSealAlarm.failed(EntryEntity.TABLE, entry.getMetadata().getExternalId());
+            }
             return false;
         }
         entry.setAuthor(sealAuthor(to, circleId, entry, memberId));

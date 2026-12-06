@@ -103,10 +103,26 @@ final class EntrySealsTest {
     void testAnEntrySealedWithAnotherSecretIsLeftAsItIs() {
         final EntryEntity entry = sealedWith(other);
         final byte[] author = entry.getAuthor();
+        final long failures = RowSealAlarm.failures();
 
         assertFalse(EntrySeals.reseal(retiring, current, CIRCLE_ID, entry));
         assertArrayEquals(author, entry.getAuthor());
         assertEquals(EntrySeals.ownerTag(other, CIRCLE_ID, MEMBER_ID), entry.getOwnerTag());
+        // R4-2: not in silence, the entry is a failed row, as when it is read.
+        assertTrue(RowSealAlarm.failures() >= failures + 1);
+    }
+
+    @Test
+    void testAnEntryWhichIsSealedAnewOrHasNoAuthorIsNotAFailure() {
+        final long failures = RowSealAlarm.failures();
+        final EntryEntity sealed = sealedWith(retiring);
+        final EntryEntity without = sealedWith(current);
+        without.setAuthor(null);
+
+        assertTrue(EntrySeals.reseal(retiring, current, CIRCLE_ID, sealed));
+        assertFalse(EntrySeals.reseal(retiring, current, CIRCLE_ID, sealed));
+        assertFalse(EntrySeals.reseal(retiring, current, CIRCLE_ID, without));
+        assertEquals(failures, RowSealAlarm.failures());
     }
 
     /**

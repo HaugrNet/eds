@@ -33,6 +33,7 @@ import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 import java.io.ByteArrayInputStream;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.responses.EDSResponse;
@@ -74,11 +75,13 @@ import org.slf4j.LoggerFactory;
  *   length: past the limit of its class it is answered with 413 and
  *   its stream reset, so the rest is never received, also for an endpoint
  *   which reads no body at all;</li>
- *   <li>takes a place among the bodies under way of its source
- *   ({@link BodyGate}, {@value #PER_SOURCE}; the source of
- *   {@link SourceFilter}), and its bytes of the pool of its class, as they arrive, so holding memory costs
- *   the client as much bandwidth; beyond either it is answered as busy (503, {@code SERVICE_BUSY}). The pools
- *   share a quarter of the heap, and what one holds is never taken from another.</li>
+ *   <li>takes its bytes of the pool of its class, as they arrive, so holding memory costs the client as much
+ *   bandwidth ({@link BodyGate}); beyond what the pool has left, or what its source may hold of the pool (the
+ *   share of the source, see {@link BodyGate#share(BodyPool)}; the source of {@link SourceFilter}), it is answered
+ *   as busy (503, {@code SERVICE_BUSY}). The pools share a quarter of the heap, and what one holds is never taken
+ *   from another. The stone does not count the bodies of a source, only their bytes: a body of one byte holds one
+ *   byte. Behind a proxy which the stone does not trust the whole group is one source, so one who really sends the
+ *   share of a pool keeps every body of that pool of the group answered as busy for as long as he sends.</li>
  * </ul>
  *
  * <p>The bytes stay held until the response ends, not only until the body has arrived: a request which then
@@ -110,13 +113,17 @@ public class BodyReceiver {
     static final long LARGE_SECONDS = 130;
     /** The pace of a body where the stone's slowest pace is switched off. */
     static final long FALLBACK_PACE = 1024;
-    /** Bodies under way of one source at once. */
-    static final int PER_SOURCE = 32;
     static final String BUSY = "The stone is receiving as many request bodies as it allows, try again shortly.";
     static final int REQUEST_TIMEOUT = 408;
 
+    // One line a minute for the whole stone: any anonymous client can make a source hold its share, so it is neither
+    // a line for each nor a warning.
+    private static final long SOURCE_FULL_LOG_NANOS = TimeUnit.MINUTES.toNanos(1);
+
     private final Settings settings;
-    private final BodyGate gate;
+    private final AtomicLong lastSourceFullLog = new AtomicLong(System.nanoTime() - SOURCE_FULL_LOG_NANOS);
+    // Swapped for a small one by the tests only, while no body is under way.
+    private final AtomicReference<BodyGate> gate = new AtomicReference<>();
     // The time in all of each pool, in seconds; the tests make them short.
     private final AtomicReference<Caps> caps = new AtomicReference<>();
 
@@ -128,13 +135,13 @@ public class BodyReceiver {
     }
 
     BodyReceiver(final Settings settings) {
-        this(settings, BodyGate.forHeap(PER_SOURCE, Runtime.getRuntime().maxMemory(), BodyClass.LARGE.limit(settings)),
+        this(settings, BodyGate.forHeap(Runtime.getRuntime().maxMemory(), BodyClass.LARGE.limit(settings)),
                 PRE_AUTH_SECONDS, JSON_SECONDS, LARGE_SECONDS);
     }
 
-    BodyReceiver(final Settings settings, final BodyGate gate, final long preAuthSeconds, final long jsonSeconds, final long largeSeconds) {
+    BodyReceiver(final Settings settings, final BodyGate bodyGate, final long preAuthSeconds, final long jsonSeconds, final long largeSeconds) {
         this.settings = settings;
-        this.gate = gate;
+        this.gate.set(bodyGate);
         this.caps.set(new Caps(preAuthSeconds, jsonSeconds, largeSeconds));
     }
 
@@ -151,7 +158,16 @@ public class BodyReceiver {
 
     /** What the bodies may hold; for the tests. */
     BodyGate gate() {
-        return gate;
+        return gate.get();
+    }
+
+    /**
+     * Sets what the bodies may hold, for the tests, which make it small; only while no body is under way.
+     *
+     * @param bodyGate The gate
+     */
+    void gate(final BodyGate bodyGate) {
+        this.gate.set(bodyGate);
     }
 
     /**
@@ -229,13 +245,14 @@ public class BodyReceiver {
         private final BodyClass bodyClass;
         private final BodyPool pool;
         private final long limit;
+        // The gate this body started at, so what it took goes back to the same one.
+        private final BodyGate taking = BodyReceiver.this.gate.get();
         private final boolean http2;
         private final BodyDeadline deadline;
         // Let go of once the body is handed on as bytes, so it is held once.
         private Buffer body = Buffer.buffer();
         private long received = 0;
         private long taken = 0;
-        private boolean underWay = false;
         private boolean over = false;
         private long timer = -1;
 
@@ -255,12 +272,6 @@ public class BodyReceiver {
         void start() {
             // Whatever ends the request gives back what its body holds.
             context.addEndHandler(_ -> release());
-            if (!gate.start(source)) {
-                LOGGER.debug("A request body of {} was answered as busy: the source has {} under way.", source, gate.perSource());
-                refuse(ReturnCode.SERVICE_BUSY.getHttpCode(), ReturnCode.SERVICE_BUSY, BUSY);
-                return;
-            }
-            underWay = true;
             final HttpServerRequest request = context.request();
             request.exceptionHandler(_ -> release());
             request.handler(this);
@@ -282,13 +293,35 @@ public class BodyReceiver {
             if (received > limit) {
                 LOGGER.debug("A request body was ended at {} bytes, over the {} allowed.", received, limit);
                 refuse(ReturnCode.CONTENT_TOO_LARGE.getHttpCode(), ReturnCode.CONTENT_TOO_LARGE, BodyLimit.tooLargeMessage(bodyClass, limit));
-            } else if (gate.take(pool, part.length())) {
-                taken += part.length();
-                body.appendBuffer(part);
             } else {
-                LOGGER.debug("A request body was answered as busy: the bodies of the pool {} hold {} bytes.", pool, gate.budget(pool));
-                refuse(ReturnCode.SERVICE_BUSY.getHttpCode(), ReturnCode.SERVICE_BUSY, BUSY);
+                final BodyGate.Fit fit = taking.take(source, pool, part.length());
+                if (fit == BodyGate.Fit.TAKEN) {
+                    taken += part.length();
+                    body.appendBuffer(part);
+                } else {
+                    busy(fit);
+                }
             }
+        }
+
+        // Tells once a minute that a source holds its share of the bodies.
+        private void sourceFull() {
+            final long now = System.nanoTime();
+            final long last = lastSourceFullLog.get();
+            if (((now - last) >= SOURCE_FULL_LOG_NANOS) && lastSourceFullLog.compareAndSet(last, now)) {
+                LOGGER.info("A source holds its share of the request bodies and its next body was answered as busy: if the source is a proxy, "
+                        + "see eds.proxy.trusted.");
+            }
+        }
+
+        private void busy(final BodyGate.Fit fit) {
+            if (fit == BodyGate.Fit.SOURCE_FULL) {
+                LOGGER.debug("A request body of {} was answered as busy: the source holds its share of the pool {}.", source, pool);
+                sourceFull();
+            } else {
+                LOGGER.debug("A request body was answered as busy: the bodies of the pool {} hold {} bytes.", pool, taking.budget(pool));
+            }
+            refuse(ReturnCode.SERVICE_BUSY.getHttpCode(), ReturnCode.SERVICE_BUSY, BUSY);
         }
 
         private void arm(final long nanos) {
@@ -360,10 +393,6 @@ public class BodyReceiver {
                 context.vertx().cancelTimer(timer);
                 timer = -1;
             }
-            if (underWay) {
-                underWay = false;
-                gate.arrived(source);
-            }
         }
 
         // The answer is out, or the connection gone: nothing of the body is held any more. Whatever ends the
@@ -373,7 +402,7 @@ public class BodyReceiver {
             body = null;
             final long give = taken;
             taken = 0;
-            gate.give(pool, give);
+            taking.give(source, pool, give);
         }
     }
 }

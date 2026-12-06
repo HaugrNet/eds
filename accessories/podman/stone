@@ -859,12 +859,23 @@ HTTPS by a reverse proxy                                                [ROOT]
                   max_size 17MiB
               }
               reverse_proxy 127.0.0.1:@PORT@ {
+                  request_buffers 17MiB
                   flush_interval -1
               }
           }
       }
 
       # systemctl reload caddy
+
+    request_buffers makes Caddy receive an ordinary body (17 MiB at most)
+    whole before it connects to the stone, so a client which sends a byte a
+    second does not hold a body of the stone meanwhile; Caddy keeps each such
+    body in its memory until it is complete, up to 17 MiB, with no deadline
+    of its own (the stone's times do not apply while Caddy holds a body).
+    It needs Caddy 2.6 or newer. Keep it equal to max_size. Leave it out of
+    the upload of a file, which streams to the stone's database. Another proxy
+    which passes a body on as it arrives leaves that to the stone, which bounds
+    the bytes a source holds, not the bodies (SECURITY.md).
 
     Caddy is written in Go, which does not let TLS 1.3 cipher suites be
     chosen: it offers AES-128-GCM and ChaCha20-Poly1305 beside AES-256-GCM in

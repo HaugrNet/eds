@@ -17,6 +17,7 @@
 package net.haugr.eds.core;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
@@ -43,6 +44,11 @@ final class ProxyTemplatesTest {
 
     private static final Pattern NGINX_LIMIT = Pattern.compile("client_max_body_size\\s+(\\d+)m;");
     private static final Pattern CADDY_LIMIT = Pattern.compile("max_size\\s+(\\d+)MiB");
+    // The options of the reverse_proxy of the two handles of the Caddy block.
+    private static final Pattern CADDY_UPLOAD_HANDLE = Pattern.compile("handle @upload \\{\\s+request_body \\{[^}]*\\}\\s+reverse_proxy [^{]*\\{([^}]*)\\}");
+    private static final Pattern CADDY_OTHER_HANDLE = Pattern.compile("handle \\{\\s+request_body \\{[^}]*\\}\\s+reverse_proxy [^{]*\\{([^}]*)\\}");
+    private static final Pattern CADDY_OTHER_MAX_SIZE = Pattern.compile("handle \\{\\s+request_body \\{\\s+max_size (\\d+MiB)");
+    private static final Pattern CADDY_BUFFERS = Pattern.compile("request_buffers (\\d+MiB)");
     private static final long FILE_MEBIBYTES = 1100;
     private static final long API_MEBIBYTES = 17;
 
@@ -73,6 +79,36 @@ final class ProxyTemplatesTest {
             assertEquals(List.of(FILE_MEBIBYTES, API_MEBIBYTES), limits(CADDY_LIMIT, text), "the guide has the same limits for Caddy");
             assertTrue(text.contains("method PUT\n"), "the guide's Caddy handle of the upload takes the method PUT only");
             assertTrue(text.contains("path_regexp ^/api/v1/data/[^/]+/content/?$"), "the guide's Caddy matcher is the same as the script's");
+        }
+    }
+
+    @Test
+    void testCaddyReceivesAnOrdinaryBodyWholeBeforeItDialsTheStoneButStreamsAnUpload() throws IOException {
+        // HTTP4-2: Caddy passes a body on as it arrives, so a client which sends a byte a second holds a body of the stone
+        // for as long as it likes; with request_buffers an ordinary body (17 MiB at most) reaches the stone whole. The upload
+        // of a file must not be buffered: it is streamed to the database. Checked with Caddy 2.11 (a body sent a byte at a
+        // time reached the stone only once complete, and a 20 MiB upload still streamed).
+        final Path root = Path.of("..").toAbsolutePath().normalize();
+        final Path file = root.resolve("accessories/podman/stone");
+        assumeTrue(Files.isRegularFile(file), "The stone script is not next to the module");
+        final List<String> texts = new ArrayList<>();
+        texts.add(Files.readString(file, StandardCharsets.UTF_8));
+        final Path guide = root.resolve("RUNNING.md");
+        if (Files.isRegularFile(guide)) {
+            texts.add(Files.readString(guide, StandardCharsets.UTF_8));
+        }
+        for (final String text : texts) {
+            final Matcher upload = CADDY_UPLOAD_HANDLE.matcher(text);
+            final Matcher other = CADDY_OTHER_HANDLE.matcher(text);
+            assertTrue(upload.find() && other.find(), "the Caddy block has a handle for the upload and one for the rest");
+            assertTrue(other.group(1).contains("request_buffers 17MiB"), "an ordinary body is received whole by Caddy first: " + other.group(1));
+            // What Caddy buffers is what it allows: the two sizes of the ordinary handle are one number.
+            final Matcher allowed = CADDY_OTHER_MAX_SIZE.matcher(text);
+            final Matcher buffered = CADDY_BUFFERS.matcher(other.group(1));
+            assertTrue(allowed.find() && buffered.find(), "the ordinary handle has a max_size and a request_buffers");
+            assertEquals(allowed.group(1), buffered.group(1), "request_buffers equals max_size in the ordinary handle");
+            assertFalse(upload.group(1).contains("request_buffers"), "the upload of a file is not buffered: " + upload.group(1));
+            assertTrue(upload.group(1).contains("flush_interval -1"), "the upload is passed on as it arrives");
         }
     }
 

@@ -50,8 +50,8 @@ import org.junit.jupiter.api.Test;
 /**
  * <p>The bodies of the API are received on the event loop, whole, before a
  * thread of the worker pool takes the request: a body which comes slowly
- * holds no thread, is ended once it falls behind the pace, and a source has
- * only so many under way. Before, 200 anonymous logins which sent a byte a
+ * holds no thread, is ended once it falls behind the pace, and a source holds
+ * only its share of the bytes. Before, 200 anonymous logins which sent a byte a
  * minute held every worker thread, and the API stopped answering.</p>
  *
  * @author Kim Jensen
@@ -67,7 +67,12 @@ final class EdsBodyReceiverTest {
     private static final String MEMBERS = Constants.REST_API + "/members";
     private static final String ADD_DATA = Constants.REST_API + "/data/addData";
     private static final String THUMBNAIL = Constants.REST_API + Constants.REST_DATA_BASE + "/c1e7c6a0-0000-4000-8000-000000000001/thumbnail";
-    private static final int SLOW_BODIES = BodyReceiver.PER_SOURCE + 8;
+    // More than the 32 bodies of one source which the stone counted before.
+    private static final int SLOW_BODIES = 40;
+    private static final int MANY_SLOW_BODIES = 100;
+    // A second loopback address: the stone keys a source by the address of the connection. On Linux all of 127.0.0.0/8 is
+    // loopback; where the system does not let a socket bind to it, the tests which need a second source are skipped.
+    private static final String OTHER_SOURCE = "127.0.0.2";
 
     @TestHTTPResource("/")
     URL root;
@@ -88,9 +93,9 @@ final class EdsBodyReceiverTest {
             for (int i = 0; i < SLOW_BODIES; i++) {
                 answers.add(slowLogin(client));
             }
-            // A source has only so many under way; the rest are told at once.
-            waitFor(() -> answers.stream().filter(answer -> answer.getNow(0) == 503).count() == (SLOW_BODIES - BodyReceiver.PER_SOURCE));
-            assertEquals(BodyReceiver.PER_SOURCE, receiver.gate().underWay("127.0.0.1"));
+            // A source has no count of bodies under way: all are held, none is told it is busy, each holds its one byte.
+            waitFor(() -> receiver.gate().held(BodyPool.PRE_AUTH) == SLOW_BODIES);
+            assertEquals(0, answers.stream().filter(answer -> answer.getNow(0) == 503).count());
 
             // Meanwhile the stone answers, as the waiting bodies hold no thread.
             final long start = System.nanoTime();
@@ -101,11 +106,131 @@ final class EdsBodyReceiverTest {
             assertTrue((System.nanoTime() - start) < TimeUnit.SECONDS.toNanos(5));
 
             // After the grace the slow ones are ended, and give back what they held.
-            waitFor(() -> answers.stream().filter(answer -> answer.getNow(0) == BodyReceiver.REQUEST_TIMEOUT).count() == BodyReceiver.PER_SOURCE);
-            waitFor(() -> receiver.gate().underWay("127.0.0.1") == 0);
+            waitFor(() -> answers.stream().filter(answer -> answer.getNow(0) == BodyReceiver.REQUEST_TIMEOUT).count() == SLOW_BODIES);
             waitFor(() -> receiver.gate().held() == 0);
         } finally {
             client.close();
+        }
+    }
+
+    @Test
+    void testManySlowOneByteLoginsDoNotRefuseTheLoginOfTheSameSource() throws Exception {
+        // HTTP4-2: at 32 bodies of one source under way the stone answered every body of that source, an honest login
+        // too, as busy; a one-byte body holds one byte, so it is the bytes which count.
+        receiver.caps(4, 4, 4);
+        final HttpClient client = vertx.createHttpClient(new HttpClientOptions().setProtocolVersion(HttpVersion.HTTP_1_1),
+                new PoolOptions().setHttp1MaxSize(MANY_SLOW_BODIES + 2));
+        try {
+            final List<CompletableFuture<Integer>> answers = new ArrayList<>();
+            for (int i = 0; i < MANY_SLOW_BODIES; i++) {
+                answers.add(slowLogin(client));
+            }
+            waitFor(() -> receiver.gate().held(BodyPool.PRE_AUTH) == MANY_SLOW_BODIES);
+            assertNotEquals(503, statusOf(HttpMethod.POST, LOGIN, NOBODY), "A complete login of the same source is not refused.");
+            waitFor(() -> answers.stream().filter(answer -> answer.getNow(0) == BodyReceiver.REQUEST_TIMEOUT).count() == MANY_SLOW_BODIES);
+            waitFor(() -> receiver.gate().held() == 0);
+        } finally {
+            receiver.caps(BodyReceiver.PRE_AUTH_SECONDS, BodyReceiver.JSON_SECONDS, BodyReceiver.LARGE_SECONDS);
+            client.close();
+        }
+    }
+
+    @Test
+    void testASourceWhichSendsItsWholeShareIsRefused() throws Exception {
+        assumeASecondSource();
+        // Accepted limit, HTTP4-2: behind a proxy which the stone does not trust a whole group is one source, and one
+        // who really sends the share of the requests before the authentication (1 MiB at a heap of 256 MiB, which costs
+        // him about 0.8 Mbit/s) keeps every login of the group answered as busy. SECURITY.md names it; this pins it.
+        final BodyGate small = smallGate();
+        final BodyGate before = receiver.gate();
+        receiver.gate(small);
+        receiver.caps(4, 4, 4);
+        final HttpClient client = vertx.createHttpClient(new HttpClientOptions().setProtocolVersion(HttpVersion.HTTP_1_1),
+                new PoolOptions().setHttp1MaxSize(64));
+        final HttpClient other = vertx.createHttpClient(new HttpClientOptions().setProtocolVersion(HttpVersion.HTTP_1_1).setLocalAddress(OTHER_SOURCE));
+        try {
+            final long share = small.budget(BodyPool.PRE_AUTH) / 4;
+            final long one = BodyClass.PRE_AUTH.limit(Settings.getInstance()) - 1;
+            final List<CompletableFuture<String>> held = fill(client, LOGIN, share, one);
+            waitFor(() -> small.held(BodyPool.PRE_AUTH) == share);
+            assertEquals(503, statusOf(client, HttpMethod.POST, LOGIN, NOBODY), "The source holds its share: its next login is busy.");
+            assertNotEquals(503, statusOf(other, HttpMethod.POST, LOGIN, NOBODY), "Another source is not held up by it.");
+            for (final CompletableFuture<String> answer : held) {
+                assertTrue(answer.get(WAIT_SECONDS, TimeUnit.SECONDS).startsWith("408 "));
+            }
+            waitFor(() -> small.held() == 0);
+            assertNotEquals(503, statusOf(client, HttpMethod.POST, LOGIN, NOBODY), "Once they ended, the login works again.");
+        } finally {
+            receiver.caps(BodyReceiver.PRE_AUTH_SECONDS, BodyReceiver.JSON_SECONDS, BodyReceiver.LARGE_SECONDS);
+            receiver.gate(before);
+            client.close();
+            other.close();
+        }
+    }
+
+    @Test
+    void testAJsonFloodOfOneSourceKeepsNoOtherSourceOut() throws Exception {
+        assumeASecondSource();
+        final BodyGate small = smallGate();
+        final BodyGate before = receiver.gate();
+        receiver.gate(small);
+        receiver.caps(4, 4, 4);
+        final HttpClient client = vertx.createHttpClient(new HttpClientOptions().setProtocolVersion(HttpVersion.HTTP_1_1),
+                new PoolOptions().setHttp1MaxSize(64));
+        final HttpClient other = vertx.createHttpClient(new HttpClientOptions().setProtocolVersion(HttpVersion.HTTP_1_1).setLocalAddress(OTHER_SOURCE));
+        try {
+            final long share = small.budget(BodyPool.JSON) / 4;
+            final long one = BodyClass.JSON.limit(Settings.getInstance()) - 1;
+            final List<CompletableFuture<String>> held = fill(client, MEMBERS + "/fetchMembers", share, one);
+            waitFor(() -> small.held(BodyPool.JSON) == share);
+            // At HEAD the whole JSON pool could be filled by one source (32 bodies of 1 MiB); now it keeps its share.
+            assertEquals(503, statusOf(client, HttpMethod.POST, MEMBERS + "/fetchMembers", NOBODY));
+            assertNotEquals(503, statusOf(other, HttpMethod.POST, MEMBERS + "/fetchMembers", NOBODY));
+            for (final CompletableFuture<String> answer : held) {
+                assertTrue(answer.get(WAIT_SECONDS, TimeUnit.SECONDS).startsWith("408 "));
+            }
+            waitFor(() -> small.held() == 0);
+        } finally {
+            receiver.caps(BodyReceiver.PRE_AUTH_SECONDS, BodyReceiver.JSON_SECONDS, BodyReceiver.LARGE_SECONDS);
+            receiver.gate(before);
+            client.close();
+            other.close();
+        }
+    }
+
+    @Test
+    void testASourceHoldsTwoLargeBodiesAtASmallHeap() throws Exception {
+        assumeASecondSource();
+        // The floor of the share: at a heap of 256 MiB the pool of the large bodies is 44 MiB and a source may hold 32,
+        // two bodies of the largest size, as it could before shares existed.
+        final BodyGate small = smallGate();
+        final BodyGate before = receiver.gate();
+        receiver.gate(small);
+        receiver.caps(4, 4, 60);
+        final HttpClient client = vertx.createHttpClient(new HttpClientOptions().setProtocolVersion(HttpVersion.HTTP_1_1));
+        final HttpClient other = vertx.createHttpClient(new HttpClientOptions().setProtocolVersion(HttpVersion.HTTP_1_1).setLocalAddress(OTHER_SOURCE));
+        try {
+            final long limit = BodyClass.LARGE.limit(Settings.getInstance());
+            final List<CompletableFuture<String>> held = new ArrayList<>();
+            for (int i = 0; i < 2; i++) {
+                held.add(partialBody(client, ADD_DATA, limit, limit - 1));
+            }
+            waitFor(() -> small.held(BodyPool.LARGE) == 2 * (limit - 1));
+            // What is left of the share is less than a kilobyte, so even a small third body of the large class is refused, as the
+            // pool has room (12 MiB) it is the share which refuses it.
+            assertTrue((small.share(BodyPool.LARGE) - small.heldBy("127.0.0.1")) < 1024, "The margin of the share");
+            assertTrue(small.held(BodyPool.LARGE) < small.budget(BodyPool.LARGE) - 1024 * 1024, "The pool has room");
+            assertEquals(503, statusOf(client, HttpMethod.POST, ADD_DATA, "x".repeat(1024)), "A third one is busy.");
+            assertNotEquals(503, statusOf(other, HttpMethod.POST, MEMBERS + "/fetchMembers", NOBODY), "Small bodies of another source are not.");
+            for (final CompletableFuture<String> answer : held) {
+                assertTrue(answer.get(WAIT_SECONDS * 4, TimeUnit.SECONDS).startsWith("408 "));
+            }
+            waitFor(() -> small.held() == 0);
+        } finally {
+            receiver.caps(BodyReceiver.PRE_AUTH_SECONDS, BodyReceiver.JSON_SECONDS, BodyReceiver.LARGE_SECONDS);
+            receiver.gate(before);
+            client.close();
+            other.close();
         }
     }
 
@@ -135,7 +260,7 @@ final class EdsBodyReceiverTest {
         final BodyGate gate = receiver.gate();
         final long budget = gate.budget(BodyPool.PRE_AUTH);
         // As if the bodies of the requests before the authentication held all of it.
-        assertTrue(gate.take(BodyPool.PRE_AUTH, budget - gate.held(BodyPool.PRE_AUTH)));
+        assertEquals(BodyGate.Fit.TAKEN, gate.take(null, BodyPool.PRE_AUTH, budget - gate.held(BodyPool.PRE_AUTH)));
         final HttpClient client = vertx.createHttpClient(new HttpClientOptions().setProtocolVersion(HttpVersion.HTTP_1_1));
         try {
             final HttpClientResponse busy = client.request(HttpMethod.POST, root.getPort(), root.getHost(), LOGIN)
@@ -144,7 +269,7 @@ final class EdsBodyReceiverTest {
                     .toCompletionStage().toCompletableFuture().get(WAIT_SECONDS, TimeUnit.SECONDS);
             assertEquals(503, busy.statusCode());
         } finally {
-            gate.give(BodyPool.PRE_AUTH, budget);
+            gate.give(null, BodyPool.PRE_AUTH, budget);
             client.close();
         }
         assertEquals(0, gate.held());
@@ -184,7 +309,7 @@ final class EdsBodyReceiverTest {
         // The flood of round 8 against addData: it fills the pool of the large bodies and, through the pool, only that.
         final BodyGate gate = receiver.gate();
         final long budget = gate.budget(BodyPool.LARGE);
-        assertTrue(gate.take(BodyPool.LARGE, budget - gate.held(BodyPool.LARGE)));
+        assertEquals(BodyGate.Fit.TAKEN, gate.take(null, BodyPool.LARGE, budget - gate.held(BodyPool.LARGE)));
         try {
             assertEquals(200, statusOf(HttpMethod.POST, LOGIN, NOBODY));
             assertEquals(200, statusOf(HttpMethod.POST, VERSION, "{}"));
@@ -194,7 +319,7 @@ final class EdsBodyReceiverTest {
             assertEquals(budget, gate.held(BodyPool.LARGE), "The refused body took nothing which stays.");
             assertEquals(0, gate.held(BodyPool.JSON) + gate.held(BodyPool.PRE_AUTH));
         } finally {
-            gate.give(BodyPool.LARGE, budget);
+            gate.give(null, BodyPool.LARGE, budget);
         }
         assertEquals(0, gate.held());
     }
@@ -203,7 +328,7 @@ final class EdsBodyReceiverTest {
     void testAFullJsonPoolStopsNoLoginAndNoLargeBody() throws Exception {
         final BodyGate gate = receiver.gate();
         final long budget = gate.budget(BodyPool.JSON);
-        assertTrue(gate.take(BodyPool.JSON, budget - gate.held(BodyPool.JSON)));
+        assertEquals(BodyGate.Fit.TAKEN, gate.take(null, BodyPool.JSON, budget - gate.held(BodyPool.JSON)));
         try {
             assertEquals(200, statusOf(HttpMethod.POST, LOGIN, NOBODY));
             assertEquals(200, statusOf(HttpMethod.POST, VERSION, "{}"));
@@ -212,7 +337,7 @@ final class EdsBodyReceiverTest {
             assertEquals(503, statusOf(HttpMethod.PUT, THUMBNAIL, "x"), "A thumbnail takes from the pool of the JSON requests.");
             assertEquals(budget, gate.held(BodyPool.JSON));
         } finally {
-            gate.give(BodyPool.JSON, budget);
+            gate.give(null, BodyPool.JSON, budget);
         }
         assertEquals(0, gate.held());
     }
@@ -221,14 +346,14 @@ final class EdsBodyReceiverTest {
     void testAFullPreAuthenticationPoolStopsNoOtherBody() throws Exception {
         final BodyGate gate = receiver.gate();
         final long budget = gate.budget(BodyPool.PRE_AUTH);
-        assertTrue(gate.take(BodyPool.PRE_AUTH, budget - gate.held(BodyPool.PRE_AUTH)));
+        assertEquals(BodyGate.Fit.TAKEN, gate.take(null, BodyPool.PRE_AUTH, budget - gate.held(BodyPool.PRE_AUTH)));
         try {
             assertEquals(503, statusOf(HttpMethod.POST, LOGIN, NOBODY));
             assertNotEquals(503, statusOf(HttpMethod.POST, ADD_DATA, NOBODY));
             assertNotEquals(503, statusOf(HttpMethod.POST, MEMBERS + "/fetchMembers", NOBODY));
             assertEquals(budget, gate.held(BodyPool.PRE_AUTH));
         } finally {
-            gate.give(BodyPool.PRE_AUTH, budget);
+            gate.give(null, BodyPool.PRE_AUTH, budget);
         }
         assertEquals(0, gate.held());
     }
@@ -263,15 +388,47 @@ final class EdsBodyReceiverTest {
         }
     }
 
+    // A plain local socket on purpose: it only tests whether the system can bind the second loopback address.
+    @SuppressWarnings("findsecbugs:UNENCRYPTED_SOCKET")
+    private static void assumeASecondSource() {
+        try (java.net.Socket probe = new java.net.Socket()) {
+            probe.bind(new java.net.InetSocketAddress(OTHER_SOURCE, 0));
+        } catch (final java.io.IOException e) {
+            org.junit.jupiter.api.Assumptions.abort("No second loopback address (" + OTHER_SOURCE + "): " + e.getMessage());
+        }
+    }
+
+    // A small heap, so that the shares are small too: 256 MiB, a pool of 4 MiB before the authentication, of 16 MiB for
+    // JSON and of 44 MiB for the large bodies.
+    private BodyGate smallGate() {
+        return BodyGate.forHeap(256L * 1024 * 1024, BodyClass.LARGE.limit(Settings.getInstance()));
+    }
+
+    // Slow bodies which together hold exactly the bytes: each announces one more byte than it sends, so none is complete.
+    private List<CompletableFuture<String>> fill(final HttpClient client, final String path, final long bytes, final long one) {
+        final List<CompletableFuture<String>> bodies = new ArrayList<>();
+        long left = bytes;
+        while (left > 0) {
+            final long part = Math.min(left, one);
+            bodies.add(partialBody(client, path, one + 1, part));
+            left -= part;
+        }
+        return bodies;
+    }
+
     private int statusOf(final HttpMethod method, final String path, final String body) throws Exception {
         final HttpClient client = vertx.createHttpClient(new HttpClientOptions().setProtocolVersion(HttpVersion.HTTP_1_1));
         try {
-            return client.request(method, root.getPort(), root.getHost(), path)
-                    .compose(request -> request.putHeader("Content-Type", JSON_TYPE).putHeader("Authorization", "Bearer AAAA").send(body))
-                    .toCompletionStage().toCompletableFuture().get(WAIT_SECONDS, TimeUnit.SECONDS).statusCode();
+            return statusOf(client, method, path, body);
         } finally {
             client.close();
         }
+    }
+
+    private int statusOf(final HttpClient client, final HttpMethod method, final String path, final String body) throws Exception {
+        return client.request(method, root.getPort(), root.getHost(), path)
+                .compose(request -> request.putHeader("Content-Type", JSON_TYPE).putHeader("Authorization", "Bearer AAAA").send(body))
+                .toCompletionStage().toCompletableFuture().get(WAIT_SECONDS, TimeUnit.SECONDS).statusCode();
     }
 
     // Announces the length, sends the part at once, then nothing; completes with the status and the text of the answer.

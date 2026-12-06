@@ -320,11 +320,18 @@ The size of a request body:
   reset stream in HTTP/2). A 10 MiB inline content, 13.98 MB of Base64, needs about
   105 KiB/s from the first second to arrive within 130 seconds; content which a
   slower link sends goes with `PUT /data/{dataId}/content`, which has no such time.
-  One source (see `EDS_TRUSTED_PROXIES`) has at most 32 bodies under way at once,
-  and the bodies of a class hold at most the pool of the class: a sixteenth, a
+  The bodies of a class hold at most the pool of the class: a sixteenth, a
   quarter and the rest of a budget of a quarter of the heap (at least 32 MiB),
-  8, 32 and 88 MiB at `-Xmx512m`, the large pool at least two large bodies;
-  beyond either the answer is `503` (`SERVICE_BUSY`). A flood of one class is
+  8, 32 and 88 MiB at `-Xmx512m`, the large pool at least two large bodies. One
+  source (see `EDS_TRUSTED_PROXIES`) holds at most its share of each pool, in bytes: a
+  quarter of the first two and half of the large one, but never less than two bodies
+  of the largest class of the pool (so two inline uploads of the full size fit, and a third
+  large body of any size is then answered `503` while they are held) (2, 8 and 44 MiB at `-Xmx512m`; 0.5, 2 and 32 MiB at
+  128 m, 1, 4 and 32 at 256 m, 4, 16 and 88 at 1 g). The stone does not count the bodies of a source, only
+  their bytes, so a body of one byte holds one byte. Beyond the pool or the share the answer is
+  `503` (`SERVICE_BUSY`); a source which really sends its share of the first pool, at 0.4
+  (128 m) to 3.4 Mbit/s (1 g), keeps its logins and the logins of everyone behind the same
+  source answered `503` for as long as it sends (`SECURITY.md`, "The size of a request"). A flood of one class is
   answered `503` for that class while it runs, and does not touch the others: one of
   the smallest class (64 KiB, the login among them) stops the logins, one of the JSON
   class the authenticated calls with a JSON body, `updateMember` and thumbnails, one
@@ -1352,8 +1359,8 @@ Whichever proxy it is, it must:
 - allow bodies up to the largest file of the stone (1000 MiB by default) for the upload of a
   file (`PUT /api/v1/data/{dataId}/content`) only, and pass it on while it arrives, without
   storing it first; for every other request allow no more than 17 MiB (the stone refuses a
-  larger one at 16 MiB anyway): other bodies may be received whole first (the nginx of `stone
-  help proxy` does), and a proxy which allows a file's size for all of them stores up to that
+  larger one at 16 MiB anyway): other bodies may be received whole first (the nginx and the Caddy of
+  `stone help proxy` do), and a proxy which allows a file's size for all of them stores up to that
   on its disk for each anonymous request before the stone can refuse it; the stone bounds the
   bodies itself as well ("Streaming of content"). The 17 MiB is for the stone as it comes: if
   `eds.data.max.inline.size` is raised above about 11 MiB, allow its Base64 (4/3 of it) plus 1 MiB
@@ -1396,11 +1403,28 @@ stone.example.com {
             max_size 17MiB
         }
         reverse_proxy 127.0.0.1:8080 {
+            request_buffers 17MiB
             flush_interval -1
         }
     }
 }
 ```
+
+`request_buffers` makes Caddy receive an ordinary body (17 MiB at most) whole before it connects
+to the stone, so a client which sends a byte a second does not hold a body of the stone
+meanwhile (checked with Caddy 2.11: such a body reached the stone only once it was complete,
+and a 20 MiB upload through the other handle was still passed on as it arrived). The price is
+Caddy's memory: it keeps each such body until it is complete, up to 17 MiB, so a flood of large
+bodies costs Caddy memory instead of the stone's. The template sets **no body deadline** in
+Caddy: while `request_buffers` holds a body, neither the stone's times nor its pace apply, and the
+bytes a client has really sent stay in Caddy's memory until it finishes or the connection ends
+(Caddy has no setting for a deadline of one handle, and a server-wide `read_body` would cut the
+file upload too, so none is set). `request_buffers` needs Caddy 2.6 or newer (2.5 refuses the
+Caddyfile; checked with 2.5.2, 2.6.4 and 2.11.9); the same value is in `max_size` and
+`request_buffers`, keep them equal. Leave it out of the upload of a file, which
+streams to the stone's database. A proxy which passes a body on as it arrives leaves the
+slow body to the stone, which bounds the bytes one source holds (see
+`SECURITY.md`), not the bodies.
 
 Caddy is written in Go, which does not let the TLS 1.3 cipher suites be chosen: it offers
 AES-128-GCM and ChaCha20-Poly1305 beside AES-256-GCM in TLS 1.3 whatever is set. With
@@ -1724,7 +1748,7 @@ stone has no proxy in front of it, none of this applies.
 
 The stone keeps limits for requests nobody has authenticated by their **source**: the places
 to check passphrases (a source holds at most 25 % of them), the delay of wrong passphrases
-(by account name and source), the 32 bodies under way, the places of the streams (shared out
+(by account name and source), the bytes of the bodies under way (a share of each pool), the places of the streams (shared out
 by source, then by Member), the WebSockets which wait for their AUTH (8 for one source). The
 source is the address of the connection; an IPv6 address counts as its /64 network. Behind a
 proxy that is the proxy's address, unless the stone is told to trust the proxy
@@ -1825,13 +1849,13 @@ Whichever proxy it is:
 |-------|-----------------------------------------------|----------------------------------------|
 | Places to check passphrases | all clients share one quarter of the places | a quarter for each client |
 | Delay of wrong passphrases | one delay for each account name, for all clients together | for each account name and client |
-| Bodies under way | 32 for all clients together, then `503` | 32 for each client |
+| Bytes of the bodies under way | all clients share one share of each pool (a quarter of the small pools, half of the large one, at least two bodies of the largest class), then `503` | a share for each client |
 | Places of the streams | all clients are one source in the shares by source; the shares by Member work within it | shared out by client, then by Member |
 | WebSockets waiting for AUTH | 8 for all clients | 8 for each client |
 
 The pools of the bodies (the pre-authentication one 64 KiB per body, in all 8 MiB at
 `-Xmx512m`, with 10 seconds; JSON 1 MiB, 32 MiB, 60 seconds; large 16 MiB, 88 MiB, 130 seconds) are
-for the stone as a whole in both cases: see "Streaming of content" and `SECURITY.md`, "The
+for the stone as a whole in both cases, and a source holds a share of each, in bytes, not a number of bodies: see "Streaming of content" and `SECURITY.md`, "The
 size of a request".
 
 ### A proxy on the same host: who else can name the client

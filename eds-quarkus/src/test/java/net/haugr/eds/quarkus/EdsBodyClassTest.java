@@ -180,7 +180,7 @@ final class EdsBodyClassTest {
                     })
                     .onFailure(written::completeExceptionally);
             written.get(10, TimeUnit.SECONDS);
-            BodyTestSupport.waitFor(() -> receiver.gate().held() == 0 && receiver.gate().underWay("127.0.0.1") == 0);
+            BodyTestSupport.waitFor(() -> receiver.gate().held() == 0 && receiver.gate().heldBy("127.0.0.1") == 0);
             assertNotHandedOn(member);
 
             // The control: the same body, ended by the client, is executed, so the check above would see it.
@@ -199,7 +199,7 @@ final class EdsBodyClassTest {
         final String member = uniqueName("reset-h1-");
         final String body = createMember(member);
         sendCut(body);
-        BodyTestSupport.waitFor(() -> receiver.gate().held() == 0 && receiver.gate().underWay("127.0.0.1") == 0);
+        BodyTestSupport.waitFor(() -> receiver.gate().held() == 0 && receiver.gate().heldBy("127.0.0.1") == 0);
         assertNotHandedOn(member);
     }
 

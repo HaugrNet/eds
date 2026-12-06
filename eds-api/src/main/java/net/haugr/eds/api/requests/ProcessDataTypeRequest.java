@@ -21,6 +21,7 @@ import jakarta.json.bind.annotation.JsonbNillable;
 import net.haugr.eds.api.Share;
 import net.haugr.eds.api.common.Action;
 import net.haugr.eds.api.common.Constants;
+import net.haugr.eds.api.common.NameRule;
 import jakarta.json.bind.annotation.JsonbProperty;
 import jakarta.json.bind.annotation.JsonbPropertyOrder;
 import java.io.Serial;
@@ -60,7 +61,8 @@ public final class ProcessDataTypeRequest extends Authentication implements Acti
     private Action action = Action.PROCESS;
 
     /** The TypeName. */
-    @Schema(description = "Name of the Data Type.", maxLength = Constants.MAX_NAME_LENGTH, examples = { "pdf" })
+    @Schema(description = "Name of the Data Type. No invisible character, no space but the plain space (never two in a row, never first or last), "
+            + "at most 4 combining marks on one character.", maxLength = Constants.MAX_NAME_LENGTH, examples = { "pdf" })
     @JsonbProperty(value = Constants.FIELD_TYPENAME)
     @JsonbNillable
     private String typeName = null;
@@ -153,7 +155,7 @@ public final class ProcessDataTypeRequest extends Authentication implements Acti
             switch (action) {
                 case PROCESS:
                     checkNotNullOrEmpty(errors, Constants.FIELD_TYPENAME, typeName, TYPE_NAME_INVALID);
-                    checkValidName(errors, Constants.FIELD_TYPENAME, typeName, Constants.MAX_NAME_LENGTH, TYPE_NAME_INVALID);
+                    checkValidName(errors, Constants.FIELD_TYPENAME, typeName, Constants.MAX_NAME_LENGTH, TYPE_NAME_INVALID, NameRule.Kind.IDENTITY);
                     checkNotNullEmptyOrTooLong(errors, Constants.FIELD_TYPE, type, Constants.MAX_STRING_LENGTH, "The type of the DataType is missing or invalid.");
                     break;
                 case DELETE:

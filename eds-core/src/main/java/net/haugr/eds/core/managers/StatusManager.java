@@ -167,11 +167,11 @@ public final class StatusManager extends AbstractManager<DataDao, EDSResponse, A
 
     public StatusKeyResponse createKey(final byte[] token, final String label) {
         administrator(token);
-        final String trimmed = (label != null) ? label.trim() : "";
+        final String trimmed = labelOf(label);
         throwConditionalException(trimmed.isEmpty() || (trimmed.length() > Constants.MAX_NAME_LENGTH),
                 ReturnCode.VERIFICATION_WARNING, "The label of a status key has 1 to " + Constants.MAX_NAME_LENGTH + " characters.");
         // The rule of every name the stone shows.
-        final String flaw = NameRule.flaw(trimmed, false);
+        final String flaw = NameRule.flaw(trimmed, NameRule.Kind.LABEL);
         throwConditionalException(flaw != null, ReturnCode.VERIFICATION_WARNING, "The label of a status key " + flaw + '.');
         throwConditionalException(find(trimmed) != null,
                 ReturnCode.IDENTIFICATION_WARNING, "A status key with the label '" + trimmed + "' exists already.");
@@ -201,7 +201,7 @@ public final class StatusManager extends AbstractManager<DataDao, EDSResponse, A
      */
     public StatusKeyResponse deleteKey(final byte[] token, final String label) {
         administrator(token);
-        final StatusKeyEntity entity = find((label != null) ? label.trim() : "");
+        final StatusKeyEntity entity = find(labelOf(label));
         throwConditionalNullException(entity,
                 ReturnCode.IDENTIFICATION_WARNING, "There is no status key with the label '" + label + "'.");
         confirmAdministratorRole();

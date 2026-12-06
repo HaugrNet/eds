@@ -238,8 +238,16 @@ The web app itself is served at the root of the stone (e.g.
   names, the names of entries, the labels of status keys and the name of the stone) has something visible, no
   unassigned, private-use or surrogate code point, no invisible character (control, format, line or paragraph
   separator, any default-ignorable code point such as a variation selector, the combining grapheme joiner or a
-  Hangul filler, the blank Braille pattern) but the parts of an emoji sequence, and no combining mark without a
-  character before it; an account name is held to more, see `createMember`.
+  Hangul filler, the blank Braille pattern, and the symbols which draw nothing or a box: U+FFFC, U+303F, U+13441,
+  U+13442, U+2D7F, U+1BC9D, U+1BC9E) but the parts of an emoji sequence (a variation selector after a pictograph or in a
+  keycap, a joiner between pictographs, the tags of a flag: after a black flag 2 to 7 tag letters or digits and the
+  cancel tag; a name holds at most 7 tag characters in total), and no combining mark without a character before it
+  and at most 4 on one character. There are three kinds. A label (Data Objects, entries, status keys, display names)
+  may hold any Unicode space, and the stone writes every space inside it as one plain space, so two
+  spellings with different spaces are one name; a tab or a line break is refused. The name of the stone follows the
+  label rule for what it may hold but is only trimmed and kept as written (spaces inside it are not changed). An identity (Circles, Data Types)
+  has no space but the plain space, never two in a row, never first or last. An account name is held to more, see
+  `createMember`.
 - Binary values (credentials, data, keys) are Base64-encoded strings.
 - Timestamps are in UTC, as ISO-8601 without a time-zone suffix, e.g.
   `2026-11-01T21:12:28.510566` (format `local-date-time` in the schemas).

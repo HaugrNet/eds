@@ -663,9 +663,13 @@ replaces it, an integer).
   held to `NameRule`: something visible, no unassigned, private-use or surrogate code point, no
   invisible character (control, format, line and paragraph separators, default-ignorable code
   points, the blank Braille pattern) but the parts of an emoji sequence, no combining mark
-  without a character before it; an account name is held to more (no space but the plain one,
-  not two in a row; a combining mark only after a letter or digit). Names are trimmed and
-  NFC-normalised, and unique ignoring case.
+  without a character before it and at most 4 on one character, nothing which draws nothing or
+  a box (U+FFFC, U+303F, the Egyptian blanks, three marks with no shape), at most 7 tag
+  characters in a whole name; Circle and Data Type names have no space but the plain one (not
+  two in a row, not first or last); Data Object, entry, status key and display names are labels,
+  whose inner spaces are all written as one plain space (`AbstractManager.labelOf`); an account
+  name is held to more (no space but the plain one, not two in a row; a combining mark only
+  after a letter or digit). Names are trimmed and NFC-normalised, and unique ignoring case.
 
 Limits of the fields (`Constants`; the contract has them as `maxLength`, `pattern` and
 `maximum`):
@@ -2546,8 +2550,12 @@ Every response body is JSON with `returnCode` and `returnMessage` (and `ok`, tru
   something visible; no unassigned, private-use or surrogate code point; no invisible
   character (control, format, line or paragraph separator, any default-ignorable code point
   such as a variation selector, the combining grapheme joiner, a Hangul filler, the blank
-  Braille pattern) but the parts of an emoji sequence; no combining mark without a
-  character before it. An **account name** is held to more: no space but the plain space,
+  Braille pattern, the symbols which draw nothing or a box) but the parts of an emoji sequence
+  (a flag's tags: 2 to 7 letters or digits, at most 7 tag characters in a whole name); no
+  combining mark without a character before it, at most 4 on one character. **Labels**
+  (Data Object, entry, status key and display names) get every inner space written as one
+  plain space; **Circle and Data Type names** have no space but the plain space, never two
+  in a row, never first or last. An **account name** is held to more: no space but the plain space,
   never two in a row; a combining mark only after a letter or digit, not enclosing, and
   not the same mark twice in a row; `admin` (any case) is only ever the Stone
   Administrator's. A Data Object may also carry a `nameKey` (a client's keyed hash of the
@@ -3436,12 +3444,15 @@ the stone is locked).
   a Circle name is the whole stone). A rename which only changes the case of the Circle's own
   name is allowed.
 - **Names are put in normal form C and checked.** Every name of an account, a Circle, a Data
-  Object or a DataType is trimmed (every space character of Unicode, no-break spaces too),
+  Object or a DataType (and, as labels, entry names, status key labels and display names) is trimmed (every space character of Unicode, no-break spaces too),
   put in NFC (`AbstractRequest.normalisedName`) and refused when empty or when it breaks
   `NameRule`: something visible, no unassigned, private-use or surrogate code point, nothing
   invisible (Cc, Cf, Zl, Zp, every `Default_Ignorable_Code_Point`, the blank Braille pattern,
   the musical null notehead, the Khitan filler) but the parts of an emoji sequence (not in
-  account names), and no combining mark on nothing; an account name has no space but
+  account names), no symbol which draws nothing or a box, no combining mark on nothing and
+  at most 4 on one character, at most 7 tag characters in a name; a Circle or DataType name
+  has no space but U+0020, never two in a row, never first or last, and a label has every
+  inner space written as one plain space (`labelOf`); an account name has no space but
   U+0020, never two in a row, and its marks are Mn or Mc on a letter or digit, never the same
   twice in a row (`isPlainAccountName`). Full-width and other compatibility forms are
   allowed (NFKC is not applied), and look-alikes of different scripts are not detected

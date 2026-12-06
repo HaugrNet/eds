@@ -68,6 +68,22 @@ final class DisplayNameTest extends DatabaseSetup {
     }
 
     @Test
+    void testADisplayNameIsStoredWithPlainSpaces() {
+        final ManagementBean bean = prepareManagementBean();
+
+        final ProcessMemberResponse created = createAccount(bean, "spaced account", "Alice\u00A0\u202F Hansen\u3000Jr");
+        assertTrue(created.isOk(), created.getReturnMessage());
+        assertEquals("Alice Hansen Jr", displayNameOf(bean, created.getMemberId()));
+
+        assertTrue(updateOwnDisplayName(bean, "The\u00A0\u00A0Raven").isOk());
+        assertEquals("The Raven", displayNameOf(bean, MEMBER_1_ID));
+        // A character which draws nothing or a box is refused, as is a stack of marks.
+        assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), updateOwnDisplayName(bean, "The\uFFFCRaven").getReturnCode());
+        assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), updateOwnDisplayName(bean, "x\u0301\u0300\u0323\u0307\u0308").getReturnCode());
+        assertEquals("The Raven", displayNameOf(bean, MEMBER_1_ID));
+    }
+
+    @Test
     void testAdministratorCannotGiveAnInvalidInitialDisplayName() {
         final ManagementBean bean = prepareManagementBean();
 

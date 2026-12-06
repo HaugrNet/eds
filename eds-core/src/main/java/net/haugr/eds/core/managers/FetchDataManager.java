@@ -132,7 +132,7 @@ public final class FetchDataManager extends AbstractManager<DataDao, FetchDataRe
     private MetadataEntity findRootMetadata(final FetchDataRequest request) {
         final String circleId = request.getCircleId();
         final String dataId = request.getDataId();
-        final String dataName = request.getDataName();
+        final String dataName = (request.getDataName() != null) ? labelOf(request.getDataName()) : null;
         final MetadataEntity found;
 
         if (dataId != null) {

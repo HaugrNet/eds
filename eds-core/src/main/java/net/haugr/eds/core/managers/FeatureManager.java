@@ -616,6 +616,9 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
         final TrusteeEntity trustee = findTrustee(circleId);
         final CircleFeatureEntity circleFeature = readable(trustee, feature);
         final String kind = query.kind();
+        if (query.namePrefix() != null) {
+            query.namePrefix(prefixOf(query.namePrefix()));
+        }
         final int size = (query.limit() != null) ? query.limit() : DEFAULT_PAGE;
         throwConditionalException((size < 1) || (size > Constants.MAX_ENTRY_PAGE),
                 ReturnCode.VERIFICATION_WARNING, "The limit must be from 1 to " + Constants.MAX_ENTRY_PAGE + '.');
@@ -872,11 +875,11 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
         if (name == null) {
             return null;
         }
-        final String trimmed = nameOf(name);
+        final String trimmed = labelOf(name);
         throwConditionalException(trimmed.isEmpty() || (trimmed.length() > Constants.MAX_NAME_LENGTH),
                 ReturnCode.VERIFICATION_WARNING, "The name of an entry has 1 to " + Constants.MAX_NAME_LENGTH + " characters.");
         // The rule of every name the stone shows.
-        final String flaw = NameRule.flaw(trimmed, false);
+        final String flaw = NameRule.flaw(trimmed, NameRule.Kind.LABEL);
         throwConditionalException(flaw != null, ReturnCode.VERIFICATION_WARNING, "The name of an entry " + flaw + '.');
 
         return trimmed;

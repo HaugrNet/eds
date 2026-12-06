@@ -21,6 +21,7 @@ import jakarta.json.bind.annotation.JsonbNillable;
 import net.haugr.eds.api.Management;
 import net.haugr.eds.api.common.Action;
 import net.haugr.eds.api.common.Constants;
+import net.haugr.eds.api.common.NameRule;
 import jakarta.json.bind.annotation.JsonbProperty;
 import jakarta.json.bind.annotation.JsonbPropertyOrder;
 import java.io.Serial;
@@ -89,7 +90,9 @@ public final class ProcessCircleRequest extends Authentication implements Circle
     private String circleId = null;
 
     /** The Circle Name. */
-    @Schema(description = "Name of the Circle, unique in EDS. Required when creating.", maxLength = Constants.MAX_NAME_LENGTH, examples = { "Project Phoenix" })
+    @Schema(description = "Name of the Circle, unique in EDS. Required when creating. No invisible character, no symbol which draws nothing or a box, "
+            + "no space but the plain space (never two in a row, never first or last), at most 4 combining marks on one character.",
+            maxLength = Constants.MAX_NAME_LENGTH, examples = { "Project Phoenix" })
     @JsonbProperty(value = Constants.FIELD_CIRCLE_NAME)
     @JsonbNillable
     private String circleName = null;
@@ -240,7 +243,7 @@ public final class ProcessCircleRequest extends Authentication implements Circle
                 case CREATE:
                     checkNotNullOrEmpty(errors, Constants.FIELD_CIRCLE_NAME, circleName, "Cannot create a new Circle, without the Circle Name.");
                     checkValidName(errors, Constants.FIELD_CIRCLE_NAME, circleName, Constants.MAX_NAME_LENGTH,
-                            "The " + Constants.FIELD_CIRCLE_NAME + " may not exceed " + Constants.MAX_NAME_LENGTH + CHARACTERS);
+                            "The " + Constants.FIELD_CIRCLE_NAME + " may not exceed " + Constants.MAX_NAME_LENGTH + CHARACTERS, NameRule.Kind.IDENTITY);
                     checkValidAvatar(errors, avatar);
                     checkNotTooLong(errors, Constants.FIELD_SECRET, secret, Constants.MAX_SECRET_LENGTH, "The secret must be at most " + Constants.MAX_SECRET_LENGTH + CHARACTERS);
                     checkCircleKey(errors);
@@ -248,7 +251,7 @@ public final class ProcessCircleRequest extends Authentication implements Circle
                 case UPDATE:
                     checkNotNullAndValidId(errors, Constants.FIELD_CIRCLE_ID, circleId, "Cannot update the Circle Name, without knowing the Circle Id.");
                     checkValidNewName(errors, Constants.FIELD_CIRCLE_NAME, circleName, Constants.MAX_NAME_LENGTH,
-                            "The " + Constants.FIELD_CIRCLE_NAME + " may not exceed " + Constants.MAX_NAME_LENGTH + CHARACTERS);
+                            "The " + Constants.FIELD_CIRCLE_NAME + " may not exceed " + Constants.MAX_NAME_LENGTH + CHARACTERS, NameRule.Kind.IDENTITY);
                     checkValidAvatar(errors, avatar);
                     checkCircleKey(errors);
                     break;

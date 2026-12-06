@@ -127,12 +127,55 @@ final class NameValidationTest {
         assertFalse(AbstractRequest.isValidAccountName("\u00A0 "));
         assertFalse(AbstractRequest.isValidAccountName("e".repeat(Constants.MAX_NAME_LENGTH + 1)));
         assertFalse(AbstractRequest.isValidAccountName("bob\u200B"));
-        // Other names keep the rule of every name: a no-break space inside a Circle name is allowed.
+        // A Circle name tells one Circle from another, so it has plain spaces only: a no-break space or two spaces are refused.
+        for (final String name : new String[] {"Hansen\u00A0family", "Project  Phoenix", "Project\u3000Phoenix"}) {
+            final Map<String, String> errors = circleNamed(name).validate();
+            assertEquals("The name " + NameRule.SPACE + '.', errors.get(Constants.FIELD_CIRCLE_NAME), name);
+        }
+        assertFalse(circleNamed("Hansen family").validate().containsKey(Constants.FIELD_CIRCLE_NAME));
+        // A Data Object name is a label: any space is accepted here (the stone writes it as one plain space), a tab is not.
+        for (final String name : new String[] {"Screenshot 10.00\u202FAM", "a  b"}) {
+            assertFalse(dataNamed(name).validate().containsKey(Constants.FIELD_DATA_NAME), name);
+        }
+        assertEquals("The name " + NameRule.INVISIBLE + '.', dataNamed("a\tb").validate().get(Constants.FIELD_DATA_NAME));
+        // A DataType name is an identity.
+        final ProcessDataTypeRequest type = new ProcessDataTypeRequest();
+        type.setCredential(TestUtilities.convert("token"));
+        type.setAction(Action.PROCESS);
+        type.setTypeName("my\u00A0type");
+        type.setType("text");
+        assertEquals("The name " + NameRule.SPACE + '.', type.validate().get(Constants.FIELD_TYPENAME));
+    }
+
+    @Test
+    void testTheNewBoundsReachEveryKindOfName() {
+        final String stack = "x\u0301\u0300\u0323\u0307\u0308";
+        assertFalse(AbstractRequest.isValidAccountName(stack));
+        assertFalse(AbstractRequest.isValidAccountName("alice\uFFFC"));
+        assertFalse(AbstractRequest.isValidAccountName("alice\u303F"));
+        assertEquals("The name " + NameRule.MARK_STACK + '.', circleNamed(stack).validate().get(Constants.FIELD_CIRCLE_NAME));
+        assertEquals("The name " + NameRule.INVISIBLE + '.', circleNamed("alice\uFFFC").validate().get(Constants.FIELD_CIRCLE_NAME));
+        assertEquals("The name " + NameRule.MARK_STACK + '.', dataNamed(stack).validate().get(Constants.FIELD_DATA_NAME));
+        assertEquals("The name " + NameRule.INVISIBLE + '.', dataNamed("alice\uD80D\uDC41").validate().get(Constants.FIELD_DATA_NAME));
+    }
+
+    private static ProcessCircleRequest circleNamed(final String name) {
         final ProcessCircleRequest circle = new ProcessCircleRequest();
         circle.setCredential(TestUtilities.convert("token"));
         circle.setAction(Action.CREATE);
-        circle.setCircleName("Hansen\u00A0family");
-        assertFalse(circle.validate().containsKey(Constants.FIELD_CIRCLE_NAME));
+        circle.setCircleName(name);
+
+        return circle;
+    }
+
+    private static ProcessDataRequest dataNamed(final String name) {
+        final ProcessDataRequest data = new ProcessDataRequest();
+        data.setCredential(TestUtilities.convert("token"));
+        data.setAction(Action.UPDATE);
+        data.setDataId("0123456789abcdef0123456789abcdef");
+        data.setDataName(name);
+
+        return data;
     }
 
     private static Map<String, String> createMember(final String name) {

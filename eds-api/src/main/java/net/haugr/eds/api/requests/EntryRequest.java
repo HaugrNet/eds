@@ -58,7 +58,8 @@ public final class EntryRequest implements Serializable {
     private String about = null;
 
     /** The name of the entry. */
-    @Schema(description = "The name of the entry, unique in the feature of the Circle; without one, EDS makes one. When changing, null keeps the name.",
+    @Schema(description = "The name of the entry, unique in the feature of the Circle; without one, EDS makes one. When changing, null keeps the name. "
+            + "No invisible character, at most 4 combining marks on one character; every space in it is written as one plain space.",
             maxLength = Constants.MAX_NAME_LENGTH, examples = { "2026-11/dinner-3f9a" })
     @JsonbProperty(value = Constants.FIELD_NAME)
     @JsonbNillable

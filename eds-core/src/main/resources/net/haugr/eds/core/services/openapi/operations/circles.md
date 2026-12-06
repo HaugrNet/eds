@@ -7,7 +7,7 @@ permission: PROCESS_CIRCLE
 
 | Field | Required | Notes |
 |---|---|---|
-| `circleName` | yes | Up to 75 characters after trimming and Unicode normalisation to NFC, unique, ignoring case (`Family` and `family` are the same name); by the rule of every name (see Conventions in the overview). |
+| `circleName` | yes | Up to 75 characters after trimming and Unicode normalisation to NFC, unique, ignoring case (`Family` and `family` are the same name); by the rule of every name (see Conventions in the overview) and, as the name tells one Circle from another, with no space but the plain space, never two in a row, never first or last (a no-break space is refused). |
 | `memberId` | no | Stone Administrator only: the Member who becomes the Circle's first administrator. Ignored for other Members. |
 | `circleKey` | no | External key to store with the Circle, up to 32768 characters. |
 | `secret` | no | The secret of the Circle's first administrator in it, see `alterTrustee`. |

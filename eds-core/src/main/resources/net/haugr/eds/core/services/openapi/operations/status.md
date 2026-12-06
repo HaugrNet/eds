@@ -82,7 +82,7 @@ Part of the ID-based resource API: authenticated with the `Authorization: Bearer
 permission: SETTING
 - AUTHENTICATION_WARNING: The Authorization header is missing, or the session is unknown or has expired.
 - AUTHORIZATION_WARNING: The requesting Member isn't the Stone Administrator.
-- VERIFICATION_WARNING: The label is missing, longer than 75 characters, or breaks the rule of every name (see Conventions in the overview).
+- VERIFICATION_WARNING: The label is missing, longer than 75 characters, or breaks the rule of every name (see Conventions in the overview). Every space in a label is stored as one plain space, so two spellings with different spaces are one label.
 - IDENTIFICATION_WARNING: A status key with the label exists already.
 
 Stone Administrator only. Creates a status key with the `label` of the body, and

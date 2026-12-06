@@ -35,9 +35,14 @@ package net.haugr.eds.api.common;
  *       Mongolian free variation selectors, the Hangul fillers, the tags), and
  *       none of the blank symbols which show as nothing (the blank Braille
  *       pattern U+2800, the musical null notehead U+1D159, the Khitan filler
- *       U+16FE4).</li>
+ *       U+16FE4), and none of the symbols and marks which draw nothing or only
+ *       a box (see {@link #isNothingDrawn(int)}: the ideographic variation
+ *       indicator U+303F, the Egyptian blanks U+13441 and U+13442, the
+ *       Tifinagh consonant joiner U+2D7F, the two Duployan marks U+1BC9D and
+ *       U+1BC9E, the object replacement character U+FFFC).</li>
  *   <li>A combining mark (Mn, Mc, Me) follows a character it is drawn on: not
- *       at the start, not after a space.</li>
+ *       at the start, not after a space; and at most 4 marks sit on one
+ *       character (more are drawn over the lines around the name).</li>
  * </ul>
  *
  * <p>Letters of every script stay allowed with their marks, so a decomposed
@@ -49,12 +54,22 @@ package net.haugr.eds.api.common;
  * U+FE0F) directly after a pictograph (the red heart U+2764 U+FE0F) or in a
  * keycap (U+0031 U+FE0F U+20E3; after a digit alone it would change nothing
  * to the eye), a zero-width joiner U+200D between two pictographs (woman,
- * joiner, laptop), and the tags of a flag between U+1F3F4 and the cancel tag
- * U+E007F.</p>
+ * joiner, laptop), and the tags of a flag: after the black flag U+1F3F4, 2 to
+ * 7 tag letters or digits (a to z, 0 to 9: the code of a region, such as
+ * {@code gbeng}), then the cancel tag U+E007F. Tags are invisible text, so
+ * anything else made of them (a hidden sentence) is refused. A name holds at
+ * most 7 tag letters or digits in total (the cancel tag is not counted), in one
+ * flag or spread over several flags, so a name hides at most 7 letters.</p>
  *
- * <p>An account name, which is how one Member tells another apart from a
- * look-alike, is held to more: its only space is the plain space U+0020,
- * never two in a row; it takes no part of an emoji sequence (an emoji
+ * <p>The names fall in three kinds ({@link Kind}). A label (the names of
+ * Data Objects, entries and status keys, and the display names) is not an
+ * identity: it may hold spaces of every kind, which the stone then writes as
+ * one plain space. The name of the stone follows the label rule for what it may
+ * hold, but is only trimmed and kept as written. An identity (the names of Circles and
+ * DataTypes) tells one thing from another: its only space is the plain space
+ * U+0020, never two in a row, never first or last. An account name, which is
+ * how one Member tells another apart from a look-alike, is held to more: its
+ * only space is the plain space U+0020, never two in a row; it takes no part of an emoji sequence (an emoji
  * itself is allowed); and a combining mark is a non-spacing or spacing one
  * (Mn, Mc, no enclosing mark), follows a letter or a digit, and is never the
  * same mark as the one before it (which draws over it). Look-alike letters
@@ -72,10 +87,12 @@ public final class NameRule {
     public static final String NO_CHARACTER = "holds an unassigned, private-use or unpaired surrogate code point";
     /** The reason of a name with an invisible character. */
     public static final String INVISIBLE = "holds an invisible character (a control or format character, a line or paragraph separator, "
-            + "a variation selector or other default-ignorable character, a Hangul filler or a blank Braille pattern)";
+            + "a variation selector or other default-ignorable character, a Hangul filler, a blank Braille pattern or another symbol which draws nothing)";
     /** The reason of a name with a combining mark on nothing. */
     public static final String LOOSE_MARK = "holds a combining mark which follows no character";
-    /** The reason of an account name with a space which isn't plain. */
+    /** The reason of a name with too many combining marks on one character. */
+    public static final String MARK_STACK = "holds more than 4 combining marks on one character";
+    /** The reason of an account or identity name with a space which isn't plain. */
     public static final String SPACE = "holds a space other than the plain space, or two in a row";
     /** The reason of an account name with a mark which isn't on a letter or digit. */
     public static final String ACCOUNT_MARK = "holds an enclosing mark, a combining mark which follows no letter or digit, or the same mark twice in a row";
@@ -89,12 +106,24 @@ public final class NameRule {
     private static final int BLANK_BRAILLE = 0x2800;
     private static final int NULL_NOTEHEAD = 0x1D159;
     private static final int KHITAN_FILLER = 0x16FE4;
+    // Symbols and marks which draw nothing or a box, see isNothingDrawn.
+    private static final int IDEOGRAPHIC_INDICATOR = 0x303F;
+    private static final int EGYPTIAN_BLANK_1 = 0x13441;
+    private static final int EGYPTIAN_BLANK_2 = 0x13442;
+    private static final int TIFINAGH_JOINER = 0x2D7F;
+    private static final int DUPLOYAN_SELECTOR = 0x1BC9D;
+    private static final int DUPLOYAN_DOUBLE = 0x1BC9E;
+    private static final int OBJECT_REPLACEMENT = 0xFFFC;
+    private static final int MAX_MARKS = 4;
+    private static final int MIN_FLAG_TAGS = 2;
+    private static final int MAX_FLAG_TAGS = 7;
 
     private static final int VARIATION_SELECTOR_15 = 0xFE0E;
     private static final int VARIATION_SELECTOR_16 = 0xFE0F;
     private static final int ZERO_WIDTH_JOINER = 0x200D;
     private static final int ENCLOSING_KEYCAP = 0x20E3;
     private static final int BLACK_FLAG = 0x1F3F4;
+    private static final int TAG_BASE = 0xE0000;
     private static final int FIRST_TAG = 0xE0020;
     private static final int LAST_TAG = 0xE007E;
     private static final int CANCEL_TAG = 0xE007F;
@@ -103,20 +132,34 @@ public final class NameRule {
         // Utility class, no instances.
     }
 
+    /** The kinds of names, which the rule holds to more or less. */
+    public enum Kind {
+        /** The name of an account: an identity, held to the most. */
+        ACCOUNT,
+        /** The name of a Circle or a DataType: it tells one from another, so its spaces are plain. */
+        IDENTITY,
+        /** Everything else which is shown (Data Objects, entries, status keys, display names, the stone): spaces of every kind are allowed. */
+        LABEL
+    }
+
     /**
      * What is wrong with a name, by the rule of this class.
      *
-     * @param name    The name as it is stored, not null
-     * @param account Whether it is the name of an account, which is held to more
+     * @param name The name as it is stored, not null
+     * @param kind The kind of name, which decides how much it is held to
      * @return The reason, to follow "The name", or null if the name is fine
      */
-    public static String flaw(final String name, final boolean account) {
+    public static String flaw(final String name, final Kind kind) {
         final int[] codePoints = name.codePoints().toArray();
         boolean visible = false;
         String flaw = null;
         for (int i = 0; (i < codePoints.length) && (flaw == null); i++) {
             visible |= !Character.isSpaceChar(codePoints[i]) && !Character.isWhitespace(codePoints[i]);
-            flaw = account ? accountFlawAt(codePoints, i) : flawAt(codePoints, i);
+            flaw = switch (kind) {
+                case ACCOUNT -> accountFlawAt(codePoints, i);
+                case IDENTITY -> identityFlawAt(codePoints, i);
+                case LABEL -> flawAt(codePoints, i);
+            };
         }
         if ((flaw == null) && !visible) {
             flaw = NOTHING_VISIBLE;
@@ -141,6 +184,24 @@ public final class NameRule {
         return (type == Character.CONTROL) || (type == Character.FORMAT) || (type == Character.LINE_SEPARATOR)
                 || (type == Character.PARAGRAPH_SEPARATOR) || isDefaultIgnorable(codePoint)
                 || (codePoint == BLANK_BRAILLE) || (codePoint == NULL_NOTEHEAD) || (codePoint == KHITAN_FILLER);
+    }
+
+    /**
+     * Whether a code point draws nothing, or only a box, although it is no
+     * control or format character: the ideographic variation indicator
+     * U+303F (a half-width blank), the Egyptian hieroglyph blanks U+13441 and
+     * U+13442, the Tifinagh consonant joiner U+2D7F and the Duployan thick
+     * letter selector and double mark U+1BC9D and U+1BC9E (marks which have
+     * no shape of their own), and the object replacement character U+FFFC
+     * (shown as a box or as nothing). They are kept apart from
+     * {@link #isInvisible(int)}, which the strength estimate shares.
+     *
+     * @param codePoint The code point
+     * @return True if it draws nothing
+     */
+    public static boolean isNothingDrawn(final int codePoint) {
+        return (codePoint == IDEOGRAPHIC_INDICATOR) || (codePoint == EGYPTIAN_BLANK_1) || (codePoint == EGYPTIAN_BLANK_2)
+                || (codePoint == TIFINAGH_JOINER) || (codePoint == DUPLOYAN_SELECTOR) || (codePoint == DUPLOYAN_DOUBLE) || (codePoint == OBJECT_REPLACEMENT);
     }
 
     /**
@@ -178,10 +239,12 @@ public final class NameRule {
         final String flaw;
         if (isNoCharacter(codePoint)) {
             flaw = NO_CHARACTER;
-        } else if (isInvisible(codePoint) && !isEmojiPart(codePoints, i)) {
+        } else if ((isInvisible(codePoint) && !isEmojiPart(codePoints, i)) || isNothingDrawn(codePoint)) {
             flaw = INVISIBLE;
         } else if (isMark(codePoint) && !hasBase(codePoints, i)) {
             flaw = LOOSE_MARK;
+        } else if (isMark(codePoint) && isStacked(codePoints, i)) {
+            flaw = MARK_STACK;
         } else {
             flaw = null;
         }
@@ -189,17 +252,27 @@ public final class NameRule {
         return flaw;
     }
 
+    private static String identityFlawAt(final int[] codePoints, final int i) {
+        final int codePoint = codePoints[i];
+        final boolean space = Character.isSpaceChar(codePoint) || Character.isWhitespace(codePoint);
+        final boolean badSpace = space && ((codePoint != ' ') || (i == 0) || (i == codePoints.length - 1) || (codePoints[i - 1] == ' '));
+
+        return badSpace && !isInvisible(codePoint) ? SPACE : flawAt(codePoints, i);
+    }
+
     private static String accountFlawAt(final int[] codePoints, final int i) {
         final int codePoint = codePoints[i];
         final String flaw;
         if (isNoCharacter(codePoint)) {
             flaw = NO_CHARACTER;
-        } else if (isInvisible(codePoint)) {
+        } else if (isInvisible(codePoint) || isNothingDrawn(codePoint)) {
             flaw = INVISIBLE;
         } else if (Character.isSpaceChar(codePoint) || Character.isWhitespace(codePoint)) {
             flaw = ((codePoint != ' ') || ((i > 0) && (codePoints[i - 1] == ' '))) ? SPACE : null;
         } else if (isMark(codePoint) && !isAccountMark(codePoints, i)) {
             flaw = ACCOUNT_MARK;
+        } else if (isMark(codePoint) && isStacked(codePoints, i)) {
+            flaw = MARK_STACK;
         } else {
             flaw = null;
         }
@@ -218,6 +291,11 @@ public final class NameRule {
         final int base = base(codePoints, i);
 
         return (base >= 0) && !Character.isSpaceChar(codePoints[base]) && !Character.isWhitespace(codePoints[base]);
+    }
+
+    /** Whether the mark at i is the fifth, or later, on its character: the marks after the base are 1 to i - base. */
+    private static boolean isStacked(final int[] codePoints, final int i) {
+        return i - base(codePoints, i) > MAX_MARKS;
     }
 
     /** A mark of an account name: not enclosing, not the one before it again, on a letter or digit. */
@@ -265,7 +343,7 @@ public final class NameRule {
                 && (i + 1 < codePoints.length) && (codePoints[i + 1] == ENCLOSING_KEYCAP);
     }
 
-    /** Whether the tag at i is in a flag: U+1F3F4, then tags, then the cancel tag. */
+    /** Whether the tag at i is in a flag: U+1F3F4, then 2 to 7 tag letters or digits, then the cancel tag. */
     private static boolean isInFlag(final int[] codePoints, final int i) {
         int start = i;
         while ((start > 0) && isTag(codePoints[start - 1])) {
@@ -275,8 +353,32 @@ public final class NameRule {
         while ((end < codePoints.length) && isTag(codePoints[end])) {
             end++;
         }
+        final int length = end - start;
 
-        return (start > 0) && (codePoints[start - 1] == BLACK_FLAG) && (end < codePoints.length) && (codePoints[end] == CANCEL_TAG) && (end > start);
+        return (start > 0) && (codePoints[start - 1] == BLACK_FLAG) && (end < codePoints.length) && (codePoints[end] == CANCEL_TAG)
+                && (length >= MIN_FLAG_TAGS) && (length <= MAX_FLAG_TAGS) && isPlainTags(codePoints, start, end)
+                && (tagCount(codePoints) <= MAX_FLAG_TAGS);
+    }
+
+    /** How many tag characters the whole name holds, the cancel tag not counted: the most hidden text it can carry. */
+    private static int tagCount(final int[] codePoints) {
+        int count = 0;
+        for (final int codePoint : codePoints) {
+            count += isTag(codePoint) ? 1 : 0;
+        }
+
+        return count;
+    }
+
+    /** Whether the tags from start to end are all tag letters (a to z) or tag digits (0 to 9). */
+    private static boolean isPlainTags(final int[] codePoints, final int start, final int end) {
+        boolean plain = true;
+        for (int j = start; j < end; j++) {
+            final int letter = codePoints[j] - TAG_BASE;
+            plain &= ((letter >= 'a') && (letter <= 'z')) || ((letter >= '0') && (letter <= '9'));
+        }
+
+        return plain;
     }
 
     private static boolean isTag(final int codePoint) {

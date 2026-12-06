@@ -192,6 +192,58 @@ final class DataNamesTest extends DatabaseSetup {
     }
 
     // =========================================================================
+    // Names with spaces which look the same
+    // =========================================================================
+
+    @Test
+    void testALabelIsStoredWithPlainSpacesAndFoundByEitherSpelling() {
+        final ShareBean bean = prepareShareBean();
+        // A screenshot of a Mac has a narrow no-break space before AM.
+        final ProcessDataResponse added = add(bean, CIRCLE_1_ID, null, "Screenshot 10.00\u202FAM", Constants.DATA_TYPENAME);
+        assertTrue(added.isOk(), added.getReturnMessage());
+        assertEquals(1, count(Sql.COUNT_SCREENSHOT));
+
+        for (final String name : List.of("Screenshot 10.00 AM", "screenshot 10.00\u00A0\u00A0AM", "Screenshot\u3000 10.00 AM")) {
+            final ProcessDataResponse again = add(bean, CIRCLE_1_ID, null, name, Constants.DATA_TYPENAME);
+            assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), again.getReturnCode(), name);
+            final FetchDataRequest fetch = prepareRequest(FetchDataRequest.class, MEMBER_1);
+            // The lookup is by the exact name, as it always was; the spelling of the spaces is what changes.
+            fetch.setDataName(name.replace("screenshot", "Screenshot"));
+            final FetchDataResponse found = prepareShareBean().fetchData(fetch);
+            assertEquals(ReturnCode.SUCCESS.getCode(), found.getReturnCode(), name);
+        }
+        // A rename to another spelling of a taken name is refused, and a rename keeps one plain space.
+        final String other = add(bean, CIRCLE_1_ID, null, "Other", Constants.DATA_TYPENAME).getDataId();
+        assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), update(bean, other, "Screenshot\u00A010.00 AM", null).getReturnCode());
+        assertTrue(update(bean, other, "Two\u00A0\u00A0words", null).isOk());
+        assertEquals(1, count(Sql.COUNT_TWO_WORDS));
+    }
+
+    @Test
+    void testALineBreakInsideANameIsRefusedNotTurnedIntoASpace() {
+        final ShareBean bean = prepareShareBean();
+
+        for (final String name : List.of("a\nb", "a\tb", "a\u2028b")) {
+            assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), add(bean, CIRCLE_1_ID, null, name, Constants.DATA_TYPENAME).getReturnCode(), name);
+        }
+        assertEquals(0, count(Sql.COUNT_NAME_A_B));
+    }
+
+    @Test
+    void testARenameWithANoBreakSpaceBeforeTheNameOfAFeatureFolderIsRefused() {
+        final ShareBean bean = prepareShareBean();
+        final FeatureBean features = new FeatureBean(entityManager, settings);
+        assertTrue(features.putFeature(session(Constants.ADMIN_ACCOUNT), BOARD, DECLARATION).isOk());
+        final String file = add(bean, CIRCLE_1_ID, null, "plain", Constants.DATA_TYPENAME).getDataId();
+
+        // The no-break space is not trimmed by the reserved-name check, but it is by the name which is stored.
+        for (final String name : List.of("\u00A0.board", ".BOARD\u202F")) {
+            assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), update(bean, file, name, null).getReturnCode(), name);
+        }
+        assertEquals(0, count(Sql.COUNT_BOARD_IN_1));
+    }
+
+    // =========================================================================
     // Names which are empty
     // =========================================================================
 
@@ -402,7 +454,7 @@ final class DataNamesTest extends DatabaseSetup {
     private enum Sql {
         COUNT_SOURCE_IN_2, COUNT_SOURCE_IN_1,
         COUNT_SOURCE_COPY, COUNT_SOURCE_CASE_IN_1,
-        COUNT_MOVED_IN_2, COUNT_BOARD_IN_2,
+        COUNT_MOVED_IN_2, COUNT_BOARD_IN_2, COUNT_BOARD_IN_1, COUNT_SCREENSHOT, COUNT_TWO_WORDS, COUNT_NAME_A_B,
         COUNT_EMPTY_NAMES, COUNT_NAME_A,
         COUNT_NAME_NAMED, COUNT_ROOT_NAMED_SLASH,
         COUNT_FOLDER_PARENTS_IN_3, COUNT_ORPHANS,
@@ -417,6 +469,10 @@ final class DataNamesTest extends DatabaseSetup {
             case COUNT_SOURCE_CASE_IN_1 -> "SELECT COUNT(*) FROM eds_metadata WHERE name = 'Source.txt' AND circle_id = 1";
             case COUNT_MOVED_IN_2 -> "SELECT COUNT(*) FROM eds_metadata WHERE name = 'Moved.txt' AND circle_id = 2";
             case COUNT_BOARD_IN_2 -> "SELECT COUNT(*) FROM eds_metadata WHERE name_lower = '.board' AND circle_id = 2";
+            case COUNT_BOARD_IN_1 -> "SELECT COUNT(*) FROM eds_metadata WHERE name_lower = '.board' AND circle_id = 1";
+            case COUNT_SCREENSHOT -> "SELECT COUNT(*) FROM eds_metadata WHERE name = 'Screenshot 10.00 AM'";
+            case COUNT_TWO_WORDS -> "SELECT COUNT(*) FROM eds_metadata WHERE name = 'Two words'";
+            case COUNT_NAME_A_B -> "SELECT COUNT(*) FROM eds_metadata WHERE name_lower LIKE 'a_b'";
             case COUNT_EMPTY_NAMES -> "SELECT COUNT(*) FROM eds_metadata WHERE name_lower = ''";
             case COUNT_NAME_A -> "SELECT COUNT(*) FROM eds_metadata WHERE name = 'a'";
             case COUNT_NAME_NAMED -> "SELECT COUNT(*) FROM eds_metadata WHERE name = 'Named'";

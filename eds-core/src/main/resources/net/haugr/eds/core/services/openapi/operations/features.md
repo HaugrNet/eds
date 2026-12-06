@@ -144,7 +144,7 @@ Requires the trust level `READ` in the Circle.
 |---|---|
 | `kind` | Only entries of this kind. |
 | `about` | Only entries about the entry with this ID. |
-| `name` | Only entries whose name starts with this text, taken as it is. |
+| `name` | Only entries whose name starts with this text, taken as it is (not trimmed: a space at its end asks for a space there), with the spaces inside made plain and single as an entry name is stored, and in normal form C. |
 | `after`, `before` | Only entries after, or before, this position. |
 | `oldestFirst` | `true` for the oldest first. |
 | `limit` | The most entries to return, 1 to 200; 50 without it. |

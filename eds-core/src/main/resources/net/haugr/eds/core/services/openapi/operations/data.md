@@ -11,7 +11,7 @@ permission: PROCESS_DATA
 | Field | Required | Notes |
 |---|---|---|
 | `circleId` | yes | The Circle to add to. |
-| `dataName` | yes | Up to 512 characters once trimmed, and not empty then; unique within the folder, ignoring case (`Report` and `report` are the same name). The trimmed name is stored. |
+| `dataName` | yes | Up to 512 characters once trimmed, and not empty then; unique within the folder, ignoring case (`Report` and `report` are the same name). The trimmed name is stored, with every space inside written as one plain space (so `Screenshot 10.00<narrow no-break space>AM` and the same with a plain space are one name); a tab or a line break inside is refused. |
 | `folderId` | no | Folder to add to; default is the Circle's root folder. |
 | `typeName` | no | Data Type; default `data`. Use `folder` to create a folder. |
 | `mediaType` | no | Media type of the content (`type/subtype`), used when serving it from the content download. |
@@ -33,7 +33,7 @@ permission: PROCESS_DATA
 | Field | Required | Notes |
 |---|---|---|
 | `dataId` | yes | The Data Object to update. |
-| `dataName` | no | New name, up to 512 characters once trimmed, and not empty then; unique within the folder, ignoring case. The root folder of a Circle can't be renamed. |
+| `dataName` | no | New name, up to 512 characters once trimmed, and not empty then; unique within the folder, ignoring case. Every space inside is written as one plain space, as for `addData`. The root folder of a Circle can't be renamed. |
 | `folderId` | no | Folder to move it to, within the same Circle; only a folder is a target, never a Data Object, a thumbnail or an entry. Folders can't be moved. |
 | `mediaType` | no | New media type of the content (`type/subtype`). |
 | `data` | no | New content, Base64-encoded, up to `eds.data.max.inline.size`; replaces the old content. Not for a folder. |
@@ -55,7 +55,7 @@ permission: PROCESS_DATA
 | `dataId` | yes | The Data Object to copy. |
 | `targetCircleId` | yes | The Circle to copy it to. |
 | `targetFolderId` | no | Folder in the target Circle; default is its root folder. |
-| `dataName` | no | The name of the copy, up to 512 characters once trimmed, and not empty then; default is the name of the Data Object. |
+| `dataName` | no | The name of the copy, up to 512 characters once trimmed, and not empty then; default is the name of the Data Object. Every space inside is written as one plain space, as for `addData`. |
 
 Requires `WRITE` in both Circles. A name which is taken in the target folder, ignoring case, refuses the copy, as it refuses an add; to copy into the same folder, give the copy another `dataName`, or copy it into another folder; or rename the original first. The copy is encrypted with the target Circle's
 key, re-encrypted chunk by chunk while it is streamed from the source, so large
@@ -75,7 +75,7 @@ permission: PROCESS_DATA
 | `dataId` | yes | The Data Object to move. |
 | `targetCircleId` | yes | The Circle to move it to. |
 | `targetFolderId` | no | Folder in the target Circle; default is its root folder. |
-| `dataName` | no | The new name of the moved Data Object, up to 512 characters once trimmed, and not empty then; default is the name it has. |
+| `dataName` | no | The new name of the moved Data Object, up to 512 characters once trimmed, and not empty then; default is the name it has. Every space inside is written as one plain space, as for `addData`. |
 
 Requires `WRITE` in both Circles. Works like a copy followed by a delete, so the
 moved Data Object gets a **new ID**, returned in `dataId`. To move within a Circle,
@@ -107,7 +107,7 @@ permission: FETCH_DATA
 |---|---|
 | `circleId` | List the Circle's root folder. |
 | `dataId` | Fetch this Data Object (or list this folder). |
-| `dataName` | Fetch the Data Object with this name, if no `dataId` is given. A name is unique only within a folder: this takes the newest object of that name in any Circle of the requester. With a `circleId` as well, the answer is AUTHORIZATION_WARNING if that newest object is in another Circle. Use `dataId` when names repeat. |
+| `dataName` | Fetch the Data Object with this name, if no `dataId` is given. A name is unique only within a folder: this takes the newest object of that name in any Circle of the requester. With a `circleId` as well, the answer is AUTHORIZATION_WARNING if that newest object is in another Circle. Use `dataId` when names repeat. The name is read as it is stored: spaces inside it are made plain and single first. |
 | `pageNumber` | Page of a folder listing; default 1. |
 | `pageSize` | 1 to 100, default 100. |
 

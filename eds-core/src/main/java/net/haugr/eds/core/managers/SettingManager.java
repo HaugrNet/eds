@@ -359,7 +359,7 @@ public final class SettingManager extends AbstractManager<CommonDao, SettingResp
 
     /** The name of the stone is shown as any name, so it follows their rule. */
     private static void checkStoneName(final StandardSetting setting, final String value) {
-        final String flaw = NameRule.flaw(value.trim(), false);
+        final String flaw = NameRule.flaw(value.trim(), NameRule.Kind.LABEL);
         if (flaw != null) {
             throw new EDSException(ReturnCode.SETTING_WARNING, THE_VALUE_FOR + setting.getKey() + "' " + flaw + '.');
         }

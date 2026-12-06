@@ -193,7 +193,7 @@ public abstract class AbstractRequest implements Serializable {
         if (trimmed.codePoints().allMatch(Character::isSpaceChar) || (trimmed.length() > Constants.MAX_DISPLAY_NAME_LENGTH)) {
             errors.put(Constants.FIELD_DISPLAY_NAME, "The display name must have 1 to " + Constants.MAX_DISPLAY_NAME_LENGTH + " characters, not counting white space around it.");
         } else {
-            final String flaw = NameRule.flaw(trimmed, false);
+            final String flaw = NameRule.flaw(trimmed, NameRule.Kind.LABEL);
             if (flaw != null) {
                 errors.put(Constants.FIELD_DISPLAY_NAME, "The display name " + flaw + '.');
             }
@@ -221,21 +221,26 @@ public abstract class AbstractRequest implements Serializable {
      * character such as the zero-width and bidi controls, a default-ignorable
      * character such as a variation selector, a line or paragraph separator, a
      * Hangul filler, a blank Braille pattern) but the parts of an emoji
-     * sequence, and no combining mark on nothing. Look-alike letters of
-     * different scripts are not detected.
+     * sequence, no combining mark on nothing and no more than 4 on one character,
+     * and no symbol which draws nothing or a box. An IDENTITY name (Circle, DataType) also has
+     * no space but the plain space, never two in a row, never first or last; a LABEL (Data
+     * Object) may have any space, which the stone writes as one plain space. Look-alike
+     * letters of different scripts are not detected.
      *
      * @param errors    Map to add the error to
      * @param field     Key for the Error Map
      * @param value     The name, may be null
      * @param maxLength The maximum length of the normalised name
      * @param message   Message to add to Error Map if the name is empty or too long
+     * @param kind      IDENTITY for a name which tells one thing from another (Circle, DataType), LABEL for the others (Data Object)
      */
-    protected static void checkValidName(final Map<String, String> errors, final String field, final String value, final int maxLength, final String message) {
-        checkName(errors, field, value, maxLength, message, false, false);
+    protected static void checkValidName(final Map<String, String> errors, final String field, final String value, final int maxLength, final String message,
+                                         final NameRule.Kind kind) {
+        checkName(errors, field, value, maxLength, message, false, kind);
     }
 
     /**
-     * As {@link #checkValidName(Map, String, String, int, String)}, but for
+     * As {@link #checkValidName(Map, String, String, int, String, NameRule.Kind)}, but for
      * a new name of something which exists: an empty one (nothing but white
      * space) is allowed, as it means that the name is not changed.
      *
@@ -244,13 +249,15 @@ public abstract class AbstractRequest implements Serializable {
      * @param value     The name, may be null
      * @param maxLength The maximum length of the normalised name
      * @param message   Message to add to Error Map if the name is too long
+     * @param kind      IDENTITY or LABEL, see {@link #checkValidName(Map, String, String, int, String, NameRule.Kind)}
      */
-    protected static void checkValidNewName(final Map<String, String> errors, final String field, final String value, final int maxLength, final String message) {
-        checkName(errors, field, value, maxLength, message, true, false);
+    protected static void checkValidNewName(final Map<String, String> errors, final String field, final String value, final int maxLength, final String message,
+                                            final NameRule.Kind kind) {
+        checkName(errors, field, value, maxLength, message, true, kind);
     }
 
     private static void checkName(final Map<String, String> errors, final String field, final String value, final int maxLength, final String message,
-                                  final boolean blankMeansUnchanged, final boolean account) {
+                                  final boolean blankMeansUnchanged, final NameRule.Kind kind) {
         if (value == null) {
             return;
         }
@@ -262,15 +269,15 @@ public abstract class AbstractRequest implements Serializable {
         if (name.isEmpty() || (name.length() > maxLength)) {
             errors.putIfAbsent(field, message);
         } else {
-            final String flaw = NameRule.flaw(name, account);
+            final String flaw = NameRule.flaw(name, kind);
             if (flaw != null) {
-                errors.put(field, (account ? "The account name " : "The name ") + flaw + '.');
+                errors.put(field, ((kind == NameRule.Kind.ACCOUNT) ? "The account name " : "The name ") + flaw + '.');
             }
         }
     }
 
     /**
-     * As {@link #checkValidName(Map, String, String, int, String)}, for the
+     * As {@link #checkValidName(Map, String, String, int, String, NameRule.Kind)}, for the
      * name of an account, which is how one Member knows another: it follows
      * the stricter rule of an account name, see {@link #isPlainAccountName(String)}.
      *
@@ -282,7 +289,7 @@ public abstract class AbstractRequest implements Serializable {
      */
     protected static void checkValidAccountName(final Map<String, String> errors, final String field, final String value, final String message,
                                                 final boolean blankMeansUnchanged) {
-        checkName(errors, field, value, Constants.MAX_NAME_LENGTH, message, blankMeansUnchanged, true);
+        checkName(errors, field, value, Constants.MAX_NAME_LENGTH, message, blankMeansUnchanged, NameRule.Kind.ACCOUNT);
     }
 
     /**
@@ -319,7 +326,7 @@ public abstract class AbstractRequest implements Serializable {
      * @return True if it is plain
      */
     public static boolean isPlainAccountName(final String name) {
-        return NameRule.flaw(name, true) == null;
+        return NameRule.flaw(name, NameRule.Kind.ACCOUNT) == null;
     }
 
     /**

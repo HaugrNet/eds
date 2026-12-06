@@ -486,6 +486,31 @@ final class FeaturesTest extends DatabaseSetup {
     }
 
     @Test
+    void testAnEntryNameHasPlainSpacesAndIsFoundByEitherSpelling() {
+        final FeatureBean features = features();
+        on(features);
+
+        final Entry added = add(features, MEMBER_2, "note", null, "2026-11/Screenshot 10.00\u202FAM", "x").getEntries().getFirst();
+
+        assertEquals("2026-11/Screenshot 10.00 AM", added.getName());
+        assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), add(features, MEMBER_2, "note", null, "2026-11/Screenshot\u00A010.00  AM", "y").getReturnCode());
+        // A prefix is read the same way, so either spelling finds the entry.
+        final byte[] reader = session(MEMBER_3);
+        assertEquals(1, features.entries(reader, CIRCLE_1_ID, BOARD, EntryQuery.all().namePrefix("2026-11/Screenshot\u202F10")).getEntries().size());
+        assertEquals(1, features.entries(reader, CIRCLE_1_ID, BOARD, EntryQuery.all().namePrefix("2026-11/Screenshot 10")).getEntries().size());
+        // A prefix is not trimmed: a space at its end asks for a space there.
+        assertTrue(add(features, MEMBER_2, "note", null, "2026-11/Screenshot10", "x").isOk());
+        assertEquals(1, features.entries(reader, CIRCLE_1_ID, BOARD, EntryQuery.all().namePrefix("2026-11/Screenshot ")).getEntries().size());
+        assertEquals(1, features.entries(reader, CIRCLE_1_ID, BOARD, EntryQuery.all().namePrefix("2026-11/Screenshot\u00A0\u00A0")).getEntries().size());
+        assertEquals(2, features.entries(reader, CIRCLE_1_ID, BOARD, EntryQuery.all().namePrefix("2026-11/Screenshot")).getEntries().size());
+        assertTrue(features.entries(reader, CIRCLE_1_ID, BOARD, EntryQuery.all().namePrefix(" ")).getEntries().isEmpty());
+        assertTrue(features.entries(reader, CIRCLE_1_ID, BOARD, EntryQuery.all().namePrefix("\u00A0")).getEntries().isEmpty());
+        // A tab or line break inside a name is refused, not turned into a space.
+        assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), add(features, MEMBER_2, "note", null, "a\tb", "x").getReturnCode());
+        assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), add(features, MEMBER_2, "note", null, "a\u2028b", "x").getReturnCode());
+    }
+
+    @Test
     void testAnEntryNeedsAFeatureOfTheCircle() {
         final FeatureBean features = features();
         on(features);

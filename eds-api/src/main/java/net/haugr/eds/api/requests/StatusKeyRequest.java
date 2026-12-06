@@ -40,7 +40,8 @@ public final class StatusKeyRequest implements Serializable {
     private static final long serialVersionUID = Constants.SERIAL_VERSION_UID;
 
     /** The label of the key. */
-    @Schema(description = "A label for the key, so it can be told from others and withdrawn: 1 to 75 characters, unique in the stone.",
+    @Schema(description = "A label for the key, so it can be told from others and withdrawn: 1 to 75 characters, unique in the stone; "
+            + "no invisible character, and every space in it is written as one plain space.",
             maxLength = Constants.MAX_NAME_LENGTH, examples = { "overview at home" })
     @JsonbProperty(value = Constants.FIELD_LABEL)
     @JsonbNillable

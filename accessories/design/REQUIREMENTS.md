@@ -155,7 +155,10 @@ These hold in every change. A change that breaks one is not done.
    reference, not the cause.
 10. **Names are checked by one rule** (`NameRule`): accounts, display names, Circles,
     Data Objects, DataTypes, entries, status keys and the stone's name; unique within
-    its scope ignoring case (`name_lower`).
+    its scope ignoring case (`name_lower`). Three kinds: an account name (strictest), an
+    identity (Circle, DataType: plain spaces only) and a label (other names: every inner
+    space is written as one plain space); no invisible or draws-nothing character, at most
+    4 combining marks on one character, at most 7 tag characters in a name.
 11. **A Circle keeps an Administrator**: the last Member with trust level ADMIN or
     above cannot leave, be removed, be demoted or be invalidated. The Stone
     Administrator (the first account, marked by a sealed mark) cannot be deleted or

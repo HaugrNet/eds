@@ -98,6 +98,25 @@ final class StatusTest extends DatabaseSetup {
     }
 
     @Test
+    void testALabelIsStoredWithPlainSpacesAndFoundByEitherSpelling() {
+        final StatusBean status = status();
+
+        final StatusKeyResponse created = status.createKey(session(Constants.ADMIN_ACCOUNT), "home\u00A0\u202F  overview");
+        assertTrue(created.isOk(), created.getReturnMessage());
+        assertEquals(List.of("home overview"), created.getKeys());
+        // The same label in another spelling is the same label.
+        assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), status.createKey(session(Constants.ADMIN_ACCOUNT), "home overview").getReturnCode());
+        assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), status.createKey(session(Constants.ADMIN_ACCOUNT), "home\u3000overview").getReturnCode());
+        // A tab or a line break inside a label is refused, not turned into a space.
+        assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), status.createKey(session(Constants.ADMIN_ACCOUNT), "home\toverview").getReturnCode());
+        // It is withdrawn by either spelling, and by the composed form of a decomposed letter.
+        assertTrue(status.createKey(session(Constants.ADMIN_ACCOUNT), "caf\u00E9 key").isOk());
+        assertTrue(status.deleteKey(session(Constants.ADMIN_ACCOUNT), "cafe\u0301\u00A0key").isOk());
+        assertTrue(status.deleteKey(session(Constants.ADMIN_ACCOUNT), "home\u00A0overview").isOk());
+        assertEquals(List.of(), status.keys(session(Constants.ADMIN_ACCOUNT)).getKeys());
+    }
+
+    @Test
     void testALabelIsThereOnceAndHasALength() {
         final StatusBean status = status();
         assertTrue(status.createKey(session(Constants.ADMIN_ACCOUNT), "a script").isOk());

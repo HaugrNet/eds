@@ -35,7 +35,6 @@ import net.haugr.eds.api.common.RecoveryAction;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.common.TrustLevel;
 import net.haugr.eds.api.common.Utilities;
-import net.haugr.eds.api.requests.AbstractRequest;
 import net.haugr.eds.api.requests.ProcessMemberRequest;
 import net.haugr.eds.api.responses.ProcessMemberResponse;
 import net.haugr.eds.core.JsonFactories;
@@ -743,7 +742,7 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
      */
     private static void applyDisplayName(final MemberEntity account, final ProcessMemberRequest request) {
         if (request.getDisplayName() != null) {
-            account.setDisplayName(AbstractRequest.trimmedDisplayName(request.getDisplayName()));
+            account.setDisplayName(labelOf(request.getDisplayName()));
         }
     }
 
@@ -1156,7 +1155,7 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
      */
     private ProcessMemberResponse processInvitation(final ProcessMemberRequest request) {
         throwIfSystemIsNotReady();
-        final MemberEntity account = findAccountUnauthenticated(request.getAccountName());
+        final MemberEntity account = findAccountUnauthenticated(nameOf(request.getAccountName()));
 
         final byte[] token = request.getCredential();
         final byte[] recoveryCode;

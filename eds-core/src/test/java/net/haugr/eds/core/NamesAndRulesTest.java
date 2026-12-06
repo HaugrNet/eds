@@ -155,6 +155,14 @@ final class NamesAndRulesTest extends DatabaseSetup {
         bad.setCircleName("\u202ECirc<script>");
         assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), bean.processCircle(bad).getReturnCode());
 
+        // A Circle name is an identity: spaces other than the plain one, and two in a row, are refused (a label may have them).
+        for (final String name : new String[] {"Project\u00A0Phoenix", "Project  Phoenix", "Project\u3000Phoenix"}) {
+            final ProcessCircleRequest spaced = prepareRequest(ProcessCircleRequest.class, MEMBER_1);
+            spaced.setAction(Action.CREATE);
+            spaced.setCircleName(name);
+            assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), bean.processCircle(spaced).getReturnCode(), name);
+        }
+
         final String composed = "Café room";
         final ProcessCircleRequest first = prepareRequest(ProcessCircleRequest.class, MEMBER_1);
         first.setAction(Action.CREATE);

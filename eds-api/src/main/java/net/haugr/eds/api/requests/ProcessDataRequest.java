@@ -23,6 +23,7 @@ import net.haugr.eds.api.Share;
 import net.haugr.eds.api.common.Action;
 import net.haugr.eds.api.common.ByteArrayAdapter;
 import net.haugr.eds.api.common.Constants;
+import net.haugr.eds.api.common.NameRule;
 import net.haugr.eds.api.common.Utilities;
 import jakarta.json.bind.annotation.JsonbProperty;
 import jakarta.json.bind.annotation.JsonbPropertyOrder;
@@ -104,7 +105,9 @@ public final class ProcessDataRequest extends Authentication implements CircleId
     private String targetCircleId = null;
 
     /** The DataName. */
-    @Schema(description = "Name of the Data Object, unique within its folder.", maxLength = Constants.MAX_DATA_NAME_LENGTH, examples = { "report.pdf" })
+    @Schema(description = "Name of the Data Object, unique within its folder. No invisible character (a tab or a line break is refused), no symbol which "
+            + "draws nothing or a box, at most 4 combining marks on one character; every space in it is written as one plain space, so two spellings "
+            + "with different spaces are one name.", maxLength = Constants.MAX_DATA_NAME_LENGTH, examples = { "report.pdf" })
     @JsonbProperty(value = Constants.FIELD_DATA_NAME)
     @JsonbNillable
     private String dataName = null;
@@ -374,27 +377,27 @@ public final class ProcessDataRequest extends Authentication implements CircleId
                     checkNotNullAndValidId(errors, Constants.FIELD_CIRCLE_ID, circleId, "The Circle Id is missing or invalid.");
                     checkValidId(errors, Constants.FIELD_FOLDER_ID, folderId, "The Folder Id is invalid.");
                     checkNotNullOrEmpty(errors, Constants.FIELD_DATA_NAME, dataName, NEW_NAME_INVALID);
-                    checkValidName(errors, Constants.FIELD_DATA_NAME, dataName, Constants.MAX_DATA_NAME_LENGTH, NEW_NAME_INVALID);
+                    checkValidName(errors, Constants.FIELD_DATA_NAME, dataName, Constants.MAX_DATA_NAME_LENGTH, NEW_NAME_INVALID, NameRule.Kind.LABEL);
                     checkNotEmptyWhenTrimmed(errors, dataName, NEW_NAME_INVALID);
                     break;
                 case UPDATE:
                     checkNotNullAndValidId(errors, Constants.FIELD_DATA_ID, dataId, "The Data Id to update is missing or invalid.");
                     checkValidId(errors, Constants.FIELD_FOLDER_ID, folderId, "The Folder Id is invalid.");
-                    checkValidName(errors, Constants.FIELD_DATA_NAME, dataName, Constants.MAX_DATA_NAME_LENGTH, "The new name of the Data Object is invalid.");
+                    checkValidName(errors, Constants.FIELD_DATA_NAME, dataName, Constants.MAX_DATA_NAME_LENGTH, "The new name of the Data Object is invalid.", NameRule.Kind.LABEL);
                     checkNotEmptyWhenTrimmed(errors, dataName, "The new name of the Data Object is invalid.");
                     break;
                 case COPY:
                     checkNotNullAndValidId(errors, Constants.FIELD_DATA_ID, dataId, "The Data Id to copy is missing or invalid.");
                     checkNotNullAndValidId(errors, Constants.FIELD_TARGET_CIRCLE_ID, targetCircleId, "The target Circle Id is missing or invalid.");
                     checkValidId(errors, Constants.FIELD_TARGET_FOLDER_ID, targetFolderId, "The target Folder Id is invalid.");
-                    checkValidName(errors, Constants.FIELD_DATA_NAME, dataName, Constants.MAX_DATA_NAME_LENGTH, "The name of the copy is invalid.");
+                    checkValidName(errors, Constants.FIELD_DATA_NAME, dataName, Constants.MAX_DATA_NAME_LENGTH, "The name of the copy is invalid.", NameRule.Kind.LABEL);
                     checkNotEmptyWhenTrimmed(errors, dataName, "The name of the copy is invalid.");
                     break;
                 case MOVE:
                     checkNotNullAndValidId(errors, Constants.FIELD_DATA_ID, dataId, "The Data Id to move is missing or invalid.");
                     checkNotNullAndValidId(errors, Constants.FIELD_TARGET_CIRCLE_ID, targetCircleId, "The target Circle Id is missing or invalid.");
                     checkValidId(errors, Constants.FIELD_TARGET_FOLDER_ID, targetFolderId, "The target Folder Id is invalid.");
-                    checkValidName(errors, Constants.FIELD_DATA_NAME, dataName, Constants.MAX_DATA_NAME_LENGTH, "The new name of the moved Data Object is invalid.");
+                    checkValidName(errors, Constants.FIELD_DATA_NAME, dataName, Constants.MAX_DATA_NAME_LENGTH, "The new name of the moved Data Object is invalid.", NameRule.Kind.LABEL);
                     checkNotEmptyWhenTrimmed(errors, dataName, "The new name of the moved Data Object is invalid.");
                     break;
                 case DELETE:

@@ -83,29 +83,29 @@ final class NameRuleTest {
     @ParameterizedTest(name = "{0}")
     @MethodSource("invisible")
     void testAnInvisibleCharacterIsRefusedInEveryName(final String description, final String name) {
-        assertEquals(NameRule.INVISIBLE, NameRule.flaw(name, false), description);
-        assertEquals(NameRule.INVISIBLE, NameRule.flaw(name, true), description);
+        assertEquals(NameRule.INVISIBLE, NameRule.flaw(name, NameRule.Kind.LABEL), description);
+        assertEquals(NameRule.INVISIBLE, NameRule.flaw(name, NameRule.Kind.ACCOUNT), description);
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"\u0301alice", "alice \u0301", "\u20DDa", "a \u20E3", "\u0E31", "\u093F"})
     void testAMarkOnNothingIsRefused(final String name) {
-        assertEquals(NameRule.LOOSE_MARK, NameRule.flaw(name, false), name);
-        assertNotNull(NameRule.flaw(name, true), name);
+        assertEquals(NameRule.LOOSE_MARK, NameRule.flaw(name, NameRule.Kind.LABEL), name);
+        assertNotNull(NameRule.flaw(name, NameRule.Kind.ACCOUNT), name);
     }
 
     @Test
     void testANameOfNothingVisibleIsRefused() {
-        assertEquals(NameRule.NOTHING_VISIBLE, NameRule.flaw("", false));
-        assertEquals(NameRule.NOTHING_VISIBLE, NameRule.flaw("\u00A0\u3000", false));
-        assertEquals(NameRule.NOTHING_VISIBLE, NameRule.flaw(" ", true));
+        assertEquals(NameRule.NOTHING_VISIBLE, NameRule.flaw("", NameRule.Kind.LABEL));
+        assertEquals(NameRule.NOTHING_VISIBLE, NameRule.flaw("\u00A0\u3000", NameRule.Kind.LABEL));
+        assertEquals(NameRule.NOTHING_VISIBLE, NameRule.flaw(" ", NameRule.Kind.ACCOUNT));
     }
 
     @Test
     void testACodePointWhichIsNoCharacterIsRefused() {
-        assertEquals(NameRule.NO_CHARACTER, NameRule.flaw("a\u0378", false));
-        assertEquals(NameRule.NO_CHARACTER, NameRule.flaw("a\uE000", true));
-        assertEquals(NameRule.NO_CHARACTER, NameRule.flaw("a\uD800", false));
+        assertEquals(NameRule.NO_CHARACTER, NameRule.flaw("a\u0378", NameRule.Kind.LABEL));
+        assertEquals(NameRule.NO_CHARACTER, NameRule.flaw("a\uE000", NameRule.Kind.ACCOUNT));
+        assertEquals(NameRule.NO_CHARACTER, NameRule.flaw("a\uD800", NameRule.Kind.LABEL));
     }
 
     /** What must stay a name: letters of every script with their marks, and emoji. */
@@ -113,8 +113,8 @@ final class NameRuleTest {
     @ValueSource(strings = {"Alice", "Åse Øster", "e\u0301", "Ze\u0301\u0328", "ก\u0E34\u0E48ง", "न\u093Fक\u093Fत\u093E",
             "ש\u05B8\u05C1לו\u05B9ם", "م\u064Fح\u064Eم\u0651\u064Eد", "Bob 🐦", "名前", "Ａｌｉｃｅ", "x1\u0332", "👍🏽"})
     void testLettersOfEveryScriptWithTheirMarksAreNames(final String name) {
-        assertNull(NameRule.flaw(name, false), name);
-        assertNull(NameRule.flaw(name, true), name);
+        assertNull(NameRule.flaw(name, NameRule.Kind.LABEL), name);
+        assertNull(NameRule.flaw(name, NameRule.Kind.ACCOUNT), name);
     }
 
     @ParameterizedTest
@@ -122,37 +122,37 @@ final class NameRuleTest {
             "👩🏽\u200D💻", "🏳\uFE0F\u200D🌈",
             "🏴\uDB40\uDC67\uDB40\uDC62\uDB40\uDC65\uDB40\uDC6E\uDB40\uDC67\uDB40\uDC7F", "a\u20DD"})
     void testEmojiSequencesAreDisplayNamesButNotAccountNames(final String name) {
-        assertNull(NameRule.flaw(name, false), name);
-        assertNotNull(NameRule.flaw(name, true), name);
+        assertNull(NameRule.flaw(name, NameRule.Kind.LABEL), name);
+        assertNotNull(NameRule.flaw(name, NameRule.Kind.ACCOUNT), name);
     }
 
     @Test
     void testAFlagNeedsItsBlackFlagAndItsCancelTag() {
-        assertEquals(NameRule.INVISIBLE, NameRule.flaw("🏴\uDB40\uDC67\uDB40\uDC62", false));
-        assertEquals(NameRule.INVISIBLE, NameRule.flaw("🏴\uDB40\uDC7F", false));
-        assertEquals(NameRule.INVISIBLE, NameRule.flaw("x\uDB40\uDC67\uDB40\uDC7F", false));
+        assertEquals(NameRule.INVISIBLE, NameRule.flaw("🏴\uDB40\uDC67\uDB40\uDC62", NameRule.Kind.LABEL));
+        assertEquals(NameRule.INVISIBLE, NameRule.flaw("🏴\uDB40\uDC7F", NameRule.Kind.LABEL));
+        assertEquals(NameRule.INVISIBLE, NameRule.flaw("x\uDB40\uDC67\uDB40\uDC7F", NameRule.Kind.LABEL));
     }
 
     @Test
     void testTheSpacesOfAnAccountName() {
-        assertNull(NameRule.flaw("Alice Hansen", true));
-        assertEquals(NameRule.SPACE, NameRule.flaw("Alice  Hansen", true));
-        assertEquals(NameRule.SPACE, NameRule.flaw("Alice\u00A0Hansen", true));
-        assertEquals(NameRule.SPACE, NameRule.flaw("Alice\u3000Hansen", true));
+        assertNull(NameRule.flaw("Alice Hansen", NameRule.Kind.ACCOUNT));
+        assertEquals(NameRule.SPACE, NameRule.flaw("Alice  Hansen", NameRule.Kind.ACCOUNT));
+        assertEquals(NameRule.SPACE, NameRule.flaw("Alice\u00A0Hansen", NameRule.Kind.ACCOUNT));
+        assertEquals(NameRule.SPACE, NameRule.flaw("Alice\u3000Hansen", NameRule.Kind.ACCOUNT));
         // Other names may have them.
-        assertNull(NameRule.flaw("Alice\u00A0Hansen", false));
+        assertNull(NameRule.flaw("Alice\u00A0Hansen", NameRule.Kind.LABEL));
     }
 
     @Test
     void testTheMarksOfAnAccountName() {
-        assertEquals(NameRule.ACCOUNT_MARK, NameRule.flaw("alice\u0332\u0332", true));
-        assertEquals(NameRule.ACCOUNT_MARK, NameRule.flaw("alice\u20E3", true));
-        assertEquals(NameRule.ACCOUNT_MARK, NameRule.flaw("bob🐦\u0301", true));
-        assertEquals(NameRule.ACCOUNT_MARK, NameRule.flaw("bob-\u0301", true));
-        assertEquals(NameRule.ACCOUNT_MARK, NameRule.flaw("\u0301bob", true));
-        assertNull(NameRule.flaw("alice\u0332\u0301", true));
+        assertEquals(NameRule.ACCOUNT_MARK, NameRule.flaw("alice\u0332\u0332", NameRule.Kind.ACCOUNT));
+        assertEquals(NameRule.ACCOUNT_MARK, NameRule.flaw("alice\u20E3", NameRule.Kind.ACCOUNT));
+        assertEquals(NameRule.ACCOUNT_MARK, NameRule.flaw("bob🐦\u0301", NameRule.Kind.ACCOUNT));
+        assertEquals(NameRule.ACCOUNT_MARK, NameRule.flaw("bob-\u0301", NameRule.Kind.ACCOUNT));
+        assertEquals(NameRule.ACCOUNT_MARK, NameRule.flaw("\u0301bob", NameRule.Kind.ACCOUNT));
+        assertNull(NameRule.flaw("alice\u0332\u0301", NameRule.Kind.ACCOUNT));
         // The same mark twice is something else in a display name.
-        assertNull(NameRule.flaw("alice\u0332\u0332", false));
+        assertNull(NameRule.flaw("alice\u0332\u0332", NameRule.Kind.LABEL));
     }
 
     @Test
@@ -166,5 +166,128 @@ final class NameRuleTest {
         assertTrue(NameRule.isMark(0x20E3));
         assertTrue(NameRule.isMark(0x093F));
         assertFalse(NameRule.isMark('a'));
+    }
+
+    // =========================================================================
+    // Wave 2 (i): the new bounds
+    // =========================================================================
+
+    private static final String MARKS_5 = "\u0301\u0300\u0323\u0307\u0308";
+    private static final String MARKS_20 = "\u0301\u0300".repeat(10);
+    private static final String BLACK_FLAG = "\uD83C\uDFF4";
+    private static final String CANCEL = "\uDB40\uDC7F";
+
+    /** The tag character of an ASCII character: U+E0000 plus it. */
+    private static String tags(final String ascii) {
+        final StringBuilder tags = new StringBuilder();
+        ascii.chars().forEach(c -> tags.appendCodePoint(0xE0000 + c));
+
+        return tags.toString();
+    }
+
+    private static final NameRule.Kind[] KINDS = NameRule.Kind.values();
+
+    /** What draws nothing or a box, with the name which a name of every kind may not hold. */
+    @ParameterizedTest
+    @ValueSource(strings = {"alice\uFFFC", "ali\uFFFCce", "alice\u303F", "alice\uD80D\uDC41", "alice\uD80D\uDC42", "alice\u2D7F", "alice\uD82F\uDC9D",
+            "alice\uD82F\uDC9E"})
+    void testWhatDrawsNothingIsRefusedInEveryKind(final String name) {
+        for (final NameRule.Kind kind : KINDS) {
+            assertEquals(NameRule.INVISIBLE, NameRule.flaw(name, kind), kind + " " + name);
+        }
+        // The strength estimate shares isInvisible, which stays as it was.
+        assertFalse(NameRule.isInvisible(0xFFFC));
+        assertFalse(NameRule.isInvisible(0x303F));
+        assertTrue(NameRule.isNothingDrawn(0x13441));
+        assertFalse(NameRule.isNothingDrawn('a'));
+    }
+
+    @Test
+    void testMoreThanFourMarksOnOneCharacterAreRefusedInEveryKind() {
+        for (final NameRule.Kind kind : KINDS) {
+            assertEquals(NameRule.MARK_STACK, NameRule.flaw("a" + MARKS_5, kind), kind + " 5 different marks");
+            assertEquals(NameRule.MARK_STACK, NameRule.flaw("a" + MARKS_20, kind), kind + " 20 alternating marks");
+            assertEquals(NameRule.MARK_STACK, NameRule.flaw("bob a" + MARKS_5 + "b", kind), kind + " in the middle");
+            // Four are the most, on every character of the name.
+            assertNull(NameRule.flaw("a" + MARKS_5.substring(0, 4) + "b" + MARKS_5.substring(0, 4), kind), kind.toString());
+        }
+        assertNull(NameRule.flaw("1\uFE0F\u20E3", NameRule.Kind.LABEL));
+    }
+
+    @Test
+    void testOnlyAWellFormedFlagMayHoldTags() {
+        for (final NameRule.Kind kind : new NameRule.Kind[] {NameRule.Kind.IDENTITY, NameRule.Kind.LABEL}) {
+            assertNull(NameRule.flaw("alice " + BLACK_FLAG + tags("gbeng") + CANCEL, kind), "England");
+            assertNull(NameRule.flaw(BLACK_FLAG + tags("us") + CANCEL, kind), "two tags");
+            assertNull(NameRule.flaw(BLACK_FLAG + tags("abcdefg") + CANCEL, kind), "seven tags");
+            assertNull(NameRule.flaw(BLACK_FLAG + tags("gb4") + CANCEL, kind), "a digit");
+            assertEquals(NameRule.INVISIBLE, NameRule.flaw("alice" + BLACK_FLAG + tags("g") + CANCEL, kind), "one tag");
+            assertEquals(NameRule.INVISIBLE, NameRule.flaw("alice" + BLACK_FLAG + tags("GB") + CANCEL, kind), "an upper-case tag");
+            assertEquals(NameRule.INVISIBLE, NameRule.flaw("alice" + BLACK_FLAG + tags("g b") + CANCEL, kind), "a space tag");
+            assertEquals(NameRule.INVISIBLE, NameRule.flaw("alice" + BLACK_FLAG + tags("hi bob") + CANCEL, kind), "six tags with a space");
+            assertEquals(NameRule.INVISIBLE, NameRule.flaw("alice" + BLACK_FLAG + tags("g:") + CANCEL, kind), "a colon, just after the digits");
+            assertEquals(NameRule.INVISIBLE, NameRule.flaw("alice" + BLACK_FLAG + tags("g`") + CANCEL, kind), "a backquote, just before the letters");
+            assertEquals(NameRule.INVISIBLE, NameRule.flaw("alice" + BLACK_FLAG + tags("g{") + CANCEL, kind), "a brace, just after the letters");
+            assertEquals(NameRule.INVISIBLE, NameRule.flaw("alice" + BLACK_FLAG + tags("g/"), kind), "no cancel tag");
+            assertEquals(NameRule.INVISIBLE, NameRule.flaw("alice" + BLACK_FLAG + tags("abcdefgh") + CANCEL, kind), "eight tags");
+            assertEquals(NameRule.INVISIBLE,
+                    NameRule.flaw("alice" + BLACK_FLAG + tags("meet me at the back door at midnight please") + CANCEL, kind), "a hidden sentence");
+            assertEquals(NameRule.INVISIBLE, NameRule.flaw("alice" + tags("gb") + CANCEL, kind), "no black flag");
+            // A name holds at most 7 tag characters in all, however many flags carry them.
+            final String seven = BLACK_FLAG + tags("abcdefg") + CANCEL;
+            assertNull(NameRule.flaw(seven, kind), "one flag of seven");
+            assertNull(NameRule.flaw(BLACK_FLAG + tags("gbeng") + CANCEL, kind), "one flag of five");
+            assertEquals(NameRule.INVISIBLE, NameRule.flaw(BLACK_FLAG + tags("gbeng") + CANCEL + BLACK_FLAG + tags("gbsct") + CANCEL, kind), "two flags of five");
+            assertEquals(NameRule.INVISIBLE, NameRule.flaw(BLACK_FLAG + tags("ab") + CANCEL + BLACK_FLAG + tags("cdefgh") + CANCEL, kind), "two flags, 8 in all");
+            assertNull(NameRule.flaw(BLACK_FLAG + tags("ab") + CANCEL + BLACK_FLAG + tags("cde") + CANCEL, kind), "two flags, 5 in all");
+            assertEquals(NameRule.INVISIBLE, NameRule.flaw(seven.repeat(4), kind), "4 flags of 7");
+            assertEquals(NameRule.INVISIBLE, NameRule.flaw("alice" + seven.repeat(10), kind), "10 flags");
+        }
+        // An account name never holds a tag.
+        assertEquals(NameRule.INVISIBLE, NameRule.flaw(BLACK_FLAG + tags("gbeng") + CANCEL, NameRule.Kind.ACCOUNT));
+    }
+
+    @Test
+    void testTheSpacesOfAnIdentityName() {
+        assertNull(NameRule.flaw("Project Phoenix", NameRule.Kind.IDENTITY));
+        assertEquals(NameRule.SPACE, NameRule.flaw("Project\u00A0Phoenix", NameRule.Kind.IDENTITY));
+        assertEquals(NameRule.SPACE, NameRule.flaw("Project\u3000Phoenix", NameRule.Kind.IDENTITY));
+        assertEquals(NameRule.SPACE, NameRule.flaw("Project  Phoenix", NameRule.Kind.IDENTITY));
+        assertEquals(NameRule.SPACE, NameRule.flaw(" Project", NameRule.Kind.IDENTITY));
+        assertEquals(NameRule.SPACE, NameRule.flaw("Project ", NameRule.Kind.IDENTITY));
+        // A tab or a line break is invisible, not a space.
+        assertEquals(NameRule.INVISIBLE, NameRule.flaw("Project\tPhoenix", NameRule.Kind.IDENTITY));
+        assertEquals(NameRule.INVISIBLE, NameRule.flaw("Project\u2028Phoenix", NameRule.Kind.IDENTITY));
+        // A label may have them all.
+        assertNull(NameRule.flaw("Project\u00A0\u00A0Phoenix", NameRule.Kind.LABEL));
+        // An identity name keeps what an account name may have: emoji parts.
+        assertNull(NameRule.flaw("Mom ❤\uFE0F", NameRule.Kind.IDENTITY));
+    }
+
+    @Test
+    void testALineBreakOrATabInsideALabelIsRefused() {
+        for (final String name : new String[] {"a\nb", "a\tb", "a\u2028b", "a\r\nb"}) {
+            assertEquals(NameRule.INVISIBLE, NameRule.flaw(name, NameRule.Kind.LABEL), name);
+        }
+    }
+
+    /** No string, however odd, makes the rule throw: every code point alone and with 0, 3 and 4 marks behind it. */
+    @Test
+    void testTheRuleNeverThrows() {
+        int checked = 0;
+        final String[] behind = {"", "\u0301\u0300\u0323", "\u0301\u0300\u0323\u0307"};
+        for (int codePoint = 0; codePoint <= Character.MAX_CODE_POINT; codePoint++) {
+            for (final String marks : behind) {
+                final String name = (Character.isSurrogate((char) codePoint) && (codePoint < 0x10000))
+                        ? String.valueOf((char) codePoint) + marks : new String(Character.toChars(codePoint)) + marks;
+                for (final NameRule.Kind kind : KINDS) {
+                    NameRule.flaw(name, kind);
+                    NameRule.flaw("a" + name + "b", kind);
+                    checked++;
+                }
+            }
+        }
+        // Every code point, with and without marks, in every kind was put to the rule.
+        assertTrue(checked > Character.MAX_CODE_POINT);
     }
 }

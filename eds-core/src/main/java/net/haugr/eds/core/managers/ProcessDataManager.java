@@ -173,7 +173,7 @@ public final class ProcessDataManager extends AbstractManager<DataDao, ProcessDa
         if (folder == null) {
             folder = dao.find(MetadataEntity.class, folderId);
         }
-        FeatureFolder.refuseIf(FeatureFolder.isReservedName(dao, folder, (request.getDataName() != null) ? request.getDataName() : entity.getName()));
+        FeatureFolder.refuseIf(FeatureFolder.isReservedName(dao, folder, (request.getDataName() != null) ? labelOf(request.getDataName()) : entity.getName()));
         final String name = checkName(entity, request.getDataName(), folderId);
         // A new name comes with its own Name Key, or with none, so the old
         // one never outlives the name it was made from. A Name Key alone is
@@ -497,7 +497,7 @@ public final class ProcessDataManager extends AbstractManager<DataDao, ProcessDa
     }
 
     /**
-     * The name, trimmed once: what is stored is what was checked, and a
+     * The name, trimmed and with its spaces made plain once ({@link #labelOf(String)}): what is stored is what was checked, and a
      * name which has nothing but white space or control characters (all
      * below U+0021 go) is no name.
      *
@@ -506,7 +506,7 @@ public final class ProcessDataManager extends AbstractManager<DataDao, ProcessDa
      * @throws EDSException With VERIFICATION_WARNING if nothing is left
      */
     private static String trimmedName(final String name) {
-        final String trimmed = nameOf(name);
+        final String trimmed = labelOf(name);
         throwConditionalException(trimmed.isEmpty(),
                 ReturnCode.VERIFICATION_WARNING, "The name of the Data Object is invalid: it is empty.");
 

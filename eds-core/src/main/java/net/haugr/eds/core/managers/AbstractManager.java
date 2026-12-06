@@ -17,6 +17,7 @@
 package net.haugr.eds.core.managers;
 
 import java.security.SecureRandom;
+import java.text.Normalizer;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -1765,6 +1766,53 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
      */
     protected static String nameOf(final String value) {
         return (value != null) ? AbstractRequest.normalisedName(value) : "";
+    }
+
+    /**
+     * A label (the name of a Data Object, of an entry or of a status key, a
+     * display name) as it is compared and stored: as {@link #nameOf(String)},
+     * and then every space inside it which is not the plain space (a no-break
+     * space, a narrow no-break space such as the one a screenshot has before
+     * AM, an ideographic space) becomes a plain space, and a run of spaces
+     * becomes one. So two spellings which look the same are one label. Only
+     * the spaces of the Unicode category Zs are written; a tab, a line break
+     * or a line or paragraph separator stays as it is, for the rule of
+     * {@link net.haugr.eds.api.common.NameRule} to refuse. It is used wherever a label is stored
+     * and wherever one is looked for, so the same spelling finds it.
+     *
+     * @param value The label, or null
+     * @return The label with plain, single spaces, empty for null
+     */
+    protected static String labelOf(final String value) {
+        return plainSpaces(nameOf(value));
+    }
+
+    /**
+     * The start of an entry name, as it is looked for: in Unicode normal form
+     * C and with the spaces made plain and single like {@link #labelOf(String)},
+     * but <b>not trimmed</b>: a start which ends in a space ("Screenshot ")
+     * asks for the names which have a space there, so it is not the same as
+     * the start without it.
+     *
+     * @param value The start of a name, or null
+     * @return The start with plain, single spaces, null for null
+     */
+    protected static String prefixOf(final String value) {
+        return (value != null) ? plainSpaces(Normalizer.normalize(value, Normalizer.Form.NFC)) : null;
+    }
+
+    private static String plainSpaces(final String name) {
+        final StringBuilder label = new StringBuilder(name.length());
+        boolean space = false;
+        for (final int codePoint : name.codePoints().toArray()) {
+            final boolean separator = Character.getType(codePoint) == Character.SPACE_SEPARATOR;
+            if (!separator || !space) {
+                label.appendCodePoint(separator ? ' ' : codePoint);
+            }
+            space = separator;
+        }
+
+        return label.toString();
     }
 
     /**

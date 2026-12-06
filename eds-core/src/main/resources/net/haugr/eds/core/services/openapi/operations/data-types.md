@@ -7,7 +7,7 @@ permission: PROCESS_DATA_TYPE
 
 | Field | Required | Notes |
 |---|---|---|
-| `typeName` | yes | Up to 75 characters. An existing name updates that type, a new one creates it. |
+| `typeName` | yes | Up to 75 characters, by the rule of every name, with no space but the plain space (never two in a row). An existing name updates that type, a new one creates it. |
 | `type` | yes | The definition, up to 256 characters. |
 
 Only administrators may change Data Types, as they are shared by all Circles.

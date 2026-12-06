@@ -55,6 +55,7 @@ import net.haugr.eds.core.jce.MemberKeyPair;
 import net.haugr.eds.core.jce.RecoveryKeys;
 import net.haugr.eds.core.managers.AbstractManager;
 import net.haugr.eds.core.managers.ProcessMemberManager;
+import net.haugr.eds.core.stream.WriteLimit;
 import net.haugr.eds.core.model.entities.MemberEntity;
 import net.haugr.eds.core.model.entities.RowSealAlarm;
 import net.haugr.eds.core.model.entities.SessionEntity;
@@ -240,6 +241,7 @@ final class AccountRecoveryTest extends DatabaseSetup {
 
         final ProcessMemberManager manager = new ProcessMemberManager(settings, entityManager);
         manager.limitAttempts(new AuthLimitBean(entityManager, settings));
+        manager.limitWrites(WriteLimit.permissive(null));
         final ProcessMemberRequest request = recoveryRequest(MEMBER_1, code, FORGOTTEN_NEW);
         assertTrue(manager.perform(request).isOk());
 

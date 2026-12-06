@@ -225,6 +225,7 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
      */
     public FeatureResponse putFeature(final byte[] token, final String name, final String declaration) {
         verifyRequest(request(token), Permission.FETCH_CIRCLE);
+        enterWrite();
         onlyStoneAdministrator();
 
         final FeatureDeclaration parsed = FeatureDeclaration.parse(declaration, maxSize());
@@ -258,6 +259,7 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
      */
     public FeatureResponse deleteFeature(final byte[] token, final String name) {
         verifyRequest(request(token), Permission.FETCH_CIRCLE);
+        enterWrite();
         onlyStoneAdministrator();
 
         final FeatureEntity entity = offered(name);
@@ -306,6 +308,7 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
      */
     public CircleFeatureResponse setCircleFeature(final byte[] token, final String circleId, final String name, final FeatureState state) {
         verifyRequest(request(token), Permission.FETCH_DATA);
+        enterWrite();
         final TrusteeEntity trustee = administrator(circleId);
         throwConditionalNullException(state,
                 ReturnCode.VERIFICATION_WARNING, "The state is missing: ON, READONLY or OFF.");
@@ -344,6 +347,7 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
      */
     public CircleFeatureResponse removeCircleFeature(final byte[] token, final String circleId, final String name) {
         verifyRequest(request(token), Permission.FETCH_DATA);
+        enterWrite();
         final TrusteeEntity trustee = administrator(circleId);
         final CircleEntity circle = trustee.getCircle();
 
@@ -388,6 +392,7 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
      */
     public EntryResponse addEntry(final byte[] token, final String circleId, final String feature, final EntryRequest body) {
         verifyRequest(request(token), Permission.FETCH_DATA);
+        enterWrite();
         final TrusteeEntity trustee = findTrustee(circleId);
         final CircleFeatureEntity circleFeature = writable(trustee, feature);
         final FeatureDeclaration.Kind kind = kind(circleFeature, (body != null) ? body.getKind() : null);
@@ -461,6 +466,7 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
      */
     public EntryResponse changeEntry(final byte[] token, final String circleId, final String feature, final String entryId, final EntryRequest body) {
         verifyRequest(request(token), Permission.FETCH_DATA);
+        enterWrite();
         final TrusteeEntity trustee = findTrustee(circleId);
         final CircleFeatureEntity circleFeature = writable(trustee, feature);
         throwConditionalException((body == null) || ((body.getContent() == null) && (body.getName() == null)),
@@ -511,6 +517,7 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
      */
     public EntryResponse removeEntry(final byte[] token, final String circleId, final String feature, final String entryId) {
         verifyRequest(request(token), Permission.FETCH_DATA);
+        enterWrite();
         final TrusteeEntity trustee = findTrustee(circleId);
         final CircleFeatureEntity circleFeature = writable(trustee, feature);
 
@@ -548,6 +555,7 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
      */
     public EntryResponse closeEntry(final byte[] token, final String circleId, final String feature, final String entryId, final Boolean closed) {
         verifyRequest(request(token), Permission.FETCH_DATA);
+        enterWrite();
         final TrusteeEntity trustee = findTrustee(circleId);
         final CircleFeatureEntity circleFeature = writable(trustee, feature);
         throwConditionalNullException(closed,

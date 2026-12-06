@@ -247,7 +247,8 @@ java -Dquarkus.config.locations=/path/to/application.properties \
 | `EDS_DB_USERNAME` | eds_user | PostgreSQL user |
 | `EDS_DB_PASSWORD` | (empty) | PostgreSQL password |
 | `EDS_DB_RETRY_INTERVAL` | 10s | How often to retry, while PostgreSQL cannot be reached |
-| `EDS_DB_POOL_SIZE` | 30 | Connections in the pool of the database. A content download holds one while it is written, at most `eds.stream.max.downloads` (16) at once, so the rest is for every other request. PostgreSQL's `max_connections` must allow this for each stone which uses it; if the pool is made smaller than the downloads at once, lower `eds.stream.max.downloads` below it |
+| `EDS_DB_POOL_SIZE` | 30 | Connections in the pool of the database. A content download or upload holds one while it runs, at most `eds.stream.max.downloads` (16) at once, and the writes which are in the write path hold one each, at most 8 (a copy or move of large content two), see "Writes and locks" below, so about 4 are left for the background work and everything else. PostgreSQL's `max_connections` must allow this for each stone which uses it; if the pool is made smaller than the downloads and writes at once, lower `eds.stream.max.downloads` below it. A request which finds the pool empty for its acquisition time (5 seconds) fails with an error of the stone (`500`, `ERROR`), not `503`: that answer for an empty pool is not built yet |
+| `EDS_DB_LOCK_TIMEOUT` / `eds.db.lock.timeout` | 3000 | How long, in milliseconds, a write waits for a lock of the database (a row which another request holds) before it gives up and is answered `503`, 1 to 600000. On PostgreSQL it is `lock_timeout` of the transaction, for each lock it waits for, not for the whole request: a write which waits for several locks one after the other can wait several times as long. Anything but a whole number in that range is the default. See "Writes and locks" below |
 | `EDS_MASTERKEY_URL` / `eds.masterkey.url` | (none, locked) | URL of the MasterKey source (e.g. `file:///run/secrets/eds-masterkey`), read at startup: a `file:` URL without a host, or `https:` (no redirects; the server must speak TLS 1.3, one of TLS 1.2 only is refused), of at most 16 KiB, read within 10 s. Without it, EDS stays locked until it is unlocked with the MasterKey request; see below |
 | `EDS_MASTERKEY_PRIVATE_SOURCES` / `eds.masterkey.private.sources` | (none) | `true` lets a MasterKey request name an `https:` source at an address which isn't public (loopback, private, link-local, reserved, or one which carries such an IPv4 address); see *MasterKey* below. Not needed for `EDS_MASTERKEY_URL`, which is read wherever it is |
 | `EDS_MASTERKEY_NEXT_URL` / `eds.masterkey.next.url` | (none) | URL of the source of the MasterKey which is to replace the current one, the same on every stone, given beside it, for a replacement (see "Replacing the MasterKey"); read as the current source (a `file:` source which others may read is read with the same warning), and checked for the strength of a MasterKey and for being no MasterKey this EDS used: not the current one, and not one which a replacement retired |
@@ -372,6 +373,91 @@ the same holds between its Members. The download or upload which loses its place
 ended (a download is cut off, an upload rolled back and answered `SERVICE_BUSY`) and may be asked for again; it
 gets a place again only while the shares are uneven. So a few Members who keep every
 place with downloads they never read can't keep anybody else out.
+
+### Writes and locks
+
+A long upload holds rows of the database until it ends: the row of the Data Object, for
+the first content of it, and the rows of the content and of its thumbnail, when it replaces
+them. A write which needs one of the rows waits for it, and while it waits it holds a
+connection of the database and a thread, as the upload does. Enough of them would leave
+nothing for anybody else, so a write is limited in two ways:
+
+- **At most 4 writes of a Member and 8 of the stone are in the write path at once.** The
+  numbers are fixed, not settings. A write beyond them is answered `503`
+  (`SERVICE_BUSY`) at once, before it locks a row, with the text that nothing was done
+  and that the request can be repeated after a second. Counted are the writes of data (add,
+  rename, copy, move, delete, thumbnail), Circles, Trustees, Members (create, invite, alter,
+  update, invalidate, recover, rekey, delete, and the acceptance of an invitation and the
+  choice of a passphrase with an account recovery code, which count as the account they
+  name once the code is right), data types and the features of Circles. A login, a logout,
+  `/authenticate`, every read and every download take no slot, and neither does an upload,
+  which is the one which holds the rows: an upload takes a place of the streams (6 of a
+  Member, 16 of the stone), never a write slot, so a Member who sends six uploads at once
+  can still rename and add. A copy or a move of large content counts two slots, as it uses
+  two connections, and keeps them for as long as a stream may take
+  (`eds.stream.transaction.timeout.seconds`): a Member who moves or copies two large objects
+  at once has all four of his slots in use until one of them ends. A slot is given back when
+  the transaction ends however it ends; one which is somehow never given back is dropped
+  after a minute (after the stream timeout, for a large copy or move), so it costs capacity
+  for that long, and no more.
+- **A counted write waits at most `EDS_DB_LOCK_TIMEOUT` (3 seconds) for each lock.** If a
+  row is still held, the write is rolled back whole and answered `503` with the text
+  that it conflicted with another change and was not carried out: nothing was changed,
+  repeat it. An upload gets the same limit while it starts, which a second upload of the
+  same new object, which waits for the first, then meets; but not at its end, where it
+  waits up to 30 seconds (or the limit, if that is longer) for the row of the stored bytes of
+  the Circle: the work of hours is not thrown away for a change which held a row for a few
+  seconds. The count of the wrong passphrases of an account (`eds.auth.max.failed.attempts`,
+  when it is on) has the same limit on the row of the account, and is answered `503` with it.
+  The same answer is given to a frame on the socket which meets a held row.
+
+What this means for the clients: a `503` for a write says that nothing was done. A change
+of an object (rename, move, delete, thumbnail) while another upload of its first content
+runs is `503` after about 3 seconds; so is the delete of a Circle while an upload in it runs,
+and a replacement upload of an object whose earlier upload was dropped but still holds its row,
+for up to the 60 seconds the transaction of that upload lasts. Rune and Tolk do not
+repeat a `503` yet; a script which sends more than four writes at once gets `503` for the rest.
+
+**Two Members can fill the stone's eight write slots**: with four writes each, which wait
+for the row of a trickled upload, they keep every other write of everybody (chat,
+calendar, trustees, Circles, renames, thumbnails) answered `503` for as long as they do
+it, and each of those who are answered `503` can only repeat. Writes are what is denied: they
+need no more than eight of the 30 connections and the streams no more than 16 (together 24, with
+a large copy counted twice; the check of a passphrase takes a second connection for a moment, in a
+transaction of its own, while the request keeps its own, so a few more can be in use: a request which
+then finds the pool empty is answered with an error of the stone after 5 seconds, it does not hang), and nothing else waits for a row held by an upload: a read never waits
+for one (the fetch of inline content skips a held row when it saves the sanity status), a login
+or a logout gives up after the lock timeout, and the logins which can meet a held row are limited
+by the places of the passphrases; before the limits it was the
+whole stone. It is accepted for 2.0 (the Members of a group are known to each other, see
+`SECURITY.md`); the way out is a larger `EDS_DB_POOL_SIZE` together with a higher
+limit of the stone, which are not settings yet. One person may be two Members (an
+invitation makes an account): the limits are for accounts, not people.
+
+A login takes no slot, but it can wait, and it gives up on the wait after the lock timeout
+(`503`): the update of the session, the count of an attempt and the clear of the count wait for the
+row of the account while a write which holds the account (a change of a Circle holds its Member
+shared while it waits for the Circle) is in line, about 3 seconds for each such write; a
+login of the first Member of a Circle chain waits the same for a Member who invites while he
+holds the root of the chain. A Member who keeps a Circle busy with a trickled upload and
+adds a Trustee for another Member again and again can so make that Member's logins answer `503`
+now and then, until he stops: that is accepted for 2.0, as the Members of a group are known to
+each other. The fetch of inline content ends with an update of the sanity status of the row of
+the content: while any other request holds the row (an upload, a replace, a delete, a rotation),
+the update is skipped and written again at the next fetch; the answer of that fetch is unaffected
+(a damaged object is still answered as damaged), so the fetch waits for nothing; the same goes for
+the mark of damaged content at the end of a download. On PostgreSQL the skipped lock is `FOR UPDATE`,
+which also conflicts with the holders of a key share (an insert of a part of the same content), where
+the old update did not: it only skips the mark now and then. H2, the test stone, has no `FOR NO KEY
+UPDATE`. What has no limit of its own: the work of
+the Stone Administrator on the stone (settings, status, MasterKey, schema), which is not reachable
+by Members, the background work (the sanity check and the rotations, one at a time each), and the
+removal of an expired session at its first use.
+
+On the test stone (the in-memory H2), the limit on the wait is put back when a write
+commits; a write which is rolled back leaves it on the connection it used until the next
+write of the connection sets it again, which only changes how long a later request waits
+for a lock on that connection in a test.
 
 Content is stored in parts (`eds_data_parts`), a row for each, so no row and no
 statement carries more than a part, and memory stays bounded by one, on PostgreSQL

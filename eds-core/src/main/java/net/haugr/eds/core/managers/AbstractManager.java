@@ -60,6 +60,7 @@ import net.haugr.eds.core.jce.Crypto;
 import net.haugr.eds.core.jce.SecretEDSKey;
 import net.haugr.eds.core.model.CommonDao;
 import net.haugr.eds.core.model.Settings;
+import net.haugr.eds.core.stream.WriteLimit;
 import net.haugr.eds.core.model.entities.CircleEntity;
 import net.haugr.eds.core.model.entities.DataEntity;
 import net.haugr.eds.core.model.entities.KeyEntity;
@@ -129,6 +130,10 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
     protected SessionEntity session = null;
     /** The count of the attempts at a passphrase (#68), given by the Bean. */
     private AuthAttempts attempts = null;
+    /** The limit of the writes in the write path, given by the Bean; a manager which writes needs it, see {@link #enterWrite()}. */
+    private WriteLimit writes = null;
+    /** The slot of this request in the writes, or null if it has none (no transaction, left out, or rolled back already). */
+    private WriteLimit.Token writeToken = null;
     /** The account was made by this request (claimStone), and isn't committed yet. */
     private boolean claimed = false;
     /** The account name the request came with, for the delay of its wrong passphrases, or null. */
@@ -1381,6 +1386,77 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
      */
     public final void limitAttempts(final AuthAttempts attempts) {
         this.attempts = attempts;
+    }
+
+    /**
+     * Gives the manager the limit of the writes in the write path, which
+     * the Bean keeps for the stone. A manager which writes counts its
+     * request with it ({@link #enterWrite()}), and the lock helpers of its DAO
+     * check that it did. The managers which are left out of the count on
+     * purpose (an upload, which holds rows for long, the background work and
+     * the work of the Stone Administrator on the stone itself) do not
+     * count; the upload marks its transaction ({@link #exemptFromTheCount()}).
+     *
+     * @param writes The limit, see {@link WriteLimit}
+     */
+    public final void limitWrites(final WriteLimit writes) {
+        this.writes = writes;
+        dao.guardLocks(lock -> writes.requireCounted(dao.entityManager(), lock));
+    }
+
+    /**
+     * Counts the write of the request, as the Member who asks: to be called
+     * where the caller is known, at the entry of an action which changes
+     * something, before the first lock is taken. It also limits how long the
+     * request waits for a lock.
+     *
+     * @throws EDSException with SERVICE_BUSY if the Member or the stone has as many writes in as are allowed
+     * @throws IllegalStateException if the Bean didn't give the limit, see {@link #limitWrites}
+     */
+    protected final void enterWrite() {
+        enterWrite((member != null) ? member.getId() : null);
+    }
+
+    /**
+     * Counts the write of a request which is no session's: the recovery of
+     * an account and the acceptance of an invitation, which come with a code,
+     * not a Session. They are counted as the account they name, once the code
+     * was checked, so only who holds a valid code takes a slot.
+     *
+     * @param memberId The internal Id of the account, or null if it has none yet
+     * @throws EDSException with SERVICE_BUSY if the account or the stone has as many writes in as are allowed
+     * @throws IllegalStateException if the Bean didn't give the limit, see {@link #limitWrites}
+     */
+    protected final void enterWrite(final Long memberId) {
+        if (writes == null) {
+            // As a manager which checks a passphrase without the count of its attempts: a Bean which forgot it fails every test.
+            throw new IllegalStateException("A write is counted without the limit of the writes, see limitWrites.");
+        }
+        writeToken = writes.enter((memberId != null) ? memberId : 0L, dao);
+    }
+
+    /**
+     * Leaves the transaction out of the count on purpose, for the request
+     * which is the holder of rows for long (an upload): the writes which
+     * wait for it are counted, it holds a place of the streams, and it is
+     * told how long it waits for a lock.
+     *
+     * @throws IllegalStateException if the Bean didn't give the limit, see {@link #limitWrites}
+     */
+    protected final void exemptFromTheCount() {
+        if (writes == null) {
+            throw new IllegalStateException("A write is left out of the count without the limit of the writes, see limitWrites.");
+        }
+        writes.exempt(dao);
+    }
+
+    /**
+     * The slot this request has in the writes.
+     *
+     * @return The slot, or null if it has none
+     */
+    protected final WriteLimit.Token writeToken() {
+        return writeToken;
     }
 
     /**

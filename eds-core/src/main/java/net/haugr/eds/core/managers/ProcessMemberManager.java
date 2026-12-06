@@ -184,6 +184,14 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
         // The Member who asks, unless the action finds another: read before
         // the action, which may delete the account.
         touchedMemberId = member.getExternalId();
+        // A login and a logout never wait for a count: they write the session of their own Member only. But the
+        // session row waits for a Member row which a write holds, so they give up on it after the lock timeout.
+        // Everything else changes accounts, Circles or Trustees, and may wait for the rows of others.
+        if ((request.getAction() != Action.LOGIN) && (request.getAction() != Action.LOGOUT)) {
+            enterWrite();
+        } else {
+            exemptFromTheCount();
+        }
         return switch (request.getAction()) {
             case CREATE -> createMember(request);
             case INVITE -> inviteMember(request);
@@ -1165,6 +1173,9 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
         try {
             final MemberEntity account = findAccountUnauthenticated(nameOf(request.getAccountName()));
             final MemberKeyPair pair = openRecovery(account, code);
+            // Only who holds a valid code is counted, before the passphrase is derived and the account is locked, so a
+            // flood of wrong codes costs nobody a slot; the slot is held through the derivation, which the code earned.
+            enterWrite(account.getId());
             final byte[] recoveryCode = recoverAccount(account, pair, newPassphrase);
             touchedMemberId = account.getExternalId();
             RecoveryAttempts.recovered(account.getExternalId());
@@ -1200,6 +1211,8 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
             // of many requests with the same token only the first finds the
             // invitation pending; the others, which waited for the lock, are
             // answered as for a used or unknown invitation.
+            // Counted once the token matched, as the account whose row is locked next.
+            enterWrite(account.getId());
             if (!dao.lockMemberIfThere(account.getId())) {
                 throw new AuthenticationException(INVALID_INVITATION);
             }

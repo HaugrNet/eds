@@ -861,6 +861,26 @@ final class SocketHubTest extends DatabaseSetup {
     }
 
     @Test
+    void testALockWhichWasGivenUpOnIsAnsweredAsBusyNotAsAnError() {
+        // The database gave up on a row which a long write holds: as the REST path says it, the stone is busy.
+        replace(new SocketHub(new FeatureBean(shared, settings) {
+            @Override
+            public CircleFeatureResponse circleFeatures(final byte[] token, final String circleId) {
+                throw new jakarta.persistence.PessimisticLockException("The row is held.");
+            }
+        }, 200, clock, SocketHub.AUTH_TIMEOUT_SECONDS * 1000));
+        final Peer peer = authenticated(MEMBER_3);
+
+        peer.tell("{\"type\":\"JOIN\",\"ref\":\"j\",\"circleId\":\"" + CIRCLE_1_ID + "\"}");
+        final JsonObject busy = peer.expect("ERROR");
+        assertEquals("j", busy.getString("ref"));
+        assertEquals(ReturnCode.SERVICE_BUSY.getCode(), busy.getInt("returnCode"));
+        assertEquals(net.haugr.eds.core.services.ConflictFailures.MESSAGE, busy.getString("returnMessage"));
+        // The connection goes on.
+        assertEquals(1, hub.connections());
+    }
+
+    @Test
     void testASessionWithoutAnExpiryIsTakenAsExpired() throws InterruptedException {
         replace(new SocketHub(new FeatureBean(shared, settings) {
             @Override

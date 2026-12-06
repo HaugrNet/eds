@@ -37,6 +37,7 @@ import net.haugr.eds.api.responses.FeatureResponse;
 import net.haugr.eds.core.exceptions.EDSException;
 import net.haugr.eds.core.managers.FeatureManager;
 import net.haugr.eds.core.model.Settings;
+import net.haugr.eds.core.stream.WriteLimit;
 import net.haugr.eds.core.features.FeatureEvent;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -60,6 +61,7 @@ public class FeatureBean {
     private final EntityManager entityManager;
     private final Settings settings;
     private final TransactionSynchronizationRegistry transactions;
+    private final WriteLimit writes;
     // What changed, for the socket; null outside CDI, unless a test listens.
     private Consumer<FeatureEvent> changes = null;
 
@@ -68,8 +70,9 @@ public class FeatureBean {
     }
 
     @Inject
-    public FeatureBean(final EntityManager entityManager, final TransactionSynchronizationRegistry transactions, final Event<FeatureEvent> changes) {
-        this(entityManager, Settings.getInstance(), transactions);
+    public FeatureBean(final EntityManager entityManager, final TransactionSynchronizationRegistry transactions, final Event<FeatureEvent> changes,
+                       final WriteLimit writes) {
+        this(entityManager, Settings.getInstance(), transactions, writes);
         this.changes = changes::fire;
     }
 
@@ -90,9 +93,24 @@ public class FeatureBean {
     }
 
     public FeatureBean(final EntityManager entityManager, final Settings settings, final TransactionSynchronizationRegistry transactions) {
+        this(entityManager, settings, transactions, WriteLimit.permissive(transactions));
+    }
+
+    /**
+     * The constructor of all: with the limit of the writes, which the stone has once for all its Beans. The
+     * constructors without it, for the tests, count with a limit which refuses nothing, so the tests also
+     * check that every write is counted.
+     *
+     * @param entityManager Entity Manager
+     * @param settings      EDS Settings
+     * @param transactions  The registry of the transactions of the container, or null
+     * @param writes        The limit of the writes in the write path
+     */
+    public FeatureBean(final EntityManager entityManager, final Settings settings, final TransactionSynchronizationRegistry transactions, final WriteLimit writes) {
         this.entityManager = entityManager;
         this.settings = settings;
         this.transactions = transactions;
+        this.writes = writes;
     }
 
     // =========================================================================
@@ -185,6 +203,7 @@ public class FeatureBean {
      */
     private <R extends EDSResponse> R run(final Function<FeatureManager, R> call, final BiFunction<ReturnCode, String, R> failure) {
         final FeatureManager manager = new FeatureManager(settings, entityManager);
+        manager.limitWrites(writes);
         try {
             final R response = call.apply(manager);
             if (changes != null) {

@@ -204,6 +204,9 @@ public final class FetchDataManager extends AbstractManager<DataDao, FetchDataRe
         // information if the person is allowed, which includes checks for
         // Circle Membership and right TrustLevel of the Member. If no Entity
         // is found, then there can be multiple reasons.
+        // The fetch of content ends with an update of the row (below), which skips a row an upload holds, so it never
+        // waits for one. It is left out of the count, as a read is; the mark also satisfies the check of the lock.
+        exemptFromTheCount();
         final DataEntity entity = dao.findDataByMemberAndExternalId(member, metadata.getExternalId());
         final FetchDataResponse response = new FetchDataResponse();
         final MetadataEntity parent = dao.find(MetadataEntity.class, metadata.getParentId());
@@ -238,8 +241,9 @@ public final class FetchDataManager extends AbstractManager<DataDao, FetchDataRe
             // Regardless of what the Status is, it is saved, which also
             // prevents that the Object is checked too soon. As an update by
             // its id, it changes nothing if the Object was deleted meanwhile,
-            // where saving the read Entity would fail.
-            dao.updateSanityStatus(entity.getId(), status);
+            // where saving the read Entity would fail. A row which an upload
+            // holds is left alone: the upload writes the status itself.
+            dao.updateSanityStatusIfFree(entity.getId(), status);
         } else {
             response.setMetadata(metadataList);
         }

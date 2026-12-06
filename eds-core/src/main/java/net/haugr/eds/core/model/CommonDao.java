@@ -25,6 +25,7 @@ import java.util.TreeMap;
 import java.util.UUID;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 import jakarta.persistence.EntityManager;
 import org.hibernate.FlushMode;
@@ -79,12 +80,63 @@ public class CommonDao {
     protected static final String SINCE = "since";
     protected static final String NAME = "name";
     protected final EntityManager entityManager;
+    /** The check of a lock, given by the manager which counts its requests, or null. */
+    private Consumer<String> lockGuard = null;
     // Changes of the stored bytes of Circles, not yet written; by the
     // internal ID of the Circle, in order, see changeStoredBytes.
     private final Map<Long, Long> storedBytesChanges = new TreeMap<>();
     private boolean storedBytesHeld = false;
     // The changes of the stored bytes written by this DAO, together.
     private long storedBytesWritten = 0;
+
+    /**
+     * Gives the DAO the check which a lock of a row asks first: that the
+     * request was counted as a write (see {@code WriteLimit}). The manager
+     * which counts its requests gives it; a DAO without it locks as before.
+     * Only the helpers which take a lock ask: reads, the lock which the first
+     * account takes, and the flag which holds the stored bytes, do not.
+     *
+     * @param guard Called with the name of the lock helper, before it locks
+     */
+    public final void guardLocks(final Consumer<String> guard) {
+        this.lockGuard = guard;
+    }
+
+    /**
+     * Asks the check given to {@link #guardLocks}, if there is one.
+     *
+     * @param lock The name of the helper which is about to lock
+     */
+    protected final void guarded(final String lock) {
+        if (lockGuard != null) {
+            lockGuard.accept(lock);
+        }
+    }
+
+    /**
+     * Limits for the rest of the transaction how long a statement waits for
+     * a lock of a row, see {@link LockTimeout}. On PostgreSQL the limit ends
+     * with the transaction; on H2 it is put back with {@link #restoreLockWait}.
+     *
+     * @param millis The wait, in milliseconds
+     * @return What {@link #restoreLockWait} needs to put the old limit back
+     */
+    public long limitLockWait(final long millis) {
+        final long[] before = new long[1];
+        entityManager.unwrap(Session.class).doWork(connection -> before[0] = LockTimeout.apply(connection, millis));
+
+        return before[0];
+    }
+
+    /**
+     * Puts back the limit which {@link #limitLockWait} replaced, where the
+     * database keeps it for the connection (H2); nothing on PostgreSQL.
+     *
+     * @param previous What {@link #limitLockWait} answered
+     */
+    public void restoreLockWait(final long previous) {
+        entityManager.unwrap(Session.class).doWork(connection -> LockTimeout.restore(connection, previous));
+    }
 
     /**
      * The Entity Manager of this DAO, for a DAO of another kind which is to
@@ -260,6 +312,7 @@ public class CommonDao {
      * @return Whether the row is there, and locked; false if it was deleted meanwhile
      */
     public boolean lockMetadata(final MetadataEntity metadata) {
+        guarded("lockMetadata");
         return !entityManager.createNativeQuery("SELECT id FROM eds_metadata WHERE id = ? FOR UPDATE")
                 .setParameter(1, metadata.getId())
                 .getResultList()
@@ -336,6 +389,10 @@ public class CommonDao {
     }
 
     public <E extends EDSEntity> E find(final Class<E> edsEntity, final Long id, final LockModeType lockModeType) {
+        if (lockModeType != LockModeType.NONE) {
+            guarded("find");
+        }
+
         return entityManager.find(edsEntity, id, lockModeType);
     }
 
@@ -395,6 +452,7 @@ public class CommonDao {
      * @param circle The Circle
      */
     public void lockCircle(final CircleEntity circle) {
+        guarded("lockCircle");
         entityManager.flush();
         entityManager.refresh(circle, LockModeType.PESSIMISTIC_WRITE);
     }
@@ -413,6 +471,7 @@ public class CommonDao {
      * @return The locked Circle, as committed, or null if it is gone
      */
     public CircleEntity findAndLockCircle(final long id) {
+        guarded("findAndLockCircle");
         final CircleEntity circle = entityManager.find(CircleEntity.class, id, LockModeType.PESSIMISTIC_WRITE);
         if (circle != null) {
             refresh(circle);
@@ -447,6 +506,7 @@ public class CommonDao {
      * @return Whether the Member is there, and locked
      */
     public boolean lockMemberIfThere(final long id) {
+        guarded("lockMemberIfThere");
         return !entityManager.createQuery("select m from MemberEntity m where m.id = :id", MemberEntity.class)
                 .setParameter("id", id)
                 .setLockMode(LockModeType.PESSIMISTIC_WRITE)
@@ -465,6 +525,7 @@ public class CommonDao {
      * @return Whether its row is still there; if so, the entity is as committed now
      */
     public boolean holdMemberIfThere(final MemberEntity member) {
+        guarded("holdMemberIfThere");
         entityManager.flush();
         final boolean there = !entityManager.createQuery("select m from MemberEntity m where m.id = :id", MemberEntity.class)
                 .setParameter("id", member.getId())
@@ -489,6 +550,7 @@ public class CommonDao {
      * @return Whether its row is still there; if so, the entity is as committed now
      */
     public boolean holdTrusteeIfThere(final TrusteeEntity trustee) {
+        guarded("holdTrusteeIfThere");
         entityManager.flush();
         final boolean there = !entityManager.createQuery("select t from TrusteeEntity t where t.id = :id", TrusteeEntity.class)
                 .setParameter("id", trustee.getId())
@@ -511,6 +573,7 @@ public class CommonDao {
      * @return Whether the Circle is there, and locked
      */
     public boolean lockCircleIfThere(final long id) {
+        guarded("lockCircleIfThere");
         return !entityManager.createQuery("select c from CircleEntity c where c.id = :id", CircleEntity.class)
                 .setParameter("id", id)
                 .setLockMode(LockModeType.PESSIMISTIC_WRITE)
@@ -525,6 +588,7 @@ public class CommonDao {
      * @param circles The Circles
      */
     public void lockCircles(final Collection<CircleEntity> circles) {
+        guarded("lockCircles");
         circles.stream()
                 .collect(java.util.stream.Collectors.toMap(CircleEntity::getId, java.util.function.Function.identity(), (a, b) -> a, TreeMap::new))
                 .values()
@@ -548,6 +612,7 @@ public class CommonDao {
      * @param circle The Circle
      */
     public void lockRowsOfCircle(final CircleEntity circle) {
+        guarded("lockRowsOfCircle");
         entityManager.flush();
         entityManager.createNativeQuery(LOCK_CONTENT_OF_CIRCLE)
                 .setParameter(1, circle.getId())
@@ -570,6 +635,7 @@ public class CommonDao {
      * @param circle The Circle
      */
     public void deleteContentOfCircle(final CircleEntity circle) {
+        guarded("deleteContentOfCircle");
         entityManager.flush();
         entityManager.createNativeQuery(LOCK_CONTENT_OF_CIRCLE)
                 .setParameter(1, circle.getId())
@@ -724,6 +790,7 @@ public class CommonDao {
      * only until the commit, and a write which holds it waits for no other.
      */
     public void lockStoredBytes() {
+        guarded("lockStoredBytes");
         entityManager.createQuery("select v from VersionEntity v order by v.id asc")
                 .setLockMode(LockModeType.PESSIMISTIC_WRITE)
                 .getResultList();

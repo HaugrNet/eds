@@ -29,6 +29,7 @@ import net.haugr.eds.core.enums.SanityStatus;
 import net.haugr.eds.core.enums.StandardSetting;
 import net.haugr.eds.core.exceptions.EDSException;
 import net.haugr.eds.core.managers.SanityManager;
+import net.haugr.eds.core.stream.WriteLimit;
 import net.haugr.eds.core.model.Settings;
 import net.haugr.eds.core.model.entities.DataEntity;
 import net.haugr.eds.core.managers.ProcessDataManager;
@@ -299,6 +300,7 @@ final class SanitizerBeanTest extends DatabaseSetup {
     private void prepareInvalidData() {
         final ProcessDataManager service = new ProcessDataManager(settings, entityManager);
         service.limitAttempts(new AuthLimitBean(entityManager, settings));
+        service.limitWrites(WriteLimit.permissive(null));
         timeWarpChecksum(service.perform(prepareAddDataRequest(MEMBER_1, CIRCLE_1_ID, "Valid Data1", LARGE_SIZE_BYTES)), Utilities.newDate(1L));
         falsifyChecksum(service.perform(prepareAddDataRequest(MEMBER_1, CIRCLE_1_ID, "Invalidated Data1", LARGE_SIZE_BYTES)), Utilities.newDate(2L), SanityStatus.OK);
         falsifyChecksum(service.perform(prepareAddDataRequest(MEMBER_1, CIRCLE_1_ID, "Invalidated Data2", MEDIUM_SIZE_BYTES)), Utilities.newDate(), SanityStatus.OK);

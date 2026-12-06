@@ -67,6 +67,7 @@ import net.haugr.eds.api.responses.EDSResponse;
 import net.haugr.eds.api.responses.EntryResponse;
 import net.haugr.eds.core.FeatureBean;
 import net.haugr.eds.core.exceptions.EDSException;
+import net.haugr.eds.core.services.ConflictFailures;
 import net.haugr.eds.core.exceptions.UnexpectedError;
 import net.haugr.eds.core.managers.FeatureManager;
 import net.haugr.eds.core.features.FeatureDeclaration;
@@ -835,10 +836,22 @@ public class SocketHub {
                 client.send(error(ref, e.getReturnCode(), e.getMessage()));
             }
         } catch (RuntimeException e) {
-            final String reference = UnexpectedError.newReference();
-            LOGGER.error("Socket frame failed (reference {}): {}", reference, e.getMessage(), e);
-            client.send(error(ref, ReturnCode.ERROR, UnexpectedError.message(reference)));
+            answerUnexpected(client, ref, e);
         }
+    }
+
+    /** A frame which failed with more than an answer of the stone: busy if the database gave up on a row, else an error with a reference. */
+    private static void answerUnexpected(final Client client, final String ref, final RuntimeException e) {
+        if (ConflictFailures.isConflict(e)) {
+            // The database gave up on a row which a long write holds, or the frame conflicted with another change:
+            // the stone is busy and nothing was changed, as the REST path answers it.
+            LOGGER.info("Socket frame was answered as busy: {}", e.getMessage());
+            client.send(error(ref, ReturnCode.SERVICE_BUSY, ConflictFailures.MESSAGE));
+            return;
+        }
+        final String reference = UnexpectedError.newReference();
+        LOGGER.error("Socket frame failed (reference {}): {}", reference, e.getMessage(), e);
+        client.send(error(ref, ReturnCode.ERROR, UnexpectedError.message(reference)));
     }
 
     /**

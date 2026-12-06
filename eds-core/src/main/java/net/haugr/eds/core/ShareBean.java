@@ -61,6 +61,7 @@ import net.haugr.eds.core.stream.ContentDownload;
 import net.haugr.eds.core.stream.ContentStreamer;
 import net.haugr.eds.core.stream.RateFloor;
 import net.haugr.eds.core.stream.StreamLimit;
+import net.haugr.eds.core.stream.WriteLimit;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -86,17 +87,34 @@ public class ShareBean {
     private final UserTransaction userTransaction;
     private final ConnectionSource readers;
     private final AuthLimitBean authLimit;
+    private final WriteLimit writes;
     // Committed changes of a Circle's files, for the socket; null outside CDI.
     private Event<DataChange> dataChanges = null;
 
     public ShareBean() {
-        this(null, (TransactionSynchronizationRegistry) null, null, null, null, null);
+        this(null, (TransactionSynchronizationRegistry) null, null, null, null, null, null);
     }
 
     @Inject
     public ShareBean(final EntityManager entityManager, final TransactionSynchronizationRegistry transactions, final UserTransaction userTransaction,
+                     final ConnectionSource readers, final Event<DataChange> dataChanges, final AuthLimitBean authLimit, final WriteLimit writes) {
+        this(entityManager, Settings.getInstance(), transactions, userTransaction, readers, authLimit, writes);
+        this.dataChanges = dataChanges;
+    }
+
+    /**
+     * For tests without CDI, which see the changes of the files of a Circle: with a limit of the writes which refuses nothing.
+     *
+     * @param entityManager   Entity Manager
+     * @param transactions    The registry of the transactions of the container, or null
+     * @param userTransaction The transaction of the streams, or null
+     * @param readers         Opens the connection which reads the source of a large copy, or null
+     * @param dataChanges     Told what changed
+     * @param authLimit       The count of the attempts at a passphrase
+     */
+    public ShareBean(final EntityManager entityManager, final TransactionSynchronizationRegistry transactions, final UserTransaction userTransaction,
                      final ConnectionSource readers, final Event<DataChange> dataChanges, final AuthLimitBean authLimit) {
-        this(entityManager, Settings.getInstance(), transactions, userTransaction, readers, authLimit);
+        this(entityManager, Settings.getInstance(), transactions, userTransaction, readers, authLimit, WriteLimit.permissive(transactions));
         this.dataChanges = dataChanges;
     }
 
@@ -123,6 +141,25 @@ public class ShareBean {
 
     public ShareBean(final EntityManager entityManager, final Settings settings, final TransactionSynchronizationRegistry transactions,
                      final UserTransaction userTransaction, final ConnectionSource readers, final AuthLimitBean authLimit) {
+        this(entityManager, settings, transactions, userTransaction, readers, authLimit, WriteLimit.permissive(transactions));
+    }
+
+    /**
+     * The constructor of all: with the limit of the writes, which the stone has once for all its Beans. The
+     * constructors without it, for the tests, count with a limit which refuses nothing, so the tests also
+     * check that every write is counted.
+     *
+     * @param entityManager   Entity Manager
+     * @param settings        EDS Settings
+     * @param transactions    The registry of the transactions of the container, or null
+     * @param userTransaction The transaction of the streams, or null
+     * @param readers         Opens the connection which reads the source of a large copy, or null
+     * @param authLimit       The count of the attempts at a passphrase
+     * @param writes          The limit of the writes in the write path
+     */
+    public ShareBean(final EntityManager entityManager, final Settings settings, final TransactionSynchronizationRegistry transactions,
+                     final UserTransaction userTransaction, final ConnectionSource readers, final AuthLimitBean authLimit, final WriteLimit writes) {
+        this.writes = writes;
         this.entityManager = entityManager;
         this.settings = settings;
         this.transactions = transactions;
@@ -224,7 +261,9 @@ public class ShareBean {
      */
     public ProcessDataResponse storeThumbnail(final byte[] sessionToken, final String dataId, final String mediaType, final byte[] image) {
         try {
-            final ProcessDataResponse response = new MediaManager(settings, entityManager).storeThumbnail(sessionToken, dataId, mediaType, image);
+            final MediaManager manager = new MediaManager(settings, entityManager);
+            manager.limitWrites(writes);
+            final ProcessDataResponse response = manager.storeThumbnail(sessionToken, dataId, mediaType, image);
             // Delivered after the commit (an AFTER_SUCCESS observer).
             dataChanged(response, Set.of(new DataDao(entityManager).findCircleIdOfData(dataId)), dataId);
             return response;
@@ -284,10 +323,16 @@ public class ShareBean {
         } catch (UncheckedIOException e) {
             if ((e.getCause() instanceof ContentStreamer.ContentException content) && content.isDamaged()) {
                 LOGGER.error("The content of the Data Object {} failed its check while streaming: {}", download.objectId(), content.getMessage());
-                StreamTransaction.run(userTransaction, settings.getStreamTransactionTimeout(), () -> {
-                    dao.updateSanityStatus(download.dataId(), SanityStatus.FAILED);
-                    return null;
-                });
+                try {
+                    StreamTransaction.run(userTransaction, settings.getStreamTransactionTimeout(), () -> {
+                        // A row which an upload holds is left alone: the upload writes the status itself.
+                        dao.updateSanityStatusIfFree(download.dataId(), SanityStatus.FAILED);
+                        return null;
+                    });
+                } catch (RuntimeException failure) {
+                    // The response has begun: what the client gets is the failure of the stream, not this one.
+                    LOGGER.warn("The damaged content of the Data Object {} could not be marked: {}", download.objectId(), failure.getMessage());
+                }
                 SanityReport.contentFailed();
             }
             throw e.getCause();
@@ -330,6 +375,7 @@ public class ShareBean {
             try {
                 circles.add(new DataDao(entityManager).findCircleIdOfData(dataId));
                 final UploadDataManager manager = new UploadDataManager(settings, entityManager, content, length, ifMatch);
+                manager.limitWrites(writes);
                 response = manager.perform(UploadDataManager.request(sessionToken, dataId));
             } catch (EDSException e) {
                 Transactions.markRollbackOnly(transactions);
@@ -350,6 +396,7 @@ public class ShareBean {
         try {
             final ProcessDataTypeManager manager = new ProcessDataTypeManager(settings, entityManager);
             manager.limitAttempts(authLimit);
+            manager.limitWrites(writes);
             response = manager.perform(request);
         } catch (EDSException e) {
             response = failed(e, ProcessDataTypeResponse::new);
@@ -392,6 +439,7 @@ public class ShareBean {
                 circles.addAll(circlesOf(request));
                 final ProcessDataManager manager = new ProcessDataManager(settings, entityManager, readers);
                 manager.limitAttempts(authLimit);
+                manager.limitWrites(writes);
                 response = manager.perform(request);
             } catch (EDSException e) {
                 response = failed(e, ProcessDataResponse::new);
@@ -423,6 +471,7 @@ public class ShareBean {
         try {
             final FetchDataManager manager = new FetchDataManager(settings, entityManager, metadataOnly);
             manager.limitAttempts(authLimit);
+            manager.limitWrites(writes);
             response = manager.perform(request);
         } catch (EDSException e) {
             response = failed(e, FetchDataResponse::new);

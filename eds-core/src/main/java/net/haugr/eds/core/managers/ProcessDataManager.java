@@ -37,6 +37,7 @@ import net.haugr.eds.core.jce.SecretEDSKey;
 import net.haugr.eds.core.model.ConnectionSource;
 import net.haugr.eds.core.model.DataDao;
 import net.haugr.eds.core.stream.ContentCopier;
+import net.haugr.eds.core.stream.WriteLimit;
 import net.haugr.eds.core.model.EncryptedDataStore;
 import net.haugr.eds.core.model.Settings;
 import net.haugr.eds.core.model.entities.DataEntity;
@@ -90,6 +91,8 @@ public final class ProcessDataManager extends AbstractManager<DataDao, ProcessDa
         // Pre-checks, & destruction of credentials
         verifyRequest(request, Permission.PROCESS_DATA);
         Arrays.fill(request.getCredential(), (byte) 0);
+        // Every action writes, and may wait for a row which a long upload holds: counted before the first lock.
+        enterWrite();
 
         // Since the verification above is of a more general nature, it is
         // important that the processing is being double-checked against the
@@ -371,6 +374,9 @@ public final class ProcessDataManager extends AbstractManager<DataDao, ProcessDa
             final DataFormat.Context targetContext = dataContext(target);
             final SecretEDSKey targetSecret = unwrapCircleKey(trustee);
             final HashAlgorithm algorithm = settings.getHashAlgorithm();
+            if (sourceLength > settings.getDataMaxInlineSize()) {
+                takeTheSecondConnection();
+            }
             dao.writeContent(trustee.getCircle().getId(), targetId, connection -> {
                 dao.detach(target);
                 return ContentCopier.copy(connection, readers, source, new ContentCopier.Target(targetId, targetSecret, targetContext),
@@ -379,6 +385,19 @@ public final class ProcessDataManager extends AbstractManager<DataDao, ProcessDa
         }
 
         return metadataEntity.getExternalId();
+    }
+
+    /**
+     * A copy of large content reads its source with a connection of its own, besides the one it writes with, and
+     * takes as long as the content: so it counts two slots, and keeps them for as long as a stream may take. Over the
+     * limit, it is answered busy before the first byte is read, and the transaction is rolled back.
+     */
+    private void takeTheSecondConnection() {
+        final WriteLimit.Token slot = writeToken();
+        if (slot != null) {
+            slot.addSecond();
+            slot.extend(settings.getStreamTransactionTimeout() * 1000L);
+        }
     }
 
     private void checkData(final MetadataEntity metadata, final byte[] bytes) {

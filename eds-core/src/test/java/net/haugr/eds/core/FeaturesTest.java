@@ -47,6 +47,7 @@ import net.haugr.eds.api.responses.EntryResponse;
 import net.haugr.eds.api.responses.ProcessMemberResponse;
 import net.haugr.eds.api.responses.FeatureResponse;
 import net.haugr.eds.core.managers.FeatureManager;
+import net.haugr.eds.core.stream.WriteLimit;
 import net.haugr.eds.core.model.entities.DataEntity;
 import net.haugr.eds.core.model.entities.EntryEntity;
 import net.haugr.eds.core.model.entities.MetadataEntity;
@@ -933,32 +934,39 @@ final class FeaturesTest extends DatabaseSetup {
     // What the others are told
     // =========================================================================
 
+    /** A manager made by hand takes the limit of the writes which the Bean would give it. */
+    private static FeatureManager counted(final FeatureManager manager) {
+        manager.limitWrites(WriteLimit.permissive(null));
+
+        return manager;
+    }
+
     @Test
     void testWhatHappenedIsCollected() {
         on(features());
         final String circleId = CIRCLE_1_ID;
 
-        final FeatureManager adding = new FeatureManager(settings, entityManager);
+        final FeatureManager adding = counted(new FeatureManager(settings, entityManager));
         final Entry note = adding.addEntry(session(MEMBER_2), circleId, BOARD, body("note", null, null, "x")).getEntries().getFirst();
         assertEquals(1, adding.events().size());
         assertEquals(FeatureEvent.Change.ADDED, adding.events().getFirst().change());
         assertEquals(note.getEntryId(), adding.events().getFirst().entry().getEntryId());
         assertEquals(BOARD, adding.events().getFirst().feature());
         assertEquals(circleId, adding.events().getFirst().circleId());
-        new FeatureManager(settings, entityManager).addEntry(session(MEMBER_3), circleId, BOARD, body("vote", note.getEntryId(), null, "yes"));
+        counted(new FeatureManager(settings, entityManager)).addEntry(session(MEMBER_3), circleId, BOARD, body("vote", note.getEntryId(), null, "yes"));
 
-        final FeatureManager changing = new FeatureManager(settings, entityManager);
+        final FeatureManager changing = counted(new FeatureManager(settings, entityManager));
         changing.changeEntry(session(MEMBER_2), circleId, BOARD, note.getEntryId(), body(null, null, null, "y"));
         assertEquals(List.of(FeatureEvent.Change.CHANGED), changing.events().stream().map(FeatureEvent::change).toList());
 
         // Removing tells about what went along, the deepest first.
-        final FeatureManager removing = new FeatureManager(settings, entityManager);
+        final FeatureManager removing = counted(new FeatureManager(settings, entityManager));
         removing.removeEntry(session(MEMBER_2), circleId, BOARD, note.getEntryId());
         assertEquals(List.of(FeatureEvent.Change.REMOVED, FeatureEvent.Change.REMOVED), removing.events().stream().map(FeatureEvent::change).toList());
         assertEquals("vote", removing.events().getFirst().entry().getKind());
         assertEquals(note.getEntryId(), removing.events().getLast().entry().getEntryId());
 
-        final FeatureManager switching = new FeatureManager(settings, entityManager);
+        final FeatureManager switching = counted(new FeatureManager(settings, entityManager));
         switching.setCircleFeature(session(MEMBER_1), circleId, BOARD, FeatureState.OFF);
         assertEquals(List.of(FeatureEvent.Change.FEATURE), switching.events().stream().map(FeatureEvent::change).toList());
         assertNull(switching.events().getFirst().entry());

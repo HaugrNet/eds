@@ -1,0 +1,359 @@
+/*
+ * EDS, Encrypted Data Share - open source Cryptographic Sharing system.
+ * Copyright (c) 2016-2026, haugr.net
+ * mailto: eds AT haugr DOT net
+ *
+ * EDS is free software; you can redistribute it and/or modify it under the
+ * terms of the Apache License, as published by the Apache Software Foundation.
+ *
+ * EDS is distributed in the hope that it will be useful, but WITHOUT ANY
+ * WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+ * FOR A PARTICULAR PURPOSE. See the Apache License for more details.
+ *
+ * You should have received a copy of the Apache License, version 2, along with
+ * this program; If not, you can download a copy of the License
+ * here: https://www.apache.org/licenses/
+ */
+package net.haugr.eds.core.model;
+
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import jakarta.persistence.LockModeType;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.Consumer;
+import java.util.stream.Stream;
+import net.haugr.eds.core.model.entities.CircleEntity;
+import net.haugr.eds.core.model.entities.MemberEntity;
+import net.haugr.eds.core.model.entities.MetadataEntity;
+import net.haugr.eds.core.model.entities.TrusteeEntity;
+import net.haugr.eds.core.setup.DatabaseSetup;
+import net.haugr.eds.core.stream.WriteLimit;
+import org.junit.jupiter.api.Test;
+
+/**
+ * <p>The place where a lock of a row is taken checks that the request was
+ * counted: a DAO which was given the check by its manager refuses (in a test)
+ * a lock which no count came before, so a path which was forgotten is found
+ * by the tests, not by an outage. What isn't a lock is never checked: the
+ * reads, the lock which the first account takes, and the flag which holds the
+ * stored bytes.</p>
+ *
+ * @author Kim Jensen
+ * @since EDS 2.0
+ */
+final class LockSiteGuardTest extends DatabaseSetup {
+
+    private static final long MEMBER = 5;
+
+    private final WriteLimit limit = WriteLimit.of(null, 4, 8, System::currentTimeMillis, true);
+
+    private DataDao guarded() {
+        final DataDao guarded = new DataDao(entityManager);
+        guarded.guardLocks(what -> limit.requireCounted(entityManager, what));
+
+        return guarded;
+    }
+
+    private record Lock(String name, Consumer<DataDao> take) {
+    }
+
+    private List<Lock> locks() {
+        final CircleEntity circle = dao.find(CircleEntity.class, CIRCLE_1_ID);
+        final MemberEntity member = dao.find(MemberEntity.class, MEMBER_1_ID);
+        final TrusteeEntity trustee = dao.findTrusteeByCircleAndMember(CIRCLE_1_ID, MEMBER_1_ID);
+        final MetadataEntity root = new DataDao(entityManager).findRootByMemberCircle(member.getId(), CIRCLE_1_ID);
+        final List<Lock> locks = new ArrayList<>();
+        locks.add(new Lock("lockMetadata", d -> d.lockMetadata(root)));
+        locks.add(new Lock("lockObject", d -> d.lockObject(root)));
+        locks.add(new Lock("lockCircle", d -> d.lockCircle(circle)));
+        locks.add(new Lock("findAndLockCircle", d -> d.findAndLockCircle(circle.getId())));
+        locks.add(new Lock("lockCircleIfThere", d -> d.lockCircleIfThere(circle.getId())));
+        locks.add(new Lock("lockCircles", d -> d.lockCircles(List.of(circle))));
+        locks.add(new Lock("lockRowsOfCircle", d -> d.lockRowsOfCircle(circle)));
+        locks.add(new Lock("lockMemberIfThere", d -> d.lockMemberIfThere(member.getId())));
+        locks.add(new Lock("holdMemberIfThere", d -> d.holdMemberIfThere(member)));
+        locks.add(new Lock("holdTrusteeIfThere", d -> d.holdTrusteeIfThere(trustee)));
+        locks.add(new Lock("lockStoredBytes", CommonDao::lockStoredBytes));
+        locks.add(new Lock("lockData", d -> d.lockData(1)));
+        locks.add(new Lock("lockContentWithThumbnails", d -> d.lockContentWithThumbnails(root)));
+        locks.add(new Lock("deleteContent", d -> d.deleteContent(root)));
+        locks.add(new Lock("find", d -> d.find(CircleEntity.class, circle.getId(), LockModeType.PESSIMISTIC_WRITE)));
+        return locks;
+    }
+
+    @Test
+    void testEveryLockHelperAsksForTheCountFirst() {
+        final DataDao guarded = guarded();
+
+        for (final Lock lock : locks()) {
+            final Consumer<DataDao> take = lock.take();
+            final IllegalStateException missed = assertThrows(IllegalStateException.class, () -> take.accept(guarded), lock.name());
+            // The helpers which lock through another name that one.
+            final String named = switch (lock.name()) {
+                case "lockObject" -> "lockMetadata";
+                default -> lock.name();
+            };
+            assertTrue(missed.getMessage().contains(named), lock.name() + ": " + missed.getMessage());
+        }
+    }
+
+    @Test
+    void testALockWhichWasCountedIsTaken() {
+        final DataDao guarded = guarded();
+        limit.enter(MEMBER, dao);
+
+        final List<String> refused = new ArrayList<>();
+        for (final Lock lock : locks()) {
+            // The row may be gone or not belong to the test data: what counts is that the check let it through.
+            try {
+                lock.take().accept(guarded);
+            } catch (IllegalStateException missed) {
+                refused.add(lock.name() + ": " + missed.getMessage());
+            } catch (RuntimeException _) {
+                // Not the check.
+                continue;
+            }
+        }
+
+        assertEquals(List.of(), refused);
+    }
+
+    private static final Path MAIN = Path.of("src/main/java/net/haugr/eds/core");
+    /** What takes a row lock, in any case. */
+    private static final List<String> LOCKING = List.of("for update", "for share", "for no key update", "for key share", "lock table",
+            "pessimistic_", "setlockmode", "lockmodetype", "lock_content_of_circle");
+    /** What changes rows at once, and so waits for a row which another holds. */
+    private static final List<String> WRITING = List.of("executeupdate", "update eds_", "delete from");
+    /** A method of a DAO of the model which locks, and takes no count on purpose: the lock of the first account, and the refresh of a row held already. */
+    private static final Set<String> NO_COUNT = Set.of("refresh", "lockForTheFirstAccount", "lockSetup");
+    /** Methods which change rows and do not ask: the caller of each is counted, timed or a background job (see the reason at each). */
+    private static final Map<String, String> UNGUARDED_WRITES = Map.ofEntries(
+            Map.entry("save", "a persist or update of one entity by the counted managers, and the session row of a login, which is timed"),
+            Map.entry("deleteCircle", "called by the delete of a Circle, which took the rows of the Circle (guarded) first"),
+            Map.entry("writeStoredBytes", "called after lockStoredBytes (guarded) by the counted writes and the upload, which is timed"),
+            Map.entry("removeSessions", "called by the rekey, the recovery and the delete of an account, which are counted"),
+            Map.entry("removeAllSessions", "called by the work of the MasterKey, which is the Stone Administrator's"),
+            Map.entry("removeSessionsNotSealedWith", "called by the work of the MasterKey, which is the Stone Administrator's"),
+            Map.entry("beginAttempt", "called by the count of attempts at a passphrase, which has its own limit on the wait"),
+            Map.entry("clearFailedLogins", "called by the count of attempts (own limit on the wait) and by the counted change of a passphrase"),
+            Map.entry("updateContentKey", "called by the upload after it took the content row (guarded), and it is timed"),
+            Map.entry("updateSanityStatus", "called after updateSanityStatusIfFree took the row, and by the sanity and rotation jobs of the background"));
+    /** The classes of the model which lock for the work outside the writes of requests: the schema, the rotation and the stream of content. */
+    private static final Set<String> NO_COUNT_FILES = Set.of("SchemaManager.java", "RotationDao.java", "EncryptedDataStore.java");
+    /** The managers which write with no count, and why: the Stone Administrator's own work and the background work, one at a time. */
+    private static final Set<String> NO_COUNT_MANAGERS = Set.of("MasterKeyRotationManager.java", "SanityManager.java", "RotationManager.java",
+            "SettingManager.java", "StatusManager.java", "MasterKeyManager.java");
+
+    /** The text of the file as code: comments and blank space at the end of the lines taken away. */
+    private static List<String> code(final Path file) throws IOException {
+        final List<String> lines = new ArrayList<>();
+        boolean inComment = false;
+        for (final String raw : Files.readAllLines(file)) {
+            final StringBuilder kept = new StringBuilder();
+            int i = 0;
+            while (i < raw.length()) {
+                if (inComment) {
+                    final int end = raw.indexOf("*/", i);
+                    if (end < 0) {
+                        i = raw.length();
+                    } else {
+                        inComment = false;
+                        i = end + 2;
+                    }
+                } else if (raw.startsWith("/*", i)) {
+                    inComment = true;
+                    i += 2;
+                } else if (raw.startsWith("//", i)) {
+                    i = raw.length();
+                } else {
+                    kept.append(raw.charAt(i));
+                    i++;
+                }
+            }
+            lines.add(kept.toString().stripTrailing());
+        }
+
+        return lines;
+    }
+
+    /** The name of the member which a line at the indent of a member begins, or null: a method or constructor header, not a field or a statement. */
+    private static String methodNameOf(final String line) {
+        if (!line.startsWith("    ") || line.startsWith("     ") || line.isBlank() || line.endsWith(";") || line.contains("\"")) {
+            return null;
+        }
+        final String text = line.strip();
+        final int paren = text.indexOf('(');
+        if ((paren <= 0) || text.startsWith("@") || text.startsWith("}") || text.startsWith("return ")) {
+            return null;
+        }
+        final String head = text.substring(0, paren);
+        if (head.contains("=") || head.contains(" class ") || head.contains(" record ") || head.contains(" enum ") || head.contains(" interface ")) {
+            return null;
+        }
+        final String[] words = head.strip().split(" ");
+
+        return words[words.length - 1];
+    }
+
+    /** The members of the file with a method body: name, and the code lines from the header to the closing brace at the indent of a member. */
+    private static Map<String, List<String>> methods(final List<String> lines) {
+        final Map<String, List<String>> methods = new LinkedHashMap<>();
+        String name = null;
+        List<String> body = null;
+        for (final String line : lines) {
+            if (name == null) {
+                name = methodNameOf(line);
+                if (name != null) {
+                    body = new ArrayList<>();
+                }
+            }
+            if (name != null) {
+                body.add(line);
+                if ("    }".equals(line)) {
+                    methods.merge(name, body, (a, b) -> {
+                        final List<String> both = new ArrayList<>(a);
+                        both.addAll(b);
+                        return both;
+                    });
+                    name = null;
+                }
+            }
+        }
+
+        return methods;
+    }
+
+    private static String nameOf(final Path file) {
+        return file.toFile().getName();
+    }
+
+    private static List<Path> javaFiles(final Path folder) throws IOException {
+        try (Stream<Path> files = Files.walk(folder)) {
+            return files.filter(path -> path.toString().endsWith(".java")).sorted().toList();
+        }
+    }
+
+    private static boolean writes(final List<String> body) {
+        final String text = String.join("\n", body).toLowerCase(Locale.ROOT);
+
+        return WRITING.stream().anyMatch(text::contains);
+    }
+
+    private static boolean locks(final List<String> body) {
+        final String text = String.join("\n", body).toLowerCase(Locale.ROOT);
+
+        return LOCKING.stream().anyMatch(text::contains);
+    }
+
+    /**
+     * The helpers are guarded by hand, so this reads the sources of the model: a method which locks a row (a native FOR
+     * UPDATE or FOR SHARE, a pessimistic lock mode, a lock mode it is given, a table lock), in any case and in any
+     * folder of the model, has to ask for the count with its own name, {@code guarded("name")}, in code, not in a
+     * comment. A new helper which forgets the check fails here, whether or not the list above knows it. Only the
+     * members at the indent of a class are read (nested classes are not): the lock helpers are methods of the DAOs.
+     */
+    @Test
+    void testNoMethodWhichLocksForgetsToAskForTheCount() throws IOException {
+        final List<String> holes = new ArrayList<>();
+        final List<String> seen = new ArrayList<>();
+
+        for (final Path file : javaFiles(MAIN.resolve("model"))) {
+            if (NO_COUNT_FILES.contains(nameOf(file))) {
+                continue;
+            }
+            for (final Map.Entry<String, List<String>> method : methods(code(file)).entrySet()) {
+                if (locks(method.getValue()) || writes(method.getValue())) {
+                    if (locks(method.getValue())) {
+                        seen.add(method.getKey());
+                    }
+                    final String asks = "guarded(\"" + method.getKey() + "\")";
+                    if (!NO_COUNT.contains(method.getKey()) && !UNGUARDED_WRITES.containsKey(method.getKey()) && !String.join("\n", method.getValue()).contains(asks)) {
+                        holes.add(nameOf(file) + "." + method.getKey());
+                    }
+                }
+            }
+        }
+
+        assertEquals(List.of(), holes, "A method locks without asking for the count with its own name");
+        // The scan must see the helpers it is about.
+        assertTrue(seen.containsAll(List.of("lockMetadata", "lockData", "lockCircle", "find", "deleteContentOfCircle")), seen.toString());
+    }
+
+    /**
+     * The managers and beans which write or lock with the entity manager directly, outside the model, have to count the
+     * request, or mark it as left out on purpose, or limit its wait for a lock: a class which does none of these is a
+     * writer which waits for a row without a limit. The Stone Administrator's work and the background work are named.
+     */
+    @Test
+    void testNoManagerWhichUpdatesOrLocksLeavesTheWaitUnlimited() throws IOException {
+        final List<String> holes = new ArrayList<>();
+
+        for (final Path file : javaFiles(MAIN)) {
+            final String folder = MAIN.relativize(file).toString();
+            if (folder.startsWith("model") || folder.startsWith("stream") || NO_COUNT_MANAGERS.contains(nameOf(file))) {
+                continue;
+            }
+            final String text = String.join("\n", code(file));
+            final String lower = text.toLowerCase(Locale.ROOT);
+            final boolean writes = lower.contains("executeupdate") || lower.contains("setlockmode") || LOCKING.stream().anyMatch(lower::contains);
+            if (writes && !text.contains("enterWrite") && !text.contains("exemptFromTheCount") && !text.contains("limitLockWait")) {
+                holes.add(nameOf(file));
+            }
+        }
+
+        assertEquals(List.of(), holes, "A class updates or locks without the count or a limit on the wait");
+    }
+
+    /** The scan itself reads a comment as nothing, and joins nothing it should not: its own helpers, on samples. */
+    @Test
+    void testTheScanReadsCodeNotComments() throws IOException {
+        final Path sample = Files.createTempFile("scan", ".java");
+        try {
+            Files.writeString(sample, String.join("\n",
+                    "class Sample {",
+                    "    // guarded(\"lockIt\") is only said here",
+                    "    void lockIt(final int a,",
+                    "                final int b) {",
+                    "        final var q = \"select id from t FOR share\";",
+                    "    }",
+                    "}", ""));
+            final Map<String, List<String>> methods = methods(code(sample));
+
+            assertEquals(List.of("lockIt"), List.copyOf(methods.keySet()));
+            assertTrue(locks(methods.get("lockIt")), "A wrapped header is one method, and the lock is found in any case");
+            assertTrue(!String.join("\n", methods.get("lockIt")).contains("guarded(\"lockIt\")"), "A comment asks for nothing");
+        } finally {
+            Files.delete(sample);
+        }
+    }
+
+    @Test
+    void testWhatIsNoLockIsNeverChecked() {
+        final DataDao guarded = guarded();
+
+        assertDoesNotThrow(guarded::holdStoredBytes);
+        assertDoesNotThrow(guarded::lockForTheFirstAccount);
+        assertDoesNotThrow(() -> guarded.refresh(dao.find(CircleEntity.class, CIRCLE_1_ID)));
+        assertDoesNotThrow(() -> guarded.find(CircleEntity.class, CIRCLE_1_ID));
+        assertEquals(0, limit.inUse());
+    }
+
+    @Test
+    void testADaoWhichWasNotGivenTheCheckLocksAsBefore() {
+        final DataDao bare = new DataDao(entityManager);
+
+        assertDoesNotThrow(bare::lockStoredBytes);
+        assertDoesNotThrow(() -> bare.lockCircle(dao.find(CircleEntity.class, CIRCLE_1_ID)));
+    }
+}

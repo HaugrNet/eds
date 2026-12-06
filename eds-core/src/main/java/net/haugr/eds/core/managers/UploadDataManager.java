@@ -21,6 +21,7 @@ import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.security.GeneralSecurityException;
+import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.Arrays;
 import java.util.Objects;
@@ -41,6 +42,7 @@ import net.haugr.eds.core.jce.DataStreams;
 import net.haugr.eds.core.jce.SecretEDSKey;
 import net.haugr.eds.core.model.DataDao;
 import net.haugr.eds.core.model.EncryptedDataStore;
+import net.haugr.eds.core.model.LockTimeout;
 import net.haugr.eds.core.model.Settings;
 import net.haugr.eds.core.model.entities.DataEntity;
 import net.haugr.eds.core.model.entities.MetadataEntity;
@@ -73,6 +75,8 @@ public final class UploadDataManager extends AbstractManager<DataDao, ProcessDat
     /** The answer to an upload which the database failed, without the database's own text. */
     static final String DATABASE_FAILED = "The upload failed and was rolled back, as the database failed; the stone's log has the cause.";
     private static final int MAX_CAUSES = 12;
+    /** How long the end of an upload waits for a lock, at least: the work of hours must not be lost for a row held a few seconds. */
+    private static final long TAIL_LOCK_WAIT_MILLIS = 30_000;
 
     private final InputStream content;
     private final long length;
@@ -118,6 +122,9 @@ public final class UploadDataManager extends AbstractManager<DataDao, ProcessDat
             throw tooLarge(maxSize);
         }
         verifyRequest(request, Permission.PROCESS_DATA);
+        // The holder of rows, not a waiter: not counted, so a Member's writes and uploads don't lock each other out; the
+        // writes which wait for its rows are what is counted. It is told how long it waits for a lock all the same.
+        exemptFromTheCount();
 
         final MetadataEntity metadata = dao.findMetadataByMemberAndExternalId(member.getId(), request.getDataId());
         if (metadata == null) {
@@ -193,7 +200,8 @@ public final class UploadDataManager extends AbstractManager<DataDao, ProcessDat
             // The content is replaced, so its current length doesn't count.
             StorageCeiling.check(settings, dao, id, encrypting.storedLength());
             try {
-                dao.writeContent(circleId, id, connection -> EncryptedDataStore.write(connection, id, encrypting, encrypting.storedLength(), algorithm, settings.getStreamReadBatchSize()));
+                dao.writeContent(circleId, id, connection -> waitLongerAtTheEnd(connection,
+                        EncryptedDataStore.write(connection, id, encrypting, encrypting.storedLength(), algorithm, settings.getStreamReadBatchSize())));
             } catch (EDSException e) {
                 throw e;
             } catch (RuntimeException e) {
@@ -244,7 +252,8 @@ public final class UploadDataManager extends AbstractManager<DataDao, ProcessDat
         final DataStreams.EncryptingStream encrypting = DataStreams.encrypt(target.circleSecret(), target.context(), bounded);
         final long stored;
         try {
-            stored = dao.writeContent(target.circleId(), id, connection -> EncryptedDataStore.writeToTheEnd(connection, id, encrypting, algorithm, settings.getStreamReadBatchSize()));
+            stored = dao.writeContent(target.circleId(), id, connection -> waitLongerAtTheEnd(connection,
+                    EncryptedDataStore.writeToTheEnd(connection, id, encrypting, algorithm, settings.getStreamReadBatchSize())));
         } catch (EDSException e) {
             throw e;
         } catch (RuntimeException e) {
@@ -258,6 +267,18 @@ public final class UploadDataManager extends AbstractManager<DataDao, ProcessDat
         }
 
         return encrypting;
+    }
+
+    /**
+     * Once the last byte is written, and before the first statement which waits for a row again (the change of
+     * the stored bytes of the Circle), the upload is told to wait long for a lock: it has streamed for as long as
+     * its client took, and must not be rolled back, and so lost, because a short change of a trustee holds a row
+     * a few seconds. The wait for a lock at its start was the short one of a request.
+     */
+    private static <T> T waitLongerAtTheEnd(final Connection connection, final T written) throws SQLException {
+        LockTimeout.apply(connection, Math.max(LockTimeout.millis(), TAIL_LOCK_WAIT_MILLIS));
+
+        return written;
     }
 
     /** Where content of unknown length is written to. */

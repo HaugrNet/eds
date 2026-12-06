@@ -1910,7 +1910,7 @@ parts, in the order a request meets them:
 |---|---|
 | HTTP layer | `quarkus.http.limits.max-body-size` 1100M (must be at least `eds.stream.max.object.size` for the upload; every other body is limited below); header size 20K, request line 4096; idle timeout `EDS_HTTP_IDLE_TIMEOUT` (5M), read timeout `EDS_HTTP_READ_TIMEOUT` (60S) |
 | `BodyLimit` (before the routes) | A table by method and normalized path gives every body a class (`BodyClass`); the default, for what no entry names (a body on GET/HEAD/DELETE/OPTIONS, an unknown path), is the smallest. **Pre-authentication** (`login`, `logout`, `authenticated`, `version`, `masterKey`): 64 KiB. **JSON** (every other operation with a body, `updateMember` among them): 1 MiB; a thumbnail (`PUT /data/{id}/thumbnail`) 262144 bytes, in the JSON pool. **Large** (`addData`, `updateData`, `POST /data`, `PUT /data/{id}`, `setSecrets` and `PUT /circles/{id}/secrets`, the entries of the features): `max(16 MiB, Base64(eds.data.max.inline.size) + 1 MiB)`. The content upload (`PUT /data/{id}/content`, told by the normalized path) is exempt. A `Content-Length` over the limit of the class is `413` before anything is read, with a text for the class; a chunked body of HTTP/1.1 is `411` ("A request body needs a Content-Length."); an HTTP/2 body without a length passes, takes its class by the path and is counted as it arrives. The refusal closes the HTTP/1.1 connection or resets the HTTP/2 stream (code 8) |
-| `BodyReceiver` (pre-matching filter) | Collects the body in memory on the event loop. It must be complete within the time of its class, 10 s (pre-authentication), 60 s (JSON) or 130 s (large), constants (`408`: "The request body did not arrive within N seconds."), and keep a pace as well: 10 s of grace, then `eds.stream.min.bytes.per.second` on average (1024 B/s where that is 0); a body which falls behind is answered `408` and the connection closed or the stream reset. The pace is an average, so the time in all is what ends a body which sent all but a byte at once (522 s for 16 MiB; a silent connection ends at the 5 minutes of the idle timeout). It is counted as it arrives: past the limit it is answered `413` and not received further. At most 32 bodies of one source are under way at once, and the bodies of a class hold at most the pool of the class (`BodyGate`: budget `max(heap/4, 32 MiB)`, a sixteenth for the pre-authentication class, a quarter for JSON, the rest, and at least two large bodies, for the large class: 8, 32 and 88 MiB at 512 MiB) as the bytes arrive, and give back exactly what they took to their own pool when the request ends; beyond either, `503` `SERVICE_BUSY` ("The stone is receiving as many request bodies as it allows, try again shortly."). It answers `100 Continue` for `Expect: 100-continue`. A flood of one class stops that class while it runs, no other; the bytes are held until the response ends (R2-HTTP-1 remains). Large bodies for the authenticated only is a 2.1 candidate |
+| `BodyReceiver` (pre-matching filter) | Collects the body in memory on the event loop. It must be complete within the time of its class, 10 s (pre-authentication), 60 s (JSON) or 130 s (large), constants (`408`: "The request body did not arrive within N seconds."), and keep a pace as well: 10 s of grace, then `eds.stream.min.bytes.per.second` on average (1024 B/s where that is 0); a body which falls behind is answered `408` and the connection closed or the stream reset. The pace is an average, so the time in all is what ends a body which sent all but a byte at once (522 s for 16 MiB; a silent connection ends at the 5 minutes of the idle timeout). It is counted as it arrives: past the limit it is answered `413` and not received further. At most 32 bodies of one source are under way at once, and the bodies of a class hold at most the pool of the class (`BodyGate`: budget `max(heap/4, 32 MiB)`, a sixteenth for the pre-authentication class, a quarter for JSON, the rest, and at least two large bodies, for the large class: 8, 32 and 88 MiB at 512 MiB) as the bytes arrive, and give back exactly what they took to their own pool when the request ends; beyond either, `503` `SERVICE_BUSY` ("The stone is receiving as many request bodies as it allows, try again shortly."). It answers `100 Continue` for `Expect: 100-continue`. A flood of one class stops that class while it runs, no other; the bytes are held until the response ends (the stone-wide stop of the pool by their lock waits is ended by the write limit, item 6 below). Large bodies for the authenticated only is a 2.1 candidate |
 | `BodyCounter` (reader interceptor) | The second line: counts the bytes the JSON reader takes and answers `413` past the limit, ending an HTTP/2 stream |
 
 The source is the address a request comes from (`RequestSource`, *Limits against anonymous
@@ -2044,6 +2044,23 @@ by a different way of reading:
    connections are always there for everything else. The stone's stream limit and the
    pool must be set together (`RUNNING.md`); a pool made smaller than the limit is open
    to the same starvation again.
+6. **Places of the writes** (`WriteLimit`, `SECURITY.md`): a write which locks rows
+   takes a place at its entry, by Member (4) and by stone (8), and gives it back when
+   its transaction ends (a registered synchronization; a backstop of 60 seconds if the
+   transaction never tells; a copy or move of large content holds two). A full count
+   answers `SERVICE_BUSY` before a row is locked. A write waits at most
+   `EDS_DB_LOCK_TIMEOUT` (3000 ms) for a row (PostgreSQL `lock_timeout`, set for the
+   transaction only) and is then answered `SERVICE_BUSY`; the REST and the WebSocket
+   path both map it. Uploads stay under the places of the streams, take no write
+   place, and their tail waits at least 30 seconds for the row it ends on. What
+   reads and waits for nothing: the fetch of inline content and the mark of damaged
+   content after a download save the sanity status only if the row is free (`FOR UPDATE
+   SKIP LOCKED`; a held row, whoever holds it, is skipped and the next fetch writes the status again; the answer of this fetch is unaffected; PostgreSQL's FOR UPDATE also conflicts with FOR KEY SHARE holders, where the old UPDATE did not, which only skips the mark now and then, and H2 has no FOR NO KEY UPDATE), so a
+   loop of reads can't pin the pool behind a slow upload. Login and logout, which write
+   the session row, are timed alone and are limited by the places of the passphrases. The managers which write say so in code: a counted manager must be given the limit,
+   and a lock helper of a DAO which was given it refuses to run for a write which
+   was not counted. Left for later: the mapping of a starved pool, the numbers as
+   settings.
 
 What this doesn't do: Members who together keep all places with streams at the pace,
 from as many accounts and sources as they have, deny others downloads and uploads (not
@@ -2658,7 +2675,7 @@ database*). The rows are sealed (*Authenticated rows*).
 | `eds.is.ready` | `true` | not changeable | Set by startup, not persisted |
 
 Environment variables of the runner which clients meet (the rest are in `RUNNING.md`):
-`EDS_DB_POOL_SIZE` (30), `EDS_HTTP_IDLE_TIMEOUT` (5M), `EDS_HTTP_READ_TIMEOUT` (60S),
+`EDS_DB_POOL_SIZE` (30), `EDS_DB_LOCK_TIMEOUT` (3000), `EDS_HTTP_IDLE_TIMEOUT` (5M), `EDS_HTTP_READ_TIMEOUT` (60S),
 `EDS_CLAIM_CODE`, `EDS_PUBLIC_HOST`, `EDS_TRUSTED_PROXIES`, `EDS_INSECURE_REQUESTS`.
 
 ### Phases as built

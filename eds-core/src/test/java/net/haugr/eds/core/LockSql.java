@@ -48,7 +48,7 @@ enum LockSql {
     DELETE_DATA_BY_ID, DELETE_PARTS_OF_DATA, EXTERNAL_KEY_OF_CIRCLE,
     STORE_EXTERNAL_KEY_OF_CIRCLE, AVATAR_OF_CIRCLE, LOCK_STORAGE,
     SUM_OF_STORED_BYTES, BLOCKED_SESSIONS_NAMED, COUNT_ADMINISTRATORS_OF_CIRCLE, TRUST_LEVEL_OF_MEMBER_IN_CIRCLE,
-    COUNT_DATA_OF_CIRCLE, COUNT_DATA_OFF_THE_ACTIVE_KEY, COUNT_KEYS_OF_CIRCLE, LOCK_METADATA, ADD_STORED_BYTES;
+    COUNT_DATA_OF_CIRCLE, COUNT_DATA_OFF_THE_ACTIVE_KEY, COUNT_KEYS_OF_CIRCLE, LOCK_METADATA, ADD_STORED_BYTES, DATA_ID_OF_METADATA, CURRENT_LOCK_TIMEOUT, DAMAGE_CHECKSUM, SANITY_STATUS_OF_DATA;
 
     /** The databases the tests run on. */
     enum Dialect { H2, POSTGRESQL }
@@ -75,6 +75,7 @@ enum LockSql {
             case LOCK_STORAGE -> "SELECT circle_id FROM eds_circle_storage WHERE circle_id = ? FOR UPDATE";
             // A database in memory of the test class alone: its sessions are the test's.
             case BLOCKED_SESSIONS_NAMED -> "SELECT COUNT(*) FROM INFORMATION_SCHEMA.SESSIONS WHERE BLOCKER_ID IS NOT NULL AND CAST(? AS VARCHAR) IS NOT NULL";
+            case CURRENT_LOCK_TIMEOUT -> "SELECT LOCK_TIMEOUT()";
             case GIVE_UP_AFTER_3S -> "SET LOCK_TIMEOUT 3000";
             case GIVE_UP_AFTER_10S -> "SET LOCK_TIMEOUT 10000";
             default -> common();
@@ -92,6 +93,8 @@ enum LockSql {
             case LOCK_METADATA -> "SELECT id FROM eds_metadata WHERE id = ? FOR UPDATE";
             case LOCK_STORAGE -> "SELECT circle_id FROM eds_circle_storage WHERE circle_id = ? FOR NO KEY UPDATE";
             case BLOCKED_SESSIONS_NAMED -> "SELECT COUNT(*) FROM pg_stat_activity WHERE application_name = ? AND wait_event_type = 'Lock'";
+            // In milliseconds, as H2 tells it: the setting is read in its own unit.
+            case CURRENT_LOCK_TIMEOUT -> "SELECT CAST(setting AS BIGINT) FROM pg_settings WHERE name = 'lock_timeout'";
             case GIVE_UP_AFTER_3S -> "SELECT set_config('lock_timeout', '3000', false)";
             case GIVE_UP_AFTER_10S -> "SELECT set_config('lock_timeout', '10000', false)";
             default -> common();
@@ -104,6 +107,8 @@ enum LockSql {
             case RESTART_CIRCLE_IDS_NAME_RACE -> "ALTER TABLE eds_circles ALTER COLUMN id RESTART WITH 4296967297";
             case RESTART_CIRCLE_IDS_ROTATION -> "ALTER TABLE eds_circles ALTER COLUMN id RESTART WITH 4295967297";
             case RESTART_CIRCLE_IDS_CLAIM -> "ALTER TABLE eds_circles ALTER COLUMN id RESTART WITH 4298967297";
+            case DAMAGE_CHECKSUM -> "UPDATE eds_data SET checksum = 'damaged' WHERE id = ?";
+            case SANITY_STATUS_OF_DATA -> "SELECT sanity_status FROM eds_data WHERE id = ?";
             case COUNT_RACED -> "SELECT COUNT(*) FROM eds_metadata WHERE parent_id = ? AND name_lower = 'raced'";
             case COUNT_RENAMED -> "SELECT COUNT(*) FROM eds_metadata WHERE parent_id = ? AND name = 'Renamed'";
             case COUNT_MOVED_UNDER_TARGET -> "SELECT COUNT(*) FROM eds_metadata WHERE parent_id = ? AND name_lower = 'moved.txt'";
@@ -115,6 +120,7 @@ enum LockSql {
             case DELETE_METADATA -> "DELETE FROM eds_metadata WHERE id = ?";
             case COUNT_CHILDREN -> "SELECT COUNT(*) FROM eds_metadata WHERE parent_id = ? AND id <> parent_id";
             case COUNT_DATA_OF_OBJECT -> "SELECT COUNT(*) FROM eds_data d JOIN eds_metadata m ON m.id = d.metadata_id WHERE m.external_id = ?";
+            case DATA_ID_OF_METADATA -> "SELECT id FROM eds_data WHERE metadata_id = ?";
             case COUNT_DATA_OF_METADATA -> "SELECT COUNT(*) FROM eds_data WHERE metadata_id = ?";
             case COUNT_PARTS_OF_METADATA -> "SELECT COUNT(*) FROM eds_data_parts p JOIN eds_data d ON d.id = p.data_id WHERE d.metadata_id = ?";
             case COUNT_CHILDREN_OF_OBJECT -> "SELECT COUNT(*) FROM eds_metadata m JOIN eds_metadata p ON p.id = m.parent_id WHERE p.external_id = ? AND m.id <> p.id";

@@ -73,6 +73,7 @@ import net.haugr.eds.core.enums.StandardSetting;
 import net.haugr.eds.core.jce.MasterKey;
 import net.haugr.eds.core.model.RowResealer;
 import net.haugr.eds.core.model.Settings;
+import net.haugr.eds.core.stream.WriteLimit;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -98,6 +99,7 @@ public class ManagementBean {
     private final TransactionSynchronizationRegistry transactions;
     private final Event<AccessChange> accessChanges;
     private final AuthLimitBean authLimit;
+    private final WriteLimit writes;
 
     public ManagementBean() {
         this(null, null, Settings.getInstance(), null, null);
@@ -105,8 +107,8 @@ public class ManagementBean {
 
     @Inject
     public ManagementBean(final EntityManager entityManager, final SchemaManager schemaManager, final TransactionSynchronizationRegistry transactions,
-                          final Event<AccessChange> accessChanges, final AuthLimitBean authLimit) {
-        this(entityManager, schemaManager, Settings.getInstance(), transactions, accessChanges, authLimit);
+                          final Event<AccessChange> accessChanges, final AuthLimitBean authLimit, final WriteLimit writes) {
+        this(entityManager, schemaManager, Settings.getInstance(), transactions, accessChanges, authLimit, writes);
     }
 
     public ManagementBean(final EntityManager entityManager, final Settings settings) {
@@ -128,6 +130,26 @@ public class ManagementBean {
 
     public ManagementBean(final EntityManager entityManager, final SchemaManager schemaManager, final Settings settings,
                           final TransactionSynchronizationRegistry transactions, final Event<AccessChange> accessChanges, final AuthLimitBean authLimit) {
+        this(entityManager, schemaManager, settings, transactions, accessChanges, authLimit, WriteLimit.permissive(transactions));
+    }
+
+    /**
+     * The constructor of all: with the limit of the writes, which the stone has once for all its Beans. The
+     * constructors without it, for the tests, count with a limit which refuses nothing, so the tests also
+     * check that every write is counted.
+     *
+     * @param entityManager  Entity Manager
+     * @param schemaManager  Schema Manager
+     * @param settings       EDS Settings
+     * @param transactions   The registry of the transactions of the container, or null
+     * @param accessChanges  Tells the socket of changes of access, or null
+     * @param authLimit      The count of the attempts at a passphrase
+     * @param writes         The limit of the writes in the write path
+     */
+    public ManagementBean(final EntityManager entityManager, final SchemaManager schemaManager, final Settings settings,
+                          final TransactionSynchronizationRegistry transactions, final Event<AccessChange> accessChanges, final AuthLimitBean authLimit,
+                          final WriteLimit writes) {
+        this.writes = writes;
         this.entityManager = entityManager;
         this.schemaManager = schemaManager;
         this.settings = settings;
@@ -372,6 +394,7 @@ public class ManagementBean {
 
     public ProcessMemberResponse processMember(final ProcessMemberRequest request) {
         final ProcessMemberManager manager = new ProcessMemberManager(settings, entityManager);
+        manager.limitWrites(writes);
         final ProcessMemberResponse response = execute(request, () -> manager, ProcessMemberResponse::new);
         // Creating and inviting an account end no access; a login may end
         // the oldest Session of the account (eds.session.max.per.member).
@@ -387,7 +410,11 @@ public class ManagementBean {
     }
 
     public ProcessCircleResponse processCircle(final ProcessCircleRequest request) {
-        final ProcessCircleResponse response = execute(request, () -> new ProcessCircleManager(settings, entityManager), ProcessCircleResponse::new);
+        final ProcessCircleResponse response = execute(request, () -> {
+            final ProcessCircleManager manager = new ProcessCircleManager(settings, entityManager);
+            manager.limitWrites(writes);
+            return manager;
+        }, ProcessCircleResponse::new);
         // A new Circle ends no access; the others name their Circle.
         accessChange(response, ((request == null) || (request.getAction() == Action.CREATE)) ? null : AccessChange.of(request.getCircleId()));
         return response;
@@ -398,7 +425,11 @@ public class ManagementBean {
     }
 
     public ProcessTrusteeResponse processTrustee(final ProcessTrusteeRequest request) {
-        final ProcessTrusteeResponse response = execute(request, () -> new ProcessTrusteeManager(settings, entityManager), ProcessTrusteeResponse::new);
+        final ProcessTrusteeResponse response = execute(request, () -> {
+            final ProcessTrusteeManager manager = new ProcessTrusteeManager(settings, entityManager);
+            manager.limitWrites(writes);
+            return manager;
+        }, ProcessTrusteeResponse::new);
         accessChange(response, (request != null) ? AccessChange.of(request.getCircleId()) : null);
         return response;
     }

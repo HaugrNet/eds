@@ -66,6 +66,7 @@ public final class ProcessCircleManager extends AbstractManager<TrusteeDao, Proc
         // Pre-checks, & destruction of credentials
         verifyRequest(request, Permission.PROCESS_CIRCLE);
         Arrays.fill(request.getCredential(), (byte) 0);
+        enterWrite();
         final Action action = request.getAction();
         final ProcessCircleResponse response;
 

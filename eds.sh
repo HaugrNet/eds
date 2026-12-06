@@ -873,7 +873,7 @@ function startContainer() {
     # Passed by name, so the values, like the password, are not shown in the
     # process list.
     local variable
-    for variable in EDS_DB_URL EDS_DB_USERNAME EDS_DB_PASSWORD EDS_DB_RETRY_INTERVAL EDS_DB_POOL_SIZE \
+    for variable in EDS_DB_URL EDS_DB_USERNAME EDS_DB_PASSWORD EDS_DB_RETRY_INTERVAL EDS_DB_POOL_SIZE EDS_DB_LOCK_TIMEOUT \
                     EDS_TLS_CERT EDS_TLS_KEY EDS_INSECURE_REQUESTS EDS_PUBLIC_HOST EDS_HTTP_IDLE_TIMEOUT EDS_HTTP_READ_TIMEOUT \
                     EDS_CLAIM_CODE EDS_MASTERKEY_NEXT_URL EDS_TRUSTED_PROXIES; do
         [[ -n "${!variable+set}" ]] && args+=(-e "${variable}")

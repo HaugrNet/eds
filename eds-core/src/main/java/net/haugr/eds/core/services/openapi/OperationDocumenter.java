@@ -53,11 +53,13 @@ final class OperationDocumenter {
     static final String NO_AUTHENTICATION = "NONE";
 
     private static final String SETTINGS_OPERATION = "POST /settings";
-    static final String BUSY = "The source of the request has as many request bodies under way as the stone allows, or the request changed "
-            + "the same data as another request at the same moment and nothing was changed. Send it again shortly.";
+    private static final String BUSY_CAUSES = "as many request bodies under way as the stone allows, or the request changed the same "
+            + "data as another request at the same moment or waited for a row which another request held for longer than "
+            + "`eds.db.lock.timeout` (3 seconds), or (for a write) the Member has four writes going at once or the stone has eight, "
+            + "and nothing was changed. Repeat the request after a second.";
+    static final String BUSY = "The source of the request has " + BUSY_CAUSES;
     static final String BUSY_WITH_PASSPHRASE = "The stone is checking as many passphrases as it allows (`eds.auth.concurrent.passphrases`, "
-            + "with a share for each source); or, as for every operation, the source has as many request bodies under way as the stone "
-            + "allows, or the request changed the same data as another request at the same moment and nothing was changed. Send it again shortly.";
+            + "with a share for each source); or, as for every operation, the source has " + BUSY_CAUSES;
 
     private OperationDocumenter() {
         // Utility class, no instances.

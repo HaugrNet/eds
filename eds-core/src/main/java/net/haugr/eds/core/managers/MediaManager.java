@@ -208,6 +208,7 @@ public final class MediaManager extends AbstractManager<DataDao, EDSResponse, Au
      */
     public ProcessDataResponse storeThumbnail(final byte[] sessionToken, final String dataId, final String mediaType, final byte[] image) {
         verifyRequest(request(sessionToken), Permission.PROCESS_DATA);
+        enterWrite();
         final MetadataEntity metadata = findDataObject(dataId);
         FeatureFolder.refuseIf(FeatureFolder.isEntry(metadata));
         Thumbnails.refuseIf(Thumbnails.isThumbnail(metadata));

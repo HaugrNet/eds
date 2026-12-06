@@ -77,6 +77,7 @@ public final class ProcessTrusteeManager extends AbstractManager<TrusteeDao, Pro
         // Pre-checks, & destruction of credentials
         verifyRequest(request, Permission.PROCESS_TRUSTEE);
         Arrays.fill(request.getCredential(), (byte) 0);
+        enterWrite();
 
         return switch (request.getAction()) {
             case ADD -> addTrustee(request);
@@ -181,6 +182,7 @@ public final class ProcessTrusteeManager extends AbstractManager<TrusteeDao, Pro
     private ProcessTrusteeResponse alterSecret(final ProcessTrusteeRequest request) {
         verifyRequest(request, Permission.FETCH_TRUSTEE);
         Arrays.fill(request.getCredential(), (byte) 0);
+        enterWrite();
 
         final TrusteeEntity found = dao.findTrusteeByCircleAndMember(request.getCircleId(), member.getExternalId());
         if (found == null) {
@@ -306,6 +308,7 @@ public final class ProcessTrusteeManager extends AbstractManager<TrusteeDao, Pro
     private ProcessTrusteeResponse removeOrLeave(final ProcessTrusteeRequest request) {
         verifyRequest(request, Permission.FETCH_TRUSTEE);
         Arrays.fill(request.getCredential(), (byte) 0);
+        enterWrite();
 
         final boolean leaving = Objects.equals(request.getMemberId(), member.getExternalId());
         if (!leaving && (member.getMemberRole() != MemberRole.ADMIN)) {

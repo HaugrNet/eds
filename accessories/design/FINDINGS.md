@@ -38,7 +38,7 @@ Not covered by any round: the click flow with real end-to-end chambers in Firefo
 Reviewers' reports: `.claude/scratch/review/round5/` (`authz.md`, `crypto.md`, `http.md`, `data.md`, `features.md`, `blackbox.md`; the PoCs are in the folder of each area, not in git). The reviewers did not know this file, so every finding was matched here by reading both texts and the code.
 
 - **Counts:** 60 reported. **21 are duplicates of existing rows** (18 rows, their ids added to the ID cell and a line "Re-found in round 5" in their details). **39 are new findings**, written as **41 new rows**: 35 rows for 38 findings (three pairs of findings of one flaw are one row each: `R5-HTTP-3` / `R5-BBOX-1`, `R5-DATA-3` / `R5-DATA-4`, `R5-HTTP-7` / `R5-FEAT-7`), and 6 rows (`DOC5-1` to `DOC5-6`) for the 12 small items found by the rewrite of the documents, with `R5-AUTHZ-9` folded into `DOC5-2`. **6 are misses** of recent work (below).
-- **Fixed rows moved to Partly:** `R2-HTTP-1` (the stone-wide stop by slow uploads still happens through the lock waits of requests which wait for the upload's rows, `R5-DATA-3`) and `R2-HTTP-5` (a non-normalised path such as `/api/v1/%2e%2e/x` still gets no API headers, `R5-HTTP-7`).
+- **Fixed rows moved to Partly:** `R2-HTTP-1` (the stone-wide stop by slow uploads still happened through the lock waits of requests which wait for the upload's rows; closed since by the write limit, the lock timeout and the non-waiting fetch, see `R5-DATA-3`) and `R2-HTTP-5` (a non-normalised path such as `/api/v1/%2e%2e/x` still gets no API headers, `R5-HTTP-7`).
 - **New Blocks (the coordinator's proposal):** `R5-AUTHZ-1` (an account an administrator makes keeps its key pair after the Member's own passphrase: breaks the promise on the common path).
 - **Misses** (the rule: an improvement must not create findings; the reviewer named the cause, the line says what the row is):
   - `R5-HTTP-1`: miss of ef28b7c4 with 55baa707 (the new default of no trusted proxy, the delay by name and source); known trade-off, carried by AVAIL-2 and HTTP4-2 since round 4; the default makes it the normal case behind a proxy. Closed in 00b80d9b (the right passphrase is no longer refused by the delay); the shared-source flood is `AVAIL-2R` and `HTTP4-2`.
@@ -76,9 +76,9 @@ Computed from the Overview rows by a script (one row per underlying flaw) and ch
 | Severity | Open | Partly | Accepted | Total |
 |---|---|---|---|---|
 | Critical | 0 | 0 | 0 | 0 |
-| High | 0 | 3 | 0 | 3 |
-| Medium | 12 | 13 | 5 | 30 |
-| Low | 40 | 9 | 32 | 81 |
+| High | 0 | 2 | 0 | 2 |
+| Medium | 11 | 14 | 5 | 30 |
+| Low | 41 | 9 | 32 | 82 |
 | Info | 6 | 5 | 36 | 47 |
 | **Total** | 58 | 30 | 73 | 161 |
 
@@ -90,8 +90,8 @@ Scope (`Backend`, `Rune`, `Tolk`, `Ops`, `Docs`) is the main place of the change
 
 | Scope | Blocks | Fix if cheap | Owner decision | Accept | Total |
 |---|---|---|---|---|---|
-| Backend | 0 | 43 | 16 | 58 | 117 |
-| Rune | 1 | 1 | 2 | 8 | 12 |
+| Backend | 0 | 42 | 16 | 58 | 116 |
+| Rune | 1 | 2 | 2 | 8 | 13 |
 | Tolk | 0 | 0 | 3 | 1 | 4 |
 | Ops | 0 | 1 | 1 | 24 | 26 |
 | Docs | 0 | 1 | 1 | 0 | 2 |
@@ -111,11 +111,11 @@ The slow-body, stream-place and anonymous-flood cluster (AVAIL-1, AVAIL-3, R2-HT
 - no per-source counting and no revocation machinery: when a cap is full the request is answered 503 and the deadlines free the places;
 - the reviewed parts of the parked F1 design which fit this (78d4315d, fa65b8d9: size classes, pace from the last byte, the EDS answers 408/411/413/503 in the contract, client aborts logged without an ERROR);
 - the limit written down: a flood still gives 503 to others while it runs.
-- (added by round 5) a lock timeout for the transactions of the requests and a stream place for streamed copy and move, so waits for a slow upload's rows can't hold the pool of connections: R5-DATA-3 / R5-DATA-4 (and the rest of R2-HTTP-1).
+- (added by round 5) a lock timeout for the transactions of the requests and a stream place for streamed copy and move, so waits for a slow upload's rows can't hold the pool of connections: R5-DATA-3 / R5-DATA-4 (done for the writes, the rest is in the row).
 
 ### Backend: fix if cheap
 
-- With the topic above: AVAIL-1, AVAIL-3, R2-HTTP-2, R2-HTTP-6, HTTP3-2, HTTP4-1, HTTP4-2 / NEW-8, HTTP4-4 / BLACKBOX4-1, DATA4-2, T5-1, R2-HTTP-1 (rest), R5-DATA-3 / R5-DATA-4.
+- With the topic above: AVAIL-1, AVAIL-3, R2-HTTP-2, R2-HTTP-6, HTTP3-2, HTTP4-1, HTTP4-2 / NEW-8, HTTP4-4 / BLACKBOX4-1, DATA4-2, T5-1, R5-DATA-3 / R5-DATA-4.
 - Small self-contained fixes (each named in its details): DATA-5, CRYPTO-3, PEER-2, R2-DATA-12, DATA3-1, DATA4-1, DATA4-6, BLACKBOX4-4, NEW-2, NEW-7.
 - Added in round 5 (2026-12-03): R5-AUTHZ-7, R5-CRYPTO-2, R5-CRYPTO-3, R5-CRYPTO-9, R5-HTTP-3 / R5-BBOX-1, R5-DATA-2, R5-DATA-6, R5-DATA-7, R5-FEAT-2, R5-FEAT-3.
 
@@ -189,7 +189,6 @@ The rows stay in the Overview; counts only here.
 | OPS-4 / R6-CRYPTO-16 / R6-BBOX-15 / R8-BBOX-5 | Low | Accepted (small groups: operations, parked) | Ops | Accept | Container hardening is minimal (default capabilities, writable root file system, writable jar, unpinned base image, no process-level flags) | accessories/podman/Containerfile |
 | OPS-5 / R2-OPS-8 / R5-BBOX-6 / R5-BBOX-7 | Low | Accepted (small groups: build tooling only) | Ops | Accept | Supply chain gaps: no Go vulnerability scan, no Maven wrapper checksum, unverified Node download, CI actions not pinned | .github/workflows/build.yml, eds-cli/go.mod, mvnw |
 | OPS-6 | Low | Accepted (small groups: operations, parked) | Backend | Accept | Failed logins, locks and busy answers leave no audit trail | services/CommonService.runRequest, managers/AuthAttempts.java, LoginDelay.java |
-| R2-HTTP-1 | High | Partly (974b6000, 996f91e0); rest: R5-DATA-3 | Backend | Fix if cheap | One Member takes every database connection with slow content uploads, and the whole stone stops answering | eds-core/.../services/DataService.java (uploadContent, putThumbnail); ShareBean.java (StreamTransaction) |
 | R2-HTTP-2 | Medium | Partly (974b6000); rest: HTTP4-4 | Backend | Fix if cheap | Slow-reading downloads still lock every other download out of the stone (AVAIL-1 fix bypassable) | eds-core/.../stream/ContentStreamer.java, WriteDeadline.java, StreamLimit.java |
 | R2-HTTP-6 | Low | Partly (5c45a011); rest: see details | Backend | Fix if cheap | Many sources holding one pre-AUTH WebSocket place each keep every real user out of the live channel | eds-core/.../socket/PreAuthSlots.java (eviction rule); SocketHub.java |
 | R2-HTTP-7 / R5-BBOX-2 / R6-BBOX-3 | Low | Open | Backend | Owner decision | Readiness says 'EDS is ready' while the stone is locked | eds-core/.../EDSHealthCheck.java (settings.isReady only); RUNNING.md readiness |
@@ -249,7 +248,7 @@ The rows stay in the Overview; counts only here.
 | R5-HTTP-9 | Low | Open | Backend | Owner decision | The default minimum pace of 32 KiB/s ends downloads and uploads of clients on slow links, and the message does not say which setting to change | Settings eds.stream.min.bytes.per.second (32768), eds.stream.write.timeout.seconds (60); RateFloor; BodyReceiver (10 s grace) |
 | R5-HTTP-11 / R6-HTTP-6 / R7-HTTP-1 / R7-FEAT-3 / R8-HTTP-4 | Low | Open | Backend | Accept | The WebSocket accepts any `Origin`, has no limit of connections per Member after AUTH, and its read frames (GET, LIST, COUNT, JOIN) are not budgeted | SocketEndpoint (no origin check); SocketHub.spend; SocketWorkProducer |
 | R5-DATA-2 | Low | Open | Backend | Fix if cheap | `updateCircle`, `rotateCircle` and the other callers of `lockCircle` answer 500 for a Circle which is deleted while they wait | CommonDao.java:383-386 (lockCircle); ProcessCircleManager.java:248, 275, 322 |
-| R5-DATA-3 / R5-DATA-4 / R6-HTTP-2 / R6-HTTP-4 / R6-DATA-6 / R8-HTTP-5 | Medium | Open | Backend | Fix if cheap | A slow upload to an object, and any number of requests which wait for its rows, can hold every database connection (logins and status answer 594/500 while it runs, up to an hour); large copies take two connections and no stream place | DataDao.java:157-180 (lockContentWithThumbnails, no lock timeout); UploadDataManager.java:134-140; ProcessDataManager.java:314-376; ContentCopier |
+| R5-DATA-3 / R5-DATA-4 / R6-HTTP-2 / R6-HTTP-4 / R6-DATA-6 / R8-HTTP-5 | Medium | Partly (write limit, lock timeout) | Backend | Fix if cheap | Writes have places and a lock timeout, so waits for a row can no longer hold the pool; what remains: a stalled upload holds its place, row locks and connection until the 60 s stop; a starved pool answers 500, not 503; the pool budget; no place of the streams for a large copy or move | UploadDataManager.java (the body is read inside the transaction); PacedInput.counted; ConflictFailures (acquisition timeout); application.properties (pool) |
 | R5-DATA-6 | Low | Open | Backend | Fix if cheap | A copy and a delete of the Circle can deadlock: the copy creates its target row before it takes the source content row, against the order the delete (and the comments) rely on | ProcessDataManager.java:314-331 (createMetadata :324, lockData :331); CommonDao.java:528-545 lockRowsOfCircle |
 | R5-DATA-7 / R6-DATA-1 / R7-DATA-2 | Low | Open | Backend | Fix if cheap | The sanity check reads a checksum and then the parts in separate READ COMMITTED statements: a write which commits in between marks sound content FAILED for good | SanityManager.java:140-160 (processEntity); SanitizerBean.java:96-108 |
 | R5-FEAT-2 / R6-FEAT-9 | Medium | Open | Backend | Fix if cheap | A feature in a Circle with a few thousand entries cannot be removed, and a rule change on a large history blocks the feature and the Circle | FeatureManager.removeCircleFeature (345-372); prune (898-910); remove (882-895) |
@@ -317,6 +316,7 @@ The rows stay in the Overview; counts only here.
 | R4-4 | Low | Open | Backend | Owner decision | During a mixed restart a stone from before DATA-5 (two-int advisory lock form, `objsubid = 2`) and one after it (bigint form, `objsubid = 1`) take different PostgreSQL lock spaces, so both can run the same claim (rotation, sanity check, MasterKey job) for a moment: duplicated work, not corruption (REVIEW.md 9.3) | PostgresClaims.java (`git show 89f1862a`) |
 | R8-HTTP-11 | Info | Accepted (no thread is held (the HTTP layer drains the body); only a descriptor, which the idle timeout ends) | Backend | Accept | A refused upload or thumbnail request does not carry `Connection: close`: the connection stays open and swallows the unread body | DataService.uploadContent; BodyLimit.check (uploads skip the pre-check) |
 | NAMES-CHAMBER-1 | Low | Open | Rune | Fix if cheap | A chamber name (ciphertext to the stone) is checked by no rule: it can hold hidden text, stacks of marks, two spaces, and has no look-alike Name Key; Rune checks only when it shows a name | eds-quarkus/src/main/webui src/e2e/name-rules.ts, names.ts (`protectName`), plans-pane.ts |
+| CLIENT-BUSY-1 | Low | Open | Rune | Fix if cheap | Rune and Tolk do not repeat a request which the stone answered 503 (SERVICE_BUSY) because the places of the writes were full or a row was held: a thumbnail is lost and the cleanup of a failed upload is not done | eds-quarkus/src/main/webui (the thumbnail and upload code); Tolk (the same requests) |
 
 ## Owner decisions waiting
 
@@ -790,16 +790,6 @@ Only the rows which are not Fixed, the `Blocks` rows first. Each says how to rep
 - Where: services/CommonService.runRequest, managers/AuthAttempts.java, LoginDelay.java
 - Reproduction: A refused login is logged only as INFO "completed in N ms", with no name, source or result.
 - To close it: Log outcome, hashed account, source and lock state of every refused credential check at WARN, rate-limited
-
-### R2-HTTP-1: One Member takes every database connection with slow content uploads, and the whole stone stops answering
-
-- Severity: High; CONFIRMED
-- Status: Partly (974b6000, 996f91e0); rest: R5-DATA-3. round 5 (R5-DATA-3, PoC data/tL.py): the upload runs in its own bounded transaction and takes a stream place, but it still holds one database connection, its worker and the content rows FOR UPDATE while the body arrives (round 9 review, REVIEW.md 7.7; `UploadDataManager` javadoc, R8-HTTP-5), and the requests which wait for them (copy, move, delete, replace) each hold a pooled connection with no lock timeout: logins answer 594 and /status 500 for as long as the upload runs
-- Scope: Backend
-- Relevance: Fix if cheap: temporary denial of service by one Member or by accident, no data loss; closes with R5-DATA-3 (a lock timeout and a place for copy and move), in the topic 'Simple source-independent limits on slow bodies and downloads'
-- Where: eds-core/.../services/DataService.java (uploadContent, putThumbnail); ShareBean.java (StreamTransaction); DataDao.java:157-180 (lockContentWithThumbnails)
-- Reproduction: See R5-DATA-3: one upload at 40 KB/s plus 34 copyData of the same object; PoC data/tL.py.
-- To close it: See R5-DATA-3.
 
 ### R2-HTTP-2: Slow-reading downloads still lock every other download out of the stone (AVAIL-1 fix bypassable)
 
@@ -1463,19 +1453,29 @@ Only the rows which are not Fixed, the `Blocks` rows first. Each says how to rep
 - Reproduction: PoC data/tD2.py: deleteCircle on one stone and updateCircle on the other at once, 24 rounds: 11 updates answered 500 "No row with the given identifier exists for entity CircleEntity".
 - To close it: Catch EntityNotFoundException in `lockCircle` and throw the "no such Circle" EDSException, as `deleteCircle` does.
 
-### R5-DATA-3 / R5-DATA-4 / R6-HTTP-2 / R6-HTTP-4 / R6-DATA-6 / R8-HTTP-5: A slow upload to an object, and any number of requests which wait for its rows, can hold every database connection (logins and status answer 594/500 while it runs, up to an hour); large copies take two connections and no stream place
+### R5-DATA-3 / R5-DATA-4 / R6-HTTP-2 / R6-HTTP-4 / R6-DATA-6 / R8-HTTP-5: A stalled upload still holds its place, its row locks and a connection; a starved pool answers 500; the pool budget is not counted; a large copy or move takes no place of the streams
 
 - Severity: Medium; CONFIRMED; long-standing (the upload's early lock is part of the lock-order work of d106c886 and later, the missing timeout is old)
-- Status: Open. round 5, data reviewer. R2-HTTP-1 (the upload holding a connection while its body arrives) is Partly because of it
+- Status: Partly (write limit, lock timeout). round 5, data reviewer. Done: a count of the writes by Member (4) and stone (8), a lock timeout for the rows (`EDS_DB_LOCK_TIMEOUT`, 3 s, 30 s at the end of an upload), `SERVICE_BUSY` on the REST path and for a WebSocket frame, a large copy or move holds two places. R2-HTTP-1 (the stone-wide stop by slow uploads) is closed by it, for what it described: nothing which can meet a row an upload holds waits for it without a bound and without a limit on how many wait. Writes are counted (4 a Member, 8 the stone, two connections for a large copy) and timed; the fetch of inline content and the mark of damaged content after a download save the sanity status only if the row is free (`FOR UPDATE SKIP LOCKED`: skipped for any held row and written again at the next fetch, the answer of that fetch unaffected), so no read waits for a row (test: 40 concurrent fetches against a held row all answer; a damaged object gets its status when the row is free); login and logout are timed (3 s) and limited by the passphrase places; 16 streams and 8 writes fit the pool of 30. What is not limited, by reason: the work of the Stone Administrator on the stone (settings, status, MasterKey, schema), the background work (sanity, rotations; one each at a time) and the removal of an expired session at its first use. A login can still be answered 503 now and then by a Member who keeps the Member row of another busy with a trickled upload and `addTrustee` (bounded by the lock timeout; written in `SECURITY.md`). Left for the Medium round: R8-HTTP-5 (the stalled upload), R6-HTTP-4 (a starved pool or a lock timeout inside a read answered 500, not 503: the `CommonDao.findList` mapping and the Agroal acquisition timeout), R6-DATA-6 (the pool budget), the numbers 4, 8 and 3 s as settings, a stream place for the streamed copy and move, and the token taken inside the transaction (R6-HTTP-2: a counted write takes its place at the entry, so the wait is bounded by the lock timeout and not by the place)
 - Scope: Backend
 - Relevance: Fix if cheap: temporary denial of service by one Member or by accident with a few clients (a slow phone upload of a replaced file while another client copies or moves the object), no data loss; a lock timeout alone closes the first class; joins the topic 'Simple source-independent limits' (proposal of 2026-12-03; the owner may overrule)
 - Where: DataDao.java:157-180 (`lockContentWithThumbnails`, FOR UPDATE without timeout), :143 (`lockData`), CommonDao.java:248 (`lockMetadata`); UploadDataManager.java:134-140 (locks taken before the body is read); no `lock_timeout` anywhere; pool of 30 (`EDS_DB_POOL_SIZE`), acquisition 5 s; ProcessDataManager.java:314-376 (copy and move take no place of StreamLimit); ContentCopier.java (Reader.start opens a second connection); StandardSetting STREAM_MAX_DOWNLOADS (16) covers downloads and uploads only
 - Reproduction: PoC data/tL.py: one upload at 40 KB/s to object X plus 34 copyData of X by the same Member: 27 sessions waiting for a lock, 41 connections; a login answered 594 after 5.0 s three times, GET /status 500, 7 copies 500, the rest finished after the upload ended. PoC data/tP.py: 40 parallel copies of an 11 MiB object: 27 x 200, 12 x 500, 1 x 594 ("Unable to acquire JDBC Connection"), a probe of /status took 4.6 s. Data stayed consistent.
-- To close it: A lock timeout for the transactions of the requests (`SET LOCAL lock_timeout = '10s'` or `options=-c lock_timeout=10000` in the JDBC URL; 55P03 answered 503 by ConflictFailures); a stream place (`StreamLimit.SHARED.take`) before the transaction of a streamed copy or move; "acquisition timeout" mapped to SERVICE_BUSY.
+- To close it: Time the body of an upload on the receiving side and answer 408 (R8-HTTP-5); map the acquisition timeout of the pool and a lock timeout inside `CommonDao.findList` to SERVICE_BUSY (R6-HTTP-4); count the fixed connections of the peers and the rotation workers in the pool budget (R6-DATA-6); make the numbers settings if the owner wants them; a stream place for a streamed copy or move.
 - Re-found in round 6 (R6-HTTP-2): copy and move take two connections and no `StreamLimit` place (`ContentCopier.copyStreamed`; `ShareBean.processData`; `UploadDataManager :133` is the only taker besides downloads); the row has the PoC and the fix (a place before the transaction)
 - Re-found in round 6 (R6-HTTP-4): a starved pool answers 500, not 503 (`ConflictFailures` STATES / TYPES have no acquisition timeout); the row's fix names the mapping; add the log noise of one stack trace per request
 - Re-found in round 6 (R6-DATA-6): the pool budget: the fixed connections (peer listener and sender, up to 4 claims) are not in the default arithmetic of 30 minus 16 (application.properties :42-45); copies take two connections; whether the rotation workers take two each and no place: not checked (RotationBean)
 - Re-found in round 8 (R8-HTTP-5; PoC `http/stall1.py`, `poc_workers.py`): `PUT /data/{id}/content` with `Content-Length: 10000000`, 100 bytes sent, then silence: no answer, the connection ends at 60.1 s with an EOF (not an EDS answer) although `eds.stream.write.timeout.seconds` was 5: `PacedInput.counted` checks the floor only after `super.read` returned, so a read which waits is not interrupted. The upload holds its worker, DB connection and the row locks (`lockContentWithThumbnails`) meanwhile; 16 stalled uploads of three Members pin all sixteen places of the stone; on H2 (2 CPU, 512 MB) the stone stayed responsive (the pool is larger than 16). With `eds.stream.min.bytes.per.second=0` only the read timeout applies per read (a byte per 59 s keeps the upload to the 3600 s transaction timeout; the repeated trickle is SUSPECTED). Fix named: time the body on the receiving side (a timer, as `BodyReceiver` does) or a shorter read timeout for uploads, and answer 408 before closing; with the lock timeout of the row.
+
+### CLIENT-BUSY-1: Rune and Tolk do not repeat a request which the stone answered 503
+
+- Severity: Low; CONFIRMED by reading (the client code has no retry for `SERVICE_BUSY`)
+- Status: Open. Client work, not built. The stone now answers `SERVICE_BUSY` ("repeat the request after a second") when the places of the writes are full or a row is held for longer than the lock timeout
+- Scope: Rune (Tolk the same)
+- Relevance: Fix if cheap: a thumbnail which is not stored is made again at the next view, a failed upload which is not cleaned up leaves an object the Member can delete; no data loss
+- Where: the thumbnail request and the cleanup after a failed upload in Rune and Tolk
+- Reproduction: Hold eight writes in the stone (`WriteLimitRaceH2Test`), then store a thumbnail: 503, no second try
+- To close it: Repeat once after a second for the thumbnail and for the cleanup of a failed upload; show the text of the answer for the rest
 
 ### R5-DATA-6: A copy and a delete of the Circle can deadlock: the copy creates its target row before it takes the source content row, against the order the delete (and the comments) rely on
 

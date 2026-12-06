@@ -46,6 +46,9 @@ import org.h2.tools.RunScript;
  */
 interface LockDatabase {
 
+    /** Connections of the pool of a test: more than the requests which a test sends at once. */
+    String POOL_SIZE = "60";
+
     /** @return The factory of the entity managers the stone's beans use */
     EntityManagerFactory factory();
 
@@ -103,7 +106,7 @@ interface LockDatabase {
         final JdbcDataSource dataSource = new JdbcDataSource();
         dataSource.setURL(url);
         dataSource.setUser("sa");
-        final EntityManagerFactory factory = Persistence.createEntityManagerFactory("net.haugr.jpa", Map.of("jakarta.persistence.jdbc.url", url));
+        final EntityManagerFactory factory = Persistence.createEntityManagerFactory("net.haugr.jpa", Map.of("jakarta.persistence.jdbc.url", url, "hibernate.connection.pool_size", POOL_SIZE));
         return new LockDatabase() {
             @Override
             public EntityManagerFactory factory() {
@@ -155,7 +158,8 @@ interface LockDatabase {
                 "jakarta.persistence.jdbc.url", named,
                 "jakarta.persistence.jdbc.user", login.getProperty("user"),
                 "jakarta.persistence.jdbc.password", login.getProperty("password"),
-                "jakarta.persistence.schema-generation.database.action", "none"));
+                "jakarta.persistence.schema-generation.database.action", "none",
+                "hibernate.connection.pool_size", POOL_SIZE));
         return new LockDatabase() {
             @Override
             public EntityManagerFactory factory() {

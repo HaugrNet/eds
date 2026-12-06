@@ -129,6 +129,31 @@ public class DataDao extends CommonDao {
     }
 
     /**
+     * Saves the sanity status of the content, but only if the row of the
+     * content is free: a read which finds an upload holding the row (a
+     * replacement of the content, which writes the status itself) leaves it
+     * and goes on at once, so a read never waits for a row, and a loop of
+     * reads can't hold the connections of the pool behind a slow upload.
+     * The status is kept for the next read.
+     *
+     * @param dataId Internal Id of the content
+     * @param status New status
+     * @return True if it was saved, false if the row was held by another transaction
+     */
+    public boolean updateSanityStatusIfFree(final long dataId, final SanityStatus status) {
+        guarded("updateSanityStatusIfFree");
+        final List<?> free = entityManager.createNativeQuery("SELECT id FROM eds_data WHERE id = ? FOR UPDATE SKIP LOCKED")
+                .setParameter(1, dataId)
+                .getResultList();
+        if (free.isEmpty()) {
+            return false;
+        }
+        updateSanityStatus(dataId, status);
+
+        return true;
+    }
+
+    /**
      * Locks the content row until the end of the transaction, and tells the
      * secret it is on. Only the row of {@code eds_data} is locked: a locking
      * read of the entity would join its Data Object, key and Circle, and
@@ -140,6 +165,7 @@ public class DataDao extends CommonDao {
      * @return Key row of its secret, or null if the row is gone
      */
     public Long lockData(final long id) {
+        guarded("lockData");
         final List<?> found = entityManager.createNativeQuery("SELECT key_id FROM eds_data WHERE id = ? FOR UPDATE")
                 .setParameter(1, id)
                 .getResultList();
@@ -156,6 +182,7 @@ public class DataDao extends CommonDao {
      * @param metadata The Data Object
      */
     public void lockContentWithThumbnails(final MetadataEntity metadata) {
+        guarded("lockContentWithThumbnails");
         // The rows are found first, and then locked one by one in the order
         // of their IDs. In one statement, with "OR metadata_id IN (subquery)",
         // the index of metadata_id couldn't be used, and PostgreSQL read all
@@ -189,6 +216,7 @@ public class DataDao extends CommonDao {
      * @param metadata The Data Object
      */
     public void deleteContent(final MetadataEntity metadata) {
+        guarded("deleteContent");
         // A managed instance of the content (e.g. written earlier in the same
         // persistence context) would re-persist the Metadata on flush, via
         // its cascade, after the bulk delete. It is detached first;

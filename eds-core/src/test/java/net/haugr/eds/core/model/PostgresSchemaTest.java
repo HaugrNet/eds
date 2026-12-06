@@ -73,6 +73,10 @@ final class PostgresSchemaTest {
 
             // Two Circles by names which differ by case only.
             assertEquals(UNIQUE_VIOLATION, stateOf(connection, Sql.INSERT_CIRCLE_AGAIN));
+
+            // Two accounts, or Circles, which differ in the lower case form but look the same.
+            assertEquals(UNIQUE_VIOLATION, stateOf(connection, Sql.INSERT_MEMBER_LOOK_ALIKE));
+            assertEquals(UNIQUE_VIOLATION, stateOf(connection, Sql.INSERT_CIRCLE_LOOK_ALIKE));
         }
     }
 
@@ -293,14 +297,14 @@ final class PostgresSchemaTest {
     private enum Sql {
         INSERT_CIRCLE, CIRCLE_ID, INSERT_ROOT, ROOT_SELF_PARENT, ROOT_ID, INSERT_FIRST, INSERT_SAME_NAME, INSERT_SLASH, INSERT_ORPHAN,
         DELETE_ROOT, INSERT_KEY, COUNT_KEYS, KEY_ID, OBJECT_ID, INSERT_DATA_ONE, INSERT_DATA_TWO, INSERT_MEMBER, INSERT_MEMBER_AGAIN,
-        INSERT_CIRCLE_AGAIN, INSERT_FEATURES, BOARD_ID, CHAT_ID, INSERT_FEATURE_FOLDER, FEATURE_FOLDER_ID, INSERT_CIRCLE_FEATURE,
+        INSERT_CIRCLE_AGAIN, INSERT_MEMBER_LOOK_ALIKE, INSERT_CIRCLE_LOOK_ALIKE, INSERT_FEATURES, BOARD_ID, CHAT_ID, INSERT_FEATURE_FOLDER, FEATURE_FOLDER_ID, INSERT_CIRCLE_FEATURE,
         INSERT_THUMB, INSERT_STORAGE, DELETE_DATA, DELETE_CIRCLE, COUNT_METADATA, COUNT_DATA, COUNT_CIRCLE_FEATURES, COUNT_VERSIONS,
         LAST_SCHEMA_VERSION, SET_VERSION
     }
 
     private static String sql(final Sql statement) {
         return switch (statement) {
-            case INSERT_CIRCLE -> "INSERT INTO eds_circles (external_id, name, name_lower) VALUES ('c1', 'circle', 'circle')";
+            case INSERT_CIRCLE -> "INSERT INTO eds_circles (external_id, name, name_lower, name_skeleton) VALUES ('c1', 'circle', 'circle', 'clrcle')";
             case CIRCLE_ID -> "SELECT id FROM eds_circles WHERE external_id = 'c1'";
             // The metadata rows of these statements are not sealed: the tests are about the schema and never load them as entities.
             case INSERT_ROOT -> "INSERT INTO eds_metadata (external_id, circle_id, datatype_id, name, name_lower) VALUES ('root', ?, 1, '/', '/')";
@@ -317,11 +321,15 @@ final class PostgresSchemaTest {
             case OBJECT_ID -> "SELECT id FROM eds_metadata WHERE external_id = 'first'";
             case INSERT_DATA_ONE -> "INSERT INTO eds_data (metadata_id, key_id, checksum) VALUES (?, ?, 'one')";
             case INSERT_DATA_TWO -> "INSERT INTO eds_data (metadata_id, key_id, checksum) VALUES (?, ?, 'two')";
-            case INSERT_MEMBER -> "INSERT INTO eds_members (external_id, name, name_lower, salt, pbe_iterations, public_key, private_key, display_name) "
-                    + "VALUES ('m1', 'Member', 'member', 'salt 1', 1, 'public', 'private', 'Member')";
-            case INSERT_MEMBER_AGAIN -> "INSERT INTO eds_members (external_id, name, name_lower, salt, pbe_iterations, public_key, private_key, display_name) "
-                    + "VALUES ('m2', 'MEMBER', 'member', 'salt 2', 1, 'public', 'private', 'MEMBER')";
-            case INSERT_CIRCLE_AGAIN -> "INSERT INTO eds_circles (external_id, name, name_lower) VALUES ('c2', 'CIRCLE', 'circle')";
+            case INSERT_MEMBER -> "INSERT INTO eds_members (external_id, name, name_lower, name_skeleton, salt, pbe_iterations, public_key, private_key, display_name) "
+                    + "VALUES ('m1', 'Member', 'member', 'member', 'salt 1', 1, 'public', 'private', 'Member')";
+            case INSERT_MEMBER_AGAIN -> "INSERT INTO eds_members (external_id, name, name_lower, name_skeleton, salt, pbe_iterations, public_key, private_key, display_name) "
+                    + "VALUES ('m2', 'MEMBER', 'member', 'another skeleton', 'salt 2', 1, 'public', 'private', 'MEMBER')";
+            // A name which differs from 'Member' in its lower case form, and looks the same (a Cyrillic e).
+            case INSERT_MEMBER_LOOK_ALIKE -> "INSERT INTO eds_members (external_id, name, name_lower, name_skeleton, salt, pbe_iterations, public_key, private_key, display_name) "
+                    + "VALUES ('m3', 'M\u0435mber', 'm\u0435mber', 'member', 'salt 3', 1, 'public', 'private', 'M\u0435mber')";
+            case INSERT_CIRCLE_AGAIN -> "INSERT INTO eds_circles (external_id, name, name_lower, name_skeleton) VALUES ('c2', 'CIRCLE', 'circle', 'another skeleton')";
+            case INSERT_CIRCLE_LOOK_ALIKE -> "INSERT INTO eds_circles (external_id, name, name_lower, name_skeleton) VALUES ('c3', 'C\u0456rcle', 'c\u0456rcle', 'clrcle')";
             case INSERT_FEATURES -> "INSERT INTO eds_features (name, version, declaration) VALUES ('board', 1, '{}'), ('chat', 1, '{}')";
             case BOARD_ID -> "SELECT id FROM eds_features WHERE name = 'board'";
             case CHAT_ID -> "SELECT id FROM eds_features WHERE name = 'chat'";

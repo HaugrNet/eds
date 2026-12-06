@@ -556,8 +556,8 @@ reads them again while it runs.
 
 So the columns of the rows which are sealed (in every sealed table the row's own `id` first; `eds_members`: external_id,
 name_lower, name, display_name, avatar, member_role, stone_administrator, key_algorithm, public_key, recovery_key, external_key, salt, pbe_algorithm, pbe_iterations,
-invitation_expire, must_change_passphrase; `eds_trustees`: member_id, circle_id, key_id, trust_level; `eds_invitations`: the same; `eds_circles`:
-external_id, name_lower, name, avatar and rotate_circle_key_due; `eds_features`: name, version, declaration; `eds_circle_features`: circle_id, feature_id,
+invitation_expire, must_change_passphrase, name_skeleton; `eds_trustees`: member_id, circle_id, key_id, trust_level; `eds_invitations`: the same; `eds_circles`:
+external_id, name_lower, name, avatar, rotate_circle_key_due and name_skeleton; `eds_features`: name, version, declaration; `eds_circle_features`: circle_id, feature_id,
 state, folder_id; `eds_metadata` (where a Data Object, folder, thumbnail or entry content row is): external_id, circle_id, parent_id, datatype_id (not
 the names, `media_type` and the dates); `eds_entries`: metadata_id with the external_id and circle_id of that `eds_metadata` row, circle_feature_id,
 kind, position, about_id, owner_tag, author, closed; `eds_settings`: all of it, with the row `eds.seal.manifest` which holds the
@@ -1662,6 +1662,12 @@ What happens at the start:
   and let the stone fill it. A database made before the identities of all rows were 64 bit
   (`BIGINT`) has `INTEGER` ids under the same schema version 4 (the version is not raised while 2.0 is developed), and is not refused: drop it
   (`dropdb`, a development H2 file, a podman volume, the load-test database) and start the stone on an empty one.
+- **Account and Circle names are stored in two forms.** `eds_members` and `eds_circles` have the column `name_skeleton`
+  (what the name looks like, unique, sealed), and `name_lower` is now the full case fold (`ß` is `ss`), which is
+  also the key a login finds the account by. A database made before has no column and old keys: the stone fails at its
+  first query with an SQL error, and an account whose name has such a letter is not found by its new fold. There is no
+  migration: make the database anew (`dropdb` as above). The table of look-alikes (`name-confusables.txt`) is part of the stored model:
+  extending it later changes names to be made, never the stored ones, and needs a migration.
 - **The hash algorithm is stored with each checksum of content.** `eds_data.checksum` holds
   `<algorithm>:<Base64 digest>` (`SHA-512:...`). A database made before this holds checksums without a tag:
   every such Data Object turns `FAILED` when it is read (a small content answers `INTEGRITY_ERROR`, 592) or

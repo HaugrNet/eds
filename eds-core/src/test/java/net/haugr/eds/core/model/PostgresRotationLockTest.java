@@ -129,7 +129,7 @@ final class PostgresRotationLockTest {
     /** A Circle, the type of a Data Object and a row of the metadata in the Circle: the three IDs. */
     private static long[] createRows(final DataSource database) throws SQLException {
         try (Connection connection = database.getConnection();
-             PreparedStatement circle = connection.prepareStatement("INSERT INTO eds_circles (external_id, name, name_lower) VALUES ('lock-circle', 'lock circle', 'lock circle')");
+             PreparedStatement circle = connection.prepareStatement("INSERT INTO eds_circles (external_id, name, name_lower, name_skeleton) VALUES ('lock-circle', 'lock circle', 'lock circle', 'lock clrcle')");
              PreparedStatement metadata = connection.prepareStatement("INSERT INTO eds_metadata (external_id, circle_id, datatype_id, name, name_lower) "
                      + "VALUES ('lock-metadata', (SELECT id FROM eds_circles WHERE external_id = 'lock-circle'), (SELECT id FROM eds_datatypes WHERE datatype_name = 'data'), 'a file', 'a file')");
              PreparedStatement ids = connection.prepareStatement("SELECT c.id, t.id, m.id FROM eds_metadata m JOIN eds_circles c ON c.id = m.circle_id JOIN eds_datatypes t ON t.id = m.datatype_id "

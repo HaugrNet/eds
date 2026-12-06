@@ -523,7 +523,7 @@ final class ManagementBeanCircleTest extends DatabaseSetup {
 
         final ProcessCircleResponse response = bean.processCircle(request);
         assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), response.getReturnCode());
-        assertEquals("A Circle with the requested name already exists.", response.getReturnMessage());
+        assertEquals("A Circle with the requested name exists already, or has a name which looks like it.", response.getReturnMessage());
     }
 
     @Test
@@ -610,7 +610,7 @@ final class ManagementBeanCircleTest extends DatabaseSetup {
 
         final ProcessCircleResponse response = bean.processCircle(request);
         assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), response.getReturnCode());
-        assertEquals("A Circle with the requested name already exists.", response.getReturnMessage());
+        assertEquals("A Circle with the requested name exists already, or has a name which looks like it.", response.getReturnMessage());
     }
 
     @Test

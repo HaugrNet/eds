@@ -23,6 +23,7 @@ import jakarta.persistence.PostPersist;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.PostLoad;
 import net.haugr.eds.api.common.Constants;
+import net.haugr.eds.api.common.NameForms;
 import net.haugr.eds.api.common.Utilities;
 import java.time.LocalDateTime;
 import jakarta.persistence.Column;
@@ -48,6 +49,9 @@ import org.hibernate.annotations.DynamicUpdate;
 @Table(name = "eds_circles")
 @NamedQuery(name = "circle.countCircles",
         query = "select count(c.id) from CircleEntity c")
+@NamedQuery(name = "circle.findBySkeleton",
+        query = "select c from CircleEntity c " +
+                "where c.nameSkeleton = :nameSkeleton")
 @NamedQuery(name = "circle.findByName",
         query = "select c from CircleEntity c " +
                 "where c.nameLower = :nameLower")
@@ -66,6 +70,13 @@ public class CircleEntity extends Externable implements Sealed {
      */
     @Column(name = "name_lower", unique = true, nullable = false, length = Constants.MAX_NAME_LENGTH)
     private String nameLower = null;
+
+    /**
+     * What the Circle name looks like ({@link NameForms#skeleton(String)}): two Circles can't look
+     * the same, which the database enforces with a unique constraint on this column; set with the name.
+     */
+    @Column(name = "name_skeleton", unique = true, nullable = false, length = NameForms.MAX_SKELETON_LENGTH)
+    private String nameSkeleton = null;
 
     @Column(name = "avatar", length = Constants.MAX_AVATAR_LENGTH)
     private String avatar = null;
@@ -92,13 +103,14 @@ public class CircleEntity extends Externable implements Sealed {
     // =========================================================================
 
     /**
-     * Sets the name, and with it the lower case form the database holds unique.
+     * Sets the name, and with it the lower case form and the form it looks like, which the database holds unique.
      *
      * @param name The Circle name
      */
     public void setName(final String name) {
         this.name = name;
         this.nameLower = CaseFolding.of(name);
+        this.nameSkeleton = NameForms.skeleton(name);
     }
 
     public String getName() {
@@ -156,7 +168,8 @@ public class CircleEntity extends Externable implements Sealed {
                 .text(nameLower)
                 .text(name)
                 .text(avatar)
-                .time(rotateCircleKeyDue);
+                .time(rotateCircleKeyDue)
+                .text(nameSkeleton);
     }
 
     /** The database keeps whole seconds of the date, so that is what is sealed. */

@@ -1,8 +1,8 @@
 ## POST /members/createMember
 permission: PROCESS_MEMBER
 - AUTHORIZATION_WARNING: The requesting Member isn't the Stone Administrator.
-- IDENTIFICATION_WARNING: An account with the name already exists.
-- ILLEGAL_ACTION: The name is `admin` (ignoring case), which is only ever the Stone Administrator's.
+- IDENTIFICATION_WARNING: An account with the name already exists, or has a name which looks like it (see `newAccountName`).
+- ILLEGAL_ACTION: The name is `admin` (ignoring case), or looks like it (`аdmin` with a Cyrillic `а`, `adm1n`), which is only ever the Stone Administrator's.
 - AUTHORIZATION_WARNING: `memberRole` is `ADMIN`, and the requester isn't the Stone Administrator (the account which claimed the stone).
 - VERIFICATION_WARNING: The name or credential is missing, the name is too long or breaks the rule of an account name, the display name breaks its rule, or the credential is too weak.
 
@@ -10,7 +10,7 @@ permission: PROCESS_MEMBER
 
 | Field | Required | Notes |
 |---|---|---|
-| `newAccountName` | yes | Up to 75 characters (after trimming every Unicode space around it and Unicode normalisation to NFC), unique (case-insensitive). The rule of an account name: something visible; no unassigned, private-use or surrogate code point; no invisible character (control, format, line or paragraph separator, any default-ignorable code point such as a variation selector, the combining grapheme joiner or a Hangul filler, the blank Braille pattern); no symbol which draws nothing or a box (U+FFFC, U+303F, the Egyptian hieroglyph blanks, a few marks with no shape); no space but the plain space, never two in a row; a combining mark only after a letter or digit, not enclosing, not the same mark twice in a row, and at most 4 on one character. Letters of every script with their marks, and emoji, are allowed. |
+| `newAccountName` | yes | Up to 75 characters (after trimming every Unicode space around it and Unicode normalisation to NFC), unique, in the full lower-case form (`Kim` and `kim` are one name, `STRASSE` and `straße` too, `ı` is `i`), and unique by what it looks like. Names which look the same are one name: the other scripts' look-alikes of a letter (a Cyrillic `а` for the Latin `a`), a digit or a bar for a letter (`i`, `l`, `1` and `|` are one letter, `o` and `0` are one), full-width letters, repeated marks and the signs which only change how a letter or picture is drawn do not make a new name. The rule of an account name: something visible; no unassigned, private-use or surrogate code point; no invisible character (control, format, line or paragraph separator, any default-ignorable code point such as a variation selector, the combining grapheme joiner or a Hangul filler, the blank Braille pattern); no symbol which draws nothing or a box (U+FFFC, U+303F, the Egyptian hieroglyph blanks, a few marks with no shape); no space but the plain space, never two in a row; a combining mark only after a letter or digit, not enclosing, and at most 4 on one character. Letters of every script with their marks, and emoji, are allowed, and so are the non-joiner and joiner which Persian and the Indic scripts write between two letters (at most 4 in a name). A name whose lower-case or look-alike form is longer than the stored form (`ß` is `ss`: 38 of them are too many) is refused. |
 | `newCredential` | yes | The new Member's passphrase, Base64-encoded; must meet the entropy rules. |
 | `memberRole` | no | `STANDARD` (default) or `ADMIN` (only the Stone Administrator makes an administrator). |
 | `displayName` | no | The name shown to others, 1 to 100 characters after trimming, by the rule of `displayName` in `updateMember`; the default is the account name. The person can change it afterwards. |
@@ -33,9 +33,9 @@ makes for it, or be added to a Circle by its name (`ILLEGAL_ACTION`), until its 
 ## POST /members/inviteMember
 permission: PROCESS_MEMBER
 - AUTHORIZATION_WARNING: The requesting Member isn't the Stone Administrator and gives no `circleId`, or isn't an administrator (trust level `ADMIN`) of the Circle. A Member who may not invite is always answered with this, with or without a Circle.
-- ILLEGAL_ACTION: `memberRole` is `ADMIN`; an invitation makes a user. Or the name of a new account is `admin` (ignoring case), which is only ever the Stone Administrator's. Or the name is of an existing account whose Member has not chosen their own passphrase yet (`mustChangePassphrase`), which can't be added to a Circle until then.
+- ILLEGAL_ACTION: `memberRole` is `ADMIN`; an invitation makes a user. Or the name of a new account is `admin` (ignoring case) or looks like it, which is only ever the Stone Administrator's. Or the name is of an existing account whose Member has not chosen their own passphrase yet (`mustChangePassphrase`), which can't be added to a Circle until then.
 - VERIFICATION_WARNING: `trustLevel` isn't `READ`, `WRITE` or `ADMIN`, or the name breaks the rule of an account name.
-- CONSTRAINT_ERROR: An account with the name already exists (without a Circle), or has an invitation pending.
+- CONSTRAINT_ERROR: An account with the name already exists (without a Circle), or has an invitation pending, or another account or invitation has a name which looks like it (one whose invitation has expired is replaced).
 - IDENTIFICATION_WARNING: The existing account is already a Trustee of the Circle.
 - SERVICE_BUSY: The name became an account while the invitation into the Circle was made. Or, as for every request with a passphrase, the stone is checking as many passphrases as it allows (`eds.auth.concurrent.passphrases`, with a share for each source); or, as for every operation, the source has as many request bodies under way as the stone allows, or the request changed the same data as another request at the same moment and nothing was changed. Send it again shortly.
 
@@ -124,8 +124,8 @@ Stone Administrator only.
 
 ## POST /members/updateMember
 permission: PROCESS_MEMBER
-- ILLEGAL_ACTION: The new name is `admin` (ignoring case) and the requester isn't the Stone Administrator: the name is only ever the Stone Administrator's.
-- CONSTRAINT_ERROR: The new account name already exists.
+- ILLEGAL_ACTION: The new name is `admin` (ignoring case) and the requester isn't the Stone Administrator, or it looks like `admin` without being it (also for the Stone Administrator): the name, and what looks like it, is only ever the Stone Administrator's.
+- CONSTRAINT_ERROR: The new account name already exists, or another account has a name which looks like it (the account's own name in another case, or its own look-alike, is allowed).
 - VERIFICATION_WARNING: The new name is too long or breaks the rule of an account name (see `createMember`), or the display name breaks the rule of a display name, or the new credential is too weak, or it is the passphrase an administrator made the account with. With a session: the credential or the account name is changed, or a public key or vault is replaced or removed, which need the passphrase. When accepting an invitation: `newCredential` is missing, or too weak.
 - AUTHENTICATION_WARNING: When accepting an invitation: the name is unknown, the account has no invitation pending, or the token is wrong (all answered alike, `The given invitation is invalid.`, so the answer doesn't tell which accounts exist); or the token is right, but the invitation has expired.
 

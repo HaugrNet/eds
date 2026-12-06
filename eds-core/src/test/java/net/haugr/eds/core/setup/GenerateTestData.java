@@ -18,6 +18,7 @@ package net.haugr.eds.core.setup;
 
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.MemberRole;
+import net.haugr.eds.api.common.NameForms;
 import net.haugr.eds.api.common.TrustLevel;
 import net.haugr.eds.core.enums.StandardSetting;
 import net.haugr.eds.core.enums.Status;
@@ -26,6 +27,7 @@ import net.haugr.eds.core.jce.Crypto;
 import net.haugr.eds.core.jce.MasterKey;
 import net.haugr.eds.core.jce.SecretEDSKey;
 import net.haugr.eds.core.model.Settings;
+import net.haugr.eds.core.model.entities.CaseFolding;
 import net.haugr.eds.core.model.entities.CircleEntity;
 import net.haugr.eds.core.model.entities.DataTypeEntity;
 import net.haugr.eds.core.model.entities.KeyEntity;
@@ -76,7 +78,7 @@ public final class GenerateTestData {
         append(builder, "    (1, '" + MasterKey.getInstance().getKcv() + "', '"
                 + java.util.Base64.getEncoder().encodeToString(DatabaseSetup.testKdfSalt()) + "', " + DatabaseSetup.TEST_KDF_ITERATIONS + ");");
         append(builder, "");
-        append(builder, "INSERT INTO eds_members (external_id, name, name_lower, salt, pbe_algorithm, pbe_iterations, key_algorithm, public_key, private_key, member_role, "
+        append(builder, "INSERT INTO eds_members (external_id, name, name_lower, name_skeleton, salt, pbe_algorithm, pbe_iterations, key_algorithm, public_key, private_key, member_role, "
                 + "stone_administrator, display_name, row_mac) VALUES");
 
         final MemberKeyPair keyPair = MemberKeyPair.generate(settings.getAsymmetricAlgorithm());
@@ -96,7 +98,7 @@ public final class GenerateTestData {
         append(builder, "-- Default, we have 3 Circles as part of the test setup, using the very");
         append(builder, "-- imaginative names, 'circle1' to 'circle3'.");
         append(builder, "");
-        append(builder, "INSERT INTO eds_circles (external_id, name, name_lower, row_mac) VALUES");
+        append(builder, "INSERT INTO eds_circles (external_id, name, name_lower, name_skeleton, row_mac) VALUES");
         append(builder, "    " + circleRow(1, DatabaseSetup.CIRCLE_1_ID, DatabaseSetup.CIRCLE_1) + ",");
         append(builder, "    " + circleRow(2, DatabaseSetup.CIRCLE_2_ID, DatabaseSetup.CIRCLE_2) + ",");
         append(builder, "    " + circleRow(3, DatabaseSetup.CIRCLE_3_ID, DatabaseSetup.CIRCLE_3) + ";");
@@ -184,7 +186,7 @@ public final class GenerateTestData {
         member.setPbeIterations(settings.getPasswordIterations());
         member.reseal();
 
-        append(builder, "    ('" + externalId + "', '" + name + "', '" + name.toLowerCase(java.util.Locale.ROOT) + "', '" + encryptedSalt + "', '" + settings.getPasswordAlgorithm() + "', "
+        append(builder, "    ('" + externalId + "', '" + name + "', '" + CaseFolding.of(name) + "', '" + NameForms.skeleton(name) + "', '" + encryptedSalt + "', '" + settings.getPasswordAlgorithm() + "', "
                 + settings.getPasswordIterations() + ", '" + settings.getAsymmetricAlgorithm() + "', '" + publicKey + "', '" + privateKey + "', '"
                 + role + "', " + (member.isStoneAdministrator() ? "TRUE" : "NULL") + ", '" + name + "', '" + member.getRowMac() + "')" + delimiter);
     }
@@ -220,7 +222,7 @@ public final class GenerateTestData {
         entity.setName(name);
         entity.reseal();
 
-        return "('" + externalId + "', '" + name + "', '" + name + "', '" + entity.getRowMac() + "')";
+        return "('" + externalId + "', '" + name + "', '" + CaseFolding.of(name) + "', '" + NameForms.skeleton(name) + "', '" + entity.getRowMac() + "')";
     }
 
     private static String rootRow(final int id) {

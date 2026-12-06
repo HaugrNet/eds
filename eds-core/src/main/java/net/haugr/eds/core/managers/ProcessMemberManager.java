@@ -55,6 +55,7 @@ import net.haugr.eds.core.model.MemberDao;
 import net.haugr.eds.core.model.Settings;
 import net.haugr.eds.core.model.entities.CircleEntity;
 import net.haugr.eds.core.model.entities.InvitationEntity;
+import net.haugr.eds.api.common.NameForms;
 import net.haugr.eds.core.model.entities.CaseFolding;
 import net.haugr.eds.core.model.entities.MemberEntity;
 import net.haugr.eds.core.model.entities.SessionEntity;
@@ -206,12 +207,16 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
             throw new AuthorizationException("Members are not permitted to create new Accounts.");
         }
 
-        final String accountName = nameOf(request.getNewAccountName());
+        final String accountName = identityNameOf(request.getNewAccountName());
+        // First: the name of the Stone Administrator, and what looks like it, is kept, whether or not the account exists.
+        checkNotReserved(accountName, false);
         final MemberEntity found = dao.findMemberByName(accountName);
         if (found != null) {
             throw new EDSException(ReturnCode.IDENTIFICATION_WARNING, ACCOUNT_EXISTS);
         }
-        checkNotReserved(accountName);
+        if (dao.findMemberBySkeleton(accountName) != null) {
+            throw new EDSException(ReturnCode.IDENTIFICATION_WARNING, ACCOUNT_LOOKS_LIKE_ONE);
+        }
 
         final MemberRole role = whichRole(request);
         if ((role == MemberRole.ADMIN) && !isStoneAdministrator(member)) {
@@ -254,7 +259,7 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
         }
         final boolean stoneAdministrator = member.getMemberRole() == MemberRole.ADMIN;
         final TrusteeEntity inviter = findInvitingTrustee(request.getCircleId(), stoneAdministrator);
-        final String memberName = nameOf(request.getNewAccountName());
+        final String memberName = identityNameOf(request.getNewAccountName());
         // Members come before the Circle in the order of the locks.
         final MemberEntity held = (inviter != null) ? holdAccountNamed(memberName) : null;
         lockTheChain(stoneAdministrator);
@@ -269,10 +274,17 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
             // Without a Circle, the role ADMIN allowed it: held, and read anew.
             confirmAdministratorRole();
         }
+        return inviteLocked(request, inviter, memberName, held);
+    }
+
+    /** The invitation, with the chain, the Circle and the account named locked. */
+    private ProcessMemberResponse inviteLocked(final ProcessMemberRequest request, final TrusteeEntity inviter, final String memberName, final MemberEntity held) {
         final TrustLevel trustLevel = invitedTrustLevel(request);
 
         final MemberEntity found = dao.findMemberByName(memberName);
-        final boolean expired = (found != null) && hasExpiredInvitation(found);
+        final MemberEntity lookAlike = (found == null) ? refuseLookAlike(memberName) : null;
+        final MemberEntity replaced = (found != null) ? found : lookAlike;
+        final boolean expired = (replaced != null) && hasExpiredInvitation(replaced);
         if ((found != null) && !expired) {
             if (Objects.equals(found.getPrivateKey(), INVITATION_MARKER)) {
                 throw new EDSException(ReturnCode.CONSTRAINT_ERROR, "Cannot create an invitation, as one is pending for the name until " + found.getInvitationExpire() + " (UTC).");
@@ -286,8 +298,7 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
                     ReturnCode.SERVICE_BUSY, "The name became an account while it was invited; try again.");
             return addToCircle(found, inviter, trustLevel, request.getSecret());
         }
-        checkNotReserved(memberName);
-        refuseTooManyInvitations(stoneAdministrator);
+        refuseTooManyInvitations(member.getMemberRole() == MemberRole.ADMIN);
 
         // The token is only returned to the inviter. EDS keeps a keyed hash
         // (HMAC with a MasterKey-derived key), so a copy of the database
@@ -297,7 +308,7 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
 
         // An invitation makes a user, never an administrator: a link which
         // falls into the wrong hands must not give more than that.
-        final MemberEntity entity = invitedAccount(expired ? found : null, memberName, token, MemberRole.STANDARD);
+        final MemberEntity entity = invitedAccount(expired ? replaced : null, memberName, token, MemberRole.STANDARD);
 
         String into = "";
         if (inviter != null) {
@@ -320,6 +331,23 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
         response.setInvitation(token);
 
         return response;
+    }
+
+    /**
+     * For a name which is no account: it is not the name of the Stone Administrator or a look-alike of it, and no other
+     * account or invitation looks like it, unless that is an invitation which has expired. (An account which exists may be
+     * invited into a Circle by its name.)
+     *
+     * @return The expired invitation which looks like the name, to be replaced, or null for none
+     */
+    private MemberEntity refuseLookAlike(final String memberName) {
+        checkNotReserved(memberName, false);
+        final MemberEntity lookAlike = dao.findMemberBySkeleton(memberName);
+        if ((lookAlike != null) && !hasExpiredInvitation(lookAlike)) {
+            throw new EDSException(ReturnCode.CONSTRAINT_ERROR, ACCOUNT_LOOKS_LIKE_ONE);
+        }
+
+        return lookAlike;
     }
 
     /** Whether the number of invitations applies to the requester: not to an administrator, and not if both limits are off. */
@@ -668,7 +696,7 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
     }
 
     private ProcessMemberResponse updateMember(final ProcessMemberRequest request) {
-        final String newAccountName = nameOf(request.getNewAccountName());
+        final String newAccountName = identityNameOf(request.getNewAccountName());
 
         // The new Credential is verified before anything is changed, so a
         // weak Credential doesn't leave the Account partially updated.
@@ -758,20 +786,25 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
      * never stands for another account once the Stone Administrator has
      * another name. Compared as names are, by their folded form.
      */
-    private static void checkNotReserved(final String accountName) {
-        if (RESERVED_ACCOUNT_NAME.equals(CaseFolding.of(accountName))) {
-            throw new EDSException(ReturnCode.ILLEGAL_ACTION, "The account name " + RESERVED_ACCOUNT_NAME + " is kept for the Stone Administrator.");
+    static void checkNotReserved(final String accountName, final boolean exactNameAllowed) {
+        final boolean looksLikeIt = NameForms.skeleton(RESERVED_ACCOUNT_NAME).equals(NameForms.skeleton(accountName));
+        if (looksLikeIt && !(exactNameAllowed && RESERVED_ACCOUNT_NAME.equals(CaseFolding.of(accountName)))) {
+            throw new EDSException(ReturnCode.ILLEGAL_ACTION, "The account name " + RESERVED_ACCOUNT_NAME
+                    + ", and any name which looks like it, is kept for the Stone Administrator.");
         }
     }
 
     private void updateOwnAccountName(final String newAccountName) {
         if (!isEmpty(newAccountName)) {
-            if (!member.isStoneAdministrator()) {
-                checkNotReserved(newAccountName);
-            }
+            checkNotReserved(newAccountName, member.isStoneAdministrator());
             final MemberEntity existing = dao.findMemberByName(newAccountName);
             if ((existing != null) && !Objects.equals(existing.getId(), member.getId())) {
                 throw accountNameExists();
+            }
+            // An account which looks the same is another account too; the account itself does (its own name in another case).
+            final MemberEntity lookAlike = dao.findMemberBySkeleton(newAccountName);
+            if ((lookAlike != null) && !Objects.equals(lookAlike.getId(), member.getId())) {
+                throw new EDSException(ReturnCode.CONSTRAINT_ERROR, ACCOUNT_LOOKS_LIKE_ONE);
             }
 
             member.setName(newAccountName);

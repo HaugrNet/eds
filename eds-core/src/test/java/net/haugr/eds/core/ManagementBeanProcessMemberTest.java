@@ -1201,7 +1201,7 @@ final class ManagementBeanProcessMemberTest extends DatabaseSetup {
         assertNotNull(dao.findMemberByName(MEMBER_1));
     }
 
-    private static final String ADMIN_KEPT = "The account name admin is kept for the Stone Administrator.";
+    private static final String ADMIN_KEPT = "The account name admin, and any name which looks like it, is kept for the Stone Administrator.";
 
     /**
      * Once the Stone Administrator has another name, the name admin stands for

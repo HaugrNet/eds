@@ -68,8 +68,8 @@ final class RowSealIdentityTest extends DatabaseSetup {
     private static final int INTEGRITY = ReturnCode.INTEGRITY_ERROR.getCode();
     private static final int WRONG_PASSPHRASE = ReturnCode.AUTHENTICATION_WARNING.getCode();
     private static final String SECOND_ADMIN = "second admin";
-    private static final String MEMBER_COLUMNS = "external_id, name, name_lower, salt, public_key, private_key, member_role, display_name, row_mac";
-    private static final String SET_MEMBER = "UPDATE eds_members SET external_id = ?, name = ?, name_lower = ?, salt = ?, public_key = ?, private_key = ?, "
+    private static final String MEMBER_COLUMNS = "external_id, name, name_lower, name_skeleton, salt, public_key, private_key, member_role, display_name, row_mac";
+    private static final String SET_MEMBER = "UPDATE eds_members SET external_id = ?, name = ?, name_lower = ?, name_skeleton = ?, salt = ?, public_key = ?, private_key = ?, "
             + "member_role = ?, display_name = ?, row_mac = ? WHERE id = ?";
     private static final String BOARD = "board";
     private static final String DECLARATION = """
@@ -171,7 +171,7 @@ final class RowSealIdentityTest extends DatabaseSetup {
         final long fifth = memberId(MEMBER_5);
         final Object[] firstRow = memberRow(first);
         final Object[] fifthRow = memberRow(fifth);
-        sql("UPDATE eds_members SET external_id = 'parked', name_lower = 'parked', salt = 'parked' WHERE id = ?", first);
+        sql("UPDATE eds_members SET external_id = 'parked', name_lower = 'parked', name_skeleton = 'parked', salt = 'parked' WHERE id = ?", first);
         writeMemberRow(fifth, firstRow);
         writeMemberRow(first, fifthRow);
 

@@ -73,7 +73,10 @@ final class NameRuleTest {
                 Arguments.of("tab", "ali\tce"),
                 Arguments.of("NUL", "alice\u0000"),
                 Arguments.of("right-to-left override", "ali\u202Ece"),
-                Arguments.of("joiner between letters", "ali\u200Dce"),
+                Arguments.of("joiner at the start", "\u200Dalice"),
+                Arguments.of("joiner after a digit", "1\u200Dce"),
+                Arguments.of("two joiners in a row", "ali\u200D\u200Dce"),
+                Arguments.of("joiner before a digit", "ali\u200D1"),
                 Arguments.of("joiner after an emoji, before a letter", "❤\u200Dce"),
                 Arguments.of("joiner at the end", "alice ❤\u200D"),
                 Arguments.of("variation selector 16 after a digit, no keycap", "alice1\uFE0F"),
@@ -120,10 +123,39 @@ final class NameRuleTest {
     @ParameterizedTest
     @ValueSource(strings = {"Mom ❤\uFE0F", "❤\uFE0E", "1\uFE0F\u20E3", "#\uFE0F\u20E3", "👩\u200D💻",
             "👩🏽\u200D💻", "🏳\uFE0F\u200D🌈",
-            "🏴\uDB40\uDC67\uDB40\uDC62\uDB40\uDC65\uDB40\uDC6E\uDB40\uDC67\uDB40\uDC7F", "a\u20DD"})
-    void testEmojiSequencesAreDisplayNamesButNotAccountNames(final String name) {
+            "🏴\uDB40\uDC67\uDB40\uDC62\uDB40\uDC65\uDB40\uDC6E\uDB40\uDC67\uDB40\uDC7F"})
+    void testEmojiSequencesAreNamesOfEveryKind(final String name) {
         assertNull(NameRule.flaw(name, NameRule.Kind.LABEL), name);
-        assertNotNull(NameRule.flaw(name, NameRule.Kind.ACCOUNT), name);
+        assertNull(NameRule.flaw(name, NameRule.Kind.IDENTITY), name);
+        // The skeleton ignores the parts which only change how the picture is drawn, so an account name may hold them.
+        assertNull(NameRule.flaw(name, NameRule.Kind.ACCOUNT), name);
+    }
+
+    @Test
+    void testAnEnclosingMarkIsALabelAndNotAnAccountName() {
+        assertNull(NameRule.flaw("a\u20DD", NameRule.Kind.LABEL));
+        assertNotNull(NameRule.flaw("a\u20DD", NameRule.Kind.ACCOUNT));
+    }
+
+    /** The non-joiner and joiner which Persian, Kurdish, Urdu and the Indic scripts write between two letters. */
+    @Test
+    void testAJoinerBetweenTwoLettersIsAllowedInEveryKind() {
+        final String[] names = {"می\u200Cخواهم", "ali\u200Dce", "ali\u200Cce", "क\u094D\u200Dष", "क\u094D\u200Cष", "ali\u200Cce bob\u200Dby"};
+        for (final NameRule.Kind kind : KINDS) {
+            for (final String name : names) {
+                assertNull(NameRule.flaw(name, kind), kind + " " + name);
+            }
+        }
+    }
+
+    /** Each joiner hides a bit, and the look-alike form ignores them, so a name holds at most 4. */
+    @Test
+    void testAtMostFourJoinersBetweenLetters() {
+        for (final NameRule.Kind kind : KINDS) {
+            assertNull(NameRule.flaw("a\u200Cb\u200Cc\u200Cd\u200Ce", kind), kind + " four");
+            assertEquals(NameRule.INVISIBLE, NameRule.flaw("a\u200Cb\u200Cc\u200Cd\u200Ce\u200Cf", kind), kind + " five");
+            assertEquals(NameRule.INVISIBLE, NameRule.flaw("a\u200Cb\u200Dc\u200Cd\u200De\u200Df", kind), kind + " five, mixed");
+        }
     }
 
     @Test
@@ -145,13 +177,13 @@ final class NameRuleTest {
 
     @Test
     void testTheMarksOfAnAccountName() {
-        assertEquals(NameRule.ACCOUNT_MARK, NameRule.flaw("alice\u0332\u0332", NameRule.Kind.ACCOUNT));
         assertEquals(NameRule.ACCOUNT_MARK, NameRule.flaw("alice\u20E3", NameRule.Kind.ACCOUNT));
         assertEquals(NameRule.ACCOUNT_MARK, NameRule.flaw("bob🐦\u0301", NameRule.Kind.ACCOUNT));
         assertEquals(NameRule.ACCOUNT_MARK, NameRule.flaw("bob-\u0301", NameRule.Kind.ACCOUNT));
         assertEquals(NameRule.ACCOUNT_MARK, NameRule.flaw("\u0301bob", NameRule.Kind.ACCOUNT));
         assertNull(NameRule.flaw("alice\u0332\u0301", NameRule.Kind.ACCOUNT));
-        // The same mark twice is something else in a display name.
+        // The same mark twice is no look-alike any more: the skeleton counts it once.
+        assertNull(NameRule.flaw("alice\u0332\u0332", NameRule.Kind.ACCOUNT));
         assertNull(NameRule.flaw("alice\u0332\u0332", NameRule.Kind.LABEL));
     }
 
@@ -243,8 +275,10 @@ final class NameRuleTest {
             assertEquals(NameRule.INVISIBLE, NameRule.flaw(seven.repeat(4), kind), "4 flags of 7");
             assertEquals(NameRule.INVISIBLE, NameRule.flaw("alice" + seven.repeat(10), kind), "10 flags");
         }
-        // An account name never holds a tag.
-        assertEquals(NameRule.INVISIBLE, NameRule.flaw(BLACK_FLAG + tags("gbeng") + CANCEL, NameRule.Kind.ACCOUNT));
+        // An account name holds a flag as any name does, and no hidden text.
+        assertNull(NameRule.flaw(BLACK_FLAG + tags("gbeng") + CANCEL, NameRule.Kind.ACCOUNT));
+        assertEquals(NameRule.INVISIBLE, NameRule.flaw("alice" + BLACK_FLAG + tags("meet me at the back door at midnight please") + CANCEL, NameRule.Kind.ACCOUNT));
+        assertEquals(NameRule.INVISIBLE, NameRule.flaw("alice" + tags("gb") + CANCEL, NameRule.Kind.ACCOUNT));
     }
 
     @Test

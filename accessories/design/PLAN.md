@@ -3304,7 +3304,8 @@ answers a changed row. It never holds a key or a source.
 |---|---|---|
 | `external_id` | VARCHAR(36) | `UNIQUE` |
 | `name` | VARCHAR(75) | account name, as written (NFC, trimmed) |
-| `name_lower` | VARCHAR(75) | `CaseFolding` of `name`; `UNIQUE` |
+| `name_lower` | VARCHAR(75) | `CaseFolding` (the full fold, `NameForms.fold`) of `name`; `UNIQUE`; the key a login finds the account by |
+| `name_skeleton` | VARCHAR(256) | `NameForms.skeleton` of `name`: what the name looks like; `UNIQUE`; sealed |
 | `salt` | VARCHAR(256) | the passphrase salt sealed under the MasterKey (AAD `eds/member/salt|<external id>`); `UNIQUE`. For an invitation which is not accepted: a keyed hash of its token |
 | `pbe_algorithm` | VARCHAR(25) | default `PBE_GCM_256`; sealed; the algorithm must be of the type `PASSWORD` |
 | `pbe_iterations` | INTEGER | PBKDF2 iterations of the current passphrase; sealed; 1 to 5,000,000 |
@@ -3331,7 +3332,7 @@ VARCHAR(16384) (the Session copy of the private keys, wrapped twice, *Several se
 `expire` TIMESTAMP not null.
 
 **`eds_circles`**: `external_id` `UNIQUE`; `name` VARCHAR(75); `name_lower` VARCHAR(75)
-`UNIQUE` (a Circle name is unique in the whole stone, ignoring case); `avatar` VARCHAR(32);
+`UNIQUE` (a Circle name is unique in the whole stone, ignoring case); `name_skeleton` VARCHAR(256) `UNIQUE` (what the name looks like, sealed); `avatar` VARCHAR(32);
 `external_key` BYTEA (the Circle's key for chambers); `rotate_circle_key_due` TIMESTAMP
 (when the Circle Secret is to be rotated next, *Crypto* C6; null: not due; index
 `circle_rotate_due_idx`); `row_mac`.
@@ -3435,8 +3436,8 @@ the stone is locked).
   on PostgreSQL and H2). Folders cannot be moved, so no loop can occur; only Data Objects
   change their folder.
 - **A name is unique within its folder, ignoring case, in the database**: `name_lower` is
-  the name in lower case (`CaseFolding`: normal form C, then each code point lower-cased
-  alone, so it is as long as the name) with `UNIQUE (parent_id, name_lower)`. The setter of
+  the full case fold of the name (`CaseFolding`/`NameForms.fold`: normal form C, then each code point lower-cased,
+  upper-cased and lower-cased alone, so `ß` is `ss` and the form can be longer than the name; a name whose fold does not fit is refused) with `UNIQUE (parent_id, name_lower)`. The setter of
   the entity sets it with the name, so no writer forgets it, and the checks before the write
   compare the same column. The Name Key of a chamber (`UNIQUE (parent_id, name_key)`) stays
   beside it: in a chamber the name is ciphertext, so the Name Key is what repeats. Accounts
@@ -3448,16 +3449,15 @@ the stone is locked).
   put in NFC (`AbstractRequest.normalisedName`) and refused when empty or when it breaks
   `NameRule`: something visible, no unassigned, private-use or surrogate code point, nothing
   invisible (Cc, Cf, Zl, Zp, every `Default_Ignorable_Code_Point`, the blank Braille pattern,
-  the musical null notehead, the Khitan filler) but the parts of an emoji sequence (not in
-  account names), no symbol which draws nothing or a box, no combining mark on nothing and
+  the musical null notehead, the Khitan filler) but the parts of an emoji sequence, no symbol which draws nothing or a box, no combining mark on nothing and
   at most 4 on one character, at most 7 tag characters in a name; a Circle or DataType name
   has no space but U+0020, never two in a row, never first or last, and a label has every
   inner space written as one plain space (`labelOf`); an account name has no space but
-  U+0020, never two in a row, and its marks are Mn or Mc on a letter or digit, never the same
-  twice in a row (`isPlainAccountName`). Full-width and other compatibility forms are
-  allowed (NFKC is not applied), and look-alikes of different scripts are not detected
-  (`SECURITY.md`, "Names, invitations and Circle Administrators"). The name `admin` is
-  kept for the Stone Administrator (`ILLEGAL_ACTION` for any other account).
+  U+0020, never two in a row, and its marks are Mn or Mc on a letter or digit
+  (`isPlainAccountName`); the zero-width non-joiner and joiner are allowed between two letters, at most 4 in a name. Account and Circle names are also
+  unique by what they look like (`name_skeleton`, `NameForms.skeleton`: look-alike letters of other scripts, `i l 1 |`, `o 0`, full-width forms, repeated marks, the
+  signs which only change drawing; refused with "exists already, or has a name which looks like it"; `SECURITY.md`, "Names, invitations and Circle Administrators"). The name `admin`,
+  and any name which looks like it, is kept for the Stone Administrator (`ILLEGAL_ACTION` for any other account).
 - **A Circle keeps an Administrator**: the last Member with trust level `ADMIN` or above
   cannot leave, be removed, be demoted, be deleted or be invalidated (`ILLEGAL_ACTION`).
   The Stone Administrator deletes the Circle instead.
@@ -3626,10 +3626,10 @@ anew.
 
 | Table | Covered, in this order after the id |
 |---|---|
-| `eds_members` | external_id, name_lower, name, display_name, avatar, member_role, stone_administrator (as a flag), key_algorithm, public_key, recovery_key (NULL is sealed as absent, which differs from an empty text), external_key, salt, pbe_algorithm, pbe_iterations, invitation_expire, must_change_passphrase |
+| `eds_members` | external_id, name_lower, name, display_name, avatar, member_role, stone_administrator (as a flag), key_algorithm, public_key, recovery_key (NULL is sealed as absent, which differs from an empty text), external_key, salt, pbe_algorithm, pbe_iterations, invitation_expire, must_change_passphrase, name_skeleton |
 | `eds_trustees`, `eds_invitations` | member_id, circle_id, key_id, trust_level |
 | `eds_settings` | name, setting |
-| `eds_circles` | external_id, name_lower, name, avatar, rotate_circle_key_due |
+| `eds_circles` | external_id, name_lower, name, avatar, rotate_circle_key_due, name_skeleton |
 | `eds_features` | name, version, declaration |
 | `eds_circle_features` | circle_id, feature_id, state, folder_id |
 | `eds_metadata` | external_id, circle_id, parent_id (absent while a root is being made), datatype_id |

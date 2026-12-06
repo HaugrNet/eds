@@ -113,10 +113,11 @@ final class PostgresMasterKeyRotationLockTest {
 
     private static void insertCircle(final DataSource database, final String externalId) throws SQLException {
         try (Connection connection = database.getConnection();
-             PreparedStatement circle = connection.prepareStatement("INSERT INTO eds_circles (external_id, name, name_lower) VALUES (?, ?, ?)")) {
+             PreparedStatement circle = connection.prepareStatement("INSERT INTO eds_circles (external_id, name, name_lower, name_skeleton) VALUES (?, ?, ?, ?)")) {
             circle.setString(1, externalId);
             circle.setString(2, externalId);
             circle.setString(3, externalId);
+            circle.setString(4, externalId);
             circle.executeUpdate();
         }
     }

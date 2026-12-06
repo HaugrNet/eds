@@ -23,6 +23,7 @@ import net.haugr.eds.api.common.FeatureState;
 import net.haugr.eds.core.model.DataDao;
 import net.haugr.eds.core.model.FeatureDao;
 import net.haugr.eds.core.model.entities.CircleFeatureEntity;
+import net.haugr.eds.core.model.entities.CaseFolding;
 import net.haugr.eds.core.model.entities.MetadataEntity;
 
 /**
@@ -108,7 +109,7 @@ public final class FeatureFolder {
         if (!isRoot(parent) || (name == null)) {
             return false;
         }
-        final String trimmed = name.trim().toLowerCase(java.util.Locale.ROOT);
+        final String trimmed = CaseFolding.of(name.trim());
 
         return trimmed.startsWith(".") && (features(dao).findFeature(trimmed.substring(1)) != null);
     }

@@ -109,10 +109,8 @@ public final class ProcessCircleManager extends AbstractManager<TrusteeDao, Proc
      * @return Response from the creation.
      */
     private ProcessCircleResponse createCircle(final ProcessCircleRequest request) {
-        final String name = nameOf(request.getCircleName());
-        final CircleEntity existing = dao.findCircleByName(name);
-
-        if (existing != null) {
+        final String name = identityNameOf(request.getCircleName());
+        if ((dao.findCircleByName(name) != null) || (dao.findCircleBySkeleton(name) != null)) {
             throw circleNameExists();
         }
 
@@ -285,12 +283,14 @@ public final class ProcessCircleManager extends AbstractManager<TrusteeDao, Proc
     }
 
     private void checkAndUpdateCircleName(final CircleEntity entity, final String name) {
-        final String trimmedNamed = nameOf(name);
+        final String trimmedNamed = identityNameOf(name);
 
         if (!isEmpty(trimmedNamed) && !Objects.equals(entity.getName(), trimmedNamed)) {
             final CircleEntity existing = dao.findCircleByName(trimmedNamed);
+            final CircleEntity lookAlike = dao.findCircleBySkeleton(trimmedNamed);
             // The Circle itself is found too when only the case of its name changes.
-            if ((existing != null) && !Objects.equals(existing.getId(), entity.getId())) {
+            if (((existing != null) && !Objects.equals(existing.getId(), entity.getId()))
+                    || ((lookAlike != null) && !Objects.equals(lookAlike.getId(), entity.getId()))) {
                 throw circleNameExists();
             }
 
@@ -302,7 +302,7 @@ public final class ProcessCircleManager extends AbstractManager<TrusteeDao, Proc
     }
 
     private static EDSException circleNameExists() {
-        return new EDSException(ReturnCode.IDENTIFICATION_WARNING, "A Circle with the requested name already exists.");
+        return new EDSException(ReturnCode.IDENTIFICATION_WARNING, "A Circle with the requested name exists already, or has a name which looks like it.");
     }
 
     /**

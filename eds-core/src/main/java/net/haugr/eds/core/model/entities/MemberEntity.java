@@ -17,6 +17,7 @@
 package net.haugr.eds.core.model.entities;
 
 import net.haugr.eds.api.common.Constants;
+import net.haugr.eds.api.common.NameForms;
 import net.haugr.eds.api.common.MemberRole;
 import net.haugr.eds.core.enums.KeyAlgorithm;
 import net.haugr.eds.core.jce.RowSeal;
@@ -54,6 +55,10 @@ import jakarta.persistence.PreUpdate;
         query = "select m " +
                 "from MemberEntity m " +
                 "where m.nameLower = :nameLower")
+@NamedQuery(name = "member.findBySkeleton",
+        query = "select m " +
+                "from MemberEntity m " +
+                "where m.nameSkeleton = :nameSkeleton")
 @NamedQuery(name = "member.findStoneAdministrator",
         query = "select m " +
                 "from MemberEntity m " +
@@ -81,6 +86,13 @@ public class MemberEntity extends Externable implements Sealed {
      */
     @Column(name = "name_lower", unique = true, nullable = false, length = Constants.MAX_NAME_LENGTH)
     private String nameLower = null;
+
+    /**
+     * What the account name looks like ({@link NameForms#skeleton(String)}): two accounts can't look
+     * the same, which the database enforces with a unique constraint on this column; set with the name.
+     */
+    @Column(name = "name_skeleton", unique = true, nullable = false, length = NameForms.MAX_SKELETON_LENGTH)
+    private String nameSkeleton = null;
 
     @Column(name = "salt", unique = true, nullable = false, length = 256)
     private String salt = null;
@@ -192,14 +204,15 @@ public class MemberEntity extends Externable implements Sealed {
     // =========================================================================
 
     /**
-     * Sets the account name, and its lower case form, which the database
-     * keeps unique.
+     * Sets the account name, and its lower case form and the form it looks
+     * like, which the database keeps unique.
      *
      * @param identifier The account name, as the Member knows it
      */
     public void setName(final String identifier) {
         this.name = identifier;
         this.nameLower = CaseFolding.of(identifier);
+        this.nameSkeleton = NameForms.skeleton(identifier);
     }
 
     public String getName() {
@@ -440,7 +453,8 @@ public class MemberEntity extends Externable implements Sealed {
                 .name(pbeAlgorithm)
                 .number((pbeIterations == null) ? null : pbeIterations.longValue())
                 .time(invitationExpire)
-                .flag(mustChangePassphrase);
+                .flag(mustChangePassphrase)
+                .text(nameSkeleton);
     }
 
     /** The database keeps whole seconds of the expiry, so that is what is sealed. */

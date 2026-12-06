@@ -45,7 +45,7 @@ final class NameValidationTest {
     private static Stream<Arguments> forbidden() {
         return Stream.of(
                 Arguments.of("zero-width space", "bob\u200B"),
-                Arguments.of("zero-width joiner inside", "bo\u200Db"),
+                Arguments.of("zero-width joiner at the end", "bob\u200D"),
                 Arguments.of("right-to-left override", "bo\u202Eb"),
                 Arguments.of("bidi isolate", "bo\u2066b"),
                 Arguments.of("NUL", "bob\u0000"),
@@ -85,7 +85,6 @@ final class NameValidationTest {
                 Arguments.of("Khmer inherent vowel", "gina\u17b4"),
                 Arguments.of("Mongolian free variation selector", "gina\u180b"),
                 Arguments.of("musical null notehead", "gina\ud834\udd59"),
-                Arguments.of("the same mark twice", "gina\u0332\u0332"),
                 Arguments.of("enclosing keycap", "gina\u20e3"));
     }
 

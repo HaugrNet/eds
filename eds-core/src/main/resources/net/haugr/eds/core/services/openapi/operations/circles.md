@@ -1,13 +1,13 @@
 ## POST /circles/createCircle
 permission: PROCESS_CIRCLE
-- IDENTIFICATION_WARNING: A Circle with the name already exists, ignoring case (also one made by a request which was just before this one), or the given `memberId` doesn't exist.
+- IDENTIFICATION_WARNING: A Circle with the name already exists, ignoring case, or has a name which looks like it (also one made by a request which was just before this one), or the given `memberId` doesn't exist.
 - ILLEGAL_ACTION: The given `memberId` is an account whose invitation is not accepted yet, or whose Member has not chosen their own passphrase yet.
 
 **Fields:**
 
 | Field | Required | Notes |
 |---|---|---|
-| `circleName` | yes | Up to 75 characters after trimming and Unicode normalisation to NFC, unique, ignoring case (`Family` and `family` are the same name); by the rule of every name (see Conventions in the overview) and, as the name tells one Circle from another, with no space but the plain space, never two in a row, never first or last (a no-break space is refused). |
+| `circleName` | yes | Up to 75 characters after trimming and Unicode normalisation to NFC, unique, ignoring case in the full lower-case form (`Family` and `family`, `STRASSE` and `straße` are the same name), and unique by what it looks like (a Cyrillic `а` for the Latin `a`, a `1` for an `l`: see `newAccountName` of `createMember`); by the rule of every name (see Conventions in the overview) and, as the name tells one Circle from another, with no space but the plain space, never two in a row, never first or last (a no-break space is refused). |
 | `memberId` | no | Stone Administrator only: the Member who becomes the Circle's first administrator. Ignored for other Members. |
 | `circleKey` | no | External key to store with the Circle, up to 32768 characters. |
 | `secret` | no | The secret of the Circle's first administrator in it, see `alterTrustee`. |
@@ -19,7 +19,7 @@ Any Member may create a Circle. The creator becomes its first administrator
 ## POST /circles/updateCircle
 permission: PROCESS_CIRCLE
 - AUTHORIZATION_WARNING: The requesting Member is neither the Circle's administrator nor the Stone Administrator.
-- IDENTIFICATION_WARNING: The Circle doesn't exist, or the new name is already used by another Circle, ignoring case (a change of the case of the Circle's own name is allowed).
+- IDENTIFICATION_WARNING: The Circle doesn't exist, or the new name is already used by another Circle, ignoring case, or looks like the name of another Circle (a change of the case of the Circle's own name is allowed).
 - ILLEGAL_ACTION: A `circleKey` is given, and the requesting Member isn't a Trustee of the Circle (the Stone Administrator needn't be one): the key is the Trustee's secret.
 
 **Fields:**

@@ -35,7 +35,7 @@ enum LockSql {
     COUNT_BOARD, COUNT_METADATA_NAMED, METADATA_ID,
     DELETE_METADATA, COUNT_CHILDREN, COUNT_DATA_OF_OBJECT,
     COUNT_DATA_OF_METADATA, COUNT_PARTS_OF_METADATA, COUNT_CHILDREN_OF_OBJECT,
-    DELETE_DATA_OF_METADATA, COUNT_MEMBER3, COUNT_MEMBERS_NAMED,
+    DELETE_DATA_OF_METADATA, COUNT_MEMBER3, COUNT_MEMBERS_NAMED, COUNT_MEMBERS_LOOKING_LIKE, COUNT_CIRCLES_LOOKING_LIKE,
     COUNT_CIRCLES_NAMED, COUNT_CIRCLE_NAMED, ROOT_OF_CIRCLE,
     STORED_BYTES_OF_EXTERNAL_CIRCLE, SUM_OF_PARTS_OF_CIRCLE, COUNT_CIRCLE_BY_ID,
     COUNT_DATA_BY_ID, CLEAR_PREVIOUS_KEY, METADATA_OF_DATA,
@@ -121,6 +121,8 @@ enum LockSql {
             case DELETE_DATA_OF_METADATA -> "DELETE FROM eds_data WHERE metadata_id = ?";
             case COUNT_MEMBER3 -> "SELECT COUNT(*) FROM eds_members WHERE name_lower = 'member3'";
             case COUNT_MEMBERS_NAMED -> "SELECT COUNT(*) FROM eds_members WHERE name_lower = ?";
+            case COUNT_MEMBERS_LOOKING_LIKE -> "SELECT COUNT(*) FROM eds_members WHERE name_skeleton = ?";
+            case COUNT_CIRCLES_LOOKING_LIKE -> "SELECT COUNT(*) FROM eds_circles WHERE name_skeleton = ?";
             case COUNT_CIRCLES_NAMED -> "SELECT COUNT(*) FROM eds_circles WHERE name_lower = ?";
             case COUNT_CIRCLE_NAMED -> "SELECT COUNT(*) FROM eds_circles WHERE external_id = ? AND name_lower = ?";
             case ROOT_OF_CIRCLE -> "SELECT m.id FROM eds_metadata m JOIN eds_circles c ON c.id = m.circle_id WHERE c.external_id = ? AND m.id = m.parent_id";

@@ -261,7 +261,7 @@ final class ProcessMemberRequestTest {
     void testDisplayNameRefusesEmptyBlankControlAndFormatCharacters() {
         final ProcessMemberRequest request = displayNameRequest(Action.UPDATE);
 
-        for (final String value : new String[] { "", "   ", "\t", "\u00A0", "a\u0000b", "a\u0007b", "a\nb", "a\u202Eb", "a\u200Db", "a\u200Bb", "a\uFEFFb" }) {
+        for (final String value : new String[] { "", "   ", "\t", "\u00A0", "a\u0000b", "a\u0007b", "a\nb", "a\u202Eb", "a\u200D", "\u200Db", "a\u200Bb", "a\uFEFFb" }) {
             request.setDisplayName(value);
             assertTrue(request.validate().containsKey(Constants.FIELD_DISPLAY_NAME), "Accepted: " + value.codePoints().boxed().toList());
         }

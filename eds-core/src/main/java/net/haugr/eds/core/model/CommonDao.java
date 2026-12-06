@@ -38,6 +38,7 @@ import jakarta.persistence.criteria.Path;
 import jakarta.persistence.criteria.Root;
 import net.haugr.eds.api.common.CredentialType;
 import net.haugr.eds.api.common.MemberRole;
+import net.haugr.eds.api.common.NameForms;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.common.TrustLevel;
 import net.haugr.eds.api.common.Utilities;
@@ -835,6 +836,21 @@ public class CommonDao {
     }
 
     /**
+     * The account whose name looks like the given name ({@link NameForms#skeleton(String)}): the same
+     * account when the names are the same but for case, another when it is a look-alike. Its seal is checked.
+     *
+     * @param name The name, as stored (trimmed)
+     * @return The account, or null if no account looks like it
+     */
+    public MemberEntity findMemberBySkeleton(final String name) {
+        final Query query = entityManager
+                .createNamedQuery("member.findBySkeleton")
+                .setParameter("nameSkeleton", NameForms.skeleton(name));
+
+        return findSingleRecord(query);
+    }
+
+    /**
      * The Stone Administrator: the account which is marked so in its sealed
      * row. The database holds the mark unique; the seal of the row which is
      * loaded is checked.
@@ -938,6 +954,20 @@ public class CommonDao {
         final Query query = entityManager
                 .createNamedQuery("circle.findByName")
                 .setParameter(NAME_LOWER, CaseFolding.of(name));
+
+        return findSingleRecord(query);
+    }
+
+    /**
+     * The Circle whose name looks like the given name ({@link NameForms#skeleton(String)}).
+     *
+     * @param name The name, as stored (trimmed)
+     * @return The Circle, or null if no Circle looks like it
+     */
+    public CircleEntity findCircleBySkeleton(final String name) {
+        final Query query = entityManager
+                .createNamedQuery("circle.findBySkeleton")
+                .setParameter("nameSkeleton", NameForms.skeleton(name));
 
         return findSingleRecord(query);
     }

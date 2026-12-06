@@ -77,10 +77,10 @@ Computed from the Overview rows by a script (one row per underlying flaw) and ch
 |---|---|---|---|---|
 | Critical | 0 | 0 | 0 | 0 |
 | High | 1 | 2 | 0 | 3 |
-| Medium | 13 | 15 | 5 | 33 |
-| Low | 40 | 16 | 33 | 89 |
+| Medium | 13 | 14 | 5 | 32 |
+| Low | 40 | 11 | 33 | 84 |
 | Info | 7 | 4 | 36 | 47 |
-| **Total** | 61 | 37 | 74 | 172 |
+| **Total** | 61 | 31 | 74 | 166 |
 
 ### Relevance for 2.0 (classification of 2026-12-02; the rows of round 5, DOC5 and round 6 of 2026-12-03; of round 7 and round 8 of 2026-12-04)
 
@@ -90,12 +90,12 @@ Scope (`Backend`, `Rune`, `Tolk`, `Ops`, `Docs`) is the main place of the change
 
 | Scope | Blocks | Fix if cheap | Owner decision | Accept | Total |
 |---|---|---|---|---|---|
-| Backend | 0 | 50 | 19 | 58 | 127 |
-| Rune | 1 | 0 | 2 | 8 | 11 |
+| Backend | 0 | 46 | 16 | 58 | 120 |
+| Rune | 1 | 1 | 2 | 8 | 12 |
 | Tolk | 0 | 0 | 3 | 3 | 6 |
 | Ops | 0 | 1 | 1 | 24 | 26 |
 | Docs | 0 | 1 | 1 | 0 | 2 |
-| **Total** | 1 | 52 | 26 | 93 | 172 |
+| **Total** | 1 | 49 | 23 | 93 | 166 |
 
 ### Backend blockers
 
@@ -116,7 +116,7 @@ The slow-body, stream-place and anonymous-flood cluster (AVAIL-1, AVAIL-3, R2-HT
 ### Backend: fix if cheap
 
 - With the topic above: AVAIL-1, AVAIL-3, R2-HTTP-2, R2-HTTP-6, HTTP3-2, HTTP4-1, HTTP4-2 / NEW-8, HTTP4-4 / BLACKBOX4-1, DATA4-2, T5-1, R2-HTTP-1 (rest), R5-DATA-3 / R5-DATA-4.
-- Small self-contained fixes (each named in its details): DATA-5, CRYPTO-1, CRYPTO-3, PEER-2, R2-AUTHZ-7, R2-DATA-12, AUTHZ3-2 / BLACKBOX3-2, DATA3-1, BLACKBOX3-5, AUTHZ4-5 / BLACKBOX4-2, AUTHZ4-7, DATA4-1, DATA4-6, BLACKBOX4-4, BLACKBOX4-6, NEW-2, NEW-7.
+- Small self-contained fixes (each named in its details): DATA-5, CRYPTO-1, CRYPTO-3, PEER-2, R2-DATA-12, DATA3-1, BLACKBOX3-5, AUTHZ4-5 / BLACKBOX4-2, DATA4-1, DATA4-6, BLACKBOX4-4, NEW-2, NEW-7.
 - Added in round 5 (2026-12-03): R5-AUTHZ-7, R5-CRYPTO-2, R5-CRYPTO-3, R5-CRYPTO-9, R5-HTTP-3 / R5-BBOX-1, R5-DATA-2, R5-DATA-6, R5-DATA-7, R5-FEAT-2, R5-FEAT-3.
 
 - Added in round 6 (2026-12-03; the Backend rows; the Docs rows are under Parked): R6-AUTHZ-11, R6-CRYPTO-2, R6-CRYPTO-10, R6-HTTP-5, R6-HTTP-8, R6-HTTP-10, R6-DATA-4; and the Fix-if-cheap items which are extensions of existing rows (R2-HTTP-7: retry the MasterKey source; R5-CRYPTO-3: clamp `eds_masterkey.kdf_iterations`; R5-DATA-7: the facets).
@@ -125,7 +125,7 @@ The slow-body, stream-place and anonymous-flood cluster (AVAIL-1, AVAIL-3, R2-HT
 
 ### Backend: owner decisions
 
-AUTH-2, AUTH-4, ACCESS-1, INPUT-1, INPUT-4, INPUT-7, INPUT-10 / R2-HTTP-9, R2-HTTP-7, AUTHZ4-10, BLACKBOX4-7 (each question and the behaviour now are in the row's details; most are also in "Owner decisions waiting").
+AUTH-2, AUTH-4, ACCESS-1, INPUT-4, INPUT-10 / R2-HTTP-9, R2-HTTP-7, AUTHZ4-10 (each question and the behaviour now are in the row's details; most are also in "Owner decisions waiting").
 
 Added in round 5: R5-CRYPTO-1 (freshness of the row seals: a schema change, decide before go-live; recommendation: accept and document), R5-CRYPTO-4 (floor of the PBKDF2 iterations; recommendation 100000), R5-HTTP-9 (default pace floor for slow links), R5-FEAT-4 (removal of a departed Member's entries).
 
@@ -174,9 +174,7 @@ The rows stay in the Overview; counts only here.
 | CRYPTO-6 / R5-CRYPTO-5 / R5-CRYPTO-10 / R6-CRYPTO-11 / R7-CRYPTO-1 / R8-CRYPTO-4 | Info | Accepted (documented: 82078a19; the secrets in memory are not wiped: the JCE key spec, the next MasterKey and the rotation Circle Secrets are named) | Backend | Accept | Secrets are not wiped from the heap | jce/Crypto.java derivePasswordKey (PBEKeySpec), jce/MasterKey, RotationBean |
 | CRYPTO-8 / R5-CRYPTO-8 | Info | By design | Backend | Accept | What the database shows without the MasterKey: names and exact sizes in clear | eds-core/src/main/resources/META-INF/eds-schema.sql (eds_metadata.name, sizes) |
 | CRYPTO-9 / R6-BBOX-8 | Info | Partly (69da6e0b); rest: see details | Backend | Accept | Download token is a bearer secret in the URL query, valid 60 minutes by default | managers/MediaManager.java downloadToken/openDownloadToken, services/DataService (content?token) |
-| INPUT-1 / R5-BBOX-4 | Medium | Partly (b4007a18, 1d4bc290, c03b7113); (i) done (Wave 2 increment 12, d25cf6ce); look-alikes in (ii); rest: AUTHZ4-3 | Backend | Owner decision | Names are not validated or normalised (look-alikes, zero-width, bidi, NBSP, NUL, empty); Circle, object and entry names accept control and bidi characters | eds-api/.../requests/AbstractRequest.java name checks, CaseFolding, ProcessMemberManager |
 | INPUT-4 / R6-AUTHZ-8 | Low | Open | Backend | Owner decision | Circle names are an existence oracle across the stone | eds-core/.../managers/ProcessCircleManager.java (name conflict on create and rename) |
-| INPUT-7 | Low | Partly (b4007a18, 5d3f5cd1); rest: BLACKBOX4-7 | Backend | Owner decision | Documented rule "the new account name is not `admin`" is not implemented | ProcessMemberManager.updateOwnAccountName, RESERVED_ACCOUNT_NAME |
 | INPUT-8 | Info | By design | Backend | Accept | Display names can copy another Member's name | ProcessMemberManager.applyDisplayName, AbstractRequest.checkValidDisplayName |
 | INPUT-10 / R2-HTTP-9 / R5-HTTP-10 / R6-BBOX-12 / R8-BBOX-11 | Info | Partly (bd227413: the anonymous `/version` answers the version and `persistent`, not the database or the ceiling, which need a Session; the contract declares no `Authorization` header); rest: the full OpenAPI document, and the health detail of the management port | Backend | Owner decision | The OpenAPI document is public, and the management port answers the health detail (database product, driver errors with host and port) to anyone who can reach it | POST /api/v1/version (VersionService), GET /api/v1/openapi.json |
 | INPUT-12 / R5-FEAT-9 / R5-BBOX-9 / R8-BBOX-12 | Info | Open (documented: df437d17); two owner questions | Backend | Owner decision | Assorted API behaviour which differs from the documentation | MemberService invalidate, ProcessMemberManager, entry update, OpenAPI texts |
@@ -193,7 +191,6 @@ The rows stay in the Overview; counts only here.
 | OPS-4 / R6-CRYPTO-16 / R6-BBOX-15 / R8-BBOX-5 | Low | Accepted (small groups: operations, parked) | Ops | Accept | Container hardening is minimal (default capabilities, writable root file system, writable jar, unpinned base image, no process-level flags) | accessories/podman/Containerfile |
 | OPS-5 / R2-OPS-8 / R5-BBOX-6 / R5-BBOX-7 | Low | Accepted (small groups: build tooling only) | Ops | Accept | Supply chain gaps: no Go vulnerability scan, no Maven wrapper checksum, unverified Node download, CI actions not pinned | .github/workflows/build.yml, eds-cli/go.mod, mvnw |
 | OPS-6 | Low | Accepted (small groups: operations, parked) | Backend | Accept | Failed logins, locks and busy answers leave no audit trail | services/CommonService.runRequest, managers/AuthAttempts.java, LoginDelay.java |
-| R2-AUTHZ-7 | Low | Partly (1d4bc290); (i) done (Wave 2 increment 12, d25cf6ce); look-alikes in (ii) | Backend | Fix if cheap | Account names with no-break spaces are accepted, so a look-alike of any account can be made (INPUT-1 fix incomplete) | eds-api/.../requests/AbstractRequest.java (checkName, normalisedName, isForbiddenInName) |
 | R2-HTTP-1 | High | Partly (974b6000, 996f91e0); rest: R5-DATA-3 | Backend | Fix if cheap | One Member takes every database connection with slow content uploads, and the whole stone stops answering | eds-core/.../services/DataService.java (uploadContent, putThumbnail); ShareBean.java (StreamTransaction) |
 | R2-HTTP-2 | Medium | Partly (974b6000); rest: HTTP4-4 | Backend | Fix if cheap | Slow-reading downloads still lock every other download out of the stone (AVAIL-1 fix bypassable) | eds-core/.../stream/ContentStreamer.java, WriteDeadline.java, StreamLimit.java |
 | R2-HTTP-6 | Low | Partly (5c45a011); rest: see details | Backend | Fix if cheap | Many sources holding one pre-AUTH WebSocket place each keep every real user out of the live channel | eds-core/.../socket/PreAuthSlots.java (eviction rule); SocketHub.java |
@@ -201,7 +198,6 @@ The rows stay in the Overview; counts only here.
 | R2-DATA-8 / R6-CRYPTO-17 | Low | Accepted | Backend | Accept | One row which fails (seal or AAD) stops the MasterKey replacement for good | eds-core/.../managers/MasterKeyRotationManager.java (rewrap, stale) |
 | R2-DATA-12 / R6-CRYPTO-14 | Info | Open | Backend | Fix if cheap | EDS_RESEAL_ON_START reseals at every start while it is set | eds-core/.../ManagementBean.java (loadMasterKey); model/RowResealer.java (requested) |
 | R2-OPS-2 | Medium | Partly (f4b07f46); rest: OPS4-5 | Ops | Accept | eds.sh fitnesse start runs FitNesse on every interface without authentication, which allows remote command execution as the developer | eds.sh (fitnesse start: java -jar fitnesse-standalone.jar -p); RUNNING.md FitNesse section |
-| AUTHZ3-2 / BLACKBOX3-2 | Low | Partly (c03b7113, 469d6148); (i) done (Wave 2 increment 12, d25cf6ce); look-alikes in (ii) | Backend | Fix if cheap | Account names with invisible combining marks and variation selectors are accepted: pixel-identical look-alikes of any account (AUTHZ-7 fix incomplete) | eds-api/.../requests/AbstractRequest.java (isPlainAccountName, isForbiddenInName) |
 | HTTP3-2 | Medium | Partly (3e24b752); rest: HTTP4-4 | Backend | Fix if cheap | Three Members keep every stream place with downloads they never read, renewed each minute | eds-core/.../stream/StreamLimit.java, ContentStreamer.java, RateFloor.java; DataService.java |
 | DATA3-1 | Low | Partly (d106c886); rest: DATA4-1 | Backend | Fix if cheap | An upload deadlocks with the deletion of its Circle; on H2 an upload makes the deletion fail | eds-core/.../managers/UploadDataManager.java; AbstractManager.java (confirmTrustee); ProcessCircleManager.java (deleteCircle) |
 | OPS3-2 | Low | Partly (e96ce24a); rest: OPS4-5 | Ops | Accept | FitNesse's replace responder writes pages without authentication despite the secure-write marks; COMMAND_PATTERN injection survives the lock-down | eds.sh (fitnesse start); eds-testing/FitNesseRoot properties; RUNNING.md |
@@ -211,7 +207,6 @@ The rows stay in the Overview; counts only here.
 | AUTHZ4-4 / R6-AUTHZ-10 | Low | Accepted (small groups: the claimed bypass of the delay does not exist for existing accounts, the delay of the stored name is recorded with its real key; since 00b80d9b no place is held while a delay is slept; reviewed 2026-12-04 and 2026-12-05) | Backend | Accept | A name given with a Unicode space takes a fresh turn of the login delay (before 00b80d9b it then waited for the account's turn while holding a passphrase place) | AbstractManager.java (`verifyRequest`, `failedAttempt`); LoginDelay.java |
 | AUTHZ4-5 / BLACKBOX4-2 / R6-CRYPTO-13 | Medium | Open (parked fix) | Backend | Fix if cheap | The passphrase estimator is defeated by one separator between the symbols: "q w e r t y u i o p", "p a s s w o r d 1" pass the 64-bit floor | eds-core/.../jce/EntropyVerifier.java:336-448; eds-cli/internal/strength/strength.go:227-281 |
 | AUTHZ4-6 / OPS4-6 | Low | Accepted (small groups: tooling only, exotic marks) | Tolk | Accept | Tolk's estimator port and the stone disagree on marks added in Unicode 16 | EntropyVerifier.java:722-737; eds-cli/internal/strength/strength.go:586-611 |
-| AUTHZ4-7 / R5-AUTHZ-5 | Low | Partly: (i) done (Wave 2 increment 12, d25cf6ce); look-alikes in (ii) | Backend | Fix if cheap | Account names still accept combining marks which render as nothing, and unbounded alternating stacks of marks (AUTHZ3-2 fix partial) | eds-api/.../common/NameRule.java:84-91, isAccountMark |
 | AUTHZ4-8 / RUNE4-3 | Low | Partly (2192daf2); rest: where the browser has not granted reading the clipboard the close empties it anyway (a decision: the secret is the greater harm), and the invite link and the status key use the clipboard directly | Rune | Accept | Rune's clearing of a copied recovery code can fail silently and wipes unrelated clipboard content | webui/src/secret-clipboard.ts clear; components/recovery-code-dialog.ts |
 | AUTHZ4-9 | Low | Open (parked fix) | Tolk | Owner decision | Tolk reads a group- or world-readable TOLK_PASSPHRASE_FILE with only a warning | eds-cli/internal/service/access.go:106-137 |
 | AUTHZ4-10 | Info | Open (parked fix) | Backend | Owner decision | Dense scripts (CJK) are refused below 15 code points regardless of their entropy | EntropyVerifier.java:367, 650-663 |
@@ -235,8 +230,6 @@ The rows stay in the Overview; counts only here.
 | F4-3 | Low | Accepted (small groups: hostile Member needed). parked fix 6b0dc415 | Rune | Accept | Rune and Tolk read the same entry differently: a position's `at` (Rune `Date.parse`, Tolk RFC 3339), and numbers beyond float64 and deep nesting (Tolk fails, Rune reads) | webui/src/features/location.ts:28; eds-cli/internal/features/location.go:38 |
 | F4-4 | Low | Accepted (small groups: hostile Member needed). parked fix 1eb1433e | Rune | Accept | The same RRULE repeats differently in Rune and Tolk: INTERVAL, COUNT and UNTIL are read by different rules (`INTERVAL=2.9`, `COUNT=1e3`, `UNTIL=20261231X`) | webui/src/features/calendar.ts:242-250; eds-cli/internal/features/calendar.go:333-339 |
 | BLACKBOX4-3 | Low | Accepted (small groups: only the operator with the claim code names the source) | Backend | Accept | The claim accepts file:///proc/self/environ as the MasterKey source: the key is the stone's environment | eds-core/.../jce/MasterKeyFileMode.java:61-113; MasterKeyManager claim path |
-| BLACKBOX4-6 | Low | Partly: (i) done (Wave 2 increment 12, d25cf6ce); look-alikes in (ii) | Backend | Fix if cheap | Circle, entry, data and status-key names take other spaces and double spaces inside: unique Circle names have look-alikes | eds-api/.../common/NameRule.java:56, 79, 200 |
-| BLACKBOX4-7 / R8-AUTHZ-2 / R8-BBOX-6 | Low | Open (parked fix) | Backend | Owner decision | The name admin, kept for the Stone Administrator, is taken by look-alikes (Cyrillic, fullwidth), also through an invitation | ProcessMemberManager reserved-name check (create, invite, rename) |
 | BLACKBOX4-9 | Low | Accepted (small groups: sustained outside attacker, temporary; no header deadline in Vert.x) | Backend | Accept | Request headers have no deadline: a trickled header keeps a connection for ever | HTTP layer settings (EDS_HTTP_IDLE_TIMEOUT); eds-quarkus/.../BodyReceiver.java |
 | TOPIC1-2 | Info | Accepted (the missing-folder answer of updateData stays: unifying it would turn a 409 into a 404, a contract change after the model freeze; owner question open, the default stands) | Backend | Accept | A missing target answers differently on update than on add, copy and move, and differently from a non-folder target | eds-core/.../managers/ProcessDataManager.java:555-562 (checkFolder) vs :437-441 (findParent) |
 | TOPIC1-4 / R6-DATA-5 | Info | Accepted | Backend | Accept | The other parts of DATA4-4's suggested fix are not in this change (existing bad rows, 23503 answered as retry) | eds-core/.../services/ConflictFailures.java:44; no sanity check for rows under a non-folder |
@@ -328,6 +321,7 @@ The rows stay in the Overview; counts only here.
 | R4-3 | Low | Open | Backend | Owner decision | The stone starts on a version 4 database whose id columns are still INTEGER (made before DATA-5): the start compares the version number only; the failure is visible (an error on the first id above 2^31), nothing is corrupted (REVIEW.md 9.3) | SchemaMigrations.java :52; SchemaManager.java :278-281; RUNNING.md (a database from before 2.0 is made anew) |
 | R4-4 | Low | Open | Backend | Owner decision | During a mixed restart a stone from before DATA-5 (two-int advisory lock form, `objsubid = 2`) and one after it (bigint form, `objsubid = 1`) take different PostgreSQL lock spaces, so both can run the same claim (rotation, sanity check, MasterKey job) for a moment: duplicated work, not corruption (REVIEW.md 9.3) | PostgresClaims.java (`git show 89f1862a`) |
 | R8-HTTP-11 | Info | Accepted (no thread is held (the HTTP layer drains the body); only a descriptor, which the idle timeout ends) | Backend | Accept | A refused upload or thumbnail request does not carry `Connection: close`: the connection stays open and swallows the unread body | DataService.uploadContent; BodyLimit.check (uploads skip the pre-check) |
+| NAMES-CHAMBER-1 | Low | Open | Rune | Fix if cheap | A chamber name (ciphertext to the stone) is checked by no rule: it can hold hidden text, stacks of marks, two spaces, and has no look-alike Name Key; Rune checks only when it shows a name | eds-quarkus/src/main/webui src/e2e/name-rules.ts, names.ts (`protectName`), plans-pane.ts |
 
 ## Owner decisions waiting
 
@@ -337,8 +331,6 @@ Nothing here is decided; until the owner decides, the safest minimal behaviour s
 - Readiness while the stone is locked: report not ready? Now: ready is answered as before (R2-HTTP-7).
 - The public OpenAPI document (INPUT-10; the anonymous `/version` tells no database, bd227413). Now: answered to anybody.
 - Claim rule: only a login and the MasterKey request claim a fresh stone. Now: so; test stones keep the open claim?
-- The name `admin` is reserved for the Stone Administrator. Now: case-folded only; parked: also its look-alikes (skeleton). Keep the reservation?
-- Account names. Now: one rule over Unicode categories; parked: an allow-list (letters, digits, single spaces, `. - _ ' @ · ・`) and a UTS #39 skeleton for uniqueness, which merges i/I/l/1 and O/0 ("ali" and "all" collide). Is `+` allowed? Accept the collisions?
 - Passphrase estimator: false refusals near the floors (measured on the parked estimator: 2.8 % of random 15-letter lower-case passphrases, 42 % of random 22-character alphanumerics at the 128-bit MasterKey bar; generated keys pass); dense scripts priced at 10 bits a symbol. Accept?
 - The account recovery code is replaced at every passphrase change (now). Ask for a code after login when an account has none?
 - Sessions of at most a week, renaming the Stone Administrator's account, the German "Stein-Administrator".
@@ -407,7 +399,7 @@ Documented limits, not defects; each is written in the document named, and the r
 - **Fair shares of the stream places are best effort.** Shares by source first, then by Member; many sources each holding a place keep everyone else out. `SECURITY.md`, "Places of the streams". `RUNNING.md` (stream limits) says only that a few Members can't keep anybody out and doesn't name the limit (HTTP4-4).
 - **No header read deadline.** The HTTP layer of Vert.x has none, and there is no limit of the connections open at once; a client which trickles its headers keeps a connection until the idle timeout. `SECURITY.md`, "Safe defaults of the server", "Slow and idle connections"; the proxy in front absorbs it (BLACKBOX4-9, AVAIL-4).
 - **DNS rebinding of a MasterKey source.** The name checked for a public address is resolved again at the connection. `SECURITY.md`, "The MasterKey source". Re-found in round 6 (R6-CRYPTO-7): the reviewer wants the connection to use the address which was checked.
-- **Look-alike letters of different scripts** and compatibility forms are different names. `SECURITY.md`, "Names, invitations and Circle Administrators" (AUTHZ4-7, BLACKBOX4-6, BLACKBOX4-7).
+- **Look-alikes which the table does not hold** (small capitals, two-letter pairs such as `rn` and `m`, accents, thousands of other Unicode pairs) are different names; names which differ only in `i`, `l`, `1`, `|`, `o`, `0` clash by design. `SECURITY.md`, "Names, invitations and Circle Administrators" (Wave 2 increment 12, names).
 - **The clipboard.** Rune empties a copied recovery code when the dialog closes and after a minute, but a clipboard history or manager may keep it, and a page without the focus can't write the clipboard (the browser refuses), so a tab in the background is emptied only when it gets the focus again. `RUNE.md`, the account recovery code; the focus case is written only in `secret-clipboard.ts` (RUNE3-5, AUTHZ4-8).
 - **Peers channel.** The CPU of reading the notifications of a flood is the database's and the stone's. `SECURITY.md`, "Several stones on one database".
 - **Claims held by a database session** stop the rotations and the sanity job until the owner ends that session; the stone only counts and tells. `SECURITY.md`, "Several stones on one database" (PEER-2).
@@ -638,19 +630,6 @@ Only the rows which are not Fixed, the `Blocks` rows first. Each says how to rep
 - Owner decision: download tokens: session-bound variant enough, or per-token key (schema change)?
 - Re-found in round 6 (R6-BBOX-8): the same: the download token in the query string lands in proxy logs; the proxy-help log hint is the open part
 
-### INPUT-1 / R5-BBOX-4: Names are not validated or normalised (look-alikes, zero-width, bidi, NBSP, NUL, empty); Circle, object and entry names accept control and bidi characters
-
-- Severity: Medium; CONFIRMED
-- Status: Partly (b4007a18, 1d4bc290, c03b7113); (i) done (Wave 2 increment 12, d25cf6ce); look-alikes in (ii); rest: AUTHZ4-3. round-2 R2-AUTHZ-7 (no-break spaces) fixed 1d4bc290; round-3 AUTHZ3-2/BLACKBOX3-2 (invisible marks) fixed c03b7113; round-4 AUTHZ4-7 (marks that render as nothing), AUTHZ4-3 (acceptance on other endpoints skips the checks), BLACKBOX4-6 (other spaces in non-account names) open
-- Scope: Backend
-- Relevance: Owner decision: question: the account-name rule (allow-list and skeleton, which merges i/I/l/1 and O/0)? Now: one rule over Unicode categories; the cheap parts are AUTHZ4-3, AUTHZ4-7, BLACKBOX4-6
-- Where: eds-api/.../requests/AbstractRequest.java name checks, CaseFolding, ProcessMemberManager
-- Reproduction: Create or invite `bоb` (Cyrillic o), `bob`+U+200B or `admin1`+NBSP next to the real names: all 200.
-- To close it: One normalisation for every name, an allow-list for account names, a skeleton for unique names, applied on every endpoint
-- Owner decision: account names allow-list (letters/digits, single spaces, few marks) and skeleton merging i/I/l/1, O/0
-- Fix reviewed on iteration/round-2: ed39641d, d6e6f09e, 22649cb9 (F2 review F2-5..F2-7: skeleton misses and old rows; combined tree RED)
-- Re-found in round 5 (R5-BBOX-4): PoC blackbox/: next to `alice` the Stone Administrator or an inviter made `аlice` (Cyrillic a), `ａlice` (full-width a), `alıce` (dotless i) and `álice` (combining accent), all 200; these are the documented look-alikes (SECURITY.md, "Accepted limits, gathered"). New: the case folding is simple, not full: `ISTANBUL` collides with `İstanbul`, but `STRASSE` does not collide with `straße`; the reviewer suggests a confusable skeleton (UTS #39) or one script plus digits, and at least full case folding. The parked skeleton would not close the ß case; decide it with the allow-list question.
-
 ### INPUT-4 / R6-AUTHZ-8: Circle names are an existence oracle across the stone
 
 - Severity: Low; CONFIRMED
@@ -662,19 +641,6 @@ Only the rows which are not Fixed, the `Blocks` rows first. Each says how to rep
 - To close it: Scope uniqueness to the creator, or accept it as documented; rate-limit both operations
 - Owner decision: accept stone-wide unique Circle names (existence oracle)? (report: or accept the documented open item)
 - Re-found in round 6 (R6-AUTHZ-8): the same flaw: any Member can ask whether a Circle name exists
-
-### INPUT-7: Documented rule "the new account name is not `admin`" is not implemented
-
-- Severity: Low; CONFIRMED
-- Status: Partly (b4007a18, 5d3f5cd1); rest: BLACKBOX4-7. round-2 held by reading; round-3 AUTHZ3-6 (reserved only at rename) fixed 5d3f5cd1, held round 4; round-4 BLACKBOX4-7: look-alikes of `admin` (Cyrillic, fullwidth) are taken, also by invitation
-- Scope: Backend
-- Relevance: Owner decision: left: BLACKBOX4-7; question: keep the reservation of admin (with look-alikes) or drop it?
-- Where: ProcessMemberManager.updateOwnAccountName, RESERVED_ACCOUNT_NAME
-- Reproduction: updateMember with passphrase credentials and newAccountName "admin" was accepted.
-- To close it: Compare the reserved name by skeleton (BLACKBOX4-7), or drop the reservation
-- Owner decision: `admin` reserved for the Stone Administrator (look-alike skeleton): keep, or drop the reservation?
-- Fix reviewed on iteration/round-2: d6e6f09e, ed39641d (F2; combined tree RED)
-- Re-found in round 8 together with BLACKBOX4-7 (see there): the reserved name is compared case-folded only, so its full-width form is taken by an ordinary Member's rename.
 
 ### INPUT-8: Display names can copy another Member's name
 
@@ -853,17 +819,6 @@ Only the rows which are not Fixed, the `Blocks` rows first. Each says how to rep
 - Reproduction: A refused login is logged only as INFO "completed in N ms", with no name, source or result.
 - To close it: Log outcome, hashed account, source and lock state of every refused credential check at WARN, rate-limited
 
-### R2-AUTHZ-7: Account names with no-break spaces are accepted, so a look-alike of any account can be made (INPUT-1 fix incomplete)
-
-- Severity: Low; CONFIRMED; caused by b4007a18
-- Status: Partly (1d4bc290); (i) done (Wave 2 increment 12, d25cf6ce); look-alikes in (ii). round-3 authz/blackbox re-attack: partly, spaces closed but invisible marks and variation selectors remain: AUTHZ3-2 (same as BLACKBOX3-2)
-- Scope: Backend
-- Relevance: Fix if cheap: left: AUTHZ4-7; fix there
-- Where: eds-api/.../requests/AbstractRequest.java (checkName, normalisedName, isForbiddenInName)
-- Reproduction: inviteMember with newAccountName 'alice' plus U+00A0 (or U+2007, U+202F, an inner NBSP) next to an existing 'alice': accepted.
-- To close it: Refuse or strip all Character.isSpaceChar code points at the ends and every space but U+0020 inside; consider NFKC.
-- Owner decision: NFKC / allow-list and skeleton rule for account names (the owner backlog: account names)
-
 ### R2-HTTP-1: One Member takes every database connection with slow content uploads, and the whole stone stops answering
 
 - Severity: High; CONFIRMED
@@ -940,18 +895,6 @@ Only the rows which are not Fixed, the `Blocks` rows first. Each says how to rep
 - Where: eds.sh (fitnesse start: java -jar fitnesse-standalone.jar -p); RUNNING.md FitNesse section
 - Reproduction: From the LAN save a FitNesse page defining COMMAND_PATTERN, mark it a test and GET ?test: the command runs as the developer.
 - To close it: Bind to loopback, require authentication, prefer command mode for suites, warn in RUNNING.md.
-
-### AUTHZ3-2 / BLACKBOX3-2: Account names with invisible combining marks and variation selectors are accepted: pixel-identical look-alikes of any account (AUTHZ-7 fix incomplete)
-
-- Severity: Low; CONFIRMED
-- Status: Partly (c03b7113, 469d6148); (i) done (Wave 2 increment 12, d25cf6ce); look-alikes in (ii). round-4 re-attack: partly, listed code points refused but U+2D7F, U+1BC9D and alternating mark stacks remain (AUTHZ4-7)
-- Scope: Backend
-- Relevance: Fix if cheap: left: AUTHZ4-7 and BLACKBOX4-6; fix there
-- Where: eds-api/.../requests/AbstractRequest.java (isPlainAccountName, isForbiddenInName)
-- Reproduction: Rename the own account to alice+U+FE0E (or invite alic+U+034F+e); the stone accepts it and the member list shows two names rendering as alice.
-- To close it: Refuse every Default_Ignorable_Code_Point and marks without a visible base, or keep a UTS #39 skeleton and refuse colliding names
-- Owner decision: account names allow-list and skeleton (+ allowed? i/I/l/1 merges, NFKC for others)
-- Fix reviewed on iteration/round-2: ed39641d, d6e6f09e, 22649cb9 (F2 review: AUTHZ4-7 code points refused; look-alikes F2-5 remain)
 
 ### HTTP3-2: Three Members keep every stream place with downloads they never read, renewed each minute
 
@@ -1058,19 +1001,6 @@ Only the rows which are not Fixed, the `Blocks` rows first. Each says how to rep
 - Reproduction: kqzvmxjwbtrfh with U+10D69 after each letter: Java 61.11 bits (refused), Go 152.31 bits (accepted).
 - To close it: One fixed Unicode table for both, or refuse code points unassigned in either; shared test vector
 - Fix reviewed on iteration/round-2: 14d3e6b6 (F2 review: held, both 61.11)
-
-### AUTHZ4-7 / R5-AUTHZ-5: Account names still accept combining marks which render as nothing, and unbounded alternating stacks of marks (AUTHZ3-2 fix partial)
-
-- Severity: Low; CONFIRMED; caused by c03b7113 (incomplete)
-- Status: Partly: (i) done (Wave 2 increment 12, d25cf6ce); look-alikes in (ii). Wave 2 (i) refuses U+2D7F, U+1BC9D-1BC9E, U+FFFC, U+303F, U+13441-13442 and more than 4 marks on one character in every name, accounts included (`NameRuleTest`); the earlier text follows. round-4 fix only on iteration/round-2 (ed39641d)
-- Scope: Backend
-- Relevance: Fix if cheap: look-alike account names need a hostile Member; add U+2D7F and U+1BC9D-1BC9E to the invisible list and limit marks per base
-- Where: eds-api/.../common/NameRule.java:84-91, isAccountMark
-- Reproduction: inviteMember with newAccountName alice+U+2D7F, alice+U+1BC9D or a+20 alternating marks: 200.
-- To close it: Add U+2D7F and U+1BC9D-1BC9E to the invisible list; limit marks per base character; UTS #39 skeleton
-- Owner decision: account name allow-list and look-alike skeleton (the owner backlog)
-- Fix reviewed on iteration/round-2: ed39641d (F2 review: held, both refused, more than 3 marks refused)
-- Re-found in round 5 (R5-AUTHZ-5): account and display names accept U+FFFC (object replacement character), PoC authz/t12.py, t13.py (`createMember` with `newAccountName` of just that character and of `x` + U+FFFC + `y`: 200); every other invisible class tried was refused. The parked allow-list refuses it; if the parked fix is not taken, add U+FFFC (and the other symbols which render as nothing, not U+FFFD) to `NameRule.isInvisible`.
 
 ### AUTHZ4-8 / RUNE4-3: Rune's clearing of a copied recovery code can fail silently and wipes unrelated clipboard content
 
@@ -1334,30 +1264,6 @@ Only the rows which are not Fixed, the `Blocks` rows first. Each says how to rep
 - To close it: Refuse request-named sources on /proc, /sys, /dev (real path, file store type) and KEY=VALUE text
 - Owner decision: pseudo-filesystem refusals also for the starting source? (the owner backlog)
 - Fix reviewed on iteration/round-2: 42796025, 03e009c1 (F3 review: held; /dev/shm F3-7 fixed by 03e009c1)
-
-### BLACKBOX4-6: Circle, entry, data and status-key names take other spaces and double spaces inside: unique Circle names have look-alikes
-
-- Severity: Low; CONFIRMED; caused by c03b7113
-- Status: Partly: (i) done (Wave 2 increment 12, d25cf6ce); look-alikes in (ii). Wave 2 (i): Circle and Data Type names take only the plain space (never two in a row, never first or last); Data Object, entry, status-key and display names are stored with every inner space as one plain space (`AbstractManager.labelOf`) and found by either spelling; look-alike letters stay for (ii). The earlier text follows. round-4 fix only on iteration/round-2 (ed39641d, d6e6f09e)
-- Scope: Backend
-- Relevance: Fix if cheap: look-alike Circle names need a hostile Member; apply the single-space rule of account names to every unique name
-- Where: eds-api/.../common/NameRule.java:56, 79, 200
-- Reproduction: With "Project Phoenix" existing, createCircle "Project<NBSP>Phoenix" or "Project  Phoenix": 200 each.
-- To close it: Apply the account-name space rule (single U+0020) to every unique or identity name
-- Fix reviewed on iteration/round-2: ed39641d, d6e6f09e (F2 review: held; Circle look-alikes F2-5 fixed by d6e6f09e)
-
-### BLACKBOX4-7 / R8-AUTHZ-2 / R8-BBOX-6: The name admin, kept for the Stone Administrator, is taken by look-alikes (Cyrillic, fullwidth), also through an invitation
-
-- Severity: Low; CONFIRMED; caused by 5d3f5cd1
-- Status: Open (parked fix). round-4 fix only on iteration/round-2 (ed39641d, d6e6f09e); look-alikes documented as not solved in SECURITY.md, "Accepted limits, gathered"
-- Scope: Backend
-- Relevance: Owner decision: question: keep the reservation of admin and compare it by skeleton, or drop it? Now: case-folded only; a hostile Member is needed
-- Where: ProcessMemberManager reserved-name check (create, invite, rename)
-- Reproduction: createMember "аdmin" (U+0430) or "ａdmin" (U+FF41): 200; a STANDARD Member invites "аdmin2": 200.
-- To close it: Compare the reserved name (and new names against existing) by the UTS #39 skeleton after NFKC
-- Owner decision: keep or drop the admin reservation (the owner backlog)
-- Fix reviewed on iteration/round-2: ed39641d, d6e6f09e, 22649cb9 (F2 review: held for Cyrillic/fullwidth; dotted-i look-alike F2-5 fixed by d6e6f09e)
-- Re-found in round 8 (R8-AUTHZ-2, R8-BBOX-6; both CONFIRMED by PoC): `updateMember` of an ordinary Member with the new account name `ａｄｍｉｎ` (full-width) answers 200 while `admin` answers 405; the Stone Administrator created `ａdmin`, `аdmin` (Cyrillic a) and `admin.`, all 200; `ﬁsh` and `fish` are two accounts. Cause: `checkNotReserved` compares the case-folded string only (`CaseFolding.of` against `RESERVED_ACCOUNT_NAME`), while SECURITY.md says the name 'is only ever the Stone Administrator's'. Fixes named by the reviewers: compare after NFKC and case folding (a few lines; the Cyrillic form needs a confusables table), or say in SECURITY.md and RUNNING.md that the reservation is of the exact string. INPUT-7 (the same rule) is also re-found; the status and the owner question are unchanged.
 
 ### BLACKBOX4-9: Request headers have no deadline: a trickled header keeps a connection for ever
 
@@ -2320,3 +2226,13 @@ Only the rows which are not Fixed, the `Blocks` rows first. Each says how to rep
 - Where: DataService.uploadContent; BodyLimit.check (uploads skip the pre-check)
 - Reproduction: An unauthenticated `PUT /data/{id}/content` with `Content-Length: 900000000` is answered at once (406 for a bad id, 401 without a Session) without reading the body; the connection stays open and swallows what is sent (a second request on it got no answer in 3 s).
 - To close it: `Connection: close` on the refusal, as `BodyLimit` does for its own refusals (see R7-HTTP-2 for the double header there).
+
+### NAMES-CHAMBER-1: A chamber name is checked by no rule
+
+- Severity: Low; found while designing Wave 2 names (not a review finding)
+- Status: Open. The stone sees only ciphertext of a chamber name, so it can check none of the rules of `NameRule` for it, and it makes no skeleton: in a chamber `a  b` and `a b` are two files, and the Name Key (made by the client from NFC and lower-case) does not know look-alikes. Rune shows refused characters as U+FFFD (`shownName`), but a flag with a hidden sentence in tags is shown as a flag.
+- Scope: Rune (client work, after the stone work of Wave 2)
+- Relevance: Fix if cheap: a name in a chamber needs write access to that room; the groups are small and trusted
+- Where: eds-quarkus/src/main/webui/src/e2e/name-rules.ts (still mirrors the old flag shape), names.ts:21 (`protectName`), plans-pane.ts:75, scripts/test-safety.ts:203-220, messages.json
+- Also in Rune: `account.ts:52` finds an existing account by `toLowerCase`, while the stone now finds it by the full fold (`ß`, `ı`); the generated `Sanity.ts` carries the old OpenAPI text until it is generated again.
+- To close it: Rune checks a chamber name before `protectName` with the same rule as the stone (the well-formed flag with at most 7 tags in all, at most 4 marks on one character, at most 4 joiners between letters), the Name Key is made from the skeleton with the table of the stone (`name-confusables.txt`), `shownName` mirrors the new bounds, and `messages.json` gets texts for the new refusals.

@@ -136,7 +136,7 @@ final class DisplayNameTest extends DatabaseSetup {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = { "", "   ", "\t\n", "\u00A0\u2003", "a\u0007b", "a\nb", "a\u202Eb", "a\u200Db", "a\u200Bb", "\u0000" })
+    @ValueSource(strings = { "", "   ", "\t\n", "\u00A0\u2003", "a\u0007b", "a\nb", "a\u202Eb", "a\u200D", "\u200Db", "a\u200Bb", "\u0000" })
     void testEmptyBlankControlAndFormatCharactersAreRefused(final String displayName) {
         final ManagementBean bean = prepareManagementBean();
 

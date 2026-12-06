@@ -426,7 +426,7 @@ Key, which means a shared Key that can be used by Trustees from a Client system.
 |process circle                                                                                                                                                                                |
 |account name|credential|action|circle id |circle name    |member id|circle key      |circle id?|return code?             |return message ?                                                    |
 |admin       |${ADMIN_PASSPHRASE}|CREATE|null      |circle1        |user1_id |null            |circle1_id|${SUCCESS}               |The Circle 'circle1' was successfully created.                      |
-|user1       |${PASSPHRASE_1}|CREATE|null      |circle1        |null     |null            |null      |${IDENTIFICATION_WARNING}|A Circle with the requested name already exists.                    |
+|user1       |${PASSPHRASE_1}|CREATE|null      |circle1        |null     |null            |null      |${IDENTIFICATION_WARNING}|A Circle with the requested name exists already, or has a name which looks like it.                    |
 |user1       |${PASSPHRASE_1}|CREATE|null      |circle2        |null     |null            |circle2_id|${SUCCESS}               |The Circle 'circle2' was successfully created.                      |
 |user2       |${PASSPHRASE_2}|CREATE|null      |circle3        |null     |super secret key|circle3_id|${SUCCESS}               |The Circle 'circle3' was successfully created.                      |
 |user2       |${PASSPHRASE_2}|CREATE|null      |circle5        |null     |null            |circle5_id|${SUCCESS}               |The Circle 'circle5' was successfully created.                      |

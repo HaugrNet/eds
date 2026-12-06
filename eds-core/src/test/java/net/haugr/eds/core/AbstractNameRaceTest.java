@@ -18,6 +18,7 @@ package net.haugr.eds.core;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
@@ -47,6 +48,7 @@ import net.haugr.eds.api.common.Action;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.CredentialType;
 import net.haugr.eds.api.common.FeatureState;
+import net.haugr.eds.api.common.NameForms;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.requests.ProcessCircleRequest;
 import net.haugr.eds.api.requests.ProcessDataRequest;
@@ -55,6 +57,7 @@ import net.haugr.eds.api.responses.EDSResponse;
 import net.haugr.eds.api.responses.ProcessCircleResponse;
 import net.haugr.eds.api.responses.ProcessDataResponse;
 import net.haugr.eds.api.responses.ProcessMemberResponse;
+import net.haugr.eds.core.model.entities.CaseFolding;
 import net.haugr.eds.core.setup.DatabaseSetup;
 import net.haugr.eds.core.setup.Seals;
 import org.junit.jupiter.api.Test;
@@ -78,7 +81,8 @@ import org.junit.jupiter.api.Test;
 abstract class AbstractNameRaceTest extends DatabaseSetup {
 
     private static final String TAKEN = "Another record with the same name already exists.";
-    private static final String CIRCLE_TAKEN = "A Circle with the requested name already exists.";
+    private static final String CIRCLE_TAKEN = "A Circle with the requested name exists already, or has a name which looks like it.";
+    private static final String ACCOUNT_LOOKS_LIKE = "An Account with the requested AccountName exists already, or has a name which looks like it.";
     private static final String ACCOUNT_TAKEN = "An Account with the requested AccountName already exist.";
     private static final long UNIQUE_KEY_WAIT_MILLIS = 2_000;
     private static final int DATA_TYPE = 2;
@@ -349,6 +353,48 @@ abstract class AbstractNameRaceTest extends DatabaseSetup {
         // The check answers CONSTRAINT_ERROR for a name which is taken, by an account or an invitation.
         assertEquals(ReturnCode.CONSTRAINT_ERROR.getCode(), lost.getReturnCode(), lost.getReturnMessage());
         assertEquals(1, count(LockSql.COUNT_MEMBERS_NAMED, name.toLowerCase(Locale.ROOT)));
+    }
+
+    /** A Cyrillic a in the second, so the names differ in their lower case form, and look the same. */
+    @Test
+    void testTwoAccountsWhichLookTheSameAtOnceGiveOneSuccess() throws Exception {
+        for (int round = 0; round < 3; round++) {
+            final String name = "Lane " + round + ' ' + UUID.randomUUID();
+            final String lookAlike = name.replace("a", "\u0430");
+            assertNotEquals(CaseFolding.of(name), CaseFolding.of(lookAlike));
+            final CyclicBarrier together = new CyclicBarrier(2);
+            try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
+                final Future<ProcessMemberResponse> first = executor.submit(() -> atTheSameTime(together, em -> prepareManagementBean(em, settings).processMember(createMember(name))));
+                final Future<ProcessMemberResponse> second = executor.submit(() -> atTheSameTime(together, em -> prepareManagementBean(em, settings).processMember(createMember(lookAlike))));
+                final List<ProcessMemberResponse> answers = List.of(first.get(60, TimeUnit.SECONDS), second.get(60, TimeUnit.SECONDS));
+
+                assertEquals(1, answers.stream().filter(ProcessMemberResponse::isOk).count(), answers.toString());
+                final ProcessMemberResponse loser = answers.stream().filter(answer -> !answer.isOk()).findFirst().orElseThrow();
+                assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), loser.getReturnCode(), loser.getReturnMessage());
+                assertTrue(ACCOUNT_TAKEN.equals(loser.getReturnMessage()) || ACCOUNT_LOOKS_LIKE.equals(loser.getReturnMessage()), loser.getReturnMessage());
+            }
+            assertEquals(1, count(LockSql.COUNT_MEMBERS_LOOKING_LIKE, NameForms.skeleton(name)));
+        }
+    }
+
+    @Test
+    void testTwoCirclesWhichLookTheSameAtOnceGiveOneSuccess() throws Exception {
+        for (int round = 0; round < 3; round++) {
+            final String name = "Plan circle " + round + ' ' + UUID.randomUUID();
+            final String lookAlike = name.replace("a", "\u0430");
+            final CyclicBarrier together = new CyclicBarrier(2);
+            try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
+                final Future<ProcessCircleResponse> first = executor.submit(() -> atTheSameTime(together, em -> prepareManagementBean(em, settings).processCircle(createCircleNamed(name))));
+                final Future<ProcessCircleResponse> second = executor.submit(() -> atTheSameTime(together, em -> prepareManagementBean(em, settings).processCircle(createCircleNamed(lookAlike))));
+                final List<ProcessCircleResponse> answers = List.of(first.get(60, TimeUnit.SECONDS), second.get(60, TimeUnit.SECONDS));
+
+                assertEquals(1, answers.stream().filter(ProcessCircleResponse::isOk).count(), answers.toString());
+                final ProcessCircleResponse loser = answers.stream().filter(answer -> !answer.isOk()).findFirst().orElseThrow();
+                assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), loser.getReturnCode(), loser.getReturnMessage());
+                assertEquals(CIRCLE_TAKEN, loser.getReturnMessage());
+            }
+            assertEquals(1, count(LockSql.COUNT_CIRCLES_LOOKING_LIKE, NameForms.skeleton(name)));
+        }
     }
 
     @Test
@@ -669,25 +715,27 @@ abstract class AbstractNameRaceTest extends DatabaseSetup {
     }
 
     private static void insertCircle(final Connection connection, final String name) throws SQLException {
-        try (PreparedStatement statement = connection.prepareStatement("INSERT INTO eds_circles (external_id, name, name_lower) VALUES (?, ?, ?)")) {
+        try (PreparedStatement statement = connection.prepareStatement("INSERT INTO eds_circles (external_id, name, name_lower, name_skeleton) VALUES (?, ?, ?, ?)")) {
             final String external = UUID.randomUUID().toString();
             statement.setString(1, external);
             statement.setString(2, name);
-            statement.setString(3, name.toLowerCase(Locale.ROOT));
+            statement.setString(3, CaseFolding.of(name));
+            statement.setString(4, NameForms.skeleton(name));
             statement.executeUpdate();
             Seals.resealCircle(connection, external);
         }
     }
 
     private static void insertMember(final Connection connection, final String name) throws SQLException {
-        try (PreparedStatement statement = connection.prepareStatement("INSERT INTO eds_members (external_id, name, name_lower, salt, pbe_iterations, public_key, private_key, display_name) "
-                + "VALUES (?, ?, ?, ?, 1, 'public', 'private', ?)")) {
+        try (PreparedStatement statement = connection.prepareStatement("INSERT INTO eds_members (external_id, name, name_lower, name_skeleton, salt, pbe_iterations, public_key, private_key, display_name) "
+                + "VALUES (?, ?, ?, ?, ?, 1, 'public', 'private', ?)")) {
             final String external = UUID.randomUUID().toString();
             statement.setString(1, external);
             statement.setString(2, name);
-            statement.setString(3, name.toLowerCase(Locale.ROOT));
-            statement.setString(4, "salt of " + external);
-            statement.setString(5, name);
+            statement.setString(3, CaseFolding.of(name));
+            statement.setString(4, NameForms.skeleton(name));
+            statement.setString(5, "salt of " + external);
+            statement.setString(6, name);
             statement.executeUpdate();
             Seals.resealMember(connection, external);
         }

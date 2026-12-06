@@ -17,6 +17,7 @@
 package net.haugr.eds.core;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -99,6 +100,28 @@ final class ManagementBeanAuthenticatedTest extends DatabaseSetup {
         final Authentication wrong = prepareRequest(Authentication.class, "dude");
         wrong.setCredential(credentialOf("someone else"));
         assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), bean.authenticated(wrong).getReturnCode());
+    }
+
+    /**
+     * The Stone Administrator may be claimed under the name admin in any case, never under a name which only looks like it
+     * (a Cyrillic a), as no other account may take that name later; and a name whose fold is too long is no name.
+     */
+    @Test
+    void testTheClaimOfAStoneIsRefusedForANameWhichLooksLikeAdmin() {
+        for (final net.haugr.eds.core.model.entities.MemberEntity member : dao.findAllAscending(net.haugr.eds.core.model.entities.MemberEntity.class, "id")) {
+            dao.delete(member);
+        }
+        deleteCircles(entityManager);
+        final ManagementBean bean = prepareManagementBean();
+
+        for (final String name : new String[] { "\u0430dmin", "adm1n", "\uFF41dmin", "\u00DF".repeat(38) }) {
+            final net.haugr.eds.api.responses.ProcessMemberResponse refused = claimByLogin(bean, name);
+            assertFalse(refused.isOk(), name);
+            assertEquals(0L, dao.countMembers(), name);
+        }
+        assertTrue(claimByLogin(bean, "ADMIN").isOk());
+        assertEquals(1L, dao.countMembers());
+        assertEquals(net.haugr.eds.api.common.MemberRole.ADMIN, dao.findMemberByName("admin").getMemberRole());
     }
 
     @Test

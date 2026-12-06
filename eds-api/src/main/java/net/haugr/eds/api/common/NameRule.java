@@ -47,8 +47,8 @@ package net.haugr.eds.api.common;
  *
  * <p>Letters of every script stay allowed with their marks, so a decomposed
  * {@code e} with U+0301, Thai, Devanagari, Arabic or Hebrew with its vowel
- * signs are names (the zero-width joiner and non-joiner of some scripts are
- * not: they are format characters). Every name but an account name may hold
+ * signs are names, and so are the zero-width non-joiner and joiner which Persian
+ * and the Indic scripts write between two letters (at most 4 in a name). Every name but an account name may hold
  * the parts of an emoji sequence, which are invisible characters drawn as one
  * picture with the emoji they follow: a variation selector 15 or 16 (U+FE0E,
  * U+FE0F) directly after a pictograph (the red heart U+2764 U+FE0F) or in a
@@ -67,14 +67,14 @@ package net.haugr.eds.api.common;
  * one plain space. The name of the stone follows the label rule for what it may
  * hold, but is only trimmed and kept as written. An identity (the names of Circles and
  * DataTypes) tells one thing from another: its only space is the plain space
- * U+0020, never two in a row, never first or last. An account name, which is
- * how one Member tells another apart from a look-alike, is held to more: its
- * only space is the plain space U+0020, never two in a row; it takes no part of an emoji sequence (an emoji
- * itself is allowed); and a combining mark is a non-spacing or spacing one
- * (Mn, Mc, no enclosing mark), follows a letter or a digit, and is never the
- * same mark as the one before it (which draws over it). Look-alike letters
- * of other scripts (Cyrillic {@code о} for Latin {@code o}) and compatibility
- * forms (full-width letters) are not detected.</p>
+ * U+0020, never two in a row, never first or last. An account name is held to
+ * a little more: its only space is the plain space U+0020, never two in a row, and
+ * a combining mark is a non-spacing or spacing one (Mn, Mc, no enclosing mark) which
+ * follows a letter or a digit. What makes two names look alike is not this rule's
+ * business: the names of accounts and Circles are told apart by {@link NameForms#skeleton(String)},
+ * which sees through look-alike letters of other scripts (Cyrillic {@code о} for Latin
+ * {@code o}), full-width letters, repeated marks and the signs which only change how a
+ * letter or picture is drawn.</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0
@@ -95,7 +95,7 @@ public final class NameRule {
     /** The reason of an account or identity name with a space which isn't plain. */
     public static final String SPACE = "holds a space other than the plain space, or two in a row";
     /** The reason of an account name with a mark which isn't on a letter or digit. */
-    public static final String ACCOUNT_MARK = "holds an enclosing mark, a combining mark which follows no letter or digit, or the same mark twice in a row";
+    public static final String ACCOUNT_MARK = "holds an enclosing mark, or a combining mark which follows no letter or digit";
 
     // The Default_Ignorable_Code_Point property of Unicode 16 (DerivedCoreProperties.txt), as pairs of first and last.
     private static final int[] DEFAULT_IGNORABLE = {
@@ -121,6 +121,8 @@ public final class NameRule {
     private static final int VARIATION_SELECTOR_15 = 0xFE0E;
     private static final int VARIATION_SELECTOR_16 = 0xFE0F;
     private static final int ZERO_WIDTH_JOINER = 0x200D;
+    private static final int ZERO_WIDTH_NON_JOINER = 0x200C;
+    private static final int MAX_LETTER_JOINERS = 4;
     private static final int ENCLOSING_KEYCAP = 0x20E3;
     private static final int BLACK_FLAG = 0x1F3F4;
     private static final int TAG_BASE = 0xE0000;
@@ -239,7 +241,7 @@ public final class NameRule {
         final String flaw;
         if (isNoCharacter(codePoint)) {
             flaw = NO_CHARACTER;
-        } else if ((isInvisible(codePoint) && !isEmojiPart(codePoints, i)) || isNothingDrawn(codePoint)) {
+        } else if ((isInvisible(codePoint) && !isEmojiPart(codePoints, i) && !isLetterJoiner(codePoints, i)) || isNothingDrawn(codePoint)) {
             flaw = INVISIBLE;
         } else if (isMark(codePoint) && !hasBase(codePoints, i)) {
             flaw = LOOSE_MARK;
@@ -265,11 +267,11 @@ public final class NameRule {
         final String flaw;
         if (isNoCharacter(codePoint)) {
             flaw = NO_CHARACTER;
-        } else if (isInvisible(codePoint) || isNothingDrawn(codePoint)) {
+        } else if ((isInvisible(codePoint) && !isEmojiPart(codePoints, i) && !isLetterJoiner(codePoints, i)) || isNothingDrawn(codePoint)) {
             flaw = INVISIBLE;
         } else if (Character.isSpaceChar(codePoint) || Character.isWhitespace(codePoint)) {
             flaw = ((codePoint != ' ') || ((i > 0) && (codePoints[i - 1] == ' '))) ? SPACE : null;
-        } else if (isMark(codePoint) && !isAccountMark(codePoints, i)) {
+        } else if (isMark(codePoint) && !isAccountMark(codePoints, i) && !isEmojiMark(codePoints, i)) {
             flaw = ACCOUNT_MARK;
         } else if (isMark(codePoint) && isStacked(codePoints, i)) {
             flaw = MARK_STACK;
@@ -298,12 +300,19 @@ public final class NameRule {
         return i - base(codePoints, i) > MAX_MARKS;
     }
 
-    /** A mark of an account name: not enclosing, not the one before it again, on a letter or digit. */
+    /** A mark of an account name: not enclosing, on a letter or digit. */
     private static boolean isAccountMark(final int[] codePoints, final int i) {
         final int base = base(codePoints, i);
-        final boolean repeated = (i > 0) && (codePoints[i - 1] == codePoints[i]);
 
-        return (Character.getType(codePoints[i]) != Character.ENCLOSING_MARK) && !repeated && (base >= 0) && Character.isLetterOrDigit(codePoints[base]);
+        return (Character.getType(codePoints[i]) != Character.ENCLOSING_MARK) && (base >= 0) && Character.isLetterOrDigit(codePoints[base]);
+    }
+
+    /** Whether the mark at i is a part of an emoji sequence: a variation selector after a pictograph, or the keycap which ends a keycap. */
+    private static boolean isEmojiMark(final int[] codePoints, final int i) {
+        final int codePoint = codePoints[i];
+
+        return (((codePoint == VARIATION_SELECTOR_15) || (codePoint == VARIATION_SELECTOR_16)) && isEmojiPart(codePoints, i))
+                || ((codePoint == ENCLOSING_KEYCAP) && (i > 1) && (codePoints[i - 1] == VARIATION_SELECTOR_16) && isKeycap(codePoints, i - 1));
     }
 
     /** The index of the character the mark at i is drawn on: the first before it which isn't a mark, -1 for none. */
@@ -314,6 +323,35 @@ public final class NameRule {
         }
 
         return base;
+    }
+
+    /**
+     * Whether the joiner or non-joiner at i sits between two letters, as the
+     * writing of Persian, Urdu, Kurdish and the Indic scripts needs it (the
+     * half-space of Persian, the choice of a conjunct), and the name holds at
+     * most 4 of them: each one hides a bit, and the look-alike form ignores
+     * them, so two names which differ by them only are one name.
+     */
+    private static boolean isLetterJoiner(final int[] codePoints, final int i) {
+        int count = 0;
+        for (int j = 0; (j < codePoints.length) && (count <= MAX_LETTER_JOINERS); j++) {
+            count += joinsLetters(codePoints, j) ? 1 : 0;
+        }
+
+        return joinsLetters(codePoints, i) && (count <= MAX_LETTER_JOINERS);
+    }
+
+    /** A joiner or non-joiner after a letter (maybe with its marks) and before a letter. */
+    private static boolean joinsLetters(final int[] codePoints, final int i) {
+        final int codePoint = codePoints[i];
+        boolean joins = ((codePoint == ZERO_WIDTH_NON_JOINER) || (codePoint == ZERO_WIDTH_JOINER)) && (i > 0) && (i + 1 < codePoints.length)
+                && Character.isLetter(codePoints[i + 1]);
+        if (joins) {
+            final int before = base(codePoints, i);
+            joins = (before >= 0) && Character.isLetter(codePoints[before]);
+        }
+
+        return joins;
     }
 
     /** Whether the invisible character at i is a part of an emoji sequence. */

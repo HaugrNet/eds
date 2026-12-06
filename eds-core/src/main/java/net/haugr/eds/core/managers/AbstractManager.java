@@ -30,6 +30,7 @@ import java.util.Set;
 import java.util.UUID;
 import net.haugr.eds.api.common.CredentialType;
 import net.haugr.eds.api.common.MemberRole;
+import net.haugr.eds.api.common.NameForms;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.common.TrustLevel;
 import net.haugr.eds.api.common.Utilities;
@@ -135,6 +136,8 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
     /** How long the answer to this request's wrong passphrase is to wait, in nanoseconds, see {@link #settleDelay}. */
     private long delayNanos = 0;
 
+    /** The answer when another account has a name which looks the same: it can't be told from the answer when it is the same. */
+    protected static final String ACCOUNT_LOOKS_LIKE_ONE = "An Account with the requested AccountName exists already, or has a name which looks like it.";
     /** The answer to a new account with a name which another has, before and after the database's own check. */
     protected static final String ACCOUNT_EXISTS = "An Account with the requested AccountName already exist.";
 
@@ -765,10 +768,14 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
      * marked before it is written and the mark never changes.
      */
     private MemberEntity newAccount(final String accountName, final MemberRole role, final byte[] credential, final boolean stoneAdministrator) {
+        // A name whose folded forms don't fit the columns is refused before anything is written (a claim has not been through the request).
+        identityNameOf(accountName);
         verifyPassphrase("Credential", credential, accountName);
 
         final MemberEntity account = new MemberEntity();
         if (stoneAdministrator) {
+            // The Stone Administrator may hold the name admin as it is, never a name which only looks like it.
+            ProcessMemberManager.checkNotReserved(accountName, true);
             account.markStoneAdministrator();
         }
         account.setName(accountName);
@@ -1769,6 +1776,26 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
     }
 
     /**
+     * The name of an account or a Circle as it is compared and stored: as
+     * {@link #nameOf(String)}, and it must be one whose folded forms fit their
+     * columns ({@link NameForms#fitsAccountColumns(String)}): the lower case
+     * form can be longer than the name ({@code ß} is {@code ss}), and a form is
+     * never cut, since a cut would make two different names one.
+     *
+     * @param value The name, or null
+     * @return The normalised name
+     * @throws VerificationException if the folded forms are too long
+     */
+    protected static String identityNameOf(final String value) {
+        final String name = nameOf(value);
+        if (!NameForms.fitsAccountColumns(name)) {
+            throw new VerificationException("The name " + NameForms.TOO_LONG_FOLDED + ".");
+        }
+
+        return name;
+    }
+
+    /**
      * A label (the name of a Data Object, of an entry or of a status key, a
      * display name) as it is compared and stored: as {@link #nameOf(String)},
      * and then every space inside it which is not the plain space (a no-break
@@ -1782,9 +1809,15 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
      *
      * @param value The label, or null
      * @return The label with plain, single spaces, empty for null
+     * @throws VerificationException if the folded form is too long
      */
     protected static String labelOf(final String value) {
-        return plainSpaces(nameOf(value));
+        final String label = plainSpaces(nameOf(value));
+        if (!NameForms.fitsLabelColumn(label)) {
+            throw new VerificationException("The name " + NameForms.TOO_LONG_FOLDED + ".");
+        }
+
+        return label;
     }
 
     /**

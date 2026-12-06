@@ -24,6 +24,7 @@ import java.net.URISyntaxException;
 import java.text.Normalizer;
 import java.util.Map;
 import net.haugr.eds.api.common.Constants;
+import net.haugr.eds.api.common.NameForms;
 import net.haugr.eds.api.common.NameRule;
 import org.eclipse.microprofile.openapi.annotations.media.Schema;
 
@@ -269,11 +270,19 @@ public abstract class AbstractRequest implements Serializable {
         if (name.isEmpty() || (name.length() > maxLength)) {
             errors.putIfAbsent(field, message);
         } else {
-            final String flaw = NameRule.flaw(name, kind);
+            String flaw = NameRule.flaw(name, kind);
+            if ((flaw == null) && !fitsAfterFolding(name, kind)) {
+                flaw = NameForms.TOO_LONG_FOLDED;
+            }
             if (flaw != null) {
                 errors.put(field, ((kind == NameRule.Kind.ACCOUNT) ? "The account name " : "The name ") + flaw + '.');
             }
         }
+    }
+
+    /** Whether the folded forms of a name, which are stored with it and are longer for some letters ({@code ß} is {@code ss}), fit their columns. */
+    private static boolean fitsAfterFolding(final String name, final NameRule.Kind kind) {
+        return (kind == NameRule.Kind.LABEL) ? NameForms.fitsLabelColumn(name) : NameForms.fitsAccountColumns(name);
     }
 
     /**
@@ -307,7 +316,7 @@ public abstract class AbstractRequest implements Serializable {
         }
         final String name = normalisedName(value);
 
-        return !name.isEmpty() && (name.length() <= Constants.MAX_NAME_LENGTH) && isPlainAccountName(name);
+        return !name.isEmpty() && (name.length() <= Constants.MAX_NAME_LENGTH) && isPlainAccountName(name) && NameForms.fitsAccountColumns(name);
     }
 
     /**
@@ -315,12 +324,10 @@ public abstract class AbstractRequest implements Serializable {
      * ({@link NameRule}, with the part of an account): besides the rule of
      * every name (something visible, no invisible character, no unassigned,
      * private-use or surrogate code point), the only space in it is the
-     * plain space (U+0020), never two of them in a row (they show as one); it
-     * has no part of an emoji sequence (no variation selector, no joiner);
-     * and a combining mark is non-spacing or spacing, follows a letter or
-     * digit and is not the mark before it again. So no invisible character
-     * makes a name look like another one. Letters which look like others (of
-     * other scripts, or full-width) are not detected.
+     * plain space (U+0020), never two of them in a row (they show as one); and
+     * a combining mark is non-spacing or spacing and follows a letter or
+     * digit. Names which look alike are told apart by the skeleton of the name
+     * ({@link NameForms#skeleton(String)}), when the account is made.
      *
      * @param name The name, normalised
      * @return True if it is plain

@@ -163,7 +163,8 @@ public final class ProcessMemberRequest extends Authentication implements Action
     /** The New AccountName. */
     @Schema(description = "The account name for a new or invited Member, or the new name when renaming: no invisible characters, "
             + "no symbol which draws nothing or a box, no space but the plain space, never two in a row, combining marks only on a letter or digit, "
-            + "at most 4 marks on one character.", maxLength = Constants.MAX_NAME_LENGTH, examples = { "bob" })
+            + "at most 4 marks on one character. "
+            + "The name must not be, or look like (a Cyrillic a for a Latin a, a 1 for an l), another account's name or admin.", maxLength = Constants.MAX_NAME_LENGTH, examples = { "bob" })
     @JsonbProperty(value = Constants.FIELD_NEW_ACCOUNT_NAME)
     @JsonbNillable
     private String newAccountName = null;

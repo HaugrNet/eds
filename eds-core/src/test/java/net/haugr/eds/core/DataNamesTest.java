@@ -243,6 +243,36 @@ final class DataNamesTest extends DatabaseSetup {
         assertEquals(0, count(Sql.COUNT_BOARD_IN_1));
     }
 
+    /** The name folds as a whole, not as English: a sharp s is two s, a dotless i is an i (which a label shares with an account name). */
+    @Test
+    void testALabelWhichFoldsToATakenLabelIsTaken() {
+        final ShareBean bean = prepareShareBean();
+        for (final String[] pair : new String[][] {{"Ma\u00DFe.txt", "Masse.txt"}, {"Ma\u00DFe2.txt", "MASSE2.TXT"}, {"Ma\u00DFe3.txt", "ma\u1E9Ee3.txt"},
+                {"K\u0131rm\u0131z\u0131", "Kirmizi"}, {"\u0131s\u0131", "isi"}, {"\uFB01sh", "FISH"}, {"\u0130stanbul", "istanbul"}}) {
+            assertTrue(add(bean, CIRCLE_1_ID, null, pair[0], Constants.DATA_TYPENAME).isOk(), pair[0]);
+            final ProcessDataResponse again = add(bean, CIRCLE_1_ID, null, pair[1], Constants.DATA_TYPENAME);
+            assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), again.getReturnCode(), pair[1]);
+            assertEquals(TAKEN, again.getReturnMessage(), pair[1]);
+        }
+        // A label has no skeleton: names which only look the same are different files.
+        assertTrue(add(bean, CIRCLE_1_ID, null, "alice.txt", Constants.DATA_TYPENAME).isOk());
+        assertTrue(add(bean, CIRCLE_1_ID, null, "\u0430lice.txt", Constants.DATA_TYPENAME).isOk());
+    }
+
+    /** The name of a feature folder is reserved however it is spelled, so a user with write can't make one impossible. */
+    @Test
+    void testAFoldedSpellingOfAFeatureFolderIsRefused() {
+        final ShareBean bean = prepareShareBean();
+        final FeatureBean features = new FeatureBean(entityManager, settings);
+        assertTrue(features.putFeature(session(Constants.ADMIN_ACCOUNT), "kiosk", DECLARATION.replace("board", "kiosk")).isOk());
+        final String file = add(bean, CIRCLE_1_ID, null, "plain", Constants.DATA_TYPENAME).getDataId();
+
+        for (final String name : List.of(".\u212Aiosk", ".k\u0131osk", ".KIOSK")) {
+            assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), update(bean, file, name, null).getReturnCode(), name);
+            assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), add(bean, CIRCLE_1_ID, null, name, Constants.FOLDER_TYPENAME).getReturnCode(), name);
+        }
+    }
+
     // =========================================================================
     // Names which are empty
     // =========================================================================

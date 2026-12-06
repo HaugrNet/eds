@@ -53,7 +53,7 @@ import org.junit.jupiter.api.Test;
 final class SealedEntitiesTest extends DatabaseSetup {
 
     private static final Pattern STATEMENT = Pattern.compile("(?is)\\b(update|insert\\s+into|delete\\s+from)\\s+(eds_members|eds_trustees|eds_invitations|eds_circles|eds_features|eds_circle_features|eds_entries|eds_metadata|MemberEntity|TrusteeEntity|InvitationEntity|CircleEntity|FeatureEntity|CircleFeatureEntity|EntryEntity|MetadataEntity)\\b(.*?)(\"|;)");
-    private static final List<String> COVERED_COLUMNS = List.of("external_id", "name_lower", "member_role", "key_algorithm", "public_key", "recovery_key", "external_key", "salt",
+    private static final List<String> COVERED_COLUMNS = List.of("external_id", "name_lower", "name_skeleton", "nameSkeleton", "member_role", "key_algorithm", "public_key", "recovery_key", "external_key", "salt",
             "invitation_expire", "must_change_passphrase", "member_id", "circle_id", "key_id", "trust_level", "row_mac",
             "memberRole", "publicKey", "recoveryKey", "memberKey", "invitationExpire", "mustChangePassphrase", "trustLevel", "nameLower", "keyAlgorithm",
             "rotate_circle_key_due", "declaration", "feature_id", "folder_id", "state", "metadata_id", "circle_feature_id", "kind", "position", "about_id", "owner_tag",
@@ -114,7 +114,7 @@ final class SealedEntitiesTest extends DatabaseSetup {
         final String absent = HexFormat.of().formatHex(member.sealFields().input());
         // A row which isn't written has no ID yet: absent, and sealed again once the insert gives it one.
         assertEquals(input("eds_members", absent(), text("ext"), text("name"), text("name"), absent(), absent(), absent(), flag(false), absent(), text("public"), absent(),
-                absent(), absent(), absent(), absent(), absent(), flag(false)), absent);
+                absent(), absent(), absent(), absent(), absent(), flag(false), text("name")), absent);
         member.setRecoveryKey("");
         final String empty = HexFormat.of().formatHex(member.sealFields().input());
         assertNotEquals(absent, empty);
@@ -149,7 +149,7 @@ final class SealedEntitiesTest extends DatabaseSetup {
         member.setRecoveryIssued(LocalDateTime.of(2026, 12, 1, 10, 0, 0));
 
         final String expected = input("eds_members", number(21), text("ext"), text("mixed case"), text("Mixed Case"), text("shown"), text("raven"), text("ADMIN"), flag(true), text(KeyAlgorithm.MLKEM1024_P384.name()), text("public"),
-                text("wrapper"), text("client key"), text("salt"), text("PBE_GCM_256"), number(210000), field(4, new byte[] { 0, 0, 0, 0, 0, 0, 0, 10, 0, 0, 0, 0 }), field(5, new byte[] { 1 }));
+                text("wrapper"), text("client key"), text("salt"), text("PBE_GCM_256"), number(210000), field(4, new byte[] { 0, 0, 0, 0, 0, 0, 0, 10, 0, 0, 0, 0 }), field(5, new byte[] { 1 }), text("mlxed case"));
         assertEquals(expected, HexFormat.of().formatHex(member.sealFields().input()));
         assertEquals("eds_members", member.sealTable());
         assertEquals("ext", member.sealKey());
@@ -218,12 +218,12 @@ final class SealedEntitiesTest extends DatabaseSetup {
         // The date is sealed in whole seconds, which every database keeps exactly.
         circle.normalise();
         assertEquals(input("eds_circles", number(24), text("circle-ext"), text("mixed case"), text("Mixed Case"), text("raven"),
-                field(4, new byte[] { 0, 0, 0, 0, 0, 0, 0, 10, 0, 0, 0, 0 })), HexFormat.of().formatHex(circle.sealFields().input()));
+                field(4, new byte[] { 0, 0, 0, 0, 0, 0, 0, 10, 0, 0, 0, 0 }), text("mlxed case")), HexFormat.of().formatHex(circle.sealFields().input()));
         assertEquals("eds_circles", circle.sealTable());
         assertEquals("circle-ext", circle.sealKey());
         circle.setRotateCircleKeyDue(null);
         circle.setAvatar(null);
-        assertEquals(input("eds_circles", number(24), text("circle-ext"), text("mixed case"), text("Mixed Case"), absent(), absent()),
+        assertEquals(input("eds_circles", number(24), text("circle-ext"), text("mixed case"), text("Mixed Case"), absent(), absent(), text("mlxed case")),
                 HexFormat.of().formatHex(circle.sealFields().input()));
     }
 

@@ -169,10 +169,12 @@ final class ManagementBeanMasterKeyTest extends DatabaseSetup {
     }
 
     /**
-     * The name is compared as a login compares it (the folded form of the
-     * column name_lower), not by equalsIgnoreCase, which takes the dotless
-     * {@code ı} for an {@code i}: a name which no login finds is no name of
-     * the Stone Administrator either.
+     * The name is compared as a login compares it (the full fold of the
+     * column name_lower): a login by a spelling which folds to the name finds
+     * the account (the dotless {@code ı} folds to {@code i}), and the name of
+     * the Stone Administrator is compared the same; a look-alike which does not
+     * fold to it (a Cyrillic {@code а}) finds nothing, and is no name of the
+     * Stone Administrator either.
      */
     @Test
     void testTheNameIsComparedAsALoginComparesIt() {
@@ -180,7 +182,13 @@ final class ManagementBeanMasterKeyTest extends DatabaseSetup {
         final MasterKeyRequest dotless = prepareRequest(MasterKeyRequest.class, Constants.ADMIN_ACCOUNT);
         dotless.setAccountName("admın");
         dotless.setSecret(bytes(TEST_MASTERKEY_SECRET));
-        assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), bean.masterKey(dotless).getReturnCode());
+        final MasterKeyResponse folded = bean.masterKey(dotless);
+        assertEquals(ReturnCode.SUCCESS.getCode(), folded.getReturnCode(), folded.getReturnMessage());
+
+        final MasterKeyRequest cyrillic = prepareRequest(MasterKeyRequest.class, Constants.ADMIN_ACCOUNT);
+        cyrillic.setAccountName("\u0430dmin");
+        cyrillic.setSecret(bytes(TEST_MASTERKEY_SECRET));
+        assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), bean.masterKey(cyrillic).getReturnCode());
 
         final MasterKeyRequest upper = prepareRequest(MasterKeyRequest.class, Constants.ADMIN_ACCOUNT);
         upper.setAccountName(Constants.ADMIN_ACCOUNT.toUpperCase(java.util.Locale.ROOT));

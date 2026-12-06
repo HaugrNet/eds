@@ -41,7 +41,7 @@ import org.junit.jupiter.api.Test;
  */
 final class CircleNamesTest extends DatabaseSetup {
 
-    private static final String TAKEN = "A Circle with the requested name already exists.";
+    private static final String TAKEN = "A Circle with the requested name exists already, or has a name which looks like it.";
 
     @Test
     void testTheLowerCaseFormIsStoredWithTheNameWhenACircleIsCreatedAndRenamed() {
@@ -98,7 +98,7 @@ final class CircleNamesTest extends DatabaseSetup {
         create("Database Held");
 
         final Query insert = entityManager.createNativeQuery(
-                "INSERT INTO eds_circles (external_id, name, name_lower) VALUES ('raw-1', 'DATABASE HELD', 'database held')");
+                "INSERT INTO eds_circles (external_id, name, name_lower, name_skeleton) VALUES ('raw-1', 'DATABASE HELD', 'database held', 'raw skeleton 1')");
 
         assertThrows(PersistenceException.class, insert::executeUpdate);
     }

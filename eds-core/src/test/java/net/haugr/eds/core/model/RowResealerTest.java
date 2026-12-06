@@ -148,9 +148,9 @@ final class RowResealerTest extends DatabaseSetup {
     @Test
     void testManyRowsAreSealedInBatches() {
         for (int i = 0; i < 520; i++) {
-            entityManager.createNativeQuery("INSERT INTO eds_members (external_id, name, name_lower, salt, pbe_iterations, public_key, private_key, display_name) "
-                    + "VALUES (?, ?, ?, ?, 1, 'p', 'q', ?)")
-                    .setParameter(1, "bulk-" + i).setParameter(2, "bulk" + i).setParameter(3, "bulk" + i).setParameter(4, "salt-" + i).setParameter(5, "bulk" + i).executeUpdate();
+            entityManager.createNativeQuery("INSERT INTO eds_members (external_id, name, name_lower, name_skeleton, salt, pbe_iterations, public_key, private_key, display_name) "
+                    + "VALUES (?, ?, ?, ?, ?, 1, 'p', 'q', ?)")
+                    .setParameter(1, "bulk-" + i).setParameter(2, "bulk" + i).setParameter(3, "bulk" + i).setParameter(4, "bulk" + i).setParameter(5, "salt-" + i).setParameter(6, "bulk" + i).executeUpdate();
         }
         entityManager.clear();
 

@@ -78,9 +78,9 @@ Computed from the Overview rows by a script (one row per underlying flaw) and ch
 | Critical | 0 | 0 | 0 | 0 |
 | High | 0 | 0 | 0 | 0 |
 | Medium | 10 | 15 | 6 | 31 |
-| Low | 41 | 9 | 32 | 82 |
+| Low | 39 | 9 | 32 | 80 |
 | Info | 6 | 5 | 36 | 47 |
-| **Total** | 57 | 29 | 74 | 160 |
+| **Total** | 55 | 29 | 74 | 158 |
 
 ### Relevance for 2.0 (classification of 2026-12-02; the rows of round 5, DOC5 and round 6 of 2026-12-03; of round 7 and round 8 of 2026-12-04)
 
@@ -90,12 +90,12 @@ Scope (`Backend`, `Rune`, `Tolk`, `Ops`, `Docs`) is the main place of the change
 
 | Scope | Blocks | Fix if cheap | Owner decision | Accept | Total |
 |---|---|---|---|---|---|
-| Backend | 0 | 40 | 16 | 59 | 115 |
+| Backend | 0 | 35 | 16 | 62 | 113 |
 | Rune | 1 | 2 | 2 | 8 | 13 |
 | Tolk | 0 | 0 | 3 | 1 | 4 |
 | Ops | 0 | 1 | 1 | 24 | 26 |
 | Docs | 0 | 1 | 1 | 0 | 2 |
-| **Total** | 1 | 44 | 23 | 92 | 160 |
+| **Total** | 1 | 39 | 23 | 95 | 158 |
 
 ### Backend blockers
 
@@ -188,13 +188,13 @@ The rows stay in the Overview; counts only here.
 | OPS-4 / R6-CRYPTO-16 / R6-BBOX-15 / R8-BBOX-5 | Low | Accepted (small groups: operations, parked) | Ops | Accept | Container hardening is minimal (default capabilities, writable root file system, writable jar, unpinned base image, no process-level flags) | accessories/podman/Containerfile |
 | OPS-5 / R2-OPS-8 / R5-BBOX-6 / R5-BBOX-7 | Low | Accepted (small groups: build tooling only) | Ops | Accept | Supply chain gaps: no Go vulnerability scan, no Maven wrapper checksum, unverified Node download, CI actions not pinned | .github/workflows/build.yml, eds-cli/go.mod, mvnw |
 | OPS-6 | Low | Accepted (small groups: operations, parked) | Backend | Accept | Failed logins, locks and busy answers leave no audit trail | services/CommonService.runRequest, managers/AuthAttempts.java, LoginDelay.java |
-| R2-HTTP-2 | Medium | Partly (974b6000); rest: HTTP4-4 (Accepted, Q15) | Backend | Fix if cheap | Slow-reading downloads still lock every other download out of the stone (AVAIL-1 fix bypassable) | eds-core/.../stream/ContentStreamer.java, WriteDeadline.java, StreamLimit.java |
+| R2-HTTP-2 | Medium | Partly (974b6000); rest: HTTP4-4 (Accepted, Q15) | Backend | Accept | Slow-reading downloads still lock every other download out of the stone (AVAIL-1 fix bypassable) | eds-core/.../stream/ContentStreamer.java, WriteDeadline.java, StreamLimit.java |
 | R2-HTTP-6 | Low | Partly (5c45a011); rest: see details | Backend | Fix if cheap | Many sources holding one pre-AUTH WebSocket place each keep every real user out of the live channel | eds-core/.../socket/PreAuthSlots.java (eviction rule); SocketHub.java |
 | R2-HTTP-7 / R5-BBOX-2 / R6-BBOX-3 | Low | Open | Backend | Owner decision | Readiness says 'EDS is ready' while the stone is locked | eds-core/.../EDSHealthCheck.java (settings.isReady only); RUNNING.md readiness |
 | R2-DATA-8 / R6-CRYPTO-17 | Low | Accepted | Backend | Accept | One row which fails (seal or AAD) stops the MasterKey replacement for good | eds-core/.../managers/MasterKeyRotationManager.java (rewrap, stale) |
 | R2-DATA-12 / R6-CRYPTO-14 | Info | Open | Backend | Fix if cheap | EDS_RESEAL_ON_START reseals at every start while it is set | eds-core/.../ManagementBean.java (loadMasterKey); model/RowResealer.java (requested) |
 | R2-OPS-2 | Medium | Partly (f4b07f46); rest: OPS4-5 | Ops | Accept | eds.sh fitnesse start runs FitNesse on every interface without authentication, which allows remote command execution as the developer | eds.sh (fitnesse start: java -jar fitnesse-standalone.jar -p); RUNNING.md FitNesse section |
-| HTTP3-2 | Medium | Partly (3e24b752); rest: HTTP4-4 (Accepted, Q15) | Backend | Fix if cheap | Three Members keep every stream place with downloads they never read, renewed each minute | eds-core/.../stream/StreamLimit.java, ContentStreamer.java, RateFloor.java; DataService.java |
+| HTTP3-2 | Medium | Partly (3e24b752); rest: HTTP4-4 (Accepted, Q15) | Backend | Accept | Three Members keep every stream place with downloads they never read, renewed each minute | eds-core/.../stream/StreamLimit.java, ContentStreamer.java, RateFloor.java; DataService.java |
 | DATA3-1 | Low | Partly (d106c886); rest: DATA4-1 | Backend | Fix if cheap | An upload deadlocks with the deletion of its Circle; on H2 an upload makes the deletion fail | eds-core/.../managers/UploadDataManager.java; AbstractManager.java (confirmTrustee); ProcessCircleManager.java (deleteCircle) |
 | OPS3-2 | Low | Partly (e96ce24a); rest: OPS4-5 | Ops | Accept | FitNesse's replace responder writes pages without authentication despite the secure-write marks; COMMAND_PATTERN injection survives the lock-down | eds.sh (fitnesse start); eds-testing/FitNesseRoot properties; RUNNING.md |
 | BLACKBOX3-7 | Low | Partly (69da6e0b); rest: BLACKBOX4-3 | Backend | Accept | The claim of a fresh stone accepts a world-readable system file (e.g. /etc/os-release) as its MasterKey source | eds-core/.../managers/MasterKeyManager.java (claim path); jce/MasterKeyFileMode.java |
@@ -203,7 +203,7 @@ The rows stay in the Overview; counts only here.
 | AUTHZ4-8 / RUNE4-3 | Low | Partly (2192daf2); rest: where the browser has not granted reading the clipboard the close empties it anyway (a decision: the secret is the greater harm), and the invite link and the status key use the clipboard directly | Rune | Accept | Rune's clearing of a copied recovery code can fail silently and wipes unrelated clipboard content | webui/src/secret-clipboard.ts clear; components/recovery-code-dialog.ts |
 | AUTHZ4-9 | Low | Open (parked fix) | Tolk | Owner decision | Tolk reads a group- or world-readable TOLK_PASSPHRASE_FILE with only a warning | eds-cli/internal/service/access.go:106-137 |
 | AUTHZ4-10 | Info | Partly (the estimator of Wave 2); rest: the owner's answer | Backend | Owner decision | Dense scripts (CJK) are refused below 15 code points regardless of their entropy | EntropyVerifier.java:367, 650-663 |
-| HTTP4-2 / NEW-8 / R5-BBOX-5 / R6-HTTP-3 / R6-BBOX-2 | Medium | Partly (the byte shares of this increment); rest: a client who really sends a share keeps the group's bodies of that pool refused behind an untrusted proxy (trusted-proxy mechanism, 2.1; re-rated to Medium by the owner on 2026-12-06 and accepted as a limit) | Backend | Fix if cheap | Behind a proxy which isn't trusted (the new default), one client kept the 32 body places of all clients with ~3 one-byte bodies a second: fixed by byte shares in place of the count; left: one who really sends the share (0.4 to 3.4 Mbit/s by heap) | BodyGate.java (take/give by share); BodyReceiver.java; stone Caddy template (request_buffers) |
+| HTTP4-2 / NEW-8 / R5-BBOX-5 / R6-HTTP-3 / R6-BBOX-2 | Medium | Partly (the byte shares of this increment); rest: a client who really sends a share keeps the group's bodies of that pool refused behind an untrusted proxy (trusted-proxy mechanism, 2.1; re-rated to Medium by the owner on 2026-12-06 and accepted as a limit) | Backend | Accept | Behind a proxy which isn't trusted (the new default), one client kept the 32 body places of all clients with ~3 one-byte bodies a second: fixed by byte shares in place of the count; left: one who really sends the share (0.4 to 3.4 Mbit/s by heap) | BodyGate.java (take/give by share); BodyReceiver.java; stone Caddy template (request_buffers) |
 | HTTP4-3 / OPS4-2 | Medium | Partly (e42c5585, 6cdf603a); rest: see details | Ops | Accept | The nginx template spools any anonymous body up to 1100 MB to disk before the stone refuses it at 16 MiB | accessories/podman/stone helpProxy (nginx server block) |
 | HTTP4-4 / BLACKBOX4-1 | Medium | Accepted (Q15, 2026-12-06: documented limit for 2.0; the parked fix is not taken) | Backend | Accept | The fair share of stream places is defeated by spreading the places over sources: one place per address keeps everybody else out | eds-core/.../stream/StreamLimit.java (fairShare); TrustedProxies key |
 | HTTP4-7 / BLACKBOX4-10 | Low | Accepted (documented: 9981f470; the 408 and 411 answers keep returnCode 406 in the body) | Backend | Accept | The answers of the body reception and of failures don't match the contract (408/411 with returnCode 406, no 408/411/413/503 in openapi, raw constraint violation) | BodyReceiver.java:268-269; BodyLimit.java:165-167; FailureMapper; openapi.json |
@@ -305,9 +305,7 @@ The rows stay in the Overview; counts only here.
 | REV-N3 | Low | Open | Backend | Fix if cheap | One Trustee whose stored public key can not be read aborts the whole Circle Secret rotation, with no isolation per Trustee and no alarm | RotationManager.java :157-172 (`wrapCircleKey(trustee.getMember(), ...)` for every Trustee in one transaction); MemberKeyPair.fromArmored (a null is not covered by its catch) |
 | REV-N4 | Info | Accepted (small groups: no async consumer exists) | Backend | Accept | The limits by source fall back to "no source" when the request context is not active: BodyGate allows and LoginDelay is not keyed | SourceFilter.current() :108-115 (returns null without an active request context) |
 | REV-N8 | Low | Open | Ops | Fix if cheap | The stone script posts the claim code, the admin passphrase and the raw MasterKey in clear text to a non-loopback `STONE_BIND` when TLS is off, without a warning | accessories/podman/stone: apiPost :226-233, bindAddress :150, claim/masterKey post :1845-1854, rotation :1896 |
-| REV3-6 | Low | Open | Backend | Fix if cheap | The lock-order guard test locks `eds_metadata` with `FOR NO KEY UPDATE` on PostgreSQL where `CommonDao.lockMetadata` takes `FOR UPDATE` | eds-core/src/test/.../LockSql.java :91 (LOCK_METADATA, a deliberate match of what Hibernate takes for PESSIMISTIC_WRITE) against CommonDao.java :258 (native `FOR UPDATE`) |
-| REV3-7 | Low | Open | Backend | Fix if cheap | `JsonFactories.readObject` answers every plain RuntimeException of the parser as "nested too deeply" | JsonFactories.java :47 (TOO_DEEP), :64; the plain-RuntimeException branch has no test of another cause |
-| REV3-8 / REV3-9 | Info | Open | Backend | Fix if cheap | The branch of `CommonDao.delete` for a row which is gone is not reachable on the data path (`lockObject` throws first), and `Peers.open` builds its JSON reader directly instead of through `JsonFactories.readObject` | CommonDao.delete (comment only); Peers.java :525-529 (safe today: the text is sealed with our MasterKey first) |
+| REV3-9 | Info | Open | Backend | Fix if cheap | `Peers.open` builds its JSON reader directly instead of through `JsonFactories.readObject` | Peers.java :525-529 (safe today: the text is sealed with our MasterKey first) |
 | REV3-10 | Low | Open | Backend | Fix if cheap | `@SuppressWarnings` remains in main code and tests, against the owner rule of none: 39 in main code across 26 files (16 of them `java:S3437` in eds-api), 75 lines in 36 test files (counted by `grep` on 2026-12-06; REVIEW.md 9.3 R4-6 counted 53 in tests) | eds-api (16 `java:S3437`), SchemaManager.java :126 (`java:S1166`), PeerStartup.java :78 (findbugs), MasterKey.java, LocalListener.java and PostgresClaimsTest (tests); the two of CircleRotations went in 89f1862a |
 | REV4-1 | Low | Accepted (unsealed by decision: no authority gained, and the ids 1 to 4 are checked by name at load) | Backend | Accept | `eds_datatypes` beyond the ids 1 to 4, `datatype_value`, `media_type` and the names are not covered by a seal; the name check of ids 1 to 4 runs only when a type is loaded as an entity (not for HQL `m.type.name` or the status counts); an insert under a metadata row while the rotation job holds its batch is not tested on PostgreSQL | DataTypeEntity.java, MetadataEntity.java (ff748543) |
 | R4-1 | Low | Open | Backend | Fix if cheap | When the root account of an invitation chain is deleted, `lockTheChain` falls back to the requester's own row, so two chain members hold different locks and can both pass the count before either inserts: the 20 pending / 10 an hour limits can be exceeded for a moment (REVIEW.md 9.3) | ProcessMemberManager.java :344-349, :355-373; CommonDao.java :448-456 |
@@ -783,7 +781,7 @@ Only the rows which are not Fixed, the `Blocks` rows first. Each says how to rep
 - Severity: Medium; CONFIRMED; caused by 95e790fe
 - Status: Partly (974b6000); rest: only HTTP4-4 (Accepted, Q15, 2026-12-06). Checked against the code on 2026-12-06: the caps (16 stone, 6 Member), the write deadline, the pace floor and the fair shares are all in the code, and the reproduction below (three Members from their own addresses) is closed by the fair shares (`StreamLimitTest.testAFewAccountsCanNotKeepEveryPlace`); what keeps places out is spreading them over 16 addresses (`testSpreadOverEveryAddressIsTheAcceptedLimit`). round-3 http re-attack: broken from another angle (never-reading client reconnecting every 58 s keeps all places): HTTP3-2
 - Scope: Backend
-- Relevance: Fix if cheap: temporary denial of downloads by Members, no data loss; rest (HTTP4-4) is an accepted limit (Q15)
+- Relevance: Accept: temporary denial of downloads by Members, no data loss; what is left (HTTP4-4) is an accepted limit (Q15)
 - Where: eds-core/.../stream/ContentStreamer.java, WriteDeadline.java, StreamLimit.java
 - Reproduction: Three Members open 6+6+4 downloads of a large object and read 128 KiB every 5 s: all 16 stone places stay taken and any new download gets 503.
 - To close it: Minimum throughput per download and a total deadline, places per source as well as per Member.
@@ -850,7 +848,7 @@ Only the rows which are not Fixed, the `Blocks` rows first. Each says how to rep
 - Severity: Medium; CONFIRMED; caused by 974b6000
 - Status: Partly (3e24b752); rest: only HTTP4-4 (Accepted, Q15, 2026-12-06). Checked against the code on 2026-12-06: from one address or three the fair shares revoke (`testAFewAccountsCanNotKeepEveryPlace`: three Members, 6+5+5, the newcomer gets places until the shares are even); spread over 16 addresses nobody takes from anybody (`testSpreadOverEveryAddressIsTheAcceptedLimit`). round-4 re-attack: partly, from one source the fair share revokes but spread over 16 sources the victim gets 503 (HTTP4-4, same as BLACKBOX4-1)
 - Scope: Backend
-- Relevance: Fix if cheap: temporary denial of downloads by Members, no data loss; rest (HTTP4-4) is an accepted limit (Q15)
+- Relevance: Accept: temporary denial of downloads by Members, no data loss; what is left (HTTP4-4) is an accepted limit (Q15)
 - Where: eds-core/.../stream/StreamLimit.java, ContentStreamer.java, RateFloor.java; DataService.java
 - Reproduction: Three Members open 6+6+4 downloads of a large object without reading, close and re-ask every 58 s; the Stone Administrator gets 503 on every download.
 - To close it: Count places per source and Member with history, a short first-byte grace, and a queue for freed places
@@ -957,7 +955,7 @@ Only the rows which are not Fixed, the `Blocks` rows first. Each says how to rep
 - Severity: Medium (re-rated from High by the owner, 2026-12-06); CONFIRMED; caused by ef28b7c4, 996f91e0
 - Status: Partly. Fixed at feature/refactor (HTTP4-2 increment): the count of 32 bodies of a source is gone (`PER_SOURCE`, `BodyGate.start/arrived`); a source holds a share of the bytes of each pool (a quarter of the pre-authentication and JSON pools, half of the large pool, never less than two bodies of the largest class, never more than the pool), a body takes its bytes as they arrive, so a one-byte body holds one byte and 100 slow one-byte logins from one source no longer refuse the next login (tests `testManySlowOneByteLoginsDoNotRefuseTheLoginOfTheSameSource`, `testSlowBodiesHoldNoThreadAndAreEnded`, `BodyGateTest`). The Caddy template has `request_buffers 17MiB` for ordinary bodies (verified with Caddy 2.11.9: a body sent a byte at a time reached the stone only when complete, a 20 MiB upload through the upload handle still streamed). Left, as an accepted limit tied to the trusted-proxy mechanism (2.1, AVAIL-2R): behind a proxy which is not trusted the group is one source, and one client who really sends the share of the pre-authentication pool (0.5, 1, 2, 4 MiB per 10 s at 128 m, 256 m, 512 m, 1 g: 0.4, 0.8, 1.7, 3.4 Mbit/s) keeps every login of the group answered 503 while he sends; the JSON share (2 to 16 MiB per 60 s, 0.3 to 2.2 Mbit/s) does the same for every authenticated call with a body. Pinned by `testASourceWhichSendsItsWholeShareIsRefused`; written in SECURITY.md and RUNNING.md. **Re-rated from High to Medium by the owner (2026-12-06) and the residual accepted as a limit for 2.0** (the free attack is gone, what is left costs real bandwidth, loses no data and ends with the sender): a sender who really sends bytes holds his source's pre-authentication share; tied to the trusted-proxy mechanism (2.1).
 - Scope: Backend
-- Relevance: Fix if cheap: temporary denial of service behind an untrusted proxy, no data loss; closes with the topic 'Simple source-independent limits on slow bodies and downloads' (no renewable grace); the trusted-proxy default stays an owner decision; the Caddy part is Ops
+- Relevance: Accept: temporary denial of service behind an untrusted proxy, no data loss; the byte shares are done and the rest is accepted by the owner (2026-12-06); closes with the topic 'Simple source-independent limits on slow bodies and downloads' (no renewable grace); the trusted-proxy default stays an owner decision; the Caddy part is Ops
 - Where: BodyGate.java (`take`, `give`, `share`); BodyReceiver.java (`Pending.handle`, `release`); SourceFilter/TrustedProxies; stone Caddy template
 - Reproduction: Through a streaming proxy keep 32 login bodies of Content-Length 100 open with one byte each, each replaced by a new one every 10 s: the other clients' bodies get 503.
 - To close it: done: byte shares in place of the count, Caddy example buffers non-upload bodies, the shared share is in the docs. What is left closes only with the trusted-proxy mechanism (2.1 candidate, AVAIL-2R)
@@ -1708,32 +1706,14 @@ Only the rows which are not Fixed, the `Blocks` rows first. Each says how to rep
 - Reproduction: Would be confirmed by: `STONE_BIND=0.0.0.0` without a certificate, then the claim command: the post goes out as plain HTTP with no warning. Not run.
 - To close it: Warn, or refuse unless the host is loopback or `--insecure` is given, before the post that carries the MasterKey.
 
-### REV3-6: The guard test of the lock order takes a weaker lock than production on `eds_metadata`
+### REV3-9: A JSON reader built outside the factory
 
-- Severity: Low; read from the code (REVIEW.md F-NEW-6, round 9 review of 1a455e68..da9e99a5)
+- Severity: Info; read from the code (REVIEW.md F-NEW-9; REV3-8, the row-gone branch of `CommonDao.delete`, carries its comment and is closed)
 - Status: Open
 - Scope: Backend
-- Relevance: Fix if cheap: no deadlock is known which the test would miss, but `FOR UPDATE` conflicts with a foreign-key insert (KEY SHARE) where `FOR NO KEY UPDATE` does not
-- Where: LockSql.java :91 against CommonDao.java :258
-- To close it: `LOCK_METADATA` as `FOR UPDATE` in the PostgreSQL leg (the others stay as Hibernate takes them), or a test of the interleaving with a child insert.
-
-### REV3-7: `JsonFactories.readObject` mislabels a plain RuntimeException as "nested too deeply"
-
-- Severity: Low; read from the code (REVIEW.md F-NEW-7)
-- Status: Open
-- Scope: Backend
-- Relevance: Fix if cheap: fail-closed, the misdiagnosis only; the text tells a client the wrong cause
-- Where: JsonFactories.java :47, :64 and the catch
-- To close it: Match the depth failure of the parser (its message or cause) and let another RuntimeException through, or word the answer for both; add the test of another cause.
-
-### REV3-8 / REV3-9: A branch which can not be reached, and a JSON reader built outside the factory
-
-- Severity: Info; read from the code (REVIEW.md F-NEW-8, F-NEW-9)
-- Status: Open
-- Scope: Backend
-- Relevance: Fix if cheap: tidy-ups, nothing is reachable
-- Where: CommonDao.delete (the row-gone branch after `lockObject`); Peers.java :525-529
-- To close it: A comment or the removal of the branch; `JsonFactories.readObject` in `Peers.open`.
+- Relevance: Fix if cheap: a tidy-up, nothing is reachable
+- Where: Peers.java :525-529
+- To close it: `JsonFactories.readObject` in `Peers.open`.
 
 ### REV3-10: `@SuppressWarnings` remains in the code, against the rule of none
 

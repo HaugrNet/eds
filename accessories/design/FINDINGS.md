@@ -78,9 +78,9 @@ Computed from the Overview rows by a script (one row per underlying flaw) and ch
 | Critical | 0 | 0 | 0 | 0 |
 | High | 0 | 0 | 0 | 0 |
 | Medium | 10 | 15 | 6 | 31 |
-| Low | 36 | 10 | 33 | 79 |
+| Low | 35 | 10 | 34 | 79 |
 | Info | 4 | 5 | 36 | 45 |
-| **Total** | 50 | 30 | 75 | 155 |
+| **Total** | 49 | 30 | 76 | 155 |
 
 ### Relevance for 2.0 (classification of 2026-12-02; the rows of round 5, DOC5 and round 6 of 2026-12-03; of round 7 and round 8 of 2026-12-04)
 
@@ -90,12 +90,12 @@ Scope (`Backend`, `Rune`, `Tolk`, `Ops`, `Docs`) is the main place of the change
 
 | Scope | Blocks | Fix if cheap | Owner decision | Accept | Total |
 |---|---|---|---|---|---|
-| Backend | 0 | 31 | 16 | 63 | 110 |
+| Backend | 0 | 30 | 16 | 64 | 110 |
 | Rune | 1 | 2 | 2 | 8 | 13 |
 | Tolk | 0 | 0 | 3 | 1 | 4 |
 | Ops | 0 | 1 | 1 | 24 | 26 |
 | Docs | 0 | 1 | 1 | 0 | 2 |
-| **Total** | 1 | 35 | 23 | 96 | 155 |
+| **Total** | 1 | 34 | 23 | 97 | 155 |
 
 ### Backend blockers
 
@@ -299,7 +299,7 @@ The rows stay in the Overview; counts only here.
 | R8-HTTP-7 | Info | Accepted (small effect: Rune reconnects) | Backend | Accept | A WebSocket gets no close frame when the stone stops | quarkus.shutdown.timeout=30S; SocketHub.shutdown() (@PreDestroy) |
 | R8-HTTP-9 | Info | Accepted (hardening: content is encrypted by the chamber clients, only the Session token and metadata travel under TLS alone) | Backend | Accept | The stone offers the hybrid SecP384r1MLKEM1024 (and secp384r1), Tolk prefers it; browsers (Rune) rarely offer it, so their sessions use secp384r1 | application.properties (quarkus.tls.stone); the browser's own TLS stack |
 | R8-HTTP-10 | Info | Accepted (low value: the answers say "try again shortly") | Backend | Accept | No `Retry-After` on any 503 answer (the body gate, the stream places, SERVICE_BUSY) | BodyReceiver.refuse(), StreamLimit busy answers, FailureMapper (SERVICE_BUSY) |
-| REV-N3 | Low | Open | Backend | Fix if cheap | One Trustee whose stored public key can not be read aborts the whole Circle Secret rotation, with no isolation per Trustee and no alarm | RotationManager.java :157-172 (`wrapCircleKey(trustee.getMember(), ...)` for every Trustee in one transaction); MemberKeyPair.fromArmored (a null is not covered by its catch) |
+| REV-N3 | Low | Accepted (owner, 2026-12-07) | Backend | Accept | One Trustee whose stored public key can not be read aborts the whole Circle Secret rotation, with no isolation per Trustee and no alarm | RotationManager.java :157-172 (`wrapCircleKey(trustee.getMember(), ...)` for every Trustee in one transaction); MemberKeyPair.fromArmored (a null is not covered by its catch) |
 | REV-N4 | Info | Accepted (small groups: no async consumer exists) | Backend | Accept | The limits by source fall back to "no source" when the request context is not active: BodyGate allows and LoginDelay is not keyed | SourceFilter.current() :108-115 (returns null without an active request context) |
 | REV-N8 | Low | Open | Ops | Fix if cheap | The stone script posts the claim code, the admin passphrase and the raw MasterKey in clear text to a non-loopback `STONE_BIND` when TLS is off, without a warning | accessories/podman/stone: apiPost :226-233, bindAddress :150, claim/masterKey post :1845-1854, rotation :1896 |
 | REV3-9 | Info | Open | Backend | Fix if cheap | `Peers.open` builds its JSON reader directly instead of through `JsonFactories.readObject` | Peers.java :525-529 (safe today: the text is sealed with our MasterKey first) |
@@ -1656,9 +1656,9 @@ Only the rows which are not Fixed, the `Blocks` rows first. Each says how to rep
 ### REV-N3: One Trustee whose stored public key can not be read aborts the whole Circle Secret rotation
 
 - Severity: Low; SUSPECTED (REVIEW.md N-3, read from the code; not run); long-standing
-- Status: Open. REVIEW.md (external review of 2026-12-05)
+- Status: Accepted (owner, 2026-12-07). REVIEW.md (external review of 2026-12-05). The design review of 2026-12-07 confirmed that no path reaches it: `MemberEntity.publicKey` is `nullable = false`, the only non-key value stored is the invitation marker, which `fromArmored` already refuses as a `CryptoException`, and an invited account has no Trustee row; a garbage key gives a `CryptoException` without the names. The rotation `end` step is logged at DEBUG only, so naming the Trustee there would not show without one more change. Nothing is changed; a Trustee is never skipped.
 - Scope: Backend
-- Relevance: Fix if cheap: no reachable path today (the public key of a Member is made by the stone and row-sealed); it becomes a standing availability fault only if the row seal is broken (R5-CRYPTO-1)
+- Relevance: Accept: no reachable path today (the public key of a Member is made by the stone and row-sealed); it becomes a standing availability fault only if the row seal is broken (R5-CRYPTO-1)
 - Where: RotationManager.java :157-172 (`wrapCircleKey(trustee.getMember(), circle, next, secret)` inside the loop over all Trustees); MemberKeyPair.fromArmored (null not covered by its catch)
 - Reproduction: Would be confirmed by: store an unreadable public key for one Member of a Circle and rotate its Circle Secret: the whole rotation fails and nobody is told which Trustee. Not run.
 - To close it: Name the Trustee in the refusal and log it; whether to skip that Trustee (it would lose access) is an owner decision.

@@ -1,4 +1,4 @@
-- Status: Accepted (owner, 2026-12-07): the lock stays off by default and the trade-off is written down. Before: - Status: Accepted (owner, 2026-12-07): accept the replay limit, documented in SECURITY.md, RUNNING.md and the RowSeal Javadoc. Before: # EDS 2.0: findings plan
+# EDS 2.0: findings plan
 
 Date: 2026-12-05. **Only what remains is listed here: rows which are Open, Partly fixed or Accepted.** The 168 findings which were fixed were dropped on 2026-12-04; the table with them is in git (`git show d07b890b:accessories/design/FINDINGS.md`) and what each fix did is in its commit messages. The statuses refer to `feature/refactor` at **00b80d9b** (Baseline 2; Baseline 1 was cce255e5; round 8 reviewed 1a455e68, whose code is d07b890b; `DATA-1`, found by round 8, is fixed in 9f7c74b4 and is not a row; the five findings of ours of round 8 are fixed in cce255e5 and dropped; `AVAIL-2 / R5-HTTP-1 / R8-AUTHZ-6 / R8-BBOX-1` is fixed in 00b80d9b and dropped, what the owner accepted of it is the new row `AVAIL-2R`); scope and relevance were classified on 2026-12-02 and, for the later rows, on 2026-12-03 and 2026-12-04 (the coordinator's proposal; the owner may overrule).
 
@@ -459,7 +459,7 @@ Only the rows which are not Fixed, the `Blocks` rows first. Each says how to rep
 ### AUTH-2: With the lock enabled, anyone can lock out any account, including the System Administrator
 
 - Severity: Medium; CONFIRMED
-- Status: Open (parked fix). code: CommonDao.beginAttempt counts failures by memberId only (no source); the default-delay variant R2-AUTHZ-1 was fixed by 55baa707 (held round 3), but round-4 authz lists AUTH-2 as known open
+- Status: Accepted (owner, 2026-12-07): the lock stays off by default and the trade-off is written down. Before: Open (parked fix). code: CommonDao.beginAttempt counts failures by memberId only (no source); the default-delay variant R2-AUTHZ-1 was fixed by 55baa707 (held round 3), but round-4 authz lists AUTH-2 as known open
 - Scope: Backend
 - Relevance: Owner decision: question: hard lock per account, per (account, source), or never for the Stone Administrator? Now: the lock is off by default (eds.auth.max.failed.attempts 0); when an administrator enables it, failures count per account and anyone can lock any account for 15 minutes
 - Where: eds-core/.../model/CommonDao.java:beginAttempt, managers/AuthAttempts.java
@@ -1349,7 +1349,7 @@ Only the rows which are not Fixed, the `Blocks` rows first. Each says how to rep
 ### R5-CRYPTO-1: Row seals have no freshness: an old sealed row put back with SQL is accepted (a removed or demoted Member regains access, also to data written after the removal)
 
 - Severity: Medium; CONFIRMED; long-standing (the row-seal design)
-- Status: Open. round 5, crypto reviewer. SECURITY.md ("What a database writer can still do", "Accepted limits") already lists the replay of an older valid row, deletion and the restore of an older database as limits; what it does not say is below
+- Status: Accepted (owner, 2026-12-07): accept the replay limit, documented in SECURITY.md, RUNNING.md and the RowSeal Javadoc. Before: Open. round 5, crypto reviewer. SECURITY.md ("What a database writer can still do", "Accepted limits") already lists the replay of an older valid row, deletion and the restore of an older database as limits; what it does not say is below
 - Scope: Backend
 - Relevance: Owner decision: question: accept the documented limit, or add freshness (an epoch row sealed with the MasterKey and bumped with each authority change, or a manifest with a version per row, the same mechanism as TOPIC8-1)? A change of the covered rows is a schema and model change: decide before go-live. Recommendation: accept for 2.0, and write the whole limit down (RUNNING.md, the RowSeal Javadoc, and in SECURITY.md that a resurrected row of a removed Member is not inert: the rotation set by the removal wraps the new Circle Secret for it) (proposal of 2026-12-03; the owner may overrule)
 - Where: eds-core/.../jce/RowSeal.java:58-260 (input is table, own id and columns, nothing that changes per write); model/entities/Sealed.java, RowSealListener.java:62-72 (a pure MAC check on load); RUNNING.md "Sealed rows and repairs" ("A row which someone changed with SQL ... fails its check")

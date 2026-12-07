@@ -454,6 +454,10 @@ whole stone. It is accepted for 2.0 (the Members of a group are known to each ot
 `SECURITY.md`); the way out is a larger `EDS_DB_POOL_SIZE`, which raises the room of the writes with it. One person may be two Members (an
 invitation makes an account): the limits are for accounts, not people.
 
+**A stalled upload** keeps its place, its row locks and its connection until the 60 second
+read timeout of the HTTP layer ends it (the pace floor is checked only after a read returns).
+This is an accepted limit (owner, 2026-12-07); the reserve of the pool keeps the other writes going.
+
 A login takes no slot, but it can wait, and it gives up on the wait after the lock timeout
 (`503`): the update of the session, the count of an attempt and the clear of the count wait for the
 row of the account while a write which holds the account (a change of a Circle holds its Member

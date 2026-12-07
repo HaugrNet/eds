@@ -257,8 +257,8 @@ it), `circleId`, `feature`, `kind`, `position`, `about` (entry ID), `name`, `mem
 
 `/api/v1/socket` (`SocketEndpoint`, `SocketHub`, `SocketCodec`), beside the REST API, not
 below its path. Frames are JSON text frames, the schemas `SocketFrame` and `SocketFrameType`
-of the contract; a frame has at most 256 KiB (an entry too large for a frame is written with
-the resource API). A client puts its own `ref` on a request and gets it back on the answer.
+of the contract; a frame has at most 256 KiB, and a message sent as several frames at most
+256 Ki characters in all (an entry too large for a frame is written with the resource API). A client puts its own `ref` on a request and gets it back on the answer.
 The hub knows nothing of what a feature is for: every request is authenticated and checked by
 `FeatureBean`/`FeatureManager` as a request of the resource API, and what happened is passed
 on after the transaction committed.
@@ -294,13 +294,14 @@ after AUTH"):
 |---|---|
 | connections waiting for AUTH, all and per source | 256 and 8; one more of a source is closed at once (1013), a source with fewer takes the place of the oldest of the source with most (`PreAuthSlots`) |
 | time to the first frame, which must be a valid AUTH | 5 seconds |
+| characters of one message, in one frame or in several, before AUTH and after | 64 Ki and 256 Ki; over it the connection is closed with 1009 "Message too big" |
 | characters waiting to be handled, before AUTH and after | 64 KiB and 4 MiB |
 | characters and frames waiting to be sent | 32 MiB and 4096 frames |
 | a connection over a limit | closed with 1013 "Too much is waiting" |
 | budget for signals after AUTH | 256 KiB at once, 32 KiB a second back; over it a signal is dropped silently |
 | budget for changes of entries after AUTH | 100 at once, 20 a second back; over it `SERVICE_BUSY` |
 | signal | up to 32768 characters (`MAX_SIGNAL_LENGTH`) |
-| close codes | 1008 for the client's failure (taken as an ended Session), 1013 for the stone's (locked, database) |
+| close codes | 1008 for the client's failure (taken as an ended Session), 1013 for the stone's (locked, database), 1009 for a message over its limit (Rune reconnects, Tolk reports the connection as lost) |
 
 - **Access ends promptly.** A committed change of Members, Circles, Trustees or the MasterKey
   (`AccessChange`) raises an access version (of everyone, of a Circle, or of one Member, kept

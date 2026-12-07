@@ -149,6 +149,14 @@ public class SocketHub {
     static final int MAX_WAITING_PER_SOURCE = 8;
     /** The most characters which may wait to be handled before AUTH: the AUTH frame is small. */
     static final long MAX_PENDING_RECEIVED_BEFORE_AUTH = 64L * 1024;
+    /**
+     * The most characters of one message, in one frame or in several, once
+     * the connection has its AUTH: the most bytes of one frame, which the
+     * library refuses beyond. Before AUTH it is {@link #MAX_PENDING_RECEIVED_BEFORE_AUTH}.
+     * Characters, not bytes: a message of several frames of text with
+     * multibyte characters may be longer in bytes than one frame can be.
+     */
+    static final long MAX_MESSAGE_CHARACTERS = SocketEndpoint.MAX_FRAME_BYTES;
     /** The characters of signals a connection may send at once, and how many come back a second. */
     static final long SIGNAL_BURST = 256L * 1024;
     static final long SIGNAL_RATE = 32L * 1024;
@@ -331,6 +339,36 @@ public class SocketHub {
         final Client client = clients.get(connectionId);
         if (client != null) {
             client.receive(text, () -> handle(client, text));
+        }
+    }
+
+    /**
+     * The most characters the connection may have in one message, whole, in
+     * one frame or in several. Zero for a connection the hub doesn't know
+     * (it has gone): anything it sends is refused.
+     *
+     * @param connectionId The ID of the connection
+     * @return Characters
+     */
+    long messageLimit(final String connectionId) {
+        final Client client = clients.get(connectionId);
+        if (client == null) {
+            return 0;
+        }
+        return (client.identity() == null) ? MAX_PENDING_RECEIVED_BEFORE_AUTH : MAX_MESSAGE_CHARACTERS;
+    }
+
+    /**
+     * A message of the connection is over its limit, see {@link #messageLimit(String)}:
+     * the connection is closed with 1009. It runs on the event loop of the
+     * connection, as the closing of a connection which is flooded does.
+     *
+     * @param connectionId The ID of the connection
+     */
+    void tooBig(final String connectionId) {
+        final Client client = clients.get(connectionId);
+        if (client != null) {
+            refuse(client, SocketConnection.MESSAGE_TOO_BIG, "Message too big", "A message is too big for");
         }
     }
 
@@ -1264,17 +1302,26 @@ public class SocketHub {
     }
 
     private void overloaded(final Client client) {
+        refuse(client, SocketConnection.TRY_AGAIN_LATER, "Too much is waiting", "Too much waits for");
+    }
+
+    /**
+     * Closes a connection which broke a limit, without telling it more than the
+     * close reason; the line of the log names the connection and the limit
+     * and never what it sent.
+     */
+    private void refuse(final Client client, final int code, final String reason, final String cause) {
         if (clients.remove(client.connection.id()) != null) {
             stopWaiting(client);
             gone(client);
             final String id = client.connection.id();
             if (client.identity() == null) {
                 // Before AUTH anyone could fill the log with it.
-                LOGGER.debug("Too much waits for the socket connection {} before its AUTH, it is closed.", id);
+                LOGGER.debug("{} the socket connection {} before its AUTH, it is closed.", cause, id);
             } else {
-                LOGGER.warn("Too much waits for the socket connection {}, it is closed.", id);
+                LOGGER.warn("{} the socket connection {}, it is closed.", cause, id);
             }
-            client.closeNow(SocketConnection.TRY_AGAIN_LATER, "Too much is waiting");
+            client.closeNow(code, reason);
         }
     }
 

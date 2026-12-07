@@ -2836,7 +2836,9 @@ presence, signals for calls). It isn't an operation of the contract, as OpenAPI 
 WebSockets; its frames are the schema `SocketFrame` (with `type` from `SocketFrameType`), with
 entries as `Entry`. The stone knows nothing of what a feature is for.
 
-**Frames.** Each is a JSON object in a text frame of at most 256 KiB (`MAX_FRAME_BYTES`); fields
+**Frames.** Each is a JSON object in a text frame of at most 256 KiB (`MAX_FRAME_BYTES`; a
+message sent as several frames is at most 256 Ki characters in all, 64 Ki before AUTH, counted
+by the endpoint, and over it the connection is closed with **1009**); fields
 which don't apply are omitted; `ref`, chosen by the client (at most 256 characters), is returned
 in the answer to the frame. A frame which isn't a JSON object or has no known `type` is answered
 `VERIFICATION_WARNING` ("The frame must be a JSON object." / "The frame has no known type."). The

@@ -63,7 +63,7 @@ Reviewers' reports, triage and regression files: `.claude/scratch/review/round6/
 Reviewers' reports and the matching: `.claude/scratch/review/round8/` (`authz.md`, `features.md`, `blackbox.md`, `crypto.md`, `http.md`, `data.md`, `matched.md`, `fixed-verdicts-1.md` to `-3.md`). The reviewers did not know this file; the matching compared with the code at HEAD and with the round-1 tree (bc13ac3b^). The matcher did not run any proof of concept again; the numbers of the proofs are the reviewers'.
 
 - **Counts:** 53 reported; 31 duplicates, 3 regressions of ours, 14 new, 2 re-opened Fixed rows, 3 not findings (see the Method bullet). The classes of the matching: A duplicate, B regression of ours, C new, D a Fixed row which was not fixed. Since cce255e5 these are closed and dropped: `R8-DOC5-2`, `R8-FEAT-9`, `R8-CRYPTO-1`, `R8-HTTP-3 / R8-FEAT-2`, `R8-CRYPTO-5`; `R8-FEAT-8` is Accepted (written limit); the ids in the bullets below name them as they were found.
-- **New rows (20; five of them dropped as fixed in cce255e5, `R8-FEAT-8` Accepted):** Fix if cheap `R8-HTTP-2` (Medium), `R8-HTTP-3 / R8-FEAT-2`, `R8-AUTHZ-3`, `R8-DATA-4`, `R8-BBOX-4`, `R8-FEAT-9`, `R8-CRYPTO-5`, `R8-DOC5-2`; Owner decision `R8-CRYPTO-1`, `R8-FEAT-5`, `R8-FEAT-8`; Accepted `R8-BBOX-8` (Low), `R8-BBOX-9`, `R8-FEAT-10`, `R8-FEAT-12`, `R8-FEAT-13`, `R8-HTTP-7`, `R8-HTTP-9`, `R8-HTTP-10`, `R8-HTTP-11` (Info).
+- **New rows (20; five of them dropped as fixed in cce255e5 and `R8-HTTP-2` (Medium) as fixed 2026-12-07 with `R8-HTTP-2a` and `R8-HTTP-2b` (Low, Accepted) as its remainders, `R8-FEAT-8` Accepted):** Fix if cheap `R8-HTTP-3 / R8-FEAT-2`, `R8-AUTHZ-3`, `R8-DATA-4`, `R8-BBOX-4`, `R8-FEAT-9`, `R8-CRYPTO-5`, `R8-DOC5-2`; Owner decision `R8-CRYPTO-1`, `R8-FEAT-5`, `R8-FEAT-8`; Accepted `R8-BBOX-8` (Low), `R8-BBOX-9`, `R8-FEAT-10`, `R8-FEAT-12`, `R8-FEAT-13`, `R8-HTTP-7`, `R8-HTTP-9`, `R8-HTTP-10`, `R8-HTTP-11` (Info).
 - **Regressions of our own changes:** `R8-CRYPTO-1` (4ef8a923: the binary MasterKey source rule, a documented trade-off with a worse worst case than the documented one), `R8-FEAT-9` (2b5ac134: its text says more than the code), `R8-DOC5-2` (2147ee59: a comment). Already rows: BLACKBOX-1 inside `AVAIL-2 / R5-HTTP-1` (ef28b7c4 with 55baa707; closed in 00b80d9b) and HTTP-1 inside `HTTP4-1` (996f91e0); the round-8 reviewers called both long-standing, the matching follows the earlier finding of the cause. Not regressions: DATA-3 (the grant loop and the missing Circle lock were at the round-1 tree), DATA-4 (the 401 of `updateMember` was there; the first choice of cd8fd0bb adds one more way in), FEATURES-6 (the chain of entries was bounded to 16 at the round-1 tree, the kinds were not).
 - **Re-opened Fixed rows (class D):** `R5-FEAT-5 / R6-FEAT-4` (db3c8760, 9c1b7aac): point (c) for a declaration of 2000 nested objects (500; the commit tested nested arrays only) was `R8-HTTP-3 / R8-FEAT-2` (fixed in cce255e5, all five parse points), and point (d), a dropped kind strands its entries, is `R8-FEAT-8` (Accepted: written limit in cce255e5).
 - **Extensions of existing rows** (written into their 'Re-found in round 8' lines): `AVAIL-2 / R5-HTTP-1` (the stronger fix: never refuse or delay an attempt before its passphrase is checked; done in 00b80d9b, the row is dropped), `R5-AUTHZ-4` (facet 3: a Trustee row on the key the rotation just retired), `R5-FEAT-3` (PostgreSQL evidence; expiry applies only to listings, also for the Data API read and for OFF and READONLY features), `AUTH-6` (a removal is defeated only until the rotation completes; a Circle Administrator cannot see or revoke pending invitations), `R5-HTTP-7` (CORS headers missing on the refusals of BodyLimit and BodyReceiver), `CRYPTO-1` (the refusal text 'several random words'; fixed in cce255e5), `INPUT-12` (token spellings, claim timing), `DATA-5` (the identities are `integer`; decide before go-live).
@@ -77,10 +77,10 @@ Computed from the Overview rows by a script (one row per underlying flaw) and ch
 |---|---|---|---|---|
 | Critical | 0 | 0 | 0 | 0 |
 | High | 0 | 0 | 0 | 0 |
-| Medium | 3 | 11 | 14 | 28 |
-| Low | 28 | 10 | 39 | 77 |
+| Medium | 2 | 11 | 14 | 27 |
+| Low | 28 | 10 | 41 | 79 |
 | Info | 3 | 5 | 37 | 45 |
-| **Total** | 34 | 26 | 90 | 150 |
+| **Total** | 33 | 26 | 92 | 151 |
 
 ### Relevance for 2.0 (classification of 2026-12-02; the rows of round 5, DOC5 and round 6 of 2026-12-03; of round 7 and round 8 of 2026-12-04)
 
@@ -90,12 +90,12 @@ Scope (`Backend`, `Rune`, `Tolk`, `Ops`, `Docs`) is the main place of the change
 
 | Scope | Blocks | Fix if cheap | Owner decision | Accept | Total |
 |---|---|---|---|---|---|
-| Backend | 0 | 16 | 14 | 77 | 107 |
+| Backend | 0 | 15 | 14 | 79 | 108 |
 | Rune | 0 | 2 | 1 | 9 | 12 |
 | Tolk | 0 | 0 | 3 | 1 | 4 |
 | Ops | 0 | 0 | 1 | 24 | 25 |
 | Docs | 0 | 1 | 1 | 0 | 2 |
-| **Total** | 0 | 19 | 20 | 111 | 150 |
+| **Total** | 0 | 18 | 20 | 113 | 151 |
 
 ### Backend blockers
 
@@ -121,7 +121,7 @@ The slow-body, stream-place and anonymous-flood cluster (AVAIL-3, R2-HTTP-2, R2-
 
 - Added in round 6 (2026-12-03; the Backend rows; the Docs rows are under Parked): R6-AUTHZ-11, R6-CRYPTO-2, R6-HTTP-5, R6-HTTP-8, R6-DATA-4; and the Fix-if-cheap items which are extensions of existing rows (R2-HTTP-7: retry the MasterKey source; R5-CRYPTO-3: clamp `eds_masterkey.kdf_iterations`; R5-DATA-7: the facets).
 
-- Added in round 8 (2026-12-04; the new rows): R8-HTTP-2 (a WebSocket message sent as fragments is not bounded: the biggest of the bundle, a partial-message handler and a test). (R8-HTTP-3 / R8-FEAT-2, R8-FEAT-9, R8-CRYPTO-5 and R8-DOC5-2 were fixed in cce255e5 and are dropped.) Fix-if-cheap items which are extensions of existing rows: R5-FEAT-3 (the lock only when something expired; expiry for the id read, the count and the Data API read), R5-AUTHZ-4 (facet 3: `lockCircle` in `processInvitation`), R6-DATA-4, R5-DATA-3 (time the upload body on the receiving side), CRYPTO-6 (`clearPassword()`), R6-BBOX-10 (HSTS in the two samples), R6-BBOX-9 (one README sentence). DATA-1 of round 8 is fixed (9f7c74b4) and is not listed.
+- Added in round 8 (2026-12-04; the new rows): (R8-HTTP-2, a WebSocket message sent as fragments, was fixed 2026-12-07 and is dropped.) (R8-HTTP-3 / R8-FEAT-2, R8-FEAT-9, R8-CRYPTO-5 and R8-DOC5-2 were fixed in cce255e5 and are dropped.) Fix-if-cheap items which are extensions of existing rows: R5-FEAT-3 (the lock only when something expired; expiry for the id read, the count and the Data API read), R5-AUTHZ-4 (facet 3: `lockCircle` in `processInvitation`), R6-DATA-4, R5-DATA-3 (time the upload body on the receiving side), CRYPTO-6 (`clearPassword()`), R6-BBOX-10 (HSTS in the two samples), R6-BBOX-9 (one README sentence). DATA-1 of round 8 is fixed (9f7c74b4) and is not listed.
 
 ### Backend: owner decisions
 
@@ -138,7 +138,6 @@ Added in round 8: R8-FEAT-5 (`keep: member` replace against `change` and `remove
 The re-verification of the 168 dropped Fixed rows found 11 which held in the code but had no test which fails if they regress (156 had one). Baseline 1 (cce255e5) added the guard tests of `AUTHZ3-5`, `R5-HTTP-4`, `R6-BBOX-5` and `R2-OPS-9`, and the tests of the dropped round-8 rows (`R8-CRYPTO-5`, the nesting depth; pins for `R8-FEAT-9` and the stranded entries), each shown red by reverting the line, except the pins. What is left:
 
 - Stone side: **CRYPTO3-4** (partly done: cce255e5 tests only the wipe of the request's secret in `perform()`; the internal read arrays in `processLocked` / `confirmSource` are not reachable from outside); **R2-CRYPTO-9** (a static check that `RowSeal` and `SettingsSeal` compare MACs only through `MessageDigest.isEqual`; low value; decided skip, not done).
-- From the new rows of round 8: R8-HTTP-2 (a fragmented message of 2 x 200 KiB closes with 1009).
 - Rune and Tolk (parked, listed only): R2-RUNE-6, RUNE3-2, RUNE3-4, RUNE3-7, RUNE4-4.
 - The regressed comment of the re-verification, `R8-DOC5-2`, was fixed in cce255e5.
 
@@ -282,7 +281,8 @@ The rows stay in the Overview; counts only here.
 | R6-BBOX-17 | Info | Accepted (small groups: operations; the name is the stone's own (`STONE_NAME`)) | Ops | Accept | `stone start` removes any stopped container with the container name | accessories/podman/stone :1318 (`podman rm "${name}"`, no label check) |
 | R7-HTTP-2 | Info | Accepted (cosmetic: a second `Connection: close` line on a refused body; which layer writes it was not run; if it exists it comes from BodyReceiver, 996f91e0) | Backend | Accept | A body refused by BodyLimit or BodyReceiver may carry the header `Connection: close` twice | BodyLimit.java:212; BodyReceiver.java:299 |
 | R7-BBOX-2 | Info | Accepted (inert: the stone-only build has no web app, so the filter only decorates the stone's own 404 page) | Backend | Accept | The security-header filter of the web app (CSP of Rune) is also wired in the stone-only build, where it answers the 404 page of paths outside /api and /q | application.properties :142-149 |
-| R8-HTTP-2 | Medium | Open | Backend | Fix if cheap | A WebSocket message sent as fragments is not bounded: the 256 KiB limit is per frame, so an anonymous connection makes the stone buffer tens of MB for its 5 s, an authenticated one without end | SocketEndpoint.java :57, :67 (`@OnMessage(maxMessageSize = MAX_FRAME_BYTES)`, `setMaxTextMessageBufferSize`); application.properties `quarkus.websocket.max-frame-size`; RUNNING.md :264 |
+| R8-HTTP-2a | Low | Accepted (owner, 2026-12-07; written in SECURITY.md and RUNNING.md) | Backend | Accept | A client which sends WebSocket pings and never reads makes the stone queue a pong for each: memory grows with the client's bandwidth until the connection ends (before AUTH 5 s; after AUTH only the idle timeout, which does not fire while bytes arrive). Reasoned from the library source (`FrameHandler.onPingFrame`), not shown by a PoC; no Jakarta API sees incoming pings, a fix needs the Netty pipeline | SocketEndpoint.java; SECURITY.md accepted limits |
+| R8-HTTP-2b | Low | Accepted (owner, 2026-12-07; written in SECURITY.md and RUNNING.md) | Backend | Accept | An authenticated connection can hold one unfinished message of up to 256 Ki characters (about 512 KiB, more with buffer capacity) for as long as it lives (no timer for a message under way); one frame of up to 256 KiB is also held by the WebSocket layer before the count. R8-HTTP-2 itself is fixed: the endpoint counts the characters of a message over its fragments, 64 Ki before AUTH, 256 Ki after, close 1009 | SocketEndpoint.java; SECURITY.md accepted limits |
 | R8-FEAT-8 | Low | Accepted (written limit, cce255e5: FEATURES.md, features.md, openapi.json; re-opened part (d) of R5-FEAT-5 / R6-FEAT-4) | Backend | Accept | Entries of a kind which a replaced declaration no longer has can be neither changed, removed nor pruned | FeatureManager.java :734-740 (`kind`, called by `changeEntry`, `removeEntry`, `closeEntry` with the stored entry's kind), `prune` (walks declared kinds only) |
 | R8-FEAT-5 | Low | Open | Backend | Owner decision | `keep: member` and `member-about` let a Member replace their entry whatever the kind says about change and remove | FeatureManager.java :411-419 (`addEntry`) and :857-879 (`replace`: checks `refuseClosed(own)` only, never `kind.change()` or `kind.remove()`) |
 | R8-DATA-4 | Low | Accepted (owner, 2026-12-07) | Backend | Accept | Concurrent changes of the keys or the passphrase of one account answer 401 "Cannot authenticate" for a right passphrase | AbstractManager.java :533-547 (`lockAndRereadMember` returns false when the salt or keys changed meanwhile); ProcessMemberManager.java :633-635 (`updateMember`), :780-782 (`rotateKeys`); the first choice (cd8fd0bb) is one more way into the same branch |
@@ -1887,16 +1887,6 @@ Only the rows which are not Fixed, the `Blocks` rows first. Each says how to rep
 - Where: eds-quarkus/src/main/resources/application.properties :142-149 (`quarkus.http.filter.pwa.matches=/(?!api/|q/).*`)
 - Reproduction: `GET /` on the stone-only jar: the 404 page carries the web app's CSP.
 - To close it: Nothing; or limit the filter to the build with the web app.
-
-### R8-HTTP-2: A WebSocket message sent as fragments is not bounded: the 256 KiB limit is per frame, so an anonymous connection makes the stone buffer tens of MB for its 5 s, an authenticated one without end
-
-- Severity: Medium; CONFIRMED (PoC); long-standing (the same at the round-1 tree; the 256 KiB frame limit did not address it)
-- Status: Open. round 8; RUNNING.md :264 says it ("a message sent as several frames is not shown to be bounded") but no row existed
-- Scope: Backend
-- Relevance: Fix if cheap: a few lines (a partial-message handler) and a test; temporary, heap-bound; a hostile client is needed, but it is cheap for the attacker; classified by the coordinator (proposal of 2026-12-04; the owner may overrule)
-- Where: SocketEndpoint.java :57, :67 (`@OnMessage(maxMessageSize = MAX_FRAME_BYTES)`, `setMaxTextMessageBufferSize`); application.properties `quarkus.websocket.max-frame-size`; RUNNING.md :264
-- Reproduction: `http/frag.py`: one connection, no AUTH, a first text frame without FIN and then 400 continuation frames of 200 KB: 80 MB accepted, no close, the heap went from 31 MB to 265 MB. `frag2.py 35210 400` on a stone with `-Xmx256m`: the connection took 126 MB until the stone dropped it at the 5 s AUTH timeout (nothing logged, no OOM). `frag3.py 35210 6 150` (six such connections): an unrelated `POST /version` took 2.49 s (GC pressure) while the attackers held about 210 MB. `frag4.py` (after AUTH, 20 MB of one unfinished message): still held and open 12 s later, nothing ends it. `MAX_PENDING_RECEIVED` (4 MiB) and `MAX_PENDING_RECEIVED_BEFORE_AUTH` (64 KiB) see a message only after it was delivered. Not run: the effect with an OutOfMemoryError on a small heap, bandwidth-bound floods.
-- To close it: Handle the endpoint with the partial-message handler (`@OnMessage(String, boolean last)`), count the length, close 1009 once the sum passes 256 KiB; or the Undertow/Quarkus setting for the maximum message size across fragments if there is one. Test with a fragmented message of 2 x 200 KiB.
 
 ### R8-FEAT-8: Entries of a kind which a replaced declaration no longer has can be neither changed, removed nor pruned
 

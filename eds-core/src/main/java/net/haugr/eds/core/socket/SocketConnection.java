@@ -31,6 +31,9 @@ public interface SocketConnection {
     /** Close code: the connection broke a rule, e.g. it isn't authenticated. */
     int POLICY_VIOLATION = 1008;
 
+    /** Close code: a message is too big. */
+    int MESSAGE_TOO_BIG = 1009;
+
     /** Close code: too much waits for the connection. */
     int TRY_AGAIN_LATER = 1013;
 

@@ -429,6 +429,32 @@ final class EdsSocketTest {
         }
     }
 
+    /**
+     * The JDK client cuts a message longer than its buffer (16 KiB) into frames of its own, so one of 100 KiB reaches
+     * the stone as several fragments and is handled as a message whole (the hub answers it with an error: the Circle is
+     * not joined), and one of 256 KiB and one character is closed with 1009, as the limit of a message is the same for all frames.
+     */
+    @Test
+    void testAMessageWhichTheClientCutsIntoFramesIsBounded() throws Exception {
+        final String admin = login("admin", ADMIN_CREDENTIAL);
+        try (Client client = connect()) {
+            client.expect(client.send("""
+                    {"type": "AUTH", "token": "%s"}
+                    """.formatted(admin)), "READY");
+
+            assertEquals("ERROR", client.expect(client.send(signal(100 * 1024)), "ERROR").getString("type"));
+            // Exactly one character over the limit, so the crossing is on the last frame whatever the size of the frames of the client.
+            client.post(signal((256 * 1024) + 1));
+            assertEquals(1009, client.closeCode());
+        }
+    }
+
+    private static String signal(final int length) {
+        final String head = "{\"type\": \"SIGNAL\", \"circleId\": \"x\", \"feature\": \"notes\", \"signal\": \"";
+        final String tail = "\"}";
+        return head + "a".repeat(length - head.length() - tail.length()) + tail;
+    }
+
     // =========================================================================
     // Helpers
     // =========================================================================

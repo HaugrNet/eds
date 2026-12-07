@@ -42,6 +42,15 @@ import org.slf4j.LoggerFactory;
  * page therefore can't use a browser's connection without the token, so the
  * Origin isn't checked.</p>
  *
+ * <p>A message is a whole of one frame or of several, and its size is
+ * bounded here: the library bounds one frame
+ * ({@code quarkus.websocket.max-frame-size}) and nothing else (its
+ * {@code maxMessageSize} and {@code setMaxTextMessageBufferSize} are only
+ * stored, never read), so the message method takes the message as the
+ * fragments arrive and counts their characters. It runs on the event loop of
+ * its connection, one fragment after the other, and one endpoint object
+ * serves one connection.</p>
+ *
  * @author Kim Jensen
  * @since EDS 2.0
  */
@@ -51,26 +60,79 @@ public class SocketEndpoint {
     private static final Logger LOGGER = LoggerFactory.getLogger(SocketEndpoint.class);
 
     /**
-     * Largest frame, in bytes. An entry whose content doesn't fit, Base64
-     * and all, is written with the resource API.
+     * Largest frame, in bytes: the value of {@code quarkus.websocket.max-frame-size}
+     * (the library's decoder refuses a longer frame with 1009). It is also the
+     * most characters of one message, see {@link SocketHub#MAX_MESSAGE_CHARACTERS}.
+     * An entry whose content doesn't fit, Base64 and all, is written with the
+     * resource API.
      */
     static final int MAX_FRAME_BYTES = 256 * 1024;
 
     private SocketHub hub = null;
+    /** The fragments of the message which is under way, or null when none is. */
+    private StringBuilder partial = null;
+    /**
+     * The connection was closed because a message was too big. The hub closes
+     * on another thread, so fragments may still arrive before the library sees
+     * the connection as closed: they are dropped here, so the refusal is made once
+     * and nothing more is kept.
+     */
+    private boolean refused = false;
 
     @OnOpen
     public void open(final Session session) {
-        session.setMaxTextMessageBufferSize(MAX_FRAME_BYTES);
         hub().open(new SessionConnection(session));
     }
 
-    @OnMessage(maxMessageSize = MAX_FRAME_BYTES)
-    public void message(final Session session, final String text) {
-        hub().receive(session.getId(), text);
+    /**
+     * One fragment of a text message; {@code last} is true for the final one.
+     * The characters of the fragments are counted against the limit of the
+     * connection (the hub gives it: little before AUTH, more after), and a
+     * message over it closes the connection with 1009. The count is of the
+     * message, so it starts again at the next one. The limit in force at each
+     * fragment is applied to the running sum of the message: one which is begun
+     * before the stone has handled the AUTH and ends after it is judged by the
+     * larger limit at its end (but a fragment which takes the sum over the small
+     * limit while no identity exists is refused).
+     *
+     * @param session The session
+     * @param text The fragment
+     * @param last True if the message ends with this fragment
+     */
+    @OnMessage
+    public void message(final Session session, final String text, final boolean last) {
+        if (refused) {
+            return;
+        }
+        final String id = session.getId();
+        final long length = ((partial == null) ? 0 : partial.length()) + (long) text.length();
+        final long limit = hub().messageLimit(id);
+        if (length > limit) {
+            refused = true;
+            partial = null;
+            hub().tooBig(id);
+        } else if (last && (partial == null)) {
+            // The usual case, a message of one frame: no copy.
+            hub().receive(id, text);
+        } else {
+            if (partial == null) {
+                // Room to grow, but never for more than the message may have.
+                partial = new StringBuilder((int) Math.min(text.length() * 2L, limit));
+            }
+            partial.append(text);
+            if (last) {
+                final String whole = partial.toString();
+                partial = null;
+                hub().receive(id, whole);
+            }
+        }
     }
 
     @OnClose
     public void close(final Session session) {
+        // The library may run this on another thread than message(): the race is benign, as the field is only
+        // cleared here and a stale value is garbage with the endpoint, which belongs to this connection.
+        partial = null;
         hub().closed(session.getId());
     }
 

@@ -148,9 +148,11 @@ Next to those operations, the Members of a Circle work with the entries over the
 WebSocket `/socket` (e.g. `ws://localhost:8080/api/v1/socket`, `wss://` with TLS),
 and are told there what changes. It isn't an operation of this specification, as
 OpenAPI doesn't describe WebSockets; its frames are the schema `SocketFrame` (with
-the `type` from `SocketFrameType`), with entries as the schema `Entry`. Each frame is
-a JSON object in a text frame of at most 256 KiB; fields which don't apply are
-omitted, and `ref`, chosen by the client, is returned in the answer to the frame.
+the `type` from `SocketFrameType`), with entries as the schema `Entry`. Each message is
+a JSON object, in one text frame of at most 256 KiB or in several frames of at most 256 Ki
+characters in all (64 Ki characters before AUTH); a longer message closes the connection
+(1009). Fields which don't apply are omitted, and `ref`, chosen by the client, is returned
+in the answer to the frame.
 
 1. The first frame must be `AUTH`, with the session as `token` (Base64), within 5
    seconds; EDS answers `READY` with the Member. Browsers can't send an

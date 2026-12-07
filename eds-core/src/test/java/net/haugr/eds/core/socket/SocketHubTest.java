@@ -1308,6 +1308,73 @@ final class SocketHubTest extends DatabaseSetup {
     }
 
     @Test
+    void testTheLimitOfAMessageIsLittleBeforeAuthMoreAfterAndNothingForAConnectionWhichIsGone() {
+        final Peer waiting = open();
+        assertEquals(SocketHub.MAX_PENDING_RECEIVED_BEFORE_AUTH, hub.messageLimit(waiting.id()));
+        assertEquals(64L * 1024, hub.messageLimit(waiting.id()));
+
+        final Peer authenticated = authenticated(MEMBER_3);
+        assertEquals(SocketHub.MAX_MESSAGE_CHARACTERS, hub.messageLimit(authenticated.id()));
+        assertEquals(256L * 1024, hub.messageLimit(authenticated.id()));
+        // The limit of a message is the size of a frame.
+        assertEquals(SocketEndpoint.MAX_FRAME_BYTES, hub.messageLimit(authenticated.id()));
+
+        hub.closed(authenticated.id());
+        assertEquals(0L, hub.messageLimit(authenticated.id()));
+        assertEquals(0L, hub.messageLimit("never-opened"));
+        hub.closed(waiting.id());
+    }
+
+    @Test
+    void testAMessageWhichIsTooBigClosesTheConnectionOnceWithoutAWarningBeforeAuth() throws InterruptedException {
+        try (LogCapture log = LogCapture.of(SocketHub.class)) {
+            final Peer peer = open();
+
+            hub.tooBig(peer.id());
+            hub.tooBig(peer.id());
+            assertTrue(peer.closed.await(WAIT_SECONDS, TimeUnit.SECONDS));
+            assertEquals(SocketConnection.MESSAGE_TOO_BIG, peer.code.get());
+            assertEquals(1009, peer.code.get());
+            assertEquals(0, hub.connections());
+            // Anyone could do it, so it isn't a WARN; and it is closed once.
+            assertEquals(List.of(), log.warnings());
+            assertEquals(1, peer.closes.get());
+            // The connection is not known any more.
+            assertEquals(0L, hub.messageLimit(peer.id()));
+        }
+    }
+
+    @Test
+    void testAMessageWhichIsTooBigFreesThePlaceForTheAuth() throws InterruptedException {
+        final List<Peer> held = new java.util.ArrayList<>();
+        for (int i = 0; i < SocketHub.MAX_WAITING_PER_SOURCE; i++) {
+            held.add(openFrom("203.0.113.7"));
+        }
+
+        hub.tooBig(held.getFirst().id());
+        assertTrue(held.getFirst().closed.await(WAIT_SECONDS, TimeUnit.SECONDS));
+        // The source holds 7 places now, so one more of it is let in and not refused at once.
+        final Peer next = openFrom("203.0.113.7");
+        assertEquals(1L, next.closed.getCount());
+        assertEquals(SocketHub.MAX_WAITING_PER_SOURCE, hub.connections());
+        held.stream().skip(1).forEach(peer -> hub.closed(peer.id()));
+        hub.closed(next.id());
+    }
+
+    @Test
+    void testAMessageWhichIsTooBigAfterAuthIsAWarnWithoutItsContent() throws InterruptedException {
+        try (LogCapture log = LogCapture.of(SocketHub.class)) {
+            final Peer peer = authenticated(MEMBER_3);
+
+            hub.tooBig(peer.id());
+            assertTrue(peer.closed.await(WAIT_SECONDS, TimeUnit.SECONDS));
+            assertEquals(SocketConnection.MESSAGE_TOO_BIG, peer.code.get());
+            assertEquals(0, hub.connections());
+            assertEquals(List.of("A message is too big for the socket connection " + peer.id() + ", it is closed."), log.warnings());
+        }
+    }
+
+    @Test
     void testNothingOfACircleIsSentBeforeTheAccessIsCheckedAgain() throws InterruptedException {
         final ManualWork work = manualWork();
         final Peer reader = joinedBy(work, MEMBER_3);
@@ -1747,6 +1814,7 @@ final class SocketHubTest extends DatabaseSetup {
         private final CountDownLatch sending = new CountDownLatch(1);
         private final CountDownLatch closed = new CountDownLatch(1);
         private final AtomicInteger code = new AtomicInteger();
+        private final AtomicInteger closes = new AtomicInteger();
         private byte[] token = null;
         private String source = null;
 
@@ -1841,6 +1909,7 @@ final class SocketHubTest extends DatabaseSetup {
         @Override
         public void close(final int closeCode, final String reason) {
             code.set(closeCode);
+            closes.incrementAndGet();
             closed.countDown();
         }
     }

@@ -543,6 +543,7 @@ Each is argued in its chapter; this is the list.
 - DNS rebinding of a MasterKey source, for those who may name one.
 - Claims held by a database session stop rotations and the sanity job until the owner ends it; the stone counts and tells.
 - Many requests just under the body limit cost memory up to the budget.
+- Two requests which change the same account at the same moment (a change of the passphrase, the first passphrase choice, a rotation of the keys): the second has proven its passphrase against the keys as they were, finds them changed once it has locked the account, and is answered `401` "Cannot authenticate the Account from the given Credentials", though the passphrase was right when it was checked. Nothing is changed and nothing is revealed (the caller has proven the passphrase). A retry with the passphrase now in force works; a retry with the old one is rightly refused, so the answer is not "busy, try again". Accepted by the owner on 2026-12-07 (R8-DATA-4).
 
 ## Deliberately not defended
 

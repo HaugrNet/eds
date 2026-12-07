@@ -78,9 +78,9 @@ Computed from the Overview rows by a script (one row per underlying flaw) and ch
 | Critical | 0 | 0 | 0 | 0 |
 | High | 0 | 0 | 0 | 0 |
 | Medium | 10 | 15 | 6 | 31 |
-| Low | 37 | 10 | 32 | 79 |
+| Low | 36 | 10 | 33 | 79 |
 | Info | 4 | 5 | 36 | 45 |
-| **Total** | 51 | 30 | 74 | 155 |
+| **Total** | 50 | 30 | 75 | 155 |
 
 ### Relevance for 2.0 (classification of 2026-12-02; the rows of round 5, DOC5 and round 6 of 2026-12-03; of round 7 and round 8 of 2026-12-04)
 
@@ -90,12 +90,12 @@ Scope (`Backend`, `Rune`, `Tolk`, `Ops`, `Docs`) is the main place of the change
 
 | Scope | Blocks | Fix if cheap | Owner decision | Accept | Total |
 |---|---|---|---|---|---|
-| Backend | 0 | 32 | 16 | 62 | 110 |
+| Backend | 0 | 31 | 16 | 63 | 110 |
 | Rune | 1 | 2 | 2 | 8 | 13 |
 | Tolk | 0 | 0 | 3 | 1 | 4 |
 | Ops | 0 | 1 | 1 | 24 | 26 |
 | Docs | 0 | 1 | 1 | 0 | 2 |
-| **Total** | 1 | 36 | 23 | 95 | 155 |
+| **Total** | 1 | 35 | 23 | 96 | 155 |
 
 ### Backend blockers
 
@@ -121,7 +121,7 @@ The slow-body, stream-place and anonymous-flood cluster (AVAIL-3, R2-HTTP-2, R2-
 
 - Added in round 6 (2026-12-03; the Backend rows; the Docs rows are under Parked): R6-AUTHZ-11, R6-CRYPTO-2, R6-HTTP-5, R6-HTTP-8, R6-HTTP-10, R6-DATA-4; and the Fix-if-cheap items which are extensions of existing rows (R2-HTTP-7: retry the MasterKey source; R5-CRYPTO-3: clamp `eds_masterkey.kdf_iterations`; R5-DATA-7: the facets).
 
-- Added in round 8 (2026-12-04; the new rows): R8-HTTP-2 (a WebSocket message sent as fragments is not bounded: the biggest of the bundle, a partial-message handler and a test), R8-DATA-4 (SERVICE_BUSY instead of 401), R8-BBOX-4 (426 for `/api/` on the plain port). (R8-HTTP-3 / R8-FEAT-2, R8-FEAT-9, R8-CRYPTO-5 and R8-DOC5-2 were fixed in cce255e5 and are dropped.) Fix-if-cheap items which are extensions of existing rows: R5-FEAT-3 (the lock only when something expired; expiry for the id read, the count and the Data API read), R5-AUTHZ-4 (facet 3: `lockCircle` in `processInvitation`), R6-DATA-4, R5-DATA-3 (time the upload body on the receiving side), CRYPTO-6 (`clearPassword()`), R6-BBOX-10 (HSTS in the two samples), R6-BBOX-9 (one README sentence). DATA-1 of round 8 is fixed (9f7c74b4) and is not listed.
+- Added in round 8 (2026-12-04; the new rows): R8-HTTP-2 (a WebSocket message sent as fragments is not bounded: the biggest of the bundle, a partial-message handler and a test), R8-BBOX-4 (426 for `/api/` on the plain port). (R8-HTTP-3 / R8-FEAT-2, R8-FEAT-9, R8-CRYPTO-5 and R8-DOC5-2 were fixed in cce255e5 and are dropped.) Fix-if-cheap items which are extensions of existing rows: R5-FEAT-3 (the lock only when something expired; expiry for the id read, the count and the Data API read), R5-AUTHZ-4 (facet 3: `lockCircle` in `processInvitation`), R6-DATA-4, R5-DATA-3 (time the upload body on the receiving side), CRYPTO-6 (`clearPassword()`), R6-BBOX-10 (HSTS in the two samples), R6-BBOX-9 (one README sentence). DATA-1 of round 8 is fixed (9f7c74b4) and is not listed.
 
 ### Backend: owner decisions
 
@@ -289,7 +289,7 @@ The rows stay in the Overview; counts only here.
 | R8-HTTP-2 | Medium | Open | Backend | Fix if cheap | A WebSocket message sent as fragments is not bounded: the 256 KiB limit is per frame, so an anonymous connection makes the stone buffer tens of MB for its 5 s, an authenticated one without end | SocketEndpoint.java :57, :67 (`@OnMessage(maxMessageSize = MAX_FRAME_BYTES)`, `setMaxTextMessageBufferSize`); application.properties `quarkus.websocket.max-frame-size`; RUNNING.md :264 |
 | R8-FEAT-8 | Low | Accepted (written limit, cce255e5: FEATURES.md, features.md, openapi.json; re-opened part (d) of R5-FEAT-5 / R6-FEAT-4) | Backend | Accept | Entries of a kind which a replaced declaration no longer has can be neither changed, removed nor pruned | FeatureManager.java :734-740 (`kind`, called by `changeEntry`, `removeEntry`, `closeEntry` with the stored entry's kind), `prune` (walks declared kinds only) |
 | R8-FEAT-5 | Low | Open | Backend | Owner decision | `keep: member` and `member-about` let a Member replace their entry whatever the kind says about change and remove | FeatureManager.java :411-419 (`addEntry`) and :857-879 (`replace`: checks `refuseClosed(own)` only, never `kind.change()` or `kind.remove()`) |
-| R8-DATA-4 | Low | Open | Backend | Fix if cheap | Concurrent changes of the keys or the passphrase of one account answer 401 "Cannot authenticate" for a right passphrase | AbstractManager.java :533-547 (`lockAndRereadMember` returns false when the salt or keys changed meanwhile); ProcessMemberManager.java :633-635 (`updateMember`), :780-782 (`rotateKeys`); the first choice (cd8fd0bb) is one more way into the same branch |
+| R8-DATA-4 | Low | Accepted (owner, 2026-12-07) | Backend | Accept | Concurrent changes of the keys or the passphrase of one account answer 401 "Cannot authenticate" for a right passphrase | AbstractManager.java :533-547 (`lockAndRereadMember` returns false when the salt or keys changed meanwhile); ProcessMemberManager.java :633-635 (`updateMember`), :780-782 (`rotateKeys`); the first choice (cd8fd0bb) is one more way into the same branch |
 | R8-BBOX-4 | Low | Open | Backend | Fix if cheap | With a certificate and EDS_PUBLIC_HOST, a plain-HTTP API request is answered 308 after its body (the passphrase) was sent in the clear, and the client repeats it over HTTPS without any sign | TransportPolicy.java, SecureTransport.java (703ce1c1); application.properties and RUNNING.md (the description of the default) |
 | R8-BBOX-8 | Low | Accepted (small groups: needs a few hundred thousand anonymous requests; a log copy is easy to keep; SUSPECTED, not run to the end) | Backend | Accept | An anonymous client can fill the rotating log with one INFO line per request and push the claim code banner out | CommonService (`<endpoint> completed in ... ms` / `rejected: no Session token` at INFO for every request); `stone` (`QUARKUS_LOG_FILE_ROTATION_MAX_FILE_SIZE=10M`, `MAX_BACKUP_INDEX=5`) |
 | R8-BBOX-9 | Info | Accepted (negligible: browsers and curl sanitise the name; only a hand-written client which trusts `filename=` is exposed; the `filename*=UTF-8''...` part is encoded correctly and control and bidi characters are refused by the name rule, so there is no header injection) | Backend | Accept | `Content-Disposition` `filename=` keeps path separators and percent sequences of the Data Object name (`../../etc/passwd`, `%0d%0aX: y`, `na;me=x`) | DataService content response, ContentPolicy.java :73 (the builder of the plain `filename=`) |
@@ -391,6 +391,7 @@ Documented limits, not defects; each is written in the document named, and the r
 - **Look-alikes which the table does not hold** (small capitals, two-letter pairs such as `rn` and `m`, accents, thousands of other Unicode pairs) are different names; names which differ only in `i`, `l`, `1`, `|`, `o`, `0` clash by design. `SECURITY.md`, "Names, invitations and Circle Administrators" (Wave 2 increment 12, names).
 - **The clipboard.** Rune empties a copied recovery code when the dialog closes and after a minute, but a clipboard history or manager may keep it, and a page without the focus can't write the clipboard (the browser refuses), so a tab in the background is emptied only when it gets the focus again. `RUNE.md`, the account recovery code; the focus case is written only in `secret-clipboard.ts` (RUNE3-5, AUTHZ4-8).
 - **Peers channel.** The CPU of reading the notifications of a flood is the database's and the stone's. `SECURITY.md`, "Several stones on one database".
+- **Two changes of one account at the same moment** answer the second with 401 "Cannot authenticate" though its passphrase was right when checked; a retry with the passphrase now in force works. Accepted (owner, 2026-12-07). `SECURITY.md`, "Accepted limits, gathered" (R8-DATA-4).
 - **Claims held by a database session** stop the rotations and the sanity job until the owner ends that session; the stone only counts and tells. `SECURITY.md`, "Several stones on one database" (PEER-2).
 - **An old MasterKey source kept as the main one** after a replacement, on a database whose holder marked the new version as next again, is used. `SECURITY.md`, "Replacing the MasterKey"; `RUNNING.md` says to remove the old source.
 - **Rows put back, rows deleted, an older database restored.** A database writer can replay an older valid row with its seal, delete rows and restore an older database; the seals bind a row to its id, not to its age. `SECURITY.md`, "What a database writer can still do" (R5-CRYPTO-1, which holds the owner question of a freshness counter).
@@ -1989,9 +1990,9 @@ Only the rows which are not Fixed, the `Blocks` rows first. Each says how to rep
 ### R8-DATA-4: Concurrent changes of the keys or the passphrase of one account answer 401 "Cannot authenticate" for a right passphrase
 
 - Severity: Low; CONFIRMED (PoC); long-standing (the round-1 tree had the same answer for `updateMember`; `rotateKeys` copies it; the first choice of cd8fd0bb adds one more way in, which is not a regression)
-- Status: Open. round 8
+- Status: Accepted (owner, 2026-12-07). round 8. Written in `SECURITY.md`, "Accepted limits, gathered". The design review of 2026-12-07 rejected SERVICE_BUSY: in the usual case (the passphrase was changed by the other request) a retry with the old passphrase is refused again, so "try again" would send the client into a second 401; the test `AbstractRotationLockOrderTest:790` pins the 401; only a rekey with an unchanged passphrase is truly retryable.
 - Scope: Backend
-- Relevance: Fix if cheap: SERVICE_BUSY in the three places; check the ManagementBean tests which assert 401 there (proposal of 2026-12-04; the owner may overrule)
+- Relevance: Accept: a rare race of two requests on one account at the same moment; nothing is changed and nothing is revealed
 - Where: AbstractManager.java :533-547 (`lockAndRereadMember` returns false when the salt or keys changed meanwhile); ProcessMemberManager.java :633-635 (`updateMember`), :780-782 (`rotateKeys`); the first choice (cd8fd0bb) is one more way into the same branch
 - Reproduction: `data/t6.py` (two stones, `POST /members/rotateKeys` in parallel for 45 s): 39 of 78 answered `returnCode 401 "Cannot authenticate the Account from the given Credentials."` though the passphrase was right and the account not locked; `t4.py` A: two first choices at once, the loser gets the same 401 (the winner's passphrase is the only one that works afterwards, as designed). The refusal is right, the text is not: the user may believe the passphrase is wrong, a client may count it as a failed login. It does not count against the lockout (raised after the check).
 - To close it: Answer these with SERVICE_BUSY: 'the account was changed at the same moment, try again' (`updateMember`, `rotateKeys`, the first choice).

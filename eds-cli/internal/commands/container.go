@@ -1,13 +1,16 @@
 package commands
 
 import (
+	"net/url"
 	"os"
+	"sort"
 	"time"
 
 	"github.com/HaugrNet/eds/eds-cli/internal/agent"
 	"github.com/HaugrNet/eds/eds-cli/internal/config"
 	"github.com/HaugrNet/eds/eds-cli/internal/exit"
 	"github.com/HaugrNet/eds/eds-cli/internal/i18n"
+	"github.com/HaugrNet/eds/eds-cli/internal/secureurl"
 	"github.com/HaugrNet/eds/eds-cli/internal/service"
 	"github.com/HaugrNet/eds/eds-cli/internal/strength"
 )
@@ -112,6 +115,16 @@ func (c *command) login(args []string) error {
 	container, err := service.Unlock(c.prompt())
 	if err != nil {
 		return err
+	}
+	names := make([]string, 0, len(container.Stones))
+	for name := range container.Stones {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		if u, err := url.Parse(container.Stones[name].URL); err == nil && secureurl.Plain(u) && !secureurl.Loopback(u.Hostname()) {
+			c.proxyNote(u)
+		}
 	}
 	if err := agent.Spawn(container, *lifetime); err != nil {
 		return exit.New(exit.Other, "%s", i18n.T("Cannot start the agent: %v", err))

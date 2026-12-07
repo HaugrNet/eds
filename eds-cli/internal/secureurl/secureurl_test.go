@@ -1,6 +1,7 @@
 package secureurl
 
 import (
+	"errors"
 	"net/http"
 	"net/url"
 	"testing"
@@ -94,5 +95,23 @@ func TestCheckRedirect(t *testing.T) {
 	}
 	if err := CheckRedirect(request("https://eds.example.com/b"), make([]*http.Request, 10)); err == nil {
 		t.Error("ten redirects were followed")
+	}
+}
+
+func TestProxyOfNamesOnlyTheHost(t *testing.T) {
+	stone, _ := url.Parse("http://203.0.113.9/api/v1")
+	defer func(old func(*http.Request) (*url.URL, error)) { proxyFor = old }(proxyFor)
+	secret := "http://user:secret@proxy.example:3128/path"
+	proxyFor = func(*http.Request) (*url.URL, error) { return url.Parse(secret) }
+	if got := ProxyOf(stone); got != "proxy.example:3128" {
+		t.Errorf("ProxyOf = %q, want proxy.example:3128", got)
+	}
+	proxyFor = func(*http.Request) (*url.URL, error) { return nil, nil }
+	if got := ProxyOf(stone); got != "" {
+		t.Errorf("no proxy: ProxyOf = %q", got)
+	}
+	proxyFor = func(*http.Request) (*url.URL, error) { return nil, errors.New("bad " + secret) }
+	if got := ProxyOf(stone); got != "" {
+		t.Errorf("an error: ProxyOf = %q", got)
 	}
 }

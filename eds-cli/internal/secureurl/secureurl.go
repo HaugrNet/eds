@@ -110,6 +110,21 @@ func EnvAllows() bool {
 	return strings.EqualFold(strings.TrimSpace(os.Getenv(EnvAllow)), "true")
 }
 
+// proxyFor is the decision of the transport and of the websocket dial; a test
+// replaces it to check what is made of the answer.
+var proxyFor = http.ProxyFromEnvironment
+
+// ProxyOf is the host (and port) of the proxy which the environment sends a
+// request to this address through, "" when there is none. It is never the
+// user, the password or the error text, which quotes the variable.
+func ProxyOf(u *url.URL) string {
+	proxy, err := proxyFor(&http.Request{URL: u})
+	if err != nil || proxy == nil {
+		return ""
+	}
+	return proxy.Host
+}
+
 // Redact is the address without a password in it, for a message.
 func Redact(u *url.URL) string {
 	copied := *u

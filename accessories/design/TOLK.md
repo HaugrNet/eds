@@ -436,7 +436,7 @@ container or asks a stone. `eds.sh install` puts it, with Tolk, in place.
 | `CI`, `NO_COLOR`, `TERM`, `COLORTERM` | no prompts; no colour; the colours a terminal has |
 | `LC_ALL`, `LC_MESSAGES`, `LANG`, `LC_TIME` | language; the region for dates |
 | `TZ` | the time zone of the calendar |
-| `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY` | the proxy, also for the chat (`CONNECT`) |
+| `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY` | the proxy, also for the chat (`CONNECT`); `HTTP_PROXY` applies to `http://` stones, `HTTPS_PROXY` to `https://` ones, and `localhost` and loopback addresses are never proxied (see "Text, addresses and files from outside" for a plain-http stone) |
 
 **`config.json`** (mode 0600): `{"ui": {…}, "container": {"version": 1, "kdf":
 "pbkdf2-hmac-sha256", "iterations", "salt" (16 bytes), "nonce" (12 bytes), "data"}}`,
@@ -1101,11 +1101,23 @@ What a stone or another member sends is data, not instructions to the terminal.
   network's DNS may be asked for) is allowed for
   development. A person who trusts a stone on a network they trust chooses it with
   `--insecure-http` on `register stone`, `update stone` or `accept`, which is kept
-  with the stone in the container and warns each time it is used; `TOLK_ALLOW_HTTP=true`
+  with the stone in the container and is warned about when it is chosen (at `register stone`,
+  `update stone --url` and `accept`), not on each use; `TOLK_ALLOW_HTTP=true`
   allows it for one run: the agent never reads the variable (it is not handed on to it,
   as the agent outlives the run), and logs in over plain http only for a request whose
   command allowed it (`allowHttp` of the request). A redirect from https to http is
   never followed, and none to a plain address which is not allowed.
+  If the environment has an `HTTP_PROXY` which would carry the login to such a stone
+  (`secureurl.ProxyOf`: the same decision as the transport's, so `NO_PROXY` and the
+  loopback exemption count), Tolk adds a note after the warning and once per `tolk login`
+  for each plain-http stone in the container: it names the proxy's host (never its user,
+  password or the environment's error text) and says to add the stone's host to
+  `NO_PROXY`; the login still goes through the proxy until the person does. At
+  `register stone` the check login runs right after the note, so the first passphrase has
+  already crossed the proxy unless `NO_PROXY` was set before. The agent keeps the
+  environment of the `tolk login` which started it (only `TOLK_ALLOW_HTTP` and
+  `EDS_CLAIM_CODE` are removed), so a `NO_PROXY` set later reaches it only after
+  `tolk logout` and a new `tolk login`.
 - **A file's name.** The name which a member gave a file is made a local name by
   `safefile.Name`: control characters and escape sequences and bidirectional
   controls out, `/ \ : * ? " < > |` and NUL become `_`, Windows device names (`CON`,

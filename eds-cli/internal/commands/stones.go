@@ -66,7 +66,16 @@ func (c *command) stoneURL(raw string, insecure bool) (string, bool, error) {
 		return normal, false, nil
 	}
 	c.note("%s", i18n.T("Warning: %s is plain http. The passphrase and everything which is said cross the network readable and changeable.", secureurl.Redact(u)))
+	c.proxyNote(u)
 	return normal, insecure, nil
+}
+
+// proxyNote says so when the environment's proxy would get the login to this
+// plain http stone; only the proxy's host is named, never its credentials.
+func (c *command) proxyNote(u *url.URL) {
+	if proxy := secureurl.ProxyOf(u); proxy != "" {
+		c.note("%s", i18n.T("Warning: this stone would be reached through the proxy %s (HTTP_PROXY), which would see the login and the passphrase readable and changeable. To avoid that, add %s to NO_PROXY.", proxy, u.Hostname()))
+	}
 }
 
 // ask gets a value from a flag, or from the person.

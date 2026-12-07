@@ -120,12 +120,12 @@ public final class ProcessDataManager extends AbstractManager<DataDao, ProcessDa
         // The name is trimmed once, and that is the name which is checked,
         // stored and answered, as UPDATE has it.
         final String name = trimmedName(request.getDataName());
+        final TrusteeEntity trustee = findTrustee(request.getCircleId());
         final MetadataEntity parent = findParent(request.getCircleId(), request.getFolderId());
         FeatureFolder.refuseIf(FeatureFolder.isFeatureFolder(dao, parent) || FeatureFolder.isReservedName(dao, parent, name));
         checkNameIsFree(name, parent.getId());
         checkNameKey(null, request.getNameKey(), parent.getId());
 
-        final TrusteeEntity trustee = findTrustee(request.getCircleId());
         final DataTypeEntity type = findDataType(request.getTypeName());
         FeatureFolder.refuseIf(Objects.equals(Constants.ENTRY_TYPENAME, type.getName()));
         Thumbnails.refuseIf(Objects.equals(Constants.THUMBNAIL_TYPENAME, type.getName()));

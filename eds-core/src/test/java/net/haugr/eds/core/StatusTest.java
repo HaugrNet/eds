@@ -34,8 +34,10 @@ import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.dtos.StatusSample;
 import net.haugr.eds.api.requests.Authentication;
+import net.haugr.eds.api.requests.FetchCircleRequest;
 import net.haugr.eds.api.requests.ProcessMemberRequest;
 import net.haugr.eds.api.responses.EDSResponse;
+import net.haugr.eds.api.responses.FetchCircleResponse;
 import net.haugr.eds.api.responses.ProcessMemberResponse;
 import net.haugr.eds.api.responses.StatusKeyResponse;
 import net.haugr.eds.api.responses.StatusResponse;
@@ -342,6 +344,29 @@ final class StatusTest extends DatabaseSetup {
         assertTrue(inventory.get("storageCeiling") > 0);
         assertTrue(inventory.containsKey("files"));
         assertTrue(inventory.containsKey("entries"));
+    }
+
+    @Test
+    void testAWrongPassphraseDoesNotCountAsAnActiveAccount() {
+        final Settings mySettings = newSettings();
+        mySettings.set(StandardSetting.STATUS_LOAD_INTERVAL.getKey(), "1");
+        final StatusBean status = new StatusBean(entityManager, mySettings);
+        final byte[] key = key(status, "overview");
+        // The login of the Stone Administrator above counted: start clean.
+        StatusCollector.getInstance().reset();
+
+        final FetchCircleRequest wrong = prepareRequest(FetchCircleRequest.class, MEMBER_5);
+        wrong.setCredential(credentialOf("something wrong"));
+        final FetchCircleResponse refused = prepareManagementBean().fetchCircles(wrong);
+        assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), refused.getReturnCode());
+        status.tick(SECOND);
+        assertEquals(0.0, status.status(key, null, null).getLoad().getSamples().getFirst().getValues().get("accounts"));
+
+        // A right passphrase still counts.
+        final FetchCircleResponse accepted = prepareManagementBean().fetchCircles(prepareRequest(FetchCircleRequest.class, MEMBER_5));
+        assertTrue(accepted.isOk(), accepted.getReturnMessage());
+        status.tick(2 * SECOND);
+        assertEquals(1.0, status.status(key, 1L, null).getLoad().getSamples().getFirst().getValues().get("accounts"));
     }
 
     @Test

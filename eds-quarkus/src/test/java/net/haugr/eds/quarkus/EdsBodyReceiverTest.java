@@ -62,6 +62,8 @@ final class EdsBodyReceiverTest {
 
     private static final String LOGIN = Constants.REST_API + "/members/login";
     private static final String JSON_TYPE = "application/json";
+    private static final String BUSY_TEXT = "The stone cannot take this request body now: its memory for request bodies is in use, "
+            + "or this source has used its share of it. Try again shortly.";
     private static final String NOBODY = "{\"accountName\":\"nobody\",\"credential\":\"AAAA\"}";
     private static final String VERSION = Constants.REST_API + "/version";
     private static final String MEMBERS = Constants.REST_API + "/members";
@@ -268,6 +270,8 @@ final class EdsBodyReceiverTest {
                             .send(NOBODY))
                     .toCompletionStage().toCompletableFuture().get(WAIT_SECONDS, TimeUnit.SECONDS);
             assertEquals(503, busy.statusCode());
+            assertTrue(bodyOf(client, HttpMethod.POST, LOGIN, NOBODY).contains("\"returnMessage\":\"" + BUSY_TEXT + "\""),
+                    "The text says both causes: the memory in use, or the share of the source.");
         } finally {
             gate.give(null, BodyPool.PRE_AUTH, budget);
             client.close();
@@ -429,6 +433,13 @@ final class EdsBodyReceiverTest {
         return client.request(method, root.getPort(), root.getHost(), path)
                 .compose(request -> request.putHeader("Content-Type", JSON_TYPE).putHeader("Authorization", "Bearer AAAA").send(body))
                 .toCompletionStage().toCompletableFuture().get(WAIT_SECONDS, TimeUnit.SECONDS).statusCode();
+    }
+
+    private String bodyOf(final HttpClient client, final HttpMethod method, final String path, final String body) throws Exception {
+        return client.request(method, root.getPort(), root.getHost(), path)
+                .compose(request -> request.putHeader("Content-Type", JSON_TYPE).putHeader("Authorization", "Bearer AAAA").send(body))
+                .compose(HttpClientResponse::body)
+                .toCompletionStage().toCompletableFuture().get(WAIT_SECONDS, TimeUnit.SECONDS).toString();
     }
 
     // Announces the length, sends the part at once, then nothing; completes with the status and the text of the answer.

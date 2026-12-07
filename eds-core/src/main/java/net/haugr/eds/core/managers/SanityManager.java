@@ -53,6 +53,7 @@ import org.slf4j.LoggerFactory;
 public final class SanityManager extends AbstractManager<SanityDao, SanityResponse, SanityRequest> {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(SanityManager.class);
+    private static final String STATUS = "status";
 
     public SanityManager(final Settings settings, final EntityManager entityManager) {
         super(settings, new SanityDao(entityManager));
@@ -111,7 +112,7 @@ public final class SanityManager extends AbstractManager<SanityDao, SanityRespon
      */
     public long countFailed() {
         return (Long) dao.createNamedQuery("data.countWithStatus")
-                .setParameter("status", SanityStatus.FAILED)
+                .setParameter(STATUS, SanityStatus.FAILED)
                 .getSingleResult();
     }
 
@@ -120,7 +121,7 @@ public final class SanityManager extends AbstractManager<SanityDao, SanityRespon
         final LocalDateTime date = Utilities.newDate().minusDays(days);
 
         final Query query = dao.createNamedQuery("data.findIdsForSanityCheck")
-                .setParameter("status", SanityStatus.OK)
+                .setParameter(STATUS, SanityStatus.OK)
                 .setParameter("date", date)
                 .setMaxResults(maxResults);
 
@@ -161,9 +162,24 @@ public final class SanityManager extends AbstractManager<SanityDao, SanityRespon
                     LOGGER.error("The Data Object with the internal Id {} failed the sanity check; its stored data is damaged.", id);
                 }
             }
-            // Regardless, the check date is set, so the record is not checked
-            // again for a while.
-            dataDao.updateSanityStatus(id, status);
+            // The check date is set, so the record is not checked again for a
+            // while. A failed result for content changed meanwhile is not stored.
+            if (status == SanityStatus.FAILED) {
+                // Only for the content which was read first: a replacement meanwhile is not failed for the damage of the one before.
+                final int updated = dao.createNamedQuery("data.updateSanityStatusIfChecksum")
+                        .setParameter("id", id)
+                        .setParameter(STATUS, status)
+                        .setParameter("checked", Utilities.newDate())
+                        .setParameter("checksum", stored)
+                        .executeUpdate();
+                if (updated == 0) {
+                    // Nothing is stored and the check date is not set, so the next run checks it again.
+                    LOGGER.info("The Data Object with the internal Id {} was changed while it was checked; it is checked again later.", id);
+                    status = SanityStatus.BLOCKED;
+                }
+            } else {
+                dataDao.updateSanityStatus(id, status);
+            }
         } catch (RuntimeException e) {
             // Another EDS instance may be processing the record, or the
             // database failed; the record is checked again later.

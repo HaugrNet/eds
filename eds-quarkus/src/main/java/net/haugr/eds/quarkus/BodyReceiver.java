@@ -113,7 +113,8 @@ public class BodyReceiver {
     static final long LARGE_SECONDS = 130;
     /** The pace of a body where the stone's slowest pace is switched off. */
     static final long FALLBACK_PACE = 1024;
-    static final String BUSY = "The stone is receiving as many request bodies as it allows, try again shortly.";
+    static final String BUSY = "The stone cannot take this request body now: its memory for request bodies is in use, "
+            + "or this source has used its share of it. Try again shortly.";
     static final int REQUEST_TIMEOUT = 408;
 
     // One line a minute for the whole stone: any anonymous client can make a source hold its share, so it is neither

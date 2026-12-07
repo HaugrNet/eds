@@ -457,11 +457,11 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
             verifyAccountHere(account, credential, circleId, authentication);
             return;
         }
-        StatusCollector.getInstance().active(found.byName().getId());
         // An account which is no Trustee of the Circle is told so only once its passphrase is proven: the answer and
         // the work are those of a wrong passphrase, as for a name which is unknown.
         final MemberEntity checked = (found.member() != null) ? found.member() : found.byName();
         final MemberKeyPair opened = checkPassphrase(checked, credential, WRONG_CREDENTIALS);
+        StatusCollector.getInstance().active(found.byName().getId());
         try {
             if (found.member() == null) {
                 checkMemberAccount(found.byName(), circleId);

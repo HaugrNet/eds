@@ -94,6 +94,10 @@ final class ClaimWatch {
             Refused found = refused.get(key);
             if (found == null) {
                 if (refused.size() >= MAX_WATCHED) {
+                    // Only a full watch looks for the claims which are not asked for any more.
+                    refused.values().removeIf(stale -> now - stale.last() > FORGET_MILLIS);
+                }
+                if (refused.size() >= MAX_WATCHED) {
                     return false;
                 }
                 found = new Refused(now, now, Long.MIN_VALUE);

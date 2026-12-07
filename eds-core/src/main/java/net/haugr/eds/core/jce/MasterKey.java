@@ -401,7 +401,9 @@ public final class MasterKey {
      *
      * <p>A locked stone is unlocked so: the key which matches the key check value is tried until the Stone
      * Administrator is authenticated with it, so no other request is served before, and a request which fails does
-     * not lock a stone which another request unlocked meanwhile.</p>
+     * not lock a stone which another request unlocked meanwhile. A stone which is unlocked meanwhile keeps what it has,
+     * unless the trial is newer. On an equal version the installed set wins, even if the trial loaded one more
+     * version: {@code MasterKeyManager.refreshVersions} loads it later.</p>
      *
      * @param material The material, which matches the key check value of the version
      * @param version  The version
@@ -427,7 +429,7 @@ public final class MasterKey {
         if (tried == null) {
             throw new EDSException(ReturnCode.CRYPTO_ERROR, LOCKED);
         }
-        installed.set(tried);
+        installed.updateAndGet(current -> ((current == null) || (tried.current() > current.current())) ? tried : current);
 
         return result;
     }

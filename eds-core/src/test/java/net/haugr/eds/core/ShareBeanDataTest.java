@@ -1308,6 +1308,22 @@ final class ShareBeanDataTest extends DatabaseSetup {
         assertTrue(response.getReturnMessage().contains("No Parent could be found for the Circle"));
     }
 
+    @Test
+    void testTheStoneAdministratorWithoutTheTrusteeRightGetsTheAuthorizationAnswer() {
+        final ShareBean bean = prepareShareBean();
+
+        // An unknown Circle, a root add: the Trustee is checked before the
+        // parent is looked for.
+        final ProcessDataRequest unknown = prepareAddDataRequest(Constants.ADMIN_ACCOUNT, UUID.randomUUID().toString(), "Not Allowed", 16);
+        final ProcessDataResponse unknownResponse = bean.processData(unknown);
+        assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), unknownResponse.getReturnCode(), unknownResponse.getReturnMessage());
+
+        // A Circle which exists, and the Stone Administrator is no Trustee of.
+        final ProcessDataRequest known = prepareAddDataRequest(Constants.ADMIN_ACCOUNT, CIRCLE_1_ID, "Not Allowed", 16);
+        final ProcessDataResponse knownResponse = bean.processData(known);
+        assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), knownResponse.getReturnCode(), knownResponse.getReturnMessage());
+    }
+
     // =========================================================================
     // Internal Helper Methods
     // =========================================================================

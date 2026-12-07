@@ -174,6 +174,46 @@ final class MasterKeyTest extends DatabaseSetup {
         installTestMasterKey();
     }
 
+    /** A stone which another thread installed and rotated during the check keeps that: the trial is not newer. */
+    @Test
+    void testATrialDoesNotOverwriteANewerVersionInstalledMeanwhile() {
+        final MasterKey masterKey = MasterKey.getInstance();
+        final MasterKey.Material current = deriveTestKey(TEST_MASTERKEY_SECRET.getBytes(StandardCharsets.UTF_8));
+        final MasterKey.Material other = deriveTestKey(NEW_MASTERKEY_SECRET.getBytes(StandardCharsets.UTF_8));
+        masterKey.lock();
+
+        masterKey.unlockIf(current, 1, () -> {
+            joinQuietly(Thread.ofVirtual().start(() -> {
+                masterKey.install(current, 1);
+                masterKey.addVersion(other, 2);
+                masterKey.switchTo(2);
+            }));
+            return "checked";
+        });
+
+        assertEquals(2, masterKey.getVersion());
+        assertEquals(java.util.List.of(1, 2), masterKey.loadedVersions());
+        installTestMasterKey();
+    }
+
+    /** A trial of a higher version than the installed one, which loaded the installed version beside it, is installed. */
+    @Test
+    void testANewerTrialReplacesTheInstalledVersion() {
+        final MasterKey masterKey = MasterKey.getInstance();
+        final MasterKey.Material current = deriveTestKey(TEST_MASTERKEY_SECRET.getBytes(StandardCharsets.UTF_8));
+        final MasterKey.Material other = deriveTestKey(NEW_MASTERKEY_SECRET.getBytes(StandardCharsets.UTF_8));
+        masterKey.install(current, 1);
+
+        masterKey.unlockIf(other, 2, () -> {
+            masterKey.addVersion(current, 1);
+            return "checked";
+        });
+
+        assertEquals(2, masterKey.getVersion());
+        assertEquals(java.util.List.of(1, 2), masterKey.loadedVersions());
+        installTestMasterKey();
+    }
+
     /** A check which fails, or which locks what it tries, installs nothing, and doesn't lock a stone which is unlocked. */
     @Test
     void testAKeyWhichFailsItsCheckIsNotInstalled() {

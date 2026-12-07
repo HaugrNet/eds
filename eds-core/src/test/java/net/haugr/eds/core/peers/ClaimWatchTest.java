@@ -116,4 +116,32 @@ final class ClaimWatchTest {
         }
         assertEquals(ClaimWatch.MAX_WATCHED, watch.overdue());
     }
+
+    /**
+     * A watch filled once with claims which are not asked for any more takes a new claim: the stale ones are dropped
+     * when the watch is full, so a claim held for good afterwards is counted and told.
+     */
+    @Test
+    void testClaimsOfAnotherTimeMakeRoomForANewOne() {
+        for (int id = 0; id < ClaimWatch.MAX_WATCHED; id++) {
+            watch.refused(1, id);
+        }
+        now.addAndGet(ClaimWatch.FORGET_MILLIS + 1);
+
+        assertFalse(watch.refused(2, 7));
+        now.addAndGet(ClaimWatch.OVERDUE_MILLIS);
+        assertTrue(watch.refused(2, 7), "the new claim is watched, and told");
+        assertEquals(1, watch.overdue());
+    }
+
+    @Test
+    void testAFullWatchOfLiveClaimsTakesNoNewOne() {
+        for (int id = 0; id < ClaimWatch.MAX_WATCHED; id++) {
+            watch.refused(1, id);
+        }
+        now.addAndGet(ClaimWatch.FORGET_MILLIS);
+
+        assertFalse(watch.refused(2, 7), "the new claim is not watched");
+        assertEquals(ClaimWatch.MAX_WATCHED, watch.overdue(), "asked for within the time: the others are kept");
+    }
 }

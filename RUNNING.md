@@ -295,7 +295,7 @@ the environment of the process.
 Large Data Objects are uploaded and downloaded as raw streams
 (`PUT`/`GET /data/{dataId}/content`, up to `eds.stream.max.object.size`, default
 1000 MiB). The JSON `data` field is limited to `eds.data.max.inline.size` (default
-10 MiB).
+10 MiB, at most 64 MiB).
 
 The size of a request body:
 - The upload of content (`PUT /data/{dataId}/content`) is limited by its endpoint
@@ -308,8 +308,8 @@ The size of a request body:
   operation with a body (a body on a GET, an unknown path); 1 MiB for the other
   JSON requests (a thumbnail 256 KiB); and for what can carry inline content,
   secrets or the content of an entry (`addData`, `updateData`, `setSecrets`, the
-  entries of the features) the Base64 of `eds.data.max.inline.size` plus 1 MiB,
-  and at least 16 MiB. `Content-Length` is checked before anything is read: over
+  entries of the features) the Base64 of `eds.data.max.inline.size` plus 1 MiB
+  (at most 64 MiB inline, so at most 87 MiB), and at least 16 MiB. `Content-Length` is checked before anything is read: over
   the limit is answered with 413, a chunked body (HTTP/1.1) with 411. An HTTP/2
   body without a length takes its class by the path, is counted while it arrives,
   and its stream is reset once it passes the limit.
@@ -328,7 +328,9 @@ The size of a request body:
   quarter of the first two and half of the large one, but never less than two bodies
   of the largest class of the pool (so two inline uploads of the full size fit, and a third
   large body of any size is then answered `503` while they are held) (2, 8 and 44 MiB at `-Xmx512m`; 0.5, 2 and 32 MiB at
-  128 m, 1, 4 and 32 at 256 m, 4, 16 and 88 at 1 g). The stone does not count the bodies of a source, only
+  128 m, 1, 4 and 32 at 256 m, 4, 16 and 88 at 1 g). At the largest inline size, 64 MiB, a large body is
+  87 MiB and the floor of the large pool is 173 MiB, so give the stone a heap of at least 1 GiB
+  when `eds.data.max.inline.size` is raised that far. The stone does not count the bodies of a source, only
   their bytes, so a body of one byte holds one byte. Beyond the pool or the share the answer is
   `503` (`SERVICE_BUSY`); a source which really sends its share of the first pool, at 0.4
   (128 m) to 3.4 Mbit/s (1 g), keeps its logins and the logins of everyone behind the same
@@ -351,7 +353,7 @@ The streaming settings are EDS settings, changed with the settings request:
 | `eds.stream.max.downloads.per.member` | 6 | Content downloads and uploads one Member has at once, together, 0 to 1000; `0` for no limit. A browser reads six at once, so a lower value breaks a page with many images. Beyond it: `503` |
 | `eds.stream.write.timeout.seconds` | 60 | How long a download waits for the client to take what is written to it, 1 to 3600, before it is ended and gives back its connection of the database; also the grace at the start of the slowest pace below |
 | `eds.stream.min.bytes.per.second` | 32768 | The slowest pace of an upload or a download on average, after the grace above, 0 to 104857600; `0` switches it off. A client which is slower is ended (an upload is rolled back), so nobody holds a place and a connection by moving less than that; one which keeps exactly this pace does hold one for up to an hour. 32 KiB/s is 256 kbit/s; lower it for clients on very slow links |
-| `eds.data.max.inline.size` | 10485760 | Largest content in the JSON `data` field; the body must arrive within 130 seconds, about 105 KiB/s for 10 MiB |
+| `eds.data.max.inline.size` | 10485760 | Largest content in the JSON `data` field, 1 to 67108864 (64 MiB); the body must arrive within 130 seconds, about 105 KiB/s for 10 MiB |
 | `eds.data.max.total.size` | 0 | Ceiling for all stored content together, in bytes of encrypted content. `0` means the default for the kind of system: 2 GiB on a test system (in-memory H2), 250 GiB on a production system. A positive value sets it explicitly, as the opt-in to allow more. It must not be smaller than `eds.data.max.inline.size`, which is not checked: content which would take the total beyond it is refused with `507` |
 | `eds.sanity.check.interval.days` | 180 | Days between checks of a Data Object; `0` switches the checks off |
 | `eds.sanity.check.max.objects` | 1000 | Most Data Objects checked by one hourly run; `0` for no limit |
@@ -932,7 +934,7 @@ columns of the database. What was stored before stays as it is, and is read as i
 | `eds.sanity.check.interval.days` | 180 | 0 to 3650; 0 switches the checks off |
 | `eds.sanity.check.max.objects` | 1000 | 0 to 10000000; 0 for no limit |
 | `eds.stream.max.object.size` | 1048576000 | 1 to 1048576000 bytes |
-| `eds.data.max.inline.size` | 10485760 | 1 to 1048576000 bytes |
+| `eds.data.max.inline.size` | 10485760 | 1 to 67108864 bytes |
 | `eds.data.max.total.size` | 0 | 0 to 1125899906842624 bytes (1 PiB); 0 for the default of the kind of system |
 | `eds.stream.transaction.timeout.seconds` | 3600 | 1 to 86400 |
 | `eds.stream.read.batch.size` | 4194304 | 1 to 16777216 bytes |
@@ -1471,7 +1473,7 @@ Whichever proxy it is, it must:
   `stone help proxy` do), and a proxy which allows a file's size for all of them stores up to that
   on its disk for each anonymous request before the stone can refuse it; the stone bounds the
   bodies itself as well ("Streaming of content"). The 17 MiB is for the stone as it comes: if
-  `eds.data.max.inline.size` is raised above about 11 MiB, allow its Base64 (4/3 of it) plus 1 MiB
+  `eds.data.max.inline.size` is raised above about 11 MiB, allow its Base64 (4/3 of it) plus 1 MiB (at most 64 MiB: 87 MiB)
 - allow a request to last as long as a large file takes
 - never pass on the port 9000 (health), which the host doesn't publish
 - write the client address at the end of `X-Forwarded-For` (Caddy does, nginx needs
@@ -1947,7 +1949,7 @@ Whichever proxy it is:
   and `limit_conn`, HAProxy stick tables, Traefik a rate limit middleware, Caddy a plugin.
 - **Limit sizes at least as large as the stone's, and no more for anonymous requests:**
   17 MiB for every body but the content upload (the stone's largest class is 16 MiB, more
-  if `eds.data.max.inline.size` is raised above about 11 MiB: its Base64 plus 1 MiB), and
+  if `eds.data.max.inline.size` is raised above about 11 MiB: its Base64 plus 1 MiB, at most 87 MiB), and
   1100 MiB for the content upload (`quarkus.http.limits.max-body-size`), as in step 8.
 - **Never pass on port 9000** (health).
 

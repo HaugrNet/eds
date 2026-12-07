@@ -83,7 +83,7 @@ final class SettingDescriptions {
         DESCRIPTIONS.put(StandardSetting.CIRCLE_SECRET_ROTATION_THREADS, "Data Objects re-encrypted at a time by the rotation of a Circle Secret, 1 to 64.");
         DESCRIPTIONS.put(StandardSetting.STREAM_MAX_OBJECT_SIZE, "Largest content upload, in bytes, 1 to 1048576000 (default 1000 MiB); the HTTP layer's body limit must allow it.");
         DESCRIPTIONS.put(StandardSetting.STREAM_TRANSACTION_TIMEOUT, "Transaction timeout for content uploads and downloads, in seconds, 1 to 86400.");
-        DESCRIPTIONS.put(StandardSetting.DATA_MAX_INLINE_SIZE, "Largest content in the JSON data field, in bytes, 1 to 1048576000 (default 10 MiB); larger content uses the content endpoints.");
+        DESCRIPTIONS.put(StandardSetting.DATA_MAX_INLINE_SIZE, "Largest content in the JSON data field, in bytes, 1 to 67108864 (64 MiB; default 10 MiB); larger content uses the content endpoints.");
         DESCRIPTIONS.put(StandardSetting.DATA_MAX_TOTAL_SIZE, "Ceiling for all stored content together, in bytes of encrypted content. "
                 + "0 (default) means 2 GiB on a test system (in-memory H2) and 250 GiB on a production system; "
                 + "a positive value sets it explicitly, at most 1 PiB. Writes beyond it fail with 507. "

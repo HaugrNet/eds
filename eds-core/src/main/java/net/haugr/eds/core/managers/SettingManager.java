@@ -277,8 +277,11 @@ public final class SettingManager extends AbstractManager<CommonDao, SettingResp
             case STREAM_READ_BATCH_SIZE:
                 checkRange(setting, value, 1, 16_777_216);
                 break;
-            case STREAM_MAX_OBJECT_SIZE, DATA_MAX_INLINE_SIZE:
+            case STREAM_MAX_OBJECT_SIZE:
                 checkLongRange(setting, value, 1, Settings.MAX_OBJECT_SIZE);
+                break;
+            case DATA_MAX_INLINE_SIZE:
+                checkLongRange(setting, value, 1, Settings.MAX_INLINE_SIZE);
                 break;
             case DATA_MAX_TOTAL_SIZE:
                 checkLongRange(setting, value, 0, Settings.MAX_TOTAL_SIZE);

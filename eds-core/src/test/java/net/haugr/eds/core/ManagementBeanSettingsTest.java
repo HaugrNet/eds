@@ -547,7 +547,7 @@ final class ManagementBeanSettingsTest extends DatabaseSetup {
         refused.put("eds.stream.transaction.timeout.seconds", new String[] { "0", "86401" });
         refused.put("eds.stream.read.batch.size", new String[] { "0", "16777217" });
         refused.put("eds.stream.max.object.size", new String[] { "0", "1048576001", "999999999999999999999" });
-        refused.put("eds.data.max.inline.size", new String[] { "0", "1048576001" });
+        refused.put("eds.data.max.inline.size", new String[] { "0", "67108865", "1048576000", "1048576001" });
         refused.put("eds.data.max.total.size", new String[] { "-1", "1125899906842625", "9999999999999999999" });
         refused.put("eds.auth.delay.free.attempts", new String[] { "1001", "-1" });
         refused.put("eds.auth.delay.base.millis", new String[] { "60001" });
@@ -577,6 +577,8 @@ final class ManagementBeanSettingsTest extends DatabaseSetup {
         accepted.put("eds.download.token.lifetime.minutes", new String[] { "1", "1440", "60" });
         accepted.put("eds.crypto.pbe.iterations", new String[] { "100000", "5000000", "210000" });
         accepted.put("eds.sanity.check.interval.days", new String[] { "0", "3650", "180" });
+        accepted.put("eds.stream.max.object.size", new String[] { "1", "1000000000", "1048576000" });
+        accepted.put("eds.data.max.inline.size", new String[] { "1", "67108864", "10485760" });
         accepted.put("eds.data.max.total.size", new String[] { "0", "1125899906842624" });
         accepted.put("eds.auth.delay.free.attempts", new String[] { "0", "1000", "3" });
         accepted.put("eds.auth.delay.base.millis", new String[] { "0", "60000", "100" });
@@ -587,6 +589,14 @@ final class ManagementBeanSettingsTest extends DatabaseSetup {
                 assertEquals(ReturnCode.SUCCESS.getCode(), change(bean, entry.getKey(), value).getReturnCode(), entry.getKey() + " = " + value);
             }
         }
+    }
+
+    @Test
+    void testTheInlineSizeAboveSixtyFourMebibytesIsRefusedWithItsRange() {
+        final ManagementBean bean = prepareManagementBean(newSettings());
+        final SettingResponse response = change(bean, "eds.data.max.inline.size", "67108865");
+        assertEquals(ReturnCode.SETTING_WARNING.getCode(), response.getReturnCode());
+        assertTrue(response.getReturnMessage().contains("must be from 1 to 67108864."), response.getReturnMessage());
     }
 
     @Test

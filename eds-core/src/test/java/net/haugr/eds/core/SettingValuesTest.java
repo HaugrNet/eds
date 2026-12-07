@@ -63,6 +63,7 @@ final class SettingValuesTest extends DatabaseSetup {
                 Arguments.of(StandardSetting.STREAM_READ_BATCH_SIZE, "16777217"),
                 Arguments.of(StandardSetting.STREAM_MAX_OBJECT_SIZE, "0"),
                 Arguments.of(StandardSetting.DATA_MAX_INLINE_SIZE, "0"),
+                Arguments.of(StandardSetting.DATA_MAX_INLINE_SIZE, "67108865"),
                 Arguments.of(StandardSetting.DATA_MAX_TOTAL_SIZE, "-1"),
                 Arguments.of(StandardSetting.RECOVERY_ENABLED, "yes"),
                 Arguments.of(StandardSetting.PASSPHRASE_MIN_LENGTH, "1"),

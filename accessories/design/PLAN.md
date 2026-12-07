@@ -2678,7 +2678,7 @@ database*). The rows are sealed (*Authenticated rows*).
 | `eds.stream.max.downloads.per.member` | `6` | 0 to 1000; 0 none | Streams at once of a Member |
 | `eds.stream.write.timeout.seconds` | `60` | 1 to 3600 | How long a write may wait for the client; the grace of the pace |
 | `eds.stream.min.bytes.per.second` | `32768` | 0 to 104,857,600; 0 off | Slowest pace of streams and bodies |
-| `eds.data.max.inline.size` | `10485760` | 1 to 1,048,576,000 | Largest JSON `data`; also an entry's largest `size` |
+| `eds.data.max.inline.size` | `10485760` | 1 to 67,108,864 | Largest JSON `data`; also an entry's largest `size` |
 | `eds.data.max.total.size` | `0` | 0 to 1 PiB | Storage ceiling; 0: 2 GiB test, 250 GiB production |
 | `eds.stone.name` | empty | at most 64 characters, `NameRule` | Name told with the status |
 | `eds.status.load.interval.seconds` | `5` | 0 to 3600; 0 off | Load samples (`STATUS.md`) |

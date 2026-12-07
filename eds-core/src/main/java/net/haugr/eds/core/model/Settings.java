@@ -81,8 +81,10 @@ public final class Settings {
     public static final int MAX_SESSION_TIMEOUT_MINUTES = 10_080;
     /** The longest validity of an invitation which may be set, 30 days, in hours. */
     public static final int MAX_INVITATION_TIMEOUT_HOURS = 720;
-    /** The largest object (and so the largest inline content) which may be set, 1000 MiB. */
+    /** The largest object (content upload) which may be set, 1000 MiB. */
     public static final long MAX_OBJECT_SIZE = 1_048_576_000L;
+    /** The largest inline content (the JSON data field) which may be set, 64 MiB. */
+    public static final long MAX_INLINE_SIZE = 67_108_864L;
     /** The largest ceiling of all stored content which may be set, 1 PiB. */
     public static final long MAX_TOTAL_SIZE = 1_125_899_906_842_624L;
 

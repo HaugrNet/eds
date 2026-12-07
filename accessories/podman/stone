@@ -822,6 +822,7 @@ HTTPS by a reverse proxy                                                [ROOT]
       for each anonymous request; the stone bounds them itself as well. The
       17 MiB is for the stone as it comes: if eds.data.max.inline.size is
       raised above about 11 MiB, allow its Base64 (4/3 of it) plus 1 MiB
+      (at most 64 MiB: 87 MiB)
     - allow a request to last as long as a large file takes
     - speak TLS 1.3 only, to AES-256-GCM where the proxy can restrict that, and
       to the key exchange group P-384 (named secp384r1, P-384 or prime384v1 by

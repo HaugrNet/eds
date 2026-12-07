@@ -140,6 +140,13 @@ export async function endSession(ended: SessionInfo): Promise<void> {
 export function sessionEnded(): void {
   store(null);
   window.dispatchEvent(new CustomEvent('eds-logout'));
+  void (async () => {
+    // Stops this tab's transfers, then sweeps if no other tab is alive (staging-guard.ts).
+    const { stopTransfers } = await import('./downloads');
+    const { guardSessionEnded } = await import('./staging');
+    stopTransfers();
+    await guardSessionEnded();
+  })().catch(() => undefined);
 }
 
 /** The returnMessage of a failed resource call, or a generic text. */

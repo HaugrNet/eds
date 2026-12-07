@@ -15,6 +15,7 @@ import { noteGiven, tally, REACTIONS, type Given } from '../src/reactions.ts';
 import { hasShape } from '../src/features/shapes.ts';
 import { readFileSync } from 'node:fs';
 import { SecretClipboard } from '../src/secret-clipboard.ts';
+import { createGuard, NAME as LOCK_NAME, type LockManagerLike } from '../src/staging-guard.ts';
 
 let checks = 0;
 const failures: string[] = [];
@@ -252,6 +253,193 @@ forgetInvitation();
 same('once accepted or put aside it is gone', [takeInvitationFromLocation(), acceptProgress().loggedIn], [null, false]);
 fakeLocation.hash = '#device=abc';
 same('another fragment is left as it is', [takeInvitationFromLocation(), fakeLocation.hash, replaced.length], [null, '#device=abc', 3]);
+
+// --- The sweep of staged files, guarded by a Web Lock (WEB-1) ------------------------------
+// FakeLocks follows the rules of the Web Locks API: one queue per name, shared locks together,
+// an exclusive one alone, ifAvailable answers null instead of queueing, a lock ends when the
+// callback's promise settles, and the lock is released ASYNCHRONOUSLY (the request settles later).
+interface Held { mode: string; page: string; end: () => void }
+class FakeLocks {
+  held: Held[] = [];
+  queue: { mode: string; page: string; start: () => void }[] = [];
+  view(page: string): LockManagerLike {
+    return {
+      request: (name, options, callback) => {
+        const conflicts = () => this.held.some((h) => options.mode === 'exclusive' || h.mode === 'exclusive');
+        const grantable = () => !conflicts() && this.queue.length === 0;
+        if (name !== LOCK_NAME) {
+          throw new Error(`unexpected lock ${name}`);
+        }
+        if (options.ifAvailable && !grantable()) {
+          return Promise.resolve().then(() => callback(null));
+        }
+        return new Promise((resolve, reject) => {
+          const start = () => {
+            const lock: Held = { mode: options.mode, page, end: () => undefined };
+            this.held.push(lock);
+            const settled = Promise.resolve(callback(lock));
+            const over = () => setTimeout(() => {
+              this.held.splice(this.held.indexOf(lock), 1);
+              this.drain();
+            }, 1);
+            // The request settles only after the lock has been given back, a little later than the callback.
+            settled.then((value) => { over(); setTimeout(() => resolve(value), 2); }, (error) => { over(); setTimeout(() => reject(error), 2); });
+          };
+          this.queue.push({ mode: options.mode, page, start });
+          this.drain();
+        });
+      },
+    };
+  }
+  drain(): void {
+    while (this.queue.length > 0) {
+      const next = this.queue[0];
+      if (this.held.some((h) => next.mode === 'exclusive' || h.mode === 'exclusive')) {
+        return;
+      }
+      this.queue.shift();
+      next.start();
+    }
+  }
+  /** A page which dies: the browser takes its locks away at once. */
+  crash(page: string): void {
+    this.held = this.held.filter((h) => h.page !== page);
+    this.queue = this.queue.filter((q) => q.page !== page);
+    this.drain();
+  }
+}
+const settle = async () => { for (let i = 0; i < 5; i++) { await new Promise((r) => setTimeout(r, 5)); } };
+function page(locks: FakeLocks | null, id: string, log: string[], extra: { sweepAll?: (aborted?: () => boolean) => Promise<void>; deadline?: number } = {}) {
+  return createGuard({
+    locks: locks ? locks.view(id) : null,
+    sweepAll: extra.sweepAll ?? (async () => { log.push(`${id}:all`); }),
+    sweepResidue: async () => { log.push(`${id}:residue`); },
+    deadline: extra.deadline,
+  });
+}
+{
+  const log: string[] = [];
+  same('without Web Locks nothing is swept and the page is ready', [await (async () => { const g = page(null, 'A', log); await g.start(false); return g.ready(); })(), log], [true, []]);
+  let locks = new FakeLocks();
+  log.length = 0;
+  let a = page(locks, 'A', log);
+  await a.start(false);
+  same('a page alone, without a session, sweeps everything once and is ready', [log, await a.ready(), locks.held.map((h) => h.mode)], [['A:all'], true, ['shared']]);
+  locks = new FakeLocks();
+  log.length = 0;
+  a = page(locks, 'A', log);
+  await a.start(true);
+  same('a page alone with a session sweeps the residue only', log, ['A:residue']);
+  log.length = 0;
+  const b = page(locks, 'B', log);
+  await b.start(false);
+  same('a page which starts while another is alive sweeps nothing and is ready', [log, await b.ready(), locks.held.length], [[], true, 2]);
+  // A page which starts while another sweeps waits for the sweep, then stages.
+  locks = new FakeLocks();
+  log.length = 0;
+  let finish: () => void = () => undefined;
+  a = page(locks, 'A', log, { sweepAll: () => new Promise<void>((r) => { finish = () => { log.push('A:swept'); r(); }; }) });
+  const starting = a.start(false);
+  await settle();
+  const other = page(locks, 'B', log);
+  const otherStarted = other.start(true).then(() => log.push('B:ready'));
+  await settle();
+  same('the other page waits while the sweep runs', log, []);
+  finish();
+  await starting;
+  await otherStarted;
+  same('and goes on after it, without a sweep of its own', log, ['A:swept', 'B:ready']);
+  // The session of the only page ends by itself: the release is asynchronous, yet the sweep happens.
+  locks = new FakeLocks();
+  log.length = 0;
+  a = page(locks, 'A', log);
+  await a.start(true);
+  log.length = 0;
+  await a.sessionEnded();
+  same('a session which ends in the only page sweeps everything (the release is awaited)', [log, locks.held.map((h) => h.mode)], [['A:all'], ['shared']]);
+  // Parallel 401s: one release, one sweep.
+  log.length = 0;
+  void a.sessionEnded();
+  void a.sessionEnded();
+  await a.sessionEnded();
+  await settle();
+  same('a session ended twice at once is swept once and the lock is held once', [log, locks.held.length], [['A:all'], 1]);
+  // Another page alive: no sweep when this one ends its session.
+  locks = new FakeLocks();
+  log.length = 0;
+  a = page(locks, 'A', log);
+  await a.start(true);
+  await page(locks, 'B', log).start(true);
+  log.length = 0;
+  await a.sessionEnded();
+  same('a session which ends while another page lives sweeps nothing', [log, locks.held.length, await a.ready()], [[], 2, true]);
+  // A crash drops the locks: the next page sweeps.
+  locks.crash('A');
+  locks.crash('B');
+  log.length = 0;
+  await page(locks, 'C', log).start(false);
+  same('after a crash of every page the next start sweeps', log, ['C:all']);
+  // A sweep which throws, and one which stalls.
+  locks = new FakeLocks();
+  log.length = 0;
+  a = page(locks, 'A', log, { sweepAll: async () => { throw new Error('boom'); } });
+  await a.start(false);
+  same('a sweep which throws leaves the page ready and holding its lock', [await a.ready(), locks.held.map((h) => h.mode)], [true, ['shared']]);
+  locks = new FakeLocks();
+  a = page(locks, 'A', log, { sweepAll: () => new Promise<void>(() => undefined), deadline: 150 });
+  const stalled = a.start(false);
+  await settle();
+  const late = page(locks, 'B', log, { deadline: 5 });
+  void late.start(false);
+  same('a page which waits for a stalled sweep is not ready either', await late.ready(), false);
+  await stalled;
+  same('a sweep which stalls ends at the deadline and the page is NOT ready (it stages in memory)', await a.ready(), false);
+  // A sweep which outlives its deadline must touch nothing afterwards (the lock is gone by then).
+  locks = new FakeLocks();
+  log.length = 0;
+  let wake: () => void = () => undefined;
+  a = page(locks, 'A', log, {
+    sweepAll: async (aborted) => {
+      await new Promise<void>((r) => { wake = r; });
+      log.push(aborted?.() ? 'A:stopped' : 'A:removed');
+    },
+    deadline: 20,
+  });
+  await a.start(false);
+  const next = page(locks, 'B', log);
+  await next.start(false);
+  wake();
+  await settle();
+  same('a sweep which passes its deadline stops and does not remove a later page\'s files', log.filter((l) => l.startsWith('A:')), ['A:stopped']);
+  // A shared lock which is granted after its timeout is given back at once.
+  locks = new FakeLocks();
+  log.length = 0;
+  const slow = page(locks, 'B', log, { sweepAll: () => new Promise<void>(() => undefined), deadline: 100 });
+  const slowStart = slow.start(false);
+  await settle();
+  const impatient = page(locks, 'A', log, { deadline: 10 });
+  await impatient.start(false);
+  same('the page which gave up waiting is not ready', await impatient.ready(), false);
+  await slowStart;
+  await settle();
+  same('and its late shared lock is not kept (only the other page holds one)', locks.held.map((h) => h.page + ':' + h.mode), ['B:shared']);
+  same('a page which was never started is not ready after the deadline', await page(new FakeLocks(), 'Z', log, { deadline: 20 }).ready(), false);
+}
+{
+  const source = (file: string) => readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8');
+  const guard = source('staging-guard.ts');
+  same('the guard never mentions the key store, the root of the storage, or a removal', [/rune-keys|getDirectory|removeEntry|\.remove\(|localStorage/.test(guard)], [false]);
+  const storageSource = source('storage.ts');
+  same('storage.clear empties the downloads store only', [/export async function clear/.test(storageSource), /rune-keys/.test(storageSource), /store\.clear\(\)/.test(storageSource)], [true, false, true]);
+  const stagingSource = source('staging.ts');
+  const body = (name: string) => new RegExp(`export (async )?function ${name}\\b[\\s\\S]*?\\n}\\n`).exec(stagingSource)?.[0] ?? '';
+  same('the public staging functions wait for the guard', ['open', 'truncate', 'file', 'remove'].map((n) => body(n).includes('await safe()')), [true, true, true, true]);
+  same('the sweep does not wait for itself', [/async function removeNow[\s\S]*?\n}\n/.exec(stagingSource)?.[0].includes('safe()'), /async function sweepAll[\s\S]*?\n}\n/.exec(stagingSource)?.[0].includes('safe()')], [false, false]);
+  same('the sweeps check the abort flag before each name and before the records', [(/async function sweepAll[\s\S]*?\n}\n/.exec(stagingSource)?.[0].match(/aborted\(\)/g) ?? []).length, (/export async function sweep\b[\s\S]*?\n}\n/.exec(stagingSource)?.[0].match(/aborted\(\)/g) ?? []).length], [2, 1]);
+  same('a session which ends by itself starts the guard again', /export function sessionEnded[\s\S]*?\n}\n/.exec(source('session.ts'))?.[0].includes('guardSessionEnded') ?? false, true);
+  same('the page claims before the first render', /startGuard\(session\(\) !== null\)[\s\S]*customElements\.define/.test(source('main.ts')), true);
+  same('restoreDownloads waits for the guard', /export async function restoreDownloads[\s\S]*?\n}\n/.exec(source('downloads.ts'))?.[0].includes('ready()') ?? false, true);
+}
 
 if (failures.length > 0) {
   console.error(failures.join('\n'));

@@ -15,6 +15,7 @@ import { EdsAccept } from './components/accept';
 import { takeInvitationFromLocation } from './invitation';
 import { mustChoosePassphrase } from './account';
 import { session } from './session';
+import { startGuard } from './staging';
 import { applyTheme, pinThemeColor } from './theme';
 import { setScreenTitle } from './notifications';
 import { t } from './i18n';
@@ -23,6 +24,9 @@ import { isDown, REACHABLE, suspect, UNREACHABLE } from './backend';
 
 // Before anything is shown, so the page doesn't flash in another theme.
 applyTheme();
+
+// Before anything is staged: sweeps the files a session which ended left, if no other tab is alive (staging-guard.ts).
+void startGuard(session() !== null);
 
 /**
  * Shows the login, or the app while a session is known; while EDS doesn't

@@ -53,3 +53,8 @@ export async function remove(key: string): Promise<void> {
 export async function all<T>(): Promise<T[]> {
   return (await transaction('readonly', (store) => store.getAll() as IDBRequest<T[]>)) ?? [];
 }
+
+/** Removes every record of the downloads store (of no other store or database). */
+export async function clear(): Promise<void> {
+  await transaction('readwrite', (store) => store.clear());
+}

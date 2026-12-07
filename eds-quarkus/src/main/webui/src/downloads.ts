@@ -25,7 +25,10 @@ import { revealBlob, type Passed } from './e2e/files';
  * click on Save, for the browser's permission); elsewhere to the browser's
  * own download, read from the disk, so even large files don't fill the
  * memory. The staged file is decrypted content: it is deleted once the file
- * is saved, on Discard, and at logout. Of a chamber, what arrives is what
+ * is saved, on Discard, and at logout. A session which ends by itself, and a
+ * start of Rune without a session, delete all of it too, but only when no
+ * other tab of the browser is alive (staging-guard.ts); a reload keeps it.
+ * The running downloads of the tab whose session ended go at once. Of a chamber, what arrives is what
  * Rune encrypted before the upload: it is staged as it comes, so pausing
  * and resuming work the same, and decrypted when it is complete, into a
  * second staged file, which goes the same way. The details of each download (not
@@ -415,7 +418,7 @@ export function isPaused(dataId: string): boolean {
  */
 export async function restoreDownloads(): Promise<void> {
   const memberId = session()?.memberId;
-  if (!memberId || !staging.available()) {
+  if (!memberId || !staging.available() || !(await staging.ready())) {
     return;
   }
   for (const stored of await storage.all<Stored>()) {
@@ -444,17 +447,22 @@ export async function restoreDownloads(): Promise<void> {
   }
 }
 
-/**
- * At logout: the member's downloads stop, and their staged files (decrypted
- * content) and details are deleted.
- */
-export async function forgetDownloads(memberId: string): Promise<void> {
+/** Stops this tab's transfers. A running one is discarded: its staged file and record go at once, even while another tab is alive. A paused one stays on disk until a sweep. */
+export function stopTransfers(): void {
   for (const t of transfers.values()) {
     t.discarded = true;
     t.controller?.abort();
   }
   transfers.clear();
   transferList.replaceChildren();
+}
+
+/**
+ * At logout: the member's downloads stop, and their staged files (decrypted
+ * content) and details are deleted.
+ */
+export async function forgetDownloads(memberId: string): Promise<void> {
+  stopTransfers();
   // What uploads and previews of chambers staged, and a reload left behind.
   await staging.sweep(['protect.', 'reveal.']);
   for (const stored of await storage.all<Stored>()) {

@@ -258,8 +258,32 @@ As of 2026-11-17.
 - **Downloads** are written to the browser's private file system (OPFS) by a worker
   while they run, with their state in IndexedDB, so they survive a reload; on
   Chromium they are saved through the file picker. This is decrypted content on the
-  person's device. It is removed when the download is saved or dropped, and all of
-  it at logout; not when a session merely expires or the tab is closed (see "Open").
+  person's device. It is removed when the download is saved or dropped, and at
+  logout. When a session ends by itself (it expires, or the stone no longer knows
+  it), and when Rune starts without a session, all of it goes: every paused download
+  and staged file of every Member on this browser, and the stored download records.
+  A paused download survives a reload (only the residue of previews and uploads goes
+  then) but not a closed tab or an expired session. The sweep runs only while no other
+  tab of the browser is alive: every page holds a shared Web Lock `rune-staging` for
+  its life, and sweeps only when it gets the exclusive lock with `ifAvailable`
+  (`src/staging-guard.ts`); the browser drops the locks of a closed or crashed tab.
+  "No other tab alive" is not "no other session": a discarded tab, or a background tab
+  not yet loaded after a browser restart, holds no lock but keeps a session and paused
+  downloads, and a sweep started by a tab without a session deletes those (accepted by
+  the owner, 2026-12-07). Without `navigator.locks` nothing is swept. Staging waits
+  for a sweep in progress, for at most 15 seconds; after that it is given up for the
+  page (a download then fails, a chamber preview stays in memory); while staging is not
+  ready a removal is skipped, so a file can be left behind until the next sweep. The keys store
+  `rune-keys` is never touched. The explicit logout still removes every `protect.` and
+  `reveal.` file of the browser, also those of another live tab (to be guarded later).
+  Limits: the sweep is late (an always-open tab keeps it from running at all; a crash
+  or a closed browser leaves the files until the next start). A start race: between the
+  end of the exclusive callback and the grant of the shared lock a page holds no lock, so
+  a page starting in that window, or two pages starting together, can sweep the paused
+  downloads of a reloaded page (a loss, not a leak). When a session ends by itself in a
+  tab while another tab is alive, this tab's own running downloads are stopped and their
+  staged files and records deleted at once (transfers are per tab); only the sweep of
+  other tabs' files waits for no tab to be alive.
 - **Uploads** aren't resumable (non-goal, the user, 2026-11-08: for gigabytes use
   other means and share the keys through EDS).
 - **Session**: the session token is kept in `sessionStorage`, so per tab, and
@@ -1183,8 +1207,6 @@ Design questions for the user.
   - whether the stone should refuse it;
   - whether removing the only administrator should be refused rather than asked
     about.
-- **Staged downloads** stay on the device when a session expires or the tab is
-  closed; only a logout removes them. To decide whether an ended session should too.
 - **The claim code of a new stone** (decided 2026-11-30, `PLAN.md`, "A one-time claim
   code for a fresh stone"). Rune is not changed yet; its frontend round needs:
   - a first-run field for the code on the login page, for a stone which has no

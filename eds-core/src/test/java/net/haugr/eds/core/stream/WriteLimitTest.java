@@ -27,6 +27,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.core.LogCapture;
@@ -82,9 +83,59 @@ final class WriteLimitTest extends DatabaseSetup {
     @Test
     void testTheConstantsAreTheLimitsOfTheStone() {
         assertEquals(4, WriteLimit.PER_MEMBER);
-        assertEquals(8, WriteLimit.PER_STONE);
         assertTrue(WriteLimit.MEMBER_BUSY.contains("repeat"), WriteLimit.MEMBER_BUSY);
         assertTrue(WriteLimit.STONE_BUSY.contains("repeat"), WriteLimit.STONE_BUSY);
+    }
+
+    @Test
+    void testStreamsInUseTakeTheRoomOfTheWritesToTheBudget() {
+        final AtomicInteger streams = new AtomicInteger(0);
+        final WriteLimit limit = WriteLimit.of(registry, 4, 6, streams::get, clock::get, true);
+        assertEquals(6, limit.budget());
+        // Two streams: four writes fill the budget exactly, the fifth is one over.
+        streams.set(2);
+        hold(limit, MEMBER);
+        hold(limit, MEMBER);
+        hold(limit, OTHER);
+        registry.begin();
+        assertDoesNotThrow(() -> limit.enter(OTHER, dao));
+        assertEquals(4, limit.inUse());
+        registry.detach();
+        registry.begin();
+        assertBusy(WriteLimit.STONE_BUSY, () -> limit.enter(11 + 2, dao));
+        // A stream which ends gives the room back at once; off by one at exactly the budget.
+        streams.set(1);
+        assertDoesNotThrow(() -> limit.enter(11 + 2, dao));
+        assertEquals(5, limit.inUse());
+        registry.detach();
+        registry.begin();
+        assertBusy(WriteLimit.STONE_BUSY, () -> limit.enter(11 + 3, dao));
+        streams.set(0);
+        assertDoesNotThrow(() -> limit.enter(11 + 3, dao));
+        assertEquals(6, limit.inUse());
+    }
+
+    @Test
+    void testTheSecondSlotOfALargeCopyCountsTheStreamsToo() {
+        final AtomicInteger streams = new AtomicInteger(0);
+        final WriteLimit limit = WriteLimit.of(registry, 4, 3, streams::get, clock::get, true);
+        registry.begin();
+        final WriteLimit.Token token = limit.enter(MEMBER, dao);
+        assertNotNull(token);
+        streams.set(1);
+        assertDoesNotThrow(token::addSecond);
+        assertEquals(2, limit.inUse());
+        // 2 writes and 1 stream are the budget of 3: no third slot.
+        assertBusy(WriteLimit.STONE_BUSY, token::addSecond);
+        assertEquals(2, limit.inUse());
+    }
+
+    @Test
+    void testTheStreamsOfTheStoneAreTheSharedPlaces() {
+        // The stone's limit reads the places of StreamLimit.SHARED, and the budget follows the pool.
+        final WriteLimit limit = new WriteLimit();
+        assertEquals(PoolSize.budget(PoolSize.size()), limit.budget());
+        assertTrue(limit.budget() > WriteLimit.PER_MEMBER, "at the default pool the stone's room is above a Member's");
     }
 
     @Test

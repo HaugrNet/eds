@@ -206,6 +206,17 @@ final class TestStone implements AutoCloseable {
     }
 
     /**
+     * The option which gives the stone the pool of the run: the one property of the pool, which both datasources
+     * and the stone's limit of the writes read, and which beats a variable of the environment.
+     *
+     * @param pool The connections of the pool, 0 or less for the stone's own default
+     * @return The option, or none
+     */
+    static List<String> poolOptions(final int pool) {
+        return (pool > 0) ? List.of("-Deds.db.pool.size=" + pool) : List.of();
+    }
+
+    /**
      * The option which makes the stone a test stone, with the in-memory database, when no database is given: neither
      * the environment variable nor the option {@code -Deds.db.url}. A stone without a database refuses to start.
      */

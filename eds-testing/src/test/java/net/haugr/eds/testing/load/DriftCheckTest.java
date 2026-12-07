@@ -94,7 +94,7 @@ final class DriftCheckTest {
         stone.start();
         final Metrics metrics = new Metrics();
         final LoadSettings settings = new LoadSettings("http://127.0.0.1:" + stone.getAddress().getPort(), "admin", "passphrase",
-                1, 1, Duration.ofSeconds(1), Duration.ZERO, 0, 1, 1, Duration.ofMinutes(1), false, false, 1, 0, null);
+                1, 1, Duration.ofSeconds(1), Duration.ZERO, 0, 1, 1, Duration.ofMinutes(1), false, false, 1, 0, null, 0);
         final Thread waiting = Thread.currentThread();
         final Thread interrupter = new Thread(() -> {
             try {

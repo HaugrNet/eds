@@ -115,6 +115,8 @@ The size of a run is set with system properties (see LoadSettings):
   eds.load.cleanup        delete the test's users and rooms at the end (true)
   eds.load.seed           repeat a run's choices
   eds.load.max.failures   failures a run may have and still pass (0)
+  eds.load.pool           the stone's database pool (EDS_DB_POOL_SIZE, 30 when not set);
+                          match it to the load, e.g. 40 for 16 users (RUNNING.md)
   eds.load.jfr            a Flight Recording of the stone (false)
   eds.load.pg.container   watch the PostgreSQL in this container (below)
   eds.load.jvm            options for the stone's JVM, e.g. -Xmx1g

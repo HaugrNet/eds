@@ -95,6 +95,28 @@ final class TestStoneTest {
     }
 
     @Test
+    void testTheRunStatesItsPool() {
+        assertEquals(List.of("-Deds.db.pool.size=40"), TestStone.poolOptions(40));
+        assertEquals(List.of(), TestStone.poolOptions(0));
+        final String before = System.getProperty("eds.load.pool");
+        try {
+            System.clearProperty("eds.load.pool");
+            assertEquals(0, LoadSettings.fromSystemProperties().pool());
+            assertTrue(LoadSettings.fromSystemProperties().describe().contains("pool default"));
+            System.setProperty("eds.load.pool", "40");
+            assertEquals(40, LoadSettings.fromSystemProperties().pool());
+            assertTrue(LoadSettings.fromSystemProperties().describe().contains(", pool 40,"), LoadSettings.fromSystemProperties().describe());
+            assertEquals(40, LoadSettings.fromSystemProperties().withUrl("http://x").withClaimCode("c").pool());
+        } finally {
+            if (before == null) {
+                System.clearProperty("eds.load.pool");
+            } else {
+                System.setProperty("eds.load.pool", before);
+            }
+        }
+    }
+
+    @Test
     void testTheRecordingKeepsTheWholeRun() {
         // JFR's default would keep 250 MB, the last 15 minutes of a heavy run.
         assertEquals("-XX:StartFlightRecording=filename=/eds/target/load-stone.jfr,settings=profile,maxsize=8g,dumponexit=true",

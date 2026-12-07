@@ -66,7 +66,9 @@ final class ReturnCodeCauses {
                 + "or the source has used its whole share of the memory for request bodies, or the pool of that memory is full; or a content download would exceed the downloads at once "
                 + "of the Member or the stone (eds.stream.max.downloads.per.member, eds.stream.max.downloads), or the content was replaced "
                 + "between the start of a download and its stream; or the request changed the same data as another request at "
-                + "the same moment, and the database refused one of them (nothing was changed). The request may be sent again shortly.");
+                + "the same moment, and the database refused one of them (nothing was changed); or a write finds that the writes and the downloads under way "
+                + "share all the database connections which the stone allows them (eds.db.pool.size, less a reserve), or the Member has four writes under way. "
+                + "The request may be sent again shortly.");
         CAUSES.put(ReturnCode.INSUFFICIENT_STORAGE, "Storing the content would exceed eds.data.max.total.size, the ceiling for all stored content.");
         CAUSES.put(ReturnCode.CRYPTO_ERROR, "A cryptographic operation failed, e.g. a key could not be unlocked, or EDS is locked because the MasterKey is not loaded.");
         CAUSES.put(ReturnCode.INTEGRITY_ERROR, "Stored data failed its integrity check (corrupted), or the Circle's " +

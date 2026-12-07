@@ -269,7 +269,7 @@ final class Administrator implements Runnable {
         if (invited.ok() && (invited.text("invitation") != null)) {
             final String passphrase = World.passphrase();
             try (Http user = new Http(world.url, world.metrics)) {
-                final Http.Reply accepted = user.post("invite.accept", "/members/updateMember", Http.object().put("accountName", name)
+                final Http.Reply accepted = user.postPatiently("invite.accept", "/members/updateMember", Http.object().put("accountName", name)
                         .put("credential", invited.text("invitation")).put("credentialType", "INVITATION").put("newCredential", World.base64(passphrase)));
                 if (accepted.ok()) {
                     final Http.Reply login = user.postPatiently("invite.login", "/members/login", Http.object().put("accountName", name).put("credential", World.base64(passphrase)));

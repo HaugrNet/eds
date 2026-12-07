@@ -55,7 +55,8 @@ final class OperationDocumenter {
     private static final String SETTINGS_OPERATION = "POST /settings";
     private static final String BUSY_CAUSES = "used its whole share of the memory for request bodies, or the pool of that memory is full, or the request changed the same "
             + "data as another request at the same moment or waited for a row which another request held for longer than "
-            + "`eds.db.lock.timeout` (3 seconds), or (for a write) the Member has four writes going at once or the stone has eight, "
+            + "`eds.db.lock.timeout`, or (for a write) the Member has four writes going at once or the writes and the downloads under way "
+            + "have taken the share of the database connections which the stone allows them (`eds.db.pool.size`, less a reserve), "
             + "and nothing was changed. Repeat the request after a second.";
     static final String BUSY = "The source of the request has " + BUSY_CAUSES;
     static final String BUSY_WITH_PASSPHRASE = "The stone is checking as many passphrases as it allows (`eds.auth.concurrent.passphrases`, "

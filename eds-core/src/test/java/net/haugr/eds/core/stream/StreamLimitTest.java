@@ -109,6 +109,18 @@ final class StreamLimitTest {
     }
 
     @Test
+    void testAPlaceWhichEndedByTimeIsNotRunningAnyMore() {
+        final StreamLimit limit = new StreamLimit();
+        // A leaked place, which nobody releases and whose time is over, must not be counted (WriteLimit reads running()): no take comes to purge it,
+        // so it is running() itself which does.
+        limit.take(1, 10, 1, 0);
+        assertEquals(0, limit.running());
+
+        limit.take(2, 10, 1, HOUR);
+        assertEquals(1, limit.running());
+    }
+
+    @Test
     void testTheBusyAnswersAreSummedUpInTheLog() {
         final StreamLimit limit = new StreamLimit();
         limit.take(1, 1, 1, HOUR);

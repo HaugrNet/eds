@@ -247,7 +247,7 @@ java -Dquarkus.config.locations=/path/to/application.properties \
 | `EDS_DB_USERNAME` | eds_user | PostgreSQL user |
 | `EDS_DB_PASSWORD` | (empty) | PostgreSQL password |
 | `EDS_DB_RETRY_INTERVAL` | 10s | How often to retry, while PostgreSQL cannot be reached |
-| `EDS_DB_POOL_SIZE` | 30 | Connections in the pool of the database. A content download or upload holds one while it runs, at most `eds.stream.max.downloads` (16) at once, and the writes which are in the write path hold one each, at most 8 (a copy or move of large content two), see "Writes and locks" below, so 6 are left for the background work and everything else (the streams alone leave 14); the check of a passphrase takes a second connection for a moment and the peers and rotations hold a few, so in the worst case, streams and writes both full, fewer than 6 are free and a request which finds none for 5 seconds fails. A reader which keeps exactly the slowest pace holds one of the 16 stream connections for up to an hour (the transaction timeout; about 118 MB at 32 KiB/s). PostgreSQL's `max_connections` must allow this for each stone which uses it; if the pool is made smaller than the downloads and writes at once, lower `eds.stream.max.downloads` below it. A request which finds the pool empty for its acquisition time (5 seconds) fails with an error of the stone (`500`, `ERROR`), not `503`: that answer for an empty pool is not built yet |
+| `EDS_DB_POOL_SIZE` | 30 | Connections in the pool of the database, for both databases; the stone's limit of the writes reads the same value (property `eds.db.pool.size`, which `application.properties` sets from this variable), so the two can't drift apart as long as the pool is set with the variable or with `-Deds.db.pool.size`: a pool set only in a file given with `-Dquarkus.config.locations` is seen by the datasources and not by the limit of the writes, so set it with the variable. A content download or upload holds one while it runs, at most `eds.stream.max.downloads` (16) at once. The writes in the write path hold one each (a copy or move of large content two), and the stone takes a write only while its writes and the streams in use are together fewer than the pool less a reserve: the reserve is a fifth of the pool, rounded up, and at least 4, so 6 for 30 (24 for the writes and the streams together), 8 for 40 (32), 12 for 60 (48); a pool of 4 or less allows 1; see "Writes and locks" below. The reserve is left for everything else (logins, reads, the background work); the check of a passphrase takes a second connection for a moment and the peers and rotations hold a few. A reader which keeps exactly the slowest pace holds one of the 16 stream connections for up to an hour (the transaction timeout; about 118 MB at 32 KiB/s). PostgreSQL's `max_connections` must allow this for each stone which uses it; if the pool is made smaller than the downloads at once, lower `eds.stream.max.downloads` below it. Anything but a whole number from 1 to 100000 is read as 30 by the limit of the writes (a datasource would refuse it). A request which finds the pool empty for its acquisition time (5 seconds) fails with an error of the stone (`500`, `ERROR`), not `503`: that answer for an empty pool is not built yet. A load test sets the pool of the stone it starts with `-Deds.load.pool` |
 | `EDS_DB_LOCK_TIMEOUT` / `eds.db.lock.timeout` | 3000 | How long, in milliseconds, a write waits for a lock of the database (a row which another request holds) before it gives up and is answered `503`, 1 to 600000. On PostgreSQL it is `lock_timeout` of the transaction, for each lock it waits for, not for the whole request: a write which waits for several locks one after the other can wait several times as long. Anything but a whole number in that range is the default. See "Writes and locks" below |
 | `EDS_MASTERKEY_URL` / `eds.masterkey.url` | (none, locked) | URL of the MasterKey source (e.g. `file:///run/secrets/eds-masterkey`), read at startup: a `file:` URL without a host, or `https:` (no redirects; the server must speak TLS 1.3, one of TLS 1.2 only is refused), of at most 16 KiB, read within 10 s. Without it, EDS stays locked until it is unlocked with the MasterKey request; see below |
 | `EDS_MASTERKEY_PRIVATE_SOURCES` / `eds.masterkey.private.sources` | (none) | `true` lets a MasterKey request name an `https:` source at an address which isn't public (loopback, private, link-local, reserved, or one which carries such an IPv4 address); see *MasterKey* below. Not needed for `EDS_MASTERKEY_URL`, which is read wherever it is |
@@ -394,8 +394,14 @@ them. A write which needs one of the rows waits for it, and while it waits it ho
 connection of the database and a thread, as the upload does. Enough of them would leave
 nothing for anybody else, so a write is limited in two ways:
 
-- **At most 4 writes of a Member and 8 of the stone are in the write path at once.** The
-  numbers are fixed, not settings. A write beyond them is answered `503`
+- **At most 4 writes of a Member are in the write path at once, and the stone takes a write
+  only while its writes and the streams in use are fewer than the pool less a reserve.** The
+  reserve is a fifth of the pool (`EDS_DB_POOL_SIZE`), rounded up, at least 4, and the rest is
+  the budget (24 of 30, 32 of 40, 48 of 60; 1 at least): a write is taken while the writes in
+  the path plus the downloads and uploads which hold a place are fewer than the budget. So the
+  limit of the stone follows the pool, and a family which downloads sixteen large files still has
+  the writes the rest of the budget leaves (8 of 24). The Member's 4 is fixed, not a setting.
+  A write beyond them is answered `503`
   (`SERVICE_BUSY`) at once, before it locks a row, with the text that nothing was done
   and that the request can be repeated after a second. Counted are the writes of data (add,
   rename, copy, move, delete, thumbnail), Circles, Trustees, Members (create, invite, alter,
@@ -412,7 +418,7 @@ nothing for anybody else, so a write is limited in two ways:
   the transaction ends however it ends; one which is somehow never given back is dropped
   after a minute (after the stream timeout, for a large copy or move), so it costs capacity
   for that long, and no more.
-- **A counted write waits at most `EDS_DB_LOCK_TIMEOUT` (3 seconds) for each lock.** If a
+- **A counted write waits at most `EDS_DB_LOCK_TIMEOUT` (3 seconds by default) for each lock.** If a
   row is still held, the write is rolled back whole and answered `503` with the text
   that it conflicted with another change and was not carried out: nothing was changed,
   repeat it. An upload gets the same limit while it starts, which a second upload of the
@@ -430,20 +436,20 @@ and a replacement upload of an object whose earlier upload was dropped but still
 for up to the 60 seconds the transaction of that upload lasts. Rune and Tolk do not
 repeat a `503` yet; a script which sends more than four writes at once gets `503` for the rest.
 
-**Two Members can fill the stone's eight write slots**: with four writes each, which wait
-for the row of a trickled upload, they keep every other write of everybody (chat,
-calendar, trustees, Circles, renames, thumbnails) answered `503` for as long as they do
-it, and each of those who are answered `503` can only repeat. Writes are what is denied: they
-need no more than eight of the 30 connections and the streams no more than 16 (together 24, with
-a large copy counted twice; the check of a passphrase takes a second connection for a moment, in a
+**A few Members can fill the stone's write room** (six Members of a pool of 30, with four
+writes each, which wait for the row of a trickled upload): they keep every other write of
+everybody (chat, calendar, trustees, Circles, renames, thumbnails) answered `503` for as long
+as they do it, and each of those who are answered `503` can only repeat. Writes are what is
+denied: a write is taken only while the writes and the streams in use are under the budget
+(24 of the 30 connections, a large copy counted twice; streams which start after the writes
+are not refused, which `SECURITY.md` lists as an accepted limit; the check of a passphrase takes a second connection for a moment, in a
 transaction of its own, while the request keeps its own, so a few more can be in use: a request which
 then finds the pool empty is answered with an error of the stone after 5 seconds, it does not hang), and nothing else waits for a row held by an upload: a read never waits
 for one (the fetch of inline content skips a held row when it saves the sanity status), a login
 or a logout gives up after the lock timeout, and the logins which can meet a held row are limited
 by the places of the passphrases; before the limits it was the
 whole stone. It is accepted for 2.0 (the Members of a group are known to each other, see
-`SECURITY.md`); the way out is a larger `EDS_DB_POOL_SIZE` together with a higher
-limit of the stone, which are not settings yet. One person may be two Members (an
+`SECURITY.md`); the way out is a larger `EDS_DB_POOL_SIZE`, which raises the room of the writes with it. One person may be two Members (an
 invitation makes an account): the limits are for accounts, not people.
 
 A login takes no slot, but it can wait, and it gives up on the wait after the lock timeout
@@ -2167,7 +2173,7 @@ enough. Options, as system properties: `eds.runner` (another runner JAR),
 |---|---|---|---|
 | Unit tests and FitNesse | `./mvnw install` | minutes | H2 |
 | The same on PostgreSQL | `./mvnw -Pit verify` | a few minutes more | PostgreSQL in a container |
-| Load test, 30 minutes | the two lines below | 35 minutes | PostgreSQL in a container |
+| Load test, 30 minutes | the two lines below (profiles: "The two load profiles") | 35 minutes | PostgreSQL in a container |
 
 The profiles `it` and `load` need Podman, or Docker, and nothing else: they start a
 PostgreSQL 18 container of their own (`eds-it-pg`, `127.0.0.1:55432`, made by
@@ -2216,6 +2222,37 @@ the activity by the hour) are made over all of it. The stone keeps 720 inventory
 which at one a minute is twelve hours. The test of the
 rotation of a Circle Secret with a lot of content is a third profile, `rotation`, in
 the same file.
+
+### The two load profiles
+
+The load test is run with two profiles, and the pool of the stone is stated in the command
+(`-Deds.load.pool`, which the run prints in its header line next to the users), as the limit
+of the writes follows the pool (see `EDS_DB_POOL_SIZE`).
+
+**1. The stress gate: 16 users, 15 minutes, a pool matched to the load, 0 FAILED.**
+
+```bash
+./mvnw -Pload verify -pl eds-testing -Deds.load.users=16 -Deds.load.duration=PT15M -Deds.load.pool=40
+```
+
+The gate before a commit which changes the limits, the streams, the HTTP layer or the
+transactions. Once before the launch, one run with 40 users and a pool of 60
+(`-Deds.load.users=40 -Deds.load.pool=60`). The stress run is far above the pace of people:
+a user of the test pauses for at most 20 ms and makes about 15 write attempts a second (249 a
+second over 16 users in the 1 hour run of 2026-12-06, from its log), where a person writes a
+message in seconds, so its writes at once (17 at the most: a counter in a 15 minute run with
+16 users and the cap lifted, 2026-12-07, the highest of 93 windows of 10 seconds) are those of a
+large group, not of a family, and a pool of 30 is not what it is run with.
+
+**2. The realistic profile: about 10 users, pauses up to 5 seconds, the default pool of 30,
+15 minutes, 0 FAILED and 0 refusals.**
+
+```bash
+./mvnw -Pload verify -pl eds-testing -Deds.load.users=10 -Deds.load.think.millis=5000 -Deds.load.duration=PT15M
+```
+
+The check that a stone of a family's size, with the default pool, never meets the limit of
+the writes: not one request is answered `503` for it, and none fails.
 
 ### Running FitNesse Interactively
 

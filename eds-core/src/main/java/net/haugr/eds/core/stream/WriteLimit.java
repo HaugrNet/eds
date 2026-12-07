@@ -30,6 +30,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.IntSupplier;
 import java.util.function.LongSupplier;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.core.exceptions.EDSException;
@@ -45,17 +46,28 @@ import org.slf4j.LoggerFactory;
  * <p>How many writes are in the write path at once. A write which waits for
  * a row which a long upload holds stands in line with a connection of the
  * database and a thread for as long as it waits. A Member who sends enough of
- * them would leave nothing for everybody else, so only
- * {@value #PER_MEMBER} writes of a Member and {@value #PER_STONE} of the stone
- * are in at once, and the next is answered busy ({@link ReturnCode#SERVICE_BUSY},
- * 503) before it has locked a row (it has checked the Session and the passphrase by then), with a text which says that nothing was
- * done and that it can be repeated after a second. The numbers are fixed:
- * not settings, never 0, never unlimited. They are for the writes only: a
- * download or an upload is never refused or cut because of them, nor a write
- * because of downloads, and neither a login, a logout nor a read is counted.
- * It is the same stone-wide limit whoever asks, so two Members who keep their
- * four each in the path hold all eight of the stone, and every other write
- * is refused while they do (logins, reads and downloads go on).</p>
+ * them would leave nothing for everybody else, so only {@value #PER_MEMBER}
+ * writes of a Member are in at once, and the stone takes a write while the
+ * writes in the path and the downloads and uploads which hold a place
+ * ({@link StreamLimit#running()}, each holds a connection while it runs) are
+ * fewer than the budget of the pool ({@link PoolSize#budget(int)}: the pool
+ * less a reserve of a fifth, at least 4, for logins and reads; 24 of 30). The
+ * next write is answered busy ({@link ReturnCode#SERVICE_BUSY}, 503) before it
+ * has locked a row (it has checked the Session and the passphrase by then),
+ * with a text which says that nothing was done and that it can be repeated
+ * after a second. The budget follows the pool, which is set in one place
+ * ({@link PoolSize}), so it can't drift from it. The Member's number is fixed:
+ * not a setting, never 0, never unlimited. A download or an upload is never
+ * refused or cut because of the writes, and neither is a login, a logout or
+ * a read counted. A few Members who keep four each in the path fill the room
+ * of the stone, and every other write is refused while they do (logins,
+ * reads and downloads go on). The streams are counted when a write comes,
+ * not the other way: a pile-up of writes plus streams which arrive after
+ * it can for a short time hold more connections than the pool has (see
+ * SECURITY.md); each wave ends within the lock timeout.</p>
+ *
+ * <p>The count of the streams is read inside the guard of this class; the
+ * streams never call it, so the order of the two locks is one way only.</p>
  *
  * <p>A write is counted by an explicit call at the entry of its action, after
  * the Member is known and before the first lock ({@link #enter}); the action
@@ -94,8 +106,6 @@ public class WriteLimit {
 
     /** The writes of one Member in the write path at once. */
     public static final int PER_MEMBER = 4;
-    /** The writes of the stone in the write path at once. */
-    public static final int PER_STONE = 8;
     /** How long a slot is kept at most, in milliseconds, unless it asks for longer: the default time of a request's transaction. */
     public static final long BACKSTOP_MILLIS = 60_000L;
     /** The answer to a Member who has as many writes in as are allowed. */
@@ -110,7 +120,8 @@ public class WriteLimit {
 
     private final TransactionSynchronizationRegistry registry;
     private final int perMember;
-    private final int perStone;
+    private final int budget;
+    private final IntSupplier streams;
     private final LongSupplier clock;
     private final boolean strict;
 
@@ -131,7 +142,7 @@ public class WriteLimit {
      * transactions of the container, as a stone which is not started has none.
      */
     public WriteLimit() {
-        this(null, PER_MEMBER, PER_STONE, System::currentTimeMillis, false);
+        this(null, PER_MEMBER, PoolSize.budget(PoolSize.size()), StreamLimit.SHARED::running, System::currentTimeMillis, false);
     }
 
     /**
@@ -141,13 +152,14 @@ public class WriteLimit {
      */
     @Inject
     public WriteLimit(final TransactionSynchronizationRegistry registry) {
-        this(registry, PER_MEMBER, PER_STONE, System::currentTimeMillis, false);
+        this(registry, PER_MEMBER, PoolSize.budget(PoolSize.size()), StreamLimit.SHARED::running, System::currentTimeMillis, false);
     }
 
-    private WriteLimit(final TransactionSynchronizationRegistry registry, final int perMember, final int perStone, final LongSupplier clock, final boolean strict) {
+    private WriteLimit(final TransactionSynchronizationRegistry registry, final int perMember, final int budget, final IntSupplier streams, final LongSupplier clock, final boolean strict) {
         this.registry = registry;
         this.perMember = perMember;
-        this.perStone = perStone;
+        this.budget = budget;
+        this.streams = streams;
         this.clock = clock;
         this.strict = strict;
     }
@@ -158,13 +170,38 @@ public class WriteLimit {
      *
      * @param registry  The registry of the transactions of the container, or null for the transaction of the session
      * @param perMember Writes of one Member at once
-     * @param perStone  Writes of the stone at once
+     * @param perStone  The budget of the stone: writes at once, no stream counted
      * @param clock     The time, in milliseconds
      * @param strict    Whether a lock which was not counted fails
      * @return The limit
      */
     public static WriteLimit of(final TransactionSynchronizationRegistry registry, final int perMember, final int perStone, final LongSupplier clock, final boolean strict) {
-        return new WriteLimit(registry, perMember, perStone, clock, strict);
+        return new WriteLimit(registry, perMember, perStone, () -> 0, clock, strict);
+    }
+
+    /**
+     * A limit as {@link #of(TransactionSynchronizationRegistry, int, int, LongSupplier, boolean)}
+     * which counts the streams in use against the budget: for the tests.
+     *
+     * @param registry  The registry of the transactions of the container, or null for the transaction of the session
+     * @param perMember Writes of one Member at once
+     * @param budget    Writes and streams in use, together: a write is taken while they are fewer
+     * @param streams   The streams in use now
+     * @param clock     The time, in milliseconds
+     * @param strict    Whether a lock which was not counted fails
+     * @return The limit
+     */
+    public static WriteLimit of(final TransactionSynchronizationRegistry registry, final int perMember, final int budget, final IntSupplier streams, final LongSupplier clock, final boolean strict) {
+        return new WriteLimit(registry, perMember, budget, streams, clock, strict);
+    }
+
+    /**
+     * The budget of the stone: the writes and the streams in use, together.
+     *
+     * @return The budget, which follows the pool
+     */
+    public int budget() {
+        return budget;
     }
 
     /**
@@ -176,7 +213,7 @@ public class WriteLimit {
      * @return The limit
      */
     public static WriteLimit permissive(final TransactionSynchronizationRegistry registry) {
-        return new WriteLimit(registry, HUGE, HUGE, System::currentTimeMillis, true);
+        return new WriteLimit(registry, HUGE, HUGE, () -> 0, System::currentTimeMillis, true);
     }
 
     /**
@@ -392,7 +429,7 @@ public class WriteLimit {
                 refused(dropped);
                 throw new EDSException(ReturnCode.SERVICE_BUSY, MEMBER_BUSY);
             }
-            if (total >= perStone) {
+            if ((total + streams.getAsInt()) >= budget) {
                 refused(dropped);
                 throw new EDSException(ReturnCode.SERVICE_BUSY, STONE_BUSY);
             }
@@ -413,7 +450,7 @@ public class WriteLimit {
             if (slotsOf(token.member) >= perMember) {
                 throw new EDSException(ReturnCode.SERVICE_BUSY, MEMBER_BUSY);
             }
-            if (total >= perStone) {
+            if ((total + streams.getAsInt()) >= budget) {
                 throw new EDSException(ReturnCode.SERVICE_BUSY, STONE_BUSY);
             }
             byMember.merge(token.member, 1, Integer::sum);

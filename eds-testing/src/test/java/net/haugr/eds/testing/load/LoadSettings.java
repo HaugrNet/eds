@@ -41,6 +41,7 @@ import java.time.Duration;
  *   <tr><td>eds.load.seed</td><td>Seed of the choices, to repeat a run (default random)</td></tr>
  *   <tr><td>eds.load.jfr</td><td>Whether the started stone keeps a Flight Recording, target/load-stone.jfr (default false)</td></tr>
  *   <tr><td>eds.load.pg.container</td><td>Watch the started stone's PostgreSQL database in this container, see {@link PostgresObserver} (default none)</td></tr>
+ *   <tr><td>eds.load.pool</td><td>The size of the database pool of the started stone (it gets {@code -Deds.db.pool.size}, the one property of the pool, which the stone's limit of the writes follows); 0 or not set: the stone's own default (30). A load needs a pool matched to it, e.g. 40 for 16 users</td></tr>
  *   <tr><td>eds.load.max.failures</td><td>Failures the run may have and still pass (default 0)</td></tr>
  * </table>
  *
@@ -49,7 +50,7 @@ import java.time.Duration;
  */
 record LoadSettings(String url, String admin, String passphrase, int users, int rooms, Duration duration, Duration rampUp,
                     int thinkMillis, int contentMax, long heldMax, Duration rotateEvery, boolean churn, boolean cleanup, long seed, long maxFailures,
-                    String claimCode) {
+                    String claimCode, int pool) {
 
     static LoadSettings fromSystemProperties() {
         return new LoadSettings(
@@ -68,16 +69,17 @@ record LoadSettings(String url, String admin, String passphrase, int users, int 
                 Boolean.parseBoolean(System.getProperty("eds.load.cleanup", "true")),
                 Long.getLong("eds.load.seed", System.nanoTime()),
                 Long.getLong("eds.load.max.failures", 0),
-                claimCodeGiven());
+                claimCodeGiven(),
+                Integer.getInteger("eds.load.pool", 0));
     }
 
     LoadSettings withUrl(final String stoneUrl) {
-        return new LoadSettings(stoneUrl, admin, passphrase, users, rooms, duration, rampUp, thinkMillis, contentMax, heldMax, rotateEvery, churn, cleanup, seed, maxFailures, claimCode);
+        return new LoadSettings(stoneUrl, admin, passphrase, users, rooms, duration, rampUp, thinkMillis, contentMax, heldMax, rotateEvery, churn, cleanup, seed, maxFailures, claimCode, pool);
     }
 
     /** The same, for the stone which was started with this claim code. */
     LoadSettings withClaimCode(final String code) {
-        return new LoadSettings(url, admin, passphrase, users, rooms, duration, rampUp, thinkMillis, contentMax, heldMax, rotateEvery, churn, cleanup, seed, maxFailures, code);
+        return new LoadSettings(url, admin, passphrase, users, rooms, duration, rampUp, thinkMillis, contentMax, heldMax, rotateEvery, churn, cleanup, seed, maxFailures, code, pool);
     }
 
     /** The claim code of a running stone which the test is to claim: the property, else EDS_CLAIM_CODE; null if none. */
@@ -87,7 +89,7 @@ record LoadSettings(String url, String admin, String passphrase, int users, int 
     }
 
     String describe() {
-        return String.format("%d users in %d rooms for %s (ramp-up %s), pauses up to %d ms, uploads up to %d bytes, a rotation every %s, churn %s, seed %d",
-                users, rooms, duration, rampUp, thinkMillis, contentMax, rotateEvery, churn ? "on" : "off", seed);
+        return String.format("%d users in %d rooms, pool %s, for %s (ramp-up %s), pauses up to %d ms, uploads up to %d bytes, a rotation every %s, churn %s, seed %d",
+                users, rooms, (pool > 0) ? Integer.toString(pool) : "default", duration, rampUp, thinkMillis, contentMax, rotateEvery, churn ? "on" : "off", seed);
     }
 }

@@ -183,7 +183,7 @@ worktree clean-up is the owner's.
 - **What runs when** (cost control): per ticket the verification and the narrow
   review (about 30 minutes plus the review); per set of closed tickets one review of
   the whole code base; per iteration (a set of closed tickets which is merged) a
-  **15 minute load test** (40 users); per release candidate the long load test
+  **15 minute load test** (16 users, with the pool matched to the load, `-Deds.load.pool=40`, and 0 FAILED; and the realistic profile, about 10 users with pauses up to 5 seconds and the default pool, 0 FAILED and 0 refusals; one run with 40 users and a pool of 60 once before the launch; `RUNNING.md`, "The two load profiles"). The load test is a gate before the commit for a change to the limits, the streams, the HTTP layer or the transactions; per release candidate the long load test
   (hours) and the full review. A 15 minute run is the owner's choice for the
   development iterations (2026-12-04): short runs do not replace the long ones, they
   catch what shows early (in the logs of the runs so far, the one stone-level

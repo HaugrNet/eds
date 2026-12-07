@@ -258,12 +258,16 @@ public final class StreamLimit {
     }
 
     /**
-     * How many downloads hold a place now.
+     * How many downloads hold a place now; the places which have expired are
+     * given back first.
      *
      * @return Places taken
      */
     public int running() {
         synchronized (lock) {
+            // A place which expired is not running: a leaked one must not go on costing a write its slot.
+            final long now = System.nanoTime();
+            places.removeIf(place -> (now - place.expires) >= 0);
             return places.size();
         }
     }

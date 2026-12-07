@@ -1,4 +1,4 @@
-- Status: Accepted (owner, 2026-12-07): accept the replay limit, documented in SECURITY.md, RUNNING.md and the RowSeal Javadoc. Before: # EDS 2.0: findings plan
+- Status: Accepted (owner, 2026-12-07): the lock stays off by default and the trade-off is written down. Before: - Status: Accepted (owner, 2026-12-07): accept the replay limit, documented in SECURITY.md, RUNNING.md and the RowSeal Javadoc. Before: # EDS 2.0: findings plan
 
 Date: 2026-12-05. **Only what remains is listed here: rows which are Open, Partly fixed or Accepted.** The 168 findings which were fixed were dropped on 2026-12-04; the table with them is in git (`git show d07b890b:accessories/design/FINDINGS.md`) and what each fix did is in its commit messages. The statuses refer to `feature/refactor` at **00b80d9b** (Baseline 2; Baseline 1 was cce255e5; round 8 reviewed 1a455e68, whose code is d07b890b; `DATA-1`, found by round 8, is fixed in 9f7c74b4 and is not a row; the five findings of ours of round 8 are fixed in cce255e5 and dropped; `AVAIL-2 / R5-HTTP-1 / R8-AUTHZ-6 / R8-BBOX-1` is fixed in 00b80d9b and dropped, what the owner accepted of it is the new row `AVAIL-2R`); scope and relevance were classified on 2026-12-02 and, for the later rows, on 2026-12-03 and 2026-12-04 (the coordinator's proposal; the owner may overrule).
 
@@ -77,10 +77,10 @@ Computed from the Overview rows by a script (one row per underlying flaw) and ch
 |---|---|---|---|---|
 | Critical | 0 | 0 | 0 | 0 |
 | High | 0 | 0 | 0 | 0 |
-| Medium | 7 | 13 | 11 | 31 |
+| Medium | 6 | 13 | 12 | 31 |
 | Low | 31 | 9 | 39 | 79 |
 | Info | 3 | 5 | 37 | 45 |
-| **Total** | 41 | 27 | 87 | 155 |
+| **Total** | 40 | 27 | 88 | 155 |
 
 ### Relevance for 2.0 (classification of 2026-12-02; the rows of round 5, DOC5 and round 6 of 2026-12-03; of round 7 and round 8 of 2026-12-04)
 
@@ -90,12 +90,12 @@ Scope (`Backend`, `Rune`, `Tolk`, `Ops`, `Docs`) is the main place of the change
 
 | Scope | Blocks | Fix if cheap | Owner decision | Accept | Total |
 |---|---|---|---|---|---|
-| Backend | 0 | 21 | 15 | 74 | 110 |
+| Backend | 0 | 21 | 14 | 75 | 110 |
 | Rune | 1 | 2 | 2 | 9 | 14 |
 | Tolk | 0 | 0 | 3 | 1 | 4 |
 | Ops | 0 | 0 | 1 | 24 | 25 |
 | Docs | 0 | 1 | 1 | 0 | 2 |
-| **Total** | 1 | 24 | 22 | 108 | 155 |
+| **Total** | 1 | 24 | 21 | 109 | 155 |
 
 ### Backend blockers
 
@@ -160,7 +160,7 @@ The rows stay in the Overview; counts only here.
 | AVAIL-3 | Medium | Accepted (owner, 2026-12-07: for 2.0, fix in 2.1 (authenticate in the upgrade); a rate limit by address in the proxy is the defence) | Backend | Accept | Pre-authentication WebSocket slots (256 global) can be held by anonymous clients, refusing real users | eds-core/.../socket/SocketHub.java (MAX_WAITING_FOR_AUTH, PreAuthSlots), SocketEndpoint.java |
 | AVAIL-2R | Low | Accepted (2.0, by the owner; 2.1 candidate; 00b80d9b) | Backend | Accept | The login delay no longer slows parallel guessers: their pace is the passphrase places' (about 5 a second per source, 5 to 40 stone-wide), and a sustained flood from a shared address still fills that source's share of the places | eds-core/.../managers/LoginDelay.java, AbstractManager.verifyRequest/settleDelay, jce/PassphraseLimit.java |
 | AVAIL-4 / R6-HTTP-9 / R8-HTTP-8 | Low | Partly (703ce1c1, 996f91e0); rest: BLACKBOX4-9 | Backend | Accept | No read/idle timeout and no connection cap: slow-request (slowloris) connections stay open indefinitely | eds-quarkus/src/main/resources/application.properties (idle/read timeouts; no connection cap, no header deadline) |
-| AUTH-2 | Medium | Open (parked fix) | Backend | Owner decision | With the lock enabled, anyone can lock out any account, including the System Administrator | eds-core/.../model/CommonDao.java:beginAttempt, managers/AuthAttempts.java |
+| AUTH-2 | Medium | Accepted (owner, 2026-12-07: the lock stays off by default; the trade-off is written in SECURITY.md and RUNNING.md) | Backend | Accept | With the lock enabled, anyone can lock out any account, including the System Administrator | eds-core/.../model/CommonDao.java:beginAttempt, managers/AuthAttempts.java |
 | AUTH-4 / R6-AUTHZ-9 | Medium | Open | Backend | Owner decision | A Session alone suffices for operations which create durable access or destroy data (createMember ADMIN, invite, alterMember, settings, Circle delete, rotation) | ProcessMemberManager.requirePassphraseFor, ProcessCircleManager.deleteCircle, SettingManager |
 | AUTH-6 / R6-AUTHZ-2 / R8-AUTHZ-1 | Medium | Accepted (small groups: hostile demoted Circle Administrator needed; invitations expire) | Backend | Accept | A pending invitation outlives the rights of the one who issued it | ProcessMemberManager.inviteMember / processInvitation, InvitationEntity |
 | AUTH-8 | Medium | Partly (b4007a18); rest: see details | Backend | Accept | Dummy PBKDF2 for an unknown name uses the current iteration setting, not the account's: timing oracle for names after a change of eds.crypto.pbe.iterations | AbstractManager.spendThePassphraseCost, CommonDao.findMemberOfHighestPasswordCost |

@@ -553,6 +553,7 @@ Each is argued in its chapter; this is the list.
 - When a rotation of a Circle Secret ends while a long upload, copy or move into the Circle still runs, other writes into it wait, and the long write is answered busy and sent again (TOPIC10-1 and TOPIC10-2, accepted 2026-12-07; `PLAN.md`, `RUNNING.md`).
 - The MasterKey may come from a text source; the estimator refuses the weak ones, and what is left of a guess against the key check value in the database is accepted (CRYPTO-3, 2026-12-07).
 - The name of a chamber is ciphertext to the stone, so no rule of the stone checks it; the client checks the plain name before it protects it (NAMES-CHAMBER-1, accepted for the stone 2026-12-07; the check is part of the Rune row RUNE-DOT-1).
+- With the login lock switched on (`eds.auth.max.failed.attempts` above 0, off by default), whoever knows an account's name can keep that account locked, the Stone Administrator's included, until the lock heals (AUTH-2, accepted 2026-12-07): the lock stays off by default, the delay and the passphrase floor are the protection, and a stone which switches it on accepts this ("The lock" above, `RUNNING.md`).
 
 ## Deliberately not defended
 

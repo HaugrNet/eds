@@ -1566,6 +1566,9 @@ The rules:
   call is written first (only its changed columns), then read over. The queries which lock
   (`lockCircleIfThere`, `lockMemberIfThere`) leave the entity as it is, and their callers read it with
   `dao.refresh` before they write it.
+- **A Circle deleted while a request waited for its lock** is answered, not failed: `lockCircle` gives
+  IDENTIFICATION_WARNING (404, "No Circle could be found with the given Id."), `lockCircles` (the passphrase
+  choice and the rotation of the keys, which name no Circle) gives SERVICE_BUSY (503, try again).
 - **What allowed the request is checked again after the lock.** Every manager which locks a Circle reads the
   requesting Member's Trustee row anew under the lock and checks its level again
   (`AbstractManager.confirmTrustee`): the Trustees (`ProcessTrusteeManager`: add, alter, remove, secrets), the

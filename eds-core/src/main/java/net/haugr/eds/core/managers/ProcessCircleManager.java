@@ -34,6 +34,7 @@ import net.haugr.eds.core.exceptions.EDSException;
 import net.haugr.eds.core.exceptions.IllegalActionException;
 import net.haugr.eds.core.jce.Crypto;
 import net.haugr.eds.core.jce.SecretEDSKey;
+import net.haugr.eds.core.model.CommonDao;
 import net.haugr.eds.core.model.Settings;
 import net.haugr.eds.core.model.TrusteeDao;
 import net.haugr.eds.core.model.entities.CircleEntity;
@@ -51,8 +52,6 @@ import net.haugr.eds.core.model.entities.TrusteeEntity;
  * @since EDS 1.0
  */
 public final class ProcessCircleManager extends AbstractManager<TrusteeDao, ProcessCircleResponse, ProcessCircleRequest> {
-
-    private static final String NO_SUCH_CIRCLE = "No Circle could be found with the given Id.";
 
     public ProcessCircleManager(final Settings settings, final EntityManager entityManager) {
         super(settings, new TrusteeDao(entityManager));
@@ -239,7 +238,7 @@ public final class ProcessCircleManager extends AbstractManager<TrusteeDao, Proc
 
         final CircleEntity entity = dao.find(CircleEntity.class, externalId);
         throwConditionalException(entity == null,
-                ReturnCode.IDENTIFICATION_WARNING, NO_SUCH_CIRCLE);
+                ReturnCode.IDENTIFICATION_WARNING, CommonDao.NO_SUCH_CIRCLE);
 
         // The whole row is written, so the Circle is locked and read anew
         // first: a rotation of the Circle Secret which started meanwhile has
@@ -318,7 +317,7 @@ public final class ProcessCircleManager extends AbstractManager<TrusteeDao, Proc
     private ProcessCircleResponse rotateCircle(final ProcessCircleRequest request) {
         final CircleEntity entity = dao.find(CircleEntity.class, request.getCircleId());
         throwConditionalException(entity == null,
-                ReturnCode.IDENTIFICATION_WARNING, NO_SUCH_CIRCLE);
+                ReturnCode.IDENTIFICATION_WARNING, CommonDao.NO_SUCH_CIRCLE);
 
         // Locked and read anew, as a rotation which started meanwhile has
         // stored a new external key, which the whole row written must keep.
@@ -354,7 +353,7 @@ public final class ProcessCircleManager extends AbstractManager<TrusteeDao, Proc
         final String externalId = request.getCircleId();
         final CircleEntity entity = dao.find(CircleEntity.class, externalId);
         throwConditionalException(entity == null,
-                ReturnCode.IDENTIFICATION_WARNING, NO_SUCH_CIRCLE);
+                ReturnCode.IDENTIFICATION_WARNING, CommonDao.NO_SUCH_CIRCLE);
         // The Circle is locked first, as the rotation of its Circle Secret
         // does before it changes the Trustees at its end. On PostgreSQL this
         // lock still lets a request add rows to the Circle, as a move or a
@@ -368,7 +367,7 @@ public final class ProcessCircleManager extends AbstractManager<TrusteeDao, Proc
         // this waited may no longer delete it.
         holdOwnAccount();
         throwConditionalException(!dao.lockCircleIfThere(entity.getId()),
-                ReturnCode.IDENTIFICATION_WARNING, NO_SUCH_CIRCLE);
+                ReturnCode.IDENTIFICATION_WARNING, CommonDao.NO_SUCH_CIRCLE);
         stillAdministratorOf(externalId);
 
         // The rows which the writes of the Circle hold (its content, its

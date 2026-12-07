@@ -28,6 +28,7 @@ import java.util.HashMap;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import jakarta.persistence.EntityManager;
+import jakarta.persistence.EntityNotFoundException;
 import org.hibernate.FlushMode;
 import org.hibernate.Session;
 import jakarta.persistence.LockModeType;
@@ -70,6 +71,8 @@ public class CommonDao {
     // The content rows of a Circle, locked in the order of their IDs.
     private static final String LOCK_CONTENT_OF_CIRCLE = "SELECT id FROM eds_data WHERE metadata_id IN "
             + "(SELECT id FROM eds_metadata WHERE circle_id = ?) ORDER BY id FOR UPDATE";
+    /** The answer for a Circle which is not there, also one deleted while a request waited for its lock. */
+    public static final String NO_SUCH_CIRCLE = "No Circle could be found with the given Id.";
     /** The key of the advisory lock of the first setup, fixed: "EDSSETUP", cut. */
     public static final long SETUP_LOCK = 0x4544535345545550L;
 
@@ -450,11 +453,17 @@ public class CommonDao {
      * {@link CircleEntity}), so it isn't lost.
      *
      * @param circle The Circle
+     * @throws EDSException IDENTIFICATION_WARNING, {@link #NO_SUCH_CIRCLE}, if
+     *                      the Circle was deleted while this waited for the lock
      */
     public void lockCircle(final CircleEntity circle) {
         guarded("lockCircle");
         entityManager.flush();
-        entityManager.refresh(circle, LockModeType.PESSIMISTIC_WRITE);
+        try {
+            entityManager.refresh(circle, LockModeType.PESSIMISTIC_WRITE);
+        } catch (EntityNotFoundException e) {
+            throw new EDSException(ReturnCode.IDENTIFICATION_WARNING, NO_SUCH_CIRCLE, e);
+        }
     }
 
     /**
@@ -469,6 +478,9 @@ public class CommonDao {
      *
      * @param id Internal ID of the Circle
      * @return The locked Circle, as committed, or null if it is gone
+     * @throws EntityNotFoundException if the Circle is in the persistence
+     *                                 context and its row is gone; this is not
+     *                                 translated, as {@link #lockCircle} does
      */
     public CircleEntity findAndLockCircle(final long id) {
         guarded("findAndLockCircle");
@@ -586,13 +598,23 @@ public class CommonDao {
      * transactions which lock some of the same never wait for each other.
      *
      * @param circles The Circles
+     * @throws EDSException SERVICE_BUSY if a Circle was deleted while this
+     *                      waited for its lock: the callers name no Circle,
+     *                      and a new request works without it
      */
     public void lockCircles(final Collection<CircleEntity> circles) {
         guarded("lockCircles");
         circles.stream()
                 .collect(java.util.stream.Collectors.toMap(CircleEntity::getId, java.util.function.Function.identity(), (a, b) -> a, TreeMap::new))
                 .values()
-                .forEach(this::lockCircle);
+                .forEach(circle -> {
+                    entityManager.flush();
+                    try {
+                        entityManager.refresh(circle, LockModeType.PESSIMISTIC_WRITE);
+                    } catch (EntityNotFoundException e) {
+                        throw new EDSException(ReturnCode.SERVICE_BUSY, "A Circle of the account was deleted at the same moment; try again.", e);
+                    }
+                });
     }
 
     /**

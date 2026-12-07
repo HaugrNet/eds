@@ -37,6 +37,7 @@ import net.haugr.eds.core.services.ConflictFailures;
 import net.haugr.eds.core.enums.MasterKeyState;
 import net.haugr.eds.core.jce.MasterKey;
 import net.haugr.eds.core.model.entities.MasterKeyEntity;
+import net.haugr.eds.core.model.entities.CircleEntity;
 import net.haugr.eds.core.model.entities.MemberEntity;
 import jakarta.persistence.Query;
 import java.lang.reflect.Proxy;
@@ -48,6 +49,48 @@ import java.util.List;
  * @since EDS 1.0
  */
 final class CommonDaoTest extends DatabaseSetup {
+
+    /** Deletes the row of a Circle, as another transaction does, while the entity stays in the persistence context. */
+    private void deleteRowOf(final CircleEntity circle) {
+        entityManager.flush();
+        entityManager.createNativeQuery("DELETE FROM eds_trustees WHERE circle_id = ?").setParameter(1, circle.getId()).executeUpdate();
+        entityManager.createNativeQuery("DELETE FROM eds_circles WHERE id = ?").setParameter(1, circle.getId()).executeUpdate();
+    }
+
+    @Test
+    void testLockCircleOfACircleDeletedMeanwhileIsNoSuchCircle() {
+        final CircleEntity circle = dao.find(CircleEntity.class, CIRCLE_1_ID);
+        deleteRowOf(circle);
+
+        final EDSException refused = assertThrows(EDSException.class, () -> dao.lockCircle(circle));
+
+        assertEquals(ReturnCode.IDENTIFICATION_WARNING, refused.getReturnCode());
+        assertEquals("No Circle could be found with the given Id.", refused.getMessage());
+        assertEquals(CommonDao.NO_SUCH_CIRCLE, refused.getMessage());
+    }
+
+    @Test
+    void testLockCirclesOfACircleDeletedMeanwhileIsBusy() {
+        final CircleEntity circle = dao.find(CircleEntity.class, CIRCLE_1_ID);
+        deleteRowOf(circle);
+
+        final List<CircleEntity> circles = List.of(circle);
+
+        final EDSException refused = assertThrows(EDSException.class, () -> dao.lockCircles(circles));
+
+        assertEquals(ReturnCode.SERVICE_BUSY, refused.getReturnCode());
+        assertEquals("A Circle of the account was deleted at the same moment; try again.", refused.getMessage());
+    }
+
+    @Test
+    void testLockCircleAndLockCirclesOfACircleWhichIsThereStillLock() {
+        final CircleEntity circle = dao.find(CircleEntity.class, CIRCLE_1_ID);
+
+        dao.lockCircle(circle);
+        dao.lockCircles(List.of(circle));
+
+        assertEquals(CIRCLE_1_ID, circle.getExternalId());
+    }
 
     @Test
     void testNullResultList() {

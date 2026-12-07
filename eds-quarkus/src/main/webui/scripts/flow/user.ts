@@ -78,7 +78,7 @@ function shown(message: ChatMessage): { text?: string; by?: string; damaged: boo
     by: message.accountName,
     damaged: message.damaged === true,
     edited: !!message.edited,
-    reactions: Object.entries(message.reactions ?? {}).map(([reaction, by]) => `${reaction}x${by.length}`).sort().join(' '),
+    reactions: [...(message.reactions ?? [])].map(([reaction, by]) => `${reaction}x${by.length}`).sort().join(' '),
   };
 }
 

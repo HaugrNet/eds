@@ -92,8 +92,8 @@ try {
   same('alice takes hers back', (await bob.do('waitEdited', hi.id, '"reactions":"👍x1"')).reactions, '👍x1');
   // One after the other, without waiting for what the stone announces of the first.
   await bob.do('react', room, hi.id, '❤️');
-  await bob.do('react', room, hi.id, '🎉');
-  const three = ['👍x1', '❤️x1', '🎉x1'].sort().join(' ');
+  await bob.do('react', room, hi.id, '😂');
+  const three = ['👍x1', '❤️x1', '😂x1'].sort().join(' ');
   same('two reactions in a row are both kept', (await alice.do('waitEdited', hi.id, three)).reactions, three);
   await bob.do('markRead', room, hello.id);
   yes('alice sees how far bob read', (await alice.do('waitReceipt', 'flow-bob', 1)).readPosition >= 1);

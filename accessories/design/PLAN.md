@@ -2791,7 +2791,8 @@ refuse a taken name (`IDENTIFICATION_WARNING`, "Another record with the same nam
 exists."); a move gets a **new ID**, copies and moves drop the thumbnail; `deleteData` deletes
 an object or an empty folder. `fetchData` of a folder returns a page of metadata newest first
 with `records` the total; of any other object its metadata and decrypted `data`. The
-folder names of declared features are reserved in the root of every Circle, and their
+folder names of declared features, a dot and the name of the feature, are no name which a data
+request can give (the stone refuses every name starting with a dot, `VERIFICATION_WARNING`), and their
 entries are written through the feature only (`ILLEGAL_ACTION`); the data requests may read
 them while the feature is on. The inventory counts entries apart from files and leaves out
 thumbnails; the storage ceiling and the sanity checks include entries and thumbnails.
@@ -3033,8 +3034,8 @@ and goes when the other is removed); `size` (required: the largest content in by
   nothing new can be about it, and what is about it can't be changed or removed either.
 - A replaced declaration counts for what is written afterwards: entries of a kind no longer declared
   can still be read, not changed. A declaration which a Circle has can't be removed (`ILLEGAL_ACTION`;
-  remove it from the Circles first). From declaring on, the feature's folder name is reserved in the
-  root of every Circle.
+  remove it from the Circles first). From declaring on, no data request can
+  give a name starting with a dot, so the feature's folder name can't meet a name of a user.
 - An administrator of a Circle gives the feature a **state** there (`PUT
   /circles/{circleId}/features/{feature}` with `state`): `ON` (the first time the folder is made),
   `READONLY` (read, not written: an archive) or `OFF` (entries kept and hidden: nothing read, written

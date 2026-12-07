@@ -122,7 +122,7 @@ public final class ProcessDataManager extends AbstractManager<DataDao, ProcessDa
         final String name = trimmedName(request.getDataName());
         final TrusteeEntity trustee = findTrustee(request.getCircleId());
         final MetadataEntity parent = findParent(request.getCircleId(), request.getFolderId());
-        FeatureFolder.refuseIf(FeatureFolder.isFeatureFolder(dao, parent) || FeatureFolder.isReservedName(dao, parent, name));
+        FeatureFolder.refuseIf(FeatureFolder.isFeatureFolder(dao, parent));
         checkNameIsFree(name, parent.getId());
         checkNameKey(null, request.getNameKey(), parent.getId());
 
@@ -166,17 +166,12 @@ public final class ProcessDataManager extends AbstractManager<DataDao, ProcessDa
         // First, let's identify the folder if we're not updating it yet, only
         // after the name has also been checked.
         Long folderId = entity.getParentId();
-        MetadataEntity folder = null;
         if (request.getFolderId() != null) {
-            folder = checkFolder(entity, request.getFolderId());
+            final MetadataEntity folder = checkFolder(entity, request.getFolderId());
             FeatureFolder.refuseIf(FeatureFolder.isFeatureFolder(dao, folder));
             folderId = folder.getId();
         }
 
-        if (folder == null) {
-            folder = dao.find(MetadataEntity.class, folderId);
-        }
-        FeatureFolder.refuseIf(FeatureFolder.isReservedName(dao, folder, (request.getDataName() != null) ? labelOf(request.getDataName()) : entity.getName()));
         final String name = checkName(entity, request.getDataName(), folderId);
         // A new name comes with its own Name Key, or with none, so the old
         // one never outlives the name it was made from. A Name Key alone is
@@ -324,7 +319,7 @@ public final class ProcessDataManager extends AbstractManager<DataDao, ProcessDa
         final MetadataEntity folder = findParent(request.getTargetCircleId(), request.getTargetFolderId());
         // The name it has, unless the request gives it another: the way out of a name which is taken in the target.
         final String name = (request.getDataName() != null) ? trimmedName(request.getDataName()) : oldMetadataEntity.getName();
-        FeatureFolder.refuseIf(FeatureFolder.isFeatureFolder(dao, folder) || FeatureFolder.isReservedName(dao, folder, name));
+        FeatureFolder.refuseIf(FeatureFolder.isFeatureFolder(dao, folder));
         // A name which is taken in the target folder is refused as ADD refuses it.
         checkNameIsFree(name, folder.getId());
         // The Name Key is made with a key of the Circle, so the old one is

@@ -71,8 +71,8 @@ Member who may remove the parent removes it. Putting the kind back in the declar
 `keep: count` prunes at the next list what its rule no longer keeps); an Administrator of a
 Circle who removes the feature from the Circle deletes them with all its entries.
 
-From then on the name of the feature's folder is reserved in the root folder of every
-Circle.
+The data requests refuse a name starting with a dot, so no Data Object or folder of a user can meet
+the name of the feature's folder. The names of entries are not covered by that rule.
 
 Part of the ID-based resource API: authenticated with the `Authorization: Bearer` header, answered with the HTTP status of the `returnCode`.
 

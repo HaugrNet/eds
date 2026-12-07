@@ -23,7 +23,6 @@ import net.haugr.eds.api.common.FeatureState;
 import net.haugr.eds.core.model.DataDao;
 import net.haugr.eds.core.model.FeatureDao;
 import net.haugr.eds.core.model.entities.CircleFeatureEntity;
-import net.haugr.eds.core.model.entities.CaseFolding;
 import net.haugr.eds.core.model.entities.MetadataEntity;
 
 /**
@@ -34,9 +33,9 @@ import net.haugr.eds.core.model.entities.MetadataEntity;
  * them. While a feature is switched off in a Circle, they can't read them
  * either.</p>
  *
- * <p>The name of a feature's folder, a dot and the name of a feature which the
- * stone offers, is reserved in the root folder of every Circle, ignoring
- * case; elsewhere it is an ordinary name.</p>
+ * <p>The name of a feature's folder, a dot and the name of a feature, can't
+ * clash with a name of a Data Object: a data request which gives a name
+ * starting with a dot is refused as a whole (ProcessDataRequest).</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0
@@ -48,16 +47,6 @@ public final class FeatureFolder {
 
     private FeatureFolder() {
         // Utility class, no instances.
-    }
-
-    /**
-     * True if the folder is the root folder of a Circle.
-     *
-     * @param folder Metadata of a folder
-     * @return True for a root folder
-     */
-    public static boolean isRoot(final MetadataEntity folder) {
-        return (folder != null) && folder.isRoot();
     }
 
     /**
@@ -94,24 +83,6 @@ public final class FeatureFolder {
      */
     public static boolean isFeature(final DataDao dao, final MetadataEntity metadata) {
         return isEntry(metadata) || isFeatureFolder(dao, metadata);
-    }
-
-    /**
-     * True if the name is that of the folder of a feature which the stone
-     * offers, and the parent is the root folder of a Circle.
-     *
-     * @param dao    DAO, to look the feature up
-     * @param parent The folder in which the name is to be used
-     * @param name   The name
-     * @return True if the name is reserved there
-     */
-    public static boolean isReservedName(final DataDao dao, final MetadataEntity parent, final String name) {
-        if (!isRoot(parent) || (name == null)) {
-            return false;
-        }
-        final String trimmed = CaseFolding.of(name.trim());
-
-        return trimmed.startsWith(".") && (features(dao).findFeature(trimmed.substring(1)) != null);
     }
 
     /**

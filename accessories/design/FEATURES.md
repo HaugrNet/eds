@@ -180,8 +180,10 @@ mistyped rule is never silently no rule.
   hidden names, those starting with a dot, only when asked with `includeHidden`) but not add,
   change, move, copy or remove them, nor create anything in or move anything into the
   feature's folder; all writing goes through the feature so its rules hold. While a feature
-  is `OFF` they cannot read them either. The folder name of every feature the stone offers is
-  reserved in the root of every Circle, ignoring case, and a Data Object of the type `entry`
+  is `OFF` they cannot read them either. The data requests refuse every name which starts with a dot
+  (`VERIFICATION_WARNING`; the name as it is stored, so spaces in front do not hide it), so a name of a user
+  can never be the folder name of a feature, whatever features the stone offers later; the rule is not for entry
+  names, which live in the feature's folder. A Data Object of the type `entry`
   cannot be created by the data requests.
 - **The storage ceiling** counts entries like any content (`PLAN.md`, Streaming).
 - **Locks**: every write locks the Circle row (`lockCircle`) before it reads the entries or

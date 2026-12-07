@@ -182,9 +182,9 @@ final class FeaturesTest extends DatabaseSetup {
         final ProcessDataRequest into = prepareAddDataRequest(MEMBER_1, CIRCLE_1_ID, "smuggled", 10);
         into.setFolderId(folder().getExternalId());
         assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), share.processData(into).getReturnCode());
-        // The name of the folder is reserved in the root of every Circle.
+        // No name starts with a dot, so the name of the folder is not one a request can use.
         final ProcessDataRequest named = prepareAddDataRequest(MEMBER_1, CIRCLE_2_ID, ".Board", 10);
-        assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), share.processData(named).getReturnCode());
+        assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), share.processData(named).getReturnCode());
         // An entry is neither updated nor deleted by the data requests.
         final ProcessDataRequest update = prepareRequest(ProcessDataRequest.class, MEMBER_1);
         update.setAction(Action.UPDATE);

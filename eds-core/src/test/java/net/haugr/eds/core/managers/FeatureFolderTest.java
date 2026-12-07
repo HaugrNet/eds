@@ -39,7 +39,7 @@ import org.junit.jupiter.api.Test;
 
 /**
  * The rules for the folders of the features of a Circle (FEATURES.md): what
- * belongs to a feature, which names are reserved, and what is hidden while
+ * belongs to a feature, and what is hidden while
  * a feature is switched off.
  *
  * @author Kim Jensen
@@ -71,12 +71,10 @@ final class FeatureFolderTest extends DatabaseSetup {
 
     @Test
     void testNothingBelongsToAFeature() {
-        assertFalse(FeatureFolder.isRoot(null));
         assertFalse(FeatureFolder.isEntry(null));
         assertFalse(FeatureFolder.isFeatureFolder(dataDao, null));
         assertFalse(FeatureFolder.isFeature(dataDao, null));
         assertFalse(FeatureFolder.isSwitchedOff(dataDao, null));
-        assertFalse(FeatureFolder.isReservedName(dataDao, null, ".board"));
     }
 
     @Test
@@ -93,8 +91,6 @@ final class FeatureFolderTest extends DatabaseSetup {
         }
         assertTrue(FeatureFolder.isEntry(entry));
         assertFalse(FeatureFolder.isEntry(folder));
-        assertFalse(FeatureFolder.isRoot(folder));
-        assertTrue(FeatureFolder.isRoot(root()));
     }
 
     @Test
@@ -109,18 +105,6 @@ final class FeatureFolderTest extends DatabaseSetup {
         final MetadataEntity hidden = folder(root, ".hidden");
         assertFalse(FeatureFolder.isFeatureFolder(featureDao, hidden));
         assertFalse(FeatureFolder.isSwitchedOff(featureDao, hidden));
-    }
-
-    @Test
-    void testTheNameOfTheFolderIsReservedInTheRootOnly() {
-        final MetadataEntity root = root();
-
-        assertTrue(FeatureFolder.isReservedName(dataDao, root, " .Board "));
-        assertTrue(FeatureFolder.isReservedName(featureDao, root, ".board"));
-        assertFalse(FeatureFolder.isReservedName(dataDao, root, ".calendar"));
-        assertFalse(FeatureFolder.isReservedName(dataDao, root, BOARD));
-        assertFalse(FeatureFolder.isReservedName(dataDao, root, null));
-        assertFalse(FeatureFolder.isReservedName(dataDao, metadata("m.name = '.board'"), ".board"));
     }
 
     @Test

@@ -40,8 +40,10 @@ import net.haugr.eds.api.responses.FetchDataResponse;
 import net.haugr.eds.api.responses.ProcessCircleResponse;
 import net.haugr.eds.api.responses.ProcessDataResponse;
 import net.haugr.eds.api.responses.ProcessMemberResponse;
+import net.haugr.eds.core.model.entities.CaseFolding;
 import net.haugr.eds.core.model.entities.MetadataEntity;
 import net.haugr.eds.core.setup.DatabaseSetup;
+import net.haugr.eds.core.setup.Seals;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -172,23 +174,48 @@ final class DataNamesTest extends DatabaseSetup {
         assertEquals("The name 'FILE.TXT' provided is already being used in the given folder.", refused.getReturnMessage());
     }
 
+    /** A name which starts with a dot is refused in a request; one which the store holds from before still blocks the feature of that name. */
     @Test
-    void testAFeatureFolderIsRefusedWhereTheNameIsTakenByCaseOnly() {
+    void testADotNameFromBeforeStillBlocksTheSwitchOnOfTheFeature() {
         final ShareBean bean = prepareShareBean();
         final FeatureBean features = new FeatureBean(entityManager, settings);
-        // Before the stone offers the feature, the name is an ordinary one.
-        assertTrue(add(bean, CIRCLE_1_ID, null, ".BOARD", Constants.FOLDER_TYPENAME).isOk());
+        assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), add(bean, CIRCLE_1_ID, null, ".BOARD", Constants.FOLDER_TYPENAME).getReturnCode());
+        // A store which has the name from before the rule (no migration): made with SQL, as a request can't.
+        storeUnderName(add(bean, CIRCLE_1_ID, null, "Board folder", Constants.FOLDER_TYPENAME).getDataId(), ".BOARD");
         assertTrue(features.putFeature(session(Constants.ADMIN_ACCOUNT), BOARD, DECLARATION).isOk());
 
         final CircleFeatureResponse refused = features.setCircleFeature(session(MEMBER_1), CIRCLE_1_ID, BOARD, FeatureState.ON);
 
         assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), refused.getReturnCode());
         assertTrue(refused.getReturnMessage().contains("'.board' already"), refused.getReturnMessage());
-        // Once it is offered, the reserved name is refused ignoring case, as before.
-        assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), add(bean, CIRCLE_1_ID, null, ".Board", Constants.FOLDER_TYPENAME).getReturnCode());
+        assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), add(bean, CIRCLE_1_ID, null, ".Board", Constants.FOLDER_TYPENAME).getReturnCode());
         // In another Circle, it can be switched on.
         assertTrue(features.setCircleFeature(session(MEMBER_1), CIRCLE_2_ID, BOARD, FeatureState.ON).isOk());
         assertEquals(1, count(Sql.COUNT_BOARD_IN_2));
+    }
+
+    /**
+     * Regression guard, which also passes without the rule (it is no proof of
+     * it): a Data Object which the store holds under a dot name can still be
+     * moved and have its content changed without a new name, and renamed to a name
+     * without a dot.
+     */
+    @Test
+    void testGuardADataObjectWithADotNameFromBeforeCanStillBeMovedChangedAndRenamed() {
+        final ShareBean bean = prepareShareBean();
+        final String folder = add(bean, CIRCLE_1_ID, null, "Target", Constants.FOLDER_TYPENAME).getDataId();
+        final String file = add(bean, CIRCLE_1_ID, null, "old", Constants.DATA_TYPENAME).getDataId();
+        storeUnderName(file, ".old");
+
+        assertTrue(update(bean, file, null, folder).isOk());
+        final ProcessDataRequest content = prepareRequest(ProcessDataRequest.class, MEMBER_1);
+        content.setAction(Action.UPDATE);
+        content.setDataId(file);
+        content.setData(generateData(20));
+        assertTrue(prepareShareBean().processData(content).isOk());
+        assertEquals(1, count(Sql.COUNT_NAME_DOT_OLD));
+        assertTrue(update(bean, file, "older", null).isOk());
+        assertEquals(0, count(Sql.COUNT_NAME_DOT_OLD));
     }
 
     // =========================================================================
@@ -230,15 +257,13 @@ final class DataNamesTest extends DatabaseSetup {
     }
 
     @Test
-    void testARenameWithANoBreakSpaceBeforeTheNameOfAFeatureFolderIsRefused() {
+    void testARenameToADotNameWithASpaceBeforeItIsRefused() {
         final ShareBean bean = prepareShareBean();
-        final FeatureBean features = new FeatureBean(entityManager, settings);
-        assertTrue(features.putFeature(session(Constants.ADMIN_ACCOUNT), BOARD, DECLARATION).isOk());
         final String file = add(bean, CIRCLE_1_ID, null, "plain", Constants.DATA_TYPENAME).getDataId();
 
-        // The no-break space is not trimmed by the reserved-name check, but it is by the name which is stored.
-        for (final String name : List.of("\u00A0.board", ".BOARD\u202F")) {
-            assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), update(bean, file, name, null).getReturnCode(), name);
+        // The no-break space is not trimmed by String.trim, but it is by the name which is stored.
+        for (final String name : List.of("\u00A0.board", ".BOARD\u202F", "\u00A0.x", "\u001F.x", "\t.x", "   .x")) {
+            assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), update(bean, file, name, null).getReturnCode(), name);
         }
         assertEquals(0, count(Sql.COUNT_BOARD_IN_1));
     }
@@ -259,17 +284,15 @@ final class DataNamesTest extends DatabaseSetup {
         assertTrue(add(bean, CIRCLE_1_ID, null, "\u0430lice.txt", Constants.DATA_TYPENAME).isOk());
     }
 
-    /** The name of a feature folder is reserved however it is spelled, so a user with write can't make one impossible. */
+    /** A name which starts with a dot is refused however it is spelled, so no user's name can meet the name of a feature folder. */
     @Test
-    void testAFoldedSpellingOfAFeatureFolderIsRefused() {
+    void testADotNameInAnySpellingIsRefused() {
         final ShareBean bean = prepareShareBean();
-        final FeatureBean features = new FeatureBean(entityManager, settings);
-        assertTrue(features.putFeature(session(Constants.ADMIN_ACCOUNT), "kiosk", DECLARATION.replace("board", "kiosk")).isOk());
         final String file = add(bean, CIRCLE_1_ID, null, "plain", Constants.DATA_TYPENAME).getDataId();
 
-        for (final String name : List.of(".\u212Aiosk", ".k\u0131osk", ".KIOSK")) {
-            assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), update(bean, file, name, null).getReturnCode(), name);
-            assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), add(bean, CIRCLE_1_ID, null, name, Constants.FOLDER_TYPENAME).getReturnCode(), name);
+        for (final String name : List.of(".\u212Aiosk", ".k\u0131osk", ".KIOSK", ".\u0441hat")) {
+            assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), update(bean, file, name, null).getReturnCode(), name);
+            assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), add(bean, CIRCLE_1_ID, null, name, Constants.FOLDER_TYPENAME).getReturnCode(), name);
         }
     }
 
@@ -474,6 +497,14 @@ final class DataNamesTest extends DatabaseSetup {
         return response.getCircleId();
     }
 
+    /** Gives a stored Data Object another name, as the store of a stone from before the rule has it, and seals the row again. */
+    private void storeUnderName(final String dataId, final String name) {
+        final long id = ((Number) entityManager.createNativeQuery("SELECT id FROM eds_metadata WHERE external_id = ?").setParameter(1, dataId).getSingleResult()).longValue();
+        assertEquals(1, entityManager.createNativeQuery("UPDATE eds_metadata SET name = ?, name_lower = ? WHERE id = ?")
+                .setParameter(1, name).setParameter(2, CaseFolding.of(name)).setParameter(3, id).executeUpdate());
+        Seals.reseal(entityManager, MetadataEntity.class, id);
+    }
+
     private MetadataEntity rootOf(final String circleId) {
         return entityManager.createQuery("select m from MetadataEntity m where m.circle.externalId = :circle and m.name = '/' and m.parentId = m.id", MetadataEntity.class)
                 .setParameter("circle", circleId)
@@ -486,7 +517,7 @@ final class DataNamesTest extends DatabaseSetup {
         COUNT_SOURCE_COPY, COUNT_SOURCE_CASE_IN_1,
         COUNT_MOVED_IN_2, COUNT_BOARD_IN_2, COUNT_BOARD_IN_1, COUNT_SCREENSHOT, COUNT_TWO_WORDS, COUNT_NAME_A_B,
         COUNT_EMPTY_NAMES, COUNT_NAME_A,
-        COUNT_NAME_NAMED, COUNT_ROOT_NAMED_SLASH,
+        COUNT_NAME_NAMED, COUNT_NAME_DOT_OLD, COUNT_ROOT_NAMED_SLASH,
         COUNT_FOLDER_PARENTS_IN_3, COUNT_ORPHANS,
         COUNT_CHILDREN_ROWS, COUNT_PARENT_OF_OTHER_CIRCLE
     }
@@ -506,6 +537,7 @@ final class DataNamesTest extends DatabaseSetup {
             case COUNT_EMPTY_NAMES -> "SELECT COUNT(*) FROM eds_metadata WHERE name_lower = ''";
             case COUNT_NAME_A -> "SELECT COUNT(*) FROM eds_metadata WHERE name = 'a'";
             case COUNT_NAME_NAMED -> "SELECT COUNT(*) FROM eds_metadata WHERE name = 'Named'";
+            case COUNT_NAME_DOT_OLD -> "SELECT COUNT(*) FROM eds_metadata WHERE name = '.old'";
             case COUNT_ROOT_NAMED_SLASH -> "SELECT COUNT(*) FROM eds_metadata WHERE external_id = ? AND name = '/'";
             case COUNT_FOLDER_PARENTS_IN_3 -> "SELECT COUNT(*) FROM eds_metadata m WHERE m.parent_id = m.id AND m.circle_id = 3 AND m.name <> '/'";
             case COUNT_ORPHANS -> "SELECT COUNT(*) FROM eds_metadata m LEFT JOIN eds_metadata p ON p.id = m.parent_id WHERE p.id IS NULL";

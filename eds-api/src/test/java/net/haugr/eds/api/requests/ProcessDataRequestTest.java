@@ -293,4 +293,48 @@ final class ProcessDataRequestTest {
         keep.setDataName("a b");
         assertTrue(keep.validate().isEmpty());
     }
+
+    private static final String DOT_NAME_REFUSED = "A name must not start with a dot; names starting with a dot are kept for the stone.";
+
+    private static ProcessDataRequest requestWithName(final Action action, final String name) {
+        final ProcessDataRequest request = new ProcessDataRequest();
+        request.setCredential(TestUtilities.convert(Constants.ADMIN_ACCOUNT));
+        request.setCircleId(UUID.randomUUID().toString());
+        request.setDataId(UUID.randomUUID().toString());
+        request.setTargetCircleId(UUID.randomUUID().toString());
+        request.setDataName(name);
+        request.setAction(action);
+
+        return request;
+    }
+
+    /**
+     * A name which starts with a dot, as it is stored (trimmed of every space
+     * and control character around it), is refused for the four actions
+     * which give a name. The inputs tell {@code trim}, {@code strip} and the
+     * normalising apart: the stone stores what is left after the latter.
+     */
+    @Test
+    void testANameStartingWithADotIsRefused() {
+        final String[] names = { ".x", " .x", "\u00A0.x", "\u001F.x", "\t.x", "   .x", "\u2028.x", "\u202F.x", ".", "..", ".\u0441hat" };
+        for (final Action action : new Action[] { Action.ADD, Action.UPDATE, Action.COPY, Action.MOVE }) {
+            for (final String name : names) {
+                assertEquals(DOT_NAME_REFUSED, requestWithName(action, name).validate().get(Constants.FIELD_DATA_NAME), action + " " + name);
+            }
+        }
+    }
+
+    /** Dots elsewhere in a name, and what looks like a dot but is none, are names as before; no name given keeps the old one. */
+    @Test
+    void testANameWithADotNotAtTheStartIsAccepted() {
+        final String[] names = { "x.y", "a.b", "x.", "a.b.c", "x .y", "\u2026x", "\uFF0Ex", "\u2024x" };
+        for (final Action action : new Action[] { Action.ADD, Action.UPDATE, Action.COPY, Action.MOVE }) {
+            for (final String name : names) {
+                assertTrue(requestWithName(action, name).validate().isEmpty(), action + " " + name);
+            }
+        }
+        for (final Action action : new Action[] { Action.UPDATE, Action.COPY, Action.MOVE }) {
+            assertTrue(requestWithName(action, null).validate().isEmpty(), action.toString());
+        }
+    }
 }

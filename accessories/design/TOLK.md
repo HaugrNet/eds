@@ -324,7 +324,7 @@ clients' alone: the stone accepts such a change.
 | Thumbnails | not shown | none: CLI uploads get a generic icon in Rune |
 | Image and video preview | `o` opens a downloaded file with the system viewer, on request only (it writes decrypted content to disk) | no |
 
-Names starting with a dot are refused, as hidden; folders can't be moved.
+Names starting with a dot are refused, as hidden, and the stone refuses them too (406); folders can't be moved.
 
 **Chat**
 
@@ -568,7 +568,7 @@ and Rune" above.
   - `internal/service`: `Service` (stones of the container, `@group` expansion),
     `Stone` (a session, repeated once after a 401; rooms by name or ID, users,
     members) and the paths (`Find`, `Folder`, `File`, `MakeFolders`), with the early
-    checks Rune makes: names starting with a dot, and writing where one can only
+    checks Rune makes: names starting with a dot (the stone refuses them too), and writing where one can only
     read (exit code 6, Rune's text).
   - `internal/qr`: the port of `qr.ts`, with `Text()` in half blocks, black on
     white. Tests: the same codes as Rune's encoder, module for module, for all 40

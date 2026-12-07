@@ -16,7 +16,7 @@ All paths in this specification are relative to the API root, `/api/v1` (e.g.
 | **Circle** | A group of Members sharing data. Each Circle has its own key; data stored in a Circle is encrypted with it. |
 | **Trustee** | A Member's membership of a Circle, with a trust level: `READ` (read data), `WRITE` (also add, change and delete data) or `ADMIN` (also manage the Circle and its Trustees). |
 | **Data Object** | A named piece of data stored in a Circle. It has metadata (name, type, folder) and, optionally, encrypted content. |
-| **Folder** | A Data Object of type `folder`, used to structure the data within a Circle. Every Circle has a root folder. Entries whose names start with a dot are hidden: folder listings skip them, unless `includeHidden` is set. |
+| **Folder** | A Data Object of type `folder`, used to structure the data within a Circle. Every Circle has a root folder. Entries whose names start with a dot are hidden: folder listings skip them, unless `includeHidden` is set. The stone makes such names itself; a request which gives a name starting with a dot is refused (`VERIFICATION_WARNING`). |
 | **Data Type** | The type of a Data Object (`data`, `folder`, `thumbnail` and `entry` by default), so clients know how to interpret it. |
 | **Feature** | Something a Circle can have beside its files, such as a chat or a calendar: a declaration, whose entries EDS stores and guards without knowing what they are (see Features and the socket). |
 | **Session** | A time-limited login with a session token from EDS (see Authentication), so clients don't have to keep the passphrase. |

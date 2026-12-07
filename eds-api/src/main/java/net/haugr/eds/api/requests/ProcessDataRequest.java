@@ -78,6 +78,9 @@ public final class ProcessDataRequest extends Authentication implements CircleId
     /** {@link Constants#SERIAL_VERSION_UID}. */
     @Serial
     private static final long serialVersionUID = Constants.SERIAL_VERSION_UID;
+    /** The refusal of a name which starts with a dot, as it is stored. */
+    private static final String HIDDEN_NAME = "A name must not start with a dot; names starting with a dot are kept for the stone.";
+
     private static final String NEW_NAME_INVALID = "The name of the new Data Object is invalid.";
 
     /** The Action. */
@@ -105,7 +108,8 @@ public final class ProcessDataRequest extends Authentication implements CircleId
     private String targetCircleId = null;
 
     /** The DataName. */
-    @Schema(description = "Name of the Data Object, unique within its folder. No invisible character (a tab or a line break is refused), no symbol which "
+    @Schema(description = "Name of the Data Object, unique within its folder. It must not start with a dot: names starting with a dot are kept for the stone. "
+            + "No invisible character (a tab or a line break is refused), no symbol which "
             + "draws nothing or a box, at most 4 combining marks on one character; every space in it is written as one plain space, so two spellings "
             + "with different spaces are one name.", maxLength = Constants.MAX_DATA_NAME_LENGTH, examples = { "report.pdf" })
     @JsonbProperty(value = Constants.FIELD_DATA_NAME)
@@ -379,12 +383,14 @@ public final class ProcessDataRequest extends Authentication implements CircleId
                     checkNotNullOrEmpty(errors, Constants.FIELD_DATA_NAME, dataName, NEW_NAME_INVALID);
                     checkValidName(errors, Constants.FIELD_DATA_NAME, dataName, Constants.MAX_DATA_NAME_LENGTH, NEW_NAME_INVALID, NameRule.Kind.LABEL);
                     checkNotEmptyWhenTrimmed(errors, dataName, NEW_NAME_INVALID);
+                    checkNoHiddenName(errors, dataName);
                     break;
                 case UPDATE:
                     checkNotNullAndValidId(errors, Constants.FIELD_DATA_ID, dataId, "The Data Id to update is missing or invalid.");
                     checkValidId(errors, Constants.FIELD_FOLDER_ID, folderId, "The Folder Id is invalid.");
                     checkValidName(errors, Constants.FIELD_DATA_NAME, dataName, Constants.MAX_DATA_NAME_LENGTH, "The new name of the Data Object is invalid.", NameRule.Kind.LABEL);
                     checkNotEmptyWhenTrimmed(errors, dataName, "The new name of the Data Object is invalid.");
+                    checkNoHiddenName(errors, dataName);
                     break;
                 case COPY:
                     checkNotNullAndValidId(errors, Constants.FIELD_DATA_ID, dataId, "The Data Id to copy is missing or invalid.");
@@ -392,6 +398,7 @@ public final class ProcessDataRequest extends Authentication implements CircleId
                     checkValidId(errors, Constants.FIELD_TARGET_FOLDER_ID, targetFolderId, "The target Folder Id is invalid.");
                     checkValidName(errors, Constants.FIELD_DATA_NAME, dataName, Constants.MAX_DATA_NAME_LENGTH, "The name of the copy is invalid.", NameRule.Kind.LABEL);
                     checkNotEmptyWhenTrimmed(errors, dataName, "The name of the copy is invalid.");
+                    checkNoHiddenName(errors, dataName);
                     break;
                 case MOVE:
                     checkNotNullAndValidId(errors, Constants.FIELD_DATA_ID, dataId, "The Data Id to move is missing or invalid.");
@@ -399,6 +406,7 @@ public final class ProcessDataRequest extends Authentication implements CircleId
                     checkValidId(errors, Constants.FIELD_TARGET_FOLDER_ID, targetFolderId, "The target Folder Id is invalid.");
                     checkValidName(errors, Constants.FIELD_DATA_NAME, dataName, Constants.MAX_DATA_NAME_LENGTH, "The new name of the moved Data Object is invalid.", NameRule.Kind.LABEL);
                     checkNotEmptyWhenTrimmed(errors, dataName, "The new name of the moved Data Object is invalid.");
+                    checkNoHiddenName(errors, dataName);
                     break;
                 case DELETE:
                     checkNotNullAndValidId(errors, Constants.FIELD_DATA_ID, dataId, "The Data Id to delete is missing or invalid.");
@@ -422,6 +430,13 @@ public final class ProcessDataRequest extends Authentication implements CircleId
     private static void checkNotEmptyWhenTrimmed(final Map<String, String> errors, final String name, final String message) {
         if ((name != null) && name.trim().isEmpty()) {
             errors.put(Constants.FIELD_DATA_NAME, message);
+        }
+    }
+
+    /** A name given in the request is refused if, as it is stored, it starts with a dot. */
+    private static void checkNoHiddenName(final Map<String, String> errors, final String name) {
+        if ((name != null) && normalisedName(name).startsWith(Constants.HIDDEN_PREFIX)) {
+            errors.putIfAbsent(Constants.FIELD_DATA_NAME, HIDDEN_NAME);
         }
     }
 }

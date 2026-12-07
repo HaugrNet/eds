@@ -111,7 +111,7 @@ public final class Constants {
     /** Data TypeName. */
     public static final String DATA_TYPENAME = "data";
 
-    /** Names starting with this prefix are hidden: listings skip them, unless asked for. */
+    /** Names starting with this prefix are hidden: listings skip them, unless asked for. A data request which gives such a name is refused: the stone makes them itself. */
     public static final String HIDDEN_PREFIX = ".";
 
     /** Thumbnail TypeName, the Data Type of the thumbnail of a Data Object (PLAN.md, L5). */

@@ -2,10 +2,12 @@ import type { SocketFrame } from '../api';
 import { h } from '../dom';
 import { formatClock, formatNumber, locale, t } from '../i18n';
 import { inChamber } from '../e2e/files';
+import { passingContext } from '../e2e/signals';
+import { revealSignal } from '../e2e/rooms';
 import { socket } from '../socket';
 import { allEntries, type FeatureEntry } from '../features/features';
-import { coordinates, distance, geoLink, isPosition, type PositionBody, type Reporting } from '../features/location';
-import { canReport, onReport, ownPosition, reporting, reportProblem, setReporting } from '../features/reporter';
+import { coordinates, distance, geoLink, isPosition, newerPassing, readPassing, type PositionBody, type Reporting } from '../features/location';
+import { canReport, onReport, ownPosition, passingRefusal, reporting, reportProblem, setReporting } from '../features/reporter';
 import { FeaturePane } from './feature-pane';
 
 const FEATURE = 'location';
@@ -83,14 +85,23 @@ export class EdsLocation extends FeaturePane {
   }
 
   protected signalled(frame: SocketFrame): void {
+    void this.passed(frame);
+  }
+
+  /** A position which was passed on: in a chamber only one sealed for its sender counts; anything else is dropped. */
+  private async passed(frame: SocketFrame): Promise<void> {
     try {
-      const body = JSON.parse(frame.signal ?? '') as unknown;
-      if (frame.memberId && isPosition(body)) {
+      if (!frame.memberId || !frame.circleId) {
+        return;
+      }
+      const body = readPassing(await revealSignal(frame.circleId, passingContext(frame.memberId), frame.signal ?? ''));
+      const before = this.passing.get(frame.memberId);
+      if (body && frame.circleId === this.circleId && newerPassing(before, body)) {
         this.passing.set(frame.memberId, body);
         this.render();
       }
     } catch {
-      // Not a position.
+      // Not a position, or not sealed as the chamber's: dropped.
     }
   }
 
@@ -162,8 +173,10 @@ export class EdsLocation extends FeaturePane {
       h('div', { class: 'stack report' },
         h('label', {}, t('This device reports to this room'), choice),
         !canReport() ? h('p', { class: 'muted small' }, t('This device can\'t tell where it is.')) : null,
+        mode === 'passing' && passingRefusal(circleId) ? h('p', { class: 'error small' }, t('Your position is not passed on: {problem}', { problem: passingRefusal(circleId) })) : null,
         mode !== 'off' && problem ? h('p', { class: 'error small' }, t('The device does not tell where it is: {problem}', { problem })) : null,
         h('p', { class: 'muted small' }, t('Rune reports only while it is open on this device, and only what you chose here. Everyone in the room sees it; you can remove what is kept of you.')),
+        this.chamber && mode === 'passing' ? h('p', { class: 'muted small' }, t('The stone sees that you report, and when, not where you are.')) : null,
         this.chamber ? null : h('p', { class: 'notice small' }, t('This is a room, not a chamber: the stone can read the positions while it handles them. For where people are, a chamber is the better place.'))),
       people.length === 0 ? h('p', { class: 'muted' }, t('Nobody has reported where they are.')) : list);
   }

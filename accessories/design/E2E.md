@@ -305,7 +305,8 @@ The chunks follow the header, each of the chunk size but the last; an empty cont
 and a content which fills its chunks exactly ends with a full one marked as the last (the layout of
 `PLAN.md`, Crypto §4). Writers use 64 KiB; readers take 16 bytes to 16 MiB. The `context` says what the
 content is, which the reader knows from where it reads: empty for a file, `thumbnail` for a thumbnail,
-`<feature>|<kind>` for an entry, `name` for the name of a file or folder, so a thumbnail is not taken for
+`<feature>|<kind>` for an entry, `name` for the name of a file or folder, `calls|signal` for the signal of
+a call and `location|passing|<memberId>` for a position passed on and not kept (`FEATURES.md`), so a thumbnail is not taken for
 its file, nor an expense for a payment, nor a name for a file's content. An entry of a feature in a
 chamber is its form of `FEATURES.md`, encrypted this way; it grows by 70 bytes.
 
@@ -362,7 +363,8 @@ stone refuses the second one anyway, at the cost of a new Name Key on a move bet
 - The media types, sizes and times of files, and the names of rooms. The names of files and folders in a
   chamber are hidden (see "Names"); in a room they are as given. The names of entries of features, which
   the clients choose. Which objects in a chamber share a name, by their Name Keys.
-- Who is in a room, who wrote when, reactions, receipts and typing.
+- Who is in a room, who wrote when, reactions, receipts and typing. Of a position passed on and not
+  kept: that a Member reports, to which room and when, and the length of the sealed signal.
 - Who is connected, and to which rooms; and of a call who calls whom and when, never what is said
   (`FEATURES.md`, "What protects a call").
 - That a room is a chamber.
@@ -379,6 +381,14 @@ And limits of what is protected:
   the key version keeps two Administrators apart, not a lying stone). The author and time of an entry are
   the stone's own, so it can show one Member's entry as another's. `SECURITY.md`, "What a chamber protects
   against", lists these with the other attackers.
+- **A passing position is bound to the room and to the sender's ID in its context.** The stone stamps the
+  sender of a signal from the session, and a reader drops a signal whose sealed context names another
+  Member than the stamp, so a Member cannot pass a position on as another's. A stone which lies about the
+  stamp can relabel a sealed position (the room key is shared by the whole room, so the seal cannot tell
+  who sealed) and can pass an old sealed signal again; a reader takes only a position newer than the one
+  it has.
+- **A room which became a chamber** stays a room in a device's cache until the device forgets it, so a
+  position, an entry or a call signal it writes until then is plain.
 - **Content is not bound to its Data Object.** The stone could present one file of a room in the place of
   another of the same room. It can neither read nor change either.
 

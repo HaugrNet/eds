@@ -54,7 +54,7 @@ By design, also for a chamber, the stone, a dump and the operator see:
 
 - the names of rooms; the media types, sizes and times of files; the names of files and folders in a room which is not a chamber (in a chamber a client encrypts the name and the stone stores ciphertext, and takes a Name Key to keep names unique without learning them);
 - who is in a room, who wrote when, reactions, receipts and typing; the owner tag of an entry is the same for all entries of one Member in a room, so a copy of the database groups entries by author without naming the Member;
-- who is connected, to which rooms, and in a call who calls whom and when, never what is said;
+- who is connected, to which rooms, and in a call who calls whom and when, never what is said; of a position passed on and not kept, that a Member reports and when, and the length of the sealed text, never where;
 - that a room is a chamber.
 
 Hiding these is not a goal. A level of unencrypted metadata is accepted: the content must be encrypted, names may stay as they are, and how much more is hidden depends on the feature. A feature which needs more adds a dot folder at the root which holds its encrypted metadata and stores the files under anonymised names which the view replaces with the real ones; no feature does it yet. Hiding a room's name is possible with the same technique, but a room name is unique on the stone and shown in lists, so it is a separate decision (`FINDINGS.md`).
@@ -75,6 +75,7 @@ A chamber is built against a stone which reads, not against a stone which lies. 
 - **Put a key of its own in a Member's place.** A client remembers the first public key it sees for a Member and gives the room key to that one; a key which differs gets no room key until a person accepts it after comparing the fingerprint another way. A stone which gives its own key for a Member before any administrator has seen the real one gets the room key.
 - **Hand a Member an earlier room key.** A client opens the room key its secret holds and does not remember which version it has seen; a replayed secret from before a Member was removed lets the removed Member read what the Member then writes.
 - **Show an entry as another's.** The author and time of an entry are the stone's own; the content is bound to the Circle and key version, not to the author.
+- **Relabel a passing position.** The sealed signal of a position is bound to the room and to the sender's ID in its context, and the stone stamps the sender from the session, so a Member who seals under another's ID is dropped. A stone which lies about the stamp can give a sealed position another Member's name (the room key is shared by the room), and can repeat an old sealed signal; a reader shows a position only if it is newer than the one it has.
 - **Show one file of a room in place of another** of the same room. It can read or change neither: content is bound to the Circle, not to the Data Object.
 
 What would close the first three (lists of Members signed by an administrator's key, the author inside the encrypted body of an entry) is in `E2E.md`, "Open decisions", and is not part of 2.0. The claims of the documents and of Rune's "About" stop at what the table says.

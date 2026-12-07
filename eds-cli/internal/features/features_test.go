@@ -4,13 +4,16 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"math"
 	"sort"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/HaugrNet/eds/eds-cli/internal/e2e"
 	"github.com/HaugrNet/eds/eds-cli/internal/i18n/rune"
 )
 
@@ -255,4 +258,62 @@ func TestEventsFromOthersAreMadeSafe(t *testing.T) {
 	if event.Title != "Stand-up" || event.Place != "Room 1" || event.Note != "one\ntwo" {
 		t.Errorf("title %q, place %q, note %q", event.Title, event.Place, event.Note)
 	}
+}
+
+// sealer is a chamber's: the content is sealed with a room key, with the
+// salt and the nonce prefix of a vector, as Rune's test-e2e.ts does.
+type sealer struct {
+	room    e2e.RoomKey
+	options *e2e.ContentOptions
+}
+
+func (s sealer) Protect(_ context.Context, circleID, what string, data []byte) ([]byte, error) {
+	return e2e.EncryptContent(s.room, circleID, what, data, s.options)
+}
+func (s sealer) Reveal(_ context.Context, circleID, what string, data []byte) ([]byte, error) {
+	return e2e.DecryptContent(map[int][]byte{s.room.Version: s.room.Key}, circleID, what, data)
+}
+
+// noKey is the sealer of a chamber whose key this device has not.
+type noKey struct{ plainSealer }
+
+func (noKey) Protect(context.Context, string, string, []byte) ([]byte, error) {
+	return nil, errors.New("no key")
+}
+
+// The position which is passed on and not kept: the vector of the convention
+// (vectors.json, "passing"), which Rune reproduces too.
+func TestPassingSignal(t *testing.T) {
+	var doc struct {
+		CircleID string `json:"circleId"`
+		Passing  struct {
+			Context        string `json:"context"`
+			SenderMemberID string `json:"senderMemberId"`
+			Version        int    `json:"version"`
+			RoomKey        string `json:"roomKey"`
+			ChunkSize      int    `json:"chunkSize"`
+			Salt           string `json:"salt"`
+			NoncePrefix    string `json:"noncePrefix"`
+			Plain          string `json:"plain"`
+			Signal         string `json:"signal"`
+		} `json:"passing"`
+	}
+	if err := json.Unmarshal(rune.Vectors, &doc); err != nil {
+		t.Fatal(err)
+	}
+	v := doc.Passing
+	key, _ := e2e.FromB64u(v.RoomKey)
+	salt, _ := e2e.FromB64u(v.Salt)
+	prefix, _ := hex.DecodeString(v.NoncePrefix)
+	chamber := sealer{e2e.RoomKey{Key: key, Version: v.Version}, &e2e.ContentOptions{ChunkSize: v.ChunkSize, Salt: salt, NoncePrefix: prefix}}
+	ctx := context.Background()
+	signal, err := PassingSignal(ctx, chamber, true, doc.CircleID, v.SenderMemberID, []byte(v.Plain))
+	same(t, "sealed in a chamber, as the vector has it", []any{err, signal}, []any{nil, v.Signal})
+	stored, _ := base64.StdEncoding.DecodeString(v.Signal)
+	plain, err := chamber.Reveal(ctx, doc.CircleID, v.Context, stored)
+	same(t, "and its context is the one of the vector", []any{err, string(plain)}, []any{nil, v.Plain})
+	room, err := PassingSignal(ctx, plainSealer{}, false, doc.CircleID, v.SenderMemberID, []byte(v.Plain))
+	same(t, "in a room the JSON as it is", []any{err, room}, []any{nil, v.Plain})
+	_, err = PassingSignal(ctx, noKey{}, true, doc.CircleID, v.SenderMemberID, []byte(v.Plain))
+	same(t, "a chamber without a key seals nothing", err != nil, true)
 }

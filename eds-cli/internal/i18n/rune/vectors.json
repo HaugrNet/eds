@@ -139,6 +139,18 @@
       "encrypted": "RURTRQEBAAAAAQEAAAAQwMHCw8TFxsfIycrLzM3Oz9DR0tPU1dbX2Nna29zd3t-goaKjpKWm5wGEeIXLk-wLisosiW_SigEmvV3u0D02ZluZLv1RlmOsSwnVfH0K_465IAOq06GtCoCUMrNRLFSEm8Q"
     }
   ],
+  "passing": {
+    "name": "a position which is passed on, sealed for a chamber",
+    "context": "location|passing|073dcc8f-ffa6-4cda-8d61-09ba9441e78e",
+    "senderMemberId": "073dcc8f-ffa6-4cda-8d61-09ba9441e78e",
+    "version": 3,
+    "roomKey": "gIGCg4SFhoeIiYqLjI2Oj5CRkpOUlZaXmJmam5ydnp8",
+    "chunkSize": 65536,
+    "salt": "wMHCw8TFxsfIycrLzM3Oz9DR0tPU1dbX2Nna29zd3t8",
+    "noncePrefix": "a0a1a2a3a4a5a6",
+    "plain": "{\"v\":1,\"lat\":52.520008,\"lon\":13.404954,\"acc\":12,\"at\":\"2026-12-07T10:15:30.000Z\"}",
+    "signal": "RURTRQEBAAAAAwEAAQAAwMHCw8TFxsfIycrLzM3Oz9DR0tPU1dbX2Nna29zd3t+goaKjpKWmNJ0tsxhoz1AN8FGs6pSxY2Fjnmz5hLjDzb6rqy0skcaE/pzeagfVUAZxvIimjc+EYRRMOuMhycjbBCQCUYIp21l7/4G6vdxqHDDOweWBzRIfGIKcJU0zqzHx27xLiVf9"
+  },
   "large": {
     "name": "two full chunks and a rest, of 64 KiB",
     "length": 131172,

@@ -1,3 +1,5 @@
+import { explain, protectSignal } from '../e2e/rooms';
+import { passingContext } from '../e2e/signals';
 import { socket } from '../socket';
 import { addEntry } from './features';
 import { distance, positionBody, type PositionBody, type Reporting } from './location';
@@ -25,6 +27,8 @@ let watch: number | null = null;
 let memberId = '';
 let last: PositionBody | null = null;
 let problem = '';
+/** Why a position can't be passed on to a chamber, by room. */
+const refused = new Map<string, string>();
 const listeners = new Set<() => void>();
 
 const MODES: readonly string[] = ['off', 'latest', 'track', 'passing'];
@@ -62,6 +66,11 @@ export function reportProblem(): string {
   return problem;
 }
 
+/** Why this device can't pass its position on to a room (a chamber whose key it has not), or nothing. */
+export function passingRefusal(circleId: string): string {
+  return refused.get(circleId) ?? '';
+}
+
 /** Tells when the device's position or its problem changed. */
 export function onReport(listener: () => void): () => void {
   listeners.add(listener);
@@ -77,7 +86,15 @@ async function send(circleId: string, room: Room, body: PositionBody): Promise<v
   if (room.mode === 'passing') {
     if (now - room.passed >= PASSING_EVERY) {
       room.passed = now;
-      socket.signal(circleId, FEATURE, JSON.stringify(body));
+      try {
+        socket.signal(circleId, FEATURE, await protectSignal(circleId, passingContext(memberId), JSON.stringify(body)));
+        if (refused.delete(circleId)) {
+          told();
+        }
+      } catch (error) {
+        refused.set(circleId, explain(error));
+        told();
+      }
     }
     return;
   }
@@ -119,6 +136,7 @@ function follow(): void {
 /** Sets what this device reports to a room, and keeps the choice on the device. */
 export function setReporting(circleId: string, mode: Reporting): void {
   rooms.set(circleId, { mode, latest: 0, track: 0, passed: 0 });
+  refused.delete(circleId);
   const kept = stored();
   if (mode === 'off') {
     kept.delete(circleId);
@@ -152,8 +170,10 @@ export function startReporting(member: string): void {
 export function stopReporting(circleId?: string): void {
   if (circleId) {
     rooms.delete(circleId);
+    refused.delete(circleId);
   } else {
     rooms.clear();
+    refused.clear();
     last = null;
     problem = '';
   }

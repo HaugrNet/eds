@@ -952,7 +952,10 @@ Done 2026-11-15:
   last seen, the place as numbers with a `geo:` link, the distance from this
   device, the track of the last day, and the switch for what this device reports
   to this room: nothing, the latest, a track too, or positions passed on as
-  signals and not kept. In a room it says that a chamber is the better place.
+  signals and not kept (in a chamber sealed with the room key, `FEATURES.md`, "The
+  passing position"; the pane says what the stone still sees, and why a device
+  with no usable key passes nothing on). In a room it says that a chamber is the
+  better place.
 - Verified by `scripts/test-features.ts` (50 checks, part of the build; the seven
   examples of plans, iCalendar there and back, repeating over a change of clocks,
   months without the day and leap years, in three time zones), by `scripts/flow`

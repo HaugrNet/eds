@@ -31,6 +31,16 @@ export function toB64(bytes: Uint8Array): string {
   return btoa(binary);
 }
 
+/** Base64 of a content as the stone's JSON operations take it. */
+export function base64Content(bytes: Uint8Array): string {
+  return toB64(bytes);
+}
+
+/** Bytes of a Base64 content as the stone's JSON operations give it. */
+export function contentBytes(base64: string): Uint8Array {
+  return fromB64u(base64);
+}
+
 export function toHex(bytes: Uint8Array): string {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
 }

@@ -210,6 +210,24 @@ for name, context, chunk, plain in cases:
         "encrypted": b64u(content(key, version, CIRCLE, context, chunk, salt, prefix, plain)),
     })
 
+# A position which is passed on and not kept, as a signal of a chamber: the
+# content with the context "location|passing|<sender's member id>", as standard
+# Base64 text (E2E.md, "Signals of a chamber").
+passing_plain = json.dumps({"v": 1, "lat": 52.520008, "lon": 13.404954, "acc": 12, "at": "2026-12-07T10:15:30.000Z"}, separators=(",", ":")).encode()
+passing_context = "location|passing|" + MEMBER
+vectors["passing"] = {
+    "name": "a position which is passed on, sealed for a chamber",
+    "context": passing_context,
+    "senderMemberId": MEMBER,
+    "version": 3,
+    "roomKey": b64u(room_key_3),
+    "chunkSize": 65536,
+    "salt": b64u(salt),
+    "noncePrefix": prefix.hex(),
+    "plain": passing_plain.decode(),
+    "signal": base64.b64encode(content(room_key_3, 3, CIRCLE, passing_context, 65536, salt, prefix, passing_plain)).decode(),
+}
+
 # A file of the usual chunk size, too long to print: its hash.
 large = bytes((i * 7 + 3) % 256 for i in range(65536 * 2 + 100))
 vectors["large"] = {

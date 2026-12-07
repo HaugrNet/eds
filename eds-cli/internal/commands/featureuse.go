@@ -538,7 +538,15 @@ func (c *command) location(args []string) error {
 				}
 				defer conn.Close()
 				data, _ := json.Marshal(position)
-				conn.Signal(t.room.ID, "location", string(data))
+				state, err := t.stone.RoomState(ctx, t.room.ID)
+				if err != nil {
+					return nil, err
+				}
+				signal, err := features.PassingSignal(ctx, t.stone, state.Chamber(), t.room.ID, me, data)
+				if err != nil {
+					return nil, err
+				}
+				conn.Signal(t.room.ID, "location", signal)
 				// The signal has no answer; a request after it tells that it went.
 				if _, err := conn.Count(ctx, t.room.ID, "location", "position", 0); err != nil {
 					return nil, err

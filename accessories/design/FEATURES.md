@@ -450,8 +450,8 @@ copies, and both are tested against shared examples.
   (`position`, `keep: member`) or a track (`track`, kept 24 hours). Only the author writes; nobody
   reports for someone else. A position that is not to be kept at all is sent as a signal.
 - In a room the stone can read positions while it handles them; clients recommend a chamber when
-  the feature is switched on and say why (`FINDINGS.md`, RUNE4-2: signals are not encrypted by a
-  client in a chamber for the location feature). Without a phone app a position comes from a browser
+  the feature is switched on and say why. In a chamber the signal of a position is sealed with the
+  room key too (see "The passing position, version 1"). Without a phone app a position comes from a browser
   while Rune is open or from a script through Tolk.
 
 ### Plans
@@ -507,9 +507,9 @@ Times are ISO-8601 in UTC with `Z`; days are `YYYY-MM-DD`.
 | plans, confirmation | `{"v":1}`, by the receiver of the payment | the stone's |
 | calls, relay | `{"v":1,"servers":[{"urls":["turn:host:3478"],"username":…?,"credential":…?}…]}`: the STUN and TURN servers of the room, as WebRTC takes them | the stone's |
 
-Signals: the chat sends `typing`; location sends a position as its JSON, for one which is not to
-be kept; calls send the messages of "Presence and calls", which unlike the first two are encrypted
-in a chamber.
+Signals: the chat sends `typing`, which is plain in a chamber too (it holds no data of a person);
+location sends a position as its JSON, for one which is not to be kept; calls send the messages of
+"Presence and calls". The last two are sealed with the room key in a chamber.
 
 ## Presence and calls
 
@@ -595,6 +595,32 @@ as a Member may have several devices.
 - A call set for a time has no message of its own: who joins it enters the call of the room.
 - Sizes: a signal has up to 32768 characters, which a session description with video stays far below.
 
+### The passing position, version 1
+
+A signal of the feature `location` is a position which is passed on to who is there and not kept:
+the JSON of an entry of kind `position` (`{"v":1,"lat":…,"lon":…,"acc":…?,"at":…,"note":…?}`). In
+a **room** it is sent as that JSON, byte for byte, so every client and script reads it. In a
+**chamber** it is the Base64 (standard, with padding) of that JSON as content sealed with the room
+key, with the context `location|passing|<member>`, where `<member>` is the ID of the sending
+Member, which the stone also puts into the frame it passes on. A reader of a chamber uses only a
+signal which opens under the key, the Circle and the context of the sender named in the frame: a
+plain one, a damaged one, one of another context or of another sender is dropped. A reader of a
+room which gets Base64 finds no JSON and drops it. The context has no version of its own: a later
+form gets a new context name. `vectors.json` (`passing`) holds one position sealed with fixed salt
+and nonce prefix; Rune and Tolk reproduce it.
+
+- **Still visible** to the stone in a chamber: that a Member reports, when (one signal every 5
+  seconds), to which room, and the length of the sealed text (which grows with `acc` and `note`).
+  The chat's `typing` signal stays plain.
+- **Not detected**: a Member who seals under another's ID is dropped, as the stone stamps the sender
+  from the session and the reader compares it with the context. A stone which lies about the stamp can
+  relabel a sealed position (the room key is shared by the room), and can pass on an old sealed signal
+  again. A reader shows a position only if it is newer than the one it has of that Member, and for
+  five minutes.
+- **A room turned into a chamber** by another administrator stays a room in a device's memory until
+  it forgets the room, so until then the device sends the plain JSON: the same as for entries and calls.
+- A device which is in a chamber without a usable key passes nothing on and says why.
+
 ## What the stone guarantees to the clients
 
 - Entries, signals and presence are passed on only to connections that joined the Circle and still
@@ -623,8 +649,6 @@ general parts, with the declaration above, and the folder `.chat` is the feature
 
 - **Rate limits for the resource API** and per Member: the socket has budgets (above), the resource
   API has none (`SECURITY.md`).
-- **Entries of a chamber for the location feature**: the signals of a position are not encrypted by
-  the clients in a chamber (`FINDINGS.md`, RUNE4-2).
 - **Pre-AUTH slots held by many sources** keep real users out of the live channel (`FINDINGS.md`,
   AVAIL-3 and R2-HTTP-6).
 - **A phone app**, which the location feature needs to be of real use, and a map.

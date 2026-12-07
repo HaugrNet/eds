@@ -628,6 +628,8 @@
   "Where I am, passed on and not kept": "Wo ich bin, durchgereicht und nicht aufbewahrt",
   "This device reports to this room": "Dieses Gerät meldet an diesen Raum",
   "This device can't tell where it is.": "Dieses Gerät kann nicht feststellen, wo es ist.",
+  "Your position is not passed on: {problem}": "Dein Standort wird nicht weitergegeben: {problem}",
+  "The stone sees that you report, and when, not where you are.": "Der Stein sieht, dass du meldest und wann, nicht wo du bist.",
   "The device does not tell where it is: {problem}": "Das Gerät gibt nicht an, wo es ist: {problem}",
   "Rune reports only while it is open on this device, and only what you chose here. Everyone in the room sees it; you can remove what is kept of you.": "Rune meldet nur, solange es auf diesem Gerät geöffnet ist, und nur, was du hier gewählt hast. Alle im Raum sehen es; was von dir aufbewahrt wird, kannst du entfernen.",
   "This is a room, not a chamber: the stone can read the positions while it handles them. For where people are, a chamber is the better place.": "Dies ist ein Raum, keine Kammer: Der Stein kann die Standorte lesen, während er sie verarbeitet. Für Standorte von Menschen ist eine Kammer der bessere Ort.",

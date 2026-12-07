@@ -1,6 +1,7 @@
 package features
 
 import (
+	"context"
 	"fmt"
 	"math"
 	"strconv"
@@ -20,6 +21,17 @@ type Position struct {
 	Acc  int     `json:"acc,omitempty"`
 	At   string  `json:"at"`
 	Note string  `json:"note,omitempty"`
+}
+
+// PassingSignal is a position which is passed on and not kept, as the signal
+// of the feature carries it: the JSON as it is in a room; in a chamber
+// sealed with the room key, as Base64, for the context
+// "location|passing|<member>" of the sender.
+func PassingSignal(ctx context.Context, sealer Sealer, chamber bool, circleID, memberID string, plain []byte) (string, error) {
+	if !chamber {
+		return string(plain), nil
+	}
+	return EncodeRaw(ctx, sealer, circleID, "location", "passing|"+memberID, plain)
 }
 
 // NewPosition is a position as an entry has it; coordinates to six

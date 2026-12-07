@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import * as e2e from '../src/e2e/convention.ts';
 import { fromB64u, fromHex, text, toB64u, utf8 } from '../src/e2e/bytes.ts';
+import { openSignal, passingContext, sealSignal, type SignalRoom } from '../src/e2e/signals.ts';
 
 const vectors = JSON.parse(readFileSync(new URL('../src/e2e/vectors.json', import.meta.url), 'utf8'));
 let checks = 0;
@@ -178,6 +179,56 @@ const madeSecret = await e2e.wrapToKey(room, circleId, memberId, made.pair.publi
 same('a new key opens what is wrapped to it', toB64u((await e2e.openSecretWithKey(madeSecret, made.pair, circleId, memberId)).key), byKey.roomKey);
 const again = await e2e.importPrivateKey(await e2e.openVault(await e2e.sealVault(accountKey, memberId, made.scalar), accountKey, memberId), made.pair.publicPoint);
 same('a key from its vault opens it too', toB64u((await e2e.openSecretWithKey(madeSecret, { privateKey: again, publicPoint: made.pair.publicPoint }, circleId, memberId)).key), byKey.roomKey);
+
+// --- A position which is passed on and not kept (a signal)
+const passing = vectors.passing;
+const passingOptions = { chunkSize: passing.chunkSize, salt: fromB64u(passing.salt), noncePrefix: fromHex(passing.noncePrefix) };
+const ready: SignalRoom = { kind: 'ready', keys, current: room };
+const context = passingContext(memberId);
+same('the context of a passing position', context, passing.context);
+const sealed = await sealSignal(ready, circleId, context, passing.plain, passingOptions);
+same('a passing position of a chamber, as the vector has it', sealed, passing.signal);
+same('a passing position read', await openSignal(ready, circleId, context, passing.signal), passing.plain);
+let sealedIsJson = true;
+try {
+  JSON.parse(sealed);
+} catch {
+  sealedIsJson = false;
+}
+same('a sealed position is not JSON', sealedIsJson, false);
+same('a sealed position starts as content does', text(fromB64u(sealed).subarray(0, 4)), 'EDSE');
+same('no coordinate in the sealed position', `${sealed.includes('52.52')},${atob(sealed).includes('52.52')}`, 'false,false');
+const another = await sealSignal(ready, circleId, context, passing.plain);
+same('each position is sealed anew', another === sealed, false);
+same('and read as well', await openSignal(ready, circleId, context, another), passing.plain);
+const bytesOfSignal = fromB64u(passing.signal);
+for (const at of [0, 8, 20, 60, bytesOfSignal.length - 1]) {
+  const damaged = bytesOfSignal.slice();
+  damaged[at] ^= 1;
+  await refused(`a sealed position with byte ${at} changed`, () => openSignal(ready, circleId, context, btoa(String.fromCharCode(...damaged))));
+}
+await refused('a position of another Circle', () => openSignal(ready, memberId, context, passing.signal));
+const memberB = '5f1c2d3e-0000-4000-8000-00000000000b';
+const sealedByB = await sealSignal(ready, circleId, passingContext(memberB), passing.plain);
+await refused('a position sealed for member B read as from member A', () => openSignal(ready, circleId, passingContext(memberId), sealedByB));
+same('and read as from member B', await openSignal(ready, circleId, passingContext(memberB), sealedByB), passing.plain);
+await refused('a position of another sender', () => openSignal(ready, circleId, passingContext(circleId), passing.signal));
+await refused('a position taken for a call signal', () => openSignal(ready, circleId, 'calls|signal', passing.signal));
+const callSigned = await sealSignal(ready, circleId, 'calls|signal', '{"v":1,"t":"probe","call":"room"}');
+await refused('a call signal taken for a position', () => openSignal(ready, circleId, context, callSigned));
+await refused('a plain position in a chamber', () => openSignal(ready, circleId, context, passing.plain));
+await refused('something else in a chamber', () => openSignal(ready, circleId, context, 'typing'));
+await refused('an empty signal in a chamber', () => openSignal(ready, circleId, context, ''));
+const lonely: SignalRoom = { kind: 'locked', keys: new Map() };
+await refused('a position of a chamber whose keys this device has not', () => openSignal(lonely, circleId, context, passing.signal));
+await refused('a position into a chamber without a current key', () => sealSignal({ kind: 'waiting', keys: new Map() }, circleId, context, passing.plain));
+await refused('a position into a chamber which was stripped', () => sealSignal({ kind: 'stripped', keys }, circleId, context, passing.plain));
+await refused('a position into a chamber whose key was changed', () => sealSignal({ kind: 'behind', keys }, circleId, context, passing.plain));
+same('a position read of a chamber whose key was changed', await openSignal({ kind: 'behind', keys }, circleId, context, passing.signal), passing.plain);
+const plainRoom: SignalRoom = { kind: 'room', keys: new Map() };
+same('a room sends the JSON as it is', await sealSignal(plainRoom, circleId, context, passing.plain), passing.plain);
+same('a room reads the JSON as it is', await openSignal(plainRoom, circleId, context, passing.plain), passing.plain);
+same('a room sends no Base64 of it', await sealSignal(plainRoom, circleId, context, passing.plain) === btoa(passing.plain), false);
 
 if (failures.length > 0) {
   console.error(`e2e: ${failures.length} of ${checks} checks failed:\n  ` + failures.join('\n  '));

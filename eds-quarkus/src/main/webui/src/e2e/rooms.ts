@@ -8,7 +8,8 @@ import {
   chamberVersion, decryptContent, E2EError, encryptContent, isChamber, isProtected, openSecretWithInvite, openSecretWithKey, openSharedValue,
   parsePublicKey, secretKind, secretVersion, sharedValue, wrapForInvite, wrapToKey, type RoomKey,
 } from './convention';
-import { fromB64u, random, toB64 } from './bytes';
+import { fromB64u, random } from './bytes';
+import { openSignal, sealSignal } from './signals';
 
 /**
  * Rooms and chambers (E2E.md). A room is a Circle as it always was: the
@@ -194,6 +195,25 @@ export async function reveal(circleId: string, context: string, stored: Uint8Arr
   return decryptContent(state.keys, circleId, context, stored);
 }
 
+export { base64Content, contentBytes } from './bytes';
+
+/**
+ * A signal of a room as the stone takes it: the text as it is in a room,
+ * sealed in a chamber (E2E.md, "Signals"). The context says what it is.
+ */
+export async function protectSignal(circleId: string, context: string, plain: string): Promise<string> {
+  const state = await roomState(circleId);
+  if (state.kind !== 'room' && !state.current) {
+    throw new Error(refusal(state) ?? '');
+  }
+  return sealSignal(state, circleId, context, plain);
+}
+
+/** A signal as the stone passed it, readable: as it is in a room; in a chamber only what opens, so a plain text is refused. */
+export async function revealSignal(circleId: string, context: string, signal: string): Promise<string> {
+  return openSignal(await roomState(circleId), circleId, context, signal);
+}
+
 /** True if a content of a chamber was written by an app which knows chambers. */
 export function wasProtected(stored: Uint8Array): boolean {
   return isProtected(stored);
@@ -370,16 +390,6 @@ export function memberKeyState(member: Trustee, currentVersion: number): 'none' 
 
 /** Whether the logged-in member may be given access levels in a chamber: everyone may, as in a room. */
 export const CHAMBER_LEVELS = [TrustLevel.Read, TrustLevel.Write, TrustLevel.Admin];
-
-/** Base64 of a content as the stone's JSON operations take it. */
-export function base64Content(bytes: Uint8Array): string {
-  return toB64(bytes);
-}
-
-/** Bytes of a Base64 content as the stone's JSON operations give it. */
-export function contentBytes(base64: string): Uint8Array {
-  return fromB64u(base64);
-}
 
 /** A message for a failure of the convention, in Rune's words. */
 export function explain(error: unknown): string {

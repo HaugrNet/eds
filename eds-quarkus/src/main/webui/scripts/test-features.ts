@@ -14,7 +14,7 @@ import {
 import { PICTURE_SIZES, sizedPicture } from '../src/avatar-pictures.ts';
 import { pictureTypes, sizedEventPicture } from '../src/event-icons.ts';
 import { dateTimeText, clockAfter, clockMinutes, suggestedClock, clockText, dateText, exampleClock, parseClock, wallClockText, twelveHours } from '../src/clock.ts';
-import { coordinates, distance, geoLink, isPosition, positionBody } from '../src/features/location.ts';
+import { coordinates, distance, geoLink, isPosition, newerPassing, positionBody, readPassing } from '../src/features/location.ts';
 import { MAX_PEOPLE, ROOM_CALL, RoomCalls, offers, parseServers, readMessage, relayServers, writeMessage, writeServers } from '../src/features/calls.ts';
 import { apiAddress, busy, curve, fullAt, latest, level, merge } from '../src/status.ts';
 import { noteGiven, type Given } from '../src/reactions.ts';
@@ -190,6 +190,14 @@ same('Berlin to Hamburg is about 255 km', Math.round(distance(berlin, hamburg) /
 same('no distance to itself', distance(berlin, berlin), 0);
 same('a position as an entry has it', positionBody(52.5200066, 13.4049541, 12.6, new Date('2026-11-15T10:00:00Z')), { v: 1, lat: 52.520007, lon: 13.404954, at: '2026-11-15T10:00:00.000Z', acc: 13 });
 same('what is a position', [isPosition({ v: 1, lat: 1, lon: 2, at: '2026-11-15T10:00:00Z' }), isPosition({ lat: 91, lon: 2, at: '2026-11-15T10:00:00Z' }), isPosition({ lat: 1, lon: 2 }), isPosition(null)], [true, false, false, false]);
+const passed = JSON.stringify(positionBody(52.52, 13.405, 5, new Date('2026-11-15T10:00:00Z'), 'at the gate'));
+same('a passing position as the pane reads it', readPassing(passed), positionBody(52.52, 13.405, 5, new Date('2026-11-15T10:00:00Z'), 'at the gate'));
+same('what is no passing position', [readPassing('RURTRQEB'), readPassing(''), readPassing('null'), readPassing('typing'), readPassing('{"v":1,"t":"join","call":"room"}'), readPassing('{"lat":99,"lon":2,"at":"2026-11-15T10:00:00Z"}')],
+  [null, null, null, null, null, null]);
+const at = (time: string) => positionBody(1, 2, null, new Date(time));
+same('a passing position replaces an older one only', [newerPassing(undefined, at('2026-11-15T10:00:00Z')), newerPassing(at('2026-11-15T10:00:00Z'), at('2026-11-15T10:00:01Z')),
+  newerPassing(at('2026-11-15T10:00:01Z'), at('2026-11-15T10:00:00Z')), newerPassing(at('2026-11-15T10:00:00Z'), at('2026-11-15T10:00:00Z'))].join(), 'true,true,false,false');
+same('and by the moment, not by the text of it', newerPassing({ ...at('2026-11-15T12:00:00Z'), at: '2026-11-15T12:00:00+02:00' }, { ...at('2026-11-15T11:00:00Z'), at: '2026-11-15T11:00:00Z' }), true);
 same('the address for a map app', geoLink({ lat: 52.52, lon: 13.405, acc: 13 }), 'geo:52.52,13.405;u=13');
 same('a place as numbers', coordinates({ lat: -33.8688, lon: 151.2093 }), '33.86880° S, 151.20930° E');
 

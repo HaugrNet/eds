@@ -30,6 +30,21 @@ export function isPosition(value: unknown): value is PositionBody {
     && (body.note === undefined || body.note === null || typeof body.note === 'string');
 }
 
+/** A position which was passed on, from the text of a signal; null if it is none. */
+export function readPassing(signal: string): PositionBody | null {
+  try {
+    const body = JSON.parse(signal) as unknown;
+    return isPosition(body) ? body : null;
+  } catch {
+    return null;
+  }
+}
+
+/** True if a passing position is newer than the one held of the same Member (or there is none). */
+export function newerPassing(held: PositionBody | undefined, body: PositionBody): boolean {
+  return !held || Date.parse(held.at) < Date.parse(body.at);
+}
+
 /** The distance between two places in metres, along the surface of the earth (haversine). */
 export function distance(a: { lat: number; lon: number }, b: { lat: number; lon: number }): number {
   const radians = (degrees: number) => (degrees * Math.PI) / 180;

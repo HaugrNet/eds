@@ -953,6 +953,9 @@ Done 2026-11-17:
 - Every command joins unseen: `chat --plain`, `send --share`, `location report
   --passing` and `members`. `tolk members` has the column "online" and the
   field `online` in JSON: it joins unseen, reads who is present and leaves.
+  `location report --passing` sends the JSON as it is in a room and, in a chamber,
+  the position sealed with the room key for the context
+  `location|passing|<member>` (`features.PassingSignal`; `vectors.json`).
 - `internal/features/calls.go` has the messages of a call as Rune's
   `features/calls.ts` reads and writes them, and the signal which carries one
   (Base64, the context `calls|signal`). The declaration `calls.json` is a copy

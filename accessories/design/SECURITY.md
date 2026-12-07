@@ -544,6 +544,15 @@ Each is argued in its chapter; this is the list.
 - Claims held by a database session stop rotations and the sanity job until the owner ends it; the stone counts and tells.
 - Many requests just under the body limit cost memory up to the budget.
 - Two requests which change the same account at the same moment (a change of the passphrase, the first passphrase choice, a rotation of the keys): the second has proven its passphrase against the keys as they were, finds them changed once it has locked the account, and is answered `401` "Cannot authenticate the Account from the given Credentials", though the passphrase was right when it was checked. Nothing is changed and nothing is revealed (the caller has proven the passphrase). A retry with the passphrase now in force works; a retry with the old one is rightly refused, so the answer is not "busy, try again". Accepted by the owner on 2026-12-07 (R8-DATA-4).
+- A value sealed by a request which commits more than 90 seconds after a flip of the MasterKey stays unreadable (NEW-7, accepted 2026-12-07): it needs a request which runs that long across a flip.
+- The limits of an invitation chain (20 pending, 10 an hour) can be exceeded for a moment when the root account of the chain was deleted and two members of the chain invite at the same time (R4-1, accepted 2026-12-07).
+- With a certificate and `EDS_PUBLIC_HOST`, a plain-HTTP API request is answered with a redirect after its body was sent in the clear (R8-BBOX-4, accepted 2026-12-07): the stone cannot take back what the client sent. Clients use the HTTPS address (`RUNNING.md`, `EDS_PUBLIC_HOST`).
+- `EDS_RESEAL_ON_START` reseals at every start while it is set (R2-DATA-12, accepted 2026-12-07): it is a switch for one repair, and is removed afterwards (`RUNNING.md`).
+- With the login lock on (`eds.auth.max.failed.attempts` above 0), a Member can block the passphrase logins of the stone for up to a minute at a time by deleting a Circle with a slow upload in it (DATA4-2, accepted 2026-12-07 for 2.0; the fix is for 2.1).
+- An outside flood of connections from many addresses can push some real users out of the places for sockets which wait for AUTH, for as long as the flood lasts (AVAIL-3 and R2-HTTP-6, accepted 2026-12-07 for 2.0; the fix, AUTH in the upgrade request, is for 2.1; a rate limit by address in the proxy is the defence).
+- When a rotation of a Circle Secret ends while a long upload, copy or move into the Circle still runs, other writes into it wait, and the long write is answered busy and sent again (TOPIC10-1 and TOPIC10-2, accepted 2026-12-07; `PLAN.md`, `RUNNING.md`).
+- The MasterKey may come from a text source; the estimator refuses the weak ones, and what is left of a guess against the key check value in the database is accepted (CRYPTO-3, 2026-12-07).
+- The name of a chamber is ciphertext to the stone, so no rule of the stone checks it; the client checks the plain name before it protects it (NAMES-CHAMBER-1, accepted for the stone 2026-12-07; the check is part of the Rune row RUNE-DOT-1).
 
 ## Deliberately not defended
 

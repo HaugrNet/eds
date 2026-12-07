@@ -78,9 +78,9 @@ Computed from the Overview rows by a script (one row per underlying flaw) and ch
 | Critical | 0 | 0 | 0 | 0 |
 | High | 0 | 0 | 0 | 0 |
 | Medium | 10 | 15 | 6 | 31 |
-| Low | 39 | 9 | 32 | 80 |
-| Info | 6 | 5 | 36 | 47 |
-| **Total** | 55 | 29 | 74 | 158 |
+| Low | 37 | 10 | 32 | 79 |
+| Info | 4 | 5 | 36 | 45 |
+| **Total** | 51 | 30 | 74 | 155 |
 
 ### Relevance for 2.0 (classification of 2026-12-02; the rows of round 5, DOC5 and round 6 of 2026-12-03; of round 7 and round 8 of 2026-12-04)
 
@@ -90,12 +90,12 @@ Scope (`Backend`, `Rune`, `Tolk`, `Ops`, `Docs`) is the main place of the change
 
 | Scope | Blocks | Fix if cheap | Owner decision | Accept | Total |
 |---|---|---|---|---|---|
-| Backend | 0 | 35 | 16 | 62 | 113 |
+| Backend | 0 | 32 | 16 | 62 | 110 |
 | Rune | 1 | 2 | 2 | 8 | 13 |
 | Tolk | 0 | 0 | 3 | 1 | 4 |
 | Ops | 0 | 1 | 1 | 24 | 26 |
 | Docs | 0 | 1 | 1 | 0 | 2 |
-| **Total** | 1 | 39 | 23 | 95 | 158 |
+| **Total** | 1 | 36 | 23 | 95 | 155 |
 
 ### Backend blockers
 
@@ -116,12 +116,12 @@ The slow-body, stream-place and anonymous-flood cluster (AVAIL-3, R2-HTTP-2, R2-
 ### Backend: fix if cheap
 
 - With the topic above: AVAIL-3, R2-HTTP-2, R2-HTTP-6, HTTP3-2, HTTP4-1, HTTP4-2 / NEW-8, DATA4-2, T5-1, R5-DATA-3 / R5-DATA-4.
-- Small self-contained fixes (each named in its details): DATA-5, CRYPTO-3, PEER-2, R2-DATA-12, DATA3-1, DATA4-1, DATA4-6, BLACKBOX4-4, NEW-2, NEW-7.
+- Small self-contained fixes (each named in its details): DATA-5, CRYPTO-3, PEER-2, R2-DATA-12, DATA3-1, DATA4-1, BLACKBOX4-4, NEW-2, NEW-7.
 - Added in round 5 (2026-12-03): R5-AUTHZ-7, R5-CRYPTO-2, R5-CRYPTO-3, R5-CRYPTO-9, R5-HTTP-3 / R5-BBOX-1, R5-DATA-2, R5-DATA-6, R5-DATA-7, R5-FEAT-2, R5-FEAT-3.
 
-- Added in round 6 (2026-12-03; the Backend rows; the Docs rows are under Parked): R6-AUTHZ-11, R6-CRYPTO-2, R6-CRYPTO-10, R6-HTTP-5, R6-HTTP-8, R6-HTTP-10, R6-DATA-4; and the Fix-if-cheap items which are extensions of existing rows (R2-HTTP-7: retry the MasterKey source; R5-CRYPTO-3: clamp `eds_masterkey.kdf_iterations`; R5-DATA-7: the facets).
+- Added in round 6 (2026-12-03; the Backend rows; the Docs rows are under Parked): R6-AUTHZ-11, R6-CRYPTO-2, R6-HTTP-5, R6-HTTP-8, R6-HTTP-10, R6-DATA-4; and the Fix-if-cheap items which are extensions of existing rows (R2-HTTP-7: retry the MasterKey source; R5-CRYPTO-3: clamp `eds_masterkey.kdf_iterations`; R5-DATA-7: the facets).
 
-- Added in round 8 (2026-12-04; the new rows): R8-HTTP-2 (a WebSocket message sent as fragments is not bounded: the biggest of the bundle, a partial-message handler and a test), R8-AUTHZ-3, R8-DATA-4 (SERVICE_BUSY instead of 401), R8-BBOX-4 (426 for `/api/` on the plain port). (R8-HTTP-3 / R8-FEAT-2, R8-FEAT-9, R8-CRYPTO-5 and R8-DOC5-2 were fixed in cce255e5 and are dropped.) Fix-if-cheap items which are extensions of existing rows: R5-FEAT-3 (the lock only when something expired; expiry for the id read, the count and the Data API read), R5-AUTHZ-4 (facet 3: `lockCircle` in `processInvitation`), R6-DATA-4, R5-DATA-3 (time the upload body on the receiving side), CRYPTO-6 (`clearPassword()`), R6-BBOX-10 (HSTS in the two samples), R6-BBOX-9 (one README sentence). DATA-1 of round 8 is fixed (9f7c74b4) and is not listed.
+- Added in round 8 (2026-12-04; the new rows): R8-HTTP-2 (a WebSocket message sent as fragments is not bounded: the biggest of the bundle, a partial-message handler and a test), R8-DATA-4 (SERVICE_BUSY instead of 401), R8-BBOX-4 (426 for `/api/` on the plain port). (R8-HTTP-3 / R8-FEAT-2, R8-FEAT-9, R8-CRYPTO-5 and R8-DOC5-2 were fixed in cce255e5 and are dropped.) Fix-if-cheap items which are extensions of existing rows: R5-FEAT-3 (the lock only when something expired; expiry for the id read, the count and the Data API read), R5-AUTHZ-4 (facet 3: `lockCircle` in `processInvitation`), R6-DATA-4, R5-DATA-3 (time the upload body on the receiving side), CRYPTO-6 (`clearPassword()`), R6-BBOX-10 (HSTS in the two samples), R6-BBOX-9 (one README sentence). DATA-1 of round 8 is fixed (9f7c74b4) and is not listed.
 
 ### Backend: owner decisions
 
@@ -176,7 +176,7 @@ The rows stay in the Overview; counts only here.
 | INPUT-8 | Info | By design | Backend | Accept | Display names can copy another Member's name | ProcessMemberManager.applyDisplayName, AbstractRequest.checkValidDisplayName |
 | INPUT-10 / R2-HTTP-9 / R5-HTTP-10 / R6-BBOX-12 / R8-BBOX-11 | Info | Partly (bd227413: the anonymous `/version` answers the version and `persistent`, not the database or the ceiling, which need a Session; the contract declares no `Authorization` header); rest: the full OpenAPI document, and the health detail of the management port | Backend | Owner decision | The OpenAPI document is public, and the management port answers the health detail (database product, driver errors with host and port) to anyone who can reach it | POST /api/v1/version (VersionService), GET /api/v1/openapi.json |
 | INPUT-12 / R5-FEAT-9 / R5-BBOX-9 / R8-BBOX-12 | Info | Open (documented: df437d17); two owner questions | Backend | Owner decision | Assorted API behaviour which differs from the documentation | MemberService invalidate, ProcessMemberManager, entry update, OpenAPI texts |
-| PEER-2 | Medium | Partly (2656fff0); rest: DATA4-6 | Backend | Fix if cheap | A database user can hold the advisory locks of the claims and so stop all rotations (and the sanity check) on all stones | peers/PostgresClaims.java, rotation/CircleRotations.java, peers/ClaimWatch.java |
+| PEER-2 | Medium | Partly (2656fff0, 613f7a46); rest: the hold itself (a documented limit) | Backend | Fix if cheap | A database user can hold the advisory locks of the claims and so stop all rotations (and the sanity check) on all stones | peers/PostgresClaims.java, rotation/CircleRotations.java, peers/ClaimWatch.java |
 | WEB-1 | Medium | Open. an attempt (sessionEnded sweeps all staged files of the browser, which the tabs share) was reverted after its review; parked: how may a tab sweep safely (a Web Lock, a per-tab prefix)? | Rune | Owner decision | Decrypted staged files and paused downloads are not removed when the session ends by itself (expiry, 401, closed tab), only at an explicit logout | eds-quarkus/src/main/webui/src/session.ts sessionEnded, downloads.ts |
 | WEB-2 | Low | Accepted (small groups: hostile Member needed) | Rune | Accept | Calendar export and re-export pass a peer's unknown iCalendar lines through unchanged (ATTACH, URL, VALARM with ACTION) | eds-quarkus/src/main/webui/src/features/calendar.ts (parseEvent, export) |
 | WEB-3 | Low | Open | Rune | Accept | Session token (and the status keys of other stones) in web storage, readable by any script of the origin | eds-quarkus/src/main/webui/src/session.ts (sessionStorage eds.session) |
@@ -210,7 +210,6 @@ The rows stay in the Overview; counts only here.
 | DATA4-1 | Low | Open (parked fix) | Backend | Fix if cheap | An upload which runs across the end of a Circle Secret rotation deadlocks with it, and the upload is lost | eds-core/.../managers/RotationManager.java:269-296; UploadDataManager.java:139-207 |
 | DATA4-2 | Medium | Open (parked fix) | Backend | Fix if cheap | Any Member can block every passphrase login of the stone for a minute at a time (own Member row held FOR SHARE while a delete of a Circle waits) | ProcessCircleManager.java:358-367; CommonDao.java:453-465, 1060-1086 beginAttempt |
 | DATA4-3 | Low | Accepted (small groups: two administrators deleting each other; nothing lost) | Backend | Accept | Two administrators who delete each other deadlock; the Stone Administrator's deletion is the one rolled back | eds-core/.../managers/ProcessMemberManager.java:907-932 processDeleteAsAdmin |
-| DATA4-6 | Info | Open (parked fix) | Backend | Fix if cheap | ClaimWatch never forgets a refused claim; after 1000 distinct ones a new hold of a claim is not watched | eds-core/.../peers/ClaimWatch.java:96-110 refused |
 | RUNE4-1 | Medium | Accepted (small groups: hostile Member needed) | Rune | Accept | Repeating calendar events written by one Member freeze every Member's Rune for tens of seconds after each login, every 30 minutes and after each change | webui/src/features/calendar.ts:116-133, 580-621; reminders.ts:56-124 |
 | RUNE4-7 | Low | Accepted (small groups: hostile Member needed) | Rune | Accept | The location pane reads every track entry of the last day, and a READ Member can add them without limit | webui/src/components/location-pane.ts:72-73; features/declarations/location.json |
 | OPS4-3 | Medium | Partly (fa5e8549, aa4c4c1d); rest: TOPIC6-6 | Ops | Accept | stone help masterkey tells every stone to run masterkey generate --next; each gets a different next MasterKey and all but one lock at the take-over | accessories/podman/stone:601-611 helpMasterKey; MasterKey.java:832 "loads it: try again" |
@@ -249,7 +248,7 @@ The rows stay in the Overview; counts only here.
 | R5-DATA-2 | Low | Open | Backend | Fix if cheap | `updateCircle`, `rotateCircle` and the other callers of `lockCircle` answer 500 for a Circle which is deleted while they wait | CommonDao.java:383-386 (lockCircle); ProcessCircleManager.java:248, 275, 322 |
 | R5-DATA-3 / R5-DATA-4 / R6-HTTP-2 / R6-HTTP-4 / R6-DATA-6 / R8-HTTP-5 | Medium | Partly (write limit, lock timeout) | Backend | Fix if cheap | Writes have places and a lock timeout, so waits for a row can no longer hold the pool; what remains: a stalled upload holds its place, row locks and connection until the 60 s stop; a starved pool answers 500, not 503; the pool budget; no place of the streams for a large copy or move | UploadDataManager.java (the body is read inside the transaction); PacedInput.counted; ConflictFailures (acquisition timeout); application.properties (pool) |
 | R5-DATA-6 | Low | Open | Backend | Fix if cheap | A copy and a delete of the Circle can deadlock: the copy creates its target row before it takes the source content row, against the order the delete (and the comments) rely on | ProcessDataManager.java:314-331 (createMetadata :324, lockData :331); CommonDao.java:528-545 lockRowsOfCircle |
-| R5-DATA-7 / R6-DATA-1 / R7-DATA-2 | Low | Open | Backend | Fix if cheap | The sanity check reads a checksum and then the parts in separate READ COMMITTED statements: a write which commits in between marks sound content FAILED for good | SanityManager.java:140-160 (processEntity); SanitizerBean.java:96-108 |
+| R5-DATA-7 / R6-DATA-1 / R7-DATA-2 | Low | Partly (613f7a46); rest: the same race in the read paths and the OK write | Backend | Fix if cheap | The sanity check reads a checksum and then the parts in separate READ COMMITTED statements: a write which commits in between marks sound content FAILED for good | SanityManager.java:140-160 (processEntity); SanitizerBean.java:96-108 |
 | R5-FEAT-2 / R6-FEAT-9 | Medium | Open | Backend | Fix if cheap | A feature in a Circle with a few thousand entries cannot be removed, and a rule change on a large history blocks the feature and the Circle | FeatureManager.removeCircleFeature (345-372); prune (898-910); remove (882-895) |
 | R5-FEAT-3 / R6-AUTHZ-12 / R6-DATA-3 / R6-FEAT-1 / R7-DATA-1 / R8-FEAT-3 / R8-FEAT-7 | Low | Open | Backend | Fix if cheap | Reading a feature with expired entries deletes them without the Circle lock: concurrent readers get 503, and `count` and `entry` still count expired entries | FeatureManager.entries (613-641, prune at 624-630); count (654); entry (591) |
 | R5-FEAT-4 / R6-FEAT-2 / R8-FEAT-1 | Medium | Partly (b504dbdb: a Circle Administrator removes the entries of an author who is no longer a Trustee); rest: a Member lowered to READ can't remove their own old entries; the stone does not remove a leaving Member's `keep member` entries | Backend | Owner decision | A removed or deleted Member's entries stay for good, among them the last position and tracks, and nobody can remove them | webui features/declarations/location.json, chat.json; FeatureManager.allowed (789-802) |
@@ -262,7 +261,6 @@ The rows stay in the Overview; counts only here.
 | R6-AUTHZ-11 | Low | Open (regression of f9ed7aa8) | Backend | Fix if cheap | A setting is applied in memory before its transaction is known to commit: a failure after it leaves this stone with a value the database does not have | SettingManager.persistAndUpdateSetting :454-460 and deleteSetting :449-452 (`settings.set` / `settings.remove` at once); ManagementBean :232 (`SettingsSharing.changed` only on success); SettingManager.perform |
 | R6-AUTHZ-13 | Info | Accepted (small groups: documented in members.md; a fix needs a delete and a lock in two more places, and the block lasts at most until the hourly sweep) | Backend | Accept | An expired invitation which is not yet swept blocks createMember and a rename to its name with "already exists" | ProcessMemberManager.createMember :208 and updateOwnAccountName :711 (`findMemberByName != null`, no exception for an expired invitation) against inviteMember :271-272 (has it); the sweep is SanityManager.clearExpired, hourly (and wrong east of UTC, R5-FEAT-1) |
 | R6-CRYPTO-2 | Low | Open (regression of 17d1e24e, 6a6373b8) | Backend | Fix if cheap | The MasterKey is installed in memory before the transaction which stores its row has committed (first setup): a lost commit leaves a salt no row names, and a restart makes a new one | jce/MasterKey.unlockIf :421 (installs when the check returns); MasterKeyManager.processLocked :672-677 and setupMasterKey :824-828 (`install` inside `loadAtStartup`); ManagementBean.loadMasterKey :250-277 (on an EDSException after the install it only marks rollback and still returns `unlocked`) |
-| R6-CRYPTO-10 / REV-N2 | Info | Open (regression of 17d1e24e, 6a6373b8) | Backend | Fix if cheap | `unlockIf` and `refreshVersions` can replace each other's `Installed` (the last writer wins) | jce/MasterKey.unlockIf :405-424 (`installed.set(tried)`) against addVersion / switchTo / refreshVersions (ManagementBean :314, MasterKeyManager :376, `updateAndGet`) |
 | R6-HTTP-5 | Low | Open (regression of 95e790fe) | Backend | Fix if cheap | A stream place is taken before the response is written and given back only by the writer, with a lease of an hour: a cancelled request may keep it | DataService.java :282-293 (`reserveStream` in `content`), :332-340 (`streamOf`, the only `place.release()`); StreamLimit.take :219-254 (lease = `eds.stream.transaction.timeout.seconds`, default 3600) |
 | R6-HTTP-7 / R8-FEAT-11 | Low | Accepted (small groups: needs many concurrent large reads, a hostile Member or a very large Circle; temporary; the exposure is not larger than before; regression of 996f91e0) | Backend | Accept | Responses with inline content and pages of entries are built whole in memory with no response budget, and the body budget counts its own bodies once while holding them twice | FetchDataManager.readSmallDataObject :199-229 (decrypted byte[], then Base64 in the JSON); FeatureManager.entries with Constants.MAX_ENTRY_PAGE 200 and a 70000-byte kind; SocketHub MAX_PENDING_SENT 32 M characters (:135, :1425); ContentCopier.copyInMemory; BodyReceiver.Pending.arrived :290-298 |
 | R6-HTTP-8 | Low | Open | Backend | Fix if cheap | Upload requests do database work before the Session is verified (a transaction of an hour is opened and a query runs) | ShareBean.uploadContent :327-349 (`StreamTransaction.run(... 3600 s)`, then `findCircleIdOfData` before `perform` verifies); ShareBean.processData :386-401 (`circlesOf` before `perform`); UploadDataManager.perform :99-136; the upload is exempt from BodyLimit by path |
@@ -291,7 +289,6 @@ The rows stay in the Overview; counts only here.
 | R8-HTTP-2 | Medium | Open | Backend | Fix if cheap | A WebSocket message sent as fragments is not bounded: the 256 KiB limit is per frame, so an anonymous connection makes the stone buffer tens of MB for its 5 s, an authenticated one without end | SocketEndpoint.java :57, :67 (`@OnMessage(maxMessageSize = MAX_FRAME_BYTES)`, `setMaxTextMessageBufferSize`); application.properties `quarkus.websocket.max-frame-size`; RUNNING.md :264 |
 | R8-FEAT-8 | Low | Accepted (written limit, cce255e5: FEATURES.md, features.md, openapi.json; re-opened part (d) of R5-FEAT-5 / R6-FEAT-4) | Backend | Accept | Entries of a kind which a replaced declaration no longer has can be neither changed, removed nor pruned | FeatureManager.java :734-740 (`kind`, called by `changeEntry`, `removeEntry`, `closeEntry` with the stored entry's kind), `prune` (walks declared kinds only) |
 | R8-FEAT-5 | Low | Open | Backend | Owner decision | `keep: member` and `member-about` let a Member replace their entry whatever the kind says about change and remove | FeatureManager.java :411-419 (`addEntry`) and :857-879 (`replace`: checks `refuseClosed(own)` only, never `kind.change()` or `kind.remove()`) |
-| R8-AUTHZ-3 | Low | Open | Backend | Fix if cheap | The Stone Administrator who is not a Trustee gets 592 "No Parent could be found" (logged as an error) when it writes data into a Circle: the refusal has the wrong answer | ProcessDataManager.java :455-461 (`findParent`: INTEGRITY_ERROR 592 when the ADMIN-role requester has no root in the Circle); CommonService.isError |
 | R8-DATA-4 | Low | Open | Backend | Fix if cheap | Concurrent changes of the keys or the passphrase of one account answer 401 "Cannot authenticate" for a right passphrase | AbstractManager.java :533-547 (`lockAndRereadMember` returns false when the salt or keys changed meanwhile); ProcessMemberManager.java :633-635 (`updateMember`), :780-782 (`rotateKeys`); the first choice (cd8fd0bb) is one more way into the same branch |
 | R8-BBOX-4 | Low | Open | Backend | Fix if cheap | With a certificate and EDS_PUBLIC_HOST, a plain-HTTP API request is answered 308 after its body (the passphrase) was sent in the clear, and the client repeats it over HTTPS without any sign | TransportPolicy.java, SecureTransport.java (703ce1c1); application.properties and RUNNING.md (the description of the default) |
 | R8-BBOX-8 | Low | Accepted (small groups: needs a few hundred thousand anonymous requests; a log copy is easy to keep; SUSPECTED, not run to the end) | Backend | Accept | An anonymous client can fill the rotating log with one INFO line per request and push the claim code banner out | CommonService (`<endpoint> completed in ... ms` / `rejected: no Session token` at INFO for every request); `stone` (`QUARKUS_LOG_FILE_ROTATION_MAX_FILE_SIZE=10M`, `MAX_BACKUP_INDEX=5`) |
@@ -650,12 +647,12 @@ Only the rows which are not Fixed, the `Blocks` rows first. Each says how to rep
 ### PEER-2: A database user can hold the advisory locks of the claims and so stop all rotations (and the sanity check) on all stones
 
 - Severity: Medium; CONFIRMED
-- Status: Partly (2656fff0); rest: DATA4-6. a claim held too long is counted and told with its holder (2656fff0, the suggested warning; the hold still stops the work); round-4 DATA4-6: ClaimWatch never forgets a refused claim, after 1000 a new hold is not watched
+- Status: Partly (2656fff0, 613f7a46); rest: the hold itself, a documented limit (the owner may accept it). a claim held too long is counted and told with its holder (2656fff0, the suggested warning; the hold still stops the work); ClaimWatch drops stale entries when it is full, so a new hold is watched (613f7a46, was DATA4-6)
 - Scope: Backend
-- Relevance: Fix if cheap: left: DATA4-6 (ClaimWatch forgets nothing); the hold itself needs database access and only stops work, it is a documented limit
+- Relevance: Fix if cheap: what is left is the hold itself, which needs database access and only stops work; it is a documented limit
 - Where: peers/PostgresClaims.java, rotation/CircleRotations.java, peers/ClaimWatch.java
 - Reproduction: select pg_advisory_lock(<1 << 56 | circle internal id>) (one bigint key since 89f1862a; the kind 1 is the rotation) in any database session; rotateCircle on that Circle then never runs while it is held.
-- To close it: Let ClaimWatch forget old claims (DATA4-6); consider a lock key space derived from the MasterKey or a lease row
+- To close it: Consider a lock key space derived from the MasterKey or a lease row, or accept it as the written limit
 - Fix reviewed on iteration/round-2: 8d034fb8 (F3; combined tree RED)
 
 ### WEB-1: Decrypted staged files and paused downloads are not removed when the session ends by itself (expiry, 401, closed tab), only at an explicit logout
@@ -1033,17 +1030,6 @@ Only the rows which are not Fixed, the `Blocks` rows first. Each says how to rep
 - Reproduction: The Stone Administrator deletes opsadmin while opsadmin deletes the Stone Administrator: 40P01 deadlock, the Stone Administrator's request is answered conflict.
 - To close it: Refuse by role before any lock, or take the two Member rows in ID order
 - Fix reviewed on iteration/round-2: 58710626 (F3 review: closed)
-
-### DATA4-6: ClaimWatch never forgets a refused claim; after 1000 distinct ones a new hold of a claim is not watched
-
-- Severity: Info; SUSPECTED
-- Status: Open (parked fix). code at feature/refactor: refused() returns false at MAX_WATCHED before dropping stale entries
-- Scope: Backend
-- Relevance: Fix if cheap: drop entries older than FORGET_MILLIS before the size check in ClaimWatch.refused
-- Where: eds-core/.../peers/ClaimWatch.java:96-110 refused
-- Reproduction: Hold 1000 distinct claims once, then hold a real job's advisory lock for good: it is neither counted nor logged.
-- To close it: Drop entries older than FORGET_MILLIS before the size check and in overdue()
-- Fix reviewed on iteration/round-2: 8d034fb8 (F3 review: closed)
 
 ### RUNE4-1: Repeating calendar events written by one Member freeze every Member's Rune for tens of seconds after each login, every 30 minutes and after each change
 
@@ -1475,7 +1461,7 @@ Only the rows which are not Fixed, the `Blocks` rows first. Each says how to rep
 ### R5-DATA-7 / R6-DATA-1 / R7-DATA-2: The sanity check reads a checksum and then the parts in separate READ COMMITTED statements: a write which commits in between marks sound content FAILED for good
 
 - Severity: Low; SUSPECTED (the window is shorter than the check of 200 MiB; confirm with an object of some GiB or a test which commits a replacement between `findChecksum` and `digest`)
-- Status: Open. round 5, data reviewer
+- Status: Partly (613f7a46): the sanity job stores FAILED only by a conditional update `where checksum = <the one read first>`; content replaced meanwhile is not failed (nothing stored, the check date not set, BLOCKED, checked again later). Left: facet (b) and the same shape in `FetchDataManager :246`, `ShareBean :329` and `RotationManager :258`, facet (c) healing, and the sanity job still writes OK by id. round 5, data reviewer
 - Scope: Backend
 - Relevance: Fix if cheap: a false "damaged" mark, an alarm, and the rotation of that Circle can't end (`findDataOnKey` skips FAILED rows); the check looks at an object once per 180 days, so rare (proposal of 2026-12-03; the owner may overrule)
 - Where: SanityManager.java:140-160 (`processEntity`: `data.findChecksum`, then `digest` with one query per part), SanitizerBean.java:96-108 (`StreamTransaction.run`, no isolation); contrast ContentStreamer.java:261 and ContentCopier.java:232 (REPEATABLE READ); RotationDao.java:122
@@ -1622,17 +1608,6 @@ Only the rows which are not Fixed, the `Blocks` rows first. Each says how to rep
 - Where: jce/MasterKey.unlockIf :421 (installs when the check returns); MasterKeyManager.processLocked :672-677 and setupMasterKey :824-828 (`install` inside `loadAtStartup`); ManagementBean.loadMasterKey :250-277 (on an EDSException after the install it only marks rollback and still returns `unlocked`)
 - Reproduction: Would be confirmed by: a unit test with a JTA stub which throws at the commit after `MasterKeyManager.processLocked` on an empty database: afterwards `MasterKey.isUnlocked()` is true and `eds_masterkey` is empty; then restart the stone: a new `newMasterKey` stretch has a new random salt and the sealed rows of the first run do not open. The later steps (claim code still armed, salt B after the restart) were not traced. Not run.
 - To close it: Install after the commit, or on a failed transaction lock the MasterKey again when no `eds_masterkey` row was committed.
-
-### R6-CRYPTO-10: `unlockIf` and `refreshVersions` can replace each other's `Installed` (the last writer wins)
-
-- Severity: Info; SUSPECTED (read-only review, not run); regression of 17d1e24e, 6a6373b8
-- Status: Open. round 6 (read-only review, not run); regression of 17d1e24e, 6a6373b8
-- Regression of 17d1e24e, 6a6373b8 (b6fbd159 for the refresh): `installed` held one value set only by `install` / `lock` at bc13ac3b^; the multi-version set (17d1e24e), `unlockIf` (6a6373b8) and `refreshVersions` (b6fbd159) are ours; `unlockIf` does `installed.set(tried)` where `addVersion` / `switchTo` use `updateAndGet`, so a version added between the trial and the `set` is lost until the next refresh (about a minute)
-- Scope: Backend
-- Relevance: Fix if cheap: negligible likelihood and it heals at the next refresh; may be dropped (proposal of 2026-12-03; the owner may overrule)
-- Where: jce/MasterKey.unlockIf :405-424 (`installed.set(tried)`) against addVersion / switchTo / refreshVersions (ManagementBean :314, MasterKeyManager :376, `updateAndGet`)
-- Reproduction: Suspected only; the window needs two requests on a locked stone plus a refresh, reachability not shown (triage: PARTLY). A concurrent unit test would show it. Not run.
-- To close it: `updateAndGet` keeping an existing set.
 
 ### R6-HTTP-5: A stream place is taken before the response is written and given back only by the writer, with a lease of an hour: a cancelled request may keep it
 
@@ -2010,16 +1985,6 @@ Only the rows which are not Fixed, the `Blocks` rows first. Each says how to rep
 - Where: FeatureManager.java :411-419 (`addEntry`) and :857-879 (`replace`: checks `refuseClosed(own)` only, never `kind.change()` or `kind.remove()`)
 - Reproduction: `features/t14.py`: kind `vote` with `keep: member, change: [], remove: []`: `PUT` of the entry answers 405 "Nobody may change", `DELETE` 405 "Nobody may remove", but `POST` of a new `vote` with another content answers 200 "replaced" (same entry id, content now "no"). A kind declared immutable is mutable by its author; a client which relies on the declaration for a vote or a receipt is misled.
 - To close it: In the replace path require that `change` allows the author (or refuse the replace and say that `keep: member` implies that the author may change), and let `FeatureDeclaration` refuse `member` and `member-about` kinds which declare `change: []`.
-
-### R8-AUTHZ-3: The Stone Administrator who is not a Trustee gets 592 "No Parent could be found" (logged as an error) when it writes data into a Circle: the refusal has the wrong answer
-
-- Severity: Low; CONFIRMED (PoC); long-standing
-- Status: Open. round 8
-- Scope: Backend
-- Relevance: Fix if cheap: an explicit refusal before it; only an administrator sees it (proposal of 2026-12-04; the owner may overrule)
-- Where: ProcessDataManager.java :455-461 (`findParent`: INTEGRITY_ERROR 592 when the ADMIN-role requester has no root in the Circle); CommonService.isError
-- Reproduction: `authz/t11.py`: `/data/addData` as the Stone Administrator into alice's Circle answers `592 "No Parent could be found for the Circle '...', please contact the administrators."`, where fetchData and updateData answer 404 and alterTrustee without membership a clear 405 "without membership"; a 5xx code is logged as an error by `CommonService.isError` for a plain refusal, so each attempt writes a WARN line. No access is given: the Stone Administrator can read, add, update and delete no Data Object without being a Trustee (confirmed for addData, fetchData, updateData, deleteData).
-- To close it: Answer ILLEGAL_ACTION / AUTHORIZATION_WARNING 'not a Trustee of the Circle' in `addData` before `findParent`, as `alterTrustee` does.
 
 ### R8-DATA-4: Concurrent changes of the keys or the passphrase of one account answer 401 "Cannot authenticate" for a right passphrase
 

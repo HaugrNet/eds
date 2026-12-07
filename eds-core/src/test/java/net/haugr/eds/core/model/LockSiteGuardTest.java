@@ -34,6 +34,8 @@ import java.util.Set;
 import java.util.function.Consumer;
 import java.util.stream.Stream;
 import net.haugr.eds.core.model.entities.CircleEntity;
+import net.haugr.eds.core.model.entities.CircleFeatureEntity;
+import net.haugr.eds.core.model.entities.EntryEntity;
 import net.haugr.eds.core.model.entities.MemberEntity;
 import net.haugr.eds.core.model.entities.MetadataEntity;
 import net.haugr.eds.core.model.entities.TrusteeEntity;
@@ -106,6 +108,20 @@ final class LockSiteGuardTest extends DatabaseSetup {
             };
             assertTrue(missed.getMessage().contains(named), lock.name() + ": " + missed.getMessage());
         }
+    }
+
+    @Test
+    void testTheSetBasedDeletesOfEntriesAskForTheCountFirst() {
+        final FeatureDao features = new FeatureDao(entityManager);
+        features.guardLocks(what -> limit.requireCounted(entityManager, what));
+
+        final CircleFeatureEntity feature = new CircleFeatureEntity();
+        final List<EntryEntity> none = List.of();
+        final IllegalStateException removal = assertThrows(IllegalStateException.class, () -> features.deleteEntriesOf(feature));
+        final IllegalStateException prune = assertThrows(IllegalStateException.class, () -> features.deleteEntries(none));
+
+        assertTrue(removal.getMessage().contains("deleteEntriesOf"), removal.getMessage());
+        assertTrue(prune.getMessage().contains("deleteEntries"), prune.getMessage());
     }
 
     @Test

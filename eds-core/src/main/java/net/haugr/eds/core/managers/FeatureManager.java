@@ -30,6 +30,7 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import java.util.TreeMap;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.CredentialType;
 import net.haugr.eds.api.common.MemberRole;
@@ -49,6 +50,7 @@ import net.haugr.eds.api.responses.EntryResponse;
 import net.haugr.eds.api.responses.FeatureResponse;
 import net.haugr.eds.core.enums.Permission;
 import net.haugr.eds.core.exceptions.AuthorizationException;
+import net.haugr.eds.core.exceptions.EDSException;
 import net.haugr.eds.core.exceptions.IllegalActionException;
 import net.haugr.eds.core.exceptions.VerificationException;
 import net.haugr.eds.core.jce.DataFormat;
@@ -94,11 +96,14 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
 
     private static final Logger LOGGER = LoggerFactory.getLogger(FeatureManager.class);
 
+    private static final String NOT_SWITCHED_ON = " isn't switched on in the Circle.";
     private static final String MEDIA_TYPE = "application/octet-stream";
     /** How far the stone follows what an entry is about: the most kinds a declaration lets a chain have, so every entry of a chain is reached. */
     private static final int MAX_DEPTH = FeatureDeclaration.MAX_ABOUT_DEPTH;
     /** The default number of entries in a listing. */
     public static final int DEFAULT_PAGE = 50;
+    /** The most entries told as removed with one query for what they are about and one for their authors. */
+    private static final int CONVERT_BATCH = 500;
 
     private final List<FeatureEvent> events = new ArrayList<>();
     /** The Trustee row the request reads with, for content on a retiring secret. */
@@ -268,6 +273,8 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
                 ReturnCode.ILLEGAL_ACTION, featureNamed(name) + " can't be removed, as " + circles + " Circle(s) have it.");
         confirmAdministratorRole();
         dao.delete(entity);
+        // A Circle which took the feature since the count is answered as the count would have answered.
+        dao.flushChecked(null, () -> new IllegalActionException(featureNamed(name) + " can't be removed, as a Circle has it."));
 
         return new FeatureResponse(featureNamed(name) + " was successfully removed.");
     }
@@ -357,14 +364,8 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
         throwConditionalNullException(entity,
                 ReturnCode.IDENTIFICATION_WARNING, "The Circle doesn't have the feature '" + name + "'.");
 
-        int removed = 0;
-        for (final EntryEntity entry : dao.findAllEntries(entity)) {
-            final MetadataEntity metadata = entry.getMetadata();
-            dao.delete(entry);
-            dao.deleteContent(metadata);
-            dao.delete(metadata);
-            removed++;
-        }
+        final long removed = dao.countEntries(entity, null, null, Map.of());
+        dao.deleteEntriesOf(entity);
         // The feature goes first, then its folder, which the feature's foreign
         // key names (the database would delete the feature with its folder).
         final MetadataEntity folder = dao.find(MetadataEntity.class, entity.getFolderId());
@@ -601,7 +602,7 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
         verifyRequest(request(token), Permission.FETCH_DATA);
         final TrusteeEntity trustee = findTrustee(circleId);
         final CircleFeatureEntity circleFeature = readable(trustee, feature);
-        final EntryEntity entry = entry(circleFeature, entryId);
+        final EntryEntity entry = entry(circleFeature, entryId, expiry(circleFeature));
 
         final EntryResponse response = new EntryResponse();
         response.addEntry(convert(entry, circleId, circleSecret(trustee), true));
@@ -630,23 +631,22 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
         final int size = (query.limit() != null) ? query.limit() : DEFAULT_PAGE;
         throwConditionalException((size < 1) || (size > Constants.MAX_ENTRY_PAGE),
                 ReturnCode.VERIFICATION_WARNING, "The limit must be from 1 to " + Constants.MAX_ENTRY_PAGE + '.');
-        final Long aboutId = (query.about() != null) ? entry(circleFeature, query.about()).getId() : null;
-        final SecretEDSKey circleSecret = circleSecret(trustee);
-
-        // Entries which are too old are gone before anyone reads them.
-        final FeatureDeclaration declaration = declaration(circleFeature);
-        for (final FeatureDeclaration.Kind declared : declaration.kinds().values()) {
-            if ((declared.keep() == FeatureDeclaration.Keep.AGE) && ((kind == null) || kind.equals(declared.name())) && (circleFeature.getState() == FeatureState.ON)) {
-                prune(circleFeature, declared, circleId, circleSecret);
-            }
+        // What is past its age is not shown, whatever its feature's state; it is deleted only when the feature is on.
+        final Map<String, LocalDateTime> expiry = expiry(circleFeature);
+        final Long aboutId = (query.about() != null) ? entry(circleFeature, query.about(), expiry).getId() : null;
+        SecretEDSKey circleSecret = circleSecret(trustee);
+        final Map<String, LocalDateTime> toPrune = pruned(expiry, kind);
+        if ((circleFeature.getState() == FeatureState.ON) && dao.existsExpired(circleFeature, toPrune)) {
+            circleSecret = pruneExpired(trustee, circleFeature, circleId, circleSecret, toPrune.keySet());
         }
 
         // The page is read without a flush before each query, and with one
         // query for what all its entries are about, one for their authors and
         // one for their content.
         final boolean withContent = query.content();
+        final SecretEDSKey secret = circleSecret;
         final EntryResponse response = new EntryResponse();
-        dao.reading(() -> convert(dao.findEntries(circleFeature, query, aboutId, size), circleId, circleSecret, withContent, true))
+        dao.reading(() -> convert(dao.findEntries(circleFeature, query, aboutId, size, expiry), circleId, secret, withContent, true))
                 .forEach(response::addEntry);
 
         return response;
@@ -669,7 +669,7 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
         final CircleFeatureEntity circleFeature = readable(trustee, feature);
 
         final EntryResponse response = new EntryResponse();
-        response.setCount(dao.countEntries(circleFeature, kind, after));
+        response.setCount(dao.countEntries(circleFeature, kind, after, expiry(circleFeature)));
 
         return response;
     }
@@ -710,7 +710,7 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
         final CircleFeatureEntity circleFeature = FeatureDeclaration.isName(feature) ? dao.findCircleFeature(trustee.getCircle(), feature) : null;
         // A feature which is switched off is as if it weren't there.
         throwConditionalException((circleFeature == null) || (circleFeature.getState() == FeatureState.OFF),
-                ReturnCode.IDENTIFICATION_WARNING, featureNamed(feature) + " isn't switched on in the Circle.");
+                ReturnCode.IDENTIFICATION_WARNING, featureNamed(feature) + NOT_SWITCHED_ON);
 
         return circleFeature;
     }
@@ -734,7 +734,7 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
         confirmTrustee(trustee, level);
         final String feature = circleFeature.getFeature().getName();
         throwConditionalNullException(dao.findCircleFeature(trustee.getCircle(), feature),
-                ReturnCode.IDENTIFICATION_WARNING, featureNamed(feature) + " isn't switched on in the Circle.");
+                ReturnCode.IDENTIFICATION_WARNING, featureNamed(feature) + NOT_SWITCHED_ON);
         dao.entityManager().refresh(circleFeature);
         writable(trustee, feature);
     }
@@ -756,7 +756,12 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
     }
 
     private EntryEntity entry(final CircleFeatureEntity circleFeature, final String entryId) {
-        final EntryEntity entry = (entryId != null) ? dao.findEntry(circleFeature, entryId) : null;
+        return entry(circleFeature, entryId, Map.of());
+    }
+
+    /** The entry, but for the reads not one which is past its age: the writers see it until it is pruned. */
+    private EntryEntity entry(final CircleFeatureEntity circleFeature, final String entryId, final Map<String, LocalDateTime> cutoffs) {
+        final EntryEntity entry = (entryId != null) ? dao.findEntry(circleFeature, entryId, cutoffs) : null;
         throwConditionalNullException(entry,
                 ReturnCode.IDENTIFICATION_WARNING, "The entry '" + entryId + "' is not an entry of the feature in the Circle.");
 
@@ -965,9 +970,109 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
         } else {
             gone = List.of();
         }
-        for (final EntryEntity entry : gone) {
-            remove(entry, circleId, circleSecret, new ArrayList<>(), 0);
+        removeAll(gone, circleId, circleSecret);
+    }
+
+    /**
+     * Removes the entries with what is about them, as deep as {@link #remove} goes, in a few statements for all of
+     * them. Each entry is told as removed once, the deepest first.
+     */
+    private void removeAll(final List<EntryEntity> roots, final String circleId, final SecretEDSKey circleSecret) {
+        final List<List<EntryEntity>> levels = new ArrayList<>();
+        final Set<Long> known = new HashSet<>();
+        List<EntryEntity> level = roots;
+        for (int depth = 0; !level.isEmpty(); depth++) {
+            levels.add(level);
+            for (final EntryEntity entry : level) {
+                known.add(entry.getId());
+            }
+            if (depth >= MAX_DEPTH) {
+                break;
+            }
+            level = deeper(level, known);
         }
+        final List<EntryEntity> gone = new ArrayList<>();
+        for (int depth = levels.size() - 1; depth >= 0; depth--) {
+            gone.addAll(levels.get(depth));
+        }
+        for (int from = 0; from < gone.size(); from += CONVERT_BATCH) {
+            for (final Entry entry : convert(gone.subList(from, Math.min(gone.size(), from + CONVERT_BATCH)), circleId, circleSecret, false, false)) {
+                events.add(new FeatureEvent(FeatureEvent.Change.REMOVED, circleId, entry.getFeature(), entry));
+            }
+        }
+        dao.deleteEntries(gone);
+    }
+
+    /** The entries which are about the given ones and not among those already met: an entry about another of the set is told once, at the level it was first met. */
+    private List<EntryEntity> deeper(final List<EntryEntity> level, final Set<Long> known) {
+        return dao.findEntriesAboutAny(level.stream().map(EntryEntity::getId).toList()).stream().filter(entry -> !known.contains(entry.getId())).toList();
+    }
+
+    /** The cutoffs of the kinds a listing prunes: all of them, or the one the listing is of. */
+    private static Map<String, LocalDateTime> pruned(final Map<String, LocalDateTime> expiry, final String kind) {
+        if (kind == null) {
+            return expiry;
+        }
+        final LocalDateTime cutoff = expiry.get(kind);
+
+        return (cutoff != null) ? Map.of(kind, cutoff) : Map.of();
+    }
+
+    /**
+     * What the feature keeps up to an age: for each kind which does, the time before which its entries are
+     * expired, taken once for the request.
+     */
+    private static Map<String, LocalDateTime> expiry(final CircleFeatureEntity circleFeature) {
+        final Map<String, LocalDateTime> cutoffs = new TreeMap<>();
+        final LocalDateTime now = Utilities.newDate();
+        for (final FeatureDeclaration.Kind kind : declaration(circleFeature).kinds().values()) {
+            if (kind.keep() == FeatureDeclaration.Keep.AGE) {
+                cutoffs.put(kind.name(), now.minusSeconds(kind.keepValue()));
+            }
+        }
+
+        return cutoffs;
+    }
+
+    /**
+     * A listing which found entries past their age deletes them, under the lock of the Circle which every other
+     * write of the Circle takes, so a reply which is added meanwhile keeps what it is about. The seven other
+     * listings which came at the same time wait for the lock and find nothing. What was read before the lock is
+     * read anew: the Trustee, the feature (which may be read-only or off by now: then nothing is deleted) and
+     * the Circle Secret. A write which is not counted (the Member has no slot) deletes nothing: the page does
+     * not show what is past its age either way.
+     *
+     * @return The Circle Secret to read the page with
+     */
+    private SecretEDSKey pruneExpired(final TrusteeEntity trustee, final CircleFeatureEntity circleFeature, final String circleId,
+                                      final SecretEDSKey circleSecret, final Set<String> kinds) {
+        try {
+            enterWrite();
+        } catch (EDSException e) {
+            if (e.getReturnCode() != ReturnCode.SERVICE_BUSY) {
+                throw e;
+            }
+            return circleSecret;
+        }
+        final Early early = new Early(trustee.getKey().getId(), circleSecret);
+        dao.lockCircle(trustee.getCircle());
+        confirmTrustee(trustee, TrustLevel.READ);
+        final String feature = circleFeature.getFeature().getName();
+        // The feature may have been removed, and put again, while this waited for the lock: it is not the one read before.
+        final CircleFeatureEntity found = dao.findCircleFeature(trustee.getCircle(), feature);
+        throwConditionalException((found == null) || !Objects.equals(found.getId(), circleFeature.getId()),
+                ReturnCode.IDENTIFICATION_WARNING, featureNamed(feature) + NOT_SWITCHED_ON);
+        dao.entityManager().refresh(circleFeature);
+        final SecretEDSKey current = circleSecret(trustee, early);
+        if (circleFeature.getState() == FeatureState.ON) {
+            for (final FeatureDeclaration.Kind declared : declaration(circleFeature).kinds().values()) {
+                if ((declared.keep() == FeatureDeclaration.Keep.AGE) && kinds.contains(declared.name())) {
+                    prune(circleFeature, declared, circleId, current);
+                }
+            }
+        }
+
+        return current;
     }
 
     private MetadataEntity createFolder(final String circleId, final String feature) {

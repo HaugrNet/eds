@@ -115,9 +115,20 @@ mistyped rule is never silently no rule.
   Nobody can remove only them by their own kind, but they go with a parent which is still declared: removing
   an entry removes the entries about it, whatever their kind (no kind is looked up), so the author or a Member who
   may remove the parent takes the stranded children with it. Putting the kind back in the declaration revives them, as the
-  declaration is parsed anew on each use (a kind with `keep: age` or `keep: count` prunes at the
-  next list what its rule no longer keeps, all at once). The Administrator of a Circle who
-  removes the feature from the Circle deletes all its entries, the stranded ones too.
+  declaration is parsed anew on each use (a kind with `keep: count` prunes at the next add, and
+  a kind with `keep: age` at the next add or at a listing which finds an entry past its age, what its rule no longer
+  keeps, all at once, in the one request). The Administrator of a Circle who
+  removes the feature from the Circle deletes all its entries, the stranded ones too, in one request.
+  The removal of a feature takes the same number of statements whatever its entries (25 on H2 for 300 and for
+  3,000 entries; before, 27,028 for 3,000). A prune takes statements which grow with the entries in steps of 500
+  (85 for 2,901 entries on H2; before, 31,942), as it works in groups of 500 entries. In both the content rows
+  are locked first, then the rows of the Data Objects, then the stored bytes of the Circle are taken down by the sum
+  of the parts (once, after the last group), then the rows are deleted: the order of the locks of PLAN.md. The
+  request still has the time of one transaction (60 s): what it can remove in it is not measured on PostgreSQL yet.
+  A prune of more entries than one transaction can remove is refused as busy (503) and nothing is removed: every add
+  and every listing which would prune then answers busy again, until an Administrator removes the feature (which loads
+  no entries, so it has no such limit). A prune holds the entries it removes in memory (each with its event) until
+  the request ends.
 - **An Administrator of a Circle** switches an offered feature in that Circle to `ON`,
   `READONLY` or `OFF`. Switching on for the first time creates the folder (a name that is
   taken in the root, ignoring case, refuses: "The Circle has something named '.x' already,
@@ -173,8 +184,14 @@ mistyped rule is never silently no rule.
   `after` and `before`; the content can be left out. **Counting** gives the number of
   entries of a kind after a position, which is how a client finds what is unread.
 - **Keeping**: `age` and `count` are applied when an entry of the kind is added, and `age`
-  also when the feature is listed (not by a timer; until then an old entry stays in the
-  database). Removing an entry, also by keeping, removes what is about it, deepest first,
+  also when the feature is listed and an entry is past its age (not by a timer; until then an old
+  entry stays in the database, as ciphertext). A listing, a count and the read of one entry never
+  show an entry past its age, in any state of the feature: for `READONLY` and `OFF` it is hidden and
+  not deleted (a `READONLY` feature, which showed such entries before, hides them now), until the
+  feature is `ON` and written or listed. A listing which finds nothing past its age is a read and takes
+  no lock; one which finds something takes the lock of the Circle, as a write does, and may wait for
+  it (and is answered busy after the lock timeout); with no free write slot it deletes nothing and
+  still shows the right page. Removing an entry, also by keeping, removes what is about it, deepest first,
   each announced as removed. `member` and `member-about` replace the Member's old entry.
 - **The data requests** (`/data`) may read a feature's folder and entries (a listing shows
   hidden names, those starting with a dot, only when asked with `includeHidden`) but not add,

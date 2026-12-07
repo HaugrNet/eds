@@ -618,7 +618,7 @@ Resource: `GET/POST /data`, `GET/PUT/DELETE /data/{dataId}` (`GET` never returns
 |---|---|---|
 | `GET /features`, `PUT/DELETE /features/{feature}` | any Member reads; an administrator changes | the stone's declarations; one in use by a Circle can't be removed |
 | `GET /circles/{circleId}/features` | `READ` | the Circle's features and their state (`ON`, `READONLY`, `OFF`) |
-| `PUT/DELETE /circles/{circleId}/features/{feature}` | `ADMIN` in the Circle | sets the state (the first time the hidden folder `.<feature>` is made); deletes the feature with its entries |
+| `PUT/DELETE /circles/{circleId}/features/{feature}` | `ADMIN` in the Circle | sets the state (the first time the hidden folder `.<feature>` is made); deletes the feature with its entries, in one request |
 | `GET/POST .../features/{feature}/entries`, `GET .../count`, `GET/PUT/DELETE .../entries/{entryId}`, `PUT .../entries/{entryId}/closed` | `READ`, and the rules of the kind | listing by `kind`, `about`, `name`, `after`, `before`, `oldestFirst`, `limit` (at most 200), `bare` |
 
 **Administration**
@@ -1634,6 +1634,14 @@ window is left: if the first upload commits while the delete or the move waits f
 which it then finds is taken after the row of the object, and a thumbnail writer which holds that content
 row and waits for the object's row may deadlock with it. The database ends one of them (answered busy,
 503), nothing is damaged, and a retry works.
+
+The removal of a feature and a prune of entries take the order as it stands (`FeatureDao.deleteEntriesOf`,
+`deleteEntries`): the content rows in the order of their IDs (3), the rows of the Data Objects (4), then the stored bytes taken
+down by the sum of the parts (5), and the rows deleted last. The removal of a feature does it in the same statements for any number
+of entries; a prune does it in groups of 500, holds the stored bytes until the last group and writes them once, so no group locks
+content rows after the stored bytes. An add which prunes has written the stored bytes of its own new content before (5 before 3, as
+before; the narrow window of the upload above). A listing of a feature takes the Circle (2) only when an entry is past its age and
+the feature is on, and reads the Trustee, the feature and the Circle Secret again under it.
 
 The delete of a Circle locks the Circle, then all its content rows, then all its Data Objects and folders
 (exclusive, so it waits for a key share too; `CommonDao.lockRowsOfCircle`), and only then deletes the

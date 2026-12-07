@@ -24,6 +24,8 @@ import java.util.List;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.ArrayList;
+import net.haugr.eds.core.model.entities.DataEntity;
 import net.haugr.eds.core.model.entities.CircleEntity;
 import net.haugr.eds.core.model.entities.CircleFeatureEntity;
 import net.haugr.eds.core.model.entities.EntryEntity;
@@ -48,6 +50,32 @@ public final class FeatureDao extends DataDao {
     private static final String FIND_OWN_ENTRY_ABOUT = ENTRIES_OF_FEATURE + " and e.kind = :kind and e.ownerTag in :owners and e.aboutId = :about order by e.position desc";
     private static final String FEATURE = "feature";
     private static final String ABOUT = "about";
+    /** The most ids in one statement, so the bind parameters of a statement are never near the limit of a database. */
+    private static final int BATCH = 500;
+    private static final String IDS = "ids";
+    // The statements which delete the rows of entries, once for all the entries of a feature and once for the entries of a list of IDs: constants.
+    private static final String OBJECTS_OF_FEATURE = "SELECT metadata_id FROM eds_entries WHERE circle_feature_id = :ids";
+    private static final String OBJECTS_OF_ENTRIES = "SELECT metadata_id FROM eds_entries WHERE id IN (:ids)";
+    private static final String LOCKED_IN_ORDER = ") ORDER BY id FOR UPDATE";
+    private static final String SUM_OF_PARTS = "SELECT COALESCE(SUM(p.part_length), 0) FROM eds_data d JOIN eds_data_parts p ON p.data_id = d.id WHERE d.metadata_id IN (";
+    private static final Rows ROWS_OF_FEATURE = new Rows(
+            "SELECT id, metadata_id FROM eds_entries WHERE circle_feature_id = :ids",
+            "SELECT id FROM eds_data WHERE metadata_id IN (" + OBJECTS_OF_FEATURE + LOCKED_IN_ORDER,
+            "SELECT id FROM eds_metadata WHERE id IN (" + OBJECTS_OF_FEATURE + LOCKED_IN_ORDER,
+            SUM_OF_PARTS + OBJECTS_OF_FEATURE + ")",
+            "DELETE FROM eds_data WHERE metadata_id IN (" + OBJECTS_OF_FEATURE + ")",
+            "DELETE FROM eds_metadata WHERE id IN (" + OBJECTS_OF_FEATURE + ")");
+    private static final Rows ROWS_OF_ENTRIES = new Rows(
+            "SELECT id, metadata_id FROM eds_entries WHERE id IN (:ids)",
+            "SELECT id FROM eds_data WHERE metadata_id IN (" + OBJECTS_OF_ENTRIES + LOCKED_IN_ORDER,
+            "SELECT id FROM eds_metadata WHERE id IN (" + OBJECTS_OF_ENTRIES + LOCKED_IN_ORDER,
+            SUM_OF_PARTS + OBJECTS_OF_ENTRIES + ")",
+            "DELETE FROM eds_data WHERE metadata_id IN (" + OBJECTS_OF_ENTRIES + ")",
+            "DELETE FROM eds_metadata WHERE id IN (" + OBJECTS_OF_ENTRIES + ")");
+
+    /** The statements of {@link #deleteRows}, in the order they are run. */
+    private record Rows(String keys, String lockContent, String lockMetadata, String sum, String deleteContent, String deleteMetadata) {
+    }
 
     public FeatureDao(final EntityManager entityManager) {
         super(entityManager);
@@ -104,9 +132,26 @@ public final class FeatureDao extends DataDao {
     // =========================================================================
 
     public EntryEntity findEntry(final CircleFeatureEntity circleFeature, final String externalId) {
-        return first(entityManager.createQuery(ENTRIES_OF_FEATURE + " and e.metadata.externalId = :id", EntryEntity.class)
+        return findEntry(circleFeature, externalId, Map.of());
+    }
+
+    /**
+     * An entry by its external ID, without the entries which are past their age.
+     *
+     * @param circleFeature The feature of the Circle
+     * @param externalId    External ID of the entry
+     * @param cutoffs       For each kind which is kept up to an age, the time before which its entries are expired; empty for none
+     * @return The entry, or null if there is none, or it is expired
+     */
+    public EntryEntity findEntry(final CircleFeatureEntity circleFeature, final String externalId, final Map<String, LocalDateTime> cutoffs) {
+        final StringBuilder jpql = new StringBuilder(ENTRIES_OF_FEATURE).append(" and e.metadata.externalId = :id");
+        notExpired(jpql, cutoffs);
+        final TypedQuery<EntryEntity> query = entityManager.createQuery(jpql.toString(), EntryEntity.class)
                 .setParameter(FEATURE, circleFeature)
-                .setParameter("id", externalId));
+                .setParameter("id", externalId);
+        bind(query, cutoffs);
+
+        return first(query);
     }
 
     public EntryEntity findEntryById(final Long id) {
@@ -167,9 +212,10 @@ public final class FeatureDao extends DataDao {
      * @param filter     The kind, name, positions and order asked for
      * @param aboutId    Only entries about this entry (internal ID), or null
      * @param limit      The most entries to return
+     * @param cutoffs    For each kind which is kept up to an age, the time before which its entries are expired and not given; empty for none
      * @return The entries
      */
-    public List<EntryEntity> findEntries(final CircleFeatureEntity circleFeature, final EntryQuery filter, final Long aboutId, final int limit) {
+    public List<EntryEntity> findEntries(final CircleFeatureEntity circleFeature, final EntryQuery filter, final Long aboutId, final int limit, final Map<String, LocalDateTime> cutoffs) {
         final String kind = filter.kind();
         final String namePrefix = filter.namePrefix();
         final Long after = filter.after();
@@ -190,6 +236,7 @@ public final class FeatureDao extends DataDao {
         if (before != null) {
             jpql.append(" and e.position < :before");
         }
+        notExpired(jpql, cutoffs);
         jpql.append(" order by e.position ").append(filter.oldestFirst() ? "asc" : "desc");
 
         final TypedQuery<EntryEntity> query = entityManager.createQuery(jpql.toString(), EntryEntity.class).setParameter(FEATURE, circleFeature);
@@ -208,11 +255,21 @@ public final class FeatureDao extends DataDao {
         if (before != null) {
             query.setParameter("before", before);
         }
+        bind(query, cutoffs);
 
         return query.setMaxResults(limit).getResultList();
     }
 
-    public long countEntries(final CircleFeatureEntity circleFeature, final String kind, final Long after) {
+    /**
+     * Counts the entries of a feature, without those which are past their age.
+     *
+     * @param circleFeature The feature of the Circle
+     * @param kind          Only this kind, or null
+     * @param after         Only entries after this position, or null
+     * @param cutoffs       For each kind which is kept up to an age, the time before which its entries are expired; empty for none
+     * @return The number of entries
+     */
+    public long countEntries(final CircleFeatureEntity circleFeature, final String kind, final Long after, final Map<String, LocalDateTime> cutoffs) {
         final StringBuilder jpql = new StringBuilder("select count(e.id) from EntryEntity e where e.circleFeature = :feature");
         if (kind != null) {
             jpql.append(" and e.kind = :kind");
@@ -220,6 +277,7 @@ public final class FeatureDao extends DataDao {
         if (after != null) {
             jpql.append(" and e.position > :after");
         }
+        notExpired(jpql, cutoffs);
         final TypedQuery<Long> query = entityManager.createQuery(jpql.toString(), Long.class).setParameter(FEATURE, circleFeature);
         if (kind != null) {
             query.setParameter("kind", kind);
@@ -227,6 +285,7 @@ public final class FeatureDao extends DataDao {
         if (after != null) {
             query.setParameter("after", after);
         }
+        bind(query, cutoffs);
 
         return query.getSingleResult();
     }
@@ -238,7 +297,7 @@ public final class FeatureDao extends DataDao {
     }
 
     public List<EntryEntity> findEntriesOlderThan(final CircleFeatureEntity circleFeature, final String kind, final LocalDateTime before) {
-        return entityManager.createQuery(ENTRIES_OF_FEATURE + " and e.kind = :kind and e.added < :before", EntryEntity.class)
+        return entityManager.createQuery(ENTRIES_OF_FEATURE + " and e.kind = :kind and e.added < :before order by e.position", EntryEntity.class)
                 .setParameter(FEATURE, circleFeature)
                 .setParameter("kind", kind)
                 .setParameter("before", before)
@@ -261,10 +320,133 @@ public final class FeatureDao extends DataDao {
                 .getResultList();
     }
 
-    public List<EntryEntity> findAllEntries(final CircleFeatureEntity circleFeature) {
-        return entityManager.createQuery(ENTRIES_OF_FEATURE, EntryEntity.class)
-                .setParameter(FEATURE, circleFeature)
+    /**
+     * The entries about any of the given entries, in as few queries as the ids need.
+     *
+     * @param entryIds Internal IDs of entries
+     * @return The entries about them
+     */
+    public List<EntryEntity> findEntriesAboutAny(final List<Long> entryIds) {
+        final List<EntryEntity> found = new ArrayList<>();
+        for (int from = 0; from < entryIds.size(); from += BATCH) {
+            found.addAll(entityManager.createQuery(ENTRIES + " where e.aboutId in :ids", EntryEntity.class)
+                    .setParameter(IDS, entryIds.subList(from, Math.min(entryIds.size(), from + BATCH)))
+                    .getResultList());
+        }
+
+        return found;
+    }
+
+    /**
+     * Whether an entry is past its age.
+     *
+     * @param circleFeature The feature of the Circle
+     * @param cutoffs       For each kind which is kept up to an age, the time before which its entries are expired
+     * @return True if there is an expired entry
+     */
+    public boolean existsExpired(final CircleFeatureEntity circleFeature, final Map<String, LocalDateTime> cutoffs) {
+        if (cutoffs.isEmpty()) {
+            return false;
+        }
+        final StringBuilder jpql = new StringBuilder("select e.id from EntryEntity e where e.circleFeature = :feature and (");
+        terms(jpql, cutoffs);
+        final TypedQuery<Long> query = entityManager.createQuery(jpql.append(')').toString(), Long.class)
+                .setParameter(FEATURE, circleFeature);
+        bind(query, cutoffs);
+
+        return !query.setMaxResults(1).getResultList().isEmpty();
+    }
+
+    /**
+     * Deletes all entries of a feature with their content, in the same statements whatever their number: the
+     * rows of their content and Data Objects are locked in the order of the locks, the stored bytes of the Circle
+     * are taken down by the sum of their parts, and the rows go (the database deletes the entries with their Data
+     * Objects). No entity is loaded.
+     *
+     * @param circleFeature The feature of the Circle
+     */
+    public void deleteEntriesOf(final CircleFeatureEntity circleFeature) {
+        guarded("deleteEntriesOf");
+        deleteRows(circleFeature.getCircle().getId(), ROWS_OF_FEATURE, circleFeature.getId());
+    }
+
+    /**
+     * Deletes the given entries with their content, in the same statements for each batch of them, as
+     * {@link #deleteEntriesOf}.
+     *
+     * @param entries The entries, with their Metadata
+     */
+    public void deleteEntries(final List<EntryEntity> entries) {
+        guarded("deleteEntries");
+        // The stored bytes are held until the last batch: written after each, the row of the Circle's storage would be held
+        // while the next batch locks its content rows, which is the order of the locks the wrong way round.
+        holdStoredBytes();
+        for (int from = 0; from < entries.size(); from += BATCH) {
+            final List<EntryEntity> batch = entries.subList(from, Math.min(entries.size(), from + BATCH));
+            deleteRows(batch.getFirst().getMetadata().getCircle().getId(), ROWS_OF_ENTRIES, batch.stream().map(EntryEntity::getId).toList());
+        }
+        writeStoredBytes();
+    }
+
+    // The content rows are locked first and the rows of the Data Objects next, each in the order of their IDs (the
+    // rotation of the Circle Secret holds a content row while it replaces its parts); the stored bytes follow, and the
+    // rows are deleted last (PLAN.md, The order of the locks).
+    private void deleteRows(final long circleId, final Rows rows, final Object ids) {
+        guarded("deleteRows");
+        entityManager.flush();
+        final List<?> content = entityManager.createNativeQuery(rows.lockContent())
+                .setParameter(IDS, ids)
                 .getResultList();
+        // A managed instance of a content row would re-persist its Metadata on a flush, via its cascade: they go first.
+        for (final Object id : content) {
+            entityManager.detach(entityManager.getReference(DataEntity.class, ((Number) id).longValue()));
+        }
+        entityManager.createNativeQuery(rows.lockMetadata())
+                .setParameter(IDS, ids)
+                .getResultList();
+        // Whatever of them the persistence context holds is let go of: it would be written again, or name what is gone, at the next flush.
+        // getReference doesn't load them.
+        for (final Object row : entityManager.createNativeQuery(rows.keys())
+                .setParameter(IDS, ids)
+                .getResultList()) {
+            final Object[] keys = (Object[]) row;
+            entityManager.detach(entityManager.getReference(EntryEntity.class, ((Number) keys[0]).longValue()));
+            entityManager.detach(entityManager.getReference(MetadataEntity.class, ((Number) keys[1]).longValue()));
+        }
+        final long stored = ((Number) entityManager.createNativeQuery(rows.sum())
+                .setParameter(IDS, ids)
+                .getSingleResult()).longValue();
+        changeStoredBytes(circleId, -stored);
+        entityManager.createNativeQuery(rows.deleteContent())
+                .setParameter(IDS, ids)
+                .executeUpdate();
+        entityManager.createNativeQuery(rows.deleteMetadata())
+                .setParameter(IDS, ids)
+                .executeUpdate();
+    }
+
+    // The entries which are past their age: of a kind, and added before the time of the kind.
+    private static void terms(final StringBuilder jpql, final Map<String, LocalDateTime> cutoffs) {
+        for (int i = 0; i < cutoffs.size(); i++) {
+            jpql.append((i > 0) ? " or " : "").append("(e.kind = :kind").append(i).append(" and e.added < :cutoff").append(i).append(')');
+        }
+    }
+
+    private static void notExpired(final StringBuilder jpql, final Map<String, LocalDateTime> cutoffs) {
+        if (!cutoffs.isEmpty()) {
+            jpql.append(" and not (");
+            terms(jpql, cutoffs);
+            jpql.append(')');
+        }
+    }
+
+    private static void bind(final TypedQuery<?> query, final Map<String, LocalDateTime> cutoffs) {
+        int i = 0;
+        for (final Map.Entry<String, LocalDateTime> cutoff : cutoffs.entrySet()) {
+            query.setParameter("kind" + i, cutoff.getKey());
+            query.setParameter("cutoff" + i, cutoff.getValue());
+            i++;
+        }
     }
 
     private static <T> T first(final TypedQuery<T> query) {

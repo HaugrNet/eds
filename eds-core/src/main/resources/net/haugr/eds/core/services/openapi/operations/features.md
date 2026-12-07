@@ -68,7 +68,7 @@ changed, removed nor pruned (406, "declares no kind"), and they count against th
 ceiling. Nobody can remove them by their own kind, but removing an entry removes the entries about it
 whatever their kind, so a stranded entry about a parent which is still declared goes when the author or a
 Member who may remove the parent removes it. Putting the kind back in the declaration revives them (a kind with `keep: age` or
-`keep: count` prunes at the next list what its rule no longer keeps); an Administrator of a
+`keep: count` prunes at the next add, `keep: age` at the next add or listing which finds an entry past its age, what its rule no longer keeps); an Administrator of a
 Circle who removes the feature from the Circle deletes them with all its entries.
 
 The data requests refuse a name starting with a dot, so no Data Object or folder of a user can meet
@@ -125,7 +125,7 @@ permission: FETCH_DATA
 - IDENTIFICATION_WARNING: The Circle doesn't have the feature.
 
 Requires the trust level `ADMIN` in the Circle. Removes the feature from the Circle,
-with all its entries and its folder. This is the explicit step which switching off
+with all its entries and its folder, in one request. This is the explicit step which switching off
 isn't.
 
 Part of the ID-based resource API: authenticated with the `Authorization: Bearer` header, answered with the HTTP status of the `returnCode`.
@@ -137,8 +137,9 @@ permission: FETCH_DATA
 - IDENTIFICATION_WARNING: The feature isn't switched on in the Circle, or `about` isn't an entry of it.
 - VERIFICATION_WARNING: The limit isn't from 1 to 200.
 
-Returns a page of the entries of the feature in the Circle, the newest first.
-Requires the trust level `READ` in the Circle.
+Returns a page of the entries of the feature in the Circle, the newest first. An entry
+past its age (`keep: age`) is not shown, also when the feature is `READONLY`; a listing which
+finds one in a feature which is `ON` deletes it. Requires the trust level `READ` in the Circle.
 
 | Query | Notes |
 |---|---|
@@ -191,7 +192,7 @@ permission: FETCH_DATA
 - IDENTIFICATION_WARNING: The feature isn't switched on in the Circle.
 
 Returns the number of entries in `count`, of a `kind` and `after` a position if
-given. This is how a client finds what a Member hasn't seen yet. Requires the trust
+given, without an entry past its age. This is how a client finds what a Member hasn't seen yet. Requires the trust
 level `READ` in the Circle.
 
 Part of the ID-based resource API: authenticated with the `Authorization: Bearer` header, answered with the HTTP status of the `returnCode`.
@@ -202,7 +203,7 @@ permission: FETCH_DATA
 - AUTHORIZATION_WARNING: The requesting Member isn't a Trustee of the Circle.
 - IDENTIFICATION_WARNING: The feature isn't switched on in the Circle, or the entry isn't one of it.
 
-Returns one entry with its content. Requires the trust level `READ` in the Circle.
+Returns one entry with its content. An entry past its age (`keep: age`) is answered as not found (404). Requires the trust level `READ` in the Circle.
 An entry is a Data Object too, so `GET /data/{entryId}/content` reads its content
 as well.
 

@@ -139,7 +139,7 @@ public class CircleFeatureService {
      * @param feature Name of the feature
      * @return CircleFeatureResponse
      */
-    @Operation(operationId = "deleteCircleFeature", summary = "Remove a feature from a circle", description = "Removes a feature from a Circle, with all its entries.")
+    @Operation(operationId = "deleteCircleFeature", summary = "Remove a feature from a circle", description = "Removes a feature from a Circle, with all its entries, in one request.")
     @APIResponse(responseCode = "200", description = CommonService.RESOURCE_SUCCESS,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = CircleFeatureResponse.class)))
     @APIResponse(responseCode = "4xx", description = CommonService.RESOURCE_WARNING,
@@ -174,7 +174,7 @@ public class CircleFeatureService {
      * @param content False to leave the content out
      * @return EntryResponse
      */
-    @Operation(operationId = "getEntries", summary = "List entries", description = "Returns a page of the entries of a feature in a Circle.")
+    @Operation(operationId = "getEntries", summary = "List entries", description = "Returns a page of the entries of a feature in a Circle, without those past their age.")
     @APIResponse(responseCode = "200", description = CommonService.RESOURCE_SUCCESS,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = EntryResponse.class)))
     @APIResponse(responseCode = "4xx", description = CommonService.RESOURCE_WARNING,
@@ -273,7 +273,7 @@ public class CircleFeatureService {
      * @param entryId ID of the entry
      * @return EntryResponse
      */
-    @Operation(operationId = "getEntry", summary = "Get an entry", description = "Returns one entry of a feature in a Circle.")
+    @Operation(operationId = "getEntry", summary = "Get an entry", description = "Returns one entry of a feature in a Circle, not found if it is past its age.")
     @APIResponse(responseCode = "200", description = CommonService.RESOURCE_SUCCESS,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = EntryResponse.class)))
     @APIResponse(responseCode = "4xx", description = CommonService.RESOURCE_WARNING,

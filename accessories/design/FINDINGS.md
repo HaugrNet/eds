@@ -1,4 +1,4 @@
-# EDS 2.0: findings plan
+- Status: Accepted (owner, 2026-12-07): accept the replay limit, documented in SECURITY.md, RUNNING.md and the RowSeal Javadoc. Before: # EDS 2.0: findings plan
 
 Date: 2026-12-05. **Only what remains is listed here: rows which are Open, Partly fixed or Accepted.** The 168 findings which were fixed were dropped on 2026-12-04; the table with them is in git (`git show d07b890b:accessories/design/FINDINGS.md`) and what each fix did is in its commit messages. The statuses refer to `feature/refactor` at **00b80d9b** (Baseline 2; Baseline 1 was cce255e5; round 8 reviewed 1a455e68, whose code is d07b890b; `DATA-1`, found by round 8, is fixed in 9f7c74b4 and is not a row; the five findings of ours of round 8 are fixed in cce255e5 and dropped; `AVAIL-2 / R5-HTTP-1 / R8-AUTHZ-6 / R8-BBOX-1` is fixed in 00b80d9b and dropped, what the owner accepted of it is the new row `AVAIL-2R`); scope and relevance were classified on 2026-12-02 and, for the later rows, on 2026-12-03 and 2026-12-04 (the coordinator's proposal; the owner may overrule).
 
@@ -77,10 +77,10 @@ Computed from the Overview rows by a script (one row per underlying flaw) and ch
 |---|---|---|---|---|
 | Critical | 0 | 0 | 0 | 0 |
 | High | 0 | 0 | 0 | 0 |
-| Medium | 8 | 13 | 10 | 31 |
+| Medium | 7 | 13 | 11 | 31 |
 | Low | 31 | 9 | 39 | 79 |
 | Info | 3 | 5 | 37 | 45 |
-| **Total** | 42 | 27 | 86 | 155 |
+| **Total** | 41 | 27 | 87 | 155 |
 
 ### Relevance for 2.0 (classification of 2026-12-02; the rows of round 5, DOC5 and round 6 of 2026-12-03; of round 7 and round 8 of 2026-12-04)
 
@@ -90,12 +90,12 @@ Scope (`Backend`, `Rune`, `Tolk`, `Ops`, `Docs`) is the main place of the change
 
 | Scope | Blocks | Fix if cheap | Owner decision | Accept | Total |
 |---|---|---|---|---|---|
-| Backend | 0 | 21 | 16 | 73 | 110 |
+| Backend | 0 | 21 | 15 | 74 | 110 |
 | Rune | 1 | 2 | 2 | 9 | 14 |
 | Tolk | 0 | 0 | 3 | 1 | 4 |
 | Ops | 0 | 0 | 1 | 24 | 25 |
 | Docs | 0 | 1 | 1 | 0 | 2 |
-| **Total** | 1 | 24 | 23 | 107 | 155 |
+| **Total** | 1 | 24 | 22 | 108 | 155 |
 
 ### Backend blockers
 
@@ -239,7 +239,7 @@ The rows stay in the Overview; counts only here.
 | TOPIC10-1 / TOPIC10-2 | Medium | Accepted (owner, 2026-12-07: the limit written in PLAN.md and RUNNING.md) | Backend | Accept | A rotation end during a long write (PostgreSQL): every other write into the Circle and every request which locks it wait until that write finishes (up to the transaction timeout, after the 5 s grace), and the long write (upload, copy, move) is then the deadlock victim, answered busy and resent; nothing is lost | RotationManager.java end; UploadDataManager.java; ContentCopier; PLAN.md 'A known limit: a long write when the rotation ends' |
 | R5-AUTHZ-4 / R6-AUTHZ-3 / R8-DATA-3 | Low | Open; parked: owner question | Backend | Owner decision | A pending invitation into a Circle is deleted silently when the Circle Secret rotates; the invitee's acceptance succeeds without the Circle | RotationManager (start: "N pending invitations were deleted"); ProcessMemberManager.processInvitation |
 | R5-AUTHZ-7 | Low | Open | Backend | Fix if cheap | Every user-triggered rotation of a Circle Secret runs twice | RotationManager.end (~:300, `again` compares the truncated start); ProcessCircleManager.rotateCircle :324 |
-| R5-CRYPTO-1 | Medium | Open | Backend | Owner decision | Row seals have no freshness: an old sealed row put back with SQL is accepted (a removed or demoted Member regains access, also to data written after the removal) | jce/RowSeal.java:58-260; RowSealListener.java:62-72; RUNNING.md "Sealed rows and repairs" |
+| R5-CRYPTO-1 | Medium | Accepted (owner, 2026-12-07: documented in SECURITY.md, RUNNING.md and the RowSeal Javadoc; no freshness, so the model can freeze) | Backend | Accept | Row seals have no freshness: an old sealed row put back with SQL is accepted (a removed or demoted Member regains access, also to data written after the removal) | jce/RowSeal.java:58-260; RowSealListener.java:62-72; RUNNING.md "Sealed rows and repairs" |
 | R5-CRYPTO-6 | Low | Open | Backend | Accept | A sealed value or seal of a MasterKey version which the database names but the stone lacks locks the whole stone, and a database writer can trigger it | jce/MasterKey.java:805-838 (lacksNewer, unavailable); RowSeal.java:247-260; MasterKeyManager.refreshVersions |
 | R5-HTTP-3 / R5-BBOX-1 | Low | Partly (2f697b89, b208ca86); rest: a NUL in a WebSocket frame and in the feature REST paths was not tested (PostgreSQL) | Backend | Fix if cheap | A NUL character in the account name of a login, or in any id or name field which is not run through the name rule, is answered 594 or 500 on PostgreSQL | login path (Authentication.accountName, AbstractManager lookup); data/*, dataTypes/*, status/keys/*, POST /settings lookups |
 | R5-HTTP-7 / R5-FEAT-7 / R6-HTTP-13 / R8-HTTP-6 | Low | Accepted (documented: 9981f470; answers of the HTTP layer without an EDS body are named in the overview) | Backend | Accept | Answers of the HTTP and REST layer which carry no EDS body or the wrong shape: 400, 404, 405, 414, 415 and 431 with an empty body, a malformed numeric query parameter answers a bare 404, and the HTML 404 of `/api/v1/%2e%2e/x` has no API headers | BodyLimit.refuse; BodyReceiver; FailureMapper; CircleFeatureService.getEntries/getEntryCount; StatusService.getStatus |

@@ -53,6 +53,11 @@ import javax.crypto.spec.SecretKeySpec;
  * other rows name it by that ID, so the contents of two rows can't be
  * exchanged, nor the IDs of two rows, without their seals failing.</p>
  *
+ * <p>A seal has no freshness: it cannot tell a row from an older version of
+ * itself, so a database writer can put an older valid row back (a limit which
+ * the owner accepted for 2.0; {@code SECURITY.md}, "What a database writer can
+ * still do").</p>
+ *
  * @author Kim Jensen
  * @since EDS 2.0
  */

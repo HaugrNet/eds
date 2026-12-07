@@ -666,6 +666,8 @@ status counts the failures. A request which finds such a row fails as a whole, a
 (also a setting which was deleted) are not used: the stone is not ready at the start, and keeps what it has if it
 reads them again while it runs.
 
+A seal has no freshness: it does not say that a row is the newest. Someone who can write to the database can put an older valid row back (a Member who was removed from a Circle, for example), as they can restore a whole older database; the seals do not catch that. Keep the database, its backups and its account out of reach (`SECURITY.md`, *What a database writer can still do*).
+
 So the columns of the rows which are sealed (in every sealed table the row's own `id` first; `eds_members`: external_id,
 name_lower, name, display_name, avatar, member_role, stone_administrator, key_algorithm, public_key, recovery_key, external_key, salt, pbe_algorithm, pbe_iterations,
 invitation_expire, must_change_passphrase, name_skeleton; `eds_trustees`: member_id, circle_id, key_id, trust_level; `eds_invitations`: the same; `eds_circles`:

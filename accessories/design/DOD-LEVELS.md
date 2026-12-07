@@ -189,6 +189,13 @@ worktree clean-up is the owner's.
   catch what shows early (in the logs of the runs so far, the one stone-level
   failure of a short run appeared after 4.5 minutes). The load test is an acceptance check of a clean branch, not a debugging
   tool per ticket.
+- **Build and Sonar after the last edit** (2026-12-07, R5-FEAT-10): the full build with tests and the
+  Sonar gate run on the tree as it will be committed, after the leftovers of the narrow review (R4)
+  are fixed, not before. Two violations of that ticket (a line over 200 characters, a dead store) were
+  seen only by the Sonar run after the implementer had reported a green build. A ticket is not closed
+  by an implementer's build; the coordinator's run decides. The leftovers of the review (dead code, a
+  missing Javadoc, a text which claims more than the code does) are fixed in the same ticket, not
+  written down as new rows.
 - **Honest reporting** (rule 7): a step that was not run is called not run; what was
   only reasoned is called reasoned; a count is a number from a log.
 - **Independence**: the reviewer gets the diff or the design and the goal, never the

@@ -78,9 +78,9 @@ Computed from the Overview rows by a script (one row per underlying flaw) and ch
 | Critical | 0 | 0 | 0 | 0 |
 | High | 0 | 0 | 0 | 0 |
 | Medium | 10 | 15 | 6 | 31 |
-| Low | 35 | 10 | 34 | 79 |
+| Low | 36 | 10 | 34 | 80 |
 | Info | 4 | 5 | 36 | 45 |
-| **Total** | 49 | 30 | 76 | 155 |
+| **Total** | 50 | 30 | 76 | 156 |
 
 ### Relevance for 2.0 (classification of 2026-12-02; the rows of round 5, DOC5 and round 6 of 2026-12-03; of round 7 and round 8 of 2026-12-04)
 
@@ -91,11 +91,11 @@ Scope (`Backend`, `Rune`, `Tolk`, `Ops`, `Docs`) is the main place of the change
 | Scope | Blocks | Fix if cheap | Owner decision | Accept | Total |
 |---|---|---|---|---|---|
 | Backend | 0 | 30 | 16 | 64 | 110 |
-| Rune | 1 | 2 | 2 | 8 | 13 |
+| Rune | 1 | 3 | 2 | 8 | 14 |
 | Tolk | 0 | 0 | 3 | 1 | 4 |
 | Ops | 0 | 1 | 1 | 24 | 26 |
 | Docs | 0 | 1 | 1 | 0 | 2 |
-| **Total** | 1 | 34 | 23 | 97 | 155 |
+| **Total** | 1 | 35 | 23 | 97 | 156 |
 
 ### Backend blockers
 
@@ -146,9 +146,9 @@ The re-verification of the 168 dropped Fixed rows found 11 which held in the cod
 
 The rows stay in the Overview; counts only here.
 
-- Rune: 11 rows (1 Blocks, 2 Owner decision, 8 Accept).
-- Tolk: 6 rows (3 Owner decision, 3 Accept).
-- Ops: 26 rows (1 Owner decision, 25 Accept).
+- Rune: 14 rows (1 Blocks, 3 Fix if cheap, 2 Owner decision, 8 Accept).
+- Tolk: 4 rows (3 Owner decision, 1 Accept).
+- Ops: 26 rows (1 Fix if cheap, 1 Owner decision, 24 Accept).
 - Docs: 2 rows (1 Fix if cheap, 1 Owner decision).
 - The Rune row classified Blocks is RUNE4-2 (positions in a chamber cross the stone in clear).
 
@@ -246,6 +246,7 @@ The rows stay in the Overview; counts only here.
 | R5-HTTP-9 | Low | Open | Backend | Owner decision | The default minimum pace of 32 KiB/s ends downloads and uploads of clients on slow links, and the message does not say which setting to change | Settings eds.stream.min.bytes.per.second (32768), eds.stream.write.timeout.seconds (60); RateFloor; BodyReceiver (10 s grace) |
 | R5-HTTP-11 / R6-HTTP-6 / R7-HTTP-1 / R7-FEAT-3 / R8-HTTP-4 | Low | Open | Backend | Accept | The WebSocket accepts any `Origin`, has no limit of connections per Member after AUTH, and its read frames (GET, LIST, COUNT, JOIN) are not budgeted | SocketEndpoint (no origin check); SocketHub.spend; SocketWorkProducer |
 | R5-DATA-2b | Low | Open | Backend | Fix if cheap | A Trustee row which is removed while a request waits for the lock of its Circle ends as a 500: the refresh of the Trustee row after the lock throws EntityNotFoundException | ProcessMemberManager.java rekeyAndRewrap (`list.forEach(dao::refresh)` after `lockCircles`, ~:907); ProcessCircleManager.java :276 (`lockCircle`, then `dao.refresh(trustee)`; reasoned, not run) |
+| RUNE-DOT-1 | Low | Open | Rune | Fix if cheap | The file upload and the new-folder prompt of the files view do not refuse a name which starts with a dot, so the stone's refusal (2162eb62) reaches the user as an error message; Tolk's check does not trim the name first | eds-quarkus/src/main/webui/src/media.ts :182; files.ts :309-324; eds-cli (Tolk) `CheckName` |
 | R5-DATA-3 / R5-DATA-4 / R6-HTTP-2 / R6-HTTP-4 / R6-DATA-6 / R8-HTTP-5 | Medium | Partly (write limit, lock timeout) | Backend | Fix if cheap | Writes have places and a lock timeout, so waits for a row can no longer hold the pool; what remains: a stalled upload holds its place, row locks and connection until the 60 s stop; a starved pool answers 500, not 503; the pool budget; no place of the streams for a large copy or move | UploadDataManager.java (the body is read inside the transaction); PacedInput.counted; ConflictFailures (acquisition timeout); application.properties (pool) |
 | R5-DATA-6 | Low | Open | Backend | Fix if cheap | A copy and a delete of the Circle can deadlock: the copy creates its target row before it takes the source content row, against the order the delete (and the comments) rely on | ProcessDataManager.java:314-331 (createMetadata :324, lockData :331); CommonDao.java:528-545 lockRowsOfCircle |
 | R5-DATA-7 / R6-DATA-1 / R7-DATA-2 | Low | Partly (613f7a46); rest: the same race in the read paths and the OK write | Backend | Fix if cheap | The sanity check reads a checksum and then the parts in separate READ COMMITTED statements: a write which commits in between marks sound content FAILED for good | SanityManager.java:140-160 (processEntity); SanitizerBean.java:96-108 |
@@ -1423,6 +1424,15 @@ Only the rows which are not Fixed, the `Blocks` rows first. Each says how to rep
 - Relevance: Fix if cheap: 500 and an ERROR line instead of an answer; needs an Administrator who removes the account from the Circle at the very moment the account changes its passphrase or rotates its keys; nothing is lost (the owner may overrule)
 - Where: ProcessMemberManager.java `rekeyAndRewrap` (`list.forEach(dao::refresh)` right after `dao.lockCircles(...)`); ProcessCircleManager.java :276 (`dao.lockCircle(trustee.getCircle())`, then `dao.refresh(trustee)`)
 - To close it: Answer it as the Circle is answered: in `rekeyAndRewrap` the 503 'changed at the same moment, try again' (a retry works: the Trustee row is no longer among the account's); at :276 the answer a removed Trustee gets elsewhere (IDENTIFICATION_WARNING / AUTHORIZATION). Needs a design and its review first.
+
+### RUNE-DOT-1: Rune's upload and new-folder prompt do not refuse a dot name; Tolk's check does not trim
+
+- Severity: Low; reasoned from the code (read, not run) when the dot rule R5-FEAT-10 was made (2162eb62)
+- Status: Open. Raised by the owner's decision of 2026-12-07: the stone refuses every name starting with a dot; Rune's client checks come later as their own ticket
+- Scope: Rune (Tolk: one line)
+- Relevance: Fix if cheap: the stone answers 406 and the user sees an error instead of a hint before sending; nothing is lost
+- Where: eds-quarkus/src/main/webui/src/media.ts :182 (upload); files.ts :309-324 (new folder in the files view); Tolk `CheckName` does not trim the name before the check (the stone checks the trimmed name)
+- To close it: refuse a name starting with a dot, after trimming, in both places, as Rune's rename and the chat-pane new-folder dialog already do; in a chamber the check must be made on the plain name before `protectName`, because the stone sees only ciphertext there
 
 ### R5-DATA-3 / R5-DATA-4 / R6-HTTP-2 / R6-HTTP-4 / R6-DATA-6 / R8-HTTP-5: A stalled upload still holds its place, its row locks and a connection; a starved pool answers 500; the pool budget is not counted; a large copy or move takes no place of the streams
 

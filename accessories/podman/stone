@@ -814,7 +814,8 @@ HTTPS by a reverse proxy                                                [ROOT]
     - pass everything on to http://127.0.0.1:@PORT@, with the Host header
     - pass on WebSocket upgrades, for /api/v1/socket (the chat and calls)
     - allow bodies up to the largest file of the stone (1000 MiB by default)
-      for the upload of a file (PUT /api/v1/data/<id>/content) only, and pass
+      for the upload of a file (PUT /api/v1/data/<id>/content) only, in the
+      plain spelling of that path (no //, dot segments or %-escapes), and pass
       it on while it arrives, without storing it first; for every other
       request allow no more than 17 MiB (the stone refuses more at 16 MiB):
       those bodies may be received whole first (nginx below), and a proxy
@@ -846,7 +847,7 @@ HTTPS by a reverse proxy                                                [ROOT]
           }
           @upload {
               method PUT
-              path_regexp ^/api/v1/data/[^/]+/content/?$
+              expression "{http.request.orig_uri}.matches('^/api/v1/data/[0-9A-Za-z_-]+/content/?([?].*)?$')"
           }
           handle @upload {
               request_body {
@@ -879,6 +880,21 @@ HTTPS by a reverse proxy                                                [ROOT]
     which passes a body on as it arrives leaves that to the stone, which bounds
     the bytes a source holds, not the bodies (SECURITY.md).
 
+    The upload of a file is told by the URI as the client wrote it
+    ({http.request.orig_uri}), in its plain spelling only, not by the path
+    Caddy has decoded: a proxy and the stone read a path differently (the
+    stone keeps %2f and %0a encoded, a proxy may turn them into a '/' or a
+    line end), and a request which the proxy takes for the upload of a file
+    but the stone does not would stream a slow body into the small pools of
+    the stone. Where the proxy is not trusted (EDS_TRUSTED_PROXIES empty) all
+    its clients are one source and share the byte shares of those pools
+    (RUNNING.md, Behind a Reverse Proxy), so one slow body can then make the
+    others wait. Any other spelling is received whole first, as every other
+    body (nginx below: refused with 400). Checked with Caddy 2.6.4 and the
+    current 2: the earlier block, which matched the path Caddy has decoded and
+    cleaned, passed the %2f forms on while they arrived. A template of an
+    earlier version of this script must be copied again.
+
     Caddy is written in Go, which does not let TLS 1.3 cipher suites be
     chosen: it offers AES-128-GCM and ChaCha20-Poly1305 beside AES-256-GCM in
     TLS 1.3, whatever is set. With 'curves secp384r1' browsers get P-384 and
@@ -894,6 +910,16 @@ HTTPS by a reverse proxy                                                [ROOT]
       map $http_upgrade $connection_upgrade {
           default upgrade;
           ''      close;
+      }
+      # Whether a request is the plain upload or download of a file: a PUT (any
+      # length, or chunked), or a GET or HEAD without a body, and the URI as the
+      # client wrote it ($request_uri). nginx matches a location by the $uri it
+      # has decoded (%2f is a '/' there); the stone keeps %2f encoded. The URI
+      # comes last, the fields before it hold no '|': no header can pass for it.
+      map "$request_method|$http_content_length|$http_transfer_encoding|$request_uri" $stone_plain_upload {
+          default 0;
+          "~^PUT\|[0-9]*\|((?i)chunked)?\|/api/v1/data/[0-9A-Za-z_-]+/content/?(\?.*)?$" 1;
+          "~^(GET|HEAD)\|0*\|\|/api/v1/data/[0-9A-Za-z_-]+/content/?(\?.*)?$" 1;
       }
       server {
           listen 443 ssl;
@@ -917,12 +943,13 @@ HTTPS by a reverse proxy                                                [ROOT]
           proxy_send_timeout 3600s;
 
           # The upload of content is passed on while it arrives; every other
-          # body is received whole first, so a slow client costs nginx.
+          # body is received whole first, so a slow client costs nginx. Only
+          # the plain form of the path (the map above) is passed on: any other
+          # spelling of it, another method, and a GET or HEAD with a body get
+          # 400, before a body is read.
           location ~ ^/api/v1/data/[^/]+/content/?$ {
-              # Only the upload and the download of a file: any other method
-              # (a POST with a body to this path) is not for this location.
-              limit_except GET PUT {
-                  deny all;
+              if ($stone_plain_upload = 0) {
+                  return 400;
               }
               client_max_body_size 1100m;
               proxy_request_buffering off;

@@ -47,7 +47,7 @@ final class ScriptsProxyTest {
     private static final Pattern NO_PROXY_FIRST = Pattern.compile("curl\\s+-q\\s+--noproxy\\s+(['\"]?)\\*\\1(\\s|$)");
     // Commands which fetch from a named public host use the proxy of the environment on purpose.
     private static final List<String> PUBLIC_HOSTS = List.of("nodejs.org", "eds-quarkus/.quinoa/cache/node-");
-    private static final List<String> FILES = List.of("eds.sh", "accessories/podman/stone", "RUNNING.md",
+    private static final List<String> FILES = List.of("eds.sh", "accessories/podman/stone", "accessories/test/proxy-uri.sh", "RUNNING.md",
             "eds-quarkus/src/main/webui/scripts/click/run.sh");
 
     @Test

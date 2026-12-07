@@ -1471,7 +1471,8 @@ Whichever proxy it is, it must:
 - pass everything on to `http://127.0.0.1:8080`, with the `Host` header
 - pass on WebSocket upgrades, for `/api/v1/socket` (the chat and calls)
 - allow bodies up to the largest file of the stone (1000 MiB by default) for the upload of a
-  file (`PUT /api/v1/data/{dataId}/content`) only, and pass it on while it arrives, without
+  file (`PUT /api/v1/data/{dataId}/content`) only, in the plain spelling of that path (no `//`,
+  dot segments or `%`-escapes), and pass it on while it arrives, without
   storing it first; for every other request allow no more than 17 MiB (the stone refuses a
   larger one at 16 MiB anyway): other bodies may be received whole first (the nginx and the Caddy of
   `stone help proxy` do), and a proxy which allows a file's size for all of them stores up to that
@@ -1502,7 +1503,7 @@ stone.example.com {
     }
     @upload {
         method PUT
-        path_regexp ^/api/v1/data/[^/]+/content/?$
+        expression "{http.request.orig_uri}.matches('^/api/v1/data/[0-9A-Za-z_-]+/content/?([?].*)?$')"
     }
     handle @upload {
         request_body {
@@ -1540,6 +1541,16 @@ streams to the stone's database. A proxy which passes a body on as it arrives le
 slow body to the stone, which bounds the bytes one source holds (see
 `SECURITY.md`), not the bodies.
 
+The Caddy block tells the upload of a file by the URI as the client wrote it
+(`{http.request.orig_uri}`), in its plain spelling only, and not by the path Caddy has decoded
+(`path_regexp`, which is what an earlier version of this template used: it matched the decoded and
+cleaned path, and passed `PUT /api/v1/data/{dataId}%2fcontent` on unbuffered, which the stone does not read
+as the upload; checked with Caddy 2.6.4 and the current 2.x). The reason is in
+"What the proxy must do" below: a spelling which the proxy takes for the upload and the stone
+does not would stream a slow body into the stone's small pools. Any other spelling is received
+whole first like every other body (17 MiB at most). Copy the block again if you have an older
+one.
+
 Caddy is written in Go, which does not let the TLS 1.3 cipher suites be chosen: it offers
 AES-128-GCM and ChaCha20-Poly1305 beside AES-256-GCM in TLS 1.3 whatever is set. With
 `curves secp384r1` browsers get P-384 and **no post-quantum protection at all** (the setting
@@ -1553,7 +1564,30 @@ ssl_ecdh_curve secp384r1;      # with OpenSSL 3.5: SecP384r1MLKEM1024:secp384r1 
 ssl_conf_command Ciphersuites TLS_AES_256_GCM_SHA384;
 ```
 
-`stone help proxy` has the same for nginx, and the firewall. Without a proxy and
+For the upload of a file the nginx template does the same, but nginx matches a `location` by the path it has decoded and
+cleaned (`%2f` is a `/` there) and passes the original URI on, so a `map` of the method, the
+length and the encoding of the body and `$request_uri` (the URI as sent, last) decides, and the
+location of the upload answers `400` for everything but the plain forms: any other spelling of
+the path, any other method, a GET or HEAD with a body (before a body is read):
+
+```
+map "$request_method|$http_content_length|$http_transfer_encoding|$request_uri" $stone_plain_upload {
+    default 0;
+    "~^PUT\|[0-9]*\|((?i)chunked)?\|/api/v1/data/[0-9A-Za-z_-]+/content/?(\?.*)?$" 1;
+    "~^(GET|HEAD)\|0*\|\|/api/v1/data/[0-9A-Za-z_-]+/content/?(\?.*)?$" 1;
+}
+# in the server
+location ~ ^/api/v1/data/[^/]+/content/?$ {
+    if ($stone_plain_upload = 0) {
+        return 400;
+    }
+    client_max_body_size 1100m;
+    proxy_request_buffering off;
+    # proxy_pass, proxy_http_version and proxy_set_header as in location /
+}
+```
+
+`stone help proxy` has the whole nginx template, and the firewall. The nginx template was checked with nginx 1.27 (Caddy before 2.6 is not supported anyway). Without a proxy and
 without root, the stone can serve HTTPS itself on a port from 1024 on, with a
 certificate in `~/.config/stone/certs`; see `stone help tls`.
 A stone which serves HTTPS itself is asked by the script with `curl` (with TLS 1.3: `--tlsv1.3`), after it has checked the key of the
@@ -1941,6 +1975,15 @@ Whichever proxy it is:
 - **Receive the request headers completely before it passes the request on**, and with a
   deadline. The stone has no deadline for the headers: a client which sends a byte now and
   then keeps its connection until the idle timeout (an accepted limit, below).
+- **Pass on the upload of content unbuffered only for the plain spelling of its path.** A proxy
+  and the stone read a path differently: a proxy matches a decoded one, and the stone keeps `%2f`
+  and `%0a` encoded (it resolves dot segments, `//` and `%2e` as a proxy does). A request which
+  the proxy takes for the upload but the stone does not streams a slow body into the stone's
+  small pools, which all clients of a proxy which is not trusted share as one source (below).
+  The templates of step 8 decide by the URI as the client wrote it, and the nginx one also by the
+  method and the body (a GET or HEAD with a body is refused). Copy them again after an update
+  of the stone script: the stone cannot see the proxy. `accessories/test/proxy-uri.sh` runs the
+  templates in containers and sends slow bodies to many spellings of the URI.
 - **Receive request bodies whole before it passes them on, where it can**, so that a slow
   client costs the proxy and not the stone, and so that it passes a `Content-Length`: the
   stone answers a body with `Transfer-Encoding: chunked` (HTTP/1.1) with `411`. **Not the

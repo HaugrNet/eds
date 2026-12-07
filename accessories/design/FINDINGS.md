@@ -77,10 +77,10 @@ Computed from the Overview rows by a script (one row per underlying flaw) and ch
 |---|---|---|---|---|
 | Critical | 0 | 0 | 0 | 0 |
 | High | 0 | 0 | 0 | 0 |
-| Medium | 4 | 11 | 14 | 29 |
-| Low | 29 | 9 | 39 | 77 |
+| Medium | 3 | 11 | 14 | 28 |
+| Low | 28 | 10 | 39 | 77 |
 | Info | 3 | 5 | 37 | 45 |
-| **Total** | 36 | 25 | 90 | 151 |
+| **Total** | 34 | 26 | 90 | 150 |
 
 ### Relevance for 2.0 (classification of 2026-12-02; the rows of round 5, DOC5 and round 6 of 2026-12-03; of round 7 and round 8 of 2026-12-04)
 
@@ -91,11 +91,11 @@ Scope (`Backend`, `Rune`, `Tolk`, `Ops`, `Docs`) is the main place of the change
 | Scope | Blocks | Fix if cheap | Owner decision | Accept | Total |
 |---|---|---|---|---|---|
 | Backend | 0 | 16 | 14 | 77 | 107 |
-| Rune | 0 | 2 | 2 | 9 | 13 |
+| Rune | 0 | 2 | 1 | 9 | 12 |
 | Tolk | 0 | 0 | 3 | 1 | 4 |
 | Ops | 0 | 0 | 1 | 24 | 25 |
 | Docs | 0 | 1 | 1 | 0 | 2 |
-| **Total** | 0 | 19 | 21 | 111 | 151 |
+| **Total** | 0 | 19 | 20 | 111 | 150 |
 
 ### Backend blockers
 
@@ -146,7 +146,7 @@ The re-verification of the 168 dropped Fixed rows found 11 which held in the cod
 
 The rows stay in the Overview; counts only here.
 
-- Rune: 13 rows (2 Fix if cheap, 2 Owner decision, 9 Accept).
+- Rune: 12 rows (2 Fix if cheap, 1 Owner decision, 9 Accept).
 - Tolk: 4 rows (3 Owner decision, 1 Accept).
 - Ops: 25 rows (1 Owner decision, 24 Accept).
 - Docs: 2 rows (1 Fix if cheap, 1 Owner decision).
@@ -176,11 +176,10 @@ The rows stay in the Overview; counts only here.
 | INPUT-10 / R2-HTTP-9 / R5-HTTP-10 / R6-BBOX-12 / R8-BBOX-11 | Info | Partly (bd227413: the anonymous `/version` answers the version and `persistent`, not the database or the ceiling, which need a Session; the contract declares no `Authorization` header); rest: the full OpenAPI document, and the health detail of the management port | Backend | Owner decision | The OpenAPI document is public, and the management port answers the health detail (database product, driver errors with host and port) to anyone who can reach it | POST /api/v1/version (VersionService), GET /api/v1/openapi.json |
 | INPUT-12 / R5-FEAT-9 / R5-BBOX-9 / R8-BBOX-12 | Info | Open (documented: df437d17); two owner questions | Backend | Owner decision | Assorted API behaviour which differs from the documentation | MemberService invalidate, ProcessMemberManager, entry update, OpenAPI texts |
 | PEER-2 | Medium | Accepted (owner, 2026-12-07: the hold itself is the written limit, `SECURITY.md` "Several stones on one database"; the count and the log of the holder are fixed in 2656fff0, 613f7a46) | Backend | Accept | A database user can hold the advisory locks of the claims and so stop all rotations (and the sanity check) on all stones | peers/PostgresClaims.java, rotation/CircleRotations.java, peers/ClaimWatch.java |
-| WEB-1 | Medium | Open. an attempt (sessionEnded sweeps all staged files of the browser, which the tabs share) was reverted after its review; parked: how may a tab sweep safely (a Web Lock, a per-tab prefix)? | Rune | Owner decision | Decrypted staged files and paused downloads are not removed when the session ends by itself (expiry, 401, closed tab), only at an explicit logout | eds-quarkus/src/main/webui/src/session.ts sessionEnded, downloads.ts |
 | WEB-2 | Low | Accepted (small groups: hostile Member needed) | Rune | Accept | Calendar export and re-export pass a peer's unknown iCalendar lines through unchanged (ATTACH, URL, VALARM with ACTION) | eds-quarkus/src/main/webui/src/features/calendar.ts (parseEvent, export) |
 | WEB-3 | Low | Open | Rune | Accept | Session token (and the status keys of other stones) in web storage, readable by any script of the origin | eds-quarkus/src/main/webui/src/session.ts (sessionStorage eds.session) |
 | WEB-4 / R2-HTTP-10 | Low | Open | Rune | Owner decision | CSP allows `connect-src https:` and has no Trusted Types or COOP, so a future XSS could exfiltrate everything | eds-quarkus/src/main/resources/application.properties (CSP header) |
-| CLI-2 | Medium | Partly (002936da, 07b4599e); rest: T2-1 | Tolk | Owner decision | Plain `http://` stone URLs to any host are accepted silently; the passphrase then crosses the network in clear | eds-cli/internal/commands/stones.go normaliseURL, secureurl, agent |
+| CLI-2 | Medium | Partly (002936da, 07b4599e); rest: T2-1, reduced not fixed (Tolk names the environment's proxy in the plain-http warning; the passphrase still goes through it) | Tolk | Owner decision | Plain `http://` stone URLs to any host are accepted silently; the passphrase then crosses the network in clear | eds-cli/internal/commands/stones.go normaliseURL, secureurl, agent |
 | CLI-6 | Info | Partly (002936da); rest: see details | Tolk | Accept | Tolk agent has no peer check; same-user processes get sessions and E2E account keys | eds-cli/internal/agent/agent.go, socket.go |
 | OPS-2 | Low | Accepted (small groups: operations, parked) | Ops | Accept | eds.sh and container-store.sh do not check the ownership or mode of what they use in /tmp | accessories/podman/container-store.sh, eds.sh |
 | OPS-3 / R6-BBOX-13 | Low | Accepted (small groups: operations, parked) | Ops | Accept | eds.sh creates the logs directory and log files readable by other users; eds.env mode is neither set nor checked | eds.sh (logs directory), accessories/podman/logs |
@@ -224,7 +223,7 @@ The rows stay in the Overview; counts only here.
 | BLACKBOX4-9 | Low | Accepted (small groups: sustained outside attacker, temporary; no header deadline in Vert.x) | Backend | Accept | Request headers have no deadline: a trickled header keeps a connection for ever | HTTP layer settings (EDS_HTTP_IDLE_TIMEOUT); eds-quarkus/.../BodyReceiver.java |
 | TOPIC1-2 | Info | Accepted (the missing-folder answer of updateData stays: unifying it would turn a 409 into a 404, a contract change after the model freeze; owner question open, the default stands) | Backend | Accept | A missing target answers differently on update than on add, copy and move, and differently from a non-folder target | eds-core/.../managers/ProcessDataManager.java:555-562 (checkFolder) vs :437-441 (findParent) |
 | TOPIC1-4 / R6-DATA-5 | Info | Accepted | Backend | Accept | The other parts of DATA4-4's suggested fix are not in this change (existing bad rows, 23503 answered as retry) | eds-core/.../services/ConflictFailures.java:44; no sanity check for rows under a non-folder |
-| T2-1 | Low | Open | Tolk | Owner decision | Tolk sends the passphrase in clear through the proxy of the environment to a plain-http stone that is not on loopback | eds-cli/internal/client/client.go:66-69; eds-cli/internal/ws/ws.go:202-250 |
+| T2-1 | Low | Partly (reduced, not fixed; owner, 2026-12-07: Tolk names the environment's proxy in the plain-http warning at register, `update --url`, `accept` and once per `tolk login`; the agent keeps the environment of its start; NO_PROXY is documented); rest: the passphrase still goes through the proxy unless the user acts | Tolk | Owner decision | Tolk sends the passphrase in clear through the proxy of the environment to a plain-http stone that is not on loopback | eds-cli/internal/client/client.go:66-69; eds-cli/internal/ws/ws.go:202-250 |
 | T2-2 | Low | Partly (53e543f0); rest: see details | Ops | Accept | ScriptsProxyTest checks four fixed files and narrow URL forms, and does not check the value of --noproxy | eds-core/src/test/.../ScriptsProxyTest.java:44-64 |
 | T3-1 | Low | Accepted | Backend | Accept | A Session whose lookup checksum was made with the old MasterKey but whose crypto was sealed with the new one is not ended | eds-core/.../model/CommonDao.java:1028 (removeSessionsNotSealedWith); managers/ProcessMemberManager.java:488,496 |
 | T5-1 | Medium | Partly (6cdf603a, the byte shares of HTTP4-2); rest: the nginx location normalisation (%2f, dot segments) | Backend | Fix if cheap | The upload location matches any method and encoded/dot-segment paths: anonymous slow bodies bypass nginx's buffering (the stone's shared body slots are gone: byte shares) | accessories/podman/stone:681-736 (Caddy @upload, nginx content location); RUNNING.md:1039-1048 |
@@ -335,7 +334,7 @@ Nothing here is decided; until the owner decides, the safest minimal behaviour s
 - Calendar: parked, the kind decides who an event is about; now Rune reads the "For" list (AUTHZ4-2). Should a call event need `activity`?
 - CSP `connect-src https:` of Rune (WEB-4) and HSTS includeSubDomains/preload.
 - FitNesse: the parked guard needs javac and jar at its start; the replace, symlink, publish, importAndView and instruction responders are removed there. `TOLK_ALLOW_HTTP` naming.
-- Tolk and a plain-http stone not on the loopback: passphrase and frames go through the environment's proxy (T2-1). No proxy for plain http, or leave?
+- Tolk and a plain-http stone not on the loopback: passphrase and frames go through the environment's proxy (T2-1). Answered 2026-12-07: name the proxy in the warning and document NO_PROXY; the transport is not changed (reduced, not fixed).
 
 **Accepted residues to confirm**
 - Rows moved under a non-folder before 96ff101f stay hidden and keep their target undeletable; no repair (TOPIC1-4; 2.0 not live). Revisit if such a database must be kept.
@@ -638,16 +637,6 @@ Only the rows which are not Fixed, the `Blocks` rows first. Each says how to rep
 - To close it: Nothing more: accepted as the written limit (owner, 2026-12-07). Rejected: a lock key space derived from the MasterKey (`pg_locks` shows every lock to every role) and a lease row (a schema change, written by the same person)
 - Fix reviewed on iteration/round-2: 8d034fb8 (F3; combined tree RED)
 
-### WEB-1: Decrypted staged files and paused downloads are not removed when the session ends by itself (expiry, 401, closed tab), only at an explicit logout
-
-- Severity: Medium; SUSPECTED
-- Status: Open. an attempt (sessionEnded sweeps all staged files of the browser, which the tabs share) was reverted after its review; parked: how may a tab sweep safely (a Web Lock, a per-tab prefix)?
-- Scope: Rune
-- Relevance: Owner decision: question: how may a tab remove staged files and paused downloads safely, when OPFS and IndexedDB are shared by the tabs and the session is per tab? (a Web Lock, a per-tab prefix, or leave them until the next logout)
-- Where: eds-quarkus/src/main/webui/src/session.ts sessionEnded, downloads.ts
-- Reproduction: Download or preview a chamber file, then let the session expire or answer 401: the decrypted file stays in OPFS rune-downloads.
-- To close it: Run forgetDownloads in sessionEnded() and on pagehide; sweep rune-downloads at start when there is no session
-
 ### WEB-2: Calendar export and re-export pass a peer's unknown iCalendar lines through unchanged (ATTACH, URL, VALARM with ACTION)
 
 - Severity: Low; CONFIRMED
@@ -682,13 +671,13 @@ Only the rows which are not Fixed, the `Blocks` rows first. Each says how to rep
 ### CLI-2: Plain `http://` stone URLs to any host are accepted silently; the passphrase then crosses the network in clear
 
 - Severity: Medium; CONFIRMED
-- Status: Partly (002936da, 07b4599e); rest: T2-1. round-2 partly broken: R2-OPS-7 (TOLK_ALLOW_HTTP leaks into the agent), R2-OPS-12 (*.localhost as loopback), fixed 07b4599e, held rounds 3 and 4; topic-2 parked: plain http to a non-loopback stone goes through the environment's proxy
+- Status: Partly (002936da, 07b4599e); rest: T2-1, reduced not fixed (owner, 2026-12-07: Tolk names the environment's proxy in the plain-http warning at register, `update --url` and `accept`, and once per `tolk login`; the agent keeps the environment of the login which started it, so a later NO_PROXY does not reach a running agent; NO_PROXY is documented; the passphrase still goes through the proxy unless the user acts). round-2 partly broken: R2-OPS-7 (TOLK_ALLOW_HTTP leaks into the agent), R2-OPS-12 (*.localhost as loopback), fixed 07b4599e, held rounds 3 and 4; topic-2 parked: plain http to a non-loopback stone goes through the environment's proxy
 - Scope: Tolk
 - Relevance: Owner decision: left: T2-1 (proxy of the environment for plain-http stones); a Tolk question
 - Where: eds-cli/internal/commands/stones.go normaliseURL, secureurl, agent
 - Reproduction: tolk register stone x --url http://203.0.113.9 was accepted silently; the next login sent the passphrase in clear.
-- To close it: Nothing more if the chain holds; decide the proxy for plain-http stones
-- Owner decision: Tolk ProxyFromEnvironment for plain-http stones (no proxy, or leave); TOLK_ALLOW_HTTP naming
+- To close it: Nothing more if the chain holds; the proxy for plain-http stones is decided (see T2-1: named, not removed)
+- Owner decision: Tolk ProxyFromEnvironment for plain-http stones: answered 2026-12-07, name the proxy in the warning and document NO_PROXY (not 'no proxy for plain http'); TOLK_ALLOW_HTTP naming is still open
 
 ### CLI-6: Tolk agent has no peer check; same-user processes get sessions and E2E account keys
 
@@ -1182,13 +1171,13 @@ Only the rows which are not Fixed, the `Blocks` rows first. Each says how to rep
 ### T2-1: Tolk sends the passphrase in clear through the proxy of the environment to a plain-http stone that is not on loopback
 
 - Severity: Low; CONFIRMED
-- Status: Open. code at feature/refactor: client.go http.Client without Transport (DefaultTransport uses ProxyFromEnvironment), ws.go:205 http.ProxyFromEnvironment also for ws://; also listed as a new finding of this phase
+- Status: Partly (reduced, not fixed; owner, 2026-12-07): the warning names the environment's proxy (host only) at register, `update --url` and `accept`, and once per `tolk login`, to stderr; the agent keeps the environment of the `tolk login` which started it (a later NO_PROXY does not reach a running agent); NO_PROXY is documented in TOLK.md. The first passphrase of a register has already crossed the proxy when the warning is read. Before: Open. code at feature/refactor: client.go http.Client without Transport (DefaultTransport uses ProxyFromEnvironment), ws.go:205 http.ProxyFromEnvironment also for ws://; also listed as a new finding of this phase
 - Scope: Tolk
 - Relevance: Owner decision: question: no proxy for plain-http stones, or leave as documented? Now: the environment's proxy is used
 - Where: eds-cli/internal/client/client.go:66-69; eds-cli/internal/ws/ws.go:202-250
 - Reproduction: With HTTP_PROXY set, tolk login to a stone at http://<LAN address> (--insecure-http): the proxy receives POST .../members/login with the Base64 passphrase; loopback is left out.
 - To close it: no proxy for http:// and ws:// stones (Transport.Proxy nil unless https, same in ws.dial), or at least name the proxy in the plain-http warning and document NO_PROXY
-- Owner decision: no proxy for plain http, or leave as documented (TOLK.md/RUNNING.md)
+- Owner decision: answered 2026-12-07: name the proxy in the warning and document NO_PROXY; not 'no proxy for plain http'. The transport still uses the environment's proxy.
 
 ### T2-2: ScriptsProxyTest checks four fixed files and narrow URL forms, and does not check the value of --noproxy
 

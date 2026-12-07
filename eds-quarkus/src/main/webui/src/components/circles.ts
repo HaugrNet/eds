@@ -360,7 +360,8 @@ export class EdsCircles extends HTMLElement {
     const status = h('p', { class: 'error small', role: 'alert' });
     const rooms = h('ul', { class: 'members' });
     const adder = h('div', { class: 'add-member' });
-    const removable = !me && this.stoneAdministrator && !isStoneAdministrator(user);
+    // Only the first Stone Administrator deletes users (an administrator is never offered).
+    const removable = !me && this.firstAdministrator && !isStoneAdministrator(user);
     const remove = removable
       ? h('button', { type: 'button', class: 'danger small', onclick: () => void this.deleteUser(user, status) }, t('Delete user'))
       : null;

@@ -82,14 +82,16 @@ public enum Permission {
      * DataTypes is used, if the Clients wishes to have more control over what
      * an Object represents, which may be needed if multiple clients are
      * accessing the same instance without sharing other information. Data
-     * Types are of the whole stone, so only administrators may add, change
-     * or delete them, as with the settings.
+     * Types are of the whole stone, so only the Stone Administrator may add,
+     * change or delete them, as with the settings. Every administrator may
+     * read them.
      */
     PROCESS_DATA_TYPE(TrustLevel.SYSOP, "Process Data Type."),
 
     /**
-     * Altering the settings is only allowed to be performed by a Stone
-     * Administrator, as part of the setup or later altering the system.
+     * Every administrator may read the settings, but altering them is only
+     * allowed to be performed by the Stone Administrator, as part of the setup
+     * or later altering the system.
      */
     SETTING(TrustLevel.SYSOP, "Process Settings."),
 

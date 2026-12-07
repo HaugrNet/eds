@@ -265,12 +265,12 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
         if (request.getMemberRole() == MemberRole.ADMIN) {
             throw new IllegalActionException("An invitation makes a user; an administrator is made by creating the account, or by changing the role afterwards.");
         }
-        final boolean stoneAdministrator = member.getMemberRole() == MemberRole.ADMIN;
-        final TrusteeEntity inviter = findInvitingTrustee(request.getCircleId(), stoneAdministrator);
+        final boolean administrator = member.getMemberRole() == MemberRole.ADMIN;
+        final TrusteeEntity inviter = findInvitingTrustee(request.getCircleId(), administrator);
         final String memberName = identityNameOf(request.getNewAccountName());
         // Members come before the Circle in the order of the locks.
         final MemberEntity held = (inviter != null) ? holdAccountNamed(memberName) : null;
-        lockTheChain(stoneAdministrator);
+        lockTheChain(administrator);
         if (inviter != null) {
             // The current Circle Secret is given, also if a rotation started
             // meanwhile; see PLAN.md, Crypto C6.
@@ -470,9 +470,9 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
                 && account.getInvitationExpire().isBefore(Utilities.newDate());
     }
 
-    private TrusteeEntity findInvitingTrustee(final String circleId, final boolean stoneAdministrator) {
+    private TrusteeEntity findInvitingTrustee(final String circleId, final boolean administrator) {
         if (circleId == null) {
-            if (!stoneAdministrator) {
+            if (!administrator) {
                 throw new AuthorizationException("Members may only invite into a Circle which they administer.");
             }
             return null;
@@ -1000,8 +1000,10 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
         final ProcessMemberResponse response;
 
         if (request.getMemberId() != null) {
-            if (member.getMemberRole() != MemberRole.ADMIN) {
-                throw new IllegalActionException("Members are not permitted to delete Accounts.");
+            // Deleting another account is for the Stone Administrator alone, as
+            // its mark never moves it is checked here, before anything is looked up.
+            if (!member.isStoneAdministrator()) {
+                throw new IllegalActionException(STONE_ADMINISTRATOR_ONLY);
             }
 
             response = processDeleteAsAdmin(request);
@@ -1077,21 +1079,16 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
         if (Objects.equals(member.getId(), found.getId())) {
             throw new IllegalActionException("It is not permitted to delete yourself.");
         }
-        // The requesting Administrator's own row first, held and read anew,
-        // then the account to delete, locked and read anew (the Members in
-        // the order of the locks): both roles are checked as they are now,
-        // not as they were before this waited.
+        // The requesting Stone Administrator's own row first, held and read
+        // anew, then the account to delete, locked and read anew (the Members
+        // in the order of the locks). The Stone Administrator is the
+        // requester and is refused as its own target above, so no other
+        // Account carries the mark.
         confirmAdministratorRole();
         if (!dao.lockMemberIfThere(found.getId())) {
             throw new IdentificationException("No such Account exist.");
         }
         dao.refresh(found);
-        if (isStoneAdministrator(found)) {
-            throw new IllegalActionException(STONE_ADMINISTRATOR_NOT_DELETABLE);
-        }
-        if ((found.getMemberRole() == MemberRole.ADMIN) && !isStoneAdministrator(member)) {
-            throw new AuthorizationException(ONLY_FIRST_ADMINISTRATOR);
-        }
         checkNotLastTrustee(found);
         rotateAfterLeaving(found);
         touchedMemberId = found.getExternalId();

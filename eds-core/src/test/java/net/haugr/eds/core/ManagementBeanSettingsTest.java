@@ -105,7 +105,7 @@ final class ManagementBeanSettingsTest extends DatabaseSetup {
 
         final SettingResponse response = bean.settings(request);
         assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), response.getReturnCode());
-        assertEquals("Cannot complete this request, as it is only allowed for the Stone Administrator.", response.getReturnMessage());
+        assertEquals("Cannot complete this request, as it is only allowed for an administrator.", response.getReturnMessage());
     }
 
     @Test

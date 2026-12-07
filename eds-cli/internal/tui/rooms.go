@@ -267,7 +267,8 @@ func (m *model) roomsKey(key string) tea.Cmd {
 		case rowMember:
 			m.removeMember(*r.room, *r.member)
 		case rowUser:
-			if m.admin {
+			// Only the first Stone Administrator deletes users.
+			if m.first {
 				m.deleteUser(*r.user)
 			}
 		}

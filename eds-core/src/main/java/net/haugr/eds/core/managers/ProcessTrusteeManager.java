@@ -26,7 +26,6 @@ import java.util.Objects;
 import java.util.Set;
 import jakarta.persistence.EntityManager;
 import net.haugr.eds.api.common.Action;
-import net.haugr.eds.api.common.MemberRole;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.common.TrustLevel;
 import net.haugr.eds.api.common.Utilities;
@@ -144,6 +143,12 @@ public final class ProcessTrusteeManager extends AbstractManager<TrusteeDao, Pro
     }
 
     private ProcessTrusteeResponse alterTrustee(final ProcessTrusteeRequest request) {
+        // The trustees are the rows of this Circle with the trust level ADMIN: the
+        // role ADMIN alone is not enough, only the Stone Administrator needs no row.
+        // Refused before anything is looked up.
+        if (!member.isStoneAdministrator() && trustees.isEmpty()) {
+            throw notPermittedToProcessATrustee();
+        }
         final TrusteeEntity trustee = findTrusteeForCircleAndMember(request);
         // The whole row is written, so it is read anew under the lock of its
         // Circle: a rotation of the Circle Secret (PLAN.md, Crypto C6) which
@@ -311,12 +316,12 @@ public final class ProcessTrusteeManager extends AbstractManager<TrusteeDao, Pro
         enterWrite();
 
         final boolean leaving = Objects.equals(request.getMemberId(), member.getExternalId());
-        if (!leaving && (member.getMemberRole() != MemberRole.ADMIN)) {
+        if (!leaving && !member.isStoneAdministrator()) {
             final boolean administrator = trustees.stream()
                     .anyMatch(t -> Objects.equals(t.getCircle().getExternalId(), request.getCircleId())
                             && TrustLevel.getLevels(TrustLevel.ADMIN).contains(t.getTrustLevel()));
             if (!administrator) {
-                throw new AuthorizationException("The requesting Account is not permitted to " + Permission.PROCESS_TRUSTEE.getDescription());
+                throw notPermittedToProcessATrustee();
             }
         }
 
@@ -425,5 +430,10 @@ public final class ProcessTrusteeManager extends AbstractManager<TrusteeDao, Pro
         }
 
         return trustee;
+    }
+
+    /** The refusal of a Member who may not process the Trustees of the Circle, as {@code checkAuthorization} words it. */
+    private static AuthorizationException notPermittedToProcessATrustee() {
+        return new AuthorizationException("The requesting Account is not permitted to " + Permission.PROCESS_TRUSTEE.getDescription());
     }
 }

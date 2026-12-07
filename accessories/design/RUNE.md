@@ -198,10 +198,13 @@ As of 2026-11-17.
   a user show the room's avatar too (2026-11-17, they showed the initial).
 - **Several administrators** (2026-11-18, the user): a stone may have more than one
   Stone Administrator; the first, which claimed it, alone makes, unmakes and
-  deletes them (`RUNNING.md`, "The Stone Administrator"). Its "New user" dialog has
-  the choice "User" or "Administrator"; for other administrators it makes users. A
-  user's details have "Make administrator" or "Make user" for the first, never for
-  itself; deleting stays for users only, so an administrator is made a user first.
+  deletes them, and, since ACCESS-1 (2026-12-07), alone deletes users, changes the
+  settings and offers features (`RUNNING.md`, "The Stone Administrator"). Its "New user"
+  dialog has the choice "User" or "Administrator"; for other administrators it makes users.
+  A user's details have "Make administrator" or "Make user" for the first, never for
+  itself; "Delete user" is shown to the first only, and for users only, so an
+  administrator is made a user first. The server window and the room buttons are still
+  shown to every administrator, and the stone refuses an unmarked one (ACCESS-1b).
   The list marks "first admin" and "admin", from `Member.firstAdministrator`.
   Invitations are unchanged: they never carried a role, and the stone now refuses
   one that does. The flow test checks the rules as a second administrator.

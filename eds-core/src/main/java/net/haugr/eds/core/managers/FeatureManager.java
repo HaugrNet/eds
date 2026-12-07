@@ -33,7 +33,6 @@ import java.util.Set;
 import java.util.TreeMap;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.CredentialType;
-import net.haugr.eds.api.common.MemberRole;
 import net.haugr.eds.api.common.NameRule;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.common.FeatureState;
@@ -679,7 +678,7 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
     // =========================================================================
 
     private void onlyStoneAdministrator() {
-        if (member.getMemberRole() != MemberRole.ADMIN) {
+        if (!member.isStoneAdministrator()) {
             throw new AuthorizationException("Only the Stone Administrator decides which features the stone offers.");
         }
     }

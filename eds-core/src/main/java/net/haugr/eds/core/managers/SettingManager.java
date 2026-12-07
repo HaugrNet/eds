@@ -60,8 +60,9 @@ import org.slf4j.LoggerFactory;
  * The PBE iterations count for new passphrases; each account keeps those of
  * its own.</p>
  *
- * <p>For the same reason, the request can <b>only</b> be invoked by the Stone
- * Administrator. Since changing things must be strictly limited.</p>
+ * <p>For the same reason, a request which <b>changes</b> settings can only be
+ * made by the Stone Administrator. Since changing things must be strictly
+ * limited. Reading them is open to every administrator.</p>
  *
  * <p>The Setting service is trying to be as error-tolerant as possible, meaning
  * that null Keys and null Values will be converted into empty Strings. If an
@@ -92,6 +93,14 @@ public final class SettingManager extends AbstractManager<CommonDao, SettingResp
         // Pre-checks, postponing destruction of credentials
         verifyRequest(request, Permission.SETTING);
 
+        // Every administrator reads the settings, only the Stone Administrator changes them: a request which
+        // carries settings is a change, also when the values equal the stored ones. Refused before anything
+        // is looked at, so the answer tells an administrator nothing about the values.
+        if (!request.getSettings().isEmpty()) {
+            Arrays.fill(request.getCredential(), (byte) 0);
+            requireStoneAdministrator();
+        }
+
         // What is stored must be what the stone sealed, before anything is written on top of it: a change
         // would seal the rows of somebody else's change.
         if (!SettingsSeal.holds(dao.findAllAscending(SettingEntity.class, "id"))) {
@@ -109,8 +118,8 @@ public final class SettingManager extends AbstractManager<CommonDao, SettingResp
         final Map<String, String> changedEntries = findChangedEntries(request);
 
         // All issues should've been covered, meaning that we can now safely
-        // update the settings in the DB & the Settings Object. The role ADMIN
-        // allowed it: held, and read anew first.
+        // update the settings in the DB & the Settings Object. The Stone
+        // Administrator allowed it: its own row is held, and read anew first.
         if (!changedEntries.isEmpty()) {
             confirmAdministratorRole();
         }

@@ -136,12 +136,12 @@ first set up must be strong enough.
 [[ Top ][#content]]
 !anchor settings
 !4 '''Settings'''
-The !-EDS-! Settings request can only be performed by the Stone
-Administrator, i.e. the system super user. It is a way to both extract the
-current settings, and update existing values.
+The !-EDS-! Settings request is a way to both extract the current settings,
+and update existing values. Every administrator may extract them, but only
+the Stone Administrator, i.e. the system super user, may update them.
 
  * Settings - Read & Update Settings
-   * Only '''Stone Administrators''' may perform this
+   * Every administrator may read the settings; only the '''Stone Administrator''' may update them
    * REST (POST) request is: ${REST_ROOT}/settings
 
 |script|Settings     |admin                          |${ADMIN_PASSPHRASE}|
@@ -280,10 +280,10 @@ Managing Members is a core part of the Management. The following features can be
 performed with the current API:
 
  * Create Member - Creates a new Account with a given password
-   * Only '''Stone Administrators''' may perform this
+   * Only '''administrators''' may perform this
    * REST (POST) request is: ${REST_ROOT}/members/createMember
  * Invite Member - Creates an invitation, so a Member can update themselves
-   * Only '''Stone Administrators''' may perform this
+   * Only '''administrators''' may perform this
    * REST (POST) request is: ${REST_ROOT}/members/inviteMember
  * Login - Simple way to temporarily assign a !-SessionKey-! to an account
    * REST (POST) request is: ${REST_ROOT}/members/login
@@ -616,9 +616,9 @@ The "folder" is simply there to provide the possibility to have structures of da
 has the unique feature that Data Objects can have a folder as parent. All Circles of Trust will have a standard
 folder as their root, and it is used transparently within EDS.
 
-Working with data types requires administrative permissions, the request must be made
-as either stone administrator or circle administrator. In the example below, admin is
-a stone administrator, user1 is a circle administrator and user2 is neither.
+Working with data types requires the Stone Administrator to change them, while every
+administrator may list them. In the example below, admin is the Stone Administrator,
+and user1 and user3, who are not administrators, are refused.
 
 !-<img src="files/note.png" align="left">-! Contrary to all other entities in EDS, data types do not have any id's, they
 only have a name and a custom definition. The name is therefore unique, and is used to change or delete the Data Type.
@@ -635,10 +635,10 @@ There are 3 kinds of actions / requests which can be made for data Types
 |account name|credential|action |name          |type                         |return code?            |return message?                                              |
 |admin       |${ADMIN_PASSPHRASE}|PROCESS|MIMEType PDF  |application/pdf              |${SUCCESS}              |The Data Type 'MIMEType PDF' was successfully processed.     |
 |admin       |${ADMIN_PASSPHRASE}|PROCESS|jsonObject    |{"a":"b","c":"d"}            |${SUCCESS}              |The Data Type 'jsonObject' was successfully processed.       |
-|user1       |${PASSPHRASE_1}|PROCESS|Circle Type   |{"a":"b"}                    |${AUTHORIZATION_WARNING}|Cannot complete this request, as it is only allowed for the Stone Administrator.|
+|user1       |${PASSPHRASE_1}|PROCESS|Circle Type   |{"a":"b"}                    |${AUTHORIZATION_WARNING}|Cannot complete this request, as it is only allowed for an administrator.|
 |admin       |${ADMIN_PASSPHRASE}|PROCESS|Object42      |com.company.object.ObjectName|${SUCCESS}              |The Data Type 'Object42' was successfully processed.         |
-|user3       |${PASSPHRASE_3}|PROCESS|Awesome Object|Cool                         |${AUTHORIZATION_WARNING}|Cannot complete this request, as it is only allowed for the Stone Administrator.|
-|user3       |${PASSPHRASE_3}|DELETE |MIMEType PDF  |                             |${AUTHORIZATION_WARNING}|Cannot complete this request, as it is only allowed for the Stone Administrator.|
+|user3       |${PASSPHRASE_3}|PROCESS|Awesome Object|Cool                         |${AUTHORIZATION_WARNING}|Cannot complete this request, as it is only allowed for an administrator.|
+|user3       |${PASSPHRASE_3}|DELETE |MIMEType PDF  |                             |${AUTHORIZATION_WARNING}|Cannot complete this request, as it is only allowed for an administrator.|
 |admin       |${ADMIN_PASSPHRASE}|DELETE |data          |                             |${ILLEGAL_ACTION}        |It is not permitted to delete the Data Type 'data'.          |
 |admin       |${ADMIN_PASSPHRASE}|DELETE |MIMEType PDF  |null                         |${SUCCESS}              |The Data Type 'MIMEType PDF' was successfully deleted.       |
 
@@ -646,6 +646,46 @@ There are 3 kinds of actions / requests which can be made for data Types
 |account name|credential|data types?                                                                                                                                                                                                                    |return code?|return message?|
 |admin       |${ADMIN_PASSPHRASE}|!-[DataType{typeName='folder', type='Folder'}, DataType{typeName='data', type='Data Object'}, DataType{typeName='thumbnail', type='Thumbnail'}, DataType{typeName='entry', type='Entry of a Feature'}, DataType{typeName='jsonObject', type='{"a":"b","c":"d"}'}, DataType{typeName='Object42', type='com.company.object.ObjectName'}]-!|${SUCCESS}  |Ok             |
 *!
+
+!* A second administrator
+[[ Top ][#content]]
+!4 '''A second administrator'''
+An administrator who is not the Stone Administrator (admin2, made above) creates and invites users, and reads the settings and
+the Data Types, but only the Stone Administrator changes the settings and the Data Types, deletes accounts, and runs a Circle:
+for that it needs the trust level ADMIN in the Circle. An administrator first chooses its own passphrase, as any new account.
+
+|process member                                                                                                    |
+|account name|credential     |credential type|action|new credential      |return code?|return message?                               |
+|admin2      |${PASSPHRASE_2}|null           |UPDATE|${ADMIN2_PASSPHRASE}|${SUCCESS}  |The Member 'admin2' was successfully updated. |
+
+|script|Settings|admin2|${ADMIN2_PASSPHRASE}|
+|check |return code|${SUCCESS}|
+
+|Settings                                                                                                                                              |
+|account name|credential           |key               |value|return code?             |return message?                                                   |
+|admin2      |${ADMIN2_PASSPHRASE} |eds.system.locale |DA   |${AUTHORIZATION_WARNING} |Cannot complete this request, as it is only allowed for the Stone Administrator.|
+
+|process member                                                                                                                                                      |
+|account name|credential           |credential type|action|member id|return code?       |return message?                                                                |
+|admin2      |${ADMIN2_PASSPHRASE} |PASSPHRASE     |DELETE|user1_id |${ILLEGAL_ACTION} |Cannot complete this request, as it is only allowed for the Stone Administrator.|
+
+|process dataType                                                                                                                                                       |
+|account name|credential           |action |name        |type             |return code?            |return message?                                                         |
+|admin2      |${ADMIN2_PASSPHRASE} |PROCESS|Circle Type |{"a":"b"}        |${AUTHORIZATION_WARNING}|Cannot complete this request, as it is only allowed for the Stone Administrator.|
+|admin2      |${ADMIN2_PASSPHRASE} |DELETE |Object42    |                 |${AUTHORIZATION_WARNING}|Cannot complete this request, as it is only allowed for the Stone Administrator.|
+
+|process circle                                                                                                                                       |
+|account name|credential           |action|circle id |circle name|return code?            |return message ?                                     |
+|admin2      |${ADMIN2_PASSPHRASE} |UPDATE|circle1_id|Taken over |${AUTHORIZATION_WARNING}|Only a Circle Administrator may perform this action.|
+|admin2      |${ADMIN2_PASSPHRASE} |ROTATE|circle1_id|null       |${AUTHORIZATION_WARNING}|Only a Circle Administrator may perform this action.|
+|admin2      |${ADMIN2_PASSPHRASE} |DELETE|circle1_id|null       |${AUTHORIZATION_WARNING}|Only a Circle Administrator may perform this action.|
+
+|process trustee                                                                                                                                                 |
+|account name|credential           |action|circle id |member id|trust level|return code?            |return message ?                                              |
+|admin2      |${ADMIN2_PASSPHRASE} |ALTER |circle1_id|user1_id |READ       |${AUTHORIZATION_WARNING}|The requesting Account is not permitted to Process a Trustee|
+|admin2      |${ADMIN2_PASSPHRASE} |REMOVE|circle1_id|user1_id |null       |${AUTHORIZATION_WARNING}|The requesting Account is not permitted to Process a Trustee|
+*!
+
 
 !* Data
 [[ Top ][#content]]
@@ -918,7 +958,7 @@ as an add is, so the copy is renamed before the Data Object is moved to the same
 |user1_session|deleteDataById|null      |rmoved_id|null           |null          |null        |null   |200    |${SUCCESS}               |null|null|null|
 |user1_session|getData       |rtarget_id|null    |null            |null          |null        |null   |200    |${SUCCESS}               |[]    |null|true            |
 
-Data Types are created or changed by their name, listed and deleted; only by an administrator, as they are of the whole stone.
+Data Types are created or changed by their name, listed and deleted; every administrator lists them, but only the Stone Administrator changes or deletes them, as they are of the whole stone.
 
 |resources                                                                                          |
 |credential   |operation           |name |type               |status?|return code?|names?|

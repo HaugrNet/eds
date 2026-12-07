@@ -77,8 +77,8 @@ Computed from the Overview rows by a script (one row per underlying flaw) and ch
 |---|---|---|---|---|
 | Critical | 0 | 0 | 0 | 0 |
 | High | 0 | 0 | 0 | 0 |
-| Medium | 2 | 11 | 14 | 27 |
-| Low | 28 | 10 | 41 | 79 |
+| Medium | 1 | 11 | 14 | 26 |
+| Low | 29 | 10 | 41 | 80 |
 | Info | 3 | 5 | 37 | 45 |
 | **Total** | 33 | 26 | 92 | 151 |
 
@@ -90,12 +90,12 @@ Scope (`Backend`, `Rune`, `Tolk`, `Ops`, `Docs`) is the main place of the change
 
 | Scope | Blocks | Fix if cheap | Owner decision | Accept | Total |
 |---|---|---|---|---|---|
-| Backend | 0 | 15 | 14 | 79 | 108 |
-| Rune | 0 | 2 | 1 | 9 | 12 |
+| Backend | 0 | 15 | 13 | 79 | 107 |
+| Rune | 0 | 3 | 1 | 9 | 13 |
 | Tolk | 0 | 0 | 3 | 1 | 4 |
 | Ops | 0 | 0 | 1 | 24 | 25 |
 | Docs | 0 | 1 | 1 | 0 | 2 |
-| **Total** | 0 | 18 | 20 | 113 | 151 |
+| **Total** | 0 | 19 | 19 | 113 | 151 |
 
 ### Backend blockers
 
@@ -125,7 +125,7 @@ The slow-body, stream-place and anonymous-flood cluster (AVAIL-3, R2-HTTP-2, R2-
 
 ### Backend: owner decisions
 
-AUTH-2, AUTH-4, ACCESS-1, INPUT-4, INPUT-10 / R2-HTTP-9, R2-HTTP-7, AUTHZ4-10 (each question and the behaviour now are in the row's details; most are also in "Owner decisions waiting").
+AUTH-2, AUTH-4, INPUT-4, INPUT-10 / R2-HTTP-9, R2-HTTP-7, AUTHZ4-10 (each question and the behaviour now are in the row's details; most are also in "Owner decisions waiting").
 
 Added in round 5: R5-CRYPTO-1 (freshness of the row seals: a schema change, decide before go-live; recommendation: accept and document), R5-CRYPTO-4 (floor of the PBKDF2 iterations; recommendation 100000), R5-HTTP-9 (default pace floor for slow links), R5-FEAT-4 (removal of a departed Member's entries).
 
@@ -162,7 +162,7 @@ The rows stay in the Overview; counts only here.
 | AUTH-4 / R6-AUTHZ-9 | Medium | Open | Backend | Owner decision | A Session alone suffices for operations which create durable access or destroy data (createMember ADMIN, invite, alterMember, settings, Circle delete, rotation) | ProcessMemberManager.requirePassphraseFor, ProcessCircleManager.deleteCircle, SettingManager |
 | AUTH-6 / R6-AUTHZ-2 / R8-AUTHZ-1 | Medium | Accepted (small groups: hostile demoted Circle Administrator needed; invitations expire) | Backend | Accept | A pending invitation outlives the rights of the one who issued it | ProcessMemberManager.inviteMember / processInvitation, InvitationEntity |
 | AUTH-8 | Medium | Partly (b4007a18); rest: see details | Backend | Accept | Dummy PBKDF2 for an unknown name uses the current iteration setting, not the account's: timing oracle for names after a change of eds.crypto.pbe.iterations | AbstractManager.spendThePassphraseCost, CommonDao.findMemberOfHighestPasswordCost |
-| ACCESS-1 / R6-AUTHZ-15 | Medium | Open | Backend | Owner decision | Any ADMIN-role account (not only the first) can delete any Circle and any Member and change all settings; the Circle delete rule contradicts its Javadoc | ProcessCircleManager.hasAdminRights/deleteCircle, SettingManager, deleteMember |
+| ACCESS-1b | Low | Open | Rune | Fix if cheap | Rune's server window (account menu, Stone settings) is shown to every administrator, and its settings and feature offer/withdraw buttons are refused for one who is not the Stone Administrator; the room buttons which Rune shows to every administrator by role (manage, remove member) are refused for a room it does not administer; the confirmation 'Make {name} an administrator? They can then manage the users, the rooms and the settings' (Rune circles.ts, Tolk rooms.go) claims more than the stone allows. The stone refuses, no data is at risk. To close: show settings and feature buttons read-only with a note for an administrator without `firstAdministrator`, offer room buttons by trust level or flag, change the confirmation text in Rune and Tolk (new Rune texts need i18n/de.json, Tolk's generated copy by `go generate`, and check-i18n) | eds-quarkus/src/main/webui/src/components/circles.ts; eds-cli/internal/tui/rooms.go |
 | ACCESS-2 | Medium | Accepted (small groups: hostile Circle Administrator needed; the Member can leave) | Backend | Accept | A Circle administrator can force any existing Member into a Circle without consent and chooses that Member's Circle secret | ProcessMemberManager.inviteMember -> addToCircle |
 | ACCESS-3 / R5-AUTHZ-8 | Low | Accepted (small groups: Members know each other; only Members see the list) | Backend | Accept | Every Member sees every account, including pending invitations, the first administrator and who must still change the passphrase | eds-core/.../managers/FetchMemberManager.java:perform (list branch) |
 | CRYPTO-2 / R6-BBOX-16 | Medium | Partly (04298471, 5e5a8106, 6a6373b8, 69da6e0b); rest: BLACKBOX4-3 | Backend | Accept | POST /masterKey reads its source URL before any passphrase check while the stone is locked or unclaimed: blind SSRF, timing oracle, block of the unlock path | MasterKeyManager.perform/readSecretWhileLocked/checkPermitted, jce/MasterKey source readers |
@@ -252,7 +252,7 @@ The rows stay in the Overview; counts only here.
 | R5-FEAT-8 | Info | Accepted (a Data Type value is not checked as a media type: it is a label the Member chooses, nothing reads it as one; checked 2026-12-04) | Backend | Accept | Data Type values are not checked as media types | ProcessDataTypeManager.doProcess; ProcessDataTypeRequest |
 | R5-BBOX-10 / R8-DATA-5 | Info | Accepted (documented: 9981f470; Hibernate's warning stays: it is the only trace of the cause of a real database failure, the knob to silence it is documented) | Backend | Accept | The log lines of a lost name race carry names and the full SQL | Hibernate logger org.hibernate.orm.jdbc.error at WARN (application.properties) |
 | R5-BBOX-13 / R8-BBOX-10 | Info | Open | Ops | Accept | The scripts eds.sh and `stone` build JSON by string concatenation: an account name with a quote or backslash breaks the request | eds.sh ~:1260; accessories/podman/stone (masterkey load) |
-| DOC5-4 / R6-AUTHZ-14 / R6-BBOX-7 | Info | Partly (bdc73c90, 30a9857c, 031741ec, 889d817b); rest: the two "Stone Administrator only" texts, parked until the owner answers ACCESS-1 | Docs | Fix if cheap | Texts of the contract (and so openapi.json) which say something the code does not: the Stone Administrator only, AUTH within 10 seconds, a temporary file for PUT, the token holds the Session, a locked setting, the database alone is not readable | OperationDocumenter.java:235; AbstractManager.java:1429; overview.md:123, 3-4; operations/data.md:142; DataService.java:408; operations/settings.md:3 |
+| DOC5-4 / R6-AUTHZ-14 / R6-BBOX-7 | Info | Partly (bdc73c90, 30a9857c, 031741ec, 889d817b, ACCESS-1: the two "Stone Administrator only" texts of the SYSOP gate); rest: the leftover texts of the administrator rules (ReturnCodeCauses.java:39 generated 403 row, TrustLevel.java:32, Member.java:82, ProcessMemberRequest.java:40-52 and :74, MemberService.java:81-83 and :376, trustees.md:98 and :105, circles.md:75, sanity.md:11, members.md:3/:35/:123 `isn't the Stone Administrator` for create and invite, SettingDescriptions.java:73-78, FetchTrusteeManager.java:122-124) | Docs | Fix if cheap | Texts of the contract (and so openapi.json) which say something the code does not: the Stone Administrator only, AUTH within 10 seconds, a temporary file for PUT, the token holds the Session, a locked setting, the database alone is not readable | OperationDocumenter.java:235; AbstractManager.java:1429; overview.md:123, 3-4; operations/data.md:142; DataService.java:408; operations/settings.md:3 |
 | DOC5-6 | Info | Accepted (documented: 9981f470; a code change would turn 404 into 595, a contract change after the model freeze) | Backend | Accept | A name or label which exists already is answered IDENTIFICATION_WARNING (404): status keys, entries, Circles and Data Objects, while an account name gets CONSTRAINT_ERROR | StatusManager.java:177; FeatureManager.java:843; ProcessCircleManager.java:302; ProcessDataManager.java:522 |
 | R6-AUTHZ-11 | Low | Open (regression of f9ed7aa8) | Backend | Fix if cheap | A setting is applied in memory before its transaction is known to commit: a failure after it leaves this stone with a value the database does not have | SettingManager.persistAndUpdateSetting :454-460 and deleteSetting :449-452 (`settings.set` / `settings.remove` at once); ManagementBean :232 (`SettingsSharing.changed` only on success); SettingManager.perform |
 | R6-AUTHZ-13 | Info | Accepted (small groups: documented in members.md; a fix needs a delete and a lock in two more places, and the block lasts at most until the hourly sweep) | Backend | Accept | An expired invitation which is not yet swept blocks createMember and a rename to its name with "already exists" | ProcessMemberManager.createMember :208 and updateOwnAccountName :711 (`findMemberByName != null`, no exception for an expired invitation) against inviteMember :271-272 (has it); the sweep is SanityManager.clearExpired, hourly (and wrong east of UTC, R5-FEAT-1) |
@@ -469,6 +469,7 @@ Only the rows which are not Fixed, the `Blocks` rows first. Each says how to rep
 - Where: ProcessMemberManager.inviteMember / processInvitation, InvitationEntity
 - Reproduction: B (Circle ADMIN) invites newbie with trustLevel ADMIN, A demotes B to READ, then the token is accepted: newbie becomes ADMIN of the Circle.
 - To close it: Store the inviter on the grant, require it to be ADMIN at acceptance and cap the level; drop grants on demotion or removal; list and revoke pending invitations
+- Note (ACCESS-1, owner 2026-12-07): an administrator who is not the Stone Administrator cannot delete the users they invited, so cannot withdraw a mistyped invitation; accepted and documented
 - Re-found in round 6 (R6-AUTHZ-2): the same flaw (`processInvitation :1064-1090` checks only token, expiry and key status; no inviter column); new: the rotation start re-wraps for the Trustee which the old invitation made, so it is permanent, and the delete or invalidation of the inviter does not end it either. The reviewer rated it Medium; the row keeps its rating (a hostile, demoted Circle Administrator is needed, expiry 168 h)
 - Re-found in round 8 (R8-AUTHZ-1; reviewer: Medium; PoCs `authz/t3.py`, `t4.py`, `t5.py`, `t15.py`): the same flaw. PoC of the demotion: alice makes dave ADMIN of a Circle, dave invites eve at ADMIN, alice demotes dave to READ, eve accepts and is an ADMIN Trustee (a demotion rotates nothing, so the grant lives until the invitation expires, 168 h by default, up to 30 days). New: (a) a removal defeats the grant only once a Trustee's request has completed the rotation (`RotationManager.start` drops the grants, R5-AUTHZ-4): 18 s after the removal, with no Trustee request in between, the invitation was still accepted and the account was an ADMIN Trustee with the current Circle Secret; after the rotation the acceptance gives an account with no Circle. So after a removal the window is 'while nobody uses the Circle'; a demotion is never defeated. (b) A Circle Administrator can neither see nor revoke the pending invitations of the Circle (inviting the same name again is refused as pending, `deleteMember` is the Stone Administrator's); the only way to end one is a rotation of the Circle Secret. The inviter column on the grant is a schema change: if the owner reopens the row it is decided before go-live; a variant without schema: drop every pending grant of the Circle in `removeTrustee` and when a trust level drops below ADMIN. The status stays Accepted.
 
@@ -481,18 +482,6 @@ Only the rows which are not Fixed, the `Blocks` rows first. Each says how to rep
 - Where: AbstractManager.spendThePassphraseCost, CommonDao.findMemberOfHighestPasswordCost
 - Reproduction: With eds.crypto.pbe.iterations raised to 5,000,000 an unknown name took 4.5 s and an older account 0.19 s.
 - To close it: Re-derive with the current count on a successful login (upgrade the account)
-
-### ACCESS-1 / R6-AUTHZ-15: Any ADMIN-role account (not only the first) can delete any Circle and any Member and change all settings; the Circle delete rule contradicts its Javadoc
-
-- Severity: Medium; CONFIRMED
-- Status: Open. code: hasAdminRights() is true for every MemberRole.ADMIN or a Circle ADMIN; not re-reported in later rounds
-- Scope: Backend
-- Relevance: Owner decision: question: may every ADMIN-role account delete any Circle and Member and change settings, or only the Stone Administrator? Now: every ADMIN role
-- Where: ProcessCircleManager.hasAdminRights/deleteCircle, SettingManager, deleteMember
-- Reproduction: A second ADMIN (adm2) calls DELETE /circles/<id> of a Circle he is not in, DELETE /members/<carol> and POST /settings: all 200.
-- To close it: Decide and document; limit Circle delete to Circle administrators or the marked Stone Administrator, settings and member deletion to the Stone Administrator
-- Owner decision: who may delete a Circle and change settings (any ADMIN role or the Stone Administrator only)? (report: decide and document)
-- Re-found in round 6 (R6-AUTHZ-15): an observation of what the ADMIN role may do to Circles it is not in; stated in SECURITY.md
 
 ### ACCESS-2: A Circle administrator can force any existing Member into a Circle without consent and chooses that Member's Circle secret
 
@@ -1510,12 +1499,12 @@ Only the rows which are not Fixed, the `Blocks` rows first. Each says how to rep
 ### DOC5-4 / R6-AUTHZ-14 / R6-BBOX-7: Texts of the contract (and so openapi.json) which say something the code does not: the Stone Administrator only, AUTH within 10 seconds, a temporary file for PUT, the token holds the Session, a locked setting, the database alone is not readable
 
 - Severity: Info; CONFIRMED (read)
-- Status: Partly (bdc73c90, 30a9857c, 031741ec, 889d817b); rest: the two "Stone Administrator only" texts, parked until the owner answers ACCESS-1
+- Status: Partly (bdc73c90, 30a9857c, 031741ec, 889d817b, ACCESS-1: the two "Stone Administrator only" texts of the SYSOP gate); rest: the leftover texts of the administrator rules (ReturnCodeCauses.java:39 generated 403 row, TrustLevel.java:32, Member.java:82, ProcessMemberRequest.java:40-52 and :74, MemberService.java:81-83 and :376, trustees.md:98 and :105, circles.md:75, sanity.md:11, members.md:3/:35/:123 `isn't the Stone Administrator` for create and invite, SettingDescriptions.java:73-78, FetchTrusteeManager.java:122-124)
 - Scope: Docs
 - Relevance: Fix if cheap: texts; regenerate openapi.json (proposal of 2026-12-03; the owner may overrule)
 - Where: eds-core/.../services/openapi/OperationDocumenter.java:235 ("the Stone Administrator only" for SYSOP) and managers/AbstractManager.java:1429 ("only allowed for the Stone Administrator"): the check is role ADMIN, so any administrator passes (ACCESS-1); eds-core/src/main/resources/net/haugr/eds/core/services/openapi/overview.md:123 (AUTH within 10 seconds; SocketHub.java:146 `AUTH_TIMEOUT_SECONDS = 5`); operations/data.md:142-144 ("the PostgreSQL driver first spools the encrypted content to a temporary file": false since the content is stored in parts); DataService.java:408 (createDownloadToken: "The token holds the Session": it holds the object key under the MasterKey, CRYPTO3-2); operations/settings.md:3 ("a locked setting is changed after Members exist": no setting is locked); overview.md:3-4 ("a copy of the database alone is not readable": the content is; names, sizes and the membership graph are, SECURITY.md "What the stone still sees", R5-CRYPTO-8)
 - Reproduction: Read the files.
-- To close it: Correct the texts and regenerate eds-api/src/main/resources/openapi.json; the first one follows the owner's answer on ACCESS-1.
+- To close it: Correct the texts and regenerate eds-api/src/main/resources/openapi.json; the first one is done with ACCESS-1; the leftover texts are listed in Status.
 - Re-found in round 6 (R6-AUTHZ-14): texts say "Stone Administrator" where any ADMIN passes (checked against the row text only; see also DOC5-2)
 - Re-found in round 6 (R6-BBOX-7): openapi.json also says one more pre-AUTH place "is closed" where the code (`PreAuthSlots.java :31-34`) admits the newcomer and closes the oldest; AUTH is 5 s (`SocketHub.java :146`), not 10 (overview.md :122-129): the second half is not in the row text
 

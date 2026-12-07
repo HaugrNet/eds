@@ -157,6 +157,10 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
             + "it was removed from it, or given a lower trust level, meanwhile.";
     /** The answer to an Administrator whose role was taken back, or whose account was deleted, while the request ran. */
     public static final String NO_LONGER_ADMINISTRATOR = "The requesting Account is no longer permitted to do this: it is no longer an Administrator.";
+    /** The answer to a request which only an Administrator (the role ADMIN) may make. */
+    public static final String ONLY_AN_ADMINISTRATOR = "Cannot complete this request, as it is only allowed for an administrator.";
+    /** The answer to a request which only the Stone Administrator (the first administrator, the one with the mark) may make. */
+    public static final String STONE_ADMINISTRATOR_ONLY = "Cannot complete this request, as it is only allowed for the Stone Administrator.";
     /** The answer to a write whose Circle Secret was rotated, from start to end, while it ran. */
     public static final String ROTATED_MEANWHILE = "The Circle Secret was renewed while the request ran; try again.";
 
@@ -1535,9 +1539,11 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
      */
     private void checkAuthorization(final Permission action, final String circleId) {
         // There is a couple of requests, which is only allowed to be made by
-        // the Stone Administrator.
+        // an administrator (the role ADMIN). Those which only the Stone
+        // Administrator may make check the mark of the account themselves
+        // (requireStoneAdministrator), as reading stays open to every administrator.
         if ((action.getTrustLevel() == TrustLevel.SYSOP) && (member.getMemberRole() != MemberRole.ADMIN)) {
-            throw new AuthorizationException("Cannot complete this request, as it is only allowed for the Stone Administrator.");
+            throw new AuthorizationException(ONLY_AN_ADMINISTRATOR);
         }
 
         trustees = findTrustees(member, circleId, TrustLevel.getLevels(action.getTrustLevel()));
@@ -1761,23 +1767,40 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
     }
 
     /**
+     * The request is only allowed for the Stone Administrator, the account
+     * with the sealed mark: the role ADMIN is not enough. The mark is a field
+     * of the verified row of the requesting Member and never moves, so this is
+     * a plain read, taking no lock; the request is refused before anything is
+     * written.
+     *
+     * @throws AuthorizationException if the requesting Member is not the Stone Administrator
+     */
+    protected final void requireStoneAdministrator() {
+        if (!member.isStoneAdministrator()) {
+            throw new AuthorizationException(STONE_ADMINISTRATOR_ONLY);
+        }
+    }
+
+    /**
      * Under the lock of the Circle, after {@link #holdOwnAccount}: the
-     * requesting Member may still administer the Circle, by the role ADMIN as
-     * it is now, or as a Trustee of the Circle with the trust level ADMIN,
-     * whose row is read anew (see {@link #confirmTrustee}).
+     * requesting Member may still administer the Circle, as the Stone
+     * Administrator (the mark never moves, and needs no Trustee row, so none
+     * is held), or as a Trustee of the Circle with the trust level ADMIN,
+     * whose row is read anew (see {@link #confirmTrustee}). The role ADMIN
+     * alone is not enough.
      *
      * @param circleId External ID of the Circle
      * @throws AuthorizationException if the Member may no longer administer it
      */
     protected final void stillAdministratorOf(final String circleId) {
-        if (member.getMemberRole() != MemberRole.ADMIN) {
+        if (!member.isStoneAdministrator()) {
             for (final TrusteeEntity own : trustees) {
                 if (Objects.equals(own.getCircle().getExternalId(), circleId)) {
                     confirmTrustee(own, TrustLevel.ADMIN);
                     return;
                 }
             }
-            throw new AuthorizationException(NO_LONGER_ADMINISTRATOR);
+            throw new AuthorizationException(NO_LONGER_PERMITTED);
         }
     }
 

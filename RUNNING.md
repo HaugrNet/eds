@@ -1005,7 +1005,8 @@ roles:
   deployed in a cloud, they are the main adversary of its users: they have the database,
   but not the raw MasterKey if it comes from a temporary URL which is removed after the start.
 - **The Stone Administrator** administers the stone itself: the account which claimed a
-  fresh stone, and any account with the role `ADMIN`.
+  fresh stone. Any other account with the role `ADMIN` is an administrator: it creates
+  and invites users and reads what the stone lists, but does not change the stone.
 - **The Circle Administrator** is a Member with the trust level `ADMIN` in a Circle (a room).
 
 The Stone Administrator and the Circle Administrators share an interest in keeping things
@@ -1070,9 +1071,14 @@ Stone Administrator, under that name and with that passphrase. `admin` is what t
 
 **Several administrators.** A stone may have more than one Stone Administrator.
 The first one, which claimed the stone, has a place no other has: besides the
-MasterKey, it alone makes, unmakes and deletes administrators. The others run the
-stone's users, rooms and settings: they create and delete users, but can't create
-an administrator, change anyone's role, or delete an administrator.
+MasterKey, it alone changes the settings, offers and withdraws the features, changes
+the Data Types, deletes accounts, makes a room for another Member, makes and unmakes
+administrators, and runs every room. The others create and invite users and read the
+settings, the users and the rooms, but can't do any of that, nor run a room in which they
+are not a room administrator. They can't delete the users they made either: a user made
+by mistake, or an invitation with a mistyped name (an invitation is an account until it is
+accepted or expires), is removed by the first Stone Administrator. Every Member
+who is not the first, an administrator too, may delete their own account.
 
 - **Making one.** The first Stone Administrator creates the account with a
   passphrase and the role of an administrator (Rune: "New user", Tolk:
@@ -2146,7 +2152,7 @@ on it with a copy of the MasterKey: a backup which has never been restored is a 
 | The **passphrase of a Member**, with the account recovery code | Not lost: the Member chooses a new passphrase with the code and gets a new code; their rooms are as they were (`SECURITY.md`, "The account recovery code") |
 | The **passphrase of a Member** and its account recovery code (never made, removed, or the paper lost) | It stays lost. An administrator can't reset it (but see the first choice in `SECURITY.md`): the keys of the account are sealed by the passphrase and the code, so nothing else opens them (`SECURITY.md`, "A passphrase is the Member's alone"). The way on is a new account: the Stone Administrator deletes the old one, invites the name again, and an administrator of each Circle adds the new account. What the lost account alone could read is lost: a Circle where it was the only Trustee, its files and chat |
 | The passphrase of the **first administrator**, with its account recovery code | The first administrator recovers the account with the code, in `updateMember`, or in the MasterKey request of a stone which restarted locked |
-| The passphrase of the **first administrator** and its code | The same as for a Member. It also alone gives the MasterKey and makes administrators. The other administrators run the users, Circles and settings, but can't take its place. Let the stone start by itself (a MasterKey file on the host, or a source at an `https:` address) so a restart doesn't need that passphrase, and keep the passphrase and the code as carefully as the MasterKey |
+| The passphrase of the **first administrator** and its code | The same as for a Member. It also alone gives the MasterKey, makes administrators and changes the settings, the features and the Data Types, and deletes accounts. The other administrators create and invite users and read what the stone lists, but can't take its place. Let the stone start by itself (a MasterKey file on the host, or a source at an `https:` address) so a restart doesn't need that passphrase, and keep the passphrase and the code as carefully as the MasterKey |
 | The recovery key of a chamber, and every device with its keys | The private key of the account in the chamber is gone. The person sets up new keys, and an administrator of the chamber gives them its key again; a chamber where they were alone is lost |
 
 An account which an administrator made carries the passphrase it was made with until
@@ -2279,6 +2285,11 @@ the same file.
 The load test is run with two profiles, and the pool of the stone is stated in the command
 (`-Deds.load.pool`, which the run prints in its header line next to the users), as the limit
 of the writes follows the pool (see `EDS_DB_POOL_SIZE`).
+
+The account of the load test (`eds.load.admin`, `admin` by default) claims the empty test stone and
+is so its Stone Administrator: it changes the settings, offers features, changes Data Types and
+deletes users and rooms. Run against a stone which another account has claimed, it is only an
+administrator and about ten of its operations are refused (FAILED).
 
 **1. The stress gate: 16 users, 15 minutes, a pool matched to the load, 0 FAILED.**
 

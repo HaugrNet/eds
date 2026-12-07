@@ -394,7 +394,7 @@ func (s *Stone) serve(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 		if !me.admin {
-			fail(403, "Cannot complete this request, as it is only allowed for the Stone Administrator.")
+			fail(403, "Cannot complete this request, as it is only allowed for an administrator.")
 			break
 		}
 		if str("memberRole") == "ADMIN" && !me.first {
@@ -426,16 +426,17 @@ func (s *Stone) serve(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 		a := s.byID(parts[1])
-		if !me.admin || a == nil {
+		// As the stone: only the Stone Administrator deletes another account, an administrator is not enough.
+		if !me.first {
+			fail(405, "Cannot complete this request, as it is only allowed for the Stone Administrator.")
+			break
+		}
+		if a == nil {
 			fail(403, "The current Account is not allowed to perform the given action.")
 			break
 		}
 		if a.first {
 			fail(405, "The Stone Administrator Account may not be deleted.")
-			break
-		}
-		if a.admin && !me.first {
-			fail(403, "Only the first Stone Administrator may make, unmake or delete administrators.")
 			break
 		}
 		delete(s.accounts, a.name)
@@ -527,13 +528,17 @@ func (s *Stone) serve(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 		if !me.admin {
+			fail(403, "Cannot complete this request, as it is only allowed for an administrator.")
+			break
+		}
+		changes, _ := in["settings"].(map[string]any)
+		// Every administrator reads the settings, only the Stone Administrator changes them.
+		if len(changes) > 0 && !me.first {
 			fail(403, "Cannot complete this request, as it is only allowed for the Stone Administrator.")
 			break
 		}
-		if changes, ok := in["settings"].(map[string]any); ok {
-			for key, value := range changes {
-				s.settings[key], _ = value.(string)
-			}
+		for key, value := range changes {
+			s.settings[key], _ = value.(string)
 		}
 		out["settings"] = s.settings
 		out["allowedValues"] = map[string][]string{"eds.crypto.hash.algorithm": {"SHA_384", "SHA_512"}}

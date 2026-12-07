@@ -17,6 +17,7 @@ import { forgetRooms, memberKeyState, roomState } from '../../src/e2e/rooms';
 import { fromB64u } from '../../src/e2e/bytes';
 import { acceptKey } from '../../src/e2e/device';
 import { addEntry, allEntries, changeEntry, decodeEntry, offeredFeatures, offerFeature, roomFeatures, switchFeature } from '../../src/features/features';
+import { serverSettings } from '../../src/server';
 import { socket } from '../../src/socket';
 import { viewOf } from '../../src/media';
 import type { SocketFrame } from '../../src/api';
@@ -139,6 +140,11 @@ const ops: Record<string, (...args: any[]) => Promise<unknown>> = {
   offerFeature: async (name: 'chat' | 'calendar' | 'location' | 'plans' | 'calls') => {
     await offerFeature(name);
     return [...(await offeredFeatures()).keys()].sort();
+  },
+  // The settings of the stone, which every administrator reads (their number), and a change, which only the Stone Administrator makes.
+  readSettings: async () => Object.keys((await serverSettings()).settings).length,
+  changeSetting: async (key: string, value: string) => {
+    await serverSettings({ [key]: value });
   },
   // An account made by an administrator, as an administrator makes it: with a passphrase the administrator knows, which the stone makes the member change at once.
   createUserMade: (name: string, made: string, role?: 'ADMIN' | 'STANDARD') =>

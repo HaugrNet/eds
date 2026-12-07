@@ -1,6 +1,6 @@
 ## POST /members/createMember
 permission: PROCESS_MEMBER
-- AUTHORIZATION_WARNING: The requesting Member isn't the Stone Administrator.
+- AUTHORIZATION_WARNING: The requesting Member isn't an administrator.
 - IDENTIFICATION_WARNING: An account with the name already exists, or has a name which looks like it (see `newAccountName`).
 - ILLEGAL_ACTION: The name is `admin` (ignoring case), or looks like it (`аdmin` with a Cyrillic `а`, `adm1n`), which is only ever the Stone Administrator's.
 - AUTHORIZATION_WARNING: `memberRole` is `ADMIN`, and the requester isn't the Stone Administrator (the account which claimed the stone).
@@ -15,7 +15,7 @@ permission: PROCESS_MEMBER
 | `memberRole` | no | `STANDARD` (default) or `ADMIN` (only the Stone Administrator makes an administrator). |
 | `displayName` | no | The name shown to others, 1 to 100 characters after trimming, by the rule of `displayName` in `updateMember`; the default is the account name. The person can change it afterwards. |
 
-Stone Administrator only. Returns the new Member's ID in `memberId`.
+For an administrator only. Returns the new Member's ID in `memberId`.
 A name which holds an invitation which has expired is still taken, and answered as one which exists, until the sanity check has removed the invitation (it runs hourly) or the name is invited again.
 
 The administrator knows the passphrase the account is made with, so the Member must
@@ -32,7 +32,7 @@ makes for it, or be added to a Circle by its name (`ILLEGAL_ACTION`), until its 
 
 ## POST /members/inviteMember
 permission: PROCESS_MEMBER
-- AUTHORIZATION_WARNING: The requesting Member isn't the Stone Administrator and gives no `circleId`, or isn't an administrator (trust level `ADMIN`) of the Circle. A Member who may not invite is always answered with this, with or without a Circle.
+- AUTHORIZATION_WARNING: The requesting Member isn't an administrator (the role `ADMIN`) and gives no `circleId`, or isn't an administrator (trust level `ADMIN`) of the Circle. A Member who may not invite is always answered with this, with or without a Circle.
 - ILLEGAL_ACTION: `memberRole` is `ADMIN`; an invitation makes a user. Or the name of a new account is `admin` (ignoring case) or looks like it, which is only ever the Stone Administrator's. Or the name is of an existing account whose Member has not chosen their own passphrase yet (`mustChangePassphrase`), which can't be added to a Circle until then.
 - VERIFICATION_WARNING: `trustLevel` isn't `READ`, `WRITE` or `ADMIN`, or the name breaks the rule of an account name.
 - CONSTRAINT_ERROR: An account with the name already exists (without a Circle), or has an invitation pending, or another account or invitation has a name which looks like it (one whose invitation has expired is replaced).
@@ -44,17 +44,20 @@ permission: PROCESS_MEMBER
 | Field | Required | Notes |
 |---|---|---|
 | `newAccountName` | yes | Up to 75 characters (after trimming every Unicode space around it and Unicode normalisation to NFC), unique (case-insensitive), by the rule of an account name (see `createMember`). |
-| `circleId` | for Members | The Circle the invited Member joins. Required unless the Stone Administrator invites. |
+| `circleId` | for Members | The Circle the invited Member joins. Required unless an administrator (the role `ADMIN`) invites. |
 | `trustLevel` | no | `READ`, `WRITE` (default) or `ADMIN`, in the Circle. |
 | `memberRole` | no | `STANDARD` (default); `ADMIN` is refused, an invitation makes a user. |
 | `secret` | no | With a `circleId`: the invited Member's secret in the Circle, see `alterTrustee`. |
 
-The Stone Administrator may invite anyone; other Members invite into a Circle they
+An administrator (the role `ADMIN`) may invite anyone; other Members invite into a Circle they
 administer. Returns the new account's ID in `memberId` and a one-time invitation
 token in `invitation`. EDS stores only a keyed hash of the token, so it can't be
 fetched again. The invitation expires after `eds.invitation.timeout.hours` (default
 168), and becomes void if the MasterKey changes. While it is pending, the name can't
-be invited again; once it has expired, a new invitation for the name replaces it.
+be invited again; once it has expired, a new invitation for the name replaces it. A
+pending invitation is an account: only the Stone Administrator can delete it
+(`deleteMember`), so an administrator who is not the Stone Administrator can't withdraw
+the invitation they mistyped.
 
 With a `circleId`, the invited Member joins the Circle when accepting: the Circle's
 key is sealed with a key derived from the token (HKDF-SHA512) and with the MasterKey,
@@ -235,6 +238,12 @@ permission: PROCESS_MEMBER
 
 Deletes the account and its Trustee records. Data stored in Circles stays with the
 Circles. This can't be undone.
+
+Only the Stone Administrator deletes another account. An administrator who is not
+the Stone Administrator creates and invites users (`createMember`, `inviteMember`) but
+cannot delete them, so a wrongly made account, or a mistyped invitation, is removed
+by the Stone Administrator; every Member who is not the Stone Administrator, an
+administrator too, may delete their own account.
 
 An account which is the last Trustee of a Circle can't be deleted: nobody could unlock
 that Circle's data afterwards. Such Circles are deleted, or get another Trustee, first.

@@ -24,6 +24,12 @@ const carol = new User('carol');
 const bob2 = new User('bob, second device');
 const users = [admin, alice, bob, carol, bob2];
 
+/** The act is refused, and the refusal says that only the Stone Administrator may do it (a refusal by the HTTP status alone, as of a feature or a user, has no text to read). */
+async function refusedForTheStoneAdministrator(user: User, what: string, op: string, ...args: unknown[]): Promise<void> {
+  const message = await user.refused(what, op, ...args);
+  yes(`${what}: the refusal names the Stone Administrator, not "${message}"`, /Stone Administrator/.test(message));
+}
+
 try {
   step('the Stone Administrator makes two users, and the stone offers the chat');
   await admin.do('login', 'admin', ADMIN);
@@ -44,7 +50,7 @@ try {
   yes('erin has chosen', !(await erin.do('mustChoosePassphrase')));
   same('erin sees her rooms now', await erin.do('rooms'), []);
 
-  step('several administrators: only the first makes, unmakes or deletes them');
+  step('several administrators: only the first deletes users, changes the settings and offers features, and makes or unmakes administrators');
   same('the one who came first is the first administrator', await admin.do('userRole', 'admin'), 'ADMIN, first');
   await admin.do('createUser', 'flow-second-admin', PASS, 'ADMIN');
   same('a second administrator', await admin.do('userRole', 'flow-second-admin'), 'ADMIN');
@@ -61,8 +67,13 @@ try {
   await second.refused('the second deletes no administrator', 'deleteUser', 'flow-made-by-second');
   await admin.do('setRole', 'flow-made-by-second', 'STANDARD');
   same('and makes a user of them again', await alice.do('userRole', 'flow-made-by-second'), 'STANDARD');
-  await second.do('deleteUser', 'flow-made-by-second');
-  same('the second deletes users', await admin.do('userRole', 'flow-made-by-second'), null);
+  await second.refused('the second deletes no user', 'deleteUser', 'flow-made-by-second');
+  same('the user is still there', await admin.do('userRole', 'flow-made-by-second'), 'STANDARD');
+  yes('the second reads the settings', (await second.do('readSettings')) > 0);
+  await refusedForTheStoneAdministrator(second, 'the second changes no setting', 'changeSetting', 'eds.system.locale', 'DA');
+  await second.refused('the second offers no feature', 'offerFeature', 'calendar');
+  await admin.do('deleteUser', 'flow-made-by-second');
+  same('the first deletes users', await admin.do('userRole', 'flow-made-by-second'), null);
   await admin.do('deleteUser', 'flow-second-admin');
   same('the first deletes an administrator', await admin.do('userRole', 'flow-second-admin'), null);
   await bob.do('login', 'flow-bob', PASS);

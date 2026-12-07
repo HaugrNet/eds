@@ -369,13 +369,18 @@ first.
 - **Several administrators.** A stone may have more than one Stone Administrator; the first
   has a place no other has: besides the MasterKey, it alone creates an administrator, changes
   a role and deletes an administrator (`ProcessMemberManager`, `ONLY_FIRST_ADMINISTRATOR`).
-  Other administrators create and delete users and run Circles, settings, Data Types and
-  features. **An invitation always makes a user**: one which asks for `ADMIN` is refused, as a
+  Since ACCESS-1 (decided 2026-12-07) the mark, not the role, also decides the settings
+  (read: every administrator), the features of the stone, the Data Types, the deletion of
+  any account and a Circle made for another Member; a Circle is run by the mark or the trust
+  level `ADMIN` in it. Other administrators create and invite users and read the lists of the
+  stone, but cannot delete the users they made (a mistyped invitation is removed by the Stone
+  Administrator; AUTH-6 would let them withdraw their own). **An invitation always makes a user**: one which asks for `ADMIN` is refused, as a
   stolen link must not give more; an account with a passphrase goes through channels the
   administrator controls, so that may be an administrator. The member data has
   `firstAdministrator`, so the clients mark the first and offer the choice of role only to it.
-  In the texts of the API, "Stone Administrator only" means the role `ADMIN`, except where the
-  first administrator is named (*OpenAPI*, "Roles").
+  In the texts of the API, "Stone Administrator only" is the first administrator, the mark;
+  where an operation allows every administrator, the text says "an administrator" (status,
+  status keys, create, invite; *OpenAPI*, "Roles").
 - **The calendar has two kinds**: `event` (about oneself: WRITE adds; author and
   Administrators change and remove) and `activity` (for others and the group: Administrators
   add, change and remove). It is a rule of the declaration, none of the stone or the schema.
@@ -536,16 +541,18 @@ permission of each operation; the text of an operation may restrict it further.
 | `NONE` | no authentication | `/version` (the version only; the database information needs a Session), `/openapi.json` |
 | `ALL` | any authenticated Member | `FETCH_CIRCLE`, `FETCH_MEMBER`, `PROCESS_MEMBER`, `PROCESS_CIRCLE` |
 | `READ`, `WRITE`, `ADMIN` | a Trustee of the Circle of the request with at least this level (without a Circle, in at least one Circle; each level includes the ones before it) | `READ`: `FETCH_TRUSTEE`, `FETCH_DATA`, `FETCH_DATA_TYPE`; `WRITE`: `PROCESS_DATA`; `ADMIN`: `PROCESS_TRUSTEE`, `SANITY` |
-| `SYSOP` | a Member with the role `ADMIN` | `PROCESS_DATA_TYPE`, `SETTING`, `MASTER_KEY` |
+| `SYSOP` | a Member with the role `ADMIN`; `PROCESS_DATA_TYPE` and the change of `SETTING` then need the Stone Administrator's mark (`requireStoneAdministrator`) | `PROCESS_DATA_TYPE`, `SETTING`, `MASTER_KEY` |
 
 Roles and levels are separate things. A **Member** has a role, `ADMIN` or `STANDARD`; a **Trustee**
 has a trust level in one Circle, `READ`, `WRITE` or `ADMIN`; `ALL` and `SYSOP` are only used in
 checks and can't be granted. An account with the role `ADMIN` passes the trust checks without
 being a Trustee, but an operation which uses a Circle's key needs the Trustee, and the
 Stone Administrator can't read a Circle's data without being one. The texts of the contract say
-"Stone Administrator only" for the `SYSOP` operations: it is any account with the role `ADMIN`,
-except for the MasterKey operations (`/masterKey`, `/masterKey/rotation`) and the making,
-unmaking and deleting of administrators, which only the first Stone Administrator may do.
+"Stone Administrator only" for the acts of the stone as a whole, which only the first Stone
+Administrator, the mark, may do (the settings, the features, the Data Types, deleting accounts,
+the MasterKey operations, making and unmaking administrators); the `SYSOP` line of an operation
+says "an administrator" (the role `ADMIN`), which reads the settings and the Data Types and
+makes status keys. A Circle is run by the mark or the trust level `ADMIN` in that Circle.
 Operations of the status take a status key or the session of an administrator.
 
 ### Operations
@@ -571,7 +578,7 @@ and other chapters rely on. "Needs" is the base permission and the checks of the
 | `inviteMember` | administrator; into a Circle: its administrator | returns the one-time `invitation` token (stored only as a keyed hash; expires after `eds.invitation.timeout.hours`, default 168); with `circleId` the invited Member joins the Circle when accepting, an existing account is added at once; always makes a user |
 | `updateMember` | the Member | own account: passphrase, name, display name, avatar, settings, `publicKey`, `vault`; also accepts an invitation (`INVITATION`) and recovers an account (`RECOVERY`); a new passphrase ends all sessions and renews the recovery code |
 | `alterMember` | first administrator | changes a role; not the Stone Administrator, not oneself |
-| `deleteMember` | an administrator (an administrator is deleted by the first only), or the Member for the own account (passphrase) | not the Stone Administrator account; not a last Trustee or last Administrator of a Circle |
+| `deleteMember` | the Stone Administrator (another account), or the Member for the own account (passphrase) | not the Stone Administrator account; not a last Trustee or last Administrator of a Circle |
 | `invalidate` | the passphrase | acts on the requester only and ignores `memberId`: replaces the passphrase by a random one, ends the session, leaves all Circles with a rotation of each secret |
 | `recovery` | the passphrase | `ISSUE` (default) or `REMOVE` the account recovery code of the requester |
 | `rotateKeys` | the passphrase | a new key pair for the requester, rewrapped Circle access, a new recovery code, all sessions end |
@@ -1577,10 +1584,11 @@ The rules:
   is still switched on). The Trustee which is changed or removed is read anew too, and one which is gone is
   answered as gone; the count of the other Administrators reads each of them anew.
 - **The role ADMIN, held from before the first lock.** The role is a column of the Member's own row, which a
-  change of the role locks, not the Circle. Every request which the role ADMIN may authorize holds the
+  change of the role locks, not the Circle. Every request which the role ADMIN or the Stone Administrator's mark may authorize holds the
   requesting Member's own row, shared (`FOR SHARE`, `CommonDao.holdMemberIfThere`), and reads it anew before
   it locks a Circle (`AbstractManager.holdOwnAccount`; under the Circle's lock `stillAdministratorOf` accepts
-  the role as it is now, or the Trustee row read anew). A write which only the role allows and which locks no
+  the Stone Administrator's mark, a field of the own row which never moves and takes no hold, or the Trustee row
+  read anew: the role alone is no longer enough). A write which only the role allows and which locks no
   Circle holds and checks it just before it writes (`confirmAdministratorRole`).
 - **Before the commit, for a write which doesn't lock the Circle.** An upload streams for up to
   `eds.stream.transaction.timeout.seconds`; a Member removed meanwhile must not have written into the Circle.
@@ -1666,26 +1674,27 @@ Every operation which locks, and what it checks again once it holds the lock:
 
 | Manager, operation | Locks | Checked again after the lock |
 |---|---|---|
-| `ProcessCircleManager` update, rotate, delete | own Member (shared), Circle; the delete also its content, Data Objects, Trustees | role or Trustee row (`stillAdministratorOf`); the Circle read anew; a deleted Circle is answered as gone |
-| `ProcessCircleManager` create for another Member | own Member (shared), the owner (shared) | role ADMIN; the owner read anew |
+| `ProcessCircleManager` update, rotate, delete | own Member (shared), Circle; the delete also its content, Data Objects, Trustees | the mark, or the Trustee row (`stillAdministratorOf`); the Circle read anew; a deleted Circle is answered as gone |
+| `ProcessCircleManager` create for another Member | own Member (shared), the owner (shared) | the mark (for an unmarked Member the `memberId` is ignored); the owner read anew |
 | `ProcessCircleManager` create an own Circle | own Member (shared) | the Member read anew |
 | `ProcessTrusteeManager` add | the added Member (shared), Circle, own Trustee row (shared) | the added Member read anew; Trustee level (`lockedOwnTrustee`) |
 | `ProcessTrusteeManager` set secrets, own secret | Circle, own Trustee row (shared) | Trustee level (`lockedOwnTrustee`) |
-| `ProcessTrusteeManager` alter, remove another | own Member (shared), Circle, target Trustee | role or Trustee row; the target read anew; the last Administrator counted anew |
+| `ProcessTrusteeManager` alter, remove another | own Member (shared), Circle, target Trustee | the mark, or the Trustee row; the target read anew; the last Administrator counted anew |
 | `ProcessTrusteeManager` leave | Circle, own Trustee row | the last Trustee and the last Administrator counted anew |
 | `ProcessMemberManager` invite into a Circle | an account of the name (shared), Circle, inviter's Trustee row | Trustee level ADMIN; the name read anew: an account which wasn't one before the Circle (made, or its invitation accepted, meanwhile) is answered busy |
 | `ProcessMemberManager` accept an invitation | the account | the invitation read anew; the Circle Secrets wrapped to the account's new keys under its row |
 | `ProcessMemberManager` invite without a Circle, create | own Member (shared) | role ADMIN |
-| `ProcessMemberManager` delete another | own Member (shared), the Member, its Circles | role ADMIN; the Member read anew (its role, the Stone Administrator mark, the last Trustee) |
+| `ProcessMemberManager` delete another | own Member (shared), the Member, its Circles | the mark (refused before any lookup for every other Member); the Member read anew (the last Trustee) |
 | `ProcessMemberManager` role of another | the Member | only the Stone Administrator, whose mark never moves |
 | `ProcessMemberManager` own passphrase, recovery code, recovery by code (`AbstractManager.lockAndConfirmUnchanged`) | own Member (exclusive) | the account read anew: the keys (or the wrapper the code opened) are those which were opened, else a wrong passphrase or code |
 | `ProcessMemberManager` own keys (`rotateKeys`), the first passphrase of an account an administrator made, delete self, invalidate | own Member (exclusive), then its Circles in the order of their IDs (for the first passphrase the list is empty unless the account has rows of an earlier build) | the keys read anew; the Trustee rows read anew; the last Trustee and the last Administrator counted anew |
 | `AbstractManager.claimStone` (a fresh stone) | the rows of `eds_versions` | the stone still has no account and no Circle |
 | `FeatureManager` switch, remove a feature of a Circle | Circle, own Trustee row | Trustee level ADMIN; the feature read anew |
 | `FeatureManager` add, change, remove, close an entry | Circle, own Trustee row | Trustee level (for an author, the level which adds the kind); the feature read anew; the entry read under the lock |
-| `FeatureManager` offer, withdraw a feature | own Member (shared) | role ADMIN |
+| `FeatureManager` offer, withdraw a feature | own Member (shared) | the mark (refused before the lock for every other Member) |
 | `UploadDataManager`, `ProcessDataManager`, `MediaManager` | content, Data Object, stored bytes, Trustee rows last | Trustee level and the Circle Secret written with, still the row's current or retiring one (`confirmUsedTrustees`), and the storage ceiling, before the commit |
-| `ProcessDataTypeManager`, `StatusManager` keys, `SettingManager` | own Member (shared) | role ADMIN |
+| `ProcessDataTypeManager`, `SettingManager` (a change) | own Member (shared) | the mark (refused before the lock for every other Member) |
+| `StatusManager` keys | own Member (shared) | role ADMIN |
 | `MasterKeyManager`, `MasterKeyRotationManager` | the setup lock | only the Stone Administrator, with the passphrase |
 | `RotationManager` (the job) | Circle, content row | the Circle read anew; a deleted Circle ends it; the Trustees and their public keys read after the Circle lock, so a rotation of a Member's keys which waits for the Circle wraps the row anew |
 
@@ -2488,8 +2497,9 @@ Every request is authenticated; `login` is the only operation which starts a ses
 - **Roles and trust levels.** Role: `STANDARD` or `ADMIN`; the **Stone Administrator** is
   the account which claimed the stone (a sealed mark of its row, kept when it is renamed),
   has `ADMIN`, can't be deleted or lose the role, and alone gives the MasterKey and makes or
-  unmakes administrators. An `ADMIN` account may call what is "Stone Administrator only"
-  otherwise. Trust level in a Circle: `READ` < `WRITE` < `ADMIN`; the Stone Administrator
+  unmakes administrators, changes the settings, the features and the Data Types, deletes
+  accounts and runs every Circle. An `ADMIN` account without the mark creates and invites
+  users and reads the lists. Trust level in a Circle: `READ` < `WRITE` < `ADMIN`; the Stone Administrator
   manages Circles, Members and settings but reads Circle data only as a Trustee.
   Permissions (`Permission` enum, the trust level the check asks for):
 

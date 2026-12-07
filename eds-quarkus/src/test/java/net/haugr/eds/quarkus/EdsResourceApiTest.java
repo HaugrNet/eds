@@ -96,6 +96,7 @@ final class EdsResourceApiTest {
         data(owner, circleId, targetId);
         dataTypes(admin, owner);
         refused(owner);
+        secondAdministrator(ownerId, otherId, circleId);
 
         // Clean up: the Circles and the Members.
         as(owner).when().delete("/circles/{circleId}", circleId).then().statusCode(200);
@@ -167,6 +168,52 @@ final class EdsResourceApiTest {
                         {"secrets": []}
                         """).when().put("/circles/{circleId}/secrets", circleId)
                 .then().statusCode(ReturnCode.VERIFICATION_WARNING.getHttpCode());
+    }
+
+    /**
+     * ACCESS-1: an administrator who is not the Stone Administrator (resource-other, made one above) reads the settings, but
+     * changes none, deletes no account, runs no Circle it is not an administrator of, offers no feature and changes no Data
+     * Type; a Circle it made itself, it runs: it is its administrator.
+     */
+    private static void secondAdministrator(final String ownerId, final String otherId, final String circleId) {
+        final int refused = ReturnCode.AUTHORIZATION_WARNING.getHttpCode();
+        final String settings = """
+                {"accountName": "resource-other", "credential": "%s", "settings": %s}
+                """;
+        given().contentType(ContentType.JSON).body(settings.formatted(MEMBER_CREDENTIAL, "{}"))
+                .when().post("/settings").then().statusCode(200).body("returnCode", equalTo(200));
+        // The settings request is a JSON operation: it answers 200, with the outcome in returnCode.
+        given().contentType(ContentType.JSON).body(settings.formatted(MEMBER_CREDENTIAL, "{\"eds.system.locale\": \"DA\"}"))
+                .when().post("/settings").then().statusCode(200).body("returnCode", equalTo(refused));
+
+        final String other = login("resource-other", MEMBER_CREDENTIAL);
+        as(other).when().delete("/members/{memberId}", ownerId)
+                .then().statusCode(ReturnCode.ILLEGAL_ACTION.getHttpCode()).body("returnCode", equalTo(ReturnCode.ILLEGAL_ACTION.getCode()));
+        as(other).body("""
+                        {"circleName": "Taken over"}
+                        """).when().put("/circles/{circleId}", circleId).then().statusCode(refused);
+        as(other).when().put("/circles/{circleId}/rotation", circleId).then().statusCode(refused);
+        as(other).when().delete("/circles/{circleId}", circleId).then().statusCode(refused);
+        as(other).body("""
+                        {"trustLevel": "READ"}
+                        """).when().put("/circles/{circleId}/trustees/{memberId}", circleId, ownerId).then().statusCode(refused);
+        as(other).when().delete("/circles/{circleId}/trustees/{memberId}", circleId, ownerId).then().statusCode(refused);
+        as(other).body("""
+                        {"declaration": "{}"}
+                        """).when().put("/features/{feature}", "notes").then().statusCode(refused);
+        as(other).body("""
+                        {"type": "Resource test type"}
+                        """).when().put("/dataTypes/{typeName}", "second-admin-type").then().statusCode(refused);
+
+        // The Member it names is ignored: it owns the Circle, and as its administrator it runs it.
+        final String ownCircleId = as(other).body("""
+                        {"circleName": "Made by the second administrator", "memberId": "%s"}
+                        """.formatted(ownerId)).when().post("/circles")
+                .then().statusCode(200).extract().path("circleId");
+        as(other).when().get("/circles/{circleId}/trustees", ownCircleId)
+                .then().statusCode(200).body("trustees.memberId", hasItem(otherId)).body("trustees.size()", equalTo(1));
+        as(other).when().put("/circles/{circleId}/rotation", ownCircleId).then().statusCode(200);
+        as(other).when().delete("/circles/{circleId}", ownCircleId).then().statusCode(200);
     }
 
     private static void data(final String owner, final String circleId, final String targetId) {

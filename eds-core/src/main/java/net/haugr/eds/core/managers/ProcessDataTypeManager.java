@@ -50,8 +50,11 @@ public final class ProcessDataTypeManager extends AbstractManager<CommonDao, Pro
         // Pre-checks, & destruction of credentials
         verifyRequest(request, Permission.PROCESS_DATA_TYPE);
         Arrays.fill(request.getCredential(), (byte) 0);
+        // The Data Types are the stone's, as its settings are: only the Stone
+        // Administrator changes them, refused before anything is written.
+        requireStoneAdministrator();
         enterWrite();
-        // Only the role ADMIN allows it: held, and read anew.
+        // The own row is held and read anew: still an Administrator.
         confirmAdministratorRole();
 
         return switch (request.getAction()) {

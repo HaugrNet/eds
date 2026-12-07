@@ -415,6 +415,30 @@ public class DatabaseSetup {
         }
     }
 
+    /**
+     * Makes a second administrator, as the Stone Administrator does: an account
+     * with the role ADMIN which has chosen its passphrase, and is not the
+     * Stone Administrator (it has no mark).
+     *
+     * @param bean The bean to make it with
+     * @return The name of the account, whose passphrase is that of the tests
+     */
+    protected String createAdministrator(final ManagementBean bean) {
+        final String account = "second admin";
+        final ProcessMemberRequest request = prepareRequest(ProcessMemberRequest.class, Constants.ADMIN_ACCOUNT);
+        request.setAction(Action.CREATE);
+        request.setNewAccountName(account);
+        request.setNewCredential(credentialOf(account));
+        request.setMemberRole(MemberRole.ADMIN);
+        final ProcessMemberResponse response = bean.processMember(request);
+        if (!response.isOk()) {
+            throw new IllegalStateException(response.getReturnMessage());
+        }
+        hasChosenPassphrase(account);
+
+        return account;
+    }
+
     protected KeyEntity prepareKey() {
         final KeyEntity entity = new KeyEntity();
         // The Circle Secret of the first Circle of the test data.

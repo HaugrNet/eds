@@ -201,18 +201,20 @@ final class ManagementBeanProcessMemberTest extends DatabaseSetup {
         assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), bean.processMember(alter).getReturnCode());
         assertEquals(MemberRole.STANDARD, dao.findMemberByName(MEMBER_1).getMemberRole());
 
-        // Nor another administrator deleted; a user may be.
+        // Nor another administrator deleted, nor a user: only the Stone Administrator deletes accounts.
         final ProcessMemberRequest delete = prepareRequest(ProcessMemberRequest.class, otherAdmin);
         delete.setAction(Action.DELETE);
         delete.setMemberId(thirdId);
         final ProcessMemberResponse kept = bean.processMember(delete);
-        assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), kept.getReturnCode());
-        assertEquals("Only the first Stone Administrator may make, unmake or delete administrators.", kept.getReturnMessage());
+        assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), kept.getReturnCode());
+        assertEquals("Cannot complete this request, as it is only allowed for the Stone Administrator.", kept.getReturnMessage());
         assertNotNull(dao.findMemberByName(thirdAdmin));
         final ProcessMemberRequest deleteUser = prepareRequest(ProcessMemberRequest.class, otherAdmin);
         deleteUser.setAction(Action.DELETE);
         deleteUser.setMemberId(made.getMemberId());
-        assertTrue(bean.processMember(deleteUser).isOk());
+        final ProcessMemberResponse keptUser = bean.processMember(deleteUser);
+        assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), keptUser.getReturnCode());
+        assertNotNull(dao.findMemberByName("made by the other"));
     }
 
     /**
@@ -1032,7 +1034,7 @@ final class ManagementBeanProcessMemberTest extends DatabaseSetup {
 
         final ProcessMemberResponse response = bean.processMember(request);
         assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), response.getReturnCode());
-        assertEquals("Members are not permitted to delete Accounts.", response.getReturnMessage());
+        assertEquals("Cannot complete this request, as it is only allowed for the Stone Administrator.", response.getReturnMessage());
     }
 
     @Test
@@ -1116,9 +1118,10 @@ final class ManagementBeanProcessMemberTest extends DatabaseSetup {
         request.setAction(Action.DELETE);
         request.setMemberId(ADMIN_ID);
 
+        // Refused before it comes to whose account it is: only the Stone Administrator deletes accounts.
         final ProcessMemberResponse response = bean.processMember(request);
         assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), response.getReturnCode());
-        assertEquals("The Stone Administrator Account may not be deleted.", response.getReturnMessage());
+        assertEquals("Cannot complete this request, as it is only allowed for the Stone Administrator.", response.getReturnMessage());
         assertNotNull(dao.findMemberByName(Constants.ADMIN_ACCOUNT));
     }
 
@@ -1183,7 +1186,7 @@ final class ManagementBeanProcessMemberTest extends DatabaseSetup {
         delete.setMemberId(ADMIN_ID);
         final ProcessMemberResponse deleted = bean.processMember(delete);
         assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), deleted.getReturnCode());
-        assertEquals("The Stone Administrator Account may not be deleted.", deleted.getReturnMessage());
+        assertEquals("Cannot complete this request, as it is only allowed for the Stone Administrator.", deleted.getReturnMessage());
         assertEquals(MemberRole.ADMIN, dao.findMemberByName("root").getMemberRole());
     }
 
@@ -1343,19 +1346,6 @@ final class ManagementBeanProcessMemberTest extends DatabaseSetup {
     // =========================================================================
     // Internal Helper Methods
     // =========================================================================
-
-    private String createAdministrator(final ManagementBean bean) {
-        final String account = "second admin";
-        final ProcessMemberRequest request = prepareRequest(ProcessMemberRequest.class, Constants.ADMIN_ACCOUNT);
-        request.setAction(Action.CREATE);
-        request.setNewAccountName(account);
-        request.setNewCredential(credentialOf(account));
-        request.setMemberRole(MemberRole.ADMIN);
-        assertTrue(bean.processMember(request).isOk());
-        hasChosenPassphrase(account);
-
-        return account;
-    }
 
     private static ProcessMemberRequest prepareLoginRequest(final String accountName) {
         final ProcessMemberRequest request = prepareRequest(ProcessMemberRequest.class, accountName);

@@ -19,6 +19,7 @@ package net.haugr.eds.core;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
@@ -74,7 +75,6 @@ import net.haugr.eds.core.model.FeatureDao;
 import net.haugr.eds.core.model.RotationDao;
 import net.haugr.eds.core.model.entities.CircleEntity;
 import net.haugr.eds.core.model.entities.CircleFeatureEntity;
-import net.haugr.eds.core.model.entities.MemberEntity;
 import net.haugr.eds.core.model.entities.TrusteeEntity;
 import net.haugr.eds.core.rotation.CircleRotations;
 import net.haugr.eds.core.setup.DatabaseSetup;
@@ -219,49 +219,51 @@ abstract class AbstractAuthorizationRaceTest extends DatabaseSetup {
     // The role ADMIN, taken back while a request waits
     // =========================================================================
 
+    /**
+     * The role ADMIN no longer lets an account delete a Circle: it needs the trust level ADMIN in it (or the mark), which is
+     * read anew under the lock of the Circle, and the role doesn't save an administrator who was demoted meanwhile.
+     */
     @Test
-    void testAnAdministratorWhoseRoleIsTakenBackWhileWaitingDeletesNoCircle() throws Exception {
-        final String circleId = circleWithAdministrators("role taken back while deleting");
+    void testAnAdministratorDemotedInTheCircleWhileWaitingForItDeletesNothingAlthoughItsRoleIsAdmin() throws Exception {
+        final String circleId = circleWithAdministrators("administrator by role and by level");
         final long internalId = circleIdOf(circleId);
-        assertTrue(inOwnTransaction(em -> role(em, MEMBER_4_ID, MemberRole.ADMIN)).isOk());
+        assertTrue(inOwnTransaction(em -> role(em, MEMBER_2_ID, MemberRole.ADMIN)).isOk());
 
-        final ProcessCircleResponse deleted = whileTheRoleChanges(em -> {
-            final CommonDao dao = new CommonDao(em);
-            dao.lockCircle(dao.find(CircleEntity.class, circleId));
-            assertTrue(role(em, MEMBER_4_ID, MemberRole.STANDARD).isOk());
-        }, em -> deleteCircle(em, MEMBER_4, circleId));
+        final ProcessCircleResponse deleted;
+        try {
+            deleted = whileTheHolderChanges(circleId, demote(circleId, MEMBER_2_ID), em -> deleteCircle(em, MEMBER_2, circleId));
+        } finally {
+            // The database is shared by the tests of the class: the other tests use this Member as a user.
+            assertTrue(inOwnTransaction(em -> role(em, MEMBER_2_ID, MemberRole.STANDARD)).isOk());
+        }
 
         assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), deleted.getReturnCode(), deleted.getReturnMessage());
-        assertEquals(AbstractManager.NO_LONGER_ADMINISTRATOR, deleted.getReturnMessage());
+        assertEquals(AbstractManager.NO_LONGER_PERMITTED, deleted.getReturnMessage());
         assertEquals(1L, count(LockSql.COUNT_CIRCLE_BY_ID, internalId));
     }
 
+    /** The role ADMIN still allows to create a Member, and is checked again once the own row is held. */
     @Test
-    void testAnAdministratorWhoseRoleIsTakenBackWhileWaitingDeletesNoAccount() throws Exception {
-        final String victimId = newAccount("victim of a demoted administrator");
+    void testAnAdministratorWhoseRoleIsTakenBackWhileWaitingCreatesNoAccount() throws Exception {
+        final String name = "made by a demoted administrator";
         assertTrue(inOwnTransaction(em -> role(em, MEMBER_5_ID, MemberRole.ADMIN)).isOk());
 
-        final ProcessMemberResponse deleted = whileTheRoleChanges(em -> {
-            assertTrue(new CommonDao(em).lockMemberIfThere(idOfMember(em, victimId)));
-            assertTrue(role(em, MEMBER_5_ID, MemberRole.STANDARD).isOk());
-        }, em -> deleteMember(em, MEMBER_5, victimId));
+        try {
+            final ProcessMemberResponse created = whileTheRoleChanges(em -> assertTrue(role(em, MEMBER_5_ID, MemberRole.STANDARD).isOk()), em -> {
+                final ProcessMemberRequest request = prepareRequest(ProcessMemberRequest.class, MEMBER_5);
+                request.setAction(Action.CREATE);
+                request.setNewAccountName(name);
+                request.setNewCredential(credentialOf(name));
+                return prepareManagementBean(em, settings).processMember(request);
+            });
 
-        assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), deleted.getReturnCode(), deleted.getReturnMessage());
-        assertEquals(AbstractManager.NO_LONGER_ADMINISTRATOR, deleted.getReturnMessage());
-        assertEquals(1L, count(LockSql.COUNT_MEMBER_BY_EXTERNAL_ID, victimId));
-    }
-
-    @Test
-    void testAnAccountMadeAnAdministratorWhileItsDeletionWaitedIsNotDeletedByAnotherAdministrator() throws Exception {
-        final String victimId = newAccount("promoted while it was deleted");
-        assertTrue(inOwnTransaction(em -> role(em, MEMBER_5_ID, MemberRole.ADMIN)).isOk());
-
-        final ProcessMemberResponse deleted = whileTheRoleChanges(em -> assertTrue(role(em, victimId, MemberRole.ADMIN).isOk()),
-                em -> deleteMember(em, MEMBER_5, victimId));
-        assertTrue(inOwnTransaction(em -> role(em, MEMBER_5_ID, MemberRole.STANDARD)).isOk());
-
-        assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), deleted.getReturnCode(), deleted.getReturnMessage());
-        assertEquals(1L, count(LockSql.COUNT_MEMBER_BY_EXTERNAL_ID, victimId));
+            assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), created.getReturnCode(), created.getReturnMessage());
+            assertEquals(AbstractManager.NO_LONGER_ADMINISTRATOR, created.getReturnMessage());
+        } finally {
+            // The database is shared by the tests of the class.
+            assertTrue(inOwnTransaction(em -> role(em, MEMBER_5_ID, MemberRole.STANDARD)).isOk());
+        }
+        assertNull(inOwnTransaction(em -> new CommonDao(em).findMemberByName(name)));
     }
 
     // =========================================================================
@@ -839,14 +841,6 @@ abstract class AbstractAuthorizationRaceTest extends DatabaseSetup {
         return prepareManagementBean(em, settings).processMember(request);
     }
 
-    private ProcessMemberResponse deleteMember(final EntityManager em, final String by, final String memberId) {
-        final ProcessMemberRequest request = prepareRequest(ProcessMemberRequest.class, by);
-        request.setAction(Action.DELETE);
-        request.setMemberId(memberId);
-
-        return prepareManagementBean(em, settings).processMember(request);
-    }
-
     private ProcessCircleResponse deleteCircle(final EntityManager em, final String by, final String circleId) {
         final ProcessCircleRequest request = prepareRequest(ProcessCircleRequest.class, by);
         request.setAction(Action.DELETE);
@@ -855,26 +849,8 @@ abstract class AbstractAuthorizationRaceTest extends DatabaseSetup {
         return prepareManagementBean(em, settings).processCircle(request);
     }
 
-    /** A new account of the Stone Administrator's making, committed. */
-    private String newAccount(final String name) {
-        final ProcessMemberResponse created = inOwnTransaction(em -> {
-            final ProcessMemberRequest request = prepareRequest(ProcessMemberRequest.class, Constants.ADMIN_ACCOUNT);
-            request.setAction(Action.CREATE);
-            request.setNewAccountName(name + ' ' + UUID.randomUUID());
-            request.setNewCredential(credentialOf(name));
-            return prepareManagementBean(em, settings).processMember(request);
-        });
-        assertTrue(created.isOk(), created.getReturnMessage());
-
-        return created.getMemberId();
-    }
-
     private static String idOfAccountNamed(final String name) {
         return inOwnTransaction(em -> new CommonDao(em).findMemberByName(name).getExternalId());
-    }
-
-    private static long idOfMember(final EntityManager em, final String externalId) {
-        return new CommonDao(em).find(MemberEntity.class, externalId).getId();
     }
 
     private static void rollBackIfActive(final EntityManager holder) {

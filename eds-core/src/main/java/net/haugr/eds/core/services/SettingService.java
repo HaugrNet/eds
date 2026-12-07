@@ -66,7 +66,7 @@ public class SettingService {
      */
     @Operation(
             summary = "Manage settings",
-            description = "Reads and changes the settings (Stone Administrator only).")
+            description = "Reads (every administrator) and changes (Stone Administrator only) the settings.")
     @APIResponse(responseCode = "200", description = "The outcome of the request; see returnCode.",
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = SettingResponse.class)))
     @POST

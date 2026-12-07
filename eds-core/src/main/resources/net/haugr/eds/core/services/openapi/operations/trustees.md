@@ -19,7 +19,7 @@ Circle's key, so they can read (and, with `WRITE` or `ADMIN`, write) its data.
 ## POST /trustees/alterTrustee
 permission: PROCESS_TRUSTEE
 - IDENTIFICATION_WARNING: The Member isn't a Trustee of the Circle.
-- AUTHORIZATION_WARNING: Only a secret is given, and the requesting Member is neither the Trustee nor an administrator of the Circle, or isn't a Trustee of it at all.
+- AUTHORIZATION_WARNING: The trust level is given, and the requesting Member is neither an administrator of the Circle nor the Stone Administrator (the role `ADMIN` alone is not enough). Or only a secret is given, and the requesting Member is neither the Trustee nor an administrator of the Circle, or isn't a Trustee of it at all.
 - ILLEGAL_ACTION: A secret is given with a trust level, and the requesting Member isn't a Trustee of the Circle (e.g. the Stone Administrator without membership); or the Trustee is the last Administrator of the Circle and is given a lower level.
 
 **Fields:**
@@ -31,7 +31,7 @@ permission: PROCESS_TRUSTEE
 | `trustLevel` | without `secret` | The new trust level: `READ`, `WRITE` or `ADMIN`. |
 | `secret` | without `trustLevel` | The Trustee's secret in the Circle, up to 65536 characters. An empty value removes it. |
 
-Changing the trust level requires the trust level `ADMIN` in the Circle.
+Changing the trust level requires the trust level `ADMIN` in the Circle, or being the Stone Administrator.
 
 The secret is text of a client which EDS stores without looking inside, for example
 a key of the Circle which a client wrapped for this Member, so that EDS itself can't
@@ -64,7 +64,7 @@ the old key and some on the new. Trustees not named keep their secret.
 ## POST /trustees/removeTrustee
 permission: FETCH_TRUSTEE
 - IDENTIFICATION_WARNING: The Member isn't a Trustee of the Circle.
-- AUTHORIZATION_WARNING: Another Member is removed, and the requesting Member isn't an administrator of the Circle.
+- AUTHORIZATION_WARNING: Another Member is removed, and the requesting Member is neither an administrator of the Circle nor the Stone Administrator (the role `ADMIN` alone is not enough).
 - ILLEGAL_ACTION: The Member is the last Trustee of the Circle, or its last Administrator (trust level `ADMIN` or above): a Circle always keeps one. Make another Member an administrator first, or delete the Circle (the Stone Administrator can).
 
 **Fields:**

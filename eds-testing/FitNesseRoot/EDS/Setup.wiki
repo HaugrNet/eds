@@ -26,6 +26,7 @@
 !define MADE_PASSPHRASE_1  {made1 pjvgr.yxupm-37i23.8kq4h_9s}
 !define MADE_PASSPHRASE_2  {made2 pjvgr.yxupm-37i23.8kq4h_9s}
 !define MADE_PASSPHRASE_3  {made3 pjvgr.yxupm-37i23.8kq4h_9s}
+!define ADMIN2_PASSPHRASE  {admin2 pjvgr.yxupm-37i23.8kq4h_9s}
 !define INVITEE_PASSPHRASE {invitee pjvgr.yxupm-37i23.8kq4h_9s}
 !define KEEPER_MADE_PASSPHRASE {keepermade pjvgr.yxupm-37i23.8kq4h_9s}
 !define KEEPER_PASSPHRASE {keeper pjvgr.yxupm-37i23.8kq4h_9s}

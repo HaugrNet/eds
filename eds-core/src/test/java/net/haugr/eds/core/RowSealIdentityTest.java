@@ -43,6 +43,7 @@ import net.haugr.eds.api.responses.EntryResponse;
 import net.haugr.eds.api.responses.ProcessMemberResponse;
 import net.haugr.eds.core.exceptions.RecordIntegrityException;
 import net.haugr.eds.core.features.EntryQuery;
+import net.haugr.eds.core.managers.AbstractManager;
 import net.haugr.eds.core.model.entities.MemberEntity;
 import net.haugr.eds.core.model.entities.MetadataEntity;
 import net.haugr.eds.core.model.entities.RowSealAlarm;
@@ -256,8 +257,9 @@ final class RowSealIdentityTest extends DatabaseSetup {
         request.setAction(Action.DELETE);
         request.setMemberId(ADMIN_ID);
         final EDSResponse response = prepareManagementBean().processMember(request);
-        assertFalse(response.isOk());
-        assertTrue(response.getReturnMessage().contains("may not be deleted"), response.getReturnMessage());
+        // Only the Stone Administrator deletes another account: refused before anything is looked up.
+        assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), response.getReturnCode(), response.getReturnMessage());
+        assertEquals(AbstractManager.STONE_ADMINISTRATOR_ONLY, response.getReturnMessage());
         entityManager.clear();
 
         final FetchMemberResponseView members = view(prepareManagementBean().fetchMembers(prepareRequest(FetchMemberRequest.class, MEMBER_1)));

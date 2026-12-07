@@ -78,7 +78,7 @@ public class MemberService {
      */
     @Operation(
             summary = "Create member",
-            description = "Creates a Member account with a passphrase (Stone Administrator only; only the first Stone Administrator "
+            description = "Creates a Member account with a passphrase (administrators only; only the first Stone Administrator "
                     + "may give it the role ADMIN). The Stone Administrator is not created by anyone: a stone has no account to begin "
                     + "with, and whoever first comes to it becomes its Stone Administrator, under the account name and with the "
                     + "passphrase given. No name is set for it.")

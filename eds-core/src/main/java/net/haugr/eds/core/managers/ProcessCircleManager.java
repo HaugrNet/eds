@@ -20,7 +20,6 @@ import java.util.Arrays;
 import java.util.Objects;
 import jakarta.persistence.EntityManager;
 import net.haugr.eds.api.common.Action;
-import net.haugr.eds.api.common.MemberRole;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.common.TrustLevel;
 import net.haugr.eds.api.common.Utilities;
@@ -70,8 +69,9 @@ public final class ProcessCircleManager extends AbstractManager<TrusteeDao, Proc
         final ProcessCircleResponse response;
 
         if (action == Action.CREATE) {
-            // Anyone can create a Circle, only a Circle Administrator of the
-            // Circle in question may perform other actions on Circles.
+            // Anyone can create a Circle. Only the Stone Administrator or a
+            // Circle Administrator of the Circle in question may perform other
+            // actions on Circles: the role ADMIN alone is not enough.
             response = createCircle(request);
         } else if (hasAdminRights()) {
             response = performNonCreateActions(request);
@@ -83,27 +83,28 @@ public final class ProcessCircleManager extends AbstractManager<TrusteeDao, Proc
     }
 
     /**
-     * <p>Only a System or Circle Administrator may update or delete a Circle
-     * of Trust. The pre-checks will ensure that at least one Circle of Trust
-     * relationship exists at this point, hence the checks will always be
-     * valid and not cause any errors.</p>
+     * <p>Only the Stone Administrator, or a Trustee of the Circle with the
+     * trust level ADMIN, may update, rotate or delete a Circle of Trust. The
+     * role ADMIN alone is not enough, nor a Trustee row of another Circle.
+     * The Stone Administrator needs no Trustee row.</p>
      *
      * @return True if requesting user has administrative permissions
      */
     private boolean hasAdminRights() {
-        return (member.getMemberRole() == MemberRole.ADMIN) || (!trustees.isEmpty() && (trustees.getFirst().getTrustLevel() == TrustLevel.ADMIN));
+        return member.isStoneAdministrator() || (!trustees.isEmpty() && (trustees.getFirst().getTrustLevel() == TrustLevel.ADMIN));
     }
 
     /**
-     * <p>A Member with the role ADMIN may give the Id of the initial Circle
+     * <p>The Stone Administrator may give the Id of the initial Circle
      * Administrator, any Member of the stone, but not one with a pending
      * invitation (refusePendingInvitation) and not one who has not chosen
      * their own passphrase (refuseUnchosenPassphrase): the Circle Secret
      * is wrapped to the key pair of the owner, which such an account does not
      * have yet.</p>
      *
-     * <p>Without an Id, and for other Members, the requesting Member is set as
-     * the initial Circle Administrator.</p>
+     * <p>Without an Id, and for every other Member (an administrator who is not
+     * the Stone Administrator too), the Id is ignored and the requesting Member
+     * is set as the initial Circle Administrator.</p>
      *
      * @param request Request Object with the Circle Name and Administrator
      * @return Response from the creation.
@@ -117,9 +118,9 @@ public final class ProcessCircleManager extends AbstractManager<TrusteeDao, Proc
         final String memberId = request.getMemberId();
         final ProcessCircleResponse response;
 
-        if ((memberId != null) && (member.getMemberRole() == MemberRole.ADMIN)) {
+        if ((memberId != null) && member.isStoneAdministrator()) {
             final MemberEntity owner = dao.find(MemberEntity.class, memberId);
-            // The role ADMIN allowed it: held, and read anew. Then the owner,
+            // The Stone Administrator (the role ADMIN) allowed it: held, and read anew. Then the owner,
             // to whose public key the Circle Secret is wrapped: held, and read
             // anew, so a rotation of its keys came first, or waits for this
             // commit and then finds the new Trustee row with the others.
@@ -342,9 +343,9 @@ public final class ProcessCircleManager extends AbstractManager<TrusteeDao, Proc
      * <p>Deleting an existing Circle is an irreversible process, by which all
      * the data, keys, and trustees will also be deleted alongside the Circle.</p>
      *
-     * <p>The operation can be performed by a Member with the role ADMIN, and
-     * by an administrator of the Circle, who is checked again once the Circle
-     * is locked.</p>
+     * <p>The operation can be performed by the Stone Administrator, who needs
+     * no Trustee row, and by an administrator of the Circle, who is checked
+     * again once the Circle is locked.</p>
      *
      * @param request Request Object with the ID of the Circle to delete
      * @return Response Object with error information

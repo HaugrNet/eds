@@ -488,8 +488,8 @@ func (s *Stone) extra(route string, parts []string, r *http.Request, in map[stri
 		}
 		out["features"] = list
 	case "PUT features/*", "DELETE features/*":
-		if me == nil || !me.admin {
-			fail(403, "Cannot complete this request, as it is only allowed for the Stone Administrator.")
+		if me == nil || !me.first {
+			fail(403, "Only the Stone Administrator decides which features the stone offers.")
 			break
 		}
 		if r.Method == http.MethodDelete {
@@ -596,13 +596,13 @@ func (s *Stone) extra(route string, parts []string, r *http.Request, in map[stri
 			break
 		}
 		if !byKey && !me.admin {
-			fail(403, "Cannot complete this request, as it is only allowed for the Stone Administrator.")
+			fail(403, "Cannot complete this request, as it is only allowed for an administrator.")
 			break
 		}
 		s.status(out, number("since"), query.Get("history") == "true")
 	case "GET status/keys", "POST status/keys", "DELETE status/keys/*":
 		if me == nil || !me.admin {
-			fail(403, "Cannot complete this request, as it is only allowed for the Stone Administrator.")
+			fail(403, "Cannot complete this request, as it is only allowed for an administrator.")
 			break
 		}
 		switch r.Method {

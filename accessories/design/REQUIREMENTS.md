@@ -188,8 +188,12 @@ ciphertext in one. Sizes are not hidden (padding is optional and undecided).
   until changed). Only the room's member view shows "Display name (username)".
 - Two roles, `ADMIN` and `STANDARD` (`MemberRole`). The **Stone Administrator** is
   the first account of a stone (claimed with the claim code); it alone gives the
-  MasterKey, creates an administrator, changes a role and deletes an administrator.
-  Other administrators create and delete users and run rooms and settings.
+  MasterKey, changes the settings, the features and the Data Types, deletes
+  accounts, creates an administrator, changes a role, makes a room for another
+  Member, and runs every room. Other administrators create and invite users and
+  read the lists of the stone, but do not delete users and run only the rooms
+  where they are room administrators (decided 2026-12-07, ACCESS-1; this changes
+  the earlier text, which let every administrator run rooms and settings).
 - Accounts are made by an administrator (`createMember`), by invitation
   (`inviteMember`; an invitation always makes a user, never an administrator) or by
   the claim.

@@ -41,7 +41,7 @@ import java.util.Map;
  * @since EDS 1.0
  */
 @JsonbPropertyOrder(Constants.FIELD_SETTINGS)
-@Schema(description = "Request to read or change settings (Stone Administrator only). An empty map only reads them.")
+@Schema(description = "Request to read or change settings. An empty map only reads them (every administrator); a map with settings changes them (Stone Administrator only).")
 public final class SettingRequest extends Authentication {
 
     /** {@link Constants#SERIAL_VERSION_UID}. */

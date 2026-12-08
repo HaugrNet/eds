@@ -20,13 +20,14 @@ import jakarta.transaction.Status;
 import jakarta.transaction.Synchronization;
 import jakarta.transaction.TransactionSynchronizationRegistry;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.IntPredicate;
 
 /**
  * <p>Tells the other stones of the database that the settings changed (PLAN.md,
  * Several stones on one database), once the transaction which changed them
  * has committed, so that what they read is what was stored. The stone which
- * got the request has set them in its memory already; the others read them
- * again.</p>
+ * got the request sets them in its memory when the transaction has committed
+ * too; the others read them again.</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0
@@ -62,29 +63,80 @@ public final class SettingsSharing {
     }
 
     /**
+     * Runs something once the current transaction has ended without a commit, and at once if it has ended that way
+     * or can't commit any more; not at all if there is none or it has committed. If the transaction can't take
+     * the registration, the action is run and the exception goes on. It runs where the transaction ends, so it
+     * must not throw: the transaction manager drops the exception.
+     *
+     * @param transactions The registry of the transaction, or null
+     * @param action       What to do
+     */
+    public static void afterRollback(final TransactionSynchronizationRegistry transactions, final Runnable action) {
+        final int status = statusOf(transactions);
+        if (status == Status.STATUS_ACTIVE) {
+            try {
+                transactions.registerInterposedSynchronization(new Ending(outcome -> outcome != Status.STATUS_COMMITTED, action));
+            } catch (RuntimeException e) {
+                action.run();
+                throw e;
+            }
+        } else if (cannotCommit(status)) {
+            action.run();
+        }
+    }
+
+    private static int statusOf(final TransactionSynchronizationRegistry transactions) {
+        return (transactions == null) ? Status.STATUS_NO_TRANSACTION : transactions.getTransactionStatus();
+    }
+
+    /**
+     * Whether a transaction in this status is rolled back or can't commit any more. UNKNOWN counts too: it is not
+     * known that it committed, and what the caller undoes with it, a lock, is the safe side. Narayana gives a
+     * heuristic outcome as COMMITTED, so UNKNOWN is rare.
+     */
+    private static boolean cannotCommit(final int status) {
+        return (status == Status.STATUS_MARKED_ROLLBACK) || (status == Status.STATUS_ROLLING_BACK) || (status == Status.STATUS_ROLLEDBACK)
+                || (status == Status.STATUS_UNKNOWN);
+    }
+
+    /**
      * Runs something once the current transaction has committed, or at once if
-     * there is none; if it rolls back, it isn't run.
+     * there is none; if it rolls back, or can't commit any more, it isn't run.
+     * It runs where the transaction ends, so it must not throw: the transaction
+     * manager drops the exception.
      *
      * @param transactions The registry of the transaction, or null
      * @param action       What to do
      */
     public static void afterCommit(final TransactionSynchronizationRegistry transactions, final Runnable action) {
-        if ((transactions != null) && (transactions.getTransactionStatus() == Status.STATUS_ACTIVE)) {
-            transactions.registerInterposedSynchronization(new Synchronization() {
-                @Override
-                public void beforeCompletion() {
-                    // Nothing to do before.
-                }
-
-                @Override
-                public void afterCompletion(final int status) {
-                    if (status == Status.STATUS_COMMITTED) {
-                        action.run();
-                    }
-                }
-            });
-        } else {
+        final int status = statusOf(transactions);
+        if (status == Status.STATUS_NO_TRANSACTION) {
             action.run();
+        } else if (status == Status.STATUS_ACTIVE) {
+            transactions.registerInterposedSynchronization(new Ending(outcome -> outcome == Status.STATUS_COMMITTED, action));
+        }
+    }
+
+    /** Runs the action when the transaction has ended in a way which the test names. */
+    private static final class Ending implements Synchronization {
+        private final IntPredicate when;
+        private final Runnable action;
+
+        private Ending(final IntPredicate when, final Runnable action) {
+            this.when = when;
+            this.action = action;
+        }
+
+        @Override
+        public void beforeCompletion() {
+            // Nothing to do before.
+        }
+
+        @Override
+        public void afterCompletion(final int outcome) {
+            if (when.test(outcome)) {
+                action.run();
+            }
         }
     }
 }

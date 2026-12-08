@@ -1404,7 +1404,7 @@ is checked against `HashAlgorithm`.
   `EntropyVerifier` on the source (§1).
 - Without a source the stone stays locked (the "or stays locked" option of §1); the MasterKey request unlocks
   it (KCV match plus the Stone Administrator's credentials) or sets up version 1 on a fresh database.
-  `ManagementBean.loadMasterKey` loads it after the database is ready, in a transaction for the first setup.
+  `ManagementBean.loadMasterKey` loads it after the database is ready, in a transaction for the first setup; the key of a first setup is taken out again unless that transaction commits (`SettingsSharing.afterRollback`).
 
 #### Phase C3: Member keys and sessions
 
@@ -3227,7 +3227,7 @@ what is done with it:
 | The access version of each Circle, and of everyone, which makes a connection be checked again | The change of the access is sent as well; each stone raises its own versions |
 | Who is present in a Circle, and the signals | Presence is told by each stone for its connections, and the others add it to theirs; a signal is sent as it is |
 | The rotations running (`CircleRotations`) | A stone claims a Circle's rotation in the database before it starts one (below); one which fails to get the claim leaves it to the stone which has it. The wait of an hour after a rotation which could not end is sent to the others |
-| The settings (`Settings`) | A change of a setting is sent; the others read the settings again |
+| The settings (`Settings`) | A change of a setting is set in the memory of the stone which got it once it has committed, and sent; the others read the settings again |
 | The status keys found valid (`StatusBean`, kept 60 s) | A withdrawn key is dropped at once from the cache of the stone which withdraws it, and its hash (not the key) is sent after the commit, so the others drop it; a stone which was cut off drops the whole cache. The database has the truth |
 | The MasterKeys loaded (`MasterKey`) | A version added, taken over or retired is announced; each stone also looks at the database once a minute (*Replacing the MasterKey*, "Other stones") |
 | The sanity job | It runs on one stone at a time (a claim); each stone's status shows what it did itself |
@@ -3242,6 +3242,8 @@ pause that doubles from 1 s to 30 s; at most 10,000 texts wait). Everything is s
 the transaction which made the change has committed (the observers of
 `TransactionPhase.AFTER_SUCCESS` which tell the connections of the socket do this, and
 `SettingsSharing.afterCommit` for the rest), so nothing is told which was not committed.
+A MasterKey which a first setup installs is taken out again if its transaction does not commit
+(`SettingsSharing.afterRollback`, by the key check value, so only the key of that setup).
 `Peers` is the stone's side: it makes, seals, cuts, puts together and checks the messages.
 
 - **A message is sealed.** Whoever can connect to the database can listen and can notify.

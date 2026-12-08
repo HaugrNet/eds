@@ -278,7 +278,8 @@ public class ManagementBean {
     }
 
     public SettingResponse settings(final SettingRequest request) {
-        final SettingResponse answer = execute(request, () -> new SettingManager(settings, entityManager), (code, message) -> {
+        final SettingManager manager = new SettingManager(settings, entityManager);
+        final SettingResponse answer = execute(request, () -> manager, (code, message) -> {
             final SettingResponse response = new SettingResponse(code, message);
             // For the case that we have a settings warning, the current
             // settings should be returned, so it can be shown what they
@@ -289,7 +290,8 @@ public class ManagementBean {
             return response;
         });
         if (answer.isOk()) {
-            // The other stones of the database read them again, once this is committed.
+            // This stone sets them once this is committed, and the other stones of the database read them again.
+            SettingsSharing.afterCommit(transactions, manager::applyChanges);
             SettingsSharing.changed(transactions);
         }
 
@@ -315,7 +317,7 @@ public class ManagementBean {
         boolean unlocked = false;
 
         try {
-            final MasterKeyManager manager = new MasterKeyManager(settings, entityManager);
+            final MasterKeyManager manager = masterKeyManager();
             unlocked = manager.loadAtStartup();
             if (unlocked && RowResealer.requested()) {
                 // The operator asked for it (RUNNING.md): once, at this start, with the MasterKey just loaded.
@@ -339,8 +341,16 @@ public class ManagementBean {
         return unlocked;
     }
 
+    /** A manager of the MasterKey which takes the key of a first setup out again if the transaction does not commit. */
+    private MasterKeyManager masterKeyManager() {
+        final MasterKeyManager manager = new MasterKeyManager(settings, entityManager);
+        manager.undoUnlessCommitted(undo -> SettingsSharing.afterRollback(transactions, undo));
+
+        return manager;
+    }
+
     public MasterKeyResponse masterKey(final MasterKeyRequest request) {
-        final MasterKeyResponse response = execute(request, () -> new MasterKeyManager(settings, entityManager), MasterKeyResponse::new);
+        final MasterKeyResponse response = execute(request, this::masterKeyManager, MasterKeyResponse::new);
         accessChange(response, AccessChange.EVERYONE);
         return response;
     }

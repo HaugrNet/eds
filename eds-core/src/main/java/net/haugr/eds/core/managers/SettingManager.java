@@ -21,6 +21,7 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.EnumSet;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -69,6 +70,10 @@ import org.slf4j.LoggerFactory;
  * attempt at making updates to a Key, which is not permitted to be updated, an
  * error will occur.</p>
  *
+ * <p>The settings in the memory of the stone are not changed by
+ * {@link #perform}: it only notes what it wrote, as the transaction may not
+ * commit. The caller sets them with {@link #applyChanges()} once it has.</p>
+ *
  * @author Kim Jensen
  * @since EDS 1.0
  */
@@ -80,6 +85,11 @@ public final class SettingManager extends AbstractManager<CommonDao, SettingResp
     private static final int MAX_SETTING_LENGTH = 256;
     private static final int MAX_DIGITS_OF_LONG = 18;
     private static final String THE_VALUE_FOR = "The value for '";
+
+    /** What the request wrote, to be set in the memory of the stone when its transaction commits. */
+    private final Map<String, String> toSet = new HashMap<>();
+    /** What the request deleted, to be removed from the memory of the stone when its transaction commits. */
+    private final Set<String> toRemove = new HashSet<>();
 
     public SettingManager(final Settings settings, final EntityManager entityManager) {
         super(settings, new CommonDao(entityManager));
@@ -135,10 +145,30 @@ public final class SettingManager extends AbstractManager<CommonDao, SettingResp
         Arrays.fill(request.getCredential(), (byte) 0);
 
         final SettingResponse response = new SettingResponse();
-        response.setSettings(convert(settings));
+        response.setSettings(shown());
         response.setAllowedValues(allowedValues());
 
         return response;
+    }
+
+    /**
+     * Sets in the memory of the stone what the request wrote, and removes what it deleted. To be called when the
+     * transaction of the request has committed; it must not throw there.
+     */
+    public void applyChanges() {
+        toRemove.forEach(settings::remove);
+        toSet.forEach(settings::set);
+        toRemove.clear();
+        toSet.clear();
+    }
+
+    /** The settings as they are once the request has committed: the answer shows what the client asked for. */
+    private Map<String, String> shown() {
+        final Map<String, String> map = convert(settings);
+        toRemove.forEach(map::remove);
+        map.putAll(toSet);
+
+        return map;
     }
 
     /**
@@ -461,7 +491,7 @@ public final class SettingManager extends AbstractManager<CommonDao, SettingResp
     }
 
     private void deleteSetting(final SettingEntity entity) {
-        settings.remove(entity.getName());
+        toRemove.add(entity.getName());
         dao.delete(entity);
     }
 
@@ -470,7 +500,7 @@ public final class SettingManager extends AbstractManager<CommonDao, SettingResp
         entity.setName(key);
         entity.setSetting(value);
         dao.save(entity);
-        settings.set(key, value);
+        toSet.put(key, value);
     }
 
     private static Map<String, SettingEntity> convertSettings(final Collection<SettingEntity> list) {

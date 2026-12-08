@@ -21,6 +21,7 @@ import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 import jakarta.persistence.EntityManager;
 import net.haugr.eds.api.common.CredentialType;
 import net.haugr.eds.api.common.ReturnCode;
@@ -94,9 +95,28 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
     public static final String SOURCE_NOT_CONFIRMED = "The source could not be read, or it does not hold the MasterKey of this EDS.";
 
     private final MasterKey masterKey = MasterKey.getInstance();
+    private Consumer<Runnable> unlessCommitted;
 
     public MasterKeyManager(final Settings settings, final EntityManager entityManager) {
         this(settings, new CommonDao(entityManager));
+    }
+
+    /**
+     * Gives the manager what takes out the key of a first setup again if the transaction which stored it does not
+     * commit: the registrar is given the action and runs it when the transaction ends without a commit. Without
+     * it, as in the tests of the manager, the key of a first setup stays installed.
+     *
+     * @param registrar Runs an action once the transaction has ended without a commit, see {@code SettingsSharing.afterRollback}
+     */
+    public void undoUnlessCommitted(final Consumer<Runnable> registrar) {
+        this.unlessCommitted = registrar;
+    }
+
+    /** Takes the key of a first setup out again unless its transaction commits: called after the key is installed. */
+    private void registerUndo(final String kcv) {
+        if (unlessCommitted != null) {
+            unlessCommitted.accept(() -> masterKey.lockIfInstalled(kcv));
+        }
     }
 
     // For the tests, which give a DAO of their own.
@@ -682,6 +702,8 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
                 SettingsSeal.renew(dao);
                 return authenticateAdministrator(request);
             });
+            // Installed by now, before the transaction has committed the key check value: if it does not, the key goes.
+            registerUndo(material.kcv());
         } else {
             final MasterKey.Material material = derive(rawSecret, stored);
             if (!matches(material, stored)) {
@@ -829,7 +851,9 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
 
     /** Sets up the MasterKey of a new database at the start of the stone, and unlocks it. */
     private void setupMasterKey(final byte[] secret) {
-        masterKey.install(newMasterKey(secret), 1);
+        final MasterKey.Material material = newMasterKey(secret);
+        masterKey.install(material, 1);
+        registerUndo(material.kcv());
         // The first rows of the settings are sealed, and the names with them: from now on a row which is missing is seen.
         SettingsSeal.renew(dao);
     }

@@ -233,6 +233,30 @@ final class MasterKeyTest extends DatabaseSetup {
         assertEquals(kcv, masterKey.getKcv());
     }
 
+    @Test
+    void testLockIfInstalledLocksOnlyTheKeyWithThatKcv() {
+        final MasterKey masterKey = MasterKey.getInstance();
+        final String kcv = masterKey.getKcv();
+
+        masterKey.lockIfInstalled(deriveTestKey(NEW_MASTERKEY_SECRET.getBytes(StandardCharsets.UTF_8)).kcv());
+        assertTrue(masterKey.isUnlocked(), "another key is left as it is");
+        assertEquals(kcv, masterKey.getKcv());
+
+        masterKey.lockIfInstalled(kcv);
+        assertFalse(masterKey.isUnlocked());
+    }
+
+    @Test
+    void testLockIfInstalledOnALockedStoneDoesNothing() {
+        final MasterKey masterKey = MasterKey.getInstance();
+        final String kcv = masterKey.getKcv();
+        masterKey.lock();
+
+        masterKey.lockIfInstalled(kcv);
+
+        assertFalse(masterKey.isUnlocked());
+    }
+
     private static String refuse() {
         throw new EDSException(ReturnCode.AUTHENTICATION_WARNING, "refused");
     }

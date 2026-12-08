@@ -692,6 +692,18 @@ public final class MasterKey {
         keys().set(null);
     }
 
+    /**
+     * Removes the MasterKey from memory if it is the one with this key check value, and leaves any other. A first
+     * setup whose transaction did not commit takes out its own key so, and not one which another request installed
+     * meanwhile: the key check value is derived from a random salt, so it names one setup. Works on the installed
+     * keys of the stone, not those a thread tries, as it may run on a thread of the transaction manager.
+     *
+     * @param kcv The key check value of the key to remove
+     */
+    public void lockIfInstalled(final String kcv) {
+        installed.updateAndGet(current -> ((current != null) && kcv.equals(current.material().kcv())) ? null : current);
+    }
+
     public boolean isUnlocked() {
         return keys().get() != null;
     }

@@ -242,8 +242,9 @@ public final class FetchDataManager extends AbstractManager<DataDao, FetchDataRe
             // prevents that the Object is checked too soon. As an update by
             // its id, it changes nothing if the Object was deleted meanwhile,
             // where saving the read Entity would fail. A row which an upload
-            // holds is left alone: the upload writes the status itself.
-            dao.updateSanityStatusIfFree(entity.getId(), status);
+            // holds, or which was replaced after it was read, is left alone:
+            // the upload writes the status itself.
+            dao.updateSanityStatusIfFree(entity.getId(), status, entity.getChecksum());
         } else {
             response.setMetadata(metadataList);
         }

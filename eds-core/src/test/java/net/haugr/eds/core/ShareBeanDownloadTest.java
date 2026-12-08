@@ -21,6 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -234,6 +235,42 @@ final class ShareBeanDownloadTest extends DatabaseSetup {
         entityManager.clear();
         final DataEntity entity = entityManager.find(DataEntity.class, id);
         assertEquals(SanityStatus.FAILED, entity.getSanityStatus());
+    }
+
+    /** The damage of a download names the checksum which the row had when the damage was seen. */
+    @Test
+    void testDamageNamesTheChecksumItWasSeenWith() {
+        final ShareBean bean = prepareShareBean();
+        final byte[] token = login(MEMBER_1);
+        final ContentDownload download = bean.prepareContent(token, upload(bean, token, "named", null, generateData(SIZE)), null, null);
+        flipInTheThirdChunk(download);
+        final String stored = entityManager.createQuery("select d.checksum from DataEntity d where d.id = :id", String.class)
+                .setParameter("id", download.dataId()).getSingleResult();
+
+        final ContentStreamer.ContentException cause = assertThrows(ContentStreamer.ContentException.class, () -> bean.streamContent(download, new ByteArrayOutputStream()));
+        assertTrue(cause.isDamaged());
+        assertEquals(stored, cause.damagedChecksum());
+    }
+
+    /**
+     * Damage which was seen in the content of one version is not marked on
+     * the row if an upload replaced the content before the mark is written.
+     */
+    @Test
+    void testTheMarkOfDamageIsNotWrittenForContentReplacedAfterTheStream() {
+        final ShareBean prepared = prepareShareBean();
+        final byte[] token = login(MEMBER_1);
+        final ContentDownload download = prepared.prepareContent(token, upload(prepared, token, "marked late", null, generateData(SIZE)), null, null);
+        final byte[] sound = flipInTheThirdChunk(download);
+        final long id = download.dataId();
+        final ShareBean bean = prepareShareBean(acting("SKIP LOCKED", false,
+                () -> rewrite(id, sound)), settings);
+        final long failedBefore = SanityReport.current().failedTotal();
+
+        final ContentStreamer.ContentException cause = assertThrows(ContentStreamer.ContentException.class, () -> bean.streamContent(download, new ByteArrayOutputStream()));
+        assertTrue(cause.isDamaged());
+        assertEquals(SanityStatus.OK, statusOf(id));
+        assertEquals(failedBefore, SanityReport.current().failedTotal());
     }
 
     /**
@@ -633,6 +670,7 @@ final class ShareBeanDownloadTest extends DatabaseSetup {
         }));
         final ContentStreamer.ContentException cause = assertInstanceOf(ContentStreamer.ContentException.class, thrown.getCause());
         assertFalse(cause.isDamaged());
+        assertNull(cause.damagedChecksum());
     }
 
     /**
@@ -694,6 +732,21 @@ final class ShareBeanDownloadTest extends DatabaseSetup {
         } catch (SQLException e) {
             throw new IllegalStateException(e);
         }
+    }
+
+    /** Flips a byte in the third chunk of the stored content, and returns the stored bytes as they were. */
+    private byte[] flipInTheThirdChunk(final ContentDownload download) {
+        final long id = download.dataId();
+        final byte[] stored = new DataDao(entityManager).withConnection(connection -> EncryptedDataStore.read(connection, id, 0, (int) download.storedLength()));
+        final byte[] damaged = stored.clone();
+        damaged[DataFormat.HEADER_BYTES + 2 * (CHUNK + DataFormat.TAG_BYTES) + 100] ^= 1;
+        rewrite(id, damaged);
+        return stored;
+    }
+
+    /** Writes the stored bytes of the content, with the checksum of them, as an upload does. */
+    private void rewrite(final long id, final byte[] stored) {
+        new DataDao(entityManager).withConnection(connection -> EncryptedDataStore.write(connection, id, new ByteArrayInputStream(stored), stored.length, HashAlgorithm.SHA_512));
     }
 
     private SanityStatus statusOf(final long id) {

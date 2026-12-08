@@ -120,7 +120,7 @@ public class DataDao extends CommonDao {
      * @param dataId Internal Id of the content
      * @param status New status
      */
-    public void updateSanityStatus(final long dataId, final SanityStatus status) {
+    private void updateSanityStatus(final long dataId, final SanityStatus status) {
         entityManager.createNamedQuery("data.updateSanityStatus")
                 .setParameter("id", dataId)
                 .setParameter("status", status)
@@ -134,16 +134,23 @@ public class DataDao extends CommonDao {
      * replacement of the content, which writes the status itself) leaves it
      * and goes on at once, so a read never waits for a row, and a loop of
      * reads can't hold the connections of the pool behind a slow upload.
-     * The status is kept for the next read.
+     * The status is kept for the next read. It is saved only for the content
+     * which the verdict was made for, the one with the given checksum: a
+     * replacement in between (which sets the status itself) is not marked
+     * for the damage of the content before. A status of OK over a mark of
+     * FAILED is wanted here (the fetch of a small object takes the mark
+     * back, if the content is sound), so the status of the row is not asked.
      *
-     * @param dataId Internal Id of the content
-     * @param status New status
-     * @return True if it was saved, false if the row was held by another transaction
+     * @param dataId   Internal Id of the content
+     * @param status   New status
+     * @param checksum The stored checksum of the content the verdict was made for, never null
+     * @return True if it was saved, false if the row was held by another transaction, or replaced or deleted
      */
-    public boolean updateSanityStatusIfFree(final long dataId, final SanityStatus status) {
+    public boolean updateSanityStatusIfFree(final long dataId, final SanityStatus status, final String checksum) {
         guarded("updateSanityStatusIfFree");
-        final List<?> free = entityManager.createNativeQuery("SELECT id FROM eds_data WHERE id = ? FOR UPDATE SKIP LOCKED")
+        final List<?> free = entityManager.createNativeQuery("SELECT id FROM eds_data WHERE id = ? AND checksum = ? FOR UPDATE SKIP LOCKED")
                 .setParameter(1, dataId)
+                .setParameter(2, checksum)
                 .getResultList();
         if (free.isEmpty()) {
             return false;

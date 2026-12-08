@@ -21,6 +21,7 @@ import jakarta.persistence.TypedQuery;
 import java.util.Collection;
 import java.util.List;
 import java.util.Set;
+import net.haugr.eds.api.common.Utilities;
 import net.haugr.eds.core.enums.SanityStatus;
 import net.haugr.eds.core.enums.Status;
 import net.haugr.eds.core.model.entities.CircleEntity;
@@ -164,6 +165,25 @@ public final class RotationDao extends DataDao {
                 .setParameter("failed", SanityStatus.FAILED)
                 .setMaxResults(limit)
                 .getResultList();
+    }
+
+    /**
+     * Marks the content as failed, if it is still on the given secret: the
+     * object which failed its re-encryption is on the retiring secret, and
+     * content which an upload moved to the current secret meanwhile is
+     * another one. (An upload which began before the rotation did and wrote
+     * the retiring secret after it is not told from the object which failed.)
+     *
+     * @param dataId Internal ID of the content row
+     * @param key    The key row of the retiring secret
+     */
+    public void markFailedOnKey(final long dataId, final KeyEntity key) {
+        entityManager.createNamedQuery("data.updateSanityStatusIfKey")
+                .setParameter("id", dataId)
+                .setParameter(STATUS, SanityStatus.FAILED)
+                .setParameter("checked", Utilities.newDate())
+                .setParameter(KEY, key)
+                .executeUpdate();
     }
 
     public long countDataOnKey(final KeyEntity key) {

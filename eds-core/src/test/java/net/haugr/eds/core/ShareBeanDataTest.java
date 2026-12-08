@@ -556,6 +556,24 @@ final class ShareBeanDataTest extends DatabaseSetup {
     }
 
     @Test
+    void testTheMarkOfAnInlineFetchIsNotWrittenForReplacedContent() {
+        final ProcessDataResponse response = prepareShareBean().processData(prepareAddDataRequest(MEMBER_1, CIRCLE_1_ID, "The Data", 524288));
+        assertTrue(response.isOk());
+        falsifyChecksum(response, Utilities.newDate(), SanityStatus.OK);
+        final long id = entityManager.createQuery("select d.id from DataEntity d where d.metadata.externalId = :id", Long.class)
+                .setParameter("id", response.getDataId()).getSingleResult();
+        // An upload which replaces the content, after the fetch has read it, gives it a checksum of its own and the status OK.
+        final ShareBean bean = prepareShareBean(acting("SKIP LOCKED", false, () -> entityManager.createQuery(
+                        "update DataEntity d set d.checksum = :checksum, d.sanityStatus = :status where d.id = :id")
+                .setParameter("checksum", UUID.randomUUID().toString()).setParameter("status", SanityStatus.OK).setParameter("id", id).executeUpdate()), settings);
+
+        final FetchDataResponse fetched = bean.fetchData(prepareReadRequest(MEMBER_1, CIRCLE_1_ID, response.getDataId()));
+        assertEquals(ReturnCode.INTEGRITY_ERROR.getCode(), fetched.getReturnCode(), "the content which was read is judged as it was");
+        assertEquals(SanityStatus.OK, entityManager.createQuery("select d.sanityStatus from DataEntity d where d.id = :id", SanityStatus.class)
+                .setParameter("id", id).getSingleResult(), "the replacement is not marked for the damage of the content before");
+    }
+
+    @Test
     void testAddEmptyAndUpdateData() {
         final ShareBean bean = prepareShareBean();
         final ProcessDataRequest saveRequest = prepareAddDataRequest(MEMBER_1, CIRCLE_1_ID, "The Data", 0);

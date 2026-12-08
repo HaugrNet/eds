@@ -324,7 +324,7 @@ public class RotationBean {
                 LOGGER.error("The Data Object with the content row {} failed its check, and couldn't be re-encrypted for the rotation of the Circle {}: {}",
                         id, rotation.externalId(), e.getMessage());
                 step(manager -> {
-                    manager.markFailed(id);
+                    manager.markFailed(rotation, id);
                     return null;
                 });
             } else {

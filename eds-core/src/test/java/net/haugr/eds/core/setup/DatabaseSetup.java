@@ -249,6 +249,42 @@ public class DatabaseSetup {
     }
 
     /**
+     * An entity manager which runs the action once, when a query is created whose name (or, for a native query, whose
+     * text) contains the prefix: right before it runs, or, with {@code after}, right after the first single result.
+     */
+    protected EntityManager acting(final String queryPrefix, final boolean after, final Runnable action) {
+        final boolean[] done = {false};
+        return (EntityManager) Proxy.newProxyInstance(DatabaseSetup.class.getClassLoader(), new Class<?>[]{EntityManager.class}, (proxy, method, args) -> {
+            final boolean named = ("createNamedQuery".equals(method.getName()) || "createNativeQuery".equals(method.getName()))
+                    && ((String) args[0]).contains(queryPrefix);
+            if (named && !after && !done[0]) {
+                done[0] = true;
+                action.run();
+            }
+            try {
+                final Object result = method.invoke(entityManager, args);
+                if (named && after && !done[0]) {
+                    return Proxy.newProxyInstance(DatabaseSetup.class.getClassLoader(), new Class<?>[]{Query.class}, (queryProxy, queryMethod, queryArgs) -> {
+                        try {
+                            final Object value = queryMethod.invoke(result, queryArgs);
+                            if ("getSingleResult".equals(queryMethod.getName()) && !done[0]) {
+                                done[0] = true;
+                                action.run();
+                            }
+                            return (value == result) ? queryProxy : value;
+                        } catch (InvocationTargetException e) {
+                            throw e.getCause();
+                        }
+                    });
+                }
+                return result;
+            } catch (InvocationTargetException e) {
+                throw e.getCause();
+            }
+        });
+    }
+
+    /**
      * Returns the Passphrase used in the tests for the given Account.
      *
      * @param account Account Name

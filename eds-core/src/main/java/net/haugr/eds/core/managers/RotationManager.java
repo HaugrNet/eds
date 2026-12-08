@@ -29,7 +29,6 @@ import net.haugr.eds.api.common.Utilities;
 import net.haugr.eds.api.requests.Authentication;
 import net.haugr.eds.api.responses.EDSResponse;
 import net.haugr.eds.core.enums.HashAlgorithm;
-import net.haugr.eds.core.enums.SanityStatus;
 import net.haugr.eds.core.enums.Status;
 import net.haugr.eds.core.exceptions.EDSException;
 import net.haugr.eds.core.exceptions.VerificationException;
@@ -365,10 +364,11 @@ public final class RotationManager extends AbstractManager<RotationDao, EDSRespo
      * Marks a Data Object which couldn't be re-encrypted, as its content
      * failed its check; the sanity check reports it.
      *
-     * @param dataId Internal ID of the content row
+     * @param rotation The rotation
+     * @param dataId   Internal ID of the content row
      */
-    public void markFailed(final long dataId) {
-        dao.updateSanityStatus(dataId, SanityStatus.FAILED);
+    public void markFailed(final Rotation rotation, final long dataId) {
+        dao.markFailedOnKey(dataId, dao.getReference(KeyEntity.class, rotation.previousKeyId()));
     }
 
     /**

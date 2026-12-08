@@ -149,36 +149,24 @@ public final class SanityManager extends AbstractManager<SanityDao, SanityRespon
 
         try {
             final String stored = (String) dao.createNamedQuery("data.findChecksum").setParameter("id", id).getSingleResult();
-            final HashAlgorithm algorithm = Checksum.isWellFormed(stored) ? Checksum.algorithmOf(stored) : null;
-            final DataDao dataDao = new DataDao(dao.getEntityManager());
-            if (algorithm == null) {
-                status = SanityStatus.FAILED;
-                LOGGER.error("The Data Object with the internal Id {} failed the sanity check; unknown hash algorithm or malformed checksum.", id);
-            } else {
-                final int batchSize = settings.getStreamReadBatchSize();
-                final String checksum = dataDao.withConnection(connection -> digest(connection, id, algorithm, batchSize));
-                status = Objects.equals(checksum, stored) ? SanityStatus.OK : SanityStatus.FAILED;
-                if (status == SanityStatus.FAILED) {
-                    LOGGER.error("The Data Object with the internal Id {} failed the sanity check; its stored data is damaged.", id);
-                }
-            }
+            status = verdict(id, stored);
             // The check date is set, so the record is not checked again for a
-            // while. A failed result for content changed meanwhile is not stored.
-            if (status == SanityStatus.FAILED) {
-                // Only for the content which was read first: a replacement meanwhile is not failed for the damage of the one before.
-                final int updated = dao.createNamedQuery("data.updateSanityStatusIfChecksum")
-                        .setParameter("id", id)
-                        .setParameter(STATUS, status)
-                        .setParameter("checked", Utilities.newDate())
-                        .setParameter("checksum", stored)
-                        .executeUpdate();
-                if (updated == 0) {
-                    // Nothing is stored and the check date is not set, so the next run checks it again.
-                    LOGGER.info("The Data Object with the internal Id {} was changed while it was checked; it is checked again later.", id);
-                    status = SanityStatus.BLOCKED;
-                }
-            } else {
-                dataDao.updateSanityStatus(id, status);
+            // while. A result for content which changed meanwhile is not
+            // stored, and a result of OK is not stored over a mark of FAILED
+            // which came meanwhile: only the content which was read first is
+            // judged, and a mark is taken back by a replacement or a fetch only.
+            final int updated = dao.createNamedQuery("data.updateSanityStatusIfChecksum")
+                    .setParameter("id", id)
+                    .setParameter(STATUS, status)
+                    .setParameter("checked", Utilities.newDate())
+                    .setParameter("checksum", stored)
+                    .setParameter("failed", SanityStatus.FAILED)
+                    .executeUpdate();
+            if (updated == 0) {
+                // Nothing is stored and the check date is not set: changed content is checked again later, and a row
+                // which was marked FAILED meanwhile keeps its mark (only OK rows are picked).
+                LOGGER.info("The Data Object with the internal Id {} was changed or marked FAILED while it was checked; its status is left as it is.", id);
+                status = SanityStatus.BLOCKED;
             }
         } catch (RuntimeException e) {
             // Another EDS instance may be processing the record, or the
@@ -188,6 +176,21 @@ public final class SanityManager extends AbstractManager<SanityDao, SanityRespon
         }
 
         return status;
+    }
+
+    private SanityStatus verdict(final Long id, final String stored) {
+        final HashAlgorithm algorithm = Checksum.isWellFormed(stored) ? Checksum.algorithmOf(stored) : null;
+        if (algorithm == null) {
+            LOGGER.error("The Data Object with the internal Id {} failed the sanity check; unknown hash algorithm or malformed checksum.", id);
+            return SanityStatus.FAILED;
+        }
+        final int batchSize = settings.getStreamReadBatchSize();
+        final String checksum = new DataDao(dao.getEntityManager()).withConnection(connection -> digest(connection, id, algorithm, batchSize));
+        if (Objects.equals(checksum, stored)) {
+            return SanityStatus.OK;
+        }
+        LOGGER.error("The Data Object with the internal Id {} failed the sanity check; its stored data is damaged.", id);
+        return SanityStatus.FAILED;
     }
 
     private static String digest(final java.sql.Connection connection, final long id, final HashAlgorithm algorithm, final int batchSize) throws java.sql.SQLException {

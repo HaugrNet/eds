@@ -165,7 +165,7 @@ final class LockSiteGuardTest extends DatabaseSetup {
             Map.entry("beginAttempt", "called by the count of attempts at a passphrase, which has its own limit on the wait"),
             Map.entry("clearFailedLogins", "called by the count of attempts (own limit on the wait) and by the counted change of a passphrase"),
             Map.entry("updateContentKey", "called by the upload after it took the content row (guarded), and it is timed"),
-            Map.entry("updateSanityStatus", "called after updateSanityStatusIfFree took the row, and by the sanity and rotation jobs of the background"));
+            Map.entry("updateSanityStatus", "called after updateSanityStatusIfFree took the row"));
     /** The classes of the model which lock for the work outside the writes of requests: the schema, the rotation and the stream of content. */
     private static final Set<String> NO_COUNT_FILES = Set.of("SchemaManager.java", "RotationDao.java", "EncryptedDataStore.java");
     /** The managers which write with no count, and why: the Stone Administrator's own work and the background work, one at a time. */

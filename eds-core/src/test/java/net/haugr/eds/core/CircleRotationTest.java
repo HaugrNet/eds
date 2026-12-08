@@ -570,6 +570,36 @@ final class CircleRotationTest extends DatabaseSetup {
         assertEquals(1, keyIds(room).size());
     }
 
+    /**
+     * An upload which replaces the object, on the current secret, between the
+     * failed re-encryption and the mark: the object is no longer the one
+     * which failed. (No transaction is rolled back in between here.)
+     */
+    @Test
+    void testAReplacementBetweenTheFailureAndTheMarkIsNotMarkedFailed() {
+        final String room = room("testAReplacementBetweenTheFailureAndTheMarkIsNotMarkedFailed");
+        final Stored damaged = add(MEMBER_1, room, "damaged", 100);
+        final long row = dataEntity(damaged.dataId()).getId();
+        final byte[] part = (byte[]) entityManager.createNativeQuery("SELECT part FROM eds_data_parts WHERE data_id = ? ORDER BY part_offset DESC")
+                .setParameter(1, row).setMaxResults(1).getSingleResult();
+        part[part.length - 1] ^= 1;
+        entityManager.createNativeQuery("UPDATE eds_data_parts SET part = ? WHERE data_id = ?")
+                .setParameter(1, part).setParameter(2, row).executeUpdate();
+        entityManager.clear();
+        assertTrue(bean().processCircle(rotateRequest(MEMBER_1, room)).isOk());
+        final CircleRotations.Handoff handoff = CircleRotations.pending(circle(room).getId());
+        assertNotNull(handoff);
+
+        final byte[] next = generateData(100);
+        new RotationBean(acting("data.updateSanityStatus", false,
+                () -> assertTrue(share().uploadContent(session(MEMBER_1), damaged.dataId(), new ByteArrayInputStream(next), next.length, null).isOk())),
+                mine, null).rotate(handoff);
+        entityManager.flush();
+        entityManager.clear();
+
+        assertEquals(SanityStatus.OK, dataEntity(damaged.dataId()).getSanityStatus());
+    }
+
     @Test
     void testTheETagStaysAsTheContentDoesnt() {
         final String room = room("testTheETagStaysAsTheContentDoesnt");

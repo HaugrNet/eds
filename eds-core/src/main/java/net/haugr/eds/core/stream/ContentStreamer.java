@@ -80,16 +80,16 @@ public final class ContentStreamer {
     public static final class ContentException extends IOException {
 
         private static final long serialVersionUID = 1L;
-        private final boolean damaged;
+        private final String damagedChecksum;
         private final boolean retryable;
 
-        ContentException(final String message, final Throwable cause, final boolean damaged) {
-            this(message, cause, damaged, false);
+        ContentException(final String message, final Throwable cause, final String damagedChecksum) {
+            this(message, cause, damagedChecksum, false);
         }
 
-        ContentException(final String message, final Throwable cause, final boolean damaged, final boolean retryable) {
+        ContentException(final String message, final Throwable cause, final String damagedChecksum, final boolean retryable) {
             super(message, cause);
-            this.damaged = damaged;
+            this.damagedChecksum = damagedChecksum;
             this.retryable = retryable;
         }
 
@@ -104,7 +104,17 @@ public final class ContentStreamer {
 
         /** True if the stored content is damaged, not just changed. */
         public boolean isDamaged() {
-            return damaged;
+            return damagedChecksum != null;
+        }
+
+        /**
+         * The stored checksum of the content which was found damaged, as the
+         * stream saw it; a mark of the damage is made for that content only.
+         *
+         * @return The checksum, null if the content is not damaged
+         */
+        public String damagedChecksum() {
+            return damagedChecksum;
         }
     }
 
@@ -185,7 +195,7 @@ public final class ContentStreamer {
             snapshot(connection);
             final ContentDownload.Reading reading = changed(connection, download) ? null : download.reading(storedKey(connection, download.dataId()));
             if (reading == null) {
-                throw new ContentException("The content changed while the download started.", null, false, true);
+                throw new ContentException("The content changed while the download started.", null, null, true);
             }
 
             final InputStream plain = plain(connection, download, reading, batchSize);
@@ -218,21 +228,29 @@ public final class ContentStreamer {
      * A chunk failed its tag, or the stored bytes are not what the header
      * tells. That is damage, unless the content was replaced while it was
      * streamed, which the snapshot rules out on PostgreSQL only. If that
-     * can't be told, as the database fails now, it isn't called damage.
+     * can't be told, as the database fails now, it isn't called damage (so
+     * the damage is marked at the next download which finds it). The damage
+     * is told with the checksum the row has, which on PostgreSQL is read in
+     * the snapshot of the stream.
      */
     private static ContentException failedCheck(final Connection connection, final ContentDownload download, final Exception cause,
                                                 final long written) {
         boolean changed;
+        String checksum = null;
         try {
             changed = changed(connection, download);
+            if (!changed) {
+                checksum = storedChecksum(connection, download.dataId());
+                changed = (checksum == null);
+            }
         } catch (SQLException | EDSException e) {
             cause.addSuppressed(e);
             changed = true;
         }
         if (changed) {
-            return new ContentException("The content changed while it was streamed: " + cause.getMessage(), cause, false, written == 0);
+            return new ContentException("The content changed while it was streamed: " + cause.getMessage(), cause, null, written == 0);
         }
-        return new ContentException("The stored content failed its check: " + cause.getMessage(), cause, true);
+        return new ContentException("The stored content failed its check: " + cause.getMessage(), cause, checksum);
     }
 
     /** Whether the stored content is no longer the one the download was prepared for. */
@@ -248,7 +266,7 @@ public final class ContentStreamer {
      * as failed for it.
      */
     private static ContentException unreadable(final Exception cause) {
-        return new ContentException("The stored content could not be read: " + cause.getMessage(), cause, false);
+        return new ContentException("The stored content could not be read: " + cause.getMessage(), cause, null);
     }
 
     private static boolean causedByTheDatabase(final Throwable thrown) {
@@ -295,6 +313,16 @@ public final class ContentStreamer {
             statement.setLong(1, dataId);
             try (java.sql.ResultSet result = statement.executeQuery()) {
                 return result.next() ? result.getLong(1) : -1;
+            }
+        }
+    }
+
+    /** The checksum of the content now, by its row; null if the content is gone. */
+    private static String storedChecksum(final Connection connection, final long dataId) throws SQLException {
+        try (java.sql.PreparedStatement statement = connection.prepareStatement("SELECT checksum FROM eds_data WHERE id = ?")) {
+            statement.setLong(1, dataId);
+            try (java.sql.ResultSet result = statement.executeQuery()) {
+                return result.next() ? result.getString(1) : null;
             }
         }
     }

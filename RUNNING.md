@@ -470,7 +470,8 @@ each other. The fetch of inline content ends with an update of the sanity status
 the content: while any other request holds the row (an upload, a replace, a delete, a rotation),
 the update is skipped and written again at the next fetch; the answer of that fetch is unaffected
 (a damaged object is still answered as damaged), so the fetch waits for nothing; the same goes for
-the mark of damaged content at the end of a download. On PostgreSQL the skipped lock is `FOR UPDATE`,
+the mark of damaged content at the end of a download. Content which was replaced since it was read
+is not marked either, in both. On PostgreSQL the skipped lock is `FOR UPDATE`,
 which also conflicts with the holders of a key share (an insert of a part of the same content), where
 the old update did not: it only skips the mark now and then. H2, the test stone, has no `FOR NO KEY
 UPDATE`. What has no limit of its own: the work of

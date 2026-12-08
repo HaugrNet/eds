@@ -323,19 +323,27 @@ public class ShareBean {
         } catch (UncheckedIOException e) {
             if ((e.getCause() instanceof ContentStreamer.ContentException content) && content.isDamaged()) {
                 LOGGER.error("The content of the Data Object {} failed its check while streaming: {}", download.objectId(), content.getMessage());
-                try {
-                    StreamTransaction.run(userTransaction, settings.getStreamTransactionTimeout(), () -> {
-                        // A row which an upload holds is left alone: the upload writes the status itself.
-                        dao.updateSanityStatusIfFree(download.dataId(), SanityStatus.FAILED);
-                        return null;
-                    });
-                } catch (RuntimeException failure) {
-                    // The response has begun: what the client gets is the failure of the stream, not this one.
-                    LOGGER.warn("The damaged content of the Data Object {} could not be marked: {}", download.objectId(), failure.getMessage());
+                if (markDamaged(dao, download, content.damagedChecksum())) {
+                    SanityReport.contentFailed();
                 }
-                SanityReport.contentFailed();
             }
             throw e.getCause();
+        }
+    }
+
+    /**
+     * Marks the damage for the content with the checksum which was seen; false if the row was held, replaced, or the mark failed.
+     * Then the sanity report gets no alarm for this download either, as nothing was stored; the next download which finds the damage marks it.
+     */
+    private boolean markDamaged(final DataDao dao, final ContentDownload download, final String checksum) {
+        try {
+            // A row which an upload holds, or which it replaced, is left alone: the upload writes the status itself.
+            return StreamTransaction.run(userTransaction, settings.getStreamTransactionTimeout(),
+                    () -> dao.updateSanityStatusIfFree(download.dataId(), SanityStatus.FAILED, checksum));
+        } catch (RuntimeException failure) {
+            // The response has begun: what the client gets is the failure of the stream, not this one.
+            LOGGER.warn("The damaged content of the Data Object {} could not be marked: {}", download.objectId(), failure.getMessage());
+            return false;
         }
     }
 

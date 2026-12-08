@@ -23,14 +23,11 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayInputStream;
-import java.lang.reflect.InvocationTargetException;
-import java.lang.reflect.Proxy;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.LocalDateTime;
 import java.util.Base64;
 import java.util.List;
-import jakarta.persistence.EntityManager;
-import jakarta.persistence.Query;
 import net.haugr.eds.api.common.Action;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.requests.FetchDataRequest;
@@ -332,41 +329,6 @@ final class ChecksumAlgorithmTest extends DatabaseSetup {
         set(internalId, checksum, SanityStatus.OK);
     }
 
-    /**
-     * An entity manager which runs the action once, when the query of the named kind is created: right after the
-     * first read of the checksum, or right before the status is stored.
-     */
-    private EntityManager acting(final String queryPrefix, final boolean after, final Runnable action) {
-        final boolean[] done = {false};
-        return (EntityManager) Proxy.newProxyInstance(getClass().getClassLoader(), new Class<?>[]{EntityManager.class}, (proxy, method, args) -> {
-            final boolean named = "createNamedQuery".equals(method.getName()) && ((String) args[0]).startsWith(queryPrefix);
-            if (named && !after && !done[0]) {
-                done[0] = true;
-                action.run();
-            }
-            try {
-                final Object result = method.invoke(entityManager, args);
-                if (named && after && !done[0]) {
-                    return Proxy.newProxyInstance(getClass().getClassLoader(), new Class<?>[]{Query.class}, (queryProxy, queryMethod, queryArgs) -> {
-                        try {
-                            final Object value = queryMethod.invoke(result, queryArgs);
-                            if ("getSingleResult".equals(queryMethod.getName()) && !done[0]) {
-                                done[0] = true;
-                                action.run();
-                            }
-                            return (value == result) ? queryProxy : value;
-                        } catch (InvocationTargetException e) {
-                            throw e.getCause();
-                        }
-                    });
-                }
-                return result;
-            } catch (InvocationTargetException e) {
-                throw e.getCause();
-            }
-        });
-    }
-
     private Object checkedOf(final long internalId) {
         return entityManager.createQuery("select d.sanityChecked from DataEntity d where d.id = :id")
                 .setParameter("id", internalId).getSingleResult();
@@ -393,5 +355,48 @@ final class ChecksumAlgorithmTest extends DatabaseSetup {
         assertEquals(SanityStatus.BLOCKED, manager.processEntity(internalId));
         assertEquals(SanityStatus.OK, entityManager.createQuery("select d.sanityStatus from DataEntity d where d.id = :id", SanityStatus.class)
                 .setParameter("id", internalId).getSingleResult());
+    }
+
+    @Test
+    void testAnOkResultIsNotWrittenForReplacedContent() {
+        final long internalId = dataIdOf(add("replaced before the result", generateData(3000)));
+        final LocalDateTime dateOfTheReplacement = LocalDateTime.of(2020, 1, 1, 0, 0);
+        final SanityManager manager = new SanityManager(mine, acting("data.updateSanityStatus", false, () -> {
+            replace(internalId);
+            entityManager.createQuery("update DataEntity d set d.sanityChecked = :checked where d.id = :id")
+                    .setParameter("checked", dateOfTheReplacement).setParameter("id", internalId).executeUpdate();
+        }));
+
+        assertEquals(SanityStatus.BLOCKED, manager.processEntity(internalId), "the digest was made for the content before");
+        assertEquals(SanityStatus.OK, statusOfRow(internalId));
+        assertEquals(dateOfTheReplacement, checkedOf(internalId), "the check date is the one of the replacement");
+    }
+
+    @Test
+    void testAnOkResultDoesNotOverwriteAMarkOfTheSameContent() {
+        final long internalId = dataIdOf(add("marked while checked", generateData(3000)));
+        final String checksum = entityManager.createQuery("select d.checksum from DataEntity d where d.id = :id", String.class)
+                .setParameter("id", internalId).getSingleResult();
+        final SanityManager manager = new SanityManager(mine, acting("data.updateSanityStatus", false, () -> set(internalId, checksum, SanityStatus.FAILED)));
+
+        assertEquals(SanityStatus.BLOCKED, manager.processEntity(internalId), "a mark which came meanwhile is not taken back");
+        assertEquals(SanityStatus.FAILED, statusOfRow(internalId));
+    }
+
+    @Test
+    void testADamageFoundForARowMarkedMeanwhileLeavesTheMark() {
+        final long internalId = dataIdOf(add("damaged and marked while checked", generateData(3000)));
+        damage(internalId);
+        final String checksum = entityManager.createQuery("select d.checksum from DataEntity d where d.id = :id", String.class)
+                .setParameter("id", internalId).getSingleResult();
+        final SanityManager manager = new SanityManager(mine, acting("data.updateSanityStatus", false, () -> set(internalId, checksum, SanityStatus.FAILED)));
+
+        assertEquals(SanityStatus.BLOCKED, manager.processEntity(internalId), "the mark is there, the job does not write it again");
+        assertEquals(SanityStatus.FAILED, statusOfRow(internalId));
+    }
+
+    private SanityStatus statusOfRow(final long internalId) {
+        return entityManager.createQuery("select d.sanityStatus from DataEntity d where d.id = :id", SanityStatus.class)
+                .setParameter("id", internalId).getSingleResult();
     }
 }

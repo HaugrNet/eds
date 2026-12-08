@@ -1908,8 +1908,9 @@ Non-goals:
   the connection is aborted. A chunk is never written before its GCM tag has been
   verified, so a client never receives an unverified byte. A chunk which fails its
   check, or stored bytes which are not what the header says, mark the object
-  `sanity_status` FAILED in a separate transaction and add it to the sanity report
-  (an error is logged); a client which goes away, a write timeout, a lost place or
+  `sanity_status` FAILED in a separate transaction, only if the row still has the checksum
+  the stream saw (content replaced meanwhile is not marked), and add it to the sanity report
+  if it was marked (an error is logged); a client which goes away, a write timeout, a lost place or
   a database failure do not mark it.
 - Rotation and replacement: between preparing a download and its stream, a rotation
   of the Circle Secret may have re-encrypted the content, or an upload replaced it.
@@ -2106,7 +2107,7 @@ by a different way of reading:
    place, and their tail waits at least 30 seconds for the row it ends on. What
    reads and waits for nothing: the fetch of inline content and the mark of damaged
    content after a download save the sanity status only if the row is free (`FOR UPDATE
-   SKIP LOCKED`; a held row, whoever holds it, is skipped and the next fetch writes the status again; the answer of this fetch is unaffected; PostgreSQL's FOR UPDATE also conflicts with FOR KEY SHARE holders, where the old UPDATE did not, which only skips the mark now and then, and H2 has no FOR NO KEY UPDATE), so a
+   SKIP LOCKED`, and only for the content the verdict was made for, the row with the checksum which was read; a held row, whoever holds it, is skipped and the next fetch writes the status again; the answer of this fetch is unaffected; PostgreSQL's FOR UPDATE also conflicts with FOR KEY SHARE holders, where the old UPDATE did not, which only skips the mark now and then, and H2 has no FOR NO KEY UPDATE), so a
    loop of reads can't pin the pool behind a slow upload. Login and logout, which write
    the session row, are timed alone and are limited by the places of the passphrases. The managers which write say so in code: a counted manager must be given the limit,
    and a lock helper of a DAO which was given it refuses to run for a write which
@@ -2310,10 +2311,15 @@ worked in Java:
   never by the stored text, and is not checked again (only `OK` objects are picked). Every object
   is checked in its own transaction with the stream timeout; a run checks at most
   `eds.sanity.check.max.objects` (1000; 0: no limit) and never loops on an object it
-  can't check (status BLOCKED, tried again later); the check date is set whatever the
-  outcome.
+  can't check (status BLOCKED, tried again later). The result is written only for the
+  content which was read first (`where checksum = <the one read first>`), and OK is not
+  written over a mark of FAILED which came meanwhile: content which was replaced
+  meanwhile is BLOCKED, with no check date set, and checked again later, and an object which
+  was marked FAILED meanwhile is BLOCKED and keeps its mark (only OK objects are picked). A pass never
+  takes a mark of FAILED back; a replacement and the fetch of inline content do.
 - **Reporting**: `SanityReport` (last run, checked, failed in the run, failed in total;
-  also updated when a download finds a damaged object) and the health group
+  also updated when a download finds a damaged object and marks it: a download whose mark was
+  skipped, because the row was held or the content replaced, or failed, does not raise it) and the health group
   `/q/health/group/sanity` on the management port (SmallRye Health, `SanityHealthCheck`),
   DOWN while any object is marked failed (data: `enabled`, `lastRun`, `checkedLastRun`,
   `failedLastRun`, `failedObjects`). It isn't part of readiness, so damaged data doesn't

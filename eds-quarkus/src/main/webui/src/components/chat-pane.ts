@@ -6,7 +6,7 @@ import { openKeysDialog } from './keys-dialog';
 import { chat, chatUnavailable, type ChatMessage, type ChatReceipt, type ChatTyping } from '../chat';
 import { refusal, roomState } from '../e2e/rooms';
 import { clear, formatSize, formatTime, h } from '../dom';
-import { upload } from '../media';
+import { refuseName, upload } from '../media';
 import { api, errorMessage, session } from '../session';
 import { foldersOf } from './file-actions';
 import { DRAG_NAME, DRAG_TYPE } from './files';
@@ -452,12 +452,9 @@ export class EdsChat extends HTMLElement {
       if (!name) {
         return;
       }
-      if (name.startsWith('.')) {
-        error.textContent = t('Names starting with a dot are hidden in Rune, so they aren\'t allowed here.');
-        return;
-      }
       error.textContent = '';
       try {
+        refuseName(name);
         const parent = select.value || undefined;
         const created = await api.data.postData({ processDataRequest: { circleId: circle.circleId, folderId: parent, dataName: await protectName(circle.circleId as string, name), typeName: 'folder' } });
         const parentLabel = parent ? select.selectedOptions[0]?.textContent ?? '' : '';

@@ -7,7 +7,7 @@ import { accountRecoveryCode, issuedCode, readTypedCode } from '../src/recovery-
 import { own } from '../src/own.ts';
 import { sizedPicture, pictureIds } from '../src/avatar-pictures.ts';
 import { sizedEventPicture } from '../src/event-icons.ts';
-import { MAX_NAME_LENGTH, shownName } from '../src/e2e/name-rules.ts';
+import { MAX_NAME_LENGTH, nameProblem, plainName, shownName } from '../src/e2e/name-rules.ts';
 import { appRoot } from '../src/app-root.ts';
 import { invitationFragment } from '../src/e2e/convention.ts';
 import { fromBase32 } from '../src/e2e/bytes.ts';
@@ -220,6 +220,16 @@ same('a joiner or a tag outside a sequence shows that it is there', [shownName('
 same('a mark on nothing shows that it is there', [shownName('\u0301x.jpg'), shownName('a \u0301b')], ['�x.jpg', 'a �b']);
 same('letters with their marks stay', shownName('Zoe\u0308 न\u093F.txt'), 'Zoe\u0308 न\u093F.txt'.normalize('NFC'));
 
+// --- The name the client checks before it sends it (RUNE-DOT-1) --------------------------
+same('a name with a dot first is a dot name, also behind spaces the stone trims', ['.env', ' .env', '\u00A0.env', '\u3000.env', '\u001F.env', '..', '.'].map(nameProblem),
+  ['dot', 'dot', 'dot', 'dot', 'dot', 'dot', 'dot']);
+same('a name of nothing but spaces is empty', ['', '  ', '\u00A0\u2003', '\t\n'].map(nameProblem), ['empty', 'empty', 'empty', 'empty']);
+same('ordinary names have no problem', ['report.pdf', 'a.b', 'Steuererklärung 2026.pdf', '📷 Фото.jpg', 'a  b', 'x.'].map(nameProblem), [null, null, null, null, null, null]);
+same('a name which the stone refuses for other reasons is left to the stone', [nameProblem('a\u200Bb'), nameProblem('\uFEFFx')], [null, null]);
+same('a plain name is trimmed with the stone\'s set, and a run of spaces is one space', [plainName('a   b '), plainName(' \u00A0a\u2003\u3000b\t'), plainName('\u001Fa\u001F')], ['a b', 'a b', 'a']);
+same('a tab inside stays, and so does a mark of the stone\'s other rules', [plainName('a\tb'), plainName('\uFEFFx')], ['a\tb', '\uFEFFx']);
+same('a plain name is in normal form C', plainName('e\u0301 .txt'), 'é .txt');
+
 // --- The root of the app ----------------------------------------------------------------
 same('the root of the stone', [appRoot('/'), appRoot('/index.html')], ['/', '/']);
 same('the prefix of a reverse proxy is kept', [appRoot('/rune/'), appRoot('/rune/index.html')], ['/rune/', '/rune/']);
@@ -427,6 +437,18 @@ function page(locks: FakeLocks | null, id: string, log: string[], extra: { sweep
 }
 {
   const source = (file: string) => readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8');
+  const named = (file: string, from: string, to: string) => {
+    const text = source(file);
+    return text.slice(text.indexOf(from), text.indexOf(to, text.indexOf(from)));
+  };
+  same('no place which names a file or a folder tests the dot by itself', ['media.ts', 'components/files.ts', 'components/file-actions.ts', 'components/chat-pane.ts'].map((file) => source(file).includes("startsWith('.')")),
+    [false, false, false, false]);
+  same('an upload checks the name before it registers the Data Object, and a move to a room does not',
+    [named('media.ts', 'export async function upload(', 'postData(').includes('refuseName('), named('media.ts', 'export async function moveToRoom(', 'export interface UploadProgress').includes('refuseName(')], [true, false]);
+  same('the folder, the rename and the folder of the share dialog check the name',
+    [named('components/files.ts', 'private async createFolder', 'protectName(').includes('refuseName('), named('components/file-actions.ts', 'async function rename(', 'protectName(').includes('refuseName('),
+      named('components/chat-pane.ts', "const create = h('button'", 'protectName(').includes('refuseName(')], [true, true, true]);
+  same('a name in a chamber is stored in its plain form', named('e2e/names.ts', 'export async function protectName', 'export async function revealName').includes('plainName(name)'), true);
   const guard = source('staging-guard.ts');
   same('the guard never mentions the key store, the root of the storage, or a removal', [/rune-keys|getDirectory|removeEntry|\.remove\(|localStorage/.test(guard)], [false]);
   const storageSource = source('storage.ts');

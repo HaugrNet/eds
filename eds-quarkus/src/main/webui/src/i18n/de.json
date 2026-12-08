@@ -202,6 +202,7 @@
   "More": "Mehr",
   "Actions for {name}": "Aktionen für {name}",
   "Names starting with a dot are hidden in Rune, so they aren't allowed here.": "Namen mit einem Punkt am Anfang sind in Rune versteckt und daher hier nicht erlaubt.",
+  "A name can't be empty.": "Ein Name darf nicht leer sein.",
   "Resume download": "Download fortsetzen",
   "Download": "Herunterladen",
   "Rename": "Umbenennen",

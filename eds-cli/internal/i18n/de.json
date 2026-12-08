@@ -126,7 +126,6 @@
   "The group @%s is removed.": "Die Gruppe @%s ist entfernt.",
   "The invitation link has no address of a stone.": "Der Einladungslink enthält keine Adresse eines Steins.",
   "The invitation link is damaged; ask for it again.": "Der Einladungslink ist beschädigt; bitte noch einmal darum.",
-  "The name must not be empty.": "Der Name darf nicht leer sein.",
   "The passphrase on %q is changed, and Tolk has the new one.": "Die Passphrase auf %q ist geändert, und Tolk kennt die neue.",
   "The stone %q refused the account or the passphrase. Change them with 'tolk update stone %s'.": "Der Stein %q hat das Konto oder die Passphrase abgelehnt. Ändere sie mit 'tolk update stone %s'.",
   "The stone has no setting %q. See 'tolk stone settings'.": "Der Stein hat keine Einstellung %q. Siehe 'tolk stone settings'.",

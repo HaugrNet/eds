@@ -1,11 +1,12 @@
 import type { Circle, Metadata } from '../api';
-import { moveToRoom } from '../media';
+import { moveToRoom, refuseName } from '../media';
 import { myRooms } from '../account';
 import { chat } from '../chat';
 import { download, isPaused } from '../downloads';
 import { h } from '../dom';
 import { api, errorMessage } from '../session';
 import { protectName, revealNames } from '../e2e/names';
+import { plainName } from '../e2e/name-rules';
 import { t } from '../i18n';
 
 /** What the files pane gives the action menu. */
@@ -50,15 +51,13 @@ async function share(metadata: Metadata, context: FileContext): Promise<void> {
 }
 
 async function rename(metadata: Metadata, context: FileContext): Promise<void> {
-  const name = prompt(t('New name'), metadata.dataName ?? '')?.trim();
-  if (!name || name === metadata.dataName) {
-    return;
-  }
-  if (name.startsWith('.')) {
-    context.report(t('Names starting with a dot are hidden in Rune, so they aren\'t allowed here.'));
+  const entered = prompt(t('New name'), metadata.dataName ?? '');
+  const name = entered === null ? '' : plainName(entered);
+  if (!name || name === plainName(metadata.dataName ?? '')) {
     return;
   }
   try {
+    refuseName(name);
     const stored = await protectName(context.circle.circleId as string, name);
     await api.data.putDataById({ dataId: metadata.dataId as string, processDataRequest: { dataName: stored } });
     await context.refresh();

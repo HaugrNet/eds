@@ -2,7 +2,7 @@ import type { Circle, Metadata } from '../api';
 import { inChamber, shownSize } from '../e2e/files';
 import { protectName, revealNames } from '../e2e/names';
 import { clear, formatSize, formatTime, h } from '../dom';
-import { upload } from '../media';
+import { refuseName, upload } from '../media';
 import { chat } from '../chat';
 import { api, errorMessage } from '../session';
 import { openPreview } from './preview';
@@ -315,9 +315,10 @@ export class EdsFiles extends HTMLElement {
       return;
     }
     try {
+      refuseName(name);
       await api.data.postData({ processDataRequest: {
         circleId: this.circle.circleId, folderId: this.path[this.path.length - 1]?.id,
-        dataName: await protectName(this.circle.circleId as string, name.trim()), typeName: 'folder',
+        dataName: await protectName(this.circle.circleId as string, name), typeName: 'folder',
       } });
       await this.refresh();
     } catch (e) {

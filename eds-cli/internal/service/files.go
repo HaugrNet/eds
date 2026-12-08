@@ -4,6 +4,7 @@ import (
 	"context"
 	"sort"
 	"strings"
+	"unicode"
 
 	"github.com/HaugrNet/eds/eds-cli/internal/client"
 	"github.com/HaugrNet/eds/eds-cli/internal/exit"
@@ -145,13 +146,23 @@ func (st *Stone) MakeFolders(ctx context.Context, room *Room, path []string) (st
 	return folderID, nil
 }
 
+// nameSpace is what the stone trims from the ends of a name before it tests
+// it (AbstractRequest.isSpace), as Rune's plainName does: the space
+// separators, the line and paragraph separators, TAB to CR and U+001C to
+// U+001F.
+func nameSpace(r rune) bool {
+	return unicode.In(r, unicode.Zs, unicode.Zl, unicode.Zp) || (r >= '\t' && r <= '\r') || (r >= 0x1c && r <= 0x1f)
+}
+
 // CheckName refuses names Rune refuses: empty ones, and those starting with
-// a dot, which are hidden.
+// a dot, which are hidden. The stone trims a name before it tests it, so the
+// dot is tested behind spaces too.
 func CheckName(name string) error {
-	if strings.TrimSpace(name) == "" {
-		return exit.New(exit.Usage, "%s", i18n.T("The name must not be empty."))
+	trimmed := strings.TrimFunc(name, nameSpace)
+	if trimmed == "" {
+		return exit.New(exit.Usage, "%s", i18n.Rune("A name can't be empty."))
 	}
-	if strings.HasPrefix(name, ".") {
+	if strings.HasPrefix(trimmed, ".") {
 		return exit.New(exit.Usage, "%s", i18n.Rune("Names starting with a dot are hidden in Rune, so they aren't allowed here."))
 	}
 	return nil

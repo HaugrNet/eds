@@ -86,3 +86,29 @@ export function shownName(name: string): string {
   const points = [...shown];
   return points.length > MAX_NAME_LENGTH ? `${points.slice(0, MAX_NAME_LENGTH - 1).join('')}…` : shown;
 }
+
+/**
+ * What the stone trims from the ends of a name before it tests it
+ * (AbstractRequest.isSpace): the space separators, the line and paragraph
+ * separators, and the controls TAB to CR and U+001C to U+001F. Not
+ * String.trim(), which also trims U+FEFF and leaves U+001C to U+001F.
+ */
+const ENDS = /^[\p{Zs}\p{Zl}\p{Zp}\t-\r\u001C-\u001F]+|[\p{Zs}\p{Zl}\p{Zp}\t-\r\u001C-\u001F]+$/gu;
+
+/** The name as the stone reads it: trimmed with its set, and each run of space separators inside is one space. */
+export function plainName(name: string): string {
+  return name.replace(ENDS, '').normalize('NFC').replace(/\p{Zs}+/gu, ' ');
+}
+
+/**
+ * What is wrong with a name before it is sent: nothing left of it, or a dot
+ * first (the stone refuses it too, as Rune hides such names). In a chamber
+ * the stone sees only ciphertext and can't refuse either.
+ */
+export function nameProblem(name: string): 'empty' | 'dot' | null {
+  const plain = plainName(name);
+  if (plain === '') {
+    return 'empty';
+  }
+  return plain.startsWith('.') ? 'dot' : null;
+}

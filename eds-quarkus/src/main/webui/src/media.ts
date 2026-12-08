@@ -4,6 +4,7 @@ import { api, BASE_PATH, session } from './session';
 import { t } from './i18n';
 import { inChamber, protectBlob, revealBlob, type Passed } from './e2e/files';
 import { protectName } from './e2e/names';
+import { nameProblem } from './e2e/name-rules';
 import { namesAnotherRoom } from './room-of';
 
 /** Media types the browser may show inline; EDS serves only these inline. */
@@ -156,7 +157,8 @@ export async function moveToRoom(metadata: Metadata, fromCircleId: string, toCir
     if (plain.unprotected) {
       throw new Error(t('This file is not protected: it was written by an app which does not know chambers. Download it, and upload it where it should go.'));
     }
-    await upload(new File([plain.blob], metadata.dataName ?? 'file', { type: metadata.mediaType ?? '' }), toCircleId, undefined, () => undefined);
+    // A name which an older Rune wrote with a dot in a chamber may still be moved to another chamber (the stone refuses a dot name in a room).
+    await store(new File([plain.blob], metadata.dataName ?? 'file', { type: metadata.mediaType ?? '' }), toCircleId, undefined, () => undefined);
   } finally {
     await plain.release();
   }
@@ -177,6 +179,26 @@ export interface UploadProgress {
  * would stay in the room's files, and refuse the next try for its name.
  */
 export async function upload(file: File, circleId: string, folderId: string | undefined, progress: UploadProgress): Promise<string> {
+  refuseName(file.name);
+  return store(file, circleId, folderId, progress);
+}
+
+/**
+ * Throws, with the text for the Member, when a name can't be used: nothing
+ * left of it, or a dot first. In a chamber the stone can't refuse it, so
+ * every place which names a file or a folder asks here before it sends.
+ */
+export function refuseName(name: string): void {
+  const problem = nameProblem(name);
+  if (problem === 'empty') {
+    throw new Error(t('A name can\'t be empty.'));
+  }
+  if (problem === 'dot') {
+    throw new Error(t('Names starting with a dot are hidden in Rune, so they aren\'t allowed here.'));
+  }
+}
+
+async function store(file: File, circleId: string, folderId: string | undefined, progress: UploadProgress): Promise<string> {
   const mediaType = /^[a-zA-Z0-9][a-zA-Z0-9!#$&^_.+-]{0,126}\/[a-zA-Z0-9][a-zA-Z0-9!#$&^_.+-]{0,126}$/.test(file.type) ? file.type : undefined;
   const registered = await api.data.postData({
     processDataRequest: { circleId, folderId, dataName: await protectName(circleId, file.name), mediaType },

@@ -321,7 +321,7 @@ and stored in the place of the name (the API's `dataName`). The stone, a databas
 operator see only Base64url ciphertext, never "tax return.pdf". A client encrypts the name when it
 creates, uploads, renames, copies or moves into the chamber, and decrypts it to show it; a name
 written by a client that does not know chambers is shown as it is, as its unreadable content would be.
-The root folder keeps its `/`.
+The root folder keeps its `/`. A client stores the plain form of a name: trimmed with the stone's set of spaces, in normal form C, each run of space separators one space. Rune and Tolk refuse an empty name and a name with a dot first (also behind spaces) before they encrypt it, as the stone can't see it (RUNE-DOT-1); the other rules of the stone for names are applied by the client only when it shows a name, below.
 
 The stored name is longer than the name a person types (the ciphertext of a 75-character name, Base64url,
 is about 494 characters), so the stone's name column holds up to `MAX_DATA_NAME_LENGTH` (512); the

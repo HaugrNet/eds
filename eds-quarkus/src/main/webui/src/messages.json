@@ -28,7 +28,8 @@
     { "pattern": "The (new )?name of (the new )?(the )?Data Object is invalid", "text": "The name is empty or too long (at most 75 characters)." },
     { "pattern": "^The account has the passphrase which an administrator made it with; choose a new passphrase first\\.?$", "text": "Choose a passphrase of your own first." },
     { "pattern": "^The new passphrase is the one the account was made with; choose another\\.?$", "text": "Choose a passphrase other than the one you were given." },
-    { "pattern": "^It is only permitted to .* when authenticating with Passphrase\\.?$", "text": "This needs your passphrase." }
+    { "pattern": "^It is only permitted to .* when authenticating with Passphrase\\.?$", "text": "This needs your passphrase." },
+    { "pattern": "(?:repeat the request after a second|[Tt]ry again(?: shortly)?)\\.?$", "text": "The stone is busy at the moment, and this request was not carried out. Try again in a moment." }
   ],
   "words": [
     ["Data Objects", "files"],

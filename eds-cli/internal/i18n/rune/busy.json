@@ -1,0 +1,36 @@
+{
+  "about": "What Rune (busy.ts) and Tolk (eds-cli, internal/client/busy.go) send again when the stone answers SERVICE_BUSY (503): the stone has done nothing, but a request is sent again only if it can be sent twice with the same effect: a read, a delete, a replacement of a thumbnail. Every other write, and every act which carries a passphrase, is not: its user is there, and the message asks them to repeat it. 'repeats' is how often at most (so three tries), 'baseMs' the pause before the first repeat, doubled before the next and spread by a random unit of 0.5 to 1.5. A row is a method and a path of the API after /api/v1, with {} for an ID and '*' for any path; 'repeats' of a row replaces the general number, and a number is at least 1; 'json' marks a JSON request, which the stone may answer with HTTP 200 and the busy return code in its body. A HEAD answer has no body to tell the stone's 503 from a gateway's: only Tolk sends a HEAD (Rune never does), and it repeats it. 'vectors' are what both clients test their table with.",
+  "repeats": 2,
+  "baseMs": 1000,
+  "rows": [
+    { "method": "GET", "path": "*" },
+    { "method": "HEAD", "path": "*" },
+    { "method": "DELETE", "path": "/data/{}" },
+    { "method": "PUT", "path": "/data/{}/thumbnail", "repeats": 1 },
+    { "method": "POST", "path": "/data/{}/token" },
+    { "method": "POST", "path": "/trustees/fetchTrustees", "json": true }
+  ],
+  "vectors": [
+    { "method": "GET", "path": "/circles", "repeats": 2 },
+    { "method": "GET", "path": "/data/{}/content", "repeats": 2 },
+    { "method": "HEAD", "path": "/data/{}/content", "repeats": 2 },
+    { "method": "DELETE", "path": "/data/{}", "repeats": 2 },
+    { "method": "PUT", "path": "/data/{}/thumbnail", "repeats": 1 },
+    { "method": "POST", "path": "/data/{}/token", "repeats": 2 },
+    { "method": "POST", "path": "/trustees/fetchTrustees", "repeats": 2 },
+    { "method": "POST", "path": "/data", "repeats": 0 },
+    { "method": "PUT", "path": "/data/{}", "repeats": 0 },
+    { "method": "POST", "path": "/data/{}/move", "repeats": 0 },
+    { "method": "PUT", "path": "/data/{}/content", "repeats": 0 },
+    { "method": "POST", "path": "/circles", "repeats": 0 },
+    { "method": "POST", "path": "/members/createMember", "repeats": 0 },
+    { "method": "POST", "path": "/members/inviteMember", "repeats": 0 },
+    { "method": "POST", "path": "/members/alterMember", "repeats": 0 },
+    { "method": "POST", "path": "/members/deleteMember", "repeats": 0 },
+    { "method": "POST", "path": "/members/updateMember", "repeats": 0 },
+    { "method": "POST", "path": "/members/login", "repeats": 0 },
+    { "method": "POST", "path": "/settings", "repeats": 0 },
+    { "method": "POST", "path": "/trustees/addTrustee", "repeats": 0 },
+    { "method": "DELETE", "path": "/circles/{}/trustees/{}", "repeats": 0 }
+  ]
+}

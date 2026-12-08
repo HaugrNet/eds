@@ -253,6 +253,19 @@ As of 2026-11-17.
 - **Files**: folders, new folder, rename, move (also to another room), delete,
   upload with progress, share in the chat, live refresh; downloads with progress,
   pause and resume, also across a reload.
+- **Busy stone** (CLIENT-BUSY-1): when the stone answers SERVICE_BUSY (503 with its own return code; it has done
+  nothing), Rune sends the request again, twice at most, for the requests of `busy.json` only: every read, the
+  delete of a Data Object, the replacement of a thumbnail (once), a download token and the JSON read of the trustees.
+  The pause before the first repeat is 0.5 to 1.5 seconds, before the second 1 to 3 seconds (a random unit, so refused requests
+  do not come back together): 4.5 seconds at the worst. A pause which the caller cancels (a paused download) ends with
+  the reason of the cancel. Not repeated: every write which is not safe to send twice (add, rename, move, copy,
+  create, invite, trustee, role, settings, features), the upload of content (a stream), and everything which carries a
+  passphrase: its user is there, and the message ("The stone is busy at the moment, and this request was not carried
+  out. Try again in a moment.", one text for every busy sentence of the stone) asks them to repeat it. A 503 without
+  a return code is a gateway's and is not repeated. A write is added to the table only when sending it twice has the same
+  effect, never on the strength of "nothing was changed" alone (a rolled back commit with an unknown outcome would
+  double it). Rune never sends HEAD. After a failed upload the registration is removed in the background; an upload of
+  the same name waits for that.
 - Members who can only read a room get no chat input and no file changes.
 - Images and videos render inline in chat via thumbnails / `<video>` with range
   requests, using short-lived download tokens (media elements can't send an
@@ -602,6 +615,7 @@ use; Tolk keeps copies, and its tests fail when they differ:
 |---|---|---|
 | `i18n/de.json` | the German catalog; English texts are the keys | copy in `eds-cli/internal/i18n/rune/`, renewed by `go generate` |
 | `messages.json` | the table that turns EDS's messages into Rune's texts | copy, the same way |
+| `busy.json` | what is sent again when the stone is busy (the requests, how often, the pause) and the vectors both test it with | copy, the same way |
 | `rune-theme.css`, `themes.css` | the palettes | read by a Go test |
 | `qr.ts`, `layout.ts`, `avatars.ts` | QR encoder, layout tree, avatar IDs | ported by hand |
 

@@ -4,7 +4,8 @@ import { api, BASE_PATH, session } from './session';
 import { t } from './i18n';
 import { inChamber, protectBlob, revealBlob, type Passed } from './e2e/files';
 import { protectName } from './e2e/names';
-import { nameProblem } from './e2e/name-rules';
+import { nameProblem, plainName } from './e2e/name-rules';
+import { repeatingFetch } from './busy';
 import { namesAnotherRoom } from './room-of';
 
 /** Media types the browser may show inline; EDS serves only these inline. */
@@ -48,18 +49,21 @@ export async function contentUrl(dataId: string): Promise<string> {
   return url;
 }
 
+// A busy stone is asked again before the content starts (busy.ts).
+const repeating = repeatingFetch();
+
 /**
  * Reads the content of a Data Object with its download token. A token ends
  * with the content it was made for (new content, or a rotation of the
  * room's secret), so a refusal is answered once with a new token.
  */
 export async function fetchContent(dataId: string, init?: RequestInit): Promise<Response> {
-  const response = await fetch(await contentUrl(dataId), init);
+  const response = await repeating(await contentUrl(dataId), init);
   if (response.status !== 401) {
     return response;
   }
   tokens.delete(dataId);
-  return fetch(await contentUrl(dataId), init);
+  return repeating(await contentUrl(dataId), init);
 }
 
 export function forgetTokens(): void {
@@ -175,8 +179,11 @@ export interface UploadProgress {
  * stores a thumbnail for images and videos. In a chamber both are
  * encrypted first (E2E.md); the stone gets the name, the media type and
  * what it can't read. Returns the new ID. If the
- * content doesn't arrive, the registration is removed again: an empty entry
- * would stay in the room's files, and refuse the next try for its name.
+ * content doesn't arrive, the registration is removed again (after the error
+ * is shown; a new upload of the same name waits for the removal): an empty
+ * entry would stay in the room's files, and refuse the next try for its name.
+ * Without a session at that moment (a log out) the removal can't be made, and
+ * the empty entry stays until somebody deletes it.
  */
 export async function upload(file: File, circleId: string, folderId: string | undefined, progress: UploadProgress): Promise<string> {
   refuseName(file.name);
@@ -198,7 +205,18 @@ export function refuseName(name: string): void {
   }
 }
 
+// The removals of registrations after failed uploads, which run on after the error is shown, by room, folder and name.
+const removals = new Map<string, Promise<void>>();
+
+function removeLater(key: string, dataId: string): void {
+  const removal = api.data.deleteDataById({ dataId }).then(() => undefined, () => undefined).finally(() => removals.delete(key));
+  removals.set(key, removal);
+}
+
 async function store(file: File, circleId: string, folderId: string | undefined, progress: UploadProgress): Promise<string> {
+  const key = `${circleId}/${folderId ?? ''}/${plainName(file.name)}`;
+  // A try again of the same name must not meet the registration of the failed one.
+  await removals.get(key);
   const mediaType = /^[a-zA-Z0-9][a-zA-Z0-9!#$&^_.+-]{0,126}\/[a-zA-Z0-9][a-zA-Z0-9!#$&^_.+-]{0,126}$/.test(file.type) ? file.type : undefined;
   const registered = await api.data.postData({
     processDataRequest: { circleId, folderId, dataName: await protectName(circleId, file.name), mediaType },
@@ -209,7 +227,8 @@ async function store(file: File, circleId: string, folderId: string | undefined,
   try {
     body = await protectBlob(circleId, '', file);
   } catch (e) {
-    await api.data.deleteDataById({ dataId }).catch(() => undefined);
+    // The error is shown at once; the removal runs on, asked again by the stone's busy answers (busy.ts).
+    removeLater(key, dataId);
     throw e;
   }
   const content = new Promise<void>((resolve, reject) => {
@@ -240,8 +259,8 @@ async function store(file: File, circleId: string, folderId: string | undefined,
     await content;
   } catch (e) {
     await body.release();
-    // Best effort: without a connection it stays, and can be deleted by hand.
-    await api.data.deleteDataById({ dataId }).catch(() => undefined);
+    // Best effort: without a connection it stays, and can be deleted by hand. The error is shown at once.
+    removeLater(key, dataId);
     throw e;
   }
   await body.release();

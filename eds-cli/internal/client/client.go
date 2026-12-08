@@ -50,6 +50,9 @@ type Client struct {
 	// not this computer is allowed, in place of TOLK_ALLOW_HTTP of this
 	// process: the agent takes the decision of the command which asks.
 	PlainAllowed func() bool
+	// Pause and Spread are for tests only: a pause which a test records instead of waiting, and the random unit of the spread.
+	Pause  func(context.Context, time.Duration) error
+	Spread func() float64
 }
 
 // WithClaimCode sets the claim code, if one is given, and returns the client.
@@ -84,6 +87,14 @@ func (c *Client) callAt(ctx context.Context, op Operation, path, token string, i
 	if err := c.checkAddress(); err != nil {
 		return err
 	}
+	return c.repeating(ctx, op, func() error {
+		forget(out, env)
+		return c.attempt(ctx, op, path, token, in, out, env)
+	})
+}
+
+// attempt is one try of callAt: the request, and the decoding of its answer.
+func (c *Client) attempt(ctx context.Context, op Operation, path, token string, in, out any, env *Envelope) error {
 	var reader io.Reader
 	if in != nil {
 		body, err := json.Marshal(in)

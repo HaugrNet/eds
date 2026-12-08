@@ -2,6 +2,7 @@ import { Configuration, MembersApi, CirclesApi, DataApi, TrusteesApi, SettingsAp
 import { friendly } from './messages';
 import { t } from './i18n';
 import { BASE_PATH, isGatewayError, suspect } from './backend';
+import { repeatingFetch } from './busy';
 import { issuedCode } from './recovery-code';
 
 export { BASE_PATH };
@@ -45,6 +46,8 @@ export function session(): SessionInfo | null {
 const configuration = new Configuration({
   basePath: BASE_PATH,
   accessToken: async () => current?.token ?? '',
+  // A busy stone is asked again for the requests which can be sent twice (busy.ts).
+  fetchApi: repeatingFetch(),
   // A request without an answer of EDS: maybe EDS is down (backend.ts).
   middleware: [{
     onError: async () => {

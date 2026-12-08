@@ -915,6 +915,7 @@
   "Confirm with your passphrase": "Mit deiner Passphrase bestätigen",
   "This lasts, so Rune asks for your passphrase again: your session alone is not enough.": "Das bleibt bestehen, deshalb fragt Rune noch einmal nach deiner Passphrase: Deine Sitzung allein genügt nicht.",
   "This needs your passphrase.": "Dafür wird deine Passphrase gebraucht.",
+  "The stone is busy at the moment, and this request was not carried out. Try again in a moment.": "Der Stein ist gerade beschäftigt, und diese Anfrage wurde nicht ausgeführt. Versuche es gleich noch einmal.",
   "Change access": "Zugriff ändern",
   "Add {name} to the room?": "{name} zum Raum hinzufügen?",
   "Give {name} the access \"{access}\"?": "Soll {name} den Zugriff „{access}“ bekommen?"

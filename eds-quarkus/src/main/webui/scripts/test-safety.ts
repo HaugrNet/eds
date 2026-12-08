@@ -10,6 +10,9 @@ import { sizedEventPicture } from '../src/event-icons.ts';
 import { MAX_NAME_LENGTH, nameProblem, plainName, shownName } from '../src/e2e/name-rules.ts';
 import { appRoot } from '../src/app-root.ts';
 import { managesRoom, mayChangeStone, roleOf } from '../src/access-rules.ts';
+import { realPause, repeatable, repeatDelay, repeatingFetch, stoneBusy } from '../src/busy.ts';
+import busy from '../src/busy.json' with { type: 'json' };
+import messageTable from '../src/messages.json' with { type: 'json' };
 import { invitationFragment } from '../src/e2e/convention.ts';
 import { fromBase32 } from '../src/e2e/bytes.ts';
 import { noteGiven, tally, REACTIONS, type Given } from '../src/reactions.ts';
@@ -489,6 +492,124 @@ function page(locks: FakeLocks | null, id: string, log: string[], extra: { sweep
   same('a session which ends by itself starts the guard again', /export function sessionEnded[\s\S]*?\n}\n/.exec(source('session.ts'))?.[0].includes('guardSessionEnded') ?? false, true);
   same('the page claims before the first render', /startGuard\(session\(\) !== null\)[\s\S]*customElements\.define/.test(source('main.ts')), true);
   same('restoreDownloads waits for the guard', /export async function restoreDownloads[\s\S]*?\n}\n/.exec(source('downloads.ts'))?.[0].includes('ready()') ?? false, true);
+}
+
+// --- A busy stone: what is sent again, how often, and what is not (CLIENT-BUSY-1) ------------
+same('the pause before a repeat: 0.5 to 1.5 seconds, then 1 to 3 seconds', [repeatDelay(1, 0), repeatDelay(1, 1), repeatDelay(2, 0), repeatDelay(2, 1), repeatDelay(1, 0.999), repeatDelay(2, 0.999)],
+  [500, 1500, 1000, 3000, 1499, 2998]);
+const UUID = '0b8f2a4e-5d3c-4c11-9a77-2f0e6d1b3c55';
+for (const vector of busy.vectors) {
+  same(`${vector.method} ${vector.path} is repeated ${vector.repeats} times`, repeatable(vector.method, vector.path)?.repeats ?? 0, vector.repeats);
+}
+same('a path with an ID and a query is read by its form, with or without the address in front',
+  [repeatable('DELETE', `/api/v1/data/${UUID}`)?.repeats, repeatable('GET', `http://localhost:8080/api/v1/data/${UUID}/content?token=abc`)?.repeats, repeatable('POST', `/api/v1/data/${UUID}`)?.repeats ?? 0,
+    repeatable('PUT', `/api/v1/data/${UUID}/thumbnail`)?.repeats, repeatable('PUT', `/api/v1/data/${UUID}/content`)?.repeats ?? 0, repeatable('POST', `/api/v1/members/login`)?.repeats ?? 0],
+  [2, 2, 0, 1, 0, 0]);
+same('only the acts which Rune may send again twice are in the table: no write which adds, moves or changes, none which carries a passphrase',
+  busy.rows.filter((row) => row.method !== 'GET' && row.method !== 'HEAD').map((row) => `${row.method} ${row.path}`).sort(),
+  ['DELETE /data/{}', 'POST /data/{}/token', 'POST /trustees/fetchTrustees', 'PUT /data/{}/thumbnail']);
+
+const busyBody = (code: number, status = code): Response => new Response(JSON.stringify({ returnCode: code, returnMessage: 'The stone has as many changes under way as it allows at once; nothing was done, repeat the request after a second.' }), { status });
+interface Fake { calls: Array<{ url: string; init: RequestInit | undefined }>; served: Response[]; fetch: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response> }
+const fake = (...answers: Array<() => Response>): Fake => {
+  const calls: Fake['calls'] = [];
+  const served: Response[] = [];
+  return { calls, served, fetch: async (input, init) => { calls.push({ url: String(input), init }); served.push(answers[Math.min(calls.length, answers.length) - 1]()); return served[served.length - 1]; } };
+};
+const pauses: number[] = [];
+const noPause = async (ms: number): Promise<void> => { pauses.push(ms); };
+const ok = (): Response => new Response('{"returnCode":200}', { status: 200 });
+const refusedByWrite = (): Response => busyBody(503);
+
+{
+  const stone = fake(refusedByWrite, refusedByWrite, ok);
+  pauses.length = 0;
+  const answered = await repeatingFetch(stone.fetch, noPause, () => 0)(`/api/v1/data/${UUID}`, { method: 'DELETE' });
+  same('a delete answered busy twice is sent again and then done, with the pauses', [answered.status, stone.calls.length, pauses], [200, 3, [500, 1000]]);
+  same('the answer which is returned can be read', await answered.json(), { returnCode: 200 });
+}
+{
+  const stone = fake(refusedByWrite, ok);
+  pauses.length = 0;
+  const answered = await repeatingFetch(stone.fetch, noPause, () => 0)('/api/v1/data', { method: 'POST', body: '{"dataName":"x"}' });
+  same('a write which adds is not sent again: the busy answer goes to the caller as it is', [answered.status, stone.calls.length, pauses, (await answered.json()).returnCode], [503, 1, [], 503]);
+}
+{
+  const stone = fake(refusedByWrite, refusedByWrite, refusedByWrite, ok);
+  pauses.length = 0;
+  const body = new Blob(['thumbnail']);
+  const signal = new AbortController().signal;
+  const answered = await repeatingFetch(stone.fetch, noPause, () => 0)(`/api/v1/data/${UUID}/thumbnail`, { method: 'PUT', body, signal });
+  same('a thumbnail is sent again once only, with the same body and the same signal', [answered.status, stone.calls.length, pauses, stone.calls.map((call) => call.init?.body === body && call.init?.signal === signal)], [503, 2, [500], [true, true]]);
+}
+{
+  const stone = fake(refusedByWrite, refusedByWrite, refusedByWrite, ok);
+  pauses.length = 0;
+  const answered = await repeatingFetch(stone.fetch, noPause, () => 0.999)(`/api/v1/circles`, undefined);
+  same('a read is sent again twice at most, the last busy answer is returned, and a plain call is a GET', [answered.status, stone.calls.length, pauses], [503, 3, [1499, 2998]]);
+}
+{
+  const stone = fake(() => new Response('<html>Bad gateway</html>', { status: 503 }), ok);
+  pauses.length = 0;
+  const answered = await repeatingFetch(stone.fetch, noPause, () => 0)(`/api/v1/circles`, { method: 'GET' });
+  same('a 503 which is not the stone\'s (no return code) is not sent again', [answered.status, stone.calls.length], [503, 1]);
+}
+{
+  const inJson = () => new Response(JSON.stringify({ returnCode: 503, returnMessage: 'busy' }), { status: 200 });
+  const stone = fake(inJson, ok);
+  pauses.length = 0;
+  const read = await repeatingFetch(stone.fetch, noPause, () => 0)('/api/v1/trustees/fetchTrustees', { method: 'POST', body: '{}' });
+  const other = fake(inJson, ok);
+  const changed = await repeatingFetch(other.fetch, noPause, () => 0)('/api/v1/members/updateMember', { method: 'POST', body: '{}' });
+  same('the JSON read of the trustees is sent again when the busy answer is in a 200, another JSON request is not', [read.status, stone.calls.length, changed.status, other.calls.length, (await changed.json()).returnCode], [200, 2, 200, 1, 503]);
+}
+{
+  const large = new Response(`{"returnCode":200,"trustees":[${'1,'.repeat(5000)}1]}`, { status: 200, headers: { 'content-length': '10002' } });
+  let clones = 0;
+  const original = large.clone.bind(large);
+  large.clone = () => { clones++; return original(); };
+  same('a big 200 of the JSON read is not read to look for a busy answer', [await stoneBusy(large, true), clones, large.bodyUsed], [false, 0, false]);
+  same('a small 200 with a return code of 503 is read, and a 503 with an EDS body is busy, an HTML one is not', [await stoneBusy(busyBody(503, 200), true), await stoneBusy(busyBody(503), false), await stoneBusy(new Response('<html></html>', { status: 503 }), false), await stoneBusy(busyBody(503, 200), false)],
+    [true, true, false, false]);
+}
+{
+  const stone = fake(refusedByWrite, ok);
+  const aborted = new AbortController();
+  aborted.abort(new Error('the download was paused'));
+  let reason = '';
+  await repeatingFetch(stone.fetch, realPause, () => 0)(`/api/v1/data/${UUID}/content`, { method: 'GET', signal: aborted.signal }).catch((e: Error) => { reason = e.message; });
+  same('a pause which the caller cancels ends with the reason of the cancel, and nothing is sent again', [reason, stone.calls.length], ['the download was paused', 1]);
+  const waiting = new AbortController();
+  const wait = realPause(60_000, waiting.signal).then(() => 'waited', (e: Error) => e.message);
+  waiting.abort(new Error('stopped'));
+  same('a pause under way ends at once when it is cancelled', await wait, 'stopped');
+}
+{
+  const stone = fake(() => busyBody(503));
+  const answered = await repeatingFetch(stone.fetch, noPause, () => 0)(`/api/v1/data/${UUID}`, { method: 'DELETE' });
+  same('every busy answer which is not returned is read to its end, so its connection is free, and the one which is returned is not touched',
+    [stone.calls.length, stone.served.map((response) => response.bodyUsed), stone.served[2] === answered], [3, [true, true, false], true]);
+}
+{
+  const texts = messageTable.messages.filter((entry) => /after a second|try again/i.test(entry.pattern));
+  const stoneSays = ['You have as many changes under way as are allowed at once; nothing was done, repeat the request after a second.',
+    'The stone has as many changes under way as it allows at once; nothing was done, repeat the request after a second.',
+    'The stone is streaming as many downloads and uploads as it allows, try again shortly.', 'You have as many downloads and uploads as are allowed at once, try again shortly.',
+    'The stone is busy checking other passphrases, try again shortly.', 'The request conflicted with another change of the same data and was not carried out; try again shortly.',
+    'The stone cannot take this request body now: its memory for request bodies is in use, or this source has used its share of it. Try again shortly.',
+    'The content kept changing while the download started, try again.', 'A Circle of the account was deleted at the same moment; try again.'];
+  const text = 'The stone is busy at the moment, and this request was not carried out. Try again in a moment.';
+  same('every busy sentence of the stone gets the one text', stoneSays.map((says) => messageTable.messages.find((entry) => new RegExp(entry.pattern).test(says))?.text), stoneSays.map(() => text));
+  same('a sentence which is not a busy one stays as it is', [texts.length, messageTable.messages.some((entry) => new RegExp(entry.pattern).test('The stone allows 5 invitations of new names an hour to you and those you invited; try again later.'))], [1, false]);
+}
+{
+  const source = (file: string) => readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8');
+  same('every call of the generated client goes through the repeating fetch', /new Configuration\(\{[\s\S]*fetchApi: repeatingFetch\(\)/.test(source('session.ts')), true);
+  same('the content of a file is read through it too', /export async function fetchContent[\s\S]*?\n}\n/.exec(source('media.ts'))?.[0].includes('repeating(') ?? false, true);
+  const mediaSource = source('media.ts');
+  same('the removal of a registration after a failed upload does not hold back the error shown, and a new upload of the same name waits for it',
+    [(mediaSource.match(/removeLater\(/g) ?? []).length, (mediaSource.match(/deleteDataById\(\{ dataId \}\)\.catch/g) ?? []).length, /await removals\.get\([\s\S]*?postData\(/.test(mediaSource)], [3, 0, true]);
+  same('a row of the table, and the general number, repeat at least once, as Tolk reads them too', [busy.repeats, ...busy.rows.map((row) => (row as { repeats?: number }).repeats ?? busy.repeats)].every((n) => n >= 1), true);
 }
 
 if (failures.length > 0) {

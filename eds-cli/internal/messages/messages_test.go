@@ -25,6 +25,26 @@ func TestFriendly(t *testing.T) {
 			t.Errorf("%q:\n got %q\nwant %q", message, got, want)
 		}
 	}
+	// Every busy answer of the stone gets the one text, which does not say that nothing was changed; another "try again" stays.
+	const busy = "The stone is busy at the moment, and this request was not carried out. Try again in a moment."
+	for _, message := range []string{
+		"You have as many changes under way as are allowed at once; nothing was done, repeat the request after a second.",
+		"The stone has as many changes under way as it allows at once; nothing was done, repeat the request after a second.",
+		"The stone is streaming as many downloads and uploads as it allows, try again shortly.",
+		"You have as many downloads and uploads as are allowed at once, try again shortly.",
+		"The stone is busy checking other passphrases, try again shortly.",
+		"The request conflicted with another change of the same data and was not carried out; try again shortly.",
+		"The stone cannot take this request body now: its memory for request bodies is in use, or this source has used its share of it. Try again shortly.",
+		"The content kept changing while the download started, try again.",
+		"A Circle of the account was deleted at the same moment; try again.",
+	} {
+		if got := Friendly(message, en); got != busy {
+			t.Errorf("%q:\n got %q\nwant %q", message, got, busy)
+		}
+	}
+	if got, want := Friendly("The stone allows 5 invitations of new names an hour to you and those you invited; try again later.", en), "The stone allows 5 invitations of new names an hour to you and those you invited; try again later."; got != want {
+		t.Errorf("a later try: got %q", got)
+	}
 	i18n.Set("de")
 	if got, want := Friendly("The content is larger than the allowed 1610612736 bytes.", de), "Die Datei ist größer, als der Stein erlaubt (1,5 GB)."; got != want {
 		t.Errorf("de: got %q, want %q", got, want)

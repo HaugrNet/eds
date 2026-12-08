@@ -1,8 +1,10 @@
 // Package rune holds the files Tolk shares with Rune, so the two say the
 // same: Rune's German catalog, the table that turns EDS's messages into
-// Rune's words, the test vectors of the convention for end-to-end
-// encryption, the examples of the plans and of a share, and the declarations of the features. They are copies of the files in Rune's sources, as Go only
-// embeds files of its own module; `go generate ./...` renews them, and a
+// Rune's words, the table of what is sent again when the stone is busy, the
+// test vectors of the convention for end-to-end encryption, the examples of
+// the plans and of a share, and the declarations of the features. They are
+// copies of the files in Rune's sources, as Go only embeds files of its own
+// module; `go generate ./...` renews them, and a
 // test fails when a copy differs from its source.
 package rune
 
@@ -16,6 +18,7 @@ const sources = "../../../../eds-quarkus/src/main/webui/src/"
 var Sources = map[string]string{
 	"de.json":             sources + "i18n/de.json",
 	"messages.json":       sources + "messages.json",
+	"busy.json":           sources + "busy.json",
 	"vectors.json":        sources + "e2e/vectors.json",
 	"plans-examples.json": sources + "features/plans-examples.json",
 	"share-examples.json": sources + "features/share-examples.json",
@@ -36,6 +39,13 @@ var German []byte
 //
 //go:embed messages.json
 var Messages []byte
+
+// Busy is the table of what is sent again when the stone is busy (busy.json
+// of Rune): the requests, how often, how long the pause is, and the vectors
+// both clients test it with.
+//
+//go:embed busy.json
+var Busy []byte
 
 // Vectors are the test vectors of the convention for end-to-end encryption
 // (E2E.md), made by an independent implementation.
@@ -73,6 +83,6 @@ var CallsFeature []byte
 
 // Embedded maps each copy to what is embedded of it.
 var Embedded = map[string]*[]byte{
-	"de.json": &German, "messages.json": &Messages, "vectors.json": &Vectors, "plans-examples.json": &PlansExamples, "share-examples.json": &ShareExamples,
+	"de.json": &German, "messages.json": &Messages, "busy.json": &Busy, "vectors.json": &Vectors, "plans-examples.json": &PlansExamples, "share-examples.json": &ShareExamples,
 	"chat.json": &ChatFeature, "calendar.json": &CalendarFeature, "location.json": &LocationFeature, "plans.json": &PlansFeature, "calls.json": &CallsFeature,
 }

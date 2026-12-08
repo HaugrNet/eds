@@ -78,6 +78,20 @@ func (c *Client) Head(ctx context.Context, token, dataID string) (*Content, erro
 }
 
 func (c *Client) content(ctx context.Context, method, token, dataID string, from int64, etag string) (*Content, error) {
+	op := OpDownload
+	if method == http.MethodHead {
+		op = OpHead
+	}
+	var out *Content
+	err := c.repeating(ctx, op, func() error {
+		var err error
+		out, err = c.contentOnce(ctx, method, token, dataID, from, etag)
+		return err
+	})
+	return out, err
+}
+
+func (c *Client) contentOnce(ctx context.Context, method, token, dataID string, from int64, etag string) (*Content, error) {
 	target := c.BaseURL + "/data/" + id(dataID) + "/content"
 	if err := secureurl.Check(target); err != nil {
 		return nil, err

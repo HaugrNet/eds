@@ -507,6 +507,15 @@ made with is refused as the new one. `tolk user new` says that the person must c
 own at the first login. An answer that isn't EDS's with HTTP 502, 503
 or 504 gives 5, with 404 gives 4.
 
+A busy stone (503 with the stone's own return code, in the body or, for a HEAD, only as the status) is asked again,
+twice at most, for the requests of Rune's `busy.json` (a copy): every GET and HEAD (the content before its first byte
+too), the delete of a Data Object and the JSON read of the trustees. The pause is 0.5 to 1.5 seconds, then 1 to 3
+(4.5 seconds at the worst), and ends at once with the context. Not repeated: every other write, the upload, and every act
+which carries a passphrase (the user is there and repeats it); a write is added to the table only when sending it twice has
+the same effect, not on "nothing was changed" alone. A GET answered 503 without a return code is a gateway's and is not
+repeated; a HEAD has no body, so its 503 is taken as the stone's (Rune never sends HEAD). The busy sentences of the stone
+all show as Rune's one text.
+
 ## Phase L6
 
 Done 2026-11-11. Paused twice by the user for work on Rune (2026-11-08, 2026-11-10).

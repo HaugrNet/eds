@@ -99,10 +99,12 @@ final class EdsBodyLimitTest {
     void testADotSegmentDoesNotMakeAnUpload() throws IOException {
         // The review: the raw path looked like an upload, while the request
         // was routed by the normalized one, to PUT /data/{dataId} with JSON.
+        // Now such a path is refused as it is (PlainPath), before its class
+        // is looked at: no upload, and no JSON body, is taken from it.
         for (final String id : new String[] { ".", "%2e", "%2E" }) {
             final String answer = headersOnly("PUT", Constants.REST_API + Constants.REST_DATA_BASE + '/' + id + "/content",
                     "Content-Type: application/json\r\nContent-Length: 314572800\r\n");
-            assertTrue(answer.startsWith("HTTP/1.1 413"), id + ": " + answer);
+            assertTrue(answer.startsWith("HTTP/1.1 400"), id + ": " + answer);
         }
     }
 

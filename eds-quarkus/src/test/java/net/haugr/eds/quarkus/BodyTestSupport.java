@@ -18,6 +18,9 @@ package net.haugr.eds.quarkus;
 
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.vertx.core.Vertx;
+import io.vertx.core.buffer.Buffer;
+import io.vertx.core.net.NetClient;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
@@ -25,7 +28,9 @@ import java.io.OutputStream;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.locks.LockSupport;
 import java.util.function.BooleanSupplier;
 
@@ -75,6 +80,56 @@ final class BodyTestSupport {
                 read += count;
             }
             return answer.append('\n').append(body).toString();
+        }
+    }
+
+    /**
+     * Sends the bytes of a request as they are written here (every char is a byte: a request line with a byte of 0x80
+     * or more, or an escape no client library would send, is sent as it is) and reads everything the stone sends until
+     * it closes the connection, which fails the call if it does not within the read timeout.
+     *
+     * @param vertx   The Vert.x of the test
+     * @param host    The host of the stone
+     * @param port    Its port
+     * @param request The request, with its lines ended by CR LF
+     * @return What the stone sent, one char for a byte
+     * @throws Exception If the connection fails, or is not closed in time
+     */
+    static String untilClosed(final Vertx vertx, final String host, final int port, final String request) throws Exception {
+        return exchange(vertx, host, port, request, false);
+    }
+
+    /**
+     * As {@link #untilClosed}, but returns as soon as the head of the answer is in, and then closes: for an answer
+     * after which the connection stays open (the upgrade to a WebSocket).
+     */
+    static String headOnly(final Vertx vertx, final String host, final int port, final String request) throws Exception {
+        return exchange(vertx, host, port, request, true);
+    }
+
+    private static String exchange(final Vertx vertx, final String host, final int port, final String request, final boolean head) throws Exception {
+        final CompletableFuture<String> answer = new CompletableFuture<>();
+        final Buffer received = Buffer.buffer();
+        final NetClient client = vertx.createNetClient();
+        try {
+            client.connect(port, host).onSuccess(socket -> {
+                socket.handler(buffer -> {
+                    received.appendBuffer(buffer);
+                    if (head && received.toString(StandardCharsets.ISO_8859_1).contains("\r\n\r\n")) {
+                        answer.complete(received.toString(StandardCharsets.ISO_8859_1));
+                        socket.close();
+                    }
+                });
+                socket.closeHandler(_ -> answer.complete(received.toString(StandardCharsets.ISO_8859_1)));
+                socket.write(Buffer.buffer(request.getBytes(StandardCharsets.ISO_8859_1)));
+            }).onFailure(answer::completeExceptionally);
+            return answer.get(READ_TIMEOUT_MILLIS, TimeUnit.MILLISECONDS);
+        } catch (TimeoutException e) {
+            final TimeoutException told = new TimeoutException("Not closed in time; received [" + received.toString(StandardCharsets.ISO_8859_1) + ']');
+            told.initCause(e);
+            throw told;
+        } finally {
+            client.close();
         }
     }
 

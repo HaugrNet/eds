@@ -88,12 +88,15 @@ final class EdsApiHeadersTest {
 
     @Test
     void testAPathWhichTheRouterNormalisesHasTheHeaders() throws Exception {
-        // The router takes these to the endpoints of /api/v1; the headers were decided on the path as sent.
+        // The router would take these to the endpoints of /api/v1; the stone refuses them (PlainPath), and its answer has the
+        // headers of the API all the same: they were decided on the path as sent and as normalised.
         final HttpClient client = vertx.createHttpClient();
         try {
             for (final String path : new String[] { "//api/v1/version", "/./api/v1/version", "/x/../api/v1/version", "/%61pi/v1/version",
                     "/api//v1/version", "///api/v1/version" }) {
-                final MultiMap headers = post(client, path, MultiMap.caseInsensitiveMultiMap());
+                final Answer answer = post(client, path, MultiMap.caseInsensitiveMultiMap());
+                assertEquals(400, answer.status(), path);
+                final MultiMap headers = answer.headers();
                 assertEquals("no-store", headers.get("Cache-Control"), path);
                 assertEquals("nosniff", headers.get("X-Content-Type-Options"), path);
                 assertEquals("default-src 'none'; frame-ancestors 'none'", headers.get("Content-Security-Policy"), path);
@@ -109,7 +112,7 @@ final class EdsApiHeadersTest {
         final HttpClient client = vertx.createHttpClient();
         try {
             for (final String upgrade : new String[] { "foo", "websocket", "WebSocket" }) {
-                final MultiMap headers = post(client, Constants.REST_API + "/members/login", MultiMap.caseInsensitiveMultiMap().set("Upgrade", upgrade));
+                final MultiMap headers = post(client, Constants.REST_API + "/members/login", MultiMap.caseInsensitiveMultiMap().set("Upgrade", upgrade)).headers();
                 assertEquals("no-store", headers.get("Cache-Control"), upgrade);
                 assertEquals("DENY", headers.get("X-Frame-Options"), upgrade);
             }
@@ -128,14 +131,17 @@ final class EdsApiHeadersTest {
         assertFalse(ApiHeaders.isApi(null, null));
     }
 
-    private MultiMap post(final HttpClient client, final String path, final MultiMap extra) throws Exception {
+    private record Answer(int status, MultiMap headers) {
+    }
+
+    private Answer post(final HttpClient client, final String path, final MultiMap extra) throws Exception {
         return client.request(HttpMethod.POST, root.getPort(), root.getHost(), path)
                 .compose(request -> {
                     request.headers().addAll(extra);
                     return request.putHeader("Content-Type", "application/json")
                             .send("{\"accountName\":\"nobody\",\"credential\":\"AAAA\"}");
                 })
-                .compose(response -> response.body().map(_ -> response.headers()))
+                .compose(response -> response.body().map(_ -> new Answer(response.statusCode(), response.headers())))
                 .toCompletionStage().toCompletableFuture().get(10, TimeUnit.SECONDS);
     }
 

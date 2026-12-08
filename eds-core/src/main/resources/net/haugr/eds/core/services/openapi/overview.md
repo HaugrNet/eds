@@ -93,16 +93,26 @@ the limit, the time or the pace. The upload of content has limits of its own
 (`PUT /data/{dataId}/content`).
 
 The body of these answers is an answer of EDS with a `returnCode`: of the 413 it is 413, of
-the 503 it is 503, and of the 411 and the 408 it is 406 (`VERIFICATION_WARNING`, the request
-is invalid), with a text. A body is also answered 503 when the bodies of its kind under way
+the 503 it is 503, and of the 411, the 408 and the 400 below it is 406 (`VERIFICATION_WARNING`,
+the request is invalid), with a text. A body is also answered 503 when the bodies of its kind under way
 together hold the part of the stone's memory (its heap) which is kept for that kind (the
 three parts are a sixteenth, a quarter and the rest of a quarter of the heap), not only when
 the address has as many as it allows; a flood of one kind does not use up another's part. These answers belong to every operation which takes a body; the JSON operations do not list
 them.
 
+A path under `/api/v1` which is not written in its plain form is answered 400 before anything of
+the body is read, and the connection is closed: a segment which is empty (a trailing slash is
+allowed), `.` or `..`, or ends in a dot, a `;`, a `\`, a `#`, a character outside ASCII or any
+`%` escape, but in the name of a Data Type (`/dataTypes/{typeName}`) and the label of a status key
+(`/status/keys/{label}`), where a character which is not a letter, a digit or one of
+`-._~!$&'()*+,:=@` is written `%HH` in upper case (as `encodeURIComponent` and `url.PathEscape`
+write it), and an escape of a letter, a digit or one of `-._~` is not allowed. A client ends
+its base address without a slash.
+
 What the HTTP layer answers itself has no answer of EDS: the response has the HTTP status
-and no `returnCode`, and its body is empty or a short page. Besides the statuses above (400,
-404, 405, 415), these are a request line over `quarkus.http.limits.max-initial-line-length`
+and no `returnCode`, and its body is empty or a short page. Besides the statuses above (400
+for a malformed `%` escape, which the router refuses before the stone reads the request, 404, 405,
+415), these are a request line over `quarkus.http.limits.max-initial-line-length`
 (414), headers over `quarkus.http.limits.max-header-size` (431), and a query parameter of an
 operation of the resource API which is no number where the operation takes one (for example
 `limit` or `after` of the entries of a feature), which is answered 404.

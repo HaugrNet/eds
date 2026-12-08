@@ -890,7 +890,8 @@ HTTPS by a reverse proxy                                                [ROOT]
     its clients are one source and share the byte shares of those pools
     (RUNNING.md, Behind a Reverse Proxy), so one slow body can then make the
     others wait. Any other spelling is received whole first, as every other
-    body (nginx below: refused with 400). Checked with Caddy 2.6.4 and the
+    body (nginx below: refused with 400; the stone refuses every such path with
+    400 as well, and closes the connection). Checked with Caddy 2.6.4 and the
     current 2: the earlier block, which matched the path Caddy has decoded and
     cleaned, passed the %2f forms on while they arrived. A template of an
     earlier version of this script must be copied again.

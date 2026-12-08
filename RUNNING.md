@@ -2033,6 +2033,19 @@ Whichever proxy it is:
   method and the body (a GET or HEAD with a body is refused). Copy them again after an update
   of the stone script: the stone cannot see the proxy. `accessories/test/proxy-uri.sh` runs the
   templates in containers and sends slow bodies to many spellings of the URI.
+  The stone itself refuses every request whose path under `/api/v1` is not written in its plain
+  form with `400` and closes the connection, before it reads any of the body, so a spelling the
+  proxy lets through never streams (for any proxy which passes the path on as the client wrote it,
+  not only the templates; only `/api/v1` is checked, not Rune's pages and not port 9000). The plain form:
+  segments of letters, digits, `_`, `-` and `.`, none empty (a trailing slash is allowed), none `.`
+  or `..` or ending in a dot, and no `%` escape, `;`, `\` or `#`; but in the two names, the Data Type
+  of `/dataTypes/<name>` and the label of `/status/keys/<label>`, where whatever is not a letter,
+  digit or one of `-._~!$&'()*+,:=@` is written as `%HH` in upper case (Rune and Tolk do; a name
+  which is `.` or `..`, or has such a part between `%2F`, can't be addressed). A client must not end
+  its base address with a slash (`//api/v1/...` is refused; Tolk and Rune trim it), and a proxy must
+  not rewrite the path (decode, lower-case the hex, merge slashes): the stone answers such a request
+  with `400`. The stone logs the first such
+  refusal at info (the reason of each at debug level, never the path).
 - **Receive request bodies whole before it passes them on, where it can**, so that a slow
   client costs the proxy and not the stone, and so that it passes a `Content-Length`: the
   stone answers a body with `Transfer-Encoding: chunked` (HTTP/1.1) with `411`. **Not the

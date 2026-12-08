@@ -117,9 +117,15 @@ final class EdsBodyClassTest {
 
     @Test
     void testAPathTrickNeverGivesALoginALargerClass() throws IOException {
-        for (final String path : new String[] { "//api/v1/members/login", "/api/v1//members/login", "/api/v1/members/login/", "/api/v1/members/./login",
-                "/api/v1/members/%2e/login", "/api/v1/members/login;x=1", "/api/v1/members%2Flogin", "/API/V1/MEMBERS/LOGIN", "/api/v1/members/%6Cogin",
+        // A path which is not written in its plain form is refused (400, PlainPath) before its class is looked at.
+        for (final String path : new String[] { "//api/v1/members/login", "/api/v1//members/login", "/api/v1/members/./login",
+                "/api/v1/members/%2e/login", "/api/v1/members/login;x=1", "/api/v1/members%2Flogin", "/api/v1/members/%6Cogin",
                 "/api/v1/members/../members/login" }) {
+            final String answer = headers(path, "POST", 100_000);
+            assertTrue(answer.startsWith("HTTP/1.1 400"), path + ": " + answer);
+        }
+        // What is plain, or no path of the API, keeps the class its endpoint has: the smallest.
+        for (final String path : new String[] { "/api/v1/members/login/", "/API/V1/MEMBERS/LOGIN" }) {
             final String answer = headers(path, "POST", 100_000);
             assertTrue(answer.startsWith("HTTP/1.1 413"), path + ": " + answer);
         }

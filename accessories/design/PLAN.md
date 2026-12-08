@@ -121,7 +121,7 @@ findings.
 | `core.peers` | The channel between stones which share a database (*Several stones on one database*) |
 | `core.source`, `core.status` | The source of a request (address, trusted proxies); the status of the stone |
 | `core.enums`, `core.exceptions` | `Permission`, `StandardSetting` and the others; `EDSException` and its subclasses, each with its `ReturnCode` |
-| `quarkus` | `DatabaseSelection`, `DatabaseProducer`, `DatabaseStartup`, `PeerStartup`, `TransportPolicy`/`SecureTransport`/`PlainHttpSelection`, `ApiHeaders`, `BodyLimit`/`BodyReceiver`/`BodyGate`, `SourceFilter`, `AssetCache`, `SanitizerSchedule`, `StatusSchedule`, `RotationRunner`, `MasterKeyRotationRunner`, `SocketWorkProducer`, the health checks |
+| `quarkus` | `DatabaseSelection`, `DatabaseProducer`, `DatabaseStartup`, `PeerStartup`, `TransportPolicy`/`SecureTransport`/`PlainHttpSelection`, `PlainPath`, `ApiHeaders`, `BodyLimit`/`BodyReceiver`/`BodyGate`, `SourceFilter`, `AssetCache`, `SanitizerSchedule`, `StatusSchedule`, `RotationRunner`, `MasterKeyRotationRunner`, `SocketWorkProducer`, the health checks |
 
 ### How a request travels
 
@@ -533,7 +533,7 @@ seconds, 408; a body while its source has as many under way as allowed, or its c
 part of the memory, 503 (`SERVICE_BUSY`). In HTTP/2 a body without a length takes its class by the
 path, is counted as it arrives and its stream is reset when it passes the limit, the time or the pace. Every answer under `/api`
 carries `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`, `Referrer-Policy:
-no-referrer`, `X-Frame-Options: DENY` and a closed `Content-Security-Policy` (`ApiHeaders`);
+no-referrer`, `X-Frame-Options: DENY` and a closed `Content-Security-Policy` (`ApiHeaders`, also on the 400 of `PlainPath`);
 the content endpoints keep their own, stricter headers (*Streaming*).
 
 ### Roles
@@ -1954,6 +1954,7 @@ parts, in the order a request meets them:
 | Part | Rule |
 |---|---|
 | HTTP layer | `quarkus.http.limits.max-body-size` 1100M (must be at least `eds.stream.max.object.size` for the upload; every other body is limited below); header size 20K, request line 4096; idle timeout `EDS_HTTP_IDLE_TIMEOUT` (5M), read timeout `EDS_HTTP_READ_TIMEOUT` (60S) |
+| `PlainPath` (priority 1600, before `ApiHeaders`) | A path under `/api/v1` which is not in its plain form (an empty, dot or dotdot segment, `;`, `\`, a trailing dot, any `%` escape but in the two names, `/dataTypes/<name>` and `/status/keys/<label>`, where only upper-case `%HH` of what needs one is allowed, and no `.`/`..` component between `%2F`/`%5C`; a path not starting with `/api/v1` which the router takes there, an absolute-form target) is `400` (returnCode 406) before anything is read, with a fixed text, the headers of the API, and the connection closed (HTTP/2: the stream reset). So for every path which passes, `HttpUtils.normalizePath(path) == path`: the class (`BodyLimit`) and the upload test read what a proxy read, whatever it decodes or merges (`PlainPathFuzzTest` checks it over a seeded sample, with a model of a decoding proxy as the second oracle). Only `/api/v1` is checked (not Rune's pages, not the management port). A malformed escape is a bare `400` of the router before the filters, on every path; the check here is the second line. Debug log per refusal (reason, method, source; never the path), one info line per start |
 | `BodyLimit` (before the routes) | A table by method and normalized path gives every body a class (`BodyClass`); the default, for what no entry names (a body on GET/HEAD/DELETE/OPTIONS, an unknown path), is the smallest. **Pre-authentication** (`login`, `logout`, `authenticated`, `version`, `masterKey`): 64 KiB. **JSON** (every other operation with a body, `updateMember` among them): 1 MiB; a thumbnail (`PUT /data/{id}/thumbnail`) 262144 bytes, in the JSON pool. **Large** (`addData`, `updateData`, `POST /data`, `PUT /data/{id}`, `setSecrets` and `PUT /circles/{id}/secrets`, the entries of the features): `max(16 MiB, Base64(eds.data.max.inline.size) + 1 MiB)`. The content upload (`PUT /data/{id}/content`, told by the normalized path) is exempt. A `Content-Length` over the limit of the class is `413` before anything is read, with a text for the class; a chunked body of HTTP/1.1 is `411` ("A request body needs a Content-Length."); an HTTP/2 body without a length passes, takes its class by the path and is counted as it arrives. The refusal closes the HTTP/1.1 connection or resets the HTTP/2 stream (code 8) |
 | `BodyReceiver` (pre-matching filter) | Collects the body in memory on the event loop. It must be complete within the time of its class, 10 s (pre-authentication), 60 s (JSON) or 130 s (large), constants (`408`: "The request body did not arrive within N seconds."), and keep a pace as well: 10 s of grace, then `eds.stream.min.bytes.per.second` on average (1024 B/s where that is 0); a body which falls behind is answered `408` and the connection closed or the stream reset. The pace is an average, so the time in all is what ends a body which sent all but a byte at once (522 s for 16 MiB; a silent connection ends at the 5 minutes of the idle timeout). It is counted as it arrives: past the limit it is answered `413` and not received further. At most 32 bodies of one source are under way at once, and the bodies of a class hold at most the pool of the class (`BodyGate`: budget `max(heap/4, 32 MiB)`, a sixteenth for the pre-authentication class, a quarter for JSON, the rest, and at least two large bodies, for the large class: 8, 32 and 88 MiB at 512 MiB) as the bytes arrive, and give back exactly what they took to their own pool when the request ends; beyond either, `503` `SERVICE_BUSY` ("The stone cannot take this request body now: its memory for request bodies is in use, or this source has used its share of it. Try again shortly."). It answers `100 Continue` for `Expect: 100-continue`. A flood of one class stops that class while it runs, no other; the bytes are held until the response ends (the stone-wide stop of the pool by their lock waits is ended by the write limit, item 6 below). Large bodies for the authenticated only is a 2.1 candidate |
 | `BodyCounter` (reader interceptor) | The second line: counts the bytes the JSON reader takes and answers `413` past the limit, ending an HTTP/2 stream |
@@ -2415,7 +2416,7 @@ APIs, Hibernate ORM, PostgreSQL JDBC 42.7.13, H2 for the in-memory test system, 
   logback is the SLF4J provider (off by `logback-test.xml`), so a test can see what is
   logged (`LogCapture`).
 - **eds-quarkus**: thin: `application.properties`, the database selection and startup
-  classes, the HTTP filters (`ApiHeaders`, `BodyLimit`, `BodyReceiver`, `SourceFilter`,
+  classes, the HTTP filters (`PlainPath`, `ApiHeaders`, `BodyLimit`, `BodyReceiver`, `SourceFilter`,
   `TransportPolicy`/`SecureTransport`), the schedules, the health checks, and Rune (built
   into the same JAR by Quinoa; `RUNE.md`). Profiles: `rune` (default; unless `-Dstone`),
   `stone` (`-Dstone`: the stone alone, `target/eds-stone.jar`, without Rune and Quinoa).
@@ -2477,7 +2478,7 @@ APIs, Hibernate ORM, PostgreSQL JDBC 42.7.13, H2 for the in-memory test system, 
   `SecP384r1MLKEM1024` (Java 25.0.5 has it; the tag `25-jre-alpine` floats, so `TlsListenerTest` tests it
   and the loss is only the post-quantum protection of Tolk). Browsers get classical P-384 until they offer the hybrid.
 - **Headers of every API answer** (`ApiHeaders`, errors of the HTTP layer included, but
-  not the socket upgrade), where the endpoint set none: `Cache-Control: no-store`,
+  not the socket upgrade; `PlainPath`, in front of it, sets them on its own 400), where the endpoint set none: `Cache-Control: no-store`,
   `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options:
   DENY`, `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'`. The
   content endpoints keep their own ("Serving user content safely"). The pages of Rune

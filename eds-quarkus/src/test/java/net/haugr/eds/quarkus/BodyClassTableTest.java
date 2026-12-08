@@ -41,6 +41,8 @@ import java.util.Enumeration;
 import java.util.List;
 import java.util.UUID;
 import java.util.jar.JarEntry;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.core.model.Settings;
 import net.haugr.eds.core.services.BodyCounter;
@@ -61,6 +63,9 @@ final class BodyClassTableTest {
     private static final String API = Constants.REST_API;
     private static final String SERVICES = "net/haugr/eds/core/services/";
     private static final String UPLOAD = "/data/{dataId}/content";
+    // An id as the clients write it, with hyphens.
+    private static final String ID = "4c5bc2c6-0fa5-4c3a-9d1e-1a2b3c4d5e6f";
+    private static final Pattern PARAMETER = Pattern.compile("\\{([^}]+)}");
 
     private record Operation(HttpMethod method, String path, String where) {
     }
@@ -117,6 +122,30 @@ final class BodyClassTableTest {
             return BodyClass.THUMBNAIL;
         }
         return BodyClass.JSON;
+    }
+
+    @Test
+    void testTheNamesOfThePathsAreInTwoPlacesAndEveryRouteIsPlain() throws IOException, ClassNotFoundException {
+        // T5-1b: the filter lets a name (any text, escaped) through in two places only. Every route of the API, with its
+        // parameters as ids, is plain; and an escaped name is let through in the place of exactly these two parameters.
+        final List<String> named = new ArrayList<>();
+        for (final Operation operation : operations()) {
+            final List<String> parameters = new ArrayList<>();
+            final Matcher matcher = PARAMETER.matcher(operation.path);
+            while (matcher.find()) {
+                parameters.add(matcher.group(1));
+            }
+            assertNull(PlainPathTest.of(API + operation.path.replaceAll("\\{[^}]+}", ID)), operation.where);
+            for (final String parameter : parameters) {
+                final String withName = API + operation.path.replace("{" + parameter + "}", "a%20b").replaceAll("\\{[^}]+}", ID);
+                final boolean letThrough = PlainPathTest.of(withName) == null;
+                assertEquals(List.of("typeName", "label").contains(parameter), letThrough, operation.where + " " + parameter + ' ' + withName);
+                if (letThrough) {
+                    named.add(operation.path);
+                }
+            }
+        }
+        assertEquals(List.of("/dataTypes/{typeName}", "/status/keys/{label}"), named.stream().distinct().sorted().toList());
     }
 
     @Test

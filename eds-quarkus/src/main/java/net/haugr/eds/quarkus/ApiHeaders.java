@@ -80,6 +80,7 @@ public class ApiHeaders {
      * and {@code /%61pi/v1} reach the endpoints of {@code /api/v1}), so the
      * decision is made on that, with repeated slashes collapsed, and on the
      * path as it was sent: either of the API is enough.
+     * Such a path is refused by {@link PlainPath} before this runs, which sets these headers on its answer itself.
      *
      * @param raw        The path as the request has it
      * @param normalized The path as the router takes it

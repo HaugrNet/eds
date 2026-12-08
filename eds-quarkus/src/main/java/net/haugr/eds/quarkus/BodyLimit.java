@@ -77,7 +77,9 @@ import net.haugr.eds.core.services.BodyCounter;
  *
  * <p>The upload of content ({@code PUT .../content}) is streamed and limited
  * by its endpoint. It is told by the normalized path, the one requests are
- * routed by, so {@code /data/./content} is no upload.</p>
+ * routed by, so {@code /data/./content} is no upload; {@link PlainPath} refuses such a path before this runs, and for a
+ * path which passes the normalized path is the path as sent (the matcher of RESTEasy reads the same one, also after
+ * {@code IdCaseFilter}).</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0
@@ -315,7 +317,7 @@ public class BodyLimit {
         };
     }
 
-    private static void refuse(final RoutingContext context, final int status, final ReturnCode returnCode, final String message) {
+    static void refuse(final RoutingContext context, final int status, final ReturnCode returnCode, final String message) {
         // The body is never read. In HTTP/1.1 the connection can't be used
         // again, so it is closed once the answer is out, also while the
         // client still sends; in HTTP/2 only the stream is ended, as the

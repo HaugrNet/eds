@@ -77,10 +77,10 @@ Computed from the Overview rows by a script (one row per underlying flaw) and ch
 |---|---|---|---|---|
 | Critical | 0 | 0 | 0 | 0 |
 | High | 0 | 0 | 0 | 0 |
-| Medium | 0 | 10 | 14 | 24 |
-| Low | 29 | 10 | 42 | 81 |
+| Medium | 0 | 9 | 14 | 23 |
+| Low | 29 | 10 | 43 | 82 |
 | Info | 3 | 5 | 37 | 45 |
-| **Total** | 32 | 25 | 93 | 150 |
+| **Total** | 32 | 24 | 94 | 150 |
 
 ### Relevance for 2.0 (classification of 2026-12-02; the rows of round 5, DOC5 and round 6 of 2026-12-03; of round 7 and round 8 of 2026-12-04)
 
@@ -90,12 +90,12 @@ Scope (`Backend`, `Rune`, `Tolk`, `Ops`, `Docs`) is the main place of the change
 
 | Scope | Blocks | Fix if cheap | Owner decision | Accept | Total |
 |---|---|---|---|---|---|
-| Backend | 0 | 15 | 11 | 80 | 106 |
+| Backend | 0 | 14 | 11 | 81 | 106 |
 | Rune | 0 | 3 | 1 | 9 | 13 |
 | Tolk | 0 | 0 | 3 | 1 | 4 |
 | Ops | 0 | 0 | 1 | 24 | 25 |
 | Docs | 0 | 1 | 1 | 0 | 2 |
-| **Total** | 0 | 19 | 17 | 114 | 150 |
+| **Total** | 0 | 18 | 17 | 115 | 150 |
 
 ### Backend blockers
 
@@ -105,7 +105,7 @@ No row is classified Blocks now (RUNE4-2, the last one, is fixed).
 
 ### Backend: proposed topic "Simple source-independent limits on slow bodies and downloads"
 
-The slow-body, stream-place and anonymous-flood cluster (AVAIL-3, R2-HTTP-2, R2-HTTP-6, HTTP3-2, HTTP4-1, HTTP4-2 / NEW-8, DATA4-2, T5-1; HTTP4-4 / BLACKBOX4-1 is Accepted, Q15) is classified **Fix if cheap, not Blocks**: each is a temporary denial of service by an outside attacker or a hostile Member while the attack runs, with no data loss and no plaintext. The owner may overrule this and make them blockers. The proposed closing topic contains only:
+The slow-body, stream-place and anonymous-flood cluster (AVAIL-3, R2-HTTP-2, R2-HTTP-6, HTTP3-2, HTTP4-1, HTTP4-2 / NEW-8, DATA4-2; HTTP4-4 / BLACKBOX4-1 is Accepted, Q15) is classified **Fix if cheap, not Blocks**: each is a temporary denial of service by an outside attacker or a hostile Member while the attack runs, with no data loss and no plaintext. The owner may overrule this and make them blockers. The proposed closing topic contains only:
 
 - per-stone caps with deadlines: a whole-body deadline for every request body (pace measured from the last byte, size classes: small JSON bodies with a short deadline, large bodies 60 s), one stone-wide heap budget, a per-download total deadline and the 32 KiB/s pace floor, one stone-wide cap of pre-AUTH sockets with the 5 s AUTH deadline;
 - no per-source counting and no revocation machinery: when a cap is full the request is answered 503 and the deadlines free the places;
@@ -115,7 +115,7 @@ The slow-body, stream-place and anonymous-flood cluster (AVAIL-3, R2-HTTP-2, R2-
 
 ### Backend: fix if cheap
 
-- With the topic above: R2-HTTP-2, HTTP3-2, HTTP4-1, HTTP4-2 / NEW-8, T5-1 (R5-DATA-3 / R5-DATA-4 is Accepted since 2026-12-07).
+- With the topic above: R2-HTTP-2, HTTP3-2, HTTP4-1, HTTP4-2 / NEW-8 (R5-DATA-3 / R5-DATA-4 is Accepted since 2026-12-07).
 - Small self-contained fixes (each named in its details): DATA-5, DATA3-1, DATA4-1, BLACKBOX4-4, NEW-2.
 - Added in round 5 (2026-12-03): R5-AUTHZ-7, R5-CRYPTO-2, R5-CRYPTO-3, R5-CRYPTO-9, R5-HTTP-3 / R5-BBOX-1, R5-DATA-2b (the residue of R5-DATA-2, which is fixed in d62eabe0), R5-DATA-6, R5-DATA-7.
 
@@ -225,7 +225,7 @@ The rows stay in the Overview; counts only here.
 | T2-1 | Low | Partly (reduced, not fixed; owner, 2026-12-07: Tolk names the environment's proxy in the plain-http warning at register, `update --url`, `accept` and once per `tolk login`; the agent keeps the environment of its start; NO_PROXY is documented); rest: the passphrase still goes through the proxy unless the user acts | Tolk | Owner decision | Tolk sends the passphrase in clear through the proxy of the environment to a plain-http stone that is not on loopback | eds-cli/internal/client/client.go:66-69; eds-cli/internal/ws/ws.go:202-250 |
 | T2-2 | Low | Partly (53e543f0); rest: see details | Ops | Accept | ScriptsProxyTest checks four fixed files and narrow URL forms, and does not check the value of --noproxy | eds-core/src/test/.../ScriptsProxyTest.java:44-64 |
 | T3-1 | Low | Accepted | Backend | Accept | A Session whose lookup checksum was made with the old MasterKey but whose crypto was sealed with the new one is not ended | eds-core/.../model/CommonDao.java:1028 (removeSessionsNotSealedWith); managers/ProcessMemberManager.java:488,496 |
-| T5-1 | Medium | Partly (6cdf603a, the byte shares of HTTP4-2; the proxy templates closed 2026-12-07); rest: the stone refuses a non-canonical raw URI itself (T5-1b, owner 2026-12-07) | Backend | Fix if cheap | The upload location matched encoded/dot-segment/other-method forms: anonymous slow bodies bypassed the proxy's buffering. The nginx and Caddy templates now pass a request on unbuffered only for the plain upload (nginx: a `map` on method, length, transfer-encoding and raw URI, anything else 400; Caddy: `{http.request.orig_uri}`), proven by `accessories/test/proxy-uri.sh` (44 cases on nginx 1.27, Caddy 2 and 2.6.4; the old templates fail 24/44 and 27/44, 10 and 7 real leaks); Caddy keeps a GET/HEAD with a body buffered, only nginx refuses it; other proxies, HTTP/2 and other nginx versions untested | accessories/podman/stone (help proxy); RUNNING.md Behind a Reverse Proxy; SECURITY.md |
+| T5-1b | Low | Accepted (owner, 2026-12-07; SECURITY.md, RUNNING.md "Behind a Reverse Proxy") | Backend | Accept | A Data Type or a status key named `.` or `..`, or with a component `.` or `..` between `/` (`a/../b`), can't be addressed by path (`PUT` and `DELETE /dataTypes/{typeName}`, `DELETE /status/keys/{label}`): a router resolves such a name, and `PlainPath` refuses it with 400 (`.` and `..` never worked). An escape of an unreserved character in a name (`%44`; Java's `URLEncoder` writes `~` as `%7E`) is refused, as neither Rune nor Tolk writes one; a base address ending in a slash (`//api/v1`) is refused too. A proxy which decodes twice or decodes overlong UTF-8 is not modelled. Closes T5-1: the stone refuses every non-plain spelling of an API path itself, so no proxy matters for the slow-body slots; Caddy keeps a GET or HEAD with a body buffered (no leak), other proxies, HTTP/2 and other nginx versions are untested. A fix of the names would be a NameRule change (a model change) for names nobody uses | eds-quarkus/.../PlainPath.java; SECURITY.md |
 | TOPIC6-3 | Low | Partly (aa4c4c1d); rest: NEW-10 | Ops | Accept | 'readable only by its user' does not give the mode or the owner the container needs | accessories/podman/stone:604,1339-1340; RUNNING.md:272-274; MasterKeyManager.java:269-281 |
 | TOPIC6-6 / R6-CRYPTO-6 | Info | Accepted (small groups: several stones on one database, operations, parked) | Ops | Accept | Nothing tells the operator early that a stone has a different next source | accessories/podman/stone:1175-1181 (stone check); MasterKeyManager.java:365-370 (refreshVersions); StatusManager.java:286-287 |
 | NEW-5 | Low | Accepted (small groups: operations, parked) | Ops | Accept | The stone script's apiUrl with an IPv6 bind address builds an invalid URL (no brackets) | accessories/podman/stone:150-164 (bindAddress, localAddress, apiUrl) |
@@ -1174,18 +1174,6 @@ Only the rows which are not Fixed, the `Blocks` rows first. Each says how to rep
 - Where: eds-core/.../model/CommonDao.java:1028 (removeSessionsNotSealedWith); managers/ProcessMemberManager.java:488,496
 - Reproduction: A stone with version 2 loaded and its newer delay passed but not yet switched: a login writes checksum HMAC_v1 and crypto sealed v2; after the retirement the row stays and its token is never found.
 - To close it: version the checksum (or derive the HMAC key from writeVersion) and delete in retire where either is old; at least correct PLAN/SECURITY
-
-### T5-1: The upload location matches any method and encoded/dot-segment paths: anonymous slow bodies bypass nginx's buffering and fill the stone's per-source body slots
-
-- Severity: Medium; CONFIRMED; caused by e42c5585 (kept the older method-agnostic content location and gave it the only 1100m)
-- Status: Partly. The proxy templates are closed (2026-12-07): what the leak was, for the record: the proxy matched a decoded or cleaned path while the stone keeps `%2f` and `%0a` encoded, so the `%2f`/`%2F` forms (nginx and Caddy), `%0a` after `content` (nginx) and a GET/HEAD with a body (nginx) reached the stone unbuffered as bodies of the small pre-authentication class; dot segments, `//` and `%2e` were no leak. Left: T5-1b, the stone itself refuses a raw URI which is not in its plain form (owner decision 2026-12-07), so no proxy matters for this; closes with it
-- Scope: Backend
-- Relevance: Fix if cheap: left: T5-1b (the stone-side refusal); closes with the topic 'Simple source-independent limits on slow bodies and downloads'
-- Where: accessories/podman/stone:681-736 (Caddy @upload, nginx content location); RUNNING.md:1039-1048
-- Reproduction: 33 parallel 1 MiB POSTs at 40 KB/s to /api/v1/data/x/content through the nginx template (EDS_TRUSTED_PROXIES empty), then a login through the proxy: 503 'receiving as many request bodies as it allows'.
-- To close it: unbuffered location for PUT only and by the raw URI (else a buffered @api location), Caddy method PUT; say that an untrusted proxy shares 32 body slots among all clients
-- Owner decision: trusted-proxy default (the owner backlog policy)
-- Fix reviewed on iteration/round-2: fa65b8d9 (F1 review fixes: limit_except GET PUT, Caddy PUT only, the stone refuses a body on the content path for any method but PUT; not re-reviewed)
 
 ### TOPIC6-3: 'readable only by its user' does not give the mode or the owner the container needs
 

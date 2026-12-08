@@ -1,0 +1,1027 @@
+[
+{
+"name": " ",
+"rune": "%20",
+"tolk": "%20"
+},
+{
+"name": "a b",
+"rune": "a%20b",
+"tolk": "a%20b"
+},
+{
+"name": "!",
+"rune": "!",
+"tolk": "%21"
+},
+{
+"name": "a!b",
+"rune": "a!b",
+"tolk": "a%21b"
+},
+{
+"name": "\"",
+"rune": "%22",
+"tolk": "%22"
+},
+{
+"name": "a\"b",
+"rune": "a%22b",
+"tolk": "a%22b"
+},
+{
+"name": "#",
+"rune": "%23",
+"tolk": "%23"
+},
+{
+"name": "a#b",
+"rune": "a%23b",
+"tolk": "a%23b"
+},
+{
+"name": "$",
+"rune": "%24",
+"tolk": "$"
+},
+{
+"name": "a$b",
+"rune": "a%24b",
+"tolk": "a$b"
+},
+{
+"name": "%",
+"rune": "%25",
+"tolk": "%25"
+},
+{
+"name": "a%b",
+"rune": "a%25b",
+"tolk": "a%25b"
+},
+{
+"name": "&",
+"rune": "%26",
+"tolk": "&"
+},
+{
+"name": "a&b",
+"rune": "a%26b",
+"tolk": "a&b"
+},
+{
+"name": "'",
+"rune": "'",
+"tolk": "%27"
+},
+{
+"name": "a'b",
+"rune": "a'b",
+"tolk": "a%27b"
+},
+{
+"name": "(",
+"rune": "(",
+"tolk": "%28"
+},
+{
+"name": "a(b",
+"rune": "a(b",
+"tolk": "a%28b"
+},
+{
+"name": ")",
+"rune": ")",
+"tolk": "%29"
+},
+{
+"name": "a)b",
+"rune": "a)b",
+"tolk": "a%29b"
+},
+{
+"name": "*",
+"rune": "*",
+"tolk": "%2A"
+},
+{
+"name": "a*b",
+"rune": "a*b",
+"tolk": "a%2Ab"
+},
+{
+"name": "+",
+"rune": "%2B",
+"tolk": "+"
+},
+{
+"name": "a+b",
+"rune": "a%2Bb",
+"tolk": "a+b"
+},
+{
+"name": ",",
+"rune": "%2C",
+"tolk": "%2C"
+},
+{
+"name": "a,b",
+"rune": "a%2Cb",
+"tolk": "a%2Cb"
+},
+{
+"name": "-",
+"rune": "-",
+"tolk": "-"
+},
+{
+"name": "a-b",
+"rune": "a-b",
+"tolk": "a-b"
+},
+{
+"name": ".",
+"rune": ".",
+"tolk": "."
+},
+{
+"name": "a.b",
+"rune": "a.b",
+"tolk": "a.b"
+},
+{
+"name": "/",
+"rune": "%2F",
+"tolk": "%2F"
+},
+{
+"name": "a/b",
+"rune": "a%2Fb",
+"tolk": "a%2Fb"
+},
+{
+"name": "0",
+"rune": "0",
+"tolk": "0"
+},
+{
+"name": "a0b",
+"rune": "a0b",
+"tolk": "a0b"
+},
+{
+"name": "1",
+"rune": "1",
+"tolk": "1"
+},
+{
+"name": "a1b",
+"rune": "a1b",
+"tolk": "a1b"
+},
+{
+"name": "2",
+"rune": "2",
+"tolk": "2"
+},
+{
+"name": "a2b",
+"rune": "a2b",
+"tolk": "a2b"
+},
+{
+"name": "3",
+"rune": "3",
+"tolk": "3"
+},
+{
+"name": "a3b",
+"rune": "a3b",
+"tolk": "a3b"
+},
+{
+"name": "4",
+"rune": "4",
+"tolk": "4"
+},
+{
+"name": "a4b",
+"rune": "a4b",
+"tolk": "a4b"
+},
+{
+"name": "5",
+"rune": "5",
+"tolk": "5"
+},
+{
+"name": "a5b",
+"rune": "a5b",
+"tolk": "a5b"
+},
+{
+"name": "6",
+"rune": "6",
+"tolk": "6"
+},
+{
+"name": "a6b",
+"rune": "a6b",
+"tolk": "a6b"
+},
+{
+"name": "7",
+"rune": "7",
+"tolk": "7"
+},
+{
+"name": "a7b",
+"rune": "a7b",
+"tolk": "a7b"
+},
+{
+"name": "8",
+"rune": "8",
+"tolk": "8"
+},
+{
+"name": "a8b",
+"rune": "a8b",
+"tolk": "a8b"
+},
+{
+"name": "9",
+"rune": "9",
+"tolk": "9"
+},
+{
+"name": "a9b",
+"rune": "a9b",
+"tolk": "a9b"
+},
+{
+"name": ":",
+"rune": "%3A",
+"tolk": ":"
+},
+{
+"name": "a:b",
+"rune": "a%3Ab",
+"tolk": "a:b"
+},
+{
+"name": ";",
+"rune": "%3B",
+"tolk": "%3B"
+},
+{
+"name": "a;b",
+"rune": "a%3Bb",
+"tolk": "a%3Bb"
+},
+{
+"name": "<",
+"rune": "%3C",
+"tolk": "%3C"
+},
+{
+"name": "a<b",
+"rune": "a%3Cb",
+"tolk": "a%3Cb"
+},
+{
+"name": "=",
+"rune": "%3D",
+"tolk": "="
+},
+{
+"name": "a=b",
+"rune": "a%3Db",
+"tolk": "a=b"
+},
+{
+"name": ">",
+"rune": "%3E",
+"tolk": "%3E"
+},
+{
+"name": "a>b",
+"rune": "a%3Eb",
+"tolk": "a%3Eb"
+},
+{
+"name": "?",
+"rune": "%3F",
+"tolk": "%3F"
+},
+{
+"name": "a?b",
+"rune": "a%3Fb",
+"tolk": "a%3Fb"
+},
+{
+"name": "@",
+"rune": "%40",
+"tolk": "@"
+},
+{
+"name": "a@b",
+"rune": "a%40b",
+"tolk": "a@b"
+},
+{
+"name": "A",
+"rune": "A",
+"tolk": "A"
+},
+{
+"name": "aAb",
+"rune": "aAb",
+"tolk": "aAb"
+},
+{
+"name": "B",
+"rune": "B",
+"tolk": "B"
+},
+{
+"name": "aBb",
+"rune": "aBb",
+"tolk": "aBb"
+},
+{
+"name": "C",
+"rune": "C",
+"tolk": "C"
+},
+{
+"name": "aCb",
+"rune": "aCb",
+"tolk": "aCb"
+},
+{
+"name": "D",
+"rune": "D",
+"tolk": "D"
+},
+{
+"name": "aDb",
+"rune": "aDb",
+"tolk": "aDb"
+},
+{
+"name": "E",
+"rune": "E",
+"tolk": "E"
+},
+{
+"name": "aEb",
+"rune": "aEb",
+"tolk": "aEb"
+},
+{
+"name": "F",
+"rune": "F",
+"tolk": "F"
+},
+{
+"name": "aFb",
+"rune": "aFb",
+"tolk": "aFb"
+},
+{
+"name": "G",
+"rune": "G",
+"tolk": "G"
+},
+{
+"name": "aGb",
+"rune": "aGb",
+"tolk": "aGb"
+},
+{
+"name": "H",
+"rune": "H",
+"tolk": "H"
+},
+{
+"name": "aHb",
+"rune": "aHb",
+"tolk": "aHb"
+},
+{
+"name": "I",
+"rune": "I",
+"tolk": "I"
+},
+{
+"name": "aIb",
+"rune": "aIb",
+"tolk": "aIb"
+},
+{
+"name": "J",
+"rune": "J",
+"tolk": "J"
+},
+{
+"name": "aJb",
+"rune": "aJb",
+"tolk": "aJb"
+},
+{
+"name": "K",
+"rune": "K",
+"tolk": "K"
+},
+{
+"name": "aKb",
+"rune": "aKb",
+"tolk": "aKb"
+},
+{
+"name": "L",
+"rune": "L",
+"tolk": "L"
+},
+{
+"name": "aLb",
+"rune": "aLb",
+"tolk": "aLb"
+},
+{
+"name": "M",
+"rune": "M",
+"tolk": "M"
+},
+{
+"name": "aMb",
+"rune": "aMb",
+"tolk": "aMb"
+},
+{
+"name": "N",
+"rune": "N",
+"tolk": "N"
+},
+{
+"name": "aNb",
+"rune": "aNb",
+"tolk": "aNb"
+},
+{
+"name": "O",
+"rune": "O",
+"tolk": "O"
+},
+{
+"name": "aOb",
+"rune": "aOb",
+"tolk": "aOb"
+},
+{
+"name": "P",
+"rune": "P",
+"tolk": "P"
+},
+{
+"name": "aPb",
+"rune": "aPb",
+"tolk": "aPb"
+},
+{
+"name": "Q",
+"rune": "Q",
+"tolk": "Q"
+},
+{
+"name": "aQb",
+"rune": "aQb",
+"tolk": "aQb"
+},
+{
+"name": "R",
+"rune": "R",
+"tolk": "R"
+},
+{
+"name": "aRb",
+"rune": "aRb",
+"tolk": "aRb"
+},
+{
+"name": "S",
+"rune": "S",
+"tolk": "S"
+},
+{
+"name": "aSb",
+"rune": "aSb",
+"tolk": "aSb"
+},
+{
+"name": "T",
+"rune": "T",
+"tolk": "T"
+},
+{
+"name": "aTb",
+"rune": "aTb",
+"tolk": "aTb"
+},
+{
+"name": "U",
+"rune": "U",
+"tolk": "U"
+},
+{
+"name": "aUb",
+"rune": "aUb",
+"tolk": "aUb"
+},
+{
+"name": "V",
+"rune": "V",
+"tolk": "V"
+},
+{
+"name": "aVb",
+"rune": "aVb",
+"tolk": "aVb"
+},
+{
+"name": "W",
+"rune": "W",
+"tolk": "W"
+},
+{
+"name": "aWb",
+"rune": "aWb",
+"tolk": "aWb"
+},
+{
+"name": "X",
+"rune": "X",
+"tolk": "X"
+},
+{
+"name": "aXb",
+"rune": "aXb",
+"tolk": "aXb"
+},
+{
+"name": "Y",
+"rune": "Y",
+"tolk": "Y"
+},
+{
+"name": "aYb",
+"rune": "aYb",
+"tolk": "aYb"
+},
+{
+"name": "Z",
+"rune": "Z",
+"tolk": "Z"
+},
+{
+"name": "aZb",
+"rune": "aZb",
+"tolk": "aZb"
+},
+{
+"name": "[",
+"rune": "%5B",
+"tolk": "%5B"
+},
+{
+"name": "a[b",
+"rune": "a%5Bb",
+"tolk": "a%5Bb"
+},
+{
+"name": "\\",
+"rune": "%5C",
+"tolk": "%5C"
+},
+{
+"name": "a\\b",
+"rune": "a%5Cb",
+"tolk": "a%5Cb"
+},
+{
+"name": "]",
+"rune": "%5D",
+"tolk": "%5D"
+},
+{
+"name": "a]b",
+"rune": "a%5Db",
+"tolk": "a%5Db"
+},
+{
+"name": "^",
+"rune": "%5E",
+"tolk": "%5E"
+},
+{
+"name": "a^b",
+"rune": "a%5Eb",
+"tolk": "a%5Eb"
+},
+{
+"name": "_",
+"rune": "_",
+"tolk": "_"
+},
+{
+"name": "a_b",
+"rune": "a_b",
+"tolk": "a_b"
+},
+{
+"name": "`",
+"rune": "%60",
+"tolk": "%60"
+},
+{
+"name": "a`b",
+"rune": "a%60b",
+"tolk": "a%60b"
+},
+{
+"name": "a",
+"rune": "a",
+"tolk": "a"
+},
+{
+"name": "aab",
+"rune": "aab",
+"tolk": "aab"
+},
+{
+"name": "b",
+"rune": "b",
+"tolk": "b"
+},
+{
+"name": "abb",
+"rune": "abb",
+"tolk": "abb"
+},
+{
+"name": "c",
+"rune": "c",
+"tolk": "c"
+},
+{
+"name": "acb",
+"rune": "acb",
+"tolk": "acb"
+},
+{
+"name": "d",
+"rune": "d",
+"tolk": "d"
+},
+{
+"name": "adb",
+"rune": "adb",
+"tolk": "adb"
+},
+{
+"name": "e",
+"rune": "e",
+"tolk": "e"
+},
+{
+"name": "aeb",
+"rune": "aeb",
+"tolk": "aeb"
+},
+{
+"name": "f",
+"rune": "f",
+"tolk": "f"
+},
+{
+"name": "afb",
+"rune": "afb",
+"tolk": "afb"
+},
+{
+"name": "g",
+"rune": "g",
+"tolk": "g"
+},
+{
+"name": "agb",
+"rune": "agb",
+"tolk": "agb"
+},
+{
+"name": "h",
+"rune": "h",
+"tolk": "h"
+},
+{
+"name": "ahb",
+"rune": "ahb",
+"tolk": "ahb"
+},
+{
+"name": "i",
+"rune": "i",
+"tolk": "i"
+},
+{
+"name": "aib",
+"rune": "aib",
+"tolk": "aib"
+},
+{
+"name": "j",
+"rune": "j",
+"tolk": "j"
+},
+{
+"name": "ajb",
+"rune": "ajb",
+"tolk": "ajb"
+},
+{
+"name": "k",
+"rune": "k",
+"tolk": "k"
+},
+{
+"name": "akb",
+"rune": "akb",
+"tolk": "akb"
+},
+{
+"name": "l",
+"rune": "l",
+"tolk": "l"
+},
+{
+"name": "alb",
+"rune": "alb",
+"tolk": "alb"
+},
+{
+"name": "m",
+"rune": "m",
+"tolk": "m"
+},
+{
+"name": "amb",
+"rune": "amb",
+"tolk": "amb"
+},
+{
+"name": "n",
+"rune": "n",
+"tolk": "n"
+},
+{
+"name": "anb",
+"rune": "anb",
+"tolk": "anb"
+},
+{
+"name": "o",
+"rune": "o",
+"tolk": "o"
+},
+{
+"name": "aob",
+"rune": "aob",
+"tolk": "aob"
+},
+{
+"name": "p",
+"rune": "p",
+"tolk": "p"
+},
+{
+"name": "apb",
+"rune": "apb",
+"tolk": "apb"
+},
+{
+"name": "q",
+"rune": "q",
+"tolk": "q"
+},
+{
+"name": "aqb",
+"rune": "aqb",
+"tolk": "aqb"
+},
+{
+"name": "r",
+"rune": "r",
+"tolk": "r"
+},
+{
+"name": "arb",
+"rune": "arb",
+"tolk": "arb"
+},
+{
+"name": "s",
+"rune": "s",
+"tolk": "s"
+},
+{
+"name": "asb",
+"rune": "asb",
+"tolk": "asb"
+},
+{
+"name": "t",
+"rune": "t",
+"tolk": "t"
+},
+{
+"name": "atb",
+"rune": "atb",
+"tolk": "atb"
+},
+{
+"name": "u",
+"rune": "u",
+"tolk": "u"
+},
+{
+"name": "aub",
+"rune": "aub",
+"tolk": "aub"
+},
+{
+"name": "v",
+"rune": "v",
+"tolk": "v"
+},
+{
+"name": "avb",
+"rune": "avb",
+"tolk": "avb"
+},
+{
+"name": "w",
+"rune": "w",
+"tolk": "w"
+},
+{
+"name": "awb",
+"rune": "awb",
+"tolk": "awb"
+},
+{
+"name": "x",
+"rune": "x",
+"tolk": "x"
+},
+{
+"name": "axb",
+"rune": "axb",
+"tolk": "axb"
+},
+{
+"name": "y",
+"rune": "y",
+"tolk": "y"
+},
+{
+"name": "ayb",
+"rune": "ayb",
+"tolk": "ayb"
+},
+{
+"name": "z",
+"rune": "z",
+"tolk": "z"
+},
+{
+"name": "azb",
+"rune": "azb",
+"tolk": "azb"
+},
+{
+"name": "{",
+"rune": "%7B",
+"tolk": "%7B"
+},
+{
+"name": "a{b",
+"rune": "a%7Bb",
+"tolk": "a%7Bb"
+},
+{
+"name": "|",
+"rune": "%7C",
+"tolk": "%7C"
+},
+{
+"name": "a|b",
+"rune": "a%7Cb",
+"tolk": "a%7Cb"
+},
+{
+"name": "}",
+"rune": "%7D",
+"tolk": "%7D"
+},
+{
+"name": "a}b",
+"rune": "a%7Db",
+"tolk": "a%7Db"
+},
+{
+"name": "~",
+"rune": "~",
+"tolk": "~"
+},
+{
+"name": "a~b",
+"rune": "a~b",
+"tolk": "a~b"
+},
+{
+"name": "\u00e6\u00f8\u00e5",
+"rune": "%C3%A6%C3%B8%C3%A5",
+"tolk": "%C3%A6%C3%B8%C3%A5"
+},
+{
+"name": "\u041f\u0440\u0438\u0432\u0435\u0442",
+"rune": "%D0%9F%D1%80%D0%B8%D0%B2%D0%B5%D1%82",
+"tolk": "%D0%9F%D1%80%D0%B8%D0%B2%D0%B5%D1%82"
+},
+{
+"name": "\u4f60\u597d",
+"rune": "%E4%BD%A0%E5%A5%BD",
+"tolk": "%E4%BD%A0%E5%A5%BD"
+},
+{
+"name": "\ud83d\ude00",
+"rune": "%F0%9F%98%80",
+"tolk": "%F0%9F%98%80"
+},
+{
+"name": "\ud83d\udc68\u200d\ud83d\udc69\u200d\ud83d\udc67",
+"rune": "%F0%9F%91%A8%E2%80%8D%F0%9F%91%A9%E2%80%8D%F0%9F%91%A7",
+"tolk": "%F0%9F%91%A8%E2%80%8D%F0%9F%91%A9%E2%80%8D%F0%9F%91%A7"
+},
+{
+"name": "100%",
+"rune": "100%25",
+"tolk": "100%25"
+},
+{
+"name": "a?b#c",
+"rune": "a%3Fb%23c",
+"tolk": "a%3Fb%23c"
+},
+{
+"name": "x\\y",
+"rune": "x%5Cy",
+"tolk": "x%5Cy"
+},
+{
+"name": "etc.",
+"rune": "etc.",
+"tolk": "etc."
+},
+{
+"name": "..",
+"rune": "..",
+"tolk": ".."
+},
+{
+"name": "a/./b",
+"rune": "a%2F.%2Fb",
+"tolk": "a%2F.%2Fb"
+},
+{
+"name": "a/../b",
+"rune": "a%2F..%2Fb",
+"tolk": "a%2F..%2Fb"
+},
+{
+"name": "~a",
+"rune": "~a",
+"tolk": "~a"
+},
+{
+"name": "load1x-type7",
+"rune": "load1x-type7",
+"tolk": "load1x-type7"
+},
+{
+"name": "resource-type",
+"rune": "resource-type",
+"tolk": "resource-type"
+}
+]

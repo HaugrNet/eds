@@ -231,22 +231,26 @@ func (c *Client) SetSecret(ctx context.Context, token, circleID, memberID, secre
 	return c.callAt(ctx, OpAlterTrustee, "/circles/"+id(circleID)+"/trustees/"+id(memberID), token, ProcessTrusteeRequest{Secret: &secret}, out, &out.Envelope)
 }
 
-// AddTrusteeWithSecret adds a user to a room, with their secret of it.
-func (c *Client) AddTrusteeWithSecret(ctx context.Context, token, circleID, memberID, trustLevel, secret string) error {
+// AddTrusteeWithSecret adds a user to a room, with their secret of it; it
+// lasts, so it carries the passphrase.
+func (c *Client) AddTrusteeWithSecret(ctx context.Context, proof Proof, circleID, memberID, trustLevel, secret string) error {
 	out := &ProcessTrusteeResponse{}
-	in := ProcessTrusteeRequest{MemberID: memberID, TrustLevel: trustLevel}
+	in := ProcessTrusteeRequest{AccountName: proof.Account, Credential: b64(proof.Passphrase), CredentialType: CredentialPassphrase,
+		CircleID: circleID, MemberID: memberID, TrustLevel: trustLevel}
 	if secret != "" {
 		in.Secret = &secret
 	}
-	return c.callAt(ctx, OpAddTrustee, "/circles/"+id(circleID)+"/trustees", token, in, out, &out.Envelope)
+	return c.call(ctx, OpAddTrustee, "", in, out, &out.Envelope)
 }
 
 // InviteWithSecret invites a name into a room, with the secret which waits
 // for them there. For a name that already has an account the invitation is
-// empty and the Member's ID is returned: the user was added to the room.
-func (c *Client) InviteWithSecret(ctx context.Context, token, name, circleID, trustLevel, secret string) (invitation, memberID string, err error) {
+// empty and the Member's ID is returned: the user was added to the room. It
+// lasts, so it carries the passphrase of the one who invites.
+func (c *Client) InviteWithSecret(ctx context.Context, proof Proof, name, circleID, trustLevel, secret string) (invitation, memberID string, err error) {
 	out := &ProcessMemberResponse{}
-	in := ProcessMemberRequest{Credential: token, CredentialType: CredentialSession, NewAccountName: name, CircleID: circleID, TrustLevel: trustLevel, Secret: secret}
+	in := proof.request()
+	in.NewAccountName, in.CircleID, in.TrustLevel, in.Secret = name, circleID, trustLevel, secret
 	err = c.call(ctx, OpInvite, "", in, out, &out.Envelope)
 	return out.Invitation, out.MemberID, err
 }

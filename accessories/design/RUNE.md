@@ -666,7 +666,13 @@ Done 2026-11-08 (the server side, download token, thumbnails and content headers
   server log); the invited person chooses a passphrase and is in the room at once
   (`inviteMember` with `circleId`, see `PLAN.md`, Crypto Invitations). An existing name is
   added at once. The Stone Administrator manages the system, room administrators
-  their rooms. Rune takes an opened invitation out of the address at once
+  their rooms. The acts which last (AUTH-4, 2026-12-07) ask for the passphrase
+  again, since the session alone is refused: inviting, creating a user, adding a member,
+  changing access or role, deleting a user and saving the stone settings. The invite and
+  new-user dialogs have a passphrase field; the others open a small passphrase prompt
+  (`passphrase-prompt.ts`) which runs the act itself. Rune keeps no passphrase, so it asks
+  each time; a wrong one is a message in the dialog, which stays open for another try (the answer is HTTP 200 with `returnCode` 401, so the session
+  is not ended). Rune takes an opened invitation out of the address at once
   (`history.replaceState`) and keeps it in the page's memory only, so the history
   doesn't keep a token which works until it is used (a reload forgets it; the link is
   opened again); a tab which has a session says that joining logs it out of that

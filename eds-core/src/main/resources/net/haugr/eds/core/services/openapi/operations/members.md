@@ -281,24 +281,3 @@ same-as: POST /members/fetchMembers
 Returns the Member `memberId` and the Circles it shares with the requesting Member.
 
 Part of the ID-based resource API: authenticated with the `Authorization: Bearer` header, answered with the HTTP status of the `returnCode`.
-
-## POST /members
-same-as: POST /members/createMember
-
-Creates a Member. The body has the fields of `createMember`. This act needs the passphrase of the requester, which the resource API cannot carry (it takes a Session only): it is refused with 406 (an account which may not do the act is refused first). Use the JSON operation `createMember`.
-
-Part of the ID-based resource API: authenticated with the `Authorization: Bearer` header, answered with the HTTP status of the `returnCode`.
-
-## PUT /members/{memberId}
-same-as: POST /members/alterMember
-
-Changes the role of the Member `memberId`; the body has `memberRole`. This act needs the passphrase of the requester, which the resource API cannot carry: it is refused with 406 (an account which may not do the act is refused first). Use the JSON operation `alterMember`.
-
-Part of the ID-based resource API: authenticated with the `Authorization: Bearer` header, answered with the HTTP status of the `returnCode`.
-
-## DELETE /members/{memberId}
-same-as: POST /members/deleteMember
-
-Deletes the Member `memberId`. No body. This act needs the passphrase of the requester, which the resource API cannot carry: it is refused with 406 (an account which may not do the act is refused first). Use the JSON operation `deleteMember`.
-
-Part of the ID-based resource API: authenticated with the `Authorization: Bearer` header, answered with the HTTP status of the `returnCode`.

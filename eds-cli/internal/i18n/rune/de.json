@@ -909,5 +909,11 @@
   "Write it down, and keep it apart from your passphrase and as safe: whoever has it can take your account. It is not the recovery key of a chamber.": "Schreib ihn auf und bewahre ihn getrennt von deiner Passphrase und genauso sicher auf: Wer ihn hat, kann dein Konto übernehmen. Er ist nicht der Wiederherstellungsschlüssel einer Kammer.",
   "I have written the account recovery code down.": "Ich habe den Wiederherstellungscode für das Konto aufgeschrieben.",
   "You are logged in as {name}. Joining logs you out of that account and in as {invited}.": "Du bist als {name} angemeldet. Mit dem Beitritt wirst du von diesem Konto abgemeldet und als {invited} angemeldet.",
-  "Your new passphrase is set, but the login failed: {reason} Press the button again to sign in with it.": "Deine neue Passphrase ist gesetzt, aber die Anmeldung ist fehlgeschlagen: {reason} Drücke die Taste noch einmal, um dich damit anzumelden."
+  "Your new passphrase is set, but the login failed: {reason} Press the button again to sign in with it.": "Deine neue Passphrase ist gesetzt, aber die Anmeldung ist fehlgeschlagen: {reason} Drücke die Taste noch einmal, um dich damit anzumelden.",
+  "Confirm with your passphrase": "Mit deiner Passphrase bestätigen",
+  "This lasts, so Rune asks for your passphrase again: your session alone is not enough.": "Das bleibt bestehen, deshalb fragt Rune noch einmal nach deiner Passphrase: Deine Sitzung allein genügt nicht.",
+  "This needs your passphrase.": "Dafür wird deine Passphrase gebraucht.",
+  "Change access": "Zugriff ändern",
+  "Add {name} to the room?": "{name} zum Raum hinzufügen?",
+  "Give {name} the access \"{access}\"?": "Soll {name} den Zugriff „{access}“ bekommen?"
 }

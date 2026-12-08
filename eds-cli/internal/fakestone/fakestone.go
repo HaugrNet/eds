@@ -46,6 +46,9 @@ type Stone struct {
 	MaxSize int64
 	// Uploads counts the content uploads, and Chunked those without a length.
 	Uploads, Chunked int
+	// refusals counts the wrong passphrases which the acts which last were given; refuseLasting makes every one wrong.
+	refusals      int
+	refuseLasting bool
 }
 
 type account struct {
@@ -141,6 +144,21 @@ func (s *Stone) AddRoom(name string, members ...string) string {
 	return r.id
 }
 
+// RefuseLasting makes the stone answer the acts which last as if the passphrase was wrong, while logins and sessions still work:
+// as when the passphrase was changed elsewhere and the container keeps the old one.
+func (s *Stone) RefuseLasting(refuse bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.refuseLasting = refuse
+}
+
+// Refusals returns how many acts which last were given a wrong passphrase (each counts against the account).
+func (s *Stone) Refusals() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.refusals
+}
+
 // ExpireSessions makes every session invalid, as a restart of the stone or
 // the end of their lifetime does.
 func (s *Stone) ExpireSessions() {
@@ -185,6 +203,12 @@ func (s *Stone) File(roomName string, path ...string) ([]byte, bool) {
 }
 
 type response map[string]any
+
+// lasting are the JSON operations whose acts last: the stone wants the passphrase of the account in them (AUTH-4).
+var lasting = map[string]bool{
+	"POST members/createMember": true, "POST members/alterMember": true, "POST members/deleteMember": true, "POST members/inviteMember": true,
+	"POST trustees/addTrustee": true, "POST trustees/alterTrustee": true, "POST settings": true,
+}
 
 func (s *Stone) serve(w http.ResponseWriter, r *http.Request) {
 	path := strings.TrimPrefix(r.URL.Path, "/api/v1")
@@ -233,6 +257,26 @@ func (s *Stone) serve(w http.ResponseWriter, r *http.Request) {
 		return true
 	}
 	route := r.Method + " " + strings.Join(mask(parts), "/")
+	// The acts which last (AUTH-4) are JSON operations which carry the account and its passphrase, not a session: a wrong
+	// passphrase is answered as at a login, and a session is refused (needPassphrase), after the account was found allowed.
+	proved := false
+	if lasting[route] && str("credentialType") == "PASSPHRASE" {
+		account := s.accounts[str("accountName")]
+		if account == nil || s.refuseLasting || b64(account.passphrase) != str("credential") {
+			jsonStyle = true
+			s.refusals++
+			fail(401, "Cannot authenticate the Account from the given Credentials.")
+			route = "refused"
+		} else {
+			me, proved = account, true
+		}
+	}
+	needPassphrase := func(what string) bool {
+		if !proved {
+			fail(406, "It is only permitted to "+what+" when authenticating with Passphrase.")
+		}
+		return proved
+	}
 	// An account an administrator made is allowed its logout, its own
 	// account, and the change of its passphrase (which comes with the
 	// passphrase, not with a session): nothing else.
@@ -240,6 +284,8 @@ func (s *Stone) serve(w http.ResponseWriter, r *http.Request) {
 		route = "choosing"
 	}
 	switch route {
+	case "refused":
+		// The answer is set.
 	case "choosing":
 		jsonStyle = true
 		fail(428, "The account has the passphrase which an administrator made it with; choose a new passphrase first.")
@@ -317,8 +363,9 @@ func (s *Stone) serve(w http.ResponseWriter, r *http.Request) {
 			}
 			out["trustees"] = list
 		}
-	case "POST circles/*/trustees":
-		if room := s.room(parts[1], me, "ADMIN", fail); room != nil {
+	case "POST trustees/addTrustee":
+		jsonStyle = true
+		if room := s.room(str("circleId"), me, "ADMIN", fail); room != nil && needPassphrase("add a Trustee") {
 			a := s.byID(str("memberId"))
 			if a == nil {
 				fail(404, "The Member could not be found.")
@@ -327,6 +374,16 @@ func (s *Stone) serve(w http.ResponseWriter, r *http.Request) {
 			} else {
 				room.members[a.name] = str("trustLevel")
 				room.secrets[a.name] = str("secret")
+			}
+		}
+	case "POST trustees/alterTrustee":
+		jsonStyle = true
+		a := s.byID(str("memberId"))
+		if room := s.room(str("circleId"), me, "ADMIN", fail); room != nil && needPassphrase("change the access of a Trustee") {
+			if a == nil || room.members[a.name] == "" {
+				fail(404, "The Trustee could not be found.")
+			} else {
+				room.members[a.name] = str("trustLevel")
 			}
 		}
 	case "PUT circles/*/trustees/*", "DELETE circles/*/trustees/*":
@@ -338,7 +395,10 @@ func (s *Stone) serve(w http.ResponseWriter, r *http.Request) {
 			need = "READ" // anyone may leave, and set their own secret
 		}
 		if room := s.room(parts[1], me, need, fail); room != nil {
-			if a == nil || room.members[a.name] == "" {
+			if r.Method == "PUT" && str("trustLevel") != "" {
+				// The resource form carries a session only: a level is changed with alterTrustee.
+				fail(406, "It is only permitted to change the access of a Trustee when authenticating with Passphrase.")
+			} else if a == nil || room.members[a.name] == "" {
 				fail(404, "The Trustee could not be found.")
 			} else if r.Method == "DELETE" {
 				delete(room.members, a.name)
@@ -354,9 +414,6 @@ func (s *Stone) serve(w http.ResponseWriter, r *http.Request) {
 			} else {
 				if secret, ok := in["secret"].(string); ok {
 					room.secrets[a.name] = secret
-				}
-				if level := str("trustLevel"); level != "" {
-					room.members[a.name] = level
 				}
 			}
 		}
@@ -389,7 +446,8 @@ func (s *Stone) serve(w http.ResponseWriter, r *http.Request) {
 			member["vault"] = a.vault // only the account itself gets its vault
 		}
 		out["members"], out["circles"] = []response{member}, circles
-	case "POST members":
+	case "POST members/createMember":
+		jsonStyle = true
 		if !needSession() {
 			break
 		}
@@ -401,14 +459,18 @@ func (s *Stone) serve(w http.ResponseWriter, r *http.Request) {
 			fail(403, "Only the first Stone Administrator may make, unmake or delete administrators.")
 			break
 		}
+		if !needPassphrase("create an account") {
+			break
+		}
 		a := &account{id: s.id("m"), name: str("newAccountName"), passphrase: unb64(str("newCredential")), admin: str("memberRole") == "ADMIN", mustChange: true}
 		s.accounts[a.name] = a
 		out["memberId"] = a.id
-	case "PUT members/*":
+	case "POST members/alterMember":
+		jsonStyle = true
 		if !needSession() {
 			break
 		}
-		a := s.byID(parts[1])
+		a := s.byID(str("memberId"))
 		switch {
 		case !me.admin:
 			fail(403, "Only Administrators may update the Role of a member.")
@@ -418,14 +480,15 @@ func (s *Stone) serve(w http.ResponseWriter, r *http.Request) {
 			fail(404, "The requested Member cannot be found.")
 		case a == me:
 			fail(405, "It is not permitted to alter own account.")
-		default:
+		case needPassphrase("change the role of an account"):
 			a.admin = str("memberRole") == "ADMIN"
 		}
-	case "DELETE members/*":
+	case "POST members/deleteMember":
+		jsonStyle = true
 		if !needSession() {
 			break
 		}
-		a := s.byID(parts[1])
+		a := s.byID(str("memberId"))
 		// As the stone: only the Stone Administrator deletes another account, an administrator is not enough.
 		if !me.first {
 			fail(405, "Cannot complete this request, as it is only allowed for the Stone Administrator.")
@@ -439,13 +502,17 @@ func (s *Stone) serve(w http.ResponseWriter, r *http.Request) {
 			fail(405, "The Stone Administrator Account may not be deleted.")
 			break
 		}
+		if !needPassphrase("delete another account") {
+			break
+		}
 		delete(s.accounts, a.name)
 		for _, room := range s.rooms {
 			delete(room.members, a.name)
 		}
 	case "POST members/inviteMember":
 		jsonStyle = true
-		if !needSession() {
+		// Asked first, as the stone asks it: its right to invite is tested with the Trustees.
+		if !needSession() || !needPassphrase("invite") {
 			break
 		}
 		if str("memberRole") == "ADMIN" {
@@ -535,6 +602,9 @@ func (s *Stone) serve(w http.ResponseWriter, r *http.Request) {
 		// Every administrator reads the settings, only the Stone Administrator changes them.
 		if len(changes) > 0 && !me.first {
 			fail(403, "Cannot complete this request, as it is only allowed for the Stone Administrator.")
+			break
+		}
+		if len(changes) > 0 && !needPassphrase("change the settings") {
 			break
 		}
 		for key, value := range changes {

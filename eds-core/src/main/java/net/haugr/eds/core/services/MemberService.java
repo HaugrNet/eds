@@ -18,8 +18,6 @@ package net.haugr.eds.core.services;
 
 import org.eclipse.microprofile.openapi.annotations.security.SecurityRequirement;
 import jakarta.ws.rs.GET;
-import jakarta.ws.rs.PUT;
-import jakarta.ws.rs.DELETE;
 import jakarta.ws.rs.HeaderParam;
 import jakarta.ws.rs.PathParam;
 import jakarta.ws.rs.core.HttpHeaders;
@@ -335,93 +333,5 @@ public class MemberService {
         final FetchMemberRequest request = new FetchMemberRequest();
         request.setMemberId(memberId);
         return CommonService.runResourceRequest(settings, authorization, request, managementBean::fetchMembers, "GET /members/{memberId}");
-    }
-
-    /**
-     * Create member: {@code POST /members} (ID-based resource API, PLAN.md, L1).
-     *
-     * @param authorization Authorization header with the Session token
-     * @param body          The request body
-     * @return ProcessMemberResponse
-     */
-    @Operation(operationId = "postMembers", summary = "Create member", description = "Creates a new Member; as createMember. "
-            + "Any administrator may create a user (STANDARD); only the first Stone Administrator may create an administrator (ADMIN)."
-            + " Refused with 406: the act needs the passphrase, which this form cannot carry; use the JSON operation createMember.")
-    @APIResponse(responseCode = "200", description = CommonService.RESOURCE_SUCCESS,
-            content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = ProcessMemberResponse.class)))
-    @APIResponse(responseCode = "4xx", description = CommonService.RESOURCE_WARNING,
-            content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = EDSResponse.class)))
-    @APIResponse(responseCode = "5xx", description = CommonService.RESOURCE_ERROR,
-            content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = EDSResponse.class)))
-    @POST
-    @Consumes(CommonService.CONSUMES)
-    @Produces(CommonService.PRODUCES)
-    @SecurityRequirement(name = CommonService.SESSION_SCHEME)
-    public Response postMembers(
-            @Parameter(hidden = true) @HeaderParam(HttpHeaders.AUTHORIZATION) final String authorization,
-            final ProcessMemberRequest body) {
-        final ProcessMemberRequest request = (body != null) ? body : new ProcessMemberRequest();
-        request.setAction(Action.CREATE);
-        return CommonService.runResourceRequest(settings, authorization, request, managementBean::processMember, "POST /members");
-    }
-
-    /**
-     * Alter member role: {@code PUT /members/{memberId}} (ID-based resource API, PLAN.md, L1).
-     *
-     * @param authorization Authorization header with the Session token
-     * @param memberId ID of the Member.
-     * @param body          The request body
-     * @return ProcessMemberResponse
-     */
-    @Operation(operationId = "putMemberById", summary = "Alter member role",
-            description = "Changes the role of a Member; as alterMember. Only the first Stone Administrator may, and its own role can't be changed."
-                    + " Refused with 406: the act needs the passphrase, which this form cannot carry; use the JSON operation alterMember.")
-    @APIResponse(responseCode = "200", description = CommonService.RESOURCE_SUCCESS,
-            content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = ProcessMemberResponse.class)))
-    @APIResponse(responseCode = "4xx", description = CommonService.RESOURCE_WARNING,
-            content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = EDSResponse.class)))
-    @APIResponse(responseCode = "5xx", description = CommonService.RESOURCE_ERROR,
-            content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = EDSResponse.class)))
-    @PUT
-    @Path("/{memberId}")
-    @Consumes(CommonService.CONSUMES)
-    @Produces(CommonService.PRODUCES)
-    @SecurityRequirement(name = CommonService.SESSION_SCHEME)
-    public Response putMemberById(
-            @Parameter(hidden = true) @HeaderParam(HttpHeaders.AUTHORIZATION) final String authorization,
-            @Parameter(description = "ID of the Member.", required = true) @PathParam("memberId") final String memberId,
-            final ProcessMemberRequest body) {
-        final ProcessMemberRequest request = (body != null) ? body : new ProcessMemberRequest();
-        request.setAction(Action.ALTER);
-        request.setMemberId(memberId);
-        return CommonService.runResourceRequest(settings, authorization, request, managementBean::processMember, "PUT /members/{memberId}");
-    }
-
-    /**
-     * Delete member: {@code DELETE /members/{memberId}} (ID-based resource API, PLAN.md, L1).
-     *
-     * @param authorization Authorization header with the Session token
-     * @param memberId ID of the Member.
-     * @return ProcessMemberResponse
-     */
-    @Operation(operationId = "deleteMemberById", summary = "Delete member", description = "Deletes a Member; as deleteMember with a memberId."
-            + " Refused with 406: the act needs the passphrase, which this form cannot carry; use the JSON operation deleteMember.")
-    @APIResponse(responseCode = "200", description = CommonService.RESOURCE_SUCCESS,
-            content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = ProcessMemberResponse.class)))
-    @APIResponse(responseCode = "4xx", description = CommonService.RESOURCE_WARNING,
-            content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = EDSResponse.class)))
-    @APIResponse(responseCode = "5xx", description = CommonService.RESOURCE_ERROR,
-            content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = EDSResponse.class)))
-    @DELETE
-    @Path("/{memberId}")
-    @Produces(CommonService.PRODUCES)
-    @SecurityRequirement(name = CommonService.SESSION_SCHEME)
-    public Response deleteMemberById(
-            @Parameter(hidden = true) @HeaderParam(HttpHeaders.AUTHORIZATION) final String authorization,
-            @Parameter(description = "ID of the Member.", required = true) @PathParam("memberId") final String memberId) {
-        final ProcessMemberRequest request = new ProcessMemberRequest();
-        request.setAction(Action.DELETE);
-        request.setMemberId(memberId);
-        return CommonService.runResourceRequest(settings, authorization, request, managementBean::processMember, "DELETE /members/{memberId}");
     }
 }

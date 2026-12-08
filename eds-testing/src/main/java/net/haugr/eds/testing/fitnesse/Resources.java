@@ -37,7 +37,6 @@ import net.haugr.eds.testing.client.model.FetchDataResponse;
 import net.haugr.eds.testing.client.model.FetchDataTypeResponse;
 import net.haugr.eds.testing.client.model.FetchMemberResponse;
 import net.haugr.eds.testing.client.model.FetchTrusteeResponse;
-import net.haugr.eds.testing.client.model.MemberRole;
 import net.haugr.eds.testing.client.model.Metadata;
 import net.haugr.eds.testing.client.model.StatusKeyRequest;
 import net.haugr.eds.testing.client.model.StatusKeyResponse;
@@ -48,7 +47,6 @@ import net.haugr.eds.testing.client.model.ProcessDataRequest;
 import net.haugr.eds.testing.client.model.ProcessDataResponse;
 import net.haugr.eds.testing.client.model.ProcessDataTypeRequest;
 import net.haugr.eds.testing.client.model.ProcessDataTypeResponse;
-import net.haugr.eds.testing.client.model.ProcessMemberRequest;
 import net.haugr.eds.testing.client.model.ProcessMemberResponse;
 import net.haugr.eds.testing.client.model.ProcessTrusteeRequest;
 import net.haugr.eds.testing.client.model.ProcessTrusteeResponse;
@@ -77,8 +75,6 @@ public final class Resources extends EDSRequest<EDSResponse> {
     private String targetCircleKey = null;
     private String name = null;
     private String content = null;
-    private String newCredential = null;
-    private String role = null;
     private String trustLevel = null;
     private String type = null;
     private Boolean includeHidden = null;
@@ -114,14 +110,6 @@ public final class Resources extends EDSRequest<EDSResponse> {
 
     public void setContent(final String content) {
         this.content = Converter.preCheck(content);
-    }
-
-    public void setNewCredential(final String newCredential) {
-        this.newCredential = Converter.preCheck(newCredential);
-    }
-
-    public void setRole(final String role) {
-        this.role = Converter.preCheck(role);
     }
 
     public void setTrustLevel(final String trustLevel) {
@@ -280,18 +268,13 @@ public final class Resources extends EDSRequest<EDSResponse> {
         switch (operation) {
             case "getMembers" -> call(FetchMemberResponse.class, () -> members.getMembersWithHttpInfo(bearer));
             case "getMemberById" -> call(FetchMemberResponse.class, () -> members.getMemberByIdWithHttpInfo(memberId, bearer));
-            case "postMembers" -> call(ProcessMemberResponse.class, () -> members.postMembersWithHttpInfo(memberRequest(), bearer));
-            case "putMemberById" -> call(ProcessMemberResponse.class, () -> members.putMemberByIdWithHttpInfo(memberId, memberRequest(), bearer));
-            case "deleteMemberById" -> call(ProcessMemberResponse.class, () -> members.deleteMemberByIdWithHttpInfo(memberId, bearer));
             case "getCircles" -> call(FetchCircleResponse.class, () -> circles.getCirclesWithHttpInfo(bearer));
             case "getCircleById" -> call(FetchCircleResponse.class, () -> circles.getCircleByIdWithHttpInfo(circleId, bearer));
             case "postCircles" -> call(ProcessCircleResponse.class, () -> circles.postCirclesWithHttpInfo(circleRequest(), bearer));
             case "putCircleById" -> call(ProcessCircleResponse.class, () -> circles.putCircleByIdWithHttpInfo(circleId, circleRequest(), bearer));
             case "putCircleRotation" -> call(ProcessCircleResponse.class, () -> circles.putCircleRotationWithHttpInfo(circleId, bearer));
             case "waitForRotation" -> waitForRotation(circles, circleId, bearer);
-            case "deleteCircleById" -> call(ProcessCircleResponse.class, () -> circles.deleteCircleByIdWithHttpInfo(circleId, bearer));
             case "getCircleTrustees" -> call(FetchTrusteeResponse.class, () -> circles.getCircleTrusteesWithHttpInfo(circleId, bearer));
-            case "postCircleTrustees" -> call(ProcessTrusteeResponse.class, () -> circles.postCircleTrusteesWithHttpInfo(circleId, trusteeRequest(memberId), bearer));
             case "putCircleTrusteeById" -> call(ProcessTrusteeResponse.class, () -> circles.putCircleTrusteeByIdWithHttpInfo(circleId, memberId, trusteeRequest(null), bearer));
             case "putCircleSecrets" -> call(ProcessTrusteeResponse.class, () -> circles.putCircleSecretsWithHttpInfo(circleId,
                     new ProcessTrusteeRequest().secrets((secrets != null) ? trusteeSecrets(secrets) : null).circleKey(externalKey), bearer));
@@ -330,8 +313,6 @@ public final class Resources extends EDSRequest<EDSResponse> {
         }
         if (status == 200) {
             final String removed = switch (operation) {
-                case "deleteMemberById" -> memberKey;
-                case "deleteCircleById" -> circleKey;
                 case "deleteDataById", "postDataMove" -> dataKey;
                 default -> null;
             };
@@ -366,14 +347,6 @@ public final class Resources extends EDSRequest<EDSResponse> {
     private String id(final String key) {
         final String id = getId(key);
         return (id != null) ? id : key;
-    }
-
-    private ProcessMemberRequest memberRequest() {
-        final ProcessMemberRequest request = new ProcessMemberRequest();
-        request.setNewAccountName(name);
-        request.setNewCredential(Converter.convertBytes(newCredential));
-        request.setMemberRole((role != null) ? MemberRole.valueOf(role) : null);
-        return request;
     }
 
     private ProcessCircleRequest circleRequest() {
@@ -419,8 +392,6 @@ public final class Resources extends EDSRequest<EDSResponse> {
         targetCircleKey = null;
         name = null;
         content = null;
-        newCredential = null;
-        role = null;
         trustLevel = null;
         type = null;
         includeHidden = null;

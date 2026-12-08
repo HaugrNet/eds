@@ -84,6 +84,22 @@ final class PassphraseActs {
                 """.formatted(circleId, memberId, level));
     }
 
+    /**
+     * A JSON operation which must be refused: HTTP 200 and the given return code (the refusal is the outcome of the request).
+     *
+     * @param operation  The operation, e.g. {@code /circles/deleteCircle}
+     * @param account    The account
+     * @param credential The account's passphrase, Base64-encoded
+     * @param fields     The other fields of the request
+     * @param returnCode The return code expected
+     */
+    static void refused(final String operation, final String account, final String credential, final String fields, final int returnCode) {
+        given().contentType(ContentType.JSON)
+                .body("{\"accountName\": \"%s\", \"credential\": \"%s\", %s}".formatted(account, credential, fields.strip()))
+                .when().post(operation)
+                .then().statusCode(200).body("returnCode", equalTo(returnCode));
+    }
+
     /** The JSON operation, with the credentials in its body, which must be done (HTTP 200 and the return code 200). */
     private static ValidatableResponse post(final String operation, final String account, final String credential, final String fields) {
         return given().contentType(ContentType.JSON)

@@ -2,6 +2,7 @@ import { formatSize, h } from '../dom';
 import { errorMessage } from '../session';
 import { INTERNAL_SETTINGS, serverSettings, settingGroups, type ServerSettings, type SettingGroup, type SettingInfo } from '../server';
 import { t } from '../i18n';
+import { askPassphrase } from './passphrase-prompt';
 
 /** Fired on the document with the settings, when they were read or changed. */
 export const SERVER_SETTINGS = 'server-settings';
@@ -88,15 +89,19 @@ export class EdsServer extends HTMLElement {
     if (risky.length > 0 && !confirm(t('Change {keys}? A wrong value can lock everyone out or make new data unreadable.', { keys: risky.join(', ') }))) {
       return;
     }
-    this.save.disabled = true;
-    this.tell(t('Saving…'));
-    try {
-      this.use(await serverSettings(changes));
+    // Settings last (the limits of the stone, who gets in): they need the passphrase of the Stone Administrator.
+    // EDS takes all changes or none: a refusal is told in the dialog, and the changes stay here to be corrected.
+    const saved = await askPassphrase(t('Save'), undefined, async (passphrase) => {
+      this.tell(t('Saving…'));
+      try {
+        this.use(await serverSettings(changes, passphrase));
+      } catch (e) {
+        this.tell('');
+        throw e;
+      }
+    });
+    if (saved) {
       this.tell(t('Saved.'));
-    } catch (e) {
-      // EDS took none of the changes; they stay here to be corrected.
-      this.tell(await errorMessage(e), true);
-      this.showDirty();
     }
   }
 

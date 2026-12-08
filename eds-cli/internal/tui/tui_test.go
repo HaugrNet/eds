@@ -11,11 +11,16 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/HaugrNet/eds/eds-cli/internal/agent"
+	"github.com/HaugrNet/eds/eds-cli/internal/client"
 	"github.com/HaugrNet/eds/eds-cli/internal/config"
+	"github.com/HaugrNet/eds/eds-cli/internal/exit"
 	"github.com/HaugrNet/eds/eds-cli/internal/fakestone"
 	"github.com/HaugrNet/eds/eds-cli/internal/i18n"
 	"github.com/HaugrNet/eds/eds-cli/internal/service"
 )
+
+// containerSecret is the passphrase of the container in the tests, which the acts which last ask for.
+const containerSecret = "container secret"
 
 // access gives the service one stone, without a container or an agent.
 type access struct {
@@ -161,7 +166,14 @@ func world(t *testing.T, account, passphrase string, width, height int) (*driver
 	svc := service.NewService(&access{url: stone.URL(), account: account, passphrase: passphrase})
 	var saved config.UI
 	m := newModel(Options{Context: context.Background(), Service: svc, UI: config.DefaultUI(),
-		SaveUI: func(ui config.UI) error { saved = ui; return nil }})
+		SaveUI: func(ui config.UI) error { saved = ui; return nil },
+		// The container of the person holds the passphrase of the account; the acts which last ask for the container's.
+		Proof: func(typed, _ string) (client.Proof, error) {
+			if typed != containerSecret {
+				return client.Proof{}, exit.New(exit.Auth, "Wrong passphrase for the container.")
+			}
+			return client.Proof{Account: account, Passphrase: passphrase}, nil
+		}})
 	_ = saved
 	d := &driver{t: t, m: m, msgs: make(chan tea.Msg, 64)}
 	t.Cleanup(func() {
@@ -365,9 +377,22 @@ func TestRoomsAndMembers(t *testing.T) {
 	d.keys("down", "enter")
 	d.shows("Access in Plans", "Can read and write")
 	d.keys("up", "enter")
+	// Adding lasts: the passphrase of the container is asked, a wrong one is told, nothing is done, and Esc leaves it.
+	d.shows("Confirm with your passphrase", "Passphrase of the container")
+	d.keys("not the container passphrase", "enter")
+	d.shows("Wrong passphrase for the container.")
+	d.settle()
+	if len(d.m.members[d.m.current().room.ID]) != 1 {
+		t.Errorf("a wrong passphrase added someone: %d members", len(d.m.members[d.m.current().room.ID]))
+	}
+	d.keys("a", "down", "enter", "up", "enter", "esc")
+	if d.m.over != nil || len(d.m.members[d.m.current().room.ID]) != 1 {
+		t.Errorf("Esc did not leave the passphrase unasked: %v", d.m.over)
+	}
+	d.keys("a", "down", "enter", "up", "enter", containerSecret, "enter")
 	d.until("olaf in the room", func() bool { return strings.Contains(d.screen(), "olaf  Can read") })
-	// Invite someone new: the link, with a QR code.
-	d.keys("i", "åse", "enter", "enter")
+	// Invite someone new: the link, with a QR code (the passphrase again).
+	d.keys("i", "åse", "enter", "enter", containerSecret, "enter")
 	d.until("the invitation", func() bool { return d.m.over != nil && d.m.over.kind == overPage })
 	d.shows("Invitation for åse", stone.Server.URL+"/#invite=", "▀")
 	d.keys("esc")
@@ -392,6 +417,8 @@ func TestUsersAndRoles(t *testing.T) {
 	d.keys("N", "olga", "enter", "a long passphrase for olga", "enter", "a long passphrase for olga", "enter")
 	d.shows("Role", "User", "Administrator")
 	d.keys("down", "enter")
+	d.shows("Confirm with your passphrase")
+	d.keys(containerSecret, "enter")
 	d.until("olga as an administrator", func() bool {
 		for _, user := range d.m.users {
 			if user.AccountName == "olga" {
@@ -416,7 +443,7 @@ func TestUsersAndRoles(t *testing.T) {
 	if d.m.over == nil || d.m.over.title != "Make user" || len(d.m.over.lines) != 1 || d.m.over.lines[0] != "Make olga a user again? They keep their rooms, but no longer manage the stone." {
 		t.Fatalf("r on olga: %+v", d.m.over)
 	}
-	d.keys("y")
+	d.keys("y", containerSecret, "enter")
 	d.until("olga as a user", func() bool {
 		for _, user := range d.m.users {
 			if user.AccountName == "olga" {

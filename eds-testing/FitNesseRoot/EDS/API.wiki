@@ -865,9 +865,9 @@ Each operation runs the same rules as its JSON twin, with the same request objec
 of the body. It only accepts a Session, as ''Authorization: Bearer'', and answers with the return code as HTTP status. The
 operations are named by their operationId in the API contract (''openapi.json'').
 
- * Members - ${REST_ROOT}/members (GET, POST), ${REST_ROOT}/members/{memberId} (GET, PUT, DELETE); the acts which need the passphrase are in the JSON API
- * Circles - ${REST_ROOT}/circles (GET, POST), ${REST_ROOT}/circles/{circleId} (GET, PUT, DELETE)
- * Trustees - ${REST_ROOT}/circles/{circleId}/trustees (GET, POST), ${REST_ROOT}/circles/{circleId}/trustees/{memberId} (PUT, DELETE)
+ * Members - ${REST_ROOT}/members (GET), ${REST_ROOT}/members/{memberId} (GET); the acts which need the passphrase are in the JSON API
+ * Circles - ${REST_ROOT}/circles (GET, POST), ${REST_ROOT}/circles/{circleId} (GET, PUT)
+ * Trustees - ${REST_ROOT}/circles/{circleId}/trustees (GET), ${REST_ROOT}/circles/{circleId}/trustees/{memberId} (PUT for the secret alone, DELETE)
  * Data - ${REST_ROOT}/data?circleId= (GET), ${REST_ROOT}/data (POST), ${REST_ROOT}/data/{dataId} (GET, PUT, DELETE), ${REST_ROOT}/data/{dataId}/copy and /move (POST)
  * Data Types - ${REST_ROOT}/dataTypes (GET), ${REST_ROOT}/dataTypes/{typeName} (PUT, DELETE)
 
@@ -883,16 +883,16 @@ Session is not enough: a stolen Session can't make an account or an administrato
 |admin       |${ADMIN_PASSPHRASE}|PASSPHRASE     |CREATE|null      |null      |rmember         |${PASSPHRASE_9}|STANDARD   |rmember_id|${SUCCESS}  |The Member 'rmember' was successfully added to EDS.|
 
 |resources                                                                                                                  |
-|credential   |operation       |member id  |name    |new credential |role |new key|status?|return code?             |names?|
-|admin_session|getMemberById   |rmember_id |null    |null           |null |null   |200    |${SUCCESS}               |[rmember:STANDARD]|
+|credential   |operation       |member id  |name    |new key|status?|return code?             |names?|
+|admin_session|getMemberById   |rmember_id |null    |null   |200    |${SUCCESS}               |[rmember:STANDARD]|
 
 |process member                                                                                                                                                                                                                  |
 |account name|credential         |credential type|action|member id |public key|new account name|new credential|member role|member id?|return code?|return message?                                                         |
 |admin       |${ADMIN_PASSPHRASE}|PASSPHRASE     |ALTER |rmember_id|null      |null            |null          |ADMIN      |null      |${SUCCESS}  |The Member 'rmember' has successfully been given the new role 'ADMIN'.  |
 
 |resources                                                                                                                  |
-|credential   |operation       |member id  |name    |new credential |role |new key|status?|return code?             |names?|
-|admin_session|getMemberById   |rmember_id |null    |null           |null |null   |200    |${SUCCESS}               |[rmember:ADMIN]|
+|credential   |operation       |member id  |name    |new key|status?|return code?             |names?|
+|admin_session|getMemberById   |rmember_id |null    |null   |200    |${SUCCESS}               |[rmember:ADMIN]|
 
 |process member                                                                                                                                                                                                                  |
 |account name|credential         |credential type|action|member id |public key|new account name|new credential|member role|member id?|return code?|return message?                                                         |

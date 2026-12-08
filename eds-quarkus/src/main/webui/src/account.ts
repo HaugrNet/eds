@@ -7,6 +7,7 @@ import { createKeys, loadKeys } from './e2e/identity';
 import { adoptInvitation, changeKey, ensureKeys, forgetRooms, inviteSecret, makeChamber, memberKeyState, repair, roomState, secretFor, type RoomKind } from './e2e/rooms';
 import { switchFeature } from './features/features';
 import { issuedCode, readTypedCode } from './recovery-code';
+import { mustBeDone, passphraseProof } from './guarded';
 
 /**
  * Creates a room, or a chamber: a room whose content Rune encrypts before
@@ -42,9 +43,10 @@ export interface InviteResult {
  * Invites a name into a room; only administrators of the room may. Into a
  * chamber, the room key goes along: for a new person under an invite
  * secret, which only the link carries; for someone who has keys already,
- * wrapped to their public key.
+ * wrapped to their public key. It lasts, so it needs the inviting member's
+ * passphrase, not the session.
  */
-export async function inviteToRoom(circleId: string, name: string, trustLevel: TrustLevel): Promise<InviteResult> {
+export async function inviteToRoom(circleId: string, name: string, trustLevel: TrustLevel, passphrase: string): Promise<InviteResult> {
   const chamber = (await roomState(circleId)).kind !== 'room';
   let secret: string | undefined;
   let invite: Uint8Array | undefined;
@@ -60,16 +62,13 @@ export async function inviteToRoom(circleId: string, name: string, trustLevel: T
     }
   }
   const response = await api.members.inviteMember({ processMemberRequest: {
-    credentialType: CredentialType.Session,
-    credential: session()?.token,
+    ...passphraseProof(passphrase),
     newAccountName: name,
     circleId,
     trustLevel,
     secret,
   } });
-  if (response.returnCode !== 200) {
-    throw new Error(friendly(response.returnMessage));
-  }
+  mustBeDone(response);
   if (response.invitation) {
     return { token: response.invitation, secret: invite, message: t('Invitation for {name} created.', { name }) };
   }
@@ -277,9 +276,9 @@ export async function listMembers(circleId: string): Promise<Trustee[]> {
     Number(isAdministrator(b)) - Number(isAdministrator(a)) || (a.accountName ?? '').localeCompare(b.accountName ?? ''));
 }
 
-/** Changes the access of a member; only administrators of the room may. */
-export async function setAccess(circleId: string, memberId: string, trustLevel: TrustLevel): Promise<void> {
-  await api.circles.putCircleTrusteeById({ circleId, memberId, processTrusteeRequest: { trustLevel } });
+/** Changes the access of a member; only administrators of the room may, with their passphrase. */
+export async function setAccess(circleId: string, memberId: string, trustLevel: TrustLevel, passphrase: string): Promise<void> {
+  mustBeDone(await api.trustees.alterTrustee({ processTrusteeRequest: { ...passphraseProof(passphrase), circleId, memberId, trustLevel } }));
 }
 
 /**
@@ -429,9 +428,9 @@ export function isFirstAdministrator(member: Member | undefined): boolean {
   return member?.firstAdministrator === true;
 }
 
-/** Makes a user an administrator or an administrator a user; only the first Stone Administrator may. */
-export async function setRole(memberId: string, role: MemberRole): Promise<void> {
-  await api.members.putMemberById({ memberId, processMemberRequest: { memberRole: role } });
+/** Makes a user an administrator or an administrator a user; only the first Stone Administrator may, with their passphrase. */
+export async function setRole(memberId: string, role: MemberRole, passphrase: string): Promise<void> {
+  mustBeDone(await api.members.alterMember({ processMemberRequest: { ...passphraseProof(passphrase), memberId, memberRole: role } }));
 }
 
 /**
@@ -444,36 +443,40 @@ export async function roomsOf(memberId: string): Promise<Circle[]> {
 }
 
 /**
- * Creates a user with a passphrase, without invitation; only a Stone
- * Administrator may, and only the first may make it an administrator. (An
- * invitation always makes a user.)
+ * Creates a user with a passphrase (`made`, which the person must change at
+ * the first login), without invitation; only a Stone Administrator may, and
+ * only the first may make it an administrator. (An invitation always makes a
+ * user.) The creating member's own passphrase, `passphrase`, is needed.
  */
-export async function createUser(name: string, passphrase: string, role: MemberRole = MemberRole.Standard): Promise<string | undefined> {
-  const response = await api.members.postMembers({ processMemberRequest: {
+export async function createUser(name: string, made: string, role: MemberRole, passphrase: string): Promise<string | undefined> {
+  const response = await api.members.createMember({ processMemberRequest: {
+    ...passphraseProof(passphrase),
     newAccountName: name,
-    newCredential: base64(passphrase),
+    newCredential: base64(made),
     memberRole: role,
   } });
+  mustBeDone(response);
   return response.memberId;
 }
 
-/** Deletes a user; only the Stone Administrator may. */
-export async function deleteUser(memberId: string): Promise<void> {
-  await api.members.deleteMemberById({ memberId });
+/** Deletes a user; only the first Stone Administrator may, with their passphrase. */
+export async function deleteUser(memberId: string, passphrase: string): Promise<void> {
+  mustBeDone(await api.members.deleteMember({ processMemberRequest: { ...passphraseProof(passphrase), memberId } }));
 }
 
 /**
  * Adds an existing user to a room. Only administrators of the room may, as
- * EDS needs their access to the room's key to give it to the user.
+ * EDS needs their access to the room's key to give it to the user. It lasts,
+ * so it needs the passphrase of the administrator.
  */
-export async function addMember(circleId: string, memberId: string, trustLevel: TrustLevel): Promise<void> {
+export async function addMember(circleId: string, memberId: string, trustLevel: TrustLevel, passphrase: string): Promise<void> {
   let secret: string | undefined;
   if ((await roomState(circleId)).kind !== 'room') {
     // Into a chamber the room key goes along, if the user has keys.
     const user = (await api.members.getMemberById({ memberId })).members?.[0];
     secret = (await secretFor(circleId, memberId, user?.publicKey)) ?? undefined;
   }
-  await api.circles.postCircleTrustees({ circleId, processTrusteeRequest: { memberId, trustLevel, secret } });
+  mustBeDone(await api.trustees.addTrustee({ processTrusteeRequest: { ...passphraseProof(passphrase), circleId, memberId, trustLevel, secret } }));
 }
 
 /** What the logged-in member may do in a room. */

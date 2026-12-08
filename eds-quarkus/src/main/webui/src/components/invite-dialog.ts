@@ -4,6 +4,7 @@ import { h } from '../dom';
 import { invitationLink } from '../invitation';
 import { qrSvg } from '../qr';
 import { t } from '../i18n';
+import { passphraseField } from './passphrase-prompt';
 
 /**
  * Invites someone into a room. For a new person, the dialog shows a QR code
@@ -17,6 +18,8 @@ export function openInviteDialog(circle: Circle): void {
     h('option', { value: TrustLevel.Read }, t('Can read')),
     h('option', { value: TrustLevel.Write, selected: true }, t('Can read and write')),
     h('option', { value: TrustLevel.Admin }, t('Administrator (can invite and manage)')));
+  // An invitation lasts: it needs the passphrase of the one who invites.
+  const { nodes: passphraseNodes, input: passphrase } = passphraseField();
   const error = h('p', { class: 'error', role: 'alert' });
   const submit = h('button', { type: 'submit' }, t('Invite'));
   const close = h('button', { type: 'button', class: 'icon', 'aria-label': t('Close'), onclick: () => dialog.close() }, '✕');
@@ -25,6 +28,7 @@ export function openInviteDialog(circle: Circle): void {
     h('label', {}, t('Name'), name),
     h('label', {}, t('Access'), level),
     h('p', { class: 'muted small' }, t('The name becomes their account name in Rune.')),
+    ...passphraseNodes,
     error,
     h('div', { class: 'actions' }, submit));
   body.append(form);
@@ -39,7 +43,7 @@ export function openInviteDialog(circle: Circle): void {
     submit.disabled = true;
     const invited = name.value.trim();
     try {
-      const result = await inviteToRoom(circle.circleId as string, invited, level.value as TrustLevel);
+      const result = await inviteToRoom(circle.circleId as string, invited, level.value as TrustLevel, passphrase.value);
       body.replaceChildren(result.token ? showInvitation(invited, result.token, result.secret) : h('p', {}, result.message));
     } catch (e) {
       error.textContent = e instanceof Error ? e.message : String(e);

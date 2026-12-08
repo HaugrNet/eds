@@ -137,7 +137,7 @@ func (c *command) stoneNameCommand(args []string) error {
 	var settings *client.SettingResponse
 	if err := stone.Do(ctx, func(token string) error {
 		var err error
-		settings, err = stone.Client.Settings(ctx, token, nil)
+		settings, err = stone.Client.Settings(ctx, token)
 		return err
 	}); err != nil {
 		return err

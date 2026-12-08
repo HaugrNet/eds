@@ -10,6 +10,7 @@ import (
 	"github.com/HaugrNet/eds/eds-cli/internal/address"
 	"github.com/HaugrNet/eds/eds-cli/internal/agent"
 	"github.com/HaugrNet/eds/eds-cli/internal/client"
+	"github.com/HaugrNet/eds/eds-cli/internal/config"
 	"github.com/HaugrNet/eds/eds-cli/internal/exit"
 	"github.com/HaugrNet/eds/eds-cli/internal/i18n"
 )
@@ -34,6 +35,16 @@ func NewService(access Access) *Service {
 
 // Close ends what the command itself started.
 func (s *Service) Close() { s.access.Close() }
+
+// Container is the container this command opened itself, or nil when an
+// agent holds it: a command which has it needs no second prompt for the
+// passphrase of an act which lasts.
+func (s *Service) Container() *config.Container {
+	if direct, ok := s.access.(*directAccess); ok {
+		return direct.container
+	}
+	return nil
+}
 
 func (s *Service) load() error {
 	s.mu.Lock()

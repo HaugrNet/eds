@@ -79,6 +79,30 @@ try {
   await bob.do('login', 'flow-bob', PASS);
   const bobId: string = await alice.do('userId', 'flow-bob');
 
+  step('the acts which last need the passphrase, not the session: a wrong one is refused as at a login, nothing is done, and the session goes on');
+  const wrong = 'not the passphrase of the stone keeper';
+  const wrongTold = (message: string) => /The passphrase is wrong/.test(message);
+  yes('a wrong passphrase makes no account', wrongTold(await admin.refused('a wrong passphrase makes an account', 'withPassphrase', wrong, 'createUser', 'flow-nobody', PASS)));
+  same('there is no such account', await admin.do('userRole', 'flow-nobody'), null);
+  yes('a wrong passphrase deletes no user', wrongTold(await admin.refused('a wrong passphrase deletes a user', 'withPassphrase', wrong, 'deleteUser', 'flow-bob')));
+  same('the user is still there', await admin.do('userRole', 'flow-bob'), 'STANDARD');
+  yes('a wrong passphrase changes no role', wrongTold(await admin.refused('a wrong passphrase changes a role', 'withPassphrase', wrong, 'setRole', 'flow-bob', 'ADMIN')));
+  same('the role is as it was', await admin.do('userRole', 'flow-bob'), 'STANDARD');
+  yes('a wrong passphrase changes no setting', wrongTold(await admin.refused('a wrong passphrase changes a setting', 'withPassphrase', wrong, 'changeSetting', 'eds.system.locale', 'DA')));
+  yes('the session of the stone keeper is good still: a wrong passphrase is no failure of the session, which would have logged it out', (await admin.do('readSettings')) > 0);
+  const madeBySession = { newAccountName: 'flow-nobody', newCredential: Buffer.from(`made ${PASS}`).toString('base64'), memberRole: 'STANDARD' };
+  const refusedFor = (act: string) => new RegExp(`only permitted to ${act} when authenticating with Passphrase`);
+  const bySession = async (what: string, act: string, request: object, text: string) => {
+    const answer = await admin.do('bySession', act, request);
+    same(`${what}: the session alone is refused`, answer.code, 406);
+    yes(`${what}: and the stone says what it needs`, refusedFor(text).test(answer.message));
+  };
+  await bySession('making an account', 'createMember', madeBySession, 'create an account');
+  await bySession('deleting a user', 'deleteMember', { memberId: await admin.do('userId', 'flow-bob') }, 'delete another account');
+  await bySession('changing a role', 'alterMember', { memberId: await admin.do('userId', 'flow-bob'), memberRole: 'ADMIN' }, 'change the role of an account');
+  await bySession('changing a setting', 'settings', { settings: { 'eds.system.locale': 'DA' } }, 'change the settings');
+  same('and nothing was done', [await admin.do('userRole', 'flow-nobody'), await admin.do('userRole', 'flow-bob')], [null, 'STANDARD']);
+
   step('a room: the stone encrypts, and the chat is a feature');
   const room = (await alice.do('createRoom', 'Flow room', false)).circleId as string;
   same('a room', (await alice.do('roomKind', room)).kind, 'room');
@@ -93,6 +117,27 @@ try {
   const hi = await bob.do('send', room, 'hi alice', hello.id);
   same('alice gets it', (await alice.do('waitMessage', 'hi alice')).by, 'flow-bob');
   yes('a room is readable on the stone', (await alice.do('stored', room)).some((content: string) => content.includes('hello room')));
+
+  step('the acts which last, in a room: a wrong passphrase adds and changes no one, and the session alone is refused');
+  const erinId: string = await alice.do('userId', 'flow-erin');
+  const before = await alice.do('members', room);
+  yes('a wrong passphrase adds no one', wrongTold(await alice.refused('a wrong passphrase adds a member', 'withPassphrase', wrong, 'addMember', room, erinId, 'READ')));
+  yes('a wrong passphrase changes no access', wrongTold(await alice.refused('a wrong passphrase changes an access', 'withPassphrase', wrong, 'setAccess', room, bobId, 'ADMIN')));
+  yes('a wrong passphrase invites no one', wrongTold(await alice.refused('a wrong passphrase invites', 'withPassphrase', wrong, 'invite', room, 'flow-nobody-invited', 'READ')));
+  for (const [what, act, request, text] of [
+    ['adding a member', 'addTrustee', { circleId: room, memberId: erinId, trustLevel: 'READ' }, 'add a Trustee'],
+    ['changing an access', 'alterTrustee', { circleId: room, memberId: bobId, trustLevel: 'ADMIN' }, 'change the access of a Trustee'],
+    ['inviting', 'inviteMember', { circleId: room, newAccountName: 'flow-nobody-invited', trustLevel: 'READ' }, 'invite'],
+  ] as const) {
+    const answer = await alice.do('bySession', act, request);
+    same(`${what}: the session alone is refused`, answer.code, 406);
+    yes(`${what}: and the stone says what it needs`, refusedFor(text).test(answer.message));
+  }
+  same('nothing was done in the room', await alice.do('members', room), before);
+  same('the session of alice is good still', await alice.do('rooms'), ['Flow room']);
+  await alice.do('setAccess', room, bobId, 'READ');
+  same('with the passphrase an access changes', (await alice.do('members', room)).filter((member: string) => member.startsWith('flow-bob:')).map((member: string) => member.split(':').slice(0, 2).join(':')), ['flow-bob:READ']);
+  await alice.do('setAccess', room, bobId, 'WRITE');
 
   step('reactions, markers, typing, editing and deleting, as the chat always did');
   await alice.do('react', room, hi.id, '👍');
@@ -113,7 +158,8 @@ try {
   same('bob edits his message', (await bob.do('edit', room, hi.id, 'hi alice!')).text, 'hi alice!');
   yes('alice sees the edit', (await alice.do('waitEdited', hi.id, 'hi alice!')).edited);
   await alice.refused('editing the message of another', 'edit', room, hi.id, 'not mine');
-  await alice.refused('deleting the message of another', 'remove', room, hi.id);
+  // Alice administers the room, so she may remove bob's message (the chat's `remove` names the author and the administrators): bob may not remove hers.
+  await bob.refused('deleting the message of another', 'remove', room, hello.id);
   await bob.do('remove', room, hi.id);
   yes('alice sees it go', await alice.do('waitDeleted', hi.id));
   same('one message is left', (await alice.do('history', room)).map((m: any) => m.text), ['hello room']);

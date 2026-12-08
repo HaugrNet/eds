@@ -313,3 +313,84 @@ func TestClientsSpeakTheStoneTLSSettings(t *testing.T) {
 		}
 	}
 }
+
+// The acts which last carry the account and its passphrase in a JSON operation, and no session: the stone refuses a session for
+// them, and the resource forms of five of them are not in the contract any more.
+func TestActsWhichLastCarryThePassphrase(t *testing.T) {
+	type seen struct {
+		method, path, authorization string
+		body                        map[string]any
+	}
+	var got []seen
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		got = append(got, seen{r.Method, strings.TrimPrefix(r.URL.Path, "/api/v1"), r.Header.Get("Authorization"), body})
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(`{"returnCode":200,"returnMessage":"Ok","memberId":"m1","invitation":"tok","settings":{}}`))
+	}))
+	defer srv.Close()
+	c := New(srv.URL + "/api/v1")
+	ctx := context.Background()
+	proof := Proof{Account: "kim", Passphrase: "secret"}
+
+	if id, err := c.CreateMember(ctx, proof, "olaf", "made", RoleStandard); err != nil || id != "m1" {
+		t.Fatalf("CreateMember: %q %v", id, err)
+	}
+	for name, err := range map[string]error{
+		"SetRole":      c.SetRole(ctx, proof, "m1", RoleAdmin),
+		"DeleteMember": c.DeleteMember(ctx, proof, "m1"),
+		"AddTrustee":   c.AddTrustee(ctx, proof, "c1", "m1", TrustRead),
+		"AlterTrustee": c.AlterTrustee(ctx, proof, "c1", "m1", TrustWrite),
+	} {
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+	}
+	if token, err := c.Invite(ctx, proof, "åse", "c1", TrustRead); err != nil || token != "tok" {
+		t.Fatalf("Invite: %q %v", token, err)
+	}
+	if _, err := c.ChangeSettings(ctx, proof, map[string]string{"eds.system.locale": "DA"}); err != nil {
+		t.Fatalf("ChangeSettings: %v", err)
+	}
+
+	paths := map[string]bool{}
+	for _, one := range got {
+		paths[one.method+" "+one.path] = true
+		if one.authorization != "" {
+			t.Errorf("%s %s sent a session: %q", one.method, one.path, one.authorization)
+		}
+		if one.body["accountName"] != "kim" || one.body["credentialType"] != "PASSPHRASE" || one.body["credential"] != "c2VjcmV0" {
+			t.Errorf("%s %s: the proof is %v %v %v", one.method, one.path, one.body["accountName"], one.body["credentialType"], one.body["credential"])
+		}
+	}
+	for _, want := range []string{"POST /members/createMember", "POST /members/alterMember", "POST /members/deleteMember", "POST /members/inviteMember",
+		"POST /trustees/addTrustee", "POST /trustees/alterTrustee", "POST /settings"} {
+		if !paths[want] {
+			t.Errorf("%s was not called; called: %v", want, paths)
+		}
+	}
+	if len(got) != 7 {
+		t.Errorf("%d requests, want 7", len(got))
+	}
+	// What was added: the creator's passphrase is not the new account's.
+	if got[0].body["newCredential"] != "bWFkZQ==" || got[0].body["credential"] == got[0].body["newCredential"] {
+		t.Errorf("the new account's passphrase is %v, the creator's %v", got[0].body["newCredential"], got[0].body["credential"])
+	}
+}
+
+// Reading the settings is a session's; the plain read carries no change.
+func TestReadingTheSettingsCarriesTheSession(t *testing.T) {
+	var body map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		w.Write([]byte(`{"returnCode":200,"returnMessage":"Ok","settings":{}}`))
+	}))
+	defer srv.Close()
+	if _, err := New(srv.URL+"/api/v1").Settings(context.Background(), "tok"); err != nil {
+		t.Fatal(err)
+	}
+	if body["credentialType"] != "SESSION" || body["credential"] != "tok" || body["settings"] != nil || body["accountName"] != nil {
+		t.Errorf("the read: %v", body)
+	}
+}

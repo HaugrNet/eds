@@ -1102,10 +1102,18 @@ account where the lock is on). For scripts: the JSON operations (`createMember`,
 `inviteMember`, `alterMember`, `settings`, `deleteCircle`, `deleteMember`, `addTrustee`,
 `alterTrustee`) take `accountName`, `credential` (the Base64 passphrase) and
 `credentialType` `PASSPHRASE` in the body; a request with a Session answers 406 (an account
-which may not do the act is refused first), and so do the resource operations (`POST /members`, `PUT` and `DELETE /members/{id}`,
-`DELETE /circles/{id}`, `POST /circles/{id}/trustees`, `PUT .../trustees/{id}` with a trust
-level), which carry only a Session. Rune and Tolk of this commit still use those operations: until
-the commit which moves them, they are refused on these acts and work for everything else.
+which may not do the act is refused first). The resource
+forms of five of these acts (`POST /members`, `PUT` and `DELETE /members/{id}`, `DELETE
+/circles/{id}`, `POST /circles/{id}/trustees`) are not in the contract: they carry a Session
+only. `PUT /circles/{id}/trustees/{id}` is left for the Trustee's secret alone and answers 406
+for a trust level. The JSON operations answer HTTP 200 and tell the outcome in `returnCode`,
+so check it: a wrong passphrase is `returnCode` 401 in a 200, and does not end any Session.
+Rune asks for the passphrase in a dialog (the invite and the new-user dialogs have a field
+for it); Tolk takes the account's passphrase from its container, which it opens as for
+`tolk recovery`: it asks for the container's passphrase at a terminal, or reads
+`TOLK_PASSPHRASE_FILE`. With an agent running and neither (a script without the file), these
+acts fail with exit code 3 and say what is missing; a script which invites, adds, makes or
+deletes users, or changes settings through `tolk` needs `TOLK_PASSPHRASE_FILE`.
 
 - **Making one.** The first Stone Administrator creates the account with a
   passphrase and the role of an administrator (Rune: "New user", Tolk:

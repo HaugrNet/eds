@@ -111,7 +111,7 @@ never looks inside.
 | `fetchMembers` | returns `vault` with the requester's own account only |
 | set secrets | `POST /trustees/setSecrets` and `PUT /circles/{circleId}/secrets` (action `SECRETS`): an optional `circleKey`, optional `keyVersion` and a list of `memberId` and `secret`; Circle Administrator; one transaction |
 
-The ID-based resource API has the same fields as its POST twins.
+The ID-based resource API has the same fields as its POST twins, except for the acts which last (AUTH-4): `addTrustee` and a trust level in `alterTrustee` have no resource form and need the passphrase in the body.
 
 ### Why the backend needs no later change
 

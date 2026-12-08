@@ -3,6 +3,7 @@ package service
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -150,5 +151,58 @@ func TestAnExposedPassphraseFileIsWarnedOf(t *testing.T) {
 		if err != nil || got != "the passphrase" || !strings.Contains(warned.String(), "chmod 600") || !strings.Contains(warned.String(), fmt.Sprintf("%04o", mode)) {
 			t.Errorf("%04o: %q %v, warned %q", mode, got, err, warned.String())
 		}
+	}
+}
+
+// An act which lasts (AUTH-4) carries the account and its passphrase, which the container keeps: with an agent running there is
+// no open container, so without a passphrase file and without anybody to ask Tolk fails with exit code 3 and says why.
+func TestAnActWhichLastsNeedsAWayToAskForThePassphrase(t *testing.T) {
+	t.Setenv(EnvPassphraseFile, "")
+	t.Setenv(config.EnvDir, t.TempDir())
+	_, err := UnlockForProof(nil)
+	var failed *exit.Error
+	if !errors.As(err, &failed) || failed.Code != exit.Auth || !strings.Contains(failed.Message, "needs the passphrase of your account") {
+		t.Fatalf("no file and nobody to ask: %v", err)
+	}
+	if strings.Contains(failed.Message, "container is locked") {
+		t.Errorf("the text of a locked container does not fit an agent which has it open: %s", failed.Message)
+	}
+}
+
+func TestTheProofIsTheAccountOfTheStoneAndItsPassphrase(t *testing.T) {
+	container := &config.Container{Default: "work", Stones: map[string]config.Stone{
+		"work":   {URL: "http://work/api/v1", Account: "kim", Passphrase: "work secret"},
+		"home":   {URL: "http://home/api/v1", Account: "birgit", Passphrase: "home secret"},
+		"status": {URL: "http://status/api/v1", StatusKey: "key"},
+	}}
+	if proof, err := ProofIn(container, ""); err != nil || proof.Account != "kim" || proof.Passphrase != "work secret" {
+		t.Errorf("the default stone: %+v %v", proof, err)
+	}
+	if proof, err := ProofIn(container, "home"); err != nil || proof.Account != "birgit" || proof.Passphrase != "home secret" {
+		t.Errorf("a named stone: %+v %v", proof, err)
+	}
+	var failed *exit.Error
+	if _, err := ProofIn(container, "nowhere"); !errors.As(err, &failed) || failed.Code != exit.NotFound {
+		t.Errorf("an unknown stone: %v", err)
+	}
+	if _, err := ProofIn(container, "status"); !errors.As(err, &failed) || failed.Code != exit.Usage {
+		t.Errorf("a stone kept with a status key only has no account to prove: %v", err)
+	}
+}
+
+// A 401 of an act which lasts is the passphrase (the container keeps another than the stone has), not an expired session: it is
+// told as that, and any other answer passes.
+func TestAWrongPassphraseOfAnActWhichLastsIsToldAsThat(t *testing.T) {
+	wrong := &exit.Error{Code: exit.Auth, ReturnCode: 401, Message: "Cannot authenticate the Account from the given Credentials.", ReturnMessage: "Cannot authenticate the Account from the given Credentials."}
+	var told *exit.Error
+	if err := ProofRefused(wrong, "work"); !errors.As(err, &told) || told.Code != exit.Auth || !strings.Contains(told.Message, `"work"`) || !strings.Contains(told.Message, "tolk update stone work") {
+		t.Errorf("a wrong passphrase: %v", err)
+	}
+	denied := &exit.Error{Code: exit.NotPermitted, ReturnCode: 403, Message: "no"}
+	if err := ProofRefused(denied, "work"); err != error(denied) {
+		t.Errorf("a refusal of the right: %v", err)
+	}
+	if err := ProofRefused(nil, "work"); err != nil {
+		t.Errorf("no error: %v", err)
 	}
 }

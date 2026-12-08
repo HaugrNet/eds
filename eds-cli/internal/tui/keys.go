@@ -458,8 +458,20 @@ type settingsMsg struct {
 	err      error
 }
 
-// loadStoneSettings reads the stone's settings, after storing a change.
+// loadStoneSettings reads the stone's settings, after storing a change. A change lasts, so it asks for the passphrase first (askProof).
 func (m *model) loadStoneSettings(change map[string]string) tea.Cmd {
+	if len(change) > 0 {
+		m.askProof(func(m *model, proof client.Proof) tea.Cmd {
+			stone, ctx := m.stone, m.ctx
+			return func() tea.Msg {
+				ctx, cancel := context.WithTimeout(ctx, requestTime)
+				defer cancel()
+				settings, err := stone.Client.ChangeSettings(ctx, proof, change)
+				return settingsMsg{settings: settings, err: service.ProofRefused(err, stone.Name)}
+			}
+		})
+		return nil
+	}
 	stone, ctx := m.stone, m.ctx
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(ctx, requestTime)
@@ -467,7 +479,7 @@ func (m *model) loadStoneSettings(change map[string]string) tea.Cmd {
 		var settings *client.SettingResponse
 		err := stone.Do(ctx, func(token string) error {
 			var err error
-			settings, err = stone.Client.Settings(ctx, token, change)
+			settings, err = stone.Client.Settings(ctx, token)
 			return err
 		})
 		return settingsMsg{settings: settings, err: err}

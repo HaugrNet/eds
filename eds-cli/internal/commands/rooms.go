@@ -483,14 +483,14 @@ func (c *command) user(args []string) error {
 		if err != nil {
 			return err
 		}
-		var id string
-		err = stone.Do(ctx, func(token string) error {
-			var err error
-			id, err = stone.Client.CreateMember(ctx, token, name, passphrase, role)
-			return err
-		})
+		proof, err := c.proof(svc, stone)
 		if err != nil {
 			return err
+		}
+		// The act lasts, so it carries the passphrase, not the session; a 401 is the passphrase, and is not tried again.
+		id, err := stone.Client.CreateMember(ctx, proof, name, passphrase, role)
+		if err != nil {
+			return service.ProofRefused(err, stone.Name)
 		}
 		if c.json() {
 			return c.printJSON(map[string]any{"stone": stone.Name, "id": id, "name": name, "stoneAdministrator": role == client.RoleAdmin})
@@ -507,9 +507,12 @@ func (c *command) user(args []string) error {
 		if err != nil {
 			return err
 		}
-		err = stone.Do(ctx, func(token string) error { return stone.Client.SetRole(ctx, token, user.MemberID, role) })
+		proof, err := c.proof(svc, stone)
 		if err != nil {
 			return err
+		}
+		if err := stone.Client.SetRole(ctx, proof, user.MemberID, role); err != nil {
+			return service.ProofRefused(err, stone.Name)
 		}
 		if c.json() {
 			return c.printJSON(map[string]any{"stone": stone.Name, "id": user.MemberID, "name": user.AccountName, "stoneAdministrator": role == client.RoleAdmin})
@@ -532,9 +535,12 @@ func (c *command) user(args []string) error {
 		if !ok {
 			return exit.New(exit.Other, "%s", i18n.T("Nothing was deleted."))
 		}
-		err = stone.Do(ctx, func(token string) error { return stone.Client.DeleteMember(ctx, token, user.MemberID) })
+		proof, err := c.proof(svc, stone)
 		if err != nil {
 			return err
+		}
+		if err := stone.Client.DeleteMember(ctx, proof, user.MemberID); err != nil {
+			return service.ProofRefused(err, stone.Name)
 		}
 		if c.json() {
 			return c.printJSON(map[string]any{"stone": stone.Name, "id": user.MemberID, "name": user.AccountName, "deleted": true})
@@ -640,16 +646,17 @@ func (c *command) membership(verb string, args []string) error {
 				return nil, err
 			}
 		}
-		err = t.stone.Do(ctx, func(token string) error {
-			switch verb {
-			case "add":
-				return t.stone.Client.AddTrusteeWithSecret(ctx, token, t.room.ID, user.MemberID, level, secret)
-			case "remove":
-				return t.stone.Client.RemoveTrustee(ctx, token, t.room.ID, user.MemberID)
-			default:
-				return t.stone.Client.AlterTrustee(ctx, token, t.room.ID, user.MemberID, level)
-			}
-		})
+		if verb == "remove" {
+			err = t.stone.Do(ctx, func(token string) error { return t.stone.Client.RemoveTrustee(ctx, token, t.room.ID, user.MemberID) })
+		} else {
+			// Adding and changing an access last: they carry the passphrase, not the session.
+			err = c.lasting(svc, t.stone, func(proof client.Proof) error {
+				if verb == "add" {
+					return t.stone.Client.AddTrusteeWithSecret(ctx, proof, t.room.ID, user.MemberID, level, secret)
+				}
+				return t.stone.Client.AlterTrustee(ctx, proof, t.room.ID, user.MemberID, level)
+			})
+		}
 		if err != nil {
 			return nil, err
 		}

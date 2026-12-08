@@ -12,6 +12,7 @@ import { t } from '../i18n';
 import { avatar } from '../avatars';
 import { openAvatarDialog } from './avatar-dialog';
 import { openInviteDialog } from './invite-dialog';
+import { askPassphrase } from './passphrase-prompt';
 import { withLight } from '../presence';
 import { callButton } from './call-button';
 
@@ -403,8 +404,15 @@ export class EdsCircles extends HTMLElement {
       add.addEventListener('click', async () => {
         add.disabled = true;
         try {
-          await addMember(room.value, memberId, level.value as TrustLevel);
-          membershipChanged(room.value);
+          // Adding someone lasts: it needs the passphrase of the administrator.
+          const roomId = room.value;
+          const added = await askPassphrase(t('Add'), t('Add {name} to the room?', { name: userName }),
+            (passphrase) => addMember(roomId, memberId, level.value as TrustLevel, passphrase));
+          if (!added) {
+            add.disabled = false;
+            return;
+          }
+          membershipChanged(roomId);
         } catch (e) {
           status.textContent = await errorMessage(e);
           add.disabled = false;
@@ -422,11 +430,13 @@ export class EdsCircles extends HTMLElement {
     const question = toAdministrator
       ? t('Make {name} an administrator? They can then manage the users, the rooms and the settings of the stone.', { name })
       : t('Make {name} a user again? They keep their rooms, but no longer manage the stone.', { name });
-    if (!confirm(question)) {
-      return;
-    }
+    // A role lasts: the question is asked together with the passphrase.
     try {
-      await setRole(user.memberId as string, toAdministrator ? MemberRole.Admin : MemberRole.Standard);
+      const changed = await askPassphrase(toAdministrator ? t('Make administrator') : t('Make user'), question,
+        (passphrase) => setRole(user.memberId as string, toAdministrator ? MemberRole.Admin : MemberRole.Standard, passphrase));
+      if (!changed) {
+        return;
+      }
       await this.load();
     } catch (e) {
       status.textContent = await errorMessage(e);
@@ -462,11 +472,12 @@ export class EdsCircles extends HTMLElement {
 
   private async deleteUser(user: Member, status: HTMLElement): Promise<void> {
     const userName = user.accountName ?? '';
-    if (!confirm(t('Delete {name}? Their account and memberships are removed for good; the rooms and their files stay.', { name: userName }))) {
-      return;
-    }
     try {
-      await deleteUser(user.memberId as string);
+      const deleted = await askPassphrase(t('Delete user'), t('Delete {name}? Their account and memberships are removed for good; the rooms and their files stay.', { name: userName }),
+        (passphrase) => deleteUser(user.memberId as string, passphrase));
+      if (!deleted) {
+        return;
+      }
       this.expandedUsers.delete(user.memberId ?? '');
       await this.load();
     } catch (e) {

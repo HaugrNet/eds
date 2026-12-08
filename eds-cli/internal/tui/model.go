@@ -28,6 +28,9 @@ type Options struct {
 	UI      config.UI             // Tolk's settings
 	SaveUI  func(config.UI) error // keeps changed settings; may be nil
 	Version string                // Tolk's version
+	// Proof opens the container with the passphrase the person typed and gives the proof of the stone, the account and its
+	// passphrase, which the acts which last carry in place of the session. Nil: the container of the configuration is opened.
+	Proof func(containerPassphrase, stone string) (client.Proof, error)
 }
 
 // Run shows the interactive mode until the person leaves it.
@@ -149,9 +152,21 @@ func newModel(opts Options) *model {
 		receipts: map[string]client.ChatReceipt{}, typists: map[string]typist{}, fileNames: map[string]string{},
 		selected: -1, focus: paneRooms,
 	}
+	if m.opts.Proof == nil {
+		m.opts.Proof = openedProof
+	}
 	m.layout = layoutFor(m.ui.Layout, m.ui.LayoutTree)
 	m.restyle()
 	return m
+}
+
+// openedProof is the proof of a stone of the container of the configuration, opened with the passphrase typed.
+func openedProof(containerPassphrase, stone string) (client.Proof, error) {
+	container, err := service.OpenWith(containerPassphrase)
+	if err != nil {
+		return client.Proof{}, err
+	}
+	return service.ProofIn(container, stone)
 }
 
 // restyle applies the settings that change how things look and read.

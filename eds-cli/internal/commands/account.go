@@ -121,14 +121,14 @@ func (c *command) invite(args []string) error {
 			return err
 		}
 	}
-	var token, memberID string
-	err = stone.Do(ctx, func(session string) error {
-		var err error
-		token, memberID, err = stone.Client.InviteWithSecret(ctx, session, name, room.ID, level, secret)
-		return err
-	})
+	// An invitation lasts, so it carries the passphrase of the one who invites, not the session.
+	proof, err := c.proof(svc, stone)
 	if err != nil {
 		return err
+	}
+	token, memberID, err := stone.Client.InviteWithSecret(ctx, proof, name, room.ID, level, secret)
+	if err != nil {
+		return service.ProofRefused(err, stone.Name)
 	}
 	if token == "" && inviteSecret != nil && memberID != "" {
 		// The name had an account after all, which the list didn't show: the
@@ -546,14 +546,11 @@ func (c *command) settingsOf(stoneName string, changes map[string]string) error 
 		return err
 	}
 	var settings *client.SettingResponse
-	read := func(change map[string]string) error {
-		return stone.Do(ctx, func(token string) error {
-			var err error
-			settings, err = stone.Client.Settings(ctx, token, change)
-			return err
-		})
-	}
-	if err := read(nil); err != nil {
+	if err := stone.Do(ctx, func(token string) error {
+		var err error
+		settings, err = stone.Client.Settings(ctx, token)
+		return err
+	}); err != nil {
 		return err
 	}
 	for key, value := range changes {
@@ -568,8 +565,13 @@ func (c *command) settingsOf(stoneName string, changes map[string]string) error 
 		}
 	}
 	if len(changes) > 0 {
-		if err := read(changes); err != nil {
+		// A change lasts, so it carries the passphrase, not the session.
+		proof, err := c.proof(svc, stone)
+		if err != nil {
 			return err
+		}
+		if settings, err = stone.Client.ChangeSettings(ctx, proof, changes); err != nil {
+			return service.ProofRefused(err, stone.Name)
 		}
 	}
 	shown := map[string]string{}

@@ -305,24 +305,23 @@ func (m *model) invite(room service.Room) {
 			return nil
 		}
 		m.menu(i18n.Rune("Access"), accessItems(func(m *model, level string) tea.Cmd {
-			stone, ctx := m.stone, m.ctx
-			return func() tea.Msg {
-				ctx, cancel := context.WithTimeout(ctx, requestTime)
-				defer cancel()
-				var token string
-				err := stone.Do(ctx, func(session string) error {
-					var err error
-					token, err = stone.Client.Invite(ctx, session, name, room.ID, level)
-					return err
-				})
-				if err != nil {
-					return inviteMsg{err: err}
+			// An invitation lasts: it carries the passphrase of the one who invites.
+			m.askProof(func(m *model, proof client.Proof) tea.Cmd {
+				stone, ctx := m.stone, m.ctx
+				return func() tea.Msg {
+					ctx, cancel := context.WithTimeout(ctx, requestTime)
+					defer cancel()
+					token, err := stone.Client.Invite(ctx, proof, name, room.ID, level)
+					if err != nil {
+						return inviteMsg{err: service.ProofRefused(err, stone.Name)}
+					}
+					if token == "" {
+						return inviteMsg{name: name, added: true}
+					}
+					return inviteMsg{name: name, link: service.InvitationLink(stone.URL, name, token)}
 				}
-				if token == "" {
-					return inviteMsg{name: name, added: true}
-				}
-				return inviteMsg{name: name, link: service.InvitationLink(stone.URL, name, token)}
-			}
+			})
+			return nil
 		}), 1)
 		return nil
 	})
@@ -341,11 +340,10 @@ func (m *model) addUser(room service.Room) {
 		user := user
 		items = append(items, item{label: user.AccountName, do: func(m *model) tea.Cmd {
 			m.menu(i18n.Rune("Access in {room}", "room", room.Name), accessItems(func(m *model, level string) tea.Cmd {
-				return m.act(i18n.T("%s: added %s (%s).", room.Name, user.AccountName, accessText(level)), "members", func(ctx context.Context, stone *service.Stone) error {
-					return stone.Do(ctx, func(token string) error {
-						return stone.Client.AddTrustee(ctx, token, room.ID, user.MemberID, level)
-					})
+				m.actAsAccount(i18n.T("%s: added %s (%s).", room.Name, user.AccountName, accessText(level)), "members", func(ctx context.Context, stone *service.Stone, proof client.Proof) error {
+					return stone.Client.AddTrustee(ctx, proof, room.ID, user.MemberID, level)
 				})
+				return nil
 			}), 1)
 			return nil
 		}})
@@ -369,11 +367,10 @@ func (m *model) changeAccess(room service.Room, member client.Trustee) {
 		return
 	}
 	m.menu(i18n.Rune("Access of {name}", "name", member.AccountName), accessItems(func(m *model, level string) tea.Cmd {
-		return m.act(i18n.T("%s: %s now has the access \"%s\".", room.Name, member.AccountName, accessText(level)), "members", func(ctx context.Context, stone *service.Stone) error {
-			return stone.Do(ctx, func(token string) error {
-				return stone.Client.AlterTrustee(ctx, token, room.ID, member.MemberID, level)
-			})
+		m.actAsAccount(i18n.T("%s: %s now has the access \"%s\".", room.Name, member.AccountName, accessText(level)), "members", func(ctx context.Context, stone *service.Stone, proof client.Proof) error {
+			return stone.Client.AlterTrustee(ctx, proof, room.ID, member.MemberID, level)
 		})
+		return nil
 	}), 0)
 }
 
@@ -446,12 +443,11 @@ func (m *model) newUser() {
 						done = i18n.T("Made the administrator %q on %s.", name, m.stone.Name)
 					}
 					return func(m *model) tea.Cmd {
-						return m.act(done, "rooms", func(ctx context.Context, stone *service.Stone) error {
-							return stone.Do(ctx, func(token string) error {
-								_, err := stone.Client.CreateMember(ctx, token, name, first, role)
-								return err
-							})
+						m.actAsAccount(done, "rooms", func(ctx context.Context, stone *service.Stone, proof client.Proof) error {
+							_, err := stone.Client.CreateMember(ctx, proof, name, first, role)
+							return err
 						})
+						return nil
 					}
 				}
 				// The first Stone Administrator chooses the role; for the
@@ -482,17 +478,19 @@ func (m *model) changeRole(user client.Member) {
 		done = i18n.T("%s is a user on %s.", user.AccountName, m.stone.Name)
 	}
 	m.confirm(title, question, func(m *model) tea.Cmd {
-		return m.act(done, "rooms", func(ctx context.Context, stone *service.Stone) error {
-			return stone.Do(ctx, func(token string) error { return stone.Client.SetRole(ctx, token, user.MemberID, role) })
+		m.actAsAccount(done, "rooms", func(ctx context.Context, stone *service.Stone, proof client.Proof) error {
+			return stone.Client.SetRole(ctx, proof, user.MemberID, role)
 		})
+		return nil
 	})
 }
 
 func (m *model) deleteUser(user client.Member) {
 	m.confirm(i18n.Rune("Delete user"), i18n.Rune("Delete {name}? Their account and memberships are removed for good; the rooms and their files stay.", "name", user.AccountName), func(m *model) tea.Cmd {
-		return m.act(i18n.T("Deleted the user %q on %s.", user.AccountName, m.stone.Name), "rooms", func(ctx context.Context, stone *service.Stone) error {
-			return stone.Do(ctx, func(token string) error { return stone.Client.DeleteMember(ctx, token, user.MemberID) })
+		m.actAsAccount(i18n.T("Deleted the user %q on %s.", user.AccountName, m.stone.Name), "rooms", func(ctx context.Context, stone *service.Stone, proof client.Proof) error {
+			return stone.Client.DeleteMember(ctx, proof, user.MemberID)
 		})
+		return nil
 	})
 }
 

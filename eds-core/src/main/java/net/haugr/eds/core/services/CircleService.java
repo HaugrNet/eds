@@ -307,34 +307,6 @@ public class CircleService {
     }
 
     /**
-     * Delete circle: {@code DELETE /circles/{circleId}} (ID-based resource API, PLAN.md, L1).
-     *
-     * @param authorization Authorization header with the Session token
-     * @param circleId ID of the Circle.
-     * @return ProcessCircleResponse
-     */
-    @Operation(operationId = "deleteCircleById", summary = "Delete circle", description = "Deletes a Circle with its keys, Trustees and Data Objects; as deleteCircle."
-            + " Refused with 406: the act needs the passphrase, which this form cannot carry; use the JSON operation deleteCircle.")
-    @APIResponse(responseCode = "200", description = CommonService.RESOURCE_SUCCESS,
-            content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = ProcessCircleResponse.class)))
-    @APIResponse(responseCode = "4xx", description = CommonService.RESOURCE_WARNING,
-            content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = EDSResponse.class)))
-    @APIResponse(responseCode = "5xx", description = CommonService.RESOURCE_ERROR,
-            content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = EDSResponse.class)))
-    @DELETE
-    @Path("/{circleId}")
-    @Produces(CommonService.PRODUCES)
-    @SecurityRequirement(name = CommonService.SESSION_SCHEME)
-    public Response deleteCircleById(
-            @Parameter(hidden = true) @HeaderParam(HttpHeaders.AUTHORIZATION) final String authorization,
-            @Parameter(description = "ID of the Circle.", required = true) @PathParam("circleId") final String circleId) {
-        final ProcessCircleRequest request = new ProcessCircleRequest();
-        request.setAction(Action.DELETE);
-        request.setCircleId(circleId);
-        return CommonService.runResourceRequest(settings, authorization, request, managementBean::processCircle, "DELETE /circles/{circleId}");
-    }
-
-    /**
      * List trustees: {@code GET /circles/{circleId}/trustees} (ID-based resource API, PLAN.md, L1).
      *
      * @param authorization Authorization header with the Session token
@@ -358,37 +330,6 @@ public class CircleService {
         final FetchTrusteeRequest request = new FetchTrusteeRequest();
         request.setCircleId(circleId);
         return CommonService.runResourceRequest(settings, authorization, request, managementBean::fetchTrustees, "GET /circles/{circleId}/trustees");
-    }
-
-    /**
-     * Add trustee: {@code POST /circles/{circleId}/trustees} (ID-based resource API, PLAN.md, L1).
-     *
-     * @param authorization Authorization header with the Session token
-     * @param circleId ID of the Circle.
-     * @param body          The request body
-     * @return ProcessTrusteeResponse
-     */
-    @Operation(operationId = "postCircleTrustees", summary = "Add trustee", description = "Adds a Member as Trustee of a Circle; as addTrustee."
-            + " Refused with 406: the act needs the passphrase, which this form cannot carry; use the JSON operation addTrustee.")
-    @APIResponse(responseCode = "200", description = CommonService.RESOURCE_SUCCESS,
-            content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = ProcessTrusteeResponse.class)))
-    @APIResponse(responseCode = "4xx", description = CommonService.RESOURCE_WARNING,
-            content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = EDSResponse.class)))
-    @APIResponse(responseCode = "5xx", description = CommonService.RESOURCE_ERROR,
-            content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = EDSResponse.class)))
-    @POST
-    @Path("/{circleId}/trustees")
-    @Consumes(CommonService.CONSUMES)
-    @Produces(CommonService.PRODUCES)
-    @SecurityRequirement(name = CommonService.SESSION_SCHEME)
-    public Response postCircleTrustees(
-            @Parameter(hidden = true) @HeaderParam(HttpHeaders.AUTHORIZATION) final String authorization,
-            @Parameter(description = "ID of the Circle.", required = true) @PathParam("circleId") final String circleId,
-            final ProcessTrusteeRequest body) {
-        final ProcessTrusteeRequest request = (body != null) ? body : new ProcessTrusteeRequest();
-        request.setAction(Action.ADD);
-        request.setCircleId(circleId);
-        return CommonService.runResourceRequest(settings, authorization, request, managementBean::processTrustee, "POST /circles/{circleId}/trustees");
     }
 
     /**

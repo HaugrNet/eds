@@ -77,10 +77,10 @@ Computed from the Overview rows by a script (one row per underlying flaw) and ch
 |---|---|---|---|---|
 | Critical | 0 | 0 | 0 | 0 |
 | High | 0 | 0 | 0 | 0 |
-| Medium | 0 | 11 | 14 | 25 |
-| Low | 29 | 10 | 41 | 80 |
+| Medium | 0 | 10 | 14 | 24 |
+| Low | 29 | 10 | 42 | 81 |
 | Info | 3 | 5 | 37 | 45 |
-| **Total** | 32 | 26 | 92 | 150 |
+| **Total** | 32 | 25 | 93 | 150 |
 
 ### Relevance for 2.0 (classification of 2026-12-02; the rows of round 5, DOC5 and round 6 of 2026-12-03; of round 7 and round 8 of 2026-12-04)
 
@@ -90,12 +90,12 @@ Scope (`Backend`, `Rune`, `Tolk`, `Ops`, `Docs`) is the main place of the change
 
 | Scope | Blocks | Fix if cheap | Owner decision | Accept | Total |
 |---|---|---|---|---|---|
-| Backend | 0 | 15 | 12 | 79 | 106 |
+| Backend | 0 | 15 | 11 | 80 | 106 |
 | Rune | 0 | 3 | 1 | 9 | 13 |
 | Tolk | 0 | 0 | 3 | 1 | 4 |
 | Ops | 0 | 0 | 1 | 24 | 25 |
 | Docs | 0 | 1 | 1 | 0 | 2 |
-| **Total** | 0 | 19 | 18 | 113 | 150 |
+| **Total** | 0 | 19 | 17 | 114 | 150 |
 
 ### Backend blockers
 
@@ -125,7 +125,7 @@ The slow-body, stream-place and anonymous-flood cluster (AVAIL-3, R2-HTTP-2, R2-
 
 ### Backend: owner decisions
 
-AUTH-2, AUTH-4, INPUT-4, INPUT-10 / R2-HTTP-9, R2-HTTP-7, AUTHZ4-10 (each question and the behaviour now are in the row's details; most are also in "Owner decisions waiting").
+AUTH-2, INPUT-4, INPUT-10 / R2-HTTP-9, R2-HTTP-7, AUTHZ4-10 (each question and the behaviour now are in the row's details; most are also in "Owner decisions waiting").
 
 Added in round 5: R5-CRYPTO-1 (freshness of the row seals: a schema change, decide before go-live; recommendation: accept and document), R5-CRYPTO-4 (floor of the PBKDF2 iterations; recommendation 100000), R5-HTTP-9 (default pace floor for slow links).
 
@@ -159,7 +159,7 @@ The rows stay in the Overview; counts only here.
 | AVAIL-2R | Low | Accepted (2.0, by the owner; 2.1 candidate; 00b80d9b) | Backend | Accept | The login delay no longer slows parallel guessers: their pace is the passphrase places' (about 5 a second per source, 5 to 40 stone-wide), and a sustained flood from a shared address still fills that source's share of the places | eds-core/.../managers/LoginDelay.java, AbstractManager.verifyRequest/settleDelay, jce/PassphraseLimit.java |
 | AVAIL-4 / R6-HTTP-9 / R8-HTTP-8 | Low | Partly (703ce1c1, 996f91e0); rest: BLACKBOX4-9 | Backend | Accept | No read/idle timeout and no connection cap: slow-request (slowloris) connections stay open indefinitely | eds-quarkus/src/main/resources/application.properties (idle/read timeouts; no connection cap, no header deadline) |
 | AUTH-2 | Medium | Accepted (owner, 2026-12-07: the lock stays off by default; the trade-off is written in SECURITY.md and RUNNING.md) | Backend | Accept | With the lock enabled, anyone can lock out any account, including the System Administrator | eds-core/.../model/CommonDao.java:beginAttempt, managers/AuthAttempts.java |
-| AUTH-4 / R6-AUTHZ-9 | Medium | Partly (the stone, commit 1 of 2, 2026-12-08: every createMember, inviteMember, alterMember, the settings with entries, Circle delete, delete of another Member, Trustee add and level change ask the passphrase, RPC only); rest: the clients and the removal of the five resource operations (commit 2) | Backend | Owner decision | A Session alone suffices for operations which create durable access or destroy data (createMember ADMIN, invite, alterMember, settings, Circle delete, rotation) | ProcessMemberManager.requirePassphraseFor, ProcessCircleManager.deleteCircle, SettingManager |
+| AUTH-4b | Low | Accepted (owner, 2026-12-07; SECURITY.md, "Acts which need the passphrase in the request") | Backend | Accept | The acts which don't ask for the passphrase again (a chamber key swap by setSecrets or alterSecret, removeTrustee, rotateCircle, content and files, features and Data Types, the status keys): a stolen Session can do them until it expires, on the Circles and with the rights of its Member. The acts which give durable access or destroy data do ask (AUTH-4, fixed in two commits: the stone, then Rune, Tolk and the removal of the five resource operations which can't carry a passphrase) | SECURITY.md; ProcessMemberManager, ProcessCircleManager, ProcessTrusteeManager |
 | AUTH-6 / R6-AUTHZ-2 / R8-AUTHZ-1 | Medium | Accepted (small groups: hostile demoted Circle Administrator needed; invitations expire) | Backend | Accept | A pending invitation outlives the rights of the one who issued it | ProcessMemberManager.inviteMember / processInvitation, InvitationEntity |
 | AUTH-8 | Medium | Partly (b4007a18); rest: see details | Backend | Accept | Dummy PBKDF2 for an unknown name uses the current iteration setting, not the account's: timing oracle for names after a change of eds.crypto.pbe.iterations | AbstractManager.spendThePassphraseCost, CommonDao.findMemberOfHighestPasswordCost |
 | ACCESS-1b | Low | Open | Rune | Fix if cheap | Rune's server window (account menu, Stone settings) is shown to every administrator, and its settings and feature offer/withdraw buttons are refused for one who is not the Stone Administrator; the room buttons which Rune shows to every administrator by role (manage, remove member) are refused for a room it does not administer; the confirmation 'Make {name} an administrator? They can then manage the users, the rooms and the settings' (Rune circles.ts, Tolk rooms.go) claims more than the stone allows. The stone refuses, no data is at risk. To close: show settings and feature buttons read-only with a note for an administrator without `firstAdministrator`, offer room buttons by trust level or flag, change the confirmation text in Rune and Tolk (new Rune texts need i18n/de.json, Tolk's generated copy by `go generate`, and check-i18n) | eds-quarkus/src/main/webui/src/components/circles.ts; eds-cli/internal/tui/rooms.go |
@@ -446,17 +446,6 @@ Only the rows which are not Fixed, the `Blocks` rows first. Each says how to rep
 - To close it: Lock per (account, source) or never hard-lock the Stone Administrator, and let an administrator end a lock
 - Owner decision: per-source brute-force lock (many sources get more guesses; NAT neighbours lock together); the login delay itself never refuses since 00b80d9b
 - Fix reviewed on iteration/round-2: 03e009c1 (failed logins locked per source, after F3 review F3-2 found the same flaw; not reviewed again; combined tree RED)
-
-### AUTH-4 / R6-AUTHZ-9: A Session alone suffices for operations which create durable access or destroy data (createMember ADMIN, invite, alterMember, settings, Circle delete, rotation)
-
-- Severity: Medium; CONFIRMED
-- Status: Partly. Commit 1 of 2 (2026-12-08, the stone): the acts of the owner's list ask for the passphrase and a Session does not stand in for it (every createMember, inviteMember, alterMember, settings with entries, deleteCircle, deleteMember of another, addTrustee, alterTrustee with a level); secret-only alterTrustee and the `{}` settings read stay open; the harness, FitNesse and the docs follow. Left: commit 2, the clients (Rune, Tolk, fake stone, flow scripts) and the removal of the five resource operations which can't carry a passphrase. Earlier: only the MasterKey rotation part (R2-AUTHZ-3) was fixed (4c144cec)
-- Scope: Backend
-- Relevance: Owner decision: question: which operations must ask the passphrase again (create ADMIN, invite, alter, settings, Circle delete)? Now: a Session suffices for them; it needs a stolen Session
-- Where: ProcessMemberManager.requirePassphraseFor, ProcessCircleManager.deleteCircle, SettingManager
-- Reproduction: POST /members/createMember with credentialType SESSION and memberRole ADMIN made a `backdoor` administrator who outlived the stolen Session.
-- To close it: Require PASSPHRASE (or a fresh re-authentication) for createMember, inviteMember, alterMember, deleting others, settings and Circle delete; rate-limit rotations
-- Re-found in round 6 (R6-AUTHZ-9): the same flaw: a stolen Session suffices for the durable operations (admin, invite, Trustee)
 
 ### AUTH-6 / R6-AUTHZ-2 / R8-AUTHZ-1: A pending invitation outlives the rights of the one who issued it
 

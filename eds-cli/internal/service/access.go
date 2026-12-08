@@ -77,26 +77,95 @@ func Unlock(prompt Prompt) (*config.Container, error) {
 
 // UnlockWithPassphrase also returns the passphrase, for sealing a change.
 func UnlockWithPassphrase(prompt Prompt) (*config.Container, string, error) {
-	file, err := config.Load()
+	file, err := containerFile()
 	if err != nil {
-		return nil, "", exit.New(exit.Other, "%v", err)
-	}
-	if file.Container == nil {
-		return nil, "", exit.New(exit.Auth, "%s", i18n.T("There is no container yet. Run 'tolk init' first."))
+		return nil, "", err
 	}
 	passphrase, err := ContainerPassphrase(prompt)
 	if err != nil {
 		return nil, "", err
 	}
+	container, err := openContainer(file, passphrase)
+	if err != nil {
+		return nil, "", err
+	}
+	return container, passphrase, nil
+}
+
+// OpenWith opens the container with a passphrase which was typed (the
+// interactive mode asks for it in a window).
+func OpenWith(passphrase string) (*config.Container, error) {
+	file, err := containerFile()
+	if err != nil {
+		return nil, err
+	}
+	return openContainer(file, passphrase)
+}
+
+func containerFile() (*config.File, error) {
+	file, err := config.Load()
+	if err != nil {
+		return nil, exit.New(exit.Other, "%v", err)
+	}
+	if file.Container == nil {
+		return nil, exit.New(exit.Auth, "%s", i18n.T("There is no container yet. Run 'tolk init' first."))
+	}
+	return file, nil
+}
+
+func openContainer(file *config.File, passphrase string) (*config.Container, error) {
 	container, err := config.Open(file.Container, passphrase)
 	if errors.Is(err, config.ErrPassphrase) {
-		return nil, "", exit.New(exit.Auth, "%s", i18n.T("Wrong passphrase for the container."))
+		return nil, exit.New(exit.Auth, "%s", i18n.T("Wrong passphrase for the container."))
 	}
 	if err != nil {
-		return nil, "", exit.New(exit.Other, "%v", err)
+		return nil, exit.New(exit.Other, "%v", err)
 	}
 	secureurl.Allow(container.InsecureURLs()...)
-	return container, passphrase, nil
+	return container, nil
+}
+
+// UnlockForProof opens the container for an act which lasts (adding
+// someone to a room, inviting, changing an access or a role, making or
+// deleting an account, changing the stone's settings): the stone refuses a
+// session for these, and wants the passphrase of the account, which the
+// container keeps (ProofIn). The container is opened with the passphrase file
+// or the prompt, as for 'tolk recovery'; an agent which is running has the
+// session and the secrets, never the passphrase of an account. Without a file
+// and without anybody to ask, it fails with exit code 3 and says why.
+func UnlockForProof(prompt Prompt) (*config.Container, error) {
+	if os.Getenv(EnvPassphraseFile) == "" && prompt == nil {
+		return nil, exit.New(exit.Auth, "%s", i18n.T("This act needs the passphrase of your account, which Tolk keeps in the container, and nobody is at the terminal to ask for it. Run it at a terminal, or set TOLK_PASSPHRASE_FILE for unattended use."))
+	}
+	return Unlock(prompt)
+}
+
+// ProofIn is the proof of an act which lasts on a stone of an open container: its account and the passphrase kept for it. An empty
+// name means the default stone.
+func ProofIn(container *config.Container, stone string) (client.Proof, error) {
+	if stone == "" {
+		stone = container.Default
+	}
+	entry, ok := container.Stones[stone]
+	if !ok {
+		return client.Proof{}, exit.New(exit.NotFound, "%s", i18n.T("No stone named %q.", stone))
+	}
+	if entry.Account == "" {
+		return client.Proof{}, exit.New(exit.Usage, "%s", i18n.T("The stone %q is kept with a status key only: 'tolk status' tells how it is, and nothing else can be done there.", stone))
+	}
+	return client.Proof{Account: entry.Account, Passphrase: entry.Passphrase}, nil
+}
+
+// ProofRefused words the refusal of an act which lasts when the stone did not
+// take the passphrase (401): the container keeps another than the stone has,
+// as after a change on another device. Other errors pass.
+func ProofRefused(err error, stone string) error {
+	var e *exit.Error
+	if errors.As(err, &e) && e.ReturnCode == 401 {
+		return &exit.Error{Code: exit.Auth, ReturnCode: 401, ReturnMessage: e.ReturnMessage,
+			Message: i18n.T("The stone %q refused the account or the passphrase. Change them with 'tolk update stone %s'.", stone, stone)}
+	}
+	return err
 }
 
 // ContainerPassphrase gets the container's passphrase from the file named in

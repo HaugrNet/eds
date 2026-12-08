@@ -181,6 +181,21 @@ made again with `tolk init`.
 Interactive vs. non-interactive is decided by `stdin` and `stdout` both being TTYs,
 `CI` unset, and no `--no-input` flag.
 
+Acts which last (AUTH-4, 2026-12-07): a session is not enough for them, the stone wants
+the account's passphrase with the call (`RUNNING.md`, "The passphrase for the acts
+which last"). Tolk takes it from the container, which keeps it for each stone: `tolk
+user new|role|rm`, `tolk add`, `tolk access`, `tolk invite` and `tolk stone set`. The
+agent never hands a passphrase out, so such a command opens the container itself: with
+`TOLK_PASSPHRASE_FILE` from the file, else with a prompt at a terminal (once per
+command), else it fails with exit code 3 and says so. A wrong passphrase is a refusal
+and is not retried, and with several `--room` the command stops asking the stone at the first
+refusal (the other rooms get the same refusal), so it counts once against the account. There
+are no new flags. `--passphrase-stdin` gives the passphrase of a new account, not the
+container's; a script which pipes it still needs `TOLK_PASSPHRASE_FILE`. The TUI asks for the container's
+passphrase in a prompt, "Confirm with your passphrase", for each act. Like
+`tolk recovery`, Tolk keeps the passphrase in a string for the life of the process (a Go
+string cannot be wiped); nothing is logged or written.
+
 Authentication: through the agent, which holds a session per stone (see above), so a
 command doesn't pay a login each time. With `TOLK_PASSPHRASE_FILE` and no agent, a
 call logs in to the stones it uses and logs out at the end. Session tokens are never
@@ -258,7 +273,7 @@ Rune's text for it.
 |---|---|---|
 | Log in, log out. The login page has Rune in runes and a footer: "Your Rune is currently running on Haugr EDS <version>", plus "Test system · The data will not survive a restart of the stone." on a test system | start screen with ᚱᚢᚾ in the accent colour and the same footer lines (no knot in a terminal) | through the agent; without it, every call logs in and out |
 | The account menu (the own avatar in the header: avatar, passphrase, language and clock, theme, panes, notifications, about Rune, log out); which panes show is chosen under panes, a pane has no close button | the same entries under one key (e.g. F2) | `tolk settings`, `tolk passphrase [--stone <s>]`, `tolk avatar [<id>\|none] [--stone <s>]` |
-| The stone settings, only for the Stone Administrator (account menu → Stone settings): a window that floats over the panes, framed by Rune's knot; the settings of EDS in groups, changed in place and saved together (all or none); the algorithms are chosen from those EDS supports (`allowedValues`); internal settings aren't shown, the MasterKey source only shown | a window over the panes, with the same groups | `tolk stone settings [<stone>]` (list), `tolk stone set <key> <value> [--stone <s>]`; a value outside `allowedValues` is refused before it is sent |
+| The stone settings, only for the Stone Administrator (account menu → Stone settings): a window that floats over the panes, framed by Rune's knot; the settings of EDS in groups, changed in place and saved together (all or none); the algorithms are chosen from those EDS supports (`allowedValues`); internal settings aren't shown, the MasterKey source only shown | a window over the panes, with the same groups | `tolk stone settings [<stone>]` (list), `tolk stone set <key> <value> [--stone <s>]` (needs the container's passphrase, see "Acts which last"); a value outside `allowedValues` is refused before it is sent |
 | About Rune (account menu): that everything in a room is stored encrypted and how (keys from the passphrase, the room's secret, a key per message and file, the MasterKey), and what isn't: EDS encrypts, not the browser, and names stay readable; whether this is a test system (in-memory database, data lost when the server stops) or a production system; whether the connection uses HTTPS | the same text on a page | `tolk about [--stone <s>]`: Rune's texts, with Tolk's own about the container and the agent |
 | While EDS doesn't answer (no answer, or 502–504 from a proxy, twice in a row on the version operation): one page instead of the login or the panes, saying so in plain words; it says the rooms and files are safe only if EDS last reported a persistent database, and warns that the data won't survive a restart on a test system. Rune asks every 5 s and continues by itself, the session kept | a full-screen notice, retrying the same way | the error `cannot reach <url>: <cause>` (English only), exit code 5 |
 | The status line at the bottom: version of EDS, "Test system" if its data doesn't survive a restart, the live connection, who is logged in; for the Stone Administrator also the encryption in use and a warning while EDS isn't ready | the same, as the last line | `tolk stone info`: version, the URL the stone was registered with, `database` and test or production (`persistent`) from the version operation, needs no login; the same keys with `--output json` |
@@ -276,12 +291,12 @@ Rune's text for it.
 | A user shows their rooms | expand the user | `tolk user <name> [--stone <s>]` |
 | All users | yes | `tolk users [--stone <s>]` |
 | Avatars (2026-11-10): users choose a creature of the sagas, room administrators a place or thing for the room; EDS stores only the ID (`avatar`, `circleAvatar`) | the picture's name beside the name (no drawings in a terminal); chosen from a list | `tolk avatar [<id>\|none]`, `tolk room avatar <id>\|none --room <room>`; `--output json` has the IDs |
-| Add an existing user to a room one administers | from the room or the user | `tolk add <name> --room <room> [--access read\|write\|admin]` (default `write`) |
-| Remove a member; change access. Nobody changes their own access, and the only administrator of a room keeps theirs (2026-11-17); the question about the last administrator is asked before they are removed | yes: changing the own access or the only administrator's is refused with Rune's two texts | `tolk remove <name> --room <room>` (without `--room`, `tolk remove stone <name>` is meant), `tolk access <name> <level> --room <room>`; the command doesn't know the rule of 2026-11-17 and makes such a change |
+| Add an existing user to a room one administers | from the room or the user | `tolk add <name> --room <room> [--access read\|write\|admin]` (default `write`; needs the container's passphrase) |
+| Remove a member; change access. Nobody changes their own access, and the only administrator of a room keeps theirs (2026-11-17); the question about the last administrator is asked before they are removed | yes: changing the own access or the only administrator's is refused with Rune's two texts | `tolk remove <name> --room <room>` (without `--room`, `tolk remove stone <name>` is meant), `tolk access <name> <level> --room <room>` (needs the container's passphrase; `remove` doesn't); the command doesn't know the rule of 2026-11-17 and makes such a change |
 | Leave a room (with Rune's warnings) | yes | `tolk leave --room <room>` (asks with Rune's warning at a terminal; `--yes` or a script doesn't) |
-| Invite, with QR code | yes | `tolk invite <name> --room <room> [--access …] [--qr\|--no-qr]`: the link on standard output, and on standard error the QR code in Unicode half blocks from a port of Rune's `qr.ts` (no library), with the same test of decoding all 40 versions |
-| Administrator: create a user with a passphrase; first Stone Administrator only: delete a user (ACCESS-1, 2026-12-07) | yes | `tolk user new <name>` (asks twice, or `--passphrase-stdin`), `tolk user rm <name>` (confirms at a terminal; rooms and files stay) |
-| Several administrators (2026-11-18): the first Stone Administrator makes, unmakes and deletes them; invitations make users | `N` asks "User" or "Administrator" for the first; `r` on a user changes the role (not on the first); the row marks "first admin" and "admin" | `tolk user new <name> --admin`, `tolk user role <name> admin\|user`; `tolk users` and `tolk user <name>` name the first, `--output json` has `firstAdministrator` |
+| Invite, with QR code | yes | `tolk invite <name> --room <room> [--access …] [--qr\|--no-qr]` (needs the container's passphrase): the link on standard output, and on standard error the QR code in Unicode half blocks from a port of Rune's `qr.ts` (no library), with the same test of decoding all 40 versions |
+| Administrator: create a user with a passphrase; first Stone Administrator only: delete a user (ACCESS-1, 2026-12-07) | yes | `tolk user new <name>` (asks twice, or `--passphrase-stdin`), `tolk user rm <name>` (confirms at a terminal; rooms and files stay); both need the container's passphrase |
+| Several administrators (2026-11-18): the first Stone Administrator makes, unmakes and deletes them; invitations make users | `N` asks "User" or "Administrator" for the first; `r` on a user changes the role (not on the first); the row marks "first admin" and "admin" | `tolk user new <name> --admin`, `tolk user role <name> admin\|user` (needs the container's passphrase); `tolk users` and `tolk user <name>` name the first, `--output json` has `firstAdministrator` |
 
 The rules are EDS's, as Rune shows them: adding needs an administrator of the room
 (EDS wraps the room key for the user); the Stone Administrator may change access or

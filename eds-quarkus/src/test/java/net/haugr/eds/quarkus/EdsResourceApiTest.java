@@ -177,13 +177,14 @@ final class EdsResourceApiTest {
                 .when().post("/settings").then().statusCode(200).body("returnCode", equalTo(refused));
 
         final String other = login("resource-other", MEMBER_CREDENTIAL);
-        as(other).when().delete("/members/{memberId}", ownerId)
-                .then().statusCode(ReturnCode.ILLEGAL_ACTION.getHttpCode()).body("returnCode", equalTo(ReturnCode.ILLEGAL_ACTION.getCode()));
+        PassphraseActs.refused("/members/deleteMember", "resource-other", MEMBER_CREDENTIAL, "\"memberId\": \"%s\"".formatted(ownerId),
+                ReturnCode.ILLEGAL_ACTION.getCode());
         as(other).body("""
                         {"circleName": "Taken over"}
                         """).when().put("/circles/{circleId}", circleId).then().statusCode(refused);
         as(other).when().put("/circles/{circleId}/rotation", circleId).then().statusCode(refused);
-        as(other).when().delete("/circles/{circleId}", circleId).then().statusCode(refused);
+        PassphraseActs.refused("/circles/deleteCircle", "resource-other", MEMBER_CREDENTIAL, "\"circleId\": \"%s\"".formatted(circleId),
+                ReturnCode.AUTHORIZATION_WARNING.getCode());
         as(other).body("""
                         {"trustLevel": "READ"}
                         """).when().put("/circles/{circleId}/trustees/{memberId}", circleId, ownerId).then().statusCode(refused);
@@ -207,24 +208,25 @@ final class EdsResourceApiTest {
     }
 
     /**
-     * AUTH-4: the acts which need the passphrase are refused for a Session, in the resource form (HTTP 406) and in the JSON
-     * form (HTTP 200 and the return code 406), and nothing is done; a wrong
-     * passphrase is HTTP 200 and the return code 401, so a client which holds a Session is not logged out by it.
+     * AUTH-4: the acts which need the passphrase are refused for a Session in the JSON form (HTTP 200 and the return code 406),
+     * and nothing is done; a wrong passphrase is HTTP 200 and the return code 401, so a client which holds a Session is not
+     * logged out by it. The resource forms of five of them are not in the contract any more (405: the path exists for the
+     * reads); the one resource form which is left, the Trustee's secret, refuses a trust level with HTTP 406.
      */
     private static void sessionRefusedForTheGuardedActs(final String admin, final String owner, final String otherId, final String circleId) {
         final int notWithASession = ReturnCode.VERIFICATION_WARNING.getHttpCode();
+        final int gone = 405;
         as(admin).body("""
                         {"newAccountName": "made-by-session", "newCredential": "%s"}
-                        """.formatted(MadeMembers.madeWith(MEMBER_CREDENTIAL))).when().post("/members")
-                .then().statusCode(notWithASession).body("returnCode", equalTo(notWithASession)).body(MESSAGE, containsString(NEEDS_PASSPHRASE));
+                        """.formatted(MadeMembers.madeWith(MEMBER_CREDENTIAL))).when().post("/members").then().statusCode(gone);
         as(admin).body("""
                         {"memberRole": "STANDARD"}
-                        """).when().put("/members/{memberId}", otherId).then().statusCode(notWithASession).body(MESSAGE, containsString(NEEDS_PASSPHRASE));
-        as(admin).when().delete("/members/{memberId}", otherId).then().statusCode(notWithASession).body(MESSAGE, containsString(NEEDS_PASSPHRASE));
-        as(owner).when().delete("/circles/{circleId}", circleId).then().statusCode(notWithASession).body(MESSAGE, containsString(NEEDS_PASSPHRASE));
+                        """).when().put("/members/{memberId}", otherId).then().statusCode(gone);
+        as(admin).when().delete("/members/{memberId}", otherId).then().statusCode(gone);
+        as(owner).when().delete("/circles/{circleId}", circleId).then().statusCode(gone);
         as(owner).body("""
                         {"memberId": "%s", "trustLevel": "READ"}
-                        """.formatted(UNKNOWN_ID)).when().post("/circles/{circleId}/trustees", circleId).then().statusCode(notWithASession).body(MESSAGE, containsString(NEEDS_PASSPHRASE));
+                        """.formatted(UNKNOWN_ID)).when().post("/circles/{circleId}/trustees", circleId).then().statusCode(gone);
         as(owner).body("""
                         {"trustLevel": "READ"}
                         """).when().put("/circles/{circleId}/trustees/{memberId}", circleId, otherId).then().statusCode(notWithASession).body(MESSAGE, containsString(NEEDS_PASSPHRASE));

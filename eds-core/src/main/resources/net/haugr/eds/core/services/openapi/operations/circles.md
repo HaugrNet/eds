@@ -117,24 +117,10 @@ Has the Circle Secret of the Circle `circleId` rotated now. No body.
 
 Part of the ID-based resource API: authenticated with the `Authorization: Bearer` header, answered with the HTTP status of the `returnCode`.
 
-## DELETE /circles/{circleId}
-same-as: POST /circles/deleteCircle
-
-Deletes the Circle `circleId`. No body. This act needs the passphrase of the requester, which the resource API cannot carry: it is refused with 406 (an account which may not do the act is refused first). Use the JSON operation `deleteCircle`.
-
-Part of the ID-based resource API: authenticated with the `Authorization: Bearer` header, answered with the HTTP status of the `returnCode`.
-
 ## GET /circles/{circleId}/trustees
 same-as: POST /trustees/fetchTrustees
 
 Lists the Trustees of the Circle `circleId`.
-
-Part of the ID-based resource API: authenticated with the `Authorization: Bearer` header, answered with the HTTP status of the `returnCode`.
-
-## POST /circles/{circleId}/trustees
-same-as: POST /trustees/addTrustee
-
-Adds a Trustee to the Circle `circleId`; the body has `memberId`, `trustLevel` and optionally `secret`. This act needs the passphrase of the requester, which the resource API cannot carry: it is refused with 406 (an account which may not do the act is refused first). Use the JSON operation `addTrustee`.
 
 Part of the ID-based resource API: authenticated with the `Authorization: Bearer` header, answered with the HTTP status of the `returnCode`.
 

@@ -45,8 +45,9 @@ somebody else lasting access, or take an account or a Circle away (`createMember
 `inviteMember`, `alterMember`, `settings` with entries, `deleteCircle`, `deleteMember` of
 another, `addTrustee`, and `alterTrustee` with a trust level) need the passphrase of the
 requester in the request (`credentialType` `PASSPHRASE`): they are done with the JSON API, and
-a Session is refused with `VERIFICATION_WARNING` (406). The resource forms of these acts carry
-a Session only, so they are refused too.
+a Session is refused with `VERIFICATION_WARNING` (406). These acts have no resource form, as
+that form carries a Session only (the one `PUT /circles/{circleId}/trustees/{memberId}` is for
+the secret alone, and refuses a trust level with 406).
 
 Credentials are checked on every request. A failed check returns the return code
 `AUTHENTICATION_WARNING` (401); a Member without the required role or trust level gets
@@ -128,9 +129,9 @@ their ID in the path:
 
 | Resource | Operations |
 |---|---|
-| `/members`, `/members/{memberId}` | `GET`, `POST`; `GET`, `PUT` (role), `DELETE` |
-| `/circles`, `/circles/{circleId}` | `GET`, `POST`; `GET`, `PUT`, `DELETE` |
-| `/circles/{circleId}/trustees`, `.../trustees/{memberId}` | `GET`, `POST`; `PUT` (trust level), `DELETE` |
+| `/members`, `/members/{memberId}` | `GET`; `GET` |
+| `/circles`, `/circles/{circleId}` | `GET`, `POST`; `GET`, `PUT` |
+| `/circles/{circleId}/trustees`, `.../trustees/{memberId}` | `GET`; `PUT` (the secret alone; a trust level is refused with 406), `DELETE` |
 | `/data?circleId=…`, `/data/{dataId}` | `GET` (root folder), `POST`; `GET` (metadata or folder), `PUT`, `DELETE` |
 | `/data/{dataId}/copy`, `/data/{dataId}/move` | `POST` |
 | `/dataTypes`, `/dataTypes/{typeName}` | `GET`; `PUT`, `DELETE` |

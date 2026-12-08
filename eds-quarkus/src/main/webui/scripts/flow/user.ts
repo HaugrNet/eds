@@ -87,15 +87,21 @@ async function sum(bytes: Uint8Array): Promise<string> {
   return [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes as Uint8Array<ArrayBuffer>))].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
+// The passphrase of the member this worker is, which Rune's page does not keep: its dialogs ask for it before an act which lasts. Here the
+// acts are given it from this, as the dialogs give what was typed.
+let mine = '';
+
 const ops: Record<string, (...args: any[]) => Promise<unknown>> = {
   login: async (name: string, passphrase: string) => {
     await login(name, passphrase);
+    mine = passphrase;
     await chat.connect();
     return { memberId: session()?.memberId, keys: await loadKeys() };
   },
   // Only the login, as the login page does it: an account an administrator made is shown the page to choose a passphrase next, before anything else runs.
   loginOnly: async (name: string, passphrase: string) => {
     await login(name, passphrase);
+    mine = passphrase;
     return { memberId: session()?.memberId };
   },
   logout: async () => {
@@ -110,6 +116,37 @@ const ops: Record<string, (...args: any[]) => Promise<unknown>> = {
       await api.members.logout({ processMemberRequest: { credentialType: CredentialType.Session, credential: token } });
     }
     sessionEnded();
+    mine = '';
+  },
+  // Another op, with another passphrase for the acts which last: a wrong one, to see what Rune does with the answer.
+  withPassphrase: async (passphrase: string, op: string, ...args: unknown[]) => {
+    const kept = mine;
+    mine = passphrase;
+    try {
+      return await ops[op](...args);
+    } finally {
+      mine = kept;
+    }
+  },
+  // An act which lasts, sent with the session in place of the passphrase, as an old Rune or a thief with the token would: the stone answers
+  // HTTP 200 and the return code is the outcome, which the stone's text tells.
+  bySession: async (act: 'createMember' | 'alterMember' | 'deleteMember' | 'inviteMember' | 'addTrustee' | 'alterTrustee' | 'settings', request: object) => {
+    const proof = { credentialType: CredentialType.Session, credential: session()?.token };
+    const call = api as any;
+    const asSettings = { settingRequest: { ...proof, ...request } };
+    const asTrustee = { processTrusteeRequest: { ...proof, ...request } };
+    const asMember = { processMemberRequest: { ...proof, ...request } };
+    const acts: Record<string, () => Promise<any>> = {
+      settings: () => call.settings.settings(asSettings),
+      addTrustee: () => call.trustees.addTrustee(asTrustee),
+      alterTrustee: () => call.trustees.alterTrustee(asTrustee),
+      createMember: () => call.members.createMember(asMember),
+      alterMember: () => call.members.alterMember(asMember),
+      deleteMember: () => call.members.deleteMember(asMember),
+      inviteMember: () => call.members.inviteMember(asMember),
+    };
+    const answer = await acts[act]();
+    return { code: answer.returnCode, message: answer.returnMessage };
   },
   offerChat: () => offerChat(),
   // Who is online, as the lights of the app show it.
@@ -144,15 +181,15 @@ const ops: Record<string, (...args: any[]) => Promise<unknown>> = {
   // The settings of the stone, which every administrator reads (their number), and a change, which only the Stone Administrator makes.
   readSettings: async () => Object.keys((await serverSettings()).settings).length,
   changeSetting: async (key: string, value: string) => {
-    await serverSettings({ [key]: value });
+    await serverSettings({ [key]: value }, mine);
   },
   // An account made by an administrator, as an administrator makes it: with a passphrase the administrator knows, which the stone makes the member change at once.
   createUserMade: (name: string, made: string, role?: 'ADMIN' | 'STANDARD') =>
-    createUser(name, made, role === 'ADMIN' ? MemberRole.Admin : MemberRole.Standard),
+    createUser(name, made, role === 'ADMIN' ? MemberRole.Admin : MemberRole.Standard, mine),
   // The same, and the member chooses their own passphrase as the first thing, as everything else is refused until then (a test of other things needs the account).
   createUser: async (name: string, passphrase: string, role?: 'ADMIN' | 'STANDARD') => {
     const made = `made ${passphrase}`;
-    const memberId = await createUser(name, made, role === 'ADMIN' ? MemberRole.Admin : MemberRole.Standard);
+    const memberId = await createUser(name, made, role === 'ADMIN' ? MemberRole.Admin : MemberRole.Standard, mine);
     const chosen = await api.members.updateMember({ processMemberRequest: {
       accountName: name,
       credentialType: CredentialType.Passphrase,
@@ -170,6 +207,7 @@ const ops: Record<string, (...args: any[]) => Promise<unknown>> = {
   changePassphrase: async (current: string, next: string) => {
     let accountCode = false;
     await changePassphrase(current, next, async () => { accountCode = true; });
+    mine = next;
     return { accountCode };
   },
   // The role of a user as the list of users tells it, and whether it is the first administrator.
@@ -179,9 +217,9 @@ const ops: Record<string, (...args: any[]) => Promise<unknown>> = {
   },
   setRole: async (name: string, role: 'ADMIN' | 'STANDARD') => {
     const user = (await listUsers()).find((one) => one.accountName === name);
-    await setRole(user?.memberId as string, role === 'ADMIN' ? MemberRole.Admin : MemberRole.Standard);
+    await setRole(user?.memberId as string, role === 'ADMIN' ? MemberRole.Admin : MemberRole.Standard, mine);
   },
-  deleteUser: async (name: string) => deleteUser((await listUsers()).find((one) => one.accountName === name)?.memberId as string),
+  deleteUser: async (name: string) => deleteUser((await listUsers()).find((one) => one.accountName === name)?.memberId as string, mine),
   // The public key the stone gives for a name, and a device which remembers another one for a Member, as if it had seen that key before.
   publicKeyOf: async (name: string) => (await listUsers()).find((user) => user.accountName === name)?.publicKey,
   rememberKey: async (otherId: string, publicKey: string) => acceptKey(session()?.memberId ?? '', otherId, publicKey),
@@ -220,7 +258,7 @@ const ops: Record<string, (...args: any[]) => Promise<unknown>> = {
   sharedValue: async (circleId: string) => (await api.circles.getCircleById({ circleId })).circles?.[0]?.circleKey,
   features: async (circleId: string) => (await roomFeatures(circleId)).map((feature) => `${feature.name}:${feature.state}`).sort(),
   switchFeature: (circleId: string, name: string, state: FeatureState) => switchFeature(circleId, name, state),
-  setAccess: (circleId: string, memberId: string, level: TrustLevel) => setAccess(circleId, memberId, level),
+  setAccess: (circleId: string, memberId: string, level: TrustLevel) => setAccess(circleId, memberId, level, mine),
   // The entries of any feature, as Rune's panes write and read them.
   addTo: async (circleId: string, feature: string, kind: string, body: object, about?: string, name?: string) => {
     await socket.join(circleId);
@@ -243,7 +281,7 @@ const ops: Record<string, (...args: any[]) => Promise<unknown>> = {
     return (response.entries ?? []).map((entry) => ({ name: entry.name, start: new TextDecoder('latin1').decode(fromB64u(entry.content ?? '')).slice(0, 4) }));
   },
   invite: async (circleId: string, name: string, level: TrustLevel) => {
-    const result = await inviteToRoom(circleId, name, level);
+    const result = await inviteToRoom(circleId, name, level, mine);
     return { message: result.message, fragment: result.token ? invitationFragment({ name, token: result.token, secret: result.secret }) : null };
   },
   accept: async (fragment: string, passphrase: string) => {
@@ -253,10 +291,11 @@ const ops: Record<string, (...args: any[]) => Promise<unknown>> = {
     }
     let accountCode = false;
     const recoveryKey = await acceptInvitation(invitation, passphrase, async () => { accountCode = true; });
+    mine = passphrase;
     await chat.connect();
     return { recoveryKey, accountCode, hadSecret: !!invitation.secret, memberId: session()?.memberId };
   },
-  addMember: (circleId: string, memberId: string, level: TrustLevel) => addMember(circleId, memberId, level),
+  addMember: (circleId: string, memberId: string, level: TrustLevel) => addMember(circleId, memberId, level, mine),
   removeMember: (circleId: string, memberId: string) => removeMember(circleId, memberId),
   members: async (circleId: string) => {
     const state = await roomState(circleId);

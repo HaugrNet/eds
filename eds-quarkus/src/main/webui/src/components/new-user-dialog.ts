@@ -3,6 +3,7 @@ import { MemberRole } from '../api';
 import { h } from '../dom';
 import { errorMessage } from '../session';
 import { t } from '../i18n';
+import { passphraseField } from './passphrase-prompt';
 
 /**
  * Creates a user with a name and a passphrase, without an invitation; only
@@ -25,6 +26,9 @@ export function openNewUserDialog(created: (memberId: string | undefined) => voi
   const name = h('input', { required: true, maxlength: 75, autocomplete: 'off', placeholder: t('Account name') });
   const passphrase = h('input', { type: 'password', autocomplete: 'new-password', required: true, minlength: 15 });
   const repeat = h('input', { type: 'password', autocomplete: 'new-password', required: true });
+  // Making an account lasts: it needs the creator's own passphrase. No hidden name here: with the new passphrase fields a
+  // password manager would read the form as a change of the administrator's password.
+  const { nodes: ownNodes, input: own } = passphraseField(false);
   const error = h('p', { class: 'error', role: 'alert' });
   const submit = h('button', { type: 'submit' }, t('Create user'));
   const close = h('button', { type: 'button', class: 'icon', 'aria-label': t('Close'), onclick: () => dialog.close() }, '✕');
@@ -34,6 +38,7 @@ export function openNewUserDialog(created: (memberId: string | undefined) => voi
     h('label', {}, t('Repeat the passphrase'), repeat),
     roleChoice,
     h('p', { class: 'muted small' }, t('Use at least 15 characters; longer is better. Several random words work well. Your Stone Administrator may require more. Give it to the person in a safe way; they must choose their own at the first login, and you can\'t reset it for them. Add them to rooms afterwards, under Users.')),
+    ...ownNodes,
     error,
     h('div', { class: 'actions' }, submit));
   const dialog = h('dialog', { class: 'modal' }, h('header', {}, h('h2', {}, t('New user')), close), form);
@@ -48,7 +53,7 @@ export function openNewUserDialog(created: (memberId: string | undefined) => voi
     }
     submit.disabled = true;
     try {
-      const memberId = await createUser(name.value.trim(), passphrase.value, administrator.checked ? MemberRole.Admin : MemberRole.Standard);
+      const memberId = await createUser(name.value.trim(), passphrase.value, administrator.checked ? MemberRole.Admin : MemberRole.Standard, own.value);
       dialog.close();
       created(memberId);
     } catch (e) {

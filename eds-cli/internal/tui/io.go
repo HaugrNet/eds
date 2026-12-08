@@ -277,6 +277,31 @@ func (m *model) act(note, reload string, fn func(ctx context.Context, stone *ser
 	}
 }
 
+// askProof asks for the container's passphrase in a window, which opens the passphrase of the account: the acts which last (adding
+// someone to a room, inviting, changing an access or a role, making or deleting an account, changing a setting) carry it, as the
+// stone refuses a session for them. next gets the proof; a wrong passphrase is told and nothing is done.
+func (m *model) askProof(next func(m *model, proof client.Proof) tea.Cmd) {
+	stone := m.stone.Name
+	m.prompt(i18n.Rune("Confirm with your passphrase"), i18n.T("Passphrase of the container"), "", true, func(m *model, typed string) tea.Cmd {
+		proof, err := m.opts.Proof(typed, stone)
+		if err != nil {
+			m.say(m.friendly(err), true)
+			return nil
+		}
+		return next(m, proof)
+	})
+}
+
+// actAsAccount is act for an act which lasts: it asks for the passphrase first (askProof), and does not try again with a new session
+// when the stone refuses it, as a 401 here is the passphrase.
+func (m *model) actAsAccount(note, reload string, fn func(ctx context.Context, stone *service.Stone, proof client.Proof) error) {
+	m.askProof(func(m *model, proof client.Proof) tea.Cmd {
+		return m.act(note, reload, func(ctx context.Context, stone *service.Stone) error {
+			return service.ProofRefused(fn(ctx, stone, proof), stone.Name)
+		})
+	})
+}
+
 // chatDo runs one request on the chat; its answer comes back as an event or
 // not at all, so only a failure is reported.
 func (m *model) chatDo(fn func(ctx context.Context, conn *chat.Client) error) tea.Cmd {

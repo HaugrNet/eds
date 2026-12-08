@@ -2,6 +2,7 @@ import { CredentialType } from './api';
 import { friendly } from './messages';
 import { api, session } from './session';
 import { t } from './i18n';
+import { passphraseProof } from './guarded';
 
 /**
  * The server: its version (for everyone) and its settings, which only the
@@ -127,15 +128,21 @@ export function rememberedPersistent(): boolean | undefined {
   }
 }
 
-/** Reads the settings, after storing the given changes (all or none). Only the Stone Administrator may. */
-export async function serverSettings(changes: Record<string, string> = {}): Promise<ServerSettings> {
+/**
+ * Reads the settings, after storing the given changes (all or none). Only an administrator reads them, and only the Stone
+ * Administrator changes them, with the passphrase (the act lasts): a request with changes carries it, a plain read the session.
+ */
+export async function serverSettings(changes: Record<string, string> = {}, passphrase?: string): Promise<ServerSettings> {
+  const change = Object.keys(changes).length > 0;
+  if (change && passphrase === undefined) {
+    throw new Error(t('This needs your passphrase.'));
+  }
   const response = await api.settings.settings({ settingRequest: {
-    credentialType: CredentialType.Session,
-    credential: session()?.token,
+    ...(change ? passphraseProof(passphrase as string) : { credentialType: CredentialType.Session, credential: session()?.token }),
     settings: changes,
   } });
   if (response.returnCode !== 200) {
-    throw new Error(friendly(response.returnMessage));
+    throw new Error(response.returnCode === 401 && change ? t('The passphrase is wrong.') : friendly(response.returnMessage));
   }
   return { settings: response.settings ?? {}, allowedValues: response.allowedValues ?? {} };
 }

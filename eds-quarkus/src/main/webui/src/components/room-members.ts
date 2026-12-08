@@ -9,6 +9,7 @@ import { t } from '../i18n';
 import { avatar } from '../avatars';
 import { withLight } from '../presence';
 import { callButton } from './call-button';
+import { askPassphrase } from './passphrase-prompt';
 import { own } from '../own';
 
 /** Fired on the document when someone joined or left a room, or their access changed; detail is the circleId. */
@@ -123,7 +124,14 @@ export function roomMembersView(circle: Circle, options: RoomMembersOptions): Ro
       select.addEventListener('change', async () => {
         select.disabled = true;
         try {
-          await setAccess(circleId, member.memberId as string, select.value as TrustLevel);
+          // A change of access lasts: it needs the passphrase of the administrator, asked in a dialog which tells a wrong one.
+          const changed = await askPassphrase(t('Change access'), t('Give {name} the access "{access}"?', { name: memberName, access: ACCESS[select.value] ?? select.value }),
+            (passphrase) => setAccess(circleId, member.memberId as string, select.value as TrustLevel, passphrase));
+          if (!changed) {
+            select.value = current;
+            select.disabled = false;
+            return;
+          }
           membershipChanged(circleId);
           await render();
         } catch (e) {
@@ -184,7 +192,14 @@ export function roomMembersView(circle: Circle, options: RoomMembersOptions): Ro
     add.addEventListener('click', async () => {
       add.disabled = true;
       try {
-        await addMember(circleId, user.value, level.value as TrustLevel);
+        // Adding someone lasts: it needs the passphrase of the administrator.
+        const name = user.selectedOptions[0]?.textContent ?? '';
+        const added = await askPassphrase(t('Add'), t('Add {name} to the room?', { name }),
+          (passphrase) => addMember(circleId, user.value, level.value as TrustLevel, passphrase));
+        if (!added) {
+          add.disabled = false;
+          return;
+        }
         membershipChanged(circleId);
         await render();
       } catch (e) {

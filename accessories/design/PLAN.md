@@ -421,7 +421,7 @@ path segment (`createCircle`, `addData`), or `<method><Path>` for resources
 | Style | Paths | HTTP status | Credentials |
 |---|---|---|---|
 | **JSON API** | `POST /<area>/<operation>`, e.g. `/members/login`, `/circles/createCircle`, `/data/addData`, `/trustees/addTrustee`, `/settings`, `/masterKey`, `/sanitized`, `/authenticated`, `/version` | always 200; the outcome is `returnCode` and `returnMessage` in the body | in the body: `accountName`, `credential` (Base64), `credentialType` |
-| **ID-based resource API** | `GET/POST /members`, `/circles`, `/data`, `/dataTypes`, ..., addressed by ID in the path, plus the features and the status | the HTTP status of the return code, the same JSON as body | `Authorization: Bearer <session>` only |
+| **ID-based resource API** | `GET /members`; `GET`/`POST /circles`, `/data`; `GET /dataTypes`, ..., addressed by ID in the path, plus the features and the status | the HTTP status of the return code, the same JSON as body | `Authorization: Bearer <session>` only |
 | **Content endpoints** | `PUT/GET/HEAD /data/{dataId}/content`, `PUT /data/{dataId}/thumbnail`, `POST /data/{dataId}/token` | the HTTP status of the return code; content as a raw stream | the bearer session (a download token for `GET`/`HEAD` of content) |
 
 A resource operation runs the same business logic as its JSON counterpart (the contract names
@@ -589,7 +589,7 @@ and other chapters rely on. "Needs" is the base permission and the checks of the
 | `rotateKeys` | the passphrase | a new key pair for the requester, rewrapped Circle access, a new recovery code, all sessions end |
 | `fetchMembers` | any Member | all Members sorted by name (no paging), or one with its Circles; the requester's own record has `settings` and `vault` |
 
-Resource: `GET/POST /members`, `GET/PUT/DELETE /members/{memberId}` (`PUT` changes the role). The resource form carries a session only, so `POST`, `PUT` and `DELETE` are refused with 406 until the JSON operation is used (AUTH-4; the resource operations leave the contract in the commit which moves Rune and Tolk to the JSON forms).
+Resource: `GET /members`, `GET /members/{memberId}`. Making, changing the role of and deleting an account have no resource form: the resource API carries a session only, and these acts need the passphrase in the request (AUTH-4), so they are the JSON operations `createMember`, `alterMember` and `deleteMember` alone.
 
 **Circles and Trustees**
 
@@ -604,9 +604,11 @@ Resource: `GET/POST /members`, `GET/PUT/DELETE /members/{memberId}` (`PUT` chang
 | `POST /trustees/removeTrustee` | `ADMIN`, or any Trustee for themselves | a Circle keeps one Trustee and one Administrator; afterwards the Circle Secret is rotated |
 | `POST /trustees/fetchTrustees` | `READ` | a Trustee's `secret` only to the Trustee and to the Circle's administrators |
 
-Resource: `GET/POST /circles`, `GET/PUT/DELETE /circles/{circleId}`, `PUT /circles/{circleId}/rotation`,
-`GET/POST /circles/{circleId}/trustees`, `PUT/DELETE /circles/{circleId}/trustees/{memberId}`,
-`PUT /circles/{circleId}/secrets`.
+Resource: `GET/POST /circles`, `GET/PUT /circles/{circleId}`, `PUT /circles/{circleId}/rotation`,
+`GET /circles/{circleId}/trustees`, `PUT/DELETE /circles/{circleId}/trustees/{memberId}`,
+`PUT /circles/{circleId}/secrets`. Deleting a Circle and adding a Trustee have no resource form (they need the
+passphrase in the request, AUTH-4: `deleteCircle`, `addTrustee`); `PUT .../trustees/{memberId}` is for the Trustee's
+secret alone and answers 406 for a trust level (`alterTrustee`).
 
 **Data**
 
@@ -2740,10 +2742,10 @@ scheme `session`), and answers with the HTTP status of the return code. Operatio
 
 | Resource | Operations (JSON twin) |
 |---|---|
-| `/members`, `/members/{memberId}` | `GET` (fetchMembers), `POST` (createMember); `GET`, `PUT` role (alterMember), `DELETE` (deleteMember) |
-| `/circles`, `/circles/{circleId}` | `GET` (fetchCircles), `POST` (createCircle); `GET`, `PUT` (updateCircle), `DELETE` (deleteCircle) |
+| `/members`, `/members/{memberId}` | `GET` (fetchMembers); `GET` |
+| `/circles`, `/circles/{circleId}` | `GET` (fetchCircles), `POST` (createCircle); `GET`, `PUT` (updateCircle) |
 | `/circles/{circleId}/rotation` | `PUT` (rotateCircle) |
-| `/circles/{circleId}/trustees`, `.../trustees/{memberId}` | `GET` (fetchTrustees), `POST` (addTrustee); `PUT` (alterTrustee), `DELETE` (removeTrustee) |
+| `/circles/{circleId}/trustees`, `.../trustees/{memberId}` | `GET` (fetchTrustees); `PUT` (alterTrustee, the secret alone: a trust level is 406), `DELETE` (removeTrustee) |
 | `/circles/{circleId}/secrets` | `PUT` (setSecrets) |
 | `/data?circleId=`, `/data/{dataId}` | `GET` root folder page (fetchData), `POST` (addData); `GET` metadata or folder page, `PUT` (updateData), `DELETE` (deleteData) |
 | `/data/{dataId}/copy`, `/move` | `POST` (copyData, moveData) |

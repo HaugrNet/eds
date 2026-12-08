@@ -370,6 +370,71 @@ abstract class AbstractAuthorizationRaceTest extends DatabaseSetup {
         assertEquals(AbstractManager.NO_LONGER_PERMITTED, copied.getReturnMessage());
     }
 
+    @Test
+    void testACopyWhoseSourceTrusteeRowIsRemovedWhileWaitingForTheContentIsRefused() throws Exception {
+        final String source = circleWithAdministrators("copied from, Trustee removed meanwhile");
+        final String target = circleWithAdministrators("copied to");
+        final ProcessDataResponse object = inOwnTransaction(em -> prepareShareBean(em, settings).processData(prepareAddDataRequest(MEMBER_2, source, "copied", 10)));
+        assertTrue(object.isOk(), object.getReturnMessage());
+
+        final ProcessDataResponse copied = copyOrMoveWhileTheSourceTrusteeIsRemoved(Action.COPY, source, target, object.getDataId());
+
+        assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), copied.getReturnCode(), copied.getReturnMessage());
+        assertEquals(AbstractManager.NO_LONGER_PERMITTED, copied.getReturnMessage());
+        // The Data Object made in the target by the request which was refused went with its rollback.
+        assertEquals(0L, count(LockSql.COUNT_METADATA_NAMED, count(LockSql.ROOT_OF_CIRCLE, target), "copied"));
+        assertEquals(1L, count(LockSql.COUNT_METADATA_NAMED, count(LockSql.ROOT_OF_CIRCLE, source), "copied"));
+    }
+
+    @Test
+    void testAMoveWhoseSourceTrusteeRowIsRemovedWhileWaitingForTheContentIsRefused() throws Exception {
+        final String source = circleWithAdministrators("moved from, Trustee removed meanwhile");
+        final String target = circleWithAdministrators("moved to");
+        final ProcessDataResponse object = inOwnTransaction(em -> prepareShareBean(em, settings).processData(prepareAddDataRequest(MEMBER_2, source, "moved", 10)));
+        assertTrue(object.isOk(), object.getReturnMessage());
+
+        final ProcessDataResponse moved = copyOrMoveWhileTheSourceTrusteeIsRemoved(Action.MOVE, source, target, object.getDataId());
+
+        assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), moved.getReturnCode(), moved.getReturnMessage());
+        assertEquals(AbstractManager.NO_LONGER_PERMITTED, moved.getReturnMessage());
+        // The Data Object made in the target by the request which was refused went with its rollback.
+        assertEquals(0L, count(LockSql.COUNT_METADATA_NAMED, count(LockSql.ROOT_OF_CIRCLE, target), "moved"));
+        assertEquals(1L, count(LockSql.COUNT_METADATA_NAMED, count(LockSql.ROOT_OF_CIRCLE, source), "moved"));
+    }
+
+    // The content row is held while the Trustee row of the source is removed, as the rotation holds it while it seals the object anew
+    // and a removal of the Member commits in that time. The copy waits for the content, and finds its row gone when it reads it again.
+    private ProcessDataResponse copyOrMoveWhileTheSourceTrusteeIsRemoved(final Action action, final String source, final String target,
+            final String dataId) throws Exception {
+        final ProcessDataRequest request = prepareRequest(ProcessDataRequest.class, MEMBER_2);
+        request.setAction(action);
+        request.setDataId(dataId);
+        request.setTargetCircleId(target);
+        final long content = count(LockSql.DATA_ID_OF_METADATA, count(LockSql.METADATA_ID, dataId));
+
+        try (Connection holder = holder(); ExecutorService executor = Executors.newSingleThreadExecutor()) {
+            try {
+                lock(holder, LockSql.LOCK_DATA, content);
+                final Future<ProcessDataResponse> waiting = executor.submit(() -> inOwnTransaction(em -> prepareShareBean(em, settings).processData(request)));
+                awaitBlocked(1, waiting);
+                deleteTrustee(holder, circleIdOf(source), MEMBER_2);
+                holder.commit();
+                return waiting.get(WAIT_SECONDS, TimeUnit.SECONDS);
+            } catch (Exception | Error e) {
+                holder.rollback();
+                throw e;
+            }
+        }
+    }
+
+    private static void deleteTrustee(final Connection connection, final long circleId, final String memberName) throws SQLException {
+        try (PreparedStatement prepared = connection.prepareStatement(LockSql.DELETE_TRUSTEE_OF_MEMBER_NAMED.text(database.dialect()))) {
+            prepared.setLong(1, circleId);
+            prepared.setString(2, memberName);
+            assertEquals(1, prepared.executeUpdate());
+        }
+    }
+
     // The removal holds the lock of the Circle while the upload waits for it; if anything fails, the holder is rolled back, so the
     // failure can't leave the upload waiting.
     private ProcessDataResponse uploadWhileTheMemberIsBeingRemoved(final EntityManager holder, final ExecutorService executor,

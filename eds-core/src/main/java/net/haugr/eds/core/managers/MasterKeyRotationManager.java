@@ -32,6 +32,7 @@ import net.haugr.eds.core.enums.MasterKeyState;
 import net.haugr.eds.core.enums.Permission;
 import net.haugr.eds.core.exceptions.AuthenticationException;
 import net.haugr.eds.core.exceptions.CryptoException;
+import net.haugr.eds.core.exceptions.EDSException;
 import net.haugr.eds.core.exceptions.IllegalActionException;
 import net.haugr.eds.core.jce.MasterKey;
 import net.haugr.eds.core.jce.RecoveryKeys;
@@ -124,6 +125,9 @@ public final class MasterKeyRotationManager extends AbstractManager<CommonDao, M
 
     private final EntityManager entityManager;
     private final MasterKey masterKey = MasterKey.getInstance();
+    // What the request started, until it is committed and loaded: null for none.
+    private MasterKey.Material started = null;
+    private int startedVersion = 0;
 
     public MasterKeyRotationManager(final Settings settings, final EntityManager entityManager) {
         super(settings, new CommonDao(entityManager));
@@ -138,8 +142,9 @@ public final class MasterKeyRotationManager extends AbstractManager<CommonDao, M
      * Starts the replacement: the Stone Administrator, with the passphrase, and only if this stone has the source of the new
      * MasterKey, which differs from the current one and has the strength of one (that was checked when it was read at
      * the start), and no other replacement runs, and the one before was completed. The new MasterKey gets its own random
-     * salt and the iterations of a new one, is stored as the next one, and is loaded beside the current one here;
-     * the job, which the caller starts when the request is committed, seals the stored values anew.
+     * salt and the iterations of a new one, and is stored as the next one. It is loaded beside the current one by
+     * {@link #loadStarted()}, which the caller calls when the request is committed, so a start which is lost loads nothing;
+     * the job, which the caller starts after that, seals the stored values anew.
      *
      * @param request The request
      * @return The versions
@@ -188,8 +193,8 @@ public final class MasterKeyRotationManager extends AbstractManager<CommonDao, M
             entity.setKdfIterations(iterations);
             entity.setState(MasterKeyState.NEXT);
             dao.save(entity);
-            masterKey.addVersion(material, version);
-            LOGGER.info("The replacement of the MasterKey is started: version {} replaces version {}.", version, current);
+            started = material;
+            startedVersion = version;
 
             final MasterKeyRotationResponse response = new MasterKeyRotationResponse(ReturnCode.SUCCESS,
                     "The replacement of the MasterKey is started. Every stored value is sealed anew in the background.");
@@ -199,6 +204,26 @@ public final class MasterKeyRotationManager extends AbstractManager<CommonDao, M
             return response;
         } finally {
             Arrays.fill(next, (byte) 0);
+        }
+    }
+
+    /**
+     * Loads the version which the request started, beside the current one. Called once, when the request is committed,
+     * and not for a request which was rolled back. A stone which is locked, or locks meanwhile, loads nothing and the
+     * caller goes on: the job answers that it has no key, and the check of every minute takes the version up from its row.
+     */
+    public void loadStarted() {
+        if (started != null) {
+            final MasterKey.Material material = started;
+            final int version = startedVersion;
+            started = null;
+            startedVersion = 0;
+            try {
+                masterKey.addVersion(material, version);
+                LOGGER.info("The replacement of the MasterKey is started: version {} replaces version {}.", version, masterKey.getVersion());
+            } catch (EDSException e) {
+                LOGGER.warn("The new version {} of the MasterKey was not loaded, as this stone is locked.", version, e);
+            }
         }
     }
 

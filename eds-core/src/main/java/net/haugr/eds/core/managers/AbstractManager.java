@@ -16,6 +16,7 @@
  */
 package net.haugr.eds.core.managers;
 
+import jakarta.persistence.EntityNotFoundException;
 import java.security.SecureRandom;
 import java.text.Normalizer;
 import java.time.ZoneOffset;
@@ -1733,6 +1734,22 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
     protected final void confirmTrustee(final TrusteeEntity own, final TrustLevel level) {
         if (!dao.holdTrusteeIfThere(own) || !TrustLevel.getLevels(level).contains(own.getTrustLevel())) {
             throw new AuthorizationException(NO_LONGER_PERMITTED);
+        }
+    }
+
+    /**
+     * Reads the Trustee row anew, without a lock. A row which was removed meanwhile ends the request with the answer of
+     * {@link #confirmTrustee}. Only for a request which ends with that answer: the transaction can't go on after the
+     * failed read.
+     *
+     * @param trustee The row, as read before
+     * @throws EDSException if the row was removed meanwhile
+     */
+    protected final void refreshTrustee(final TrusteeEntity trustee) {
+        try {
+            dao.refresh(trustee);
+        } catch (EntityNotFoundException e) {
+            throw new EDSException(ReturnCode.AUTHORIZATION_WARNING, NO_LONGER_PERMITTED, e);
         }
     }
 

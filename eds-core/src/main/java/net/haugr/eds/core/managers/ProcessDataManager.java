@@ -348,7 +348,7 @@ public final class ProcessDataManager extends AbstractManager<DataDao, ProcessDa
             // Read again once the content is held: a rotation which began
             // while this waited gave the Trustee the secret the content may
             // now be on.
-            dao.refresh(sourceTrustee);
+            refreshTrustee(sourceTrustee);
             final DataFormat.Context sourceContext = new DataFormat.Context(oldMetadataEntity.getCircle().getExternalId(), oldMetadataEntity.getExternalId(), sourceKeyId);
             final long lockedId = sourceId;
             final long sourceLength = dao.withConnection(connection -> EncryptedDataStore.length(connection, lockedId));

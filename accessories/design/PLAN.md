@@ -1691,7 +1691,9 @@ deleted with a native `DELETE FROM eds_data` (the database takes the parts with 
 is an element collection, and Hibernate's bulk delete would delete the parts first, without the content row
 which the rotation holds while it replaces them. A copy or move holds the source's content row while it reads
 it, and reads its secret from that row (the rotation could otherwise replace content and secret between two
-reads). The deletion of a Member (`ProcessMemberManager.rotateAfterLeaving`) locks the Member, then its
+reads). It then reads the source Trustee row again, without a lock; a row which a removal of the Member
+deleted while the copy waited for the content ends the copy with `NO_LONGER_PERMITTED`, and no lock is added. The deletion of a Member
+(`ProcessMemberManager.rotateAfterLeaving`) locks the Member, then its
 Circles, reads each Circle again and marks its rotation due, before anything changes, and checks under the
 locks that the Member isn't the last Trustee of a Circle; a Member deleted meanwhile is answered as gone and
 a Circle deleted meanwhile is passed over. A second delete of a Circle which waited for the first is answered
@@ -4038,8 +4040,9 @@ other replacement is under way (a row in state `NEXT`; "A replacement of the Mas
 already under way."), and the last is complete (no second `ACTIVE` row; "The last replacement
 of the MasterKey is not complete…"). Under the setup lock, so two at once make one, it makes a
 salt of its own and the iterations of a new MasterKey, stores a new row `NEXT` with the next
-version (the highest + 1), and loads the new MasterKey beside the current one on this stone.
-Once the request is committed it tells the other stones (`masterkey`) and starts the job. The
+version (the highest + 1). Once the request is committed it loads the new MasterKey beside the
+current one on this stone, tells the other stones (`masterkey`) and starts the job, in this order; a
+start whose commit is lost loads nothing, so no version is loaded without its row. The
 response carries the current and the next version. Rejected: the request on the existing
 MasterKey operation (a different meaning behind a field makes the contract dangerous to read:
 the old operation says "never changes" and tests it), and an action on a Circle (it is not a

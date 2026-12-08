@@ -356,16 +356,18 @@ public class ManagementBean {
     }
 
     /**
-     * Starts the replacement of the MasterKey (PLAN.md, "Replacing the MasterKey"). The job which seals the stored
-     * values anew is started, and the other stones are told, when the request is committed.
+     * Starts the replacement of the MasterKey (PLAN.md, "Replacing the MasterKey"). The new version is loaded, the job
+     * which seals the stored values anew is started, and the other stones are told, when the request is committed.
      *
      * @param request The request of the Stone Administrator
      * @return The versions
      */
     public MasterKeyRotationResponse masterKeyRotation(final MasterKeyRotationRequest request) {
-        final MasterKeyRotationResponse response = execute(request, () -> new MasterKeyRotationManager(settings, entityManager), MasterKeyRotationResponse::new);
+        final MasterKeyRotationManager manager = new MasterKeyRotationManager(settings, entityManager);
+        final MasterKeyRotationResponse response = execute(request, () -> manager, MasterKeyRotationResponse::new);
         if (response.isOk()) {
             SettingsSharing.afterCommit(transactions, () -> {
+                manager.loadStarted();
                 MasterKeyRotations.tell();
                 MasterKeyRotations.start();
             });

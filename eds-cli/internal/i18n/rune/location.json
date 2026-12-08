@@ -1,9 +1,9 @@
 {
   "feature": "location",
-  "version": 1,
+  "version": 2,
   "signals": 1000,
   "kinds": {
-    "position": {"add": "READ", "change": ["author"], "remove": ["author"], "keep": "member", "size": 1024},
-    "track": {"add": "READ", "remove": ["author"], "keep": "age:86400", "size": 1024}
+    "position": {"add": "READ", "change": ["author"], "remove": ["author", "administrators"], "keep": "member", "leave": "remove", "size": 1024},
+    "track": {"add": "READ", "remove": ["author", "administrators"], "keep": "age:86400", "leave": "remove", "size": 1024}
   }
 }

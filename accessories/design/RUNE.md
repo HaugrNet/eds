@@ -982,7 +982,14 @@ Done 2026-11-15:
   signals and not kept (in a chamber sealed with the room key, `FEATURES.md`, "The
   passing position"; the pane says what the stone still sees, and why a device
   with no usable key passes nothing on). In a room it says that a chamber is the
-  better place.
+  better place. An administrator of the room has a remove button on the pin of another
+  person too (R5-FEAT-4): it removes the position, and the loaded points of the track only
+  when they are few (`FEW_POINTS`, 5: each is a counted write; a longer track ages out within
+  a day, and the stone removes a position and track by itself when their person leaves the room,
+  `FEATURES.md`, "An author who has left"). The chat pane keeps the trust level of the member from the list of
+  members and offers "Delete message" on the messages of others to an administrator (the buttons of the messages already
+  drawn follow when the list arrives); editing stays the author's. `features/removal.ts` holds
+  the pure rules (`mayRemoveEntry`, `pointsToRemove`), tested in `test-features.ts`; the DOM of the panes is checked by hand.
 - Verified by `scripts/test-features.ts` (50 checks, part of the build; the seven
   examples of plans, iCalendar there and back, repeating over a change of clocks,
   months without the day and leap years, in three time zones), by `scripts/flow`

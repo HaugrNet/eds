@@ -1,4 +1,4 @@
-import type { SocketFrame } from '../api';
+import { TrustLevel, type SocketFrame } from '../api';
 import { h } from '../dom';
 import { formatClock, formatNumber, locale, t } from '../i18n';
 import { inChamber } from '../e2e/files';
@@ -7,6 +7,7 @@ import { revealSignal } from '../e2e/rooms';
 import { socket } from '../socket';
 import { allEntries, type FeatureEntry } from '../features/features';
 import { coordinates, distance, geoLink, isPosition, newerPassing, readPassing, type PositionBody, type Reporting } from '../features/location';
+import { FEW_POINTS, mayRemoveEntry, pointsToRemove } from '../features/removal';
 import { canReport, onReport, ownPosition, passingRefusal, reporting, reportProblem, setReporting } from '../features/reporter';
 import { FeaturePane } from './feature-pane';
 
@@ -30,6 +31,15 @@ function ago(at: string): string {
 
 function far(metres: number): string {
   return metres < 1000 ? t('{n} m', { n: formatNumber(Math.round(metres)) }) : t('{n} km', { n: formatNumber(metres / 1000, metres < 10000 ? 1 : 0) });
+}
+
+function removeTitle(mine: boolean, points: number): string {
+  if (mine) {
+    return t('Remove my position');
+  }
+  return points <= FEW_POINTS
+    ? t('Remove this position and its track')
+    : t('Remove this position; its track of {n} points ages out within a day', { n: points });
 }
 
 /**
@@ -127,6 +137,8 @@ export class EdsLocation extends FeaturePane {
         seen.set(memberId, { body, kept: false });
       }
     }
+    // An administrator of the room may remove what is kept of anyone (the stone also removes it when the person has left the room).
+    const administrates = this.mayWrite() && this.level === TrustLevel.Admin;
     const people = [...seen].sort((a, b) => (a[1].body.at < b[1].body.at ? 1 : -1));
     const list = h('ul', { class: 'feature-list places' }, ...people.map(([memberId, { body, kept, entry }]) => {
       const mine = memberId === this.me();
@@ -148,11 +160,11 @@ export class EdsLocation extends FeaturePane {
             const at = point.body as PositionBody;
             return h('li', {}, formatClock(new Date(at.at)), ' ', h('a', { href: geoLink(at) }, coordinates(at)));
           })) : null),
-        mine && kept && entry
-          ? h('button', { type: 'button', class: 'icon', title: t('Remove my position'), 'aria-label': t('Remove my position'), onclick: () => {
+        mayRemoveEntry(mine, administrates) && kept && entry
+          ? h('button', { type: 'button', class: 'icon', title: removeTitle(mine, track.length), 'aria-label': removeTitle(mine, track.length), onclick: () => {
             void this.run(async () => {
               await socket.remove(circleId, FEATURE, entry.entryId);
-              for (const point of this.tracks.filter((p) => p.memberId === this.me())) {
+              for (const point of pointsToRemove(this.tracks.filter((p) => p.memberId === memberId), mine)) {
                 await socket.remove(circleId, FEATURE, point.entryId);
               }
             });
@@ -175,7 +187,7 @@ export class EdsLocation extends FeaturePane {
         !canReport() ? h('p', { class: 'muted small' }, t('This device can\'t tell where it is.')) : null,
         mode === 'passing' && passingRefusal(circleId) ? h('p', { class: 'error small' }, t('Your position is not passed on: {problem}', { problem: passingRefusal(circleId) })) : null,
         mode !== 'off' && problem ? h('p', { class: 'error small' }, t('The device does not tell where it is: {problem}', { problem })) : null,
-        h('p', { class: 'muted small' }, t('Rune reports only while it is open on this device, and only what you chose here. Everyone in the room sees it; you can remove what is kept of you.')),
+        h('p', { class: 'muted small' }, t('Rune reports only while it is open on this device, and only what you chose here. Everyone in the room sees it; you can remove what is kept of you, and an administrator of the room can remove what is kept of anyone.')),
         this.chamber && mode === 'passing' ? h('p', { class: 'muted small' }, t('The stone sees that you report, and when, not where you are.')) : null,
         this.chamber ? null : h('p', { class: 'notice small' }, t('This is a room, not a chamber: the stone can read the positions while it handles them. For where people are, a chamber is the better place.'))),
       people.length === 0 ? h('p', { class: 'muted' }, t('Nobody has reported where they are.')) : list);

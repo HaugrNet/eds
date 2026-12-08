@@ -55,6 +55,7 @@ import net.haugr.eds.core.exceptions.VerificationException;
  *       "close": [],
  *       "keep": "all",
  *       "about": null,
+ *       "leave": "remove",
  *       "size": 65536
  *     }
  *   }
@@ -83,6 +84,10 @@ import net.haugr.eds.core.exceptions.VerificationException;
  *   kind is about. Such an entry goes when the one it is about is
  *   removed. A chain of kinds has at most {@link #MAX_ABOUT_DEPTH} kinds, and
  *   no kind is about itself.</li>
+ *   <li><b>leave</b>: optional; only "remove" is known: when the author of an
+ *   entry of this kind is no longer a Trustee of the Circle, the stone removes the entry, as a step of the
+ *   next rotation of the Circle Secret (R5-FEAT-4). Absent means the entries stay. It is refused for a kind
+ *   which another kind is about.</li>
  *   <li><b>size</b>: the largest content of an entry, in bytes.</li>
  * </ul>
  *
@@ -115,6 +120,14 @@ public final class FeatureDeclaration {
         COUNT
     }
 
+    /** What happens to the entries of an author who is no longer a Trustee of the Circle. */
+    public enum Leave {
+        /** They stay. */
+        KEEP,
+        /** The stone removes them, in the next rotation of the Circle Secret. */
+        REMOVE
+    }
+
     /**
      * The rules of one kind of entry.
      *
@@ -126,17 +139,20 @@ public final class FeatureDeclaration {
      * @param keep      What is kept
      * @param keepValue Seconds for {@link Keep#AGE}, number for {@link Keep#COUNT}, otherwise 0
      * @param about     Kind of the entry which this kind is about, or null
+     * @param leave     What happens to the entries of an author who left the Circle
      * @param size      Largest content in bytes
      */
-    public record Kind(String name, TrustLevel add, Set<Who> change, Set<Who> remove, Set<Who> close, Keep keep, long keepValue, String about, int size) {
+    public record Kind(String name, TrustLevel add, Set<Who> change, Set<Who> remove, Set<Who> close, Keep keep, long keepValue, String about, Leave leave, int size) {
     }
 
     private static final Pattern NAME_PATTERN = Pattern.compile("[a-z][a-z0-9-]{0," + (Constants.MAX_FEATURE_NAME_LENGTH - 1) + '}');
     private static final String FIELD_SIGNALS = "signals";
     private static final String FIELD_ABOUT = "about";
+    private static final String FIELD_LEAVE = "leave";
+    private static final String FIELD_REMOVE = "remove";
     private static final String THE_DECLARATION = "The declaration";
     private static final Set<String> TOP = Set.of("feature", "version", FIELD_SIGNALS, "kinds");
-    private static final Set<String> RULES = Set.of("add", "change", "remove", "close", "keep", FIELD_ABOUT, "size");
+    private static final Set<String> RULES = Set.of("add", "change", FIELD_REMOVE, "close", "keep", FIELD_ABOUT, FIELD_LEAVE, "size");
     /** A feature has at most this many kinds. */
     public static final int MAX_KINDS = 32;
     /** The most seconds a kind may keep its entries: ten years. */
@@ -298,18 +314,27 @@ public final class FeatureDeclaration {
             if ((kind.about() != null) && !kinds.containsKey(kind.about())) {
                 throw new VerificationException("The kind '" + kind.name() + "' is about the kind '" + kind.about() + "', which the feature doesn't declare.");
             }
+            if ((kind.leave() == Leave.REMOVE) && kinds.values().stream().anyMatch(other -> kind.name().equals(other.about()))) {
+                throw new VerificationException("The kind '" + kind.name() + "' removes the entries of a Member who left, so no kind may be about it.");
+            }
             if ((kind.keep() == Keep.MEMBER_ABOUT) && (kind.about() == null)) {
                 throw new VerificationException("The kind '" + kind.name() + "' keeps one per Member about each entry, so it must say what it is about.");
             }
-            // A chain which comes back to a kind in it never ends, so the bound refuses it too. A kind further on which
-            // is about an undeclared kind is refused when its turn comes, so the chain ends there.
-            Kind current = kind;
-            for (int length = 1; (current != null) && (current.about() != null); length++) {
-                if (length >= MAX_ABOUT_DEPTH) {
-                    throw new VerificationException("The kind '" + kind.name() + "' is about a chain of more than " + MAX_ABOUT_DEPTH + " kinds, or about itself, directly or through other kinds.");
-                }
-                current = kinds.get(current.about());
+            checkChain(kinds, kind);
+        }
+    }
+
+    /**
+     * A chain which comes back to a kind in it never ends, so the bound refuses it too. A kind further on which
+     * is about an undeclared kind is refused when its turn comes, so the chain ends there.
+     */
+    private static void checkChain(final Map<String, Kind> kinds, final Kind kind) {
+        Kind current = kind;
+        for (int length = 1; (current != null) && (current.about() != null); length++) {
+            if (length >= MAX_ABOUT_DEPTH) {
+                throw new VerificationException("The kind '" + kind.name() + "' is about a chain of more than " + MAX_ABOUT_DEPTH + " kinds, or about itself, directly or through other kinds.");
             }
+            current = kinds.get(current.about());
         }
     }
 
@@ -322,7 +347,18 @@ public final class FeatureDeclaration {
         final String about = about(json, what);
         final long size = number(json, "size", what, 0, maxSize);
 
-        return new Kind(name, add, who(json, "change", what), who(json, "remove", what), who(json, "close", what), keep.keep(), keep.value(), about, (int) size);
+        return new Kind(name, add, who(json, "change", what), who(json, FIELD_REMOVE, what), who(json, "close", what), keep.keep(), keep.value(), about, leave(json, what), (int) size);
+    }
+
+    private static Leave leave(final JsonObject json, final String what) {
+        if (!present(json, FIELD_LEAVE)) {
+            return Leave.KEEP;
+        }
+        if (!FIELD_REMOVE.equals(string(json, FIELD_LEAVE, what))) {
+            throw new VerificationException(what + " needs 'leave' to be remove, or to be left out.");
+        }
+
+        return Leave.REMOVE;
     }
 
     private static String about(final JsonObject json, final String what) {

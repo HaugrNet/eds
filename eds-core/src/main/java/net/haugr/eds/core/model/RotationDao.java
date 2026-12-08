@@ -17,11 +17,14 @@
 package net.haugr.eds.core.model;
 
 import jakarta.persistence.EntityManager;
+import jakarta.persistence.TypedQuery;
 import java.util.Collection;
 import java.util.List;
+import java.util.Set;
 import net.haugr.eds.core.enums.SanityStatus;
 import net.haugr.eds.core.enums.Status;
 import net.haugr.eds.core.model.entities.CircleEntity;
+import net.haugr.eds.core.model.entities.CircleFeatureEntity;
 import net.haugr.eds.core.model.entities.EntryEntity;
 import net.haugr.eds.core.model.entities.KeyEntity;
 import net.haugr.eds.core.model.entities.TrusteeEntity;
@@ -95,6 +98,42 @@ public final class RotationDao extends DataDao {
                 .setParameter("after", afterId)
                 .setMaxResults(limit)
                 .getResultList();
+    }
+
+    /**
+     * The kinds of one feature of a Circle which are removed when their author leaves.
+     *
+     * @param circleFeature The feature of the Circle
+     * @param kinds         The names of the kinds which declare {@code leave: remove}
+     */
+    public record LeavingKinds(CircleFeatureEntity circleFeature, Set<String> kinds) {
+    }
+
+    /**
+     * The next entries of the kinds which are removed when their author leaves, by their ID, but only those whose
+     * owner tag is none of the given ones (of the Trustees): the author of such an entry is not a Trustee, as far as
+     * the tag tells, and is confirmed by opening it. Without a lock mode: the caller holds the lock of the Circle.
+     *
+     * @param leaving The features of the Circle with their kinds which are removed
+     * @param tags    The owner tags of the Trustees, with the current and the retiring secret
+     * @param afterId The last ID of the batch before
+     * @param limit   How many at most
+     * @return The entries, with their Metadata
+     */
+    public List<EntryEntity> findLeaveCandidates(final List<LeavingKinds> leaving, final Set<String> tags, final long afterId, final int limit) {
+        final StringBuilder jpql = new StringBuilder("select e from EntryEntity e join fetch e.metadata join fetch e.circleFeature where e.id > :after and e.ownerTag not in :tags and (");
+        for (int i = 0; i < leaving.size(); i++) {
+            jpql.append((i > 0) ? " or " : "").append("(e.circleFeature = :feature").append(i).append(" and e.kind in :kinds").append(i).append(')');
+        }
+        final TypedQuery<EntryEntity> query = entityManager.createQuery(jpql.append(") order by e.id asc").toString(), EntryEntity.class)
+                .setParameter("after", afterId)
+                .setParameter("tags", tags);
+        int index = 0;
+        for (final LeavingKinds feature : leaving) {
+            query.setParameter("feature" + index, feature.circleFeature()).setParameter("kinds" + index, feature.kinds());
+            index++;
+        }
+        return query.setMaxResults(limit).getResultList();
     }
 
     /**

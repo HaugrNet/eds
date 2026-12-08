@@ -77,10 +77,10 @@ Computed from the Overview rows by a script (one row per underlying flaw) and ch
 |---|---|---|---|---|
 | Critical | 0 | 0 | 0 | 0 |
 | High | 0 | 0 | 0 | 0 |
-| Medium | 1 | 11 | 14 | 26 |
+| Medium | 1 | 10 | 14 | 25 |
 | Low | 29 | 10 | 41 | 80 |
 | Info | 3 | 5 | 37 | 45 |
-| **Total** | 33 | 26 | 92 | 151 |
+| **Total** | 33 | 25 | 92 | 150 |
 
 ### Relevance for 2.0 (classification of 2026-12-02; the rows of round 5, DOC5 and round 6 of 2026-12-03; of round 7 and round 8 of 2026-12-04)
 
@@ -90,12 +90,12 @@ Scope (`Backend`, `Rune`, `Tolk`, `Ops`, `Docs`) is the main place of the change
 
 | Scope | Blocks | Fix if cheap | Owner decision | Accept | Total |
 |---|---|---|---|---|---|
-| Backend | 0 | 15 | 13 | 79 | 107 |
+| Backend | 0 | 15 | 12 | 79 | 106 |
 | Rune | 0 | 3 | 1 | 9 | 13 |
 | Tolk | 0 | 0 | 3 | 1 | 4 |
 | Ops | 0 | 0 | 1 | 24 | 25 |
 | Docs | 0 | 1 | 1 | 0 | 2 |
-| **Total** | 0 | 19 | 19 | 113 | 151 |
+| **Total** | 0 | 19 | 18 | 113 | 150 |
 
 ### Backend blockers
 
@@ -127,7 +127,7 @@ The slow-body, stream-place and anonymous-flood cluster (AVAIL-3, R2-HTTP-2, R2-
 
 AUTH-2, AUTH-4, INPUT-4, INPUT-10 / R2-HTTP-9, R2-HTTP-7, AUTHZ4-10 (each question and the behaviour now are in the row's details; most are also in "Owner decisions waiting").
 
-Added in round 5: R5-CRYPTO-1 (freshness of the row seals: a schema change, decide before go-live; recommendation: accept and document), R5-CRYPTO-4 (floor of the PBKDF2 iterations; recommendation 100000), R5-HTTP-9 (default pace floor for slow links), R5-FEAT-4 (removal of a departed Member's entries).
+Added in round 5: R5-CRYPTO-1 (freshness of the row seals: a schema change, decide before go-live; recommendation: accept and document), R5-CRYPTO-4 (floor of the PBKDF2 iterations; recommendation 100000), R5-HTTP-9 (default pace floor for slow links).
 
 Added in round 6: R6-FEAT-3, R6-FEAT-7 (FEAT-3: whether the parent's remove rule covers its descendants; FEAT-7: a new position for an edit and a close, or the relist rule).
 
@@ -247,7 +247,6 @@ The rows stay in the Overview; counts only here.
 | R5-DATA-3 / R5-DATA-4 / R6-HTTP-2 / R6-HTTP-4 / R6-DATA-6 / R8-HTTP-5 | Medium | Accepted (owner, 2026-12-07: a stalled upload is held until the 60 s read timeout of the HTTP layer; R6-DATA-6 is covered by the pool reserve; the write limit and the lock timeout are done) | Backend | Accept | Writes have places and a lock timeout, so waits for a row can no longer hold the pool; what remains: a stalled upload holds its place, row locks and connection until the 60 s stop; a starved pool answers 500, not 503; the pool budget; no place of the streams for a large copy or move | UploadDataManager.java (the body is read inside the transaction); PacedInput.counted; ConflictFailures (acquisition timeout); application.properties (pool) |
 | R5-DATA-6 | Low | Open | Backend | Fix if cheap | A copy and a delete of the Circle can deadlock: the copy creates its target row before it takes the source content row, against the order the delete (and the comments) rely on | ProcessDataManager.java:314-331 (createMetadata :324, lockData :331); CommonDao.java:528-545 lockRowsOfCircle |
 | R5-DATA-7 / R6-DATA-1 / R7-DATA-2 | Low | Partly (613f7a46); rest: the same race in the read paths and the OK write | Backend | Fix if cheap | The sanity check reads a checksum and then the parts in separate READ COMMITTED statements: a write which commits in between marks sound content FAILED for good | SanityManager.java:140-160 (processEntity); SanitizerBean.java:96-108 |
-| R5-FEAT-4 / R6-FEAT-2 / R8-FEAT-1 | Medium | Partly (b504dbdb: a Circle Administrator removes the entries of an author who is no longer a Trustee); rest: a Member lowered to READ can't remove their own old entries; the stone does not remove a leaving Member's `keep member` entries | Backend | Owner decision | A removed or deleted Member's entries stay for good, among them the last position and tracks, and nobody can remove them | webui features/declarations/location.json, chat.json; FeatureManager.allowed (789-802) |
 | R5-FEAT-6 / R6-FEAT-6 | Low | Open | Backend | Accept | Signal frames have no frame-rate limit: an empty signal is free, and each signal is authenticated against the database before the interval is looked at | SocketHub.signal (~1087-1105) and Budget; FeatureManager.signal |
 | R5-FEAT-8 | Info | Accepted (a Data Type value is not checked as a media type: it is a label the Member chooses, nothing reads it as one; checked 2026-12-04) | Backend | Accept | Data Type values are not checked as media types | ProcessDataTypeManager.doProcess; ProcessDataTypeRequest |
 | R5-BBOX-10 / R8-DATA-5 | Info | Accepted (documented: 9981f470; Hibernate's warning stays: it is the only trace of the cause of a real database failure, the knob to silence it is documented) | Backend | Accept | The log lines of a lost name race carry names and the full SQL | Hibernate logger org.hibernate.orm.jdbc.error at WARN (application.properties) |
@@ -318,7 +317,6 @@ Nothing here is decided; until the owner decides, the safest minimal behaviour s
 - Passphrase estimator: false refusals near the floors (measured on the estimator of Wave 2 over 20000 samples: 3.2 % of random 15-letter lower-case passphrases at the 64-bit floor, 43 % of random 22-character alphanumerics at the 128-bit MasterKey bar, against 1.6 % and 12 % before it; generated keys pass; EntropyVerifierTest holds the bounds); dense scripts priced at 10 bits a symbol. Accept?
 - The account recovery code is replaced at every passphrase change (now). Ask for a code after login when an account has none?
 - Sessions of at most a week, renaming the Stone Administrator's account, the German "Stein-Administrator".
-- Entries of a Member who left or was deleted (R5-FEAT-4). Now: a Circle Administrator can remove them (b504dbdb); the stone does not remove a leaving Member's `position` and `track` by itself (recommendation: it does), and the remove rule of the shipped `position`, `track` and `message` still names the author only.
 
 **Limits and defaults**
 - Trusted proxies. Now: none (every client behind a proxy is one source, with one share of the passphrase places, one login delay per name and one share of the body places: HTTP4-2). Build a precise mechanism (a socket file only the proxy may open, or a secret header), or keep `local` as the scripts' default?
@@ -1438,19 +1436,6 @@ Only the rows which are not Fixed, the `Blocks` rows first. Each says how to rep
 - To close it: Run the reads in `REPEATABLE READ READ ONLY` (as the download does) and write the status in a short second statement; or read the checksum after the digest and compare the two reads.
 - Re-found in round 6 (R6-DATA-1): the same flaw; facets the row lacks (data reviewer, Medium; the row keeps Low: it needs the sanity job and a rewrite of the same object together): (a) the FAILED write is by id, not `where checksum = ?` (`DataDao :123`, `DataEntity :55`), so it can also overwrite an OK which a later upload set; (b) `ShareBean.streamContent :283-290` has the same shape: a damage seen in the REPEATABLE READ snapshot of the stream is written FAILED by data id in a later transaction, also onto content replaced in between; (c) a large object has no healing path (an inline fetch resets FAILED to OK, `FetchDataManager :218-237`; a successful stream or sanity pass does not), only replacing or deleting it clears the status; (d) a rotation rewrites in place with the same length (`ContentCopier.Target.rotation`), so the mixed read passes the length check and only the checksum differs; the sanity job and the rotation run together (the claims `SANITY` and `ROTATION` do not exclude each other); consequence: `RotationDao.findDataOnKey` skips FAILED while `RotationManager.end :275` counts all rows on the retiring key, so the rotation can never end ("can't end yet", hourly, for good). The reviewer's fix: check in one snapshot (`REPEATABLE READ READ ONLY`), write the status in a second transaction `where id = :id and checksum = :checksum`, let a full successful stream or sanity pass reset FAILED to OK, and let the rotation try FAILED objects once more
 - Re-found in round 7 (R7-DATA-2, by reading): the same false FAILED mark and a rotation that cannot end; the reviewer rated it Medium, the row stays Low.
-
-### R5-FEAT-4 / R6-FEAT-2 / R8-FEAT-1: A removed or deleted Member's entries stay for good, among them the last position and tracks, and nobody can remove them
-
-- Severity: Medium (location), Low (chat); CONFIRMED; long-standing (design of the rules)
-- Status: Partly (b504dbdb, 2026-12-05): `FeatureManager.allowedToRemove` lets an Administrator of the Circle remove an entry whose author is no longer a Trustee (FEATURES.md, "An author who has left"). Open: a Member lowered to READ can't remove their own old entries (the rule of the kind decides; adding `administrators` to the remove rule of `position`, `track` and `message` is a change of the Rune declarations), and nothing removes a leaving Member's entries by itself. The declarations are files of the Rune sources which the stone loads: second scope Rune
-- Scope: Backend
-- Relevance: Owner decision: question: may Circle Administrators remove entries of a departed Member, and are that Member's `keep member` entries removed when they leave or the account is deleted? A rule change, no schema change. Recommendation: yes, add `administrators` to the remove rule of `position`, `track` and `message`, and remove a leaving Member's `position` and `track` (proposal of 2026-12-03; the owner may overrule)
-- Where: location.json (`position`: keep member, remove author; `track`: remove author, keep age:86400), chat.json (`message`, `reaction`: remove author only), FeatureManager.allowed (789-802: the author "is one only while it may still add entries")
-- Reproduction: PoC features/t7.py: carol shared a position, was removed from the Circle, then her account was deleted: the room still lists her `position` entry with her member id (account name null) and its coordinates; neither she nor an administrator can remove it. A Member lowered to READ can't remove their own old chat messages either.
-- To close it: Add `administrators` to the remove rule of `position`, `track` and `message`; remove (or let administrators remove) the `keep member` entries when a Trustee is removed or an account is deleted (the owner tag), or let the removal of a Trustee offer "also remove their entries".
-- Owner decision: Removal of a departed Member's entries and the remove rule (R5-FEAT-4); recommendation: yes.
-- Re-found in round 6 (R6-FEAT-2): the same; a re-invited Member regains the rights over their old entries because the owner tag is derived from the Member id (reviewer: Medium for the location pin of an ex-Member, Low for chat)
-- Re-found in round 8 (R8-FEAT-1; reviewer: Medium; PoCs `features/t12.py`, `t7.py`): the same flaw with a PoC: carol (READ) writes a `position`; alice (Circle ADMIN) removes carol from the Circle; remove or change of the entry by alice or by bob (WRITE) answers 403 'may not remove this entry', and the entry is still listed with `accountName: carol`; re-adding carol gives the entry back to her; only `DELETE .../features/{feature}` (every entry) removes it. After `DELETE /members/{id}` the entry stays with `accountName: null` and its author is gone for good. The shipped declarations (location `position` and `track`, chat `message` and `reaction`, plans `expense`, `payment`, `confirmation`) have `remove: [author]` only. Fix named: in `FeatureManager.allowed` let the Administrators of the Circle remove an entry whose author is no longer a Trustee, or remove a leaving Member's entries of the `member` kinds when the Trustee is removed.
 
 ### R5-FEAT-6 / R6-FEAT-6: Signal frames have no frame-rate limit: an empty signal is free, and each signal is authenticated against the database before the interval is looked at
 

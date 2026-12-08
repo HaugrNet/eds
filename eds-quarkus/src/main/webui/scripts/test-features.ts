@@ -15,6 +15,7 @@ import { PICTURE_SIZES, sizedPicture } from '../src/avatar-pictures.ts';
 import { pictureTypes, sizedEventPicture } from '../src/event-icons.ts';
 import { dateTimeText, clockAfter, clockMinutes, suggestedClock, clockText, dateText, exampleClock, parseClock, wallClockText, twelveHours } from '../src/clock.ts';
 import { coordinates, distance, geoLink, isPosition, newerPassing, positionBody, readPassing } from '../src/features/location.ts';
+import { FEW_POINTS, mayRemoveEntry, pointsToRemove } from '../src/features/removal.ts';
 import { MAX_PEOPLE, ROOM_CALL, RoomCalls, offers, parseServers, readMessage, relayServers, writeMessage, writeServers } from '../src/features/calls.ts';
 import { apiAddress, busy, curve, fullAt, latest, level, merge } from '../src/status.ts';
 import { noteGiven, type Given } from '../src/reactions.ts';
@@ -614,6 +615,24 @@ same('an entry of nobody is passed over', gave.size, 0);
   const placed = [{ span: a, lane: 0 }, { span: b, lane: 1 }, { span: d, lane: 0 }];
   same('lanes in use per day: none, one, two, one again, none', ['2026-11-09', '2026-11-11', '2026-11-13', '2026-11-17', '2026-11-21'].map((date) => lanesInUse(placed, date)), [0, 1, 2, 1, 0]);
   same('a bar in lane 1 alone keeps lane 0 clear too', lanesInUse([{ span: b, lane: 1 }], '2026-11-12'), 2);
+}
+
+// --- Who removes a position, a track and a message (R5-FEAT-4) -----------------------------------------------
+{
+  const read = (name: string) => JSON.parse(readFileSync(new URL(`../src/features/declarations/${name}.json`, import.meta.url), 'utf8'));
+  const location = read('location');
+  const chat = read('chat');
+  same('the declarations of location and chat are version 2', [location.version, chat.version], [2, 2]);
+  same('a position and a track are removed by their author and by the administrators, and go with the author when they leave',
+    ['position', 'track'].map((kind) => [location.kinds[kind].remove, location.kinds[kind].leave]), [[['author', 'administrators'], 'remove'], [['author', 'administrators'], 'remove']]);
+  same('a message is removed by its author and by the administrators, and stays when the author leaves', [chat.kinds.message.remove, chat.kinds.message.leave], [['author', 'administrators'], undefined]);
+  same('a reaction is removed by its author only, a receipt by nobody', [chat.kinds.reaction.remove, chat.kinds.receipt.remove], [['author'], undefined]);
+  same('no other kind of Rune says "leave"', ['calendar', 'plans', 'calls'].map((name) => Object.values(read(name).kinds as Record<string, { leave?: string }>).some((kind) => kind.leave !== undefined)), [false, false, false]);
+
+  same('who may remove an entry: its author, or an administrator of the room', [mayRemoveEntry(true, false), mayRemoveEntry(false, true), mayRemoveEntry(true, true), mayRemoveEntry(false, false)], [true, true, true, false]);
+  const points = Array.from({ length: FEW_POINTS + 1 }, (_, index) => index);
+  same('a person removes all the points of their own track', pointsToRemove(points, true), points);
+  same('an administrator removes the points of a track along with a position only when they are few', [pointsToRemove(points.slice(0, FEW_POINTS), false), pointsToRemove(points, false), pointsToRemove([], false)], [points.slice(0, FEW_POINTS), [], []]);
 }
 
 if (failures.length > 0) {

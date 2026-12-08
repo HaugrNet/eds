@@ -17,6 +17,7 @@
 package net.haugr.eds.core;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
@@ -36,21 +37,28 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.locks.LockSupport;
 import java.util.function.Function;
 import net.haugr.eds.api.common.Action;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.FeatureState;
 import net.haugr.eds.api.common.ReturnCode;
+import net.haugr.eds.api.common.TrustLevel;
 import net.haugr.eds.api.common.Utilities;
 import net.haugr.eds.api.requests.EntryRequest;
 import net.haugr.eds.api.requests.ProcessCircleRequest;
 import net.haugr.eds.api.requests.ProcessMemberRequest;
+import net.haugr.eds.api.requests.ProcessTrusteeRequest;
 import net.haugr.eds.api.responses.EDSResponse;
+import net.haugr.eds.api.responses.EntryResponse;
 import net.haugr.eds.api.responses.ProcessCircleResponse;
 import net.haugr.eds.api.responses.ProcessMemberResponse;
 import net.haugr.eds.core.enums.StandardSetting;
 import net.haugr.eds.core.features.EntryQuery;
+import net.haugr.eds.core.managers.RotationManager;
 import net.haugr.eds.core.model.LockTimeout;
+import net.haugr.eds.core.rotation.CircleRotations;
 import net.haugr.eds.core.services.ConflictFailures;
 import net.haugr.eds.core.setup.DatabaseSetup;
 import net.haugr.eds.core.stream.WriteLimit;
@@ -81,6 +89,13 @@ abstract class AbstractFeatureRaceTest extends DatabaseSetup {
               "chat": {"add": "WRITE", "size": 100},
               "tick": {"add": "WRITE", "keep": "age:3600", "size": 50}
             }}""";
+    /** The kinds a Member who leaves takes with them: a pin of any number, and a note which ages out (R5-FEAT-4). */
+    private static final String LEAVERS = "leavers";
+    private static final String LEAVERS_DECLARATION = """
+            {"feature": "leavers", "version": 1, "kinds": {
+              "pin": {"add": "READ", "remove": ["author", "administrators"], "leave": "remove", "size": 100},
+              "note": {"add": "WRITE", "remove": ["author"], "size": 50}
+            }}""";
     private static final String CIRCLE_ID = "SELECT id FROM eds_circles WHERE external_id = ?";
     private static final String FEATURE_ID = "SELECT id FROM eds_circle_features WHERE circle_id = ?";
     private static final String COUNT_ENTRIES = "SELECT COUNT(*) FROM eds_entries WHERE circle_feature_id = ?";
@@ -105,6 +120,13 @@ abstract class AbstractFeatureRaceTest extends DatabaseSetup {
     protected static void use(final LockDatabase lockDatabase) {
         database = lockDatabase;
         own = lockDatabase.factory();
+        // The offers of the secrets of a Circle are kept by its internal ID in the JVM: this class has its own range, for the leavers' tests.
+        try (Connection connection = lockDatabase.dataSource().getConnection();
+             PreparedStatement statement = connection.prepareStatement(LockSql.RESTART_CIRCLE_IDS_FEATURE_RACE.text(lockDatabase.dialect()))) {
+            statement.execute();
+        } catch (SQLException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     @BeforeEach
@@ -274,8 +296,263 @@ abstract class AbstractFeatureRaceTest extends DatabaseSetup {
     }
 
     // =========================================================================
+    // The entries of a Member who left (R5-FEAT-4): the step of the rotation
+    // which removes them, beside the requests, with every row locked in the order
+    // of the locks: the Circle, the content rows, the stored bytes.
+    // =========================================================================
+
+    @Test
+    void testWhatAMemberWroteWhileTheyWereRemovedIsAllSweptAndNothingAnswersWrongly() throws Exception {
+        final Leaver leaver = leaverIn(0);
+        final byte[] token = session(MEMBER_2);
+        final AtomicInteger written = new AtomicInteger();
+        final WriteLimit limit = WriteLimit.of(null, 8, 16, System::currentTimeMillis, true);
+
+        final List<Outcome> outcomes = new ArrayList<>();
+        try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
+            final Future<List<Outcome>> adding = executor.submit(() -> {
+                final List<Outcome> answers = new ArrayList<>();
+                for (int i = 0; (i < 300) && (answers.stream().filter(answer -> answer.code() != ReturnCode.SUCCESS.getCode()).count() < 3); i++) {
+                    final Outcome answer = timed(() -> inOwnTransaction(em -> new FeatureBean(em, settings, null, limit).addEntry(token, leaver.circleId(), LEAVERS, body("pin", "a pin"))));
+                    if (answer.code() == ReturnCode.SUCCESS.getCode()) {
+                        written.incrementAndGet();
+                    }
+                    answers.add(answer);
+                }
+                return answers;
+            });
+            final long until = System.currentTimeMillis() + 20_000;
+            while ((written.get() < 5) && !adding.isDone() && (System.currentTimeMillis() < until)) {
+                LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(5));
+            }
+            removeTrustee(leaver.circleId(), MEMBER_2_ID);
+            outcomes.addAll(adding.get(60, TimeUnit.SECONDS));
+        }
+
+        // Only what a request may answer: done, or the Member is no longer there to be allowed, or busy.
+        final List<Integer> expected = List.of(ReturnCode.SUCCESS.getCode(), ReturnCode.AUTHORIZATION_WARNING.getCode(), ReturnCode.IDENTIFICATION_WARNING.getCode(), ReturnCode.SERVICE_BUSY.getCode());
+        assertEquals(List.of(), outcomes.stream().filter(outcome -> !expected.contains(outcome.code())).toList(), "the answers which are none of those");
+        assertTrue(written.get() >= 5, "Entries were written before the removal.");
+
+        final RotationManager.Rotation rotation = rotationOf(leaver.circleId());
+        sweepAll(rotation);
+
+        assertEquals(1L, single(COUNT_ENTRIES, leaver.feature()), "Nothing of the Member who left is left, and the pin of the one who stayed is.");
+        assertEquals(sumOfParts(leaver.circle()), storedBytes(leaver.circle()), "the stored bytes are the bytes of the parts which are left");
+    }
+
+    /** A Circle where the one entry of a Member who has since left is contested by the sweep and an administrator's removal. */
+    private record Contested(Leaver leaver, String entryId, RotationManager.Rotation rotation, byte[] administrator) {
+    }
+
+    private Contested contested() {
+        final Leaver leaver = leaverIn(0);
+        final byte[] member = session(MEMBER_2);
+        final EntryResponse written = inOwnTransaction(em -> new FeatureBean(em, settings).addEntry(member, leaver.circleId(), LEAVERS, body("pin", "contested")));
+        assertTrue(written.isOk(), written.getReturnMessage());
+        removeTrustee(leaver.circleId(), MEMBER_2_ID);
+
+        return new Contested(leaver, written.getEntries().getFirst().getEntryId(), rotationOf(leaver.circleId()), session(MEMBER_1));
+    }
+
+    private RotationManager.Swept sweepOnce(final Contested contested) {
+        return inOwnTransaction(em -> new RotationManager(settings, em, null).removeLeft(contested.rotation(), 0, 100));
+    }
+
+    private Outcome removeByAdministrator(final Contested contested) {
+        return timed(() -> inOwnTransaction(em -> new FeatureBean(em, settings).removeEntry(contested.administrator(), contested.leaver().circleId(), LEAVERS, contested.entryId())));
+    }
+
+    private void assertOnlyTheStayersPinIsLeft(final Leaver leaver) {
+        assertEquals(1L, single(COUNT_ENTRIES, leaver.feature()), "Only the pin of the one who stayed is left.");
+        assertEquals(sumOfParts(leaver.circle()), storedBytes(leaver.circle()), "the stored bytes are the bytes of the parts which are left");
+    }
+
+    @Test
+    void testTheSweepFirstLeavesTheAdministratorToBeToldTheEntryIsGone() {
+        final Contested contested = contested();
+
+        assertEquals(1, sweepOnce(contested).removed(), "the sweep removes the entry of the Member who left");
+        final Outcome outcome = removeByAdministrator(contested);
+
+        assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), outcome.code(), outcome.toString());
+        assertOnlyTheStayersPinIsLeft(contested.leaver());
+    }
+
+    @Test
+    void testTheAdministratorFirstLeavesTheSweepNothingToDoAndNoError() {
+        final Contested contested = contested();
+
+        final Outcome outcome = removeByAdministrator(contested);
+        assertEquals(ReturnCode.SUCCESS.getCode(), outcome.code(), outcome.toString());
+        final RotationManager.Swept swept = sweepOnce(contested);
+
+        assertEquals(0, swept.removed(), "what the administrator removed is not removed again");
+        assertOnlyTheStayersPinIsLeft(contested.leaver());
+    }
+
+    @Test
+    void testTheSweepAndAnAdministratorsRemovalOfTheSameEntryLeaveOneWinnerEachTime() throws Exception {
+        // Which of the two comes first is the scheduler's; the orders themselves are tested one at a time above.
+        try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
+            for (int pair = 0; pair < 8; pair++) {
+                final Contested contested = contested();
+                final CountDownLatch go = new CountDownLatch(1);
+                final Future<RotationManager.Swept> sweeping = executor.submit(() -> {
+                    go.await();
+                    return sweepOnce(contested);
+                });
+                final Future<Outcome> removing = executor.submit(() -> {
+                    go.await();
+                    return removeByAdministrator(contested);
+                });
+                go.countDown();
+                final int swept = sweeping.get(60, TimeUnit.SECONDS).removed();
+                final Outcome outcome = removing.get(60, TimeUnit.SECONDS);
+
+                // The two take the lock of the Circle one after the other: one deletes the entry, the other finds it gone.
+                final boolean administratorRemoved = outcome.code() == ReturnCode.SUCCESS.getCode();
+                assertTrue(administratorRemoved || (outcome.code() == ReturnCode.IDENTIFICATION_WARNING.getCode()), outcome.toString());
+                assertEquals(1, swept + (administratorRemoved ? 1 : 0), "exactly one of them removed the entry: " + outcome);
+                assertOnlyTheStayersPinIsLeft(contested.leaver());
+            }
+        }
+    }
+
+    @Test
+    void testASweepOfSeveralGroupsDoesNotHoldTheStoredBytesWhileItLocksContentRows() throws Exception {
+        // 520 pins of the Member who left: two groups of 500 and 20 in one call. The holder holds the content row of the
+        // last of them, as a rotation does, and then wants the stored bytes: if the sweep had written them after its first
+        // group, it would hold them while it waits for the row (the order of the locks).
+        final Leaver leaver = leaverIn(520);
+        removeTrustee(leaver.circleId(), MEMBER_2_ID);
+        final RotationManager.Rotation rotation = rotationOf(leaver.circleId());
+        // The pin of the one who stayed was added first, so the last of the 520 has the position 521.
+        final long dataId = single(LAST_EXPIRED_DATA_ROW, leaver.feature(), 521L);
+
+        try (Connection holder = holder(); ExecutorService executor = Executors.newSingleThreadExecutor()) {
+            try (PreparedStatement lock = holder.prepareStatement("SELECT id FROM eds_data WHERE id = ? FOR UPDATE")) {
+                lock.setLong(1, dataId);
+                lock.executeQuery().close();
+            }
+            final Future<RotationManager.Swept> sweeping = executor.submit(() -> inOwnTransaction(em -> new RotationManager(settings, em, null).removeLeft(rotation, 0, 1000)));
+            awaitBlocked(sweeping);
+
+            try (PreparedStatement bytes = holder.prepareStatement("UPDATE eds_circle_storage SET stored_bytes = stored_bytes + 0 WHERE circle_id = ?")) {
+                bytes.setLong(1, leaver.circle());
+                assertEquals(1, bytes.executeUpdate());
+            }
+            holder.commit();
+
+            assertEquals(520, sweeping.get(60, TimeUnit.SECONDS).removed());
+        }
+        assertEquals(1L, single(COUNT_ENTRIES, leaver.feature()));
+        assertEquals(sumOfParts(leaver.circle()), storedBytes(leaver.circle()), "the stored bytes are the bytes of the parts which are left");
+    }
+
+    @Test
+    void testTheSweepWaitsForTheCircleBeforeItTakesAContentRow() throws Exception {
+        // A request holds the Circle, then a content row and the stored bytes; the sweep takes the Circle first, so it waits for
+        // the request and the two never wait for each other. A sweep which locked the content rows first would deadlock here.
+        final Leaver leaver = leaverIn(3);
+        removeTrustee(leaver.circleId(), MEMBER_2_ID);
+        final RotationManager.Rotation rotation = rotationOf(leaver.circleId());
+        final long dataId = single(A_DATA_ROW, leaver.feature());
+
+        try (Connection holder = holder(); ExecutorService executor = Executors.newSingleThreadExecutor()) {
+            try (PreparedStatement lock = holder.prepareStatement(LockSql.LOCK_CIRCLE.text(database.dialect()))) {
+                lock.setLong(1, leaver.circle());
+                lock.executeQuery().close();
+            }
+            final Future<RotationManager.Swept> sweeping = executor.submit(() -> inOwnTransaction(em -> new RotationManager(settings, em, null).removeLeft(rotation, 0, 100)));
+            awaitBlocked(sweeping);
+
+            try (PreparedStatement lock = holder.prepareStatement(LockSql.LOCK_DATA.text(database.dialect()))) {
+                lock.setLong(1, dataId);
+                lock.executeQuery().close();
+            }
+            try (PreparedStatement bytes = holder.prepareStatement("UPDATE eds_circle_storage SET stored_bytes = stored_bytes + 0 WHERE circle_id = ?")) {
+                bytes.setLong(1, leaver.circle());
+                assertEquals(1, bytes.executeUpdate());
+            }
+            holder.commit();
+
+            assertEquals(3, sweeping.get(60, TimeUnit.SECONDS).removed());
+        }
+        assertEquals(1L, single(COUNT_ENTRIES, leaver.feature()));
+        assertEquals(sumOfParts(leaver.circle()), storedBytes(leaver.circle()));
+    }
+
+    // =========================================================================
     // Helpers
     // =========================================================================
+
+    /** A Circle with the feature of the leavers on, where member2 (who writes) has the given number of pins, and member1 one. */
+    private record Leaver(String circleId, long circle, long feature) {
+    }
+
+    private Leaver leaverIn(final int pins) {
+        final String circleId = circleOf(MEMBER_1, "leaver " + String.format("%08x", UUID.randomUUID().getMostSignificantBits() & 0xffffffffL));
+        final ProcessTrusteeRequest invite = prepareRequest(ProcessTrusteeRequest.class, MEMBER_1);
+        invite.setAction(Action.ADD);
+        invite.setCircleId(circleId);
+        invite.setMemberId(MEMBER_2_ID);
+        invite.setTrustLevel(TrustLevel.WRITE);
+        assertTrue(inOwnTransaction(em -> prepareManagementBean(em, settings).processTrustee(invite)).isOk());
+        final byte[] admin = session(Constants.ADMIN_ACCOUNT);
+        final byte[] owner = session(MEMBER_1);
+        final WriteLimit limit = WriteLimit.of(null, 8, 16, System::currentTimeMillis, true);
+        final EDSResponse offered = inOwnTransaction(em -> new FeatureBean(em, settings, null, limit).putFeature(admin, LEAVERS, LEAVERS_DECLARATION));
+        assertTrue(offered.isOk(), offered.getReturnMessage());
+        final EDSResponse on = inOwnTransaction(em -> new FeatureBean(em, settings, null, limit).setCircleFeature(owner, circleId, LEAVERS, FeatureState.ON));
+        assertTrue(on.isOk(), on.getReturnMessage());
+        final long circle = single(CIRCLE_ID, circleId);
+        // The offers of the secrets of a Circle of this ID, from another test, are none of this Circle's.
+        CircleRotations.forget(circle);
+
+        add(owner, circleId, LEAVERS, "pin", 1);
+        if (pins > 0) {
+            add(session(MEMBER_2), circleId, LEAVERS, "pin", pins);
+        }
+
+        return new Leaver(circleId, circle, single(FEATURE_ID, circle));
+    }
+
+    private void removeTrustee(final String circleId, final String memberId) {
+        final ProcessTrusteeRequest request = prepareRequest(ProcessTrusteeRequest.class, MEMBER_1);
+        request.setAction(Action.REMOVE);
+        request.setCircleId(circleId);
+        request.setMemberId(memberId);
+        final EDSResponse removed = inOwnTransaction(em -> prepareManagementBean(em, settings).processTrustee(request));
+        assertTrue(removed.isOk(), removed.getReturnMessage());
+    }
+
+    /** Begins the rotation of the Circle Secret, as the job does, with the secrets an administrator's request hands over. */
+    private RotationManager.Rotation rotationOf(final String circleId) {
+        final ProcessCircleRequest request = prepareRequest(ProcessCircleRequest.class, MEMBER_1);
+        request.setAction(Action.ROTATE);
+        request.setCircleId(circleId);
+        final ProcessCircleResponse asked = inOwnTransaction(em -> prepareManagementBean(em, settings).processCircle(request));
+        assertTrue(asked.isOk(), asked.getReturnMessage());
+        final long circle = single(CIRCLE_ID, circleId);
+        final CircleRotations.Handoff handoff = CircleRotations.pending(circle);
+        assertNotNull(handoff, "The request should have handed the secrets over.");
+        try {
+            return inOwnTransaction(em -> new RotationManager(settings, em, null).begin(handoff));
+        } finally {
+            CircleRotations.finished(handoff);
+            CircleRotations.forget(circle);
+        }
+    }
+
+    /** Runs the batches of the sweep, as the job does, until none is left. */
+    private void sweepAll(final RotationManager.Rotation rotation) {
+        long last = 0;
+        while (last >= 0) {
+            final long after = last;
+            last = inOwnTransaction(em -> new RotationManager(settings, em, null).removeLeft(rotation, after, 100)).last();
+        }
+    }
 
     /**
      * A new Circle of member1, with the feature on, and the entries added: chats, then the given number of ticks and
@@ -303,13 +580,17 @@ abstract class AbstractFeatureRaceTest extends DatabaseSetup {
     }
 
     private void add(final byte[] token, final String circleId, final String kind, final int entries) {
+        add(token, circleId, FEATURE, kind, entries);
+    }
+
+    private void add(final byte[] token, final String circleId, final String feature, final String kind, final int entries) {
         final WriteLimit limit = WriteLimit.of(null, 8, 16, System::currentTimeMillis, true);
         for (int from = 0; from < entries; from += 100) {
             final int batch = Math.min(100, entries - from);
             inOwnTransaction(em -> {
                 final FeatureBean features = new FeatureBean(em, settings, null, limit);
                 for (int i = 0; i < batch; i++) {
-                    final EDSResponse added = features.addEntry(token, circleId, FEATURE, body(kind, "entry " + i));
+                    final EDSResponse added = features.addEntry(token, circleId, feature, body(kind, "entry " + i));
                     assertTrue(added.isOk(), added.getReturnMessage());
                 }
                 return null;

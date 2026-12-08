@@ -25,6 +25,8 @@ import jakarta.transaction.UserTransaction;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -35,6 +37,7 @@ import java.util.function.Function;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.core.exceptions.CryptoException;
 import net.haugr.eds.core.exceptions.EDSException;
+import net.haugr.eds.core.features.FeatureEvent;
 import net.haugr.eds.core.managers.RotationManager;
 import net.haugr.eds.core.model.ConnectionSource;
 import net.haugr.eds.core.model.Settings;
@@ -50,6 +53,10 @@ import org.slf4j.LoggerFactory;
  * own, {@code eds.circle.secret.rotation.threads} at a time, and the end in
  * one more. The runtime runs it in the background (eds-quarkus installs it
  * as the runner of {@link CircleRotations}).</p>
+ *
+ * <p>The first step of each job is the removal of the entries of Members who left, of the kinds which declare
+ * {@code leave: remove} (R5-FEAT-4). The rotation doesn't end before it went through, and a sweep which failed
+ * is tried again in the next round.</p>
  *
  * <p>An object which can't be re-encrypted, as its content failed its check,
  * is marked for the sanity check; the rotation then can't end, and keeps
@@ -81,14 +88,20 @@ public class RotationBean {
     private final ConnectionSource readers;
     private final Settings settings;
     private final Event<RotationChange> changes;
+    private final Event<FeatureEvent> featureChanges;
 
     public RotationBean() {
         this(null, null, null, Settings.getInstance(), null);
     }
 
     @Inject
+    public RotationBean(final EntityManager entityManager, final UserTransaction userTransaction, final ConnectionSource readers, final Event<RotationChange> changes,
+                        final Event<FeatureEvent> featureChanges) {
+        this(entityManager, userTransaction, readers, Settings.getInstance(), changes, featureChanges);
+    }
+
     public RotationBean(final EntityManager entityManager, final UserTransaction userTransaction, final ConnectionSource readers, final Event<RotationChange> changes) {
-        this(entityManager, userTransaction, readers, Settings.getInstance(), changes);
+        this(entityManager, userTransaction, readers, Settings.getInstance(), changes, null);
     }
 
     public RotationBean(final EntityManager entityManager, final Settings settings, final ConnectionSource readers) {
@@ -97,11 +110,17 @@ public class RotationBean {
 
     public RotationBean(final EntityManager entityManager, final UserTransaction userTransaction, final ConnectionSource readers,
                         final Settings settings, final Event<RotationChange> changes) {
+        this(entityManager, userTransaction, readers, settings, changes, null);
+    }
+
+    public RotationBean(final EntityManager entityManager, final UserTransaction userTransaction, final ConnectionSource readers,
+                        final Settings settings, final Event<RotationChange> changes, final Event<FeatureEvent> featureChanges) {
         this.entityManager = entityManager;
         this.userTransaction = userTransaction;
         this.readers = readers;
         this.settings = settings;
         this.changes = changes;
+        this.featureChanges = featureChanges;
     }
 
     /**
@@ -137,21 +156,13 @@ public class RotationBean {
         announce(rotation.externalId(), false);
 
         final long started = System.currentTimeMillis();
-        RotationManager.Outcome outcome = RotationManager.Outcome.MORE;
-        for (int round = 0; (round < MAX_ROUNDS) && (outcome == RotationManager.Outcome.MORE); round++) {
-            long failed = reencryptAll(rotation);
-            if (graceUntil(started + GRACE_MILLIS)) {
-                failed += reencryptAll(rotation);
-            }
-            resealEntries(rotation);
-            outcome = endStep(rotation);
-            if ((outcome == RotationManager.Outcome.MORE) && (failed > 0)) {
-                break;
-            }
-        }
+        final Set<String> swept = new TreeSet<>();
+        final RotationManager.Outcome outcome = rounds(rotation, started, swept);
+        announceFeatures(rotation.externalId(), swept);
         if (outcome == RotationManager.Outcome.MORE) {
             LOGGER.warn("The rotation of the Circle Secret of the Circle {} can't end yet: Data Objects are left on the retiring secret, "
-                    + "of which those which failed their check stay until they are deleted or replaced. It is tried again in an hour.", rotation.externalId());
+                    + "of which those which failed their check stay until they are deleted or replaced, or the entries of Members who left "
+                    + "could not be removed. It is tried again in an hour.", rotation.externalId());
             CircleRotations.retryLater(rotation.circleId());
             return null;
         }
@@ -160,6 +171,28 @@ public class RotationBean {
         return (outcome == RotationManager.Outcome.AGAIN)
                 ? new CircleRotations.Handoff(rotation.circleId(), rotation.externalId(), rotation.keyId(), rotation.current(), null, null)
                 : null;
+    }
+
+    /** The rounds of the job: the sweep, the Data Objects, the entries sealed anew, and the end; see {@link #rotateOnce}. */
+    private RotationManager.Outcome rounds(final RotationManager.Rotation rotation, final long started, final Set<String> swept) {
+        RotationManager.Outcome outcome = RotationManager.Outcome.MORE;
+        boolean sweepDone = false;
+        for (int round = 0; (round < MAX_ROUNDS) && (outcome == RotationManager.Outcome.MORE); round++) {
+            // The entries of Members who left go first, and are tried again in the next round if this fails. The
+            // rotation doesn't end before they went, as the end would set the next one due a period from now.
+            sweepDone = sweepDone || removeLeft(rotation, swept, round == 0);
+            long failed = reencryptAll(rotation);
+            if (graceUntil(started + GRACE_MILLIS)) {
+                failed += reencryptAll(rotation);
+            }
+            resealEntries(rotation);
+            outcome = sweepDone ? endStep(rotation) : RotationManager.Outcome.MORE;
+            if ((outcome == RotationManager.Outcome.MORE) && (failed > 0)) {
+                break;
+            }
+        }
+
+        return outcome;
     }
 
     /**
@@ -211,6 +244,36 @@ public class RotationBean {
             ids = step(manager -> manager.next(rotation, BATCH + seen));
         }
         return failed.get();
+    }
+
+    /**
+     * Removes the entries of Members who left, batch by batch (R5-FEAT-4).
+     *
+     * @param rotation The rotation
+     * @param swept    The names of the features they were of, to which they are added
+     * @param trace    Whether a failure is logged with its stack trace; the rounds after the first log one line
+     * @return False if it failed, to be tried again; the stone stopping is not a failure but is passed on
+     */
+    private boolean removeLeft(final RotationManager.Rotation rotation, final Set<String> swept, final boolean trace) {
+        try {
+            long last = 0;
+            while (last >= 0) {
+                final long after = last;
+                final RotationManager.Swept done = step(manager -> manager.removeLeft(rotation, after, BATCH));
+                swept.addAll(done.features());
+                last = done.last();
+            }
+            return true;
+        } catch (Interrupted e) {
+            throw e;
+        } catch (RuntimeException e) {
+            if (trace) {
+                LOGGER.warn("The entries of Members who left the Circle {} could not be removed yet; it is tried again: {}", rotation.externalId(), e.getMessage(), e);
+            } else {
+                LOGGER.warn("The entries of Members who left the Circle {} could not be removed yet; it is tried again: {}", rotation.externalId(), e.getMessage());
+            }
+            return false;
+        }
     }
 
     /** Seals the authors and owner tags of all entries anew, batch by batch. */
@@ -298,6 +361,14 @@ public class RotationBean {
     private void announce(final String circleId, final boolean ended) {
         if (changes != null) {
             changes.fire(new RotationChange(circleId, ended));
+        }
+    }
+
+    private void announceFeatures(final String circleId, final Set<String> features) {
+        if (featureChanges != null) {
+            for (final String feature : features) {
+                featureChanges.fire(new FeatureEvent(FeatureEvent.Change.FEATURE, circleId, feature, null));
+            }
         }
     }
 

@@ -49,6 +49,7 @@ The rules of a kind:
 | `close` | no | Who may close an entry and open it again; as `change`. |
 | `keep` | no | What is kept: `all` (the default); `member`, one entry per Member, where a new one replaces the old; `member-about`, one per Member about each entry; `age:<seconds>`, entries up to an age, from 1 to 315360000 seconds (ten years); `count:<number>`, the newest up to a number. |
 | `about` | no | The kind of entry which an entry of this kind is about. Such an entry names the other when it is added, and goes when the other is removed. A chain of kinds, each about the one before, has at most 16 kinds, and no kind is about itself, directly or through others. |
+| `leave` | no | Only `remove` is known: when the author of an entry of this kind is no longer a Trustee of the Circle, the stone removes the entry, in the next rotation of the Circle Secret, which leaving a Circle sets due. Absent: the entries stay. Not for a kind which another kind is about. |
 | `size` | yes | The largest content of an entry in bytes, at most `eds.data.max.inline.size`. Larger things are files, which an entry can name. |
 
 Part of the ID-based resource API: authenticated with the `Authorization: Bearer` header, answered with the HTTP status of the `returnCode`.
@@ -57,7 +58,7 @@ Part of the ID-based resource API: authenticated with the `Authorization: Bearer
 permission: FETCH_CIRCLE
 - AUTHENTICATION_WARNING: The Authorization header is missing, or the session is unknown or has expired.
 - AUTHORIZATION_WARNING: The requesting Member isn't the Stone Administrator.
-- VERIFICATION_WARNING: The declaration is missing, isn't a valid declaration (an `age` beyond ten years, or a chain of `about` longer than 16 kinds or coming back to itself, is not one), or names another feature than the path.
+- VERIFICATION_WARNING: The declaration is missing, isn't a valid declaration (an `age` beyond ten years, a chain of `about` longer than 16 kinds or coming back to itself, or a `leave` rule on a kind which another is about, is not one), or names another feature than the path.
 
 Stone Administrator only. Adds a feature to those the stone offers, or replaces its
 declaration; the body has the `declaration`, a JSON object as text, see
@@ -233,7 +234,8 @@ permission: FETCH_DATA
 - ILLEGAL_ACTION: Nobody may remove an entry of the kind, the feature is read-only in the Circle, or the entry, or one it is about, is closed.
 
 Removes an entry, and with it the entries which are about it. Returns what was
-removed, without content, the entry itself last. Who may is a rule of the kind.
+removed, without content, the entry itself last. Who may is a rule of the kind; beyond it, an
+Administrator of the Circle may remove an entry whose author is no longer a Trustee of the Circle.
 
 Part of the ID-based resource API: authenticated with the `Authorization: Bearer` header, answered with the HTTP status of the `returnCode`.
 

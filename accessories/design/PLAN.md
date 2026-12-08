@@ -1455,6 +1455,21 @@ job keeps it (*Several stones on one database*).
    Trustees' secrets, sealed with subkeys of the Circle Secret, are sealed anew under the new one. Pending
    invitations into the Circle are deleted. From here on, everything written to the Circle (uploads, new
    content, copies and moves into it, entries of features) uses the new secret.
+1b. **The entries of those who left** (R5-FEAT-4, `RotationManager.removeLeft`, the first step of the job, repeated
+   in a later round only while it has not gone through): of each feature of the Circle (whatever its state), the entries of the kinds which declare `leave: remove`
+   (the shipped location's `position` and `track`) whose author, opened with either secret, is no longer a Trustee
+   are deleted, in batches of 100, each in a transaction of its own under the lock of the Circle, with the Trustees
+   read anew in each batch (a Member re-added between two batches keeps theirs). The entries are selected by the
+   feature and the kind of each Circle feature, never by the kind name alone; an owner tag decides nothing alone
+   (an author which opens with neither secret stays, and is counted as a failed row); a stored declaration which
+   doesn't parse is skipped with a warning. The delete is `FeatureDao.deleteEntries` (content rows, Data Object
+   rows, then the stored bytes once: the order of the locks below), so the stored bytes are exact. A step which
+   fails is tried again in the next round, and **while it hasn't gone through the rotation does not end**: the end
+   would set the next due date a period from now (or none with the period 0) and the sweep would be lost; the Circle
+   is tried again in an hour instead, as when an object failed its check. One `FEATURE` event (no entry) per
+   feature touched is fired when the rounds are over, so the sockets reload. Every way of leaving sets the
+   rotation due, so this one step serves them all, also for the Stone Administrator who is no Trustee and has no
+   Circle Secret.
 2. **The job** re-encrypts every content whose `eds_data.key_id` isn't the current secret, in batches of
    100, chunk by chunk with `DataStreams.rotate` (the header and so the ETag stay; the key changes). One
    transaction per object: its content row is locked (`SELECT key_id FROM eds_data … FOR UPDATE`), checked to
@@ -1643,7 +1658,8 @@ which it then finds is taken after the row of the object, and a thumbnail writer
 row and waits for the object's row may deadlock with it. The database ends one of them (answered busy,
 503), nothing is damaged, and a retry works.
 
-The removal of a feature and a prune of entries take the order as it stands (`FeatureDao.deleteEntriesOf`,
+The removal of a feature, a prune of entries and the sweep of the entries of those who left (`RotationManager.removeLeft`, one batch of
+at most 100 in a transaction of its own, so one group) take the order as it stands (`FeatureDao.deleteEntriesOf`,
 `deleteEntries`): the content rows in the order of their IDs (3), the rows of the Data Objects (4), then the stored bytes taken
 down by the sum of the parts (5), and the rows deleted last. The removal of a feature does it in the same statements for any number
 of entries; a prune does it in groups of 500, holds the stored bytes until the last group and writes them once, so no group locks
@@ -1696,7 +1712,7 @@ Every operation which locks, and what it checks again once it holds the lock:
 | `ProcessDataTypeManager`, `SettingManager` (a change) | own Member (shared) | the mark (refused before the lock for every other Member) |
 | `StatusManager` keys | own Member (shared) | role ADMIN |
 | `MasterKeyManager`, `MasterKeyRotationManager` | the setup lock | only the Stone Administrator, with the passphrase |
-| `RotationManager` (the job) | Circle, content row | the Circle read anew; a deleted Circle ends it; the Trustees and their public keys read after the Circle lock, so a rotation of a Member's keys which waits for the Circle wraps the row anew |
+| `RotationManager` (the job) | Circle, content row | the Circle read anew; a deleted Circle ends it; the Trustees and their public keys read after the Circle lock, so a rotation of a Member's keys which waits for the Circle wraps the row anew; the sweep of the entries of those who left (`removeLeft`) adds content rows, Data Object rows and the stored bytes after the Circle, as a prune does |
 
 Tests of the rotation: `CircleRotationTest` (eds-core, H2, each test in a room of its own with settings of its
 own): due after creation, removal, the period and the deletion of an account; started by a Trustee's read and
@@ -1704,7 +1720,9 @@ not by the Stone Administrator's; asked for by a Circle administrator; reads, wr
 Trustee during the rotation; entries read and changed by their author during it; interrupted and continued; a
 second removal during it; a rotation of the Member's keys during it; pending invitations deleted; swapped
 wrapped secrets refused; an object which fails its check; the ETag kept; external key, Trustee secrets and
-entries afterwards; a Circle deleted during a rotation. `AbstractRotationLockOrderTest` (H2 in every build,
+entries afterwards; a Circle deleted during a rotation. `LeaverEntriesTest` (the entries of those who left, by the
+four ways of leaving, the step with its batches and its retries: R5-FEAT-4), and in `AbstractFeatureRaceTest` (H2 and
+PostgreSQL) the step beside adds and removals, and its order of the locks. `AbstractRotationLockOrderTest` (H2 in every build,
 PostgreSQL in `-Pit`) holds the rows as the job and the delete of the Circle do, and holds the start of a
 rotation open while each request waits; `PostgresLockModeTest` checks the lock modes; `DataStreamsTest` for
 `rotate`, `SocketHubTest` for the frames, `ManagementBeanSettingsTest` for the settings; `EdsRotationTest`

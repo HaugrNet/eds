@@ -10,7 +10,8 @@ import { upload } from '../media';
 import { api, errorMessage, session } from '../session';
 import { foldersOf } from './file-actions';
 import { DRAG_NAME, DRAG_TYPE } from './files';
-import { listMembers } from '../account';
+import { isAdministrator, listMembers } from '../account';
+import { mayRemoveEntry } from '../features/removal';
 import { setCount, setOpenRoom } from '../notifications';
 import { openPreview } from './preview';
 import { calls } from '../calls';
@@ -73,6 +74,8 @@ export class EdsChat extends HTMLElement {
   private names = new Map<string, string>();
   /** The avatars of the room's members (memberId → avatar ID). */
   private avatars = new Map<string, string>();
+  /** True if the member is an administrator of the room, who may delete the messages of others; unknown (false) until the members are known. */
+  private administrator = false;
   /** The folder open in the files pane, the default target of uploads. */
   openFolder: () => string | undefined = () => undefined;
 
@@ -235,6 +238,7 @@ export class EdsChat extends HTMLElement {
     this.seen.clear();
     this.receipts.clear();
     this.markedRead = undefined;
+    this.administrator = false;
     for (const id of [...this.typists.keys()]) {
       this.stopTyping(id);
     }
@@ -252,6 +256,8 @@ export class EdsChat extends HTMLElement {
     void listMembers(circle.circleId).then((members) => {
       this.names = new Map(members.map((m) => [m.memberId ?? '', m.accountName ?? '']));
       this.avatars = new Map(members.map((m) => [m.memberId ?? '', m.avatar ?? '']));
+      this.administrator = isAdministrator(members.find((m) => m.memberId === session()?.memberId));
+      this.showRemoveButtons();
       this.showAvatars();
       this.showReceipts();
       this.showCallBar();
@@ -522,10 +528,11 @@ export class EdsChat extends HTMLElement {
       type: 'button', class: 'icon delete write-only', title: t('Reply'), 'aria-label': t('Reply'), onclick: () => this.replyTo(message),
     }, '↩');
     const own = message.memberId !== undefined && message.memberId === session()?.memberId;
-    // Only the author may edit or delete a message, and only while it may write in the room.
-    const remove = !own ? null : h('button', {
-      type: 'button', class: 'icon delete write-only', title: t('Delete message'), 'aria-label': t('Delete message'),
-      onclick: () => void this.deleteMessage(message),
+    // Only the author may edit a message; the author and an administrator of the room may delete it, and only while it
+    // may write in the room. Whether the member is an administrator may be known after the messages are shown.
+    const remove = h('button', {
+      type: 'button', class: 'icon delete write-only remove-message', title: t('Delete message'), 'aria-label': t('Delete message'),
+      hidden: !mayRemoveEntry(own, this.administrator), onclick: () => void this.deleteMessage(message),
     }, '🗑');
     const change = !own ? null : h('button', {
       type: 'button', class: 'icon delete write-only', title: t('Edit message'), 'aria-label': t('Edit message'),
@@ -552,6 +559,13 @@ export class EdsChat extends HTMLElement {
     element.classList.add('author');
     element.dataset.memberId = memberId ?? '';
     return element;
+  }
+
+  /** Shows the delete button of the messages of others, if the member is an administrator of the room. */
+  private showRemoveButtons(): void {
+    this.timeline.querySelectorAll<HTMLElement>('li.message:not(.own) .remove-message').forEach((button) => {
+      button.hidden = !mayRemoveEntry(false, this.administrator);
+    });
   }
 
   /** Puts the members' avatars on the messages shown before they were known. */

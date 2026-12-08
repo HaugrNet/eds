@@ -18,8 +18,13 @@ package net.haugr.eds.core.managers;
 
 import jakarta.persistence.EntityManager;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.stream.Collectors;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.common.Utilities;
 import net.haugr.eds.api.requests.Authentication;
@@ -28,14 +33,18 @@ import net.haugr.eds.core.enums.HashAlgorithm;
 import net.haugr.eds.core.enums.SanityStatus;
 import net.haugr.eds.core.enums.Status;
 import net.haugr.eds.core.exceptions.EDSException;
+import net.haugr.eds.core.exceptions.VerificationException;
+import net.haugr.eds.core.features.FeatureDeclaration;
 import net.haugr.eds.core.jce.Crypto;
 import net.haugr.eds.core.jce.DataFormat;
 import net.haugr.eds.core.jce.SecretEDSKey;
 import net.haugr.eds.core.model.ConnectionSource;
 import net.haugr.eds.core.model.EncryptedDataStore;
+import net.haugr.eds.core.model.FeatureDao;
 import net.haugr.eds.core.model.RotationDao;
 import net.haugr.eds.core.model.Settings;
 import net.haugr.eds.core.model.entities.CircleEntity;
+import net.haugr.eds.core.model.entities.CircleFeatureEntity;
 import net.haugr.eds.core.model.entities.EntryEntity;
 import net.haugr.eds.core.model.entities.KeyEntity;
 import net.haugr.eds.core.model.entities.TrusteeEntity;
@@ -55,6 +64,10 @@ import org.slf4j.LoggerFactory;
  *   deleted. It is short, as it holds the lock of the Circle. Or, for a
  *   rotation under way, the check that the offered secrets are still the
  *   Circle's.</li>
+ *   <li>{@link #removeLeft}: the entries of kinds which declare {@code leave: remove}, whose author is no longer a
+ *   Trustee, removed in batches, each under a short lock of the Circle (R5-FEAT-4). It is the first step after
+ *   {@link #begin}, as the rotation is what every way of leaving a Circle ends in, and has the secrets; the
+ *   {@link RotationBean} repeats it in the next round only while it has not gone through.</li>
  *   <li>{@link #reencrypt}: one Data Object re-encrypted from the retiring
  *   secret to the new one, chunk by chunk, in its own content row.</li>
  *   <li>{@link #resealEntries}: the authors and owner tags of a batch of
@@ -219,6 +232,106 @@ public final class RotationManager extends AbstractManager<RotationDao, EDSRespo
         dao.updateContentKey(dataId, dao.getReference(KeyEntity.class, rotation.keyId()));
 
         return true;
+    }
+
+    /**
+     * What a batch of {@link #removeLeft} did.
+     *
+     * @param last     The last entry it looked at, or -1 if there were none left to look at
+     * @param removed  How many entries it removed
+     * @param features Names of the features they were of
+     */
+    public record Swept(long last, int removed, Set<String> features) {
+    }
+
+    /**
+     * Removes a batch of the entries of Members who are no longer Trustees of the Circle, of the kinds which declare
+     * {@code leave: remove}, in every feature of the Circle whatever its state. The Trustees are read anew in every
+     * batch, under the lock of the Circle. The author is decided on the opened author, never on the owner tag alone:
+     * an author which opens with neither secret stays (it is counted as a failed row, as when it is read), as it
+     * would look as if its author had left. The entries go with their content and the stored bytes of the Circle are
+     * taken down, in the order of the locks (content rows, Data Objects, stored bytes).
+     *
+     * @param rotation The rotation
+     * @param afterId  The last entry of the batch before, 0 for the first
+     * @param limit    How many entries at most it looks at
+     * @return What it did; its last entry is -1 if there was nothing to look at
+     */
+    public Swept removeLeft(final Rotation rotation, final long afterId, final int limit) {
+        final CircleEntity circle = dao.findAndLockCircle(rotation.circleId());
+        final FeatureDao features = new FeatureDao(dao.entityManager());
+        final List<RotationDao.LeavingKinds> leaving = (circle != null) ? leavingKinds(features.findCircleFeatures(circle), afterId == 0) : List.of();
+        final TrusteeIds trustees = (leaving.isEmpty() ? new TrusteeIds(Set.of(), Set.of()) : trusteeIds(circle, rotation));
+        // A Circle always has a Trustee; without one nothing says who left, so nothing is removed.
+        final List<EntryEntity> found = trustees.ids().isEmpty() ? List.of() : dao.findLeaveCandidates(leaving, trustees.tags(), afterId, limit);
+        if (found.isEmpty()) {
+            return new Swept(-1, 0, Set.of());
+        }
+
+        final List<EntryEntity> gone = new ArrayList<>();
+        final Set<String> touched = new TreeSet<>();
+        for (final EntryEntity entry : found) {
+            // As in resealEntries: the row is read anew after the lock, which protects a long-lived EntityManager (at most 100 selects by key per batch).
+            dao.refresh(entry);
+            final String author = EntrySeals.openAuthor(rotation.current(), rotation::previous, rotation.externalId(), entry);
+            if ((author != null) && !trustees.ids().contains(author)) {
+                gone.add(entry);
+                touched.add(entry.getCircleFeature().getFeature().getName());
+            }
+        }
+        final long last = found.getLast().getId();
+        if (!gone.isEmpty()) {
+            features.deleteEntries(gone);
+        }
+
+        return new Swept(last, gone.size(), touched);
+    }
+
+    /** The Trustees of a Circle by their ids, and the owner tags their entries have under the secrets of the rotation. */
+    private record TrusteeIds(Set<String> ids, Set<String> tags) {
+    }
+
+    private TrusteeIds trusteeIds(final CircleEntity circle, final Rotation rotation) {
+        final Set<String> ids = new HashSet<>();
+        final Set<String> tags = new HashSet<>();
+        for (final TrusteeEntity trustee : dao.findTrustees(circle)) {
+            final String memberId = trustee.getMember().getExternalId();
+            ids.add(memberId);
+            tags.add(EntrySeals.ownerTag(rotation.current(), rotation.externalId(), memberId));
+            if (rotation.previous() != null) {
+                tags.add(EntrySeals.ownerTag(rotation.previous(), rotation.externalId(), memberId));
+            }
+        }
+
+        return new TrusteeIds(ids, tags);
+    }
+
+    /**
+     * The kinds of each feature which declare {@code leave: remove}; a feature without one is left out.
+     *
+     * @param warn Whether a declaration which doesn't parse is logged, which is only in the first batch of a sweep
+     */
+    private static List<RotationDao.LeavingKinds> leavingKinds(final List<CircleFeatureEntity> circleFeatures, final boolean warn) {
+        final List<RotationDao.LeavingKinds> leaving = new ArrayList<>();
+        for (final CircleFeatureEntity circleFeature : circleFeatures) {
+            try {
+                final Set<String> kinds = FeatureDeclaration.parse(circleFeature.getFeature().getDeclaration(), Integer.MAX_VALUE).kinds().values().stream()
+                        .filter(kind -> kind.leave() == FeatureDeclaration.Leave.REMOVE)
+                        .map(FeatureDeclaration.Kind::name)
+                        .collect(Collectors.toSet());
+                if (!kinds.isEmpty()) {
+                    leaving.add(new RotationDao.LeavingKinds(circleFeature, kinds));
+                }
+            } catch (VerificationException e) {
+                // A declaration which doesn't parse can't be used for entries either; it must not stop the rotation.
+                if (warn) {
+                    LOGGER.warn("The declaration of the feature {} doesn't parse, so its entries aren't removed when their author leaves: {}",
+                            circleFeature.getFeature().getName(), e.getMessage());
+                }
+            }
+        }
+
+        return leaving;
     }
 
     /**

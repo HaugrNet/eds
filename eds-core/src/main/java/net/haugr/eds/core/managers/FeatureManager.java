@@ -837,7 +837,10 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
      * The rule of the kind for a removal, and beyond it: an Administrator of the
      * Circle may remove an entry whose author is no longer a Trustee of the Circle
      * (removed from it, or the account deleted), as nobody else could, and the
-     * entry, a position for one, would stay for good (R5-FEAT-4). A kind which
+     * entry, a position for one, would stay for good. A kind which declares
+     * {@code leave: remove} (a position, a track) loses such an entry anyway, in the next rotation of
+     * the Circle Secret (RotationManager.removeLeft, R5-FEAT-4); this covers the time until then, and
+     * the kinds which keep the entries of a Member who left. A kind which
      * nobody may remove stays so. The Trustees are read under the lock of the
      * Circle, so the author who is removed at this moment is seen as removed or not.
      */

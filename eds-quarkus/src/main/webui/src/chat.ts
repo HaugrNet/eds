@@ -166,7 +166,7 @@ export class ChatClient extends EventTarget {
     return this.message(await changeEntry<MessageBody>(circleId, FEATURE, 'message', messageId, body));
   }
 
-  /** Deletes a message; only its author may. */
+  /** Deletes a message; its author may, and an administrator of the room (R5-FEAT-4). */
   async deleteMessage(circleId: string, messageId: string): Promise<void> {
     await this.connect();
     await socket.remove(circleId, FEATURE, messageId);

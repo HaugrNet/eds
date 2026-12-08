@@ -852,7 +852,11 @@ Done 2026-11-15:
   remove, import, export); `tolk location` (show, report, remove; `--track`,
   `--passing`); `tolk plan` (list, new, show, item, done, expense, correct, pay,
   confirm, close, open, remove); and `tolk entry` for the entries of any feature,
-  as JSON. `tolk room new --features` names the features of a new room.
+  as JSON. `tolk room new --features` names the features of a new room. The copies of
+  the declarations of location and chat are version 2 (R5-FEAT-4: administrators remove a
+  position, a track and a message). `tolk location remove` removes the Member's own; an
+  administrator's `--member` is not in 2.0. The fake stone has no sweep of a leaver's entries
+  (that is the stone's rotation job, tested there).
 - A feature Tolk knows which the stone doesn't offer is offered when its Stone
   Administrator first switches it on, as Rune offers the chat.
 - The fake stone has features: declarations, entries with their rules (who adds,

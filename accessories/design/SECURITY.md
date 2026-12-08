@@ -240,6 +240,13 @@ Letters of every script with their marks, symbols and emoji stay allowed. Every 
 
 **A removal or a demotion counts at once.** What allowed a request (the requesting Member's Trustee row and level) is read again under the lock of the Circle for every request which takes it, so an Administrator demoted or removed while the request waited is refused: two Administrators who demote each other at the same moment leave one. A write which does not lock the Circle (an upload, which may stream long, a copy, a move, a thumbnail) holds the Trustee rows it used, shared, as the last thing before its commit, and is refused if one is gone or lower (`PLAN.md`, "Locking and stale writes").
 
+**An Administrator removes what others wrote; it leaves no log** (R5-FEAT-4, decided 2026-12-07). The shipped declarations of the
+chat and the location let the Administrators of a room remove a message, a position and a track of another Member, in a chamber too (the stone decides by the kind
+and the sealed author, and never reads a content). The others see a removed frame and nothing of who removed it; the stone keeps no
+record of it. A Member who leaves takes their position and tracks with them, by the next rotation of the Circle Secret, by the stone
+and not by an Administrator; their messages stay until an Administrator removes them. Accepted for a group which knows and
+trusts its Administrators.
+
 **Changes told to a Circle.** The socket tells those who joined a Circle that its files changed. Which Circles a data request announces follows from its action, not from the ids it carries: the Circle of the object it names, the Circle it adds to, and the target of a copy or move, only after success. A `targetCircleId` on any other action, or a `dataId` on an add, announces nothing.
 
 **Concurrent changes.** When two requests change the same rows at once, the database may refuse one (deadlock, serialization failure, a row changed or deleted meanwhile, a foreign key of a row which is gone). The request is answered `SERVICE_BUSY` (503) with a fixed message, nothing of it written; the database's message, which names tables and rows, is never returned. The stone does not repeat the request itself, as credentials are cleared as soon as they are verified; the client may send it again.

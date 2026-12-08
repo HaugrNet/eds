@@ -49,7 +49,7 @@ final class FeatureDeclarationTest {
                   "plan": {"add": "WRITE", "change": ["adders"], "remove": ["author"], "close": ["author", "administrators"], "size": 4096},
                   "expense": {"add": "WRITE", "change": ["author"], "remove": ["author"], "about": "plan", "keep": "all", "size": 2048},
                   "vote": {"add": "READ", "about": "plan", "keep": "member-about", "size": 16},
-                  "position": {"add": "READ", "change": ["author"], "keep": "member", "size": 256},
+                  "position": {"add": "READ", "change": ["author"], "keep": "member", "leave": "remove", "size": 256},
                   "track": {"add": "READ", "keep": "age:86400", "size": 256},
                   "log": {"add": "ADMIN", "keep": "count:100", "size": 0}
                 }}""", MAX);
@@ -81,6 +81,19 @@ final class FeatureDeclarationTest {
         assertEquals(TrustLevel.ADMIN, declaration.kind("log").add());
         assertNull(declaration.kind("unknown"));
         assertNull(declaration.kind(null));
+    }
+
+    @Test
+    void testTheEntriesOfAMemberWhoLeftStayUnlessTheKindSaysRemove() {
+        final FeatureDeclaration declaration = FeatureDeclaration.parse("""
+                {"feature": "places", "version": 1, "kinds": {
+                  "position": {"add": "READ", "change": ["author"], "keep": "member", "leave": "remove", "size": 256},
+                  "track": {"add": "READ", "keep": "age:86400", "size": 256}
+                }}""", MAX);
+
+        assertEquals(FeatureDeclaration.Leave.REMOVE, declaration.kind("position").leave());
+        // Without the rule, the entries of a Member who left stay (R5-FEAT-4).
+        assertEquals(FeatureDeclaration.Leave.KEEP, declaration.kind("track").leave());
     }
 
     @Test
@@ -178,6 +191,11 @@ final class FeatureDeclarationTest {
                 Arguments.of("\"a\":{\"add\":\"READ\",\"size\":1,\"keep\":\"age:9223372036854775807\"}", "number from 1 to 315360000"),
                 Arguments.of("\"a\":{\"add\":\"READ\",\"size\":1,\"keep\":\"age:315360001\"}", "number from 1 to 315360000"),
                 Arguments.of("\"a\":{\"add\":\"READ\",\"size\":1,\"about\":\"a\"}", "about itself"),
+                Arguments.of("\"a\":{\"add\":\"READ\",\"size\":1,\"leave\":\"keep\"}", "'leave' to be remove"),
+                Arguments.of("\"a\":{\"add\":\"READ\",\"size\":1,\"leave\":\"Remove\"}", "'leave' to be remove"),
+                Arguments.of("\"a\":{\"add\":\"READ\",\"size\":1,\"leave\":[\"remove\"]}", "'leave' as text"),
+                Arguments.of("\"a\":{\"add\":\"READ\",\"size\":1,\"leave\":true}", "'leave' as text"),
+                Arguments.of("\"a\":{\"add\":\"READ\",\"size\":1,\"leave\":\"remove\"},\"b\":{\"add\":\"READ\",\"size\":1,\"about\":\"a\"}", "so no kind may be about it"),
                 Arguments.of("\"a\":{\"add\":\"READ\",\"size\":1,\"about\":\"b\"},\"b\":{\"add\":\"READ\",\"size\":1,\"about\":\"a\"}", "about itself"));
     }
 
@@ -185,6 +203,17 @@ final class FeatureDeclarationTest {
     @MethodSource("refusedKinds")
     void testWhatKindIsRefused(final String kinds, final String because) {
         refused(kind(kinds), because);
+    }
+
+    @Test
+    void testALeaveRuleOfAKindWhichNothingIsAboutIsAccepted() {
+        // R5-FEAT-4: the kind itself may be about another, and a null rule is no rule.
+        final FeatureDeclaration declaration = FeatureDeclaration.parse(kind(
+                "\"a\":{\"add\":\"READ\",\"size\":1},\"b\":{\"add\":\"READ\",\"size\":1,\"about\":\"a\",\"leave\":\"remove\"},\"c\":{\"add\":\"READ\",\"size\":1,\"leave\":null}"), MAX);
+
+        assertEquals(FeatureDeclaration.Leave.KEEP, declaration.kind("a").leave());
+        assertEquals(FeatureDeclaration.Leave.REMOVE, declaration.kind("b").leave());
+        assertEquals(FeatureDeclaration.Leave.KEEP, declaration.kind("c").leave());
     }
 
     @Test

@@ -28,6 +28,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Base64;
+import java.util.EnumSet;
 import java.util.List;
 import net.haugr.eds.api.common.Action;
 import net.haugr.eds.api.common.Constants;
@@ -37,6 +38,7 @@ import net.haugr.eds.api.common.TrustLevel;
 import net.haugr.eds.api.dtos.Entry;
 import net.haugr.eds.api.requests.EntryRequest;
 import net.haugr.eds.api.requests.ProcessMemberRequest;
+import net.haugr.eds.api.requests.ProcessTrusteeRequest;
 import net.haugr.eds.api.responses.EntryResponse;
 import net.haugr.eds.api.responses.ProcessMemberResponse;
 import net.haugr.eds.core.setup.DatabaseSetup;
@@ -59,6 +61,7 @@ final class FeatureConventionsTest extends DatabaseSetup {
 
     private static final Path DECLARATIONS = Path.of("..", "eds-quarkus", "src", "main", "webui", "src", "features", "declarations");
     private static final String TALK = "chat";
+    private static final String LOCATION = "location";
 
     @Test
     void testTheStoneAcceptsTheFourDeclarations() throws IOException {
@@ -122,7 +125,7 @@ final class FeatureConventionsTest extends DatabaseSetup {
     }
 
     @Test
-    void testOnlyItsAuthorEditsOrDeletesAMessage() throws IOException {
+    void testOnlyItsAuthorEditsAMessageAndAnAdministratorMayDeleteIt() throws IOException {
         final FeatureBean features = chat();
         final Entry second = messages(features).second();
 
@@ -131,7 +134,133 @@ final class FeatureConventionsTest extends DatabaseSetup {
         final Entry edited = features.changeEntry(session(MEMBER_2), CIRCLE_1_ID, TALK, second.getEntryId(), body(null, null, "{\"v\":1,\"text\":\"Fixed\"}")).getEntries().getFirst();
         assertNotNull(edited.getChanged());
         assertEquals(second.getPosition(), edited.getPosition());
-        assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), features.removeEntry(session(MEMBER_1), CIRCLE_1_ID, TALK, second.getEntryId()).getReturnCode());
+        // Deleting is for the author and the administrators (R5-FEAT-4), not for another Member who may write, nor for a reader.
+        assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), features.removeEntry(session(MEMBER_3), CIRCLE_1_ID, TALK, second.getEntryId()).getReturnCode());
+        final EntryResponse deleted = features.removeEntry(session(MEMBER_1), CIRCLE_1_ID, TALK, second.getEntryId());
+        assertTrue(deleted.isOk(), deleted.getReturnMessage());
+    }
+
+    // =========================================================================
+    // Who removes what (R5-FEAT-4): the administrators of the room remove a
+    // position, a track and a message of another Member; the author's rule
+    // stays. What goes when the author leaves is LeaverEntriesTest.
+    // =========================================================================
+
+    @Test
+    void testTheShippedDeclarationsSayWhoRemovesAndWhatGoesWhenTheAuthorLeaves() throws IOException {
+        final int largest = (int) settings.getDataMaxInlineSize();
+        final EnumSet<FeatureDeclaration.Who> authorAndAdministrators = EnumSet.of(FeatureDeclaration.Who.AUTHOR, FeatureDeclaration.Who.ADMINISTRATORS);
+
+        final FeatureDeclaration location = FeatureDeclaration.parse(read(LOCATION), largest);
+        final FeatureDeclaration chat = FeatureDeclaration.parse(read(TALK), largest);
+        // A new version, so the Stone Administrators are offered the update.
+        assertEquals(2, location.version());
+        assertEquals(2, chat.version());
+        for (final String kind : List.of("position", "track")) {
+            assertEquals(authorAndAdministrators, EnumSet.copyOf(location.kind(kind).remove()), kind);
+            assertEquals(FeatureDeclaration.Leave.REMOVE, location.kind(kind).leave(), kind);
+        }
+        assertEquals(authorAndAdministrators, EnumSet.copyOf(chat.kind("message").remove()));
+        // The messages of a Member who left stay: only an administrator removes them.
+        assertEquals(EnumSet.of(FeatureDeclaration.Who.AUTHOR), EnumSet.copyOf(chat.kind("reaction").remove()));
+        assertTrue(chat.kind("receipt").remove().isEmpty());
+        for (final FeatureDeclaration.Kind kind : chat.kinds().values()) {
+            assertEquals(FeatureDeclaration.Leave.KEEP, kind.leave(), kind.name());
+        }
+        for (final String name : List.of("calendar", "plans", "calls")) {
+            for (final FeatureDeclaration.Kind kind : FeatureDeclaration.parse(read(name), largest).kinds().values()) {
+                assertEquals(FeatureDeclaration.Leave.KEEP, kind.leave(), name + "." + kind.name());
+            }
+        }
+    }
+
+    @Test
+    void testAnAdministratorRemovesThePositionTheTrackAndTheMessageOfAnother() throws IOException {
+        final FeatureBean features = chat();
+        locationOn(features);
+        final Entry position = addTo(features, LOCATION, MEMBER_2, "position", "{\"v\":1}").getEntries().getFirst();
+        final Entry track = addTo(features, LOCATION, MEMBER_2, "track", "{\"v\":1}").getEntries().getFirst();
+        final Entry message = messages(features).first();
+        add(features, MEMBER_1, "reaction", message.getEntryId(), "{\"v\":1,\"reactions\":[\"+1\"]}");
+
+        final EntryResponse removedPosition = features.removeEntry(session(MEMBER_1), CIRCLE_1_ID, LOCATION, position.getEntryId());
+        assertTrue(removedPosition.isOk(), removedPosition.getReturnMessage());
+        final EntryResponse removedTrack = features.removeEntry(session(MEMBER_1), CIRCLE_1_ID, LOCATION, track.getEntryId());
+        assertTrue(removedTrack.isOk(), removedTrack.getReturnMessage());
+        // The message goes with the reaction to it.
+        final EntryResponse removedMessage = features.removeEntry(session(MEMBER_1), CIRCLE_1_ID, TALK, message.getEntryId());
+        assertTrue(removedMessage.isOk(), removedMessage.getReturnMessage());
+        assertEquals(2, removedMessage.getEntries().size());
+        assertTrue(features.entries(session(MEMBER_1), CIRCLE_1_ID, LOCATION, EntryQuery.all()).getEntries().isEmpty());
+    }
+
+    @Test
+    void testAnotherMemberWhoWritesAndAReaderRemoveNoPositionTrackOrMessageOfAnother() throws IOException {
+        final FeatureBean features = chat();
+        locationOn(features);
+        final Entry position = addTo(features, LOCATION, MEMBER_2, "position", "{\"v\":1}").getEntries().getFirst();
+        final Entry track = addTo(features, LOCATION, MEMBER_2, "track", "{\"v\":1}").getEntries().getFirst();
+        final Entry readers = addTo(features, LOCATION, MEMBER_3, "position", "{\"v\":1}").getEntries().getFirst();
+        final Entry message = messages(features).first();
+
+        // MEMBER_2 writes, MEMBER_3 reads: neither is an administrator, and neither is the author.
+        assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), features.removeEntry(session(MEMBER_2), CIRCLE_1_ID, LOCATION, readers.getEntryId()).getReturnCode());
+        assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), features.removeEntry(session(MEMBER_3), CIRCLE_1_ID, LOCATION, position.getEntryId()).getReturnCode());
+        assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), features.removeEntry(session(MEMBER_3), CIRCLE_1_ID, LOCATION, track.getEntryId()).getReturnCode());
+        assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), features.removeEntry(session(MEMBER_3), CIRCLE_1_ID, TALK, message.getEntryId()).getReturnCode());
+        assertEquals(3, features.entries(session(MEMBER_1), CIRCLE_1_ID, LOCATION, EntryQuery.all()).getEntries().size());
+    }
+
+    @Test
+    void testAnotherMemberWhoMayWriteButIsNeitherAuthorNorAdministratorRemovesNoMessage() throws IOException {
+        final FeatureBean features = chat();
+        locationOn(features);
+        final Entry message = messages(features).first();
+        final Entry position = addTo(features, LOCATION, MEMBER_2, "position", "{\"v\":1}").getEntries().getFirst();
+        final ProcessTrusteeRequest raise = prepareRequest(ProcessTrusteeRequest.class, MEMBER_1);
+        raise.setAction(Action.ALTER);
+        raise.setCircleId(CIRCLE_1_ID);
+        raise.setMemberId(MEMBER_3_ID);
+        raise.setTrustLevel(TrustLevel.WRITE);
+        assertTrue(prepareManagementBean().processTrustee(raise).isOk());
+
+        // MEMBER_3 may write now, so the refusal is for what they are not: the author, or an administrator.
+        final Entry own = add(features, MEMBER_3, "message", null, "{\"v\":1,\"text\":\"Mine\"}").getEntries().getFirst();
+        assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), features.removeEntry(session(MEMBER_3), CIRCLE_1_ID, TALK, message.getEntryId()).getReturnCode());
+        assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), features.removeEntry(session(MEMBER_3), CIRCLE_1_ID, LOCATION, position.getEntryId()).getReturnCode());
+        assertTrue(features.removeEntry(session(MEMBER_3), CIRCLE_1_ID, TALK, own.getEntryId()).isOk());
+    }
+
+    @Test
+    void testAMemberLoweredToReadRemovesTheirPositionAndTrackButNotTheirMessage() throws IOException {
+        final FeatureBean features = chat();
+        locationOn(features);
+        final Entry position = addTo(features, LOCATION, MEMBER_2, "position", "{\"v\":1}").getEntries().getFirst();
+        final Entry track = addTo(features, LOCATION, MEMBER_2, "track", "{\"v\":1}").getEntries().getFirst();
+        final Entry message = messages(features).first();
+        final ProcessTrusteeRequest lower = prepareRequest(ProcessTrusteeRequest.class, MEMBER_1);
+        lower.setAction(Action.ALTER);
+        lower.setCircleId(CIRCLE_1_ID);
+        lower.setMemberId(MEMBER_2_ID);
+        lower.setTrustLevel(TrustLevel.READ);
+        assertTrue(prepareManagementBean().processTrustee(lower).isOk());
+
+        // Adding a position or a track needs READ, so the author keeps the right to remove them; a message needs WRITE.
+        assertTrue(features.removeEntry(session(MEMBER_2), CIRCLE_1_ID, LOCATION, position.getEntryId()).isOk());
+        assertTrue(features.removeEntry(session(MEMBER_2), CIRCLE_1_ID, LOCATION, track.getEntryId()).isOk());
+        assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), features.removeEntry(session(MEMBER_2), CIRCLE_1_ID, TALK, message.getEntryId()).getReturnCode());
+        assertTrue(features.removeEntry(session(MEMBER_1), CIRCLE_1_ID, TALK, message.getEntryId()).isOk());
+    }
+
+    @Test
+    void testAnAdministratorRemovesNothingInAReadOnlyFeature() throws IOException {
+        // This is why the entries of a Member who left are also swept in a read-only feature (LeaverEntriesTest).
+        final FeatureBean features = chat();
+        locationOn(features);
+        final Entry position = addTo(features, LOCATION, MEMBER_2, "position", "{\"v\":1}").getEntries().getFirst();
+        assertTrue(features.setCircleFeature(session(MEMBER_1), CIRCLE_1_ID, LOCATION, FeatureState.READONLY).isOk());
+
+        assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), features.removeEntry(session(MEMBER_1), CIRCLE_1_ID, LOCATION, position.getEntryId()).getReturnCode());
     }
 
     @Test
@@ -208,6 +337,18 @@ final class FeatureConventionsTest extends DatabaseSetup {
         assertTrue(features.putFeature(session(Constants.ADMIN_ACCOUNT), TALK, read("chat")).isOk());
         assertTrue(features.setCircleFeature(session(MEMBER_1), CIRCLE_1_ID, TALK, FeatureState.ON).isOk());
         return features;
+    }
+
+    /** The stone offers the location, and circle1 has it switched on. */
+    private void locationOn(final FeatureBean features) throws IOException {
+        assertTrue(features.putFeature(session(Constants.ADMIN_ACCOUNT), LOCATION, read(LOCATION)).isOk());
+        assertTrue(features.setCircleFeature(session(MEMBER_1), CIRCLE_1_ID, LOCATION, FeatureState.ON).isOk());
+    }
+
+    private EntryResponse addTo(final FeatureBean features, final String feature, final String account, final String kind, final String text) {
+        final EntryResponse added = features.addEntry(session(account), CIRCLE_1_ID, feature, body(kind, null, text));
+        assertTrue(added.isOk(), added.getReturnMessage());
+        return added;
     }
 
     private Messages messages(final FeatureBean features) {

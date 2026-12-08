@@ -718,6 +718,17 @@ nobody uses waits. The Circle tells it in `rotationDue` and `rotation`, the stat
 its inventory (`rotationsDue`, `rotationsRunning`, `rotationObjects`). Pending
 invitations into a Circle are deleted when its secret is rotated.
 
+The rotation also removes what a Member who left has in the Circle and which is made to go with
+them (R5-FEAT-4): the entries of the kinds which declare `leave: remove`, the position and the track of the
+location feature. It is the first step of the job, before the Data Objects, so it is run by every rotation (and
+repeated in a later round of the job only while it has not gone through), and shows at the next request of a Trustee
+which reads the secret, usually within seconds in a room in use. If it fails, it is tried again, and the rotation
+does not end meanwhile: the Circle is tried again in an hour, and this holds also with
+`eds.circle.secret.rotation.days` `0`, where a rotation which ended would set no next one. Each failed attempt
+is logged as `The entries of Members who left the Circle <id> could not be removed yet`: search the log of the stone
+for `could not be removed yet`. Meanwhile the new secret is the Circle's and the Member who left has no access; only
+their entries stay, and only the retiring secret is kept longer. The chat messages of the Member stay (an administrator of the room may delete them).
+
 One limit: when a rotation ends (at least 5 s after it started) while a long upload, copy
 or move into the Circle still runs, the end waits for it, and meanwhile the other writes
 into that Circle, and the changes of the Circle itself, wait as well, at most until the
@@ -1876,6 +1887,14 @@ What happens at the start:
   of only ASCII characters gives the same key as before; an account made before whose passphrase has other
   characters has its keys from the old input and does not open with any form of its passphrase: there is no
   migration, make the database anew.
+
+- **The declarations of location and chat are version 2** (R5-FEAT-4: administrators remove a position, a track and a
+  message; a leaver's position and track go with them). The Stone Administrator offers them by hand (Rune, "Update" under the
+  features of the stone, or `tolk stone features offer all`): a stone which already runs the old declaration keeps it
+  until then. **Upgrade all stones of a database first, and press Update afterwards**: the declarations have a new rule
+  (`leave`), which an older stone refuses (406 "unknown field"); a declaration stored by a new stone and read by an
+  older one on the same database makes the older answer 406 on every use of the feature. Nothing in the schema
+  changes, and a declaration without the rule behaves as before.
 
 ### Cleaning Up
 

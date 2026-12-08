@@ -65,6 +65,7 @@ mistyped rule is never silently no rule.
 | kind `change`, `remove`, `close` | who may change, remove, close an entry (and open it again): a list of any of `author`, `adders` (everyone who may add the kind), `administrators` (`ADMIN` in the Circle); empty or absent: nobody |
 | kind `keep` | `all` (default); `member` (one per Member, a new one replaces the old); `member-about` (one per Member about each entry; needs `about`); `age:<seconds>` (entries up to an age, from 1 to 315360000, ten years); `count:<number>` (the newest, from 1) |
 | kind `about` | optional; the kind of entry an entry of this kind is about, which must be declared in the same feature; an entry about another goes when that one is removed; a chain of kinds, each about the one before, has at most 16 kinds, and none is about itself, directly or through others |
+| kind `leave` | optional; only `remove` is known (R5-FEAT-4): when the author of an entry of this kind is no longer a Trustee of the Circle, the stone removes the entry, as a step of the next rotation of the Circle Secret (see "An author who has left"); absent: the entries stay. Refused for a kind which another kind is `about` (nothing of another Member goes with a departure) |
 | kind `size` | the largest content in bytes, 0 to `eds.data.max.inline.size` (default 10 MiB) |
 
 - **A stored declaration which the rules now refuse** (an `age` beyond ten years, a cycle of `about`, a
@@ -83,8 +84,27 @@ mistyped rule is never silently no rule.
   the removal, and only for an author whom no Trustee's owner tag matches (the current or the retiring secret, read
   under the lock of the Circle); a kind which nobody may remove stays so, a closed entry is opened first, and an
   author who is only lowered to READ is still a Trustee, so the rule of the kind decides. Re-adding the Member gives
-  the entries back to them (the tag is derived from the Member's id). The entries are not removed when the Member leaves.
-  Both rules together: while a comment about the post is closed, nobody can remove the post, the Administrator for
+  the entries back to them (the tag is derived from the Member's id).
+  **What goes by itself** (R5-FEAT-4, decided 2026-12-07): a kind which declares `leave: remove` (the shipped `position`
+  and `track`) loses the entries of a Member who is no longer a Trustee in **the next rotation of the Circle Secret**,
+  which every way of leaving sets due (the Member leaves, an Administrator removes them, the Stone Administrator deletes
+  or the account is invalidated). It is the step `RotationManager.removeLeft`, the first step of the job (a sweep which has not gone through is repeated in the next round), in
+  batches of 100 under a short lock of the Circle, with the Trustees read anew for each batch. It selects by the
+  feature and kind of each Circle feature (a second feature with a kind of the same name and no `leave` is not touched),
+  also in a read-only or switched-off feature, and decides on the **opened** author: an author which opens with neither
+  secret (a damaged row, counted as a failed row) is never taken for one who left. A step which fails is tried again
+  in the next round, and while it has not gone through the rotation does not end, so its next due date is not set
+  (the Circle is tried again in an hour, as for an object which failed its check); the sockets are told one
+  `FEATURE` event per feature. Until a Trustee's request starts the job (seconds in a room in use, up to an hour while the
+  rotation is held back, and nobody sees a room nobody reads) the leaver's position still shows, and an Administrator may
+  remove it by hand as above. Where the rule is **not** declared (the messages, reactions and receipts of the chat) the
+  entries of a Member who left stay, and an Administrator removes what they choose (a message is removable by
+  Administrators, a reaction goes with its message). A Member who is re-added before the step ran keeps their entries; after it
+  the position and the tracks are gone and the messages come back.
+  The shipped files (location and chat, version 2) name `administrators` in `remove` of `position`, `track` and `message`
+  (R5-FEAT-4): an Administrator removes the position, the track and the message of another Member, in a chamber too (the
+  stone knows the kind and the author seal, never the content). **Moderation leaves no log**: the others see only
+  that the message is removed. Both rules together: while a comment about the post is closed, nobody can remove the post, the Administrator for
   a departed author too, until that comment is opened, and only its author or the roles its kind's `close` rule names
   can open it (the shipped kinds name the author). If that author has left too, the post stays. That is accepted for
   2.0 (it takes a closed comment of an author who left, under a post of one who left), and not solved by the
@@ -357,7 +377,10 @@ passes on what it is given, and knows nothing of a call. Nothing of it is stored
 What would need a change is a rule that is not in the rules table. The set was checked
 against the four features and two more that are not built (a list of tasks, a notice
 board); it grew by combined permissions, closing an entry and listing by the entry something
-is about. What the fixed set cannot say is the clients' to check: that only a Member named in
+is about, and by `leave` (R5-FEAT-4: the entries of a
+Member who left go with them, which no rule of the set could say). A stone from before it
+refuses a declaration with `leave` (406, "unknown field"), so the stones of a database are all
+upgraded before a Stone Administrator offers the new files (`RUNNING.md`). What the fixed set cannot say is the clients' to check: that only a Member named in
 an entry may add something about it (the receiver confirming a payment), and entries which
 only some of a Circle may read. Everyone in a Circle reads all its entries.
 
@@ -366,7 +389,9 @@ only some of a Circle may read. Everyone in a Circle reads all its entries.
 `FeatureDeclarationTest`, `FeaturesTest` (rules, ways of keeping, closing, listing, states,
 data requests, what the database shows, events), `EntrySealsTest`, `FeatureFolderTest`,
 `CalendarRulesTest` and `FeatureConventionsTest` (the shipped declarations, run against
-Rune's files; skipped without Rune's sources) in eds-core; `SocketHubTest`, `SocketHubPeersTest`,
+Rune's files; skipped without Rune's sources) in eds-core; `LeaverEntriesTest` (what goes when a Member
+leaves, by the four ways of leaving, the step apart, its retries) and, beside the requests on a database
+which commits, `AbstractFeatureRaceTest` (H2 `FeatureRaceH2Test`, PostgreSQL `FeatureRacePostgresTest` in `-Pit`); `SocketHubTest`, `SocketHubPeersTest`,
 `SocketCodecTest`, `PreAuthSlotsTest`, `SocketEndpointTest` in `eds-core/.../socket`;
 `EdsSocketTest` (real WebSockets in the running stone) in eds-quarkus; FitNesse `EDS.API`,
 section "Features". The completeness test of the OpenAPI contract covers every operation.
@@ -379,13 +404,13 @@ copies, and both are tested against shared examples.
 
 | Feature | Kind | Add | Change | Remove | Close | Keep | About | Size |
 |---|---|---|---|---|---|---|---|---|
-| chat (signals 2000 ms) | message | WRITE | author | author | | all | | 70000 |
+| chat (signals 2000 ms), version 2 | message | WRITE | author | author, administrators | | all | | 70000 |
 | | reaction | WRITE | author | author | | member-about | message | 1024 |
 | | receipt | READ | author | | | member | | 1024 |
 | calendar | event | WRITE | author, administrators | author, administrators | | all | | 32768 |
 | | activity | ADMIN | administrators | administrators | | all | | 32768 |
-| location (signals 1000 ms) | position | READ | author | author | | member | | 1024 |
-| | track | READ | | author | | age:86400 | | 1024 |
+| location (signals 1000 ms), version 2 | position | READ | author | author, administrators; `leave: remove` | | member | | 1024 |
+| | track | READ | | author, administrators; `leave: remove` | | age:86400 | | 1024 |
 | plans | plan | WRITE | adders | author | author, administrators | all | | 16384 |
 | | item | WRITE | adders | adders | | all | plan | 4096 |
 | | expense | WRITE | author | author | | all | plan | 8192 |
@@ -400,6 +425,9 @@ copies, and both are tested against shared examples.
 - A Member's reactions to a message are one entry (`member-about`), so the six reactions are
   one value. A receipt holds the positions up to which the client received and the Member read;
   unread is the count of messages after it. Signals: `typing`, at most once in 2 s.
+- The author deletes a message, and so does an Administrator of the room (R5-FEAT-4; a message of a
+  Member who left stays until one does, and an Administrator's removal leaves no log); a reaction goes with
+  its message.
 - The chat's own sockets and operations of EDS 1 are not in the stone.
 
 ### Calendar
@@ -449,7 +477,11 @@ copies, and both are tested against shared examples.
 
 - Each Member decides on each device whether it reports and whether only the latest position
   (`position`, `keep: member`) or a track (`track`, kept 24 hours). Only the author writes; nobody
-  reports for someone else. A position that is not to be kept at all is sent as a signal.
+  reports for someone else. The author and an Administrator of the room remove a position or a
+  track, and both go by themselves when their author leaves the room (`leave: remove`, see "An
+  author who has left"). Rune's remove button on another person's pin takes the position and the
+  loaded points of the track when they are few (up to 5, each is a counted write); a longer track
+  ages out within a day. A position that is not to be kept at all is sent as a signal.
 - In a room the stone can read positions while it handles them; clients recommend a chamber when
   the feature is switched on and say why. In a chamber the signal of a position is sealed with the
   room key too (see "The passing position, version 1"). Without a phone app a position comes from a browser

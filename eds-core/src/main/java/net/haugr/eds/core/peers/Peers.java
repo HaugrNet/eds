@@ -18,8 +18,6 @@ package net.haugr.eds.core.peers;
 
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.json.JsonObject;
-import jakarta.json.JsonReader;
-import java.io.StringReader;
 import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
 import java.time.Clock;
@@ -525,9 +523,7 @@ public class Peers {
         final JsonObject json;
         try {
             final byte[] plain = sealer.open(aad(sender), Base64.getUrlDecoder().decode(text));
-            try (JsonReader reader = JsonFactories.READERS.createReader(new StringReader(new String(plain, StandardCharsets.UTF_8)))) {
-                json = reader.readObject();
-            }
+            json = JsonFactories.readObject(new String(plain, StandardCharsets.UTF_8));
         } catch (RuntimeException e) {
             // Not sealed with our MasterKey, or locked: nothing more is known, nor said.
             LOGGER.debug("A message which can't be opened is dropped: {}", e.getMessage());

@@ -22,6 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -369,6 +370,35 @@ final class PeersTest {
         assertEquals(friend.stone(), next(flushed).stone());
         assertNull(byOne.poll(200, TimeUnit.MILLISECONDS));
         assertEquals(List.of(friend.stone()), one.stones());
+    }
+
+    /** A piece of one message, which holds the text as it was sealed by a stone of the key. */
+    private String sealedPiece(final String sender, final String text) {
+        final byte[] aad = ("eds/peers/v2/" + sender).getBytes(StandardCharsets.UTF_8);
+        final byte[] sealed = Crypto.seal(key, aad, text.getBytes(StandardCharsets.UTF_8));
+        return "2." + sender + ".1.1.0.." + Base64.getUrlEncoder().withoutPadding().encodeToString(sealed);
+    }
+
+    @Test
+    void testASealedTextWhichIsNoObjectOrIsNestedTooDeeplyIsDropped() throws InterruptedException {
+        final List<String> sent = new CopyOnWriteArrayList<>();
+        final Peers friend = sending(Clock.systemUTC(), sent);
+        final Peers one = stone();
+        final BlockingQueue<Message> byOne = listen(one, NOTE);
+        one.connect(_ -> { });
+        final String sender = "b".repeat(32);
+
+        // The key is right, the text is not a message: an array, a number, a string, no JSON, and a document nested 2000 deep.
+        for (final String text : List.of("[]", "42", "\"text\"", "not json", "[".repeat(2000))) {
+            one.received(sealedPiece(sender, text));
+        }
+        // The same way of sealing, with a message which is one, is heard: so the others were dropped for their text.
+        one.received(sealedPiece(sender, "{\"s\":1,\"t\":" + System.currentTimeMillis() + ",\"y\":\"" + NOTE + "\",\"b\":\"heard\"}"));
+        flushByHand(friend, sent, one);
+
+        assertEquals("heard", next(byOne).body());
+        assertNull(byOne.poll(200, TimeUnit.MILLISECONDS));
+        assertEquals(List.of(sender, friend.stone()).stream().sorted().toList(), one.stones().stream().sorted().toList());
     }
 
     @Test

@@ -8,5 +8,5 @@ permission: SANITY
 | `circleId` | no | Only failures in this Circle; the Member must be its administrator. |
 | `since` | no | Only failures after this time (UTC). |
 
-Without `circleId`, the Stone Administrator gets the failures in all Circles, and
+Without `circleId`, an administrator gets the failures in all Circles, and
 a Circle administrator gets those in the Circles they administer.

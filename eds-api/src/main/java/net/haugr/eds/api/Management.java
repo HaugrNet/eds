@@ -131,7 +131,7 @@ public interface Management {
      *     <b>eds.show.all.circles</b> - default value: 'false'<br>
      *     Allowed Values: Boolean - 'true' or 'false'<br>
      *     <i>Exposing all Circles means that it is possible for a member,
-     *     other than the Stone Administrator, to be able to view Circles who
+     *     who is no administrator, to be able to view Circles who
      *     they are not having a Trustee relationship with - If the value is set
      *     to true.<br>
      *       If the value is set to false, then it is only possible to extract a
@@ -235,7 +235,7 @@ public interface Management {
      * these from backups, but it requires that it is known when the failure
      * occurred - which this request can help with finding out.</p>
      *
-     * <p>The request can be invoked by the Stone Administrator, which can then
+     * <p>The request can be invoked by an administrator, which can then
      * return a complete list of all failures, or it can be invoked by a
      * Circle Administrator and result in a list of Objects failing. It is also
      * possible to provide a timestamp to only get failures reported since
@@ -291,17 +291,17 @@ public interface Management {
      *   <li>Remove Member</li>
      * </ul>
      *
-     * <p><b>Add new Member:</b> <i>Adding a new Member can be done by either
-     * the Stone Administrator or a Circle Administrator, in preparation to
-     * adding the Member to one or more Circles being administrated by the
-     * Circle Administrator.</i></p>
+     * <p><b>Add new Member:</b> <i>Creating a new Account can be done by an
+     * administrator, and an invitation also by a Circle Administrator, in
+     * preparation to adding the Member to one or more Circles being
+     * administrated by the Circle Administrator.</i></p>
      *
      * <p><b>Alter Member:</b> <i>It is possible for a Stone Administrator to
      * alter Accounts and change the Role - which may allow someone else to
      * become Stone Administrator, or simply revoke the role.</i></p>
      *
      * <p>A special variant for creating new Accounts is via Invitations, where
-     * the Stone Administrator can issue an invitation to a potential Member.
+     * an administrator can issue an invitation to a potential Member.
      * The Response then contains a one-time invitation token, which the
      * Member uses to set their own credentials.</p>
      *
@@ -357,17 +357,15 @@ public interface Management {
      * of connections needed to sharing of data.</p>
      *
      * <p>If a member makes a request to create a new Circle, then the
-     * initial Circle Administrator will automatically be set to the Member. If
-     * the request is made by the Stone administrator, then a Member Id is
-     * required, as it is not allowed for the Stone Administrator to be part of
-     * any Circles.</p>
+     * initial Circle Administrator will automatically be set to the Member. The
+     * Stone Administrator may name another Member, by the Member Id, to be the
+     * initial Circle Administrator.</p>
      *
      * <p>The Request supports the following Actions:</p>
      * <ul>
      *   <li><b>{@link Action#CREATE}</b> a new
-     *   Circle. This can only be performed by the Stone Administrator. It
-     *   allows the creation of a new Circle with a default new Circle
-     *   Administrator, which cannot be the Stone Administrator.</li>
+     *   Circle. Any Member may do it. The Member who does becomes the Circle
+     *   Administrator, unless the Stone Administrator names another Member.</li>
      *   <li><b>{@link Action#UPDATE}</b> an existing
      *   Circle, i.e., rename it.</li>
      *   <li><b>{@link Action#DELETE}</b> an existing
@@ -392,7 +390,7 @@ public interface Management {
      * returned.</p>
      *
      * <p>It should be noted that the request is limited in what it returns,
-     * so unless the requesting user is Stone Administrator, only Trustee
+     * so unless the requesting user is an administrator, only Trustee
      * information from Circles of Trust, of which the user belongs too, is
      * returned. If no information can be found, an error is returned.</p>
      *

@@ -74,7 +74,7 @@ permission: FETCH_CIRCLE
 
 **Fields:** only the authentication fields.
 
-Returns all Circles to the Stone Administrator. Members get only the Circles they
+Returns all Circles to every administrator. Members get only the Circles they
 are a Trustee of, unless `eds.show.all.circles` is true (default false), which shows
 every Circle's name to every Member. The external `circleKey` is only filled in for Circles the
 requester is a Trustee of. Each Circle tells when its Circle Secret was made

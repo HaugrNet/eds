@@ -54,8 +54,9 @@ public enum Action {
     UPDATE,
 
     /**
-     * <p>For Invitations, which will allow the Stone Administrator to create
-     * new Accounts by issuing a signed invitation.</p>
+     * <p>For Invitations, which will allow an administrator, or the
+     * administrator of a Circle, to create new Accounts by issuing a signed
+     * invitation.</p>
      */
     INVITE,
 

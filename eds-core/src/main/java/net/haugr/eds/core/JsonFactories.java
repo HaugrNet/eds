@@ -41,8 +41,7 @@ public final class JsonFactories {
     /** Makes the builders of JSON objects and arrays. */
     public static final JsonBuilderFactory BUILDERS = PROVIDER.createBuilderFactory(Map.of());
 
-    /** Makes the readers of JSON text. */
-    public static final JsonReaderFactory READERS = PROVIDER.createReaderFactory(Map.of());
+    private static final JsonReaderFactory READERS = PROVIDER.createReaderFactory(Map.of());
 
     private static final String TOO_DEEP = "The JSON is nested too deeply.";
 

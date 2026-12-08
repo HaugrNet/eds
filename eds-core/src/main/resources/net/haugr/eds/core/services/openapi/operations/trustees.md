@@ -99,7 +99,7 @@ permission: FETCH_TRUSTEE
 | Field | Required | Notes |
 |---|---|---|
 | `circleId` | no | List the Trustees of this Circle (requires `READ` in it). |
-| `memberId` | no | List this Member's Trustee records. Other Members than the requester: Stone Administrator only. |
+| `memberId` | no | List this Member's Trustee records. Other Members than the requester: an administrator only. |
 
 With both fields, returns the one Trustee record of that Member in that Circle.
 With neither, returns the requester's own Trustee records.

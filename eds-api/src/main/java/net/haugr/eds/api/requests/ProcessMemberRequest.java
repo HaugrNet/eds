@@ -36,15 +36,18 @@ import java.io.Serial;
 import java.util.Map;
 
 /**
- * <p>It is possible to create new Member Accounts in 2 different ways, both
- * require the Stone Administrator. The first is to use the CREATE action and
- * set the AccountName and Credentials directly. If this is not desirable, then
- * the second version, INVITE, can be used to create an Invitation. This will
+ * <p>It is possible to create new Member Accounts in 2 different ways. The
+ * first is to use the CREATE action and set the AccountName and Credentials
+ * directly; it requires an administrator (the role ADMIN). If this is not
+ * desirable, then the second version, INVITE, can be used to create an
+ * Invitation; it requires an administrator, or, with a Circle, an
+ * administrator of that Circle (the trust level ADMIN in it). This will
  * generate an invitation token which the invited Member can use to update their own
- * Account and set the credentials without the Stone Administrator knowing
+ * Account and set the credentials without the administrator knowing
  * about them.</p>
  *
- * <p>Only the Stone Administrator can add new Members to the system, this
+ * <p>Only an administrator, or for an invitation into a Circle the
+ * administrator of that Circle, can add new Members to the system, this
  * limitation was added to prevent that the usage of a specific EDS instance is
  * growing out of control. For many setups, it is also necessary to prevent that
  * anyone who should not be a Member becomes a Member.</p>
@@ -59,14 +62,16 @@ import java.util.Map;
  *   <li><b>DELETE</b> - For deleting a Member Account</li>
  * </ul>
  *
- * <p>Action <b>CREATE</b>; This request can only be performed by the Stone
- * Administrator and requires that the name of the new Account is set, and it
+ * <p>Action <b>CREATE</b>; This request can only be performed by an
+ * administrator, and the role ADMIN can only be given by the Stone
+ * Administrator. It requires that the name of the new Account is set, and it
  * must be a unique name with 1 to 75 characters. It is also required that the
  * credentials (password / passphrase) are set, these should be of significant
  * strength to ensure that it is not possible to easily crack it.</p>
  *
- * <p>Action <b>INVITE</b>; This request can only be performed by the Stone
- * Administrator and only requires that the name of the new Account is set, the
+ * <p>Action <b>INVITE</b>; This request can only be performed by an
+ * administrator, or by an administrator of the Circle which the invitation is
+ * into, and only requires that the name of the new Account is set, the
  * Account name must be unique and between 1 and 75 characters.</p>
  *
  * <p>Action <b>UPDATE</b>; This request can be invoked by any Member and will
@@ -223,8 +228,8 @@ public final class ProcessMemberRequest extends Authentication implements Action
     @JsonbNillable
     private RecoveryAction recovery = null;
 
-    @Schema(description = "When inviting: the Circle the invited Member joins, with `trustLevel`. Required for Members who aren't the Stone "
-            + "Administrator, who must be an administrator (trust level ADMIN) of the Circle. An existing account is added to the Circle at once.",
+    @Schema(description = "When inviting: the Circle the invited Member joins, with `trustLevel`. Required unless the Member has the role ADMIN, "
+            + "who may invite without a Circle. With a Circle, the Member must be an administrator (trust level ADMIN) of it. An existing account is added to the Circle at once.",
             pattern = Constants.ID_PATTERN_REGEX, examples = { "8ba34e12-8830-4a1f-9681-b689cad52009" })
     @JsonbProperty(value = Constants.FIELD_CIRCLE_ID)
     @JsonbNillable

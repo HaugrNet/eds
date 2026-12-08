@@ -17,6 +17,7 @@
 package net.haugr.eds.core;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -116,8 +117,9 @@ abstract class AbstractAuthorizationRaceTest extends DatabaseSetup {
     }
 
     @AfterEach
-    void noCeiling() {
+    void settingsAgain() {
         settings.set(StandardSetting.DATA_MAX_TOTAL_SIZE, "0");
+        settings.set(StandardSetting.SESSION_MAX_PER_MEMBER, "10");
     }
 
     // =========================================================================
@@ -695,6 +697,130 @@ abstract class AbstractAuthorizationRaceTest extends DatabaseSetup {
         assertTrue(again.isOk(), again.getReturnMessage());
     }
 
+    @Test
+    void testARekeyWhoseTrusteeRowIsRemovedWhileWaitingForTheCircleIsAnswered() throws Exception {
+        final Account account = ownAccount("rekey while a row is removed");
+        final String removedFrom = circleWithAdministrators("removed while the keys rotate");
+        final String keptIn = circleWithAdministrators("kept while the keys rotate");
+        assertTrue(inOwnTransaction(em -> add(em, MEMBER_1, removedFrom, account.id(), TrustLevel.WRITE)).isOk());
+        assertTrue(inOwnTransaction(em -> add(em, MEMBER_1, keptIn, account.id(), TrustLevel.WRITE)).isOk());
+
+        // The row of the first Circle goes while the rekey waits for that Circle: nothing is left to wrap there.
+        final ProcessMemberResponse rekeyed = whileTheHolderChanges(removedFrom, remove(removedFrom, account.id()), em -> rekey(em, account.name()));
+
+        assertTrue(rekeyed.isOk(), rekeyed.getReturnMessage());
+        assertEquals(0L, count(LockSql.TRUST_LEVEL_OF_MEMBER_IN_CIRCLE, removedFrom, account.id()));
+        assertEquals(1L, count(LockSql.TRUST_LEVEL_OF_MEMBER_IN_CIRCLE, keptIn, account.id()));
+        // The Circle Secret of the other Circle was wrapped anew: a second rekey opens it.
+        final ProcessMemberResponse again = inOwnTransaction(em -> rekey(em, account.name()));
+        assertTrue(again.isOk(), again.getReturnMessage());
+    }
+
+    @Test
+    void testTheStoneAdministratorWhoseRowIsRemovedWhileAskingForARotationIsAnswered() throws Exception {
+        final String circleId = circleWithRowOfTheStoneAdministrator("rotation asked for by a removed row");
+        final long internalId = circleIdOf(circleId);
+        CircleRotations.forget(internalId);
+
+        final ProcessCircleResponse rotated = whileTheHolderChanges(circleId, remove(circleId, idOfAccountNamed(Constants.ADMIN_ACCOUNT)),
+                em -> circleRequest(em, Action.ROTATE, circleId, null));
+
+        assertTrue(rotated.isOk(), rotated.getReturnMessage());
+        final boolean due = inOwnTransaction(em -> new CommonDao(em).find(CircleEntity.class, circleId).isRotationDue(Utilities.newDate()));
+        assertTrue(due);
+        assertNull(CircleRotations.pending(internalId), "Nothing is handed over: the Stone Administrator has no row to unwrap the secret from.");
+    }
+
+    @Test
+    void testTheStoneAdministratorWhoseRowIsRemovedWhileSettingTheExternalKeyIsRefused() throws Exception {
+        final String circleId = circleWithRowOfTheStoneAdministrator("key set by a removed row");
+
+        final ProcessCircleResponse updated = whileTheHolderChanges(circleId, remove(circleId, idOfAccountNamed(Constants.ADMIN_ACCOUNT)),
+                em -> circleRequest(em, Action.UPDATE, circleId, UUID.randomUUID().toString()));
+
+        assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), updated.getReturnCode(), updated.getReturnMessage());
+        assertEquals("The requesting Account is not a Trustee of the Circle, so it has no Circle key to set.", updated.getReturnMessage());
+    }
+
+    /** A Circle of member1, in which the Stone Administrator has a row at the lowest level, committed. */
+    private String circleWithRowOfTheStoneAdministrator(final String name) {
+        final String circleId = circleWithAdministrators(name);
+        assertTrue(inOwnTransaction(em -> add(em, MEMBER_1, circleId, idOfAccountNamed(Constants.ADMIN_ACCOUNT), TrustLevel.READ)).isOk());
+
+        return circleId;
+    }
+
+    private ProcessCircleResponse circleRequest(final EntityManager em, final Action action, final String circleId, final String circleKey) {
+        final ProcessCircleRequest request = prepareRequest(ProcessCircleRequest.class, Constants.ADMIN_ACCOUNT);
+        request.setAction(action);
+        request.setCircleId(circleId);
+        request.setCircleKey(circleKey);
+
+        return prepareManagementBean(em, settings).processCircle(request);
+    }
+
+    // =========================================================================
+    // The Sessions of an account
+    // =========================================================================
+
+    @Test
+    void testTwoLoginsAtTheSessionLimitAreBothAnswered() throws Exception {
+        final Account account = ownAccount("two logins at the limit");
+        settings.set(StandardSetting.SESSION_MAX_PER_MEMBER, "2");
+        inOwnTransaction(em -> sessionIn(em, account.name()));
+        inOwnTransaction(em -> sessionIn(em, account.name()));
+        final long oldest = count(LockSql.OLDEST_SESSION_OF_MEMBER, account.id());
+
+        // Another login has ended the oldest Session, and has not yet committed: this one has read it, and ends it as well.
+        final ProcessMemberResponse login;
+        try (Connection holder = holder(); ExecutorService executor = Executors.newSingleThreadExecutor()) {
+            update(holder, LockSql.DELETE_SESSION, oldest);
+            final Future<ProcessMemberResponse> waiting = executor.submit(() -> inOwnTransaction(em -> login(em, account.name())));
+            awaitBlocked(1, waiting);
+            assertFalse(waiting.isDone(), "The login waits for the Session row which the holder has ended.");
+            holder.commit();
+            login = waiting.get(WAIT_SECONDS, TimeUnit.SECONDS);
+        }
+
+        assertTrue(login.isOk(), login.getReturnMessage());
+        assertEquals(2L, count(LockSql.COUNT_SESSIONS_OF_MEMBER, account.id()));
+    }
+
+    @Test
+    void testALoginAtTheSessionLimitDoesNotDeadlockWithTheEndOfItsAccountsSessions() throws Exception {
+        final Account account = ownAccount("login at the limit and a delete");
+        settings.set(StandardSetting.SESSION_MAX_PER_MEMBER, "2");
+        inOwnTransaction(em -> sessionIn(em, account.name()));
+        inOwnTransaction(em -> sessionIn(em, account.name()));
+        final long memberRow = count(LockSql.MEMBER_ID, account.id());
+
+        // The holder has the row of the account as a delete of the account has it, and then ends its Sessions, as the
+        // delete does by the cascade. The new Session row of the login waits for the row of the account (PostgreSQL):
+        // the login must not hold a Session row meanwhile, which the holder then waits for.
+        final ProcessMemberResponse login;
+        try (Connection holder = holder(); ExecutorService executor = Executors.newSingleThreadExecutor()) {
+            lock(holder, LockSql.LOCK_MEMBER_AGAINST_ITS_SESSIONS, memberRow);
+            final Future<ProcessMemberResponse> waiting = executor.submit(() -> inOwnTransaction(em -> login(em, account.name())));
+            awaitBlocked(1, waiting);
+            // H2 does not lock the parent row of a foreign key, so the login need not wait there.
+            if (database.locksTheParentOfAForeignKey()) {
+                assertFalse(waiting.isDone(), "The login waits for the row of its account.");
+            }
+            update(holder, LockSql.DELETE_SESSIONS_OF_MEMBER, memberRow);
+            holder.commit();
+            login = waiting.get(WAIT_SECONDS, TimeUnit.SECONDS);
+        }
+
+        assertTrue(login.isOk(), login.getReturnMessage());
+    }
+
+    private ProcessMemberResponse login(final EntityManager em, final String account) {
+        final ProcessMemberRequest request = prepareRequest(ProcessMemberRequest.class, account);
+        request.setAction(Action.LOGIN);
+
+        return prepareManagementBean(em, settings).processMember(request);
+    }
+
     private ProcessMemberResponse invite(final EntityManager em, final String circleId, final String name) {
         final ProcessMemberRequest request = prepareRequest(ProcessMemberRequest.class, MEMBER_1);
         request.setAction(Action.INVITE);
@@ -983,6 +1109,13 @@ abstract class AbstractAuthorizationRaceTest extends DatabaseSetup {
         database.giveUpOnLocks(connection, LockSql.GIVE_UP_AFTER_3S);
         connection.setAutoCommit(false);
         return connection;
+    }
+
+    private static void update(final Connection connection, final LockSql statement, final long id) throws SQLException {
+        try (PreparedStatement prepared = connection.prepareStatement(statement.text(database.dialect()))) {
+            prepared.setLong(1, id);
+            prepared.executeUpdate();
+        }
     }
 
     private static void lock(final Connection connection, final LockSql statement, final long id) throws SQLException {

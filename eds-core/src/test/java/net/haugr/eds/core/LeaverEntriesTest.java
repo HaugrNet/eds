@@ -430,7 +430,7 @@ final class LeaverEntriesTest extends DatabaseSetup {
         assertEquals(-1, sweep(rotation, 0, 100).last());
         assertEquals(3, stored(scene.room(), PINS, POSITION));
 
-        final RotationManager.Rotation gone = new RotationManager.Rotation(Long.MAX_VALUE, "gone", 1, null, 1, null, null);
+        final RotationManager.Rotation gone = new RotationManager.Rotation(Long.MAX_VALUE, "gone", 1, null, 1, null);
         final RotationManager.Swept swept = new RotationManager(mine, entityManager, null).removeLeft(gone, 0, 100);
         assertEquals(-1, swept.last());
         assertEquals(0, swept.removed());

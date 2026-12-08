@@ -17,7 +17,6 @@
 package net.haugr.eds.core.managers;
 
 import jakarta.persistence.EntityManager;
-import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -98,9 +97,8 @@ public final class RotationManager extends AbstractManager<RotationDao, EDSRespo
      * @param current        The new Circle Secret
      * @param previousKeyId  Key row of the retiring secret
      * @param previous       The retiring Circle Secret
-     * @param started        When the rotation started
      */
-    public record Rotation(long circleId, String externalId, long keyId, SecretEDSKey current, long previousKeyId, SecretEDSKey previous, LocalDateTime started) {
+    public record Rotation(long circleId, String externalId, long keyId, SecretEDSKey current, long previousKeyId, SecretEDSKey previous) {
     }
 
     /** What the end step found. */
@@ -109,7 +107,7 @@ public final class RotationManager extends AbstractManager<RotationDao, EDSRespo
         MORE,
         /** The rotation is complete. */
         DONE,
-        /** It is complete, and another rotation is due already, as a Trustee left meanwhile. */
+        /** It is complete, and another rotation is due already, as a Trustee left or another rotation was asked for meanwhile. */
         AGAIN
     }
 
@@ -147,7 +145,7 @@ public final class RotationManager extends AbstractManager<RotationDao, EDSRespo
         final Rotation rotation;
         if (retiring != null) {
             rotation = Objects.equals(retiring.getId(), handoff.previousKeyId())
-                    ? new Rotation(circle.getId(), circle.getExternalId(), active.getId(), handoff.current(), retiring.getId(), handoff.previous(), active.getAdded())
+                    ? new Rotation(circle.getId(), circle.getExternalId(), active.getId(), handoff.current(), retiring.getId(), handoff.previous())
                     : null;
         } else if (circle.isRotationDue(Utilities.newDate())) {
             rotation = start(circle, active, handoff.current());
@@ -178,12 +176,14 @@ public final class RotationManager extends AbstractManager<RotationDao, EDSRespo
             dao.save(trustee);
         }
         circle.setCircleKey(encryptExternalKey(secret, circle, openExternalKey(previous, circle)));
+        // The request which asked for this rotation is consumed: the next one is due a period from now,
+        // and a request which comes while the rotation runs sets it to now.
+        circle.setRotateCircleKeyDue(settings.nextCircleSecretRotation());
         dao.save(circle);
         final int invitations = dao.deleteInvitations(circle);
         LOGGER.info("The Circle Secret of the Circle {} is rotated; {} pending invitations into it were deleted.", circle.getExternalId(), invitations);
 
-        final LocalDateTime started = (next.getAdded() != null) ? next.getAdded() : Utilities.newDate();
-        return new Rotation(circle.getId(), circle.getExternalId(), next.getId(), secret, active.getId(), previous, started);
+        return new Rotation(circle.getId(), circle.getExternalId(), next.getId(), secret, active.getId(), previous);
     }
 
     /**
@@ -409,12 +409,9 @@ public final class RotationManager extends AbstractManager<RotationDao, EDSRespo
         dao.entityManager().clear();
         dao.deleteKey(rotation.previousKeyId());
 
-        // A Trustee who left since the rotation started set it due again.
+        // A request since the start set the date to the time of that request.
         final CircleEntity rotated = dao.find(CircleEntity.class, rotation.circleId());
-        final LocalDateTime due = rotated.getRotateCircleKeyDue();
-        // An extra rotation is better than one too few, so the same moment counts.
-        // The date is sealed in whole seconds, so it is compared with the start in whole seconds.
-        final boolean again = (due != null) && !due.isBefore(rotation.started().truncatedTo(java.time.temporal.ChronoUnit.SECONDS));
+        final boolean again = rotated.isRotationDue(Utilities.newDate());
         if (!again) {
             rotated.setRotateCircleKeyDue(settings.nextCircleSecretRotation());
         }

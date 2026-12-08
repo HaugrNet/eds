@@ -860,6 +860,24 @@ public class CommonDao {
     }
 
     /**
+     * Ends the oldest Sessions of a Member when a login makes room for its own, by one statement:
+     * a Session which another login ended meanwhile is no failure. The pending changes are written
+     * first, so the new Session row of the login (which names the Member row) is sent before
+     * a Session row is deleted: a writer which holds the Member row and ends its Sessions then
+     * meets this login at the Member row, not at a Session row which this login holds.
+     *
+     * @param sessions The Sessions to end, as read before the new one was saved
+     */
+    public void removeOldSessions(final List<SessionEntity> sessions) {
+        entityManager.flush();
+        entityManager
+                .createNamedQuery("session.removeByIds")
+                .setParameter("ids", sessions.stream().map(SessionEntity::getId).toList())
+                .executeUpdate();
+        sessions.forEach(entityManager::detach);
+    }
+
+    /**
      * Ends all Sessions of a Member (PLAN.md, "Several sessions").
      *
      * @param member The Member, who may be new and not yet saved

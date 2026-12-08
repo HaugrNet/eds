@@ -158,6 +158,7 @@ final class LockSiteGuardTest extends DatabaseSetup {
             Map.entry("save", "a persist or update of one entity by the counted managers, and the session row of a login, which is timed"),
             Map.entry("deleteCircle", "called by the delete of a Circle, which took the rows of the Circle (guarded) first"),
             Map.entry("writeStoredBytes", "called after lockStoredBytes (guarded) by the counted writes and the upload, which is timed"),
+            Map.entry("removeOldSessions", "called by a login, which is exempt from the count, after it saved its own Session"),
             Map.entry("removeSessions", "called by the rekey, the recovery and the delete of an account, which are counted"),
             Map.entry("removeAllSessions", "called by the work of the MasterKey, which is the Stone Administrator's"),
             Map.entry("removeSessionsNotSealedWith", "called by the work of the MasterKey, which is the Stone Administrator's"),

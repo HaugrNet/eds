@@ -48,7 +48,8 @@ enum LockSql {
     DELETE_DATA_BY_ID, DELETE_PARTS_OF_DATA, EXTERNAL_KEY_OF_CIRCLE,
     STORE_EXTERNAL_KEY_OF_CIRCLE, AVATAR_OF_CIRCLE, LOCK_STORAGE,
     SUM_OF_STORED_BYTES, BLOCKED_SESSIONS_NAMED, COUNT_ADMINISTRATORS_OF_CIRCLE, TRUST_LEVEL_OF_MEMBER_IN_CIRCLE,
-    COUNT_DATA_OF_CIRCLE, COUNT_DATA_OFF_THE_ACTIVE_KEY, COUNT_KEYS_OF_CIRCLE, LOCK_METADATA, ADD_STORED_BYTES, DATA_ID_OF_METADATA, CURRENT_LOCK_TIMEOUT, DAMAGE_CHECKSUM, SANITY_STATUS_OF_DATA;
+    COUNT_DATA_OF_CIRCLE, COUNT_DATA_OFF_THE_ACTIVE_KEY, COUNT_KEYS_OF_CIRCLE, LOCK_METADATA, ADD_STORED_BYTES, DATA_ID_OF_METADATA, CURRENT_LOCK_TIMEOUT, DAMAGE_CHECKSUM, SANITY_STATUS_OF_DATA,
+    LOCK_MEMBER_AGAINST_ITS_SESSIONS, OLDEST_SESSION_OF_MEMBER, COUNT_SESSIONS_OF_MEMBER, DELETE_SESSION, DELETE_SESSIONS_OF_MEMBER;
 
     /** The databases the tests run on. */
     enum Dialect { H2, POSTGRESQL }
@@ -174,6 +175,13 @@ enum LockSql {
                     + "LEFT JOIN eds_keys k ON k.id = d.key_id AND k.circle_id = m.circle_id AND k.status = 'ACTIVE' WHERE m.circle_id = ? AND k.id IS NULL";
             case ADD_STORED_BYTES -> "UPDATE eds_circle_storage SET stored_bytes = stored_bytes + ? WHERE circle_id = ?";
             case COUNT_KEYS_OF_CIRCLE -> "SELECT COUNT(*) FROM eds_keys WHERE circle_id = ?";
+            // The lock a delete of the row takes, which a row naming it by a foreign key waits for on PostgreSQL; LOCK_MEMBER does not (FOR NO KEY UPDATE there).
+            case LOCK_MEMBER_AGAINST_ITS_SESSIONS -> "SELECT id FROM eds_members WHERE id = ? FOR UPDATE";
+            case OLDEST_SESSION_OF_MEMBER -> "SELECT s.id FROM eds_sessions s JOIN eds_members m ON m.id = s.member_id "
+                    + "WHERE m.external_id = ? ORDER BY s.expire, s.id FETCH FIRST 1 ROWS ONLY";
+            case COUNT_SESSIONS_OF_MEMBER -> "SELECT COUNT(*) FROM eds_sessions s JOIN eds_members m ON m.id = s.member_id WHERE m.external_id = ?";
+            case DELETE_SESSION -> "DELETE FROM eds_sessions WHERE id = ?";
+            case DELETE_SESSIONS_OF_MEMBER -> "DELETE FROM eds_sessions WHERE member_id = ?";
             default -> throw new IllegalStateException("The statement is database specific: " + name());
         };
     }

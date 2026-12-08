@@ -2828,7 +2828,8 @@ it shows one pane at a time.
 A stone keeps a session per login, so the same account can be used in Rune and in
 Tolk, and on several devices, at the same time; a logout ends only its own session.
 An account has at most `eds.session.max.per.member` sessions (default 10), after
-which a new login ends the one that expires first. Scripts with
+which a new login ends the one that expires first. Logins of one account at the same moment may
+leave a few sessions more than that until the next login, which ends the surplus. Scripts with
 `TOLK_PASSPHRASE_FILE` log in for every call, so many of them at once are better
 given an account of their own, or the agent's session through `tolk login`.
 

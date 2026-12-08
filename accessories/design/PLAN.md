@@ -1435,8 +1435,11 @@ rotation is due once that time has passed.
 - A new Circle sets it to now + `eds.circle.secret.rotation.days` (default 365, 0 to 36,500).
 - A Trustee who leaves or is removed, or a Member whose account is deleted, sets it to now, whoever removes
   them (also the Stone Administrator, who needn't be a Trustee).
-- The end of a rotation sets it to now + the period, as the last step, unless a removal set it after this
-  rotation started: then it stays and the next rotation follows ("Removed during a rotation").
+- The start of a rotation sets it to now + the period: it uses up the request which asked for it, so a
+  rotation asked for runs once.
+- The end of a rotation sets it to now + the period, as the last step, unless a request set it after this
+  rotation started (a removal, a deletion of an account, an administrator's ROTATE): then it stays and the
+  next rotation follows ("Removed during a rotation").
 - With the period 0 the periodic rotation is off: the timestamp is null except after a removal. A changed
   period applies to a Circle from its next rotation on.
 - A Circle administrator asks for one (`PUT /circles/{circleId}/rotation`, JSON twin `POST
@@ -1554,10 +1557,12 @@ stops, the state is in the database: the `ACTIVE` and `RETIRING` keys and the `k
 job continues at the next unwrapping request of a Trustee, with both secrets from that Trustee's rows.
 
 **Removed during a rotation.** A rotation that becomes due again (another Trustee removed) follows when this
-one ends: the job has the new secret and starts the next rotation with it at once (`Outcome.AGAIN`). A Circle
-has at most two secrets at a time, so the retiring secret is kept in the Trustee's own row (many queries join
-the Trustee rows; a second row per Member would give each of them duplicates). A removed Member's row goes
-with both.
+one ends: the job has the new secret and starts the next rotation with it at once (`Outcome.AGAIN`). The start
+of a rotation uses up the request which asked for it (it sets the date of the next regular rotation), so a
+rotation asked for runs once; a request which comes after the start sets the date to now, which is what `end`
+finds. A Circle has at most two secrets at a time, so the retiring secret is kept in the Trustee's own row
+(many queries join the Trustee rows; a second row per Member would give each of them duplicates). A removed
+Member's row goes with both.
 
 **An object which fails its check** while it is re-encrypted is marked for the sanity check (`FAILED`) and
 skipped; the rotation then can't end and keeps the retiring secret until the object is deleted or replaced;
@@ -1697,7 +1702,7 @@ Every operation which locks, and what it checks again once it holds the lock:
 
 | Manager, operation | Locks | Checked again after the lock |
 |---|---|---|
-| `ProcessCircleManager` update, rotate, delete | own Member (shared), Circle; the delete also its content, Data Objects, Trustees | the mark, or the Trustee row (`stillAdministratorOf`); the Circle read anew; a deleted Circle is answered as gone |
+| `ProcessCircleManager` update, rotate, delete | own Member (shared), Circle; the delete also its content, Data Objects, Trustees | the mark, or the Trustee row (`stillAdministratorOf`); the Circle read anew; a deleted Circle is answered as gone; the Stone Administrator's own row, if it has one, held anew (`holdTrusteeIfThere`): a row removed meanwhile is none, so a rotation is only set due and an external key is refused |
 | `ProcessCircleManager` create for another Member | own Member (shared), the owner (shared) | the mark (for an unmarked Member the `memberId` is ignored); the owner read anew |
 | `ProcessCircleManager` create an own Circle | own Member (shared) | the Member read anew |
 | `ProcessTrusteeManager` add | the added Member (shared), Circle, own Trustee row (shared) | the added Member read anew; Trustee level (`lockedOwnTrustee`) |
@@ -1710,7 +1715,7 @@ Every operation which locks, and what it checks again once it holds the lock:
 | `ProcessMemberManager` delete another | own Member (shared), the Member, its Circles | the mark (refused before any lookup for every other Member); the Member read anew (the last Trustee) |
 | `ProcessMemberManager` role of another | the Member | only the Stone Administrator, whose mark never moves |
 | `ProcessMemberManager` own passphrase, recovery code, recovery by code (`AbstractManager.lockAndConfirmUnchanged`) | own Member (exclusive) | the account read anew: the keys (or the wrapper the code opened) are those which were opened, else a wrong passphrase or code |
-| `ProcessMemberManager` own keys (`rotateKeys`), the first passphrase of an account an administrator made, delete self, invalidate | own Member (exclusive), then its Circles in the order of their IDs (for the first passphrase the list is empty unless the account has rows of an earlier build) | the keys read anew; the Trustee rows read anew; the last Trustee and the last Administrator counted anew |
+| `ProcessMemberManager` own keys (`rotateKeys`), the first passphrase of an account an administrator made, delete self, invalidate | own Member (exclusive), then its Circles in the order of their IDs (for the first passphrase the list is empty unless the account has rows of an earlier build) | the keys read anew; the Trustee rows read anew (`holdTrusteeIfThere`: a row removed while the request waited for its Circle is left out, as it needs nothing wrapped); the last Trustee and the last Administrator counted anew |
 | `AbstractManager.claimStone` (a fresh stone) | the rows of `eds_versions` | the stone still has no account and no Circle |
 | `FeatureManager` switch, remove a feature of a Circle | Circle, own Trustee row | Trustee level ADMIN; the feature read anew |
 | `FeatureManager` add, change, remove, close an entry | Circle, own Trustee row | Trustee level (for an author, the level which adds the kind); the feature read anew; the entry read under the lock |
@@ -3172,7 +3177,7 @@ others' Session.
 
 | Event | What happens to Sessions |
 |---|---|
-| Login | One is added. The Member's Sessions are ordered by expiry (then id); as many of the earliest are removed as needed so that at most `eds.session.max.per.member` (default 10, accepted range 1 to 1000) remain with the new one |
+| Login | One is added. The Member's Sessions are ordered by expiry (then id); as many of the earliest are removed as needed so that at most `eds.session.max.per.member` (default 10, accepted range 1 to 1000) remain with the new one, unless logins of the account run at the same moment (a soft limit: k of them leave up to k-1 more, and the next login ends the surplus) |
 | Logout | The Session of the request is removed; the Member's others stay. A logout without a Session ends nothing |
 | A request with an expired Session | The row is removed and the answer is `AUTHENTICATION_WARNING` "The Session has expired." (an unknown token: "No Session could be found."; one which does not open: "Cannot authenticate the Account from the given Session.") |
 | A new passphrase is set (the Member's own change, recovery with a new passphrase, accepting an invitation, invalidating the account) | All of the Member's Sessions are removed (`CommonDao.removeSessions`) |

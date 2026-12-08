@@ -435,6 +435,50 @@ final class CircleRotationTest extends DatabaseSetup {
     }
 
     @Test
+    void testARotationAskedForIsNotRunAgain() {
+        final String room = room("testARotationAskedForIsNotRunAgain");
+        final Stored stored = add(MEMBER_1, room, "once", 100);
+        final RotationManager.Rotation rotation = begin(room);
+
+        // The request which asked for the rotation is used up: the next one is a period away.
+        assertTrue(circle(room).getRotateCircleKeyDue().isAfter(Utilities.newDate().plusDays(364)));
+        final RotationManager manager = new RotationManager(mine, entityManager, null);
+        assertTrue(manager.reencrypt(rotation, dataEntity(stored.dataId()).getId()));
+        assertEquals(RotationManager.Outcome.DONE, manager.end(rotation));
+        entityManager.flush();
+        entityManager.clear();
+
+        assertEquals(List.of(rotation.keyId()), keyIds(room));
+        assertArrayEquals(stored.bytes(), read(MEMBER_2, stored.dataId()));
+    }
+
+    @Test
+    void testARotationAskedForWithoutAPeriodLeavesNoDate() {
+        final String room = room("testARotationAskedForWithoutAPeriodLeavesNoDate");
+        mine.set(StandardSetting.CIRCLE_SECRET_ROTATION_DAYS.getKey(), "0");
+        begin(room);
+
+        assertNull(circle(room).getRotateCircleKeyDue());
+    }
+
+    @Test
+    void testASecondRequestDuringTheRotationRotatesAgain() {
+        final String room = room("testASecondRequestDuringTheRotationRotatesAgain");
+        final Stored stored = add(MEMBER_1, room, "twice", 100);
+        final RotationManager.Rotation rotation = begin(room);
+
+        // Asked for again after the start: the job takes up the rotation under way, and another follows.
+        assertTrue(bean().processCircle(rotateRequest(admin(room), room)).isOk());
+        rotate(room);
+
+        final KeyEntity active = activeKey(room);
+        assertNotEquals(rotation.keyId(), active.getId());
+        assertEquals(List.of(active.getId()), keyIds(room));
+        assertTrue(circle(room).getRotateCircleKeyDue().isAfter(Utilities.newDate().plusDays(364)));
+        assertArrayEquals(stored.bytes(), read(MEMBER_2, stored.dataId()));
+    }
+
+    @Test
     void testANewPassphraseDuringTheRotation() {
         final String room = room("testANewPassphraseDuringTheRotation");
         final Stored stored = add(MEMBER_1, room, "passphrase", 400);
@@ -861,12 +905,12 @@ final class CircleRotationTest extends DatabaseSetup {
         // A content row which is gone, and a Circle which is gone.
         assertFalse(manager.reencrypt(rotation, -1L));
         final RotationManager.Rotation deleted = new RotationManager.Rotation(-1L, "gone", rotation.keyId(), rotation.current(),
-                rotation.previousKeyId(), rotation.previous(), rotation.started());
+                rotation.previousKeyId(), rotation.previous());
         assertEquals(-1L, manager.resealEntries(deleted, 0, 10));
         assertEquals(RotationManager.Outcome.DONE, manager.end(deleted));
         // A retiring secret which is gone, of the real Circle.
         final RotationManager.Rotation ended = new RotationManager.Rotation(rotation.circleId(), rotation.externalId(), rotation.keyId(), rotation.current(),
-                rotation.previousKeyId() + 1000, rotation.previous(), rotation.started());
+                rotation.previousKeyId() + 1000, rotation.previous());
         assertEquals(RotationManager.Outcome.DONE, manager.end(ended));
         assertEquals(2, keyIds(room).size(), "Nothing of the real Circle was touched.");
     }

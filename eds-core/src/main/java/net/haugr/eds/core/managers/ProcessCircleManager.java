@@ -52,6 +52,8 @@ import net.haugr.eds.core.model.entities.TrusteeEntity;
  */
 public final class ProcessCircleManager extends AbstractManager<TrusteeDao, ProcessCircleResponse, ProcessCircleRequest> {
 
+    private static final String NO_CIRCLE_KEY_WITHOUT_ROW = "The requesting Account is not a Trustee of the Circle, so it has no Circle key to set.";
+
     public ProcessCircleManager(final Settings settings, final EntityManager entityManager) {
         super(settings, new TrusteeDao(entityManager));
     }
@@ -274,12 +276,13 @@ public final class ProcessCircleManager extends AbstractManager<TrusteeDao, Proc
             // The Stone Administrator needn't be a Trustee, and the key of a
             // Circle is the secret of a Trustee: there is none to set.
             throwConditionalException(trustees.isEmpty(),
-                    ReturnCode.ILLEGAL_ACTION, "The requesting Account is not a Trustee of the Circle, so it has no Circle key to set.");
+                    ReturnCode.ILLEGAL_ACTION, NO_CIRCLE_KEY_WITHOUT_ROW);
             // The Circle is locked first, so the current Circle Secret is
             // used, also if a rotation started meanwhile; see PLAN.md, Crypto C6.
             final TrusteeEntity trustee = trustees.getFirst();
             dao.lockCircle(trustee.getCircle());
-            dao.refresh(trustee);
+            // A row removed while this waited for the Circle is no Trustee any more.
+            throwConditionalException(!dao.holdTrusteeIfThere(trustee), ReturnCode.ILLEGAL_ACTION, NO_CIRCLE_KEY_WITHOUT_ROW);
             final SecretEDSKey circleKey = unwrapCircleKey(trustee);
             encryptedKey = encryptExternalKey(circleKey, trustee.getCircle(), externalKey);
         }
@@ -332,10 +335,10 @@ public final class ProcessCircleManager extends AbstractManager<TrusteeDao, Proc
         entity.setRotateCircleKeyDue(Utilities.newDate());
         dao.save(entity);
         for (final TrusteeEntity trustee : trustees) {
-            if (Objects.equals(trustee.getCircle().getId(), entity.getId())) {
-                // Read anew too: a rotation re-wrapped the secret for it.
-                dao.refresh(trustee);
-                // Unwrapping hands the secret to the rotation.
+            // Read anew too: a rotation re-wrapped the secret for it. A row removed while
+            // this waited for the Circle has none to hand over; the rotation starts at the next request of a Trustee.
+            // Unwrapping hands the secret to the rotation.
+            if (Objects.equals(trustee.getCircle().getId(), entity.getId()) && dao.holdTrusteeIfThere(trustee)) {
                 unwrapCircleKey(trustee);
             }
         }

@@ -636,16 +636,19 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
         // Step 3; A Session of its own (PLAN.md, "Several sessions"): the
         // Member's other Sessions stay, up to the limit, beyond which the
         // one that expires first ends.
+        // Two logins at the same moment may both stay below the limit and leave one Session
+        // more than it, until the next login, which ends the surplus.
         final List<SessionEntity> sessions = dao.findSessions(member);
-        for (int i = 0; i <= (sessions.size() - settings.getSessionMaxPerMember()); i++) {
-            dao.removeSession(sessions.get(i));
-        }
         final SessionEntity created = new SessionEntity();
         created.setMember(member);
         created.setChecksum(checksum);
         created.setCrypto(privateKey);
         created.setExpire(member.getSessionExpire());
         dao.save(created);
+        final int surplus = (sessions.size() - settings.getSessionMaxPerMember()) + 1;
+        if (surplus > 0) {
+            dao.removeOldSessions(sessions.subList(0, surplus));
+        }
 
         final ProcessMemberResponse response = new ProcessMemberResponse(theMember(member) + " has successfully logged in.");
         response.setSession(token);
@@ -919,14 +922,29 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
         final MemberKeyPair pair = rekeyAndSetPassphrase(member, passphrase);
         final List<TrusteeEntity> list = dao.findTrusteesByMember(member, EnumSet.allOf(TrustLevel.class));
         dao.lockCircles(list.stream().map(TrusteeEntity::getCircle).toList());
-        list.forEach(dao::refresh);
 
-        for (final TrusteeEntity trustee : list) {
+        for (final TrusteeEntity trustee : rowsWhichAreStillThere(list)) {
             rewrapCircleSecrets(trustee, pair.getPublic());
             dao.save(trustee);
         }
 
         return pair;
+    }
+
+    /**
+     * Holds the Trustee rows which are still there, read anew, in the order
+     * of their IDs. A row removed while the request waited for the lock of its
+     * Circle needs nothing wrapped, and is left out.
+     */
+    private List<TrusteeEntity> rowsWhichAreStillThere(final List<TrusteeEntity> list) {
+        final List<TrusteeEntity> there = new ArrayList<>();
+        for (final TrusteeEntity trustee : list.stream().sorted(Comparator.comparing(TrusteeEntity::getId)).toList()) {
+            if (dao.holdTrusteeIfThere(trustee)) {
+                there.add(trustee);
+            }
+        }
+
+        return there;
     }
 
     /**

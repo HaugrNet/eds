@@ -28,6 +28,7 @@ import net.haugr.eds.api.responses.ProcessMemberResponse;
 import net.haugr.eds.core.enums.StandardSetting;
 import net.haugr.eds.core.jce.Crypto;
 import net.haugr.eds.core.model.Settings;
+import net.haugr.eds.core.model.entities.MemberEntity;
 import net.haugr.eds.core.model.entities.SessionEntity;
 import net.haugr.eds.core.setup.DatabaseSetup;
 import org.junit.jupiter.api.Test;
@@ -140,6 +141,24 @@ final class SessionsTest extends DatabaseSetup {
         assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), fetch(bean, first));
         assertTrue(works(bean, second));
         assertTrue(works(bean, third));
+    }
+
+    @Test
+    void testSessionsWhichAreGoneAreLeftAlone() {
+        final ManagementBean bean = prepareManagementBean();
+        login(bean, MEMBER_1);
+        login(bean, MEMBER_1);
+        final MemberEntity member = dao.findMemberByName(MEMBER_1);
+        final List<SessionEntity> oldest = List.copyOf(dao.findSessions(member).subList(0, 2));
+
+        // One of the two was ended by another login meanwhile.
+        entityManager.createNativeQuery("DELETE FROM eds_sessions WHERE id = ?").setParameter(1, oldest.getFirst().getId()).executeUpdate();
+        dao.removeOldSessions(oldest);
+        entityManager.flush();
+        entityManager.clear();
+
+        final List<Long> left = dao.findSessions(dao.findMemberByName(MEMBER_1)).stream().map(SessionEntity::getId).toList();
+        assertTrue(left.stream().noneMatch(id -> oldest.stream().anyMatch(session -> session.getId().equals(id))));
     }
 
     @Test

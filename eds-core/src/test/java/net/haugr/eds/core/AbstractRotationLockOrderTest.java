@@ -304,7 +304,7 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
         final long circle = circleIdOf(circleId);
         // With its real secret as the retiring one, so the end comes to the lock.
         final long key = single(LockSql.FIRST_KEY, circle);
-        final RotationManager.Rotation rotation = new RotationManager.Rotation(circle, circleId, key, null, key, null, null);
+        final RotationManager.Rotation rotation = new RotationManager.Rotation(circle, circleId, key, null, key, null);
 
         try (Connection holder = holder()) {
             // A delete of the Circle, which hasn't committed yet.

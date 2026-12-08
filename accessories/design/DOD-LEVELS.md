@@ -139,7 +139,9 @@ Written by the implementer, in a branch of its own, from the accepted design.
 ### L4: verification and the review after
 
 1. **Verification of the tree**, as in `ITERATIONS.md` section 3 and rules 1 to 4
-   and 11 of the Definition of done: build, all tests, coverage, Sonar gate, SBOM.
+   and 11 of the Definition of done: build, all tests (the unit tests, the FitNesse suites,
+   and the flow tests of Rune and Tolk against a stone, `accessories/test/flow-gate.sh`, which
+   `./eds.sh build --test` runs), coverage, Sonar gate, SBOM.
    A flaky test is a defect to be understood, not rerun.
 2. **Review R4, after**: a reviewer who wrote neither the design nor the code
    attacks the implemented change **and the code it affects**, not the diff alone.
@@ -181,7 +183,12 @@ worktree clean-up is the owner's.
   topic. No ticket is started because a review found something: it is written down
   and waits for the owner.
 - **What runs when** (cost control): per ticket the verification and the narrow
-  review (about 30 minutes plus the review); per set of closed tickets one review of
+  review (about 30 minutes plus the review). The verification includes the flow tests of
+  Rune and Tolk (about 3 minutes more, a step of `./eds.sh build --test`): a ticket which
+  changes Rune's modules, Tolk, the API contract or the answers a client reads must have
+  them green, and a ticket which cannot reach them (a change inside the stone only) runs
+  them as well, as they are part of the build with tests. They do not cover the pages of
+  Rune in a browser, PostgreSQL, load, or a second stone; per set of closed tickets one review of
   the whole code base; per iteration (a set of closed tickets which is merged) a
   **15 minute load test** (16 users, with the pool matched to the load, `-Deds.load.pool=40`, and 0 FAILED; and the realistic profile, about 10 users with pauses up to 5 seconds and the default pool, 0 FAILED and 0 refusals; one run with 40 users and a pool of 60 once before the launch; `RUNNING.md`, "The two load profiles"). The load test is a gate before the commit for a change to the limits, the streams, the HTTP layer or the transactions; per release candidate the long load test
   (hours) and the full review. A 15 minute run is the owner's choice for the
@@ -231,7 +238,7 @@ Whether to set up a standing reviewer with a larger list is a decision of its ow
 | Rule of `PLAN.md` | Level where it is checked |
 |---|---|
 | 1 The build is green | L4 verification |
-| 2 All tests pass | L4 verification |
+| 2 All tests pass (with the flow tests of Rune and Tolk) | L4 verification |
 | 3 Coverage at least 95 % | L4 verification |
 | 4 SonarQube finds nothing new | L4 verification |
 | 5 The review is thorough | R2 before, R4 after, whole-code review per set |

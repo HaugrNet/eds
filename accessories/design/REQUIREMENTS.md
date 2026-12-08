@@ -369,7 +369,7 @@ people working at once", the test is the evidence.
 | Gate | Requirement |
 |---|---|
 | Build | `mvn clean install` of every module from a clean tree is green |
-| Tests | no failure, no error; a skip only for a stated reason (PostgreSQL tests without PostgreSQL, tests reading Rune's sources without Rune); `-Pit` (PostgreSQL, FitNesse, two real stones) green |
+| Tests | no failure, no error; a skip only for a stated reason (PostgreSQL tests without PostgreSQL, tests reading Rune's sources without Rune); `-Pit` (PostgreSQL, FitNesse, two real stones) green; the flow tests of Rune and Tolk against a stone (`accessories/test/flow-gate.sh`, a step of `./eds.sh build --test`) green |
 | Coverage | at least 95 %, overall and of new code, JaCoCo aggregate across modules |
 | SonarQube | the quality gate of the owner's server passes with 0 new violations; no suppression without the owner's approval of that case |
 | SBOM | `./eds.sh build --sbom` is run for each change and read as a hint (CycloneDX of the Maven modules, the container and Rune, scanned with Grype for High and Critical); a finding is updated or written down |

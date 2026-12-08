@@ -15,7 +15,7 @@ In the root folder, there exists a small script, ```eds.sh```, which can be used
 build EDS, Rune and Tolk, and to control the EDS container:
 
 ```bash
-./eds.sh build [eds] [rune] [stone] [tolk] [--test [--no-sonar]] [--sbom] [--podman]
+./eds.sh build [eds] [rune] [stone] [tolk] [--test [--no-sonar] [--no-flow]] [--sbom] [--podman]
 ./eds.sh start [stone] [--masterkey] | stop [--remove] | restart
 ./eds.sh status | logs
 ./eds.sh fitnesse start | fitnesse stop
@@ -26,7 +26,9 @@ build EDS, Rune and Tolk, and to control the EDS container:
 Without a name, ```build``` builds all of them; the tests only run with ```--test```.
 With the tests of EDS, SonarQube analyses the code as well, and the build fails unless
 its quality gate passes (```SONAR_HOST_URL``` and ```SONAR_TOKEN``` name the server and
-the token; ```--no-sonar``` leaves it out).
+the token; ```--no-sonar``` leaves it out). A build of all three parts with the tests also runs the
+flow tests of Rune and Tolk against a stone of their own (`accessories/test/flow-gate.sh`, see
+"Rune and Tolk against a Stone"; ```--no-flow``` leaves it out).
 Rune, the web app, is part of the EDS JAR and served by the EDS container, so
 ```build rune``` also builds the container image.
 ```install``` puts ```eds.sh``` and Tolk on the PATH, in ```~/.local/bin```, with the bash
@@ -2578,15 +2580,31 @@ database server tell the same `databaseMark`.
 
 ## Rune and Tolk against a Stone
 
-Four tests: two need no stone and are part of every build of Rune; two run
-against a running stone, a test system with an empty in-memory database (`EDS_TEST_STONE=true java -jar eds-quarkus/target/eds-rune.jar`). They need Node 24 or
-later, which runs TypeScript as it is; the build keeps one in
+Five tests: three need no stone and are part of every build of Rune (`test-e2e.ts`,
+`test-features.ts` and `test-safety.ts`); two run against a running stone, a test system with
+an empty in-memory database (`EDS_TEST_STONE=true java -jar eds-quarkus/target/eds-rune.jar`).
+They need Node 24 or later, which runs TypeScript as it is; the build keeps one in
 `eds-quarkus/.quinoa/node/`.
+
+`./eds.sh build --test` runs the two which need a stone as a step of its own, after the images
+and before the SBOM (about 3 minutes), when eds, Rune and Tolk are all built; `--no-flow` leaves
+it out, and `build tolk --test`, `build rune --test` alone and `--podman` do not run it (the build
+says so). The step is `accessories/test/flow-gate.sh`, which can also be run alone,
+with `--tolk` naming the Tolk binary of this computer
+(`accessories/test/flow-gate.sh --tolk eds-cli/target/dist/tolk-<version>-linux-amd64`). It starts
+a new test stone for each script, on 127.0.0.1 and ports the kernel gave, with the test MasterKey
+of the repository, stops it at the end, and prints `flow N checks, together M checks`; it needs
+what the build made (the stone's JAR, the Tolk binary, Node, `node_modules` of Rune), and exits 2,
+NOT RUN, with what to build, if one is missing. A failed step keeps its logs and says where. It
+does not cover the pages of Rune in a browser (`scripts/click`), PostgreSQL, load or a second stone.
+
+To run one script against a stone of your own, for debugging:
 
 ```sh
 cd eds-quarkus/src/main/webui
 node scripts/test-e2e.ts      # the convention against its vectors (no stone needed)
 node scripts/test-features.ts    # plans, calendar, location, status (no stone needed)
+node scripts/test-safety.ts      # (no stone needed)
 node node_modules/vite/bin/vite.js build --config vite.flow.config.ts
 node scripts/flow/flow.ts http://localhost:8080            # Rune's modules as several people
 (cd ../../../../eds-cli && go build -o /tmp/tolk ./cmd/tolk)
@@ -2594,7 +2612,7 @@ node scripts/flow/together.ts http://localhost:8080 /tmp/tolk   # Rune and Tolk 
 ```
 
 `flow.ts` and `together.ts` each want a stone without their accounts, so the stone
-is started anew between them. The first two are part of every build of Rune.
+is started anew between them.
 
 ## Chambers: Who Gets the Key, and How
 

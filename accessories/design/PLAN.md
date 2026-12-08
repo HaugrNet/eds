@@ -168,9 +168,12 @@ isn't committed as done, and isn't described as done.
 
 1. **The build is green.** `mvn clean install` of every module passes from a clean
    tree (`./eds.sh build --test` for all three parts). Nothing is left for later
-   with a failing step. The unit tests, the FitNesse suites and Tolk's tests are
-   all part of it (`./eds.sh build tolk --test` for Tolk alone).
-2. **All tests pass.** No failure and no error. A skipped test is skipped for a
+   with a failing step. The unit tests, the FitNesse suites, Tolk's tests and the flow
+   tests of Rune and Tolk against a stone of their own (`accessories/test/flow-gate.sh`,
+   a step of `./eds.sh build --test`) are all part of it (`./eds.sh build tolk --test`
+   for Tolk alone, without the flow tests, which need all three parts).
+2. **All tests pass.** No failure and no error, the flow tests of Rune and Tolk
+   included. A skipped test is skipped for a
    stated reason only: the tests of PostgreSQL without a PostgreSQL database, and
    those which read Rune's sources in a tree without Rune.
 3. **Coverage is at least 95 %**, overall and of the new code, as JaCoCo measures

@@ -126,7 +126,9 @@ Everything is run on the merged iteration branch, from a clean tree, with nothin
 else running on the computer (a build next to a verification gives timeouts that
 are not defects).
 
-- `.claude/scratch/dod.sh` (or its steps): `./eds.sh build --test --no-sonar --sbom`,
+- `.claude/scratch/dod.sh` (or its steps): `./eds.sh build --test --no-sonar --sbom`
+  (which also runs the flow tests of Rune and Tolk against a stone of their own,
+  `accessories/test/flow-gate.sh`; `--no-flow` leaves them out, not for a verification),
   then `-Dstone ... install`, `-Pit install` (the integration tests, the FitNesse
   suites, the real two-stone MasterKey replacement on PostgreSQL), SonarQube analysis
   with the quality gate, and the test of the stone image. Logs go to

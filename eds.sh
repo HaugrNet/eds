@@ -82,6 +82,11 @@ EDS - Encrypted Data Share Control Script
                                  the build fails unless its quality gate
                                  passes (needs SONAR_HOST_URL, SONAR_TOKEN)
         --no-sonar               Run the tests without SonarQube
+        --no-flow                Skip the flow tests, which run with the tests
+                                 of a build of eds, rune and tolk together:
+                                 Rune and Tolk against a stone of their own
+                                 (accessories/test/flow-gate.sh), a few
+                                 minutes more
         --sbom                   Also generate the SBOMs and scan them for
                                  vulnerabilities, fails on High or Critical
                                  findings, like the CI Build (needs eds)
@@ -380,7 +385,7 @@ function edsVersion() {
 # Build
 # ==============================================================================
 function doBuild() {
-    local withTest=false withSbom=false withPodman=false withSonar=true
+    local withTest=false withSbom=false withPodman=false withSonar=true withFlow=true
     local buildEds=false buildRune=false buildStone=false buildTolk=false named=false
     for option in "$@"; do
         case "${option}" in
@@ -392,6 +397,7 @@ function doBuild() {
             --test) withTest=true ;;
             --sbom) withSbom=true ;;
             --no-sonar) withSonar=false ;;
+            --no-flow) withFlow=false ;;
             --podman) withPodman=true ;;
             *) usageError "Unknown build option: ${option}"; return 1 ;;
         esac
@@ -449,6 +455,10 @@ function doBuild() {
     [[ ${#images[@]} -gt 0 && "${withPodman}" != true ]] && tools+=(podman)
     [[ "${buildTolk}" == true ]] && tools+=(go)
     [[ "${withSbom}" == true ]] && tools+=(grype jq syft)
+    # The flow tests of Rune and Tolk need all three, with the tests; the script checks the rest
+    local flowRuns=false
+    [[ "${withTest}" == true && "${withFlow}" == true && "${buildEds}" == true && "${buildRune}" == true && "${buildTolk}" == true ]] && flowRuns=true
+    [[ "${flowRuns}" == true ]] && tools+=(curl)
     # SonarQube runs with the local Java, also after a build with --podman
     [[ "${withSonar}" == true && "${withPodman}" == true ]] && tools+=(java)
 
@@ -539,6 +549,13 @@ function doBuild() {
         runStep "Earlier images of EDS removed" prune-images pruneImages || { summary; return 1; }
     fi
 
+    # A failed flow test is recorded and the build goes on, as for the SBOM: one summary shows every red step
+    if [[ "${flowRuns}" == true ]]; then
+        flowStep || true
+    elif [[ "${withTest}" == true ]]; then
+        echo "  [..]   Rune and Tolk against a stone: not run ($([[ "${withFlow}" == true ]] && echo "needs eds, rune and Tolk built with --test" || echo "--no-flow"))"
+    fi
+
     if [[ "${withSbom}" == true ]]; then
         sbomChecks "${images[@]}"
     fi
@@ -565,6 +582,27 @@ function doBuild() {
     echo
     echo "Completed in $(elapsed "${start}")."
     summary "Build succeeded."
+}
+
+# Rune and Tolk against a stone of their own, the flow tests: accessories/test/flow-gate.sh, which
+# prints the number of checks of both as its last line
+function flowStep() {
+    local log="${logDir}/flow.log" start=${SECONDS} code=0 pid
+    # In the background, with a wait, so that a signal to this script reaches the stone of the tests: it is stopped, not left
+    "${scriptDir}/accessories/test/flow-gate.sh" --jar "${appJar}" --tolk "$(tolkBinary)" > "${log}" 2>&1 &
+    pid=$!
+    trap 'kill -TERM "${pid}" 2> /dev/null; wait "${pid}" 2> /dev/null; exit 143' INT TERM HUP
+    wait "${pid}" || code=$?
+    trap - INT TERM HUP
+    if [[ ${code} -eq 0 ]]; then
+        ok "Rune and Tolk against a stone: $(tail -n 1 "${log}") ($(elapsed "${start}"))"
+        return 0
+    fi
+
+    fail "Rune and Tolk against a stone"
+    echo "         Last lines of ${log}:"
+    tail -n 25 "${log}" | sed 's/^/         | /'
+    return 1
 }
 
 # Builds the Podman build container image, unless it already exists. The
@@ -1559,7 +1597,7 @@ _eds_sh() {
     else
         case "${COMP_WORDS[1]}" in
             build) words=(eds rune stone tolk all --test --sbom --podman)
-                   [[ " ${COMP_WORDS[*]} " == *" --test "* ]] && words+=(--no-sonar) ;;
+                   [[ " ${COMP_WORDS[*]} " == *" --test "* ]] && words+=(--no-sonar --no-flow) ;;
             start | restart) words=(stone rune --masterkey)
                    [[ " ${COMP_WORDS[*]} " == *" stone "* || " ${COMP_WORDS[*]} " == *" rune "* ]] \
                        && words=(--masterkey) ;;

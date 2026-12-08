@@ -8,8 +8,9 @@ import { askPassphrase } from './passphrase-prompt';
 export const SERVER_SETTINGS = 'server-settings';
 
 /**
- * The settings of EDS, for the Stone Administrator: reviewed in groups,
- * changed in place and saved together; EDS takes all changes or none.
+ * The settings of EDS, reviewed in groups, changed in place and saved
+ * together by the first Stone Administrator; EDS takes all changes or none.
+ * Every other administrator only reads them (`setReadOnly`).
  * Shown in a window over the panes (server-window.ts).
  * Settings Rune doesn't know show as they are, at the end.
  */
@@ -26,9 +27,20 @@ export class EdsServer extends HTMLElement {
   private careful = new Set<string>();
   /** Further sections shown after the settings: the features and the status keys of the stone. */
   private sections: HTMLElement[] = [];
+  /** Whether the settings are only read: no field to edit, no Save, no Discard. */
+  private readOnly = false;
 
   setSections(sections: HTMLElement[]): void {
     this.sections = sections;
+  }
+
+  /** Set at every opening of the window, before the settings are read. */
+  setReadOnly(readOnly: boolean): void {
+    this.readOnly = readOnly;
+    // The settings were read at the start (app.ts) before the window was opened: they are drawn again, so no editable form is shown meanwhile.
+    if (Object.keys(this.stored).length > 0) {
+      this.render();
+    }
   }
 
   connectedCallback(): void {
@@ -124,6 +136,7 @@ export class EdsServer extends HTMLElement {
         h('h3', {}, group.title),
         group.note ? h('p', { class: 'muted small' }, group.note) : null,
         ...group.settings.map((setting) => this.row(setting)))), ...this.sections);
+    this.save.hidden = this.discard.hidden = this.readOnly;
     this.showDirty();
   }
 
@@ -138,7 +151,7 @@ export class EdsServer extends HTMLElement {
       this.showDirty();
     };
     let field: HTMLElement;
-    if (setting.kind === 'fixed') {
+    if (setting.kind === 'fixed' || this.readOnly) {
       const shown = value === 'true' ? t('Yes') : value === 'false' ? t('No') : value || t('not set');
       field = h('span', { class: 'setting-fixed', id }, shown);
     } else if (setting.kind === 'switch') {

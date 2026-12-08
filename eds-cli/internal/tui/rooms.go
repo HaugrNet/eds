@@ -457,7 +457,7 @@ func (m *model) newUser() {
 				}
 				m.menu(i18n.Rune("Role"), []item{
 					{label: i18n.Rune("User"), hint: i18n.Rune("Works in the rooms they are added to."), do: create(client.RoleStandard)},
-					{label: i18n.Rune("Administrator"), hint: i18n.Rune("Also manages the users, the rooms and the settings of the stone. Only you make, unmake or delete administrators."), do: create(client.RoleAdmin)},
+					{label: i18n.Rune("Administrator"), hint: i18n.Rune("Also creates and invites users and reads the settings of the stone. Only you change them, and make, unmake or delete administrators."), do: create(client.RoleAdmin)},
 				}, 0)
 				return nil
 			})
@@ -470,7 +470,7 @@ func (m *model) newUser() {
 // changeRole makes a user an administrator, or an administrator a user.
 func (m *model) changeRole(user client.Member) {
 	role, title := client.RoleAdmin, i18n.Rune("Make administrator")
-	question := i18n.Rune("Make {name} an administrator? They can then manage the users, the rooms and the settings of the stone.", "name", user.AccountName)
+	question := i18n.Rune("Make {name} an administrator? They can then create and invite users and read the settings and the rooms of the stone. They manage a room only where they are its administrator; changing the settings and the features, and deleting users, stay with you.", "name", user.AccountName)
 	done := i18n.T("%s is an administrator on %s.", user.AccountName, m.stone.Name)
 	if user.MemberRole == client.RoleAdmin {
 		role, title = client.RoleStandard, i18n.Rune("Make user")

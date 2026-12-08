@@ -203,8 +203,13 @@ As of 2026-11-17.
   dialog has the choice "User" or "Administrator"; for other administrators it makes users.
   A user's details have "Make administrator" or "Make user" for the first, never for
   itself; "Delete user" is shown to the first only, and for users only, so an
-  administrator is made a user first. The server window and the room buttons are still
-  shown to every administrator, and the stone refuses an unmarked one (ACCESS-1b).
+  administrator is made a user first. The server window is opened by every administrator,
+  who reads the settings and the features there; for one who is not the first it is
+  read-only (no Save, Offer, Update or Withdraw, and a note says why), the chat is offered
+  at the start by the first only, and the account menu and the status line say "Administrator"
+  for another administrator and "Stone Administrator" for the first. The management of a
+  room (the members, the removal of a user from a room) is shown to the administrators of the
+  room and to the first Stone Administrator (ACCESS-1b, `access-rules.ts`).
   The list marks "first admin" and "admin", from `Member.firstAdministrator`.
   Invitations are unchanged: they never carried a role, and the stone now refuses
   one that does. The flow test checks the rules as a second administrator.

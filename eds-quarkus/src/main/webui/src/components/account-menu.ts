@@ -2,7 +2,8 @@ import type { Member } from '../api';
 import { openStonesWindow } from './stones-window';
 import { openKeysDialog } from './keys-dialog';
 import { keyState } from '../e2e/identity';
-import { isStoneAdministrator, myAccount, setOwnAvatar } from '../account';
+import { hasAdministratorRole, myAccount, setOwnAvatar } from '../account';
+import { mayChangeStone, roleOf } from '../access-rules';
 import { avatar } from '../avatars';
 import { h } from '../dom';
 import { t } from '../i18n';
@@ -63,6 +64,15 @@ export class AccountMenu {
     this.button.setAttribute('aria-label', this.button.title);
   }
 
+  /** The role under the name: the first Stone Administrator, another administrator, or nothing for a user. */
+  private roleLabel(): HTMLElement | null {
+    const role = roleOf(this.me);
+    if (role === 'user') {
+      return null;
+    }
+    return h('span', { class: 'muted small' }, role === 'first' ? t('Stone Administrator') : t('Administrator'));
+  }
+
   private async open(): Promise<void> {
     // Opened right after the login, the account may still be on its way: the
     // items of a Stone Administrator depend on it.
@@ -82,7 +92,7 @@ export class AccountMenu {
     this.menu.replaceChildren(
       h('div', { class: 'menu-head' }, avatar('user', this.me?.avatar, name, 'large'),
         h('span', {}, h('strong', {}, name),
-          isStoneAdministrator(this.me) ? h('span', { class: 'muted small' }, t('Stone Administrator')) : null)),
+          this.roleLabel())),
       item(t('Change avatar…'), () => openAvatarDialog('user', t('Your avatar'), name, this.me?.avatar, setOwnAvatar)),
       item(t('Change passphrase…'), () => openPassphraseDialog()),
       item(t('Account recovery code…'), () => void openAccountRecoveryDialog(this.me), this.me && !this.me.hasRecoveryKey ? t('none') : undefined),
@@ -93,9 +103,10 @@ export class AccountMenu {
       item(t('Panes…'), () => openSettingsDialog(this.workspace, 'panes')),
       item(t('Notifications…'), () => openNotificationDialog(() => undefined), notificationState(level())),
       item(t('Online status…'), () => openSettingsDialog(this.workspace, 'presence'), showMe() ? t('shown') : t('not shown')),
-      ...(isStoneAdministrator(this.me) ? [
+      ...(hasAdministratorRole(this.me) ? [
         h('hr', { role: 'separator' }),
-        item(t('Stone settings…'), () => this.element.dispatchEvent(new CustomEvent('open-server', { bubbles: true }))),
+        // Every administrator reads the settings; only the first Stone Administrator changes them.
+        item(t('Stone settings…'), () => this.element.dispatchEvent(new CustomEvent('open-server', { bubbles: true, detail: { readOnly: !mayChangeStone(this.me) } }))),
         item(t('Stones…'), () => openStonesWindow()),
       ] : []),
       h('hr', { role: 'separator' }),

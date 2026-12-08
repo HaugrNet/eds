@@ -9,6 +9,7 @@ import { sizedPicture, pictureIds } from '../src/avatar-pictures.ts';
 import { sizedEventPicture } from '../src/event-icons.ts';
 import { MAX_NAME_LENGTH, nameProblem, plainName, shownName } from '../src/e2e/name-rules.ts';
 import { appRoot } from '../src/app-root.ts';
+import { managesRoom, mayChangeStone, roleOf } from '../src/access-rules.ts';
 import { invitationFragment } from '../src/e2e/convention.ts';
 import { fromBase32 } from '../src/e2e/bytes.ts';
 import { noteGiven, tally, REACTIONS, type Given } from '../src/reactions.ts';
@@ -230,6 +231,17 @@ same('a plain name is trimmed with the stone\'s set, and a run of spaces is one 
 same('a tab inside stays, and so does a mark of the stone\'s other rules', [plainName('a\tb'), plainName('\uFEFFx')], ['a\tb', '\uFEFFx']);
 same('a plain name is in normal form C', plainName('e\u0301 .txt'), 'é .txt');
 
+// --- Who may do what in the stone (ACCESS-1b) ---------------------------------------------
+// The stone's rule: the settings, the features and deleting users are for the first Stone Administrator (the mark); a room is managed
+// by the administrators of the room, and by that same account. Every administrator reads.
+same('a room is managed by its administrators and by the first Stone Administrator', [managesRoom('ADMIN', false), managesRoom('SYSOP', false), managesRoom('READ', true), managesRoom(undefined, true)],
+  [true, true, true, true]);
+same('an administrator of the stone who is not in the room, or only reads or writes there, does not manage it', [managesRoom('READ', false), managesRoom('WRITE', false), managesRoom(undefined, false)], [false, false, false]);
+same('the role of an account', [roleOf({ memberRole: 'ADMIN', firstAdministrator: true }), roleOf({ memberRole: 'ADMIN' }), roleOf({ memberRole: 'ADMIN', firstAdministrator: false }),
+  roleOf({ memberRole: 'STANDARD' }), roleOf({}), roleOf(undefined)], ['first', 'administrator', 'administrator', 'user', 'user', 'user']);
+same('only the mark changes the settings and the features', [mayChangeStone({ memberRole: 'ADMIN', firstAdministrator: true }), mayChangeStone({ memberRole: 'ADMIN' }), mayChangeStone({ memberRole: 'STANDARD' }), mayChangeStone(undefined)],
+  [true, false, false, false]);
+
 // --- The root of the app ----------------------------------------------------------------
 same('the root of the stone', [appRoot('/'), appRoot('/index.html')], ['/', '/']);
 same('the prefix of a reverse proxy is kept', [appRoot('/rune/'), appRoot('/rune/index.html')], ['/rune/', '/rune/']);
@@ -449,6 +461,22 @@ function page(locks: FakeLocks | null, id: string, log: string[], extra: { sweep
     [named('components/files.ts', 'private async createFolder', 'protectName(').includes('refuseName('), named('components/file-actions.ts', 'async function rename(', 'protectName(').includes('refuseName('),
       named('components/chat-pane.ts', "const create = h('button'", 'protectName(').includes('refuseName(')], [true, true, true]);
   same('a name in a chamber is stored in its plain form', named('e2e/names.ts', 'export async function protectName', 'export async function revealName').includes('plainName(name)'), true);
+  const claim = /manages? the users, the rooms and the settings of the stone/;
+  same('no text claims that an administrator manages the settings of the stone', ['i18n/de.json', 'components/circles.ts', 'components/new-user-dialog.ts'].map((file) => claim.test(source(file))), [false, false, false]);
+  same('the role of the account is not called the mark', ['account.ts', 'components/circles.ts', 'components/app.ts', 'components/account-menu.ts'].map((file) => source(file).includes('isStoneAdministrator')), [false, false, false, false]);
+  same('a room is managed by the rule of access-rules, and the other places take the same rule',
+    [source('components/circles.ts').includes('|| this.stoneAdministrator'), (source('components/circles.ts').match(/managesRoom\(/g) ?? []).length], [false, 2]);
+  same('the chat is offered only by an account which may change the stone, and the window opens read-only for the others',
+    [/mayChangeStone\(account\) \? offerChat\(\)/.test(source('components/app.ts')), /openServerWindow\(this\.serverSettings, \(event as CustomEvent<\{ readOnly: boolean \}>\)\.detail\.readOnly\)/.test(source('components/app.ts')),
+      /open-server', \{ bubbles: true, detail: \{ readOnly: !mayChangeStone\(this\.me\) \} \}/.test(source('components/account-menu.ts'))], [true, true, true]);
+  const windowSource = source('components/server-window.ts');
+  same('the window is set read-only before the settings are read, and offers no change of the features then',
+    [windowSource.indexOf('settings.setReadOnly(readOnly)') > 0, windowSource.indexOf('settings.setReadOnly(readOnly)') < windowSource.indexOf('void settings.load()'), windowSource.includes('stoneFeatures(readOnly)')], [true, true, true]);
+  const settingsSource = source('components/server-settings.ts');
+  same('setting a stone window read-only draws the settings which are already loaded again, so an editable window is never shown to the others',
+    /setReadOnly\(readOnly: boolean\): void \{(?:(?!\n  }\n)[\s\S])*?this\.render\(\)/.test(settingsSource), true);
+  same('the settings show as plain text and without Save or Discard when read-only, at every render',
+    [/private render\(\): void \{[\s\S]*?this\.readOnly[\s\S]*?\n  }\n/.test(settingsSource), /\.hidden = this\.readOnly/.test(settingsSource)], [true, true]);
   const guard = source('staging-guard.ts');
   same('the guard never mentions the key store, the root of the storage, or a removal', [/rune-keys|getDirectory|removeEntry|\.remove\(|localStorage/.test(guard)], [false]);
   const storageSource = source('storage.ts');

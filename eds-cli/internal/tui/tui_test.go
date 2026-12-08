@@ -416,6 +416,8 @@ func TestUsersAndRoles(t *testing.T) {
 	d.shows("admin  first admin")
 	d.keys("N", "olga", "enter", "a long passphrase for olga", "enter", "a long passphrase for olga", "enter")
 	d.shows("Role", "User", "Administrator")
+	// What an administrator does is told as the stone has it (the line is cut at the edge of the menu).
+	d.shows("Also creates and invites users and reads")
 	d.keys("down", "enter")
 	d.shows("Confirm with your passphrase")
 	d.keys(containerSecret, "enter")
@@ -452,6 +454,13 @@ func TestUsersAndRoles(t *testing.T) {
 		}
 		return false
 	})
+	// The question to make a user an administrator does not claim the settings of the stone.
+	d.keys("r")
+	if d.m.over == nil || d.m.over.title != "Make administrator" || len(d.m.over.lines) != 1 ||
+		d.m.over.lines[0] != "Make olga an administrator? They can then create and invite users and read the settings and the rooms of the stone. They manage a room only where they are its administrator; changing the settings and the features, and deleting users, stay with you." {
+		t.Fatalf("r on olga as a user: %+v", d.m.over)
+	}
+	d.keys("n")
 	// Not for the first itself.
 	for d.m.current().kind != rowUser || d.m.current().user.AccountName != "admin" {
 		d.keys("up")

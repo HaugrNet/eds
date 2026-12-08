@@ -1,10 +1,11 @@
-import type { Circle } from '../api';
+import type { Circle, Member } from '../api';
 import { session } from '../session';
 import { chat, offerChat, type ChatMessage } from '../chat';
 import { forgetKeys, KEYS_CHANGED, loadKeys } from '../e2e/identity';
 import { forgetRooms, isChamberRoom } from '../e2e/rooms';
 import { h } from '../dom';
-import { accessIn, isStoneAdministrator, myAccount, tendChamber } from '../account';
+import { accessIn, hasAdministratorRole, myAccount, tendChamber } from '../account';
+import { mayChangeStone, roleOf } from '../access-rules';
 import { forgetRoom, startNotifications } from '../notifications';
 import { restoreDownloads } from '../downloads';
 import { brandMark } from './brand';
@@ -124,7 +125,7 @@ export class EdsApp extends HTMLElement {
     this.workspace.place();
     void this.checkAdministrator();
     // "Server settings" of the account menu.
-    this.addEventListener('open-server', () => openServerWindow(this.serverSettings));
+    this.addEventListener('open-server', (event) => openServerWindow(this.serverSettings, (event as CustomEvent<{ readOnly: boolean }>).detail.readOnly));
 
     // The room picker follows the rooms pane: its rooms, and whether it's shown.
     this.roomPicker.addEventListener('change', () => this.circlesPane.open(this.roomPicker.value));
@@ -211,7 +212,7 @@ export class EdsApp extends HTMLElement {
     // The member's keys for chambers, as far as this device has them; and a
     // stone which doesn't offer the chat yet gets it from its administrator.
     void loadKeys().catch(() => undefined);
-    void myAccount().then((account) => (isStoneAdministrator(account) ? offerChat() : undefined)).catch(() => undefined);
+    void myAccount().then((account) => (mayChangeStone(account) ? offerChat() : undefined)).catch(() => undefined);
   }
 
   /**
@@ -278,16 +279,17 @@ export class EdsApp extends HTMLElement {
     })();
   }
 
-  /** The Stone Administrator gets more in the status line, from the settings of EDS. */
+  /** An administrator gets more in the status line, from the settings of EDS, which every administrator reads. */
   private async checkAdministrator(): Promise<void> {
-    let administrator = false;
+    let account: Member | undefined;
     try {
-      administrator = isStoneAdministrator(await myAccount());
+      account = await myAccount();
     } catch {
       // Without the account, there are no settings of EDS.
+      return;
     }
-    if (administrator && this.isConnected) {
-      this.statusLine.setAdministrator();
+    if (hasAdministratorRole(account) && this.isConnected) {
+      this.statusLine.setAdministrator(roleOf(account) === 'first');
       void this.serverSettings.load();
     }
   }

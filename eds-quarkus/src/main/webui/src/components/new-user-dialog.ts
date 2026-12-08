@@ -6,8 +6,8 @@ import { t } from '../i18n';
 import { passphraseField } from './passphrase-prompt';
 
 /**
- * Creates a user with a name and a passphrase, without an invitation; only
- * the Stone Administrator may. The passphrase is then given to the person
+ * Creates a user with a name and a passphrase, without an invitation; every
+ * administrator may. The passphrase is then given to the person
  * by other means, who must choose their own at the first login (the stone
  * allows nothing else until then). `created` gets
  * the new user's ID. The first Stone Administrator also chooses whether
@@ -21,7 +21,7 @@ export function openNewUserDialog(created: (memberId: string | undefined) => voi
     ? h('fieldset', { class: 'stack' },
       h('legend', {}, t('Role')),
       h('label', { class: 'check' }, user, h('span', {}, h('strong', {}, t('User')), ' ', h('span', { class: 'muted' }, t('Works in the rooms they are added to.')))),
-      h('label', { class: 'check' }, administrator, h('span', {}, h('strong', {}, t('Administrator')), ' ', h('span', { class: 'muted' }, t('Also manages the users, the rooms and the settings of the stone. Only you make, unmake or delete administrators.')))))
+      h('label', { class: 'check' }, administrator, h('span', {}, h('strong', {}, t('Administrator')), ' ', h('span', { class: 'muted' }, t('Also creates and invites users and reads the settings of the stone. Only you change them, and make, unmake or delete administrators.')))))
     : null;
   const name = h('input', { required: true, maxlength: 75, autocomplete: 'off', placeholder: t('Account name') });
   const passphrase = h('input', { type: 'password', autocomplete: 'new-password', required: true, minlength: 15 });

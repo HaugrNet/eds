@@ -404,7 +404,7 @@ export async function renameRoom(circleId: string, name: string): Promise<void> 
   document.dispatchEvent(new CustomEvent('room-renamed'));
 }
 
-/** Every room in EDS; only for the Stone Administrator. */
+/** Every room in EDS; for every administrator, who reads them. */
 export async function allRooms(): Promise<Circle[]> {
   return (await api.circles.getCircles()).circles ?? [];
 }
@@ -415,7 +415,8 @@ export async function listUsers(): Promise<Member[]> {
   return (response.members ?? []).sort((a, b) => (a.accountName ?? '').localeCompare(b.accountName ?? ''));
 }
 
-export function isStoneAdministrator(member: Member | undefined): boolean {
+/** Whether an account holds the role of administrator; the first Stone Administrator alone has the mark (`isFirstAdministrator`). */
+export function hasAdministratorRole(member: Member | undefined): boolean {
   return member?.memberRole === MemberRole.Admin;
 }
 
@@ -444,8 +445,8 @@ export async function roomsOf(memberId: string): Promise<Circle[]> {
 
 /**
  * Creates a user with a passphrase (`made`, which the person must change at
- * the first login), without invitation; only a Stone Administrator may, and
- * only the first may make it an administrator. (An invitation always makes a
+ * the first login), without invitation; only an administrator may, and
+ * only the first Stone Administrator may make it an administrator. (An invitation always makes a
  * user.) The creating member's own passphrase, `passphrase`, is needed.
  */
 export async function createUser(name: string, made: string, role: MemberRole, passphrase: string): Promise<string | undefined> {

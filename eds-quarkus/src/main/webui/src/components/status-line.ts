@@ -8,8 +8,8 @@ import { t } from '../i18n';
 /**
  * The line at the bottom: "Your Rune is running on Haugr EDS" with the
  * version, "Test system" if the data doesn't survive a restart, whether the live
- * connection (chat, changes of files) is up, and who is logged in. The
- * Stone Administrator also sees the encryption in use, and a warning while
+ * connection (chat, changes of files) is up, and who is logged in. An
+ * administrator also sees the encryption in use, and a warning while
  * EDS isn't ready; these come from the settings of EDS (server-settings.ts).
  */
 export class StatusLine {
@@ -47,8 +47,9 @@ export class StatusLine {
     }).catch(() => undefined);
   }
 
-  setAdministrator(): void {
-    this.who.textContent = `${session()?.accountName ?? ''} · ${t('Stone Administrator')}`;
+  /** Shows the role after the name: the first Stone Administrator, or another administrator. */
+  setAdministrator(first: boolean): void {
+    this.who.textContent = `${session()?.accountName ?? ''} · ${first ? t('Stone Administrator') : t('Administrator')}`;
   }
 
   close(): void {

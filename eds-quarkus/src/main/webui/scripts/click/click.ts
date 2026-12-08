@@ -1317,6 +1317,35 @@ async function together(admin: Browser): Promise<void> {
     step('on a phone, one pane at a time, switched by the tabs');
   });
 
+  // Not run when it was written (ACCESS-1b): there was no browser at hand. An administrator who is not the first reads the settings of the stone, and changes none.
+  const EDDA = { name: 'edda', passphrase: 'edda reads the settings but does not change them' };
+  await part('A second administrator', async () => {
+    await admin.click('New user');
+    await admin.fill('Name', EDDA.name);
+    await admin.fill('Passphrase', made(EDDA));
+    await admin.fill('Repeat the passphrase', made(EDDA));
+    await admin.tick('Administrator');
+    await admin.click('Create user');
+    await admin.gone('Create user');
+    await admin.see(EDDA.name, 'eds-circles');
+    const edda = await open('edda');
+    await firstLogin(edda, EDDA);
+    await edda.clickAt('.account-button');
+    await edda.see('Administrator', '.account-menu .menu-head');
+    await edda.gone('Stone Administrator', '.account-menu .menu-head');
+    await edda.press('Escape');
+    step('edda is an administrator, and the menu does not call her the Stone Administrator');
+    await menu(edda, 'Stone settings…');
+    await edda.see('Only the Stone Administrator changes the settings and the features of the stone.', 'dialog[open]');
+    await edda.see('Features', 'dialog[open]');
+    const changes = await edda.run<boolean>(`() => rune.visible('dialog[open] button').some((b) => /^(Save|Discard|Offer|Update|Withdraw)/.test(b.textContent.trim()))`);
+    if (changes) {
+      throw new Error('the settings window of an administrator who is not the first offers a change');
+    }
+    await edda.click('Close', 'dialog[open]');
+    step('her settings window reads the settings and the features, and offers no Save, Offer, Update or Withdraw');
+  });
+
   await part('Leaving, removing and deleting', async () => {
     bjorn.answer(true);
     await bjorn.click('Members', 'header');

@@ -6,16 +6,19 @@ import { stoneStatusKeys } from './stone-status-keys';
 import type { EdsServer } from './server-settings';
 
 /**
- * The settings of EDS in a window that floats over the panes, for the
- * Stone Administrator: opened from the account menu. Rune's knot goes
+ * The settings of EDS in a window that floats over the panes, opened from
+ * the account menu. Every administrator reads them; only the first Stone
+ * Administrator changes them, so for the others the window is read-only
+ * (`readOnly`): no Save, and no Offer, Update or Withdraw of a feature. Rune's knot goes
  * around it, as a frame with round corners, to show that it lies on top.
  * Edits that weren't saved are asked about before it closes.
  */
-export function openServerWindow(settings: EdsServer): void {
+export function openServerWindow(settings: EdsServer, readOnly: boolean): void {
   const frame = knotFrame('window-knot');
-  const features = stoneFeatures();
+  const features = stoneFeatures(readOnly);
   const keys = stoneStatusKeys();
   settings.setSections([features.element, keys.element]);
+  settings.setReadOnly(readOnly);
   const leave = () => {
     if (!settings.dirty() || confirm(t('Close without saving the changes?'))) {
       dialog.close();
@@ -26,6 +29,7 @@ export function openServerWindow(settings: EdsServer): void {
     frame.element,
     h('div', { class: 'window-body' },
       h('header', {}, h('h2', {}, t('Stone settings')), close),
+      readOnly ? h('p', { class: 'muted small' }, t('Only the Stone Administrator changes the settings and the features of the stone. You can read them.')) : null,
       settings));
   // Escape closes as the button does.
   dialog.addEventListener('cancel', (event) => {

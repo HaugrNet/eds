@@ -8,8 +8,9 @@ import { CredentialType, FeatureState, MemberRole, TrustLevel } from '../../src/
 import { api, base64, BASE_PATH, login, session, sessionEnded } from '../../src/session';
 import { protectBlob, revealBlob } from '../../src/e2e/files';
 import {
-  acceptInvitation, addMember, changePassphrase, createRoom, createUser, deleteUser, inviteToRoom, listMembers, listUsers, mustChoosePassphrase, myRooms, removeMember, repairRoom, setAccess, setRole,
+  acceptInvitation, addMember, changePassphrase, createRoom, createUser, deleteUser, inviteToRoom, listMembers, listUsers, mustChoosePassphrase, myAccount, myRooms, myTrustees, removeMember, repairRoom, setAccess, setRole,
 } from '../../src/account';
+import { managesRoom, mayChangeStone } from '../../src/access-rules';
 import { chat, offerChat, type ChatMessage, type ChatReceipt } from '../../src/chat';
 import { invitationFragment, parseInvitationFragment } from '../../src/e2e/convention';
 import { createKeys, fingerprintOf, forgetKeys, keyState, loadKeys, ownFingerprint, unlockKeys } from '../../src/e2e/identity';
@@ -210,6 +211,9 @@ const ops: Record<string, (...args: any[]) => Promise<unknown>> = {
     mine = next;
     return { accountCode };
   },
+  // What Rune offers to this user, as the pane of the rooms and the window of the settings decide it: from the role and the mark of the account, and the trust level in the room.
+  mayChangeStone: async () => mayChangeStone(await myAccount()),
+  managesRoom: async (circleId: string) => managesRoom((await myTrustees()).find((trustee) => trustee.circleId === circleId)?.trustLevel, (await myAccount())?.firstAdministrator === true),
   // The role of a user as the list of users tells it, and whether it is the first administrator.
   userRole: async (name: string) => {
     const user = (await listUsers()).find((one) => one.accountName === name);

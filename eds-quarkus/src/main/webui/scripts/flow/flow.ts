@@ -72,6 +72,14 @@ try {
   yes('the second reads the settings', (await second.do('readSettings')) > 0);
   await refusedForTheStoneAdministrator(second, 'the second changes no setting', 'changeSetting', 'eds.system.locale', 'DA');
   await second.refused('the second offers no feature', 'offerFeature', 'calendar');
+  same('Rune offers the changes of the stone to the first administrator only', [await admin.do('mayChangeStone'), await second.do('mayChangeStone')], [true, false]);
+  // The management of a room which Rune offers is what the stone allows: a room administrator and the first Stone Administrator may, another administrator of the stone may not.
+  const hall = (await erin.do('createRoom', 'Flow second admin', false)).circleId as string;
+  await erin.do('addMember', hall, await erin.do('userId', 'flow-alice'), 'READ');
+  same('Rune offers the management of a room to its administrator and to the first Stone Administrator, not to the second administrator',
+    [await erin.do('managesRoom', hall), await admin.do('managesRoom', hall), await second.do('managesRoom', hall)], [true, true, false]);
+  await second.refused('the second removes no one from a room it does not administer', 'removeMember', hall, await erin.do('userId', 'flow-alice'));
+  await admin.do('removeMember', hall, await erin.do('userId', 'flow-alice'));
   await admin.do('deleteUser', 'flow-made-by-second');
   same('the first deletes users', await admin.do('userRole', 'flow-made-by-second'), null);
   await admin.do('deleteUser', 'flow-second-admin');

@@ -6,11 +6,12 @@ import { featureLabel } from './features-dialog';
 import { own } from '../own';
 
 /**
- * The features this stone offers to its rooms (FEATURES.md), for the Stone
- * Administrator: each feature Rune knows can be offered, brought up to Rune's
- * version, or withdrawn once no room has it.
+ * The features this stone offers to its rooms (FEATURES.md): each feature Rune
+ * knows can be offered, brought up to Rune's version, or withdrawn once no
+ * room has it, by the first Stone Administrator. For another administrator
+ * (`readOnly`) the list only says what is offered.
  */
-export function stoneFeatures(): { element: HTMLElement; load: () => Promise<void> } {
+export function stoneFeatures(readOnly: boolean): { element: HTMLElement; load: () => Promise<void> } {
   const status = h('p', { class: 'error small', role: 'alert' });
   const list = h('div', { class: 'stack' });
   const element = h('section', { class: 'setting-group' },
@@ -37,10 +38,10 @@ export function stoneFeatures(): { element: HTMLElement; load: () => Promise<voi
         const told = version === undefined ? t('not offered')
           : mine !== undefined && mine > version ? t('offered, version {version}; Rune has version {mine}', { version, mine })
             : t('offered, version {version}', { version });
-        const offer = mine !== undefined && (version === undefined || mine > version)
+        const offer = !readOnly && mine !== undefined && (version === undefined || mine > version)
           ? h('button', { type: 'button', class: 'secondary small', onclick: () => void run(() => offerFeature(name as typeof FEATURES[number])) }, version === undefined ? t('Offer') : t('Update'))
           : null;
-        const withdraw = version !== undefined
+        const withdraw = !readOnly && version !== undefined
           ? h('button', { type: 'button', class: 'link danger', onclick: () => {
             if (confirm(t('Stop offering {feature}? This works only when no room has it.', { feature: featureLabel(name) }))) {
               void run(() => withdrawFeature(name));

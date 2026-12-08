@@ -1,8 +1,9 @@
 import { MemberRole, TrustLevel, type Circle, type Member } from '../api';
+import { managesRoom } from '../access-rules';
 import { openNewRoomDialog } from './new-room-dialog';
 import { isChamberRoom } from '../e2e/rooms';
 import { clear, h } from '../dom';
-import { addMember, allRooms, renameRoom, setRoomAvatar, deleteUser, isFirstAdministrator, isStoneAdministrator, listUsers, myTrustees, removeMember, roomsOf, setRole } from '../account';
+import { addMember, allRooms, renameRoom, setRoomAvatar, deleteUser, hasAdministratorRole, isFirstAdministrator, listUsers, myTrustees, removeMember, roomsOf, setRole } from '../account';
 import { count, unread, watchRooms } from '../notifications';
 import { chat } from '../chat';
 import { api, errorMessage, session } from '../session';
@@ -20,8 +21,9 @@ import { callButton } from './call-button';
  * Rooms on top, users below. Clicking a room opens it (fires `select` with
  * the Circle) and shows its members; the arrow only shows them. Clicking a
  * user shows their rooms. Room administrators add and remove members there;
- * the Stone Administrator also creates and deletes users, and sees every
- * room. Rune calls a Circle a room; the code keeps the EDS name.
+ * every administrator also creates users and sees every room; the first
+ * Stone Administrator deletes users and manages every room. Rune calls a
+ * Circle a room; the code keeps the EDS name.
  */
 export class EdsCircles extends HTMLElement {
   private list = h('ul', { class: 'circles' });
@@ -39,7 +41,8 @@ export class EdsCircles extends HTMLElement {
   private openDetails = new Map<string, () => Promise<void>>();
   /** The own trust level per room. */
   private levels = new Map<string, TrustLevel>();
-  private stoneAdministrator = false;
+  /** Whether the account holds the role of administrator, as the first Stone Administrator does and others may. */
+  private administrator = false;
   /** The first Stone Administrator, who alone makes, unmakes or deletes administrators. */
   private firstAdministrator = false;
   /** The rooms the member is in, as last loaded. */
@@ -132,10 +135,10 @@ export class EdsCircles extends HTMLElement {
     const generation = ++this.generation;
     const [trustees, users] = await Promise.allSettled([myTrustees(), listUsers()]);
     const me = users.status === 'fulfilled' ? users.value.find((u) => u.memberId === session()?.memberId) : undefined;
-    const stoneAdministrator = isStoneAdministrator(me);
+    const administrator = hasAdministratorRole(me);
     const firstAdministrator = isFirstAdministrator(me);
     let everyRoom: Circle[] = [];
-    if (stoneAdministrator) {
+    if (administrator) {
       try {
         everyRoom = await allRooms();
       } catch {
@@ -160,9 +163,9 @@ export class EdsCircles extends HTMLElement {
     this.rendered.abort();
     this.rendered = new AbortController();
     this.openDetails.clear();
-    this.stoneAdministrator = stoneAdministrator;
+    this.administrator = administrator;
     this.firstAdministrator = firstAdministrator;
-    this.newUser.hidden = !stoneAdministrator;
+    this.newUser.hidden = !administrator;
     this.status.textContent = '';
     this.usersStatus.textContent = '';
 
@@ -231,7 +234,7 @@ export class EdsCircles extends HTMLElement {
       if (open) {
         this.expandedRooms.add(circleId);
         const view = roomMembersView(circle, {
-          manage: this.administers(circleId) || this.stoneAdministrator,
+          manage: managesRoom(this.levels.get(circleId), this.firstAdministrator),
           add: this.administers(circleId),
         });
         // Administrators of the room choose its avatar.
@@ -264,7 +267,7 @@ export class EdsCircles extends HTMLElement {
     toggle.addEventListener('click', () => expand(!this.expandedRooms.has(circleId)));
     button.addEventListener('click', () => {
       if (!member) {
-        // The Stone Administrator sees the room, but can't open its chat and files.
+        // An administrator sees the room, but can't open its chat and files.
         expand(!this.expandedRooms.has(circleId));
         return;
       }
@@ -332,7 +335,7 @@ export class EdsCircles extends HTMLElement {
       h('span', { class: 'circle-name-text', title: userName }, userName, me ? h('span', { class: 'muted' }, ` ${t('(you)')}`) : null),
       isFirstAdministrator(user)
         ? h('span', { class: 'muted small', title: t('The first Stone Administrator, who claimed the stone') }, t('first admin'))
-        : isStoneAdministrator(user) ? h('span', { class: 'muted small', title: t('Stone Administrator') }, t('admin')) : null);
+        : hasAdministratorRole(user) ? h('span', { class: 'muted small', title: t('Administrator') }, t('admin')) : null);
 
     const expand = (open: boolean) => {
       if (open) {
@@ -362,14 +365,14 @@ export class EdsCircles extends HTMLElement {
     const rooms = h('ul', { class: 'members' });
     const adder = h('div', { class: 'add-member' });
     // Only the first Stone Administrator deletes users (an administrator is never offered).
-    const removable = !me && this.firstAdministrator && !isStoneAdministrator(user);
+    const removable = !me && this.firstAdministrator && !hasAdministratorRole(user);
     const remove = removable
       ? h('button', { type: 'button', class: 'danger small', onclick: () => void this.deleteUser(user, status) }, t('Delete user'))
       : null;
     // Only the first Stone Administrator changes roles, and not its own.
     const roleChange = (!me && this.firstAdministrator && !isFirstAdministrator(user))
       ? h('button', { type: 'button', class: 'small', onclick: () => void this.changeRole(user, status) },
-        isStoneAdministrator(user) ? t('Make user') : t('Make administrator'))
+        hasAdministratorRole(user) ? t('Make user') : t('Make administrator'))
       : null;
     const actions = [roleChange, remove].filter((button) => button !== null);
     details.replaceChildren(h('div', { class: 'stack' }, status, rooms, adder, actions.length > 0 ? h('div', { class: 'actions' }, ...actions) : null));
@@ -385,7 +388,7 @@ export class EdsCircles extends HTMLElement {
       }
       rooms.replaceChildren(...theirs.map((circle) => this.userRoom(user, circle, status, reload)));
       if (theirs.length === 0) {
-        rooms.append(h('li', { class: 'muted small' }, me ? t('You are in no room.') : this.stoneAdministrator ? t('{name} is in no room.', { name: userName }) : t('{name} is in no room you can see.', { name: userName })));
+        rooms.append(h('li', { class: 'muted small' }, me ? t('You are in no room.') : this.administrator ? t('{name} is in no room.', { name: userName }) : t('{name} is in no room you can see.', { name: userName })));
       }
       // Rooms the logged-in member administers, without the user.
       const inRoom = new Set(theirs.map((c) => c.circleId));
@@ -426,9 +429,9 @@ export class EdsCircles extends HTMLElement {
   /** Makes a user an administrator, or an administrator a user. */
   private async changeRole(user: Member, status: HTMLElement): Promise<void> {
     const name = user.accountName ?? '';
-    const toAdministrator = !isStoneAdministrator(user);
+    const toAdministrator = !hasAdministratorRole(user);
     const question = toAdministrator
-      ? t('Make {name} an administrator? They can then manage the users, the rooms and the settings of the stone.', { name })
+      ? t('Make {name} an administrator? They can then create and invite users and read the settings and the rooms of the stone. They manage a room only where they are its administrator; changing the settings and the features, and deleting users, stay with you.', { name })
       : t('Make {name} a user again? They keep their rooms, but no longer manage the stone.', { name });
     // A role lasts: the question is asked together with the passphrase.
     try {
@@ -451,7 +454,7 @@ export class EdsCircles extends HTMLElement {
     const name = this.levels.has(circleId)
       ? h('button', { type: 'button', class: 'link name', title: t('Open {room}', { room: roomName }), onclick: () => this.open(circleId) }, roomName)
       : h('span', { class: 'name', title: roomName }, roomName);
-    const remove = (!me && (this.administers(circleId) || this.stoneAdministrator))
+    const remove = (!me && managesRoom(this.levels.get(circleId), this.firstAdministrator))
       ? h('button', { type: 'button', class: 'icon', title: t('Remove {name} from {room}', { name: userName, room: roomName }), 'aria-label': t('Remove {name} from {room}', { name: userName, room: roomName }), onclick: async () => {
         if (!confirm(t('Remove {name} from {room}? They lose access to its chat and files.', { name: userName, room: roomName }))) {
           return;

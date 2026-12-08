@@ -399,14 +399,14 @@ final class MasterKeyRotationIT {
 
     /** The Members, the Circle with its data and feature, and the users who will work all the time. */
     private List<Worker> populate() {
-        setting(a, admin, "eds.status.inventory.interval.minutes", "1");
+        setting(a, "eds.status.inventory.interval.minutes", "1");
         // The users log in all the time: a login which ends the oldest Session of the Member (10 at most) would be taken for the take-over.
-        setting(a, admin, "eds.session.max.per.member", "200");
-        createMember(a, admin, ALICE);
-        final String bobId = createMember(a, admin, BOB);
+        setting(a, "eds.session.max.per.member", "200");
+        createMember(a, ALICE);
+        final String bobId = createMember(a, BOB);
         final String alice = login(a, ALICE, PASSPHRASE);
         circleId = post(a, alice, "/circles", object().put("circleName", "Replacement"), CIRCLE_ID);
-        expect(request(a, alice, POST, CIRCLES_PATH + circleId + "/trustees", object().put(MEMBER_ID, bobId).put("trustLevel", "WRITE")), "addTrustee");
+        expect(request(a, null, POST, "/trustees/addTrustee", withPassphrase(ALICE).put(CIRCLE_ID, circleId).put(MEMBER_ID, bobId).put("trustLevel", "WRITE")), "addTrustee");
         expect(request(a, admin, PUT, "/features/" + BOARD, object().put("declaration", DECLARATION)), "offer the feature");
         expect(request(a, alice, PUT, CIRCLES_PATH + circleId + "/features/" + BOARD, object().put("state", "ON")), "switch the feature on");
         expect(request(a, alice, POST, CIRCLES_PATH + circleId + "/features/" + BOARD + "/entries", object().put("kind", NOTE).put(CONTENT, b64("the first"))),
@@ -430,7 +430,7 @@ final class MasterKeyRotationIT {
 
     /** An invitation of a new Member into the Circle, which is not accepted before the take-over. */
     private String invite() {
-        final ObjectNode body = object().put(CREDENTIAL_TYPE, "SESSION").put(CREDENTIAL, admin).put("newAccountName", "guest")
+        final ObjectNode body = withPassphrase(ADMIN).put("newAccountName", "guest")
                 .put(CIRCLE_ID, circleId).put("trustLevel", "WRITE");
         final String token = json(expect(request(a, null, POST, "/members/inviteMember", body), "invite")).path("invitation").asText();
         assertFalse(token.isEmpty(), "the invitation has a token");
@@ -763,9 +763,9 @@ final class MasterKeyRotationIT {
     }
 
     /** Made by the administrator with a passphrase of their own, then the Member chooses theirs. */
-    private String createMember(final String api, final String administrator, final String name) {
+    private String createMember(final String api, final String name) {
         final String made = "made " + PASSPHRASE;
-        final String memberId = post(api, administrator, "/members", object().put("newAccountName", name).put("newCredential", b64(made)), MEMBER_ID);
+        final String memberId = post(api, null, "/members/createMember", withPassphrase(ADMIN).put("newAccountName", name).put("newCredential", b64(made)), MEMBER_ID);
         expect(request(api, null, POST, "/members/updateMember", object().put(ACCOUNT_NAME, name)
                 .put(CREDENTIAL, b64(made)).put(CREDENTIAL_TYPE, "PASSPHRASE").put("newCredential", b64(PASSPHRASE))), "choose the passphrase");
         return memberId;
@@ -783,8 +783,13 @@ final class MasterKeyRotationIT {
                 .PUT(HttpRequest.BodyPublishers.ofByteArray(content)).build());
     }
 
-    private void setting(final String api, final String session, final String key, final String value) {
-        final ObjectNode body = object().put(CREDENTIAL_TYPE, "SESSION").put(CREDENTIAL, session);
+    /** The body of an act which needs the passphrase of the account in the request, not a Session (AUTH-4). */
+    private static ObjectNode withPassphrase(final String account) {
+        return object().put(ACCOUNT_NAME, account).put(CREDENTIAL, b64(PASSPHRASE)).put(CREDENTIAL_TYPE, "PASSPHRASE");
+    }
+
+    private void setting(final String api, final String key, final String value) {
+        final ObjectNode body = withPassphrase(ADMIN);
         body.putObject("settings").put(key, value);
         final JsonNode reply = json(expect(request(api, null, POST, "/settings", body), "settings"));
         assertEquals(200, reply.path("returnCode").asInt(), "The setting " + key + " wasn't taken: " + reply);

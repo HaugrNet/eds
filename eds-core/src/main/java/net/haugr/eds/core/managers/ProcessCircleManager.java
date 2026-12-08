@@ -74,6 +74,10 @@ public final class ProcessCircleManager extends AbstractManager<TrusteeDao, Proc
             // actions on Circles: the role ADMIN alone is not enough.
             response = createCircle(request);
         } else if (hasAdminRights()) {
+            if (action == Action.DELETE) {
+                // Authorized first: a Circle goes for good, so it needs the passphrase, not a Session (AUTH-4).
+                requirePassphrase(request, "delete a Circle");
+            }
             response = performNonCreateActions(request);
         } else {
             throw new AuthorizationException("Only a Circle Administrator may perform this action.");

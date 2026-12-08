@@ -1782,6 +1782,27 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
     }
 
     /**
+     * <p>A Session lets a client act for the Member without the passphrase,
+     * and can be stolen. So the acts which give lasting access to somebody
+     * else, or take an account or a Circle away, need the passphrase of the
+     * Member in the same request (AUTH-4): the Credential Type must be
+     * PASSPHRASE. The passphrase is proven by the one check of every login
+     * ({@link #verifyRequest}), with its counting and delay, so this adds no
+     * place to guess it. A request which gave the passphrase is only refused
+     * here for its type; a wrong passphrase was refused before, with the
+     * answer to a wrong login.</p>
+     *
+     * @param request The request, whose Credential Type is checked
+     * @param what    What the act is, in the answer: "It is only permitted to {what} when authenticating with Passphrase."
+     * @throws EDSException VERIFICATION_WARNING, if the request has no passphrase
+     */
+    protected static void requirePassphrase(final Authentication request, final String what) {
+        if (request.getCredentialType() != CredentialType.PASSPHRASE) {
+            throw new EDSException(ReturnCode.VERIFICATION_WARNING, "It is only permitted to " + what + " when authenticating with Passphrase.");
+        }
+    }
+
+    /**
      * Under the lock of the Circle, after {@link #holdOwnAccount}: the
      * requesting Member may still administer the Circle, as the Stone
      * Administrator (the mark never moves, and needs no Trustee row, so none

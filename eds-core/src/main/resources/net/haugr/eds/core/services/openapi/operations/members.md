@@ -4,7 +4,7 @@ permission: PROCESS_MEMBER
 - IDENTIFICATION_WARNING: An account with the name already exists, or has a name which looks like it (see `newAccountName`).
 - ILLEGAL_ACTION: The name is `admin` (ignoring case), or looks like it (`аdmin` with a Cyrillic `а`, `adm1n`), which is only ever the Stone Administrator's.
 - AUTHORIZATION_WARNING: `memberRole` is `ADMIN`, and the requester isn't the Stone Administrator (the account which claimed the stone).
-- VERIFICATION_WARNING: The name or credential is missing, the name is too long or breaks the rule of an account name, the display name breaks its rule, or the credential is too weak.
+- VERIFICATION_WARNING: The name or credential is missing, the name is too long or breaks the rule of an account name, the display name breaks its rule, or the credential is too weak. Or the request is made with a Session, not the passphrase of the requester: this act needs the passphrase (`credentialType` `PASSPHRASE`). A wrong passphrase is `AUTHENTICATION_WARNING`, as at a login.
 
 **Fields:**
 
@@ -34,7 +34,7 @@ makes for it, or be added to a Circle by its name (`ILLEGAL_ACTION`), until its 
 permission: PROCESS_MEMBER
 - AUTHORIZATION_WARNING: The requesting Member isn't an administrator (the role `ADMIN`) and gives no `circleId`, or isn't an administrator (trust level `ADMIN`) of the Circle. A Member who may not invite is always answered with this, with or without a Circle.
 - ILLEGAL_ACTION: `memberRole` is `ADMIN`; an invitation makes a user. Or the name of a new account is `admin` (ignoring case) or looks like it, which is only ever the Stone Administrator's. Or the name is of an existing account whose Member has not chosen their own passphrase yet (`mustChangePassphrase`), which can't be added to a Circle until then.
-- VERIFICATION_WARNING: `trustLevel` isn't `READ`, `WRITE` or `ADMIN`, or the name breaks the rule of an account name.
+- VERIFICATION_WARNING: `trustLevel` isn't `READ`, `WRITE` or `ADMIN`, or the name breaks the rule of an account name. Or the request is made with a Session, not the passphrase of the requester: an invitation needs the passphrase, and it is asked for before the right to invite is tested (`credentialType` `PASSPHRASE`). A wrong passphrase is `AUTHENTICATION_WARNING`, as at a login.
 - CONSTRAINT_ERROR: An account with the name already exists (without a Circle), or has an invitation pending, or another account or invitation has a name which looks like it (one whose invitation has expired is replaced).
 - IDENTIFICATION_WARNING: The existing account is already a Trustee of the Circle.
 - SERVICE_BUSY: The name became an account while the invitation into the Circle was made. Or, as for every request with a passphrase, the stone is checking as many passphrases as it allows (`eds.auth.concurrent.passphrases`, with a share for each source); or, as for every operation, the source has used its whole share of the memory for request bodies, or the pool of that memory is full, or the request changed the same data as another request at the same moment and nothing was changed. Send it again shortly.
@@ -115,6 +115,7 @@ Ends the session the request comes with; the Member's other sessions stay.
 permission: PROCESS_MEMBER
 - AUTHORIZATION_WARNING: The requesting Member isn't the Stone Administrator.
 - ILLEGAL_ACTION: The Member to alter is the requester or the Stone Administrator account, or has an invitation pending (the invitation is always for a standard account).
+- VERIFICATION_WARNING: The request is invalid (required fields are missing, values are too long or IDs are invalid; `returnMessage` lists the fields). Or the request is made with a Session, not the passphrase of the requester: this act needs the passphrase (`credentialType` `PASSPHRASE`). A wrong passphrase is `AUTHENTICATION_WARNING`, as at a login.
 
 **Fields:**
 
@@ -123,7 +124,7 @@ permission: PROCESS_MEMBER
 | `memberId` | yes | The Member whose role changes. |
 | `memberRole` | yes | The new role. |
 
-Stone Administrator only.
+Stone Administrator only, with the passphrase in the request: a Session is not enough.
 
 ## POST /members/updateMember
 permission: PROCESS_MEMBER
@@ -228,7 +229,7 @@ secret is not changed by this: that is what the rotation of a Circle's secret is
 permission: PROCESS_MEMBER
 - ILLEGAL_ACTION: A Member other than the Stone Administrator deletes another account, the Stone Administrator deletes their own account, the Stone Administrator account is to be deleted, or the account is the last Trustee, or the last Administrator, of a Circle.
 - IDENTIFICATION_WARNING: No Member with the given `memberId` exists.
-- VERIFICATION_WARNING: The request is invalid (required fields are missing, values are too long or IDs are invalid), or the requester's own account is deleted with a session, which needs the passphrase.
+- VERIFICATION_WARNING: The request is invalid (required fields are missing, values are too long or IDs are invalid), or an account is deleted with a Session, which needs the passphrase: the own account, or another account (deleted by the Stone Administrator). A wrong passphrase is `AUTHENTICATION_WARNING`, as at a login.
 
 **Fields:**
 
@@ -239,7 +240,8 @@ permission: PROCESS_MEMBER
 Deletes the account and its Trustee records. Data stored in Circles stays with the
 Circles. This can't be undone.
 
-Only the Stone Administrator deletes another account. An administrator who is not
+Only the Stone Administrator deletes another account, and with its passphrase in the request: a Session is
+not enough. An administrator who is not
 the Stone Administrator creates and invites users (`createMember`, `inviteMember`) but
 cannot delete them, so a wrongly made account, or a mistyped invitation, is removed
 by the Stone Administrator; every Member who is not the Stone Administrator, an
@@ -283,20 +285,20 @@ Part of the ID-based resource API: authenticated with the `Authorization: Bearer
 ## POST /members
 same-as: POST /members/createMember
 
-Creates a Member. The body has the fields of `createMember`.
+Creates a Member. The body has the fields of `createMember`. This act needs the passphrase of the requester, which the resource API cannot carry (it takes a Session only): it is refused with 406 (an account which may not do the act is refused first). Use the JSON operation `createMember`.
 
 Part of the ID-based resource API: authenticated with the `Authorization: Bearer` header, answered with the HTTP status of the `returnCode`.
 
 ## PUT /members/{memberId}
 same-as: POST /members/alterMember
 
-Changes the role of the Member `memberId`; the body has `memberRole`.
+Changes the role of the Member `memberId`; the body has `memberRole`. This act needs the passphrase of the requester, which the resource API cannot carry: it is refused with 406 (an account which may not do the act is refused first). Use the JSON operation `alterMember`.
 
 Part of the ID-based resource API: authenticated with the `Authorization: Bearer` header, answered with the HTTP status of the `returnCode`.
 
 ## DELETE /members/{memberId}
 same-as: POST /members/deleteMember
 
-Deletes the Member `memberId`. No body.
+Deletes the Member `memberId`. No body. This act needs the passphrase of the requester, which the resource API cannot carry: it is refused with 406 (an account which may not do the act is refused first). Use the JSON operation `deleteMember`.
 
 Part of the ID-based resource API: authenticated with the `Authorization: Bearer` header, answered with the HTTP status of the `returnCode`.

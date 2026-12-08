@@ -188,12 +188,12 @@ final class TwoStonesIT {
         assertEquals(200, request(b, admin, "GET", "/circles", null).statusCode(), "a Session made on one stone is good on the other");
 
         // Two Members, a room, a feature, and a file.
-        final String aliceId = createMember(a, admin, "alice");
-        final String bobId = createMember(a, admin, "bob");
+        final String aliceId = createMember(a, "alice");
+        final String bobId = createMember(a, "bob");
         final String alice = login(a, "alice", PASSPHRASE);
         final String bob = login(b, "bob", PASSPHRASE);
         final String circleId = post(a, alice, "/circles", object().put("circleName", "Two stones"), "circleId");
-        expect(request(a, alice, "POST", "/circles/" + circleId + "/trustees", object().put("memberId", bobId).put("trustLevel", "WRITE")), "addTrustee");
+        expect(request(a, null, "POST", "/trustees/addTrustee", withPassphrase("alice").put("circleId", circleId).put("memberId", bobId).put("trustLevel", "WRITE")), "addTrustee");
         expect(request(a, admin, "PUT", "/features/" + BOARD, object().put("declaration", DECLARATION)), "offer the feature");
         expect(request(a, alice, "PUT", "/circles/" + circleId + "/features/" + BOARD, object().put("state", "ON")), "switch the feature on");
         final String dataId = post(a, alice, "/data", object().put("circleId", circleId).put("dataName", "file"), "dataId");
@@ -217,7 +217,7 @@ final class TwoStonesIT {
         assertEquals("over the channel", signal.path("signal").asText());
 
         // A setting changed on one is read on the other.
-        setting(a, admin, "eds.invitation.timeout.hours", "200");
+        setting(a, "eds.invitation.timeout.hours", "200");
         assertTrue(eventually(() -> "200".equals(settings(b, admin).path("eds.invitation.timeout.hours").asText())),
                 "a setting changed on one stone is seen on the other");
 
@@ -336,9 +336,9 @@ final class TwoStonesIT {
     }
 
     /** Made by the administrator with a passphrase of their own, then the Member chooses theirs. */
-    private String createMember(final String api, final String admin, final String name) {
+    private String createMember(final String api, final String name) {
         final String made = "made " + PASSPHRASE;
-        final String memberId = post(api, admin, "/members", object().put("newAccountName", name)
+        final String memberId = post(api, null, "/members/createMember", withPassphrase("admin").put("newAccountName", name)
                 .put("newCredential", Base64.getEncoder().encodeToString(made.getBytes(StandardCharsets.UTF_8))), "memberId");
         expect(request(api, null, "POST", "/members/updateMember", object().put("accountName", name)
                 .put("credential", Base64.getEncoder().encodeToString(made.getBytes(StandardCharsets.UTF_8))).put("credentialType", "PASSPHRASE")
@@ -346,8 +346,14 @@ final class TwoStonesIT {
         return memberId;
     }
 
-    private void setting(final String api, final String admin, final String key, final String value) {
-        final ObjectNode body = object().put("credentialType", "SESSION").put("credential", admin);
+    /** The body of an act which needs the passphrase of the account in the request, not a Session (AUTH-4). */
+    private static ObjectNode withPassphrase(final String account) {
+        return object().put("accountName", account).put("credential", Base64.getEncoder().encodeToString(PASSPHRASE.getBytes(StandardCharsets.UTF_8)))
+                .put("credentialType", "PASSPHRASE");
+    }
+
+    private void setting(final String api, final String key, final String value) {
+        final ObjectNode body = withPassphrase("admin");
         body.putObject("settings").put(key, value);
         final JsonNode reply = json(expect(request(api, null, "POST", "/settings", body), "settings"));
         assertEquals(200, reply.path("returnCode").asInt(), "The setting " + key + " wasn't taken: " + reply);

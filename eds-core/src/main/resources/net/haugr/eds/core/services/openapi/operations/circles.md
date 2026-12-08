@@ -35,6 +35,7 @@ permission: PROCESS_CIRCLE
 permission: PROCESS_CIRCLE
 - AUTHORIZATION_WARNING: The requesting Member is neither the Circle's administrator nor the Stone Administrator.
 - IDENTIFICATION_WARNING: The Circle doesn't exist.
+- VERIFICATION_WARNING: The request is invalid (required fields are missing, values are too long or IDs are invalid; `returnMessage` lists the fields). Or the request is made with a Session, not the passphrase of the requester: this act needs the passphrase (`credentialType` `PASSPHRASE`). A wrong passphrase is `AUTHENTICATION_WARNING`, as at a login.
 
 **Fields:**
 
@@ -43,7 +44,8 @@ permission: PROCESS_CIRCLE
 | `circleId` | yes | The Circle to delete. |
 
 Deletes the Circle with its keys, Trustees and all its Data Objects. This can't be
-undone.
+undone, so it needs the passphrase of the requester in the request: a Session is not
+enough. A Member who may not delete the Circle is told so first.
 
 ## POST /circles/rotateCircle
 permission: PROCESS_CIRCLE
@@ -118,7 +120,7 @@ Part of the ID-based resource API: authenticated with the `Authorization: Bearer
 ## DELETE /circles/{circleId}
 same-as: POST /circles/deleteCircle
 
-Deletes the Circle `circleId`. No body.
+Deletes the Circle `circleId`. No body. This act needs the passphrase of the requester, which the resource API cannot carry: it is refused with 406 (an account which may not do the act is refused first). Use the JSON operation `deleteCircle`.
 
 Part of the ID-based resource API: authenticated with the `Authorization: Bearer` header, answered with the HTTP status of the `returnCode`.
 
@@ -132,14 +134,14 @@ Part of the ID-based resource API: authenticated with the `Authorization: Bearer
 ## POST /circles/{circleId}/trustees
 same-as: POST /trustees/addTrustee
 
-Adds a Trustee to the Circle `circleId`; the body has `memberId`, `trustLevel` and optionally `secret`.
+Adds a Trustee to the Circle `circleId`; the body has `memberId`, `trustLevel` and optionally `secret`. This act needs the passphrase of the requester, which the resource API cannot carry: it is refused with 406 (an account which may not do the act is refused first). Use the JSON operation `addTrustee`.
 
 Part of the ID-based resource API: authenticated with the `Authorization: Bearer` header, answered with the HTTP status of the `returnCode`.
 
 ## PUT /circles/{circleId}/trustees/{memberId}
 same-as: POST /trustees/alterTrustee
 
-Changes the trust level of the Trustee `memberId`, their secret, or both; the body has `trustLevel` and `secret`.
+Changes the trust level of the Trustee `memberId`, their secret, or both; the body has `trustLevel` and `secret`. A trust level needs the passphrase of the requester, which the resource API cannot carry: it is refused with 406 (use the JSON operation `alterTrustee`); a secret alone is set with a Session.
 
 Part of the ID-based resource API: authenticated with the `Authorization: Bearer` header, answered with the HTTP status of the `returnCode`.
 

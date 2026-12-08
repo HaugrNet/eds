@@ -138,14 +138,14 @@ final class CircleRotationIT {
         final SecureRandom random = new SecureRandom();
         final String passphrase = passphrase(random);
         final String admin = login("rotation-admin", passphrase);
-        setting(admin, "eds.circle.secret.rotation.threads", String.valueOf(settings.threads()));
-        final String ownerId = createMember(admin, "rotation-owner", passphrase);
-        final String leaverId = createMember(admin, "rotation-leaver", passphrase);
-        final String workerId = createMember(admin, "rotation-worker", passphrase);
+        setting("rotation-admin", passphrase, "eds.circle.secret.rotation.threads", String.valueOf(settings.threads()));
+        final String ownerId = createMember("rotation-admin", passphrase, "rotation-owner");
+        final String leaverId = createMember("rotation-admin", passphrase, "rotation-leaver");
+        final String workerId = createMember("rotation-admin", passphrase, "rotation-worker");
         final String owner = login("rotation-owner", passphrase);
         final String circleId = post(owner, "/circles", object().put("circleName", "Rotation"), "circleId");
-        addTrustee(owner, circleId, leaverId, "READ");
-        addTrustee(owner, circleId, workerId, "WRITE");
+        addTrustee("rotation-owner", passphrase, circleId, leaverId, "READ");
+        addTrustee("rotation-owner", passphrase, circleId, workerId, "WRITE");
         report.add("Members " + ownerId + " (owner), " + leaverId + " (leaves), " + workerId + " (works meanwhile)");
 
         // The Circle is filled.
@@ -495,9 +495,9 @@ final class CircleRotationIT {
     }
 
     /** Made by the administrator with a passphrase of their own, then the Member chooses theirs. */
-    private String createMember(final String admin, final String name, final String passphrase) {
+    private String createMember(final String admin, final String passphrase, final String name) {
         final String made = "made " + passphrase;
-        final String memberId = post(admin, "/members", object().put("newAccountName", name)
+        final String memberId = post(null, "/members/createMember", withPassphrase(admin, passphrase).put("newAccountName", name)
                 .put("newCredential", Base64.getEncoder().encodeToString(made.getBytes(StandardCharsets.UTF_8))), "memberId");
         expect(request(null, "POST", "/members/updateMember", object().put("accountName", name)
                 .put("credential", Base64.getEncoder().encodeToString(made.getBytes(StandardCharsets.UTF_8))).put("credentialType", "PASSPHRASE")
@@ -505,12 +505,18 @@ final class CircleRotationIT {
         return memberId;
     }
 
-    private void addTrustee(final String session, final String circleId, final String memberId, final String level) {
-        expect(request(session, "POST", "/circles/" + circleId + "/trustees", object().put("memberId", memberId).put("trustLevel", level)), "addTrustee");
+    private void addTrustee(final String account, final String passphrase, final String circleId, final String memberId, final String level) {
+        expect(request(null, "POST", "/trustees/addTrustee", withPassphrase(account, passphrase).put("circleId", circleId).put("memberId", memberId).put("trustLevel", level)), "addTrustee");
     }
 
-    private void setting(final String admin, final String key, final String value) {
-        final ObjectNode body = object().put("credentialType", "SESSION").put("credential", admin);
+    /** The body of an act which needs the passphrase of the account in the request, not a Session (AUTH-4). */
+    private static ObjectNode withPassphrase(final String account, final String passphrase) {
+        return object().put("accountName", account).put("credential", Base64.getEncoder().encodeToString(passphrase.getBytes(StandardCharsets.UTF_8)))
+                .put("credentialType", "PASSPHRASE");
+    }
+
+    private void setting(final String account, final String passphrase, final String key, final String value) {
+        final ObjectNode body = withPassphrase(account, passphrase);
         body.putObject("settings").put(key, value);
         final JsonNode reply = json(expect(request(null, "POST", "/settings", body), "settings"));
         if (reply.path("returnCode").asInt() != 200) {

@@ -115,6 +115,18 @@ final class Http implements AutoCloseable {
         return object().put("credential", session).put("credentialType", "SESSION");
     }
 
+    /**
+     * The body of an act which needs the passphrase of the account in the request, not a Session (AUTH-4): the JSON
+     * operation of the act, with the account's name and passphrase.
+     *
+     * @param name       The account's name
+     * @param passphrase The account's passphrase
+     * @return The body, to which the fields of the act are added
+     */
+    static ObjectNode passphraseBody(final String name, final String passphrase) {
+        return object().put("accountName", name).put("credential", World.base64(passphrase)).put("credentialType", "PASSPHRASE");
+    }
+
     // =========================================================================
     // Requests
     // =========================================================================

@@ -865,7 +865,7 @@ Each operation runs the same rules as its JSON twin, with the same request objec
 of the body. It only accepts a Session, as ''Authorization: Bearer'', and answers with the return code as HTTP status. The
 operations are named by their operationId in the API contract (''openapi.json'').
 
- * Members - ${REST_ROOT}/members (GET, POST), ${REST_ROOT}/members/{memberId} (GET, PUT, DELETE)
+ * Members - ${REST_ROOT}/members (GET, POST), ${REST_ROOT}/members/{memberId} (GET, PUT, DELETE); the acts which need the passphrase are in the JSON API
  * Circles - ${REST_ROOT}/circles (GET, POST), ${REST_ROOT}/circles/{circleId} (GET, PUT, DELETE)
  * Trustees - ${REST_ROOT}/circles/{circleId}/trustees (GET, POST), ${REST_ROOT}/circles/{circleId}/trustees/{memberId} (PUT, DELETE)
  * Data - ${REST_ROOT}/data?circleId= (GET), ${REST_ROOT}/data (POST), ${REST_ROOT}/data/{dataId} (GET, PUT, DELETE), ${REST_ROOT}/data/{dataId}/copy and /move (POST)
@@ -875,16 +875,41 @@ operations are named by their operationId in the API contract (''openapi.json'')
 |account name|credential         |action|new credential|return code?|
 |admin       |${ADMIN_PASSPHRASE}|LOGIN |admin_session |${SUCCESS}  |
 
-The Stone Administrator creates a Member, and changes its role; a standard Member may not create Members.
+The Stone Administrator creates a Member, and changes its role. Both take the Stone Administrator's passphrase in the request, a
+Session is not enough: a stolen Session can't make an account or an administrator. A standard Member may not create Members.
+
+|process member                                                                                                                                                                                      |
+|account name|credential         |credential type|action|member id |public key|new account name|new credential |member role|member id?|return code?|return message?                                    |
+|admin       |${ADMIN_PASSPHRASE}|PASSPHRASE     |CREATE|null      |null      |rmember         |${PASSPHRASE_9}|STANDARD   |rmember_id|${SUCCESS}  |The Member 'rmember' was successfully added to EDS.|
 
 |resources                                                                                                                  |
 |credential   |operation       |member id  |name    |new credential |role |new key|status?|return code?             |names?|
-|admin_session|postMembers     |null       |rmember |${PASSPHRASE_9}|null |rmember|200    |${SUCCESS}               |null|
 |admin_session|getMemberById   |rmember_id |null    |null           |null |null   |200    |${SUCCESS}               |[rmember:STANDARD]|
-|admin_session|putMemberById   |rmember_id |null    |null           |ADMIN|null   |200    |${SUCCESS}               |null|
+
+|process member                                                                                                                                                                                                                  |
+|account name|credential         |credential type|action|member id |public key|new account name|new credential|member role|member id?|return code?|return message?                                                         |
+|admin       |${ADMIN_PASSPHRASE}|PASSPHRASE     |ALTER |rmember_id|null      |null            |null          |ADMIN      |null      |${SUCCESS}  |The Member 'rmember' has successfully been given the new role 'ADMIN'.  |
+
+|resources                                                                                                                  |
+|credential   |operation       |member id  |name    |new credential |role |new key|status?|return code?             |names?|
 |admin_session|getMemberById   |rmember_id |null    |null           |null |null   |200    |${SUCCESS}               |[rmember:ADMIN]|
-|admin_session|putMemberById   |rmember_id |null    |null           |STANDARD|null|200    |${SUCCESS}               |null|
-|user1_session|postMembers     |null       |rother  |${PASSPHRASE_9}|null |rother |403    |${AUTHORIZATION_WARNING} |null|
+
+|process member                                                                                                                                                                                                                  |
+|account name|credential         |credential type|action|member id |public key|new account name|new credential|member role|member id?|return code?|return message?                                                         |
+|admin       |${ADMIN_PASSPHRASE}|PASSPHRASE     |ALTER |rmember_id|null      |null            |null          |STANDARD   |null      |${SUCCESS}  |The Member 'rmember' has successfully been given the new role 'STANDARD'.|
+
+The same acts with a Session, also the Stone Administrator's, are refused with the answer for a request without the passphrase, and
+nothing is done. A request which gives a wrong passphrase gets the answer of a wrong login. An account which may not do the act is
+told so first, and is not asked for a passphrase.
+
+|process member                                                                                                                                                                                                                                                   |
+|account name|credential   |credential type|action|member id |public key|new account name|new credential |member role|member id?|return code?             |return message?                                                                       |
+|null        |admin_session|SESSION        |CREATE|null      |null      |rsession        |${PASSPHRASE_9}|STANDARD   |null      |${VERIFICATION_WARNING}  |It is only permitted to create an account when authenticating with Passphrase.        |
+|null        |admin_session|SESSION        |ALTER |rmember_id|null      |null            |null           |ADMIN      |null      |${VERIFICATION_WARNING}  |It is only permitted to change the role of an account when authenticating with Passphrase.|
+|null        |admin_session|SESSION        |INVITE|null      |null      |rsession        |null           |null       |null      |${VERIFICATION_WARNING}  |It is only permitted to invite when authenticating with Passphrase.                  |
+|null        |admin_session|SESSION        |DELETE|rmember_id|null      |null            |null           |null       |null      |${VERIFICATION_WARNING}  |It is only permitted to delete another account when authenticating with Passphrase.   |
+|null        |user1_session|SESSION        |CREATE|null      |null      |rother          |${PASSPHRASE_9}|STANDARD   |null      |${AUTHORIZATION_WARNING} |Members are not permitted to create new Accounts.                                     |
+|admin       |wrong passphrase |PASSPHRASE |CREATE|null      |null      |rsession        |${PASSPHRASE_9}|STANDARD   |null      |${AUTHENTICATION_WARNING}|Cannot authenticate the Account from the given Credentials.                          |
 
 The new Member chooses their own passphrase first; until then no one can add them as Trustee.
 
@@ -901,9 +926,28 @@ A Member creates two Circles, renames one, and adds the new Member as Trustee. A
 |user1_session|putCircleById          |rcircle_id                          |null      |rcircle renamed |null       |null   |200    |${SUCCESS}               |null|
 |user1_session|getCircleById          |rcircle_id                          |null      |null            |null       |null   |200    |${SUCCESS}               |[rcircle renamed]|
 |user1_session|getCircleById          |4c5bc2c6-0fa5-4c3a-9d1e-1a2b3c4d5e6f|null      |null            |null       |null   |404    |${IDENTIFICATION_WARNING}|[]    |
-|user1_session|postCircleTrustees     |rcircle_id                          |rmember_id|null            |READ       |null   |200    |${SUCCESS}               |null|
+
+Adding a Trustee, and changing the access of one, take the passphrase of the Circle's administrator in the request, as a Session is
+not enough. The secret of a Trustee alone is no change of access, and is set with a Session.
+
+|process trustee                                                                                                                                                                  |
+|account name|credential     |action|circle id |member id |trust level|return code?|return message?                                                                       |
+|null        |user1_session  |ADD   |rcircle_id|rmember_id|READ       |${VERIFICATION_WARNING}|It is only permitted to add a Trustee when authenticating with Passphrase.   |
+|user1       |${PASSPHRASE_1}|ADD   |rcircle_id|rmember_id|READ       |${SUCCESS}  |=~/was successfully added as trustee to/                                              |
+
+|resources                                                                                                                         |
+|credential   |operation              |circle id                           |member id |name            |trust level|new key|status?|return code?             |names?|
 |user1_session|getCircleTrustees      |rcircle_id                          |null      |null            |null       |null   |200    |${SUCCESS}               |[rmember:READ, user1:ADMIN]|
-|user1_session|putCircleTrusteeById   |rcircle_id                          |rmember_id|null            |WRITE      |null   |200    |${SUCCESS}               |null|
+|user1_session|putCircleTrusteeById   |rcircle_id                          |rmember_id|null            |WRITE      |null   |406    |${VERIFICATION_WARNING}  |null|
+|user1_session|getCircleTrustees      |rcircle_id                          |null      |null            |null       |null   |200    |${SUCCESS}               |[rmember:READ, user1:ADMIN]|
+
+|process trustee                                                                                                                                                                  |
+|account name|credential     |action|circle id |member id |trust level|return code?|return message?                                                                       |
+|null        |user1_session  |ALTER |rcircle_id|rmember_id|WRITE      |${VERIFICATION_WARNING}|It is only permitted to change the access of a Trustee when authenticating with Passphrase.|
+|user1       |${PASSPHRASE_1}|ALTER |rcircle_id|rmember_id|WRITE      |${SUCCESS}  |=~/has successfully been given the trust level 'WRITE'/                               |
+
+|resources                                                                                                                         |
+|credential   |operation              |circle id                           |member id |name            |trust level|new key|status?|return code?             |names?|
 |user1_session|getCircleTrustees      |rcircle_id                          |null      |null            |null       |null   |200    |${SUCCESS}               |[rmember:WRITE, user1:ADMIN]|
 
 The secrets of several Trustees are set at once, all or none, as with Set Secrets: ${REST_ROOT}/circles/{circleId}/secrets (PUT).
@@ -976,9 +1020,21 @@ Session. At the end, the Circles and the Member are deleted.
 |user1_session  |postCircles     |null      |null      |null|406    |${VERIFICATION_WARNING}  |
 |null           |getCircles      |null      |null      |null|401    |${AUTHENTICATION_WARNING}|
 |no_such_session|getCircles      |null      |null      |null|401    |${AUTHENTICATION_WARNING}|
-|user1_session  |deleteCircleById|rcircle_id|null      |null|200    |${SUCCESS}               |
-|user1_session  |deleteCircleById|rtarget_id|null      |null|200    |${SUCCESS}               |
-|admin_session  |deleteMemberById|null      |rmember_id|null|200    |${SUCCESS}               |
+
+Deleting a Circle, and deleting another Member, take the passphrase in the request, as a Session is not enough.
+
+|process circle                                                                                                                                                                                           |
+|account name|credential     |action|circle id |circle name|member id|circle key|circle id?|return code?             |return message ?                                                                  |
+|null        |user1_session  |DELETE|rcircle_id|null       |null     |null      |null      |${VERIFICATION_WARNING}  |It is only permitted to delete a Circle when authenticating with Passphrase.      |
+|user1       |${PASSPHRASE_1}|DELETE|rcircle_id|null       |null     |null      |null      |${SUCCESS}               |=~/has successfully been removed from EDS/                                        |
+|user1       |${PASSPHRASE_1}|DELETE|rtarget_id|null       |null     |null      |null      |${SUCCESS}               |=~/has successfully been removed from EDS/                                        |
+
+|process member                                                                                                                                                                                      |
+|account name|credential         |credential type|action|member id |public key|new account name|new credential|member role|member id?|return code?|return message?                                          |
+|admin       |${ADMIN_PASSPHRASE}|PASSPHRASE     |DELETE|rmember_id|null      |null            |null          |null       |null      |${SUCCESS}  |The Member 'rmember' has successfully been deleted.      |
+
+|resources                                                                                          |
+|credential     |operation       |circle id |member id |name|status?|return code?             |
 |admin_session  |getMemberById   |null      |4c5bc2c6-0fa5-4c3a-9d1e-1a2b3c4d5e6f|null|404|${IDENTIFICATION_WARNING}|
 
 The Member is gone from the listing of all Members.
@@ -1026,8 +1082,11 @@ feature on, which makes its hidden folder ''.notes''.
 |resources                                                                                               |
 |credential|operation         |circle id  |member id|name     |trust level|new key |status?|return code?|
 |t1_session|postCircles       |null       |null     |feature room|null       |featureroom|200    |${SUCCESS}  |
-|t1_session|postCircleTrustees|featureroom_id|user2_id |null     |WRITE      |null    |200    |${SUCCESS}  |
-|t1_session|postCircleTrustees|featureroom_id|user3_id |null     |READ       |null    |200    |${SUCCESS}  |
+
+|process trustee                                                                                                          |
+|account name|credential     |action|circle id     |member id|trust level|return code?|return message?                        |
+|user1       |${PASSPHRASE_1}|ADD   |featureroom_id|user2_id |WRITE      |${SUCCESS}  |=~/was successfully added as trustee to/|
+|user1       |${PASSPHRASE_1}|ADD   |featureroom_id|user3_id |READ       |${SUCCESS}  |=~/was successfully added as trustee to/|
 
 |features                                                                                        |
 |credential|operation     |circle id  |feature |state|status?|return code?            |features?    |
@@ -1075,7 +1134,7 @@ offering it. At the end, the Circle is deleted.
 |tadmin_session|deleteFeature      |null       |notes|null |200    |${SUCCESS}               |[]         |
 |tadmin_session|getFeatures        |null       |null |null |200    |${SUCCESS}               |[]         |
 
-|resources                                                                 |
-|credential|operation       |circle id  |status?|return code?|
-|t1_session|deleteCircleById|featureroom_id|200    |${SUCCESS}  |
+|process circle                                                                                                                                      |
+|account name|credential     |action|circle id     |circle name|member id|circle key|circle id?|return code?|return message ?                          |
+|user1       |${PASSPHRASE_1}|DELETE|featureroom_id|null       |null     |null      |null      |${SUCCESS}  |=~/has successfully been removed from EDS/|
 *!

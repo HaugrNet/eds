@@ -170,8 +170,9 @@ public final class LoadRun {
                     members.add(u);
                     users.get(u).circles.add(circleId);
                     if (u != r) {
-                        creator.http().post("setup.room.trustee", "/circles/" + circleId + "/trustees",
-                                Http.object().put("memberId", users.get(u).memberId).put("trustLevel", "WRITE"));
+                        creator.http().postPatiently("setup.room.trustee", "/trustees/addTrustee",
+                                Http.passphraseBody(creator.name, creator.passphrase).put("circleId", circleId)
+                                        .put("memberId", users.get(u).memberId).put("trustLevel", "WRITE"));
                     }
                 }
             }
@@ -297,11 +298,12 @@ public final class LoadRun {
             return;
         }
         for (final World.Room room : world.rooms) {
-            users.get(room.index()).http().delete("cleanup.room", "/circles/" + room.circleId());
+            final VirtualUser owner = users.get(room.index());
+            owner.http().postPatiently("cleanup.room", "/circles/deleteCircle", Http.passphraseBody(owner.name, owner.passphrase).put("circleId", room.circleId()));
         }
         for (final VirtualUser user : users) {
             if (user.memberId != null) {
-                admin.http().delete("cleanup.user", "/members/" + user.memberId);
+                admin.deleteAccount("cleanup.user", user.memberId);
             }
         }
     }

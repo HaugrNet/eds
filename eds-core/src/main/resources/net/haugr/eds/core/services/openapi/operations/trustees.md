@@ -2,6 +2,7 @@
 permission: PROCESS_TRUSTEE
 - ILLEGAL_ACTION: The requesting Member isn't a Trustee of the Circle (e.g. the Stone Administrator without membership).
 - IDENTIFICATION_WARNING: The Member doesn't exist, or is already a Trustee of the Circle.
+- VERIFICATION_WARNING: The request is invalid (required fields are missing, values are too long or IDs are invalid; `returnMessage` lists the fields). Or the request is made with a Session, not the passphrase of the requester: this act needs the passphrase (`credentialType` `PASSPHRASE`). A wrong passphrase is `AUTHENTICATION_WARNING`, as at a login.
 - ILLEGAL_ACTION: The Member has an invitation which is not accepted yet; such an account has no keys to wrap the Circle's secret to. Or the Member has not chosen their own passphrase yet (`mustChangePassphrase`): the keys of such an account are opened by a passphrase somebody else knows, so nothing of a Circle is wrapped to them.
 
 **Fields:**
@@ -14,13 +15,16 @@ permission: PROCESS_TRUSTEE
 | `secret` | no | The new Trustee's secret in the Circle, see `alterTrustee`. |
 
 Requires the trust level `ADMIN` in the Circle. Gives the Member access to the
-Circle's key, so they can read (and, with `WRITE` or `ADMIN`, write) its data.
+Circle's key, so they can read (and, with `WRITE` or `ADMIN`, write) its data. That
+lasts, so it needs the passphrase of the requester in the request: a Session is not
+enough. A Member who may not add Trustees is told so first.
 
 ## POST /trustees/alterTrustee
 permission: PROCESS_TRUSTEE
 - IDENTIFICATION_WARNING: The Member isn't a Trustee of the Circle.
 - AUTHORIZATION_WARNING: The trust level is given, and the requesting Member is neither an administrator of the Circle nor the Stone Administrator (the role `ADMIN` alone is not enough). Or only a secret is given, and the requesting Member is neither the Trustee nor an administrator of the Circle, or isn't a Trustee of it at all.
 - ILLEGAL_ACTION: A secret is given with a trust level, and the requesting Member isn't a Trustee of the Circle (e.g. the Stone Administrator without membership); or the Trustee is the last Administrator of the Circle and is given a lower level.
+- VERIFICATION_WARNING: The request is invalid (required fields are missing, values are too long or IDs are invalid; `returnMessage` lists the fields). Or the request is made with a Session, not the passphrase of the requester: a trust level needs the passphrase (a secret alone does not) (`credentialType` `PASSPHRASE`). A wrong passphrase is `AUTHENTICATION_WARNING`, as at a login.
 
 **Fields:**
 
@@ -31,7 +35,7 @@ permission: PROCESS_TRUSTEE
 | `trustLevel` | without `secret` | The new trust level: `READ`, `WRITE` or `ADMIN`. |
 | `secret` | without `trustLevel` | The Trustee's secret in the Circle, up to 65536 characters. An empty value removes it. |
 
-Changing the trust level requires the trust level `ADMIN` in the Circle, or being the Stone Administrator.
+Changing the trust level requires the trust level `ADMIN` in the Circle, or being the Stone Administrator, and the passphrase of the requester in the request: a Session is not enough. A secret alone is set with a Session.
 
 The secret is text of a client which EDS stores without looking inside, for example
 a key of the Circle which a client wrapped for this Member, so that EDS itself can't

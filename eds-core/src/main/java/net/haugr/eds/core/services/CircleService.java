@@ -313,7 +313,8 @@ public class CircleService {
      * @param circleId ID of the Circle.
      * @return ProcessCircleResponse
      */
-    @Operation(operationId = "deleteCircleById", summary = "Delete circle", description = "Deletes a Circle with its keys, Trustees and Data Objects; as deleteCircle.")
+    @Operation(operationId = "deleteCircleById", summary = "Delete circle", description = "Deletes a Circle with its keys, Trustees and Data Objects; as deleteCircle."
+            + " Refused with 406: the act needs the passphrase, which this form cannot carry; use the JSON operation deleteCircle.")
     @APIResponse(responseCode = "200", description = CommonService.RESOURCE_SUCCESS,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = ProcessCircleResponse.class)))
     @APIResponse(responseCode = "4xx", description = CommonService.RESOURCE_WARNING,
@@ -367,7 +368,8 @@ public class CircleService {
      * @param body          The request body
      * @return ProcessTrusteeResponse
      */
-    @Operation(operationId = "postCircleTrustees", summary = "Add trustee", description = "Adds a Member as Trustee of a Circle; as addTrustee.")
+    @Operation(operationId = "postCircleTrustees", summary = "Add trustee", description = "Adds a Member as Trustee of a Circle; as addTrustee."
+            + " Refused with 406: the act needs the passphrase, which this form cannot carry; use the JSON operation addTrustee.")
     @APIResponse(responseCode = "200", description = CommonService.RESOURCE_SUCCESS,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = ProcessTrusteeResponse.class)))
     @APIResponse(responseCode = "4xx", description = CommonService.RESOURCE_WARNING,
@@ -398,7 +400,9 @@ public class CircleService {
      * @param body          The request body
      * @return ProcessTrusteeResponse
      */
-    @Operation(operationId = "putCircleTrusteeById", summary = "Alter trustee", description = "Changes the trust level of a Trustee, their secret, or both; as alterTrustee.")
+    @Operation(operationId = "putCircleTrusteeById", summary = "Alter trustee", description = "Changes the trust level of a Trustee, their secret, or both; as alterTrustee. "
+            + "A trust level is refused with 406 (the passphrase is needed, which this form cannot carry; use the JSON operation alterTrustee); "
+            + "a secret alone is not.")
     @APIResponse(responseCode = "200", description = CommonService.RESOURCE_SUCCESS,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = ProcessTrusteeResponse.class)))
     @APIResponse(responseCode = "4xx", description = CommonService.RESOURCE_WARNING,

@@ -84,8 +84,8 @@ final class EdsSocketTest {
     @Test
     void testFeaturesOverRestAndSocket() throws Exception {
         final String admin = login("admin", ADMIN_CREDENTIAL);
-        final String aliceId = createMember(admin, "socket-alice");
-        final String bobId = createMember(admin, "socket-bob");
+        final String aliceId = createMember("socket-alice");
+        final String bobId = createMember("socket-bob");
         final String alice = login("socket-alice", MEMBER_CREDENTIAL);
         final String bob = login("socket-bob", MEMBER_CREDENTIAL);
         final String circleId = offerAndSwitchOn(admin, alice, bob, bobId);
@@ -130,9 +130,9 @@ final class EdsSocketTest {
         as(scene.alice()).when().delete("/circles/{circleId}/features/{feature}", circleId, "notes").then().statusCode(200);
         as(scene.alice()).when().get("/circles/{circleId}/features", circleId).then().statusCode(200).body("features.size()", equalTo(0));
         as(admin).when().delete("/features/{feature}", "notes").then().statusCode(200);
-        as(scene.alice()).when().delete("/circles/{circleId}", circleId).then().statusCode(200);
-        as(admin).when().delete("/members/{memberId}", scene.aliceId()).then().statusCode(200);
-        as(admin).when().delete("/members/{memberId}", scene.bobId()).then().statusCode(200);
+        PassphraseActs.deleteCircle("socket-alice", MEMBER_CREDENTIAL, circleId);
+        PassphraseActs.deleteMember("admin", ADMIN_CREDENTIAL, scene.aliceId());
+        PassphraseActs.deleteMember("admin", ADMIN_CREDENTIAL, scene.bobId());
     }
 
     /** Who and where the steps of {@link #testFeaturesOverRestAndSocket()} are. */
@@ -153,10 +153,7 @@ final class EdsSocketTest {
                         {"circleName": "Socket Circle"}
                         """).when().post("/circles")
                 .then().statusCode(200).extract().path("circleId");
-        as(alice).body("""
-                        {"memberId": "%s", "trustLevel": "READ"}
-                        """.formatted(bobId)).when().post("/circles/{circleId}/trustees", circleId)
-                .then().statusCode(200);
+        PassphraseActs.addTrustee("socket-alice", MEMBER_CREDENTIAL, circleId, bobId, "READ");
         as(bob).body("""
                         {"state": "ON"}
                         """).when().put("/circles/{circleId}/features/{feature}", circleId, "notes")
@@ -353,7 +350,7 @@ final class EdsSocketTest {
     @Test
     void testEntriesAddedAtOnceGetTheirOwnPositions() throws Exception {
         final String admin = login("admin", ADMIN_CREDENTIAL);
-        final String memberId = createMember(admin, "socket-busy");
+        final String memberId = createMember("socket-busy");
         final String member = login("socket-busy", MEMBER_CREDENTIAL);
         as(admin).body(declaration()).when().put("/features/{feature}", "notes").then().statusCode(200);
         final String circleId = as(member).body("""
@@ -394,9 +391,9 @@ final class EdsSocketTest {
         assertEquals((2 * each) + 1, positions.size());
         assertEquals(positions.size(), new java.util.HashSet<>(positions).size());
 
-        as(member).when().delete("/circles/{circleId}", circleId).then().statusCode(200);
+        PassphraseActs.deleteCircle("socket-busy", MEMBER_CREDENTIAL, circleId);
         as(admin).when().delete("/features/{feature}", "notes").then().statusCode(200);
-        as(admin).when().delete("/members/{memberId}", memberId).then().statusCode(200);
+        PassphraseActs.deleteMember("admin", ADMIN_CREDENTIAL, memberId);
     }
 
     private static void authenticateAndJoin(final Client client, final String session, final String circleId) {
@@ -477,13 +474,8 @@ final class EdsSocketTest {
         return client;
     }
 
-    private static String createMember(final String admin, final String account) {
-        final String memberId = as(admin).body("""
-                        {"newAccountName": "%s", "newCredential": "%s"}
-                        """.formatted(account, MadeMembers.madeWith(MEMBER_CREDENTIAL)))
-                .when().post("/members")
-                .then().statusCode(200).body("returnCode", equalTo(200))
-                .extract().path("memberId");
+    private static String createMember(final String account) {
+        final String memberId = PassphraseActs.createMember("admin", ADMIN_CREDENTIAL, account, MadeMembers.madeWith(MEMBER_CREDENTIAL));
         MadeMembers.choose(account, MEMBER_CREDENTIAL);
         return memberId;
     }

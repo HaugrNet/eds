@@ -91,6 +91,8 @@ public final class ProcessTrusteeManager extends AbstractManager<TrusteeDao, Pro
      * As the Circle ID is mandatory for this request, it also means that the
      * Validation logic has extracted the Circle Administrator as the only
      * Trustee record, so we can use this to create a new Trustee record from.
+     * A new Trustee reads the Circle for good, so the Circle Administrator
+     * gives the passphrase in the request, not a Session (AUTH-4).
      *
      * @param request Request Object with new Trustee information
      * @return Response with error information.
@@ -99,6 +101,8 @@ public final class ProcessTrusteeManager extends AbstractManager<TrusteeDao, Pro
         if (trustees.isEmpty()) {
             throw new EDSException(ReturnCode.ILLEGAL_ACTION, "It is not possible to add a member to a circle, without membership.");
         }
+        // A new Trustee reads the Circle for good: the passphrase, not a Session (AUTH-4), once authorized.
+        requirePassphrase(request, "add a Trustee");
 
         final String memberId = request.getMemberId();
         final MemberEntity newTrusteeMember = dao.find(MemberEntity.class, memberId);
@@ -142,6 +146,10 @@ public final class ProcessTrusteeManager extends AbstractManager<TrusteeDao, Pro
         }
     }
 
+    /**
+     * Changes the trust level of a Trustee, and with it also the secret. As for adding one, a Session
+     * is not enough: the passphrase is given in the request (AUTH-4). A secret alone is {@link #alterSecret}.
+     */
     private ProcessTrusteeResponse alterTrustee(final ProcessTrusteeRequest request) {
         // The trustees are the rows of this Circle with the trust level ADMIN: the
         // role ADMIN alone is not enough, only the Stone Administrator needs no row.
@@ -149,6 +157,9 @@ public final class ProcessTrusteeManager extends AbstractManager<TrusteeDao, Pro
         if (!member.isStoneAdministrator() && trustees.isEmpty()) {
             throw notPermittedToProcessATrustee();
         }
+        // Only a level reaches here (a secret alone is alterSecret): giving or taking an administrator's
+        // rights needs the passphrase, not a Session (AUTH-4).
+        requirePassphrase(request, "change the access of a Trustee");
         final TrusteeEntity trustee = findTrusteeForCircleAndMember(request);
         // The whole row is written, so it is read anew under the lock of its
         // Circle: a rotation of the Circle Secret (PLAN.md, Crypto C6) which

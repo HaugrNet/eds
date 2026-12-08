@@ -1091,6 +1091,22 @@ by mistake, or an invitation with a mistyped name (an invitation is an account u
 accepted or expires), is removed by the first Stone Administrator. Every Member
 who is not the first, an administrator too, may delete their own account.
 
+**The passphrase for the acts which last.** A stolen Session must not be enough to make
+somebody else a user, an administrator, a Trustee or the holder of an invitation, to change
+a setting, or to delete an account or a room. So creating an account, inviting, changing a
+role, changing a setting, deleting a room or another account, adding a Trustee and changing a
+Trustee's access need the passphrase of the account which does it, in the same request.
+Reading the settings and everything else works with the Session as before. The passphrase is
+checked as a login is, so a wrong one counts and waits as a wrong login does (and locks the
+account where the lock is on). For scripts: the JSON operations (`createMember`,
+`inviteMember`, `alterMember`, `settings`, `deleteCircle`, `deleteMember`, `addTrustee`,
+`alterTrustee`) take `accountName`, `credential` (the Base64 passphrase) and
+`credentialType` `PASSPHRASE` in the body; a request with a Session answers 406 (an account
+which may not do the act is refused first), and so do the resource operations (`POST /members`, `PUT` and `DELETE /members/{id}`,
+`DELETE /circles/{id}`, `POST /circles/{id}/trustees`, `PUT .../trustees/{id}` with a trust
+level), which carry only a Session. Rune and Tolk of this commit still use those operations: until
+the commit which moves them, they are refused on these acts and work for everything else.
+
 - **Making one.** The first Stone Administrator creates the account with a
   passphrase and the role of an administrator (Rune: "New user", Tolk:
   `tolk user new <name> --admin`), or makes an existing user one (Rune: "Make
@@ -2308,7 +2324,11 @@ of the writes follows the pool (see `EDS_DB_POOL_SIZE`).
 The account of the load test (`eds.load.admin`, `admin` by default) claims the empty test stone and
 is so its Stone Administrator: it changes the settings, offers features, changes Data Types and
 deletes users and rooms. Run against a stone which another account has claimed, it is only an
-administrator and about ten of its operations are refused (FAILED).
+administrator and about ten of its operations are refused (FAILED). The acts which need the passphrase
+(creating, inviting, deleting users and rooms, adding Trustees and changing their access, changing a
+setting) are sent with it, by the Administrator and by the users for their own rooms (AUTH-4), so the
+run puts one more passphrase check behind each of them. The run is one source: these checks share the
+places of that source with the logins of the users.
 
 **1. The stress gate: 16 users, 15 minutes, a pool matched to the load, 0 FAILED.**
 

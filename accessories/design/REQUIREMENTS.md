@@ -196,7 +196,9 @@ ciphertext in one. Sizes are not hidden (padding is optional and undecided).
   the earlier text, which let every administrator run rooms and settings).
 - Accounts are made by an administrator (`createMember`), by invitation
   (`inviteMember`; an invitation always makes a user, never an administrator) or by
-  the claim.
+  the claim. A stolen Session must not be enough to make an account, an invitation, a
+  Trustee or a role, to change a setting, or to delete a Circle or an account: these
+  acts need the passphrase in the same request (decided 2026-12-07, AUTH-4).
 - Passphrases have a floor: at least 15 characters and 64 bits of estimated entropy
   by default; a Stone Administrator may raise it. A new account must choose its own
   passphrase before anything else is allowed (`PASSPHRASE_CHANGE_REQUIRED`).

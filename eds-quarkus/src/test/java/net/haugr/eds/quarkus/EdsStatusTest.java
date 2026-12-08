@@ -74,10 +74,7 @@ final class EdsStatusTest {
     @Test
     void testStatusWithAKey() throws Exception {
         final String admin = login("admin", ADMIN_CREDENTIAL);
-        final String memberId = as(admin).body("""
-                        {"newAccountName": "status-member", "newCredential": "%s"}
-                        """.formatted(MadeMembers.madeWith(MEMBER_CREDENTIAL))).when().post("/members")
-                .then().statusCode(200).extract().path("memberId");
+        final String memberId = PassphraseActs.createMember("admin", ADMIN_CREDENTIAL, "status-member", MadeMembers.madeWith(MEMBER_CREDENTIAL));
         MadeMembers.choose("status-member", MEMBER_CREDENTIAL);
         final String member = login("status-member", MEMBER_CREDENTIAL);
 
@@ -120,7 +117,7 @@ final class EdsStatusTest {
                 {"eds.stone.name": "", "eds.status.load.interval.seconds": "5"}
                 """);
         as(admin).when().get("/status").then().statusCode(200).body("name", nullValue());
-        as(admin).when().delete("/members/{memberId}", memberId).then().statusCode(200);
+        PassphraseActs.deleteMember("admin", ADMIN_CREDENTIAL, memberId);
     }
 
     /** Only the Stone Administrator has status keys; the key of the test. */

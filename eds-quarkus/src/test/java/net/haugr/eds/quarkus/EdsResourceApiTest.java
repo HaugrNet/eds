@@ -17,6 +17,7 @@
 package net.haugr.eds.quarkus;
 
 import static io.restassured.RestAssured.given;
+import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.equalTo;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.notNullValue;
@@ -50,6 +51,8 @@ final class EdsResourceApiTest {
 
     private static final String ADMIN_CREDENTIAL = encode("Admin-Passphrase-For-Testing-Only");
     private static final String MEMBER_CREDENTIAL = encode("resource member pjvgr.yxupm-37i23.8kq4h_9s");
+    private static final String MESSAGE = "returnMessage";
+    private static final String NEEDS_PASSPHRASE = "authenticating with Passphrase";
     private static final String UNKNOWN_ID = "4c5bc2c6-0fa5-4c3a-9d1e-1a2b3c4d5e6f";
 
     @BeforeEach
@@ -64,18 +67,9 @@ final class EdsResourceApiTest {
     void testResources() {
         final String admin = login("admin", ADMIN_CREDENTIAL);
 
-        // Members: create (POST), read (GET), role (PUT).
-        final String ownerId = as(admin).body("""
-                        {"newAccountName": "resource-owner", "newCredential": "%s"}
-                        """.formatted(MadeMembers.madeWith(MEMBER_CREDENTIAL)))
-                .when().post("/members")
-                .then().statusCode(200).body("returnCode", equalTo(200))
-                .extract().path("memberId");
-        final String otherId = as(admin).body("""
-                        {"newAccountName": "resource-other", "newCredential": "%s"}
-                        """.formatted(MadeMembers.madeWith(MEMBER_CREDENTIAL)))
-                .when().post("/members")
-                .then().statusCode(200).extract().path("memberId");
+        // Members: create (the passphrase's JSON operation), read (GET), role (the same).
+        final String ownerId = PassphraseActs.createMember("admin", ADMIN_CREDENTIAL, "resource-owner", MadeMembers.madeWith(MEMBER_CREDENTIAL));
+        final String otherId = PassphraseActs.createMember("admin", ADMIN_CREDENTIAL, "resource-other", MadeMembers.madeWith(MEMBER_CREDENTIAL));
         MadeMembers.choose("resource-owner", MEMBER_CREDENTIAL);
         MadeMembers.choose("resource-other", MEMBER_CREDENTIAL);
         membersReadAndRole(admin, ownerId, otherId);
@@ -97,23 +91,21 @@ final class EdsResourceApiTest {
         dataTypes(admin, owner);
         refused(owner);
         secondAdministrator(ownerId, otherId, circleId);
+        sessionRefusedForTheGuardedActs(admin, owner, otherId, circleId);
 
         // Clean up: the Circles and the Members.
-        as(owner).when().delete("/circles/{circleId}", circleId).then().statusCode(200);
-        as(owner).when().delete("/circles/{circleId}", targetId).then().statusCode(200);
-        as(admin).when().delete("/members/{memberId}", otherId).then().statusCode(200);
-        as(admin).when().delete("/members/{memberId}", ownerId).then().statusCode(200);
+        PassphraseActs.deleteCircle("resource-owner", MEMBER_CREDENTIAL, circleId);
+        PassphraseActs.deleteCircle("resource-owner", MEMBER_CREDENTIAL, targetId);
+        PassphraseActs.deleteMember("admin", ADMIN_CREDENTIAL, otherId);
+        PassphraseActs.deleteMember("admin", ADMIN_CREDENTIAL, ownerId);
     }
 
-    /** Members: read (GET), and the role (PUT). */
+    /** Members: read (GET), and the role (the JSON operation with the passphrase). */
     private static void membersReadAndRole(final String admin, final String ownerId, final String otherId) {
         as(admin).when().get("/members/{memberId}", ownerId)
                 .then().statusCode(200).body("members[0].accountName", equalTo("resource-owner"));
         as(admin).when().get("/members").then().statusCode(200).body("members.memberId", hasItem(otherId));
-        as(admin).body("""
-                        {"memberRole": "ADMIN"}
-                        """).when().put("/members/{memberId}", otherId)
-                .then().statusCode(200);
+        PassphraseActs.alterMember("admin", ADMIN_CREDENTIAL, otherId, "ADMIN");
     }
 
     /** INPUT-10: anybody gets the version and whether it is persistent; the database and the ceiling are for a Session. */
@@ -148,19 +140,17 @@ final class EdsResourceApiTest {
 
     private static void trustees(final String owner, final String circleId, final String otherId) {
         // Trustees of the Circle.
-        as(owner).body("""
-                        {"memberId": "%s", "trustLevel": "READ"}
-                        """.formatted(otherId)).when().post("/circles/{circleId}/trustees", circleId)
-                .then().statusCode(200);
+        PassphraseActs.addTrustee("resource-owner", MEMBER_CREDENTIAL, circleId, otherId, "READ");
         as(owner).when().get("/circles/{circleId}/trustees", circleId)
                 .then().statusCode(200).body("trustees.memberId", hasItem(otherId));
         // NEW-2: upper case in the path (here and in the next request), and the stone answers with the lower case id.
         as(owner).when().get("/circles/{circleId}/trustees", circleId.toUpperCase())
                 .then().statusCode(200).body("trustees.memberId", hasItem(otherId));
         as(owner).body("""
-                        {"trustLevel": "WRITE"}
+                        {"secret": "wrapped-for-the-other"}
                         """).when().put("/circles/{circleId}/trustees/{memberId}", circleId.toUpperCase(), otherId.toUpperCase())
                 .then().statusCode(200);
+        PassphraseActs.alterTrustee("resource-owner", MEMBER_CREDENTIAL, circleId, otherId, "WRITE");
         as(owner).when().delete("/circles/{circleId}/trustees/{memberId}", circleId, otherId)
                 .then().statusCode(200);
         // Secrets need either secrets or the Circle Key.
@@ -213,7 +203,56 @@ final class EdsResourceApiTest {
         as(other).when().get("/circles/{circleId}/trustees", ownCircleId)
                 .then().statusCode(200).body("trustees.memberId", hasItem(otherId)).body("trustees.size()", equalTo(1));
         as(other).when().put("/circles/{circleId}/rotation", ownCircleId).then().statusCode(200);
-        as(other).when().delete("/circles/{circleId}", ownCircleId).then().statusCode(200);
+        PassphraseActs.deleteCircle("resource-other", MEMBER_CREDENTIAL, ownCircleId);
+    }
+
+    /**
+     * AUTH-4: the acts which need the passphrase are refused for a Session, in the resource form (HTTP 406) and in the JSON
+     * form (HTTP 200 and the return code 406), and nothing is done; a wrong
+     * passphrase is HTTP 200 and the return code 401, so a client which holds a Session is not logged out by it.
+     */
+    private static void sessionRefusedForTheGuardedActs(final String admin, final String owner, final String otherId, final String circleId) {
+        final int notWithASession = ReturnCode.VERIFICATION_WARNING.getHttpCode();
+        as(admin).body("""
+                        {"newAccountName": "made-by-session", "newCredential": "%s"}
+                        """.formatted(MadeMembers.madeWith(MEMBER_CREDENTIAL))).when().post("/members")
+                .then().statusCode(notWithASession).body("returnCode", equalTo(notWithASession)).body(MESSAGE, containsString(NEEDS_PASSPHRASE));
+        as(admin).body("""
+                        {"memberRole": "STANDARD"}
+                        """).when().put("/members/{memberId}", otherId).then().statusCode(notWithASession).body(MESSAGE, containsString(NEEDS_PASSPHRASE));
+        as(admin).when().delete("/members/{memberId}", otherId).then().statusCode(notWithASession).body(MESSAGE, containsString(NEEDS_PASSPHRASE));
+        as(owner).when().delete("/circles/{circleId}", circleId).then().statusCode(notWithASession).body(MESSAGE, containsString(NEEDS_PASSPHRASE));
+        as(owner).body("""
+                        {"memberId": "%s", "trustLevel": "READ"}
+                        """.formatted(UNKNOWN_ID)).when().post("/circles/{circleId}/trustees", circleId).then().statusCode(notWithASession).body(MESSAGE, containsString(NEEDS_PASSPHRASE));
+        as(owner).body("""
+                        {"trustLevel": "READ"}
+                        """).when().put("/circles/{circleId}/trustees/{memberId}", circleId, otherId).then().statusCode(notWithASession).body(MESSAGE, containsString(NEEDS_PASSPHRASE));
+
+        // The JSON forms with a Session in the body: the same refusal, as the outcome of the request, by the account which may do the act.
+        for (final String act : new String[] { "/members/createMember", "/members/deleteMember", "/members/alterMember", "/circles/deleteCircle",
+                "/trustees/addTrustee", "/trustees/alterTrustee" }) {
+            final String session = act.startsWith("/members/") ? admin : owner;
+            given().contentType(ContentType.JSON).body("""
+                            {"credentialType": "SESSION", "credential": "%s", "newAccountName": "made-by-session", "newCredential": "%s", "memberRole": "STANDARD",
+                            "memberId": "%s", "circleId": "%s", "trustLevel": "READ"}
+                            """.formatted(session, MadeMembers.madeWith(MEMBER_CREDENTIAL), otherId, circleId)).when().post(act)
+                    .then().statusCode(200).body("returnCode", equalTo(notWithASession)).body(MESSAGE, containsString(NEEDS_PASSPHRASE));
+        }
+        given().contentType(ContentType.JSON).body("""
+                        {"credentialType": "SESSION", "credential": "%s", "settings": {"eds.system.locale": "DA"}}
+                        """.formatted(admin)).when().post("/settings")
+                .then().statusCode(200).body("returnCode", equalTo(notWithASession)).body(MESSAGE, containsString(NEEDS_PASSPHRASE));
+
+        // A wrong passphrase is the answer of a wrong login, and the Session stays good.
+        given().contentType(ContentType.JSON).body("""
+                        {"accountName": "resource-owner", "credential": "%s", "circleId": "%s"}
+                        """.formatted(encode("not the passphrase"), circleId)).when().post("/circles/deleteCircle")
+                .then().statusCode(200).body("returnCode", equalTo(ReturnCode.AUTHENTICATION_WARNING.getCode())).body(MESSAGE, containsString("Cannot authenticate"));
+        as(owner).when().get("/circles/{circleId}", circleId).then().statusCode(200);
+
+        // Nothing was done.
+        as(admin).when().get("/members/{memberId}", otherId).then().statusCode(200).body("members[0].memberRole", equalTo("ADMIN"));
     }
 
     private static void data(final String owner, final String circleId, final String targetId) {

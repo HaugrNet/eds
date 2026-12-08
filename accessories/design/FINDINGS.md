@@ -77,10 +77,10 @@ Computed from the Overview rows by a script (one row per underlying flaw) and ch
 |---|---|---|---|---|
 | Critical | 0 | 0 | 0 | 0 |
 | High | 0 | 0 | 0 | 0 |
-| Medium | 1 | 10 | 14 | 25 |
+| Medium | 0 | 11 | 14 | 25 |
 | Low | 29 | 10 | 41 | 80 |
 | Info | 3 | 5 | 37 | 45 |
-| **Total** | 33 | 25 | 92 | 150 |
+| **Total** | 32 | 26 | 92 | 150 |
 
 ### Relevance for 2.0 (classification of 2026-12-02; the rows of round 5, DOC5 and round 6 of 2026-12-03; of round 7 and round 8 of 2026-12-04)
 
@@ -159,7 +159,7 @@ The rows stay in the Overview; counts only here.
 | AVAIL-2R | Low | Accepted (2.0, by the owner; 2.1 candidate; 00b80d9b) | Backend | Accept | The login delay no longer slows parallel guessers: their pace is the passphrase places' (about 5 a second per source, 5 to 40 stone-wide), and a sustained flood from a shared address still fills that source's share of the places | eds-core/.../managers/LoginDelay.java, AbstractManager.verifyRequest/settleDelay, jce/PassphraseLimit.java |
 | AVAIL-4 / R6-HTTP-9 / R8-HTTP-8 | Low | Partly (703ce1c1, 996f91e0); rest: BLACKBOX4-9 | Backend | Accept | No read/idle timeout and no connection cap: slow-request (slowloris) connections stay open indefinitely | eds-quarkus/src/main/resources/application.properties (idle/read timeouts; no connection cap, no header deadline) |
 | AUTH-2 | Medium | Accepted (owner, 2026-12-07: the lock stays off by default; the trade-off is written in SECURITY.md and RUNNING.md) | Backend | Accept | With the lock enabled, anyone can lock out any account, including the System Administrator | eds-core/.../model/CommonDao.java:beginAttempt, managers/AuthAttempts.java |
-| AUTH-4 / R6-AUTHZ-9 | Medium | Open | Backend | Owner decision | A Session alone suffices for operations which create durable access or destroy data (createMember ADMIN, invite, alterMember, settings, Circle delete, rotation) | ProcessMemberManager.requirePassphraseFor, ProcessCircleManager.deleteCircle, SettingManager |
+| AUTH-4 / R6-AUTHZ-9 | Medium | Partly (the stone, commit 1 of 2, 2026-12-08: every createMember, inviteMember, alterMember, the settings with entries, Circle delete, delete of another Member, Trustee add and level change ask the passphrase, RPC only); rest: the clients and the removal of the five resource operations (commit 2) | Backend | Owner decision | A Session alone suffices for operations which create durable access or destroy data (createMember ADMIN, invite, alterMember, settings, Circle delete, rotation) | ProcessMemberManager.requirePassphraseFor, ProcessCircleManager.deleteCircle, SettingManager |
 | AUTH-6 / R6-AUTHZ-2 / R8-AUTHZ-1 | Medium | Accepted (small groups: hostile demoted Circle Administrator needed; invitations expire) | Backend | Accept | A pending invitation outlives the rights of the one who issued it | ProcessMemberManager.inviteMember / processInvitation, InvitationEntity |
 | AUTH-8 | Medium | Partly (b4007a18); rest: see details | Backend | Accept | Dummy PBKDF2 for an unknown name uses the current iteration setting, not the account's: timing oracle for names after a change of eds.crypto.pbe.iterations | AbstractManager.spendThePassphraseCost, CommonDao.findMemberOfHighestPasswordCost |
 | ACCESS-1b | Low | Open | Rune | Fix if cheap | Rune's server window (account menu, Stone settings) is shown to every administrator, and its settings and feature offer/withdraw buttons are refused for one who is not the Stone Administrator; the room buttons which Rune shows to every administrator by role (manage, remove member) are refused for a room it does not administer; the confirmation 'Make {name} an administrator? They can then manage the users, the rooms and the settings' (Rune circles.ts, Tolk rooms.go) claims more than the stone allows. The stone refuses, no data is at risk. To close: show settings and feature buttons read-only with a note for an administrator without `firstAdministrator`, offer room buttons by trust level or flag, change the confirmation text in Rune and Tolk (new Rune texts need i18n/de.json, Tolk's generated copy by `go generate`, and check-i18n) | eds-quarkus/src/main/webui/src/components/circles.ts; eds-cli/internal/tui/rooms.go |
@@ -450,7 +450,7 @@ Only the rows which are not Fixed, the `Blocks` rows first. Each says how to rep
 ### AUTH-4 / R6-AUTHZ-9: A Session alone suffices for operations which create durable access or destroy data (createMember ADMIN, invite, alterMember, settings, Circle delete, rotation)
 
 - Severity: Medium; CONFIRMED
-- Status: Open. code: requirePassphraseFor asks the passphrase for LOGIN, INVALIDATE, RECOVER, REKEY, own DELETE and name/key UPDATE only, not CREATE (ADMIN role), INVITE, ALTER, settings or Circle delete; only the MasterKey rotation part (R2-AUTHZ-3) was fixed (4c144cec)
+- Status: Partly. Commit 1 of 2 (2026-12-08, the stone): the acts of the owner's list ask for the passphrase and a Session does not stand in for it (every createMember, inviteMember, alterMember, settings with entries, deleteCircle, deleteMember of another, addTrustee, alterTrustee with a level); secret-only alterTrustee and the `{}` settings read stay open; the harness, FitNesse and the docs follow. Left: commit 2, the clients (Rune, Tolk, fake stone, flow scripts) and the removal of the five resource operations which can't carry a passphrase. Earlier: only the MasterKey rotation part (R2-AUTHZ-3) was fixed (4c144cec)
 - Scope: Backend
 - Relevance: Owner decision: question: which operations must ask the passphrase again (create ADMIN, invite, alter, settings, Circle delete)? Now: a Session suffices for them; it needs a stolen Session
 - Where: ProcessMemberManager.requirePassphraseFor, ProcessCircleManager.deleteCircle, SettingManager

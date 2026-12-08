@@ -95,10 +95,12 @@ public final class SettingManager extends AbstractManager<CommonDao, SettingResp
 
         // Every administrator reads the settings, only the Stone Administrator changes them: a request which
         // carries settings is a change, also when the values equal the stored ones. Refused before anything
-        // is looked at, so the answer tells an administrator nothing about the values.
+        // is looked at, so the answer tells an administrator nothing about the values. A change needs the passphrase
+        // too, not a Session (AUTH-4), after that.
         if (!request.getSettings().isEmpty()) {
             Arrays.fill(request.getCredential(), (byte) 0);
             requireStoneAdministrator();
+            requirePassphrase(request, "change the settings");
         }
 
         // What is stored must be what the stone sealed, before anything is written on top of it: a change

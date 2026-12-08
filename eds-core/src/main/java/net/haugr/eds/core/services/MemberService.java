@@ -345,7 +345,8 @@ public class MemberService {
      * @return ProcessMemberResponse
      */
     @Operation(operationId = "postMembers", summary = "Create member", description = "Creates a new Member; as createMember. "
-            + "Any administrator may create a user (STANDARD); only the first Stone Administrator may create an administrator (ADMIN).")
+            + "Any administrator may create a user (STANDARD); only the first Stone Administrator may create an administrator (ADMIN)."
+            + " Refused with 406: the act needs the passphrase, which this form cannot carry; use the JSON operation createMember.")
     @APIResponse(responseCode = "200", description = CommonService.RESOURCE_SUCCESS,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = ProcessMemberResponse.class)))
     @APIResponse(responseCode = "4xx", description = CommonService.RESOURCE_WARNING,
@@ -373,7 +374,8 @@ public class MemberService {
      * @return ProcessMemberResponse
      */
     @Operation(operationId = "putMemberById", summary = "Alter member role",
-            description = "Changes the role of a Member; as alterMember. Only the first Stone Administrator may, and its own role can't be changed.")
+            description = "Changes the role of a Member; as alterMember. Only the first Stone Administrator may, and its own role can't be changed."
+                    + " Refused with 406: the act needs the passphrase, which this form cannot carry; use the JSON operation alterMember.")
     @APIResponse(responseCode = "200", description = CommonService.RESOURCE_SUCCESS,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = ProcessMemberResponse.class)))
     @APIResponse(responseCode = "4xx", description = CommonService.RESOURCE_WARNING,
@@ -402,7 +404,8 @@ public class MemberService {
      * @param memberId ID of the Member.
      * @return ProcessMemberResponse
      */
-    @Operation(operationId = "deleteMemberById", summary = "Delete member", description = "Deletes a Member; as deleteMember with a memberId.")
+    @Operation(operationId = "deleteMemberById", summary = "Delete member", description = "Deletes a Member; as deleteMember with a memberId."
+            + " Refused with 406: the act needs the passphrase, which this form cannot carry; use the JSON operation deleteMember.")
     @APIResponse(responseCode = "200", description = CommonService.RESOURCE_SUCCESS,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = ProcessMemberResponse.class)))
     @APIResponse(responseCode = "4xx", description = CommonService.RESOURCE_WARNING,

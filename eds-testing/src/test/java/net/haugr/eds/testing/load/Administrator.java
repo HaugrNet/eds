@@ -17,6 +17,7 @@
 package net.haugr.eds.testing.load;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -68,9 +69,24 @@ final class Administrator implements Runnable {
         return http;
     }
 
+    /** The body of an act which needs the passphrase of the Stone Administrator, not its Session (AUTH-4). */
+    private ObjectNode asAdmin() {
+        return Http.passphraseBody(world.settings.admin(), world.settings.passphrase());
+    }
+
+    /** Deletes an account, with the passphrase. */
+    void deleteAccount(final String operation, final String memberId) {
+        http.postPatiently(operation, "/members/deleteMember", asAdmin().put("memberId", memberId));
+    }
+
+    /** Deletes a room, with the passphrase. */
+    private void deleteRoom(final String operation, final String circleId) {
+        http.postPatiently(operation, "/circles/deleteCircle", asAdmin().put("circleId", circleId));
+    }
+
     /** Logs in; on an empty stone this claims it. */
     void login() {
-        final com.fasterxml.jackson.databind.node.ObjectNode body = Http.object()
+        final ObjectNode body = Http.object()
                 .put("accountName", world.settings.admin()).put("credential", World.base64(world.settings.passphrase()));
         if (world.settings.claimCode() != null) {
             body.put("claimCode", world.settings.claimCode());
@@ -104,7 +120,7 @@ final class Administrator implements Runnable {
      */
     private Http.Reply makeAccount(final String operation, final String name, final String passphrase) {
         final String made = World.passphrase();
-        final Http.Reply created = http.postPatiently(operation, "/members", Http.object()
+        final Http.Reply created = http.postPatiently(operation, "/members/createMember", asAdmin()
                 .put("newAccountName", name).put("newCredential", World.base64(made)).put("memberRole", "STANDARD"));
         if (!created.ok()) {
             return created;
@@ -210,14 +226,14 @@ final class Administrator implements Runnable {
         final String circleId = createRoom(world.run + "-churn-room" + number, true);
         try (Http user = new Http(world.url, world.metrics)) {
             if (circleId != null) {
-                http.post("churn.trustee.add", "/circles/" + circleId + "/trustees", Http.object().put("memberId", memberId).put("trustLevel", "WRITE"));
+                http.postPatiently("churn.trustee.add", "/trustees/addTrustee", asAdmin().put("circleId", circleId).put("memberId", memberId).put("trustLevel", "WRITE"));
             }
             final Http.Reply login = user.postPatiently("churn.login", "/members/login", Http.object().put("accountName", name).put("credential", World.base64(passphrase)));
             if (login.ok() && (circleId != null)) {
                 user.session(login.text("session"));
                 churnWork(user, circleId);
 
-                http.put("churn.trustee.alter", "/circles/" + circleId + "/trustees/" + memberId, Http.object().put("trustLevel", "READ"));
+                http.postPatiently("churn.trustee.alter", "/trustees/alterTrustee", asAdmin().put("circleId", circleId).put("memberId", memberId).put("trustLevel", "READ"));
                 user.get("churn.read.as.reader", "/data?circleId=" + circleId + "&pageSize=10&pageNumber=1");
                 final Http.Reply refused = user.json("churn.write.as.reader", "POST", "/circles/" + circleId + "/features/chat/entries",
                         Http.object().put("kind", "message").put("content", World.base64("{\"v\":1,\"text\":\"must be refused\"}")), REFUSED);
@@ -227,13 +243,13 @@ final class Administrator implements Runnable {
                 final Http.Reply gone = user.json("churn.read.after.removal", "GET", "/data?circleId=" + circleId + "&pageSize=10&pageNumber=1", null, REFUSED);
                 user.verdict("check.removed.cannot.read", !gone.ok(), "a removed trustee read the room " + circleId);
             }
-            http.delete("churn.user.delete", "/members/" + memberId);
+            deleteAccount("churn.user.delete", memberId);
             final Http.Reply after = user.jsonPatiently("churn.login.after.delete", "POST", "/members/login",
                     Http.object().put("accountName", name).put("credential", World.base64(passphrase)), REFUSED);
             user.verdict("check.deleted.cannot.login", !after.ok(), "the deleted account " + name + " logged in");
         }
         if (circleId != null) {
-            http.delete("churn.room.delete", "/circles/" + circleId);
+            deleteRoom("churn.room.delete", circleId);
         }
     }
 
@@ -264,7 +280,7 @@ final class Administrator implements Runnable {
             return;
         }
         final String name = world.run + "-invited" + number;
-        final Http.Reply invited = http.post("invite.create", "/members/inviteMember", http.sessionBody()
+        final Http.Reply invited = http.postPatiently("invite.create", "/members/inviteMember", asAdmin()
                 .put("newAccountName", name).put("circleId", circleId).put("trustLevel", "WRITE"));
         if (invited.ok() && (invited.text("invitation") != null)) {
             final String passphrase = World.passphrase();
@@ -281,10 +297,10 @@ final class Administrator implements Runnable {
             }
             final String memberId = invited.text("memberId");
             if (memberId != null) {
-                http.delete("invite.user.delete", "/members/" + memberId);
+                deleteAccount("invite.user.delete", memberId);
             }
         }
-        http.delete("churn.room.delete", "/circles/" + circleId);
+        deleteRoom("churn.room.delete", circleId);
     }
 
     /** A room is made, renamed, its features switched, and deleted; over the resource or the older JSON API. */
@@ -305,10 +321,10 @@ final class Administrator implements Runnable {
             http.put("room.feature.switch", "/circles/" + circleId + "/features/chat", Http.object().put("state", "READONLY"));
             http.get("room.features", "/circles/" + circleId + "/features");
             http.delete("room.feature.remove", "/circles/" + circleId + "/features/chat");
-            http.delete("room.delete", "/circles/" + circleId);
+            deleteRoom("room.delete", circleId);
         } else {
             http.post("room.rename.json", "/circles/updateCircle", http.sessionBody().put("circleId", circleId).put("circleName", name + "-renamed"));
-            http.post("room.delete.json", "/circles/deleteCircle", http.sessionBody().put("circleId", circleId));
+            deleteRoom("room.delete.json", circleId);
         }
     }
 
@@ -390,7 +406,7 @@ final class Administrator implements Runnable {
      * during the load, and once more after it ({@link #checkStoredBytes}).
      */
     void inventoryEveryMinute() {
-        final Http.Reply reply = http.post("admin.settings.inventory", "/settings", http.sessionBody()
+        final Http.Reply reply = http.postPatiently("admin.settings.inventory", "/settings", asAdmin()
                 .set("settings", Http.object().put("eds.status.inventory.interval.minutes", "1")));
         if (!reply.ok()) {
             throw new IllegalStateException("The inventory couldn't be set to every minute: " + reply.describe());

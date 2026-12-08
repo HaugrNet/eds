@@ -40,7 +40,13 @@ as the credential.
 
 The content endpoints (`/data/{dataId}/content`) and the ID-based resource API (see
 below) take only the session, as the HTTP header `Authorization: Bearer <session>`
-(security scheme `session`); credentials in their body are replaced by it.
+(security scheme `session`); credentials in their body are replaced by it. The acts which give
+somebody else lasting access, or take an account or a Circle away (`createMember`,
+`inviteMember`, `alterMember`, `settings` with entries, `deleteCircle`, `deleteMember` of
+another, `addTrustee`, and `alterTrustee` with a trust level) need the passphrase of the
+requester in the request (`credentialType` `PASSPHRASE`): they are done with the JSON API, and
+a Session is refused with `VERIFICATION_WARNING` (406). The resource forms of these acts carry
+a Session only, so they are refused too.
 
 Credentials are checked on every request. A failed check returns the return code
 `AUTHENTICATION_WARNING` (401); a Member without the required role or trust level gets

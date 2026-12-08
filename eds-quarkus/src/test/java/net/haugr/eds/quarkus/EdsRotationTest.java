@@ -61,15 +61,11 @@ final class EdsRotationTest {
 
     @Test
     void testRotationAfterARemoval() throws InterruptedException {
-        final String admin = login("admin", ADMIN_CREDENTIAL);
-        final String ownerId = member(admin, "rotation-owner");
-        final String otherId = member(admin, "rotation-other");
+        final String ownerId = member("rotation-owner");
+        final String otherId = member("rotation-other");
         final String owner = login("rotation-owner", MEMBER_CREDENTIAL);
         final String circleId = circle(owner, "Rotation Circle");
-        as(owner).body("""
-                        {"memberId": "%s", "trustLevel": "READ"}
-                        """.formatted(otherId)).when().post("/circles/{circleId}/trustees", circleId)
-                .then().statusCode(200);
+        PassphraseActs.addTrustee("rotation-owner", MEMBER_CREDENTIAL, circleId, otherId, "READ");
 
         // Content of several chunks, and a small object.
         final byte[] large = bytes(300_000);
@@ -90,16 +86,15 @@ final class EdsRotationTest {
         assertArrayEquals(large, download(owner, largeId));
         assertArrayEquals("twelve bytes".getBytes(StandardCharsets.UTF_8), download(owner, smallId));
 
-        as(owner).when().delete("/circles/{circleId}", circleId).then().statusCode(200);
-        as(admin).when().delete("/members/{memberId}", otherId).then().statusCode(200);
-        as(admin).when().delete("/members/{memberId}", ownerId).then().statusCode(200);
+        PassphraseActs.deleteCircle("rotation-owner", MEMBER_CREDENTIAL, circleId);
+        PassphraseActs.deleteMember("admin", ADMIN_CREDENTIAL, otherId);
+        PassphraseActs.deleteMember("admin", ADMIN_CREDENTIAL, ownerId);
     }
 
     @Test
     void testRotationAskedFor() throws InterruptedException {
-        final String admin = login("admin", ADMIN_CREDENTIAL);
-        final String ownerId = member(admin, "asking-owner");
-        final String strangerId = member(admin, "asking-stranger");
+        final String ownerId = member("asking-owner");
+        final String strangerId = member("asking-stranger");
         final String owner = login("asking-owner", MEMBER_CREDENTIAL);
         final String circleId = circle(owner, "Asked Rotation Circle");
         final String dataId = as(owner).body("""
@@ -121,9 +116,9 @@ final class EdsRotationTest {
                         """.formatted(stranger, circleId)).when().post("/circles/rotateCircle")
                 .then().statusCode(200).body("returnCode", equalTo(404));
 
-        as(owner).when().delete("/circles/{circleId}", circleId).then().statusCode(200);
-        as(admin).when().delete("/members/{memberId}", strangerId).then().statusCode(200);
-        as(admin).when().delete("/members/{memberId}", ownerId).then().statusCode(200);
+        PassphraseActs.deleteCircle("asking-owner", MEMBER_CREDENTIAL, circleId);
+        PassphraseActs.deleteMember("admin", ADMIN_CREDENTIAL, strangerId);
+        PassphraseActs.deleteMember("admin", ADMIN_CREDENTIAL, ownerId);
     }
 
     /**
@@ -157,12 +152,8 @@ final class EdsRotationTest {
                 .extract().jsonPath();
     }
 
-    private static String member(final String admin, final String name) {
-        final String memberId = as(admin).body("""
-                        {"newAccountName": "%s", "newCredential": "%s"}
-                        """.formatted(name, MadeMembers.madeWith(MEMBER_CREDENTIAL)))
-                .when().post("/members")
-                .then().statusCode(200).extract().path("memberId");
+    private static String member(final String name) {
+        final String memberId = PassphraseActs.createMember("admin", ADMIN_CREDENTIAL, name, MadeMembers.madeWith(MEMBER_CREDENTIAL));
         MadeMembers.choose(name, MEMBER_CREDENTIAL);
         return memberId;
     }

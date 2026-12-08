@@ -443,7 +443,12 @@ than 200 means an EDS outcome.
   the stone keeps only a keyed hash of it. A session can't start another session, so a stolen one
   ends when it expires (`eds.session.timeout.minutes`, default 480); a Member may have
   several (`eds.session.max.per.member`, default 10; *Several sessions*). Requests with a
-  session don't run PBKDF2.
+  session don't run PBKDF2. The acts which give somebody else lasting access, or take an
+  account or a Circle away (AUTH-4: `createMember`, `inviteMember`, `alterMember`, `settings`
+  with entries, `deleteCircle`, `deleteMember` of another, `addTrustee`, `alterTrustee`) need
+  the passphrase of the requester in the same request (`credentialType` `PASSPHRASE`, in the
+  body of the JSON operation); a session is refused with `VERIFICATION_WARNING` (406), after
+  the refusal of an account which may not do the act (an invitation asks first).
 - **Bearer**: the resource API, the content endpoints and the status take the session as the
   header `Authorization: Bearer <session>` (Base64, standard or URL-safe; security scheme
   `session`). The status also takes a status key (`STATUS.md`). `GET`/`HEAD` of content may
@@ -574,17 +579,17 @@ and other chapters rely on. "Needs" is the base permission and the checks of the
 |---|---|---|
 | `login` | the passphrase | starts a session (`session`); the first login of a claimed stone returns the first account recovery code in `recoveryKey`; never with a session |
 | `logout` | any | ends the session of the request; the others stay |
-| `createMember` | administrator | `newAccountName`, `newCredential`, `memberRole` (`ADMIN` only by the Stone Administrator), `displayName`; the account has `mustChangePassphrase` until its Member chooses a passphrase, and can't be a Trustee or a Circle owner until then |
-| `inviteMember` | administrator; into a Circle: its administrator | returns the one-time `invitation` token (stored only as a keyed hash; expires after `eds.invitation.timeout.hours`, default 168); with `circleId` the invited Member joins the Circle when accepting, an existing account is added at once; always makes a user |
+| `createMember` | administrator, with the passphrase | `newAccountName`, `newCredential`, `memberRole` (`ADMIN` only by the Stone Administrator), `displayName`; the account has `mustChangePassphrase` until its Member chooses a passphrase, and can't be a Trustee or a Circle owner until then |
+| `inviteMember` | administrator; into a Circle: its administrator; with the passphrase | returns the one-time `invitation` token (stored only as a keyed hash; expires after `eds.invitation.timeout.hours`, default 168); with `circleId` the invited Member joins the Circle when accepting, an existing account is added at once; always makes a user |
 | `updateMember` | the Member | own account: passphrase, name, display name, avatar, settings, `publicKey`, `vault`; also accepts an invitation (`INVITATION`) and recovers an account (`RECOVERY`); a new passphrase ends all sessions and renews the recovery code |
-| `alterMember` | first administrator | changes a role; not the Stone Administrator, not oneself |
-| `deleteMember` | the Stone Administrator (another account), or the Member for the own account (passphrase) | not the Stone Administrator account; not a last Trustee or last Administrator of a Circle |
+| `alterMember` | first administrator, with the passphrase | changes a role; not the Stone Administrator, not oneself |
+| `deleteMember` | the Stone Administrator (another account), or the Member for the own account; always with the passphrase | not the Stone Administrator account; not a last Trustee or last Administrator of a Circle |
 | `invalidate` | the passphrase | acts on the requester only and ignores `memberId`: replaces the passphrase by a random one, ends the session, leaves all Circles with a rotation of each secret |
 | `recovery` | the passphrase | `ISSUE` (default) or `REMOVE` the account recovery code of the requester |
 | `rotateKeys` | the passphrase | a new key pair for the requester, rewrapped Circle access, a new recovery code, all sessions end |
 | `fetchMembers` | any Member | all Members sorted by name (no paging), or one with its Circles; the requester's own record has `settings` and `vault` |
 
-Resource: `GET/POST /members`, `GET/PUT/DELETE /members/{memberId}` (`PUT` changes the role).
+Resource: `GET/POST /members`, `GET/PUT/DELETE /members/{memberId}` (`PUT` changes the role). The resource form carries a session only, so `POST`, `PUT` and `DELETE` are refused with 406 until the JSON operation is used (AUTH-4; the resource operations leave the contract in the commit which moves Rune and Tolk to the JSON forms).
 
 **Circles and Trustees**
 
@@ -592,10 +597,10 @@ Resource: `GET/POST /members`, `GET/PUT/DELETE /members/{memberId}` (`PUT` chang
 |---|---|---|
 | `POST /circles/createCircle` | any Member | `circleName` (unique, ignoring case), optional `circleKey`, `secret`; the creator is the first Circle administrator, or the Member `memberId` named by an administrator, who must have chosen a passphrase (`ILLEGAL_ACTION` otherwise) |
 | `POST /circles/updateCircle` | a Circle administrator or an administrator | name, `circleKey` (omitting it keeps the key; given by a non-Trustee: `ILLEGAL_ACTION`), avatar |
-| `POST /circles/deleteCircle` | the same | deletes keys, Trustees and Data Objects |
+| `POST /circles/deleteCircle` | the same, with the passphrase | deletes keys, Trustees and Data Objects |
 | `POST /circles/rotateCircle` | the same | sets the rotation of the Circle Secret due and starts it (*Crypto* C6) |
 | `POST /circles/fetchCircles` | any Member | the Member's Circles; all to an administrator; every name to every Member if `eds.show.all.circles` is true |
-| `POST /trustees/addTrustee`, `alterTrustee`, `setSecrets` | `ADMIN` in the Circle, who must be a Trustee | `alterTrustee` also lets every Trustee set their own `secret`; `setSecrets` sets up to 500 secrets and a `circleKey` all or none, with `keyVersion` as a precondition (`PRECONDITION_FAILED`) |
+| `POST /trustees/addTrustee`, `alterTrustee`, `setSecrets` | `ADMIN` in the Circle, who must be a Trustee; `addTrustee` and `alterTrustee` with a trust level with the passphrase | `alterTrustee` also lets every Trustee set their own `secret` (a secret alone needs no passphrase); `setSecrets` sets up to 500 secrets and a `circleKey` all or none, with `keyVersion` as a precondition (`PRECONDITION_FAILED`) |
 | `POST /trustees/removeTrustee` | `ADMIN`, or any Trustee for themselves | a Circle keeps one Trustee and one Administrator; afterwards the Circle Secret is rotated |
 | `POST /trustees/fetchTrustees` | `READ` | a Trustee's `secret` only to the Trustee and to the Circle's administrators |
 
@@ -632,7 +637,7 @@ Resource: `GET/POST /data`, `GET/PUT/DELETE /data/{dataId}` (`GET` never returns
 
 | Operation | Needs | Notes |
 |---|---|---|
-| `POST /settings` | administrator | `settings` map; `{}` only reads; always returns all settings; the table of standard settings and their defaults is generated into the contract |
+| `POST /settings` | administrator; the Stone Administrator, with the passphrase, to change | `settings` map; `{}` only reads (a session reads); always returns all settings; the table of standard settings and their defaults is generated into the contract |
 | `POST /masterKey` | the Stone Administrator | `secret` or `url` (`file:` or `https:`); first setup, unlock, or the same key; never changes the MasterKey (*Crypto*) |
 | `POST /masterKey/rotation` | the Stone Administrator, passphrase only | starts the replacement of the MasterKey (*Replacing the MasterKey*) |
 | `POST /sanitized` | `ADMIN` | failures found by the sanity check, for a Circle or all |
@@ -2760,7 +2765,7 @@ Operations of the JSON API without a resource form: `version`, `authenticated`, 
   absent until the database has been reached. The header is not declared in the contract (generated clients
   send none), so only a client which sets it by hand gets `database` (the status of the stone, with a status key,
   tells it as well: STATUS.md).
-- **Members**: `createMember` (Administrators; the new account must choose its own
+- **Members**. (The acts of *Sessions* above take the passphrase in the request: AUTH-4.) `createMember` (Administrators; the new account must choose its own
   passphrase, `mustChangePassphrase`; role `ADMIN` only by the Stone Administrator),
   `inviteMember` (the Stone Administrator, or an administrator of the Circle named, into
   that Circle; returns a one-time `invitation` token of which only a keyed hash is stored,

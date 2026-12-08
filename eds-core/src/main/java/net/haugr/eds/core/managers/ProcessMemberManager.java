@@ -208,12 +208,20 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
         };
     }
 
+    /** Creates an account: an administrator, with its passphrase, not a Session (AUTH-4); the role ADMIN only the Stone Administrator. */
     private ProcessMemberResponse createMember(final ProcessMemberRequest request) {
         // Creating new Members can only be performed by a Member with the
         // role ADMIN, not by anyone else.
         if (member.getMemberRole() != MemberRole.ADMIN) {
             throw new AuthorizationException("Members are not permitted to create new Accounts.");
         }
+        // The role asked for is part of the right to create, so it is tested before the passphrase is asked for:
+        // nobody is asked for a passphrase for an act they may not do. It says nothing about any name.
+        final MemberRole role = whichRole(request);
+        if ((role == MemberRole.ADMIN) && !isStoneAdministrator(member)) {
+            throw new AuthorizationException(ONLY_FIRST_ADMINISTRATOR);
+        }
+        requirePassphrase(request, "create an account");
 
         final String accountName = identityNameOf(request.getNewAccountName());
         // First: the name of the Stone Administrator, and what looks like it, is kept, whether or not the account exists.
@@ -226,10 +234,6 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
             throw new EDSException(ReturnCode.IDENTIFICATION_WARNING, ACCOUNT_LOOKS_LIKE_ONE);
         }
 
-        final MemberRole role = whichRole(request);
-        if ((role == MemberRole.ADMIN) && !isStoneAdministrator(member)) {
-            throw new AuthorizationException(ONLY_FIRST_ADMINISTRATOR);
-        }
         // The role which allowed it is held and read anew, before the account
         // is made: an Administrator whose role was taken back meanwhile may not.
         confirmAdministratorRole();
@@ -260,6 +264,9 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
      * one, with a new token, and whatever room access it had goes. (The
      * sanity check removes expired invitations too, but only when it
      * runs.)</p>
+     *
+     * <p>Every invitation needs the passphrase of the inviter, not a Session
+     * ({@link #requirePassphraseFor}), also one for an existing name.</p>
      */
     private ProcessMemberResponse inviteMember(final ProcessMemberRequest request) {
         if (request.getMemberRole() == MemberRole.ADMIN) {
@@ -567,6 +574,12 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
      * passphrase then. Once there is a vault, both need the passphrase. A new passphrase needs the old one, as
      * before ({@link #updateOwnCredential(ProcessMemberRequest)}).</p>
      *
+     * <p>The acts which give somebody else lasting access, or take an account away,
+     * need it too (AUTH-4): creating an account, changing a role and deleting another
+     * account ask for it where the act is authorized, in their methods, so an account
+     * which may not do the act is told so first. An invitation asks first, here, as its
+     * authorization needs the Trustee rows.</p>
+     *
      * @param request The request, whose Credential Type is checked
      */
     private void requirePassphraseFor(final ProcessMemberRequest request) {
@@ -578,10 +591,12 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
                 case REKEY -> "rotate the keys";
                 case DELETE -> (request.getMemberId() == null) ? "delete the own Account" : null;
                 case UPDATE -> whatUpdateNeedsThePassphrase(request);
+                // An invitation is the only act which is asked first: its authorization needs the Trustee rows.
+                case INVITE -> "invite";
                 default -> null;
             };
             if (what != null) {
-                throw new EDSException(ReturnCode.VERIFICATION_WARNING, "It is only permitted to " + what + " when authenticating with Passphrase.");
+                requirePassphrase(request, what);
             }
         }
     }
@@ -654,6 +669,7 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
         return new ProcessMemberResponse();
     }
 
+    /** Changes the role of an account: the Stone Administrator only, and with its passphrase, not a Session (AUTH-4). */
     private ProcessMemberResponse alterMember(final ProcessMemberRequest request) {
         if (member.getMemberRole() != MemberRole.ADMIN) {
             throw new AuthorizationException("Only Administrators may update the Role of a member.");
@@ -661,6 +677,7 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
         if (!isStoneAdministrator(member)) {
             throw new AuthorizationException(ONLY_FIRST_ADMINISTRATOR);
         }
+        requirePassphrase(request, "change the role of an account");
 
         if (member.getExternalId().equals(request.getMemberId())) {
             throw new IllegalActionException("It is not permitted to alter own account.");
@@ -835,9 +852,7 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
         final byte[] credential = request.getNewCredential();
         MemberKeyPair pair = keyPair;
         if (credential != null) {
-            if (request.getCredentialType() != CredentialType.PASSPHRASE) {
-                throw new EDSException(ReturnCode.VERIFICATION_WARNING, "It is only permitted to update the credentials when authenticating with Passphrase.");
-            }
+            requirePassphrase(request, "update the credentials");
 
             if (firstChoice) {
                 // New keys, wrapped for the Circles the account has.
@@ -996,6 +1011,7 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
         return response;
     }
 
+    /** Deletes the own account (with the passphrase), or another account: the Stone Administrator only, and with its passphrase too (AUTH-4). */
     private ProcessMemberResponse deleteMember(final ProcessMemberRequest request) {
         final ProcessMemberResponse response;
 
@@ -1005,6 +1021,7 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
             if (!member.isStoneAdministrator()) {
                 throw new IllegalActionException(STONE_ADMINISTRATOR_ONLY);
             }
+            requirePassphrase(request, "delete another account");
 
             response = processDeleteAsAdmin(request);
         } else {

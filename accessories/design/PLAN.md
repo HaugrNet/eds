@@ -137,7 +137,8 @@ findings.
    rollback-only (`Transactions.markRollbackOnly`) and answers with the return code of the
    exception: a failed request never leaves a part of its writes. Any other failure reaches
    `CommonService`, which answers `ERROR` with a reference, or `SERVICE_BUSY` where the
-   database refused the request because of another one at the same moment.
+   database refused the request because of another one at the same moment, or the pool of the
+   database had no free connection for it.
 5. Where two requests may change the same rows, the locks are taken in one order for the whole
    stone (*Transactions and locks*).
 
@@ -498,7 +499,7 @@ caller can correct, 5xx an error of the stone):
 The HTTP status is `ReturnCode.getHttpCode()`: the number itself, but 400 or 500 for the
 class for the codes above 90. `SERVICE_BUSY` is never the caller's fault: every operation
 may answer it when the source has used its whole share of the memory for request bodies, or the pool of that memory is full or
-when the request changed the same data as another at the same moment; an operation which
+when the request changed the same data as another at the same moment, or the pool of the database had no free connection for it within 5 seconds (`ConflictFailures.STARVED`); an operation which
 checks a passphrase also when the stone is checking as many passphrases as it allows
 (`eds.auth.concurrent.passphrases`, a share for each source); content endpoints when the Member or
 the stone has as many transfers as allowed (`eds.stream.max.downloads.per.member`,
@@ -2130,8 +2131,8 @@ by a different way of reading:
    loop of reads can't pin the pool behind a slow upload. Login and logout, which write
    the session row, are timed alone and are limited by the places of the passphrases. The managers which write say so in code: a counted manager must be given the limit,
    and a lock helper of a DAO which was given it refuses to run for a write which
-   was not counted. Left for later: the mapping of a starved pool, the numbers as
-   settings.
+   was not counted. A starved pool is answered `SERVICE_BUSY` (`ConflictFailures.isStarved`).
+   Left for later: the numbers as settings.
 
 What this doesn't do: Members who together keep all places with streams at the pace,
 from as many accounts and sources as they have, deny others downloads and uploads (not
@@ -2350,7 +2351,9 @@ worked in Java:
 - **Storage ceiling**: above.
 - Tests: `ShareBeanLargeDataTest` (inline limits; fetch of large content; copy and move
   of 300 KB streamed content through the reader connection; delete; the ceiling; the
-  `size` of metadata), `ContentCopierTest` (streamed, in memory, empty, damaged source,
+  `size` of metadata; a large copy and move, which are counted writes, take two write slots
+  and no place of the streams, by design, and are refused before a byte is read with room for one),
+  `ContentCopierTest` (streamed, in memory, empty, damaged source,
   on H2 and PostgreSQL), `SanitizerBeanTest`, `EdsStreamingTest.testSanityHealthGroup`,
   and on PostgreSQL the heap-limited child JVM copying 512 MiB to another Circle.
 
@@ -2619,7 +2622,9 @@ Every response body is JSON with `returnCode` and `returnMessage` (and `ok`, tru
   has the details under the reference <8 hex characters>." The text of the cause is never
   sent. A conflict with another request (deadlock, lock given up, serialization failure,
   concurrent update) is `503` with "The request conflicted with another change of the same
-  data and was not carried out; try again shortly."; nothing was changed.
+  data and was not carried out; try again shortly."; nothing was changed. A pool of the database
+  without a free connection for 5 seconds is `503` with "The stone had no free database
+  connection for the request and did not carry it out; try again shortly.".
 - **`SERVICE_BUSY`** (503) is answered, as the operation says, when: the source holds its
   whole share of the memory for request bodies, or the pools of that memory are full ("Receiving
   request bodies"); the stone checks as many passphrases as `eds.auth.concurrent.passphrases`
@@ -3602,7 +3607,12 @@ the stone is locked).
   shortly."), not 500: serialization failures, deadlocks, lock timeouts, stale rows and
   foreign-key or unique violations (SQLState 40001, 40P01, 55P03, 23503, 23506, 23505,
   90131 and the Hibernate and JPA lock exceptions) are recognised by
-  `ConflictFailures`, used by `CommonService`. The stone does not repeat a request, as its
+  `ConflictFailures`, used by `CommonService`. A pool of the database which has no free
+  connection within its acquisition time (5 seconds; Agroal 3.2.1 throws an `SQLException`
+  without a state, "Sorry, acquisition timeout!") is `503` too, with "The stone had no free
+  database connection for the request and did not carry it out; try again shortly."
+  (`ConflictFailures.STARVED`); a limit of the database server (state 53300) or a refused
+  connection stays `DATABASE_ERROR`. The stone does not repeat a request, as its
   credentials are cleared once verified.
 - **No raw error page.** A failure which no endpoint caught is answered with the EDS answer
   by `FailureMapper` (a JAX-RS `ExceptionMapper<Throwable>`): a conflict as `SERVICE_BUSY`,

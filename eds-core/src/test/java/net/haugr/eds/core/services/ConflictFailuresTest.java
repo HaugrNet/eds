@@ -18,6 +18,7 @@ package net.haugr.eds.core.services;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import jakarta.persistence.OptimisticLockException;
@@ -81,6 +82,41 @@ final class ConflictFailuresTest {
             assertEquals(ReturnCode.SERVICE_BUSY.getCode(), entity.getReturnCode());
             assertEquals(ConflictFailures.MESSAGE, entity.getReturnMessage());
         }
+    }
+
+    @Test
+    void testAStarvedPoolIsAnsweredAsABusyStoneWithItsOwnMessage() {
+        try (Response response = CommonService.runStreamRequest(settings,
+                () -> {
+                    throw new PersistenceException("Unable to acquire JDBC Connection", new SQLException("Sorry, acquisition timeout!"));
+                }, "POST /test")) {
+            assertEquals(503, response.getStatus());
+            final EDSResponse entity = (EDSResponse) response.getEntity();
+            assertEquals(ReturnCode.SERVICE_BUSY.getCode(), entity.getReturnCode());
+            assertEquals(ConflictFailures.STARVED, entity.getReturnMessage());
+        }
+    }
+
+    @Test
+    void testAStarvedPoolIsRecognisedByItsTextWithoutAState() {
+        final PersistenceException starved = new PersistenceException("Unable to acquire JDBC Connection", new SQLException("Sorry, acquisition timeout!"));
+        assertTrue(ConflictFailures.isStarved(starved));
+        assertFalse(ConflictFailures.isConflict(starved));
+        assertEquals(ConflictFailures.STARVED, ConflictFailures.busyMessage(starved));
+
+        // Another failure without a state, a text of the same words with a state (the database's own), the interruption of a revocation: not starved.
+        assertFalse(ConflictFailures.isStarved(new PersistenceException("wrapped", new SQLException("no state"))));
+        assertFalse(ConflictFailures.isStarved(new PersistenceException("wrapped", new SQLException("Sorry, acquisition timeout!", "53100"))));
+        assertFalse(ConflictFailures.isStarved(new PersistenceException("wrapped", new SQLException("Interrupted while acquiring"))));
+        assertFalse(ConflictFailures.isStarved(null));
+        assertNull(ConflictFailures.busyMessage(new PersistenceException("wrapped", new SQLException("no state"))));
+        assertNull(ConflictFailures.busyMessage(null));
+    }
+
+    @Test
+    void testAConflictHasItsOwnBusyMessage() {
+        assertEquals(ConflictFailures.MESSAGE, ConflictFailures.busyMessage(new PersistenceException("wrapped", new SQLException("deadlock", "40P01"))));
+        assertNull(ConflictFailures.busyMessage(new PersistenceException("wrapped", new SQLException("no space", "53100"))));
     }
 
     /** The database's own refusal of U+0000, as a flush at the commit reports it (a RollbackException without a constructor for a cause). */

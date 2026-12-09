@@ -41,7 +41,10 @@ import net.haugr.eds.core.model.ConnectionSource;
 import net.haugr.eds.core.model.Settings;
 import net.haugr.eds.core.setup.DatabaseSetup;
 import net.haugr.eds.core.stream.ContentDownload;
+import net.haugr.eds.core.stream.WriteLimit;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 /**
  * <p>The JSON data path for large content, and copy/move of streamed content
@@ -198,6 +201,91 @@ final class ShareBeanLargeDataTest extends DatabaseSetup {
         copy.setDataId(dataId);
         copy.setTargetCircleId(CIRCLE_2_ID);
         assertEquals(ReturnCode.ERROR.getCode(), bean.processData(copy).getReturnCode());
+    }
+
+    /**
+     * A copy or a move of large content is a counted write which takes two
+     * write slots, one for its own connection and one for the connection which
+     * reads the source (the streams have no place of theirs for it, by design):
+     * two are in use while the source is read, and both are given back when the
+     * transaction ends.
+     */
+    @ParameterizedTest
+    @EnumSource(value = Action.class, names = { "COPY", "MOVE" })
+    void testALargeCopyAndMoveTakeTwoWriteSlots(final Action action) {
+        final WriteLimit limit = WriteLimit.of(null, 4, 2, System::currentTimeMillis, true);
+        final List<Integer> slotsWhileRead = new ArrayList<>();
+        final ShareBean bean = counted(limit, () -> slotsWhileRead.add(limit.inUse()));
+        final List<String> created = new ArrayList<>();
+
+        try {
+            created.add(upload(prepareShareBean(limited()), login(MEMBER_1), CIRCLE_1_ID, "two slots", generateData(5_000)));
+            commit();
+
+            final ProcessDataResponse done = bean.processData(largeCopy(action, created.getFirst()));
+            assertTrue(done.isOk(), done.getReturnMessage());
+            created.add(done.getDataId());
+            // One reader connection was opened, and both slots were in use: the one of the transaction and the second.
+            assertEquals(List.of(2), slotsWhileRead);
+            assertEquals(2, limit.inUse());
+            commit();
+            assertEquals(0, limit.inUse());
+        } finally {
+            removeCommitted(prepareShareBean(limited()), created);
+        }
+    }
+
+    /**
+     * With room for one slot only, a large copy or move is answered busy
+     * before the first byte of the source is read, and creates nothing.
+     */
+    @ParameterizedTest
+    @EnumSource(value = Action.class, names = { "COPY", "MOVE" })
+    void testALargeCopyAndMoveAreRefusedBeforeAByteIsReadWithRoomForOneSlot(final Action action) {
+        final WriteLimit limit = WriteLimit.of(null, 4, 1, System::currentTimeMillis, true);
+        final List<Integer> slotsWhileRead = new ArrayList<>();
+        final ShareBean bean = counted(limit, () -> slotsWhileRead.add(limit.inUse()));
+        final List<String> created = new ArrayList<>();
+
+        try {
+            created.add(upload(prepareShareBean(limited()), login(MEMBER_1), CIRCLE_1_ID, "one slot", generateData(5_000)));
+            commit();
+
+            final ProcessDataResponse refused = bean.processData(largeCopy(action, created.getFirst()));
+            assertEquals(ReturnCode.SERVICE_BUSY.getCode(), refused.getReturnCode());
+            assertEquals(WriteLimit.STONE_BUSY, refused.getReturnMessage());
+            assertEquals(List.of(), slotsWhileRead);
+            if (entityManager.getTransaction().isActive()) {
+                entityManager.getTransaction().rollback();
+            }
+            assertEquals(0, limit.inUse());
+            // Nothing was created: the Circle holds the source and no copy.
+            entityManager.clear();
+            entityManager.getTransaction().begin();
+            final FetchDataRequest list = prepareRequest(FetchDataRequest.class, MEMBER_1);
+            list.setCircleId(CIRCLE_2_ID);
+            assertTrue(prepareShareBean(limited()).fetchData(list).getMetadata().stream().noneMatch(metadata -> "one slot".equals(metadata.getDataName())));
+        } finally {
+            removeCommitted(prepareShareBean(limited()), created);
+        }
+    }
+
+    /** A bean with the given limit of the writes, whose reader connections are counted by the given action when they are opened. */
+    private ShareBean counted(final WriteLimit limit, final Runnable opened) {
+        final ConnectionSource counting = () -> {
+            opened.run();
+            return READERS.open();
+        };
+        final Settings settings = limited();
+        return new ShareBean(entityManager, settings, null, null, counting, new AuthLimitBean(entityManager, settings), limit);
+    }
+
+    private static ProcessDataRequest largeCopy(final Action action, final String dataId) {
+        final ProcessDataRequest request = prepareRequest(ProcessDataRequest.class, MEMBER_1);
+        request.setAction(action);
+        request.setDataId(dataId);
+        request.setTargetCircleId(CIRCLE_2_ID);
+        return request;
     }
 
     /**

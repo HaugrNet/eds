@@ -183,10 +183,11 @@ public final class ContentCopier {
 
     static EDSException copyFailed(final Exception e) {
         // A database failure while reading the source, told without the
-        // database's text (a conflict as busy, try again), or else the source
+        // database's text (a conflict or a starved pool as busy, try again), or else the source
         // failed its check.
-        if (ConflictFailures.isConflict(e)) {
-            return new EDSException(ReturnCode.SERVICE_BUSY, ConflictFailures.MESSAGE, e);
+        final String busy = ConflictFailures.busyMessage(e);
+        if (busy != null) {
+            return new EDSException(ReturnCode.SERVICE_BUSY, busy, e);
         }
         if (e.getCause() instanceof SQLException) {
             return new EDSException(ReturnCode.DATABASE_ERROR, COPY_DATABASE_FAILED, e);

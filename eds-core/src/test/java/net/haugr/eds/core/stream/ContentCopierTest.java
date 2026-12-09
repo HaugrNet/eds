@@ -85,6 +85,14 @@ final class ContentCopierTest {
         assertEquals(ReturnCode.INTEGRITY_ERROR, damaged.getReturnCode());
     }
 
+    /** The pool had no connection for the reader of the source: the stone is busy, not the database in error. */
+    @Test
+    void testAStarvedPoolWhileTheSourceIsReadIsBusy() {
+        final EDSException starved = ContentCopier.copyFailed(new IOException("The source could not be read.", new SQLException("Sorry, acquisition timeout!")));
+        assertEquals(ReturnCode.SERVICE_BUSY, starved.getReturnCode());
+        assertEquals(ConflictFailures.STARVED, starved.getMessage());
+    }
+
     @Test
     void testH2() throws Exception {
         runChecks(StoreTestDatabases.h2("copier"));

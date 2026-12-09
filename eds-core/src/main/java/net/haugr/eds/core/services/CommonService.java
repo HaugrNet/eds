@@ -192,8 +192,8 @@ final class CommonService {
      * <p>The EDS answer to a request which failed with an exception, which is
      * logged: a client which left a download, was too slow for it or lost its
      * place ({@code ClientAbortException}, anywhere in the causes) is no fault
-     * of the stone, logged at DEBUG without a reference; a conflict with another request (the database rolled it back)
-     * is answered as busy ({@code SERVICE_BUSY}, try again shortly), a value
+     * of the stone, logged at DEBUG without a reference; a conflict with another request (the database rolled it back),
+     * or a pool of the database with no free connection, is answered as busy ({@code SERVICE_BUSY}, try again shortly), a value
      * which the database can't store as refused ({@code VERIFICATION_WARNING}),
      * anything else unexpected as an error ({@code ERROR}) with a reference, which the
      * log has with the details; the client is told nothing of the cause.</p>
@@ -204,6 +204,7 @@ final class CommonService {
      */
     static EDSResponse failed(final Throwable failure, final String what) {
         final EDSResponse response;
+        final String busy = ConflictFailures.busyMessage(failure);
         if (isClientGone(failure)) {
             LOGGER.debug("{} and the client ended it.", what, failure);
             response = new EDSResponse(ReturnCode.ERROR, DOWNLOAD_ENDED);
@@ -212,11 +213,12 @@ final class CommonService {
             LOGGER.info("{} and was refused, the database can't store a character of it: {}", what, failure.getClass().getSimpleName());
             LOGGER.debug("The request was refused.", failure);
             response = new EDSResponse(ReturnCode.VERIFICATION_WARNING, ConflictFailures.UNSTORABLE);
-        } else if (ConflictFailures.isConflict(failure)) {
-            // Another request changed the same data at the same moment, and the database rolled this one back.
-            LOGGER.info("{} and conflicted with another request: {}", what, failure.getClass().getSimpleName());
-            LOGGER.debug("The request conflicted.", failure);
-            response = new EDSResponse(ReturnCode.SERVICE_BUSY, ConflictFailures.MESSAGE);
+        } else if (busy != null) {
+            // Another request changed the same data at the same moment and the database rolled this one back, or
+            // the pool of the database had no free connection: nothing was written, and the request may be sent again.
+            LOGGER.info("{} and was answered as busy: {}", what, failure.getClass().getSimpleName());
+            LOGGER.debug("The request was answered as busy.", failure);
+            response = new EDSResponse(ReturnCode.SERVICE_BUSY, busy);
         } else {
             final String reference = UnexpectedError.newReference();
             LOGGER.error("{} with error (reference {}): {}", what, reference, failure.getMessage(), failure);

@@ -29,9 +29,11 @@ import jakarta.json.JsonObject;
 import jakarta.json.JsonReader;
 import jakarta.json.JsonString;
 import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceException;
 import java.io.IOException;
 import java.io.StringReader;
 import java.nio.charset.StandardCharsets;
+import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -64,6 +66,7 @@ import net.haugr.eds.core.FeatureBean;
 import net.haugr.eds.core.LogCapture;
 import net.haugr.eds.core.exceptions.EDSException;
 import net.haugr.eds.core.managers.FeatureManager;
+import net.haugr.eds.core.services.ConflictFailures;
 import net.haugr.eds.core.setup.DatabaseSetup;
 import net.haugr.eds.core.setup.SerializedEntityManager;
 import org.junit.jupiter.api.AfterEach;
@@ -904,6 +907,67 @@ final class SocketHubTest extends DatabaseSetup {
             assertEquals(1, hub.connections());
         }
         assertEquals(2, asked.get());
+    }
+
+    @Test
+    void testAStarvedPoolIsAnsweredAsBusyNotAsAnErrorOfAFrame() {
+        // The pool of the database had no connection for the frame: the stone is busy, with the text of that cause.
+        replace(new SocketHub(new FeatureBean(shared, settings) {
+            @Override
+            public CircleFeatureResponse circleFeatures(final byte[] token, final String circleId) {
+                throw new PersistenceException("Unable to acquire JDBC Connection", new SQLException("Sorry, acquisition timeout!"));
+            }
+        }, 200, clock, SocketHub.AUTH_TIMEOUT_SECONDS * 1000));
+        final Peer peer = authenticated(MEMBER_3);
+
+        peer.tell("{\"type\":\"JOIN\",\"ref\":\"j\",\"circleId\":\"" + CIRCLE_1_ID + "\"}");
+        final JsonObject busy = peer.expect("ERROR");
+        assertEquals("j", busy.getString("ref"));
+        assertEquals(ReturnCode.SERVICE_BUSY.getCode(), busy.getInt("returnCode"));
+        assertEquals(ConflictFailures.STARVED, busy.getString("returnMessage"));
+        assertEquals(1, hub.connections());
+    }
+
+    @Test
+    void testTheBusyAnswerOfAFrameIsLoggedWithoutTheTextOfTheDatabase() {
+        final ManualWork work = new ManualWork();
+        replace(new SocketHub(new FeatureBean(shared, settings) {
+            @Override
+            public CircleFeatureResponse circleFeatures(final byte[] token, final String circleId) {
+                throw new PersistenceException("could not execute statement", new SQLException("Key (name_lower)=(secret name) already exists.", "23505"));
+            }
+        }, new Given<>(work), new Peers()));
+        final Peer peer = open();
+        peer.tell("{\"type\":\"AUTH\",\"token\":\"" + Base64.getEncoder().encodeToString(session(MEMBER_3)) + "\"}");
+        work.drain();
+        peer.expect("READY");
+
+        try (LogCapture log = LogCapture.of(SocketHub.class)) {
+            peer.tell("{\"type\":\"JOIN\",\"circleId\":\"" + CIRCLE_1_ID + "\"}");
+            work.drain();
+            assertEquals(ReturnCode.SERVICE_BUSY.getCode(), peer.expect("ERROR").getInt("returnCode"));
+            // The class and a fixed word: the text of the exception can hold the values of a key.
+            assertEquals(List.of("Socket frame was answered as busy, conflict: PersistenceException"), log.infos());
+        }
+    }
+
+    @Test
+    void testAStarvedPoolAtTheAuthFrameIsAnsweredAsBusyAndTheConnectionIsClosedForALaterTry() throws InterruptedException {
+        replace(new SocketHub(new FeatureBean(shared, settings) {
+            @Override
+            public FeatureManager.Identity identify(final byte[] token) {
+                throw new PersistenceException("Unable to acquire JDBC Connection", new SQLException("Sorry, acquisition timeout!"));
+            }
+        }, 200, clock, SocketHub.AUTH_TIMEOUT_SECONDS * 1000));
+        final Peer peer = open();
+
+        peer.tell("{\"type\":\"AUTH\",\"ref\":\"a\",\"token\":\"AAAA\"}");
+        final JsonObject busy = peer.expect("ERROR");
+        assertEquals("a", busy.getString("ref"));
+        assertEquals(ReturnCode.SERVICE_BUSY.getCode(), busy.getInt("returnCode"));
+        assertEquals(ConflictFailures.STARVED, busy.getString("returnMessage"));
+        assertTrue(peer.closed.await(WAIT_SECONDS, TimeUnit.SECONDS));
+        assertEquals(SocketConnection.TRY_AGAIN_LATER, peer.code.get());
     }
 
     @Test

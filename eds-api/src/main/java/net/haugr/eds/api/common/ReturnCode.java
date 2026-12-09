@@ -470,7 +470,9 @@ public enum ReturnCode {
      * ({@code eds.stream.max.downloads.per.member},
      * {@code eds.stream.max.downloads}); or the request changed the same
      * data as another request at the same moment and was refused by the
-     * database, which changed nothing. The request may be sent again
+     * database, which changed nothing; or the pool of the database had no
+     * free connection for the request within its acquisition time of 5
+     * seconds ({@code eds.db.pool.size}). The request may be sent again
      * shortly.</i>
      */
     SERVICE_BUSY(Classification.CLASS_ERROR, 3, "The stone is busy, try again shortly."),

@@ -886,11 +886,14 @@ public class SocketHub {
             client.send(error(ref, ReturnCode.VERIFICATION_WARNING, ConflictFailures.UNSTORABLE));
             return;
         }
-        if (ConflictFailures.isConflict(e)) {
-            // The database gave up on a row which a long write holds, or the frame conflicted with another change:
-            // the stone is busy and nothing was changed, as the REST path answers it.
-            LOGGER.info("Socket frame was answered as busy: {}", e.getMessage());
-            client.send(error(ref, ReturnCode.SERVICE_BUSY, ConflictFailures.MESSAGE));
+        final String busy = ConflictFailures.busyMessage(e);
+        if (busy != null) {
+            // The database gave up on a row which a long write holds, the frame conflicted with another change, or the
+            // pool had no free connection: the stone is busy and nothing was changed, as the REST path answers it.
+            if (LOGGER.isInfoEnabled()) {
+                LOGGER.info("Socket frame was answered as busy, {}: {}", ConflictFailures.busyCause(e), e.getClass().getSimpleName());
+            }
+            client.send(error(ref, ReturnCode.SERVICE_BUSY, busy));
             return;
         }
         final String reference = UnexpectedError.newReference();
@@ -920,6 +923,13 @@ public class SocketHub {
             LOGGER.debug("The first socket frame failed: {}", e.getMessage());
             drop(client, ref, e.getReturnCode(), e.getMessage());
         } catch (RuntimeException e) {
+            final String busy = ConflictFailures.busyMessage(e);
+            if (busy != null) {
+                // The pool had no free connection for the AUTH, or it conflicted: busy, and the client may try again later.
+                LOGGER.debug("The first socket frame was answered as busy: {}", e.getMessage());
+                drop(client, ref, ReturnCode.SERVICE_BUSY, busy);
+                return;
+            }
             final String reference = UnexpectedError.newReference();
             LOGGER.debug("The first socket frame failed (reference {}): {}", reference, e.getMessage(), e);
             drop(client, ref, ReturnCode.ERROR, UnexpectedError.message(reference));

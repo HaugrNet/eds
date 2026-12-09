@@ -23,6 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import net.haugr.eds.core.LogCapture;
 import net.haugr.eds.core.setup.DatabaseSetup;
 import net.haugr.eds.core.setup.fakes.FakeEntityManager;
 import net.haugr.eds.core.setup.fakes.FakeQuery;
@@ -113,6 +114,37 @@ final class CommonDaoTest extends DatabaseSetup {
 
         assertEquals(ReturnCode.DATABASE_ERROR, refused.getReturnCode());
         assertEquals("The database could not answer the query.", refused.getMessage());
+    }
+
+    @Test
+    void testAStarvedPoolInAQueryIsBusyNotAnErrorOfTheDatabase() {
+        final PersistenceException failure = new PersistenceException("Unable to acquire JDBC Connection", new SQLException("Sorry, acquisition timeout!"));
+        final Query query = failingQuery(failure);
+
+        try (LogCapture log = LogCapture.of(CommonDao.class)) {
+            final EDSException busy = assertThrows(EDSException.class, () -> CommonDao.findList(query));
+
+            assertEquals(ReturnCode.SERVICE_BUSY, busy.getReturnCode());
+            assertEquals(ConflictFailures.STARVED, busy.getMessage());
+            assertSame(failure, busy.getCause());
+            // The operator sees that the pool is starved: one line, with a fixed word and the class, none of the text of the database.
+            assertEquals(List.of("The query was answered as busy, no free connection: PersistenceException"), log.infos());
+        }
+    }
+
+    @Test
+    void testAConflictInAQueryIsBusy() {
+        final PersistenceException failure = new PersistenceException("wrapped", new SQLException("deadlock detected", "40P01"));
+        final Query query = failingQuery(failure);
+
+        try (LogCapture log = LogCapture.of(CommonDao.class)) {
+            final EDSException busy = assertThrows(EDSException.class, () -> CommonDao.findList(query));
+
+            assertEquals(ReturnCode.SERVICE_BUSY, busy.getReturnCode());
+            assertEquals(ConflictFailures.MESSAGE, busy.getMessage());
+            assertSame(failure, busy.getCause());
+            assertEquals(List.of("The query was answered as busy, conflict: PersistenceException"), log.infos());
+        }
     }
 
     @Test

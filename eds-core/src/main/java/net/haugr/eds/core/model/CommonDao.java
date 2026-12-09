@@ -31,6 +31,8 @@ import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityNotFoundException;
 import org.hibernate.FlushMode;
 import org.hibernate.Session;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import jakarta.persistence.LockModeType;
 import jakarta.persistence.PersistenceException;
 import jakarta.persistence.Query;
@@ -67,6 +69,8 @@ import net.haugr.eds.core.model.entities.TrusteeEntity;
  * @since EDS 1.0
  */
 public class CommonDao {
+
+    private static final Logger LOGGER = LoggerFactory.getLogger(CommonDao.class);
 
     // The content rows of a Circle, locked in the order of their IDs.
     private static final String LOCK_CONTENT_OF_CIRCLE = "SELECT id FROM eds_data WHERE metadata_id IN "
@@ -1447,8 +1451,23 @@ public class CommonDao {
                 // A value of the request, which the database refuses: the request is wrong, not the database.
                 throw new EDSException(ReturnCode.VERIFICATION_WARNING, ConflictFailures.UNSTORABLE, e);
             }
+            final String busy = ConflictFailures.busyMessage(e);
+            if (busy != null) {
+                // A conflict with another request, or no free connection in the pool: busy, and nothing is told of the
+                // database. Logged here, as the caller answers a failure of the query without a line above DEBUG.
+                logBusy(e);
+                throw new EDSException(ReturnCode.SERVICE_BUSY, busy, e);
+            }
             // This should be and will hopefully remain unreachable code.
             throw new EDSException(ReturnCode.DATABASE_ERROR, "The database could not answer the query.", e);
         }
+    }
+
+    private static void logBusy(final RuntimeException failure) {
+        // The class and a fixed word only: the text of the database can hold the values of a key.
+        if (LOGGER.isInfoEnabled()) {
+            LOGGER.info("The query was answered as busy, {}: {}", ConflictFailures.busyCause(failure), failure.getClass().getSimpleName());
+        }
+        LOGGER.debug("The query was answered as busy.", failure);
     }
 }

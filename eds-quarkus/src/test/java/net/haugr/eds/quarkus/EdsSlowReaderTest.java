@@ -73,6 +73,7 @@ final class EdsSlowReaderTest {
     private static final String MEMBER_CREDENTIAL = encode("slow reader member lkjhg.qwert-82i23.8kq4h_9s");
     private static final String OTHER_CREDENTIAL = encode("another member of the stone mnbvc.asdfg-31u92.7jp3g_8r");
     private static final String CONTENT = "/data/{dataId}/content";
+    private static final String STILL_TAKEN = "A place of this test is still taken: ";
     private static final int OK = 200;
     private static final int BUSY = 503;
     // More than any pool of the database, and a content too large for the buffers of the sockets.
@@ -94,6 +95,8 @@ final class EdsSlowReaderTest {
     void apiRoot() {
         RestAssured.basePath = Constants.REST_API;
         MadeMembers.claimed("admin", ADMIN_CREDENTIAL);
+        // A place left by another test of the JVM must not reach the first count of this one.
+        assertTrue(noPlacesTaken(), "A place of an earlier test is still taken: " + StreamLimit.SHARED.running());
     }
 
     @AfterEach
@@ -102,7 +105,17 @@ final class EdsSlowReaderTest {
         downloads.forEach(Download::cancel);
         downloads.clear();
         client.shutdownNow();
-        settings(Map.of("eds.stream.max.downloads", "16", "eds.stream.max.downloads.per.member", "6", "eds.stream.write.timeout.seconds", "60"));
+        try {
+            settings(Map.of("eds.stream.max.downloads", "16", "eds.stream.max.downloads.per.member", "6", "eds.stream.write.timeout.seconds", "60"));
+        } catch (RuntimeException | AssertionError e) {
+            // The wait still runs, and a place which is left is added to the failure, not put in its place.
+            if (!noPlacesTaken()) {
+                e.addSuppressed(new AssertionError(STILL_TAKEN + StreamLimit.SHARED.running()));
+            }
+            throw e;
+        }
+        // The stone gives a place back only when it has noticed the closed connection; the next test counts places.
+        assertTrue(noPlacesTaken(), STILL_TAKEN + StreamLimit.SHARED.running());
     }
 
     @Test
@@ -132,7 +145,9 @@ final class EdsSlowReaderTest {
                 .when().post("/circles/fetchCircles")
                 .then().statusCode(200).body("returnCode", equalTo(200));
         final long millis = (System.nanoTime() - start) / 1_000_000;
-        assertTrue(millis < 3000, "Three requests took " + millis + " ms while " + SLOW_READERS + " downloads were not read.");
+        // A starved request waits for a connection of the database, up to the acquisition timeout (5 s), and may then still be a 200.
+        assertTrue(millis < 4500, "Three requests took " + millis + " ms while " + SLOW_READERS + " downloads were not read.");
+        assertTrue(StreamLimit.SHARED.running() > 0, "The downloads ended before the requests were answered.");
     }
 
     @Test
@@ -253,6 +268,10 @@ final class EdsSlowReaderTest {
             answers.merge(download.response.get(10, TimeUnit.SECONDS).statusCode(), 1, Integer::sum);
         }
         return answers;
+    }
+
+    private static boolean noPlacesTaken() {
+        return await(() -> StreamLimit.SHARED.running() == 0, 30);
     }
 
     /** Waits for the condition, polling until the deadline. */

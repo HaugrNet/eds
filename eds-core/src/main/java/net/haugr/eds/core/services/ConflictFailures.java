@@ -28,6 +28,11 @@ import java.util.Set;
  * back and nothing of it was written, so the answer is that the stone is
  * busy and the request may be sent again, not an error of the stone.</p>
  *
+ * <p>It tells the pool of the database having had no free connection for a request
+ * ({@link #isStarved(Throwable)}) too: the request was not carried out, and the
+ * answer is the same, busy, with a text of its own. {@link #busyMessage(Throwable)}
+ * gives the text for either.</p>
+ *
  * <p>It also tells the database's refusal of a character it can't store
  * ({@link #isUnstorable(Throwable)}), which is no conflict and is asked first.</p>
  *
@@ -41,6 +46,15 @@ public final class ConflictFailures {
 
     /** The message of a request which conflicted, the same for every cause, so nothing of the database is told. */
     public static final String MESSAGE = "The request conflicted with another change of the same data and was not carried out; try again shortly.";
+
+    // The text of Agroal 3.2.1 (ConnectionPool and Poolless) when the acquisition timeout passes; a pin test turns red if an upgrade changes it.
+    private static final String ACQUISITION_TIMEOUT = "Sorry, acquisition timeout";
+
+    private static final String NO_FREE_CONNECTION = "no free connection";
+    private static final String CONFLICT = "conflict";
+
+    /** The message of a request which found no free connection of the database, the same for every cause. */
+    public static final String STARVED = "The stone had no free database connection for the request and did not carry it out; try again shortly.";
 
     // 40001 serialization failure, 40P01 deadlock (PostgreSQL), 55P03 lock not available, 23503 and 23506 a foreign
     // key (PostgreSQL, H2), 23505 a unique constraint, 90131 a concurrent update (H2).
@@ -84,6 +98,57 @@ public final class ConflictFailures {
         }
 
         return false;
+    }
+
+    /**
+     * Whether the failure, or one of its causes, is the pool of the database
+     * having no free connection within its acquisition timeout (5 s by default).
+     * The pool, Agroal 3.2.1, throws an {@code SQLException} without an SQL
+     * state and with the text {@link #ACQUISITION_TIMEOUT}; it has no type of
+     * its own for it. Any other failure without a state, also the interruption
+     * of a request which lost its place, is not taken for it. A failure of
+     * the server's own limit of connections (53300) or a refused connection
+     * (08xxx) has a state, and is still an error of the database.
+     *
+     * @param failure The failure
+     * @return True for a pool which had no free connection
+     */
+    public static boolean isStarved(final Throwable failure) {
+        Throwable cause = failure;
+        for (int depth = 0; (cause != null) && (depth < MAX_CAUSES); depth++) {
+            if ((cause instanceof SQLException sql) && (sql.getSQLState() == null) && (sql.getMessage() != null)
+                    && sql.getMessage().startsWith(ACQUISITION_TIMEOUT)) {
+                return true;
+            }
+            cause = cause.getCause();
+        }
+
+        return false;
+    }
+
+    /**
+     * The message of the busy answer for the failure: that of a conflict or
+     * that of a starved pool, so nothing of the database is told.
+     *
+     * @param failure The failure
+     * @return The message, or null if the stone is not busy but failed
+     */
+    public static String busyMessage(final Throwable failure) {
+        if (isConflict(failure)) {
+            return MESSAGE;
+        }
+        return isStarved(failure) ? STARVED : null;
+    }
+
+    /**
+     * A fixed word for the cause of a busy answer, for the log: it names the
+     * cause without the text of the database, which can hold values.
+     *
+     * @param failure The failure
+     * @return "no free connection" for a starved pool, else "conflict"
+     */
+    public static String busyCause(final Throwable failure) {
+        return isStarved(failure) ? NO_FREE_CONNECTION : CONFLICT;
     }
 
     /**

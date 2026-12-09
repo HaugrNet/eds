@@ -313,8 +313,9 @@ public final class UploadDataManager extends AbstractManager<DataDao, ProcessDat
         if (isRevoked(e)) {
             return new EDSException(ReturnCode.SERVICE_BUSY, StreamLimit.REVOKED, e);
         }
-        if (ConflictFailures.isConflict(e)) {
-            return new EDSException(ReturnCode.SERVICE_BUSY, ConflictFailures.MESSAGE, e);
+        final String busy = ConflictFailures.busyMessage(e);
+        if (busy != null) {
+            return new EDSException(ReturnCode.SERVICE_BUSY, busy, e);
         }
         if (rootCause(e) instanceof SQLException) {
             return new EDSException(ReturnCode.DATABASE_ERROR, DATABASE_FAILED, e);

@@ -69,6 +69,14 @@ final class UploadFailureMessageTest {
         assertEquals(ConflictFailures.MESSAGE, answer.getMessage());
     }
 
+    /** An upload which found no free connection of the database is busy, try again, not an error of the database. */
+    @Test
+    void testAnUploadWhichFoundNoFreeConnectionIsAnsweredBusy() {
+        final EDSException answer = UploadDataManager.rolledBack(new PersistenceException("Unable to acquire JDBC Connection", new SQLException("Sorry, acquisition timeout!")));
+        assertEquals(ReturnCode.SERVICE_BUSY, answer.getReturnCode());
+        assertEquals(ConflictFailures.STARVED, answer.getMessage());
+    }
+
     @Test
     void testAnUploadWhichTheDatabaseFailedIsToldWithoutTheTextOfTheDatabase() {
         final String database = "ERROR: could not extend file \"base/25804/27496\": No space left on device";

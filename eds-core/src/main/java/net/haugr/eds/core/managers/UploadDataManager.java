@@ -81,6 +81,7 @@ public final class UploadDataManager extends AbstractManager<DataDao, ProcessDat
     private final InputStream content;
     private final long length;
     private final String ifMatch;
+    private String circleExternalId = null;
 
     public UploadDataManager(final Settings settings, final EntityManager entityManager, final InputStream content, final long length, final String ifMatch) {
         super(settings, new DataDao(entityManager));
@@ -150,8 +151,18 @@ public final class UploadDataManager extends AbstractManager<DataDao, ProcessDat
         }
     }
 
+    /**
+     * The Circle of the Data Object, for the announcement of the change.
+     *
+     * @return The Circle's Id, or null before the upload has reached the Data Object
+     */
+    public String circleId() {
+        return circleExternalId;
+    }
+
     private ProcessDataResponse store(final MetadataEntity metadata, final boolean lengthKnown, final long maxSize, final InputStream body) {
-        final TrusteeEntity trustee = findTrustee(metadata.getCircle().getExternalId());
+        circleExternalId = metadata.getCircle().getExternalId();
+        final TrusteeEntity trustee = findTrustee(circleExternalId);
         // The thumbnail no longer matches the new content, and is deleted
         // once it is written; if the upload fails, the rollback restores it.
         // The rows of both are held first, in the order every request which

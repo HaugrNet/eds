@@ -881,6 +881,32 @@ final class SocketHubTest extends DatabaseSetup {
     }
 
     @Test
+    void testACharacterTheDatabaseCanNotStoreIsRefusedNotAnsweredAsAnError() {
+        // PostgreSQL refuses U+0000 in a value (SQLState 22021), at the statement or, wrapped, when the transaction commits.
+        final java.sql.SQLException refused = new java.sql.SQLException("invalid byte sequence", "22021");
+        final AtomicInteger asked = new AtomicInteger();
+        replace(new SocketHub(new FeatureBean(shared, settings) {
+            @Override
+            public CircleFeatureResponse circleFeatures(final byte[] token, final String circleId) {
+                final jakarta.persistence.PersistenceException failure = new jakarta.persistence.PersistenceException("The statement failed.", refused);
+                throw (asked.incrementAndGet() == 1) ? failure : new jakarta.persistence.RollbackException("The commit failed.", failure);
+            }
+        }, 200, clock, SocketHub.AUTH_TIMEOUT_SECONDS * 1000));
+        final Peer peer = authenticated(MEMBER_3);
+
+        for (final String ref : new String[] { "at the statement", "at the commit" }) {
+            peer.tell("{\"type\":\"JOIN\",\"ref\":\"" + ref + "\",\"circleId\":\"" + CIRCLE_1_ID + "\"}");
+            final JsonObject answer = peer.expect("ERROR");
+            assertEquals(ref, answer.getString("ref"));
+            assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), answer.getInt("returnCode"));
+            assertEquals(net.haugr.eds.core.services.ConflictFailures.UNSTORABLE, answer.getString("returnMessage"));
+            // The connection goes on.
+            assertEquals(1, hub.connections());
+        }
+        assertEquals(2, asked.get());
+    }
+
+    @Test
     void testASessionWithoutAnExpiryIsTakenAsExpired() throws InterruptedException {
         replace(new SocketHub(new FeatureBean(shared, settings) {
             @Override

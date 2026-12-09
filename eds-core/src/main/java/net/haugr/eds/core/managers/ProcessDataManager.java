@@ -21,6 +21,7 @@ import java.util.EnumSet;
 import java.util.Objects;
 import java.util.Set;
 import jakarta.persistence.EntityManager;
+import net.haugr.eds.api.common.Action;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.common.TrustLevel;
@@ -67,6 +68,7 @@ public final class ProcessDataManager extends AbstractManager<DataDao, ProcessDa
     private static final String ROOT_FIXED = "The root folder of a Circle can't be renamed or deleted.";
 
     private final ConnectionSource readers;
+    private String sourceCircleId = null;
 
     public ProcessDataManager(final Settings settings, final EntityManager entityManager) {
         this(settings, entityManager, null);
@@ -93,6 +95,12 @@ public final class ProcessDataManager extends AbstractManager<DataDao, ProcessDa
         Arrays.fill(request.getCredential(), (byte) 0);
         // Every action writes, and may wait for a row which a long upload holds: counted before the first lock.
         enterWrite();
+        // The Circle the Data Object is in now, for the announcement of the change: read here, as DELETE and MOVE remove the
+        // object, and after the count, as a query may flush and take a row before the count is made. Nothing is read for
+        // a request whose Session was not verified.
+        if ((request.getAction() != Action.ADD) && (request.getDataId() != null)) {
+            sourceCircleId = dao.findCircleIdOfData(request.getDataId());
+        }
 
         // Since the verification above is of a more general nature, it is
         // important that the processing is being double-checked against the
@@ -114,6 +122,15 @@ public final class ProcessDataManager extends AbstractManager<DataDao, ProcessDa
         StorageCeiling.confirm(settings, dao);
 
         return response;
+    }
+
+    /**
+     * The Circle the Data Object was in before the change, for the announcement of it.
+     *
+     * @return The Circle's Id, or null if the request names no Data Object, or it was not found
+     */
+    public String sourceCircleId() {
+        return sourceCircleId;
     }
 
     private ProcessDataResponse processAddData(final ProcessDataRequest request) {

@@ -77,6 +77,8 @@ final class TwoStonesIT {
     private static final String DECLARATION = "{\"feature\": \"board\", \"version\": 1, \"signals\": 0, \"kinds\": "
             + "{\"note\": {\"add\": \"WRITE\", \"change\": [\"author\"], \"remove\": [\"author\"], \"size\": 100}}}";
     private static final String PASSPHRASE = "A passphrase of twenty-odd words, for two stones 2026!";
+    // The one character PostgreSQL can't store in a value.
+    private static final String NUL = "\u0000";
 
     private final HttpClient client = HttpClient.newBuilder().proxy(HttpClient.Builder.NO_PROXY).connectTimeout(Duration.ofSeconds(10)).build();
 
@@ -255,8 +257,45 @@ final class TwoStonesIT {
         expect(request(a, alice, "POST", "/circles/" + circleId + "/features/" + BOARD + "/entries",
                 object().put("kind", "note").put("content", Base64.getEncoder().encodeToString("after the gap".getBytes(StandardCharsets.UTF_8)))), "add after the gap");
         assertNotNull(newB.expect("ADDED"), "what one stone says is heard by the other after the channel was made again");
+        nulCharacters(a, alice, circleId, newA);
         newA.socket.sendClose(1000, "done");
         newB.socket.sendClose(1000, "done");
+    }
+
+    /**
+     * A character the database can't store is refused as the request's fault, not answered as an error of the stone: 406 where the stone looks for it
+     * in the database, by REST and in a frame of the socket, and 400 where a path carries it (R5-HTTP-3). Only PostgreSQL refuses it; H2 stores it.
+     */
+    private void nulCharacters(final String api, final String session, final String circleId, final Wire wire) throws InterruptedException {
+        final String credential = Base64.getEncoder().encodeToString(PASSPHRASE.getBytes(StandardCharsets.UTF_8));
+        // The JSON API answers with the status 200 and the return code in the body.
+        assertRefusedInBody(request(api, null, "POST", "/members/login", object().put("accountName", NUL).put("credential", credential)));
+        assertRefusedInBody(request(api, null, "POST", "/data/fetchData", object().put("credentialType", "SESSION").put("credential", session)
+                .put("circleId", circleId).put("dataName", NUL)));
+        final String feature = "/circles/" + circleId + "/features/" + BOARD;
+        for (final String path : new String[] { "/entries?kind=%00", "/entries?name=%00", "/entries?about=%00", "/count?kind=%00" }) {
+            assertRefused(request(api, session, "GET", feature + path, null), 406);
+        }
+        // A path which carries it is refused before the request is routed.
+        assertRefused(request(api, session, "PUT", "/dataTypes/%00", object()), 400);
+        assertRefused(request(api, session, "DELETE", "/status/keys/a%00b", null), 400);
+
+        for (final ObjectNode frame : new ObjectNode[] { object().put("type", "LIST").put("kind", NUL), object().put("type", "LIST").put("name", NUL),
+                object().put("type", "COUNT").put("kind", NUL) }) {
+            wire.send(frame.put("circleId", circleId).put("feature", BOARD));
+            final JsonNode answer = wire.expect("ERROR");
+            assertNotNull(answer, "the frame is answered: " + frame);
+            assertEquals(406, answer.path("returnCode").asInt(), "a frame with a character the database can't store is refused: " + answer);
+        }
+    }
+
+    private static void assertRefusedInBody(final HttpResponse<byte[]> response) {
+        assertEquals(200, response.statusCode(), () -> new String(response.body(), StandardCharsets.UTF_8));
+        assertEquals(406, json(response).path("returnCode").asInt(), () -> new String(response.body(), StandardCharsets.UTF_8));
+    }
+
+    private static void assertRefused(final HttpResponse<byte[]> response, final int status) {
+        assertEquals(status, response.statusCode(), () -> new String(response.body(), StandardCharsets.UTF_8));
     }
 
     // =========================================================================

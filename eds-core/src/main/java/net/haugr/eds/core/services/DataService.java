@@ -56,6 +56,7 @@ import java.io.UncheckedIOException;
 import net.haugr.eds.api.requests.Authentication;
 import net.haugr.eds.api.responses.DownloadTokenResponse;
 import net.haugr.eds.core.stream.ContentPolicy;
+import net.haugr.eds.core.source.RequestEnd;
 import net.haugr.eds.core.stream.StreamLimit;
 import net.haugr.eds.api.responses.ProcessDataResponse;
 import net.haugr.eds.api.common.Action;
@@ -290,6 +291,8 @@ public class DataService {
                 return Response.status(e.getReturnCode().getHttpCode()).type(CommonService.PRODUCES)
                         .entity(new EDSResponse(e.getReturnCode(), e.getMessage())).build();
             }
+            // The place is also given back when the request ends, if the response is never written (a filter failed, the client went).
+            RequestEnd.onEnd(place::release);
             builder.entity(streamOf(download, place, request));
         }
 

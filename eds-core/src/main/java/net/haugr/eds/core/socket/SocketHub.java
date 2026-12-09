@@ -878,8 +878,14 @@ public class SocketHub {
         }
     }
 
-    /** A frame which failed with more than an answer of the stone: busy if the database gave up on a row, else an error with a reference. */
+    /** A frame which failed with more than an answer of the stone: refused if the database can't store it, busy if it gave up on a row, else an error with a reference. */
     private static void answerUnexpected(final Client client, final String ref, final RuntimeException e) {
+        if (ConflictFailures.isUnstorable(e)) {
+            // The frame holds a character the database refuses; a retry never helps, so it is no conflict: refused as the REST path does.
+            LOGGER.info("Socket frame was refused, the database can't store a character of it: {}", e.getClass().getSimpleName());
+            client.send(error(ref, ReturnCode.VERIFICATION_WARNING, ConflictFailures.UNSTORABLE));
+            return;
+        }
         if (ConflictFailures.isConflict(e)) {
             // The database gave up on a row which a long write holds, or the frame conflicted with another change:
             // the stone is busy and nothing was changed, as the REST path answers it.

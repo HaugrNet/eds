@@ -30,11 +30,16 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.io.UncheckedIOException;
+import jakarta.ws.rs.core.Response;
+import jakarta.ws.rs.core.StreamingOutput;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Base64;
+import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -56,6 +61,8 @@ import net.haugr.eds.core.managers.DownloadDataManager;
 import net.haugr.eds.core.model.DataDao;
 import net.haugr.eds.core.model.EncryptedDataStore;
 import net.haugr.eds.core.model.entities.DataEntity;
+import net.haugr.eds.core.services.DataService;
+import net.haugr.eds.core.source.RequestEnd;
 import net.haugr.eds.core.stream.ContentDownload;
 import net.haugr.eds.core.stream.ContentStreamer;
 import net.haugr.eds.core.stream.RateFloor;
@@ -496,6 +503,53 @@ final class ShareBeanDownloadTest extends DatabaseSetup {
             settings.set(stone, StandardSetting.STREAM_MAX_DOWNLOADS.getValue());
         }
         assertEquals(0, StreamLimit.SHARED.running());
+    }
+
+    /**
+     * The place of a download is taken before the response is written, and the writer gives it back; a response which is never
+     * written (a filter failed, the client went) is told by the HTTP layer to the core, which gives it back when the request ends.
+     */
+    @Test
+    void testThePlaceOfADownloadWhichIsNeverWrittenIsGivenBackWhenTheRequestEnds() throws IOException {
+        final ShareBean bean = prepareShareBean();
+        final byte[] token = login(MEMBER_1);
+        final String dataId = upload(bean, token, "never written", null, generateData(1000));
+        final int before = StreamLimit.SHARED.running();
+        final List<Runnable> ends = new ArrayList<>();
+        RequestEnd.install(ends::add);
+        try (Response response = new DataService(bean).downloadContent(dataId, "Bearer " + Base64.getEncoder().encodeToString(token), null, null, null)) {
+            assertEquals(200, response.getStatus());
+            assertEquals(before + 1, StreamLimit.SHARED.running());
+            assertEquals(1, ends.size());
+
+            ends.getFirst().run();
+            assertEquals(before, StreamLimit.SHARED.running());
+            // A writer which comes all the same gives it back again: nothing fails, and nothing is given back twice.
+            ((StreamingOutput) response.getEntity()).write(new ByteArrayOutputStream());
+            assertEquals(before, StreamLimit.SHARED.running());
+        } finally {
+            RequestEnd.install(null);
+        }
+    }
+
+    /** A download which was answered without a body (HEAD, a range which can't be satisfied) holds no place and registers nothing. */
+    @Test
+    void testAResponseWithoutABodyRegistersNoEndOfTheRequest() {
+        final ShareBean bean = prepareShareBean();
+        final byte[] token = login(MEMBER_1);
+        final String dataId = upload(bean, token, "no body", null, generateData(1000));
+        final int before = StreamLimit.SHARED.running();
+        final List<Runnable> ends = new ArrayList<>();
+        RequestEnd.install(ends::add);
+        try (Response head = new DataService(bean).contentHeaders(dataId, "Bearer " + Base64.getEncoder().encodeToString(token), null, null, null);
+             Response unsatisfiable = new DataService(bean).downloadContent(dataId, "Bearer " + Base64.getEncoder().encodeToString(token), "bytes=1000-", null, null)) {
+            assertEquals(200, head.getStatus());
+            assertEquals(416, unsatisfiable.getStatus());
+            assertEquals(List.of(), ends);
+            assertEquals(before, StreamLimit.SHARED.running());
+        } finally {
+            RequestEnd.install(null);
+        }
     }
 
     /**

@@ -381,10 +381,12 @@ public class ShareBean {
             ProcessDataResponse response;
 
             try {
-                circles.add(new DataDao(entityManager).findCircleIdOfData(dataId));
                 final UploadDataManager manager = new UploadDataManager(settings, entityManager, content, length, ifMatch);
                 manager.limitWrites(writes);
                 response = manager.perform(UploadDataManager.request(sessionToken, dataId));
+                if (response.isOk()) {
+                    circles.add(manager.circleId());
+                }
             } catch (EDSException e) {
                 Transactions.markRollbackOnly(transactions);
                 LOGGER.debug("The request failed.", e);
@@ -442,13 +444,12 @@ public class ShareBean {
             ProcessDataResponse response;
 
             try {
-                // The Circles are read before the change; a deleted or moved
-                // Data Object is gone afterwards.
-                circles.addAll(circlesOf(request));
                 final ProcessDataManager manager = new ProcessDataManager(settings, entityManager, readers);
                 manager.limitAttempts(authLimit);
                 manager.limitWrites(writes);
                 response = manager.perform(request);
+                // The Circle of the Data Object was read by the manager before the change; a deleted or moved one is gone afterwards.
+                circles.addAll(circlesOf(request, manager.sourceCircleId()));
             } catch (EDSException e) {
                 response = failed(e, ProcessDataResponse::new);
             }
@@ -502,17 +503,14 @@ public class ShareBean {
      * its files changed. Only a request which succeeded is told, and it
      * succeeds only in Circles its Member has the trust level for.
      */
-    private Set<String> circlesOf(final ProcessDataRequest request) {
+    private static Set<String> circlesOf(final ProcessDataRequest request, final String sourceCircleId) {
         final Set<String> circles = new LinkedHashSet<>();
         final Action action = request.getAction();
         if ((action == Action.ADD) && (request.getCircleId() != null)) {
             circles.add(request.getCircleId());
         }
-        if ((action != Action.ADD) && (request.getDataId() != null)) {
-            final String circleId = new DataDao(entityManager).findCircleIdOfData(request.getDataId());
-            if (circleId != null) {
-                circles.add(circleId);
-            }
+        if (sourceCircleId != null) {
+            circles.add(sourceCircleId);
         }
         if (((action == Action.COPY) || (action == Action.MOVE)) && (request.getTargetCircleId() != null)) {
             circles.add(request.getTargetCircleId());

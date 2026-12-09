@@ -23,8 +23,6 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import jakarta.enterprise.event.Event;
-import java.lang.reflect.Proxy;
 import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.List;
@@ -413,21 +411,8 @@ final class NamesAndRulesTest extends DatabaseSetup {
     // ACCESS-5: what is told to a Circle
     // =========================================================================
 
-    private static Event<DataChange> announcer(final List<DataChange> announced) {
-        @SuppressWarnings("unchecked")
-        final Event<DataChange> event = (Event<DataChange>) Proxy.newProxyInstance(NamesAndRulesTest.class.getClassLoader(), new Class<?>[] { Event.class },
-                (proxy, method, args) -> {
-                    if ("fire".equals(method.getName())) {
-                        announced.add((DataChange) args[0]);
-                        return null;
-                    }
-                    throw new UnsupportedOperationException(method.getName());
-                });
-        return event;
-    }
-
     private ShareBean announcing(final List<DataChange> announced) {
-        return new ShareBean(entityManager, null, null, null, announcer(announced), new AuthLimitBean(entityManager, settings));
+        return new ShareBean(entityManager, null, null, null, new RecordingEvent(announced), new AuthLimitBean(entityManager, settings));
     }
 
     @Test

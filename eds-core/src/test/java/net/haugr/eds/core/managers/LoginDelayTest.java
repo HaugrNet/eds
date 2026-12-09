@@ -114,6 +114,22 @@ final class LoginDelayTest {
         assertTrue(waited.isEmpty());
     }
 
+    /** A name which holds U+0000, as a login's name may, does not take the place of another name and source of the table. */
+    @Test
+    void testANameWithANulCharacterKeepsItsOwnCount() {
+        for (int i = 0; i < 8; i++) {
+            wrong("a\u0000b", "src");
+        }
+        waited.clear();
+
+        assertEquals(0, wrong("a", "src"));
+        assertEquals(0, wrong("a", "b"));
+        assertEquals(0, wrong("a\u0000b", null));
+        assertEquals(0, wrong("a\u0000b", "other"));
+        assertTrue(waited.isEmpty());
+        assertTrue(wrong("a\u0000b", "src") > 0);
+    }
+
     @Test
     void testTheNameIsTrimmedAndCaseFolded() {
         for (int i = 0; i < 4; i++) {

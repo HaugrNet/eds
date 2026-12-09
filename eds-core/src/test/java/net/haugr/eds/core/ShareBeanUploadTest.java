@@ -25,6 +25,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Proxy;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import jakarta.persistence.EntityManager;
 import net.haugr.eds.api.common.Action;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.ReturnCode;
@@ -41,9 +47,11 @@ import net.haugr.eds.core.model.DataDao;
 import net.haugr.eds.core.model.EncryptedDataStore;
 import net.haugr.eds.core.model.Settings;
 import net.haugr.eds.core.setup.DatabaseSetup;
+import net.haugr.eds.core.socket.DataChange;
 import net.haugr.eds.core.stream.StreamLimit;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /**
@@ -54,6 +62,9 @@ import org.junit.jupiter.params.provider.ValueSource;
  * @since EDS 2.0
  */
 final class ShareBeanUploadTest extends DatabaseSetup {
+
+    /** The one statement which checking a Session needs. */
+    private static final String SESSION_LOOKUP = "session.findByChecksum";
 
     /**
      * Empty, one chunk, exactly one chunk, an exact multiple of the chunk
@@ -377,8 +388,125 @@ final class ShareBeanUploadTest extends DatabaseSetup {
     }
 
     // =========================================================================
+    // R6-HTTP-8: nothing is read from the Data Objects before the Session is checked
+    // =========================================================================
+
+    @Test
+    void testAnUploadWhichIsNotVerifiedRunsNoQueryOverTheDataObjects() {
+        final String dataId = register(prepareShareBean(), "not verified");
+        final List<String> statements = new ArrayList<>();
+        final ShareBean bean = new ShareBean(recording(statements), settings);
+
+        final ProcessDataResponse response = bean.uploadContent(generateData(32), dataId, new ByteArrayInputStream(generateData(10)), 10, null);
+
+        assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), response.getReturnCode(), response.getReturnMessage());
+        assertEquals(List.of(SESSION_LOOKUP), statements);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = Action.class, names = { "UPDATE", "COPY", "MOVE", "DELETE" })
+    void testProcessDataWithABadSessionRunsNoQueryOverTheDataObjects(final Action action) {
+        final String dataId = register(prepareShareBean(), "not verified " + action);
+        final List<String> statements = new ArrayList<>();
+        final ShareBean bean = new ShareBean(recording(statements), settings);
+        final ProcessDataRequest request = prepareSessionRequest(ProcessDataRequest.class, generateData(32));
+        request.setAction(action);
+        request.setDataId(dataId);
+        request.setTargetCircleId(CIRCLE_2_ID);
+
+        final ProcessDataResponse response = bean.processData(request);
+
+        assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), response.getReturnCode(), response.getReturnMessage());
+        assertEquals(List.of(SESSION_LOOKUP), statements);
+    }
+
+    /** A Data Id which is no Id is refused by the validation, before the Session and the database, whatever the database can store. */
+    @Test
+    void testAnIdWhichIsNoIdIsRefusedBeforeAnyQuery() {
+        final List<String> statements = new ArrayList<>();
+        final ShareBean bean = new ShareBean(recording(statements), settings);
+        final ProcessDataRequest request = prepareSessionRequest(ProcessDataRequest.class, generateData(32));
+        request.setAction(Action.UPDATE);
+        request.setDataId("a\u0000b");
+
+        final ProcessDataResponse response = bean.processData(request);
+
+        assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), response.getReturnCode(), response.getReturnMessage());
+        assertEquals(List.of(), statements);
+    }
+
+    @Test
+    void testAnUploadTellsTheCircleOfItsObject() {
+        final List<DataChange> announced = new ArrayList<>();
+        final ShareBean bean = announcing(announced);
+        final String dataId = register(bean, "told");
+        announced.clear();
+
+        assertTrue(bean.uploadContent(login(MEMBER_1), dataId, new ByteArrayInputStream(generateData(10)), 10, null).isOk());
+
+        assertEquals(List.of(new DataChange(CIRCLE_1_ID, dataId)), announced);
+    }
+
+    /** The path id of an upload is not lower-cased; the Data Object is found all the same, and its Circle is told. */
+    @Test
+    void testAnUploadToAnUpperCaseIdTellsTheCircleOfItsObject() {
+        final List<DataChange> announced = new ArrayList<>();
+        final ShareBean bean = announcing(announced);
+        final String dataId = register(bean, "told in upper case");
+        announced.clear();
+        final String upper = dataId.toUpperCase(Locale.ROOT);
+
+        final ProcessDataResponse response = bean.uploadContent(login(MEMBER_1), upper, new ByteArrayInputStream(generateData(10)), 10, null);
+
+        assertTrue(response.isOk(), response.getReturnMessage());
+        assertEquals(List.of(CIRCLE_1_ID), announced.stream().map(DataChange::circleId).toList());
+    }
+
+    /** A delete and a move tell the Circle the object left, although it is gone from it when the change is told. */
+    @Test
+    void testADeleteAndAMoveTellTheCircleTheObjectLeft() {
+        final List<DataChange> announced = new ArrayList<>();
+        final ShareBean bean = announcing(announced);
+        final String moved = register(bean, "moved away");
+        final String deleted = register(bean, "deleted");
+        announced.clear();
+
+        final ProcessDataRequest move = prepareRequest(ProcessDataRequest.class, MEMBER_1);
+        move.setAction(Action.MOVE);
+        move.setDataId(moved);
+        move.setTargetCircleId(CIRCLE_2_ID);
+        assertTrue(bean.processData(move).isOk());
+        assertEquals(List.of(CIRCLE_1_ID, CIRCLE_2_ID), announced.stream().map(DataChange::circleId).toList());
+
+        announced.clear();
+        final ProcessDataRequest delete = prepareRequest(ProcessDataRequest.class, MEMBER_1);
+        delete.setAction(Action.DELETE);
+        delete.setDataId(deleted);
+        assertTrue(bean.processData(delete).isOk());
+        assertEquals(List.of(CIRCLE_1_ID), announced.stream().map(DataChange::circleId).toList());
+    }
+
+    // =========================================================================
     // Internal helper methods
     // =========================================================================
+
+    private ShareBean announcing(final List<DataChange> announced) {
+        return new ShareBean(entityManager, null, null, null, new RecordingEvent(announced), new AuthLimitBean(entityManager, settings));
+    }
+
+    /** The EntityManager of the test, which tells the statements it is asked to prepare: the text of a query, the name of a named one. */
+    private EntityManager recording(final List<String> statements) {
+        return (EntityManager) Proxy.newProxyInstance(getClass().getClassLoader(), new Class<?>[] { EntityManager.class }, (proxy, method, args) -> {
+            if (method.getName().startsWith("create") && method.getName().endsWith("Query")) {
+                statements.add(String.valueOf(args[0]));
+            }
+            try {
+                return method.invoke(entityManager, args);
+            } catch (InvocationTargetException e) {
+                throw e.getCause();
+            }
+        });
+    }
 
     private String register(final ShareBean bean, final String name) {
         final ProcessDataRequest request = prepareAddDataRequest(MEMBER_1, CIRCLE_1_ID, name, 0);

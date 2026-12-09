@@ -29,6 +29,7 @@ import jakarta.enterprise.event.Observes;
 import jakarta.inject.Inject;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
+import net.haugr.eds.core.source.RequestEnd;
 import net.haugr.eds.core.source.RequestSource;
 import net.haugr.eds.core.source.TrustedProxies;
 import org.eclipse.microprofile.config.Config;
@@ -97,6 +98,7 @@ public class SourceFilter {
     /** At the start: the core reads the source of the request at hand from the HTTP layer. */
     void start(@Observes final StartupEvent event) {
         RequestSource.install(SourceFilter::current);
+        RequestEnd.install(SourceFilter::endOfRequest);
         LOGGER.info("The source of a request is the address of its connection{}.",
                 proxies.isEmpty() ? " (no proxy is trusted: eds.proxy.trusted)" : ", or the client which a trusted proxy names (eds.proxy.trusted)");
         if (proxies.trustsThisHost()) {
@@ -106,12 +108,47 @@ public class SourceFilter {
     }
 
     private static String current() {
+        final RoutingContext context = context();
+
+        return (context != null) ? context.get(RequestSource.PARAMETER) : null;
+    }
+
+    private static RoutingContext context() {
         if (!Arc.container().requestContext().isActive()) {
             return null;
         }
-        final RoutingContext context = Arc.container().instance(CurrentVertxRequest.class).get().getCurrent();
+        return Arc.container().instance(CurrentVertxRequest.class).get().getCurrent();
+    }
 
-        return (context != null) ? context.get(RequestSource.PARAMETER) : null;
+    private static void endOfRequest(final Runnable action) {
+        final RoutingContext context = context();
+        if (context != null) {
+            onEnd(context, action);
+        }
+    }
+
+    /**
+     * Has the action run when the response of the request has ended or its connection was closed (see {@link RequestEnd}).
+     * The handler is registered first and the state is looked at after: a handler which is added to a response which was
+     * closed already is never called, and RESTEasy then skips the writer of a closed connection, so the action would
+     * never run. A close between the registration and the look is called by the handler; the action may run twice.
+     * What Vert.x does, as read in 4.5: the handlers of a request are one slot each of the response, which later code may
+     * overwrite (the output stream of the response sets the exception and close handlers, so the end handler slot is the
+     * one which stays); on a normal end it runs on the thread which ends the response, on a close on the thread of the
+     * connection. The hook is registered in {@code DataService.content}, before the output stream of the response is created, so
+     * the handlers which the output stream sets later stay (its exception and close handlers wake a writer of an abandoned download,
+     * which then unwinds in about half a second); only the end handler slot is the hook's.
+     */
+    static void onEnd(final RoutingContext context, final Runnable action) {
+        try {
+            context.addEndHandler(_ -> action.run());
+        } catch (IllegalStateException _) {
+            action.run();
+            return;
+        }
+        if (context.response().closed() || context.response().ended()) {
+            action.run();
+        }
     }
 
     void check(final RoutingContext context) {

@@ -22,9 +22,13 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.quarkus.test.common.http.TestHTTPResource;
 import io.quarkus.test.junit.QuarkusTest;
 import io.restassured.RestAssured;
 import io.restassured.http.ContentType;
+import io.vertx.core.Vertx;
+import jakarta.inject.Inject;
+import java.net.URL;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -76,6 +80,12 @@ final class EdsSlowReaderTest {
     private static final int CONTENT_SIZE = 24_000_000;
 
     private static String dataId = null;
+
+    @TestHTTPResource("/")
+    URL root;
+
+    @Inject
+    Vertx vertx;
 
     private final HttpClient client = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build();
     private final List<Download> downloads = new ArrayList<>();
@@ -168,6 +178,38 @@ final class EdsSlowReaderTest {
         final byte[] downloaded = given().header("Authorization", "Bearer " + session).when().get(CONTENT, dataId)
                 .then().statusCode(200).extract().asByteArray();
         assertArrayEquals(content(), downloaded);
+    }
+
+    /**
+     * A response which a filter of the HTTP layer replaced after the endpoint took the place is never written, so the writer
+     * which gives the place back never runs: the end of the request does.
+     */
+    @Test
+    void testThePlaceOfAResponseWhichFailedBeforeItWasWrittenIsGivenBack() {
+        final String session = fixture();
+
+        given().header("Authorization", "Bearer " + session).header(FailingResponseFilter.HEADER, "yes").when().get(CONTENT, dataId)
+                .then().statusCode(500);
+
+        BodyTestSupport.waitFor(() -> StreamLimit.SHARED.running() == 0);
+    }
+
+    /**
+     * A client which goes while the download streams: the place is back. (A client which goes before the response is built never
+     * reaches the endpoint, as Vert.x drops its connection; the case of one which goes while the download is prepared is the unit test
+     * of {@code SourceFilter.onEnd}, {@code SourceFilterEndTest}.) On the code before the hook the place stayed, as the writer of an
+     * abandoned download was not woken by the handlers of its output stream.
+     */
+    @Test
+    void testThePlaceOfADownloadWhichTheClientLeftWhileItStreamedIsGivenBack() throws Exception {
+        final String session = fixture();
+        final String request = "GET " + Constants.REST_API + "/data/" + dataId + "/content HTTP/1.1\r\nHost: " + root.getHost()
+                + "\r\nAuthorization: Bearer " + session + "\r\n\r\n";
+
+        // Closed as soon as the head of the answer is in: the content is not read.
+        final String head = BodyTestSupport.headOnly(vertx, root.getHost(), root.getPort(), request);
+        assertTrue(head.startsWith("HTTP/1.1 200"), head);
+        BodyTestSupport.waitFor(() -> StreamLimit.SHARED.running() == 0);
     }
 
     /** The Members and the content, made once for the tests of the class, which share the stone. */

@@ -515,7 +515,9 @@ return code, a conflict with another request (a deadlock or a stale row which th
 rolled back) to `SERVICE_BUSY` with the text "The request conflicted with another change of the
 same data and was not carried out; try again shortly.", and anything else to `ERROR` with the
 text "An unexpected error occurred; the log of the stone has the details under the reference
-<hex>." (`UnexpectedError`); the cause is never sent. In the JSON API these answers are HTTP
+<hex>." (`UnexpectedError`); the cause is never sent. A value with U+0000, which PostgreSQL
+can't store, is `VERIFICATION_WARNING` (406) with "The request holds a character which can't be
+stored (U+0000).", over REST and in a frame of the socket. In the JSON API these answers are HTTP
 200, in the resource and content endpoints they carry the status. A `WebApplicationException`
 keeps its own response.
 
@@ -2071,8 +2073,11 @@ by a different way of reading:
    from a count of the stone (`eds.stream.max.downloads`, 16) and of the Member
    (`eds.stream.max.downloads.per.member`, 6); 0 means no limit. The place is taken
    when the download is prepared (after the checks, before the response starts) or the
-   upload's checks have passed, and given back when it ends, however it ends; a place
-   whose response was never written expires after the stream transaction timeout.
+   upload's checks have passed, and given back when it ends, however it ends. A place is
+   also given back when the request has ended, answered or not, or its connection was
+   closed (the HTTP layer tells the core, `RequestEnd`), so a download which was
+   cancelled before its response was written does not keep one; a place whose request
+   never ended expires after the stream transaction timeout.
    Over the limit the request is refused before it starts with `503`
    `SERVICE_BUSY` (not a new code, and 429 isn't in the Return Code scheme):
    "You have as many downloads and uploads as are allowed at once, try again
@@ -2260,8 +2265,11 @@ worked in Java:
   (container transaction suspended, `StreamTransaction` with the stream timeout) ->
   `UploadDataManager`: session authentication (a body can't hold credentials), the Data
   Object must exist and not be a folder, an entry or a thumbnail, trust level `WRITE`.
-  The content is encrypted with `DataStreams.encrypt` (current Circle Secret, *Crypto*
-  §4) while `EncryptedDataStore.write` streams it, with the checksum of the ciphertext.
+  Nothing is read from the database for an upload before its Session is checked, but that
+  check (one statement); the Circle which the change is told to is taken from the Data
+  Object the manager found. The content is encrypted with `DataStreams.encrypt` (current
+  Circle Secret, *Crypto* §4) while `EncryptedDataStore.write` streams it, with the
+  checksum of the ciphertext.
   Only the row ID and key of existing content are read, never the old blob (a JPQL
   update switches the key); the entity is detached before the JDBC write so a later
   flush can't overwrite it. For the first content the object's row is held while it

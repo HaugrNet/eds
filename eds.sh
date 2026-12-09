@@ -103,7 +103,9 @@ EDS - Encrypted Data Share Control Script
                                  With Tolk built in the same run, its Go
                                  standard library findings are recorded, not
                                  failing, while its Go is older than ${tolkGoFixed}
-                                 (module findings, and a failing scan, fail).
+                                 and Grype lists a fix on its Go line in ${tolkGoFixed} or earlier
+                                 (module findings, other findings, a failing scan
+                                 and a bad report fail).
                                  Writes ${sbomRecordFile#"${scriptDir}"/}
         --podman                 Run the Maven build in the Podman build
                                  container (build.container), instead of
@@ -850,8 +852,11 @@ function sbomCheckGo() {
 # Vulnerability scan of one SBOM with Grype. Prints the number of findings
 # per severity; High and Critical findings are listed and fail the check (the
 # same as "grype --fail-on high"). With a note (Tolk, while its Go is old), the
-# High and Critical findings of the Go standard library are recorded and do not
-# fail; the findings of everything else still do. A scan which fails still fails.
+# High and Critical findings of the Go standard library which Grype lists as fixed on the same Go
+# line, in tolkGoFixed or earlier, are recorded and do not fail; the findings of everything else
+# (also a standard library finding with no such fix) still do. A scan which fails still
+# fails, and so does a report which is not a Grype report (not JSON, no matches list, a match
+# which cannot be read).
 #   $1 = label, $2 = SBOM file, $3 = report name, $4 = the note (empty = none)
 function sbomScan() {
     local label="${1}"
@@ -868,6 +873,11 @@ function sbomScan() {
     local log="${logDir}/grype-${3%.json}.log"
     if ! (cd "${scriptDir}" && grype "sbom:${file}" -q -o "json=${report}") > "${log}" 2>&1; then
         fail "${label}: scan failed, see ${log}"
+        return
+    fi
+
+    if ! sbomReportOk "${report}"; then
+        fail "${label}: scan report is not a Grype report: ${report}"
         return
     fi
 

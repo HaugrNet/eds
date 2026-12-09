@@ -3,7 +3,8 @@
 # sbom-record-test.sh - tests of the Tolk part of the SBOM gate of eds.sh
 # ------------------------------------------------------------------------------
 # The Tolk scan is recorded and does not fail the build on findings in the Go
-# standard library while the Go of the binaries is older than tolkGoFixed (inc27).
+# standard library (purl pkg:golang/stdlib@) while the Go of the binaries is older than
+# tolkGoFixed (inc27), and only when Grype lists a fix at or before tolkGoFixed.
 # This script sources accessories/sbom-record.sh, takes the real functions sbomScan,
 # sbomCheckGo, sbomCount, ok and fail out of eds.sh (eds.sh runs its command when it
 # is loaded, so it cannot be sourced), and runs them against fixtures and fake
@@ -133,14 +134,22 @@ function mksbom() {
            components: ($std + (if $module == "yes" then [{name: "bubbletea", purl: "pkg:golang/github.com/charmbracelet/bubbletea@v1.0.0", version: "v1.0.0"}] else [] end))}' "${@}" > "${file}"
 }
 
-# mkreport FILE SEVERITY:NAME...: a report of Grype with one match for each
+# mkreport FILE SPEC...: a report of Grype with one match for each. A SPEC is SEVERITY:NAME, or
+# SEVERITY:NAME:FIX:PURL (FIX "1.26.9/not-fixed": a fix state, after a slash): FIX is the fix versions, separated by commas (default 1.26.9; NONE = no fix, as
+# Grype writes it: an empty list and the state not-fixed), PURL is the package URL (default
+# pkg:golang/stdlib@1.26.8 for the name stdlib, pkg:golang/NAME@1.0 for any other name)
 function mkreport() {
     local file="${1}"
     shift
     jq -n --args '{matches: ($ARGS.positional | to_entries | map(
         (.value | split(":")) as $p
-        | {vulnerability: {id: ("CVE-" + (.key | tostring)), severity: $p[0], fix: {versions: ["1.26.9"]}},
-           artifact: {name: $p[1], version: "1.26.8"}}))}' "${@}" > "${file}"
+        | (($p[2] // "1.26.9") | split("/")) as $f
+        | $f[0] as $fix
+        | {vulnerability: {id: ("CVE-" + (.key | tostring)), severity: $p[0],
+                           fix: (if $fix == "NONE" then {versions: [], state: "not-fixed"}
+                                 else {versions: ($fix | split(",")), state: ($f[1] // "fixed")} end)},
+           artifact: {name: $p[1], version: "1.26.8",
+                      purl: (($p[3:] | join(":") | select(. != "")) // (if $p[1] == "stdlib" then "pkg:golang/stdlib@1.26.8" else "pkg:golang/" + $p[1] + "@1.0" end))}}))}' "${@}" > "${file}"
 }
 
 # ------------------------------------------------------------------------------
@@ -181,12 +190,14 @@ check "go1.26.8 is parsable" "" "$(bad go1.26.8)"
 # ------------------------------------------------------------------------------
 echo "tolkNote"
 tolkGoFixed="1.26.9"
+NOTE_HEAD="findings are recorded, not failing: the Go of the binaries is"
+NOTE_RULE="; a finding is recorded only when Grype lists a fix on the same Go line, at or before 1.26.9; any other still fails"
 function note() { local f="${tmp}/note.json"; mksbom "${f}" yes "${@}"; tolkNote "${f}"; }
-check "1.26.8 is recorded, not failing" "findings are recorded, not failing: the Go of the binaries is 1.26.8, the findings are fixed in 1.26.9" "$(note 1.26.8)"
+check "1.26.8 is recorded, not failing" "${NOTE_HEAD} 1.26.8${NOTE_RULE}" "$(note 1.26.8)"
 check "1.26.9 blocks (no note)" "" "$(note 1.26.9)"
 check "1.26.10 blocks (no note)" "" "$(note 1.26.10)"
 check "go1.27.0 blocks (no note)" "" "$(note go1.27.0)"
-check "no stdlib: unknown" "findings are recorded, not failing: the Go of the binaries is unknown, the findings are fixed in 1.26.9" "$(note)"
+check "no stdlib: unknown" "${NOTE_HEAD} unknown${NOTE_RULE}" "$(note)"
 
 # ------------------------------------------------------------------------------
 echo "no sort -V (a sort which does not know it, or no sort at all)"
@@ -224,7 +235,7 @@ failures=()
 sbomLog=()
 sbomNoted=()
 echo '{"bomFormat": "CycloneDX"}' > "${tmp}/in.json"
-NOTE="findings are recorded, not failing: the Go of the binaries is 1.26.8, the findings are fixed in 1.26.9"
+NOTE="${NOTE_HEAD} 1.26.8${NOTE_RULE}"
 export FAKE_REPORT="${tmp}/fake-report.json"
 
 # scan LABEL NOTE: runs sbomScan on the fixture; output in ${tmp}/out, failures and the arrays are kept
@@ -272,6 +283,142 @@ check "no severe findings: no failure" 0 "${#failures[@]}"
 failures=()
 sbomScan "Tolk (Go)" "${tmp}/missing.json" "r.json" "${NOTE}" > "${tmp}/out" 2>&1
 contains "no SBOM: [FAIL]" "  [FAIL] Tolk (Go): no SBOM to scan" "${tmp}/out"
+
+# What the record covers: a stdlib finding is recorded only when the Go standard library of Grype's
+# report (the purl pkg:golang/stdlib@) lists a fix at or before tolkGoFixed. Anything else keeps failing.
+echo "sbomScan: what the record covers"
+mkreport "${FAKE_REPORT}" High:stdlib:1.26.9
+scan "Tolk (Go)" "${NOTE}"
+check "stdlib fixed in 1.26.9: recorded, no failure" 0 "${#failures[@]}"
+mkreport "${FAKE_REPORT}" High:stdlib:go1.26.9
+scan "Tolk (Go)" "${NOTE}"
+check "stdlib fixed in go1.26.9 (a go prefix): recorded" 0 "${#failures[@]}"
+mkreport "${FAKE_REPORT}" High:stdlib:1.26.9,1.27.2 Critical:stdlib:1.27.2,1.26.9
+scan "Tolk (Go)" "${NOTE}"
+check "stdlib fixed in 1.26.9 and in 1.27.2 listed together: recorded" 0 "${#failures[@]}"
+contains "stdlib fixed in 1.26.9 and 1.27.2: the [..] line" "2 High or Critical matches in the Go standard library not counted" "${tmp}/out"
+mkreport "${FAKE_REPORT}" High:stdlib:1.26.8
+scan "Tolk (Go)" "${NOTE}"
+check "stdlib fixed in 1.26.8 (before 1.26.9): recorded" 0 "${#failures[@]}"
+
+mkreport "${FAKE_REPORT}" High:stdlib:v1.26.9
+scan "Tolk (Go)" "${NOTE}"
+check "stdlib fixed in v1.26.9 (a v prefix): recorded" 0 "${#failures[@]}"
+mkreport "${FAKE_REPORT}" High:stdlib:1.25.12,1.26.9
+scan "Tolk (Go)" "${NOTE}"
+check "stdlib of 1.26 fixed in 1.25.12 and 1.26.9 (the fix on its own line counts): recorded" 0 "${#failures[@]}"
+mkreport "${FAKE_REPORT}" High:stdlib:1.25.12,1.26.10
+scan "Tolk (Go)" "${NOTE}"
+check "stdlib of 1.26 fixed in 1.25.12 and 1.26.10 (the 1.26 fix is after 1.26.9): one failure" 1 "${#failures[@]}"
+mkreport "${FAKE_REPORT}" High:stdlib:1.24.13
+scan "Tolk (Go)" "${NOTE}"
+contains "stdlib of 1.26 fixed only in 1.24.13 (another line, which 1.26.9 does not have): [FAIL]" "  [FAIL] Tolk (Go): 1 High" "${tmp}/out"
+check "stdlib of 1.26 fixed only in 1.24.13: one failure" 1 "${#failures[@]}"
+mkreport "${FAKE_REPORT}" High:stdlib:1.26.9:pkg:golang/stdlib@go1.26.8
+scan "Tolk (Go)" "${NOTE}"
+check "the purl version with a go prefix is read: recorded" 0 "${#failures[@]}"
+mkreport "${FAKE_REPORT}" High:stdlib:1.26.9:pkg:golang/stdlib@
+scan "Tolk (Go)" "${NOTE}"
+check "the purl without a version: no line, one failure" 1 "${#failures[@]}"
+
+mkreport "${FAKE_REPORT}" High:stdlib:1.26.9:pkg:golang/stdlib@1
+scan "Tolk (Go)" "${NOTE}"
+check "the purl with a major version only (1): no Go line, one failure" 1 "${#failures[@]}"
+mkreport "${FAKE_REPORT}" High:stdlib:1.26.9/not-fixed
+scan "Tolk (Go)" "${NOTE}"
+check "a fix listed with the state not-fixed does not count: one failure" 1 "${#failures[@]}"
+mkreport "${FAKE_REPORT}" High:stdlib:1.26.9/wont-fix
+scan "Tolk (Go)" "${NOTE}"
+check "a fix listed with the state wont-fix does not count: one failure" 1 "${#failures[@]}"
+mkreport "${FAKE_REPORT}" High:stdlib:1.26.9/fixed
+scan "Tolk (Go)" "${NOTE}"
+check "a fix listed with the state fixed counts: recorded" 0 "${#failures[@]}"
+echo '{"matches": [{"vulnerability": {"id": "CVE-1", "severity": "High", "fix": {"versions": ["1.26.9"]}}, "artifact": {"name": "stdlib", "purl": "pkg:golang/stdlib@1.26.8"}}]}' > "${FAKE_REPORT}"
+scan "Tolk (Go)" "${NOTE}"
+check "a fix without a state but with versions counts: recorded" 0 "${#failures[@]}"
+mkreport "${FAKE_REPORT}" High:stdlib:1.26.9:pkg:npm/stdlib@1.0
+scan "Tolk (Go)" "${NOTE}"
+contains "High in an npm package named stdlib: [FAIL]" "  [FAIL] Tolk (Go): 1 High" "${tmp}/out"
+check "High in an npm package named stdlib: one failure" 1 "${#failures[@]}"
+mkreport "${FAKE_REPORT}" High:stdlib:1.26.9:pkg:golang/example.com/stdlib@1.0
+scan "Tolk (Go)" "${NOTE}"
+check "High in a Go module named stdlib (not the standard library): one failure" 1 "${#failures[@]}"
+mkreport "${FAKE_REPORT}" Critical:stdlib:NONE
+scan "Tolk (Go)" "${NOTE}"
+contains "stdlib Critical with no fix: [FAIL]" "  [FAIL] Tolk (Go): 1 Critical" "${tmp}/out"
+contains "stdlib Critical with no fix: listed as no fix" "no fix" "${tmp}/out"
+check "stdlib Critical with no fix: one failure" 1 "${#failures[@]}"
+mkreport "${FAKE_REPORT}" High:stdlib:1.27.0
+scan "Tolk (Go)" "${NOTE}"
+contains "stdlib High fixed only in 1.27.0: [FAIL]" "  [FAIL] Tolk (Go): 1 High" "${tmp}/out"
+check "stdlib High fixed only in 1.27.0: one failure" 1 "${#failures[@]}"
+mkreport "${FAKE_REPORT}" High:stdlib:1.26.10
+scan "Tolk (Go)" "${NOTE}"
+check "stdlib High fixed only in 1.26.10 (after 1.26.9): one failure" 1 "${#failures[@]}"
+mkreport "${FAKE_REPORT}" High:stdlib:devel
+scan "Tolk (Go)" "${NOTE}"
+check "stdlib High with a fix which is no release number: one failure" 1 "${#failures[@]}"
+mkreport "${FAKE_REPORT}" High:stdlib:1.26.9 High:stdlib:1.27.0 High:stdlib:NONE
+scan "Tolk (Go)" "${NOTE}"
+contains "one recordable, two not: the count of the failure is 2" "  [FAIL] Tolk (Go): 3 High" "${tmp}/out"
+check "one recordable, two not: one failure line" 1 "${#failures[@]}"
+check "one recordable, two not: two findings listed" 2 "$(grep -c 'stdlib 1.26.8' "${tmp}/out")"
+mkreport "${FAKE_REPORT}" High:stdlib:1.27.0
+scan "Tolk (Go)" ""
+check "no note: a stdlib finding fails whatever its fix" 1 "${#failures[@]}"
+
+# A report which is not a Grype report is a failure, never an [OK] (all scans, with and without a note)
+echo "sbomScan: a bad report"
+: > "${FAKE_REPORT}"
+scan "Maven" ""
+contains "an empty report: [FAIL] with the file" "  [FAIL] Maven: scan report is not a Grype report: ${tmp}/target/r.json" "${tmp}/out"
+lacks "an empty report: no [OK]" "[OK]" "${tmp}/out"
+check "an empty report: one failure" 1 "${#failures[@]}"
+echo "this is not json" > "${FAKE_REPORT}"
+scan "Rune (npm)" ""
+contains "a report which is not JSON: [FAIL]" "  [FAIL] Rune (npm): scan report is not a Grype report: " "${tmp}/out"
+check "a report which is not JSON: one failure" 1 "${#failures[@]}"
+echo '{"descriptor": {}}' > "${FAKE_REPORT}"
+scan "Tolk (Go)" "${NOTE}"
+contains "JSON without matches, with a note: [FAIL]" "  [FAIL] Tolk (Go): scan report is not a Grype report: " "${tmp}/out"
+check "JSON without matches, with a note: one failure" 1 "${#failures[@]}"
+echo '{"matches": null}' > "${FAKE_REPORT}"
+scan "Maven" ""
+check "matches which is null: one failure" 1 "${#failures[@]}"
+echo '[]' > "${FAKE_REPORT}"
+scan "Maven" ""
+check "a JSON array, not an object: one failure" 1 "${#failures[@]}"
+echo '{"matches": [1]}' > "${FAKE_REPORT}"
+scan "Maven" ""
+contains "a match which is a number: [FAIL]" "  [FAIL] Maven: scan report is not a Grype report: " "${tmp}/out"
+check "a match which is a number: one failure" 1 "${#failures[@]}"
+echo '{"matches": [{"vulnerability": {"id": "CVE-1", "severity": "High", "fix": {"versions": "1.26.9"}}, "artifact": {"name": "stdlib", "purl": "pkg:golang/stdlib@1.26.8"}}]}' > "${FAKE_REPORT}"
+scan "Tolk (Go)" "${NOTE}"
+contains "fix versions which are a string: [FAIL]" "  [FAIL] Tolk (Go): scan report is not a Grype report: " "${tmp}/out"
+lacks "fix versions which are a string: no [OK]" "[OK]" "${tmp}/out"
+check "fix versions which are a string: one failure" 1 "${#failures[@]}"
+echo '{"matches": [{"vulnerability": {"id": "CVE-1", "severity": "High", "fix": {"versions": ["1.26.9"]}}, "artifact": {"name": "stdlib", "purl": 5}}]}' > "${FAKE_REPORT}"
+scan "Tolk (Go)" "${NOTE}"
+check "a purl which is a number: one failure" 1 "${#failures[@]}"
+lacks "a purl which is a number: no [OK]" "[OK]" "${tmp}/out"
+echo '{"matches": [{"vulnerability": {"id": "CVE-1", "severity": "High", "fix": {"versions": {"a": "1.26.9"}}},
+    "artifact": {"name": "stdlib", "purl": "pkg:golang/stdlib@1.26.8"}}]}' > "${FAKE_REPORT}"
+scan "Tolk (Go)" "${NOTE}"
+contains "fix versions which are an object: [FAIL]" "  [FAIL] Tolk (Go): scan report is not a Grype report: " "${tmp}/out"
+check "fix versions which are an object: one failure" 1 "${#failures[@]}"
+echo '{"matches": [{"vulnerability": {"id": "CVE-1", "severity": "High", "fix": {"versions": [1.26]}}, "artifact": {"name": "stdlib", "purl": "pkg:golang/stdlib@1.26.8"}}]}' > "${FAKE_REPORT}"
+scan "Tolk (Go)" "${NOTE}"
+contains "fix versions which are numbers: [FAIL]" "  [FAIL] Tolk (Go): scan report is not a Grype report: " "${tmp}/out"
+echo '{"matches": [{"vulnerability": {"id": "CVE-1"}, "artifact": {"name": "x"}}]}' > "${FAKE_REPORT}"
+scan "Maven" ""
+check "a match without a severity: one failure" 1 "${#failures[@]}"
+mkreport "${FAKE_REPORT}"
+scan "Maven" ""
+contains "a valid report with zero matches: [OK]" "  [OK]   Maven: no findings" "${tmp}/out"
+check "a valid report with zero matches: no failure" 0 "${#failures[@]}"
+scan "Tolk (Go)" "${NOTE}"
+contains "a valid report with zero matches, with a note: [OK]" "  [OK]   Tolk (Go): no findings" "${tmp}/out"
+check "a valid report with zero matches, with a note: no failure" 0 "${#failures[@]}"
 
 # ------------------------------------------------------------------------------
 echo "sbomCheckGo (the function of eds.sh)"

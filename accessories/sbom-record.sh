@@ -87,13 +87,15 @@ function tolkBinaryCount() {
 }
 
 # Why the findings in the Go standard library do not fail the build: empty when they do, which is
-# when the Go of the binaries is tolkGoFixed or later
+# when the Go of the binaries is tolkGoFixed or later. The note does not decide by itself: a finding
+# is recorded only when Grype lists a fix on the same Go line at or before tolkGoFixed (sbomSevere)
 #   $1 = the SBOM of Tolk
 function tolkNote() {
     local have
     have=$(sbomStdlib "${1}")
     if ! versionAtLeast "${have}" "${tolkGoFixed}"; then
-        echo "findings are recorded, not failing: the Go of the binaries is ${have:-unknown}, the findings are fixed in ${tolkGoFixed}"
+        local rule="a finding is recorded only when Grype lists a fix on the same Go line, at or before ${tolkGoFixed}; any other still fails"
+        echo "findings are recorded, not failing: the Go of the binaries is ${have:-unknown}; ${rule}"
     fi
 }
 
@@ -106,12 +108,64 @@ function sbomCounts() {
         | if length == 0 then "no findings" else join(", ") end' "${1}"
 }
 
-# The High and Critical matches of a Grype report, one JSON object per line
-#   $1 = report, $2 = all, stdlib (the Go standard library) or other (everything else)
+# True when one of the fix versions (arguments; a leading go or v is dropped) is a Go release number
+# at or before tolkGoFixed: the Go of tolkGoFixed has the fix. No version, a version after tolkGoFixed
+# (1.27.0) or one which is no release number is false. The caller passes only the versions of the
+# Go line of the finding (sbomSevere), as a fix on another line is not in the Go of tolkGoFixed.
+function sbomFixedByTolkGo() {
+    local version
+    for version in "${@}"; do
+        version="${version#go}"
+        versionAtLeast "${tolkGoFixed}" "${version#v}" && return 0
+    done
+    return 1
+}
+
+# The High and Critical matches of a Grype report, one JSON object per line; the status is not 0
+# when the report cannot be read as a list of matches (so that a bad report never counts as none)
+#   $1 = report, $2 = all, stdlib or other.
+# stdlib is a match in the Go standard library (the purl pkg:golang/stdlib@, not the name alone: an
+# npm package or a Go module may be called stdlib) which lists a fix on the same Go line as its own
+# version (1.26.x for 1.26.8; the purl version needs major and minor) at or before tolkGoFixed, and
+# whose fix state is fixed (or absent): these are recorded, not counted. other is
+# everything else, also a standard library match with no such fix (no fix, a fix only after
+# tolkGoFixed, or only on another Go line): the new Go cannot remove it, so it keeps failing.
 function sbomSevere() {
-    jq -c --arg scope "${2}" '.matches[]
+    if [[ "${2}" == all ]]; then
+        jq -c '.matches[] | select(.vulnerability.severity == "Critical" or .vulnerability.severity == "High")' "${1}"
+        return
+    fi
+    local rows kind versions json recorded wanted=false list=()
+    rows=$(jq -r '.matches[]
         | select(.vulnerability.severity == "Critical" or .vulnerability.severity == "High")
-        | select($scope == "all" or (($scope == "stdlib") == (.artifact.name == "stdlib")))' "${1}"
+        | ((.artifact.purl // "") | if startswith("pkg:golang/stdlib@") then sub("^pkg:golang/stdlib@"; "") else null end) as $own
+        | ((($own // "") | sub("^(go|v)"; "") | split(".") | if length >= 2 then .[0:2] | join(".") else "" end) | if . == "" then "-" else . end) as $line
+        | ((.vulnerability.fix.state // "fixed") == "fixed") as $isFixed
+        | [(if $own != null then "stdlib" else "other" end),
+           (((if $isFixed then (.vulnerability.fix.versions // []) else [] end) | map(tostring | gsub("[[:space:]]"; "") | sub("^(go|v)"; ""))
+             | map(select(. == $line or startswith($line + "."))) | join(" ")) | if . == "" then "-" else . end),
+           tojson] | join("\t")' "${1}") || return 1
+    [[ "${2}" == stdlib ]] && wanted=true
+    while IFS=$'\t' read -r kind versions json; do
+        [[ -n "${kind}" ]] || continue
+        recorded=false
+        list=()
+        # read -a splits on the space only and does not expand globs
+        IFS=' ' read -r -a list <<< "${versions}"
+        [[ "${kind}" == stdlib && "${versions}" != "-" ]] && sbomFixedByTolkGo "${list[@]}" && recorded=true
+        [[ "${recorded}" == "${wanted}" ]] && echo "${json}"
+    done <<< "${rows}"
+    return 0
+}
+
+# True when a report is a Grype report which the functions above can read: a JSON object whose
+# matches is a list of objects with a severity text and fix versions which are a list of texts, and
+# every count and filter of the gate runs
+function sbomReportOk() {
+    jq -e '.matches | type == "array" and all(type == "object" and ((.vulnerability.severity | type) == "string")
+        and (((.vulnerability.fix.versions // []) | type == "array" and all(type == "string"))))' "${1}" > /dev/null 2>&1 &&
+        sbomCounts "${1}" > /dev/null 2>&1 && sbomSevere "${1}" all > /dev/null 2>&1 &&
+        sbomSevere "${1}" stdlib > /dev/null 2>&1 && sbomSevere "${1}" other > /dev/null 2>&1
 }
 
 # The same, as lines of severity, id, package and fix, each once

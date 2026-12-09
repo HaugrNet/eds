@@ -8,6 +8,7 @@ import { createHash } from 'node:crypto';
 import * as e2e from '../src/e2e/convention.ts';
 import { fromB64u, fromHex, text, toB64u, utf8 } from '../src/e2e/bytes.ts';
 import { openSignal, passingContext, sealSignal, type SignalRoom } from '../src/e2e/signals.ts';
+import { checkStoredName, MAX_STORED_NAME_LENGTH, NameError } from '../src/e2e/name-rules.ts';
 
 const vectors = JSON.parse(readFileSync(new URL('../src/e2e/vectors.json', import.meta.url), 'utf8'));
 let checks = 0;
@@ -158,6 +159,21 @@ await refused('content of a key this device does not have', () => e2e.decryptCon
 await refused('content which is not protected', () => e2e.decryptContent(keys, circleId, '', utf8('just a text file, written by an app which knows no chambers')));
 same('protected', e2e.isProtected(several), true);
 same('not protected', e2e.isProtected(utf8('plain')), false);
+
+// --- How long a name of a chamber may be: the stone takes 512 characters of what it stores, which is the sealed name in Base64url
+const nameKey: e2e.RoomKey = { key: new Uint8Array(32), version: 1 };
+const storedName = async (bytes: number): Promise<string> => toB64u(await e2e.encryptContent(nameKey, circleId, 'name', utf8('n'.repeat(bytes))));
+const tooLong = (stored: string): boolean => {
+  try {
+    checkStoredName(stored);
+    return false;
+  } catch (error) {
+    return error instanceof NameError && error.flaw === 'TOO_LONG';
+  }
+};
+same('a name of 314 bytes is 512 characters sealed', (await storedName(314)).length, MAX_STORED_NAME_LENGTH);
+same('a name of 315 bytes is 514 characters sealed', (await storedName(315)).length, 514);
+same('the first fits, the second is too long for the stone', `${tooLong(await storedName(314))} ${tooLong(await storedName(315))}`, 'false true');
 
 // --- A file of the usual chunk size, by its hash
 const large = vectors.large;

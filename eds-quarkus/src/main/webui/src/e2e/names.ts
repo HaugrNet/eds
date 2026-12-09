@@ -1,7 +1,7 @@
 import { fromB64u, text, toB64u, utf8 } from './bytes.ts';
 import { isProtected } from './convention.ts';
 import { isChamberRoom, protect, reveal } from './rooms.ts';
-import { plainName, shownName } from './name-rules.ts';
+import { checkChamberName, checkStoredName, plainName, shownName } from './name-rules.ts';
 
 /**
  * The names of files and folders of a chamber (E2E.md). The stone stores a
@@ -21,13 +21,18 @@ const NAME_CONTEXT = 'name';
  * The stored name for a file or folder: as given in a room, where the stone
  * checks and trims it; in a chamber in its plain form (two spellings are one
  * name, as in a room), encrypted. The caller has refused a name with
- * `nameProblem` first: the stone can't in a chamber.
+ * `nameProblem` first: the stone can't in a chamber. A name which the stone would
+ * refuse in a room, and one whose sealed form is longer than the stone takes, is
+ * refused here with a NameError, before any request.
  */
 export async function protectName(circleId: string, name: string): Promise<string> {
   if (name === '/' || !(await isChamberRoom(circleId))) {
     return name;
   }
-  return toB64u(await protect(circleId, NAME_CONTEXT, utf8(plainName(name))));
+  checkChamberName(name);
+  const stored = toB64u(await protect(circleId, NAME_CONTEXT, utf8(plainName(name))));
+  checkStoredName(stored);
+  return stored;
 }
 
 /** The real name from what the stone stored: decrypted in a chamber, as it is otherwise. */

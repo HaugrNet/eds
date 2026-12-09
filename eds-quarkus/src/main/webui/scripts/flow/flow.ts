@@ -255,6 +255,14 @@ try {
   same('in a room the file goes as it is', plainFile.sent, 1000);
   same('and is read as it is', (await alice.do('getFile', room, plainFile.dataId)).sum, plainFile.sum);
 
+  step('a name which the stone would refuse in a room: a chamber refuses it in Rune, before any request, and a room is refused by the stone');
+  // Marks which do not compose with the letter: the stone puts a name in normal form C first, and a plus an acute accent is one letter.
+  const marked = `x${'\u{310}\u{311}\u{312}\u{313}\u{314}'}.txt`;
+  const inChamber = await alice.refused('a chamber refuses five marks on one letter', 'nameFile', chamber, marked);
+  yes(`the chamber's refusal is Rune's text, not the stone's: "${inChamber}"`, /invisible or unassigned characters/.test(inChamber) && !/combining marks on one character/.test(inChamber));
+  const inRoom = await alice.refused('a room is refused the same name by the stone', 'nameFile', room, marked);
+  yes(`the stone says why: "${inRoom}"`, /more than 4 combining marks/.test(inRoom));
+
   step('a further device gets the keys with the recovery key');
   same('bob on a new device', (await bob2.do('login', 'flow-bob', PASS)).keys, 'locked');
   same('the chamber is locked there', (await bob2.do('roomKind', chamber)).kind, 'locked');

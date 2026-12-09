@@ -4,6 +4,7 @@ import { t } from './i18n';
 import { BASE_PATH, isGatewayError, suspect } from './backend';
 import { repeatingFetch } from './busy';
 import { issuedCode } from './recovery-code';
+import { NameError } from './e2e/name-rules';
 
 export { BASE_PATH };
 
@@ -152,8 +153,22 @@ export function sessionEnded(): void {
   })().catch(() => undefined);
 }
 
+/** The text for a name which a chamber can't take (checkChamberName, checkStoredName in e2e/name-rules.ts). */
+function nameErrorText(flaw: NameError['flaw']): string {
+  if (flaw === 'TOO_LONG') {
+    return t('The name is too long for a chamber: at most about 300 letters, fewer in scripts with larger letters. Shorten it.');
+  }
+  if (flaw === 'NOTHING_VISIBLE') {
+    return t('A name can\'t be empty.');
+  }
+  return t('A name can\'t hold invisible or unassigned characters, a mark on nothing, more than four marks on one letter, or hidden text.');
+}
+
 /** The returnMessage of a failed resource call, or a generic text. */
 export async function errorMessage(error: unknown): Promise<string> {
+  if (error instanceof NameError) {
+    return nameErrorText(error.flaw);
+  }
   if (error instanceof ResponseError) {
     if (error.response.status === 401) {
       sessionEnded();

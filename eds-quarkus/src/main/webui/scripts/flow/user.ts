@@ -5,7 +5,8 @@
 import './shims.ts';
 import { parentPort } from 'node:worker_threads';
 import { CredentialType, FeatureState, MemberRole, TrustLevel } from '../../src/api';
-import { api, base64, BASE_PATH, login, session, sessionEnded } from '../../src/session';
+import { api, base64, BASE_PATH, errorMessage, login, session, sessionEnded } from '../../src/session';
+import { protectName } from '../../src/e2e/names';
 import { protectBlob, revealBlob } from '../../src/e2e/files';
 import {
   acceptInvitation, addMember, changePassphrase, createRoom, createUser, deleteUser, inviteToRoom, listMembers, listUsers, mustChoosePassphrase, myAccount, myRooms, myTrustees, removeMember, repairRoom, setAccess, setRole,
@@ -341,6 +342,15 @@ const ops: Record<string, (...args: any[]) => Promise<unknown>> = {
     });
     await body.release();
     return { dataId: registered.dataId, status: response.status, sum: await sum(plain), sent: body.blob.size };
+  },
+  // A Data Object of the given name, registered as Rune's upload does: the name goes through protectName first. A refusal comes in the words Rune shows.
+  nameFile: async (circleId: string, name: string) => {
+    try {
+      const registered = await api.data.postData({ processDataRequest: { circleId, dataName: await protectName(circleId, name), mediaType: 'application/octet-stream' } });
+      return registered.dataId;
+    } catch (error) {
+      throw new Error(await errorMessage(error));
+    }
   },
   // And comes out as Rune's download and preview read it.
   getFile: async (circleId: string, dataId: string) => {

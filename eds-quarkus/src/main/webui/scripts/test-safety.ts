@@ -7,7 +7,7 @@ import { accountRecoveryCode, issuedCode, readTypedCode } from '../src/recovery-
 import { own } from '../src/own.ts';
 import { sizedPicture, pictureIds } from '../src/avatar-pictures.ts';
 import { sizedEventPicture } from '../src/event-icons.ts';
-import { MAX_NAME_LENGTH, nameProblem, plainName, shownName } from '../src/e2e/name-rules.ts';
+import { checkChamberName, checkStoredName, MAX_NAME_LENGTH, MAX_STORED_NAME_LENGTH, nameFlaw, NameError, nameProblem, normalisedName, plainName, shownName } from '../src/e2e/name-rules.ts';
 import { appRoot } from '../src/app-root.ts';
 import { managesRoom, mayChangeStone, roleOf } from '../src/access-rules.ts';
 import { realPause, repeatable, repeatDelay, repeatingFetch, stoneBusy } from '../src/busy.ts';
@@ -219,8 +219,13 @@ same('a variation selector after a pictograph stays', shownName('❤\uFE0F trip.
 same('the emoji sequences the stone takes stay', [shownName('👩\u200D💻 notes'), shownName('1\uFE0F\u20E3 first'), shownName('👩🏽\u200D💻'), shownName('🏳\uFE0F\u200D🌈'),
   shownName('🏴\u{E0067}\u{E0062}\u{E0073}\u{E0063}\u{E0074}\u{E007F} trip')],
   ['👩\u200D💻 notes', '1\uFE0F\u20E3 first', '👩🏽\u200D💻', '🏳\uFE0F\u200D🌈', '🏴\u{E0067}\u{E0062}\u{E0073}\u{E0063}\u{E0074}\u{E007F} trip']);
-same('a joiner or a tag outside a sequence shows that it is there', [shownName('a\u200Db'), shownName('❤\u200Dx'), shownName('x\u{E0067}\u{E007F}'), shownName('1\uFE0F'), shownName('👩\u200D')],
-  ['a\uFFFDb', '❤\uFFFDx', 'x\uFFFD\uFFFD', '1\uFFFD', '👩\uFFFD']);
+same('a joiner or a tag outside a sequence shows that it is there', [shownName('❤\u200Dx'), shownName('x\u{E0067}\u{E007F}'), shownName('1\uFE0F'), shownName('👩\u200D')],
+  ['❤\uFFFDx', 'x\uFFFD\uFFFD', '1\uFFFD', '👩\uFFFD']);
+same('a joiner between two letters stays, as the stone takes it, and with five in a name all show', [shownName('a\u200Db'), shownName('a\u200Cb\u200Cc\u200Cd\u200Ce\u200Cf')],
+  ['a\u200Db', 'a\uFFFDb\uFFFDc\uFFFDd\uFFFDe\uFFFDf']);
+same('a fifth mark on a letter shows, and every loose mark does', [shownName('x\u0310\u0311\u0312\u0313\u0314'), shownName('\u0301\u0302x')], ['x\u0310\u0311\u0312\u0313\uFFFD', '\uFFFD\uFFFDx']);
+same('the byte order mark is no space, a unit separator is, and a flag of eight tags shows all nine', [shownName('\uFEFFx'), shownName('\u001Fx\u001F'), shownName('\u{1F3F4}\u{E0061}\u{E0062}\u{E0063}\u{E0064}\u{E0065}\u{E0066}\u{E0067}\u{E0068}\u{E007F}')],
+  ['\uFFFDx', 'x', '\u{1F3F4}\uFFFD\uFFFD\uFFFD\uFFFD\uFFFD\uFFFD\uFFFD\uFFFD\uFFFD']);
 same('a mark on nothing shows that it is there', [shownName('\u0301x.jpg'), shownName('a \u0301b')], ['�x.jpg', 'a �b']);
 same('letters with their marks stay', shownName('Zoe\u0308 न\u093F.txt'), 'Zoe\u0308 न\u093F.txt'.normalize('NFC'));
 
@@ -233,6 +238,104 @@ same('a name which the stone refuses for other reasons is left to the stone', [n
 same('a plain name is trimmed with the stone\'s set, and a run of spaces is one space', [plainName('a   b '), plainName(' \u00A0a\u2003\u3000b\t'), plainName('\u001Fa\u001F')], ['a b', 'a b', 'a']);
 same('a tab inside stays, and so does a mark of the stone\'s other rules', [plainName('a\tb'), plainName('\uFEFFx')], ['a\tb', '\uFEFFx']);
 same('a plain name is in normal form C', plainName('e\u0301 .txt'), 'é .txt');
+
+// --- The names of a chamber follow the rule of the stone, vector by vector (name-vectors.txt, which the stone's NameRuleVectorsTest reads too) -----
+const CODES = new Set(['ok', 'NOTHING_VISIBLE', 'NO_CHARACTER', 'INVISIBLE', 'LOOSE_MARK', 'MARK_STACK']);
+const ESCAPES = /\\u\{([0-9A-Fa-f]+)\}|\\T\{([\x20-\x7C\x7E]*)\}|\\\\/g;
+
+/** A written-out text of the file: \u{HEX} a code point, \T{text} the tag characters of ASCII text, \\ a backslash; any other backslash is an error. */
+function unescaped(text: string): string {
+  const out = text.replace(ESCAPES, (found: string, code?: string, tags?: string) => {
+    if (code !== undefined) {
+      return String.fromCodePoint(Number.parseInt(code, 16));
+    }
+    return tags === undefined ? '\\' : [...tags].map((tag) => String.fromCodePoint(0xE0000 + (tag.codePointAt(0) as number))).join('');
+  });
+  if (/\\/.test(text.replace(ESCAPES, ''))) {
+    throw new Error('a malformed escape');
+  }
+  return out;
+}
+
+/** The four fields of a line: the first three tabs split it by hand, the rest is the last field, empty fields stay. */
+function fieldsOf(line: string): string[] | null {
+  const fields: string[] = [];
+  let start = 0;
+  for (let k = 0; k < 3; k++) {
+    const tab = line.indexOf('\t', start);
+    if (tab < 0) {
+      return null;
+    }
+    fields.push(line.slice(start, tab));
+    start = tab + 1;
+  }
+  fields.push(line.slice(start));
+  return fields;
+}
+
+same('the escapes of the vector file give the code points', [unescaped('\\u{1F3F4}'), unescaped('\\T{gb }'), unescaped('\\u{D800}'), unescaped('a\\\\b'), unescaped('')],
+  ['\u{1F3F4}', '\u{E0067}\u{E0062}\u{E0020}', '\uD800', 'a\\b', '']);
+let malformed = false;
+try {
+  unescaped('a\\xb');
+} catch {
+  malformed = true;
+}
+same('a malformed escape of the vector file is an error', malformed, true);
+same('a line splits at its first three tabs only, and keeps empty fields', [fieldsOf('flaw\t\tNOTHING_VISIBLE\twhy\twith a tab'), fieldsOf('flaw\tx')], [['flaw', '', 'NOTHING_VISIBLE', 'why\twith a tab'], null]);
+
+const vectorLines = readFileSync(new URL('../src/e2e/name-vectors.txt', import.meta.url), 'utf8').split('\n').map((line) => line.replace(/\r$/, ''));
+const counts = { flaw: 0, norm: 0 };
+const codesSeen = new Set<string>();
+vectorLines.forEach((line, at) => {
+  if (line === '' || line.startsWith('#')) {
+    return;
+  }
+  const fields = fieldsOf(line);
+  const kind = fields?.[0];
+  if (!fields || (kind !== 'flaw' && kind !== 'norm')) {
+    same(`name-vectors.txt:${at + 1} is a line of four fields and a known kind`, false, true);
+    return;
+  }
+  const [, input, expected, why] = fields;
+  const what = `name-vectors.txt:${at + 1} ${why}`;
+  counts[kind]++;
+  if (kind === 'flaw') {
+    codesSeen.add(expected);
+    same(what, nameFlaw(unescaped(input)), expected === 'ok' ? null : expected);
+  } else {
+    same(what, normalisedName(unescaped(input)), unescaped(expected));
+  }
+});
+same('the vector file is read whole: its kinds and its answers are all there', [counts.flaw >= 100, counts.norm >= 12, [...codesSeen].sort(), [...CODES].sort()],
+  [true, true, [...CODES].sort(), [...CODES].sort()]);
+
+// The check before a name of a chamber is sealed (checkChamberName, checkStoredName): the stone sees only ciphertext, so Rune refuses what the stone refuses in a room.
+const refusal = (check: () => void): string | null => {
+  try {
+    check();
+    return null;
+  } catch (error) {
+    return error instanceof NameError ? error.flaw : `not a NameError: ${String(error)}`;
+  }
+};
+same('a chamber refuses what the stone refuses in a room', [refusal(() => checkChamberName('x\u0310\u0311\u0312\u0313\u0314')), refusal(() => checkChamberName('x\u200By')),
+  refusal(() => checkChamberName('\u0301x')), refusal(() => checkChamberName('\uFEFFx')), refusal(() => checkChamberName('  \u00A0 ')), refusal(() => checkChamberName(''))],
+  ['MARK_STACK', 'INVISIBLE', 'LOOSE_MARK', 'INVISIBLE', 'NOTHING_VISIBLE', 'NOTHING_VISIBLE']);
+same('the name is put in normal form C first, as the stone does: five acute accents on a leave four marks, five marks which do not compose are too many',
+  [refusal(() => checkChamberName(`a${'\u{301}'.repeat(5)}`)), refusal(() => checkChamberName(`x${'\u{310}\u{311}\u{312}\u{313}\u{314}'}`))], [null, 'MARK_STACK']);
+same('and takes what the stone takes: the half-space of Persian, an emoji, a name with spaces to trim', [refusal(() => checkChamberName('\u0645\u06CC\u200C\u062E\u0648\u0627\u0647\u0645')),
+  refusal(() => checkChamberName('\u{1F469}\u200D\u{1F4BB} notes.pdf')), refusal(() => checkChamberName('\u001F report.pdf\u00A0'))], [null, null, null]);
+same('the stone takes 512 characters of a stored name (Constants.MAX_DATA_NAME_LENGTH)', MAX_STORED_NAME_LENGTH, 512);
+// A run of 300,000 tags (a text which no stone checked, as the guest name of a plan is) is no flag: it is read in linear time, with no RangeError.
+const longRun = `a${'\u{E0061}'.repeat(300000)}`;
+const startedAt = performance.now();
+const longFlaw = nameFlaw(longRun);
+const longShown = [...shownName(longRun)];
+same('a run of 300,000 tags is invisible text, shown as replacements, and is read in under a second', [longFlaw, longShown.length, longShown[1], performance.now() - startedAt < 1000],
+  ['INVISIBLE', MAX_NAME_LENGTH, '\uFFFD', true]);
+same('a stored name of 512 characters fits and one of 513 is too long', [refusal(() => checkStoredName('x'.repeat(MAX_STORED_NAME_LENGTH))), refusal(() => checkStoredName('x'.repeat(MAX_STORED_NAME_LENGTH + 1)))],
+  [null, 'TOO_LONG']);
 
 // --- Who may do what in the stone (ACCESS-1b) ---------------------------------------------
 // The stone's rule: the settings, the features and deleting users are for the first Stone Administrator (the mark); a room is managed
@@ -464,6 +567,9 @@ function page(locks: FakeLocks | null, id: string, log: string[], extra: { sweep
     [named('components/files.ts', 'private async createFolder', 'protectName(').includes('refuseName('), named('components/file-actions.ts', 'async function rename(', 'protectName(').includes('refuseName('),
       named('components/chat-pane.ts', "const create = h('button'", 'protectName(').includes('refuseName(')], [true, true, true]);
   same('a name in a chamber is stored in its plain form', named('e2e/names.ts', 'export async function protectName', 'export async function revealName').includes('plainName(name)'), true);
+  const protecting = named('e2e/names.ts', 'export async function protectName', 'export async function revealName');
+  same('a name is checked in a chamber only, before it is sealed, and the sealed name after', [protecting.indexOf('isChamberRoom(') < protecting.indexOf('checkChamberName(name)'),
+    protecting.indexOf('checkChamberName(name)') < protecting.indexOf('protect(circleId'), protecting.indexOf('protect(circleId') < protecting.indexOf('checkStoredName(')], [true, true, true]);
   const claim = /manages? the users, the rooms and the settings of the stone/;
   same('no text claims that an administrator manages the settings of the stone', ['i18n/de.json', 'components/circles.ts', 'components/new-user-dialog.ts'].map((file) => claim.test(source(file))), [false, false, false]);
   same('the role of the account is not called the mark', ['account.ts', 'components/circles.ts', 'components/app.ts', 'components/account-menu.ts'].map((file) => source(file).includes('isStoneAdministrator')), [false, false, false, false]);

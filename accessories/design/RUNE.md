@@ -918,7 +918,8 @@ operator could read of a chamber:
   rooms, which re-encrypts for the other room); revealed where a listing is fetched
   (the files pane, the move dialog's folders, a file shared in the chat).
 - The stone's `eds_metadata.name` was widened to `MAX_DATA_NAME_LENGTH` (512) to
-  hold the ciphertext; the 75-character limit a person sees is the client's. A test
+  hold the ciphertext; a plain name may be about 314 UTF-8 bytes, which seal to 512 characters,
+  and Rune refuses a longer one or one the stone's name rule would refuse (`E2E.md`, "Names"). A test
   vector (`a file name`) is to keep Rune and Tolk in step.
 - Verified in a headless Chromium (the click test): a file uploaded to a chamber
   shows its real name to both members, each with its own key, while a raw read of

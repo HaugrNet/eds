@@ -203,6 +203,8 @@
   "Actions for {name}": "Aktionen für {name}",
   "Names starting with a dot are hidden in Rune, so they aren't allowed here.": "Namen mit einem Punkt am Anfang sind in Rune versteckt und daher hier nicht erlaubt.",
   "A name can't be empty.": "Ein Name darf nicht leer sein.",
+  "A name can't hold invisible or unassigned characters, a mark on nothing, more than four marks on one letter, or hidden text.": "Ein Name darf keine unsichtbaren oder nicht zugewiesenen Zeichen enthalten, kein kombinierendes Zeichen ohne Grundzeichen, nicht mehr als vier kombinierende Zeichen auf einem Buchstaben und keinen versteckten Text.",
+  "The name is too long for a chamber: at most about 300 letters, fewer in scripts with larger letters. Shorten it.": "Der Name ist zu lang für eine Kammer: höchstens etwa 300 Buchstaben, weniger bei Schriften mit größeren Buchstaben. Kürze ihn.",
   "Resume download": "Download fortsetzen",
   "Download": "Herunterladen",
   "Rename": "Umbenennen",

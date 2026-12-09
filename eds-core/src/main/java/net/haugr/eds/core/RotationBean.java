@@ -161,7 +161,7 @@ public class RotationBean {
         announceFeatures(rotation.externalId(), swept);
         if (outcome == RotationManager.Outcome.MORE) {
             LOGGER.warn("The rotation of the Circle Secret of the Circle {} can't end yet: Data Objects are left on the retiring secret, "
-                    + "of which those which failed their check stay until they are deleted or replaced, or the entries of Members who left "
+                    + "of which those which failed their check stay until they are deleted or replaced, or a write on it is still running, or the entries of Members who left "
                     + "could not be removed. It is tried again in an hour.", rotation.externalId());
             CircleRotations.retryLater(rotation.circleId());
             return null;
@@ -174,7 +174,7 @@ public class RotationBean {
     }
 
     /** The rounds of the job: the sweep, the Data Objects, the entries sealed anew, and the end; see {@link #rotateOnce}. */
-    private RotationManager.Outcome rounds(final RotationManager.Rotation rotation, final long started, final Set<String> swept) {
+    RotationManager.Outcome rounds(final RotationManager.Rotation rotation, final long started, final Set<String> swept) {
         RotationManager.Outcome outcome = RotationManager.Outcome.MORE;
         boolean sweepDone = false;
         for (int round = 0; (round < MAX_ROUNDS) && (outcome == RotationManager.Outcome.MORE); round++) {
@@ -190,9 +190,29 @@ public class RotationBean {
             if ((outcome == RotationManager.Outcome.MORE) && (failed > 0)) {
                 break;
             }
+            if (waitsBeforeAnotherRound(outcome, round)) {
+                pauseBeforeAnotherRound();
+            }
         }
 
         return outcome;
+    }
+
+    /**
+     * Whether the job waits before another round: the end couldn't come, which may be because a write which
+     * is still running holds the retiring secret, and a round is left.
+     *
+     * @param outcome What the round found
+     * @param round   The round, from 0
+     * @return True if the job waits
+     */
+    static boolean waitsBeforeAnotherRound(final RotationManager.Outcome outcome, final int round) {
+        return (outcome == RotationManager.Outcome.MORE) && (round < (MAX_ROUNDS - 1));
+    }
+
+    /** The wait between two rounds, if the rotation runs in the background; the tests count it. */
+    void pauseBeforeAnotherRound() {
+        graceUntil(System.currentTimeMillis() + GRACE_MILLIS);
     }
 
     /**

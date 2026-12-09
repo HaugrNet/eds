@@ -193,6 +193,23 @@ public final class RotationDao extends DataDao {
     }
 
     /**
+     * Locks the key row of a retiring Circle Secret, unless another transaction holds it: a write which put a row
+     * on the secret holds a key share of the key row until it commits (PostgreSQL's foreign key check), and the
+     * end of the rotation doesn't wait for it. It must be {@code FOR UPDATE}: a key share is a lock which only
+     * {@code FOR UPDATE} conflicts with, so {@code FOR NO KEY UPDATE} would not skip the row, and the delete
+     * of the key would wait for the write.
+     *
+     * @param keyId The key row
+     * @return True if the row is locked by this transaction, false if another transaction holds it
+     */
+    public boolean lockKeyUnlessHeld(final long keyId) {
+        return !entityManager.createNativeQuery("SELECT id FROM eds_keys WHERE id = ? FOR UPDATE SKIP LOCKED")
+                .setParameter(1, keyId)
+                .getResultList()
+                .isEmpty();
+    }
+
+    /**
      * Deletes the row of a retired Circle Secret; with it go pending
      * invitations which were sealed with it (by the database). It fails if
      * content was written with it meanwhile.

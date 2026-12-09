@@ -28,7 +28,7 @@ package net.haugr.eds.core;
  */
 enum LockSql {
     DUE_YESTERDAY, LOCK_CIRCLE, LOCK_DATA_KEY,
-    LOCK_MEMBER, LOCK_DATA,
+    LOCK_MEMBER, LOCK_DATA, PROBE_DATA,
     GIVE_UP_AFTER_3S, GIVE_UP_AFTER_10S, RESTART_CIRCLE_IDS_NAME_RACE,
     RESTART_CIRCLE_IDS_ROTATION, RESTART_CIRCLE_IDS_CLAIM, RESTART_CIRCLE_IDS_FEATURE_RACE, COUNT_RACED, COUNT_RENAMED,
     COUNT_MOVED_UNDER_TARGET, COUNT_MOVED_IN_CIRCLE, DELETE_MOVED,
@@ -38,7 +38,7 @@ enum LockSql {
     DELETE_DATA_OF_METADATA, COUNT_MEMBER3, COUNT_MEMBERS_NAMED, COUNT_MEMBERS_LOOKING_LIKE, COUNT_CIRCLES_LOOKING_LIKE,
     COUNT_CIRCLES_NAMED, COUNT_CIRCLE_NAMED, ROOT_OF_CIRCLE,
     STORED_BYTES_OF_EXTERNAL_CIRCLE, SUM_OF_PARTS_OF_CIRCLE, COUNT_CIRCLE_BY_ID,
-    COUNT_DATA_BY_ID, CLEAR_PREVIOUS_KEY, METADATA_OF_DATA,
+    COUNT_DATA_BY_ID, CLEAR_PREVIOUS_KEY, COUNT_TRUSTEES_WITH_PREVIOUS_KEY, HOLD_KEY, METADATA_OF_DATA,
     COUNT_PARTS_OF_DATA, STORED_BYTES_OF_CIRCLE, FIRST_KEY,
     DELETE_DATA_OF_CIRCLE, DELETE_TRUSTEES_OF_CIRCLE, DELETE_CIRCLE,
     MEMBER_ID, DELETE_TRUSTEE_OF_MEMBER_NAMED, COUNT_TRUSTEES_OF_CIRCLE,
@@ -73,6 +73,8 @@ enum LockSql {
             case LOCK_MEMBER -> "SELECT id FROM eds_members WHERE id = ? FOR UPDATE";
             case LOCK_DATA -> "SELECT id FROM eds_data WHERE id = ? FOR UPDATE";
             case LOCK_METADATA -> "SELECT id FROM eds_metadata WHERE id = ? FOR UPDATE";
+            // H2 takes no key share for an insert which names the key: the row is locked as a whole.
+            case HOLD_KEY -> "SELECT id FROM eds_keys WHERE id = ? FOR UPDATE";
             case LOCK_STORAGE -> "SELECT circle_id FROM eds_circle_storage WHERE circle_id = ? FOR UPDATE";
             // A database in memory of the test class alone: its sessions are the test's.
             case BLOCKED_SESSIONS_NAMED -> "SELECT COUNT(*) FROM INFORMATION_SCHEMA.SESSIONS WHERE BLOCKER_ID IS NOT NULL AND CAST(? AS VARCHAR) IS NOT NULL";
@@ -92,6 +94,8 @@ enum LockSql {
             case LOCK_DATA -> "SELECT id FROM eds_data WHERE id = ? FOR NO KEY UPDATE";
             // The one lock of the stone which is the native FOR UPDATE (CommonDao.lockMetadata), not what Hibernate takes.
             case LOCK_METADATA -> "SELECT id FROM eds_metadata WHERE id = ? FOR UPDATE";
+            // What an insert of a row which names the key holds on the key row until it commits (a foreign key check).
+            case HOLD_KEY -> "SELECT id FROM eds_keys WHERE id = ? FOR KEY SHARE";
             case LOCK_STORAGE -> "SELECT circle_id FROM eds_circle_storage WHERE circle_id = ? FOR NO KEY UPDATE";
             case BLOCKED_SESSIONS_NAMED -> "SELECT COUNT(*) FROM pg_stat_activity WHERE application_name = ? AND wait_event_type = 'Lock'";
             // In milliseconds, as H2 tells it: the setting is read in its own unit.
@@ -111,6 +115,8 @@ enum LockSql {
             case RESTART_CIRCLE_IDS_FEATURE_RACE -> "ALTER TABLE eds_circles ALTER COLUMN id RESTART WITH 4300967297";
             case DAMAGE_CHECKSUM -> "UPDATE eds_data SET checksum = 'damaged' WHERE id = ?";
             case SANITY_STATUS_OF_DATA -> "SELECT sanity_status FROM eds_data WHERE id = ?";
+            // Nothing comes back for a row which another transaction holds: what a probe asks, without waiting and without keeping the row.
+            case PROBE_DATA -> "SELECT id FROM eds_data WHERE id = ? FOR UPDATE SKIP LOCKED";
             case COUNT_RACED -> "SELECT COUNT(*) FROM eds_metadata WHERE parent_id = ? AND name_lower = 'raced'";
             case COUNT_RENAMED -> "SELECT COUNT(*) FROM eds_metadata WHERE parent_id = ? AND name = 'Renamed'";
             case COUNT_MOVED_UNDER_TARGET -> "SELECT COUNT(*) FROM eds_metadata WHERE parent_id = ? AND name_lower = 'moved.txt'";
@@ -140,6 +146,7 @@ enum LockSql {
             case COUNT_CIRCLE_BY_ID -> "SELECT COUNT(*) FROM eds_circles WHERE id = ?";
             case COUNT_DATA_BY_ID -> "SELECT COUNT(*) FROM eds_data WHERE id = ?";
             case CLEAR_PREVIOUS_KEY -> "UPDATE eds_trustees SET previous_key_id = NULL WHERE circle_id = ?";
+            case COUNT_TRUSTEES_WITH_PREVIOUS_KEY -> "SELECT COUNT(*) FROM eds_trustees WHERE circle_id = ? AND previous_key_id IS NOT NULL";
             case METADATA_OF_DATA -> "SELECT metadata_id FROM eds_data WHERE id = ?";
             case COUNT_PARTS_OF_DATA -> "SELECT COUNT(*) FROM eds_data_parts WHERE data_id = ?";
             case STORED_BYTES_OF_CIRCLE -> "SELECT stored_bytes FROM eds_circle_storage WHERE circle_id = ?";

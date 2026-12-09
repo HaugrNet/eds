@@ -1855,9 +1855,10 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
      * re-encrypts. A rotation which started and ended meanwhile has deleted
      * the secret, and content written with it could never be read: the
      * request is refused as busy, try again. A rotation whose end comes now
-     * waits for the held row, and then finds the content (on PostgreSQL the
-     * database may end the wait as a deadlock with the key of the content
-     * row, and roll one of the two back; neither is left half done).</p>
+     * waits for the held row, and then finds the content. On PostgreSQL the
+     * content row of the write holds a key share of the retiring key, and the
+     * end, which takes the key row first and doesn't wait for it, leaves the
+     * rotation to the next round, so it holds no Trustee row this check needs.</p>
      *
      * @throws EDSException with SERVICE_BUSY, if the Circle Secret was rotated meanwhile
      */

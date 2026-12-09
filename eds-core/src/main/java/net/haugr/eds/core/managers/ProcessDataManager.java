@@ -325,25 +325,13 @@ public final class ProcessDataManager extends AbstractManager<DataDao, ProcessDa
         // The Name Key is made with a key of the Circle, so the old one is
         // meaningless in the target Circle; only the request can give one.
         checkNameKey(null, request.getNameKey(), folder.getId());
+        // The content row of the source before the row which is added: the delete of a Circle takes the content rows, and then
+        // the rows of the Data Objects and folders, which this adds to and holds a key share of.
+        final SourceContent locked = lockSourceContent(oldMetadataEntity);
         final MetadataEntity metadataEntity = createMetadata(trustee, name, request.getNameKey(), folder.getId(), oldMetadataEntity.getType(), oldMetadataEntity.getMediaType());
-        Object[] info = dao.findContentInfo(oldMetadataEntity);
-        if (info != null) {
-            long sourceId = (Long) info[0];
-            // The content row is held while it is read: the rotation of the
-            // Circle Secret replaces the content and its secret together, and
-            // without it, could do so between reading the secret and the content.
-            Long sourceKeyId = dao.lockData(sourceId);
-            // Replaced by an update while this waited: the new content of the
-            // same Data Object is copied.
-            for (int tries = 0; (sourceKeyId == null) && (info != null) && (tries < MAX_REPLACED); tries++) {
-                info = dao.findContentInfo(oldMetadataEntity);
-                if (info != null) {
-                    sourceId = (Long) info[0];
-                    sourceKeyId = dao.lockData(sourceId);
-                }
-            }
-            throwConditionalException(sourceKeyId == null, ReturnCode.IDENTIFICATION_WARNING,
-                    "The content of " + theDataObject(oldMetadataEntity) + " was deleted meanwhile.");
+        if (locked != null) {
+            final long sourceId = locked.id();
+            final long sourceKeyId = locked.keyId();
             final TrusteeEntity sourceTrustee = findTrustee(oldMetadataEntity.getCircle().getExternalId());
             // Read again once the content is held: a rotation which began
             // while this waited gave the Trustee the secret the content may
@@ -380,6 +368,41 @@ public final class ProcessDataManager extends AbstractManager<DataDao, ProcessDa
         }
 
         return metadataEntity.getExternalId();
+    }
+
+    /** The content row of a Data Object, held, and the key row of the secret it is on. */
+    private record SourceContent(long id, long keyId) {
+    }
+
+    /**
+     * Holds the content row of the Data Object while it is read: the rotation of the Circle Secret replaces the
+     * content and its secret together, and without it, could do so between reading the secret and the content.
+     * A row which was replaced by an update while this waited is looked for again, so the new content of the same
+     * Data Object is copied.
+     *
+     * @param object The Data Object to copy
+     * @return The content row, or null if the Data Object has no content
+     * @throws EDSException If the content was deleted while this waited
+     */
+    private SourceContent lockSourceContent(final MetadataEntity object) {
+        Object[] info = dao.findContentInfo(object);
+        if (info == null) {
+            return null;
+        }
+        long sourceId = (Long) info[0];
+        Long sourceKeyId = dao.lockData(sourceId);
+        for (int tries = 0; (sourceKeyId == null) && (info != null) && (tries < MAX_REPLACED); tries++) {
+            info = dao.findContentInfo(object);
+            if (info != null) {
+                sourceId = (Long) info[0];
+                sourceKeyId = dao.lockData(sourceId);
+            }
+        }
+        if (sourceKeyId == null) {
+            throw new EDSException(ReturnCode.IDENTIFICATION_WARNING, "The content of " + theDataObject(object) + " was deleted meanwhile.");
+        }
+
+        return new SourceContent(sourceId, sourceKeyId);
     }
 
     /**

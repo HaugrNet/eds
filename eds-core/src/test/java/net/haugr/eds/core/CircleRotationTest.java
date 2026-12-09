@@ -129,6 +129,17 @@ final class CircleRotationTest extends DatabaseSetup {
     // =========================================================================
 
     @Test
+    void testTheJobWaitsBeforeAnotherRoundOnlyWhenTheEndCouldNotComeAndARoundIsLeft() {
+        // Five rounds, from 0: the wait is between them, never after the last, and never when the rotation has ended.
+        for (int round = 0; round < 4; round++) {
+            assertTrue(RotationBean.waitsBeforeAnotherRound(RotationManager.Outcome.MORE, round), "round " + round);
+            assertFalse(RotationBean.waitsBeforeAnotherRound(RotationManager.Outcome.DONE, round), "round " + round);
+            assertFalse(RotationBean.waitsBeforeAnotherRound(RotationManager.Outcome.AGAIN, round), "round " + round);
+        }
+        assertFalse(RotationBean.waitsBeforeAnotherRound(RotationManager.Outcome.MORE, 4));
+    }
+
+    @Test
     void testNewCircleIsDueAfterThePeriod() {
         final String circleId = createCircle(MEMBER_1, "rotating");
         final LocalDateTime due = circle(circleId).getRotateCircleKeyDue();

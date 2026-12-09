@@ -26,7 +26,6 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.fail;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.nio.charset.StandardCharsets;
@@ -34,6 +33,7 @@ import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.concurrent.CopyOnWriteArrayList;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.FeatureState;
@@ -55,6 +55,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
@@ -83,7 +84,6 @@ import net.haugr.eds.core.model.Settings;
 import net.haugr.eds.core.model.entities.CircleEntity;
 import net.haugr.eds.core.model.entities.MetadataEntity;
 import net.haugr.eds.core.rotation.CircleRotations;
-import net.haugr.eds.core.services.ConflictFailures;
 import net.haugr.eds.core.setup.DatabaseSetup;
 import net.haugr.eds.core.setup.Seals;
 import org.junit.jupiter.api.AfterAll;
@@ -1099,6 +1099,79 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
         }
     }
 
+    /**
+     * The delete of a Circle takes the content rows, and then the rows of the Data Objects and folders. A copy into the Circle
+     * of its source, which added its row, and with it a key share of the folder, before it took the content row, waited
+     * for the delete which waits for the folder.
+     */
+    @Test
+    void testACopyTakesTheContentRowBeforeItAddsItsRow() throws Exception {
+        final String circleId = createCircleWithContent("copied in its own circle");
+        final long dataId = dataRowOf(circleIdOf(circleId));
+        final long root = single(LockSql.ROOT_OF_CIRCLE, circleId);
+        final Function<EntityManager, ProcessDataResponse> copy = copyInTheCircle(circleId, objectOf(dataId));
+
+        try (Connection holder = holder()) {
+            lock(holder, LockSql.LOCK_DATA, dataId);
+            try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
+                final Future<ProcessDataResponse> copied = executor.submit(() -> inOwnTransaction(copy));
+                awaitBlocked(1, copied);
+                assertFalse(copied.isDone());
+
+                // The delete goes on with the rows of the folders, which the copy mustn't hold.
+                assertDoesNotThrow(() -> lock(holder, LockSql.LOCK_METADATA, root));
+                holder.rollback();
+
+                final ProcessDataResponse response = copied.get(30, TimeUnit.SECONDS);
+                assertTrue(response.isOk(), response.getReturnMessage());
+                assertArrayEquals(read(response.getDataId()), read(objectOf(dataId)));
+            }
+        }
+        assertEquals(2L, single(LockSql.COUNT_DATA_OF_CIRCLE, circleIdOf(circleId)));
+    }
+
+    /**
+     * The content of the source is deleted while the copy waits for its row: refused, and nothing of the copy is left.
+     * The stone rolls a refused request back; this class commits it, so the row which the copy added before it
+     * took the content row would show.
+     */
+    @Test
+    void testACopyOfAContentWhichIsDeletedWhileItWaitsIsRefusedAndAddsNothing() throws Exception {
+        final String circleId = createCircleWithContent("copied while deleted");
+        final long circle = circleIdOf(circleId);
+        final long dataId = dataRowOf(circle);
+        final long root = single(LockSql.ROOT_OF_CIRCLE, circleId);
+        final Function<EntityManager, ProcessDataResponse> copy = copyInTheCircle(circleId, objectOf(dataId));
+
+        try (Connection holder = holder()) {
+            lock(holder, LockSql.LOCK_DATA, dataId);
+            update(holder, LockSql.DELETE_PARTS_OF_DATA, dataId);
+            update(holder, LockSql.DELETE_DATA_BY_ID, dataId);
+            try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
+                final Future<ProcessDataResponse> copied = executor.submit(() -> inOwnTransaction(copy));
+                awaitBlocked(1, copied);
+                assertFalse(copied.isDone());
+                holder.commit();
+
+                final ProcessDataResponse response = copied.get(30, TimeUnit.SECONDS);
+                assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), response.getReturnCode(), response.getReturnMessage());
+                assertTrue(response.getReturnMessage().contains("was deleted meanwhile"), response.getReturnMessage());
+            }
+        }
+        assertEquals(0L, single(LockSql.COUNT_DATA_OF_CIRCLE, circle));
+        // Only the object itself is in the root folder: the row of the copy was never added.
+        assertEquals(1L, single(LockSql.COUNT_CHILDREN, root));
+    }
+
+    private Function<EntityManager, ProcessDataResponse> copyInTheCircle(final String circleId, final String objectId) {
+        final ProcessDataRequest request = prepareRequest(ProcessDataRequest.class, MEMBER_1);
+        request.setAction(Action.COPY);
+        request.setDataId(objectId);
+        request.setTargetCircleId(circleId);
+        request.setDataName("copy of the object");
+        return processed(request);
+    }
+
     private Function<EntityManager, ProcessDataResponse> move(final String objectId) {
         final ProcessDataRequest request = prepareRequest(ProcessDataRequest.class, MEMBER_1);
         request.setAction(Action.MOVE);
@@ -1185,12 +1258,10 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
         final byte[] content = { 4, 5, 6, 7 };
         final Raced raced = raceAWholeRotation(circleId, uploadOf(objectId, content));
         // The write held its new content row, on the retiring secret, while the
-        // end came. On PostgreSQL the end waits for the row's key share of the
-        // secret; here the write goes on at once, so the end, which waited
-        // first, is the deadlock victim and the write is stored (a write which
-        // goes on longer is the victim instead, see the test of a long copy).
-        // H2 takes no key share, the end deletes the secret, and the write,
-        // which finds it gone from its Trustee row, is refused.
+        // end came. On PostgreSQL that row holds a key share of the secret, and
+        // the end leaves it and tries again later; the write is stored. H2 takes
+        // no key share, the end deletes the secret, and the write, which finds
+        // it gone from its Trustee row, is refused.
         assertStoredOrBusy(raced, objectId, content, null);
     }
 
@@ -1276,24 +1347,38 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
     }
 
     /**
-     * On PostgreSQL a copy whose target row is on the retiring secret, and which
-     * still writes when the end of the rotation waits for that row's key share,
-     * is the deadlock victim: the end holds the Trustee rows, and the copy waits
-     * for its target row before the commit. The copy is answered busy (try
-     * again), nothing of it stays, the rotation ends, and a retry stores it.
+     * On PostgreSQL an upload which holds a new content row on the retiring secret holds a key share of it
+     * while it streams. The end of the rotation doesn't wait for it, and the upload is stored.
      */
     @Test
-    void testALongCopyIntoTheCircleWhoseRotationEndsMeanwhileIsBusyAndARetryStoresIt() throws Exception {
+    void testAnUploadWhichStreamsAcrossTheEndOfARotationIsStored() throws Exception {
+        assumeTrue(database.locksTheParentOfAForeignKey(), "The end of a rotation meets a write only where an insert holds a key share of its key row");
+        final String circleId = createCircle("upload across the end");
+        final String objectId = emptyObject(circleId, "streams across the end");
+        final byte[] content = { 4, 5, 6, 7 };
+
+        final Raced raced = raceAWholeRotation(circleId, uploadOf(objectId, content), true);
+        assertTrue(raced.stored(), raced.toString());
+        assertArrayEquals(content, read(objectId));
+    }
+
+    /**
+     * As an upload, a copy whose target row is on the retiring secret, and which still writes when the end
+     * of the rotation comes, is stored: the end doesn't wait for the key share of its row, and doesn't
+     * hold the Trustee rows which the copy takes at its end.
+     */
+    @Test
+    void testALongCopyIntoTheCircleWhoseRotationEndsMeanwhileIsStored() throws Exception {
         checkALongWriteIntoTheCircleWhoseRotationEndsMeanwhile("copied long", Action.COPY);
     }
 
     @Test
-    void testALongMoveIntoTheCircleWhoseRotationEndsMeanwhileIsBusyAndARetryStoresIt() throws Exception {
+    void testALongMoveIntoTheCircleWhoseRotationEndsMeanwhileIsStored() throws Exception {
         checkALongWriteIntoTheCircleWhoseRotationEndsMeanwhile("moved long", Action.MOVE);
     }
 
     private void checkALongWriteIntoTheCircleWhoseRotationEndsMeanwhile(final String name, final Action action) throws Exception {
-        assumeTrue(database.locksTheParentOfAForeignKey(), "The end of a rotation waits for the write only where an insert holds a key share of its key row");
+        assumeTrue(database.locksTheParentOfAForeignKey(), "The end of a rotation meets a write only where an insert holds a key share of its key row");
         final String from = createCircleWithContent(name + " from");
         final String objectId = objectOf(dataRowOf(circleIdOf(from)));
         final byte[] content = read(objectId);
@@ -1304,20 +1389,61 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
         request.setTargetCircleId(to);
 
         final Raced raced = raceAWholeRotation(to, processed(request), true);
-        assertFalse(raced.stored(), raced.toString());
-        // What the stone answers busy (503, ConflictFailures.MESSAGE), without the database's text.
-        assertTrue(ConflictFailures.isConflict(raced.failure()), raced.toString());
-        assertEquals(0L, single(LockSql.COUNT_DATA_OF_CIRCLE, circleIdOf(to)));
-        assertArrayEquals(content, read(objectId));
+        assertTrue(raced.stored(), raced.toString());
+        assertArrayEquals(content, read(raced.response().getDataId()));
+        assertEquals(1L, single(LockSql.COUNT_DATA_OF_CIRCLE, circleIdOf(to)));
+    }
 
-        final ProcessDataRequest retry = prepareRequest(ProcessDataRequest.class, MEMBER_1);
-        retry.setAction(action);
-        retry.setDataId(objectId);
-        retry.setTargetCircleId(to);
-        final ProcessDataResponse retried = inOwnTransaction(processed(retry));
-        assertTrue(retried.isOk(), retried.getReturnMessage());
-        assertArrayEquals(content, read(retried.getDataId()));
-        assertEquals(0L, single(LockSql.COUNT_DATA_OFF_THE_ACTIVE_KEY, circleIdOf(to)));
+    /**
+     * The end of a rotation takes the key row of the retiring secret first, and doesn't wait for it: a write which
+     * has put a row on the secret holds it until it commits. The end answers that more is to be done, and has
+     * changed nothing, so it holds no Trustee row which that write needs at its end.
+     */
+    @Test
+    void testTheEndOfARotationDoesNotWaitForARetiringSecretWhichAWriteHolds() throws Exception {
+        final String circleId = createCircle("end with a held secret");
+        final long circle = circleIdOf(circleId);
+        final RotationManager.Rotation rotation = beginRotation(circleId, circle, settings);
+        assertEquals(2L, single(LockSql.COUNT_KEYS_OF_CIRCLE, circle));
+
+        try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
+            try (Connection holder = holder()) {
+                lock(holder, LockSql.HOLD_KEY, rotation.previousKeyId());
+                final Future<RotationManager.Outcome> ended = executor.submit(() -> inOwnTransaction(em -> new RotationManager(settings, em, null).end(rotation)));
+                final RotationManager.Outcome outcome = assertDoesNotThrow(() -> ended.get(10, TimeUnit.SECONDS), "The end of the rotation waited for the write");
+                assertEquals(RotationManager.Outcome.MORE, outcome);
+                assertEquals(2L, single(LockSql.COUNT_KEYS_OF_CIRCLE, circle));
+                assertEquals(single(LockSql.COUNT_TRUSTEES_OF_CIRCLE, circle), single(LockSql.COUNT_TRUSTEES_WITH_PREVIOUS_KEY, circle));
+                holder.rollback();
+            }
+        }
+        assertNotEquals(RotationManager.Outcome.MORE, inOwnTransaction(em -> new RotationManager(settings, em, null).end(rotation)));
+        assertEquals(1L, single(LockSql.COUNT_KEYS_OF_CIRCLE, circle));
+        assertEquals(0L, single(LockSql.COUNT_TRUSTEES_WITH_PREVIOUS_KEY, circle));
+    }
+
+    /** The job pauses between its rounds while the end can't come: four times for five rounds, as the end of each leaves the retiring secret to the write which holds it. */
+    @Test
+    void testTheJobPausesBetweenItsRoundsWhileAWriteHoldsTheRetiringSecret() throws Exception {
+        final String circleId = createCircle("rounds with a held secret");
+        final long circle = circleIdOf(circleId);
+        final RotationManager.Rotation rotation = beginRotation(circleId, circle, settings);
+        final AtomicInteger pauses = new AtomicInteger();
+
+        try (Connection holder = holder()) {
+            lock(holder, LockSql.HOLD_KEY, rotation.previousKeyId());
+            final RotationManager.Outcome outcome = inOwnTransaction(em -> new RotationBean(em, settings, null) {
+                @Override
+                void pauseBeforeAnotherRound() {
+                    pauses.incrementAndGet();
+                }
+            }.rounds(rotation, System.currentTimeMillis(), new TreeSet<>()));
+            holder.rollback();
+
+            assertEquals(RotationManager.Outcome.MORE, outcome);
+        }
+        assertEquals(4, pauses.get());
+        assertEquals(2L, single(LockSql.COUNT_KEYS_OF_CIRCLE, circle));
     }
 
     @Test
@@ -1406,9 +1532,9 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
 
     /**
      * As {@link #raceAWholeRotation(String, Function)}; with {@code outlasting},
-     * the write goes on only once the end of the rotation has waited for it
-     * longer than PostgreSQL's deadlock check (deadlock_timeout, 1 s), as a write
-     * which still streams then: the end must still be waiting after 3 s.
+     * the write goes on only once the end of the rotation has come while it holds
+     * a key share of the retiring secret, as a write which still streams does: the
+     * end must have answered that more is to be done, within 3 s, and not wait for it.
      */
     private Raced raceAWholeRotation(final String circleId, final Function<EntityManager, ProcessDataResponse> write, final boolean outlasting) throws Exception {
         final long circle = circleIdOf(circleId);
@@ -1435,7 +1561,8 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
             // The rotation ends, or waits for a row of the write.
             awaitBlocked(1, rotating);
             if (outlasting) {
-                assertThrows(TimeoutException.class, () -> rotating.get(3, TimeUnit.SECONDS), "The end of the rotation didn't wait for the write");
+                final Rotated ended = assertDoesNotThrow(() -> rotating.get(3, TimeUnit.SECONDS), "The end of the rotation waited for the write");
+                assertEquals(RotationManager.Outcome.MORE, ended.outcome());
             }
             proceed.countDown();
             raced = written.get(60, TimeUnit.SECONDS);

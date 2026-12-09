@@ -163,6 +163,34 @@ abstract class AbstractNameRaceTest extends DatabaseSetup {
         }
     }
 
+    /**
+     * The copy takes the content row of its source before it adds its own row, in the order of the delete of a Circle
+     * (the content rows, then the rows of the objects). It waits for the name here, so the row is held at that point.
+     */
+    @Test
+    void testACopyHoldsTheContentRowBeforeItWaitsForItsName() throws Exception {
+        final String from = createCircle("copy order from");
+        final String to = createCircle("copy order to");
+        final long target = rootOf(to);
+        final String file = addCommitted(from, "Moved.txt");
+        final long content = count(LockSql.DATA_ID_OF_METADATA, single(LockSql.METADATA_ID, file));
+
+        try (Connection holder = holder(); ExecutorService executor = Executors.newSingleThreadExecutor()) {
+            insertMetadata(holder, target, to, "moved.TXT");
+            final Future<ProcessDataResponse> copy = executor.submit(() -> inOwnTransaction(em -> prepareShareBean(em, settings).processData(transfer(Action.COPY, file, to))));
+            awaitBlocked(copy, UNIQUE_KEY_WAIT_MILLIS);
+            assertFalse(copy.isDone(), "The copy should wait for the name which the other holds.");
+            assertTrue(isHeld(content), "The copy should hold the content row of its source while it waits for its name.");
+            holder.commit();
+
+            final ProcessDataResponse lost = copy.get(60, TimeUnit.SECONDS);
+            assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), lost.getReturnCode(), lost.getReturnMessage());
+            assertEquals(TAKEN, lost.getReturnMessage());
+        }
+        assertEquals(1, count(LockSql.COUNT_MOVED_UNDER_TARGET, target));
+        assertFalse(isHeld(content), "The row is free once the copy is answered.");
+    }
+
     @Test
     void testAFeatureFolderWhichLosesTheRaceForItsNameIsAnsweredAsTheCheckAnswers() throws Exception {
         final String circle = createCircle("feature race");
@@ -771,6 +799,17 @@ abstract class AbstractNameRaceTest extends DatabaseSetup {
     private static void update(final LockSql statement, final Object... parameters) throws SQLException {
         try (Connection connection = database.dataSource().getConnection()) {
             update(connection, statement, parameters);
+        }
+    }
+
+    /** Whether another transaction holds the content row: a probe which skips a held row, and which keeps nothing it finds free. */
+    private static boolean isHeld(final long dataId) throws SQLException {
+        try (Connection connection = database.dataSource().getConnection();
+             PreparedStatement prepared = connection.prepareStatement(LockSql.PROBE_DATA.text(database.dialect()))) {
+            prepared.setLong(1, dataId);
+            try (ResultSet result = prepared.executeQuery()) {
+                return !result.next();
+            }
         }
     }
 

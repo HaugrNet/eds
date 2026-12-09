@@ -732,12 +732,13 @@ is logged as `The entries of Members who left the Circle <id> could not be remov
 for `could not be removed yet`. Meanwhile the new secret is the Circle's and the Member who left has no access; only
 their entries stay, and only the retiring secret is kept longer. The chat messages of the Member stay (an administrator of the room may delete them).
 
-One limit: when a rotation ends (at least 5 s after it started) while a long upload, copy
-or move into the Circle still runs, the end waits for it, and meanwhile the other writes
-into that Circle, and the changes of the Circle itself, wait as well, at most until the
-long write ends (`eds.stream.transaction.timeout.seconds`). The long write is then
-answered busy (503 `SERVICE_BUSY`, try again) and must be sent again; everything else goes
-on. Nothing is lost (PLAN.md, Crypto C6, "A known limit").
+A rotation which can't end because a write on the retiring secret still runs (an upload of new content, a copy or
+move into the Circle) is left alone by the end, which changes nothing and doesn't wait for it: the job tries again
+after 5 s, four times, and if the write still runs, in an hour, at the next request of a Trustee after the hour
+(a stone which restarts forgets the wait). No write is refused for it, and no other write waits for the end for longer than a few statements. The end is put off
+at most as long as the longest write which was running when the rotation started
+(`eds.stream.transaction.timeout.seconds`); the retiring secret is kept meanwhile, and everything stays readable.
+Each attempt which gives up is logged as `can't end yet` (PLAN.md, Crypto C6).
 
 | Setting | Default | Description |
 |---------|---------|-------------|

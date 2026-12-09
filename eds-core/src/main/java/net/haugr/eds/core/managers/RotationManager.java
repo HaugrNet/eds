@@ -375,7 +375,9 @@ public final class RotationManager extends AbstractManager<RotationDao, EDSRespo
      * Ends the rotation, if no object is left on the retiring secret: the
      * retiring secret goes, with its wrapped copies, and the next rotation is
      * due a period from now. A Trustee who joined with the retiring secret
-     * only, while the rotation started, gets the new one.
+     * only, while the rotation started, gets the new one. The key row of the
+     * retiring secret is locked first and not waited for: if a write which
+     * put a row on the secret holds it, nothing is changed and more is to be done.
      *
      * @param rotation The rotation
      * @return What was found
@@ -385,6 +387,13 @@ public final class RotationManager extends AbstractManager<RotationDao, EDSRespo
         final KeyEntity retiring = (circle != null) ? dao.find(KeyEntity.class, rotation.previousKeyId()) : null;
         if (retiring == null) {
             return Outcome.DONE;
+        }
+        // The key row first, before anything is counted or changed, and never waited for: a write which holds a
+        // row on the retiring secret keeps it until it commits, and the end, which holds the Trustee rows
+        // the write takes at its end, would wait for it. The next round tries again.
+        if (!dao.lockKeyUnlessHeld(retiring.getId())) {
+            LOGGER.info("The Circle Secret of the Circle {} is held by a write which still runs on the retiring secret; the end is tried again.", rotation.externalId());
+            return Outcome.MORE;
         }
         if (dao.countDataOnKey(retiring) > 0) {
             return Outcome.MORE;

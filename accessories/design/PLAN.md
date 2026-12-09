@@ -1520,25 +1520,23 @@ end of a rotation which comes while the write holds its Trustee row waits for it
 on the retiring secret: `eds_data.key_id` references the key row without cascade, so deleting it fails and
 the next round re-encrypts the content. A write which inserts its content row only after the end deleted the
 secret fails on the same reference, also answered busy. On PostgreSQL the reference alone keeps a write's
-uncommitted row on the retiring secret: the insert holds a key share of the key row, and the end waits for it
-in the delete of the key, holding the Circle and its Trustee rows; when the write then comes to hold its
-Trustee row, the two wait for each other and PostgreSQL rolls one back, the one whose deadlock check
-(`deadlock_timeout`, 1 s) runs once both wait. For a short write that is the end, which is tried again in
-the next round, and the write is stored; for a write which streams longer, it is the write. H2 takes no such
+uncommitted row on the retiring secret: the insert holds a key share of the key row until it commits. The end
+takes the key row first, right after the Circle and before it counts the content or changes a Trustee row, with
+`FOR UPDATE SKIP LOCKED` (`RotationDao.lockKeyUnlessHeld`; `FOR UPDATE` is the one mode which conflicts with a
+key share). A write which holds the key share makes it skip: the end has changed nothing, answers "more to do"
+and waits for nobody, so it never holds the Trustee rows which the write takes at its end, and the write is
+stored. The job waits 5 s between its five rounds; if the key row is still held after them, the Circle is
+tried again after an hour, at the next request of a Trustee (a stone which restarts forgets the wait). Only a
+write which read its Trustee row before the rotation started can hold the retiring key, so these writes only
+become fewer, and the end is put off at most as long as the longest of them runs (up to
+`eds.stream.transaction.timeout.seconds`, 3600, for a slow sender). The content such a write committed stays on
+the retiring secret until the next attempt re-encrypts it; reads choose the secret by `eds_data.key_id`, so
+nothing is unreadable meanwhile. A write which names the retiring key only after the end took the key row waits
+for the end at the key share, a few statements (the end wraps the Circle Secret for each Trustee), at most its
+own lock timeout, and then fails on the deleted key: answered busy at its start, before its body is read. H2 takes no such
 share and relies on the check of the Trustee row. The check runs for every `processData` action, so a rename
 or a delete which outlasts a whole rotation of its Circle (the 5 s grace at least) is answered busy too; it
 is rare and a retry succeeds. Tested in `RotationLockOrderH2Test` and `RotationLockOrderPostgresTest`.
-
-**A known limit: a long write when the rotation ends (PostgreSQL).** The end of a rotation counts the content
-left on the retiring secret, then changes the Trustee rows, then deletes the key row. A write which put a
-content row on the retiring secret before (an upload of new content, a copy or move into the Circle) and still
-streams makes the end wait in that delete while it holds the Circle and every Trustee row of it. Until the
-write ends, every other write into that Circle waits for its Trustee row before its commit, and every request
-which locks the Circle (a rename, entries of features, changes of Trustees, invitations) waits for the Circle:
-up to `eds.stream.transaction.timeout.seconds` (3600) for a slow sender. Then the long write is rolled back as
-the deadlock's victim and answered busy (503 `SERVICE_BUSY`; a client sends it again), the end goes on and the
-waiting requests proceed. Nothing is lost or left unreadable. It needs a rotation of the Circle to end while
-such a write runs, after the 5 s grace; it is accepted for small groups.
 
 **A download prepared before a rotation ended.** The response is built from the preparation, a place is taken,
 and the stream starts later in a snapshot of its own; a rotation may have re-encrypted the content in between.
@@ -1650,7 +1648,8 @@ transaction takes:
    Circle, in a transaction of its own, and the rotation of a Member's keys locks all the Member's Circles
    before it reads its Trustee rows anew; the acceptance of an invitation wraps to the account's own new keys
    under its own row, locked;
-2. the Circles, in the order of their IDs;
+2. the Circles, in the order of their IDs; then, for the end of a rotation only, the key row of the retiring
+   secret, with `SKIP LOCKED` and never waited for (below);
 3. the content rows of a Data Object and its thumbnails, in the order of their IDs
    (`DataDao.lockContentWithThumbnails`; the move, the update with data, the upload, the thumbnail and the
    delete all take them together before anything else changes);
@@ -1692,7 +1691,10 @@ is an element collection, and Hibernate's bulk delete would delete the parts fir
 which the rotation holds while it replaces them. A copy or move holds the source's content row while it reads
 it, and reads its secret from that row (the rotation could otherwise replace content and secret between two
 reads). It then reads the source Trustee row again, without a lock; a row which a removal of the Member
-deleted while the copy waited for the content ends the copy with `NO_LONGER_PERMITTED`, and no lock is added. The deletion of a Member
+deleted while the copy waited for the content ends the copy with `NO_LONGER_PERMITTED`, and no lock is added. A copy takes the content row before it adds its own row, which holds a key share of the folder (4): added first,
+it waited for the row while the delete of a Circle, which held the row, waited for the folder. A copy which
+waits for a name another transaction has not committed holds the row meanwhile, at most for the lock
+timeout; only a writer of the same source waits for it. The deletion of a Member
 (`ProcessMemberManager.rotateAfterLeaving`) locks the Member, then its
 Circles, reads each Circle again and marks its rotation due, before anything changes, and checks under the
 locks that the Member isn't the last Trustee of a Circle; a Member deleted meanwhile is answered as gone and
@@ -1702,6 +1704,13 @@ forgotten with it. On H2 (tests and trials) the delete waits up to H2's lock tim
 an upload streams longer. Copies of one object run one after the other (H2 has no `FOR SHARE`); a delete of a
 Circle waits for a large copy. A Trustee added to a Circle while the deletion of its Member waits for another
 Circle goes with the Member, and its Circle isn't marked for a rotation (accepted).
+
+The end of the rotation of a Circle Secret (the job) takes the Circle (2), then the key row of the retiring
+secret, with `SKIP LOCKED` and never waited for, and only then changes the Trustee rows (6): a write which has
+put a row on the retiring secret holds that key row and takes its Trustee row last, so an end which changed the
+Trustee rows first and then waited for the key row waited for the write, which waited for its Trustee row. The
+end takes no content row, Data Object row or stored bytes after the key row, so nothing takes the key row after
+them either.
 
 Every operation which locks, and what it checks again once it holds the lock:
 

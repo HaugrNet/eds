@@ -138,12 +138,55 @@ syft scan file:eds-quarkus/src/main/webui/package-lock.json -o cyclonedx-json=ta
 grype sbom:target/rune-npm-cyclonedx.json --fail-on high
 ```
 
+#### Tolk SBOM
+Tolk is a Go program. A Go binary carries the Go version it was built with and
+its modules in its build information, so Syft reads the binaries which are
+shipped, one standard library component for each. The SBOM is written to
+```target/tolk-go-cyclonedx.json```:
+
+```bash
+syft scan dir:eds-cli/target/dist -o cyclonedx-json=target/tolk-go-cyclonedx.json
+grype sbom:target/tolk-go-cyclonedx.json
+```
+
+The scan is part of ```./eds.sh build --sbom``` when Tolk is built in the same
+run (```tolk```, ```all```, or no name); the CI Build does not build Tolk, so it
+does not scan it. A run without Tolk prints ```Tolk (Go): not scanned``` and
+says so in the record. The scan decides by the Go in the binaries:
+
+* While that Go is older than ```tolkGoFixed``` in ```eds.sh``` (1.26.9, the
+  release which closes the findings of 1.26.8), the High and Critical findings
+  in the Go standard library are recorded and do not fail the build: the line
+  starts with ```[..]``` and says how many were not counted.
+* Findings in the Go modules of Tolk, and everything else, fail now. The
+  scan failing (Syft, Grype, an old or missing vulnerability database), an SBOM
+  without the Go standard library or without a module, a Go version which cannot
+  be read, and a failing build of Tolk, fail the build as well.
+* From ```tolkGoFixed``` on, every High or Critical finding fails the build
+  like the others, so the DoD of every ticket is red until the Go moves or a
+  reviewed entry is in ```.grype.yaml```. This happens by itself when the Go which
+  builds Tolk is 1.26.9 or later.
+* ```tolkGoFixed``` is the lowest Go release from which a finding fails the build.
+  Raising it keeps the gate off for the Go in between: do it only with a dated
+  reason in the comment above it.
+
+#### The record of a gate run
+Every ```--sbom``` run writes ```target/sbom-gate.txt```: the date, the commit
+(and whether the tree has changes), the failed steps, the versions of Syft,
+Grype and Go, the hash of ```.grype.yaml```, the vulnerability database
+(```grype db status```), the result line of each scan, the Go of the Tolk
+binaries (with a note when it differs from the Go of the host), the
+```SHA256SUMS``` of the binaries which were scanned, and the findings which were
+not counted. It is a record, not an approval: nothing reads it and it cannot
+fail the build. A release attaches it to the SBOM files. Licences are not
+checked yet (waiting for the allow list of the owner).
+
 All of the above, the Maven build, the container images, the SBOMs and the
 scans, can also be run in one step, with the same pass/fail rules as the CI
 Build. It requires Syft, Grype and jq, and Podman for the images:
 
 ```bash
-./eds.sh build --sbom            # Maven, Rune & container SBOMs and scans
+./eds.sh build --sbom            # Maven, Rune, Tolk & container SBOMs and scans
 ./eds.sh build eds --sbom        # Only the Maven and Rune SBOMs and scans
 ```
 

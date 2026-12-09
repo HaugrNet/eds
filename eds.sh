@@ -16,6 +16,9 @@ readonly podmanDir="${scriptDir}/accessories/podman"
 # Podman keeps its images and containers inside the project (.containers), see container-store.sh
 # shellcheck source=accessories/podman/container-store.sh
 source "${scriptDir}/accessories/podman/container-store.sh"
+# The Tolk part of the SBOM gate: the Go version of the binaries and the record of a gate run
+# shellcheck source=accessories/sbom-record.sh
+source "${scriptDir}/accessories/sbom-record.sh"
 readonly containerFile="${podmanDir}/Containerfile"
 readonly envFile="${podmanDir}/eds.env"
 readonly masterKeyFile="${EDS_MASTERKEY_FILE:-${podmanDir}/masterkey}"
@@ -41,6 +44,13 @@ readonly stoneSbom="${targetDir}/container-eds-stone-cyclonedx.json"
 # the web app, not the tools which build it (devDependencies)
 readonly runeLock="${scriptDir}/eds-quarkus/src/main/webui/package-lock.json"
 readonly runeSbom="${targetDir}/rune-npm-cyclonedx.json"
+# The Go modules and the Go standard library of the Tolk binaries, and the record of a gate run
+readonly tolkSbom="${targetDir}/tolk-go-cyclonedx.json"
+readonly sbomRecordFile="${targetDir}/sbom-gate.txt"
+# The lowest Go release from which a finding in the Go standard library of Tolk fails the build (the
+# release which closes those of 1.26.8, FINDINGS OPS-5). Below it they are recorded, not failing.
+# Raising it keeps the gate off for the Go in between: raise it only with a dated reason here.
+readonly tolkGoFixed="1.26.9"
 readonly fitnesseDir="${scriptDir}/eds-testing"
 readonly fitnesseJar="${fitnesseDir}/fitnesse-standalone.jar"
 readonly fitnesseFixtures="${fitnesseDir}/target/eds-testing.jar"
@@ -89,7 +99,12 @@ EDS - Encrypted Data Share Control Script
                                  minutes more
         --sbom                   Also generate the SBOMs and scan them for
                                  vulnerabilities, fails on High or Critical
-                                 findings, like the CI Build (needs eds)
+                                 findings, like the CI Build (needs eds).
+                                 With Tolk built in the same run, its Go
+                                 standard library findings are recorded, not
+                                 failing, while its Go is older than ${tolkGoFixed}
+                                 (module findings, and a failing scan, fail).
+                                 Writes ${sbomRecordFile#"${scriptDir}"/}
         --podman                 Run the Maven build in the Podman build
                                  container (build.container), instead of
                                  with the local Java; the other steps run
@@ -195,6 +210,9 @@ function usageError() {
 # Common helpers
 # ==============================================================================
 failures=()
+# The result line of each SBOM scan, and the findings which were not counted, for the record of the SBOM gate
+sbomLog=()
+sbomNoted=()
 logDir=""
 
 function section() {
@@ -557,7 +575,7 @@ function doBuild() {
     fi
 
     if [[ "${withSbom}" == true ]]; then
-        sbomChecks "${images[@]}"
+        sbomChecks "${buildTolk}" "${images[@]}"
     fi
 
     section "Artifacts"
@@ -674,7 +692,9 @@ function cacheNode() {
 # .grype.yaml.
 # ==============================================================================
 function sbomChecks() {
-    # $@ = the images which were built: rune, stone, both or none
+    # $1 = true when Tolk was built in this run, the others = the images which were built: rune, stone, both or none
+    local withTolk="${1}"
+    shift
     local kinds=("$@")
     local candidates=("${targetDir}"/eds-*-cyclonedx.json)
     local mavenSbom=""
@@ -684,6 +704,13 @@ function sbomChecks() {
     # the lockfile, so Node is not needed for it.
     runStep "Syft SBOM for the npm packages of Rune" syft-npm \
         syft scan "file:${runeLock}" -q -o "cyclonedx-json=${runeSbom}"
+
+    # Tolk: a Go binary carries the Go version and its modules in its build information, so the
+    # binaries which are shipped are the source
+    if [[ "${withTolk}" == true ]]; then
+        runStep "Syft SBOM for the Go modules of Tolk" syft-tolk \
+            syft scan "dir:${tolkDist}" -q -o "cyclonedx-json=${tolkSbom}"
+    fi
 
     local kind image sbom label
     for kind in "${kinds[@]}"; do
@@ -700,6 +727,10 @@ function sbomChecks() {
     section "SBOMs"
     sbomValidate "Maven" "${mavenSbom:-${targetDir}/eds-<version>-cyclonedx.json}" "1.6"
     sbomValidate "Rune (npm)" "${runeSbom}" ""
+    if [[ "${withTolk}" == true ]]; then
+        sbomValidate "Tolk (Go)" "${tolkSbom}" ""
+        sbomCheckGo "Tolk (Go)" "${tolkSbom}"
+    fi
     for kind in "${kinds[@]}"; do
         sbom=$(sbomOf "${kind}")
         label=$(sbomLabel "${kind}")
@@ -714,6 +745,11 @@ function sbomChecks() {
     section "Vulnerabilities (fails on High or Critical)"
     sbomScan "Maven" "${mavenSbom}" "grype-report.json"
     sbomScan "Rune (npm)" "${runeSbom}" "grype-report-rune-npm.json"
+    if [[ "${withTolk}" == true ]]; then
+        sbomScan "Tolk (Go)" "${tolkSbom}" "grype-report-tolk-go.json" "$(tolkNote "${tolkSbom}")"
+    else
+        echo "  [..]   Tolk (Go): not scanned (not built in this run)"
+    fi
     for kind in "${kinds[@]}"; do
         if [[ "${kind}" == stone ]]; then
             sbomScan "$(sbomLabel stone)" "${stoneSbom}" "grype-report-eds-stone-container.json"
@@ -721,6 +757,7 @@ function sbomChecks() {
             sbomScan "$(sbomLabel rune)" "${containerSbom}" "grype-report-eds-container.json"
         fi
     done
+    sbomRecord "${withTolk}" || true
 }
 
 function sbomOf() {
@@ -768,24 +805,59 @@ function sbomValidate() {
     elif [[ "${components}" -eq 0 ]]; then
         fail "${label}: contains no components"
     else
-        local npm
+        local npm go
         npm=$(sbomCount "${file}" npm)
+        go=$(sbomCount "${file}" golang)
         if [[ "${npm}" -gt 0 ]]; then
             ok "${label}: CycloneDX ${actualSpec}, ${components} components (${npm} npm)"
+        elif [[ "${go}" -gt 0 ]]; then
+            ok "${label}: CycloneDX ${actualSpec}, ${components} components (${go} Go)"
         else
             ok "${label}: CycloneDX ${actualSpec}, ${components} components ($(sbomCountMaven "${file}") Maven)"
         fi
     fi
 }
 
+# The Go side of the SBOM of Tolk: what the gate decides on must be readable. A Go version which
+# cannot be read fails once and loudly, instead of leaving the scan non-failing for ever.
+#   $1 = label, $2 = SBOM file
+function sbomCheckGo() {
+    local label="${1}"
+    local file="${2}"
+    # A missing or empty file is reported by sbomValidate
+    [[ -s "${file}" ]] || return 0
+
+    local bad oldest stdlib modules
+    bad=$(sbomStdlibBad "${file}")
+    oldest=$(sbomStdlib "${file}")
+    stdlib=$(sbomStdlibRaw "${file}" | grep -c .)
+    modules=$(($(sbomCount "${file}" golang) - stdlib))
+    if [[ "${stdlib}" -eq 0 ]]; then
+        fail "${label}: no Go standard library in the SBOM"
+    elif [[ -n "${bad}" ]]; then
+        fail "${label}: the Go version of the binaries could not be read: ${bad//$'\n'/, }"
+    elif [[ -z "${oldest}" ]]; then
+        fail "${label}: the Go version of the binaries could not be determined"
+    elif [[ "${stdlib}" -ne "$(tolkBinaryCount)" ]]; then
+        fail "${label}: ${stdlib} Go standard library components in the SBOM for $(tolkBinaryCount) Tolk binaries, one each is expected"
+    elif [[ "${modules}" -lt 1 ]]; then
+        fail "${label}: no Go module in the SBOM"
+    else
+        ok "${label}: Go ${oldest}, ${stdlib} standard library components, $(tolkBinaryCount) binaries"
+    fi
+}
+
 # Vulnerability scan of one SBOM with Grype. Prints the number of findings
 # per severity; High and Critical findings are listed and fail the check (the
-# same as "grype --fail-on high").
-#   $1 = label, $2 = SBOM file, $3 = report name
+# same as "grype --fail-on high"). With a note (Tolk, while its Go is old), the
+# High and Critical findings of the Go standard library are recorded and do not
+# fail; the findings of everything else still do. A scan which fails still fails.
+#   $1 = label, $2 = SBOM file, $3 = report name, $4 = the note (empty = none)
 function sbomScan() {
     local label="${1}"
     local file="${2}"
     local report="${targetDir}/${3}"
+    local note="${4:-}"
 
     if [[ ! -s "${file}" ]]; then
         fail "${label}: no SBOM to scan"
@@ -799,22 +871,28 @@ function sbomScan() {
         return
     fi
 
-    local counts severe
-    counts=$(jq -r '[.matches[].vulnerability.severity] as $s
-        | ["Critical", "High", "Medium", "Low", "Negligible", "Unknown"]
-        | map(. as $level | {level: $level, n: ($s | map(select(. == $level)) | length)})
-        | map(select(.n > 0) | "\(.n) \(.level)")
-        | if length == 0 then "no findings" else join(", ") end' "${report}")
-    severe=$(jq '[.matches[] | select(.vulnerability.severity == "Critical" or .vulnerability.severity == "High")] | length' "${report}")
+    local counts severe stdlib=0 scope=all
+    counts=$(sbomCounts "${report}")
+    if [[ -n "${note}" ]]; then
+        scope=other
+        stdlib=$(sbomSevere "${report}" stdlib | wc -l | tr -d ' ')
+    fi
+    severe=$(sbomSevere "${report}" "${scope}" | wc -l | tr -d ' ')
 
-    if [[ "${severe}" -eq 0 ]]; then
-        ok "${label}: ${counts}"
-    else
+    if [[ "${severe}" -gt 0 ]]; then
         fail "${label}: ${counts}"
-        jq -r '[.matches[] | select(.vulnerability.severity == "Critical" or .vulnerability.severity == "High")
-                | "\(.vulnerability.severity)\t\(.vulnerability.id)\t\(.artifact.name) \(.artifact.version)\t\(
-                    if (.vulnerability.fix.versions | length) > 0 then "fixed in " + (.vulnerability.fix.versions | join(", ")) else "no fix" end)"]
-            | unique | .[]' "${report}" | column -t -s $'\t' | sed 's/^/         /'
+        sbomSevereList "${report}" "${scope}" | sed 's/^/         /'
+        sbomLog+=("${label}: ${counts} (fails the build)")
+    elif [[ "${stdlib}" -gt 0 ]]; then
+        local listed
+        listed=$(sbomSevereList "${report}" stdlib)
+        local line="${label}: ${counts} (${note}; ${stdlib} High or Critical matches in the Go standard library not counted, $(echo "${listed}" | wc -l | tr -d ' ') distinct)"
+        echo "  [..]   ${line}"
+        sbomLog+=("${line}")
+        sbomNoted+=("${label}, High and Critical in the Go standard library, not counted, each finding once:"$'\n'"$(echo "${listed}" | sed 's/^/  /')")
+    else
+        ok "${label}: ${counts}"
+        sbomLog+=("${label}: ${counts}")
     fi
 }
 

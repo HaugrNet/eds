@@ -30,7 +30,7 @@ import io.restassured.path.json.JsonPath;
 import io.restassured.specification.RequestSpecification;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
-import java.util.Random;
+import java.util.SplittableRandom;
 import net.haugr.eds.api.common.Constants;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -171,10 +171,9 @@ final class EdsRotationTest {
     }
 
     // Test content: a seeded generator gives the same bytes in every run.
-    @SuppressWarnings("findsecbugs:PREDICTABLE_RANDOM")
     private static byte[] bytes(final int length) {
         final byte[] bytes = new byte[length];
-        new Random(42).nextBytes(bytes);
+        new SplittableRandom(42).nextBytes(bytes);
         return bytes;
     }
 

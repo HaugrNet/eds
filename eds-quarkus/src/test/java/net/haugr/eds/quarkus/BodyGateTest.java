@@ -177,7 +177,6 @@ final class BodyGateTest {
     }
 
     // Seeded on purpose: the test data must be the same in every run.
-    @SuppressWarnings("findsecbugs:PREDICTABLE_RANDOM")
     @Test
     void testManyThreadsTakingAndGivingEndAtZeroAndNeverPassThePoolOrTheShare() throws Exception {
         final BodyGate gate = smallPools();
@@ -190,7 +189,7 @@ final class BodyGateTest {
                 final String source = (t % 3 == 2) ? null : ("198.51.100." + (t % 3));
                 final int seed = t;
                 results.add(executor.submit(() -> {
-                    final java.util.Random random = new java.util.Random(seed);
+                    final java.util.SplittableRandom random = new java.util.SplittableRandom(seed);
                     long refused = 0;
                     for (int i = 0; i < 20_000; i++) {
                         final long bytes = 1 + random.nextInt(60);

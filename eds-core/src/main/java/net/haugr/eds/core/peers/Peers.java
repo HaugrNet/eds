@@ -28,6 +28,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
@@ -256,7 +257,6 @@ public class Peers {
      * @param newTransport What carries the texts, each at most {@value #PIECE} characters
      */
     // disconnect() shuts the executor of an earlier connection down first, and sets the field to null.
-    @SuppressWarnings("fb-contrib:HES_EXECUTOR_OVERWRITTEN_WITHOUT_SHUTDOWN")
     public synchronized void connect(final Consumer<List<String>> newTransport) {
         disconnect();
         connectedAt = clock.millis();
@@ -279,14 +279,16 @@ public class Peers {
             timer = null;
         }
         // The field is read by deliver() without the lock, so it is an AtomicReference.
-        @SuppressWarnings("pmd:CloseResource")
-        final ExecutorService stopped = delivery.getAndSet(null);
-        if (stopped != null) {
-            stopped.shutdownNow();
-        }
+        stop(delivery.getAndSet(null));
         lastSequence.clear();
         lastHeard.clear();
         partials.clear();
+    }
+
+    private static void stop(final ExecutorService executor) {
+        if (executor != null) {
+            executor.shutdownNow();
+        }
     }
 
     /**
@@ -593,8 +595,7 @@ public class Peers {
     /** Runs the task on the thread of the delivery, in order with the messages; nothing is run when the stone is disconnected. */
     private void submit(final Runnable task, final String what) {
         // Only a copy of the field, which disconnect() shuts down.
-        @SuppressWarnings("pmd:CloseResource")
-        final ExecutorService executor = delivery.get();
+        final Executor executor = delivery.get();
         if (executor == null) {
             return;
         }

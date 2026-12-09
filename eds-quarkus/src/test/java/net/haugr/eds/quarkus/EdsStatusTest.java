@@ -190,7 +190,6 @@ final class EdsStatusTest {
             double accounts = 0;
             final List<Map<String, Object>> samples = status.getList("load.samples");
             for (final Map<String, Object> sample : samples) {
-                @SuppressWarnings("unchecked")
                 final Map<String, Number> values = (Map<String, Number>) sample.get("values");
                 requests += values.get("requests").doubleValue();
                 failed += values.get("failed").doubleValue();

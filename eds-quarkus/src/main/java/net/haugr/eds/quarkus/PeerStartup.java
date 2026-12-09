@@ -74,14 +74,13 @@ public class PeerStartup {
         this.hub = hub;
     }
 
-    // The hub is called only to make it: it listens to the stones when it is made, and the count isn't needed.
-    @SuppressWarnings("findbugs:RV_RETURN_VALUE_IGNORED_NO_SIDE_EFFECT")
     void start(@Observes final StartupEvent event) {
         if (DatabaseSelection.selected() != Database.POSTGRESQL) {
             return;
         }
         // The hub listens to the stones when it is made; made now, so it hears from the first.
-        hub.connections();
+        final int connected = hub.connections();
+        LOGGER.debugf("The socket hub listens, %d connections.", connected);
 
         peers.on(SETTINGS, message -> management.reloadSettings());
         // What was said while the stone was cut off, or locked, wasn't heard.

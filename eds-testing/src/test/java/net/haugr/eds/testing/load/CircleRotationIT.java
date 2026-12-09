@@ -301,7 +301,6 @@ final class CircleRotationIT {
     }
 
     // The URL, user and password are those the developer gives the test.
-    @SuppressWarnings("findsecbugs:SQL_INJECTION_JDBC")
     private void checkDatabase(final String url, final String circleId) throws SQLException {
         final String jdbc = url.startsWith("jdbc:") ? url : "jdbc:" + url;
         try (Connection connection = DriverManager.getConnection(jdbc, System.getenv("EDS_DB_USERNAME"), System.getenv("EDS_DB_PASSWORD"))) {

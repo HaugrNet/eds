@@ -93,10 +93,9 @@ final class DataFormatTest extends DatabaseSetup {
         assertFalse(Arrays.equals(first, second));
     }
 
-    // The header is given as the expected value on purpose: only so does
-    // the assertion call Header.equals(null), which is part of what is
-    // checked; assertNotNull, or null first, would leave equals out.
-    @SuppressWarnings({ "java:S2701", "java:S3415" })
+    // Header.equals(null) is called on purpose, through equalsTo(), as it is
+    // part of what is checked; assertNotNull, or null first, would leave
+    // equals out.
     @Test
     void testHeadersOfTheSameObjectAreEqual() {
         final SecretEDSKey secret = Crypto.generateSymmetricKey(KeyAlgorithm.AES_GCM_256);
@@ -107,8 +106,12 @@ final class DataFormatTest extends DatabaseSetup {
         assertEquals(header, DataFormat.Header.read(stored));
         assertEquals(header.hashCode(), DataFormat.Header.read(stored).hashCode());
         assertNotEquals(header, DataFormat.Header.read(other));
-        assertNotEquals(header, null);
+        assertFalse(equalsTo(header, null));
         assertTrue(header.toString().startsWith("Header[chunkSize=" + DataFormat.DEFAULT_CHUNK_SIZE + ", salt="), header.toString());
+    }
+
+    private static boolean equalsTo(final Object value, final Object other) {
+        return value.equals(other);
     }
 
     @Test

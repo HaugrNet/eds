@@ -212,6 +212,32 @@ final class ShareBeanDownloadTest extends DatabaseSetup {
     }
 
     /**
+     * The stored content is checked before the download token is: a token for
+     * content which has been replaced, over content which is truncated, is
+     * answered with the damage and not with the stale token, so the order of
+     * the answers does not change.
+     */
+    @Test
+    void testTruncatedContentIsAnsweredBeforeTheStaleToken() {
+        final ShareBean bean = prepareShareBean();
+        final byte[] session = login(MEMBER_1);
+        final String dataId = upload(bean, session.clone(), "truncated", null, generateData(100));
+        final String token = bean.downloadToken(session.clone(), dataId).getToken();
+        final byte[] next = generateData(120);
+        assertTrue(bean.uploadContent(session.clone(), dataId, new ByteArrayInputStream(next), next.length, null).isOk());
+        assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), bean.prepareContentWithToken(token, dataId, null, null).error().getReturnCode());
+
+        final long id = bean.prepareContent(session.clone(), dataId, null, null).dataId();
+        final DataDao dao = new DataDao(entityManager);
+        final byte[] header = dao.withConnection(connection -> EncryptedDataStore.read(connection, id, 0, DataFormat.HEADER_BYTES));
+        dao.withConnection(connection -> EncryptedDataStore.write(connection, id, new ByteArrayInputStream(header), header.length, HashAlgorithm.SHA_512));
+
+        final ContentDownload answer = bean.prepareContentWithToken(token, dataId, null, null);
+        assertEquals(ReturnCode.CRYPTO_ERROR.getCode(), answer.error().getReturnCode());
+        assertEquals("The stored data is truncated.", answer.error().getReturnMessage());
+    }
+
+    /**
      * A chunk which fails its check aborts the stream: the bytes of the
      * chunks before it may have been sent, but nothing of the tampered chunk
      * or after it, and the Data Object is marked as failed.

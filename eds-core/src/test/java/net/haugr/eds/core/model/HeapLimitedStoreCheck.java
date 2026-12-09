@@ -17,6 +17,7 @@
 package net.haugr.eds.core.model;
 
 import java.io.InputStream;
+import java.security.DigestInputStream;
 import java.security.MessageDigest;
 import java.sql.Connection;
 import java.util.Arrays;
@@ -57,7 +58,7 @@ public final class HeapLimitedStoreCheck {
             final net.haugr.eds.core.jce.SecretEDSKey secret = net.haugr.eds.core.jce.Crypto.generateSymmetricKey(net.haugr.eds.core.enums.KeyAlgorithm.AES_GCM_256);
             final net.haugr.eds.core.jce.DataFormat.Context context = new net.haugr.eds.core.jce.DataFormat.Context("c", "m", 1);
             long storedLength = size;
-            try (InputStream generated = new StoreTestDatabases.GeneratedStream(3, size, written)) {
+            try (InputStream generated = new DigestInputStream(new StoreTestDatabases.GeneratedStream(3, size), written)) {
                 if (format) {
                     try (net.haugr.eds.core.jce.DataStreams.EncryptingStream encrypting = net.haugr.eds.core.jce.DataStreams.encrypt(secret, context, generated, size)) {
                         storedLength = encrypting.storedLength();
@@ -111,7 +112,7 @@ public final class HeapLimitedStoreCheck {
                     part = plain.readAllBytes();
                 }
                 final byte[] expected = new byte[part.length];
-                try (InputStream generated = new StoreTestDatabases.GeneratedStream(3, size, MessageDigest.getInstance("SHA-512"))) {
+                try (InputStream generated = new StoreTestDatabases.GeneratedStream(3, size)) {
                     generated.skipNBytes(from);
                     generated.readNBytes(expected, 0, expected.length);
                 }

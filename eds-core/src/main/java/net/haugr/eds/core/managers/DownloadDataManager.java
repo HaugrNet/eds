@@ -128,6 +128,27 @@ public final class DownloadDataManager extends AbstractManager<DataDao, EDSRespo
         return new Located(id, (Long) info[1], storedLength, header, DataFormat.etag(header));
     }
 
+    /**
+     * The access of the Member and the stored content of a Data Object, with
+     * the length of the plaintext.
+     *
+     * @param trustee The Trustee of the Member in the Circle
+     * @param located The stored content, with its header
+     * @param size    Length of the plaintext
+     */
+    private record Access(TrusteeEntity trustee, Located located, long size) {
+    }
+
+    private Access access(final MetadataEntity metadata) {
+        // Finding the Trustee checks the access, so it comes before anything
+        // about the content is looked at or told.
+        final TrusteeEntity trustee = findTrustee(metadata.getCircle().getExternalId());
+        final Located located = locate(dao, metadata);
+        // It fails for truncated content before the token is checked, and moving it would change which error wins.
+        final long size = DataFormat.plaintextLength(located.storedLength(), located.header().chunkSize());
+        return new Access(trustee, located, size);
+    }
+
     private ContentDownload prepareContent(final DownloadGrant grant, final String dataId, final String rangeHeader, final String ifRange) {
         final MetadataEntity metadata = dao.findMetadataByMemberAndExternalId(member.getId(), dataId);
         // An entry of a feature which is switched off isn't read (FEATURES.md).
@@ -137,23 +158,18 @@ public final class DownloadDataManager extends AbstractManager<DataDao, EDSRespo
         if (Objects.equals(Constants.FOLDER_TYPENAME, metadata.getType().getName())) {
             throw new EDSException(ReturnCode.ILLEGAL_ACTION, "Folders have no content.");
         }
-        // Finding the Trustee checks the access, so it comes before anything
-        // about the content is looked at or told.
-        @SuppressWarnings("java:S1941")
-        final TrusteeEntity trustee = findTrustee(metadata.getCircle().getExternalId());
-        final Located located = locate(dao, metadata);
-        final long storedLength = located.storedLength();
-        final DataFormat.Header header = located.header();
+        final Access access = access(metadata);
+        final Located located = access.located();
         final String etag = located.etag();
-        // It fails for truncated content before the token is checked, and moving it would change which error wins.
-        @SuppressWarnings("java:S1941")
-        final long size = DataFormat.plaintextLength(storedLength, header.chunkSize());
         // A token holds the key of the content it was made for, so it isn't
         // used for other content, and it ends when the content is replaced or
         // re-encrypted.
         if ((grant != null) && ((located.keyId() != grant.keyId()) || !Objects.equals(etag, grant.etag()))) {
             throw new EDSException(ReturnCode.AUTHENTICATION_WARNING, "The download token is for content which has changed.");
         }
+        final long storedLength = located.storedLength();
+        final DataFormat.Header header = located.header();
+        final long size = access.size();
 
         // If-Range: only serve the range if the content hasn't changed.
         final boolean useRange = (ifRange == null) || Objects.equals(ifRange.trim(), etag);
@@ -171,6 +187,7 @@ public final class DownloadDataManager extends AbstractManager<DataDao, EDSRespo
         if (grant != null) {
             return ContentDownload.preparedWithObjectKey(stored, described, context, range, grant.objectKey()).byMember(member.getId());
         }
+        final TrusteeEntity trustee = access.trustee();
         final ContentDownload download = ContentDownload.prepared(stored, described, context, range, unwrapCircleKey(trustee, keyId)).byMember(member.getId());
         // Content on the retiring secret may be re-encrypted before it is
         // streamed (PLAN.md, Crypto C6), so the new secret goes with it.

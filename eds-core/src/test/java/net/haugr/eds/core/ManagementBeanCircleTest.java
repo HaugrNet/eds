@@ -693,7 +693,6 @@ final class ManagementBeanCircleTest extends DatabaseSetup {
     }
 
     /** An Event which keeps what is fired. */
-    @SuppressWarnings("unchecked")
     private static Event<AccessChange> announcer(final List<Object> announced) {
         return (Event<AccessChange>) Proxy.newProxyInstance(ManagementBeanCircleTest.class.getClassLoader(), new Class<?>[] { Event.class },
                 (proxy, method, args) -> {

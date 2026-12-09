@@ -106,7 +106,6 @@ final class ManagementBeanMasterKeyTest extends DatabaseSetup {
         final ManagementBean bean = prepareManagementBean();
 
         // Null is passed on purpose, to check how it is refused.
-        @SuppressWarnings("findbugs:NP_NULL_PARAM_DEREF_ALL_TARGETS_DANGEROUS")
         final MasterKeyResponse response = bean.masterKey(null);
         assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), response.getReturnCode());
         assertEquals("Cannot Process a NULL Object.", response.getReturnMessage());

@@ -31,6 +31,7 @@ import java.io.InputStream;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
+import java.security.DigestInputStream;
 import java.security.MessageDigest;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -40,7 +41,7 @@ import java.sql.SQLFeatureNotSupportedException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
-import java.util.Random;
+import java.util.SplittableRandom;
 import java.util.concurrent.TimeUnit;
 import javax.sql.DataSource;
 import net.haugr.eds.api.common.ReturnCode;
@@ -319,7 +320,6 @@ final class EncryptedDataStoreTest {
     }
 
     // Seeded on purpose: the test data must be the same in every run.
-    @SuppressWarnings("findsecbugs:PREDICTABLE_RANDOM")
     private static void runStoreChecks(final DataSource dataSource) throws Exception {
         StoreTestDatabases.freshSchema(dataSource);
 
@@ -331,7 +331,7 @@ final class EncryptedDataStoreTest {
             final long size = 20L * MB + 123;
             final MessageDigest expected = MessageDigest.getInstance("SHA-512");
             final String checksum;
-            try (InputStream generated = new StoreTestDatabases.GeneratedStream(7, size, expected)) {
+            try (InputStream generated = new DigestInputStream(new StoreTestDatabases.GeneratedStream(7, size), expected)) {
                 checksum = EncryptedDataStore.write(connection, id, generated, size, HashAlgorithm.SHA_512);
             }
             assertEquals(Checksum.format(HashAlgorithm.SHA_512, expected.digest()), checksum);
@@ -361,7 +361,7 @@ final class EncryptedDataStoreTest {
             // stream of unknown length: it reads back the same.
             final long other = StoreTestDatabases.createDataRow(connection);
             final MessageDigest otherWritten = MessageDigest.getInstance("SHA-512");
-            try (InputStream generated = new StoreTestDatabases.GeneratedStream(7, size, otherWritten)) {
+            try (InputStream generated = new DigestInputStream(new StoreTestDatabases.GeneratedStream(7, size), otherWritten)) {
                 assertEquals(size, EncryptedDataStore.writeToTheEnd(connection, other, generated, HashAlgorithm.SHA_512, MB));
             }
             connection.commit();
@@ -406,7 +406,7 @@ final class EncryptedDataStoreTest {
             // A stream with fewer bytes than declared doesn't commit a
             // shorter value.
             final byte[] small = new byte[100];
-            new Random(1).nextBytes(small);
+            new SplittableRandom(1).nextBytes(small);
             final ByteArrayInputStream shorter = new ByteArrayInputStream(small);
             assertThrows(Exception.class, () -> EncryptedDataStore.write(connection, id, shorter, 200, HashAlgorithm.SHA_512));
             // Also without a rollback: the failed write was undone by itself.
@@ -509,7 +509,7 @@ final class EncryptedDataStoreTest {
 
     /** All bytes of a generated stream, which is closed after. */
     private static byte[] generated(final long seed, final long size, final MessageDigest digest) throws IOException {
-        try (InputStream stream = new StoreTestDatabases.GeneratedStream(seed, size, digest)) {
+        try (InputStream stream = new DigestInputStream(new StoreTestDatabases.GeneratedStream(seed, size), digest)) {
             return stream.readAllBytes();
         }
     }

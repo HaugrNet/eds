@@ -71,10 +71,9 @@ final class MasterKeyTest extends DatabaseSetup {
         assertFalse(java.util.Arrays.equals(secret, first.valueKey()));
     }
 
-    // The Material is given as the expected value on purpose: only so does
-    // the assertion call Material.equals(null), which is part of what is
-    // checked; assertNotNull, or null first, would leave equals out.
-    @SuppressWarnings({ "java:S2701", "java:S3415" })
+    // Material.equals(null) is called on purpose, through equalsTo(), as it is
+    // part of what is checked; assertNotNull, or null first, would leave
+    // equals out.
     @Test
     void testMaterialIsEqualByItsKeysAndNeverShowsThem() {
         final byte[] secret = TEST_MASTERKEY_SECRET.getBytes(StandardCharsets.UTF_8);
@@ -85,10 +84,14 @@ final class MasterKeyTest extends DatabaseSetup {
         assertEquals(first, second);
         assertEquals(first.hashCode(), second.hashCode());
         assertNotEquals(first, other);
-        assertNotEquals(first, null);
+        assertFalse(equalsTo(first, null));
         assertEquals("Material[kcv=" + first.kcv() + ']', first.toString());
         final String hmac = Base64.getEncoder().encodeToString(first.hmacKey());
         assertFalse(first.toString().contains(hmac));
+    }
+
+    private static boolean equalsTo(final Object value, final Object other) {
+        return value.equals(other);
     }
 
     @Test

@@ -49,7 +49,6 @@ final class TransactionRollbackTest extends DatabaseSetup {
         final ManagementBean bean = new ManagementBean(entityManager, settings, registry);
 
         // Null is passed on purpose, to check how it is refused.
-        @SuppressWarnings("findbugs:NP_NULL_PARAM_DEREF_ALL_TARGETS_DANGEROUS")
         final AuthenticateResponse response = bean.authenticated(null);
 
         assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), response.getReturnCode());

@@ -429,7 +429,6 @@ final class TestStone implements AutoCloseable {
     }
 
     // As above: the container's name is made here.
-    @SuppressWarnings("findsecbugs:COMMAND_INJECTION")
     private synchronized void stop() throws InterruptedException {
         if (container != null) {
             // Stopping lets the JVM write its recording; the container goes with it, and its log ends.

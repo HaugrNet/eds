@@ -459,14 +459,11 @@ public abstract class AbstractRequest implements Serializable {
      * @param value  the URL to check
      * @see Constants#FIELD_URL
      */
-    @SuppressWarnings({ "java:S1166", "ResultOfMethodCallIgnored" })
     protected static void checkUrl(final Map<String, String> errors, final String value) {
         try {
-            // ResultOfMethodCallIgnored - ignored here, we only intend
-            // to test it if a valid URL is provided.
+            // The result is not used: the call only tests that the URL is valid.
             new URI(value).toURL();
         } catch (MalformedURLException | URISyntaxException | IllegalArgumentException _) {
-            // SonarQube Warning java:S1166 - Ignored here
             // Neither the Exception nor its message is passed on or
             // logged: it repeats the URL, which may hold a secret.
             errors.put(Constants.FIELD_URL, "The URL field is invalid.");

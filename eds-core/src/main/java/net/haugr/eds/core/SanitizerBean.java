@@ -114,8 +114,6 @@ public class SanitizerBean {
      * @param timeout Timeout of each transaction, in seconds
      * @return How many were checked, and how many of them had a flaw
      */
-    // The set of the Ids seen is read through add(), false for one seen before.
-    @SuppressWarnings("fb-contrib:WOC_WRITE_ONLY_COLLECTION_LOCAL")
     private Counts checkAll(final int timeout) {
         final Set<Long> seen = new HashSet<>();
         long checked = 0;
@@ -133,7 +131,10 @@ public class SanitizerBean {
                     checked++;
                 }
             }
-            ids = progress ? StreamTransaction.run(userTransaction, timeout, () -> manager.findNextBatch(BLOCK)) : List.of();
+            if (!progress) {
+                break;
+            }
+            ids = StreamTransaction.run(userTransaction, timeout, () -> manager.findNextBatch(BLOCK));
         }
 
         return new Counts(checked, flawed);

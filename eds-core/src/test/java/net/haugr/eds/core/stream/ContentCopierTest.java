@@ -32,7 +32,7 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.time.Duration;
-import java.util.Random;
+import java.util.SplittableRandom;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -131,10 +131,9 @@ final class ContentCopierTest {
     }
 
     // Seeded on purpose: the test data must be the same in every run.
-    @SuppressWarnings("findsecbugs:PREDICTABLE_RANDOM")
     private static void checkCopy(final DataSource dataSource, final int size) throws Exception {
         final byte[] plain = new byte[size];
-        new Random(size).nextBytes(plain);
+        new SplittableRandom(size).nextBytes(plain);
         final Fixture fixture = Fixture.create(dataSource, plain);
 
         try (Connection connection = dataSource.getConnection()) {
@@ -157,10 +156,9 @@ final class ContentCopierTest {
      * is streamed, and nothing of the target is written.
      */
     // Seeded on purpose: the test data must be the same in every run.
-    @SuppressWarnings("findsecbugs:PREDICTABLE_RANDOM")
     private static void checkTamperedSource(final DataSource dataSource, final int size) throws Exception {
         final byte[] plain = new byte[size];
-        new Random(7).nextBytes(plain);
+        new SplittableRandom(7).nextBytes(plain);
         final Fixture fixture = Fixture.create(dataSource, plain);
         try (Connection connection = dataSource.getConnection();
              PreparedStatement statement = connection.prepareStatement("UPDATE eds_data_parts SET part = ? WHERE data_id = ? AND part_offset = ?")) {
@@ -192,10 +190,9 @@ final class ContentCopierTest {
      * is used up, the copy fails as a database error, and writes nothing.
      */
     // Seeded on purpose: the test data must be the same in every run.
-    @SuppressWarnings("findsecbugs:PREDICTABLE_RANDOM")
     private static void checkUnreadableSource(final DataSource dataSource) throws Exception {
         final byte[] plain = new byte[300_000];
-        new Random(11).nextBytes(plain);
+        new SplittableRandom(11).nextBytes(plain);
         final Fixture fixture = Fixture.create(dataSource, plain);
         final ConnectionSource exhausted = () -> {
             throw new SQLException("No connection is left in the pool.", "08001");
@@ -220,10 +217,9 @@ final class ContentCopierTest {
      * reader stops.
      */
     // Seeded on purpose: the test data must be the same in every run.
-    @SuppressWarnings("findsecbugs:PREDICTABLE_RANDOM")
     private static void checkFailingTarget(final DataSource dataSource) throws Exception {
         final byte[] plain = new byte[1_000_000];
-        new Random(13).nextBytes(plain);
+        new SplittableRandom(13).nextBytes(plain);
         final Fixture fixture = Fixture.create(dataSource, plain);
         final AtomicReference<Thread> reader = new AtomicReference<>();
         final ConnectionSource readers = () -> {
@@ -252,10 +248,9 @@ final class ContentCopierTest {
      * the copy, keeps the interrupt, and passes it on to the reader.
      */
     // Seeded on purpose: the test data must be the same in every run.
-    @SuppressWarnings("findsecbugs:PREDICTABLE_RANDOM")
     private static void checkInterruptedRequest(final DataSource dataSource) throws Exception {
         final byte[] plain = new byte[300_000];
-        new Random(17).nextBytes(plain);
+        new SplittableRandom(17).nextBytes(plain);
         final Fixture fixture = Fixture.create(dataSource, plain);
         final AtomicReference<Thread> reader = new AtomicReference<>();
         final Thread request = Thread.currentThread();
@@ -307,10 +302,9 @@ final class ContentCopierTest {
     }
 
     // Seeded on purpose: the test data must be the same in every run.
-    @SuppressWarnings("findsecbugs:PREDICTABLE_RANDOM")
     private static void checkInterruptedReader(final DataSource dataSource, final int size, final AfterCall interrupting) throws Exception {
         final byte[] plain = new byte[size];
-        new Random(19).nextBytes(plain);
+        new SplittableRandom(19).nextBytes(plain);
         final Fixture fixture = Fixture.create(dataSource, plain);
         final ConnectionSource readers = () -> watched(dataSource.getConnection(), interrupting);
 

@@ -16,6 +16,7 @@
  */
 package net.haugr.eds.core.socket;
 
+import jakarta.annotation.Nullable;
 import jakarta.json.JsonArrayBuilder;
 import jakarta.json.JsonException;
 import jakarta.json.JsonNumber;
@@ -202,7 +203,7 @@ public final class SocketCodec {
 
     // Three states on purpose: a missing field is null, as for the closed
     // flag "neither close nor open" is refused, which false would hide.
-    @SuppressWarnings("java:S2447")
+    @Nullable
     private static Boolean bool(final JsonObject json, final String name) {
         final JsonValue value = json.get(name);
         if ((value == null) || (value.getValueType() == JsonValue.ValueType.NULL)) {

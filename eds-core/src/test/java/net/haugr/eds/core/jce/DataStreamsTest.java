@@ -26,11 +26,12 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.security.DigestInputStream;
 import java.security.MessageDigest;
 import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.Properties;
-import java.util.Random;
+import java.util.SplittableRandom;
 import javax.crypto.spec.SecretKeySpec;
 import net.haugr.eds.core.enums.KeyAlgorithm;
 import net.haugr.eds.core.exceptions.EDSException;
@@ -107,8 +108,9 @@ final class DataStreamsTest extends DatabaseSetup {
         final MessageDigest expected = MessageDigest.getInstance("SHA-512");
         final MessageDigest actual = MessageDigest.getInstance("SHA-512");
 
-        try (CountingSource source = new CountingSource(size, expected);
-             DataStreams.EncryptingStream encrypting = DataStreams.encrypt(secret, CONTEXT, source, size);
+        try (CountingSource source = new CountingSource(size);
+             InputStream digested = new DigestInputStream(source, expected);
+             DataStreams.EncryptingStream encrypting = DataStreams.encrypt(secret, CONTEXT, digested, size);
              CountingStream stored = new CountingStream(encrypting);
              InputStream decrypting = DataStreams.decrypt(secret, CONTEXT, stored, encrypting.storedLength())) {
             final byte[] buffer = new byte[10_000];
@@ -353,27 +355,21 @@ final class DataStreamsTest extends DatabaseSetup {
     }
 
     // Seeded on purpose: the test data must be the same in every run.
-    @SuppressWarnings("findsecbugs:PREDICTABLE_RANDOM")
     private static byte[] bytes(final int size) {
         final byte[] bytes = new byte[size];
-        new Random(size).nextBytes(bytes);
+        new SplittableRandom(size).nextBytes(bytes);
         return bytes;
     }
 
     /** Generates pseudo-random plaintext, counting what was read. */
-    // The digest belongs to the stream, which one thread reads.
-    @SuppressWarnings("java:S9428")
     private static final class CountingSource extends InputStream {
         private final long size;
         // Seeded on purpose: the test data must be the same in every run.
-        @SuppressWarnings("findsecbugs:PREDICTABLE_RANDOM")
-        private final Random random = new Random(42);
-        private final MessageDigest digest;
+        private final SplittableRandom random = new SplittableRandom(42);
         private long consumed = 0;
 
-        private CountingSource(final long size, final MessageDigest digest) {
+        private CountingSource(final long size) {
             this.size = size;
-            this.digest = digest;
         }
 
         @Override
@@ -391,7 +387,6 @@ final class DataStreamsTest extends DatabaseSetup {
             final byte[] chunk = new byte[count];
             random.nextBytes(chunk);
             System.arraycopy(chunk, 0, bytes, offset, count);
-            digest.update(chunk);
             consumed += count;
             return count;
         }

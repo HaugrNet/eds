@@ -17,7 +17,6 @@
 package net.haugr.eds.core.model;
 
 import java.io.InputStream;
-import java.security.MessageDigest;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -157,23 +156,20 @@ public final class StoreTestDatabases {
     }
 
     /**
-     * A generated stream of pseudo-random bytes, which updates the digest
-     * with what it delivers. Nothing is held in memory. Each byte depends
-     * only on the seed and its position, not on how the stream is read.
+     * A generated stream of pseudo-random bytes. Nothing is held in memory.
+     * Each byte depends only on the seed and its position, not on how the
+     * stream is read. A caller who wants the digest of what is read wraps it
+     * in a {@link java.security.DigestInputStream}.
      */
-    // The digest is the caller's, updated by the one thread reading the stream.
-    @SuppressWarnings("java:S9428")
     public static final class GeneratedStream extends InputStream {
 
         private final long seed;
         private final long size;
-        private final MessageDigest digest;
         private long delivered = 0;
 
-        public GeneratedStream(final long seed, final long size, final MessageDigest digest) {
+        public GeneratedStream(final long seed, final long size) {
             this.seed = seed;
             this.size = size;
-            this.digest = digest;
         }
 
         @Override
@@ -194,7 +190,6 @@ public final class StoreTestDatabases {
                 mixed ^= mixed >>> 29;
                 bytes[offset + i] = (byte) (mixed >>> 32);
             }
-            digest.update(bytes, offset, count);
             delivered += count;
 
             return count;

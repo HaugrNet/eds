@@ -27,6 +27,7 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.atomic.AtomicReference;
 import javax.sql.DataSource;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -86,7 +87,7 @@ public class SchemaManager {
 
     private final DataSource dataSource;
     private final SchemaMigrations migrations;
-    private volatile String lastConnectionError = null;
+    private final AtomicReference<SQLException> lastConnectionFailure = new AtomicReference<>();
     private volatile String databaseProduct = null;
     private volatile Boolean persistent = null;
 
@@ -119,16 +120,14 @@ public class SchemaManager {
      *
      * @return The outcome
      */
-    // A refused connection is not swallowed: its message is kept for the
-    // caller, who decides how to report and retry it, rather than logged
-    // here at every attempt.
-    @SuppressWarnings("java:S1166")
+    // A refused connection is kept for the caller, who decides how to report
+    // and retry it, rather than logged here at every attempt.
     public Outcome prepare() {
         final Connection connection;
         try {
             connection = dataSource.getConnection();
         } catch (SQLException e) {
-            lastConnectionError = e.getMessage();
+            lastConnectionFailure.set(e);
             return Outcome.UNREACHABLE;
         }
 
@@ -193,7 +192,11 @@ public class SchemaManager {
      * @return Message of the last connection failure, or null
      */
     public String getLastConnectionError() {
-        return lastConnectionError;
+        final SQLException failure = lastConnectionFailure.get();
+        if (failure == null) {
+            return null;
+        }
+        return failure.getMessage();
     }
 
     /**

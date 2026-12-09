@@ -1113,8 +1113,7 @@ public final class MasterKey {
         }
     }
 
-    // java:S1166 - as above, the cause may hold the URL.
-    @SuppressWarnings("java:S1166")
+    // The cause is left out, as above: it may hold the URL.
     private static URI sourceOf(final String masterKeyUrl) {
         final URI uri;
         try {
@@ -1134,7 +1133,6 @@ public final class MasterKey {
 
     // The path is the MasterKey source; only a regular file is read, and
     // what it holds only derives the MasterKey, it is never returned.
-    @SuppressWarnings("findsecbugs:PATH_TRAVERSAL_IN")
     private static byte[] readFile(final Path path, final boolean requestNamed) throws IOException {
         if (!Files.isRegularFile(path)) {
             throw new EDSException(ReturnCode.NETWORK_ERROR, UNREADABLE + " (not a regular file).");

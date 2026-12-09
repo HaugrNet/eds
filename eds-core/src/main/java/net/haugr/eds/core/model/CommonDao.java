@@ -1437,7 +1437,6 @@ public class CommonDao {
      * @param <E>   Entity Type to return a list if
      * @return List of found Entities or an empty list if none were found
      */
-    @SuppressWarnings("unchecked")
     public static <E> List<E> findList(final Query query) {
         try {
             final List<E> list = query.getResultList();

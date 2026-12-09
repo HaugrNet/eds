@@ -952,6 +952,24 @@ final class SocketHubTest extends DatabaseSetup {
     }
 
     @Test
+    void testTheBusyAnswerOfTheFirstFrameIsLoggedWithoutTheTextOfTheException() {
+        replace(new SocketHub(new FeatureBean(shared, settings) {
+            @Override
+            public FeatureManager.Identity identify(final byte[] token) {
+                throw new PersistenceException("could not execute statement, Key (name_lower)=(secret name) already exists.", new SQLException("deadlock detected", "40P01"));
+            }
+        }, 200, clock, SocketHub.AUTH_TIMEOUT_SECONDS * 1000));
+        final Peer peer = open();
+
+        try (LogCapture log = LogCapture.ofDebug(SocketHub.class)) {
+            peer.tell("{\"type\":\"AUTH\",\"ref\":\"a\",\"token\":\"AAAA\"}");
+            assertEquals(ReturnCode.SERVICE_BUSY.getCode(), peer.expect("ERROR").getInt("returnCode"));
+            // The class only: the text of the exception can hold the values of a key, and so can its stack.
+            assertEquals(List.of("The first socket frame was answered as busy: PersistenceException"), log.debugs());
+        }
+    }
+
+    @Test
     void testAStarvedPoolAtTheAuthFrameIsAnsweredAsBusyAndTheConnectionIsClosedForALaterTry() throws InterruptedException {
         replace(new SocketHub(new FeatureBean(shared, settings) {
             @Override

@@ -148,6 +148,19 @@ final class CommonDaoTest extends DatabaseSetup {
     }
 
     @Test
+    void testTheBusyAnswerOfAQueryIsLoggedAtDebugWithoutTheTextOfTheException() {
+        final PersistenceException failure = new PersistenceException("could not execute statement, Key (name_lower)=(secret name) already exists.", new SQLException("deadlock detected", "40P01"));
+        final Query query = failingQuery(failure);
+
+        try (LogCapture log = LogCapture.ofDebug(CommonDao.class)) {
+            assertThrows(EDSException.class, () -> CommonDao.findList(query));
+
+            // The class only: the text of the exception can hold the values of a key, and so can its stack.
+            assertEquals(List.of("The query was answered as busy: PersistenceException"), log.debugs());
+        }
+    }
+
+    @Test
     void testAQueryWithACharacterTheDatabaseCanNotStoreIsRefused() {
         final PersistenceException failure = new PersistenceException("wrapped", new SQLException("invalid byte sequence", "22021"));
         final Query query = failingQuery(failure);

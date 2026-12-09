@@ -42,28 +42,19 @@ export class NameError extends Error {
   }
 }
 
-/** The code points of a name, with the letter joiners and the tags counted once. */
-type Scan = { points: number[]; joiners: number; tags: number };
+/** The code points of a name, the index of the character each is drawn on (the first before it which is no mark, or -1), and the letter joiners and tags counted once. */
+type Scan = { points: number[]; bases: number[]; joiners: number; tags: number };
 
 // A point outside the name is undefined, and has nothing.
 const has = (pattern: RegExp, point: number | undefined): boolean => point !== undefined && pattern.test(String.fromCodePoint(point));
 const isTag = (point: number): boolean => point >= FIRST_TAG && point <= LAST_TAG;
 
-/** The index of the character the mark at i is drawn on: the first before it which is no mark, or -1. */
-function baseIndex(points: number[], i: number): number {
-  let base = i - 1;
-  while (base >= 0 && has(MARK, points[base])) {
-    base--;
-  }
-  return base;
-}
-
 /** A joiner or non-joiner after a letter (maybe with marks) and before a letter. */
-function joinsLetters(points: number[], i: number): boolean {
+function joinsLetters({ points, bases }: Scan, i: number): boolean {
   if ((points[i] !== ZERO_WIDTH_NON_JOINER && points[i] !== ZERO_WIDTH_JOINER) || i === 0 || !has(LETTER, points[i + 1])) {
     return false;
   }
-  return has(LETTER, points[baseIndex(points, i)]);
+  return has(LETTER, points[bases[i]]);
 }
 
 /** Whether the variation selector at i is in a keycap: a digit, '#' or '*', the selector, U+20E3. */
@@ -111,14 +102,14 @@ function flawAt(scan: Scan, i: number): NameFlaw | null {
   if (has(NO_CHARACTER, point)) {
     return 'NO_CHARACTER';
   }
-  const joiner = joinsLetters(points, i) && scan.joiners <= MAX_LETTER_JOINERS;
+  const joiner = joinsLetters(scan, i) && scan.joiners <= MAX_LETTER_JOINERS;
   if ((has(INVISIBLE, point) && !isEmojiPart(scan, i) && !joiner) || has(NOTHING_DRAWN, point)) {
     return 'INVISIBLE';
   }
   if (!has(MARK, point)) {
     return null;
   }
-  const base = baseIndex(points, i);
+  const base = scan.bases[i];
   if (base < 0 || has(SPACE, points[base])) {
     return 'LOOSE_MARK';
   }
@@ -127,7 +118,11 @@ function flawAt(scan: Scan, i: number): NameFlaw | null {
 
 function scanOf(name: string): Scan {
   const points = Array.from(name, (character) => character.codePointAt(0) as number);
-  return { points, joiners: points.filter((_point, i) => joinsLetters(points, i)).length, tags: points.filter(isTag).length };
+  const bases: number[] = [];
+  points.forEach((_point, i) => bases.push(i > 0 && has(MARK, points[i - 1]) ? bases[i - 1] : i - 1));
+  const scan = { points, bases, joiners: 0, tags: points.filter(isTag).length };
+  scan.joiners = points.filter((_point, i) => joinsLetters(scan, i)).length;
+  return scan;
 }
 
 /** What is wrong with a name as the stone stores it (see normalisedName), by the rule of a label, or null. */

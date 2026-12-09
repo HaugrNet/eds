@@ -1467,6 +1467,6 @@ public class CommonDao {
         if (LOGGER.isInfoEnabled()) {
             LOGGER.info("The query was answered as busy, {}: {}", ConflictFailures.busyCause(failure), failure.getClass().getSimpleName());
         }
-        LOGGER.debug("The query was answered as busy.", failure);
+        LOGGER.debug("The query was answered as busy: {}", failure.getClass().getSimpleName());
     }
 }

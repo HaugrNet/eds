@@ -212,8 +212,9 @@ final class EdsSlowReaderTest {
     /**
      * A client which goes while the download streams: the place is back. (A client which goes before the response is built never
      * reaches the endpoint, as Vert.x drops its connection; the case of one which goes while the download is prepared is the unit test
-     * of {@code SourceFilter.onEnd}, {@code SourceFilterEndTest}.) On the code before the hook the place stayed, as the writer of an
-     * abandoned download was not woken by the handlers of its output stream.
+     * of {@code SourceFilter.onEnd}, {@code SourceFilterEndTest}.) This pins that a place is released after a client leaves in
+     * mid-stream. It does not prove the hook on its own: it was also green on the code before the hook, as the abandoned writer
+     * unwinds and gives the place back itself. The hook is proved by the test above, in which the response is never written.
      */
     @Test
     void testThePlaceOfADownloadWhichTheClientLeftWhileItStreamedIsGivenBack() throws Exception {

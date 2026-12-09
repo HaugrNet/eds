@@ -926,7 +926,7 @@ public class SocketHub {
             final String busy = ConflictFailures.busyMessage(e);
             if (busy != null) {
                 // The pool had no free connection for the AUTH, or it conflicted: busy, and the client may try again later.
-                LOGGER.debug("The first socket frame was answered as busy: {}", e.getMessage());
+                LOGGER.debug("The first socket frame was answered as busy: {}", e.getClass().getSimpleName());
                 drop(client, ref, ReturnCode.SERVICE_BUSY, busy);
                 return;
             }

@@ -82,6 +82,9 @@ function urlOf(input: RequestInfo | URL): string {
   return input instanceof URL ? input.href : input.url;
 }
 
+/** The method as fetch reads it: the init's, else that of a Request object, else GET. */
+const methodOf = (input: RequestInfo | URL, init?: RequestInit): string => init?.method ?? (input instanceof Request ? input.method : 'GET');
+
 /**
  * A fetch which sends a request of the table again while the stone answers
  * busy, as often as the table says, with a pause which grows. The busy
@@ -93,7 +96,7 @@ function urlOf(input: RequestInfo | URL): string {
 export function repeatingFetch(inner: Fetch = plain, pause: Pause = realPause, random: () => number = Math.random): Fetch {
   return async (input, init) => {
     const url = urlOf(input);
-    const how = repeatable(init?.method ?? 'GET', url);
+    const how = repeatable(methodOf(input, init), url);
     let response = await inner(input, init);
     let repeat = 0;
     while (how !== null && repeat < how.repeats && await stoneBusy(response, how.json)) {

@@ -334,6 +334,19 @@ const longFlaw = nameFlaw(longRun);
 const longShown = [...shownName(longRun)];
 same('a run of 300,000 tags is invisible text, shown as replacements, and is read in under a second', [longFlaw, longShown.length, longShown[1], performance.now() - startedAt < 1000],
   ['INVISIBLE', MAX_NAME_LENGTH, '\uFFFD', true]);
+// A run of marks is read in linear time too: 20,000 marks took 8.8 s when each mark walked back over the whole run (a plan guest name may hold 16 KB).
+const marksOnBase = `x${'\u{E48}'.repeat(20000)}`;
+const looseMarks = '\u{E48}'.repeat(20000);
+const marksStartedAt = performance.now();
+const marksShown = [shownName(marksOnBase), shownName(looseMarks), `${nameFlaw(marksOnBase)}`, `${nameFlaw(looseMarks)}`];
+same('a run of 20,000 marks on a letter, and of 20,000 loose marks, are read in under a second, and shown as the rules say',
+  [performance.now() - marksStartedAt < 1000, marksShown[0], marksShown[1], marksShown[2], marksShown[3]],
+  [true, `x${'\u{E48}'.repeat(4)}${'\u{FFFD}'.repeat(MAX_NAME_LENGTH - 6)}\u{2026}`, `${'\u{FFFD}'.repeat(MAX_NAME_LENGTH - 1)}\u{2026}`, 'MARK_STACK', 'LOOSE_MARK']);
+// What a name shows, pinned for small names (the same as before the run of marks was made linear).
+same('marks after a letter, a space or a joiner, and after a flag, show as the rules say', ['x\u{310}\u{311}\u{312}\u{313}\u{314}', '\u{301}\u{301}x', 'a \u{301}b', 'x\u{310}\u{200D}y',
+  'x\u{310}\u{311}\u{312}\u{313}\u{314}\u{315}z\u{310}', 'x\u{310}\u{200D}\u{311}\u{200D}y', '\u{1F3F4}\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}\u{301}'].map(shownName),
+  ['x\u{310}\u{311}\u{312}\u{313}\u{FFFD}', '\u{FFFD}\u{FFFD}x', 'a \u{FFFD}b', 'x\u{310}\u{200D}y', 'x\u{310}\u{311}\u{312}\u{313}\u{FFFD}\u{FFFD}z\u{310}', 'x\u{310}\u{FFFD}\u{311}\u{FFFD}y',
+    '\u{1F3F4}\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}\u{301}']);
 same('a stored name of 512 characters fits and one of 513 is too long', [refusal(() => checkStoredName('x'.repeat(MAX_STORED_NAME_LENGTH))), refusal(() => checkStoredName('x'.repeat(MAX_STORED_NAME_LENGTH + 1)))],
   [null, 'TOO_LONG']);
 
@@ -653,6 +666,20 @@ const refusedByWrite = (): Response => busyBody(503);
   pauses.length = 0;
   const answered = await repeatingFetch(stone.fetch, noPause, () => 0.999)(`/api/v1/circles`, undefined);
   same('a read is sent again twice at most, the last busy answer is returned, and a plain call is a GET', [answered.status, stone.calls.length, pauses], [503, 3, [1499, 2998]]);
+}
+{
+  // The method of a Request object counts when the init has none; the init wins when it has one (as fetch does).
+  const calls = async (input: RequestInfo | URL, init?: RequestInit): Promise<number> => {
+    const stone = fake(refusedByWrite, refusedByWrite, refusedByWrite, ok);
+    await repeatingFetch(stone.fetch, noPause, () => 0)(input, init);
+    return stone.calls.length;
+  };
+  const circles = 'http://localhost:8080/api/v1/circles';
+  same('a write given as a Request object is not sent again, a read given as one is, and the method of the init wins',
+    [await calls(new Request(circles, { method: 'POST', body: '{}' })), await calls(new Request(circles)), await calls(new Request(circles, { method: 'POST', body: '{}' }), { method: 'GET' }),
+      await calls(new Request(circles), { method: 'POST', body: '{}' }), await calls(new Request(`http://localhost:8080/api/v1/data/${UUID}`, { method: 'DELETE' })), await calls(new Request(circles, { method: 'POST' }), { method: '' }),
+      await calls(new URL(circles))],
+    [1, 3, 3, 1, 3, 1, 3]);
 }
 {
   const stone = fake(() => new Response('<html>Bad gateway</html>', { status: 503 }), ok);

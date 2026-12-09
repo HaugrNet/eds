@@ -19,12 +19,14 @@ package net.haugr.eds.core;
 import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.classic.spi.ThrowableProxyUtil;
 import ch.qos.logback.core.read.ListAppender;
 import java.util.List;
 import org.slf4j.LoggerFactory;
 
 /**
- * Captures what a class logs at WARN and above, for the tests which check
+ * Captures what a class logs at WARN and above (at DEBUG and above with
+ * {@link #ofDebug}), for the tests which check
  * that a failure is logged. The logging of the tests is off otherwise, and
  * nothing captured goes on to the console. Only what the capturing thread
  * logs is kept. The tests of a JVM run one after another; two captures of
@@ -41,14 +43,14 @@ public final class LogCapture implements AutoCloseable {
     private final String thread = Thread.currentThread().getName();
     private final ListAppender<ILoggingEvent> appender = new ListAppender<>();
 
-    private LogCapture(final Class<?> type) {
+    private LogCapture(final Class<?> type, final Level captured) {
         logger = (Logger) LoggerFactory.getLogger(type);
         level = logger.getLevel();
         additive = logger.isAdditive();
         appender.start();
         logger.addAppender(appender);
         logger.setAdditive(false);
-        logger.setLevel(Level.INFO);
+        logger.setLevel(captured);
     }
 
     /**
@@ -58,7 +60,33 @@ public final class LogCapture implements AutoCloseable {
      * @return The capture, to close when done
      */
     public static LogCapture of(final Class<?> type) {
-        return new LogCapture(type);
+        return new LogCapture(type, Level.INFO);
+    }
+
+    /**
+     * Starts capturing what the given class logs at DEBUG and above, for the
+     * tests which check what a line at DEBUG does not say.
+     *
+     * @param type The class whose logger is captured
+     * @return The capture, to close when done
+     */
+    public static LogCapture ofDebug(final Class<?> type) {
+        return new LogCapture(type, Level.DEBUG);
+    }
+
+    /**
+     * The messages logged as DEBUG, formatted, each followed by the exception
+     * which went with it as a log prints it (its text and its stack), if any.
+     *
+     * @return The messages, in order
+     */
+    public List<String> debugs() {
+        return appender.list.stream()
+                .filter(event -> (event.getLevel() == Level.DEBUG) && thread.equals(event.getThreadName()))
+                .map(event -> (event.getThrowableProxy() == null)
+                        ? event.getFormattedMessage()
+                        : (event.getFormattedMessage() + System.lineSeparator() + ThrowableProxyUtil.asString(event.getThrowableProxy())))
+                .toList();
     }
 
     /**

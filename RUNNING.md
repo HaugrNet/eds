@@ -154,14 +154,24 @@ run (```tolk```, ```all```, or no name); the CI Build does not build Tolk, so it
 does not scan it. A run without Tolk prints ```Tolk (Go): not scanned``` and
 says so in the record. The scan decides by the Go in the binaries:
 
-* While that Go is older than ```tolkGoFixed``` in ```eds.sh``` (1.26.9, the
-  release which closes the findings of 1.26.8), the High and Critical findings
-  in the Go standard library are recorded and do not fail the build: the line
-  starts with ```[..]``` and says how many were not counted.
+* While that Go is older than ```tolkGoFixed``` in ```eds.sh``` (1.26.9), the
+  High and Critical findings in the Go standard library are recorded and do not
+  fail the build: the line starts with ```[..]``` and says how many were not
+  counted. The record is checked, not assumed: a finding counts as in the Go
+  standard library only by its package URL (```pkg:golang/stdlib@```; an npm
+  package or a Go module called ```stdlib``` is not), and it is recorded only
+  when Grype lists a fix for it, with the state fixed, on the same Go line
+  (1.26.x for a 1.26.8 finding) at or before ```tolkGoFixed``` (a list with
+  1.26.9 and 1.27.2 qualifies). A standard library finding with no fix, a fix only after
+  ```tolkGoFixed``` (1.26.10, 1.27.0) or a fix only on another Go line (1.25.12)
+  is one which the new Go cannot remove, so it fails now like any other.
 * Findings in the Go modules of Tolk, and everything else, fail now. The
-  scan failing (Syft, Grype, an old or missing vulnerability database), an SBOM
-  without the Go standard library or without a module, a Go version which cannot
-  be read, and a failing build of Tolk, fail the build as well.
+  scan failing (Syft, Grype, an old or missing vulnerability database), a report
+  of a scan (any of them) which is empty, not JSON, without the list of matches
+  or with a match which cannot be read (fix versions which are not a list of
+  texts, for one), an SBOM without the Go standard
+  library or without a module, a Go version which cannot be read, and a failing
+  build of Tolk, fail the build as well.
 * From ```tolkGoFixed``` on, every High or Critical finding fails the build
   like the others, so the DoD of every ticket is red until the Go moves or a
   reviewed entry is in ```.grype.yaml```. This happens by itself when the Go which
@@ -484,8 +494,10 @@ What this means for the clients: a `503` for a write says that nothing was done.
 of an object (rename, move, delete, thumbnail) while another upload of its first content
 runs is `503` after about 3 seconds; so is the delete of a Circle while an upload in it runs,
 and a replacement upload of an object whose earlier upload was dropped but still holds its row,
-for up to the 60 seconds the transaction of that upload lasts. Rune and Tolk do not
-repeat a `503` yet; a script which sends more than four writes at once gets `503` for the rest.
+for up to the 60 seconds the transaction of that upload lasts. Rune and Tolk repeat a read, the
+delete of an object and a few other requests which can safely be sent twice, up to twice, when the
+stone answers `503` (CLIENT-BUSY-1); they never repeat a write which would be done twice. A script
+which sends more than four writes at once gets `503` for the rest.
 
 **A few Members can fill the stone's write room** (six Members of a pool of 30, with four
 writes each, which wait for the row of a trickled upload): they keep every other write of
@@ -783,8 +795,9 @@ A rotation which can't end because a write on the retiring secret still runs (an
 move into the Circle) is left alone by the end, which changes nothing and doesn't wait for it: the job tries again
 after 5 s, four times, and if the write still runs, in an hour, at the next request of a Trustee after the hour
 (a stone which restarts forgets the wait). No write is refused for it, and no other write waits for the end for longer than a few statements. The end is put off
-at most as long as the longest write which was running when the rotation started
-(`eds.stream.transaction.timeout.seconds`); the retiring secret is kept meanwhile, and everything stays readable.
+for as long as writes which read their Trustee row before the rotation started still run: the longest of them lasts at most
+`eds.stream.transaction.timeout.seconds`, and every attempt which gives up waits an hour, so the end can come up to an
+hour later than that write; each attempt also waits the 5 s again. The retiring secret is kept meanwhile, and everything stays readable.
 Each attempt which gives up is logged as `can't end yet` (PLAN.md, Crypto C6).
 
 | Setting | Default | Description |

@@ -1531,8 +1531,10 @@ and waits for nobody, so it never holds the Trustee rows which the write takes a
 stored. The job waits 5 s between its five rounds; if the key row is still held after them, the Circle is
 tried again after an hour, at the next request of a Trustee (a stone which restarts forgets the wait). Only a
 write which read its Trustee row before the rotation started can hold the retiring key, so these writes only
-become fewer, and the end is put off at most as long as the longest of them runs (up to
-`eds.stream.transaction.timeout.seconds`, 3600, for a slow sender). The content such a write committed stays on
+become fewer, and the end is put off until the longest of them has ended (it lasts at most
+`eds.stream.transaction.timeout.seconds`, 3600, for a slow sender) and the next attempt comes: an attempt which gives
+up is repeated an hour later, and each attempt waits the 5 s again in its first round, so the end can come up to an hour
+after the write; a follow-up rotation which a leaving Trustee marked waits with it. The content such a write committed stays on
 the retiring secret until the next attempt re-encrypts it; reads choose the secret by `eds_data.key_id`, so
 nothing is unreadable meanwhile. A write which names the retiring key only after the end took the key row waits
 for the end at the key share, a few statements (the end wraps the Circle Secret for each Trustee), at most its
@@ -1697,7 +1699,9 @@ reads). It then reads the source Trustee row again, without a lock; a row which 
 deleted while the copy waited for the content ends the copy with `NO_LONGER_PERMITTED`, and no lock is added. A copy takes the content row before it adds its own row, which holds a key share of the folder (4): added first,
 it waited for the row while the delete of a Circle, which held the row, waited for the folder. A copy which
 waits for a name another transaction has not committed holds the row meanwhile, at most for the lock
-timeout; only a writer of the same source waits for it. The deletion of a Member
+timeout; a writer of the same source waits for it, and so do another copy of the same source and the rotation's
+re-encryption of that object (a hot object which is copied again and again can keep the rotation from re-encrypting it
+for a while; this is not new). The deletion of a Member
 (`ProcessMemberManager.rotateAfterLeaving`) locks the Member, then its
 Circles, reads each Circle again and marks its rotation due, before anything changes, and checks under the
 locks that the Member isn't the last Trustee of a Circle; a Member deleted meanwhile is answered as gone and

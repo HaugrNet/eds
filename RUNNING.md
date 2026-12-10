@@ -1123,6 +1123,11 @@ Stone Administrator, under that name and with that passphrase. `admin` is what t
   - The first login or MasterKey request which claims the stone answers the **account recovery code** of the
     Stone Administrator (below). Tolk, Rune and the scripts show it once and keep it
     nowhere: write it down then.
+  - Until the start of the stone has ended, nothing claims it, with or without the code: a claim
+    which comes earlier (while the stone still waits for its database, or in the moment before the
+    banner is in the log) is answered "Invalid credentials", as a wrong code is. Send it again when
+    the banner is there, or the start has ended; `eds.sh`, the `stone` script and Tolk send a claim
+    once. The readiness of the health check does not say that the stone can be claimed yet.
   - It ends when the claim is committed, and is never stored: a stone which has accounts ignores it.
     A stone started again without accounts makes a new one. A request without the
     right code is answered as the login of an unknown account, so it tells nothing.

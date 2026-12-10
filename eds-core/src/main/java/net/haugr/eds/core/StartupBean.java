@@ -149,7 +149,8 @@ public class StartupBean {
     /**
      * Sets the claim code of a stone without accounts, once the database is
      * ready (see {@link ClaimCode}): a random code is printed in the log, or
-     * the operator's code is used. A test stone keeps the open claim.
+     * the operator's code is used. The start of a test stone, and nothing else,
+     * opens the claim: until this is called, nothing claims the stone.
      *
      * @param testStone True for a test stone
      * @throws IllegalStateException if the operator's code is too short

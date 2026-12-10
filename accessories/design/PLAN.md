@@ -328,7 +328,7 @@ first.
   someone who reaches a new stone before its owner can't take it (nor, on a locked fresh
   stone, choose its MasterKey source through `POST /masterKey`).
   - **When.** The gate is on while the stone has no accounts and it is not a test stone
-    (`EDS_TEST_STONE=true` keeps the open claim, as FitNesse and the H2 tests need; only on the
+    (the start of a test stone, `EDS_TEST_STONE=true`, opens the claim, as FitNesse and the H2 tests need; only on the
     in-memory database: the database chosen decides, so beside `EDS_DB_URL` the flag is
     ignored). `ClaimCode` (`core.managers`) has four states: closed (no stone started
     yet: the state of the process from its first moment, in which nothing claims the stone,

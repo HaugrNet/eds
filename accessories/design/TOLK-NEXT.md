@@ -1,0 +1,53 @@
+# Tolk, the next plan: three tasks
+
+Status: **direction decided 2026-12-10** (owner); the tickets below are not yet written or reviewed. This plan sits on
+top of `TOLK.md`, which describes the Tolk built until 2026-11-17 and which this plan narrows; where they disagree this
+file rules, until `TOLK.md` is rewritten (ticket T0). Every ticket is a loop of `DOD-LEVELS.md`: requirement, design
+with acceptance criteria and R2 before code, tests first, verification, R4, close.
+
+## Decisions (owner, 2026-12-10)
+
+1. **Three tasks and no others** (R9-TOLK-9): files from the command line, so that files are shared between computers;
+   monitoring of the stones an administrator looks after; configuring (set what can be set, give hints for what needs
+   the container, find configuration which does not fit together).
+2. **Tolk is for scripts and administrators; people use Rune.** There is no terminal client for people.
+3. **The code outside the three tasks is deleted**, not parked: chat, features (calendar, plans, location), calls and
+   presence, the chamber code (`e2e`, `service/chamber.go`, `device.go`, key create/accept/unlock, `room new
+   --chamber`), rooms and their administration, members and trust levels, invitations and their QR code, the account
+   acts which belong to them, and the TUI around them. git history keeps it. What a real end-to-end client needs later is
+   designed again (decision 5).
+4. **A file is named by the room it lies in, as a read-only path prefix**: `stone:room/folder/file`. Tolk may read the
+   names of the rooms the account is in, and nothing else about rooms; it makes, changes and deletes no room.
+5. **End-to-end encryption for files in Tolk is designed in this plan and built later.** Until then Tolk refuses a
+   chamber and the files in it, with a clear message and a non-zero exit code.
+
+Consequences worth stating: the third-party modules which only the TUI needed (`bubbletea`, `lipgloss` and the 14 modules
+with them, all vendored) leave with it, so Tolk's supply chain shrinks to the standard library and `golang.org/x/term`
+(prompts without echo, kept: `TOLK.md`, "Module"). The scenes of the flow step (`accessories/test/flow-gate.sh`, the
+"together" checks of Rune and Tolk) which use chat, chambers or features must be cut back to files and status.
+
+## Tickets, in order
+
+| Id | What | Depends on | Notes |
+|---|---|---|---|
+| T0 | `TOLK.md` rewritten to the three tasks, with "Not in Tolk"; README, RUNNING.md (the Tolk section), the manual page and the website line say the same (R9-DOC-2) | none | Documents only; first, so everything after has a measure |
+| T1 | Tolk refuses a chamber and its files (exit code, message) | none | Closes the dangerous half of R9-E2E-1 at once, before the code is deleted |
+| T2 | Delete the chamber code and the rows it carries | T1 | R9-E2E-1 to -5, R9-TOLK-2, NAMES-CHAMBER-1 |
+| T3 | Delete chat, features, calls, presence, the socket client if nothing else uses it, and their i18n texts, completions and tests | T0 | Check what `status` uses of `socket/` before deleting |
+| T4 | Delete rooms administration, members, invitations, QR, the account acts which belong to them, and the TUI with its dependencies | T3 | `go.mod` and `vendor/` shrink; run `go mod tidy` and the SBOM step |
+| T5 | Cut back the flow step and the tests which used what was deleted; the contract test must still pass | T2 to T4 | The flow gate stays green with files and status |
+| T6 | Files: the path prefix by room name (decision 4); R9-TOLK-1, -3, -4, -6, CLI-2, T2-1, AUTHZ4-9 | T4 | One loop per row where the fixes are not one change |
+| T7 | Monitoring: R4 review of `tolk status` and `--watch`; a run against two real stones (a harness like `TwoStonesIT`) | none | Never ran against two real stones |
+| T8 | Configuring: hints for what needs the container (`EDS_DB_POOL_SIZE` and the stream limits below it: R9-HTTP-2) and the check for configuration which does not fit together (the next MasterKey source TOPIC6-6, trusted proxies OPS4-4, the claim R9-HTTP-1) | T7 | L1 first: where the values come from (the status of the stone? a file?), and which are in reach of a client at all |
+| T9 | End-to-end for files: the design (documents only): what Tolk needs of the stone (R9-E2E-6, the sealed flag), the convention shared with Rune, where keys live on a computer which has no browser | owner's answers on E2E.md | Not built in this plan |
+
+T1 can go to the front of the run. T7 and T8's L1 can run beside T2 to T5 because they touch other packages; the deletions
+(T2 to T4) are sequential, as they touch the same files and the same `go.mod`.
+
+## Open questions for the owner (L1 of the tickets)
+
+- T4: does `status --watch` need a screen of its own (a plain refreshing text is assumed), or is the TUI wanted there?
+- T6: when two rooms have the same name, how does a path say which (the id as the fallback is assumed)?
+- T8: may Tolk compare the settings of several stones and say "these do not fit", or only report each?
+- T9: who decides E2E.md first: the sealed flag of a Circle (R9-E2E-6) is a model change and falls under the model freeze
+  of the go-live (`PLAN.md`).

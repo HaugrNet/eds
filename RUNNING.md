@@ -2909,8 +2909,8 @@ it shows one pane at a time.
 - **Scripts:** `--output json` gives stable English keys, sizes in bytes and times
   as ISO-8601 UTC; data goes to standard output, messages and progress to standard
   error. Exit codes: 0 ok, 1 other, 2 usage, 3 login failed, 4 not found, 5 no
-  connection, 6 not permitted, 7 refused by Tolk (a chamber: Tolk does not work with
-  chambers or their files; use Rune; with `--output json` the error has a `reason`,
+  connection, 6 not permitted, 7 refused by Tolk (a chamber: Tolk refuses the files of a
+  chamber, its chat and entries still work until the chamber code goes; use Rune for files; with `--output json` the error has a `reason`,
   `chamber` or `unknown`). A command with several targets goes on after a
   failure and reports each target.
 - **Language:** English and German (`--lang`, `tolk settings language de`, or the

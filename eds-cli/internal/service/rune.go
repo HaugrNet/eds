@@ -140,7 +140,7 @@ func About() []AboutPart {
 			i18n.Rune("All keys the stone keeps are locked a second time with the MasterKey. The stone gets it from elsewhere when it starts and only has it in memory. A stolen copy of the database can't be read without it, and gives nothing to try passphrases against."),
 		}},
 		{i18n.Rune("Chambers"), []string{
-			i18n.T("A chamber is a room whose messages, files and entries of features Tolk encrypts on this computer, before the stone gets them (P-384, HKDF-SHA512, AES-256-GCM). The key of a chamber is given from member to member, locked to each one's own key for chambers; the stone stores these locked copies and can't open them. Your own key is kept on the stone locked with your recovery key, which Tolk keeps in its container."),
+			i18n.T("A chamber is a room whose messages and entries of features Tolk encrypts on this computer, before the stone gets them (P-384, HKDF-SHA512, AES-256-GCM). The key of a chamber is given from member to member, locked to each one's own key for chambers; the stone stores these locked copies and can't open them. Your own key is kept on the stone locked with your recovery key, which Tolk keeps in its container."),
 			i18n.T("What a chamber does not hide: who is in it, who wrote when, and the names, types and sizes of its files. Rune comes from the stone, so a stone which turns against its people could hand out a changed Rune; Tolk doesn't come from the stone. Compare fingerprints with the others ('tolk members') to know that nobody put a key in between."),
 		}},
 		{i18n.Rune("What you should know"), []string{

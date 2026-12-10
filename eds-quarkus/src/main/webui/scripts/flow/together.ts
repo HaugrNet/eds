@@ -125,7 +125,7 @@ try {
   tolkChamber('Tolk does not read the file Rune encrypted', ['get', 'both:Both/rune.bin', '-o', join(home, 'rune.bin')]);
   const tolkBytes = randomBytes(3 * 65536 + 99);
   writeFileSync(join(home, 'tolk.bin'), tolkBytes);
-  tolkChamber('Tolk does not send a file into the chamber', ['send', join(home, 'tolk.bin'), 'both:Both/', '--output', 'json']);
+  tolkChamber('Tolk does not send a file into the chamber', ['send', join(home, 'tolk.bin'), 'both:Both/']);
   const plan = result(tolk(['plan', 'new', 'Weekend', '--room', 'both:Both', '--people', 'both-anna,both-tom,Dana', '--output', 'json']));
   tolk(['plan', 'expense', 'Weekend', '90', 'Cabin', '--room', 'both:Both']);
   tolk(['location', 'report', '53.5511', '9.9937', '--room', 'both:Both', '--note', 'at the harbour']);

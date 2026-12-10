@@ -412,6 +412,10 @@ func (m *model) upload(path string, share bool) tea.Cmd {
 	conn := m.chat
 	return func() tea.Msg {
 		defer file.Close()
+		// A chamber the list had as a room is refused before its name is sent.
+		if err := stone.CheckDestination(ctx, &room); err != nil {
+			return transferMsg{err: err}
+		}
 		var id string
 		err := stone.Do(ctx, func(token string) error {
 			var err error

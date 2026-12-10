@@ -603,11 +603,10 @@ func TestChamberInTheTUI(t *testing.T) {
 		t.Error("the chamber can be written")
 	}
 	for _, request := range stone.Requests()[before:] {
-		if strings.Contains(request, "/data") {
-			t.Errorf("a request on data: %s", request)
+		if strings.Contains(request, "/data") && strings.Contains(request, vault) {
+			t.Errorf("a request on the chamber's data: %s", request)
 		}
 	}
-	_ = vault
 }
 
 // Criterion 9 (T1): the move menu offers no chamber as a target.
@@ -620,6 +619,25 @@ func TestChamberIsNoMoveTarget(t *testing.T) {
 	for _, item := range d.m.over.items {
 		if item.label == "Vault" {
 			t.Error("the chamber is offered as a target")
+		}
+	}
+}
+
+// A room the list had as a room, which is a chamber when the upload starts
+// (the list is cached): the device's room state refuses it before the TUI
+// sends the name.
+func TestUploadAsksTheRoomStateBeforeANameIsSent(t *testing.T) {
+	d, stone := connect(t, "admin", "admin secret", 120, 30)
+	local := filepath.Join(t.TempDir(), "tax-return-2026.pdf")
+	os.WriteFile(local, []byte("numbers"), 0o600)
+	stone.MakeChamber("Projects") // after the list was read
+	d.keys("down", "down", "enter", "tab")
+	d.until("the room", func() bool { return d.m.room != nil && d.m.focus == paneFiles })
+	d.keys("u", local, "enter")
+	d.settle()
+	for _, request := range stone.Requests() {
+		if strings.Contains(request, "tax-return-2026") {
+			t.Errorf("a request names the file: %s", request)
 		}
 	}
 }

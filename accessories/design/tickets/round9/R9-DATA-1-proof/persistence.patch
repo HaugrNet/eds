@@ -1,0 +1,12 @@
+diff --git a/eds-core/src/test/resources/META-INF/persistence.xml b/eds-core/src/test/resources/META-INF/persistence.xml
+index 408b6612..f1c98254 100644
+--- a/eds-core/src/test/resources/META-INF/persistence.xml
++++ b/eds-core/src/test/resources/META-INF/persistence.xml
+@@ -40,6 +40,7 @@
+ 
+             <!-- Hibernate Settings for our test -->
+             <property name="hibernate.hbm2ddl.import_files_sql_extractor" value="org.hibernate.tool.schema.internal.script.MultiLineSqlScriptExtractor"/>
++            <property name="hibernate.type.java_time_use_direct_jdbc" value="true"/>
+             <property name="show_sql" value="false"/>
+             <property name="format_sql" value="true"/>
+         </properties>

@@ -1,0 +1,82 @@
+/*
+ * EDS, Encrypted Data Share - open source Cryptographic Sharing system.
+ * Copyright (c) 2016-2026, haugr.net
+ * mailto: eds AT haugr DOT net
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     https://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package net.haugr.eds.core;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import net.haugr.eds.core.model.entities.CircleEntity;
+import net.haugr.eds.core.model.entities.MemberEntity;
+import net.haugr.eds.core.setup.DatabaseSetup;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import org.junit.jupiter.api.Test;
+
+/**
+ * <p>A time which a sealed row holds is stored as it was sealed, whatever the
+ * zone of the JVM: also a time which reads as an hour the clock of that zone
+ * skips in spring. The stone writes its times as the UTC wall clock; bound to
+ * the database through the zone of the JVM, such a time does not exist there
+ * and was stored an hour later, so the row failed its own seal at the next
+ * load (R9-DATA-1).</p>
+ *
+ * <p>The test needs a JVM in a zone with summer time: the surefire execution
+ * "zone-east-of-utc" of the module (Pacific/Auckland), which the default
+ * execution leaves out. The zone check is a hard assertion on purpose.</p>
+ *
+ * @author Kim Jensen
+ * @since EDS 2.0
+ */
+final class SealedTimeZoneTest extends DatabaseSetup {
+
+    // Pacific/Auckland goes from 02:00 to 03:00 on the last Sunday of September: this local time does not exist there.
+    private static final LocalDateTime SKIPPED = LocalDateTime.of(2027, 9, 26, 2, 30, 0);
+
+    @Test
+    void testTheDueDateOfARotationInTheSkippedHourIsStoredAsSealed() {
+        theZoneSkipsTheHour();
+        final CircleEntity circle = entityManager.createQuery("select c from CircleEntity c order by c.id", CircleEntity.class).setMaxResults(1).getSingleResult();
+        circle.setRotateCircleKeyDue(SKIPPED);
+        entityManager.persist(circle);
+        entityManager.flush();
+        entityManager.clear();
+
+        // The load checks the seal: a time stored otherwise than sealed fails here.
+        final CircleEntity loaded = entityManager.find(CircleEntity.class, circle.getId());
+
+        assertEquals(SKIPPED, loaded.getRotateCircleKeyDue());
+    }
+
+    @Test
+    void testTheExpiryOfAnInvitationInTheSkippedHourIsStoredAsSealed() {
+        theZoneSkipsTheHour();
+        final MemberEntity member = entityManager.createQuery("select m from MemberEntity m where m.name = :name", MemberEntity.class).setParameter("name", MEMBER_5).getSingleResult();
+        member.setInvitationExpire(SKIPPED);
+        entityManager.persist(member);
+        entityManager.flush();
+        entityManager.clear();
+
+        final MemberEntity loaded = entityManager.find(MemberEntity.class, member.getId());
+
+        assertEquals(SKIPPED, loaded.getInvitationExpire());
+    }
+
+    private static void theZoneSkipsTheHour() {
+        final ZoneId zone = ZoneId.systemDefault();
+        assertTrue(zone.getRules().getValidOffsets(SKIPPED).isEmpty(), "This test needs a JVM in a zone which skips " + SKIPPED + ": the second surefire execution of eds-core sets Pacific/Auckland, this one runs in " + zone + ".");
+    }
+}

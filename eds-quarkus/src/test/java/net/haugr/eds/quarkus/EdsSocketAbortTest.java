@@ -48,9 +48,9 @@ final class EdsSocketAbortTest {
 
     /** The AUTH timeout of the hub (5 s) and its close timeout before AUTH (2 s), and a margin. */
     private static final long BOUND_MILLIS = 5_000 + 2_000 + 1_000;
-    /** A small receive buffer, so that what the stone sends fills it, and then the send buffer of the stone. */
     /** How long the flood may take at most: well within the AUTH timeout (5 s) of the stone. */
     private static final long FLOOD_MILLIS = 3_000;
+    /** A small receive buffer, so that what the stone sends fills it, and then the send buffer of the stone. */
     private static final int RECEIVE_BUFFER = 1024;
     private static final int MAX_PING_PAYLOAD = 125;
     /** The pongs of this many pings, 127 bytes each, are more than the send buffer of the stone holds. */

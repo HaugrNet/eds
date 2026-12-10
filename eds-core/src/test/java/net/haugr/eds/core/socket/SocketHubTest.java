@@ -1341,6 +1341,8 @@ final class SocketHubTest extends DatabaseSetup {
             assertEquals(0, hurried.waitingForAuth());
             // The send in progress ended with an exception, which is logged at DEBUG only.
             assertTrue(logged(log, "Sending to the socket connection " + peer.id() + " failed."), log.debugs().toString());
+            // What a thread of the hub logs after the last check is not seen: a moment to settle.
+            Thread.sleep(300);
             assertEquals(List.of(), log.infos());
             assertEquals(List.of(), log.warnings());
             assertEquals(List.of(), log.errors());
@@ -1444,6 +1446,7 @@ final class SocketHubTest extends DatabaseSetup {
             assertTrue(peer.sendEnded.await(ABORT_WAIT_SECONDS, TimeUnit.SECONDS));
             assertEquals(0, hurried.connections());
             assertTrue(logged(log, "Aborting the socket connection " + peer.id() + " failed."), log.debugs().toString());
+            Thread.sleep(300);
             assertEquals(List.of(), log.warnings());
             assertEquals(List.of(), log.errors());
         } finally {
@@ -1470,6 +1473,8 @@ final class SocketHubTest extends DatabaseSetup {
             assertEquals(0, hurried.connections());
             assertEquals(0, hurried.waitingForAuth());
             assertTrue(logged(log, "Closing the socket connection " + peer.id() + " failed."), log.debugs().toString());
+            // What a thread of the hub logs after the last check is not seen: a moment to settle.
+            Thread.sleep(300);
             assertEquals(List.of(), log.infos());
             assertEquals(List.of(), log.warnings());
             assertEquals(List.of(), log.errors());

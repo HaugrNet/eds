@@ -61,6 +61,8 @@ import org.junit.jupiter.api.Test;
 final class PeersTest {
 
     private static final long WAIT_SECONDS = 10;
+    // The longest the flood of 100000 forged pieces may take: far above a loaded machine, far below a stall.
+    private static final long FLOOD_MILLIS = 120_000;
     private static final String NOTE = "note";
 
     private final SecretEDSKey key = Crypto.generateSymmetricKey(KeyAlgorithm.AES_GCM_256);
@@ -277,7 +279,10 @@ final class PeersTest {
         }
         final long millis = (System.nanoTime() - begun) / 1_000_000;
         assertTrue(two.incompleteMessages() <= Peers.INCOMPLETE.messages(), "kept: " + two.incompleteMessages());
-        assertTrue(millis < 10_000, "100000 pieces took " + millis + " ms");
+        // A stall, not a pace: each piece costs one check of a seal, so the time grows with the load of the machine (the
+        // tests of the module run in eight JVMs at once; 12 to 21 s were seen on a machine of eight cores).
+        // A channel which stalled, or kept the pieces, would take minutes or the memory (TEST-2).
+        assertTrue(millis < FLOOD_MILLIS, "100000 pieces took " + millis + " ms");
 
         // The channel is as before: a long message of a stone which is known is assembled and handled.
         final String body = "x".repeat(Peers.PIECE * 3);

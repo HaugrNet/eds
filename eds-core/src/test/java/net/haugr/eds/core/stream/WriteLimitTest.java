@@ -32,9 +32,13 @@ import java.util.concurrent.atomic.AtomicLong;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.core.LogCapture;
 import net.haugr.eds.core.exceptions.EDSException;
+import net.haugr.eds.core.model.CommonDao;
 import net.haugr.eds.core.model.LockTimeout;
 import net.haugr.eds.core.setup.DatabaseSetup;
 import net.haugr.eds.core.setup.fakes.FakeTransactionRegistry;
+import org.hibernate.Session;
+import org.hibernate.SessionFactory;
+import org.hibernate.resource.jdbc.spi.PhysicalConnectionHandlingMode;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
@@ -401,49 +405,90 @@ final class WriteLimitTest extends DatabaseSetup {
     @Test
     void testAnEntryLimitsTheWaitForALockAndACommitGivesTheOldLimitBack() {
         System.setProperty(LockTimeout.PROPERTY, "777");
-        final long before = lockTimeoutOfTheSession();
         final WriteLimit limit = WriteLimit.of(null, 4, 8, clock::get, true);
+        try (Session held = sessionWhichKeepsItsConnection()) {
+            held.getTransaction().begin();
+            final long connection = connectionOf(held);
+            final long before = lockTimeoutOf(held);
 
-        limit.enter(MEMBER, dao);
-        assertEquals(777, lockTimeoutOfTheSession());
-        entityManager.getTransaction().commit();
-        entityManager.getTransaction().begin();
+            limit.enter(MEMBER, new CommonDao(held));
+            assertEquals(777, lockTimeoutOf(held));
+            held.getTransaction().commit();
+            held.getTransaction().begin();
 
-        assertEquals(before, lockTimeoutOfTheSession());
+            assertEquals(connection, connectionOf(held), "The limit is asked of the connection which was given it");
+            assertEquals(before, lockTimeoutOf(held));
+            held.getTransaction().rollback();
+        }
     }
 
     @Test
     void testARollbackLeavesTheWrittenLimitOnTheConnection() {
         System.setProperty(LockTimeout.PROPERTY, "888");
-        final long before = lockTimeoutOfTheSession();
         final WriteLimit limit = WriteLimit.of(null, 4, 8, clock::get, true);
+        try (Session held = sessionWhichKeepsItsConnection()) {
+            final CommonDao own = new CommonDao(held);
+            held.getTransaction().begin();
+            final long connection = connectionOf(held);
+            final long before = lockTimeoutOf(held);
 
-        limit.enter(MEMBER, dao);
-        entityManager.getTransaction().rollback();
-        entityManager.getTransaction().begin();
+            limit.enter(MEMBER, own);
+            held.getTransaction().rollback();
+            held.getTransaction().begin();
 
-        // No statement can follow a rollback: the test stone's connection keeps it (RUNNING.md says so).
-        assertEquals(888, lockTimeoutOfTheSession());
-        dao.restoreLockWait(before);
+            // No statement can follow a rollback: the test stone's connection keeps it (RUNNING.md says so).
+            assertEquals(connection, connectionOf(held), "The limit is asked of the connection which was given it");
+            assertEquals(888, lockTimeoutOf(held));
+            // The connection goes back to the pool of the tests as it came.
+            own.restoreLockWait(before);
+            held.getTransaction().rollback();
+        }
     }
 
     @Test
     void testAnExemptWriteIsMarkedAndGetsTheLimitToo() {
         System.setProperty(LockTimeout.PROPERTY, "999");
-        final long before = lockTimeoutOfTheSession();
         final WriteLimit limit = WriteLimit.of(null, 1, 8, clock::get, true);
+        try (Session held = sessionWhichKeepsItsConnection()) {
+            held.getTransaction().begin();
+            final long connection = connectionOf(held);
+            final long before = lockTimeoutOf(held);
 
-        limit.exempt(dao);
-        assertEquals(0, limit.inUse());
-        assertEquals(999, lockTimeoutOfTheSession());
-        assertDoesNotThrow(() -> limit.requireCounted(entityManager, "lockObject"));
-        entityManager.getTransaction().commit();
-        entityManager.getTransaction().begin();
-        assertEquals(before, lockTimeoutOfTheSession());
+            limit.exempt(new CommonDao(held));
+            assertEquals(0, limit.inUse());
+            assertEquals(999, lockTimeoutOf(held));
+            assertDoesNotThrow(() -> limit.requireCounted(held, "lockObject"));
+            held.getTransaction().commit();
+            held.getTransaction().begin();
+
+            assertEquals(connection, connectionOf(held), "The limit is asked of the connection which was given it");
+            assertEquals(before, lockTimeoutOf(held));
+            held.getTransaction().rollback();
+        }
     }
 
-    private long lockTimeoutOfTheSession() {
-        return ((Number) entityManager.createNativeQuery("SELECT LOCK_TIMEOUT()").getSingleResult()).longValue();
+    /**
+     * A session which keeps its one connection over its transactions. The
+     * tests above ask the connection for its limit after a commit or a
+     * rollback, and the limit is the connection's: the Entity Manager of the
+     * tests gives its connection back to the pool at the end of a
+     * transaction and takes one for the next, which may be another, with
+     * whatever limit a test before left on it (R9-TEST-1: the three tests
+     * failed or passed by the order in which the pool gave its connections).
+     */
+    private Session sessionWhichKeepsItsConnection() {
+        return entityManager.getEntityManagerFactory().unwrap(SessionFactory.class).withOptions()
+                .connectionHandlingMode(PhysicalConnectionHandlingMode.DELAYED_ACQUISITION_AND_HOLD)
+                .openSession();
+    }
+
+    private static long lockTimeoutOf(final Session session) {
+        return ((Number) session.createNativeQuery("SELECT LOCK_TIMEOUT()", Object.class).getSingleResult()).longValue();
+    }
+
+    /** The connection, by the number the database gives its session. */
+    private static long connectionOf(final Session session) {
+        return ((Number) session.createNativeQuery("SELECT SESSION_ID()", Object.class).getSingleResult()).longValue();
     }
 
     // =========================================================================

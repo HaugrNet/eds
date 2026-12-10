@@ -28,8 +28,8 @@ Tolk has three tasks and no others:
 
 Rules which hold for all three:
 
-- A cross-platform Go program, usable in scripts (non-interactive); the TUI is narrowed to the view of the stones
-  (T4, T7).
+- A cross-platform Go program, usable in scripts (non-interactive); the TUI will be narrowed to the view of the stones
+  (T4, T7); until then it still has the panes of rooms, files and chat.
 - Independent of any one stone: several stones in one command, and transfers between them.
 - Pipes work: data on standard output, everything else on standard error.
 - The credentials of the stones are kept in an encrypted container on the computer.
@@ -91,9 +91,10 @@ old text below says (Behaviour, the paragraph **Files**).
   does not always change the key (R9-E2E-2). Use Rune for chambers until T1.
 - T1 makes Tolk refuse a chamber and the files in it, with a message and a non-zero exit code. The exit code
   and the message are fixed by T1; they are not written here. From T1 on the first row reads "refuses".
-- End-to-end encryption for files in Tolk is not designed and not built. It is designed later (T9, documents
-  only); until then Tolk has no support for it. Where a client of 2.0 keeps keys on a computer without a
-  browser is open (T9).
+- There is no design for end-to-end encryption in Tolk. Tolk's chamber code (`internal/e2e`, `tolk key`, `room new
+  --chamber`) works in chambers today and is being removed (T2), after T1 has made Tolk refuse chambers; a design
+  for end-to-end encryption in Tolk is made later (T9, documents only). Where a client of 2.0 keeps keys on a
+  computer without a browser is open (T9).
 
 ## Not in Tolk (binding)
 
@@ -102,8 +103,8 @@ section); it is never a promise.
 
 - Rooms and their administration (making, renaming, leaving; `tolk rooms`, `tolk room`).
 - Members and trust levels (add, remove, change access; `tolk members`, `tolk add`, `tolk access`).
-- Invitations and their QR code (`tolk invite`, `tolk accept`).
-- Chambers and key handling (`tolk key`, `room new --chamber`, the device memory); end-to-end encryption in
+- Invitations and their QR code (`tolk invite`, `tolk accept`; `tolk accept` also registers the stone of a link, which `tolk register` does without an invitation and which stays).
+- Chambers and key handling (`tolk key`, not to be confused with `tolk stone key`, the status keys of a stone, which stay; `room new --chamber`, the device memory); end-to-end encryption in
   general, until it is designed (T9).
 - Chat (`tolk chat`).
 - Features: the calendar, plans and location.

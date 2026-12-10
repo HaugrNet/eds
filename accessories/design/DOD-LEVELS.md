@@ -1,6 +1,7 @@
 # Definition of done by levels
 
-Status: **in force since 2026-12-03** (adopted by the owner). This is the process
+Status: **in force since 2026-12-03** (adopted by the owner; the acceptance criteria of
+L2, approved by both reviews, were added by the owner on 2026-12-10). This is the process
 for every ticket, of the backend, Rune or Tolk, whoever works on it. It sits on top
 of the Definition of done in `PLAN.md` (rules 1 to 12, which all stay) and of the
 branch scheme and review rounds in `ITERATIONS.md`: it puts them into levels and
@@ -91,6 +92,16 @@ Written by the coordinator, at most two pages:
 - The **proof plan**: how we will know it works, written before the code: the
   failing case on the unchanged code (a test or a proof of concept that fails now
   and must pass after), the cases that must stay green, and what cannot be tested.
+- The **acceptance criteria**: a numbered list of what must be true when the ticket
+  is done, taken from the owner's acceptance (L0) and the requirement (L1). Each
+  criterion is one statement which can be checked, at best one which can be written
+  as a test: it names the behaviour, the case and the expected outcome (and the test
+  class, where one is foreseen), so that a reader can say "met" or "not met" without
+  asking. A criterion which cannot be a test (a sentence of a document, a behaviour
+  which needs PostgreSQL, two stones or a browser) says how it is checked instead.
+  The criteria include what must stay as it is. They are the measure of the ticket
+  for both reviews: the design reviewer (R2) approves them before any code, the
+  implementation reviewer (R4) approves that each is met.
 - The **size**: the files expected to change and roughly how many lines. It is
   information for the reviewer and the owner (a design which has grown past what
   was expected is a signal), not a limit.
@@ -99,10 +110,16 @@ Written by the coordinator, at most two pages:
 reject it. It reads the code, searches for everyone else the change takes effect
 for (callers, other stone, clients, documents, tests, generated files), runs the
 failing case against the unchanged code to confirm the problem is real, and
-checks that the proof would actually fail without the fix. It answers with
-findings and evidence only; "nothing found" is a complete answer.
+checks that the proof would actually fail without the fix. It judges the
+acceptance criteria one by one: whether each can be checked as written, whether
+those which can be tests would fail on the unchanged code (or guard something
+which must stay), and whether together they cover the requirement, so that a
+change which meets them all is done. It approves the list or names what is
+missing or cannot be checked. It answers with findings and evidence only;
+"nothing found" is a complete answer.
 
-**G2 (solution accepted)**: R2 has no open finding, and none of these is true:
+**G2 (solution accepted)**: R2 has no open finding and has approved the acceptance
+criteria, and none of these is true:
 
 - the solution is a new mechanism for something which is a limit or a Low;
 - it is a heuristic (name rules, pattern estimators, source-keyed fairness) which
@@ -118,7 +135,10 @@ Implementation does not start before G2.
 
 Written by the implementer, in a branch of its own, from the accepted design.
 
-- Tests first: the failing case fails before and passes after.
+- Tests first: the failing case fails before and passes after. Every acceptance
+  criterion which can be a test is one, and the test says which criterion it
+  checks. The criteria are not changed during the implementation: one which turns
+  out wrong or missing goes back to L2 and through R2.
 - The smallest change; no other topic; no clean-up on the way.
 - Documents and generated files (contract, test data, golden schema) are changed in
   the same commit, regenerated and never merged as text.
@@ -159,11 +179,17 @@ Written by the implementer, in a branch of its own, from the accepted design.
    on the base and nothing the change altered reaches it) becomes a ticket of its
    own and is not fixed on the way. The burden of showing independence is on the
    reviewer and the coordinator, not on the change.
+   The reviewer also goes through the **acceptance criteria** which R2 approved,
+   one by one: it reads the test of each and sees it fail on the base and pass on
+   the change (or makes the check the criterion names), and answers "met" or "not
+   met" for each with its evidence. A test which does not check what its
+   criterion says is "not met".
 3. A miss is also a signal about L2: the coordinator writes in one line which
    question of the solution review would have caught it, and the pattern list gets
    it (see the second look below).
 
-**G4 (done)**: verification green on the final commit; R4 covered the affected code and has no open miss or regression; the
+**G4 (done)**: verification green on the final commit; R4 covered the affected code and has no open miss or regression;
+every acceptance criterion is approved twice, as written by R2 and as met by R4; the
 claims in the commit message and the documents were checked (rule 7).
 
 ### L5: close
@@ -242,7 +268,7 @@ Whether to set up a standing reviewer with a larger list is a decision of its ow
 | 3 Coverage at least 95 % | L4 verification |
 | 4 SonarQube finds nothing new | L4 verification |
 | 5 The review is thorough | R2 before, R4 after, whole-code review per set |
-| 6 A bug gets a test which fails without its fix | L2 proof plan, L3 tests first |
+| 6 A bug gets a test which fails without its fix | L2 proof plan and acceptance criteria, L3 tests first, R4 per criterion |
 | 7 What is claimed was checked | every gate, L5 report |
 | 8 Decisions are written into the plans | L5, with the change |
 | 9 The branches are the user's (exception: iteration merge) | L5 |
@@ -261,8 +287,9 @@ Acceptance:    <in the owner's words>
 
 L1 Requirement: <invariants, tolerated failures, affected parties, questions + answers>   G1: <owner, date>
 L2 Solution:    <options, chosen, rejected, proof plan, size>                             R2: <reviewer, result>  G2: <date>
+   Criteria:    <1. ... (test) 2. ... (test) 3. ... (how it is checked)>                  R2: <approved, date>
 L3 Change:      <branch, commits, deviations>                                             G3
-L4 Verified:    <numbers>   R4: <reviewer, misses>                                        G4
+L4 Verified:    <numbers>   R4: <reviewer, misses; criteria 1..n met>                     G4
 L5 Closed:      <merge commit, FINDINGS rows, report>
 ```
 

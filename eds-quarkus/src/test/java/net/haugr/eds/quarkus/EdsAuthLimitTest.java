@@ -57,9 +57,6 @@ import org.junit.jupiter.api.Test;
 final class EdsAuthLimitTest {
 
     private static final int AUTH_WARNING = ReturnCode.AUTHENTICATION_WARNING.getCode();
-    private static final int BUSY = ReturnCode.SERVICE_BUSY.getCode();
-    // A busy answer comes after a wait of two seconds for a place: this many are far more than twenty checks need.
-    private static final int BUSY_TRIES = 30;
     private static final String ADMIN_CREDENTIAL = encode("Admin-Passphrase-For-Testing-Only");
     private static final String VICTIM = "auth-limit-victim";
     private static final String VICTIM_CREDENTIAL = encode("Auth-Limit-Victim-Passphrase-For-Testing-Only");
@@ -132,23 +129,6 @@ final class EdsAuthLimitTest {
                 .extract().path("returnCode");
     }
 
-    /**
-     * The answer to a passphrase which was checked. The stone checks only so
-     * many passphrases at once, fewer for one source and by the number of
-     * processors, and answers the others as busy without checking or counting
-     * them: on a machine of eight cores it took less than the 20 at once of
-     * the test below, which then met a busy answer where it expected a wrong
-     * passphrase (R9-TEST-2). A busy answer is asked again, as a client does.
-     */
-    private static int authenticateWhenThereIsAPlace(final String account, final String credential) {
-        int answer = authenticate(account, credential);
-        for (int tries = 1; (answer == BUSY) && (tries < BUSY_TRIES); tries++) {
-            answer = authenticate(account, credential);
-        }
-
-        return answer;
-    }
-
     @Test
     void testAccountLocksAndCountSurvivesRollback() {
         // The administrator claimed the stone with its login (apiRoot); then a victim
@@ -190,7 +170,7 @@ final class EdsAuthLimitTest {
             for (int i = 0; i < CONCURRENT_ATTEMPTS; i++) {
                 results.add(pool.submit(() -> {
                     start.await();
-                    return authenticateWhenThereIsAPlace(CONCURRENT_VICTIM, WRONG_CREDENTIAL);
+                    return authenticate(CONCURRENT_VICTIM, WRONG_CREDENTIAL);
                 }));
             }
             start.countDown();

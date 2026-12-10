@@ -42,7 +42,7 @@ NOTES = {
  'CLI-6': 'the reviewer found a kernel check of the peer on Linux and macOS and none on Windows',
  'T2-1': 'see R9-TOLK-7 (b)',
  'TEST-1': 'the class passed in the run of 2026-12-10; not repeated 200 times',
- 'TEST-2': 'the flood test of `PeersTest` failed in four of six whole runs of eds-core on this machine (12.8 to 20.5 s against the bound of 10 s), and it stops `./eds.sh build --test` before FitNesse and the flow step. A fix is written on `iteration/round-9` (the bound is one for a stall, 120 s) and not yet run',
+ 'TEST-2': 'the flood test of `PeersTest` failed in four of six whole runs of eds-core on this machine (12.8 to 20.5 s against the bound of 10 s), and it stops `./eds.sh build --test` before FitNesse and the flow step. Fixed on `iteration/round-9` (dd8bc3fc: the bound is one for a stall, 120 s): the class ran green, 32 of 32, on 2026-12-10 (the flood took about 20 s beside WriteLimitTest); the whole suite was not run again with it. The second half of the row (EdsSlowReaderTest) is untouched',
  'R2-HTTP-7 / R5-BBOX-2 / R6-BBOX-3': 'and "ready" comes before the claim gate is set: R9-OPS-7',
  'ACCESS-2': 'it is what makes R9-TOLK-1 reachable',
 }

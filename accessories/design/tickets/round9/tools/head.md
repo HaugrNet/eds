@@ -29,7 +29,7 @@ This plan is temporary (`ITERATIONS.md`, `PLAN.md` Definition of done, rule 5).
 
 **The website** (`eds-website`) is the page for the day EDS 2.0 is final (owner, 2026-12-10), so that nothing it offers exists yet is no fault; R9-WEB-1 lists what must be true on that day. Its wording was sharpened on 2026-12-10 (eds-website 3d29a7b): the one sentence is now "The server stores what it cannot read without you", Tolk "watches over your stones" and names its three tasks, and a line says what stays readable. The row for the sentence (R9-WEB-2) is closed and has left the file.
 
-**One row blocks 2.0: R9-AUTHZ-1**, which is fixed on `iteration/round-9` and waits for the rest of its verification and the merge. Proposed to fix first after it: R9-HTTP-4 and R9-DATA-1 in the stone; in the clients, keeping Tolk out of chambers (R9-E2E-1) and, for Rune, R9-E2E-2 and R9-RUNE-1. The flaky tests TEST-2, R9-TEST-1 and R9-TEST-2 stopped the project's own build with tests on the machine of this review; their fixes are written on the same branch and not yet run.
+**One row blocks 2.0: R9-AUTHZ-1**, which is fixed on `iteration/round-9` and waits for the rest of its verification and the merge. Proposed to fix first after it: R9-HTTP-4 and R9-DATA-1 in the stone; in the clients, keeping Tolk out of chambers (R9-E2E-1) and, for Rune, R9-E2E-2 and R9-RUNE-1. The flaky tests TEST-2 and R9-TEST-1 stopped the project's own build with tests on the machine of this review; they are fixed on the same branch and their two classes ran green, the whole build was not run again. R9-TEST-2 (EdsAuthLimitTest) is open: a first fix did not help and was taken back.
 
 ## Design points stated by the owner on 2026-12-10
 

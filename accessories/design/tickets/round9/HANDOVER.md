@@ -17,7 +17,7 @@ computer. Everything named here is in git; nothing of it lives only on the first
 3. **`DOD-LEVELS.md`**: a solution carries acceptance criteria which the design review (R2) approves and the
    implementation review (R4) checks one by one (the owner, 2026-12-10).
 4. **R9-AUTHZ-1** (the blocker: the claim gate of a stone was open until its start had armed it): fixed, see below.
-5. **Three flaky tests** fixed in the test code, **not yet run**: see below.
+5. **Two flaky tests fixed** in the test code (their classes ran green); a third is open: see below.
 6. Four tickets written under the new process: `R9-AUTHZ-1.md`, `R9-DATA-1.md`, `R9-HTTP-1.md`, `R9-HTTP-4.md` in this
    folder (requirement, solution, acceptance criteria, and what the reviews said).
 
@@ -47,24 +47,27 @@ account), the fix never in four.
   "ready" comes before the gate is set (row R9-OPS-7). If a first claim is refused there, it is a miss of this ticket.
 - Close: take the row R9-AUTHZ-1 out of `FINDINGS.md` (in `tools/new_stone.py`, then regenerate, see below).
 
-## The three flaky tests: written, not run
+## The three flaky tests
 
-- **R9-TEST-1** `WriteLimitTest` (eds-core): three tests now hold one connection over their transactions
-  (`sessionWhichKeepsItsConnection`) and assert that it is the same connection. The cause (the pool hands another
-  connection for the next transaction) was read in the code, not confirmed by a run.
-- **TEST-2** `PeersTest` flood test (eds-core): the bound of 10 s is now `FLOOD_MILLIS` = 120 s, a bound for a stall.
-  The second half of the row (`EdsSlowReaderTest`, 4500 ms) was not touched.
-- **R9-TEST-2** `EdsAuthLimitTest.testFailuresAtTheSameMomentAllCount` (eds-quarkus): a busy answer (503) is asked
-  again (`authenticateWhenThereIsAPlace`).
+- **R9-TEST-1** `WriteLimitTest` (eds-core): fixed (dd8bc3fc). Three tests hold one connection over their
+  transactions (`sessionWhichKeepsItsConnection`) and assert that it is the same connection. Run on 2026-12-10 in a
+  worktree of the branch: 27 of 27 green.
+- **TEST-2** `PeersTest` flood test (eds-core): fixed (dd8bc3fc). The bound of 10 s is `FLOOD_MILLIS` = 120 s, a bound
+  for a stall. Run with the class above: 32 of 32 green. The second half of the row (`EdsSlowReaderTest`, 4500 ms) was
+  not touched.
+- **R9-TEST-2** `EdsAuthLimitTest.testFailuresAtTheSameMomentAllCount` (eds-quarkus): **open**. A first fix (ask a busy
+  answer again, up to 30 times) did not help: after 80 s the test still met a 503, so it is no passing shortage of
+  places. The fix was taken back and the test is as it was; it fails on a machine of eight cores, also on the code
+  before all of this. The cause is not known; the row says where to look.
 
 **First thing to do on the other computer:**
 
-    ./mvnw -o -B -ntp -pl eds-api,eds-core test -Dtest='WriteLimitTest,PeersTest' -Dsurefire.failIfNoSpecifiedTests=false
-    ./mvnw -o -B -ntp -Dstone -pl eds-api,eds-core,eds-quarkus test -Dtest=EdsAuthLimitTest -Dsurefire.failIfNoSpecifiedTests=false
     ./eds.sh build --test --no-sonar        # the whole gate, with FitNesse and the flow step
 
-If one of the three is still red, its fix is wrong: back to the row, not a rerun. When they are green their rows leave
-`FINDINGS.md` (TEST-2 keeps its second half).
+It will stop at `EdsAuthLimitTest` if that machine answers as the first did. Then:
+`./mvnw -o -B -ntp -Dstone -pl eds-api,eds-core,eds-quarkus test -Dtest=EdsAuthLimitTest -Dsurefire.failIfNoSpecifiedTests=false`
+and the answer's `returnMessage` and the log of the test stone say which limit it is. When the whole suite was green
+with the two fixes, TEST-2 (its first half) and R9-TEST-1 leave `FINDINGS.md`.
 
 ## R9-DATA-1 and R9-HTTP-1: at the design gate (G2), no fix code
 

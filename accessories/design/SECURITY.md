@@ -436,6 +436,7 @@ The MasterKey is the one secret a database thief does not have.
 - DNS lookups have no timeout of their own: the caller stops at the deadline, but the lookup keeps its permit until it ends.
 - A file read cannot be interrupted. A file swapped for a pipe between the check and the open, or a hung network mount, blocks its thread for good (the swap needs local write access); the slot is lost until a restart. After two such reads every URL source is refused until then; a secret sent inline still works.
 - A configured source which is refused (`http:`, a redirect, more than 16 KiB, `file://host/…`) leaves the stone locked, and the log says why.
+- A source may be a pseudo-file (`file:///proc/self/environ`, whose content is the stone's environment) or a file which is not on a disk: a regular file within 16 KiB is all the check asks, and a `file:` source which group or others may read is refused at the claim and only warned about at the start (Kubernetes mounts a secret readable by the group), so a refusal of the starting source is not made. Only the operator who holds the claim code, or who starts the stone, names a source (CRYPTO-2, BLACKBOX4-3 and BLACKBOX3-7, accepted 2026-12-11).
 - Rejected: reading the URL of the request when it is the configured one (the time would tell the configured URL); a lower floor than the deadline (it would still tell a closed from a silent address).
 
 ## Replacing the MasterKey
@@ -559,6 +560,7 @@ Each is argued in its chapter; this is the list.
 - The running stone's memory holds the MasterKey and, during a request, content of non-chamber Circles.
 - No header read deadline (accepted, Q15: Vert.x has none; a client which trickles its headers keeps a connection until the idle timeout); no limit of connections open at once; the proxy bounds them (`RUNNING.md`, "Behind a Reverse Proxy": headers received completely with a deadline, connections limited by address).
 - DNS rebinding of a MasterKey source, for those who may name one.
+- A MasterKey source may be a pseudo-file such as `/proc/self/environ`, and the starting source is not refused for being readable by its group (CRYPTO-2 and BLACKBOX4-3, accepted 2026-12-11: only the operator names a source, and Kubernetes mounts secrets so).
 - Claims held by a database session stop rotations and the sanity job until the owner ends it; the stone counts and tells (PEER-2, accepted 2026-12-07).
 - A stalled upload holds its place, its row locks and its connection until the 60 second read timeout of the HTTP layer; the pool reserve keeps the other writes going (R5-DATA-3 and R6-DATA-6, accepted 2026-12-07).
 - Many requests just under the body limit cost memory up to the budget.

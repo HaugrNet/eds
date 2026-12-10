@@ -46,6 +46,10 @@ NOTES = {
  'R2-HTTP-7 / R5-BBOX-2 / R6-BBOX-3': 'and "ready" comes before the claim gate is set: R9-OPS-7',
  'ACCESS-2': 'it is what makes R9-TOLK-1 reachable',
 }
+STATUS_SET = {
+ 'CRYPTO-2 / R6-BBOX-16': 'Accepted (owner, 2026-12-11: what is left is BLACKBOX4-3; a refusal of the starting source can break Kubernetes secrets, so no code; written in SECURITY.md, "The MasterKey source")',
+ 'BLACKBOX3-7': 'Accepted (owner, 2026-12-11: with CRYPTO-2; the claim refuses a source which group or others may read, 69da6e0b; the rest is BLACKBOX4-3)',
+}
 SCOPES = [('Backend', 'The stone'), ('Chambers', 'Chambers (the convention both clients share)'), ('Rune', 'Rune'), ('Tolk', 'Tolk'), ('Ops', 'Operations and build'), ('Docs', 'Documents'), ('Website', 'The website (repository `eds-website`)')]
 SEV = {'Critical': 0, 'High': 1, 'Medium': 2, 'Low': 3, 'Info': 4}
 VER = {'coord': 'read briefly by the coordinator, not reviewed', 'code': 'read in the code again by the coordinator', 'reviewer': 'traced by the reviewer', 'plausible': 'plausible: the logic was traced, the effect not shown', 'experiment': 'run by the reviewer'}
@@ -59,6 +63,8 @@ def state(r):
 def cell(t): return t.replace('|', '\\|').replace('\n', ' ')
 
 carried = [r for r in rows if r['id'] not in FOLDED]
+for r in carried:
+    if r['id'] in STATUS_SET: r['status'] = STATUS_SET[r['id']]
 out = [HEAD.rstrip('\n'), '']
 
 # ---- counts
@@ -115,7 +121,7 @@ out += ['## Owner decisions waiting', '',
  open('./decisions.md', encoding='utf-8').read().strip('\n'), '',
  '**Carried over** (as written before 2026-12-10; "now" is the behaviour of the tree, "parked" is what `iteration/round-2` would bring)', '']
 dec = section('Owner decisions waiting', 'Parked work').split('\n')
-dec = [l for l in dec if not l.startswith('Nothing here is decided')]
+dec = [l for l in dec if not l.startswith('Nothing here is decided') and not l.startswith('- MasterKey file sources.')]
 out += ['\n'.join(dec).strip('\n'), '']
 out += ['## Parked work', '', 'Kept as it was written. The branch `iteration/round-2` is not in the checkout this file was written on (2026-12-10: `feature/refactor` and `master` only), so nothing below was read again.', '', section('Parked work', 'Known limits'), '']
 out += ['## Known limits', '', section('Known limits', 'Details'), '']

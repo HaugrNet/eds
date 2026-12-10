@@ -14,7 +14,7 @@ This plan is temporary (`ITERATIONS.md`, `PLAN.md` Definition of done, rule 5).
 
 **The stone** (eds-api, eds-core, eds-quarkus) was the focus until now, and it shows: the reviewers of the cryptography, of the Circles, data and features, of the persistence and of the HTTP layer found the primitives, the binding of keys and rows, the trust levels, the lock order and the accounting sound, and no way for a member, an outsider or a reader of the database to read what they should not. Round 9 still found two things to fix before anything else, and a third which is cheap:
 
-- **R9-AUTHZ-1** (High): the claim gate is open until the start has armed it. A stone without accounts can be claimed without the claim code in the seconds of its start, and for up to the retry interval when it waited for its database. This is the kind of finding the file calls a blocker (taking over the stone); the fix is a few lines.
+- **R9-AUTHZ-1** (High): the claim gate is open until the start has armed it. A stone without accounts can be claimed without the claim code in the seconds of its start, and for up to the retry interval when it waited for its database. It is a blocker (owner, 2026-12-10: taking over the stone); the fix is a few lines.
 - **R9-HTTP-4** (High): an anonymous client which opens sockets, never reads and sends pings takes the stone down with an OutOfMemoryError. The reviewer ran it against a stone built from this tree. The limit which was accepted as R8-HTTP-2a rested on a bound ("5 seconds before AUTH") which does not hold.
 - **R9-DATA-1** (Medium): a sealed time which falls in the hour the clock skips in spring is stored an hour off, and the Circle or account then fails its own seal until the operator reseals. No attacker is needed; the image and `eds.sh` set `TZ=Europe/Berlin`.
 
@@ -30,7 +30,7 @@ This plan is temporary (`ITERATIONS.md`, `PLAN.md` Definition of done, rule 5).
 
 **The website** (`eds-website`) is the page for the day EDS 2.0 is final (owner, 2026-12-10), so that nothing it offers exists yet is no fault; R9-WEB-1 lists what must be true on that day. Its wording was sharpened on 2026-12-10 (eds-website 3d29a7b): the one sentence is now "The server stores what it cannot read without you", Tolk "watches over your stones" and names its three tasks, and a line says what stays readable. The row for the sentence (R9-WEB-2) is closed and has left the file.
 
-No row is decided as a blocker; **R9-AUTHZ-1 is proposed as one**, and R9-HTTP-4 and R9-DATA-1 as the ones to fix first in the stone; in the clients, keeping Tolk out of chambers (R9-E2E-1) and, for Rune, R9-E2E-2 and R9-RUNE-1.
+**One row blocks 2.0: R9-AUTHZ-1** (the owner's decision of 2026-12-10). Proposed beside it: R9-HTTP-4 and R9-DATA-1 as the ones to fix first in the stone; in the clients, keeping Tolk out of chambers (R9-E2E-1) and, for Rune, R9-E2E-2 and R9-RUNE-1.
 
 ## Design points stated by the owner on 2026-12-10
 
@@ -127,7 +127,7 @@ Found on 2026-12-10:
 
 | ID | Severity | Relevance | Checked | Title |
 |---|---|---|---|---|
-| R9-AUTHZ-1 | High | Blocks (proposal) | checked twice | The claim gate of a stone is open until the start arms it: an unclaimed stone can be claimed without the claim code |
+| R9-AUTHZ-1 | High | Blocks (owner, 2026-12-10) | checked twice | The claim gate of a stone is open until the start arms it: an unclaimed stone can be claimed without the claim code |
 | R9-HTTP-4 / R8-HTTP-2a | High | Fix first (proposal) | run | An anonymous client takes the stone down through the socket: a connection the hub closes is not closed on the wire while the client does not read, and its queued pongs stay (R8-HTTP-2a is not bounded by the 5 seconds) |
 | R9-DATA-1 | Medium | Fix first (proposal) | reviewer | A sealed time which falls in the hour the clock of the JVM skips in spring is stored an hour later than it was sealed: the Circle or Member row then fails its own seal |
 | R9-CRYPTO-1 | Medium | Owner decision | checked twice | `eds_keys` is not sealed and decides whether a rotation which is due starts: one row written by a database writer keeps a removed Trustee's Circle Secret in use, with no seal failing and nothing counted |
@@ -419,7 +419,7 @@ Nothing here is decided; until the owner decides, the safest minimal behaviour s
 
 **New, from 2026-12-10**
 
-- **Is R9-AUTHZ-1 a blocker?** Proposal: yes; it is the take-over of a new stone, and closed with a gate which starts shut.
+- **Decided 2026-12-10: R9-AUTHZ-1 blocks 2.0.** Open under it: what a claim which comes before the start has ended is answered (as an unknown account, proposed; or busy).
 - **The socket (R9-HTTP-4, R9-HTTP-5).** R8-HTTP-2a was accepted on a bound which does not hold. Fix now (close the transport), or accept an anonymous OutOfMemoryError behind "a rate limit in the proxy"? Proposal: fix now. And a cap of the connections of one Member, which R5-HTTP-11 left open?
 - **The time zone (R9-DATA-1).** UTC for the JVM and the JDBC binding changes what existing development databases hold by the zone's offset; before go-live this costs nothing. Decide before the model is frozen.
 - **Decided 2026-12-10: Tolk's three tasks** (files, monitoring, configuring; R9-TOLK-9). Tolk works with neither rooms nor chambers nor features, only with the regular files which are saved. Open under it: is the code outside the tasks taken out or parked; how a file command names where a file lies, as files are stored in rooms; which settings Tolk sets and which it only explains; which checks of configuration it makes.
@@ -533,10 +533,11 @@ The rows of 2026-12-10 in full, then the rows carried over which are open or par
 #### R9-AUTHZ-1: The claim gate of a stone is open until the start arms it: an unclaimed stone can be claimed without the claim code
 
 - Severity: High; read in the code again by the coordinator
-- Scope: The stone; relevance: Blocks (proposal)
+- Scope: The stone; relevance: Blocks (owner, 2026-12-10)
 - Where: ClaimCode.java:93 (`gate = new AtomicReference<>(Gate.OPEN)`), :246-250 (`permits` answers true for OPEN); DatabaseStartup.java:149-176 (`armClaim` runs after `startupBean.startup()`); MasterKeyManager.checkPermitted :907-920; AbstractManager.claimStone
 - What: The gate starts OPEN and is armed only when `StartupBean.startup()` has ended. No request is refused because the start has not ended (`Settings.isReady` is read by the health check only). On a stone without accounts a MasterKey request or a login which arrives before the arming passes `permits()` with no code, makes its account the Stone Administrator and, on the MasterKey path, chooses the MasterKey. The window is the run of the start itself, and up to the retry interval (10 s) plus the start when the stone waited for its database and the schema exists already (an unclaimed stone which is started again). This is the hole the claim code was made to close (REVIEW.md finding 3 of round 1).
 - Reproduction: Not run. Start a PostgreSQL stone whose schema exists and which has no accounts while the database is down, start the database, and poll `POST /api/v1/masterKey` with a name, a passphrase and a secret and no claim code: the first request after the database answers and before the next retry tick has armed the gate succeeds.
+- Owner (2026-12-10): A blocker of 2.0. The ticket (requirement, solution, acceptance criteria) is written; its design review and the change are to come.
 - To close it: Start the gate in a state which permits nothing and let only `start(testStone = true)` or `reset()` open it; refuse the MasterKey request and the claim by a login until `DatabaseStartup` is STARTED. A test which sends a claim before `armClaim`.
 
 #### R9-HTTP-4 / R8-HTTP-2a: An anonymous client takes the stone down through the socket: a connection the hub closes is not closed on the wire while the client does not read, and its queued pongs stay (R8-HTTP-2a is not bounded by the 5 seconds)

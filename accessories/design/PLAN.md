@@ -330,8 +330,11 @@ first.
   - **When.** The gate is on while the stone has no accounts and it is not a test stone
     (`EDS_TEST_STONE=true` keeps the open claim, as FitNesse and the H2 tests need; only on the
     in-memory database: the database chosen decides, so beside `EDS_DB_URL` the flag is
-    ignored). `ClaimCode` (`core.managers`) has three states: open (test stone, or no stone
-    started, as in the unit tests), armed, and spent (claimed, or the stone had accounts when
+    ignored). `ClaimCode` (`core.managers`) has four states: closed (no stone started
+    yet: the state of the process from its first moment, in which nothing claims the stone,
+    so a request which is earlier than the start, or meets a start which failed, claims
+    nothing; R9-AUTHZ-1), open (a test stone only: its start opens the claim, and the unit
+    tests say so in their setup), armed, and spent (claimed, or the stone had accounts when
     it started, or an account was seen: nothing claims it until a restart, which makes a new
     code; it fails closed).
   - **The code.** `EDS_CLAIM_CODE` (or the property `eds.claim.code`) if the operator sets it

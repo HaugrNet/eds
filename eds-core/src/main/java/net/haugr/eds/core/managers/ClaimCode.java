@@ -31,8 +31,11 @@ import org.slf4j.LoggerFactory;
  * Administrator; with the code, only who has it can: whoever reaches a new
  * stone before its owner can't take it.</p>
  *
- * <p>The gate has three states. <b>Open</b>: the claim needs no code, as on a
- * test stone, and in the unit tests, which don't start a stone. <b>Armed</b>:
+ * <p>The gate has four states. <b>Closed</b>: nothing claims the stone. It is
+ * the state of a process from its first moment until the start of the stone
+ * has set the gate, so a request which comes before that claims nothing
+ * (R9-AUTHZ-1). <b>Open</b>: the claim needs no code, on a test stone only,
+ * which the start of one says; the unit tests say it too. <b>Armed</b>:
  * a stone without accounts, started as a stone of its own; the code is the
  * operator's ({@value #ENV}, never printed) or a random 128-bit code, printed
  * once in the log of the start. <b>Spent</b>: nothing claims the stone with a
@@ -70,10 +73,11 @@ public final class ClaimCode {
     private static final int RANDOM_BYTES = 16;
     private static final int GROUP = 4;
 
-    private enum State { OPEN, ARMED, SPENT }
+    private enum State { CLOSED, OPEN, ARMED, SPENT }
 
     /** What the gate is at a moment: the state, and for an armed gate the code and how it is read. Never changed. */
     private static final class Gate {
+        private static final Gate CLOSED = new Gate(State.CLOSED, null, false);
         private static final Gate OPEN = new Gate(State.OPEN, null, false);
         private static final Gate SPENT = new Gate(State.SPENT, null, false);
 
@@ -90,7 +94,8 @@ public final class ClaimCode {
 
     private static final SecureRandom RANDOM = new SecureRandom();
 
-    private final AtomicReference<Gate> gate = new AtomicReference<>(Gate.OPEN);
+    // Closed until the start of the stone has set it: a request which is earlier than the start claims nothing.
+    private final AtomicReference<Gate> gate = new AtomicReference<>(Gate.CLOSED);
 
     /** How the code is compared: in constant time. */
     private final BiPredicate<byte[], byte[]> comparison;
@@ -167,14 +172,15 @@ public final class ClaimCode {
     /**
      * Sets the gate for this start of the stone.
      *
-     * @param testStone   True for a test stone, which keeps the open claim
+     * @param testStone   True for a test stone, which alone has the open claim
      * @param hasAccounts True if the stone has accounts already
      * @param configured  The operator's code, or null for a random one
      * @throws IllegalStateException if the operator's code is too short, see {@link #validate(String)}
      */
     public void start(final boolean testStone, final boolean hasAccounts, final String configured) {
         if (testStone) {
-            reset();
+            // The one place which opens the claim.
+            clear(gate.getAndSet(Gate.OPEN));
             return;
         }
         validate(configured);
@@ -207,9 +213,9 @@ public final class ClaimCode {
         clear(gate.getAndSet(armed));
     }
 
-    /** Opens the claim, as it is on a test stone and where no stone was started. */
+    /** Closes the claim, as it is where no stone was started: nothing claims the stone until a start sets the gate. */
     public void reset() {
-        clear(gate.getAndSet(Gate.OPEN));
+        clear(gate.getAndSet(Gate.CLOSED));
     }
 
     /** Ends the claim code: nothing claims the stone until it is started again. */
@@ -221,7 +227,7 @@ public final class ClaimCode {
      * Ends the code, if there is one, because the stone is seen to have
      * accounts: the claim was committed. A claim which was rolled back is not
      * seen, so the code stays for the next. An open gate (a test stone) stays
-     * open.
+     * open, and a closed one closed.
      */
     public void consume() {
         final Gate seen = gate.get();
@@ -260,7 +266,7 @@ public final class ClaimCode {
     /**
      * Whether a code is needed to claim the stone, now.
      *
-     * @return False on a test stone and where no stone was started
+     * @return False on a test stone only; true also where no stone was started, as nothing claims it then
      */
     public boolean isRequired() {
         return gate.get().state != State.OPEN;

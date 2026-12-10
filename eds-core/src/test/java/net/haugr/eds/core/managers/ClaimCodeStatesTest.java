@@ -28,7 +28,7 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 /**
- * The comparison of the claim code, and the three states of the gate.
+ * The comparison of the claim code, and the four states of the gate.
  *
  * @author Kim Jensen
  * @since EDS 2.0
@@ -73,6 +73,7 @@ final class ClaimCodeStatesTest {
     @Test
     void testTheStates() {
         final ClaimCode gate = ClaimCode.withComparison(MessageDigest::isEqual);
+        gate.start(true, false, null);
         assertFalse(gate.isRequired());
         assertTrue(gate.permits(null));
 
@@ -84,13 +85,56 @@ final class ClaimCodeStatesTest {
         assertTrue(gate.isRequired());
         assertFalse(gate.permits(CODE));
 
+        // Back to where no stone was started: nothing claims it, with or without the code.
         gate.reset();
-        assertTrue(gate.permits(null));
+        assertTrue(gate.isRequired());
+        assertFalse(gate.permits(null));
+        assertFalse(gate.permits(CODE));
+    }
+
+    /**
+     * R9-AUTHZ-1, criterion 1: until the start of the stone has set the gate,
+     * nothing claims the stone. A request which comes before the start is
+     * done found the gate open, and claimed the stone without the code.
+     */
+    @Test
+    void testAGateWhichNoStartHasSetPermitsNothing() {
+        final ClaimCode gate = ClaimCode.withComparison(MessageDigest::isEqual);
+
+        assertTrue(gate.isRequired());
+        assertFalse(gate.permits(null));
+        assertFalse(gate.permits(""));
+        assertFalse(gate.permits(CODE));
+
+        // An account which is seen doesn't open it either.
+        gate.consume();
+        assertTrue(gate.isRequired());
+        assertFalse(gate.permits(null));
+    }
+
+    /** R9-AUTHZ-1, criterion 1: from the closed gate, each start sets the state it sets from any other. */
+    @Test
+    void testEachStartSetsAClosedGate() {
+        final ClaimCode armed = ClaimCode.withComparison(MessageDigest::isEqual);
+        armed.start(false, false, CODE);
+        assertTrue(armed.permits(CODE));
+        assertFalse(armed.permits(null));
+
+        final ClaimCode testStone = ClaimCode.withComparison(MessageDigest::isEqual);
+        testStone.start(true, false, CODE);
+        assertFalse(testStone.isRequired());
+        assertTrue(testStone.permits(null));
+
+        final ClaimCode withAccounts = ClaimCode.withComparison(MessageDigest::isEqual);
+        withAccounts.start(false, true, CODE);
+        assertTrue(withAccounts.isRequired());
+        assertFalse(withAccounts.permits(CODE));
     }
 
     @Test
     void testAClaimEndsTheCodeButLeavesAnOpenGateOpen() {
         final ClaimCode gate = ClaimCode.withComparison(MessageDigest::isEqual);
+        gate.start(true, false, null);
 
         gate.consume();
         assertFalse(gate.isRequired());

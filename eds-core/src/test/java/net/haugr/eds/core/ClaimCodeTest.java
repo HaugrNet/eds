@@ -79,9 +79,46 @@ final class ClaimCodeTest extends DatabaseSetup {
     private static final String WAITED = "waited: ";
 
     @AfterEach
-    void openTheGate() {
+    void closeTheGate() {
+        // The next test opens it again, as every test does (DatabaseSetup).
         System.clearProperty(ClaimCode.PROPERTY);
         ClaimCode.getInstance().reset();
+    }
+
+    // =========================================================================
+    // Before the start of the stone has set the gate (R9-AUTHZ-1, criterion 2)
+    // =========================================================================
+
+    @Test
+    void testBeforeTheStartHasSetTheGateALoginClaimsNothing() {
+        freshStone();
+        // Where no stone was started: not spent and not armed, as a request finds it which is earlier than the start.
+        ClaimCode.getInstance().reset();
+
+        for (final String code : new String[] { null, "", CODE }) {
+            final EDSResponse response = fetchMembers(CLAIMER, code);
+
+            assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), response.getReturnCode(), response.getReturnMessage());
+        }
+        assertEquals(0L, dao.countMembers());
+    }
+
+    @Test
+    void testBeforeTheStartHasSetTheGateAMasterKeyRequestClaimsNothing() {
+        freshStone();
+        deleteMasterKeyRecords();
+        MasterKey.getInstance().lock();
+        ClaimCode.getInstance().reset();
+        final ManagementBean bean = prepareManagementBean();
+
+        // The request which took a stone over: a name, a passphrase and a secret of its own, and no code.
+        final EDSResponse refused = bean.masterKey(masterKeyRequest(null));
+
+        assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), refused.getReturnCode());
+        assertEquals("Invalid credentials.", refused.getReturnMessage());
+        assertFalse(MasterKey.getInstance().isUnlocked());
+        assertNull(dao.findCurrentMasterKey());
+        assertEquals(0L, dao.countMembers());
     }
 
     // =========================================================================

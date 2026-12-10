@@ -58,6 +58,7 @@ import net.haugr.eds.core.jce.MemberKeyPair;
 import net.haugr.eds.core.jce.Crypto;
 import net.haugr.eds.core.jce.MasterKey;
 import net.haugr.eds.core.jce.SecretEDSKey;
+import net.haugr.eds.core.managers.ClaimCode;
 import net.haugr.eds.core.model.CommonDao;
 import net.haugr.eds.core.model.SchemaManager;
 import net.haugr.eds.core.model.Settings;
@@ -173,6 +174,8 @@ public class DatabaseSetup {
             transaction.begin();
         }
         settings.set(StandardSetting.IS_READY.getKey(), "true");
+        // The tests are a test stone: its start, and nothing else, opens the claim (ClaimCode); no test relies on a gate which is open by itself.
+        ClaimCode.getInstance().start(true, false, null);
         installTestMasterKey();
         // The test data (data.sql) was generated with this number of
         // iterations. In production, the StartupBean loads the persisted

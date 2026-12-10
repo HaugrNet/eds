@@ -195,6 +195,7 @@ type Room struct {
 	Name   string
 	Avatar string
 	Trust  string // READ, WRITE, ADMIN, SYSOP; empty when the account isn't in it
+	mark   roomMark
 }
 
 // In reports whether the account is a member of the room.
@@ -232,13 +233,22 @@ func (st *Stone) Rooms(ctx context.Context) ([]Room, error) {
 	}
 	rooms := []Room{}
 	seen := map[string]bool{}
+	rows := map[string]client.Circle{}
+	for _, c := range circles {
+		rows[c.CircleID] = c
+	}
 	for _, t := range trustees {
-		rooms = append(rooms, Room{ID: t.CircleID, Name: t.CircleName, Avatar: t.CircleAvatar, Trust: t.TrustLevel})
+		room := Room{ID: t.CircleID, Name: t.CircleName, Avatar: t.CircleAvatar, Trust: t.TrustLevel}
+		// A room the account is in, which the list has no row for, stays unknown.
+		if row, ok := rows[t.CircleID]; ok {
+			room.mark = markOf(row)
+		}
+		rooms = append(rooms, room)
 		seen[t.CircleID] = true
 	}
 	for _, c := range circles {
 		if !seen[c.CircleID] {
-			rooms = append(rooms, Room{ID: c.CircleID, Name: c.CircleName, Avatar: c.Avatar})
+			rooms = append(rooms, Room{ID: c.CircleID, Name: c.CircleName, Avatar: c.Avatar, mark: markOf(c)})
 		}
 	}
 	sort.Slice(rooms, func(i, j int) bool { return strings.ToLower(rooms[i].Name) < strings.ToLower(rooms[j].Name) })

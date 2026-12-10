@@ -96,6 +96,10 @@ func (c *command) prepare(ctx context.Context, t target, name, mediaType string,
 	if err := service.CheckWrite(t.room); err != nil {
 		return nil, err
 	}
+	// A chamber is refused before any request names a file.
+	if err := t.stone.CheckDestination(ctx, t.room); err != nil {
+		return nil, err
+	}
 	dest, err := resolveDestination(ctx, t, name, parents)
 	if err != nil {
 		return nil, err

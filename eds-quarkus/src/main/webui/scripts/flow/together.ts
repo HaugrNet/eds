@@ -53,6 +53,18 @@ function tolkRefused(what: string, args: string[]): string {
   throw new Error(`${what}: tolk ${args.join(' ')} was not refused`);
 }
 
+/** Runs Tolk on a chamber's files, expecting it to refuse with exit code 7 and to say it is a chamber. */
+function tolkChamber(what: string, args: string[]): void {
+  try {
+    execFileSync(binary, args, { env, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] });
+  } catch (error) {
+    const failed = error as { stderr?: string; status?: number };
+    same(what, [failed.status, (failed.stderr ?? '').includes('is a chamber')], [7, true]);
+    return;
+  }
+  throw new Error(`${what}: tolk ${args.join(' ')} was not refused`);
+}
+
 /** The result of a Tolk command for one room, from its JSON. */
 function result(out: string): any {
   const first = JSON.parse(out).results[0];
@@ -92,7 +104,7 @@ try {
   const dinner: CalendarEvent = { uid: 'both-dinner@rune', title: 'Dinner', allDay: false, start: '2026-12-04T19:00', end: '2026-12-04T21:00', zone: 'Europe/Berlin', place: 'Hearth', other: [] };
   // The dinner is for the group, so Rune makes it an activity (anna administers the room she made).
   await anna.do('addTo', chamber, 'calendar', 'activity', { v: 1, ics: writeEvent(dinner) }, undefined, entryName(dinner));
-  const runeFile = await anna.do('putFile', chamber, 'rune.bin', 2 * 65536 + 777);
+  await anna.do('putFile', chamber, 'rune.bin', 2 * 65536 + 777);
 
   step('Tolk accepts her invitation: the link carries the key of the chamber');
   const invited = await anna.do('invite', chamber, 'both-tom', 'WRITE');
@@ -109,12 +121,11 @@ try {
   tolk(['calendar', 'add', 'Breakfast', '--room', 'both:Both', '--start', '2026-12-05 09:00', '--end', '2026-12-05 10:00', '--zone', 'Europe/Berlin', '--place', 'Kitchen']);
   // Tolk's member only writes: what it adds is an event about itself, and it can't change the activity of anna.
   tolkRefused('tom cannot change the activity of anna', ['calendar', 'change', 'both-dinner@rune', '--room', 'both:Both', '--title', 'Mine']);
-  const fetched = join(home, 'rune.bin');
-  tolk(['get', 'both:Both/rune.bin', '-o', fetched]);
-  same('the file Rune encrypted, decrypted by Tolk', sha(readFileSync(fetched)), runeFile.sum);
+  // Tolk does not work with the files of a chamber (it has no code for their encrypted names): exit code 7.
+  tolkChamber('Tolk does not read the file Rune encrypted', ['get', 'both:Both/rune.bin', '-o', join(home, 'rune.bin')]);
   const tolkBytes = randomBytes(3 * 65536 + 99);
   writeFileSync(join(home, 'tolk.bin'), tolkBytes);
-  const sent = result(tolk(['send', join(home, 'tolk.bin'), 'both:Both/', '--output', 'json']));
+  tolkChamber('Tolk does not send a file into the chamber', ['send', join(home, 'tolk.bin'), 'both:Both/', '--output', 'json']);
   const plan = result(tolk(['plan', 'new', 'Weekend', '--room', 'both:Both', '--people', 'both-anna,both-tom,Dana', '--output', 'json']));
   tolk(['plan', 'expense', 'Weekend', '90', 'Cabin', '--room', 'both:Both']);
   tolk(['location', 'report', '53.5511', '9.9937', '--room', 'both:Both', '--note', 'at the harbour']);
@@ -126,8 +137,6 @@ try {
   const events = (await calendar()).map((entry: any) => parseEvent(entry.body.ics) as CalendarEvent);
   same('the calendar', events.map((event: CalendarEvent) => `${event.title} ${event.start} ${event.zone} ${event.place}`).sort(),
     ['Breakfast 2026-12-05T09:00 Europe/Berlin Kitchen', 'Dinner 2026-12-04T19:00 Europe/Berlin Hearth']);
-  const tolkFile = await anna.do('getFile', chamber, sent.id);
-  same('the file Tolk encrypted, decrypted by Rune', [tolkFile.start, tolkFile.sum, tolkFile.unprotected], ['EDSE', sha(tolkBytes), false]);
   const expenses = (await anna.do('bodies', chamber, 'plans', 'expense', plan.id)).map((entry: any) => entry.body);
   await anna.do('addTo', chamber, 'plans', 'expense', { v: 1, text: 'Food', amount: '30.00', currency: 'EUR', paidBy: expenses[0].split[0].who, split: expenses[0].split.slice(0, 2) }, plan.id);
   const all = (await anna.do('bodies', chamber, 'plans', 'expense', plan.id)).map((entry: any) => entry.body);
@@ -178,18 +187,18 @@ try {
   same('the chamber of anna has a second key', (await anna.do('roomKind', chamber)).current, 2);
   await anna.do('send', chamber, 'after the change of key');
   same('Tolk reads old and new', history('both:Both'), ['hello from Rune', 'hello from Tolk', 'after the change of key']);
-  tolk(['get', 'both:Both/rune.bin', '-o', join(home, 'again.bin')]);
-  same('and a file of the earlier key', sha(readFileSync(join(home, 'again.bin'))), runeFile.sum);
+  tolkChamber('Tolk still does not read a file of the chamber', ['get', 'both:Both/rune.bin', '-o', join(home, 'again.bin')]);
   tolk(['chat', '--plain', '--room', 'both:Both', '-m', 'Tolk under the new key']);
   same('Rune reads what Tolk wrote under it', (await anna.do('history', chamber)).map((m: any) => m.text).slice(-2), ['after the change of key', 'Tolk under the new key']);
 
   step('a room which is no chamber: the stone reads along, and both say so');
   tolk(['room', 'new', 'both:Yard']);
   tolk(['chat', '--plain', '--room', 'both:Yard', '-m', 'in a room']);
-  tolk(['cp', 'both:Both/rune.bin', 'both:Yard/']);
+  tolkChamber('Tolk does not copy a file out of the chamber', ['cp', 'both:Both/rune.bin', 'both:Yard/']);
+  tolk(['send', join(home, 'tolk.bin'), 'both:Yard/']);
   const copied = join(home, 'copied.bin');
-  tolk(['get', 'both:Yard/rune.bin', '-o', copied]);
-  same('a copy out of the chamber is the file itself', sha(readFileSync(copied)), runeFile.sum);
+  tolk(['get', 'both:Yard/tolk.bin', '-o', copied]);
+  same('a file in a room goes in and comes back as it is', sha(readFileSync(copied)), sha(tolkBytes));
   const yard: string = (await anna.do('roomId', 'Yard')) ?? '';
   same('anna is not in that room', yard, '');
   tolkRefused('a feature Tolk does not know is not switched on', ['features', 'on', 'nothing', '--room', 'both:Yard']);

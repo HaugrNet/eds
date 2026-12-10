@@ -376,6 +376,10 @@ func (m *model) upload(path string, share bool) tea.Cmd {
 	if m.room == nil {
 		return nil
 	}
+	if refusal := m.room.Refusal(); refusal != nil {
+		m.say(refusal.Error(), true)
+		return nil
+	}
 	if err := service.CheckWrite(m.room); err != nil {
 		m.say(err.Error(), true)
 		return nil
@@ -440,6 +444,12 @@ func (m *model) upload(path string, share bool) tea.Cmd {
 // download saves a file of the room in the directory Tolk was started in,
 // under a name that isn't taken.
 func (m *model) download(id, name string, size int64) tea.Cmd {
+	if m.room != nil {
+		if refusal := m.room.Refusal(); refusal != nil {
+			m.say(refusal.Error(), true)
+			return nil
+		}
+	}
 	t := &transfer{name: name, total: size}
 	m.transfer = t
 	stone, ctx, locale := m.stone, m.ctx, m.locale

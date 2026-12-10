@@ -23,6 +23,14 @@ func (m *model) filesView(w, h int, focused bool) []string {
 		where += " / " + c.name
 	}
 	lines := []string{" " + m.st.muted.Render(where)}
+	// A chamber's files are not listed: the refusal stands in their place.
+	if refusal := m.room.Refusal(); refusal != nil {
+		lines = append(lines, "")
+		for _, line := range wrap(refusal.Error(), max(w-2, 8)) {
+			lines = append(lines, " "+m.st.muted.Render(line))
+		}
+		return lines
+	}
 	if len(m.entries) == 0 {
 		return append(lines, "", " "+m.st.muted.Render(i18n.Rune("No files yet.")))
 	}
@@ -71,6 +79,10 @@ func (m *model) folderID() string {
 // canWrite says, with a note if not, whether the open room may be written.
 func (m *model) canWrite() bool {
 	if m.room == nil {
+		return false
+	}
+	if refusal := m.room.Refusal(); refusal != nil {
+		m.say(refusal.Error(), true)
 		return false
 	}
 	if err := service.CheckWrite(m.room); err != nil {
@@ -244,7 +256,7 @@ func (m *model) move(room service.Room, e service.Entry) {
 		}
 	}
 	for _, other := range m.rooms {
-		if other.ID != room.ID && other.CanWrite() {
+		if other.ID != room.ID && other.CanWrite() && other.Refusal() == nil {
 			to := other
 			target(to.Name, func(ctx context.Context, stone *service.Stone, token string) error {
 				_, err := stone.Client.MoveData(ctx, token, e.DataID, client.ProcessDataRequest{TargetCircleID: to.ID})

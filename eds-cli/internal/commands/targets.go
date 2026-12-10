@@ -66,6 +66,7 @@ type errorJSON struct {
 	Message       string `json:"message"`
 	ReturnCode    int    `json:"returnCode,omitempty"`
 	ReturnMessage string `json:"returnMessage,omitempty"`
+	Reason        string `json:"reason,omitempty"`
 }
 
 // reported is returned when the failures were already shown, target by
@@ -132,7 +133,7 @@ func (c *command) failure(label string, err error) outcome {
 	if !c.json() {
 		c.note("tolk: %s: %s", label, e.Message)
 	}
-	return outcome{Target: label, Error: &errorJSON{e.Code, e.Message, e.ReturnCode, e.ReturnMessage}}
+	return outcome{Target: label, Error: &errorJSON{e.Code, e.Message, e.ReturnCode, e.ReturnMessage, e.Reason}}
 }
 
 // planned is one target of a command in the order it was given: resolved,

@@ -12,6 +12,7 @@ const (
 	NotFound     = 4
 	Network      = 5 // also: the stone is unreachable
 	NotPermitted = 6
+	Refused      = 7 // Tolk itself will not: a chamber, or a room it can not tell about
 )
 
 // Error is an error with an exit code. ReturnCode and ReturnMessage are set
@@ -21,7 +22,15 @@ type Error struct {
 	Message       string
 	ReturnCode    int
 	ReturnMessage string
+	// Reason says why Tolk refused (code Refused): ReasonChamber or ReasonUnknown.
+	Reason string
 }
+
+// The reasons of a refusal by Tolk.
+const (
+	ReasonChamber = "chamber"
+	ReasonUnknown = "unknown"
+)
 
 func (e *Error) Error() string { return e.Message }
 

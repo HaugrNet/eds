@@ -996,6 +996,40 @@ func (s *Stone) Strip(roomName string) {
 	}
 }
 
+// MakeChamber marks a room as a chamber the way the clients do: it gets a
+// shared value (a literal text; no key is made).
+func (s *Stone) MakeChamber(roomName string) { s.SetCircleKey(roomName, `{"e2e":1,"version":1}`) }
+
+// SetCircleKey sets the shared value of a room to any text.
+func (s *Stone) SetCircleKey(roomName, value string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if r := s.roomByName(roomName); r != nil {
+		r.circleKey = value
+	}
+}
+
+// HideRow makes the list of rooms (GET circles) leave out a room, which
+// the account's trustees still name.
+func (s *Stone) HideRow(roomName string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if r := s.roomByName(roomName); r != nil {
+		if s.hidden == nil {
+			s.hidden = map[string]bool{}
+		}
+		s.hidden[r.id] = true
+	}
+}
+
+// Requests returns every request the stone got, reads included, as "METHOD
+// /path" and for those which are not reads the JSON body (not content bytes).
+func (s *Stone) Requests() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]string(nil), s.requests...)
+}
+
 // Secret returns the secret of a member of a room, as the stone holds it.
 func (s *Stone) Secret(roomName, user string) string {
 	s.mu.Lock()

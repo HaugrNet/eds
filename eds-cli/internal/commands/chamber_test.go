@@ -73,54 +73,23 @@ func TestChamberFlow(t *testing.T) {
 		t.Errorf("the history: %v", got)
 	}
 
-	// A file of several chunks goes in encrypted, and comes back unchanged.
-	content := make([]byte, 3*65536+4321)
-	for i := range content {
-		content[i] = byte(i*31 + 7)
-	}
+	// T1: the files of a chamber are not Tolk's: send, get and cp are
+	// refused with exit code 7, and nothing reaches the stone.
 	source := filepath.Join(dir, "big.bin")
-	if err := os.WriteFile(source, content, 0o600); err != nil {
+	if err := os.WriteFile(source, []byte("content"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	must(t, "", "send", source, "work:Vault/")
-	held, ok := work.File("Vault", "big.bin")
-	if !ok || !e2e.IsProtected(held) || int64(len(held)) != e2e.EncryptedLength(int64(len(content))) {
-		t.Fatalf("the stone holds %d bytes, protected: %v", len(held), e2e.IsProtected(held))
+	for _, args := range [][]string{
+		{"send", source, "work:Vault/"},
+		{"get", "work:Vault/big.bin", "-o", "-"},
+		{"cp", "work:Vault/big.bin", "work:Projects/"},
+	} {
+		if code, _, errOut := run("", args...); code != exit.Refused || !strings.Contains(errOut, "is a chamber") {
+			t.Errorf("tolk %s: code %d, %s", args[0], code, errOut)
+		}
 	}
-	target := filepath.Join(dir, "back.bin")
-	got := object(t, must(t, "", "get", "work:Vault/big.bin", "-o", target, "--output", "json"))
-	if back, err := os.ReadFile(target); err != nil || !bytes.Equal(back, content) || got["size"] != float64(len(content)) {
-		t.Errorf("the file came back changed: %v, %v", err, got)
-	}
-	if out := must(t, "", "get", "work:Vault/big.bin", "-o", "-"); out != string(content) {
-		t.Error("the file came back changed through a pipe")
-	}
-	// From a pipe, without a length, and an empty one.
-	must(t, "through a pipe", "send", "-", "work:Vault/piped.txt")
-	if held, _ := work.File("Vault", "piped.txt"); !e2e.IsProtected(held) || len(held) != 54+len("through a pipe")+16 {
-		t.Errorf("a pipe into the chamber: %d bytes", len(held))
-	}
-	if out := must(t, "", "get", "work:Vault/piped.txt", "-o", "-"); out != "through a pipe" {
-		t.Errorf("the piped file: %q", out)
-	}
-	must(t, "", "send", "-", "work:Vault/empty.txt")
-	if held, _ := work.File("Vault", "empty.txt"); len(held) != 70 {
-		t.Errorf("an empty file is a header and a tag, got %d bytes", len(held))
-	}
-	if out := must(t, "", "get", "work:Vault/empty.txt", "-o", "-"); out != "" {
-		t.Errorf("the empty file: %q", out)
-	}
-	// A copy out of the chamber is readable to the stone, one into it isn't.
-	must(t, "", "cp", "work:Vault/big.bin", "work:Projects/")
-	if plain, _ := work.File("Projects", "big.bin"); !bytes.Equal(plain, content) {
-		t.Error("the copy in the room isn't the file")
-	}
-	must(t, "", "cp", "work:Projects/big.bin", "work:Vault/copy.bin")
-	if again, _ := work.File("Vault", "copy.bin"); !e2e.IsProtected(again) || bytes.Equal(again, held) {
-		t.Error("the copy in the chamber isn't encrypted anew")
-	}
-	if out := must(t, "", "get", "work:Vault/copy.bin", "-o", "-"); out != string(content) {
-		t.Error("the copy came back changed")
+	if _, ok := work.File("Vault", "big.bin"); ok {
+		t.Error("a file reached the chamber")
 	}
 
 	// An invitation by link: it carries the invite secret, and accepting it
@@ -144,9 +113,6 @@ func TestChamberFlow(t *testing.T) {
 		t.Errorf("carol reads %v", got)
 	}
 	must(t, "", "chat", "--plain", "--room", "carol:Vault", "-m", "carol here")
-	if out := must(t, "", "get", "carol:Vault/piped.txt", "-o", "-"); out != "through a pipe" {
-		t.Errorf("carol reads the file as %q", out)
-	}
 
 	// Someone without keys is added: they wait, get keys, and an
 	// administrator who looks at the members repairs.
@@ -183,9 +149,6 @@ func TestChamberFlow(t *testing.T) {
 	if got := texts(t, must(t, "", "chat", "--plain", "--room", "birgit:Vault", "--history", "5")); len(got) != 3 || got[2] != "after carol left" {
 		t.Errorf("birgit reads old and new: %v", got)
 	}
-	if out := must(t, "", "get", "birgit:Vault/big.bin", "-o", "-"); out != string(content) {
-		t.Error("a file of the earlier key came back changed")
-	}
 	if code, _, _ := run("", "chat", "--plain", "--room", "carol:Vault", "--history", "5"); code == exit.OK {
 		t.Error("carol, removed, still reads the chamber")
 	}
@@ -195,8 +158,8 @@ func TestChamberFlow(t *testing.T) {
 	if keys := object(t, must(t, "", "key", "show", "second", "--output", "json")); keys["keys"] != "locked" || keys["fingerprint"] != fingerprint {
 		t.Errorf("on a further device: %v", keys)
 	}
-	if code, _, errOut := run("", "send", source, "second:Vault/again.bin"); code == exit.OK || !strings.Contains(errOut, "tolk key unlock") {
-		t.Errorf("writing without the keys: code %d, %s", code, errOut)
+	if code, _, errOut := run("", "send", source, "second:Vault/again.bin"); code != exit.Refused || !strings.Contains(errOut, "is a chamber") {
+		t.Errorf("a file into a chamber without the keys: code %d, %s", code, errOut)
 	}
 	if code, _, _ := run("not a key\n", "key", "unlock", "second", "--key-stdin"); code == exit.OK {
 		t.Error("something else was taken as the recovery key")
@@ -222,23 +185,7 @@ func TestChamberFlow(t *testing.T) {
 	if code, _, errOut := run("", "chat", "--plain", "--room", "work:Vault", "-m", "in the clear?"); code == exit.OK || !strings.Contains(errOut, "was a chamber") {
 		t.Errorf("a stripped chamber: code %d, %s", code, errOut)
 	}
-	if code, _, errOut := run("", "send", source, "work:Vault/clear.bin"); code == exit.OK || !strings.Contains(errOut, "was a chamber") {
+	if code, _, errOut := run("", "send", source, "work:Vault/clear.bin"); code != exit.Refused || !strings.Contains(errOut, "is a chamber") {
 		t.Errorf("a file into a stripped chamber: code %d, %s", code, errOut)
-	}
-}
-
-// Content of a chamber which no app that knows chambers wrote is told as
-// such, and not copied as part of it.
-func TestUnprotectedContentInAChamber(t *testing.T) {
-	work, _ := world(t)
-	must(t, "", "room", "new", "work:Vault", "--chamber")
-	// Another app writes into the chamber as it would into a room.
-	work.PutFile("Vault", "plain.txt", []byte("written in the clear"))
-	code, out, errOut := run("", "get", "work:Vault/plain.txt", "-o", "-")
-	if code != exit.OK || out != "written in the clear" || !strings.Contains(errOut, "not protected") {
-		t.Errorf("unprotected content: code %d, %q, %s", code, out, errOut)
-	}
-	if code, _, errOut := run("", "cp", "work:Vault/plain.txt", "work:Vault/copy.txt"); code == exit.OK || !strings.Contains(errOut, "not protected") {
-		t.Errorf("copying unprotected content: code %d, %s", code, errOut)
 	}
 }

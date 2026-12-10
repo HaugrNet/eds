@@ -6,6 +6,7 @@
 package fakestone
 
 import (
+	"bytes"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -49,6 +50,10 @@ type Stone struct {
 	// refusals counts the wrong passphrases which the acts which last were given; refuseLasting makes every one wrong.
 	refusals      int
 	refuseLasting bool
+	// requests is the log of every request: method, path and the JSON body (not the content bytes).
+	requests []string
+	// hidden are the rooms the list of rooms (GET circles) leaves out.
+	hidden map[string]bool
 }
 
 type account struct {
@@ -217,6 +222,17 @@ func (s *Stone) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	parts := strings.Split(strings.Trim(path, "/"), "/")
+	if path != "/socket" {
+		entry := r.Method + " " + r.URL.RequestURI()
+		if r.Method != http.MethodGet && !(len(parts) == 3 && parts[0] == "data" && parts[2] == "content") {
+			raw, _ := io.ReadAll(r.Body)
+			r.Body = io.NopCloser(bytes.NewReader(raw))
+			entry += " " + string(raw)
+		}
+		s.mu.Lock()
+		s.requests = append(s.requests, entry)
+		s.mu.Unlock()
+	}
 	if path == "/socket" {
 		s.socket(w, r)
 		return
@@ -327,7 +343,7 @@ func (s *Stone) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		list := []response{}
 		for _, room := range s.rooms {
-			if _, in := room.members[me.name]; in || me.admin {
+			if _, in := room.members[me.name]; (in || me.admin) && !s.hidden[room.id] {
 				list = append(list, response{"circleId": room.id, "circleName": room.name, "avatar": room.avatar, "circleKey": room.circleKey})
 			}
 		}

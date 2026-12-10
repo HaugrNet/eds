@@ -421,6 +421,7 @@ func helpTopics() []helpTopic {
 					cmd("4", i18n.T("Not found.")),
 					cmd("5", i18n.T("No connection to the stone.")),
 					cmd("6", i18n.T("Not permitted.")),
+					cmd("7", i18n.T("Refused by Tolk: a chamber, or a room Tolk cannot tell is not one. With --output json the error has a \"reason\".")),
 				}},
 				{i18n.T("Environment"), []helpItem{
 					cmd("TOLK_ALLOW_HTTP",

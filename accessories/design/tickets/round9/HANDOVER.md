@@ -37,8 +37,10 @@ account), the fix never in four.
   tests. A whole Maven build (`./mvnw -o install -Dmaven.test.failure.ignore=true`) was run on the tree with the fix:
   eds-api 597 green; eds-core 2555 with 3 failures (the two of `WriteLimitTest`, the flood test of `PeersTest`);
   eds-quarkus 240 with 1 failure (`EdsAuthLimitTest.testFailuresAtTheSameMomentAllCount`); eds-testing's 31 unit tests
-  green. **`FitNesseSuiteIT` was still running when this was written: its result is not known.** The flow step (Rune
-  and Tolk against a stone, `accessories/test/flow-gate.sh`) was not run.
+  green. `FitNesseSuiteIT` against the stone with the fix: **green** (`./mvnw -o install -pl eds-testing`, 1 suite in
+  119 s, after a stale stone of an earlier experiment was stopped which held port 18080; `TwoStonesIT` and
+  `MasterKeyRotationIT` skipped, as without `-Pit`). So the harness risk of R4 did not show in FitNesse. The flow step
+  (Rune and Tolk against a stone, `accessories/test/flow-gate.sh`) was not run.
 - Rule 3 (coverage at least 95 %): not looked at.
 - Rule 4 (SonarQube): skipped for this run by the owner; no `SONAR_HOST_URL` and `SONAR_TOKEN` on the first machine.
 - Rule 11 (the SBOM run): not run.

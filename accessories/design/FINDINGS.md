@@ -28,7 +28,7 @@ This plan is temporary (`ITERATIONS.md`, `PLAN.md` Definition of done, rule 5).
 
 **The documents** say more than is true in a few places which matter: the README's "sees only ciphertext" and "every row is sealed" (R9-DOC-1), and the "done" of RUNE.md and TOLK.md, which also describe a Tolk with chambers, chat and features (R9-DOC-2).
 
-**The website** (`eds-website`) is the page for the day EDS 2.0 is final (owner, 2026-12-10), so that nothing it offers exists yet is no fault; R9-WEB-1 lists what must be true on that day. Its wording matters now: "The server stores what it cannot read" is meant of the content, not of the metadata, and a more precise wording is being looked for (R9-WEB-2 holds candidates); "Watches over Rune and Stone" does not fit Tolk.
+**The website** (`eds-website`) is the page for the day EDS 2.0 is final (owner, 2026-12-10), so that nothing it offers exists yet is no fault; R9-WEB-1 lists what must be true on that day. Its wording was sharpened on 2026-12-10 (eds-website 3d29a7b): the one sentence is now "The server stores what it cannot read without you", Tolk "watches over your stones" and names its three tasks, and a line says what stays readable. The row for the sentence (R9-WEB-2) is closed and has left the file.
 
 No row is decided as a blocker; **R9-AUTHZ-1 is proposed as one**, and R9-HTTP-4 and R9-DATA-1 as the ones to fix first in the stone; in the clients, keeping Tolk out of chambers (R9-E2E-1) and, for Rune, R9-E2E-2 and R9-RUNE-1.
 
@@ -41,11 +41,11 @@ These sharpen the design; the rows named are where the tree does not yet match t
 - **A feature is identified by what is stored in its `.<feature>` folder.** The stone makes that folder itself, refuses a name with a dot first in every data request, and lets only the feature write below it (`FeatureFolder`). Open against it: the guard asks for the dot of the unsealed name before it looks at the sealed link of the folder (R9-FEAT-2); the read paths of the Data API show entries which are past their age (R9-FEAT-3) and, with `includeHidden`, the folder of a feature which is off (R9-FEAT-5 e); the feature folder keeps its plain name in a chamber, which E2E.md lists among what the stone still sees.
 - **Tolk has three tasks: files, monitoring, configuring.** It works with neither rooms nor chambers nor features, only with the regular files which are saved, so the `.<feature>` folders are not Tolk's either; how it is to support end-to-end encryption has no design yet (R9-TOLK-9).
 - **Rune and Tolk are early proofs of concept**, made to find what the stone lacked.
-- **The website is the page for the day EDS 2.0 is final** (R9-WEB-1, R9-WEB-2).
+- **The website is the page for the day EDS 2.0 is final** (R9-WEB-1).
 
 ## The review of 2026-12-10 (round 9)
 
-Twelve reviewers, each with one area and no knowledge of this file or of `REVIEW.md`: cryptography and the two rotations; authentication, Sessions and accounts; Circles, data and features; persistence and the peers; REST and streaming; the socket and the Quarkus layer; Rune's keys and Session; Rune's panes and features; Tolk's core; Tolk's commands and TUI; build, operations and supply chain; and an audit of what the documents and the website say against the code. The coordinator matched every finding against the 141 rows by reading both, and read the code again for the findings which weigh most (the column "Checked" of the Overview says which). 65 rows are new (the Info rows each hold a number of small items); 30 rows which existed were found again or touched and carry a note ("2026-12-10:" in the status).
+Twelve reviewers, each with one area and no knowledge of this file or of `REVIEW.md`: cryptography and the two rotations; authentication, Sessions and accounts; Circles, data and features; persistence and the peers; REST and streaming; the socket and the Quarkus layer; Rune's keys and Session; Rune's panes and features; Tolk's core; Tolk's commands and TUI; build, operations and supply chain; and an audit of what the documents and the website say against the code. The coordinator matched every finding against the 141 rows by reading both, and read the code again for the findings which weigh most (the column "Checked" of the Overview says which). 64 rows are new (the Info rows each hold a number of small items); 30 rows which existed were found again or touched and carry a note ("2026-12-10:" in the status).
 
 What was run: the socket finding (R9-HTTP-4) against a stone-only JAR built from a copy of the tree; the conversion of a time on H2 for R9-DATA-1; several Tolk findings against `internal/fakestone` in a copy; `go vet` and `go test -race` on a copy of Tolk. Everything else was read, not run. No finding was run on PostgreSQL, on two stones, or in a browser.
 
@@ -102,10 +102,10 @@ One row is one flaw. "New" are the rows of 2026-12-10, all open; the others are 
 |---|---|---|---|---|---|
 | Critical | 0 | 0 | 0 | 0 | 0 |
 | High | 5 | 0 | 0 | 0 | 5 |
-| Medium | 21 | 0 | 9 | 13 | 43 |
+| Medium | 20 | 0 | 9 | 13 | 42 |
 | Low | 28 | 18 | 8 | 42 | 96 |
 | Info | 11 | 3 | 4 | 42 | 60 |
-| **Total** | 65 | 21 | 21 | 97 | 204 |
+| **Total** | 64 | 21 | 21 | 97 | 203 |
 
 | Scope | New (open) | Carried, open | Carried, partly fixed | Accepted | Total |
 |---|---|---|---|---|---|
@@ -115,7 +115,7 @@ One row is one flaw. "New" are the rows of 2026-12-10, all open; the others are 
 | Tolk | 9 | 2 | 3 | 1 | 15 |
 | Operations and build | 6 | 3 | 6 | 18 | 33 |
 | Documents | 2 | 0 | 0 | 0 | 2 |
-| The website | 3 | 0 | 0 | 0 | 3 |
+| The website | 2 | 0 | 0 | 0 | 2 |
 
 ## Overview
 
@@ -410,8 +410,7 @@ Found on 2026-12-10:
 
 | ID | Severity | Relevance | Checked | Title |
 |---|---|---|---|---|
-| R9-WEB-2 | Medium | Owner decision (wording) | checked twice | "The server stores what it cannot read" and "no key it can use" hold for a chamber, not for a room |
-| R9-WEB-1 | Info | For the launch of 2.0 | checked twice | The website is the page for the day EDS 2.0 is final: what must be true on that day for it to speak the truth, and two sentences which are not true of Tolk and Rune as planned |
+| R9-WEB-1 | Info | For the launch of 2.0 | checked twice | The website is the page for the day EDS 2.0 is final: what must be true on that day for it to speak the truth |
 | R9-WEB-3 | Info | Fix if cheap | checked twice | Small items of the website |
 
 ## Owner decisions waiting
@@ -435,7 +434,6 @@ Nothing here is decided; until the owner decides, the safest minimal behaviour s
 - **Tolk and a script (R9-TOLK-4).** Does an act which can not be undone need `--yes` where nobody can be asked?
 - **The first account from Rune (R9-RUNE-8).** A field for the claim code in Rune, or the first step stays with Tolk and the scripts.
 - **The README's promise (R9-DOC-1, with R6-BBOX-9).** The sentence with its bounds, or as it stands with a pointer to SECURITY.md.
-- **The website's one sentence (R9-WEB-2).** "The server stores what it cannot read" is meant of the content. Candidates which are also true of a room: "...what it cannot read on its own", "...what it cannot read without you", "What the server stores, only its members can open"; with a line of fine print on the names and sizes which stay readable. And Tolk's card: "Watches over your stones" in place of "Rune and Stone" (R9-WEB-1).
 - **What a release is (R9-OPS-5).** The JAR, the image, the Tolk binaries; where they are published; whether they are signed.
 
 **Carried over** (as written before 2026-12-10; "now" is the behaviour of the tree, "parked" is what `iteration/round-2` would bring)
@@ -1098,32 +1096,22 @@ The rows of 2026-12-10 in full, then the rows carried over which are open or par
 - Reproduction: Read in the documents and the code by the reviewer.
 - To close it: A pass over SECURITY.md with this list; a status line in RUNE.md, TOLK.md and the README which says what is built, what was tried and what is open.
 
-#### R9-WEB-2: "The server stores what it cannot read" and "no key it can use" hold for a chamber, not for a room
-
-- Severity: Medium; read in the code again by the coordinator
-- Scope: The website; relevance: Owner decision (wording)
-- Where: eds-website/index.html :6, :10, :38, :64, :86, :111; og-card.html :22; og-image.png; eds SECURITY.md :42, :58-61, :74
-- What: In a room the stone unwraps the keys of the Member and the Circle Secret with the MasterKey and the passphrase or Session at every request, and sees the content while it handles it; the names of rooms, people and files, sizes and times are stored readable (R9-DOC-1). The sentence is true of content at rest against one who has the database without the MasterKey, and of a chamber, with the limits of R9-E2E-1 to R9-E2E-4 (and "not protected in Rune, whose code comes from the stone", SECURITY.md :74). "Locked by default, with optional end-to-end encryption" names the chamber without these bounds. The sentence is also in the picture `og-image.png`.
-- Reproduction: Read.
-- Owner (2026-12-10): The focus of the sentence is the data itself, the content of the files, not the metadata; a more precise wording is to be found together. What the audit holds against the sentence is therefore not the names and sizes (a line of fine print can say they stay readable) but the word "cannot": in a room the stone does read the content while a member asks for it, with keys it holds for the length of that request.
-- To close it: Candidates which keep the sentence short and are true of a room too: "The server stores what it cannot read on its own." / "The server stores what it cannot read without you." / "What the server stores, only its members can open."; for the stone card "it holds your data encrypted, and no key it can use without you". One line of fine print in "About": the names of rooms, people and files, sizes and times are kept readable, the content never is. The same change in `og-card.html` and a new `og-image.png`.
-
-#### R9-WEB-1: The website is the page for the day EDS 2.0 is final: what must be true on that day for it to speak the truth, and two sentences which are not true of Tolk and Rune as planned
+#### R9-WEB-1: The website is the page for the day EDS 2.0 is final: what must be true on that day for it to speak the truth
 
 - Severity: Info; read in the code again by the coordinator
 - Scope: The website; relevance: For the launch of 2.0
 - Where: eds-website/index.html :39-42, :84-86, :99-102, :127, :139; eds/pom.xml :8 (`2.0-SNAPSHOT`); `git tag` (the newest is `release_1.2.0`); eds/README.md :128-134
-- What: (a) The button "Download Stone 2.x" and "Release notes and artifacts are on GitHub" lead to the releases page; the tree is 2.0-SNAPSHOT, the newest tag is release_1.2.0 of 2020, and the README says "The final 1.2 can be downloaded from haugr.net" where the site offers no 1.2 (what the releases page of GitHub holds was not looked up). (b) "Kept by Stone. Read through Rune. Scripted with Tolk." and three cards of the same weight show three products which are there. The stone is complete in its features and in testing; Rune and Tolk came into git on 2026-11-23, are not on the default branch the site links to (`master` has neither), were tried by scripts in headless Chromium and on Linux only, and the work on them starts now. (c) "Raise your own hill" leads to the README of `master`, which describes neither client. (d) Rune: "Just open a browser" (a new production stone can not be claimed from Rune, R9-RUNE-8; no phone, Firefox or Safari has seen it), "Share files, chat, plan and more" in the present tense (calls never ran with a real microphone or camera, reminders are for calls only and miss most of them, R9-RUNE-3). (e) Tolk: "The warden. Watches over Rune and Stone from your terminal": Tolk is a client of stones and reads their status, nothing in it watches Rune; "Built for automation and monitoring": the TUI was never seen on a real screen, Windows and macOS are untried, no binaries exist.
+- What: (a) The button "Download Stone 2.x" and "Release notes and artifacts are on GitHub" lead to the releases page; the tree is 2.0-SNAPSHOT, the newest tag is release_1.2.0 of 2020, and the README says "The final 1.2 can be downloaded from haugr.net" where the site offers no 1.2 (what the releases page of GitHub holds was not looked up). (b) "Kept by Stone. Read through Rune. Scripted with Tolk." and three cards of the same weight show three products which are there. The stone is complete in its features and in testing; Rune and Tolk came into git on 2026-11-23, are not on the default branch the site links to (`master` has neither), were tried by scripts in headless Chromium and on Linux only, and the work on them starts now. (c) "Raise your own hill" leads to the README of `master`, which describes neither client. (d) Rune: "Just open a browser" (a new production stone can not be claimed from Rune, R9-RUNE-8; no phone, Firefox or Safari has seen it), "Share files, chat, plan and more" in the present tense (calls never ran with a real microphone or camera, reminders are for calls only and miss most of them, R9-RUNE-3). (e) Done in eds-website 3d29a7b (2026-12-10): Tolk's card says "Watches over your stones from your terminal" and names its three tasks.
 - Reproduction: Read in both repositories.
 - Owner (2026-12-10): The site is the new page for when EDS 2.0 is finalised, so that nothing it offers exists yet is expected; items (a) to (c) are a list for the launch, not faults. Its wording matters, so (d) and (e) are to be weighed. Tolk has three tasks (files, monitoring, configuring: R9-TOLK-9), which fits "The warden" and "Built for automation and monitoring"; what does not fit is "Watches over Rune and Stone": Tolk watches stones, nothing in it or planned for it watches Rune.
-- To close it: At the launch: a 2.x release behind the button (R9-OPS-5), Rune and Tolk on the branch the links lead to, Rune able to make the first account or a word on the first step. Wording now: Tolk "Watches over your stones from your terminal" (or names its three tasks: files, monitoring, configuring); Rune's list says what will be there on that day. The owner's wording decides.
+- To close it: At the launch: a 2.x release behind the button (R9-OPS-5), Rune and Tolk on the branch the links lead to, Rune able to make the first account or a word on the first step (R9-RUNE-8), and Rune's list of what it does true on that day.
 
 #### R9-WEB-3: Small items of the website
 
 - Severity: Info; read in the code again by the coordinator
 - Scope: The website; relevance: Fix if cheap
-- Where: eds-website/index.html :111, :132, :152; humans.txt :4, :8; og-card.html; 404.html :14; robots.txt; .idea/, eds-website.iml
-- What: (a) (Withdrawn: `/downloads/publickey.asc` is served by https://haugr.net, HTTP 200 and an OpenPGP public key block, checked on 2026-12-10; the key is kept out of git on purpose. A new deployment of the site from the repository must keep the `downloads/` directory.) (b) `.idea/` and `eds-website.iml` are in git and so probably served. (c) `og-card.html` is served, has no `noindex`, and names Inter and Fraunces without loading them. (d) `og-image.png` is 1.0 MB; no `og:image:width`, `height`, `alt`, `og:site_name` or canonical link. (e) An inline `style=` in 404.html and a `<style>` in og-card.html would break under a `style-src 'self'` policy. (f) `robots.txt` disallows `/cgi-bin/` only. (g) "EDS, or CryptoShare, began in 2016": 2016 is right, the earlier name in the repository is "CWS, Cryptographic Web Store"; "CryptoShare" is nowhere in it. (h) humans.txt "one HTML + one CSS": there are three HTML files. (i) The link to x.com is labelled "Twitter". True as written: Apache 2.0, no telemetry and no account, no trackers and no CDN (no script, no third-party resource, the fonts are served from the site), copyright 2016 to 2026.
+- Where: eds-website/index.html (the `og:` tags); og-image.png; og-card.html; 404.html :14; robots.txt
+- What: Left after eds-website 3d29a7b (2026-12-10), which took the IDE files out of git, gave `og-card.html` a `noindex` and the fonts of the site, and corrected humans.txt and the label of the x.com link: (a) `og-image.png` is 1.0 MB; no `og:image:width`, `height`, `alt`, `og:site_name` or canonical link. (b) An inline `style=` in 404.html and the `<style>` of og-card.html would break under a `style-src 'self'` policy. (c) `robots.txt` disallows `/cgi-bin/` only. (d) `/downloads/publickey.asc` is served by https://haugr.net (checked on 2026-12-10) and is kept out of git on purpose: a deployment of the site from the repository must keep the `downloads/` directory. Not faults: "CryptoShare" and CWS are both earlier names of EDS (owner). True as written: Apache 2.0, no telemetry and no account, no trackers and no CDN, copyright 2016 to 2026.
 - Reproduction: Read in the repository.
 - To close it: Each is a file or a line.
 

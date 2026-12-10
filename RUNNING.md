@@ -1124,10 +1124,15 @@ Stone Administrator, under that name and with that passphrase. `admin` is what t
     Stone Administrator (below). Tolk, Rune and the scripts show it once and keep it
     nowhere: write it down then.
   - Until the start of the stone has ended, nothing claims it, with or without the code: a claim
-    which comes earlier (while the stone still waits for its database, or in the moment before the
-    banner is in the log) is answered "Invalid credentials", as a wrong code is. Send it again when
-    the banner is there, or the start has ended; `eds.sh`, the `stone` script and Tolk send a claim
-    once. The readiness of the health check does not say that the stone can be claimed yet.
+    which comes in the moment between the readiness of the health check and the banner in the log
+    (the stone sets its readiness first, then loads its settings and, if asked, runs the sanity check
+    at start, and only then sets the claim) is refused as a wrong code is: a MasterKey request
+    with "Invalid credentials", a login as the login of an unknown account. While the stone still
+    waits for its database it answers a database error or busy, as for any request. Send the claim again when
+    the banner is there; `eds.sh`, the `stone` script and Tolk send a claim once. The readiness of
+    the health check does not say that the stone can be claimed yet. A start which failed leaves the
+    stone unclaimable until it is started again. A test stone has the same moment: its first claim
+    is refused until its start has opened the claim.
   - It ends when the claim is committed, and is never stored: a stone which has accounts ignores it.
     A stone started again without accounts makes a new one. A request without the
     right code is answered as the login of an unknown account, so it tells nothing.

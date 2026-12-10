@@ -341,7 +341,7 @@ first.
     (trimmed, at least 16 characters, else the stone does not start, checked in
     `DatabaseStartup` before the database is tried); otherwise a random 128-bit code, base32
     in groups of four, printed once per start in the log as a WARN banner
-    (`StartupBean.armClaim`, on READY). In memory only, never logged again, never in a
+    (`StartupBean.armClaim`, which `DatabaseStartup` calls once the start has returned READY). In memory only, never logged again, never in a
     response, never stored; cleared once the claim is seen committed.
   - **The request.** `claimCode`, an optional string (at most 128 characters) of
     `Authentication`, so every request which carries an account name and passphrase can carry

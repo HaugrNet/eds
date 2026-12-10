@@ -134,7 +134,7 @@ for key, name in SCOPES:
         out += [f"#### {i}: {n['title']}", '',
                 f"- Severity: {n['sev']}; {VER[n['v']]}",
                 f"- Scope: {name.split(' (')[0]}; relevance: {n['rel']}",
-                f"- Where: {n['where']}", f"- What: {n['what']}", f"- Reproduction: {n['repro']}"] + ([f"- Owner (2026-12-10): {n['owner']}"] if n.get('owner') else []) + [f"- To close it: {n['close']}", '']
+                f"- Where: {n['where']}", f"- What: {n['what']}", f"- Reproduction: {n['repro']}"] + ([f"- Owner (2026-12-10): {n['owner']}"] if n.get('owner') else []) + ([f"- {n['step']}"] if n.get('step') else []) + [f"- To close it: {n['close']}", '']
 out += ['### Carried over, open or partly fixed', '']
 KEEP = ('Where', 'Reproduction', 'Reproduction (before 00b80d9b)', 'What', 'What is not covered', 'To close it', 'To close it (option, not decided as needed)', 'Owner decision', 'Note', 'Not run', 'Cause (not proven)')
 for key, name in SCOPES:

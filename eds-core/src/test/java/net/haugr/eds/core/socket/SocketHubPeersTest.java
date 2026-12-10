@@ -284,6 +284,8 @@ final class SocketHubPeersTest extends DatabaseSetup {
         assertTrue(here.closed.await(WAIT_SECONDS, TimeUnit.SECONDS));
         assertEquals(SocketConnection.TRY_AGAIN_LATER, here.code.get());
         assertEquals(0, hubA.connections());
+        // R9-HTTP-4, criterion 3: and its transport is forced shut after the close timeout (200 ms here), as for any close.
+        assertTrue(here.aborted.await(WAIT_SECONDS, TimeUnit.SECONDS));
         // The other stone's hello is answered, so a client which comes back sees who is present there.
         final Client again = authenticated(hubA, MEMBER_1);
         again.tell(frame("JOIN", ""));
@@ -343,6 +345,7 @@ final class SocketHubPeersTest extends DatabaseSetup {
         private final BlockingQueue<String> frames = new LinkedBlockingQueue<>();
         private final CountDownLatch closed = new CountDownLatch(1);
         private final AtomicInteger code = new AtomicInteger();
+        private final CountDownLatch aborted = new CountDownLatch(1);
         private byte[] token = null;
 
         private Client(final SocketHub hub) {
@@ -406,6 +409,11 @@ final class SocketHubPeersTest extends DatabaseSetup {
         public void close(final int closeCode, final String reason) {
             code.set(closeCode);
             closed.countDown();
+        }
+
+        @Override
+        public void abort() {
+            aborted.countDown();
         }
     }
 

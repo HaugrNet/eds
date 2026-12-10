@@ -150,6 +150,8 @@ public class SocketEndpoint {
 
     private record SessionConnection(Session session) implements SocketConnection {
 
+        private static final String UNDERTOW_SESSION = "io.undertow.websockets.UndertowSession";
+
         @Override
         public String id() {
             return session.getId();
@@ -177,6 +179,24 @@ public class SocketEndpoint {
                 }
             } catch (IOException e) {
                 LOGGER.debug("Closing socket connection {} failed: {}", session.getId(), e.getMessage());
+            }
+        }
+
+        /**
+         * The library's own forced close of the channel, {@code UndertowSession.forceClose()}: it is not in the
+         * Jakarta API, and eds-core has no dependency on the library, so it is found by name. Any other session
+         * (a test's) is closed as usual.
+         */
+        @Override
+        public void abort() {
+            try {
+                if (UNDERTOW_SESSION.equals(session.getClass().getName())) {
+                    session.getClass().getMethod("forceClose").invoke(session);
+                } else {
+                    session.close();
+                }
+            } catch (IOException | ReflectiveOperationException | RuntimeException e) {
+                LOGGER.debug("Aborting socket connection {} failed: {}", session.getId(), e.getMessage());
             }
         }
     }

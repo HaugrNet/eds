@@ -45,6 +45,7 @@ import java.util.Base64;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executor;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -1318,6 +1319,219 @@ final class SocketHubTest extends DatabaseSetup {
 
 
     // =========================================================================
+    // A connection which the hub closes is ended on the wire (R9-HTTP-4)
+    // =========================================================================
+
+    /** Long enough for the close timeout of these tests (200 ms) and then some, short enough for a test which must fail on the base. */
+    private static final long ABORT_WAIT_SECONDS = 5;
+
+    @Test
+    void testTheAuthTimeoutAbortsAConnectionWhichDoesNotRead() throws InterruptedException {
+        // Criteria 3, 5, 5a and 5b of R9-HTTP-4: before AUTH, a stubborn peer, whose ERROR frame blocks the sender.
+        final SocketHub hurried = new SocketHub(features, 200, clock, 100);
+        stoppedHubs.add(hurried);
+        try (LogCapture log = LogCapture.ofDebug(SocketHub.class)) {
+            final Peer peer = new Peer(false);
+            peer.stubborn = true;
+            peer.source = "198.51.100.7";
+            hurried.open(peer);
+
+            assertAborted(peer, SocketConnection.POLICY_VIOLATION);
+            assertEquals(0, hurried.connections());
+            assertEquals(0, hurried.waitingForAuth());
+            // The send in progress ended with an exception, which is logged at DEBUG only.
+            assertTrue(logged(log, "Sending to the socket connection " + peer.id() + " failed."), log.debugs().toString());
+            assertEquals(List.of(), log.infos());
+            assertEquals(List.of(), log.warnings());
+            assertEquals(List.of(), log.errors());
+        } finally {
+            hurried.shutdown();
+        }
+    }
+
+    @Test
+    void testAWrongAuthAbortsAConnectionWhichDoesNotRead() throws InterruptedException {
+        // Criteria 3 and 5 of R9-HTTP-4, the way of drop().
+        final Peer peer = new Peer(false);
+        peer.stubborn = true;
+        hub.open(peer);
+        peer.tell("{\"type\":\"AUTH\",\"ref\":\"a\",\"token\":\"AAAA\"}");
+
+        assertAborted(peer, SocketConnection.POLICY_VIOLATION);
+        assertEquals(0, hub.connections());
+        assertEquals(0, hub.waitingForAuth());
+    }
+
+    @Test
+    void testAnOverloadedConnectionWhichDoesNotReadIsAbortedAndLeavesNothing() throws InterruptedException {
+        // Criteria 3 and 5 of R9-HTTP-4, the way of refuse(), for an authenticated peer with a backlog and a blocked sender.
+        final Peer observer = joined(MEMBER_1);
+        final Peer deaf = new Peer(false);
+        deaf.stubborn = true;
+        hub.open(deaf);
+        hub.receive(deaf.id(), "{\"type\":\"AUTH\",\"token\":\"" + Base64.getEncoder().encodeToString(session(MEMBER_3)) + "\"}");
+        assertTrue(deaf.sending.await(WAIT_SECONDS, TimeUnit.SECONDS));
+        hub.receive(deaf.id(), "{\"type\":\"JOIN\",\"circleId\":\"" + CIRCLE_1_ID + "\"}");
+        assertEquals(MEMBER_3_ID, observer.next("PRESENT").getString("memberId"));
+        for (int i = 0; i <= SocketHub.MAX_PENDING_FRAMES; i++) {
+            hub.receive(deaf.id(), "not a frame");
+        }
+
+        assertAborted(deaf, SocketConnection.TRY_AGAIN_LATER);
+        assertEquals(1, hub.connections());
+        assertEquals(0, hub.waitingForAuth());
+        // No presence is left.
+        assertEquals(MEMBER_3_ID, observer.next("ABSENT").getString("memberId"));
+    }
+
+    @Test
+    void testAMessageTooBigAbortsOffTheCallingThread() throws InterruptedException {
+        // Criteria 3 and 5a of R9-HTTP-4: tooBig() runs on the event loop, where the library's close would throw.
+        final Peer peer = new Peer(false);
+        peer.stubborn = true;
+        hub.open(peer);
+        hub.tooBig(peer.id());
+
+        assertAborted(peer, SocketConnection.MESSAGE_TOO_BIG);
+        assertEquals(List.of("close", "abort"), peer.events);
+        assertEquals(0, hub.connections());
+    }
+
+    @Test
+    void testAnExpiredSessionAbortsAConnectionWhichDoesNotRead() throws InterruptedException {
+        // Criterion 3 of R9-HTTP-4, the way of closeExpired().
+        final Peer deaf = new Peer(false);
+        deaf.stubborn = true;
+        hub.open(deaf);
+        hub.receive(deaf.id(), "{\"type\":\"AUTH\",\"token\":\"" + Base64.getEncoder().encodeToString(session(MEMBER_3)) + "\"}");
+        assertTrue(deaf.sending.await(WAIT_SECONDS, TimeUnit.SECONDS));
+        clock.advance(Duration.ofMinutes(settings.getSessionTimeout() + 1L));
+        hub.closeExpired();
+
+        assertAborted(deaf, SocketConnection.POLICY_VIOLATION);
+        assertEquals(0, hub.connections());
+    }
+
+    @Test
+    void testAConnectionRefusedAtTheDoorIsAbortedToo() throws InterruptedException {
+        // Criterion 3 of R9-HTTP-4: refused for the places of its source before AUTH, it has no Client.
+        for (int i = 0; i < SocketHub.MAX_WAITING_PER_SOURCE; i++) {
+            openFrom("203.0.113.9");
+        }
+        final Peer over = new Peer(false);
+        over.stubborn = true;
+        over.source = "203.0.113.9";
+        hub.open(over);
+
+        assertTrue(over.aborted.await(ABORT_WAIT_SECONDS, TimeUnit.SECONDS));
+        assertEquals(SocketConnection.TRY_AGAIN_LATER, over.code.get());
+        assertEquals(1, over.aborts.get());
+        assertTrue(over.abortOnVirtualThread.get());
+    }
+
+    @Test
+    void testAnAbortWhichFailsIsLoggedAtDebugOnly() throws InterruptedException {
+        // Criterion 5a and 5b of R9-HTTP-4: abort() may throw a RuntimeException; the hub still lets the connection go.
+        final SocketHub hurried = new SocketHub(features, 200, clock, 100);
+        stoppedHubs.add(hurried);
+        try (LogCapture log = LogCapture.ofDebug(SocketHub.class)) {
+            final Peer peer = new Peer(false);
+            peer.stubborn = true;
+            peer.abortFails = true;
+            hurried.open(peer);
+
+            assertTrue(peer.aborted.await(ABORT_WAIT_SECONDS, TimeUnit.SECONDS));
+            assertTrue(peer.sendEnded.await(ABORT_WAIT_SECONDS, TimeUnit.SECONDS));
+            assertEquals(0, hurried.connections());
+            assertTrue(logged(log, "Aborting the socket connection " + peer.id() + " failed."), log.debugs().toString());
+            assertEquals(List.of(), log.warnings());
+            assertEquals(List.of(), log.errors());
+        } finally {
+            hurried.shutdown();
+        }
+    }
+
+    @Test
+    void testAnAbortIsMadeOnceAlsoWhenTheGracefulCloseHasFinished() throws InterruptedException {
+        // Criteria 3 and 5a of R9-HTTP-4: a client which reads is closed as it was, and the forced close after it
+        // is the connection's no-op; the hub calls it once all the same.
+        final Peer peer = new Peer(true);
+        hub.open(peer);
+        peer.tell("{\"type\":\"AUTH\",\"ref\":\"a\",\"token\":\"AAAA\"}");
+        peer.expect("ERROR");
+        assertTrue(peer.closed.await(WAIT_SECONDS, TimeUnit.SECONDS));
+
+        assertTrue(peer.aborted.await(ABORT_WAIT_SECONDS, TimeUnit.SECONDS));
+        Thread.sleep(500);
+        assertEquals(1, peer.aborts.get());
+        assertEquals(List.of("close", "abort"), peer.events);
+        assertEquals(SocketConnection.POLICY_VIOLATION, peer.code.get());
+    }
+
+    @Test
+    void testTheCloseTimeoutIsTwoSecondsBeforeAuthAndTheHubsAfter() throws InterruptedException {
+        // Criterion 3 of R9-HTTP-4: T is 2 s before AUTH and the close timeout of the hub (10 s; 3 s here) after.
+        assertEquals(2_000, SocketHub.PRE_AUTH_CLOSE_TIMEOUT_MILLIS);
+        assertEquals(10_000, SocketHub.CLOSE_TIMEOUT_MILLIS);
+        final SocketHub slow = new SocketHub(features, 3_000, clock, SocketHub.AUTH_TIMEOUT_SECONDS * 1000);
+        stoppedHubs.add(slow);
+        try {
+            final Peer before = new Peer(false);
+            before.stubborn = true;
+            slow.open(before);
+            final long start = System.nanoTime();
+            slow.tooBig(before.id());
+            assertTrue(before.aborted.await(ABORT_WAIT_SECONDS, TimeUnit.SECONDS));
+            final long beforeMillis = TimeUnit.NANOSECONDS.toMillis(before.abortedAt - start);
+            assertTrue((beforeMillis >= 1_900) && (beforeMillis < 2_900), "Before AUTH after " + beforeMillis + " ms");
+
+            final Peer after = new Peer(false);
+            after.stubborn = true;
+            slow.open(after);
+            slow.receive(after.id(), "{\"type\":\"AUTH\",\"token\":\"" + Base64.getEncoder().encodeToString(session(MEMBER_3)) + "\"}");
+            assertTrue(after.sending.await(WAIT_SECONDS, TimeUnit.SECONDS));
+            final long authenticated = System.nanoTime();
+            slow.tooBig(after.id());
+            assertTrue(after.aborted.await(ABORT_WAIT_SECONDS, TimeUnit.SECONDS));
+            final long afterMillis = TimeUnit.NANOSECONDS.toMillis(after.abortedAt - authenticated);
+            assertTrue((afterMillis >= 2_900) && (afterMillis < 4_500), "After AUTH after " + afterMillis + " ms");
+        } finally {
+            slow.shutdown();
+        }
+    }
+
+    /** Whether the line is logged at DEBUG, which the thread of the hub may do a moment after the test saw its effect. */
+    private static boolean logged(final LogCapture log, final String line) throws InterruptedException {
+        for (int i = 0; (i < 100) && !loggedNow(log, line); i++) {
+            Thread.sleep(50);
+        }
+        return loggedNow(log, line);
+    }
+
+    /** The captured text of a line which has a cause starts with the line. */
+    private static boolean loggedNow(final LogCapture log, final String line) {
+        return log.debugs().stream().anyMatch(text -> text.startsWith(line));
+    }
+
+    /**
+     * The connection was closed gracefully first, then aborted once, on a virtual thread, and nothing of it is left:
+     * its blocked send has ended.
+     */
+    private void assertAborted(final Peer peer, final int closeCode) throws InterruptedException {
+        assertTrue(peer.aborted.await(ABORT_WAIT_SECONDS, TimeUnit.SECONDS), "The stone never aborted the connection, events: " + peer.events);
+        assertEquals(closeCode, peer.code.get());
+        assertEquals("close", peer.events.getFirst());
+        assertTrue(peer.abortOnVirtualThread.get(), "abort() ran on a platform thread");
+        if (peer.sending.getCount() == 0) {
+            assertTrue(peer.sendEnded.await(ABORT_WAIT_SECONDS, TimeUnit.SECONDS), "The blocked send is still alive.");
+        }
+        // Once: nothing aborts again.
+        Thread.sleep(500);
+        assertEquals(1, peer.aborts.get());
+        assertEquals(List.of("close", "abort"), peer.events);
+    }
+
+    // =========================================================================
     // Limits before AUTH, the access versions and the budgets
     // =========================================================================
 
@@ -1923,6 +2137,17 @@ final class SocketHubTest extends DatabaseSetup {
         private final CountDownLatch closed = new CountDownLatch(1);
         private final AtomicInteger code = new AtomicInteger();
         private final AtomicInteger closes = new AtomicInteger();
+        /** The calls of close and abort, in order. */
+        private final List<String> events = new CopyOnWriteArrayList<>();
+        private final CountDownLatch aborted = new CountDownLatch(1);
+        private final CountDownLatch sendEnded = new CountDownLatch(1);
+        private final AtomicInteger aborts = new AtomicInteger();
+        private final AtomicBoolean abortOnVirtualThread = new AtomicBoolean(false);
+        private volatile long abortedAt = 0;
+        /** A peer which doesn't read and which only a forced close frees: the send waits for abort(), not close(). */
+        private volatile boolean stubborn = false;
+        /** abort() throws, as a library may. */
+        private volatile boolean abortFails = false;
         private byte[] token = null;
         private String source = null;
 
@@ -2000,25 +2225,45 @@ final class SocketHubTest extends DatabaseSetup {
         public void send(final String text) throws IOException {
             frames.add(text);
             sending.countDown();
-            if (fails) {
-                throw new IOException("The peer is gone.");
-            }
-            if (!reads) {
-                // A peer which doesn't read: the send blocks until the
-                // connection is closed.
-                try {
-                    closed.await();
-                } catch (InterruptedException _) {
-                    Thread.currentThread().interrupt();
+            try {
+                if (fails) {
+                    throw new IOException("The peer is gone.");
                 }
+                if (!reads) {
+                    // A peer which doesn't read: the send blocks until the
+                    // connection is closed, or, if it is stubborn, aborted.
+                    try {
+                        (stubborn ? aborted : closed).await();
+                    } catch (InterruptedException _) {
+                        Thread.currentThread().interrupt();
+                    }
+                    if (stubborn) {
+                        throw new IOException("The connection was aborted.");
+                    }
+                }
+            } finally {
+                sendEnded.countDown();
             }
         }
 
         @Override
         public void close(final int closeCode, final String reason) {
+            events.add("close");
             code.set(closeCode);
             closes.incrementAndGet();
             closed.countDown();
+        }
+
+        @Override
+        public void abort() {
+            events.add("abort");
+            abortedAt = System.nanoTime();
+            abortOnVirtualThread.set(Thread.currentThread().isVirtual());
+            aborts.incrementAndGet();
+            aborted.countDown();
+            if (abortFails) {
+                throw new IllegalStateException("The library failed to abort.");
+            }
         }
     }
 

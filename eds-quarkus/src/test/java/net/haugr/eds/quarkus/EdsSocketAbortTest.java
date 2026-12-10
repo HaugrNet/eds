@@ -49,6 +49,8 @@ final class EdsSocketAbortTest {
     /** The AUTH timeout of the hub (5 s) and its close timeout before AUTH (2 s), and a margin. */
     private static final long BOUND_MILLIS = 5_000 + 2_000 + 1_000;
     /** A small receive buffer, so that what the stone sends fills it, and then the send buffer of the stone. */
+    /** How long the flood may take at most: well within the AUTH timeout (5 s) of the stone. */
+    private static final long FLOOD_MILLIS = 3_000;
     private static final int RECEIVE_BUFFER = 1024;
     private static final int MAX_PING_PAYLOAD = 125;
     /** The pongs of this many pings, 127 bytes each, are more than the send buffer of the stone holds. */
@@ -81,10 +83,18 @@ final class EdsSocketAbortTest {
                 for (int i = 0; i < 100; i++) {
                     System.arraycopy(ping, 0, batch, i * ping.length, ping.length);
                 }
-                for (int i = 0; i < PINGS / 100; i++) {
-                    out.write(batch);
+                // Two clocks: the flood has a deadline of its own (FLOOD_MILLIS, within the AUTH timeout of the stone, so a
+                // slow machine sends fewer pings and does not run into the bound); the bound of the stone, BOUND_MILLIS,
+                // is measured from the upgrade (start) to the moment a write of the probe loop fails. A write which
+                // fails during the flood is the stone having ended the connection, which is what is asked for.
+                try {
+                    for (int i = 0; (i < PINGS / 100) && ((System.nanoTime() - start) / 1_000_000 < FLOOD_MILLIS); i++) {
+                        out.write(batch);
+                    }
+                    out.flush();
+                } catch (IOException _) {
+                    // Ended by the stone already: the probe loop sees it too.
                 }
-                out.flush();
                 assertEndedWithin(socket, start);
             }
         });

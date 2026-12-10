@@ -43,6 +43,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import net.haugr.eds.api.common.ReturnCode;
+import net.haugr.eds.core.LogCapture;
 import net.haugr.eds.core.source.RequestSource;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -217,6 +218,39 @@ final class SocketEndpointTest {
             assertDoesNotThrow(() -> endpoint.close(session));
             // The tests' own close of the session must not fail.
             fake.failsToForce = false;
+        }
+    }
+
+    @Test
+    void testASecondAbortAndAnAbortAfterTheCloseAreHarmless() throws IOException {
+        // Criterion 5a of R9-HTTP-4, the fallback path (the real forceClose() is covered by the raw-socket test of eds-quarkus).
+        final FakeSession fake = new FakeSession(true, false);
+        try (Session session = fake.session()) {
+            final SocketEndpoint.SessionConnection connection = new SocketEndpoint.SessionConnection(session);
+            assertDoesNotThrow(() -> {
+                connection.close(SocketConnection.POLICY_VIOLATION, "reason");
+                connection.abort();
+                connection.abort();
+            });
+            assertEquals(SocketConnection.POLICY_VIOLATION, fake.closeReason.get().getCloseCode().getCode());
+        }
+    }
+
+    @Test
+    void testALibraryWithoutAForceCloseIsWarnedOfOnceAndTheSessionIsClosed() throws IOException {
+        // Criterion 5a of R9-HTTP-4: the session of a library version which has no forceClose() is closed as usual, and
+        // the process is warned once, not for each connection.
+        SocketEndpoint.NO_FORCE_CLOSE_WARNED.set(false);
+        try (LogCapture log = LogCapture.of(SocketEndpoint.class)) {
+            for (int i = 0; i < 2; i++) {
+                final FakeSession fake = new FakeSession(true, false);
+                try (Session session = fake.session()) {
+                    // The proxy is taken for the library's class, and has no forceClose().
+                    new SocketEndpoint.SessionConnection(session).abort(session.getClass().getName());
+                    assertEquals(0, fake.forced.getCount());
+                }
+            }
+            assertEquals(1, log.warnings().size(), log.warnings().toString());
         }
     }
 

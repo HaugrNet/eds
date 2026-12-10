@@ -276,6 +276,10 @@ final class SocketHubPeersTest extends DatabaseSetup {
         final Client here = joined(hubA, MEMBER_2);
         joined(hubB, MEMBER_3);
         assertEquals(MEMBER_3_ID, here.expect("PRESENT").getString("memberId"));
+        // The connection stops reading: what it is told next blocks the sender, which only abort() frees.
+        here.stubborn = true;
+        joined(hubB, MEMBER_1);
+        assertTrue(here.sending.await(WAIT_SECONDS, TimeUnit.SECONDS));
 
         // The channel of stone A was cut off and is good again.
         peersA.gap();
@@ -285,7 +289,11 @@ final class SocketHubPeersTest extends DatabaseSetup {
         assertEquals(SocketConnection.TRY_AGAIN_LATER, here.code.get());
         assertEquals(0, hubA.connections());
         // R9-HTTP-4, criterion 3: and its transport is forced shut after the close timeout (200 ms here), as for any close.
-        assertTrue(here.aborted.await(WAIT_SECONDS, TimeUnit.SECONDS));
+        assertTrue(here.aborted.await(5, TimeUnit.SECONDS), "abort() was not called, events: " + here.events);
+        assertTrue(here.sendEnded.await(5, TimeUnit.SECONDS), "The blocked send is still alive.");
+        Thread.sleep(500);
+        assertEquals(1, here.aborts.get());
+        assertEquals(List.of("close", "abort"), here.events);
         // The other stone's hello is answered, so a client which comes back sees who is present there.
         final Client again = authenticated(hubA, MEMBER_1);
         again.tell(frame("JOIN", ""));
@@ -346,6 +354,13 @@ final class SocketHubPeersTest extends DatabaseSetup {
         private final CountDownLatch closed = new CountDownLatch(1);
         private final AtomicInteger code = new AtomicInteger();
         private final CountDownLatch aborted = new CountDownLatch(1);
+        private final CountDownLatch sending = new CountDownLatch(1);
+        private final CountDownLatch sendEnded = new CountDownLatch(1);
+        private final AtomicInteger aborts = new AtomicInteger();
+        /** The calls of close and abort, in order. */
+        private final List<String> events = new CopyOnWriteArrayList<>();
+        /** The next send blocks until abort(), however often the thread is interrupted. */
+        private volatile boolean stubborn = false;
         private byte[] token = null;
 
         private Client(final SocketHub hub) {
@@ -403,16 +418,35 @@ final class SocketHubPeersTest extends DatabaseSetup {
         @Override
         public void send(final String text) {
             frames.add(text);
+            if (stubborn) {
+                sending.countDown();
+                try {
+                    final long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+                    // Not freed by an interrupt: only abort() frees it, or, for the run which must fail, the time.
+                    for (long left = until - System.nanoTime(); (left > 0) && (aborted.getCount() > 0); left = until - System.nanoTime()) {
+                        try {
+                            aborted.await(left, TimeUnit.NANOSECONDS);
+                        } catch (InterruptedException _) {
+                            // Waits on.
+                        }
+                    }
+                } finally {
+                    sendEnded.countDown();
+                }
+            }
         }
 
         @Override
         public void close(final int closeCode, final String reason) {
+            events.add("close");
             code.set(closeCode);
             closed.countDown();
         }
 
         @Override
         public void abort() {
+            events.add("abort");
+            aborts.incrementAndGet();
             aborted.countDown();
         }
     }

@@ -1584,10 +1584,16 @@ public class SocketHub {
         /** The graceful close, if it hasn't been made, then the transport is forced shut: on a virtual thread of its own. */
         private void forceClose(final int code, final String reason) {
             Thread.ofVirtual().name("eds-socket-abort-" + connection.id()).start(() -> {
-                close(code, reason);
-                if (aborted.compareAndSet(false, true)) {
-                    SocketHub.abort(connection);
-                    dispose();
+                try {
+                    close(code, reason);
+                } catch (RuntimeException e) {
+                    LOGGER.atDebug().setCause(e).log("Closing the socket connection {} failed.", connection.id());
+                } finally {
+                    // Whatever the graceful close did, the transport is forced shut and nothing of the connection is kept.
+                    if (aborted.compareAndSet(false, true)) {
+                        SocketHub.abort(connection);
+                        dispose();
+                    }
                 }
             });
         }

@@ -1452,6 +1452,33 @@ final class SocketHubTest extends DatabaseSetup {
     }
 
     @Test
+    void testAConnectionWhoseCloseFailsIsStillAbortedAndLetGo() throws InterruptedException {
+        // Criteria 5a and 5b of R9-HTTP-4: close() may throw a RuntimeException; abort() and the clearing follow all the same,
+        // and nothing is logged above DEBUG for the anonymous connection.
+        final SocketHub hurried = new SocketHub(features, 200, clock, 100);
+        stoppedHubs.add(hurried);
+        try (LogCapture log = LogCapture.ofDebug(SocketHub.class)) {
+            final Peer peer = new Peer(false);
+            peer.stubborn = true;
+            peer.closeFails = true;
+            hurried.open(peer);
+
+            assertTrue(peer.aborted.await(ABORT_WAIT_SECONDS, TimeUnit.SECONDS), "abort() was not called, events: " + peer.events);
+            assertEquals(List.of("close", "abort"), peer.events);
+            // The cleared connection has no sender any more: the blocked send ended.
+            assertTrue(peer.sendEnded.await(ABORT_WAIT_SECONDS, TimeUnit.SECONDS));
+            assertEquals(0, hurried.connections());
+            assertEquals(0, hurried.waitingForAuth());
+            assertTrue(logged(log, "Closing the socket connection " + peer.id() + " failed."), log.debugs().toString());
+            assertEquals(List.of(), log.infos());
+            assertEquals(List.of(), log.warnings());
+            assertEquals(List.of(), log.errors());
+        } finally {
+            hurried.shutdown();
+        }
+    }
+
+    @Test
     void testAnAbortIsMadeOnceAlsoWhenTheGracefulCloseHasFinished() throws InterruptedException {
         // Criteria 3 and 5a of R9-HTTP-4: a client which reads is closed as it was, and the forced close after it
         // is the connection's no-op; the hub calls it once all the same.
@@ -2148,6 +2175,8 @@ final class SocketHubTest extends DatabaseSetup {
         private volatile boolean stubborn = false;
         /** abort() throws, as a library may. */
         private volatile boolean abortFails = false;
+        /** close() throws, as a library may. */
+        private volatile boolean closeFails = false;
         private byte[] token = null;
         private String source = null;
 
@@ -2232,17 +2261,41 @@ final class SocketHubTest extends DatabaseSetup {
                 if (!reads) {
                     // A peer which doesn't read: the send blocks until the
                     // connection is closed, or, if it is stubborn, aborted.
+                    if (stubborn) {
+                        // Not freed by an interrupt, as dispose() gives one: only abort() frees it (or, for the test
+                        // which must fail on the base, the time, long enough for the test's wait to end first).
+                        awaitUninterruptibly(aborted, 10_000);
+                        throw new IOException("The connection was aborted.");
+                    }
                     try {
-                        (stubborn ? aborted : closed).await();
+                        closed.await();
                     } catch (InterruptedException _) {
                         Thread.currentThread().interrupt();
-                    }
-                    if (stubborn) {
-                        throw new IOException("The connection was aborted.");
                     }
                 }
             } finally {
                 sendEnded.countDown();
+            }
+        }
+
+        /** Waits for the latch, however often the thread is interrupted, for at most the time. */
+        private static void awaitUninterruptibly(final CountDownLatch latch, final long millis) {
+            final long until = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(millis);
+            boolean interrupted = false;
+            try {
+                for (long left = until - System.nanoTime(); left > 0; left = until - System.nanoTime()) {
+                    try {
+                        if (latch.await(left, TimeUnit.NANOSECONDS)) {
+                            return;
+                        }
+                    } catch (InterruptedException _) {
+                        interrupted = true;
+                    }
+                }
+            } finally {
+                if (interrupted) {
+                    Thread.currentThread().interrupt();
+                }
             }
         }
 
@@ -2252,6 +2305,9 @@ final class SocketHubTest extends DatabaseSetup {
             code.set(closeCode);
             closes.incrementAndGet();
             closed.countDown();
+            if (closeFails) {
+                throw new IllegalStateException("The library failed to close.");
+            }
         }
 
         @Override

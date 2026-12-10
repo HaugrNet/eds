@@ -12,7 +12,7 @@ This plan is temporary (`ITERATIONS.md`, `PLAN.md` Definition of done, rule 5).
 
 ## Where things stand
 
-**The stone** (eds-api, eds-core, eds-quarkus) was the focus until now, and it shows: the reviewers of the cryptography, of the Circles, data and features, of the persistence and of the HTTP layer found the primitives, the binding of keys and rows, the trust levels, the lock order and the accounting sound, and no way for a member, an outsider or a reader of the database to read what they should not. Round 9 still found three things to fix before anything else. The first, **R9-AUTHZ-1** (the claim gate of a stone was open until its start had armed it: a blocker by the owner's decision), is fixed on the branch `iteration/round-9` and reviewed, and the take-over was shown on a real stone with PostgreSQL before the fix and not after it; its row stays until the ticket is closed (see `accessories/design/tickets/round9/HANDOVER.md`). The other two:
+**The stone** (eds-api, eds-core, eds-quarkus) was the focus until now, and it shows: the reviewers of the cryptography, of the Circles, data and features, of the persistence and of the HTTP layer found the primitives, the binding of keys and rows, the trust levels, the lock order and the accounting sound, and no way for a member, an outsider or a reader of the database to read what they should not. Round 9 still found three things to fix before anything else. The first, **R9-AUTHZ-1** (the claim gate of a stone was open until its start had armed it: a blocker by the owner's decision), is fixed and closed: reviewed, the take-over was shown on a real stone with PostgreSQL before the fix and not after it, and the whole gate ran green on 2026-12-10; its row has left the file. The other two:
 
 - **R9-HTTP-4** (High): an anonymous client which opens sockets, never reads and sends pings takes the stone down with an OutOfMemoryError. The reviewer ran it against a stone built from this tree. The limit which was accepted as R8-HTTP-2a rested on a bound ("5 seconds before AUTH") which does not hold.
 - **R9-DATA-1** (Medium): a sealed time which falls in the hour the clock skips in spring is stored an hour off, and the Circle or account then fails its own seal until the operator reseals. No attacker is needed; the image and `eds.sh` set `TZ=Europe/Berlin`.
@@ -29,7 +29,7 @@ This plan is temporary (`ITERATIONS.md`, `PLAN.md` Definition of done, rule 5).
 
 **The website** (`eds-website`) is the page for the day EDS 2.0 is final (owner, 2026-12-10), so that nothing it offers exists yet is no fault; R9-WEB-1 lists what must be true on that day. Its wording was sharpened on 2026-12-10 (eds-website 3d29a7b): the one sentence is now "The server stores what it cannot read without you", Tolk "watches over your stones" and names its three tasks, and a line says what stays readable. The row for the sentence (R9-WEB-2) is closed and has left the file.
 
-**One row blocks 2.0: R9-AUTHZ-1**, which is fixed on `iteration/round-9` and waits for the rest of its verification and the merge. Proposed to fix first after it: R9-HTTP-4 and R9-DATA-1 in the stone; in the clients, keeping Tolk out of chambers (R9-E2E-1) and, for Rune, R9-E2E-2 and R9-RUNE-1. The flaky tests TEST-2 and R9-TEST-1 stopped the project's own build with tests on the machine of this review; they are fixed on the same branch and their two classes ran green, the whole build was not run again. R9-TEST-2 (EdsAuthLimitTest) is open: a first fix did not help and was taken back.
+**No row blocks 2.0 any longer.** R9-AUTHZ-1, which did, is fixed and closed (2026-12-10): the whole build with tests, the flow step, SonarQube (quality gate passed, coverage 96.3 %), the SBOM step and the 15 minute load test (16 users, pool 40, 0 FAILED) were run on the tree with the fix. Proposed to fix first: R9-HTTP-4 and R9-DATA-1 in the stone; in the clients, keeping Tolk out of chambers (R9-E2E-1) and, for Rune, R9-E2E-2 and R9-RUNE-1. The flaky tests R9-TEST-1 and the first half of TEST-2 are fixed and closed; the whole build with tests passed on the machine where they had stopped it. R9-TEST-2 (EdsAuthLimitTest) is still open: the whole build passed with it once, but its cause is not known, and a test which fails sometimes is not closed by a green run.
 
 ## Design points stated by the owner on 2026-12-10
 
@@ -65,7 +65,7 @@ Not covered by any round, as before: the click flow with real chambers in Firefo
 
 | REVIEW.md | What became of it |
 |---|---|
-| Round 1, findings 1 to 12 (`master`) | Fixed on `feature/refactor` (REVIEW.md, section 3). Finding 3, the take-over of a new stone, has a window left: **R9-AUTHZ-1**. Finding 7 (answers with HTTP 200) is by design for the JSON API. |
+| Round 1, findings 1 to 12 (`master`) | Fixed on `feature/refactor` (REVIEW.md, section 3). Finding 3, the take-over of a new stone, had a window left, closed by R9-AUTHZ-1 (2026-12-10). Finding 7 (answers with HTTP 200) is by design for the JSON API. |
 | N-1 (DNS rebinding of a MasterKey source) | Known limit (below). |
 | N-2 (`unlockIf` publishes the trial keys whole) | Fixed (613f7a46, as R6-CRYPTO-10); round 9 found the path sound. |
 | N-3, N-4 | Rows REV-N3, REV-N4 (accepted). |

@@ -12,7 +12,7 @@ This plan is temporary (`ITERATIONS.md`, `PLAN.md` Definition of done, rule 5).
 
 ## Where things stand
 
-**The stone** (eds-api, eds-core, eds-quarkus) was the focus until now, and it shows: the reviewers of the cryptography, of the Circles, data and features, of the persistence and of the HTTP layer found the primitives, the binding of keys and rows, the trust levels, the lock order and the accounting sound, and no way for a member, an outsider or a reader of the database to read what they should not. Round 9 still found three things to fix before anything else. The first, **R9-AUTHZ-1** (the claim gate of a stone was open until its start had armed it: a blocker by the owner's decision), is fixed on the branch `iteration/round-9` and reviewed, and the take-over was shown on a real stone with PostgreSQL before the fix and not after it; its row stays until the ticket is closed (see `accessories/design/tickets/round9/HANDOVER.md`). The other two:
+**The stone** (eds-api, eds-core, eds-quarkus) was the focus until now, and it shows: the reviewers of the cryptography, of the Circles, data and features, of the persistence and of the HTTP layer found the primitives, the binding of keys and rows, the trust levels, the lock order and the accounting sound, and no way for a member, an outsider or a reader of the database to read what they should not. Round 9 still found three things to fix before anything else. The first, **R9-AUTHZ-1** (the claim gate of a stone was open until its start had armed it: a blocker by the owner's decision), is fixed and closed: reviewed, the take-over was shown on a real stone with PostgreSQL before the fix and not after it, and the whole gate ran green on 2026-12-10; its row has left the file. The other two:
 
 - **R9-HTTP-4** (High): an anonymous client which opens sockets, never reads and sends pings takes the stone down with an OutOfMemoryError. The reviewer ran it against a stone built from this tree. The limit which was accepted as R8-HTTP-2a rested on a bound ("5 seconds before AUTH") which does not hold.
 - **R9-DATA-1** (Medium): a sealed time which falls in the hour the clock skips in spring is stored an hour off, and the Circle or account then fails its own seal until the operator reseals. No attacker is needed; the image and `eds.sh` set `TZ=Europe/Berlin`.
@@ -29,7 +29,7 @@ This plan is temporary (`ITERATIONS.md`, `PLAN.md` Definition of done, rule 5).
 
 **The website** (`eds-website`) is the page for the day EDS 2.0 is final (owner, 2026-12-10), so that nothing it offers exists yet is no fault; R9-WEB-1 lists what must be true on that day. Its wording was sharpened on 2026-12-10 (eds-website 3d29a7b): the one sentence is now "The server stores what it cannot read without you", Tolk "watches over your stones" and names its three tasks, and a line says what stays readable. The row for the sentence (R9-WEB-2) is closed and has left the file.
 
-**One row blocks 2.0: R9-AUTHZ-1**, which is fixed on `iteration/round-9` and waits for the rest of its verification and the merge. Proposed to fix first after it: R9-HTTP-4 and R9-DATA-1 in the stone; in the clients, keeping Tolk out of chambers (R9-E2E-1) and, for Rune, R9-E2E-2 and R9-RUNE-1. The flaky tests TEST-2 and R9-TEST-1 stopped the project's own build with tests on the machine of this review; they are fixed on the same branch and their two classes ran green, the whole build was not run again. R9-TEST-2 (EdsAuthLimitTest) is open: a first fix did not help and was taken back.
+**No row blocks 2.0 any longer.** R9-AUTHZ-1, which did, is fixed and closed (2026-12-10): the whole build with tests, the flow step, SonarQube (quality gate passed, coverage 96.3 %), the SBOM step and the 15 minute load test (16 users, pool 40, 0 FAILED) were run on the tree with the fix. Proposed to fix first: R9-HTTP-4 and R9-DATA-1 in the stone; in the clients, keeping Tolk out of chambers (R9-E2E-1) and, for Rune, R9-E2E-2 and R9-RUNE-1. The flaky tests R9-TEST-1 and the first half of TEST-2 are fixed and closed; the whole build with tests passed on the machine where they had stopped it. R9-TEST-2 (EdsAuthLimitTest) is still open: the whole build passed with it once, but its cause is not known, and a test which fails sometimes is not closed by a green run.
 
 ## Design points stated by the owner on 2026-12-10
 
@@ -44,7 +44,7 @@ These sharpen the design; the rows named are where the tree does not yet match t
 
 ## The review of 2026-12-10 (round 9)
 
-Twelve reviewers, each with one area and no knowledge of this file or of `REVIEW.md`: cryptography and the two rotations; authentication, Sessions and accounts; Circles, data and features; persistence and the peers; REST and streaming; the socket and the Quarkus layer; Rune's keys and Session; Rune's panes and features; Tolk's core; Tolk's commands and TUI; build, operations and supply chain; and an audit of what the documents and the website say against the code. The coordinator matched every finding against the 141 rows by reading both, and read the code again for the findings which weigh most (the column "Checked" of the Overview says which). 67 rows are new (the Info rows each hold a number of small items); 31 rows which existed were found again or touched and carry a note ("2026-12-10:" in the status).
+Twelve reviewers, each with one area and no knowledge of this file or of `REVIEW.md`: cryptography and the two rotations; authentication, Sessions and accounts; Circles, data and features; persistence and the peers; REST and streaming; the socket and the Quarkus layer; Rune's keys and Session; Rune's panes and features; Tolk's core; Tolk's commands and TUI; build, operations and supply chain; and an audit of what the documents and the website say against the code. The coordinator matched every finding against the 141 rows by reading both, and read the code again for the findings which weigh most (the column "Checked" of the Overview says which). 65 rows are new (the Info rows each hold a number of small items); 31 rows which existed were found again or touched and carry a note ("2026-12-10:" in the status).
 
 What was run: the socket finding (R9-HTTP-4) against a stone-only JAR built from a copy of the tree; the conversion of a time on H2 for R9-DATA-1; several Tolk findings against `internal/fakestone` in a copy; `go vet` and `go test -race` on a copy of Tolk. Everything else was read, not run. No finding was run on PostgreSQL, on two stones, or in a browser.
 
@@ -65,7 +65,7 @@ Not covered by any round, as before: the click flow with real chambers in Firefo
 
 | REVIEW.md | What became of it |
 |---|---|
-| Round 1, findings 1 to 12 (`master`) | Fixed on `feature/refactor` (REVIEW.md, section 3). Finding 3, the take-over of a new stone, has a window left: **R9-AUTHZ-1**. Finding 7 (answers with HTTP 200) is by design for the JSON API. |
+| Round 1, findings 1 to 12 (`master`) | Fixed on `feature/refactor` (REVIEW.md, section 3). Finding 3, the take-over of a new stone, had a window left, closed by R9-AUTHZ-1 (2026-12-10). Finding 7 (answers with HTTP 200) is by design for the JSON API. |
 | N-1 (DNS rebinding of a MasterKey source) | Known limit (below). |
 | N-2 (`unlockIf` publishes the trial keys whole) | Fixed (613f7a46, as R6-CRYPTO-10); round 9 found the path sound. |
 | N-3, N-4 | Rows REV-N3, REV-N4 (accepted). |
@@ -100,15 +100,15 @@ One row is one flaw. "New" are the rows of 2026-12-10, all open; the others are 
 | Severity | New (open) | Carried, open | Carried, partly fixed | Accepted | Total |
 |---|---|---|---|---|---|
 | Critical | 0 | 0 | 0 | 0 | 0 |
-| High | 5 | 0 | 0 | 0 | 5 |
+| High | 4 | 0 | 0 | 0 | 4 |
 | Medium | 20 | 0 | 9 | 13 | 42 |
-| Low | 30 | 18 | 8 | 42 | 98 |
+| Low | 29 | 18 | 8 | 42 | 97 |
 | Info | 12 | 3 | 4 | 42 | 61 |
-| **Total** | 67 | 21 | 21 | 97 | 206 |
+| **Total** | 65 | 21 | 21 | 97 | 204 |
 
 | Scope | New (open) | Carried, open | Carried, partly fixed | Accepted | Total |
 |---|---|---|---|---|---|
-| The stone | 31 | 14 | 11 | 70 | 126 |
+| The stone | 29 | 14 | 11 | 70 | 124 |
 | Chambers | 6 | 0 | 0 | 0 | 6 |
 | Rune | 10 | 2 | 1 | 8 | 21 |
 | Tolk | 9 | 2 | 3 | 1 | 15 |
@@ -126,7 +126,6 @@ Found on 2026-12-10:
 
 | ID | Severity | Relevance | Checked | Title |
 |---|---|---|---|---|
-| R9-AUTHZ-1 | High | Blocks (owner, 2026-12-10); fixed on `iteration/round-9`, not yet closed | checked twice | The claim gate of a stone is open until the start arms it: an unclaimed stone can be claimed without the claim code |
 | R9-HTTP-4 / R8-HTTP-2a | High | Fix first (proposal) | run | An anonymous client takes the stone down through the socket: a connection the hub closes is not closed on the wire while the client does not read, and its queued pongs stay (R8-HTTP-2a is not bounded by the 5 seconds) |
 | R9-DATA-1 | Medium | Fix first (proposal) | reviewer | A sealed time which falls in the hour the clock of the JVM skips in spring is stored an hour later than it was sealed: the Circle or Member row then fails its own seal |
 | R9-CRYPTO-1 | Medium | Owner decision | checked twice | `eds_keys` is not sealed and decides whether a rotation which is due starts: one row written by a database writer keeps a removed Trustee's Circle Secret in use, with no seal failing and nothing counted |
@@ -147,7 +146,6 @@ Found on 2026-12-10:
 | R9-FEAT-4 | Low | Fix if cheap | reviewer | Two small faults of the entry code: a replacement under `keep: member` keeps the old `about`, and a feature removed and switched on again while a write waits ends as an internal error |
 | R9-HTTP-2 | Low | Fix if cheap | reviewer | `eds.stream.max.downloads` and `eds.stream.max.uploads` are not held below the pool of connections, though the code and SECURITY.md say so |
 | R9-DATA-2 | Low | Accept (proposal) | plausible | The peers channel: a deaf LISTEN connection is never noticed, a body over 2 MiB is sent though every receiver drops it, and a stone which just started takes replayed messages within the clock skew |
-| R9-TEST-1 | Low | Fix if cheap | checked twice | Two tests of `WriteLimitTest` fail in the whole run of `eds-core` and pass when the class runs alone |
 | R9-TEST-2 | Low | Fix if cheap | checked twice | `EdsAuthLimitTest.testFailuresAtTheSameMomentAllCount` fails on a machine of 8 cores: one of 20 wrong logins at the same moment is answered 503 where 401 is expected |
 | R9-HTTP-8 | Low | Fix if cheap | reviewer | `TlsKeySelection` does not see `EDS_TLS_CERT` and `EDS_TLS_KEY` when they are given in a file of `quarkus.config.locations`, and its comment describes a rule the library does not have |
 | R9-HTTP-6 | Low | Fix if cheap | plausible | An ACCESS message which is lost between two stones is never made up for, against SECURITY.md: the socket of a removed Trustee on the other stone keeps getting the entries of the Circle |
@@ -178,7 +176,7 @@ Carried over, open or partly fixed:
 | R8-FEAT-5 | Low | Open **2026-12-10:** see R9-FEAT-4 (a). | Owner decision | `keep: member` and `member-about` let a Member replace their entry whatever the kind says about change and remove |
 | R4-3 | Low | Open | Owner decision | The stone starts on a version 4 database whose id columns are still INTEGER (made before DATA-5): the start compares the version number only; the failure is visible (an error on the first id above 2^31), nothing is corrupted (REVIEW.md 9.3) |
 | R4-4 | Low | Open | Owner decision | During a mixed restart a stone from before DATA-5 (two-int advisory lock form, `objsubid = 2`) and one after it (bigint form, `objsubid = 1`) take different PostgreSQL lock spaces, so both can run the same claim (rotation, sanity check, MasterKey job) for a moment: duplicated work, not corruption (REVIEW.md 9.3) |
-| TEST-2 | Low | Open **2026-12-10:** the flood test of `PeersTest` failed in four of six whole runs of eds-core on this machine (12.8 to 20.5 s against the bound of 10 s), and it stops `./eds.sh build --test` before FitNesse and the flow step. Fixed on `iteration/round-9` (dd8bc3fc: the bound is one for a stall, 120 s): the class ran green, 32 of 32, on 2026-12-10 (the flood took about 20 s beside WriteLimitTest); the whole suite was not run again with it. The second half of the row (EdsSlowReaderTest) is untouched. | Fix if cheap | Two tests carry a wall-clock bound which a loaded machine breaks: the flood test of the peers channel (10 000 ms for 100,000 pieces; 10146 ms at load 49, 15839 ms at load 66) and the 4500 ms bound of the slow readers test |
+| TEST-2 | Low | Open **2026-12-10:** the flood test of `PeersTest` failed in four of six whole runs of eds-core on this machine (12.8 to 20.5 s against the bound of 10 s), and it stops `./eds.sh build --test` before FitNesse and the flow step. Fixed on `iteration/round-9` (dd8bc3fc: the bound is one for a stall, 120 s): the class ran green, 32 of 32, and so did the whole build with tests on 2026-12-10 (`./eds.sh build --test --no-sonar` at ef43fb44, exit 0). The second half of the row (EdsSlowReaderTest) is untouched, so the row stays for it. | Fix if cheap | Two tests carry a wall-clock bound which a loaded machine breaks: the flood test of the peers channel (10 000 ms for 100,000 pieces; 10146 ms at load 49, 15839 ms at load 66) and the 4500 ms bound of the slow readers test |
 | AVAIL-4 / R6-HTTP-9 / R8-HTTP-8 | Low | Partly (703ce1c1, 996f91e0); rest: BLACKBOX4-9 | Accept | No read/idle timeout and no connection cap: slow-request (slowloris) connections stay open indefinitely |
 | BLACKBOX3-7 | Low | Partly (69da6e0b); rest: BLACKBOX4-3 | Accept | The claim of a fresh stone accepts a world-readable system file (e.g. /etc/os-release) as its MasterKey source |
 | REV3-10 | Low | Partly (inc26, 2026-12-08: 38 of 118 markers removed, a ratchet test; the Sonar scan of 2026-12-09 reported no new violation in it); rest: `java:S3437` x16 and `java:S4926` (the Serializable decision), `java:S2925` x8 (Awaitility), the others each with a written reason | Fix if cheap | `@SuppressWarnings` remains in main code and tests, against the owner rule of none: 80 annotation lines (25 main, 55 test; 85 keys of rule and site) of 116 (36 removed, counted again in the source after the review of 2026-12-09; the commit message of inc26 says 39 of 119 and is off by one or two), each named with its reason in `eds-core/src/test/resources/allowed-suppressions.txt` (59 lines); `NoSuppressionsTest` fails on a new one and on a stale entry and pins the Sonar exclusions in the poms |
@@ -532,16 +530,6 @@ The rows of 2026-12-10 in full, then the rows carried over which are open or par
 
 ### The rows of 2026-12-10
 
-#### R9-AUTHZ-1: The claim gate of a stone is open until the start arms it: an unclaimed stone can be claimed without the claim code
-
-- Severity: High; read in the code again by the coordinator
-- Scope: The stone; relevance: Blocks (owner, 2026-12-10); fixed on `iteration/round-9`, not yet closed
-- Where: ClaimCode.java:93 (`gate = new AtomicReference<>(Gate.OPEN)`), :246-250 (`permits` answers true for OPEN); DatabaseStartup.java:149-176 (`armClaim` runs after `startupBean.startup()`); MasterKeyManager.checkPermitted :907-920; AbstractManager.claimStone
-- What: The gate starts OPEN and is armed only when `StartupBean.startup()` has ended. No request is refused because the start has not ended (`Settings.isReady` is read by the health check only). On a stone without accounts a MasterKey request or a login which arrives before the arming passes `permits()` with no code, makes its account the Stone Administrator and, on the MasterKey path, chooses the MasterKey. The window is the run of the start itself, and up to the retry interval (10 s) plus the start when the stone waited for its database and the schema exists already (an unclaimed stone which is started again). This is the hole the claim code was made to close (REVIEW.md finding 3 of round 1).
-- Reproduction: Not run. Start a PostgreSQL stone whose schema exists and which has no accounts while the database is down, start the database, and poll `POST /api/v1/masterKey` with a name, a passphrase and a secret and no claim code: the first request after the database answers and before the next retry tick has armed the gate succeeds.
-- Owner (2026-12-10): A blocker of 2.0. **Fixed on the branch `iteration/round-9`** (c99a9f2d and the corrections after it): the gate has a closed state, which is the initial one, and only the start of a test stone opens it. Reviewed before (R2) and after (R4: no way left to claim without the code, no regression). Shown on a real stone with PostgreSQL: on the code before, a MasterKey request without a claim code took the stone over (returnCode 200, one account) in one of four tries; with the fix never in four. **The row stays until the ticket is closed**: the build with FitNesse and the flow step, the coverage, the SBOM run and the 15 minute load test are not done, and the branch is not merged (`accessories/design/tickets/round9/HANDOVER.md`).
-- To close it: Start the gate in a state which permits nothing and let only `start(testStone = true)` or `reset()` open it; refuse the MasterKey request and the claim by a login until `DatabaseStartup` is STARTED. A test which sends a claim before `armClaim`.
-
 #### R9-HTTP-4 / R8-HTTP-2a: An anonymous client takes the stone down through the socket: a connection the hub closes is not closed on the wire while the client does not read, and its queued pongs stay (R8-HTTP-2a is not bounded by the 5 seconds)
 
 - Severity: High; run by the reviewer
@@ -721,15 +709,6 @@ The rows of 2026-12-10 in full, then the rows carried over which are open or par
 - What: (a) On a half-open connection `getNotifications` times out for ever; the stone already hears its own `alive` every 5 s on the channel and does not use it as a heartbeat: it takes its peers for gone and misses SETTINGS, MASTERKEY and ACCESS until the socket fails. (b) The sender has no bound: a body over about 2.09 M Base64 characters goes out as hundreds of NOTIFYs which each receiver drops, the hole makes them run `gap()` (every socket client is closed), and the answer to the hello (`PRESENCE_ALL`, unbounded) can be too large again, every 5 s. (c) A new stone has no memory of sequences; a sender whose clock is ahead (up to 120 s is taken) can have its last messages replayed once by whoever can NOTIFY (every handler is checked against the database or cosmetic; `rotation-wait` holds a rotation back for an hour).
 - Reproduction: Not run.
 - To close it: (a) "own alive not heard for longer than the gone time" reconnects; (b) refuse or split at the sender and log; (c) an epoch or nonce of the hello in the answers.
-
-#### R9-TEST-1: Two tests of `WriteLimitTest` fail in the whole run of `eds-core` and pass when the class runs alone
-
-- Severity: Low; read in the code again by the coordinator
-- Scope: The stone; relevance: Fix if cheap
-- Where: eds-core/src/test/java/net/haugr/eds/core/stream/WriteLimitTest.java :402-428 (`testAnEntryLimitsTheWaitForALockAndACommitGivesTheOldLimitBack`: expected 3000 but was 888; `testARollbackLeavesTheWrittenLimitOnTheConnection`: expected 888 but was 2000)
-- What: Seen on 2026-12-10 in `./mvnw -o -pl eds-api,eds-core -am test` at 374ac663 (2551 tests of eds-core, 3 failures, 27 skipped; the third is TEST-2). The two tests read and set the lock timeout of the one connection of the test database and the system property `eds.db.lock.timeout`, which other tests set too: the values they met (888, 2000, 3000) are those of one another and of other classes, so the result hangs on the order and on what ran before. Alone the class passes, 27 of 27. A flaky test is a defect (Definition of done). The cause, read on 2026-12-10 and not yet confirmed by a run of the fix: the Entity Manager of the tests gives its connection back to the pool at the end of a transaction and takes one for the next, which may be another with the limit a test before left on it. Fixed on `iteration/round-9` (dd8bc3fc: the three tests hold one connection over their transactions): the class ran green, 27 of 27, with PeersTest beside it on 2026-12-10; the whole suite was not run again with it, so the row stays until it was.
-- Reproduction: `./mvnw -o -pl eds-api,eds-core -am test`; then `-Dtest=WriteLimitTest`.
-- To close it: Each test sets and restores the lock timeout of the connection and the system property itself (before and after), or takes a connection of its own.
 
 #### R9-TEST-2: `EdsAuthLimitTest.testFailuresAtTheSameMomentAllCount` fails on a machine of 8 cores: one of 20 wrong logins at the same moment is answered 503 where 401 is expected
 
@@ -1335,7 +1314,7 @@ The rows of 2026-12-10 in full, then the rows carried over which are open or par
 - Where: eds-core `PeersTest.testAFloodOfPiecesOfInventedSendersDoesNotStallTheChannelOrFillMemory` (a bound of 10 000 ms for 100,000 pieces: it failed once at a machine load of about 49 with 10146 ms and once at about 66 with 15839 ms, and passed alone and in the next runs; the bound is older than the run); eds-quarkus `EdsSlowReaderTest.testSlowReadersDoNotStarveTheStone` (4500 ms, kept below the 5 s acquisition timeout, which is its point; it took 5500 ms at a load of 30 to 77 in a run where a place was leaked on purpose)
 - Note: the earlier failure of the slow readers test (`{200=3, 503=6}` where `{200=4, 503=5}` was expected) is reasoned, not proven, to be a place of the previous test which was not yet released; the test now waits for no place taken before and after each test and fails by name; 150 repetitions in one JVM were clean, with no before and after rate
 - To close it: PeersTest: a bound several times larger or a count instead of a clock; EdsSlowReaderTest: drop the clock bound and keep the status codes and `running() > 0` if it flakes.
-- 2026-12-10: the flood test of `PeersTest` failed in four of six whole runs of eds-core on this machine (12.8 to 20.5 s against the bound of 10 s), and it stops `./eds.sh build --test` before FitNesse and the flow step. Fixed on `iteration/round-9` (dd8bc3fc: the bound is one for a stall, 120 s): the class ran green, 32 of 32, on 2026-12-10 (the flood took about 20 s beside WriteLimitTest); the whole suite was not run again with it. The second half of the row (EdsSlowReaderTest) is untouched
+- 2026-12-10: the flood test of `PeersTest` failed in four of six whole runs of eds-core on this machine (12.8 to 20.5 s against the bound of 10 s), and it stops `./eds.sh build --test` before FitNesse and the flow step. Fixed on `iteration/round-9` (dd8bc3fc: the bound is one for a stall, 120 s): the class ran green, 32 of 32, and so did the whole build with tests on 2026-12-10 (`./eds.sh build --test --no-sonar` at ef43fb44, exit 0). The second half of the row (EdsSlowReaderTest) is untouched, so the row stays for it
 
 #### CRYPTO-9 / R6-BBOX-8: Download token is a bearer secret in the URL query, valid 60 minutes by default
 

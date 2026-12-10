@@ -150,3 +150,11 @@ is started; ports on 127.0.0.1):
   "busy" or a database error was "Invalid credentials.", none passed the first gate; 0 accounts and 0 MasterKey rows
   each time, and the banner of the claim code came in each start.
 Criterion 6: shown, both halves.
+
+## Closed, 2026-12-10 (at ef43fb44, on the second machine, 16 cores)
+
+- `./eds.sh build --test --no-sonar`: exit 0 (EDS, Rune and Tolk with tests; the stone alone with tests; both images; the
+  flow step: 212 flow checks and 40 together checks). The risk of R4 (a harness claims once after "ready") did not show.
+- SonarQube (`sonar:sonar`, quality gate waited for): PASSED; coverage 96.3 % (lines 97.8 %, branches 92.9 %, new code 96.0 %).
+- SBOM (`./eds.sh build --sbom`): 0 failed steps (record: `target/sbom-gate.txt`; Tolk's Go 1.26.8 findings are recorded, not failing).
+- Load test, 16 users, pool 40, 15 minutes: `StoneLoadIT` passed, 0 FAILED, 0 lines at ERROR in the stone's log.

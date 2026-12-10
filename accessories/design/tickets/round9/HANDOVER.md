@@ -1,5 +1,10 @@
 # Round 9: state of the work on 2026-12-10 (handover)
 
+**Update, later the same day, on the second machine:** R9-AUTHZ-1 is closed (the whole gate, Sonar, the SBOM and the 15 minute
+load test are green; see the end of `R9-AUTHZ-1.md`), and with it R9-TEST-1 and the first half of TEST-2. R9-TEST-2
+(`EdsAuthLimitTest`) stays open: it did not fail in that run, its cause is still not known. What follows is the state
+before this; the open points of R9-AUTHZ-1 and of the first two tests are done.
+
 Written by the coordinator (Claude) at the end of the session of 2026-12-10, so the work can be taken up on another
 computer. Everything named here is in git; nothing of it lives only on the first machine.
 

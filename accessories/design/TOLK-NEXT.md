@@ -15,6 +15,16 @@ with acceptance criteria and R2 before code, tests first, verification, R4, clos
    monitoring and configuring in one place, besides the commands (`tolk status`, `tolk status --watch`, settings) for
    scripts. Rune is the GUI of a stone for people and is not what Tolk monitors or configures: what `TOLK.md` says of
    Rune and Tolk as two clients of one account's rooms does not apply to this part.
+   **The look is btop++** (owner, 2026-12-11): a dense full-screen dashboard of boxed panels with live graphs, colour
+   by level, a table of the stones to move in, keys and the mouse, a menu for the settings; the graphs are the curves
+   and bars of `internal/status`, drawn finer (braille or block characters), one panel per measure (people, requests,
+   processors and load, memory, storage, the time of a request), not a page of text.
+   **Credentials:** a status key per stone for monitoring (it can read the status and nothing else, so the screen can
+   run unattended); the administrator's login and passphrase only when the view first changes a setting, asked then
+   and not kept longer than the session.
+   **Configuring in the view:** edit what the stone allows through its settings; show a hint, with the value to set,
+   for what needs the container (the pool of database connections and the stream limits below it); flag the settings
+   of stones which do not fit together.
 3. **The code outside the three tasks is deleted**, not parked: chat, features (calendar, plans, location), calls and
    presence, the chamber code (`e2e`, `service/chamber.go`, `device.go`, key create/accept/unlock, `room new
    --chamber`), rooms and their administration, members and trust levels, invitations and their QR code, the account
@@ -43,8 +53,8 @@ panes of rooms, files and chat go. The scenes of the flow step (`accessories/tes
 | T4 | Delete rooms administration, members, invitations, QR, the account acts which belong to them, and the TUI panes of rooms, files and chat (the frame stays) | T3 | `go mod tidy` and the SBOM step; the TUI builds with an empty main screen until T7 |
 | T5 | Cut back the flow step and the tests which used what was deleted; the contract test must still pass | T2 to T4 | The flow gate stays green with files and status |
 | T6 | Files: the path prefix by room name (decision 4); R9-TOLK-1, -3, -4, -6, CLI-2, T2-1, AUTHZ4-9 | T4 | One loop per row where the fixes are not one change |
-| T7 | The stones view of the TUI, monitoring: a full screen with all stones of the container, their status (the shared view of `internal/status`), selection and detail of one stone; R4 review of `tolk status` and `--watch` with it; a run against two real stones (a harness like `TwoStonesIT`) | T4 | Never ran against two real stones; the screen must be shown on a real terminal |
-| T8 | The stones view, configuring: settings of a stone shown and changed in the view; hints for what needs the container (`EDS_DB_POOL_SIZE` and the stream limits below it: R9-HTTP-2); the check for configuration which does not fit together (the next MasterKey source TOPIC6-6, trusted proxies OPS4-4, the claim R9-HTTP-1) | T7 | L1 first: where the values come from (the status of the stone? the settings? a file?), and which are in reach of a client at all |
+| T7 | The stones view of the TUI, monitoring: a btop-style full screen: the table of all stones of the container with a level mark each, the panels with the live graphs of the selected stone (the shared view of `internal/status`), keys and mouse; a layout which follows the size of the terminal; R4 review of `tolk status` and `--watch` with it; a run against two real stones (a harness like `TwoStonesIT`) | T4 | Never ran against two real stones; the screen must be shown on a real terminal |
+| T8 | The stones view, configuring: settings of a stone shown and changed in the view; hints for what needs the container (`EDS_DB_POOL_SIZE` and the stream limits below it: R9-HTTP-2); the check for configuration which does not fit together (the next MasterKey source TOPIC6-6, trusted proxies OPS4-4, the claim R9-HTTP-1) | T7 | L1 first: where the values come from (the status of the stone? the settings? a file?), and which are in reach of a client at all; the administrator's login is asked at the first change (owner, 2026-12-11) |
 | T9 | End-to-end for files: the design (documents only): what Tolk needs of the stone (R9-E2E-6, the sealed flag), the convention shared with Rune, where keys live on a computer which has no browser | owner's answers on E2E.md | Not built in this plan |
 
 T1 can go to the front of the run. T7 and T8's L1 can run beside T2 to T5 because they touch other packages; the deletions
@@ -52,7 +62,7 @@ T1 can go to the front of the run. T7 and T8's L1 can run beside T2 to T5 becaus
 
 ## Open questions for the owner (L1 of the tickets)
 
-- T7: what does the view show of a stone besides its status, and is one login (an account) or a status key enough per stone?
+- T7: which panels, and in what order, does the first version have (the measures above are a proposal); what should the view do when a stone is asleep or gone?
 - T6: when two rooms have the same name, how does a path say which (the id as the fallback is assumed)?
 - T8: may Tolk compare the settings of several stones and say "these do not fit", or only report each?
 - T9: who decides E2E.md first: the sealed flag of a Circle (R9-E2E-6) is a model change and falls under the model freeze

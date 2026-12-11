@@ -4,9 +4,13 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"runtime"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/HaugrNet/eds/eds-cli/internal/agent"
+	"github.com/HaugrNet/eds/eds-cli/internal/exit"
 	"github.com/HaugrNet/eds/eds-cli/internal/secureurl"
 )
 
@@ -39,7 +43,36 @@ func TestProxyChild(t *testing.T) {
 		args = []string{"login"}
 	}
 	_, _, errOut := run("pass\n", args...)
+	if scenario == "login" {
+		stopTheAgent(t)
+	}
 	fmt.Printf("<<<%s>>>\n", errOut)
+}
+
+// stopTheAgent ends the agent which `tolk login` started, so that no process outlives the test, and
+// checks that it did stop: the logout is answered and the socket is gone (the agent removes it
+// just after the answer, so it is looked for until a deadline, without a sleep).
+func stopTheAgent(t *testing.T) {
+	t.Helper()
+	path, err := agent.SocketPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(path); err != nil {
+		t.Fatalf("login left no agent socket: %v", err)
+	}
+	code, _, errOut := run("", "logout")
+	if code != exit.OK || !strings.Contains(errOut, "Logged out") {
+		t.Fatalf("logout: code %d, %q", code, errOut)
+	}
+	for deadline := time.Now().Add(10 * time.Second); ; runtime.Gosched() {
+		if _, err := os.Lstat(path); os.IsNotExist(err) {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the agent's socket %s is still there after logout", path)
+		}
+	}
 }
 
 // runProxyChild runs a scenario with exactly this environment and returns

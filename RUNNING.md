@@ -2821,6 +2821,7 @@ pg_dump mydb | tolk send - Backups/mydb.sql # from a pipe
 tolk get Projects/2026/report.pdf           # run again to continue a broken download
 tolk cp work:Projects/report.pdf home:Family   # between stones
 tolk status --output json                   # how the stones are, for a script
+tolk monitor                                # all stones on one screen, for a terminal
 tolk logout
 ```
 
@@ -2840,9 +2841,9 @@ without a terminal refuses with exit 3) until a person has chosen the passphrase
 
 Tolk has no chat, calendar, plans, location or entries: people use Rune for them,
 and `tolk chat`, `tolk calendar`, `tolk plan`, `tolk location`, `tolk entry` and
-`tolk features` are unknown commands (exit code 2). `tolk` alone prints the help. A
-full-screen view of the stones is planned as `tolk monitor`; until it exists,
-`tolk status --watch` is the live view.
+`tolk features` are unknown commands (exit code 2). `tolk` alone prints the help.
+`tolk monitor` is a full-screen view of the stones, in the look of btop (see "Status"
+below); `tolk status --watch` is the line-by-line live view.
 
 - **Chambers:** Tolk does not work with chambers: it has no code for their keys or their encrypted
   content. `tolk rooms` lists one like any other room; what would read or change what is in it, that is `send`,
@@ -2857,7 +2858,17 @@ full-screen view of the stones is planned as `tolk monitor`; until it exists,
 - **Status:** `tolk status` is a table of the stones, `tolk status --watch` the
   live view; a stone which is only looked after is registered with a status key
   and no account (`tolk register stone <name> --url … --status-key`).
-  `tolk help status`.
+  `tolk monitor [<stone> …]` shows all the stones of the container on one screen: a
+  table with a level mark for each stone (the stones which do not answer first, then the
+  busiest) and, for the stone you select, live graphs of its requests, people, processors,
+  memory, the time of a request and its storage, and when that is full. The arrow keys,
+  `j` and `k`, and the mouse select; `d` shows the day instead of the recent load; `r`
+  asks at once; `q` ends it. It needs a terminal of at least 100 x 30, reads each stone
+  with its status key or the session of its account, asks for no passphrase of its own
+  and changes nothing; a stone which does not answer is marked with the time of its last
+  answer and is asked again. Without colour (`NO_COLOR`, `TERM=dumb`) and where the
+  locale is not UTF-8 it draws with plain characters. Without a terminal it exits with
+  code 2 and names `tolk status`, which is the way for scripts. `tolk help status`.
 - **Addresses:** a room is `[stone:]room`, a file or folder `[stone:]room/path`;
   without `stone:` the default stone is meant. Several addresses may be given,
   `@group` names a list of them (`tolk group set <name> <room> …`), and `'stone:*'`

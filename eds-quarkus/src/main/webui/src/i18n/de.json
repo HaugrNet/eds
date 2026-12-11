@@ -921,14 +921,14 @@
   "Change access": "Zugriff ändern",
   "Add {name} to the room?": "{name} zum Raum hinzufügen?",
   "Give {name} the access \"{access}\"?": "Soll {name} den Zugriff „{access}“ bekommen?",
-  "This chamber is not unfinished: it has content or other members.": "Diese Kammer ist nicht unfertig: sie hat Inhalt oder weitere Mitglieder.",
+  "This chamber is not unfinished: it has content or other members.": "Diese Kammer ist nicht unfertig: sie hat Inhalt, Ordner oder weitere Mitglieder.",
   "Finish this chamber": "Diese Kammer fertigstellen",
   "Delete this unfinished chamber? It holds nothing yet; the name is free again.": "Diese unfertige Kammer löschen? Sie enthält noch nichts; der Name ist danach wieder frei.",
   "Delete this unfinished chamber": "Diese unfertige Kammer löschen",
   "Its creation was not finished.": "Ihre Erstellung wurde nicht abgeschlossen.",
   "The stone has taken the shared value of this chamber away. Rune writes nothing to it.": "Der Stein hat den gemeinsamen Wert dieser Kammer entfernt. Rune schreibt nichts hinein.",
-  "You are not in this chamber, so Rune writes nothing to it.": "Sie sind nicht in dieser Kammer, daher schreibt Rune nichts hinein.",
-  "The chamber \"{name}\" was made, but your key for it could not be stored: {reason} Open it to finish it, or to delete it.": "Die Kammer „{name}“ wurde angelegt, aber Ihr Schlüssel dafür konnte nicht gespeichert werden: {reason} Öffnen Sie sie, um sie fertigzustellen oder zu löschen.",
+  "You are not in this chamber, so Rune writes nothing to it.": "Du bist nicht in dieser Kammer, daher schreibt Rune nichts hinein.",
+  "The chamber \"{name}\" was made, but your key for it could not be stored: {reason} Open it to finish it, or to delete it.": "Die Kammer „{name}“ wurde angelegt, aber dein Schlüssel dafür konnte nicht gespeichert werden: {reason} Öffne sie, um sie fertigzustellen oder zu löschen.",
   "The key of this chamber is no longer in memory.": "Der Schlüssel dieser Kammer ist nicht mehr im Speicher.",
   "The link says this is a chamber, and the stone says it is a room. Rune does not take it.": "Der Link sagt, dies sei eine Kammer, und der Stein sagt, es sei ein Raum. Rune nimmt ihn nicht an."
 }

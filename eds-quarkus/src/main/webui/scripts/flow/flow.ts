@@ -187,6 +187,69 @@ try {
   yes('the stone cannot read it', !stored[0].includes('secret words') && !stored[0].includes('text'));
   yes('a second chamber needs no new keys', (await alice.do('createRoom', 'Flow chamber two', true)).recoveryKey === null);
 
+  step('the kind is the stone\'s answer from the creation on: a chamber says so to everyone, a room says it is none');
+  same('the creator sees a chamber with its shared value', await alice.do('circle', chamber), { chamber: true, value: 'set' });
+  same('a room', await alice.do('circle', room), { chamber: false, value: 'none' });
+  same('the Stone Administrator, no Trustee, sees the kind and not the value', await admin.do('circle', chamber), { chamber: true, value: 'none' });
+  same('and holds the chamber as one it is not in: it reads, it writes nothing', (await admin.do('roomKind', chamber)).kind, 'viewing');
+  await admin.refused('the Stone Administrator writes nothing into it', 'protectTry', chamber);
+
+  step('the two signals: a stone which strips one of them is never taken for a plain room');
+  // The shared value left out: for a Trustee a chamber whose value was taken away.
+  await alice.do('fault', { rewrite: { leave: ['circleKey'] } });
+  same('flag true, no value, for a member of it: stripped', (await alice.do('roomKind', chamber)).kind, 'stripped');
+  await alice.refused('nothing plain goes into it (flag true, no value)', 'protectTry', chamber);
+  // The flag left out, or false, with the value there: the signals disagree.
+  await alice.do('fault', { rewrite: { leave: ['chamber'] } });
+  same('no flag, value there: stripped', (await alice.do('roomKind', chamber)).kind, 'stripped');
+  await alice.refused('nothing plain goes into it (no flag, value there)', 'protectTry', chamber);
+  await alice.do('fault', { rewrite: { leave: [], chamber: false } });
+  same('flag false, value there: stripped', (await alice.do('roomKind', chamber)).kind, 'stripped');
+  await alice.refused('nothing plain goes into it (flag false, value there)', 'protectTry', chamber);
+  // Both left out: this device made the chamber, so it remembers it; a device which never saw it takes it for a room (E2E-3, which the flag does not close).
+  await alice.do('fault', { rewrite: { leave: ['circleKey'], chamber: false } });
+  same('flag false, no value, on the device which made it: stripped', (await alice.do('roomKind', chamber)).kind, 'stripped');
+  await alice.refused('nothing plain goes into it (remembered)', 'protectTry', chamber);
+  await alice.do('fault', {});
+  same('the chamber is as it was without the faults', await alice.do('roomKind', chamber), { kind: 'ready', versions: [1], current: 1 });
+  await admin.do('fault', { rewrite: { leave: ['circleKey'], chamber: false } });
+  same('flag false, no value, on a device which never saw it: a room (the residual of E2E-3)', (await admin.do('roomKind', chamber)).kind, 'room');
+  await admin.do('fault', {});
+
+  step('a chamber is made in two requests: the kind and the value first, the creator\'s secret second; a lost second leaves a chamber, never a room');
+  await alice.do('fault', { drop: { method: 'PUT', path: '/circles/[^/]+/secrets$', times: 1 } });
+  const lost = await alice.refused('the second request is lost', 'createRoom', 'Flow unfinished', true);
+  yes('the user is told the chamber was made, and what to do', /Flow unfinished.*was made.*finish it, or to delete it/.test(lost));
+  await alice.do('fault', {});
+  const unfinished = await alice.do('roomId', 'Flow unfinished') as string;
+  same('the stone holds a chamber, not a room', await alice.do('circle', unfinished), { chamber: true, value: 'set' });
+  same('without a secret of hers it waits', (await alice.do('roomKind', unfinished)).kind, 'waiting');
+  yes('Rune offers to finish or delete it', await alice.do('isUnfinished', unfinished));
+  yes('a finished chamber is no offer', !(await alice.do('isUnfinished', chamber)));
+  yes('the retry in the same session stores the secret', await alice.do('finish', unfinished));
+  same('and the chamber is hers', await alice.do('roomKind', unfinished), { kind: 'ready', versions: [1], current: 1 });
+  yes('nothing is left to offer', !(await alice.do('isUnfinished', unfinished)));
+  await alice.do('fault', { drop: { method: 'PUT', path: '/circles/[^/]+/secrets$', times: 1 } });
+  await alice.refused('a second one is lost', 'createRoom', 'Flow unfinished two', true);
+  await alice.do('fault', {});
+  const unfinishedTwo = await alice.do('roomId', 'Flow unfinished two') as string;
+  await alice.refused('the name is taken meanwhile', 'createRoom', 'Flow unfinished two', true);
+  await alice.do('forget');
+  same('the key does not outlive the session: no retry', await alice.do('finish', unfinishedTwo), false);
+  yes('the offer to delete stays', await alice.do('isUnfinished', unfinishedTwo));
+  await alice.refused('deleting takes the passphrase: a wrong one', 'withPassphrase', 'not the passphrase', 'deleteUnfinished', unfinishedTwo);
+  await alice.do('deleteUnfinished', unfinishedTwo);
+  yes('it is gone, and its name is free', !(await alice.do('rooms')).includes('Flow unfinished two'));
+  await alice.refused('a finished chamber is not deleted by that call', 'deleteUnfinished', chamber);
+
+  step('a link with an invite secret into a room which the stone answers as a room is refused');
+  const linkee = new User('linkee');
+  users.push(linkee);
+  const linkeeInvited = await alice.do('invite', room, 'flow-linkee', 'READ');
+  const faked: string = await alice.do('withSecret', linkeeInvited.fragment);
+  const noLink = await linkee.refused('the stone says room, the link says chamber', 'accept', faked, PASS);
+  yes('the refusal says so', /link says this is a chamber, and the stone says it is a room/.test(noLink));
+
   step('an invitation by link into the chamber: nobody has to be online');
   const invited = await alice.do('invite', chamber, 'flow-carol', 'WRITE');
   yes('a link with the invite secret', typeof invited.fragment === 'string' && invited.fragment.startsWith('#invite='));

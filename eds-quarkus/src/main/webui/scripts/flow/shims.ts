@@ -37,7 +37,41 @@ if (!('navigator' in globalThis) || !(globalThis.navigator as { languages?: unkn
   Object.defineProperty(globalThis, 'navigator', { value: { languages: ['en'], language: 'en' }, configurable: true });
 }
 
+// Faults, for the tests of what Rune does when the stone or the network misbehaves: the seam is this fetch, which every call of Rune goes through.
+// `drop`: the next `times` requests of the method and the path (a regular expression, tested on the path of the address) never get to the stone and fail
+// as a lost connection does. `rewrite`: the answers of GET /circles and GET /circles/{id} are changed on their way: the fields named in `leave` are left
+// out of every Circle, and `chamber`, if given, is set in its place.
+export interface Faults {
+  drop?: { method: string; path: string; times: number };
+  rewrite?: { leave: string[]; chamber?: boolean };
+}
+export const faults: Faults = {};
+
 // Rune asks the stone it was served from, with paths; here the stone is elsewhere.
 const ask = globalThis.fetch;
-globals.fetch = (input: unknown, init?: RequestInit) =>
-  ask(typeof input === 'string' && input.startsWith('/') ? base.origin + input : (input as RequestInfo), init);
+const CIRCLES = /\/circles(\/[^/]+)?$/;
+globals.fetch = async (input: unknown, init?: RequestInit) => {
+  const address = typeof input === 'string' && input.startsWith('/') ? base.origin + input : (input as RequestInfo);
+  const method = (init?.method ?? 'GET').toUpperCase();
+  const path = new URL(typeof address === 'string' ? address : (address as Request).url).pathname;
+  const drop = faults.drop;
+  if (drop && drop.times > 0 && drop.method === method && new RegExp(drop.path).test(path)) {
+    drop.times--;
+    throw new TypeError('fetch failed (dropped by the test)');
+  }
+  const response = await ask(address, init);
+  const rewrite = faults.rewrite;
+  if (rewrite && method === 'GET' && CIRCLES.test(path) && response.ok) {
+    const body = await response.json() as { circles?: Record<string, unknown>[] };
+    for (const circle of body.circles ?? []) {
+      for (const field of rewrite.leave) {
+        delete circle[field];
+      }
+      if (rewrite.chamber !== undefined) {
+        circle.chamber = rewrite.chamber;
+      }
+    }
+    return new Response(JSON.stringify(body), { status: response.status, headers: { 'Content-Type': 'application/json' } });
+  }
+  return response;
+};

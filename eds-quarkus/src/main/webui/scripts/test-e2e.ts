@@ -113,6 +113,8 @@ for (const [v, old] of Object.entries(shared.earlier) as [string, any][]) {
 }
 same('shared value', await e2e.sharedValue(circleId, room, earlier, nonces), shared.value);
 same('shared value of a new chamber', await e2e.sharedValue(circleId, { key: fromB64u(shared.earlier['1'].roomKey), version: 1 }, []), shared.first);
+// Rune makes a chamber's Circle with the value of version 1 before the Circle has an ID: a placeholder must give the same value as the real ID.
+same('version 1 does not depend on the ID', await e2e.sharedValue('pending', { key: fromB64u(shared.earlier['1'].roomKey), version: 1 }, []), shared.first);
 same('a chamber', e2e.isChamber(shared.value), true);
 same('a room', e2e.isChamber(null), false);
 same('a room with a key of another convention', e2e.isChamber('a shared key'), false);
@@ -239,6 +241,7 @@ const lonely: SignalRoom = { kind: 'locked', keys: new Map() };
 await refused('a position of a chamber whose keys this device has not', () => openSignal(lonely, circleId, context, passing.signal));
 await refused('a position into a chamber without a current key', () => sealSignal({ kind: 'waiting', keys: new Map() }, circleId, context, passing.plain));
 await refused('a position into a chamber which was stripped', () => sealSignal({ kind: 'stripped', keys }, circleId, context, passing.plain));
+await refused('a position into a chamber which this member is not in', () => sealSignal({ kind: 'viewing', keys }, circleId, context, passing.plain));
 await refused('a position into a chamber whose key was changed', () => sealSignal({ kind: 'behind', keys }, circleId, context, passing.plain));
 same('a position read of a chamber whose key was changed', await openSignal({ kind: 'behind', keys }, circleId, context, passing.signal), passing.plain);
 const plainRoom: SignalRoom = { kind: 'room', keys: new Map() };

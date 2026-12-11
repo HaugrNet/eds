@@ -2,20 +2,20 @@
 // runs Rune's own modules, the ones without a page, and does what the main
 // thread asks. The modules are singletons, as in a browser tab, so every
 // user is a worker of its own.
-import './shims.ts';
+import { faults, type Faults } from './shims.ts';
 import { parentPort } from 'node:worker_threads';
 import { CredentialType, FeatureState, MemberRole, TrustLevel } from '../../src/api';
 import { api, base64, BASE_PATH, errorMessage, login, session, sessionEnded } from '../../src/session';
 import { protectName } from '../../src/e2e/names';
 import { protectBlob, revealBlob } from '../../src/e2e/files';
 import {
-  acceptInvitation, addMember, changePassphrase, createRoom, createUser, deleteUser, inviteToRoom, listMembers, listUsers, mustChoosePassphrase, myAccount, myRooms, myTrustees, removeMember, repairRoom, setAccess, setRole,
+  acceptInvitation, addMember, changePassphrase, createRoom, createUser, deleteUnfinished, deleteUser, finishUnfinished, inviteToRoom, isUnfinished, listMembers, listUsers, mustChoosePassphrase, myAccount, myRooms, myTrustees, removeMember, repairRoom, setAccess, setRole,
 } from '../../src/account';
 import { managesRoom, mayChangeStone } from '../../src/access-rules';
 import { chat, offerChat, type ChatMessage, type ChatReceipt } from '../../src/chat';
 import { invitationFragment, parseInvitationFragment } from '../../src/e2e/convention';
 import { createKeys, fingerprintOf, forgetKeys, keyState, loadKeys, ownFingerprint, unlockKeys } from '../../src/e2e/identity';
-import { forgetRooms, memberKeyState, roomState } from '../../src/e2e/rooms';
+import { forgetRooms, memberKeyState, protect, roomState } from '../../src/e2e/rooms';
 import { fromB64u } from '../../src/e2e/bytes';
 import { acceptKey } from '../../src/e2e/device';
 import { addEntry, allEntries, changeEntry, decodeEntry, offeredFeatures, offerFeature, roomFeatures, switchFeature } from '../../src/features/features';
@@ -259,6 +259,32 @@ const ops: Record<string, (...args: any[]) => Promise<unknown>> = {
     forgetRooms(circleId);
     const state = await roomState(circleId);
     return { kind: state.kind, versions: [...state.keys.keys()].sort(), current: state.current?.version };
+  },
+  // The Circle as the stone answers it to this user (through the faults, if any are set): the kind, and whether the shared value is there.
+  circle: async (circleId: string) => {
+    const circle = (await api.circles.getCircleById({ circleId })).circles?.[0];
+    return { chamber: circle?.chamber, value: circle?.circleKey ? 'set' : 'none' };
+  },
+  // The faults of the fetch seam (shims.ts): what is dropped, how the Circles are answered. An empty one clears them.
+  fault: async (spec: Faults) => {
+    faults.drop = spec.drop;
+    faults.rewrite = spec.rewrite;
+  },
+  // What Rune would send to the stone for the content of a room: its first four bytes, as text. A chamber never gives plain bytes: it is refused.
+  protectTry: async (circleId: string) => new TextDecoder('latin1').decode((await protect(circleId, '', new TextEncoder().encode('plain words'))).slice(0, 4)),
+  // The unfinished chamber: whether Rune offers it, the retry of the first secret (false if the key is no longer in memory), the deletion.
+  isUnfinished: (circleId: string) => isUnfinished(circleId),
+  finish: (circleId: string) => finishUnfinished(circleId),
+  deleteUnfinished: (circleId: string) => deleteUnfinished(circleId, mine),
+  // What the logout does with what was opened and made in the session.
+  forget: async () => forgetRooms(),
+  // A link of an invitation into a room, with an invite secret in it, as the link of a chamber has: the stone says room.
+  withSecret: async (fragment: string) => {
+    const invitation = parseInvitationFragment(fragment);
+    if (!invitation) {
+      throw new Error('not an invitation');
+    }
+    return invitationFragment({ ...invitation, secret: crypto.getRandomValues(new Uint8Array(32)) });
   },
   sharedValue: async (circleId: string) => (await api.circles.getCircleById({ circleId })).circles?.[0]?.circleKey,
   features: async (circleId: string) => (await roomFeatures(circleId)).map((feature) => `${feature.name}:${feature.state}`).sort(),

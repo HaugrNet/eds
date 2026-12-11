@@ -158,14 +158,14 @@ try {
   // Last, so that nothing above depends on it: the settings are the stone's, and the name is put back at the end (T8).
   step('the Stone Administrator registers the stone as root: Tolk lists and changes its settings, and refuses what the stone refuses');
   tolk(['register', 'stone', 'root', '--url', base, '--account', 'admin', '--passphrase-stdin', '--output', 'json'], `${ADMIN}\n`);
-  const listed = JSON.parse(tolk(['stone', 'settings', '--stone', 'root', '--output', 'json'])).settings as Record<string, string>;
+  const listed = JSON.parse(tolk(['stone', 'settings', 'root', '--output', 'json'])).settings as Record<string, string>;
   same('the settings list the stream limit and not the stone\'s own readiness', ['eds.stream.max.downloads' in listed, 'eds.is.ready' in listed], [true, false]);
   try {
     tolk(['stone', 'set', 'eds.stone.name', 'flow-stone', '--stone', 'root']);
     same('the name is the one set', JSON.parse(tolk(['status', 'root', '--output', 'json'])).stones[0].name, 'flow-stone');
     const before = listed['eds.stream.max.downloads'];
     tolkRefused('a value out of range is refused with the range', ['stone', 'set', 'eds.stream.max.downloads', '5000', '--stone', 'root'], 'from 0 to 1000');
-    const after = JSON.parse(tolk(['stone', 'settings', '--stone', 'root', '--output', 'json'])).settings as Record<string, string>;
+    const after = JSON.parse(tolk(['stone', 'settings', 'root', '--output', 'json'])).settings as Record<string, string>;
     same('the refused value was not stored', after['eds.stream.max.downloads'], before);
     tolkRefused('a Member may not change a setting', ['stone', 'set', 'eds.stone.name', 'x', '--stone', 'both'], 'only allowed for');
     same('the name is still the one the administrator set', JSON.parse(tolk(['status', 'root', '--output', 'json'])).stones[0].name, 'flow-stone');

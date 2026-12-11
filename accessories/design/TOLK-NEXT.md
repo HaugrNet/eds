@@ -28,7 +28,7 @@ Which document changes with which ticket: see the table "Documents and the ticke
    for what needs the container (the pool of database connections and the stream limits below it); flag the settings
    of stones which do not fit together.
 3. **The code outside the three tasks is deleted**, not parked: chat, features (calendar, plans, location), calls and
-   presence, the chamber code (`e2e`, `service/chamber.go`, `device.go`, key create/accept/unlock, `room new
+   presence, the chamber code (`e2e`, the former `service/chamber.go`, `device.go`, key create/accept/unlock, `room new
    --chamber`), rooms and their administration, members and trust levels, invitations and their QR code, the account
    acts which belong to them, and the panes of the TUI which showed them (rooms, files, chat). The TUI itself stays, narrowed to the view of the
    stones. git history keeps what is deleted. What a real end-to-end client needs later is

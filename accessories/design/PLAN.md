@@ -798,8 +798,8 @@ return codes, an entry in the Markdown file of its tag, and shows up in the cont
   checked-in image.
 - **Language**: English, with the terms Member, Circle, Trustee, Data Object and Folder.
 - **Codes decided in the contract**: an unknown `memberId` of `alterMember` is
-  `IDENTIFICATION_WARNING`; an administrator who is no Trustee and sets a `circleKey` gets
-  `ILLEGAL_ACTION`; changing or deleting a default Data Type is `ILLEGAL_ACTION`; a Member who
+  `IDENTIFICATION_WARNING`; `setSecrets` with a `circleKey` by an administrator who is no Trustee, or for a room, gets
+  `ILLEGAL_ACTION`, and so does an `updateCircle` which carries a `circleKey` at all (R9-E2E-6); changing or deleting a default Data Type is `ILLEGAL_ACTION`; a Member who
   may not invite, or an account other than the Stone Administrator's which calls the MasterKey
   operation, gets `AUTHORIZATION_WARNING` for the first and `AUTHENTICATION_WARNING` for the
   latter (answered alike, as nothing is authenticated yet); accepting an invitation answers

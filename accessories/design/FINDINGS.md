@@ -43,7 +43,7 @@ These sharpen the design; the rows named are where the tree does not yet match t
 
 ## The review of 2026-12-10 (round 9)
 
-Twelve reviewers, each with one area and no knowledge of this file or of `REVIEW.md`: cryptography and the two rotations; authentication, Sessions and accounts; Circles, data and features; persistence and the peers; REST and streaming; the socket and the Quarkus layer; Rune's keys and Session; Rune's panes and features; Tolk's core; Tolk's commands and TUI; build, operations and supply chain; and an audit of what the documents and the website say against the code. The coordinator matched every finding against the 141 rows by reading both, and read the code again for the findings which weigh most (the column "Checked" of the Overview says which). 62 rows are new (the Info rows each hold a number of small items); 34 rows which existed were found again or touched and carry a note ("2026-12-10:" in the status).
+Twelve reviewers, each with one area and no knowledge of this file or of `REVIEW.md`: cryptography and the two rotations; authentication, Sessions and accounts; Circles, data and features; persistence and the peers; REST and streaming; the socket and the Quarkus layer; Rune's keys and Session; Rune's panes and features; Tolk's core; Tolk's commands and TUI; build, operations and supply chain; and an audit of what the documents and the website say against the code. The coordinator matched every finding against the 141 rows by reading both, and read the code again for the findings which weigh most (the column "Checked" of the Overview says which). 63 rows are new (the Info rows each hold a number of small items); 34 rows which existed were found again or touched and carry a note ("2026-12-10:" in the status).
 
 What was run: the socket finding (R9-HTTP-4) against a stone-only JAR built from a copy of the tree; the conversion of a time on H2 for R9-DATA-1; several Tolk findings against `internal/fakestone` in a copy; `go vet` and `go test -race` on a copy of Tolk. Everything else was read, not run. No finding was run on PostgreSQL, on two stones, or in a browser.
 
@@ -100,16 +100,16 @@ One row is one flaw. "New" are the rows of 2026-12-10, all open; the others are 
 | Severity | New (open) | Carried, open | Carried, partly fixed | Accepted | Total |
 |---|---|---|---|---|---|
 | Critical | 0 | 0 | 0 | 0 | 0 |
-| High | 4 | 0 | 0 | 0 | 4 |
-| Medium | 16 | 0 | 8 | 14 | 38 |
+| High | 3 | 0 | 0 | 0 | 3 |
+| Medium | 18 | 0 | 8 | 14 | 40 |
 | Low | 30 | 17 | 7 | 43 | 97 |
 | Info | 12 | 3 | 4 | 42 | 61 |
-| **Total** | 62 | 20 | 19 | 99 | 200 |
+| **Total** | 63 | 20 | 19 | 99 | 201 |
 
 | Scope | New (open) | Carried, open | Carried, partly fixed | Accepted | Total |
 |---|---|---|---|---|---|
 | The stone | 30 | 14 | 9 | 72 | 125 |
-| Chambers | 6 | 0 | 0 | 0 | 6 |
+| Chambers | 7 | 0 | 0 | 0 | 7 |
 | Rune | 10 | 2 | 1 | 8 | 21 |
 | Tolk | 5 | 1 | 3 | 1 | 10 |
 | Operations and build | 7 | 3 | 6 | 18 | 34 |
@@ -271,9 +271,10 @@ Found on 2026-12-10:
 | R9-E2E-1 | High | Tolk improvements (T9) and Rune | checked twice | Tolk does not encrypt the names of files and folders in a chamber, and neither client sends a Name Key |
 | R9-E2E-2 | High | Fix first (Rune) | checked twice | The removal of a member often leaves the key of a chamber unchanged, without a word: always in Tolk's TUI, in several cases in Tolk's CLI and in Rune |
 | R9-E2E-3 | High | Owner decision | checked twice | A stone which lies turns a chamber into a plain room on a device which has not seen it yet, and the member writes in clear |
-| R9-E2E-6 | High | Owner decided 2026-12-11: the flag; a schema change, before go-live | checked twice | "Room or chamber is chosen when the Circle is created and stays" is a rule of the clients only: the stone does not know the difference and does not keep it |
 | R9-E2E-4 | Medium | Owner decision | reviewer | What a lying stone can do to a chamber beyond what SECURITY.md lists |
 | R9-E2E-5 | Medium | Fix if cheap | reviewer | States of a chamber from which neither client finds its way back |
+| R9-E2E-7 | Medium | Own ticket (follow-up of R9-E2E-6; touches the upload path: a 15 minute load test) | checked twice | The stone does not refuse clear content in a chamber, nor a copy or move of content between a chamber and a room |
+| R9-E2E-3b | Medium | Follow-up of R9-E2E-3 (about 14 hours; Rune and Tolk) | checked twice | A device which has never seen a chamber still takes it for a room when a lying stone leaves out both the flag and the shared value |
 
 ### Rune
 
@@ -830,17 +831,6 @@ The rows of 2026-12-10 in full, then the rows carried over which are open or par
 - Step done (tickets T1 and T2, 2026-12-11): Tolk refuses the files of a chamber with exit 7 (fail closed, a fresh read of the room's row at each destination), refuses chat, entries, calendar, plan, location and member changes in a chamber, and its chamber code (`internal/e2e`, device memory, `tolk key`, `room new --chamber`) is deleted; the one partial defence in Tolk (the device memory) is gone: the row stays, an accepted limit and input to T9 (how does a device know what a stone ought to hold). Step done (R9-E2E-6, 2026-12-11): the flag is the stone's answer from the creation on and a client treats a disagreement of the flag and the shared value as a chamber it can not write to; a device which never saw a chamber against a stone which leaves out both signals still takes it for a room (the flow tests pin it). The closing piece is R9-E2E-3b.
 - To close it: A design decision: carry the fact "this room is a chamber" where the stone can not take it away (in the invitation link and the device link, in the vault of the account, or signed by the administrator), and show a room which was never seen on this device as "not yet confirmed" before the first write. Tolk: keep the list of chambers without keys, warn when the device file fails to open, a lock and a temporary file of its own. At the least the sentence in SECURITY.md and E2E.md.
 
-#### R9-E2E-6: "Room or chamber is chosen when the Circle is created and stays" is a rule of the clients only: the stone does not know the difference and does not keep it
-
-- Severity: High; read in the code again by the coordinator
-- Scope: Chambers; relevance: Owner decided 2026-12-11: the flag; a schema change, before go-live
-- Where: accessories/design/E2E.md :30-34 ("The variant is chosen when the Circle is created and stays ... In the backend there are no such words: the stone does not know the difference"), :181 ("Its presence is what makes a room a chamber"), :239-244 ("The stone cannot keep them out"); eds-schema.sql (`eds_circles`: no column for it); CircleEntity.sealFields :165-173 (`circle_key` is not in the seal); ProcessTrusteeManager.setSecrets :243-262; ProcessCircleManager.updateExternalCircleKey :268-292; eds-quarkus/src/main/webui/src/e2e/rooms.ts :246-256 (`makeChamber`), account.ts :19-26
-- What: What makes a Circle a chamber is the content of its `circleKey`, a text of the clients which the stone stores without reading. So nothing in the stone holds the rule of E2E.md: (a) a Circle Administrator can make a room a chamber at any later time (`setSecrets` with a shared value), which leaves its old content in clear inside a "chamber"; (b) `updateCircle` with another `circleKey` makes a chamber a plain room again for every device which has not seen it, and goes round the version check (R9-FEAT-5 b); (c) `circle_key` is outside the row seal; (d) the clients make a chamber in two steps (the Circle, then the key), so a failure between them leaves a room of that name (R9-E2E-5 f); (e) the stone can not refuse a client which does not know chambers and writes in clear into one (E2E.md says so; it is what Tolk does with names, R9-E2E-1), and can not tell Tolk that a Circle is none of its business (R9-TOLK-9). A sealed flag on the Circle, set at creation and never changed, closes all five. **It does not close R9-E2E-3:** the flag is the stone's own answer, so a stone which lies leaves it out as it leaves the `circleKey` out; against that only something the client holds from elsewhere helps (the invitation link of a chamber carries its invite secret already, so the invited device knows; the creator knows; what is missing is a second device of the same account, for which the vault or the device link could carry the list of chambers).
-- Reproduction: Read in the code and E2E.md.
-- Owner (2026-12-10): A Circle is a room or a chamber from its creation, and it neither can nor should change; a flag in the table itself may help with that. Owner (2026-12-11): decided to have the flag: it must be clear at creation whether a Circle uses end-to-end encryption, and it can not change once set; raised to High, designed first (ticket R9-E2E-6).
-- Steps done (ticket R9-E2E-6, 2026-12-11): steps 1 to 6 are built and gated: the column `chamber` (sealed, not updatable), creation with the kind and the first shared value, the refusals in updateCircle and setSecrets (a shared value belongs to a chamber only and is read exactly), the answer carries the kind, the start-up probe for an older database, Rune and Tolk read the flag (fail closed when the two signals disagree), `eds_members.public_key` widened to 16384 (owner, PQC-1 Q7). The whole build with tests, FitNesse, flow 248 and together 30 pass, Sonar passes. Open in this row: step 7, the documents, which still say that the stone does not know the difference. Follow-ups: R9-E2E-7 (the outer form of content, copy and move), R9-E2E-3b (a chamber list in the vault).
-- To close it: A column of `eds_circles` (`chamber`, not null, default false) in the row seal; `createCircle` takes it with the `circleKey` and the first secret in one request and nothing changes it afterwards; `setSecrets` and `updateCircle` refuse a shared value for a room and anything but a shared value of the next version for a chamber; the Circle answer carries it. With it the stone can hold the outer form for a chamber: content and entries must start with the convention's header (`EDSE`), a name must come with a Name Key (or the Name Key leaves the design, R9-E2E-1), and a client which does not say that it knows chambers is refused there. The stone still can not check that what it is given is encrypted well, and E2E.md says that. In the clients: the device memory and R9-E2E-3 stay as they are.
-
 #### R9-E2E-4: What a lying stone can do to a chamber beyond what SECURITY.md lists
 
 - Severity: Medium; traced by the reviewer
@@ -862,6 +852,24 @@ The rows of 2026-12-10 in full, then the rows carried over which are open or par
 - Owner (2026-12-10): Tolk works with neither rooms nor chambers nor features, only with the regular files which are saved, and how it is to support end-to-end encryption has no design yet (R9-TOLK-9). The Tolk halves of (c), (d), (e) and (f) fall away with its chamber commands; Rune's stay.
 - Step done (tickets T1 and T2, 2026-12-11): Tolk refuses the files of a chamber with exit 7 (fail closed, a fresh read of the room's row at each destination), refuses chat, entries, calendar, plan, location and member changes in a chamber, and its chamber code (`internal/e2e`, device memory, `tolk key`, `room new --chamber`) is deleted; what is left is the part in Rune and the stone.
 - To close it: (a) check the point in `parsePublicKey` and skip that member; (b) adopt before the dialog which blocks, adopt when the link is opened for an account already logged in, let an administrator repair after a fingerprint check; (c) a client which can not open its own secret empties it; (d) skip the bad version and tell; (e) a "new keys" flow with the passphrase in both clients, the recovery key shown before the commit or always on stderr; (f) delete the room or say so.
+
+#### R9-E2E-7: The stone does not refuse clear content in a chamber, nor a copy or move of content between a chamber and a room
+
+- Severity: Medium; read in the code again by the coordinator
+- Scope: Chambers; relevance: Own ticket (follow-up of R9-E2E-6; touches the upload path: a 15 minute load test)
+- Where: eds-core upload path (ProcessDataManager, ProcessDataRequest circle fields), thumbnails, features and chat in a chamber; E2E.md, "Clients that do not know chambers" and "The outer form"
+- What: With the flag the stone knows a chamber, but it still accepts content without the convention header (`EDSE`), entries of features in clear, and a copy or move which carries content from a chamber into a room (or the other way). A client which does not know chambers can therefore write clear content into a chamber, and a copy takes chamber content into a room. The owner decided 2026-12-11 that the stone refuses copy and move between Circles when either is a chamber.
+- Reproduction: Not run. Write a file without the convention header into a chamber through the API.
+- To close it: The stone refuses content and entries without the convention header in a chamber, and refuses copy and move between a chamber and any other Circle; tests, a 15 minute load test (the upload path), E2E.md and SECURITY.md say it. About 6 hours (R9-E2E-6.md, step 8).
+
+#### R9-E2E-3b: A device which has never seen a chamber still takes it for a room when a lying stone leaves out both the flag and the shared value
+
+- Severity: Medium; read in the code again by the coordinator
+- Scope: Chambers; relevance: Follow-up of R9-E2E-3 (about 14 hours; Rune and Tolk)
+- Where: eds-quarkus/src/main/webui/src/e2e/rooms.ts (open, the remembered chambers); Tolk (T9)
+- What: The flag is the stone's own answer, so a stone which lies from the first contact leaves it out as it leaves out the shared value. A device which has not seen the chamber (a new browser profile, cleared site data, a second device) then writes in clear. What helps is something the client holds from elsewhere: a list of the account's chambers kept in the vault (sealed under the account key), so a second device learns it from the vault, not from the stone; the creator and the invitation link already know. An administrator signature over the Circle and its kind was rejected for 2.0 (about 30 hours).
+- Reproduction: The flow test "flag false, no value, on a device which never saw it" pins the residual.
+- To close it: A chamber list in the vault, read by Rune on every device; a device which finds a chamber there refuses to write when the stone gives neither signal; Tolk follows with T9. SECURITY.md keeps its honest sentence until then.
 
 #### R9-RUNE-1: An open Rune keeps the key of a chamber it has read once: after a key change by another device it goes on writing under the old key
 

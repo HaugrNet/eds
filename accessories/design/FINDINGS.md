@@ -14,7 +14,6 @@ This plan is temporary (`ITERATIONS.md`, `PLAN.md` Definition of done, rule 5).
 
 **The stone** (eds-api, eds-core, eds-quarkus) was the focus until now, and it shows: the reviewers of the cryptography, of the Circles, data and features, of the persistence and of the HTTP layer found the primitives, the binding of keys and rows, the trust levels, the lock order and the accounting sound, and no way for a member, an outsider or a reader of the database to read what they should not. Round 9 still found three things to fix before anything else. The first, **R9-AUTHZ-1** (the claim gate of a stone was open until its start had armed it: a blocker by the owner's decision), is fixed and closed: reviewed, the take-over was shown on a real stone with PostgreSQL before the fix and not after it, and the whole gate ran green on 2026-12-10; its row has left the file. The other two:
 
-- **R9-HTTP-4** (High): an anonymous client which opens sockets, never reads and sends pings takes the stone down with an OutOfMemoryError. The reviewer ran it against a stone built from this tree. The limit which was accepted as R8-HTTP-2a rested on a bound ("5 seconds before AUTH") which does not hold.
 - **R9-DATA-1** (Medium): a sealed time which falls in the hour the clock skips in spring is stored an hour off, and the Circle or account then fails its own seal until the operator reseals. No attacker is needed; the image and `eds.sh` set `TZ=Europe/Berlin`.
 
 **Rune and Tolk are early proofs of concept** (owner, 2026-12-10): they were made to find what the stone lacked, and the real work on them starts now. Their rows below are therefore a list of what a real client must get right, more than a list of defects to repair one by one.
@@ -29,7 +28,7 @@ This plan is temporary (`ITERATIONS.md`, `PLAN.md` Definition of done, rule 5).
 
 **The website** (`eds-website`) is the page for the day EDS 2.0 is final (owner, 2026-12-10), so that nothing it offers exists yet is no fault; R9-WEB-1 lists what must be true on that day. Its wording was sharpened on 2026-12-10 (eds-website 3d29a7b): the one sentence is now "The server stores what it cannot read without you", Tolk "watches over your stones" and names its three tasks, and a line says what stays readable. The row for the sentence (R9-WEB-2) is closed and has left the file.
 
-**No row blocks 2.0 any longer.** R9-AUTHZ-1, which did, is fixed and closed (2026-12-10): the whole build with tests, the flow step, SonarQube (quality gate passed, coverage 96.3 %), the SBOM step and the 15 minute load test (16 users, pool 40, 0 FAILED) were run on the tree with the fix. Proposed to fix first: R9-HTTP-4 and R9-DATA-1 in the stone; in the clients, keeping Tolk out of chambers (R9-E2E-1) and, for Rune, R9-E2E-2 and R9-RUNE-1. The flaky tests R9-TEST-1 and the first half of TEST-2 are fixed and closed; the whole build with tests passed on the machine where they had stopped it. R9-TEST-2 (EdsAuthLimitTest) is still open: the whole build passed with it once, but its cause is not known, and a test which fails sometimes is not closed by a green run.
+**No row blocks 2.0 any longer.** R9-AUTHZ-1, which did, is fixed and closed (2026-12-10): the whole build with tests, the flow step, SonarQube (quality gate passed, coverage 96.3 %), the SBOM step and the 15 minute load test (16 users, pool 40, 0 FAILED) were run on the tree with the fix. R9-HTTP-4 (the socket) is fixed and merged (2026-12-11; the heap flood is stopped at 13 MiB/s, the rest is option c in SECURITY.md). Proposed to fix first: R9-DATA-1 in the stone; in the clients, keeping Tolk out of chambers (R9-E2E-1) and, for Rune, R9-E2E-2 and R9-RUNE-1. The flaky tests R9-TEST-1 and the first half of TEST-2 are fixed and closed; the whole build with tests passed on the machine where they had stopped it. R9-TEST-2 (EdsAuthLimitTest) is still open: the whole build passed with it once, but its cause is not known, and a test which fails sometimes is not closed by a green run.
 
 ## Design points stated by the owner on 2026-12-10
 
@@ -44,7 +43,7 @@ These sharpen the design; the rows named are where the tree does not yet match t
 
 ## The review of 2026-12-10 (round 9)
 
-Twelve reviewers, each with one area and no knowledge of this file or of `REVIEW.md`: cryptography and the two rotations; authentication, Sessions and accounts; Circles, data and features; persistence and the peers; REST and streaming; the socket and the Quarkus layer; Rune's keys and Session; Rune's panes and features; Tolk's core; Tolk's commands and TUI; build, operations and supply chain; and an audit of what the documents and the website say against the code. The coordinator matched every finding against the 141 rows by reading both, and read the code again for the findings which weigh most (the column "Checked" of the Overview says which). 65 rows are new (the Info rows each hold a number of small items); 31 rows which existed were found again or touched and carry a note ("2026-12-10:" in the status).
+Twelve reviewers, each with one area and no knowledge of this file or of `REVIEW.md`: cryptography and the two rotations; authentication, Sessions and accounts; Circles, data and features; persistence and the peers; REST and streaming; the socket and the Quarkus layer; Rune's keys and Session; Rune's panes and features; Tolk's core; Tolk's commands and TUI; build, operations and supply chain; and an audit of what the documents and the website say against the code. The coordinator matched every finding against the 141 rows by reading both, and read the code again for the findings which weigh most (the column "Checked" of the Overview says which). 67 rows are new (the Info rows each hold a number of small items); 31 rows which existed were found again or touched and carry a note ("2026-12-10:" in the status).
 
 What was run: the socket finding (R9-HTTP-4) against a stone-only JAR built from a copy of the tree; the conversion of a time on H2 for R9-DATA-1; several Tolk findings against `internal/fakestone` in a copy; `go vet` and `go test -race` on a copy of Tolk. Everything else was read, not run. No finding was run on PostgreSQL, on two stones, or in a browser.
 
@@ -101,18 +100,18 @@ One row is one flaw. "New" are the rows of 2026-12-10, all open; the others are 
 | Severity | New (open) | Carried, open | Carried, partly fixed | Accepted | Total |
 |---|---|---|---|---|---|
 | Critical | 0 | 0 | 0 | 0 | 0 |
-| High | 4 | 0 | 0 | 0 | 4 |
+| High | 3 | 0 | 0 | 0 | 3 |
 | Medium | 20 | 0 | 8 | 14 | 42 |
-| Low | 29 | 18 | 7 | 43 | 97 |
+| Low | 32 | 18 | 7 | 43 | 100 |
 | Info | 12 | 3 | 4 | 42 | 61 |
-| **Total** | 65 | 21 | 19 | 99 | 204 |
+| **Total** | 67 | 21 | 19 | 99 | 206 |
 
 | Scope | New (open) | Carried, open | Carried, partly fixed | Accepted | Total |
 |---|---|---|---|---|---|
-| The stone | 29 | 14 | 9 | 72 | 124 |
+| The stone | 30 | 14 | 9 | 72 | 125 |
 | Chambers | 6 | 0 | 0 | 0 | 6 |
 | Rune | 10 | 2 | 1 | 8 | 21 |
-| Tolk | 9 | 2 | 3 | 1 | 15 |
+| Tolk | 10 | 2 | 3 | 1 | 16 |
 | Operations and build | 7 | 3 | 6 | 18 | 34 |
 | Documents | 2 | 0 | 0 | 0 | 2 |
 | The website | 2 | 0 | 0 | 0 | 2 |
@@ -127,7 +126,6 @@ Found on 2026-12-10:
 
 | ID | Severity | Relevance | Checked | Title |
 |---|---|---|---|---|
-| R9-HTTP-4 / R8-HTTP-2a | High | Fix first (proposal) | run | An anonymous client takes the stone down through the socket: a connection the hub closes is not closed on the wire while the client does not read, and its queued pongs stay (R8-HTTP-2a is not bounded by the 5 seconds) |
 | R9-DATA-1 | Medium | Fix first (proposal) | reviewer | A sealed time which falls in the hour the clock of the JVM skips in spring is stored an hour later than it was sealed: the Circle or Member row then fails its own seal |
 | R9-CRYPTO-1 | Medium | Owner decision | checked twice | `eds_keys` is not sealed and decides whether a rotation which is due starts: one row written by a database writer keeps a removed Trustee's Circle Secret in use, with no seal failing and nothing counted |
 | R9-HTTP-1 | Medium | Fix if cheap | checked twice | `EDS_INSECURE_REQUESTS=disabled` closes the plain port only when it is given as a system property or in the environment |
@@ -149,6 +147,8 @@ Found on 2026-12-10:
 | R9-DATA-2 | Low | Accept (proposal) | plausible | The peers channel: a deaf LISTEN connection is never noticed, a body over 2 MiB is sent though every receiver drops it, and a stone which just started takes replayed messages within the clock skew |
 | R9-TEST-2 | Low | Fix if cheap | checked twice | `EdsAuthLimitTest.testFailuresAtTheSameMomentAllCount` fails on a machine of 8 cores: one of 20 wrong logins at the same moment is answered 503 where 401 is expected |
 | R9-HTTP-8 | Low | Fix if cheap | reviewer | `TlsKeySelection` does not see `EDS_TLS_CERT` and `EDS_TLS_KEY` when they are given in a file of `quarkus.config.locations`, and its comment describes a rule the library does not have |
+| R9-HTTP-9 | Low | Fix if cheap | reviewer | The forced close of R9-HTTP-4 reaches the transport by the name of a library class: if that class is renamed in a later version, `abort()` takes the plain close silently and the stone is open to R9-HTTP-4 again |
+| R9-HTTP-10 | Low | Fix if cheap | checked twice | `SocketHub` schedules its timers on a timer which can reject after the shutdown (`RejectedExecutionException`) in the paths of `drop`, `refuse` and the abort |
 | R9-HTTP-6 | Low | Fix if cheap | plausible | An ACCESS message which is lost between two stones is never made up for, against SECURITY.md: the socket of a removed Trustee on the other stone keeps getting the entries of the Circle |
 | R9-AUTHZ-6 | Info | Fix if cheap | reviewer | Small items of the account code |
 | R9-CRYPTO-6 | Info | Fix if cheap | reviewer | Small items of the key code |
@@ -327,6 +327,7 @@ Found on 2026-12-10:
 | R9-TOLK-5 | Low | Fix if cheap | reviewer | The container and the agent: a change of the container is read, changed and written without a lock; two logins at once leave an agent which keeps the open container after `tolk logout`; Sessions stay alive on the stone |
 | R9-TOLK-6 | Low | Fix if cheap | reviewer | Scripts are told success where a part failed: `tolk chat --plain` drops the rest of its input after a line over 100 KiB, `--` does not end the flags, and a download of the TUI is written under its final name |
 | R9-TOLK-7 | Low | Accept (proposal) | reviewer | A stone or a proxy which stalls can hang Tolk: WebSocket writes have no deadline, the CONNECT to a proxy does not follow its context, and the paging loops trust the stone |
+| R9-TOLK-10 | Low | Fix if cheap | reviewer | The tests of `internal/commands` leave `__agent` processes which never end: `go test -count=20` left 588 and brought the machine to a load average of 345 |
 | R9-TOLK-8 | Info | Fix if cheap | reviewer | Small items of Tolk |
 
 Carried over, open or partly fixed:
@@ -421,7 +422,7 @@ Nothing here is decided; until the owner decides, the safest minimal behaviour s
 **New, from 2026-12-10**
 
 - **R9-DATA-1 and R9-HTTP-1 after their design review** (2026-12-10; both tickets are in `accessories/design/tickets/round9/`). R9-DATA-1: the three native-query parameters of the login lock (`CommonDao.beginAttempt`) are not reached by the direct binding: bind them with an explicit type (proposed), or accept it as covered by the JVM in UTC. R9-HTTP-1: a factory can not see a file of `quarkus.config.locations`: add a check at the start which refuses to start when the policy says disabled and the plain port would open (proposed), or answer 426, or write the exception down.
-- **The socket (R9-HTTP-4, R9-HTTP-5).** R8-HTTP-2a was accepted on a bound which does not hold. Fix now (close the transport), or accept an anonymous OutOfMemoryError behind "a rate limit in the proxy"? Proposal: fix now. And a cap of the connections of one Member, which R5-HTTP-11 left open?
+- **The socket (R9-HTTP-5).** R9-HTTP-4 is fixed. A cap of the connections of one Member, which R5-HTTP-11 left open?
 - **The time zone (R9-DATA-1).** UTC for the JVM and the JDBC binding changes what existing development databases hold by the zone's offset; before go-live this costs nothing. Decide before the model is frozen.
 - **Decided 2026-12-10: Tolk's three tasks** (files, monitoring, configuring; R9-TOLK-9). Tolk works with neither rooms nor chambers nor features, only with the regular files which are saved. Open under it: is the code outside the tasks taken out or parked; how a file command names where a file lies, as files are stored in rooms; which settings Tolk sets and which it only explains; which checks of configuration it makes.
 - **Open design: end-to-end encryption in Tolk.** There is none yet. Until there is, Tolk refuses a chamber and its files (R9-E2E-1), and the questions of R9-E2E-3 (how a device knows that a room is a chamber) and R9-E2E-4 are its input.
@@ -529,15 +530,6 @@ Documented limits, not defects; each is written in the document named, and the r
 The rows of 2026-12-10 in full, then the rows carried over which are open or partly fixed. An accepted row has its line in the Overview only; how it is reproduced and what would close it is in the file as it was (`git show 374ac663:accessories/design/FINDINGS.md`).
 
 ### The rows of 2026-12-10
-
-#### R9-HTTP-4 / R8-HTTP-2a: An anonymous client takes the stone down through the socket: a connection the hub closes is not closed on the wire while the client does not read, and its queued pongs stay (R8-HTTP-2a is not bounded by the 5 seconds)
-
-- Severity: High; run by the reviewer
-- Scope: The stone; relevance: Fix first (proposal)
-- Where: SocketHub.java :1308-1318 (`drop`: `stopWaiting`, then the ERROR frame through the blocking sender, `closeAfterSends`, `closeNow` after the close timeout), :1329-1342 (`refuse`), :1531-1546; SocketEndpoint.SessionConnection.close; quarkus-http-websocket 5.5.0 (`UndertowSession.closeInternal`, `FrameHandler.onPingFrame`); SECURITY.md (the accepted limit R8-HTTP-2a)
-- What: `session.close()` queues a Close frame and closes the channel only when that frame is written. For a client which does not read, with data in the outbound buffer already, it is never written and the TCP connection stays; the library answers every ping with a queued pong until the session is marked closed, which the hub does 10 s after the 5 s of the AUTH, and by then it has given the pre-AUTH place back and forgotten the client. The attacker opens the next connection while the pongs of the one before stay in the heap, and a byte now and then on each keeps the idle timeout away. SECURITY.md accepts the growth by pongs as bounded "before AUTH by the 5 seconds"; it is not bounded at all, from one source and inside the limit of 8 waiting sockets per source. The same holds for an authenticated connection closed for "Too much is waiting".
-- Reproduction: Run by the reviewer on a stone-only JAR built from a copy of the tree, a test stone with `-Xmx512m`, loopback: eleven staggered connections (at most three before AUTH at once) which upgrade, never read and send pings; after about 330 MB in 25 s `POST /api/v1/version` timed out from then on and the log shows OutOfMemoryError on acceptor and worker threads; all eleven connections were alive at 75 s. One connection: 68 MB of pings accepted over 14 s without AUTH. Over a network the pace is the attacker's bandwidth.
-- To close it: Close the transport, not the session: `forceClose()` (or the Netty channel) at once for `refuse` and for the AUTH timeout, and after the close timeout otherwise; no blocking ERROR frame for a peer which does not read; stop reading (or close) when the channel is not writable before AUTH. Then correct the sentence of SECURITY.md. A test with a client which never reads.
 
 #### R9-DATA-1: A sealed time which falls in the hour the clock of the JVM skips in spring is stored an hour later than it was sealed: the Circle or Member row then fails its own seal
 
@@ -727,6 +719,24 @@ The rows of 2026-12-10 in full, then the rows carried over which are open or par
 - What: Found by the design review of R9-HTTP-1 (2026-12-10), with a probe on SmallRye Config 3.17.2: a `ConfigSourceFactory` is given a context of the plain sources and the profile sources only; a file named by `quarkus.config.locations` is itself made by a factory, so no factory sees its values, whatever its priority (the probe gave the same at priority 1 and 10000). The certificate given in the external file which RUNNING.md recommends is therefore not seen by the selection. The same blind spot is why R9-HTTP-1 can not be closed by a factory alone.
 - Reproduction: The probe of the reviewer; not run on a started stone.
 - To close it: With R9-HTTP-1: a check at the start which compares what the selection saw with the final configuration and refuses to start when they differ; correct the comment.
+
+#### R9-HTTP-9: The forced close of R9-HTTP-4 reaches the transport by the name of a library class: if that class is renamed in a later version, `abort()` takes the plain close silently and the stone is open to R9-HTTP-4 again
+
+- Severity: Low; traced by the reviewer
+- Scope: The stone; relevance: Fix if cheap
+- Where: SocketEndpoint.SessionConnection.abort (reflection on `UndertowSession.forceClose` by class name, one WARN when it is missing)
+- What: The library offers no public way to end the transport of a session. The WARN is logged once; nothing fails a build when an upgrade of quarkus-http-websocket renames the class or the method. `EdsSocketAbortTest` fails on such an upgrade only when the flood test runs against the new library, which every gate does, so the gap is the time between a library upgrade and the next gate.
+- Reproduction: Not run.
+- To close it: Keep `EdsSocketAbortTest` in every gate (it is); on a library upgrade read the class again; an `EdsSocketAbortTest` assertion that the WARN is not in the log of the test stone.
+
+#### R9-HTTP-10: `SocketHub` schedules its timers on a timer which can reject after the shutdown (`RejectedExecutionException`) in the paths of `drop`, `refuse` and the abort
+
+- Severity: Low; read in the code again by the coordinator
+- Scope: The stone; relevance: Fix if cheap
+- Where: SocketHub.java, the `timer.schedule` calls
+- What: A close which happens while the hub shuts down schedules an abort on a timer which is stopped: the exception is thrown into the close path. The connection is gone with the stone anyway, so the effect is a stack trace in the log at shutdown. Found by R4 of R9-HTTP-4; the call existed before it.
+- Reproduction: Not run.
+- To close it: Catch the exception at the schedule and run the abort at once.
 
 #### R9-HTTP-6: An ACCESS message which is lost between two stones is never made up for, against SECURITY.md: the socket of a removed Trustee on the other stone keeps getting the entries of the Circle
 
@@ -1015,6 +1025,15 @@ The rows of 2026-12-10 in full, then the rows carried over which are open or par
 - What: (a) A stone which sends pings and stops reading blocks the pong inside `writeFrame` with the mutex held, and `Close()` needs the same mutex, so the client can not end. (b) The write and the read of the CONNECT to the proxy have no deadline; a `socks5://` proxy of the environment is spoken to as an HTTP proxy, so the chat fails where REST works; a proxy setting which can not be read falls back to a direct connection without a word (see T2-1); there is no pong timeout and no read deadline. (c) A stone whose `Records` never match or whose pages are always full makes the client loop and grow until it is killed; the 101 answer and the request to the agent are not bounded either.
 - Reproduction: Not run.
 - To close it: A write deadline per frame and a close of the connection when the lock can not be had; the deadline of the context before the CONNECT; refuse or support SOCKS; cap the pages and ask for positions which rise.
+
+#### R9-TOLK-10: The tests of `internal/commands` leave `__agent` processes which never end: `go test -count=20` left 588 and brought the machine to a load average of 345
+
+- Severity: Low; traced by the reviewer
+- Scope: Tolk; relevance: Fix if cheap
+- Where: eds-cli/internal/commands/proxy_test.go (`TestProxyChild`, the "login" scenario); internal/agent Spawn; container.go :129
+- What: `tolk login` spawns `os.Executable() __agent`. Under `go test` that is the test binary, which has no `TestMain`, so it runs the suite again instead of the agent; `TOLK_PROXY_CHILD` is not stripped from its environment, so the copy runs the login scenario and spawns again (diagnosis by reading, not run). One run of `-run TestProxy` left 2 processes. It stalled a Maven gate on the same machine (ConnectTimeout on a local stone for 30 to 68 s). Older than T1 (fbb24c09).
+- Reproduction: `go test -count=20 ./internal/commands` and count `commands.test __agent` in `ps`.
+- To close it: A `TestMain` which calls `RunChild` on the child argument, or strip `TOLK_PROXY_CHILD` in `agentEnv`, and stop the agent in the cleanup of the scenario.
 
 #### R9-TOLK-8: Small items of Tolk
 

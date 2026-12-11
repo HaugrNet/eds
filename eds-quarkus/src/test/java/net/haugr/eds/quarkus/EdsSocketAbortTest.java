@@ -103,6 +103,7 @@ final class EdsSocketAbortTest {
     }
 
     /** A TCP connection, upgraded to the WebSocket, which has read the answer to the upgrade and nothing more. */
+    @SuppressWarnings("findsecbugs:UNENCRYPTED_SOCKET")
     private Socket upgraded() throws IOException {
         final Socket socket = new Socket();
         socket.setReceiveBufferSize(RECEIVE_BUFFER);
@@ -159,6 +160,8 @@ final class EdsSocketAbortTest {
 
     /** A timed wait between two probes: nothing is signalled, so it ends by the time only. */
     private static void pause(final long millis) throws InterruptedException {
-        new CountDownLatch(1).await(millis, TimeUnit.MILLISECONDS);
+        if (new CountDownLatch(1).await(millis, TimeUnit.MILLISECONDS)) {
+            throw new IllegalStateException("A latch which nobody counts down was released");
+        }
     }
 }

@@ -33,6 +33,8 @@ final class Settle {
 
     /** Waits the time given; nothing is signalled, so the wait ends by the time only. */
     static void settle(final long millis) throws InterruptedException {
-        new CountDownLatch(1).await(millis, TimeUnit.MILLISECONDS);
+        if (new CountDownLatch(1).await(millis, TimeUnit.MILLISECONDS)) {
+            throw new IllegalStateException("A latch which nobody counts down was released");
+        }
     }
 }

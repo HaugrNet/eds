@@ -51,6 +51,12 @@ STATUS_SET = {
  'CRYPTO-2 / R6-BBOX-16': 'Accepted (owner, 2026-12-11: what is left is BLACKBOX4-3; a refusal of the starting source can break Kubernetes secrets, so no code; written in SECURITY.md, "The MasterKey source")',
  'BLACKBOX3-7': 'Accepted (owner, 2026-12-11: with CRYPTO-2; the claim refuses a source which group or others may read, 69da6e0b; the rest is BLACKBOX4-3)',
 }
+CLOSED = {'TEST-1'}   # closed with T3 (2026-12-11): the test and the TUI are deleted
+APPEND = {   # carried rows: a sentence added to the status
+ 'F4-3': ' **2026-12-11 (T3):** Tolk side removed with `features`; the row stays for Rune.',
+ 'F4-4': ' **2026-12-11 (T3):** Tolk side removed with `features`; the row stays for Rune.',
+ 'ACCESS-1c': ' **2026-12-11 (T3):** the Tolk half (the room administration in the TUI) is deleted; the rest is Rune and the stone.',
+}
 SCOPES = [('Backend', 'The stone'), ('Chambers', 'Chambers (the convention both clients share)'), ('Rune', 'Rune'), ('Tolk', 'Tolk'), ('Ops', 'Operations and build'), ('Docs', 'Documents'), ('Website', 'The website (repository `eds-website`)')]
 SEV = {'Critical': 0, 'High': 1, 'Medium': 2, 'Low': 3, 'Info': 4}
 VER = {'coord': 'read briefly by the coordinator, not reviewed', 'code': 'read in the code again by the coordinator', 'reviewer': 'traced by the reviewer', 'plausible': 'plausible: the logic was traced, the effect not shown', 'experiment': 'run by the reviewer'}
@@ -63,9 +69,10 @@ def state(r):
     return 'Accepted'
 def cell(t): return t.replace('|', '\\|').replace('\n', ' ')
 
-carried = [r for r in rows if r['id'] not in FOLDED]
+carried = [r for r in rows if r['id'] not in FOLDED and r['id'] not in CLOSED]
 for r in carried:
     if r['id'] in STATUS_SET: r['status'] = STATUS_SET[r['id']]
+    if r['id'] in APPEND: r['status'] += APPEND[r['id']]
 out = [HEAD.rstrip('\n'), '']
 
 # ---- counts

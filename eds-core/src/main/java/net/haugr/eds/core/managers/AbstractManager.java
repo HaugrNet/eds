@@ -1684,19 +1684,23 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
         return externalKey;
     }
 
-    /** The version a shared value of a chamber names (E2E.md): 0 if it is none (not of the convention, or not parsable), or there is no value. */
+    /**
+     * The version a shared value of a chamber names (E2E.md): 0 if it is none (not of the convention, or not parsable), or
+     * there is no value. Read exactly: {@code e2e} is the number 1 and {@code version} an integer of 1 or more which fits
+     * an int, nothing wraps around; a key given twice counts as its last (as JavaScript reads it).
+     */
     protected static int chamberVersion(final String sharedValue) {
         if (sharedValue == null) {
             return 0;
         }
         try {
             final JsonObject value = JsonFactories.readObject(sharedValue);
-            if ((value.getInt("e2e", 0) != 1) || !value.containsKey("version") || !(value.get("version") instanceof JsonNumber number)
-                    || !number.isIntegral()) {
+            if (!(value.get("e2e") instanceof JsonNumber tag) || !tag.isIntegral() || (tag.intValueExact() != 1)
+                    || !(value.get("version") instanceof JsonNumber number) || !number.isIntegral()) {
                 return 0;
             }
-            return number.intValue();
-        } catch (JsonException | IllegalStateException | ClassCastException _) {
+            return Math.max(number.intValueExact(), 0);
+        } catch (JsonException | IllegalStateException | ClassCastException | ArithmeticException _) {
             return 0;
         }
     }

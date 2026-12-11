@@ -127,6 +127,71 @@ final class CircleChamberFlagTest extends DatabaseSetup {
         assertTrue(bean.processCircle(create(MEMBER_1, "bad chamber", true, chamber(1))).isOk());
     }
 
+    /** The version and the tag are read exactly: nothing wraps around an int, and only the number 1 is the tag. */
+    @Test
+    void testTheSharedValueIsReadExactly() {
+        final ManagementBean bean = prepareManagementBean();
+
+        for (final String bad : List.of("{\"e2e\":1,\"version\":4294967297}", "{\"e2e\":1,\"version\":4294967298}", "{\"e2e\":1,\"version\":1.5}",
+                "{\"e2e\":1.5,\"version\":1}", "{\"e2e\":\"1\",\"version\":1}", "{\"e2e\":4294967297,\"version\":1}", "{\"e2e\":1,\"version\":\"1\"}",
+                "{\"e2e\":1,\"version\":-1}", "{\"e2e\":1,\"version\":0}", "{\"e2e\":1,\"version\":null}", "{\"e2e\":null,\"version\":1}", "[1]")) {
+            assertEquals(INVALID, bean.processCircle(create(MEMBER_1, "exact", true, bad)).getReturnCode(), bad);
+        }
+        // The next version too: 4294967298 is not 2, and nothing is stored.
+        final String id = bean.processCircle(create(MEMBER_1, "exact", true, chamber(1))).getCircleId();
+        assertEquals(INVALID, bean.processTrustee(secrets(MEMBER_1, id, SECRET_1, "{\"e2e\":1,\"version\":4294967298}")).getReturnCode());
+        assertEquals(chamber(1), circleOf(bean, MEMBER_1, id).getCircleKey());
+    }
+
+    /** A key given twice is read as JavaScript reads it: the last one counts (Parsson); pinned, so a change of parser is noticed. */
+    @Test
+    void testADuplicateKeyIsReadAsTheLastOne() {
+        final ManagementBean bean = prepareManagementBean();
+
+        assertTrue(bean.processCircle(create(MEMBER_1, "twice", true, "{\"e2e\":1,\"version\":2,\"version\":1}")).isOk());
+        assertEquals(INVALID, bean.processCircle(create(MEMBER_1, "twice again", true, "{\"e2e\":1,\"version\":1,\"version\":2}")).getReturnCode());
+    }
+
+    @Test
+    void testTheStoneAdministratorMakesAChamberForThemselves() {
+        final ManagementBean bean = prepareManagementBean();
+
+        final ProcessCircleResponse created = bean.processCircle(create(Constants.ADMIN_ACCOUNT, "admin own chamber", true, chamber(1)));
+        assertTrue(created.isOk(), created.getReturnMessage());
+        assertTrue(circleOf(bean, Constants.ADMIN_ACCOUNT, created.getCircleId()).isChamber());
+    }
+
+    /** The Stone Administrator is no Trustee of a Circle it did not make: no secrets of it (E2E: it has no keys). */
+    @Test
+    void testTheStoneAdministratorWhoIsNoTrusteeSetsNoSecrets() {
+        final ManagementBean bean = prepareManagementBean();
+        final String id = bean.processCircle(create(MEMBER_1, "no admin secrets", true, chamber(1))).getCircleId();
+
+        assertEquals(ILLEGAL, bean.processTrustee(secrets(Constants.ADMIN_ACCOUNT, id, SECRET_1, chamber(2))).getReturnCode());
+        assertEquals(chamber(1), circleOf(bean, MEMBER_1, id).getCircleKey());
+    }
+
+    /** The window of option B: a chamber with its value, one Trustee and no secret; it reads, and the first secret may still follow. */
+    @Test
+    void testAChamberWhoseCreatorHasNoSecretYetReadsAndTakesTheFirstSecret() {
+        final ManagementBean bean = prepareManagementBean();
+        final String id = bean.processCircle(create(MEMBER_1, "unfinished", true, chamber(1))).getCircleId();
+
+        assertNull(secretOf(bean, MEMBER_1, id));
+        assertEquals(chamber(1), circleOf(bean, MEMBER_1, id).getCircleKey());
+        // A stale belief is refused, the first secret with keyVersion 1 is taken, and so is a repeat of it.
+        final ProcessTrusteeRequest stale = secrets(MEMBER_1, id, SECRET_1, null);
+        stale.setKeyVersion(0);
+        assertEquals(PRECONDITION, bean.processTrustee(stale).getReturnCode());
+        final ProcessTrusteeRequest first = secrets(MEMBER_1, id, SECRET_1, null);
+        first.setKeyVersion(1);
+        assertTrue(bean.processTrustee(first).isOk());
+        final ProcessTrusteeRequest again = secrets(MEMBER_1, id, SECRET_2, null);
+        again.setKeyVersion(1);
+        assertTrue(bean.processTrustee(again).isOk());
+        assertEquals(SECRET_2, secretOf(bean, MEMBER_1, id));
+    }
+
     @Test
     void testTheStoneAdministratorMakesNoChamberForAnotherMember() {
         final ManagementBean bean = prepareManagementBean();

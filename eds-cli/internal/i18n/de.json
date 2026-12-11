@@ -331,5 +331,6 @@
   "The source of the MasterKey which is to replace the current one: the same on every stone of a database. Set on the container, not as a setting; look at the stone's own 'stone check'.": "Die Quelle des MasterKeys, der den jetzigen ersetzen soll: auf jedem Stein einer Datenbank dieselbe. Am Container gesetzt, nicht als Einstellung; sieh dir das 'stone check' des Steins selbst an.",
   "RUNNING.md: Replacing the MasterKey.": "RUNNING.md: Replacing the MasterKey.",
   "The largest request body of the HTTP layer. It must allow the largest upload and the inline size. Set on the stone's container.": "Der größte Anfragekörper der HTTP-Schicht. Er muss den größten Upload und die Datenfeld-Größe erlauben. Am Container des Steins gesetzt.",
-  "RUNNING.md: the size of a request body.": "RUNNING.md: the size of a request body."
+  "RUNNING.md: the size of a request body.": "RUNNING.md: the size of a request body.",
+  "A login needs the account and its passphrase.": "Eine Anmeldung braucht das Konto und seine Passphrase."
 }

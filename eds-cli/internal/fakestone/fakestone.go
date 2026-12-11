@@ -53,6 +53,8 @@ type Stone struct {
 	requests []string
 	// hidden are the rooms the list of rooms (GET circles) leaves out.
 	hidden map[string]bool
+	// waiting are those who wait for a request which holds a text (Seen).
+	waiting []waiter
 }
 
 type account struct {
@@ -231,6 +233,7 @@ func (s *Stone) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	s.mu.Lock()
 	s.requests = append(s.requests, entry)
+	s.noted(entry)
 	s.mu.Unlock()
 	if len(parts) == 1 && parts[0] == "status" {
 		s.knobs.wait(r.Context())
@@ -413,6 +416,12 @@ func (s *Stone) serve(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 		if len(changes) > 0 && !needPassphrase("change the settings") {
+			break
+		}
+		// All or none: every value is looked at before one is stored.
+		if text := settingWarning(changes); text != "" {
+			fail(492, text)
+			out["settings"] = s.settings
 			break
 		}
 		for key, value := range changes {

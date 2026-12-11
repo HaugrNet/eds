@@ -72,8 +72,8 @@ type Sealer interface {
 	Reveal(ctx context.Context, circleID, what string, stored []byte) ([]byte, error)
 }
 
-// Encode is the content of an entry as the stone takes it: JSON, encrypted
-// in a chamber, as Base64.
+// Encode is the content of an entry as the stone takes it: JSON as Base64
+// (the sealer refuses a chamber).
 func Encode(ctx context.Context, sealer Sealer, circleID, feature, kind string, body any) (string, error) {
 	plain, err := json.Marshal(body)
 	if err != nil {

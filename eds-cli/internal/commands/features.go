@@ -421,7 +421,7 @@ func (c *command) entry(args []string) error {
 			if plain != nil {
 				entryKind := pos[1]
 				if verb == "change" {
-					// The kind of the entry says what its content is, in a chamber.
+					// The kind of the entry says what its content is.
 					var before *client.Entry
 					if err := t.stone.Do(ctx, func(token string) error {
 						var err error

@@ -19,7 +19,7 @@ import (
 const RoomCall = "room"
 
 // callKind makes, with the feature, the context of a signal of a call as
-// content of a chamber (E2E.md): "calls|signal".
+// content for the sealer: "calls|signal".
 const callKind = "signal"
 
 // CallMessage is a message of a call, version 1. Fields a type doesn't use
@@ -111,7 +111,7 @@ func ReadCallMessage(text string) *CallMessage {
 }
 
 // CallSignal is a message as the signal of the feature carries it: Base64,
-// in a chamber encrypted with the room key.
+// through the sealer (which refuses a chamber).
 func CallSignal(ctx context.Context, sealer Sealer, circleID string, message CallMessage) (string, error) {
 	return EncodeRaw(ctx, sealer, circleID, "calls", callKind, []byte(WriteCallMessage(message)))
 }

@@ -2555,7 +2555,7 @@ A secret given with an invitation waits with it and becomes the invited Member's
 when they accept. `POST /trustees/setSecrets` sets the secrets of several Trustees,
 and the shared value, in one step: all or nothing.
 
-Rune and Tolk follow one convention for these values (`E2E.md`). Any other client
+Rune follows one convention for these values (`E2E.md`); Tolk has none, as it does not work with chambers. Any other client
 may follow its own, in its own Circles. The walk-through below uses nothing but
 `curl`, `jq` and OpenSSL: two people share a file which the stone can't read. It is
 an example of the fields, not a recommendation for the cryptography (the file has
@@ -2832,7 +2832,7 @@ bash)` in `~/.bashrc`: commands, subcommands, flags and their values, file names
 and the stone names while the agent runs; the words come from the command lines of
 the help, so a new command completes without more work. An
 invitation link from Rune is accepted with `tolk accept`, which also registers its
-stone. The link holds a token and, for a chamber, its key: give it on standard input
+stone. The link holds a token (a link into a chamber also holds a secret which Tolk ignores): give it on standard input
 (`--link-stdin`, with `--passphrase-stdin` the link is the first line and the
 passphrase the second) or in `TOLK_INVITE_LINK`, not as an argument, which other users of the
 computer read in the process list and the shell keeps in its history (an argument

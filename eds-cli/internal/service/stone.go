@@ -167,19 +167,25 @@ type Stone struct {
 	users  []client.Member
 	// The rooms are read on socket goroutines too (the seam in sealer.go):
 	// the lock guards the slice header only, never a request.
-	roomsMu  sync.Mutex
-	rooms    []Room
+	roomsMu sync.Mutex
+	rooms   []Room
+	// mu guards token and memberID, never held across a request.
+	mu       sync.Mutex
 	memberID string
 }
 
 // Token returns the session token in use.
-func (st *Stone) Token() string { return st.token }
+func (st *Stone) Token() string {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	return st.token
+}
 
 // Do runs one operation with the session. When the stone answers that the
 // session is no longer valid (expired, or the stone restarted), Do logs in
 // again and runs it once more, so fn must be safe to repeat.
 func (st *Stone) Do(ctx context.Context, fn func(token string) error) error {
-	err := fn(st.token)
+	err := fn(st.Token())
 	var e *exit.Error
 	if !errors.As(err, &e) || e.ReturnCode != 401 {
 		return err
@@ -188,7 +194,9 @@ func (st *Stone) Do(ctx context.Context, fn func(token string) error) error {
 	if renewErr != nil {
 		return renewErr
 	}
+	st.mu.Lock()
 	st.token = token
+	st.mu.Unlock()
 	return fn(token)
 }
 
@@ -274,14 +282,19 @@ func (st *Stone) ForgetRooms() {
 // MemberID is the ID of the account the stone is used with. (T3 deletes it
 // with its last callers.)
 func (st *Stone) MemberID(ctx context.Context) (string, error) {
-	if st.memberID != "" {
-		return st.memberID, nil
+	st.mu.Lock()
+	cached := st.memberID
+	st.mu.Unlock()
+	if cached != "" {
+		return cached, nil
 	}
 	me, err := st.Me(ctx)
 	if err != nil {
 		return "", err
 	}
+	st.mu.Lock()
 	st.memberID = me.MemberID
+	st.mu.Unlock()
 	return me.MemberID, nil
 }
 

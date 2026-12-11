@@ -94,6 +94,16 @@ func TestSealerAfterForgetAndConcurrent(t *testing.T) {
 	}
 	for i := 0; i < 8; i++ {
 		group.Add(3)
+		// The session token is read by Reveal (through Rooms and Do) while
+		// others renew and read it.
+		group.Add(1)
+		go func() {
+			defer group.Done()
+			for n := 0; n < 20; n++ {
+				_ = st.Token()
+				_ = st.Do(ctx, func(string) error { return &exit.Error{ReturnCode: 401} })
+			}
+		}()
 		go func() {
 			defer group.Done()
 			for n := 0; n < 20; n++ {

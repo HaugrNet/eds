@@ -600,16 +600,16 @@ func (c *command) membership(verb string, args []string) error {
 	ctx, cancel := c.context()
 	defer cancel()
 	return c.each(ctx, svc, *rooms, func(t target) (any, error) {
-		user, err := t.stone.User(ctx, name)
-		if err != nil {
-			return nil, err
-		}
 		// Who is added to a chamber needs its key, and who is removed from one
 		// needs a new key: Tolk gives neither, so it changes nothing there.
 		if verb != "access" {
 			if refusal := t.room.Refusal(); refusal != nil {
 				return nil, refusal
 			}
+		}
+		user, err := t.stone.User(ctx, name)
+		if err != nil {
+			return nil, err
 		}
 		if verb == "remove" {
 			err = t.stone.Do(ctx, func(token string) error { return t.stone.Client.RemoveTrustee(ctx, token, t.room.ID, user.MemberID) })

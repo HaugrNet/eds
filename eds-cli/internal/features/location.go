@@ -24,9 +24,9 @@ type Position struct {
 }
 
 // PassingSignal is a position which is passed on and not kept, as the signal
-// of the feature carries it: the JSON as it is in a room; in a chamber
-// sealed with the room key, as Base64, for the context
-// "location|passing|<member>" of the sender.
+// of the feature carries it: the JSON as it is in a room. The commands
+// pass chamber false, as they refuse a chamber first; for true it is sealed
+// for the context "location|passing|<member>" of the sender.
 func PassingSignal(ctx context.Context, sealer Sealer, chamber bool, circleID, memberID string, plain []byte) (string, error) {
 	if !chamber {
 		return string(plain), nil

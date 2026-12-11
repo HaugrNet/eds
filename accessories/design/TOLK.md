@@ -987,10 +987,10 @@ suites pass.
 
 Done 2026-11-15:
 - `scripts/flow/together.ts` is the run of both against one
-  stone (since T2 without the scenes of keys and chambers made by Tolk): in a chamber Tolk lists the event Rune added and Rune parses the one
-  Tolk added; both work out the same payments from the expenses of both; Rune
-  shows the position Tolk reported; and in a room which is no chamber Tolk
-  copies a file out of a chamber.
+  stone (since T2 without the scenes of keys and chambers made by Tolk): Tolk joins Rune's
+  chamber by its link and refuses chat, calendar, plans, location, files and `add` there with exit code 7;
+  in a plain room Tolk and Rune read each other's chat and calendar (with calls) and a file goes in and
+  comes back by its hash. (Until T2 it also covered chambers used by both.)
 - The stone has no chat: `ChatManager`, `ChatHub`, the chat frames and the
   `.chat` Data Types went in T4; what is left is features, entries and the socket.
 - `PLAN.md`, `RUNE.md`, `TOLK.md` and `RUNNING.md` point to what was built.

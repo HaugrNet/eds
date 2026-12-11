@@ -87,6 +87,9 @@ func TestAddRemoveInviteInAChamberRefused(t *testing.T) {
 		refusedWith(t, name, code, errOut, "is a chamber")
 		asksNothingOf(t, work, before, vaultID, name)
 	}
+	if code, _, errOut := run("", "add", "nosuchuser", "--room", "work:Vault"); code != exit.Refused {
+		t.Errorf("add of an unknown user to a chamber: code %d, %s", code, errOut)
+	}
 	// The members are listed as for a room, and a chamber is told as one.
 	out := must(t, "", "members", "--room", "work:Vault", "--output", "json")
 	got := results(t, out)

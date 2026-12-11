@@ -356,3 +356,19 @@ func TestDownloadNeverWritesThroughALink(t *testing.T) {
 		t.Errorf("an existing file: code %d", code)
 	}
 }
+
+// R9-TOLK-8 c: a negative lifetime is a usage error, found before the
+// container is asked for; an explicit 0s is "until logout" and goes on (here
+// it stops at the missing container, which is not a usage error).
+func TestLoginLifetimeMustNotBeNegative(t *testing.T) {
+	setup(t)
+	for _, v := range []string{"-5m", "-1ns"} {
+		code, _, errOut := run("", "login", "--lifetime", v)
+		if code != exit.Usage || !strings.Contains(errOut, "lifetime") {
+			t.Errorf("--lifetime %s: code %d, %s", v, code, errOut)
+		}
+	}
+	if code, _, errOut := run("", "login", "--lifetime", "0s"); code != exit.Auth {
+		t.Errorf("--lifetime 0s: code %d, %s", code, errOut)
+	}
+}

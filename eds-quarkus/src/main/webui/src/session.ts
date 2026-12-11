@@ -133,6 +133,8 @@ export async function endSession(ended: SessionInfo): Promise<void> {
     const { forgetDownloads } = await import('./downloads');
     await forgetDownloads(ended.memberId);
   }
+  // What was opened and made of rooms in that session, the keys of chambers just made included, must not outlive it (an account switch in the tab, too).
+  (await import('./e2e/rooms')).forgetRooms();
   try {
     await api.members.logout({ processMemberRequest: { credentialType: CredentialType.Session, credential: ended.token } });
   } catch {
@@ -144,6 +146,7 @@ export async function endSession(ended: SessionInfo): Promise<void> {
 export function sessionEnded(): void {
   store(null);
   window.dispatchEvent(new CustomEvent('eds-logout'));
+  void import('./e2e/rooms').then((rooms) => rooms.forgetRooms());
   void (async () => {
     // Stops this tab's transfers, then sweeps if no other tab is alive (staging-guard.ts).
     const { stopTransfers } = await import('./downloads');

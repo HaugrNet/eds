@@ -134,34 +134,44 @@ func Mark(level string) string {
 	return "  "
 }
 
-// Level is how near a limit the stone is: the worst of its storage, its
-// processors, the host's load, its memory and the time of a request. What the
-// stone doesn't tell counts as fine; a stone which gave no status is Fine too
-// (it is shown as gone, not as near).
-func (w *View) Level() string {
-	worst := Fine
-	rank := func(level string) {
-		if level == Near || (level == Watch && worst == Fine) {
-			worst = level
-		}
-	}
+// Levels say for each measure of a stone how near its limit it is. What the
+// stone doesn't tell is Fine.
+type Levels struct {
+	Storage, Processors, Host, Memory, Request string
+}
+
+// Levels works the levels of a stone out of its latest numbers.
+func (w *View) Levels() Levels {
+	out := Levels{Fine, Fine, Fine, Fine, Fine}
 	if used, ok := Latest(w.Inventory, "storageUsed"); ok {
 		ceiling, _ := Latest(w.Inventory, "storageCeiling")
-		rank(Level(used/max(1, ceiling), ceiling > 0, storageLimits[0], storageLimits[1]))
+		out.Storage = Level(used/max(1, ceiling), ceiling > 0, storageLimits[0], storageLimits[1])
 	}
 	if share, ok := Latest(w.Load, "processShare"); ok {
-		rank(Level(share, true, shareLimits[0], shareLimits[1]))
+		out.Processors = Level(share, true, shareLimits[0], shareLimits[1])
 	}
 	if system, ok := Latest(w.Load, "systemLoad"); ok && system >= 0 {
 		processors, _ := Latest(w.Load, "processors")
-		rank(Level(system/max(1, processors), true, hostLimits[0], hostLimits[1]))
+		out.Host = Level(system/max(1, processors), true, hostLimits[0], hostLimits[1])
 	}
 	if used, ok := Latest(w.Load, "memoryUsed"); ok {
 		most, _ := Latest(w.Load, "memoryMax")
-		rank(Level(used/max(1, most), most > 0, memoryLimits[0], memoryLimits[1]))
+		out.Memory = Level(used/max(1, most), most > 0, memoryLimits[0], memoryLimits[1])
 	}
 	if millis, ok := Latest(w.Load, "requestMillis"); ok {
-		rank(Level(millis, true, requestLimits[0], requestLimits[1]))
+		out.Request = Level(millis, true, requestLimits[0], requestLimits[1])
+	}
+	return out
+}
+
+// Level is how near a limit the stone is: the worst of its measures. A stone
+// which gave no status is Fine too (it is shown as gone, not as near).
+func (w *View) Level() string {
+	worst, l := Fine, w.Levels()
+	for _, level := range []string{l.Storage, l.Processors, l.Host, l.Memory, l.Request} {
+		if level == Near || (level == Watch && worst == Fine) {
+			worst = level
+		}
 	}
 	return worst
 }

@@ -782,7 +782,9 @@ HTTPS by the stone itself
      users reach it, with :port unless it is 443), never to the address the
      request names; without EDS_PUBLIC_HOST, plain HTTP is refused (426).
      EDS_INSECURE_REQUESTS=enabled answers plain HTTP as before, disabled
-     opens no plain port. HTTPS answers tell browsers to use HTTPS only.
+     opens no plain application port (and needs the certificate: without
+     one the stone does not start). HTTPS answers tell browsers to use
+     HTTPS only.
 
   3.  $ @SCRIPT@ restart
 

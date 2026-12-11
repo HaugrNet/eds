@@ -19,6 +19,8 @@ NOTES = {
  'NAMES-CHAMBER-1': 'Tolk does not encrypt the names at all (R9-E2E-1), and is not meant to work with chambers (owner; R9-TOLK-9): the Tolk half of this row closes when Tolk refuses them',
  'F4-3': 'the Tolk side is outside its three tasks (R9-TOLK-9)',
  'F4-4': 'the Tolk side is outside its three tasks (R9-TOLK-9)',
+ 'TOPIC6-6 / R6-CRYPTO-6': ' **2026-12-11 (T8):** the stones view hints at the cause; no rule.',
+ 'OPS4-4': ' **2026-12-11 (T8):** the stones view has a hint which covers trusting everybody (0.0.0.0/0); no rule.',
  'ACCESS-1c': 'the administration of rooms in the TUI is outside the three tasks (R9-TOLK-9); the settings are the third',
  'RUNE4-1': 'found again, and one entry which throws takes the whole calendar: R9-RUNE-3',
  'OPS-2': 'found again (the runroot under /tmp without a check of the owner; `clean` runs `podman system reset`, R9-OPS-6)',

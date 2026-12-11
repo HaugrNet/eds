@@ -48,7 +48,7 @@ Circle and the Member; it goes with the Trustee. See `fetchTrustees` for who rea
 permission: PROCESS_TRUSTEE
 - ILLEGAL_ACTION: The requesting Member isn't a Trustee of the Circle (e.g. the Stone Administrator without membership), or the Circle is a room and a `circleKey` is given: a room has no shared value.
 - IDENTIFICATION_WARNING: A Member named in `secrets` isn't a Trustee of the Circle; nothing was changed.
-- VERIFICATION_WARNING: The Circle is a chamber and the given `circleKey` is not a shared value of the convention (JSON with `"e2e": 1` and a `"version"` of 1 or more), an empty one included; nothing was changed.
+- VERIFICATION_WARNING: The request is invalid (required fields are missing, values are too long or IDs are invalid; `returnMessage` lists the fields). Or the Circle is a chamber and the given `circleKey` is not a shared value of the convention (JSON with `"e2e": 1` and a `"version"` of 1 or more), an empty one included; nothing was changed.
 - PRECONDITION_FAILED: `keyVersion` names another version than the Circle's stored key, or a new `circleKey` of a chamber is of a version other than the stored one or the next, or of the stored version with another value; nothing was changed.
 
 **Fields:**

@@ -101,7 +101,7 @@ public class CircleService {
      */
     @Operation(
             summary = "Update circle",
-            description = "Renames a Circle and/or replaces its external key.")
+            description = "Renames a Circle and/or changes its avatar; the kind and the shared value of a Circle are not changed by it.")
     @APIResponse(responseCode = "200", description = "The outcome of the request; see returnCode.",
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = ProcessCircleResponse.class)))
     @POST
@@ -257,7 +257,7 @@ public class CircleService {
      * @param body          The request body
      * @return ProcessCircleResponse
      */
-    @Operation(operationId = "putCircleById", summary = "Update circle", description = "Renames a Circle and/or replaces its external key; as updateCircle.")
+    @Operation(operationId = "putCircleById", summary = "Update circle", description = "Renames a Circle and/or changes its avatar; as updateCircle.")
     @APIResponse(responseCode = "200", description = CommonService.RESOURCE_SUCCESS,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = ProcessCircleResponse.class)))
     @APIResponse(responseCode = "4xx", description = CommonService.RESOURCE_WARNING,

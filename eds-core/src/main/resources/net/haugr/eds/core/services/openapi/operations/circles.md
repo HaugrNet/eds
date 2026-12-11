@@ -2,7 +2,7 @@
 permission: PROCESS_CIRCLE
 - IDENTIFICATION_WARNING: A Circle with the name already exists, ignoring case, or has a name which looks like it (also one made by a request which was just before this one), or the given `memberId` doesn't exist.
 - ILLEGAL_ACTION: The given `memberId` is an account whose invitation is not accepted yet, or whose Member has not chosen their own passphrase yet. Or the Circle is a room (`chamber` false or absent) and a `circleKey` is given: a room has no shared value. Or the Stone Administrator gives a `memberId` of another Member for a chamber: a chamber is made by its first administrator themselves.
-- VERIFICATION_WARNING: The Circle is a chamber (`chamber` true) and `circleKey` is missing, or is not the shared value of version 1 of the convention (JSON with `"e2e": 1` and `"version": 1`).
+- VERIFICATION_WARNING: The request is invalid (required fields are missing, values are too long or IDs are invalid; `returnMessage` lists the fields). Or the Circle is a chamber (`chamber` true) and `circleKey` is missing, or is not the shared value of version 1 of the convention (JSON with `"e2e": 1` and `"version": 1`).
 
 **Fields:**
 

@@ -93,3 +93,5 @@ not touched in T0 and changes with the ticket named.
 | `accessories/test/flow-gate.sh` and the "together" checks | chat, chambers, features scenes | T5 | code |
 | `eds-cli/pom.xml` :17, `eds-cli/internal/exit/exit.go` :6 | comments citing `TOLK.md` section names | keep the names; check at T4 | no change in T0 |
 | Website (`eds-website`, another repository) | "The warden", "Built for automation and monitoring", "Watches over Rune and Stone" | follow-up for the launch (R9-WEB-1); the owner has judged the wording | out of scope |
+
+**Correction, 2026-12-11 (owner):** Tolk works with no features, but with the folders and files stored in rooms; chambers are an exception it must support, because it needs the encrypted metadata as well. T1 (refuse a chamber, exit 7) is therefore a stop-gap until T9 is designed and built, not the end state; "Tolk works with neither rooms nor chambers" in earlier text is superseded. T9 is to be built, not only designed (with PQC-1e for the shared suite).

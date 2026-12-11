@@ -40,6 +40,8 @@ type Stone struct {
 	sequence                int64
 	loadRequests, loadShare float64
 	asleep                  bool
+	// The knobs of a status which is slow, never comes, or is short of a measure (knobs.go).
+	knobs knobs
 	// MaxSize refuses larger content with 413, when above zero.
 	MaxSize int64
 	// Uploads counts the content uploads, and Chunked those without a length.
@@ -113,7 +115,10 @@ func (s *Stone) offerAll() {
 func (s *Stone) URL() string { return s.Server.URL + "/api/v1" }
 
 // Close stops the stone.
-func (s *Stone) Close() { s.Server.Close() }
+func (s *Stone) Close() {
+	s.Hang(false)
+	s.Server.Close()
+}
 
 func (s *Stone) id(prefix string) string {
 	s.next++
@@ -227,6 +232,9 @@ func (s *Stone) serve(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	s.requests = append(s.requests, entry)
 	s.mu.Unlock()
+	if len(parts) == 1 && parts[0] == "status" {
+		s.knobs.wait(r.Context())
+	}
 	if len(parts) == 3 && parts[0] == "data" && parts[2] == "content" {
 		// The body is read before the lock is taken, so several uploads
 		// can arrive at the same time.

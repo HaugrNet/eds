@@ -106,7 +106,7 @@ described in [`SECURITY.md`](accessories/design/SECURITY.md).
 | `eds-core` | The stone's logic: cryptography, managers, persistence, sockets |
 | `eds-quarkus` | The server: REST layer, configuration, container; also serves Rune |
 | Rune | The web app, part of the server JAR |
-| Tolk (`eds-cli`) | The command line for the terminal and scripts, written in Go |
+| Tolk (`eds-cli`) | The command line for files and scripts, and a full-screen view of your stones (`tolk monitor`), written in Go |
 | `eds-testing` | Test stone, FitNesse suites, integration and load tests |
 
 EDS is written in Java 25 and Jakarta EE 11 and runs on [Quarkus](https://quarkus.io/), as a

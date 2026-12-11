@@ -5,6 +5,7 @@
 package status
 
 import (
+	"math"
 	"strings"
 	"time"
 
@@ -57,6 +58,20 @@ func Values(samples []client.StatusSample, name string) []float64 {
 	out := make([]float64, len(samples))
 	for i, sample := range samples {
 		out[i] = sample.Values[name]
+	}
+	return out
+}
+
+// Series are the values of a name over a series for a graph: what a sample
+// doesn't tell is NaN (unknown), never 0.
+func Series(samples []client.StatusSample, name string) []float64 {
+	out := make([]float64, len(samples))
+	for i, sample := range samples {
+		if value, ok := sample.Values[name]; ok {
+			out[i] = value
+		} else {
+			out[i] = math.NaN()
+		}
 	}
 	return out
 }

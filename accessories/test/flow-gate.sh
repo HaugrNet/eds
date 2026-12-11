@@ -26,6 +26,8 @@
 # 20 minutes. ./eds.sh stops the script when it is stopped itself (INT, TERM, HUP). The PID of every process it starts is in the work folder, which is kept, and
 # named, when the step fails, and removed when it passes.
 #
+# After them it runs `tolk monitor` without a terminal and wants exit code 2 and the words `tolk status` (T7).
+#
 # Exit: 0 both scripts passed, 1 a stone did not start or a check failed, 2 NOT RUN (a
 # prerequisite is missing; the message says what to build). The last line of the output on
 # exit 0 is: flow N checks, together M checks
@@ -303,6 +305,15 @@ runScript flow
 flowChecks="${count}"
 runScript together "${tolk}"
 togetherChecks="${count}"
+
+# 'tolk monitor' is the stones view for a terminal (T7). Here its input and output are files: it must say so, name
+# 'tolk status' and end with exit code 2, before it opens a container or asks a stone. (Not counted in the checks above.)
+monitorCode=0
+"${tolk}" monitor < /dev/null > "${work}/monitor.out" 2>&1 || monitorCode=$?
+if [[ ${monitorCode} -ne 2 ]] || ! grep -q 'tolk status' "${work}/monitor.out"; then
+    failed "tolk monitor without a terminal must exit with code 2 and name 'tolk status' (exit code ${monitorCode})" "${work}/monitor.out"
+fi
+echo "flow-gate: tolk monitor without a terminal: exit code 2, names 'tolk status'"
 
 keep=false
 echo "flow ${flowChecks} checks, together ${togetherChecks} checks"

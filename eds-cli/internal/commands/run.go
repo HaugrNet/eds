@@ -97,6 +97,8 @@ func (c *command) dispatch(args []string) error {
 		return c.rooms(rest)
 	case "status":
 		return c.statusCommand(rest)
+	case "monitor":
+		return c.monitorCommand(rest)
 	case "groups":
 		return c.groups(rest)
 	case "group":

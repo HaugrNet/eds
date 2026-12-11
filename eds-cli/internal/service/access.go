@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/HaugrNet/eds/eds-cli/internal/agent"
 	"github.com/HaugrNet/eds/eds-cli/internal/client"
@@ -320,8 +321,11 @@ func (d *directAccess) Secrets(name string) (string, string, error) {
 func (d *directAccess) Close() {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	// A stone which hangs must not hold up the end of the command for long.
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
 	for name, token := range d.tokens {
-		_ = client.New(d.container.Stones[name].URL).Logout(context.Background(), token)
+		_ = client.New(d.container.Stones[name].URL).Logout(ctx, token)
 	}
 	d.tokens = map[string]string{}
 }

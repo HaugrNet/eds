@@ -1,7 +1,10 @@
 package status
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
+	"math"
 	"testing"
 	"time"
 
@@ -66,4 +69,88 @@ func TestStatus(t *testing.T) {
 	if at, ok := Time("2026-11-15T15:33:12.579426614"); !ok || at.UTC().Hour() != 15 {
 		t.Errorf("a time of the stone: %v, %v", at, ok)
 	}
+}
+
+// An unknown measure is NaN in a series for a graph, never 0 (T7, 5); Values, which the live
+// view of 'tolk status --watch' draws, still says 0.
+func TestSeriesKeepsWhatIsUnknown(t *testing.T) {
+	samples := []client.StatusSample{
+		sample(1, "", map[string]float64{"a": 1}), sample(2, "", map[string]float64{"b": 2}), sample(3, "", map[string]float64{"a": 0}),
+	}
+	got := Series(samples, "a")
+	if len(got) != 3 || got[0] != 1 || !math.IsNaN(got[1]) || got[2] != 0 {
+		t.Errorf("series: %v", got)
+	}
+	if values := Values(samples, "a"); values[1] != 0 {
+		t.Errorf("values: %v", values)
+	}
+	if got := Series(nil, "a"); len(got) != 0 {
+		t.Errorf("no samples: %v", got)
+	}
+}
+
+func answering(responses ...*client.StatusResponse) (Asker, *[]int64) {
+	var sinces []int64
+	next := 0
+	return func(_ context.Context, _ string, since int64, _ bool) (*client.StatusResponse, error) {
+		sinces = append(sinces, since)
+		got := responses[min(next, len(responses)-1)]
+		next++
+		return got, nil
+	}, &sinces
+}
+
+func seriesOf(samples ...client.StatusSample) *client.StatusSeries {
+	return &client.StatusSeries{Interval: 5, Samples: samples}
+}
+
+// The view keeps the day, counts the asks in a row which failed, and begins again
+// with a stone which started anew (T7, 7, 19).
+func TestViewKeepsDayFailsAndRestarts(t *testing.T) {
+	w := &View{Name: "work"}
+	day := seriesOf(sample(1, "", map[string]float64{"requests": 5}), sample(2, "", map[string]float64{"requests": 6}))
+	first := &client.StatusResponse{Load: seriesOf(sample(100, "", map[string]float64{"requests": 1}), sample(101, "", map[string]float64{"requests": 2})), Day: day}
+	reborn := &client.StatusResponse{Load: seriesOf(sample(1, "", map[string]float64{"requests": 9}), sample(2, "", map[string]float64{"requests": 8}))}
+	ask, sinces := answering(first, reborn)
+
+	w.Ask(context.Background(), ask, true)
+	if len(w.Day) != 2 || len(w.Load) != 2 || w.Fails != 0 {
+		t.Fatalf("the first answer: day %d, load %d, fails %d", len(w.Day), len(w.Load), w.Fails)
+	}
+	// Asked without history, the day stays as it was.
+	w.Ask(context.Background(), ask, false)
+	if len(w.Day) != 2 {
+		t.Errorf("the day was lost: %d", len(w.Day))
+	}
+	same(t, "sequences after a restart: only the new life", sequences(w.Load), []int64{1, 2})
+	same(t, "since", *sinces, []int64{0, 101})
+
+	broken := func(context.Context, string, int64, bool) (*client.StatusResponse, error) {
+		return nil, errors.New("boom")
+	}
+	w.Ask(context.Background(), broken, false)
+	w.Ask(context.Background(), broken, false)
+	if w.Fails != 2 || w.Problem != "boom" || len(w.Load) != 2 || w.Status == nil {
+		t.Errorf("two failures: fails %d, problem %q, load %d", w.Fails, w.Problem, len(w.Load))
+	}
+	w.Ask(context.Background(), ask, false)
+	if w.Fails != 0 || w.Problem != "" {
+		t.Errorf("recovered: fails %d, problem %q", w.Fails, w.Problem)
+	}
+}
+
+// The level of a stone is the worst of its measures; what it does not tell is fine.
+func TestViewLevel(t *testing.T) {
+	level := func(load, inventory map[string]float64) string {
+		w := &View{Load: []client.StatusSample{sample(1, "", load)}, Inventory: []client.StatusSample{sample(1, "", inventory)}}
+		return w.Level()
+	}
+	same(t, "nothing told", level(nil, nil), Fine)
+	same(t, "all fine", level(map[string]float64{"processShare": 0.1, "memoryUsed": 10, "memoryMax": 100}, map[string]float64{"storageUsed": 10, "storageCeiling": 100}), Fine)
+	same(t, "storage watch", level(nil, map[string]float64{"storageUsed": 85, "storageCeiling": 100}), Watch)
+	same(t, "storage near beats cpu watch", level(map[string]float64{"processShare": 0.75}, map[string]float64{"storageUsed": 96, "storageCeiling": 100}), Near)
+	same(t, "host load near", level(map[string]float64{"systemLoad": 8, "processors": 4}, nil), Near)
+	same(t, "slow requests watch", level(map[string]float64{"requestMillis": 600}, nil), Watch)
+	same(t, "storage without a ceiling", level(nil, map[string]float64{"storageUsed": 85}), Fine)
+	same(t, "a stone with nothing", (&View{}).Level(), Fine)
 }

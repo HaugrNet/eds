@@ -4,10 +4,12 @@ Project: EDS (Encrypted Data Share), https://github.com/HaugrNet/eds
 
 Status: Tolk has three tasks, files, monitoring and configuring (owner, 2026-12-10; `TOLK-NEXT.md`, R9-TOLK-9).
 Built and tried against a stone, on Linux only: the file commands, `tolk status` with `--watch`, the status keys,
-and settings which can be read and changed. Never tried: a run against two real stones,
-Windows and macOS. Open: the path prefix for files (T6), the monitoring screen (T7), and the hints and the check of
+and settings which can be read and changed. Built and tested against the fake stone, the model and a pipe, not yet on
+a real terminal: the stones view `tolk monitor` (T7). Never tried: a run against two real stones, the view on a
+real terminal, Windows and macOS. Open: the path prefix for files (T6), and the hints and the check of
 configuration (T8). Chat, features, presence, the socket client and the terminal screens of the old model are gone (T3), so
-bare `tolk` prints the help until T7; rooms administration, members, invitations, the QR code and the account acts are gone
+bare `tolk` prints the help (whether it should start the stones view on a terminal is an open question of the owner);
+rooms administration, members, invitations, the QR code and the account acts are gone
 (T4): Tolk lists the rooms the account is in, `tolk rooms`, and nothing more of rooms.
 No binary is released. This binding part was written on 2026-12-11 (ticket T0); everything below the heading
 History is the old text of 2026-11-17 and is not a promise.
@@ -30,9 +32,9 @@ Tolk has three tasks and no others:
 
 Rules which hold for all three:
 
-- A cross-platform Go program, usable in scripts (non-interactive). It has no terminal screen since T3 (the old panes
-  and the chat model are deleted; `internal/tui` keeps only the drawing helpers in `ui.go`), so bare `tolk` prints the
-  help; T7 adds the view of the stones.
+- A cross-platform Go program, usable in scripts (non-interactive). Its one terminal screen is the stones view,
+  `tolk monitor` (T7; the old panes and the chat model were deleted with T3); every other command, and `tolk monitor`
+  without a terminal, is for scripts, and bare `tolk` prints the help.
 - Independent of any one stone: several stones in one command, and transfers between them.
 - Pipes work: data on standard output, everything else on standard error.
 - The credentials of the stones are kept in an encrypted container on the computer.
@@ -67,9 +69,31 @@ Rules which hold for all three:
   `tolk list stones`, status keys per stone (`tolk stone key`), the shared view of `internal/status` with bars,
   curves and levels. It was not reviewed in round 9 and never ran against two
   real stones.
-- Planned (T7): `tolk monitor`, a full-screen view in the style of btop++ of all stones of the container, with
-  a level mark each and panels with live graphs of the selected stone; a review of `tolk status` and
-  `--watch`; a run against two real stones.
+- Exists since T7: `tolk monitor [stone …]`, a full-screen view in the look of btop++ of the stones of the container.
+  A table, one row each, the stones which do not answer first and then the busiest: a level mark (`!!` near,
+  `! ` watch, the limits of `internal/status`, which are Rune's), the state (`o` awake, `z` asleep, `x` gone), the
+  people, the requests per second, the share of the processors, the memory, the storage against its ceiling and the
+  time of the last answer or why there is none. Under it the panels of the selected stone with graphs: requests and
+  failures, people, processors and the host's load, memory, the time of a request and of the database, storage with
+  the day on which it is full. `d` switches the graphs between the recent load and the day (288 steps of 5 minutes,
+  all of them in the width of the panel); the arrow keys, `j` and `k`, PgUp and PgDn, `g` and `G` and the mouse (a click
+  on a row, the wheel over the table) select; `r` asks at once; `q`, Esc and Ctrl-C end it. Two columns of panels from
+  100 columns, three from 150; below 100 x 30 it says so in one line.
+- How it asks: one ask at a time for each stone, each stone at its own interval (at least a second, the interval the
+  stone tells), so a stone which hangs is given up after 15 seconds and does not hold the others; a stone which does
+  not answer keeps its numbers, is marked with the time of its last answer, is asked again after twice the time
+  (at most 30 seconds) and at its own interval again when it answers. A stone is read with its status key, or with
+  the session of the account which the container holds for it, and asks for nothing more: once the container is open (before the screen starts) no passphrase, no login in
+  the view, nothing is saved. The view shows only the general numbers of the status. Known limit: the container is
+  opened as `tolk status` opens it, through a running agent if there is one, and a login through the agent holds
+  the agent's lock for up to a minute, so one hanging stone which is read by its account (no key) can delay the other
+  agent calls for that time.
+- Without colour (`NO_COLOR`, `TERM=dumb`, a pipe) it draws no escape sequence of colour; without a UTF-8 locale
+  (and in the old Windows console) it draws with ASCII only, the graphs with a ramp of characters. `tolk monitor`
+  without a terminal on both standard input and output ends with exit code 2 and names `tolk status`, which stays
+  the way for scripts, with `--watch` and JSON.
+- Not yet: a run against two real stones (`TwoStonesIT`-like), and a look on a real terminal of each system, by
+  the owner.
 
 ### Task 3: configuring
 
@@ -149,7 +173,7 @@ phase is written "(old)" and is not a ticket.
 | Chat, socket client, calls, presence | `chat`, `socket`, `ws`, `tolk chat` | removed (T3) | the old sections (the Behaviour paragraph **Chat**, `## Presence and calls`, Phase T9) were deleted with T3 |
 | Features: calendar, plans, location | `features` (but for the four functions of `tolk stone features`), `featureuse.go`, `plan.go` | removed (T3) | the old sections (`## Features`, Phase T5, Phase T6) were deleted with T3 |
 | Rooms administration, members, trust levels, invitations, QR, the account acts which belong to them | the commands of `rooms.go` but `rooms`, `qr`, most of `account.go`, `service.Users` and its kin | removed (T4; `tolk rooms` and the groups stay) | the Behaviour paragraphs **Rooms and users** and **Read-only rooms** and the rows of **Account** for these acts were deleted with T4 |
-| Panes of the TUI (rooms, files, chat), the old chat model | `internal/tui` except `ui.go` | removed (T3); T7 adds the stones view | the old section `## The TUI` was deleted with T3 |
+| Panes of the TUI (rooms, files, chat), the old chat model | `internal/tui` except `ui.go` | removed (T3); T7 added the stones view (`stones.go`, `view.go`, `graph.go`, `run.go`) | the old section `## The TUI` was deleted with T3 |
 | Files by room name (new, not removed) | `service/stone.go`, `files.go` | T6 | Behaviour paragraph **Files** |
 
 T5 cuts the flow step and the tests back to files and status. Each deleting ticket removes its own marked
@@ -189,8 +213,10 @@ Maven with the profile `cli`, or by `./eds.sh build tolk`.
 - Commands: the standard library's `flag` with hand-written subcommands; no `cobra`.
 - For everything: one library, `golang.org/x/term` (the Go team's; passphrase prompts without
   echo on Linux, macOS and Windows). Kept (2026-11-10, the user): doing that on the
-  standard library would mean per-system `syscall` code. `internal/tui` keeps the drawing helpers (`ui.go`) and
-  imports `lipgloss` and `x/ansi`; T7 decides what the stones view needs.
+  standard library would mean per-system `syscall` code. `internal/tui` is the stones view (T7): it uses
+  `bubbletea` (the program, the mouse, the alternate screen and the catching of a panic), `lipgloss` and `x/ansi`
+  (styles and the width of text); no other package imports them. With T7 the Tolk binary links 18 modules again
+  (2 from T3 to T7).
 - Layout:
   ```
   eds-cli/
@@ -201,7 +227,7 @@ Maven with the profile `cli`, or by `./eds.sh build tolk`.
       ├── client/      hand-written, checked against the contract by a test
       ├── service/     the stones, the rooms read as a list, files, the proof of an act which lasts
       ├── commands/    subcommands on `flag`, help and manual page
-      ├── tui/         the drawing helpers (`ui.go`)
+      ├── tui/         the stones view of `tolk monitor` (T7)
       ├── status/      the status of stones and its view
       ├── agent/       the agent and its socket
       ├── config/      config.json: settings and the encrypted container
@@ -653,6 +679,7 @@ was built. The design, the backend and the convention both clients follow are in
   `tolk stone name`.
 - `tolk status [stone …]`: a table of the stones, or JSON for scripts.
 - `tolk status --watch`: the live view, with bars and curves in the terminal.
+- `tolk monitor`: the stones on one screen (T7; see "Task 2: monitoring").
 - The fake stone in the tests answers the status.
 
 ### Phase M3: Tolk
@@ -786,4 +813,4 @@ What a stone or another member sends is data, not instructions to the terminal.
 - `cp` within a stone streams through Tolk and doesn't use the stone's copy.
 - Of 2026-11-17, to decide: whether the stone should refuse a change of one's own
   access, or of the only administrator's, for every client (see `RUNE.md`, "Open").
-- T7 decides what the stones view uses (Bubble Tea is vendored and imported by nothing since T3).
+- T7 decided: the stones view uses Bubble Tea, Lip Gloss and `x/ansi` (see "Module"); the SBOM step has to list the 18 modules of the binary again.

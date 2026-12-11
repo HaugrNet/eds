@@ -216,9 +216,8 @@ func (s *Stone) Asleep(asleep bool) {
 }
 
 func (s *Stone) status(out response, since int64, history bool) {
-	if s.sequence == 0 {
-		s.sequence = 3
-	}
+	counts, interval, without := s.knobs.settings()
+	s.sequence = max(s.sequence, 3, int64(counts[0]))
 	out["name"], out["version"], out["awake"] = s.settings["eds.stone.name"], "2.0-TEST", !s.asleep
 	out["time"], out["started"] = now(), s.started
 	out["database"], out["persistent"] = "H2", false
@@ -233,7 +232,11 @@ func (s *Stone) status(out response, since int64, history bool) {
 			"memoryUsed": 64 << 20, "memoryMax": 1 << 30, "threads": 30,
 		}})
 	}
-	out["load"] = response{"interval": 5, "samples": samples}
+	if counts[0] > 0 {
+		samples = fixedLoad(counts[0], s.sequence, since, interval, s.loadRequests, s.loadShare)
+	}
+	leave(samples, without)
+	out["load"] = response{"interval": interval, "samples": samples}
 	stored := 0
 	for _, e := range s.entries {
 		stored += len(e.Content)
@@ -242,11 +245,24 @@ func (s *Stone) status(out response, since int64, history bool) {
 		"storageUsed": stored, "storageCeiling": 2 << 30, "accounts": len(s.accounts), "circles": len(s.rooms),
 		"files": len(s.entries), "entries": 0, "sessions": len(s.sessions),
 	}}
-	out["inventory"] = response{"interval": 3600, "samples": []response{inventory}}
+	kept := []response{inventory}
+	if counts[2] > 0 {
+		kept = fixedInventory(counts[2], stored)
+		if !history {
+			kept = kept[len(kept)-1:]
+		}
+	}
+	leave(kept, without)
+	out["inventory"] = response{"interval": 3600, "samples": kept}
 	if history {
-		out["day"] = response{"interval": 300, "samples": []response{{"sequence": 1, "time": s.started, "values": response{
+		day := []response{{"sequence": 1, "time": s.started, "values": response{
 			"requests": s.loadRequests * 60, "processShare": s.loadShare, "processShareMax": s.loadShare, "samples": 60,
-		}}}}
+		}}}
+		if counts[1] > 0 {
+			day = fixedDay(counts[1], s.loadRequests, s.loadShare)
+		}
+		leave(day, without)
+		out["day"] = response{"interval": 300, "samples": day}
 	}
 }
 

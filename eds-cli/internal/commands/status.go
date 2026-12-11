@@ -12,6 +12,7 @@ import (
 	"github.com/HaugrNet/eds/eds-cli/internal/config"
 	"github.com/HaugrNet/eds/eds-cli/internal/exit"
 	"github.com/HaugrNet/eds/eds-cli/internal/i18n"
+	"github.com/HaugrNet/eds/eds-cli/internal/service"
 	"github.com/HaugrNet/eds/eds-cli/internal/status"
 )
 
@@ -154,6 +155,29 @@ func (c *command) stoneNameCommand(args []string) error {
 	return nil
 }
 
+// chooseStones are the stones the status is asked of: those named, or all of the container.
+func chooseStones(svc *service.Service, names []string) ([]*status.View, error) {
+	infos, err := svc.Infos()
+	if err != nil {
+		return nil, err
+	}
+	var stones []*status.View
+	for _, info := range infos {
+		if len(names) == 0 || contains(names, info.Name) {
+			stones = append(stones, &status.View{Name: info.Name, URL: info.URL})
+		}
+	}
+	for _, name := range names {
+		if _, err := svc.Info(name); err != nil {
+			return nil, err
+		}
+	}
+	if len(stones) == 0 {
+		return nil, exit.New(exit.NotFound, "%s", i18n.T("No stones yet. Add one with 'tolk register stone <name>'."))
+	}
+	return stones, nil
+}
+
 // statusCommand is 'tolk status [stone …] [--watch]': a table of the
 // stones, JSON for scripts, or the live view.
 func (c *command) statusCommand(args []string) error {
@@ -175,23 +199,9 @@ func (c *command) statusCommand(args []string) error {
 	defer svc.Close()
 	ctx, cancel := c.context()
 	defer cancel()
-	infos, err := svc.Infos()
+	stones, err := chooseStones(svc, pos)
 	if err != nil {
 		return err
-	}
-	var stones []*status.View
-	for _, info := range infos {
-		if len(pos) == 0 || contains(pos, info.Name) {
-			stones = append(stones, &status.View{Name: info.Name, URL: info.URL})
-		}
-	}
-	for _, name := range pos {
-		if _, err := svc.Info(name); err != nil {
-			return err
-		}
-	}
-	if len(stones) == 0 {
-		return exit.New(exit.NotFound, "%s", i18n.T("No stones yet. Add one with 'tolk register stone <name>'."))
 	}
 	ask := func(history bool) {
 		var all sync.WaitGroup

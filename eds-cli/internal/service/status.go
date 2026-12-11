@@ -5,6 +5,8 @@ import (
 
 	"github.com/HaugrNet/eds/eds-cli/internal/agent"
 	"github.com/HaugrNet/eds/eds-cli/internal/client"
+	"github.com/HaugrNet/eds/eds-cli/internal/exit"
+	"github.com/HaugrNet/eds/eds-cli/internal/i18n"
 )
 
 // The status of stones (STATUS.md): what a stone tells about itself to
@@ -35,6 +37,9 @@ func (s *Service) Status(ctx context.Context, name string, since int64, history 
 	}
 	if key != "" {
 		return client.New(url).Status(ctx, key, since, history)
+	}
+	if info.Account == "" {
+		return nil, exit.New(exit.Usage, "%s", i18n.T("no status key"))
 	}
 	stone, err := s.Stone(ctx, info.Name)
 	if err != nil {

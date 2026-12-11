@@ -1,4 +1,4 @@
-Status:     G2 pending R2 (designer draft 2026-12-11; owner decisions recorded below; split into PQC-1a to PQC-1e).
+Status:     R2 passed with changes (2026-12-11), changes made in section 7; G2 awaits the owner's answer to Q7 and the confirmation of the changed criteria.
 Ticket:     PQC-1: the stone as post-quantum ready as it can be before the freeze, and one E2E suite 2 for Rune and Tolk
 Why:        Owner direction 2026-12-11: "make the Stone as PQC ready as possible. The main focus for the E2E is an added layer of
             security, meaning that both Rune and Tolk must share the same base algorithms, preferably PQC, but if not, fall back
@@ -300,3 +300,68 @@ Suite 1 and 2 on the standard library (`crypto/mlkem`, `crypto/ecdh`, `crypto/hk
 | 6, later | PQC-1e Tolk | 10 beyond T9 | no |
 
 Stone and Java sides before the freeze: about 43 hours. Each sub-ticket is its own loop (one loop per correction); this file is the design for all of them and goes through R2 once.
+
+# 7. R2 record and revisions (2026-12-11)
+
+Reviewer: independent, read-only; verdict PASS WITH CHANGES. Each point below was checked by the designer before it was written; where the check was not possible it says so. This section overrides the text above where they differ (the wrong sentences in 1.1, 1.2 and the tables were corrected in place).
+
+## 7.1 Point 1: what `public_key` is (corrected)
+
+`eds_members.public_key VARCHAR(4096)` (eds-core/src/main/resources/META-INF/eds-schema.sql:210; the golden copy has it at :39; `MemberEntity.java:117`) is the **server-side hybrid key of every Member** (the stone's key, armored, the one `HybridKem` wraps the Circle Secrets to), Base64 of two length-prefixed encodings, X.509 ML-KEM-1024 1590 + P-384 120, plus two 4-byte lengths = 1718 bytes = 2292 characters (`MemberKeyPair.java:42` and `:68-69`). It is not "the stone's own key" and not the E2E key: the E2E `Member.publicKey` is `eds_members.external_key TEXT` (schema:209; golden :38). `public_key` **is in the row seal** (`MemberEntity.java:449`, `.text(publicKey)`); widening the column changes no sealed value (the seal is over the text, not the column) and no golden-seal vector. I read line 449 and the seal list; I did not run a seal test.
+
+## 7.2 Point 2: the widening is an owner question, Q7 (conditional)
+
+R2 finds the widening not needed: the 5748-character case is the ML-DSA key (out of 2.0, decision 6), and a second KEM for the server-side key is speculative. Widening later is a cheap, non-breaking `ALTER` but still a migration after the freeze.
+
+**Q7 (owner): widen `eds_members.public_key` from 4096 to 16384 now?** Cost: 4 hours (schema file, golden file, `MemberEntity` length, `PostgresSchemaTest`). Recommendation: **do not widen now** unless the owner wants the margin (1.8 times today); the real value fits, nothing in the 2.0 plan needs more, and a later widening is one `ALTER` in a migration. So: PQC-1a **step 0 and criterion 12 are conditional on a yes to Q7**; without it **PQC-1a is 13 hours**, and the whole order of section 6 starts with the PQC-1a tests. The summary table's first row (4 hours, "can change the schema: yes") exists only if Q7 is yes; the total before the freeze is then about 39 hours.
+
+## 7.3 Point 3: facts re-searched, and the start-up criterion rewritten
+
+Re-searched on 2026-12-11:
+- JEP 527 targets JDK 27; JDK 27 was due in September 2026 [web: openjdk.org/jeps/527, inside.java 2026/02/12; the GA itself is the reviewer's statement, I did not fetch a GA page].
+- Oracle's release notes for Java SE 25.0.5, dated 2026-10-20, list JDK-8314323 (Post-Quantum Hybrid Key Exchange for TLS 1.3) with the groups `X25519MLKEM768`, `SecP256r1MLKEM768` and `SecP384r1MLKEM1024`, `X25519MLKEM768` the most preferred and the default [web: oracle.com/java/technologies/javase/25-0-5-relnotes.html, regional mirrors read by search only; the main English page not read]. So the local JDK 25.0.5.1 has the groups (consistent with `TlsListenerTest`). Not separately confirmed: a backport of `SecP384r1MLKEM1024` specifically (the listing names it; a JBS entry says "Affects 27"). The same pages say 25.0.5 is not to be used after the 2026-11-17 update (this machine's 25.0.5.1 is dated that day).
+- Quarkus TLS registry reference, the `pqc-enforcement-policy` property, read twice through a page-reading tool with **different results**: one read gave `relaxed` default (warns at start-up if a PQ group is set), `client-negotiated` (needs at least one PQ group in `key-exchange-groups`, prefers PQ, accepts classical clients), `strict` (only PQ), the JDK engine used only if it supports PQ ("JDK 27+"), else OpenSSL 3.5+, and an exception if no compatible engine exists; the second read of the same page (after the first 100,000 characters) found no default, no backport sentence and no start-up behaviour. The reviewer reports "JDK 27+ or 25+ after backport". **I cannot settle the start-up behaviour from the page**; it is unconfirmed until read from the Quarkus 3.40.1.1 sources (outside this task's reach) in PQC-1b.
+
+So the sentence "nothing says so at start-up" is **withdrawn**: with `client-negotiated` the stone may fail to start, fall back to OpenSSL, or warn, depending on the engine, and which one holds on JDK 25.0.5.1 with Quarkus 3.40.1.1 is the first thing PQC-1b settles. **Acceptance 7 and the PQC-1b start-up item are rewritten:**
+
+- 7a. PQC-1b states, from the Quarkus 3.40.1.1 source (file and line) and from a start on this build, what happens for each case: JDK engine with the group; JDK engine without it (an older JDK 25); no engine honours the policy; a group name unknown to the JDK in `key-exchange-groups` (fail / fall back / warn). Proof: a Quarkus start test in `eds-quarkus` with an unsupported group, which asserts the real behaviour found, and the written result in RUNNING.md.
+- 7b. The stone's own line at start-up reports the engine in use and the groups settled on, warning when the hybrid group is not among them; it never replaces Quarkus' own failure but says it in the words of EDS. Proof: a unit test of the check class with a fake that has the group and a fake without it, plus the start test of 7a.
+- 7c. If Quarkus fails the start on a JDK without the group, `RUNNING.md` says that and says how to relax it (`QUARKUS_TLS_STONE_PQC_ENFORCEMENT_POLICY=relaxed`); if it falls back to OpenSSL, the container must then carry OpenSSL 3.5, which PQC-1b must check (the Alpine image, RUNNING.md:1739).
+- J2 (the CI check of the container's JDK) is kept and tests the same thing from outside.
+
+## 7.4 Point 4: where the downgrade check lives
+
+- The check lives **in the clients, per chamber**: each device remembers the highest suite (and highest key version) it has seen for the chamber and refuses a shared value or a secret with a lower suite.
+- The value it compares is the one the stored values name: `"suite":n` in the JSON of `Circle.circleKey` (the shared value), repeated in each `Trustee.secret` and in the content header. **The stone ignores it**: it reads only `e2e` and `version`, and acceptance 5 (a test with `"suite":99` and `"suite":"x"`) pins that. The stone must never name or check the suite, so no suite parameter, header or column is added to any request or response (also in the answer of the flag of R9-E2E-6).
+- The creation-time choice (section 5, point 4) is the client's and is shown to the person; nothing the stone sends is trusted as "the suite".
+
+## 7.5 Point 5: Rune's parser
+
+`convention.ts:12` fixes `PUBLIC_KEY_PREFIX = 'eds-e2e:1:1:'` and `parsePublicKey` (`convention.ts:155-161`) requires that prefix, decodes the rest as one Base64url and demands a 97-byte point starting with 4. A `.`-separated multi-key field, or a suite 2 key, **does not decode today** (it returns null). Rune's parser, the fingerprint and every caller are rewritten in PQC-1d (R2 of 4.3 gets this explicitly); until then a client reading a multi-key field must treat it as "no key" and wait, which the suite rule already says. A matching parser in Tolk is part of PQC-1e. Old Rune releases therefore read a Member with a suite 2 key as having none: the transition needs Members to keep the suite 1 key in the field beside the suite 2 key (3.2 rule 4), and the `.`-separated field puts the **suite 1 entry first** during the transition so that an old parser that stops at the first separator, if any, still decodes. I have not checked whether the old parser stops at a `.`: it does not (it decodes the whole remainder and fails on `.`); so the order does not help it, and **an old Rune would see a null key for a Member who adds a suite 2 key**. Options for PQC-1c to settle with the owner (not decided here): (a) a Member keeps one field of suite 1 only until the clients of the group are updated, (b) the suite 2 key goes in a separate place (the vault is private, the Circle's shared value is not per Member), (c) accept that old Rune sees no key. Recommendation: (c), with the release notes saying Rune must be updated before anyone adds a suite 2 key, since 2.0 has no released Rune clients in the field before go-live.
+
+## 7.6 Point 6: added to the plan
+
+PQC-1b (Java side and documents) adds, PQC-1c and PQC-1d where named:
+- **Supply chain of the vendored library** (PQC-1d R1, 4 hours more): licence check and notice, the hash pinned and checked by a build step, an SBOM entry (the release plan has an SBOM step, MEMORY: "remaining order: SBOM"), a size budget enforced by a bundle-size check in the build (fail above the budget), the audit status to be **verified, not assumed** (today: none found; the maintainer's claims only), a CI scan and a Sonar scan of the vendored file (excluded from style rules, included for vulnerabilities), a note in "About Rune". PQC-1d becomes 46 hours.
+- **REQUIREMENTS.md** (the transport sentence of section 5, "ML-KEM-1024 with P-384 where a client offers it", gets `X25519MLKEM768` and the browsers; goal 2's baseline gets the E2E suite 2) and **SECURITY.md** (:466 the TLS paragraph, the harvest-now exposure of suite 1, what an upgrade does not do, the library in Rune): PQC-1b/c documents, 2 hours more in PQC-1c (14 hours) and none in PQC-1b (its SECURITY.md/RUNNING.md work is there).
+- **The load gate:** `X25519MLKEM768` adds an ML-KEM-768 encapsulation per full handshake (and with `SecP384r1MLKEM1024` first, a client that offers `X25519MLKEM768` and X25519 key shares only gets a HelloRetryRequest, RUNNING.md:1730; adding the group to the list can remove that round trip for browsers). It changes the cost per new TLS connection, not per request; the gate stays the 15-minute run with a matched pool (PQC-1b), **with a new-connection-heavy mix** (no keep-alive for part of the clients) so a handshake cost shows; compare against the last run. Whether it moves the result is not known until run.
+
+## 7.7 Revised hours and order
+
+| Order | Ticket | Hours | Schema |
+|---|---|---|---|
+| 0 | Q7 answered; if yes PQC-1a step 0 | 4 (conditional) | yes, only if Q7 is yes |
+| 1 | PQC-1a tests | 13 | no |
+| 2 (parallel with 3) | PQC-1b (adds 7a to 7c to its 14: **18**, +1 elapsed for the load gate) | 18 | no |
+| 3 (parallel with 2) | PQC-1c | 14 | no |
+| 4, later | PQC-1d Rune | 46 | no |
+| 5, later | PQC-1e Tolk | 10 beyond T9 | no |
+
+Stone and Java sides before the freeze: about 45 hours without Q7, 49 with it.
+
+## 7.8 What I could not verify
+
+- Quarkus start-up behaviour for `pqc-enforcement-policy` with an unsupported engine or group (two reads of the guide disagree; source not read).
+- The JDK 27 GA page and the main-language Oracle 25.0.5 page (mirrors via search only); a separate backport of `SecP384r1MLKEM1024`.
+- That a row-seal test is unaffected by widening (read the seal list, ran nothing).
+- Whether any current Rune release already writes a `.`-separated field (the parser reading says it cannot read one; no writer was searched).

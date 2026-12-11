@@ -110,7 +110,7 @@ func EnvAllows() bool {
 	return strings.EqualFold(strings.TrimSpace(os.Getenv(EnvAllow)), "true")
 }
 
-// proxyFor is the decision of the transport and of the websocket dial; a test
+// proxyFor is the decision of the transport; a test
 // replaces it to check what is made of the answer.
 var proxyFor = http.ProxyFromEnvironment
 

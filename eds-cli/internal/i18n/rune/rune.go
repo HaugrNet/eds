@@ -15,16 +15,14 @@ const sources = "../../../../eds-quarkus/src/main/webui/src/"
 
 // Sources maps each copy to its source, relative to this directory.
 var Sources = map[string]string{
-	"de.json":             sources + "i18n/de.json",
-	"messages.json":       sources + "messages.json",
-	"busy.json":           sources + "busy.json",
-	"plans-examples.json": sources + "features/plans-examples.json",
-	"share-examples.json": sources + "features/share-examples.json",
-	"chat.json":           sources + "features/declarations/chat.json",
-	"calendar.json":       sources + "features/declarations/calendar.json",
-	"location.json":       sources + "features/declarations/location.json",
-	"plans.json":          sources + "features/declarations/plans.json",
-	"calls.json":          sources + "features/declarations/calls.json",
+	"de.json":       sources + "i18n/de.json",
+	"messages.json": sources + "messages.json",
+	"busy.json":     sources + "busy.json",
+	"chat.json":     sources + "features/declarations/chat.json",
+	"calendar.json": sources + "features/declarations/calendar.json",
+	"location.json": sources + "features/declarations/location.json",
+	"plans.json":    sources + "features/declarations/plans.json",
+	"calls.json":    sources + "features/declarations/calls.json",
 }
 
 // German is Rune's German catalog: English text to German text, with
@@ -45,17 +43,6 @@ var Messages []byte
 //go:embed busy.json
 var Busy []byte
 
-// PlansExamples are the examples of who owes whom (FEATURES.md, "Plans").
-//
-//go:embed plans-examples.json
-var PlansExamples []byte
-
-// ShareExamples are the examples of one share of an expense, which Rune's form
-// check and Tolk's --split both follow (FEATURES.md, "Plans").
-//
-//go:embed share-examples.json
-var ShareExamples []byte
-
 // The declarations of the features Rune and Tolk know (FEATURES.md).
 //
 //go:embed chat.json
@@ -75,6 +62,6 @@ var CallsFeature []byte
 
 // Embedded maps each copy to what is embedded of it.
 var Embedded = map[string]*[]byte{
-	"de.json": &German, "messages.json": &Messages, "busy.json": &Busy, "plans-examples.json": &PlansExamples, "share-examples.json": &ShareExamples,
+	"de.json": &German, "messages.json": &Messages, "busy.json": &Busy,
 	"chat.json": &ChatFeature, "calendar.json": &CalendarFeature, "location.json": &LocationFeature, "plans.json": &PlansFeature, "calls.json": &CallsFeature,
 }

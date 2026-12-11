@@ -2,7 +2,6 @@ package commands
 
 import (
 	"sort"
-	"strconv"
 	"strings"
 
 	"github.com/HaugrNet/eds/eds-cli/internal/config"
@@ -15,9 +14,6 @@ var uiValues = map[string][]string{
 	"clock":      {"24", "12", "auto"},
 	"appearance": {"auto", "light", "dark"},
 	"theme":      {"rune", "fjord", "moss", "contrast"},
-	"bell":       {"false", "true"},
-	"present":    {"true", "false"},
-	"layout":     {"three-columns", "chat-on-top", "rooms-beside", "chat-and-files", "chat-only"},
 }
 
 func uiGet(ui config.UI, key string) string {
@@ -30,12 +26,6 @@ func uiGet(ui config.UI, key string) string {
 		return ui.Appearance
 	case "theme":
 		return ui.Theme
-	case "bell":
-		return strconv.FormatBool(ui.Bell)
-	case "present":
-		return strconv.FormatBool(ui.Present)
-	case "layout":
-		return firstNonEmpty(ui.Layout, "three-columns")
 	}
 	return ""
 }
@@ -50,12 +40,6 @@ func uiSet(ui *config.UI, key, value string) {
 		ui.Appearance = value
 	case "theme":
 		ui.Theme = value
-	case "bell":
-		ui.Bell = value == "true"
-	case "present":
-		ui.Present = value == "true"
-	case "layout":
-		ui.Layout, ui.LayoutTree = value, nil
 	}
 }
 

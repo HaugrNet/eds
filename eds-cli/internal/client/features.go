@@ -6,37 +6,19 @@ import (
 	"strconv"
 )
 
-// The operations for chambers (E2E.md), features (FEATURES.md) and the status of
-// a stone (STATUS.md).
+// The operations for one room, the features a stone offers (FEATURES.md) and
+// the status of a stone (STATUS.md).
 var (
 	OpCircle = Operation{"GET", "/circles/{circleId}", "", "FetchCircleResponse"}
 
 	OpFeatures        = Operation{"GET", "/features", "", "FeatureResponse"}
 	OpOfferFeature    = Operation{"PUT", "/features/{feature}", "FeatureRequest", "FeatureResponse"}
 	OpWithdrawFeature = Operation{"DELETE", "/features/{feature}", "", "FeatureResponse"}
-	OpCircleFeatures  = Operation{"GET", "/circles/{circleId}/features", "", "CircleFeatureResponse"}
-	OpSwitchFeature   = Operation{"PUT", "/circles/{circleId}/features/{feature}", "CircleFeatureRequest", "CircleFeatureResponse"}
-	OpRemoveFeature   = Operation{"DELETE", "/circles/{circleId}/features/{feature}", "", "CircleFeatureResponse"}
-
-	OpAddEntry     = Operation{"POST", "/circles/{circleId}/features/{feature}/entries", "EntryRequest", "EntryResponse"}
-	OpListEntries  = Operation{"GET", "/circles/{circleId}/features/{feature}/entries", "", "EntryResponse"}
-	OpGetEntry     = Operation{"GET", "/circles/{circleId}/features/{feature}/entries/{entryId}", "", "EntryResponse"}
-	OpChangeEntry  = Operation{"PUT", "/circles/{circleId}/features/{feature}/entries/{entryId}", "EntryRequest", "EntryResponse"}
-	OpRemoveEntry  = Operation{"DELETE", "/circles/{circleId}/features/{feature}/entries/{entryId}", "", "EntryResponse"}
-	OpCloseEntry   = Operation{"PUT", "/circles/{circleId}/features/{feature}/entries/{entryId}/closed", "EntryRequest", "EntryResponse"}
-	OpCountEntries = Operation{"GET", "/circles/{circleId}/features/{feature}/count", "", "EntryResponse"}
 
 	OpStatus            = Operation{"GET", "/status", "", "StatusResponse"}
 	OpStatusKeys        = Operation{"GET", "/status/keys", "", "StatusKeyResponse"}
 	OpCreateStatusKey   = Operation{"POST", "/status/keys", "StatusKeyRequest", "StatusKeyResponse"}
 	OpWithdrawStatusKey = Operation{"DELETE", "/status/keys/{label}", "", "StatusKeyResponse"}
-)
-
-// The states of a feature in a room.
-const (
-	FeatureOn       = "ON"
-	FeatureReadonly = "READONLY"
-	FeatureOff      = "OFF"
 )
 
 // Feature is a feature which the stone offers.
@@ -55,71 +37,6 @@ type FeatureRequest struct {
 type FeatureResponse struct {
 	Envelope
 	Features []Feature `json:"features"`
-}
-
-// CircleFeature is a feature in a room, with its state.
-type CircleFeature struct {
-	Name    string `json:"name"`
-	Version int    `json:"version"`
-	State   string `json:"state"`
-}
-
-// CircleFeatureRequest switches a feature of a room.
-type CircleFeatureRequest struct {
-	State string `json:"state"`
-}
-
-// CircleFeatureResponse lists the features of a room.
-type CircleFeatureResponse struct {
-	Envelope
-	Features []CircleFeature `json:"features"`
-}
-
-// Entry is an entry of a feature: what the stone notes, and the content, which
-// is the clients' (Base64; in a chamber it is encrypted).
-type Entry struct {
-	EntryID     string `json:"entryId"`
-	CircleID    string `json:"circleId"`
-	Feature     string `json:"feature,omitempty"`
-	Kind        string `json:"kind"`
-	Position    int64  `json:"position"`
-	About       string `json:"about,omitempty"`
-	Name        string `json:"name,omitempty"`
-	MemberID    string `json:"memberId,omitempty"`
-	AccountName string `json:"accountName,omitempty"`
-	Added       string `json:"added,omitempty"`
-	Changed     string `json:"changed,omitempty"`
-	Closed      bool   `json:"closed,omitempty"`
-	Content     string `json:"content,omitempty"`
-}
-
-// EntryRequest adds or changes an entry.
-type EntryRequest struct {
-	Kind    string  `json:"kind,omitempty"`
-	About   string  `json:"about,omitempty"`
-	Name    *string `json:"name,omitempty"`
-	Content *string `json:"content,omitempty"`
-	Closed  *bool   `json:"closed,omitempty"`
-}
-
-// EntryResponse carries entries, or a count.
-type EntryResponse struct {
-	Envelope
-	Entries []Entry `json:"entries"`
-	Count   int64   `json:"count"`
-}
-
-// EntryQuery says which entries of a feature to list.
-type EntryQuery struct {
-	Kind        string
-	About       string
-	Name        string // a prefix of the names
-	After       int64
-	Before      int64
-	OldestFirst bool
-	Limit       int
-	// Bare leaves the contents out.
-	Bare bool
 }
 
 // StatusSample is one sample of a series of the status.
@@ -167,8 +84,6 @@ type StatusKeyResponse struct {
 func init() {
 	for name, value := range map[string]any{
 		"Feature": Feature{}, "FeatureRequest": FeatureRequest{}, "FeatureResponse": FeatureResponse{},
-		"CircleFeature": CircleFeature{}, "CircleFeatureRequest": CircleFeatureRequest{}, "CircleFeatureResponse": CircleFeatureResponse{},
-		"Entry": Entry{}, "EntryRequest": EntryRequest{}, "EntryResponse": EntryResponse{},
 		"StatusSample": StatusSample{}, "StatusSeries": StatusSeries{}, "StatusResponse": StatusResponse{},
 		"StatusKeyRequest": StatusKeyRequest{}, "StatusKeyResponse": StatusKeyResponse{},
 	} {
@@ -176,7 +91,7 @@ func init() {
 	}
 }
 
-// --- Chambers ------------------------------------------------------------------
+// --- Rooms ------------------------------------------------------------------
 
 // Circle returns one room, with its shared value.
 func (c *Client) Circle(ctx context.Context, token, circleID string) (*Circle, error) {
@@ -210,145 +125,6 @@ func (c *Client) OfferFeature(ctx context.Context, token, name, declaration stri
 func (c *Client) WithdrawFeature(ctx context.Context, token, name string) error {
 	out := &FeatureResponse{}
 	return c.callAt(ctx, OpWithdrawFeature, "/features/"+id(name), token, nil, out, &out.Envelope)
-}
-
-// CircleFeatures lists the features of a room with their state.
-func (c *Client) CircleFeatures(ctx context.Context, token, circleID string) ([]CircleFeature, error) {
-	out := &CircleFeatureResponse{}
-	err := c.callAt(ctx, OpCircleFeatures, "/circles/"+id(circleID)+"/features", token, nil, out, &out.Envelope)
-	return out.Features, err
-}
-
-// SwitchFeature switches a feature of a room on, off or to read-only.
-func (c *Client) SwitchFeature(ctx context.Context, token, circleID, name, state string) error {
-	out := &CircleFeatureResponse{}
-	return c.callAt(ctx, OpSwitchFeature, "/circles/"+id(circleID)+"/features/"+id(name), token, CircleFeatureRequest{State: state}, out, &out.Envelope)
-}
-
-// RemoveFeature removes a feature from a room, with all its entries.
-func (c *Client) RemoveFeature(ctx context.Context, token, circleID, name string) error {
-	out := &CircleFeatureResponse{}
-	return c.callAt(ctx, OpRemoveFeature, "/circles/"+id(circleID)+"/features/"+id(name), token, nil, out, &out.Envelope)
-}
-
-func entries(circleID, feature string) string {
-	return "/circles/" + id(circleID) + "/features/" + id(feature) + "/entries"
-}
-
-func oneEntry(out *EntryResponse, err error) (*Entry, error) {
-	if err != nil {
-		return nil, err
-	}
-	if len(out.Entries) == 0 {
-		return &Entry{}, nil
-	}
-	return &out.Entries[0], nil
-}
-
-// AddEntry adds an entry to a feature of a room.
-func (c *Client) AddEntry(ctx context.Context, token, circleID, feature string, in EntryRequest) (*Entry, error) {
-	out := &EntryResponse{}
-	return oneEntry(out, c.callAt(ctx, OpAddEntry, entries(circleID, feature), token, in, out, &out.Envelope))
-}
-
-// ChangeEntry changes the content, the name, or both, of an entry.
-func (c *Client) ChangeEntry(ctx context.Context, token, circleID, feature, entryID string, in EntryRequest) (*Entry, error) {
-	out := &EntryResponse{}
-	return oneEntry(out, c.callAt(ctx, OpChangeEntry, entries(circleID, feature)+"/"+id(entryID), token, in, out, &out.Envelope))
-}
-
-// GetEntry returns one entry.
-func (c *Client) GetEntry(ctx context.Context, token, circleID, feature, entryID string) (*Entry, error) {
-	out := &EntryResponse{}
-	return oneEntry(out, c.callAt(ctx, OpGetEntry, entries(circleID, feature)+"/"+id(entryID), token, nil, out, &out.Envelope))
-}
-
-// RemoveEntry removes an entry; the answer has what went, the entries about
-// it first.
-func (c *Client) RemoveEntry(ctx context.Context, token, circleID, feature, entryID string) ([]Entry, error) {
-	out := &EntryResponse{}
-	err := c.callAt(ctx, OpRemoveEntry, entries(circleID, feature)+"/"+id(entryID), token, nil, out, &out.Envelope)
-	return out.Entries, err
-}
-
-// CloseEntry closes an entry, or opens it again.
-func (c *Client) CloseEntry(ctx context.Context, token, circleID, feature, entryID string, closed bool) (*Entry, error) {
-	out := &EntryResponse{}
-	return oneEntry(out, c.callAt(ctx, OpCloseEntry, entries(circleID, feature)+"/"+id(entryID)+"/closed", token, EntryRequest{Closed: &closed}, out, &out.Envelope))
-}
-
-// ListEntries returns a page of the entries of a feature, the newest first
-// unless asked otherwise.
-func (c *Client) ListEntries(ctx context.Context, token, circleID, feature string, query EntryQuery) ([]Entry, error) {
-	values := url.Values{}
-	set := func(name, value string) {
-		if value != "" {
-			values.Set(name, value)
-		}
-	}
-	set("kind", query.Kind)
-	set("about", query.About)
-	set("name", query.Name)
-	if query.After > 0 {
-		values.Set("after", strconv.FormatInt(query.After, 10))
-	}
-	if query.Before > 0 {
-		values.Set("before", strconv.FormatInt(query.Before, 10))
-	}
-	if query.OldestFirst {
-		values.Set("oldestFirst", "true")
-	}
-	if query.Limit > 0 {
-		values.Set("limit", strconv.Itoa(query.Limit))
-	}
-	if query.Bare {
-		values.Set("content", "false")
-	}
-	path := entries(circleID, feature)
-	if len(values) > 0 {
-		path += "?" + values.Encode()
-	}
-	out := &EntryResponse{}
-	err := c.callAt(ctx, OpListEntries, path, token, nil, out, &out.Envelope)
-	return out.Entries, err
-}
-
-// AllEntries returns all entries of a kind, the oldest first, fetched in
-// pages.
-func (c *Client) AllEntries(ctx context.Context, token, circleID, feature string, query EntryQuery) ([]Entry, error) {
-	const page = 200
-	query.OldestFirst, query.Limit, query.Before = true, page, 0
-	var all []Entry
-	for {
-		found, err := c.ListEntries(ctx, token, circleID, feature, query)
-		if err != nil {
-			return nil, err
-		}
-		all = append(all, found...)
-		if len(found) < page {
-			return all, nil
-		}
-		query.After = found[len(found)-1].Position
-	}
-}
-
-// CountEntries counts the entries of a feature, of a kind and after a position
-// if given.
-func (c *Client) CountEntries(ctx context.Context, token, circleID, feature, kind string, after int64) (int64, error) {
-	values := url.Values{}
-	if kind != "" {
-		values.Set("kind", kind)
-	}
-	if after > 0 {
-		values.Set("after", strconv.FormatInt(after, 10))
-	}
-	path := "/circles/" + id(circleID) + "/features/" + id(feature) + "/count"
-	if len(values) > 0 {
-		path += "?" + values.Encode()
-	}
-	out := &EntryResponse{}
-	err := c.callAt(ctx, OpCountEntries, path, token, nil, out, &out.Envelope)
-	return out.Count, err
 }
 
 // --- Status ---------------------------------------------------------------------

@@ -165,13 +165,12 @@ type Stone struct {
 	access Access
 	token  string
 	users  []client.Member
-	// The rooms are read on socket goroutines too (the seam in sealer.go):
-	// the lock guards the slice header only, never a request.
+	// The lock guards the slice header only, never a request: the list may be
+	// read and forgotten from several goroutines.
 	roomsMu sync.Mutex
 	rooms   []Room
-	// mu guards token and memberID, never held across a request.
-	mu       sync.Mutex
-	memberID string
+	// mu guards token, never held across a request.
+	mu sync.Mutex
 }
 
 // Token returns the session token in use.
@@ -277,25 +276,6 @@ func (st *Stone) ForgetRooms() {
 	st.roomsMu.Lock()
 	st.rooms = nil
 	st.roomsMu.Unlock()
-}
-
-// MemberID is the ID of the account the stone is used with. (T3 deletes it
-// with its last callers.)
-func (st *Stone) MemberID(ctx context.Context) (string, error) {
-	st.mu.Lock()
-	cached := st.memberID
-	st.mu.Unlock()
-	if cached != "" {
-		return cached, nil
-	}
-	me, err := st.Me(ctx)
-	if err != nil {
-		return "", err
-	}
-	st.mu.Lock()
-	st.memberID = me.MemberID
-	st.mu.Unlock()
-	return me.MemberID, nil
 }
 
 // Room finds a room by its name, or by its ID.

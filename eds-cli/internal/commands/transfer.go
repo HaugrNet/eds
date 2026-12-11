@@ -153,18 +153,12 @@ func (c *command) send(args []string) error {
 	replace := fs.Bool("replace", false, "")
 	parents := fs.Bool("parents", false, "")
 	fs.BoolVar(parents, "p", false, "")
-	share := fs.Bool("share", false, "")
-	shareText := fs.String("message", "", "")
-	fs.StringVar(shareText, "m", "", "")
 	pos, err := parse(fs, args)
 	if err != nil {
 		return err
 	}
 	if len(pos) < 2 {
-		return usage("Use 'tolk send <file|-> <[stone:]room[/folder/][name]> … [--name <name>] [--replace] [--share]'.")
-	}
-	if *shareText != "" {
-		*share = true
+		return usage("Use 'tolk send <file|-> <[stone:]room[/folder/][name]> … [--name <name>] [--replace]'.")
 	}
 	if *mediaType != "" && !mediaTypePattern.MatchString(*mediaType) {
 		return usage("%q is not a media type, like text/plain.", *mediaType)
@@ -218,18 +212,9 @@ func (c *command) send(args []string) error {
 	ctx, cancel := c.context()
 	defer cancel()
 
-	// With --share the file is posted in the room's chat, as Rune does.
-	connections := newChats()
-	defer connections.close()
 	done := func(u *upload, etag string, size int64) (map[string]any, error) {
 		c.note(i18n.T("Sent %s to %s (%s).", u.name, u.t.label, c.locale().Size(size)))
 		out := map[string]any{"id": u.dataID, "name": u.name, "size": size, "etag": etag}
-		if *share {
-			if err := connections.share(ctx, u.t, u.dataID, *shareText); err != nil {
-				return nil, exit.New(c.friendly(err).Code, "%s", i18n.T("The file is in the room, but sharing it in the chat failed: %s", c.friendly(err).Message))
-			}
-			out["shared"] = true
-		}
 		return out, nil
 	}
 	if file != nil {

@@ -15,7 +15,7 @@ import (
 
 // The status of one stone as people watch it: what the stone last told,
 // the samples gathered while watching, and the lines which show it, in the
-// table of 'tolk status', its live view, and the interactive mode.
+// table of 'tolk status' and its live view.
 
 // View is what is known of one stone while its status is watched.
 type View struct {

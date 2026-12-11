@@ -1,7 +1,6 @@
 package commands
 
 import (
-	"context"
 	"sort"
 	"strings"
 
@@ -11,7 +10,6 @@ import (
 	"github.com/HaugrNet/eds/eds-cli/internal/format"
 	"github.com/HaugrNet/eds/eds-cli/internal/i18n"
 	"github.com/HaugrNet/eds/eds-cli/internal/service"
-	"github.com/HaugrNet/eds/eds-cli/internal/socket"
 )
 
 // Rune's avatars, see the service.
@@ -126,13 +124,12 @@ func (c *command) roomCommand(args []string) error {
 
 func (c *command) roomNew(args []string) error {
 	fs := c.flags("room new")
-	featureNames := fs.String("features", "chat", "")
 	pos, err := parse(fs, args)
 	if err != nil {
 		return err
 	}
 	if len(pos) != 1 {
-		return usage("Use 'tolk room new <[stone:]name> [--features chat,calendar,…]'.")
+		return usage("Use 'tolk room new <[stone:]name>'.")
 	}
 	a, err := address.Parse(pos[0])
 	if err != nil || len(a.Path) > 0 || a.AllRooms {
@@ -159,33 +156,11 @@ func (c *command) roomNew(args []string) error {
 		return err
 	}
 	stone.ForgetRooms()
-	// The features chosen for it: the chat, unless told otherwise.
-	var features []string
-	for _, feature := range strings.Split(*featureNames, ",") {
-		if feature = strings.TrimSpace(feature); feature != "" && feature != "none" {
-			features = append(features, feature)
-		}
-	}
-	features = c.switchFeatures(ctx, stone, id, features)
 	if c.json() {
-		return c.printJSON(map[string]any{"stone": stone.Name, "id": id, "name": a.Room, "chamber": false, "features": features})
+		return c.printJSON(map[string]any{"stone": stone.Name, "id": id, "name": a.Room, "chamber": false})
 	}
 	c.note(i18n.T("Made the room %q on %s. You administer it.", a.Room, stone.Name))
 	return nil
-}
-
-// switchFeatures switches the features of a new room on; one the stone doesn't
-// offer is left out, and told.
-func (c *command) switchFeatures(ctx context.Context, stone *service.Stone, circleID string, features []string) []string {
-	var on []string
-	for _, feature := range features {
-		if err := c.switchFeature(ctx, stone, circleID, feature, client.FeatureOn); err != nil {
-			c.note(i18n.T("The feature %q wasn't switched on: %v", feature, c.friendly(err).Message))
-			continue
-		}
-		on = append(on, feature)
-	}
-	return on
 }
 
 func (c *command) roomRename(args []string) error {
@@ -260,34 +235,7 @@ func roomArgs(rooms *list, positional []string) []string {
 	return append(append([]string{}, *rooms...), positional...)
 }
 
-// online asks the stone who is online in a room, by member ID: it joins the
-// room on the socket unseen, so the command doesn't show its person as
-// online, reads who is present and leaves. False if it can't be told,
-// as for a room the account isn't in.
-func (c *command) online(ctx context.Context, t target) (map[string]bool, bool) {
-	var conn *socket.Client
-	err := t.stone.Do(ctx, func(token string) error {
-		var err error
-		conn, err = socket.Dial(ctx, t.stone.URL, token)
-		return err
-	})
-	if err != nil {
-		return nil, false
-	}
-	defer conn.Close()
-	joined, err := conn.Join(ctx, t.room.ID, true)
-	if err != nil {
-		return nil, false
-	}
-	_ = conn.Leave(ctx, t.room.ID)
-	present := map[string]bool{}
-	for _, memberID := range joined.Present {
-		present[memberID] = true
-	}
-	return present, true
-}
-
-// members lists the members of rooms, with their access and who is online.
+// members lists the members of rooms, with their access.
 func (c *command) members(args []string) error {
 	fs := c.flags("members")
 	rooms := roomFlag(fs)
@@ -312,25 +260,10 @@ func (c *command) members(args []string) error {
 		if err != nil {
 			return nil, err
 		}
-		present, told := c.online(ctx, t)
-		// The column of who is online: the word, or as much room.
-		light := func(memberID string) string {
-			if !told {
-				return ""
-			}
-			word := i18n.Rune("online")
-			if !present[memberID] {
-				word = ""
-			}
-			return "  " + pad(word, len([]rune(i18n.Rune("online"))))
-		}
 		out := []map[string]any{}
 		width, accessWidth := 4, 4
 		for _, m := range trustees {
 			entry := map[string]any{"id": m.MemberID, "name": m.AccountName, "avatar": m.Avatar, "access": accessWord(m.TrustLevel), "added": iso(m.Added)}
-			if told {
-				entry["online"] = present[m.MemberID]
-			}
 			out = append(out, entry)
 			width = max(width, len([]rune(m.AccountName)))
 			accessWidth = max(accessWidth, len([]rune(accessText(m.TrustLevel))))
@@ -340,7 +273,7 @@ func (c *command) members(args []string) error {
 				c.say("%s:", t.label)
 			}
 			for _, m := range trustees {
-				c.say("%s", strings.TrimRight(pad(m.AccountName, width)+"  "+pad(accessText(m.TrustLevel), accessWidth)+light(m.MemberID), " "))
+				c.say("%s", strings.TrimRight(pad(m.AccountName, width)+"  "+pad(accessText(m.TrustLevel), accessWidth), " "))
 			}
 		}
 		result := map[string]any{"members": out}

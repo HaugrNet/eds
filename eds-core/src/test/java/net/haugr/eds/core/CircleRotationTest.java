@@ -855,6 +855,46 @@ final class CircleRotationTest extends DatabaseSetup {
         assertEquals("for member2", listed.stream().filter(t -> MEMBER_2_ID.equals(t.getMemberId())).findFirst().orElseThrow().getSecret());
     }
 
+    /**
+     * PQC-1a: the shared value with 300 earlier keys and the secrets of a post-quantum suite (hybrid ML-KEM-1024 +
+     * P-384, real sizes) are sealed anew by a rotation of the Circle Secret and still open to the room key.
+     */
+    @Test
+    void testValuesOfAPostQuantumSuiteAreSealedAnewAndStillOpen() {
+        final String room = chamberRoom("testValuesOfAPostQuantumSuiteAreSealedAnewAndStillOpen");
+        final ManagementBean bean = bean();
+        for (int version = 2; version <= 301; version++) {
+            final ProcessTrusteeRequest change = prepareRequest(ProcessTrusteeRequest.class, MEMBER_1);
+            change.setAction(Action.SECRETS);
+            change.setCircleId(room);
+            change.setCircleKey(PqcValues.chamberValue(version));
+            change.setKeyVersion(version - 1);
+            assertTrue(bean.processTrustee(change).isOk(), "Version " + version);
+        }
+        final PqcValues.Keys one = PqcValues.newKeys();
+        final PqcValues.Keys two = PqcValues.newKeys();
+        final byte[] roomKey = PqcValues.random(32);
+        final String shared = PqcValues.chamberValue(302);
+        final ProcessTrusteeRequest secrets = prepareRequest(ProcessTrusteeRequest.class, MEMBER_1);
+        secrets.setAction(Action.SECRETS);
+        secrets.setCircleId(room);
+        secrets.setCircleKey(shared);
+        secrets.setSecrets(List.of(secret(MEMBER_1_ID, PqcValues.wrap(one, roomKey, 302)), secret(MEMBER_2_ID, PqcValues.wrap(two, roomKey, 302))));
+        assertTrue(bean.processTrustee(secrets).isOk());
+
+        assertTrue(bean.processCircle(rotateRequest(MEMBER_1, room)).isOk());
+        rotate(room);
+
+        assertEquals(shared, listed(MEMBER_2, room).getCircleKey());
+        final FetchTrusteeRequest fetch = prepareRequest(FetchTrusteeRequest.class, MEMBER_1);
+        fetch.setCircleId(room);
+        final List<Trustee> listed = bean.fetchTrustees(fetch).getTrustees();
+        final String first = listed.stream().filter(t -> MEMBER_1_ID.equals(t.getMemberId())).findFirst().orElseThrow().getSecret();
+        final String second = listed.stream().filter(t -> MEMBER_2_ID.equals(t.getMemberId())).findFirst().orElseThrow().getSecret();
+        assertArrayEquals(roomKey, PqcValues.unwrap(one, first));
+        assertArrayEquals(roomKey, PqcValues.unwrap(two, second));
+    }
+
     @Test
     void testEntriesKeepTheirAuthorsAndOwners() {
         final String room = room("testEntriesKeepTheirAuthorsAndOwners");

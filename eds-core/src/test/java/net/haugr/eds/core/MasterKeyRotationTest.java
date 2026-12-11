@@ -45,14 +45,20 @@ import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.common.TrustLevel;
 import net.haugr.eds.api.dtos.Circle;
 import net.haugr.eds.api.dtos.Entry;
+import net.haugr.eds.api.dtos.Member;
+import net.haugr.eds.api.dtos.TrusteeSecret;
 import net.haugr.eds.api.requests.EntryRequest;
 import net.haugr.eds.api.requests.FetchCircleRequest;
+import net.haugr.eds.api.requests.FetchMemberRequest;
+import net.haugr.eds.api.requests.FetchTrusteeRequest;
 import net.haugr.eds.api.requests.MasterKeyRotationRequest;
 import net.haugr.eds.api.requests.ProcessCircleRequest;
 import net.haugr.eds.api.requests.ProcessMemberRequest;
+import net.haugr.eds.api.requests.ProcessTrusteeRequest;
 import net.haugr.eds.api.responses.EDSResponse;
 import net.haugr.eds.api.responses.EntryResponse;
 import net.haugr.eds.api.responses.MasterKeyRotationResponse;
+import net.haugr.eds.api.responses.ProcessCircleResponse;
 import net.haugr.eds.api.responses.ProcessMemberResponse;
 import net.haugr.eds.core.enums.MasterKeyState;
 import net.haugr.eds.core.exceptions.CryptoException;
@@ -329,6 +335,74 @@ final class MasterKeyRotationTest extends DatabaseSetup {
                 .filter(circle -> CHAMBER.equals(circle.getCircleName())).findFirst().orElseThrow();
         assertTrue(read.isChamber());
         assertEquals(CHAMBER_VALUE, read.getCircleKey());
+    }
+
+    /**
+     * PQC-1a: the values of a post-quantum suite (hybrid ML-KEM-1024 + P-384, the real sizes) are sealed anew with
+     * the rest and read as they were: the E2E public key (two suites in one field) and the vault of a Member, the secret of a
+     * Trustee which still opens to the room key, and a shared value with 300 earlier keys.
+     */
+    @Test
+    void testValuesOfAPostQuantumSuiteReadAsTheyWereAfterTheReplacement() {
+        final PqcValues.Keys keys = PqcValues.newKeys();
+        final String publicKey = keys.suite2Entry() + PqcValues.SEPARATOR + keys.suite1Entry();
+        final String vault = PqcValues.vault(3168 + 4896 + 48);
+        final byte[] roomKey = PqcValues.random(32);
+        final String secret = PqcValues.wrap(keys, roomKey, 1);
+        final String id = createChamber("a chamber of suite 2");
+        for (int version = 2; version <= 301; version++) {
+            final ProcessTrusteeRequest change = prepareRequest(ProcessTrusteeRequest.class, MEMBER_1);
+            change.setAction(Action.SECRETS);
+            change.setCircleId(id);
+            change.setCircleKey(PqcValues.chamberValue(version));
+            change.setKeyVersion(version - 1);
+            assertTrue(prepareManagementBean().processTrustee(change).isOk(), "Version " + version);
+        }
+        final String shared = PqcValues.chamberValue(302);
+        final ProcessTrusteeRequest last = prepareRequest(ProcessTrusteeRequest.class, MEMBER_1);
+        last.setAction(Action.SECRETS);
+        last.setCircleId(id);
+        last.setCircleKey(shared);
+        last.setKeyVersion(301);
+        last.setSecrets(List.of(new TrusteeSecret(MEMBER_1_ID, secret)));
+        assertTrue(prepareManagementBean().processTrustee(last).isOk());
+        final ProcessMemberRequest own = prepareRequest(ProcessMemberRequest.class, MEMBER_1);
+        own.setAction(Action.UPDATE);
+        own.setPublicKey(publicKey);
+        own.setVault(vault);
+        assertTrue(prepareManagementBean().processMember(own).isOk());
+        entityManager.flush();
+        entityManager.clear();
+        start();
+
+        assertEquals(MasterKeyRotationJob.Result.DONE, runToTheEnd(new Told()));
+
+        assertEquals(0L, stale(2));
+        final FetchMemberRequest member = prepareRequest(FetchMemberRequest.class, MEMBER_1);
+        member.setMemberId(MEMBER_1_ID);
+        final Member read = prepareManagementBean().fetchMembers(member).getMembers().getFirst();
+        assertEquals(publicKey, read.getPublicKey());
+        assertEquals(vault, read.getVault());
+        final FetchTrusteeRequest trustee = prepareRequest(FetchTrusteeRequest.class, MEMBER_1);
+        trustee.setCircleId(id);
+        final String stored = prepareManagementBean().fetchTrustees(trustee).getTrustees().stream()
+                .filter(t -> MEMBER_1_ID.equals(t.getMemberId())).findFirst().orElseThrow().getSecret();
+        assertEquals(secret, stored);
+        assertArrayEquals(roomKey, PqcValues.unwrap(keys, stored));
+        final Circle circle = prepareManagementBean().fetchCircles(prepareRequest(FetchCircleRequest.class, MEMBER_1)).getCircles().stream()
+                .filter(c -> id.equals(c.getCircleId())).findFirst().orElseThrow();
+        assertEquals(shared, circle.getCircleKey());
+    }
+
+    private String createChamber(final String name) {
+        final ProcessCircleRequest chamber = prepareRequest(ProcessCircleRequest.class, MEMBER_1);
+        chamber.setAction(Action.CREATE);
+        chamber.setCircleName(name);
+        chamber.setChamber(true);
+        chamber.setCircleKey(PqcValues.chamberValue(1));
+        final ProcessCircleResponse created = prepareManagementBean().processCircle(chamber);
+        assertTrue(created.isOk(), created.getReturnMessage());
+        return created.getCircleId();
     }
 
     @Test

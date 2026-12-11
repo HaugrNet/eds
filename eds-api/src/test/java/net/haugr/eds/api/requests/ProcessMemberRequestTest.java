@@ -24,6 +24,7 @@ import net.haugr.eds.api.common.Action;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.CredentialType;
 import net.haugr.eds.api.common.MemberRole;
+import java.util.Collections;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -344,5 +345,38 @@ final class ProcessMemberRequestTest {
         final Map<String, String> errors = request.validate();
         assertEquals(1, errors.size());
         assertEquals("The new Credential must be at most " + Constants.MAX_CREDENTIAL_LENGTH + " bytes.", errors.get(Constants.FIELD_NEW_CREDENTIAL));
+    }
+
+    /**
+     * PQC-1a: the field of a Member's E2E keys holds keys of a post-quantum suite as the note defines them: entries of
+     * {@code eds-e2e:1:<suite>:} and Base64url (2232 characters for a hybrid ML-KEM-1024 + P-384 key), separated by a dot;
+     * 14 of them fit, a 15th is over the limit, and what the alphabet does not allow (a space, a comma, a quote, a brace)
+     * is refused whatever the length.
+     */
+    @Test
+    void testPublicKeyHoldsAListOfHybridKeys() {
+        final String entry = "eds-e2e:1:2:" + "AbC-_09".repeat(2220 / 7) + "A".repeat(2220 % 7);
+        assertEquals(2232, entry.length());
+        final ProcessMemberRequest request = updateWith(entry + "." + "eds-e2e:1:1:" + "B".repeat(130));
+        assertTrue(request.validate().isEmpty());
+
+        request.setPublicKey(String.join(".", Collections.nCopies(14, entry)));
+        assertTrue(request.validate().isEmpty());
+        request.setPublicKey(String.join(".", Collections.nCopies(15, entry)));
+        assertEquals("The publicKey must be at most " + Constants.MAX_PUBLIC_KEY_LENGTH + " characters.", request.validate().get(Constants.FIELD_PUBLIC_KEY));
+
+        for (final String refused : new String[] { entry + " " + entry, entry + "," + entry, "{" + entry + "}", "\"" + entry }) {
+            request.setPublicKey(refused);
+            assertEquals("The publicKey may only hold letters, digits and the characters . _ : + / = -", request.validate().get(Constants.FIELD_PUBLIC_KEY));
+        }
+    }
+
+    private static ProcessMemberRequest updateWith(final String publicKey) {
+        final ProcessMemberRequest request = new ProcessMemberRequest();
+        request.setAccountName(Constants.ADMIN_ACCOUNT);
+        request.setCredential(TestUtilities.convert(Constants.ADMIN_ACCOUNT));
+        request.setAction(Action.UPDATE);
+        request.setPublicKey(publicKey);
+        return request;
     }
 }

@@ -26,8 +26,18 @@ const (
 	// Iterations is the PBKDF2 iteration count for a new container, and the
 	// least which a container may have: Seal and Open refuse fewer.
 	Iterations = 600_000
-	kdfName    = "pbkdf2-hmac-sha256"
-	aad        = "tolk-container-v1"
+	// MaxIterations is the most which Open derives a key with. The file is
+	// writable by whoever can write the config directory, and every command
+	// derives the key: without a ceiling one edited number stalls them all.
+	// The product writes Iterations (600,000), and Seal never goes above what
+	// the file had (a container is made again with a count a later product
+	// raises); 10,000,000 is 16 times that, so a raised default has room and
+	// an old container always opens, while a derivation stays near a minute
+	// rather than days.
+	MaxIterations = 10_000_000
+	nonceSize     = 12
+	kdfName       = "pbkdf2-hmac-sha256"
+	aad           = "tolk-container-v1"
 	// EnvDir overrides the config directory.
 	EnvDir = "TOLK_CONFIG_DIR"
 )
@@ -219,7 +229,7 @@ func Seal(c *Container, passphrase string, count int) (*Sealed, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Sealed{Version: 1, KDF: kdfName, Iterations: count, Salt: make([]byte, 16), Nonce: make([]byte, 12)}
+	s := &Sealed{Version: 1, KDF: kdfName, Iterations: count, Salt: make([]byte, 16), Nonce: make([]byte, nonceSize)}
 	if _, err := rand.Read(s.Salt); err != nil {
 		return nil, err
 	}
@@ -245,6 +255,12 @@ func Open(s *Sealed, passphrase string) (*Container, error) {
 	if s.Iterations < iterations {
 		return nil, fmt.Errorf("%w: %d iterations, at least %d are needed; make the container again with tolk init",
 			ErrWeakKDF, s.Iterations, iterations)
+	}
+	if s.Iterations > MaxIterations {
+		return nil, fmt.Errorf("%w: %d iterations, at most %d are read", ErrWeakKDF, s.Iterations, MaxIterations)
+	}
+	if len(s.Nonce) != nonceSize {
+		return nil, fmt.Errorf("the container file is damaged: the nonce has %d bytes, %d are needed", len(s.Nonce), nonceSize)
 	}
 	gcm, err := newGCM(passphrase, s.Salt, s.Iterations)
 	if err != nil {

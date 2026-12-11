@@ -356,7 +356,7 @@ is refused. A stone whose Stone Administrator raised the floor says so in its re
 PBKDF2 count of a new container is 600,000, and no environment variable or file
 lowers it: `Seal` and `Open` refuse a container with fewer iterations (only the
 tests lower it, in code). A container which an earlier test build made with fewer is
-made again with `tolk init`.
+made again with `tolk init`. `Open` also refuses more than 10,000,000 iterations (before it derives the key) and a nonce which is not 12 bytes: the file is writable by whoever writes the config directory.
 
 Interactive vs. non-interactive is decided by `stdin` and `stdout` both being TTYs,
 `CI` unset, and no `--no-input` flag.
@@ -556,7 +556,7 @@ unanswered. On Linux the agent is made non-dumpable (`PR_SET_DUMPABLE 0`), so ot
 processes of the user can't read its memory with ptrace or `/proc/<pid>/mem`. What this
 does not do, as with `ssh-agent`: a process of the same user which can act as the user
 (run Tolk, or change its environment or the user's files) gets what the user gets. `tolk __agent` is the hidden
-command that runs it. `login --lifetime` defaults to 0, until logout; when a
+command that runs it. `login --lifetime` defaults to 0, until logout (an explicit negative value is a usage error); when a
 lifetime passes, the agent logs out of the stones and stops. When the container is
 loaded again, the sessions of changed stones are dropped. 90 s per connection, 2 s
 to reach it.

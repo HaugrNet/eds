@@ -108,6 +108,9 @@ func (c *command) login(args []string) error {
 	if _, err := parse(fs, args); err != nil {
 		return err
 	}
+	if *lifetime < 0 {
+		return usage("The lifetime must not be negative; give 0s or leave it out to stay unlocked until 'tolk logout'.")
+	}
 	if agent.Running() {
 		c.note("%s", i18n.T("The container is already unlocked; the agent is running."))
 		return nil

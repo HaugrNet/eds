@@ -137,6 +137,65 @@ func TestIterationsFloor(t *testing.T) {
 	}
 }
 
+// R9-TOLK-5 c: the container file is writable by whoever writes the config
+// directory. A nonce of another length than 12 made gcm.Open panic, and a huge
+// iteration count made every command spin on the key derivation.
+func TestOpenRefusesWhatTheFileCannotBeTrusted(t *testing.T) {
+	defer UseIterationsForTests(1000)()
+	sealed, err := Seal(NewContainer(), "p", 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range []int{0, 11, 13, 16} {
+		bad := *sealed
+		bad.Nonce = make([]byte, n)
+		got, err := Open(&bad, "p")
+		if err == nil || got != nil || errors.Is(err, ErrPassphrase) {
+			t.Errorf("a nonce of %d bytes: %v", n, err)
+		}
+	}
+	bad := *sealed
+	bad.Nonce = nil
+	if _, err := Open(&bad, "p"); err == nil {
+		t.Error("a missing nonce opened")
+	}
+	// The ceiling is checked before the key is derived: this returns at once.
+	for _, n := range []int{MaxIterations + 1, 1 << 40} {
+		huge := *sealed
+		huge.Iterations = n
+		if _, err := Open(&huge, "p"); !errors.Is(err, ErrWeakKDF) {
+			t.Errorf("%d iterations: %v", n, err)
+		}
+	}
+	if MaxIterations != 10_000_000 || MaxIterations < 10*Iterations {
+		t.Errorf("the ceiling %d is not well above what a product writes, %d", MaxIterations, Iterations)
+	}
+}
+
+// R9-TOLK-5 c, T6h3: the container format is unchanged: what Seal writes has a
+// 12 byte nonce and the version 1 fields, goes through JSON and opens.
+func TestSealedFormatIsUnchanged(t *testing.T) {
+	defer UseIterationsForTests(1000)()
+	sealed, err := Seal(NewContainer(), "p", 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(sealed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var again Sealed
+	if err := json.Unmarshal(raw, &again); err != nil {
+		t.Fatal(err)
+	}
+	if len(again.Nonce) != 12 || again.Iterations != 1000 {
+		t.Fatalf("the format changed: %s", raw)
+	}
+	if _, err := Open(&again, "p"); err != nil {
+		t.Errorf("a container of the old format: %v", err)
+	}
+}
+
 func containsAny(s string, subs ...string) bool {
 	for _, sub := range subs {
 		for i := 0; i+len(sub) <= len(s); i++ {

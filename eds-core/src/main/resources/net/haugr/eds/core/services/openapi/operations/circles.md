@@ -1,7 +1,8 @@
 ## POST /circles/createCircle
 permission: PROCESS_CIRCLE
 - IDENTIFICATION_WARNING: A Circle with the name already exists, ignoring case, or has a name which looks like it (also one made by a request which was just before this one), or the given `memberId` doesn't exist.
-- ILLEGAL_ACTION: The given `memberId` is an account whose invitation is not accepted yet, or whose Member has not chosen their own passphrase yet.
+- ILLEGAL_ACTION: The given `memberId` is an account whose invitation is not accepted yet, or whose Member has not chosen their own passphrase yet. Or the Circle is a room (`chamber` false or absent) and a `circleKey` is given: a room has no shared value. Or the Stone Administrator gives a `memberId` of another Member for a chamber: a chamber is made by its first administrator themselves.
+- VERIFICATION_WARNING: The request is invalid (required fields are missing, values are too long or IDs are invalid; `returnMessage` lists the fields). Or the Circle is a chamber (`chamber` true) and `circleKey` is missing, or is not the shared value of version 1 of the convention (JSON with `"e2e": 1` and `"version": 1`).
 
 **Fields:**
 
@@ -9,18 +10,22 @@ permission: PROCESS_CIRCLE
 |---|---|---|
 | `circleName` | yes | Up to 75 characters after trimming and Unicode normalisation to NFC, unique, ignoring case in the full lower-case form (`Family` and `family`, `STRASSE` and `straße` are the same name), and unique by what it looks like (a Cyrillic `а` for the Latin `a`, a `1` for an `l`: see `newAccountName` of `createMember`); by the rule of every name (see Conventions in the overview) and, as the name tells one Circle from another, with no space but the plain space, never two in a row, never first or last (a no-break space is refused). |
 | `memberId` | no | Stone Administrator only: the Member who becomes the Circle's first administrator. Ignored for other Members. |
-| `circleKey` | no | External key to store with the Circle, up to 32768 characters. |
-| `secret` | no | The secret of the Circle's first administrator in it, see `alterTrustee`. |
+| `chamber` | no | `true` makes the Circle a chamber (end-to-end encrypted), `false` or absent a room. The kind is chosen here and never changes. A client which does not send it makes rooms. |
+| `circleKey` | for a chamber | The shared value of version 1 of the convention (JSON, up to 32768 characters). A room takes none. |
+| `secret` | no | The secret of the Circle's first administrator in it, see `alterTrustee`. For a chamber it follows in `setSecrets` (`keyVersion` 1) when the key cannot be wrapped before the Circle exists. |
 
 Any Member may create a Circle. The creator becomes its first administrator
 (trust level `ADMIN`), unless the Stone Administrator names another Member in
-`memberId`. Returns the new Circle's ID in `circleId`.
+`memberId` (not for a chamber). Returns the new Circle's ID in `circleId`. Whether the
+Circle is a room or a chamber is the stone's own answer afterwards (`chamber` of the
+Circle), kept for the life of the Circle; the stone does not check that what a
+chamber holds is encrypted.
 
 ## POST /circles/updateCircle
 permission: PROCESS_CIRCLE
 - AUTHORIZATION_WARNING: The requesting Member is neither the Circle's administrator nor the Stone Administrator.
 - IDENTIFICATION_WARNING: The Circle doesn't exist, or the new name is already used by another Circle, ignoring case, or looks like the name of another Circle (a change of the case of the Circle's own name is allowed).
-- ILLEGAL_ACTION: A `circleKey` is given, and the requesting Member isn't a Trustee of the Circle (the Stone Administrator needn't be one): the key is the Trustee's secret.
+- ILLEGAL_ACTION: A `circleKey` is given (a room has no shared value, and that of a chamber is changed with the secrets, see `setSecrets`), or `chamber` is given and is not the kind the Circle has: the kind never changes.
 
 **Fields:**
 
@@ -28,7 +33,8 @@ permission: PROCESS_CIRCLE
 |---|---|---|
 | `circleId` | yes | The Circle to update. |
 | `circleName` | no | New name, up to 75 characters, unique, ignoring case. |
-| `circleKey` | no | The external key to store, up to 32768 characters. Omitting it keeps the stored key. |
+| `chamber` | no | Omitted, or the kind the Circle has (an unchanged copy of the Circle is accepted); any other value is refused. |
+| `circleKey` | no | Not accepted: any value is refused. The shared value of a chamber is changed with `setSecrets`. |
 | `avatar` | no | The Circle's avatar, the ID of a picture the clients know. An empty value removes it, omitting it keeps it. |
 
 ## POST /circles/deleteCircle
@@ -76,7 +82,8 @@ permission: FETCH_CIRCLE
 
 Returns all Circles to every administrator. Members get only the Circles they
 are a Trustee of, unless `eds.show.all.circles` is true (default false), which shows
-every Circle's name to every Member. The external `circleKey` is only filled in for Circles the
+every Circle's name to every Member. Every Circle tells whether it is a chamber (`chamber`, always present),
+to everybody who sees it. The shared value `circleKey` of a chamber is only filled in for Circles the
 requester is a Trustee of. Each Circle tells when its Circle Secret was made
 (`secretRotated`), when it is to be rotated next (`rotationDue`), and the rotation under
 way (`rotation`), see `rotateCircle`.
@@ -106,7 +113,7 @@ Part of the ID-based resource API: authenticated with the `Authorization: Bearer
 ## PUT /circles/{circleId}
 same-as: POST /circles/updateCircle
 
-Updates the Circle `circleId`; the body has `circleName` and/or `circleKey`.
+Updates the Circle `circleId`; the body has `circleName` and/or `avatar` (`chamber` only as the kind the Circle has; `circleKey` is refused).
 
 Part of the ID-based resource API: authenticated with the `Authorization: Bearer` header, answered with the HTTP status of the `returnCode`.
 
@@ -134,7 +141,7 @@ Part of the ID-based resource API: authenticated with the `Authorization: Bearer
 ## PUT /circles/{circleId}/secrets
 same-as: POST /trustees/setSecrets
 
-Sets the secrets of several Trustees of the Circle `circleId`, all or none; the body has `secrets` and `circleKey`.
+Sets the secrets of several Trustees of the Circle `circleId`, all or none; the body has `secrets` and, for a chamber, `circleKey`.
 
 Part of the ID-based resource API: authenticated with the `Authorization: Bearer` header, answered with the HTTP status of the `returnCode`.
 

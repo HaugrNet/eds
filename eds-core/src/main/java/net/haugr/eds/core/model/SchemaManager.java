@@ -143,7 +143,10 @@ public class SchemaManager {
             } else {
                 createSchema(connection);
             }
-            return upgrade(connection) ? Outcome.READY : Outcome.FAILED;
+            if (!upgrade(connection)) {
+                return Outcome.FAILED;
+            }
+            return chamberFlagExists(connection) ? Outcome.READY : Outcome.FAILED;
         } catch (SQLException | IOException e) {
             LOGGER.error("Cannot prepare the EDS database.", e);
             return Outcome.FAILED;
@@ -261,6 +264,23 @@ public class SchemaManager {
             throw e;
         } finally {
             connection.setAutoCommit(autoCommit);
+        }
+    }
+
+    /**
+     * The start-up probe of the chamber flag of the Circle (R9-E2E-6): EDS 2.0 is not released, the schema version stays 4
+     * and a development database made before the flag is created anew, not repaired, so without a version to tell it
+     * the missing column is what is looked for. It goes when 2.0 is out, as migrations do the work then.
+     *
+     * @return False if the database was made before the chamber flag, which the log tells
+     */
+    private static boolean chamberFlagExists(final Connection connection) {
+        try (Statement statement = connection.createStatement()) {
+            statement.execute("SELECT chamber FROM eds_circles WHERE 1 = 0");
+            return true;
+        } catch (SQLException e) {
+            LOGGER.error("The database was made before the chamber flag of eds_circles: create it anew (RUNNING.md). {}", e.getMessage());
+            return false;
         }
     }
 

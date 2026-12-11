@@ -289,9 +289,10 @@ CREATE TABLE eds_circles (
   name_lower       VARCHAR(75) NOT NULL,    -- The full case fold of the name (NameForms.fold), unique
   name_skeleton    VARCHAR(256) NOT NULL,   -- What the name looks like (NameForms.skeleton), unique: no two Circles look the same
   avatar           VARCHAR(32),    -- ID of a picture the clients know, e.g. 'longship'
-  external_key     BYTEA,          -- External Circle Key, with unknown length
+  external_key     BYTEA,          -- External Circle Key (the shared value of a chamber), with unknown length
   rotate_circle_key_due TIMESTAMP, -- When the Circle Secret is to be rotated next
-  row_mac          VARCHAR(64) DEFAULT '' NOT NULL, -- Seal of the id, the external ID, the names and the due date of the rotation, made with a key of the MasterKey
+  chamber          INTEGER DEFAULT 0 NOT NULL, -- 1 if the Circle is a chamber (end-to-end encrypted), chosen when it is made and never changed
+  row_mac          VARCHAR(64) DEFAULT '' NOT NULL, -- Seal of the id, the external ID, the names, the due date of the rotation, the chamber flag and the external key, made with a key of the MasterKey
   altered          TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL,
   added            TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL,
 
@@ -302,7 +303,12 @@ CREATE TABLE eds_circles (
   CONSTRAINT circle_unique_external_id      UNIQUE (external_id),
   -- A Circle name is unique in the whole stone, ignoring case.
   CONSTRAINT circle_unique_name_lower       UNIQUE (name_lower),
-  CONSTRAINT circle_unique_name_skeleton    UNIQUE (name_skeleton)
+  CONSTRAINT circle_unique_name_skeleton    UNIQUE (name_skeleton),
+
+  /* Check Constraints */
+  -- Written as a range, not as IN (0, 1): H2 2.4 loses the session of a check made with an IN list once the connection
+  -- which made the schema is closed, and then refuses every insert of the table.
+  CONSTRAINT circle_check_chamber           CHECK (chamber >= 0 AND chamber <= 1)
 );
 CREATE INDEX circle_rotate_due_idx ON eds_circles (rotate_circle_key_due);
 

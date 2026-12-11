@@ -83,11 +83,12 @@ final class AvatarTest extends DatabaseSetup {
     @Test
     void testCircleAvatarOnCreateAndUpdate() {
         final ManagementBean bean = prepareManagementBean();
-        final String externalKey = UUID.randomUUID().toString();
+        final String externalKey = "{\"e2e\":1,\"version\":1}";
 
         final ProcessCircleRequest create = prepareRequest(ProcessCircleRequest.class, MEMBER_5);
         create.setAction(Action.CREATE);
         create.setCircleName("Longship");
+        create.setChamber(true);
         create.setCircleKey(externalKey);
         create.setAvatar("longship");
         final ProcessCircleResponse created = bean.processCircle(create);

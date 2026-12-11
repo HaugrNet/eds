@@ -82,6 +82,7 @@ public final class Resources extends EDSRequest<EDSResponse> {
     private String mediaType = null;
     private String secrets = null;
     private String externalKey = null;
+    private Boolean chamber = null;
     private int status = 0;
 
     public void setOperation(final String operation) {
@@ -135,7 +136,13 @@ public final class Resources extends EDSRequest<EDSResponse> {
         this.secrets = Converter.preCheck(secrets);
     }
 
-    /** The external key of the Circle (putCircleSecrets). */
+    /** The kind of the Circle made (postCircles): true for a chamber, which needs its shared value in the external key. */
+    public void setChamber(final String chamber) {
+        final String value = Converter.preCheck(chamber);
+        this.chamber = (value != null) ? Boolean.valueOf(value) : null;
+    }
+
+    /** The external key of the Circle (putCircleSecrets), or the shared value of a chamber made (postCircles). */
     public void setExternalKey(final String externalKey) {
         this.externalKey = Converter.preCheck(externalKey);
     }
@@ -210,6 +217,12 @@ public final class Resources extends EDSRequest<EDSResponse> {
     private Circle circle() {
         return ((status == 200) && (response instanceof FetchCircleResponse found) && (found.getCircles() != null) && !found.getCircles().isEmpty())
                 ? found.getCircles().getFirst() : null;
+    }
+
+    /** Whether the Circle is a chamber (getCircleById): true or false. */
+    public String chamber() {
+        final Circle circle = circle();
+        return (circle != null) ? String.valueOf(circle.getChamber()) : null;
     }
 
     private static boolean isRotated(final Circle circle) {
@@ -352,6 +365,8 @@ public final class Resources extends EDSRequest<EDSResponse> {
     private ProcessCircleRequest circleRequest() {
         final ProcessCircleRequest request = new ProcessCircleRequest();
         request.setCircleName(name);
+        request.setChamber(chamber);
+        request.setCircleKey(externalKey);
         return request;
     }
 
@@ -399,6 +414,7 @@ public final class Resources extends EDSRequest<EDSResponse> {
         mediaType = null;
         secrets = null;
         externalKey = null;
+        chamber = null;
         status = 0;
         response = null;
     }

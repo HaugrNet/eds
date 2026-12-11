@@ -109,17 +109,18 @@ public final class ProcessTrusteeRequest extends Authentication implements Circl
     private String secret = null;
 
     /** The external key of the Circle. */
-    @Schema(description = "When setting secrets: the external key to store with the Circle, see Circle.circleKey; null leaves the stored one as it is.",
+    @Schema(description = "When setting secrets: the new shared value of a chamber (JSON of the convention, of the stored version or the next); a room has none, so one is refused. "
+            + "Null leaves the stored one as it is.",
             maxLength = Constants.MAX_CIRCLE_KEY_LENGTH)
     @JsonbProperty(value = Constants.FIELD_CIRCLE_KEY)
     @JsonbNillable
     private String circleKey = null;
 
     /** The version of the chamber's key which the request stands on. */
-    @Schema(description = "When setting secrets: the version of the chamber's key which the secrets are made for, as the client read it; 0 for a Circle which has no key "
-            + "of a chamber yet. If the Circle's stored key names another version, nothing is set (412), so a client which acts on an old version, "
-            + "e.g. an administrator's tab left open, can't change the key or give a Member the old key over a newer one. A new key may be of this version "
-            + "or the next, never lower. Null: not checked.")
+    @Schema(description = "When setting secrets: the version of the chamber's key which the secrets are made for, as the client read it (a chamber is at version 1 "
+            + "from its creation). If the Circle's stored key names another version, nothing is set (412), so a client which acts on an old version, "
+            + "e.g. an administrator's tab left open, can't change the key or give a Member the old key over a newer one. Null: the client's belief is not checked "
+            + "(a new key is checked against the stored version either way: of this version or the next, never lower).")
     @JsonbProperty(value = Constants.FIELD_KEY_VERSION)
     @JsonbNillable
     private Integer keyVersion = null;

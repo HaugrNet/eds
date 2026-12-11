@@ -51,6 +51,7 @@ final class PostgresSchemaTest {
 
     private static final String UNIQUE_VIOLATION = "23505";
     private static final String FOREIGN_KEY_VIOLATION = "23503";
+    private static final String CHECK_VIOLATION = "23514";
     private static final int FIRST = SchemaMigrations.FIRST_VERSION;
 
     @Test
@@ -77,6 +78,20 @@ final class PostgresSchemaTest {
             // Two accounts, or Circles, which differ in the lower case form but look the same.
             assertEquals(UNIQUE_VIOLATION, stateOf(connection, Sql.INSERT_MEMBER_LOOK_ALIKE));
             assertEquals(UNIQUE_VIOLATION, stateOf(connection, Sql.INSERT_CIRCLE_LOOK_ALIKE));
+        }
+    }
+
+    /** The chamber flag is an INTEGER: 0 by default, 1 a chamber, and nothing else (R9-E2E-6). */
+    @Test
+    void testTheChamberFlagOfACircleIsZeroOrOne() throws SQLException {
+        final DataSource database = fresh("eds_schema_chamber");
+
+        try (Connection connection = database.getConnection()) {
+            final long circle = circle(connection);
+            assertEquals(0, id(connection, Sql.CHAMBER_OF, circle));
+            execute(connection, Sql.INSERT_CIRCLE_CHAMBER);
+            assertEquals(1, id(connection, Sql.CHAMBER_OF, id(connection, Sql.CHAMBER_CIRCLE_ID)));
+            assertEquals(CHECK_VIOLATION, stateOf(connection, Sql.INSERT_CIRCLE_CHAMBER_TWO));
         }
     }
 
@@ -299,12 +314,16 @@ final class PostgresSchemaTest {
         DELETE_ROOT, INSERT_KEY, COUNT_KEYS, KEY_ID, OBJECT_ID, INSERT_DATA_ONE, INSERT_DATA_TWO, INSERT_MEMBER, INSERT_MEMBER_AGAIN,
         INSERT_CIRCLE_AGAIN, INSERT_MEMBER_LOOK_ALIKE, INSERT_CIRCLE_LOOK_ALIKE, INSERT_FEATURES, BOARD_ID, CHAT_ID, INSERT_FEATURE_FOLDER, FEATURE_FOLDER_ID, INSERT_CIRCLE_FEATURE,
         INSERT_THUMB, INSERT_STORAGE, DELETE_DATA, DELETE_CIRCLE, COUNT_METADATA, COUNT_DATA, COUNT_CIRCLE_FEATURES, COUNT_VERSIONS,
-        LAST_SCHEMA_VERSION, SET_VERSION
+        LAST_SCHEMA_VERSION, SET_VERSION, CHAMBER_OF, INSERT_CIRCLE_CHAMBER, CHAMBER_CIRCLE_ID, INSERT_CIRCLE_CHAMBER_TWO
     }
 
     private static String sql(final Sql statement) {
         return switch (statement) {
             case INSERT_CIRCLE -> "INSERT INTO eds_circles (external_id, name, name_lower, name_skeleton) VALUES ('c1', 'circle', 'circle', 'clrcle')";
+            case CHAMBER_OF -> "SELECT chamber FROM eds_circles WHERE id = ?";
+            case INSERT_CIRCLE_CHAMBER -> "INSERT INTO eds_circles (external_id, name, name_lower, name_skeleton, chamber) VALUES ('c4', 'chamber', 'chamber', 'chamber', 1)";
+            case CHAMBER_CIRCLE_ID -> "SELECT id FROM eds_circles WHERE external_id = 'c4'";
+            case INSERT_CIRCLE_CHAMBER_TWO -> "INSERT INTO eds_circles (external_id, name, name_lower, name_skeleton, chamber) VALUES ('c5', 'twice', 'twice', 'twice', 2)";
             case CIRCLE_ID -> "SELECT id FROM eds_circles WHERE external_id = 'c1'";
             // The metadata rows of these statements are not sealed: the tests are about the schema and never load them as entities.
             case INSERT_ROOT -> "INSERT INTO eds_metadata (external_id, circle_id, datatype_id, name, name_lower) VALUES ('root', ?, 1, '/', '/')";

@@ -788,23 +788,12 @@ abstract class AbstractAuthorizationRaceTest extends DatabaseSetup {
         CircleRotations.forget(internalId);
 
         final ProcessCircleResponse rotated = whileTheHolderChanges(circleId, remove(circleId, idOfAccountNamed(Constants.ADMIN_ACCOUNT)),
-                em -> circleRequest(em, Action.ROTATE, circleId, null));
+                em -> circleRequest(em, Action.ROTATE, circleId));
 
         assertTrue(rotated.isOk(), rotated.getReturnMessage());
         final boolean due = inOwnTransaction(em -> new CommonDao(em).find(CircleEntity.class, circleId).isRotationDue(Utilities.newDate()));
         assertTrue(due);
         assertNull(CircleRotations.pending(internalId), "Nothing is handed over: the Stone Administrator has no row to unwrap the secret from.");
-    }
-
-    @Test
-    void testTheStoneAdministratorWhoseRowIsRemovedWhileSettingTheExternalKeyIsRefused() throws Exception {
-        final String circleId = circleWithRowOfTheStoneAdministrator("key set by a removed row");
-
-        final ProcessCircleResponse updated = whileTheHolderChanges(circleId, remove(circleId, idOfAccountNamed(Constants.ADMIN_ACCOUNT)),
-                em -> circleRequest(em, Action.UPDATE, circleId, UUID.randomUUID().toString()));
-
-        assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), updated.getReturnCode(), updated.getReturnMessage());
-        assertEquals("The requesting Account is not a Trustee of the Circle, so it has no Circle key to set.", updated.getReturnMessage());
     }
 
     /** A Circle of member1, in which the Stone Administrator has a row at the lowest level, committed. */
@@ -815,11 +804,10 @@ abstract class AbstractAuthorizationRaceTest extends DatabaseSetup {
         return circleId;
     }
 
-    private ProcessCircleResponse circleRequest(final EntityManager em, final Action action, final String circleId, final String circleKey) {
+    private ProcessCircleResponse circleRequest(final EntityManager em, final Action action, final String circleId) {
         final ProcessCircleRequest request = prepareRequest(ProcessCircleRequest.class, Constants.ADMIN_ACCOUNT);
         request.setAction(action);
         request.setCircleId(circleId);
-        request.setCircleKey(circleKey);
 
         return prepareManagementBean(em, settings).processCircle(request);
     }

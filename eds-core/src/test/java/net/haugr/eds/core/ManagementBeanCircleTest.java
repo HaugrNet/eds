@@ -432,7 +432,9 @@ final class ManagementBeanCircleTest extends DatabaseSetup {
         final ProcessCircleRequest createRequest = prepareRequest(ProcessCircleRequest.class, MEMBER_5);
         createRequest.setAction(Action.CREATE);
         createRequest.setCircleName("Extra Encrypted");
-        createRequest.setCircleKey(UUID.randomUUID().toString());
+        // A chamber: its first shared value is of the convention.
+        createRequest.setChamber(true);
+        createRequest.setCircleKey("{\"e2e\":1,\"version\":1}");
 
         final ProcessCircleResponse createResponse = bean.processCircle(createRequest);
         assertEquals(ReturnCode.SUCCESS.getCode(), createResponse.getReturnCode());
@@ -442,9 +444,10 @@ final class ManagementBeanCircleTest extends DatabaseSetup {
         updateRequest.setCredential(credentialOf(MEMBER_5));
         updateRequest.setAction(Action.UPDATE);
         updateRequest.setCircleId(createResponse.getCircleId());
-        updateRequest.setCircleKey(UUID.randomUUID().toString());
+        // The shared value of a chamber is changed with the secrets, never by an update.
+        updateRequest.setCircleKey("{\"e2e\":1,\"version\":2}");
         final ProcessCircleResponse updateResponse = bean.processCircle(updateRequest);
-        assertEquals(ReturnCode.SUCCESS.getCode(), updateResponse.getReturnCode());
+        assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), updateResponse.getReturnCode());
 
         // member5's own Circles only: circle3 and the new one.
         final FetchCircleRequest fetchRequest = prepareRequest(FetchCircleRequest.class, MEMBER_5);
@@ -460,22 +463,22 @@ final class ManagementBeanCircleTest extends DatabaseSetup {
         // before 'a'. The queries sort on lower(name), so the order is the same
         // for all databases, regardless of their collation.
         assertEquals(createResponse.getCircleId(), fetchResponse.getCircles().get(1).getCircleId());
-        assertEquals(updateRequest.getCircleKey(), fetchResponse.getCircles().get(1).getCircleKey());
+        assertEquals("{\"e2e\":1,\"version\":1}", fetchResponse.getCircles().get(1).getCircleKey());
+        assertTrue(fetchResponse.getCircles().get(1).isChamber());
     }
 
     @Test
-    void testStoneAdministratorWhoIsNoTrusteeCannotSetTheCircleKey() {
+    void testNoOneSetsTheCircleKeyOfARoomByAnUpdate() {
         final ManagementBean bean = prepareManagementBean();
         final ProcessCircleRequest request = prepareRequest(ProcessCircleRequest.class, Constants.ADMIN_ACCOUNT);
         request.setAction(Action.UPDATE);
         request.setCircleId(CIRCLE_1_ID);
         request.setCircleKey(UUID.randomUUID().toString());
 
-        // The key of a Circle is the secret of a Trustee, and the Stone
-        // Administrator needn't be one: an answer, not a failure.
+        // A room has no shared value, and the Stone Administrator, who needn't be a Trustee, has no way to one: an answer, not a failure.
         final ProcessCircleResponse response = bean.processCircle(request);
         assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), response.getReturnCode());
-        assertEquals("The requesting Account is not a Trustee of the Circle, so it has no Circle key to set.", response.getReturnMessage());
+        assertEquals("A room has no shared value: the kind of a Circle is chosen when it is made.", response.getReturnMessage());
 
         // Without the key the same request is a plain update.
         request.setCredential(credentialOf(Constants.ADMIN_ACCOUNT));

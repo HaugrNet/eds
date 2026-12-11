@@ -23,6 +23,9 @@ import static org.junit.jupiter.api.Assertions.fail;
 
 import java.lang.reflect.Proxy;
 import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.sql.Statement;
+import net.haugr.eds.core.LogCapture;
 import java.net.URLClassLoader;
 import java.nio.file.Path;
 import java.sql.Connection;
@@ -71,6 +74,48 @@ final class SchemaManagerTest {
         assertEquals(Outcome.READY, new SchemaManager(dataSource).prepare());
         assertEquals(1, count(dataSource, Sql.COUNT_VERSIONS));
         assertEquals(1, count(dataSource, Sql.COUNT_MARKERS));
+    }
+
+    /**
+     * A database made before the chamber flag of eds_circles has the schema version 4, so only the column probe
+     * notices it: the start stops, and the log says to create the database anew (R9-E2E-6, criterion 22).
+     */
+    @Test
+    void testDatabaseMadeBeforeTheChamberFlagIsRefused() throws Exception {
+        final DataSource dataSource = newDatabase();
+        final String script = new String(getClass().getClassLoader().getResourceAsStream("schema/eds-schema-before-chamber.sql").readAllBytes(),
+                StandardCharsets.UTF_8);
+        try (Connection connection = dataSource.getConnection(); Statement statement = connection.createStatement()) {
+            for (final String sql : SqlScript.split(script)) {
+                statement.execute(sql);
+            }
+        }
+
+        try (LogCapture log = LogCapture.of(SchemaManager.class)) {
+            assertEquals(Outcome.FAILED, new SchemaManager(dataSource).prepare());
+            assertTrue(log.errors().stream().anyMatch(message -> message.contains("create it anew")), log.errors().toString());
+        }
+    }
+
+    /** A Circle inserted without the kind is a room (the column defaults to 0), and the kind is 0 or 1 only. */
+    @Test
+    void testACircleWithoutAKindIsARoomAndTheKindIsZeroOrOne() throws SQLException {
+        final DataSource dataSource = newDatabase();
+        assertEquals(Outcome.READY, new SchemaManager(dataSource).prepare());
+
+        try (Connection connection = dataSource.getConnection()) {
+            connection.setAutoCommit(false);
+            try (PreparedStatement insert = connection.prepareStatement(
+                    "INSERT INTO eds_circles (external_id, name, name_lower, name_skeleton) VALUES (?, ?, ?, ?)")) {
+                insert.setString(1, "raw");
+                insert.setString(2, "raw");
+                insert.setString(3, "raw");
+                insert.setString(4, "raw");
+                insert.executeUpdate();
+            }
+            connection.commit();
+        }
+        assertEquals(0, count(dataSource, Sql.CHAMBER_OF_RAW));
     }
 
     @Test
@@ -173,7 +218,7 @@ final class SchemaManagerTest {
 
     /** The statements of the tests, a closed set of constants. */
     private enum Sql {
-        COUNT_TABLES, COUNT_VERSIONS, COUNT_DATATYPES, INSERT_MARKER, COUNT_MARKERS, CREATE_VERSIONS_VIEW
+        COUNT_TABLES, COUNT_VERSIONS, COUNT_DATATYPES, INSERT_MARKER, COUNT_MARKERS, CREATE_VERSIONS_VIEW, CHAMBER_OF_RAW
     }
 
     private static String sql(final Sql statement) {
@@ -184,6 +229,7 @@ final class SchemaManagerTest {
             case INSERT_MARKER -> "INSERT INTO eds_settings (name, setting) VALUES ('test.marker', 'kept')";
             case COUNT_MARKERS -> "SELECT count(*) FROM eds_settings WHERE name = 'test.marker'";
             case CREATE_VERSIONS_VIEW -> "CREATE VIEW eds_versions AS SELECT 1 AS id";
+            case CHAMBER_OF_RAW -> "SELECT chamber FROM eds_circles WHERE external_id = 'raw'";
         };
     }
 

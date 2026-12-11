@@ -52,7 +52,6 @@ import net.haugr.eds.core.model.entities.TrusteeEntity;
  */
 public final class ProcessCircleManager extends AbstractManager<TrusteeDao, ProcessCircleResponse, ProcessCircleRequest> {
 
-    private static final String NO_CIRCLE_KEY_WITHOUT_ROW = "The requesting Account is not a Trustee of the Circle, so it has no Circle key to set.";
 
     public ProcessCircleManager(final Settings settings, final EntityManager entityManager) {
         super(settings, new TrusteeDao(entityManager));
@@ -122,9 +121,14 @@ public final class ProcessCircleManager extends AbstractManager<TrusteeDao, Proc
         }
 
         final String memberId = request.getMemberId();
+        final boolean chamber = Boolean.TRUE.equals(request.getChamber());
+        checkKind(request, chamber);
         final ProcessCircleResponse response;
 
         if ((memberId != null) && member.isStoneAdministrator()) {
+            // The Stone Administrator has no keys, and the first administrator of a chamber holds the key of the room.
+            throwConditionalException(chamber && !Objects.equals(memberId, member.getExternalId()),
+                    ReturnCode.ILLEGAL_ACTION, "A chamber is made by its first administrator themselves.");
             final MemberEntity owner = dao.find(MemberEntity.class, memberId);
             // The Stone Administrator (the role ADMIN) allowed it: held, and read anew. Then the owner,
             // to whose public key the Circle Secret is wrapped: held, and read
@@ -135,15 +139,29 @@ public final class ProcessCircleManager extends AbstractManager<TrusteeDao, Proc
                     ReturnCode.IDENTIFICATION_WARNING, "Cannot create a new Circle with a non-existing Circle Administrator.");
             refusePendingInvitation(owner);
             refuseUnchosenPassphrase(owner);
-            response = createCircle(owner, name, request.getCircleKey(), request.getAvatar(), request.getSecret());
+            response = createCircle(owner, name, chamber, request.getCircleKey(), request.getAvatar(), request.getSecret());
         } else {
             // The Circle Secret is wrapped to the Member's own public key, as
             // it is now: a rotation of the Member's keys came first, or waits.
             holdOwnAccount();
-            response = createCircle(member, name, request.getCircleKey(), request.getAvatar(), request.getSecret());
+            response = createCircle(member, name, chamber, request.getCircleKey(), request.getAvatar(), request.getSecret());
         }
 
         return response;
+    }
+
+    /**
+     * The kind is chosen in the request which makes the Circle, and the checks come before anything is saved: a room
+     * has no shared value (ILLEGAL_ACTION), a chamber has the first one of the convention (VERIFICATION_WARNING).
+     */
+    private static void checkKind(final ProcessCircleRequest request, final boolean chamber) {
+        final String circleKey = request.getCircleKey();
+        if (chamber) {
+            throwConditionalException((circleKey == null) || (chamberVersion(circleKey) != 1),
+                    ReturnCode.VERIFICATION_WARNING, "A chamber is made with the shared value of version 1 of the convention.");
+        } else {
+            throwConditionalException(circleKey != null, ReturnCode.ILLEGAL_ACTION, ROOM_HAS_NO_SHARED_VALUE);
+        }
     }
 
     /**
@@ -153,12 +171,13 @@ public final class ProcessCircleManager extends AbstractManager<TrusteeDao, Proc
      *
      * @param circleAdmin       The initial Circle Administrator
      * @param name              The name of the new Circle
+     * @param chamber           True for a chamber, false for a room: it never changes
      * @param externalCircleKey External Circle Key
      * @param avatar            Avatar of the Circle
      * @param secret            The secret of the first administrator in the Circle
      * @return Response Object with the new Circle ID
      */
-    private ProcessCircleResponse createCircle(final MemberEntity circleAdmin, final String name, final String externalCircleKey, final String avatar, final String secret) {
+    private ProcessCircleResponse createCircle(final MemberEntity circleAdmin, final String name, final boolean chamber, final String externalCircleKey, final String avatar, final String secret) {
         final KeyAlgorithm algorithm = settings.getSymmetricAlgorithm();
         // The Circle Secret: random 256 bits (PLAN.md, Crypto §3).
         final SecretEDSKey key = Crypto.generateSymmetricKey(algorithm);
@@ -166,6 +185,8 @@ public final class ProcessCircleManager extends AbstractManager<TrusteeDao, Proc
         // The Circle is saved first, as its ID is part of the AADs.
         final CircleEntity circle = new CircleEntity();
         circle.setName(name);
+        // The kind is written with the insert, and never again.
+        circle.setChamber(chamber);
         circle.setAvatar(isEmpty(avatar) ? null : avatar);
         // The first rotation of the Circle Secret is due a period from now
         // (PLAN.md, Crypto C6).
@@ -255,9 +276,13 @@ public final class ProcessCircleManager extends AbstractManager<TrusteeDao, Proc
         holdOwnAccount();
         dao.lockCircle(entity);
         stillAdministratorOf(externalId);
-        // Without a new external key, the stored one stays, as the name does.
+        // The kind never changes, and the shared value of a chamber is changed with the secrets, never here.
+        throwConditionalException((request.getChamber() != null) && (request.getChamber() != entity.isChamber()),
+                ReturnCode.ILLEGAL_ACTION, "The kind of a Circle can not be changed.");
         if (request.getCircleKey() != null) {
-            entity.setCircleKey(updateExternalCircleKey(request.getCircleKey()));
+            throw new EDSException(ReturnCode.ILLEGAL_ACTION, entity.isChamber()
+                    ? "The shared value of a chamber is changed together with the secrets: use the secrets request."
+                    : ROOM_HAS_NO_SHARED_VALUE);
         }
         checkAndUpdateCircleName(entity, request.getCircleName());
         if (request.getAvatar() != null) {
@@ -267,27 +292,6 @@ public final class ProcessCircleManager extends AbstractManager<TrusteeDao, Proc
         dao.save(entity);
 
         return new ProcessCircleResponse(theCircle(entity) + " was successfully updated.");
-    }
-
-    private byte[] updateExternalCircleKey(final String externalKey) {
-        byte[] encryptedKey = null;
-
-        if (externalKey != null) {
-            // The Stone Administrator needn't be a Trustee, and the key of a
-            // Circle is the secret of a Trustee: there is none to set.
-            throwConditionalException(trustees.isEmpty(),
-                    ReturnCode.ILLEGAL_ACTION, NO_CIRCLE_KEY_WITHOUT_ROW);
-            // The Circle is locked first, so the current Circle Secret is
-            // used, also if a rotation started meanwhile; see PLAN.md, Crypto C6.
-            final TrusteeEntity trustee = trustees.getFirst();
-            dao.lockCircle(trustee.getCircle());
-            // A row removed while this waited for the Circle is no Trustee any more.
-            throwConditionalException(!dao.holdTrusteeIfThere(trustee), ReturnCode.ILLEGAL_ACTION, NO_CIRCLE_KEY_WITHOUT_ROW);
-            final SecretEDSKey circleKey = unwrapCircleKey(trustee);
-            encryptedKey = encryptExternalKey(circleKey, trustee.getCircle(), externalKey);
-        }
-
-        return encryptedKey;
     }
 
     private void checkAndUpdateCircleName(final CircleEntity entity, final String name) {

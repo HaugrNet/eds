@@ -16,6 +16,9 @@
  */
 package net.haugr.eds.core.managers;
 
+import jakarta.json.JsonException;
+import jakarta.json.JsonNumber;
+import jakarta.json.JsonObject;
 import jakarta.persistence.EntityNotFoundException;
 import java.security.SecureRandom;
 import java.text.Normalizer;
@@ -40,6 +43,7 @@ import net.haugr.eds.api.requests.AbstractRequest;
 import net.haugr.eds.api.requests.Authentication;
 import net.haugr.eds.api.requests.CircleIdRequest;
 import net.haugr.eds.api.responses.EDSResponse;
+import net.haugr.eds.core.JsonFactories;
 import net.haugr.eds.core.StartupBean;
 import net.haugr.eds.core.enums.KeyAlgorithm;
 import net.haugr.eds.core.enums.Permission;
@@ -162,6 +166,10 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
     public static final String ONLY_AN_ADMINISTRATOR = "Cannot complete this request, as it is only allowed for an administrator.";
     /** The answer to a request which only the Stone Administrator (the first administrator, the one with the mark) may make. */
     public static final String STONE_ADMINISTRATOR_ONLY = "Cannot complete this request, as it is only allowed for the Stone Administrator.";
+    /** The refusal of a shared value for a room: only a chamber has one. */
+    protected static final String ROOM_HAS_NO_SHARED_VALUE = "A room has no shared value: the kind of a Circle is chosen when it is made.";
+    /** The refusal of a shared value which is not the convention's, in a chamber. */
+    protected static final String NOT_OF_THE_CONVENTION = "The shared value of a chamber must be of the convention (e2e 1 and a version of 1 or more).";
     /** The answer to a write whose Circle Secret was rotated, from start to end, while it ran. */
     public static final String ROTATED_MEANWHILE = "The Circle Secret was renewed while the request ran; try again.";
 
@@ -1677,6 +1685,27 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
     }
 
     /**
+     * The version a shared value of a chamber names (E2E.md): 0 if it is none (not of the convention, or not parsable), or
+     * there is no value. Read exactly: {@code e2e} is the number 1 and {@code version} an integer of 1 or more which fits
+     * an int, nothing wraps around; a key given twice counts as its last (as JavaScript reads it).
+     */
+    protected static int chamberVersion(final String sharedValue) {
+        if (sharedValue == null) {
+            return 0;
+        }
+        try {
+            final JsonObject value = JsonFactories.readObject(sharedValue);
+            if (!(value.get("e2e") instanceof JsonNumber tag) || !tag.isIntegral() || (tag.intValueExact() != 1)
+                    || !(value.get("version") instanceof JsonNumber number) || !number.isIntegral()) {
+                return 0;
+            }
+            return Math.max(number.intValueExact(), 0);
+        } catch (JsonException | IllegalStateException | ClassCastException | ArithmeticException _) {
+            return 0;
+        }
+    }
+
+    /**
      * Converts a Circle Entity to a Circle DTO.
      *
      * @param entity    Circle Entity
@@ -1689,6 +1718,7 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
         circle.setCircleId(entity.getExternalId());
         circle.setCircleName(entity.getName());
         circle.setAvatar(entity.getAvatar());
+        circle.setChamber(entity.isChamber());
         circle.setCircleKey(circleKey);
         circle.setAdded(entity.getAdded());
 

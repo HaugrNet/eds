@@ -46,6 +46,7 @@ final class ReturnCodeCauses {
                 "or Data Object).");
         CAUSES.put(ReturnCode.ILLEGAL_ACTION, "The operation is not allowed in this situation, e.g. copying or " +
                 "moving folders, changing the Stone Administrator account, changing or deleting a default Data Type, " +
+                "giving a room a shared value, or changing the kind of a Circle (room or chamber), " +
                 "making a Trustee of an account whose Member has not accepted the invitation or chosen their own " +
                 "passphrase yet, or giving an unlocked EDS a MasterKey other than its own.");
         CAUSES.put(ReturnCode.VERIFICATION_WARNING, "The request failed validation: required fields are missing, values " +
@@ -55,7 +56,8 @@ final class ReturnCodeCauses {
         CAUSES.put(ReturnCode.SETTING_WARNING, "The setting can't be added, changed or deleted, or its value is invalid.");
         CAUSES.put(ReturnCode.ERROR, "An unexpected error occurred in EDS; returnMessage has the details.");
         CAUSES.put(ReturnCode.NETWORK_ERROR, "EDS could not read from a network resource, e.g. the MasterKey URL.");
-        CAUSES.put(ReturnCode.PRECONDITION_FAILED, "If-Match doesn't match the ETag of the stored content, or the keyVersion of a request of secrets isn't the version of the Circle's stored key.");
+        CAUSES.put(ReturnCode.PRECONDITION_FAILED, "If-Match doesn't match the ETag of the stored content, or the keyVersion of a request of secrets isn't the version of the Circle's stored key, "
+                + "or a new shared value of a chamber is of neither the stored version nor the next.");
         CAUSES.put(ReturnCode.CONTENT_TOO_LARGE, "A content upload larger than eds.stream.max.object.size.");
         CAUSES.put(ReturnCode.RANGE_NOT_SATISFIABLE, "A content download with a Range outside the content.");
         CAUSES.put(ReturnCode.PASSPHRASE_CHANGE_REQUIRED, "The account was made by an administrator, who knows its passphrase, "

@@ -46,9 +46,10 @@ Circle and the Member; it goes with the Trustee. See `fetchTrustees` for who rea
 
 ## POST /trustees/setSecrets
 permission: PROCESS_TRUSTEE
-- ILLEGAL_ACTION: The requesting Member isn't a Trustee of the Circle (e.g. the Stone Administrator without membership).
+- ILLEGAL_ACTION: The requesting Member isn't a Trustee of the Circle (e.g. the Stone Administrator without membership), or the Circle is a room and a `circleKey` is given: a room has no shared value.
 - IDENTIFICATION_WARNING: A Member named in `secrets` isn't a Trustee of the Circle; nothing was changed.
-- PRECONDITION_FAILED: `keyVersion` names another version than the Circle's stored key, or a new `circleKey` of a chamber is of a version other than that one or the next; nothing was changed.
+- VERIFICATION_WARNING: The request is invalid (required fields are missing, values are too long or IDs are invalid; `returnMessage` lists the fields). Or the Circle is a chamber and the given `circleKey` is not a shared value of the convention (JSON with `"e2e": 1` and a `"version"` of 1 or more), an empty one included; nothing was changed.
+- PRECONDITION_FAILED: `keyVersion` names another version than the Circle's stored key, or a new `circleKey` of a chamber is of a version other than the stored one or the next, or of the stored version with another value; nothing was changed.
 
 **Fields:**
 
@@ -56,8 +57,10 @@ permission: PROCESS_TRUSTEE
 |---|---|---|
 | `circleId` | yes | The Circle. |
 | `secrets` | without `circleKey` | A list of `memberId` and `secret`, see `alterTrustee`. An empty `secret` removes it. |
-| `circleKey` | without `secrets` | The external key to store with the Circle, up to 32768 characters, see `updateCircle`. |
-| `keyVersion` | no | The version of a chamber's key which the request stands on (0 if the Circle has none yet): the `version` of the stored `circleKey`, which is JSON with `"e2e": 1` for a chamber. If the stored key is at another version, nothing is set, so a client which acts on an old version can't change the key or hand out the old one over a newer one. A new `circleKey` of a chamber may be of that version (the same value) or the next. Without it nothing is compared. |
+| `circleKey` | without `secrets` | The new shared value of a chamber, up to 32768 characters: JSON of the convention with `"e2e": 1` and a `"version"` of 1 or more. A room has none, so one is refused; omitting it keeps the stored one. |
+| `keyVersion` | no | The version of a chamber's key which the request stands on: the `version` of the stored `circleKey`. A chamber is at version 1 from its creation, so a client which has just made one sends 1. If the stored key is at another version, nothing is set, so a client which acts on an old version can't change the key or hand out the old one over a newer one. Without it the request is not compared to a belief of the client. |
+
+Whether or not `keyVersion` is given, a new `circleKey` of a chamber is of the stored version (the same value) or the next, never lower and never two or more higher.
 
 Requires the trust level `ADMIN` in the Circle. Sets the secrets of several Trustees,
 and the Circle's external key if given, in one step: either all of it is stored or

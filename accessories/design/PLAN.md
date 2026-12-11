@@ -604,8 +604,8 @@ Resource: `GET /members`, `GET /members/{memberId}`. Making, changing the role o
 
 | Operation | Needs | Notes |
 |---|---|---|
-| `POST /circles/createCircle` | any Member | `circleName` (unique, ignoring case), optional `circleKey`, `secret`; the creator is the first Circle administrator, or the Member `memberId` named by an administrator, who must have chosen a passphrase (`ILLEGAL_ACTION` otherwise) |
-| `POST /circles/updateCircle` | a Circle administrator or an administrator | name, `circleKey` (omitting it keeps the key; given by a non-Trustee: `ILLEGAL_ACTION`), avatar |
+| `POST /circles/createCircle` | any Member | `circleName` (unique, ignoring case), optional `chamber` (true for a chamber, final) with the `circleKey` of version 1 for a chamber and none for a room, optional `secret`; the creator is the first Circle administrator, or the Member `memberId` named by an administrator, who must have chosen a passphrase (`ILLEGAL_ACTION` otherwise) |
+| `POST /circles/updateCircle` | a Circle administrator or an administrator | name, avatar; no `circleKey` (any value is `ILLEGAL_ACTION`: the shared value of a chamber is set with the secrets), `chamber` only as the Circle's own kind |
 | `POST /circles/deleteCircle` | the same, with the passphrase | deletes keys, Trustees and Data Objects |
 | `POST /circles/rotateCircle` | the same | sets the rotation of the Circle Secret due and starts it (*Crypto* C6) |
 | `POST /circles/fetchCircles` | any Member | the Member's Circles; all to an administrator; every name to every Member if `eds.show.all.circles` is true |
@@ -1345,8 +1345,9 @@ storage format. It is bound to the Circle, the Data Object and the version of th
 
 ### Chambers: what the stone stores
 
-A chamber is a Circle whose clients encrypt (`E2E.md`); the stone doesn't know the difference and offers
-places for text it never interprets. The stone's own layers stay: the clients' ciphertext is encrypted again
+A chamber is a Circle whose clients encrypt (`E2E.md`); the stone keeps which Circles are chambers (the flag
+`chamber`, chosen when the Circle is made and never changed, R9-E2E-6) and reads only the `e2e` and `version` of a
+chamber's shared value; for the rest it offers places for text it never interprets. The stone's own layers stay: the clients' ciphertext is encrypted again
 by the stone.
 
 | Value | API field | Stored in | How |
@@ -1639,7 +1640,7 @@ The rules:
 - **No `@Version`** on the Circle (decided): it would add a column, a lost update would fail the request
   which waited correctly, and every writer would have to retry. The lock serializes the writers; a version
   only turns a missed refresh into an error, which the test of each writer catches in the build.
-- The writes of the Circle's `external_key`: creation, a new key (`updateCircle`, `alterSecrets`) and the
+- The writes of the Circle's `external_key`: creation, a new key (`alterSecrets`; `updateCircle` takes none since R9-E2E-6) and the
   rotation (`RotationManager.start`), all under the Circle's lock; bulk statements don't touch the column.
 
 #### The order of the locks
@@ -2834,8 +2835,8 @@ Operations of the JSON API without a resource form: `version`, `authenticated`, 
   set as `EDS_CLAIM_CODE` (`claimCode`): without the right code the answer is exactly that
   of an unknown account.
 - **Circles**: any Member creates one and becomes its first administrator (the Stone
-  Administrator may name another Member); `circleName` unique ignoring case; `circleKey` an
-  external key; `avatar`. A Member lists their own Circles by name unless
+  Administrator may name another Member); `circleName` unique ignoring case; `chamber` (the kind, final) and `circleKey` (the shared value of a
+  chamber, `external_key`); `avatar`. A Member lists their own Circles by name unless
   `eds.show.all.circles`; the Stone Administrator sees all. Update and delete need
   administrator of the Circle or the Stone Administrator; `rotateCircle` has the Circle
   Secret rotated now (*Crypto* C6): with an administrator's request it starts at once, with
@@ -3077,7 +3078,7 @@ Rules which came from building Rune and Tolk; all are in the contract.
   bits", the numbers being the settings (*Crypto* §5).
 - **Avatars**: `Member.avatar`, `Circle.avatar`, `Trustee.avatar`/`circleAvatar`: the ID of a picture the
   clients know (at most 32 characters), stored in `eds_members.avatar` and `eds_circles.avatar`.
-  Updating a Circle without `circleKey` keeps the stored external key.
+  Updating a Circle takes no `circleKey`, and the stored external key stays.
 - **Passphrases and settings**: no system salt; the iterations are kept per Member
   (`eds_members.pbe_iterations`), so `eds.crypto.pbe.iterations` counts only for new passphrases and
   may change while Members exist; `Member.settings` (`eds_members.settings`) is the one place for
@@ -3452,7 +3453,7 @@ answers a changed row. It never holds a key or a source.
 | `pbe_iterations` | INTEGER | PBKDF2 iterations of the current passphrase; sealed; 1 to 5,000,000 |
 | `key_algorithm` | VARCHAR(25) | default `MLKEM1024_P384` |
 | `external_key` | TEXT | the Member's public key for chambers, as given by a client |
-| `public_key` | VARCHAR(4096) | ML-KEM-1024 and P-384 public keys, armored |
+| `public_key` | VARCHAR(16384) | ML-KEM-1024 and P-384 public keys, armored |
 | `private_key` | VARCHAR(16384) | the private keys wrapped under the passphrase key, then the MasterKey (*Crypto* §2); for a pending invitation a fixed marker |
 | `member_role` | VARCHAR(10) | default `STANDARD` (`ADMIN`, `STANDARD`, ...) |
 | `stone_administrator` | BOOLEAN | `TRUE` for the account which claimed the stone, NULL for every other; not updatable; `UNIQUE` (NULLs repeat) and `CHECK (NULL or TRUE)` |
@@ -3474,7 +3475,7 @@ VARCHAR(16384) (the Session copy of the private keys, wrapped twice, *Several se
 
 **`eds_circles`**: `external_id` `UNIQUE`; `name` VARCHAR(75); `name_lower` VARCHAR(75)
 `UNIQUE` (a Circle name is unique in the whole stone, ignoring case); `name_skeleton` VARCHAR(256) `UNIQUE` (what the name looks like, sealed); `avatar` VARCHAR(32);
-`external_key` BYTEA (the Circle's key for chambers); `rotate_circle_key_due` TIMESTAMP
+`external_key` BYTEA (the shared value of a chamber); `chamber` INTEGER `DEFAULT 0 NOT NULL`, `CHECK` 0 or 1 (1: a chamber; chosen when the Circle is made, never updated, R9-E2E-6); `rotate_circle_key_due` TIMESTAMP
 (when the Circle Secret is to be rotated next, *Crypto* C6; null: not due; index
 `circle_rotate_due_idx`); `row_mac`.
 
@@ -3775,7 +3776,7 @@ anew.
 | `eds_members` | external_id, name_lower, name, display_name, avatar, member_role, stone_administrator (as a flag), key_algorithm, public_key, recovery_key (NULL is sealed as absent, which differs from an empty text), external_key, salt, pbe_algorithm, pbe_iterations, invitation_expire, must_change_passphrase, name_skeleton |
 | `eds_trustees`, `eds_invitations` | member_id, circle_id, key_id, trust_level |
 | `eds_settings` | name, setting |
-| `eds_circles` | external_id, name_lower, name, avatar, rotate_circle_key_due, name_skeleton |
+| `eds_circles` | external_id, name_lower, name, avatar, rotate_circle_key_due, name_skeleton, chamber, external_key |
 | `eds_features` | name, version, declaration |
 | `eds_circle_features` | circle_id, feature_id, state, folder_id |
 | `eds_metadata` | external_id, circle_id, parent_id (absent while a root is being made), datatype_id |

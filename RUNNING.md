@@ -741,7 +741,7 @@ A seal has no freshness: it does not say that a row is the newest. Someone who c
 So the columns of the rows which are sealed (in every sealed table the row's own `id` first; `eds_members`: external_id,
 name_lower, name, display_name, avatar, member_role, stone_administrator, key_algorithm, public_key, recovery_key, external_key, salt, pbe_algorithm, pbe_iterations,
 invitation_expire, must_change_passphrase, name_skeleton; `eds_trustees`: member_id, circle_id, key_id, trust_level; `eds_invitations`: the same; `eds_circles`:
-external_id, name_lower, name, avatar, rotate_circle_key_due and name_skeleton; `eds_features`: name, version, declaration; `eds_circle_features`: circle_id, feature_id,
+external_id, name_lower, name, avatar, rotate_circle_key_due, name_skeleton, chamber and external_key; `eds_features`: name, version, declaration; `eds_circle_features`: circle_id, feature_id,
 state, folder_id; `eds_metadata` (where a Data Object, folder, thumbnail or entry content row is): external_id, circle_id, parent_id, datatype_id (not
 the names, `media_type` and the dates); `eds_entries`: metadata_id with the external_id and circle_id of that `eds_metadata` row, circle_feature_id,
 kind, position, about_id, owner_tag, author, closed; `eds_settings`: all of it, with the row `eds.seal.manifest` which holds the
@@ -2552,18 +2552,28 @@ writes and reads them.
 |---|---|---|---|
 | A Member's public key | `publicKey` of the account | the Member | everyone who sees the Member |
 | A Member's vault | `vault` of the account | the Member | the Member only |
-| A Circle's shared value | `circleKey` of the Circle | its administrators | its Trustees |
+| Whether a Circle is a chamber | `chamber` of the Circle | the request which creates it, never again | everyone who sees the Circle |
+| A chamber's shared value | `circleKey` of the Circle | its creator (version 1), then its administrators | its Trustees |
 | A Member's secret in a Circle | `secret` of the Trustee | the Member, or an administrator of the Circle | the Member, and the administrators of the Circle |
+
+A Circle is made a room or a chamber in the request which creates it (`chamber` true; left out it is a room),
+and that never changes. A chamber is made with the shared value of version 1 of the convention (JSON with
+`"e2e": 1` and `"version": 1`); a room takes no shared value at all, and `updateCircle` takes none. The
+creator's own secret cannot go with that request (Rune's is bound to the Circle's ID, which is made with the
+Circle), so it follows with `setSecrets` and `keyVersion` 1.
 
 A secret given with an invitation waits with it and becomes the invited Member's
 when they accept. `POST /trustees/setSecrets` sets the secrets of several Trustees,
-and the shared value, in one step: all or nothing.
+and a new shared value of a chamber, in one step: all or nothing.
 
 Rune follows one convention for these values (`E2E.md`); Tolk has none, as it does not work with chambers. Any other client
-may follow its own, in its own Circles. The walk-through below uses nothing but
+may follow its own in the secrets of its own chambers, but the shared value of a chamber must be the convention's JSON (the stone reads
+its `e2e` and `version`), so what a client says about its own method goes into the secret. The walk-through below uses nothing but
 `curl`, `jq` and OpenSSL: two people share a file which the stone can't read. It is
 an example of the fields, not a recommendation for the cryptography (the file has
-no integrity protection, for one). It was run against a stone as it stands here.
+no integrity protection, for one, and it does not follow the content format of the convention, which the stone
+does not check today but may refuse in a chamber later). The walk-through was run against an earlier stone, which took a free text as the shared value
+of a room; its steps for the chamber below were rewritten for the flag and not run again.
 
 ```sh
 EDS=${EDS:-http://localhost:8080/api/v1}
@@ -2596,14 +2606,23 @@ done
 call /members/updateMember "$(jq -n --arg c "$ALICE" --rawfile k alice.pub '{accountName:"alice",credential:$c,publicKey:$k}')" >/dev/null
 call /members/updateMember "$(jq -n --arg c "$BOB" --rawfile k bob.pub '{accountName:"bob",credential:$c,publicKey:$k}')" >/dev/null
 
-# Alice makes the Circle's key, wraps it for herself, and creates the Circle.
+# Alice makes the Circle's key and wraps it for herself. What the clients agree on about the method goes into
+# each secret: here the secret is JSON of this example, with the method and the wrapped key.
 openssl rand -out circle.key 32
 wrap() { base64 -d "$1" > wrap.der; openssl pkeyutl -encrypt -pubin -keyform DER -inkey wrap.der -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 -in circle.key | base64 -w0; }
-C=$(call /circles/createCircle "{\"accountName\":\"alice\",\"credential\":\"$ALICE\",\"circleName\":\"two friends\",\"circleKey\":\"openssl: rsa-oaep-sha256 wraps the key, aes-256-cbc the files\",\"secret\":\"$(wrap alice.pub)\"}" | jq -r .circleId)
+secret() { jq -cn --arg k "$(wrap "$1")" '{how:"openssl: rsa-oaep-sha256 wraps the key, aes-256-cbc the files",key:$k}'; }
+
+# She creates a CHAMBER: the kind and the shared value of version 1 of the convention go with the request, and
+# the kind never changes. (A room takes no shared value: the same request without "chamber" and "circleKey" makes one.)
+VALUE='{"e2e":1,"suite":1,"version":1,"earlier":{}}'
+C=$(call /circles/createCircle "$(jq -n --arg c "$ALICE" --arg v "$VALUE" '{accountName:"alice",credential:$c,circleName:"two friends",chamber:true,circleKey:$v}')" | jq -r .circleId)
+
+# Her own secret follows, standing on version 1 of the chamber's key.
+call /trustees/setSecrets "$(jq -n --arg c "$ALICE" --arg i "$C" --arg m "$A" --arg s "$(secret alice.pub)" '{accountName:"alice",credential:$c,circleId:$i,keyVersion:1,secrets:[{memberId:$m,secret:$s}]}')" >/dev/null
 
 # She takes Bob's public key from EDS, wraps the key for him, and adds him.
 call /members/fetchMembers "{\"accountName\":\"alice\",\"credential\":\"$ALICE\",\"memberId\":\"$B\"}" | jq -r '.members[0].publicKey' > bob.fetched.pub
-call /trustees/addTrustee "{\"accountName\":\"alice\",\"credential\":\"$ALICE\",\"circleId\":\"$C\",\"memberId\":\"$B\",\"trustLevel\":\"WRITE\",\"secret\":\"$(wrap bob.fetched.pub)\"}" >/dev/null
+call /trustees/addTrustee "$(jq -n --arg c "$ALICE" --arg i "$C" --arg m "$B" --arg s "$(secret bob.fetched.pub)" '{accountName:"alice",credential:$c,circleId:$i,memberId:$m,trustLevel:"WRITE",secret:$s}')" >/dev/null
 
 # She encrypts a file herself and stores what comes out.
 echo 'We meet on the bench at noon.' > note.txt
@@ -2611,7 +2630,7 @@ openssl enc -aes-256-cbc -pbkdf2 -pass file:circle.key -in note.txt -out note.en
 D=$(call /data/addData "{\"accountName\":\"alice\",\"credential\":\"$ALICE\",\"circleId\":\"$C\",\"dataName\":\"note\",\"data\":\"$(base64 -w0 note.enc)\"}" | jq -r .dataId)
 
 # Bob fetches his secret, unwraps the key with his private key, and reads.
-call /trustees/fetchTrustees "{\"accountName\":\"bob\",\"credential\":\"$BOB\",\"circleId\":\"$C\",\"memberId\":\"$B\"}" | jq -r '.trustees[0].secret' | base64 -d \
+call /trustees/fetchTrustees "{\"accountName\":\"bob\",\"credential\":\"$BOB\",\"circleId\":\"$C\",\"memberId\":\"$B\"}" | jq -r '.trustees[0].secret | fromjson | .key' | base64 -d \
   | openssl pkeyutl -decrypt -inkey bob.pem -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 -out bob.circle.key
 call /data/fetchData "{\"accountName\":\"bob\",\"credential\":\"$BOB\",\"dataId\":\"$D\"}" | jq -r .data | base64 -d \
   | openssl enc -d -aes-256-cbc -pbkdf2 -pass file:bob.circle.key
@@ -2861,8 +2880,9 @@ below); `tolk status --watch` is the line-by-line live view.
 - **Chambers:** Tolk does not work with chambers: it has no code for their keys or their encrypted
   content. `tolk rooms` lists one like any other room; what would read or change what is in it, that is `send`,
   `get`, `ls`, `mkdir`, `mv`, `cp` and `rm`, it
-  refuses with exit code 7 (use Rune). Tolk makes, joins and administers no chamber and no room
-  (`tolk help chambers`). A chamber which the stone presents with no mark at all is not recognised. Files
+  refuses with exit code 7 (use Rune) if the stone says the room is a chamber (its `chamber` flag) or gives a
+  shared value for it: either is enough. Tolk makes, joins and administers no chamber and no room
+  (`tolk help chambers`). A chamber which the stone presents with neither mark is not recognised. Files
   `device-*.bin` in the configuration directory, which an earlier Tolk kept, are no longer read and can be
   deleted. `tolk help chambers` tells the rest.
 - **Features:** Tolk does not use the features of a room (`FEATURES.md`); it offers them to a

@@ -31,8 +31,10 @@ encrypts what it gets as it always did, and never sees the content. It is option
 Words (in Rune; Tolk does not work with chambers): a **room** is a Circle without E2E, the stone is trusted (the default);
 a **chamber** (German "Kammer") is a Circle with E2E. The variant is chosen when the Circle is
 created and stays: converting would mean encrypting everything again from a client. The clients
-warn at creation that everyone in a chamber needs a client that supports chambers. In the backend
-there are no such words: the stone does not know the difference.
+warn at creation that everyone in a chamber needs a client that supports chambers. The backend
+keeps the choice as a flag of the Circle (`Circle.chamber`, `eds_circles.chamber`): it is given in the request
+which creates the Circle, it is part of the row seal, and nothing a client sends can change it (see "The
+kind of a Circle"). It still does not look inside a chamber's content.
 
 Goals: a Circle whose content the stone cannot read, without people knowing what a key is; no
 moment where two people must be online together (inviting, joining, adding a device and removing
@@ -49,13 +51,14 @@ people who meet (QR code, NFC), which belongs to the apps; a phone app.
 |---|---|---|---|---|---|
 | Public key of a Member | `Member.publicKey` | `eds_members.external_key` (TEXT, as given) | the Member | Members who share a Circle with them | the account |
 | Vault of a Member | `Member.vault` | `eds_members.external_vault` (TEXT, as given) | the Member | the Member only | the account |
-| Shared value of a Circle | `Circle.circleKey` | `eds_circles.external_key` (BYTEA, sealed) | a Circle Administrator | every Trustee | the Circle |
+| Kind of a Circle | `Circle.chamber` | `eds_circles.chamber` (INTEGER 0 or 1, in the row seal) | the request which creates the Circle, never again | everybody who sees the Circle | the Circle |
+| Shared value of a Circle | `Circle.circleKey` | `eds_circles.external_key` (BYTEA, sealed, also in the row seal) | the request which creates a chamber (version 1), then a Circle Administrator through `setSecrets` | every Trustee | the Circle |
 | Secret of a Member in a Circle | `Trustee.secret` | `eds_trustees.external_key` (BYTEA, sealed) | the Member themselves, or a Circle Administrator | the Member themselves and the Circle's Administrators | the membership |
 | The same secret while the invitation is pending | `secret` of `inviteMember` | `eds_invitations.external_key` (BYTEA, sealed) | the inviter | nobody; carried over to the Trustee on acceptance | the invitation |
 
 On names: in `eds_members` the column `external_key` holds the API's `publicKey`, while `public_key`
-and `private_key` are the stone's own keys of the Member. All five values are optional text and EDS
-never looks inside.
+and `private_key` are the stone's own keys of the Member. The kind is a flag the stone itself keeps; the five other values are optional text, and the stone looks inside only
+at the shared value of a chamber (its `e2e` and `version`, see "The kind of a Circle"), never at a secret, a key or the vault.
 
 - **At rest:** the vault and the public key are stored as given, like the settings. The Circle's
   shared value is sealed (AES-GCM) with an HKDF subkey of the Circle Secret (salt `eds/circle`, label
@@ -73,6 +76,42 @@ never looks inside.
   can only repair a missing or outdated secret if it sees which ones are. A careful client stores a
   secret wrapped for its Member, so reading it gives an Administrator nothing.
 
+### The kind of a Circle
+
+- **Chosen when the Circle is made, and kept.** `createCircle` takes `chamber` (true for a chamber; false or
+  absent for a room, so a client which does not know the flag makes rooms). The stone stores it in
+  `eds_circles.chamber`, the entity never updates the column, and the flag is part of the row seal
+  (as is the encrypted shared value, `external_key`). The Circle answer (`fetchCircles`, `GET /circles`,
+  `GET /circles/{circleId}`, and the Circles of a Member answer) carries `chamber`, always present, to everybody who
+  sees the Circle, the Stone Administrator and Members who are no Trustee included; only the Trustees
+  get the shared value.
+- **A room has no shared value.** A `circleKey` in the request which creates it, in `updateCircle` or in
+  `setSecrets` is refused with `ILLEGAL_ACTION` (405, return code 5): "A room has no shared value: the kind of
+  a Circle is chosen when it is made." The secrets of Trustees in a room stay the clients' business, as before.
+- **A chamber has its shared value from its creation.** The request which creates it carries the shared
+  value of version 1 (JSON with `"e2e": 1` and `"version": 1`, an integer read exactly); without one, or with one
+  which is not of the convention or of another version, it is refused with `VERIFICATION_WARNING` (406). The
+  Stone Administrator, who has no keys, cannot make a chamber for another Member (`ILLEGAL_ACTION`): the first
+  administrator has to hold the room key. The first secret cannot go with the request, as the secret is bound
+  to the Circle's ID, which the stone makes when it saves the Circle. So the creator's own secret follows in
+  `setSecrets` with `keyVersion` 1 and no `circleKey`. If the second request never comes (a closed tab), the
+  chamber exists with its shared value, one Trustee, no secret and no content: never a room which was meant
+  to be a chamber. Rune then offers "delete this unfinished chamber" (it asks for the passphrase) or, in the same
+  session, tries the secret again.
+- **The kind cannot be changed.** `updateCircle` accepts `chamber` only as the kind the Circle has and
+  otherwise refuses with `ILLEGAL_ACTION` ("The kind of a Circle can not be changed."), and takes no `circleKey`
+  at all, for a room or for a chamber: the shared value of a chamber is changed with the secrets.
+- **A chamber never loses its shared value or goes down in version**: see the rules of `setSecrets` below. An
+  empty `circleKey` is not of the convention, so nothing removes the value; `circleKey` left out keeps the stored one.
+- **What is not checked:** that the content of a chamber is encrypted at all or well. The stone cannot tell.
+  Until the outer form of content is checked (R9-E2E-7, not built), a client which writes clear content into a
+  chamber is not stopped, and the stone's own copy or move between Circles can put a chamber's content into a room
+  or the other way round.
+- **A database made before the flag** (EDS 2.0 is not released, the schema version stays 4) has no `chamber`
+  column, and the seal of every Circle row has one field more: the stone checks for the column at start-up and
+  stops with "The database was made before the chamber flag of eds_circles: create it anew (RUNNING.md)". No
+  migration, no repair. The check goes when 2.0 is out, then a change of the schema is a migration.
+
 ### The rules
 
 - A Member sets their own secret in a Circle whatever their trust level, READ included.
@@ -86,23 +125,30 @@ never looks inside.
   Circle is locked meanwhile. At most 500 secrets (`MAX_SECRETS_PER_REQUEST`), a `memberId` that is
   not a Trustee fails the whole request.
 - **Compare-and-set of the key version.** A `setSecrets` request may say the version of the chamber's
-  key it stands on (`keyVersion`, 0 if there is none yet). The stone reads the version from the
-  stored shared value (the JSON field `version` where `e2e` is 1; a value that is not that has version
-  0) under the lock and refuses with `PRECONDITION_FAILED` (412) if the Circle is at another one
+  key it stands on (`keyVersion`; a chamber is at version 1 from its creation, so a client which has
+  just made one sends 1, and 0 is refused for a chamber). The stone reads the version from the
+  stored shared value (the JSON field `version` where `e2e` is 1) under the lock and refuses with `PRECONDITION_FAILED` (412) if the Circle is at another one
   ("The key of the Circle is of version n, not m: it was changed meanwhile. Read it again; no secret
-  was set."). A new shared value must carry the stored version or the next, never lower, and the
-  same version must be the same value. Two Administrators who act on one version cannot both win.
+  was set."). Two Administrators who act on one version cannot both win.
+- **The version rules hold with or without `keyVersion`.** A new shared value of a chamber must be of the
+  convention (otherwise `VERIFICATION_WARNING`), carry the stored version or the next, never lower and never
+  two or more higher (otherwise `PRECONDITION_FAILED`), and of the stored version it must be the stored value.
+  A request without `circleKey` leaves the stored one, also in a chamber. A room given a `circleKey` is
+  `ILLEGAL_ACTION` and nothing of the request is set.
 - Replacing or removing the public key or the vault of an account that has a vault needs the
   passphrase, not a Session (a stolen Session cannot take the keys away). The first public key and
   vault may come with a Session: Rune makes them after a login, when the account has no vault.
-- EDS does not check that a Circle with secrets is used sensibly. A copy between Circles made by the
-  stone, for one, copies content the target cannot read. The clients have to know.
+- EDS does not check that a chamber is used sensibly: the secrets of a room are the clients' business, and the
+  stone's own copy of a file or entry between Circles still copies content the target cannot read (the
+  content is bound to its Circle), or puts a chamber's content into a room. The clients have to know.
 
 ### The API
 
 | Operation | Change |
 |---|---|
-| `createCircle` | optional `secret`: the creator's own secret, set with the Circle |
+| `createCircle` | `chamber` (true for a chamber; absent or false for a room) and, for a chamber, `circleKey`: the shared value of version 1; refused for a room. Optional `secret`: the creator's own secret, set with the Circle (Rune sends it for a chamber in `setSecrets`, with `keyVersion` 1) |
+| `updateCircle` | takes no `circleKey`; `chamber` only as the Circle's own kind |
+| `fetchCircles`, `GET /circles`, `GET /circles/{circleId}` | return `chamber` to everybody who sees the Circle |
 | `addTrustee` | optional `secret` for the new Trustee |
 | `inviteMember` | optional `secret`, kept with the invitation and carried over on acceptance. A name that exists already is added at once and gets it as a Trustee |
 | `alterTrustee` | optional `secret`; with only a `secret`, a Trustee may call it for their own `memberId` whatever their level, and a Circle Administrator for anyone of the Circle. An empty secret removes it |
@@ -124,6 +170,7 @@ The ID-based resource API has the same fields as its POST twins, except for the 
 | Hidden file and folder names | in place: see "Names" |
 | Content bound to its Data Object | nothing: a matter of the content format |
 | Playing video while it is fetched | nothing: ranges of ciphertext are served |
+| Another form of the shared value (a post-quantum suite) | nothing while it keeps `e2e` 1 and an integer `version`: the stone reads exactly these two fields of a chamber's value. A different top-level tag needs a change of the stone's behaviour (not of its data) |
 
 ### Tests
 
@@ -131,7 +178,7 @@ The ID-based resource API has the same fields as its POST twins, except for the 
 database, removal, with the Trustee, `setSecrets` all or nothing and by key version, invitations,
 a new passphrase, a new MasterKey, the vault, the limits) and `ShareBeanDataTest` (Name Keys) in
 eds-core; FitNesse `EDS.API` covers the secrets in its Trustees section; `RUNNING.md` ("Encrypting
-in the Client") walks through a Circle used with RSA keys from OpenSSL that EDS never saw.
+in the Client") walks through a chamber whose Members keep RSA keys from OpenSSL in the secrets, keys which EDS never saw.
 
 ## The convention of the clients
 
@@ -177,13 +224,15 @@ beside this one without the stone noticing.
 - 256 random bits per Circle with a version that starts at 1, made by the client that creates the
   Circle.
 - **The Circle's shared value** says that the Circle follows this convention, the suite, the current
-  version, and holds the earlier room keys, each sealed under the current one. Its presence is what
-  makes a room a chamber.
+  version, and holds the earlier room keys, each sealed under the current one. The flag `chamber` is what
+  makes a Circle a chamber, and the stone gives a chamber its shared value from its creation on; the two
+  are checked against each other by the clients (see "The kind of a Circle").
 - **A Member's secret** holds the current room key wrapped for that Member, either to their public
   key or, until they have one, under the invite secret. The binding (Circle, Member, version) is
   authenticated.
-- **A device remembers** which rooms are chambers. If the stone later presents such a room without
-  its shared value, the client refuses to write to it instead of sending plain content.
+- **A device remembers** which rooms are chambers. If the stone later presents such a room as a room,
+  or as a chamber without its shared value, the client refuses to write to it instead of sending plain content.
+  Rune also refuses on any disagreement of the flag and the shared value (`RUNE.md`).
 
 ### Inviting
 
@@ -238,8 +287,11 @@ Who Gets the Key, and How", is the same from the side of the people.
 
 ### Clients that do not know chambers
 
-The stone cannot keep them out. Such a client shows a chamber as a room with unreadable files and chat,
-and what it writes there is not protected. A client that follows the convention recognises content
+The stone knows the kind, but it does not check the content: until the outer form of content is checked
+(R9-E2E-7, not built), it cannot keep such clients out of a chamber. They cannot make a chamber, and
+cannot write a shared value into a room (the flag is absent = room), but a client which does not know the flag
+and writes into a chamber shows it as a room with unreadable files and chat, and what it writes there is not
+protected. A client that follows the convention recognises content
 without the convention's first bytes, shows it as not protected and does not pass it off as part of
 the chamber. Hence the warning when a chamber is created.
 
@@ -364,7 +416,8 @@ stone refuses the second one anyway, at the cost of a new Name Key on a move bet
   kept: that a Member reports, to which room and when, and the length of the sealed signal.
 - Who is connected, and to which rooms; and of a call who calls whom and when, never what is said
   (`FEATURES.md`, "What protects a call").
-- That a room is a chamber.
+- That a room is a chamber: it is the stone's own flag, chosen at creation. This adds nothing the stone could not see before, as the
+  shared value was there already.
 
 And limits of what is protected:
 
@@ -384,8 +437,16 @@ And limits of what is protected:
   stamp can relabel a sealed position (the room key is shared by the whole room, so the seal cannot tell
   who sealed) and can pass an old sealed signal again; a reader takes only a position newer than the one
   it has.
-- **A room which became a chamber** stays a room in a device's cache until the device forgets it, so a
-  position, an entry or a call signal it writes until then is plain.
+- **The flag is what the stone says.** A stone which answers a chamber as a room, and gives no shared value
+  with it, is believed by a device which has not seen the chamber: the flag is what the stone says; a stone
+  which lies about it and about the key together is not stopped on a device which has not seen the
+  chamber. What the flag adds is a second signal which the stone must lie about consistently (the flag, the
+  shared value and the secret of the Trustee), and Rune refuses on any disagreement. A device which has made
+  or joined the chamber remembers it. Against someone who writes the database, the row seal detects a
+  changed `chamber` or `external_key` when the row is read (`SECURITY.md`, "What a chamber protects against").
+  The clients' list of known chambers travelling with the account is open (R9-E2E-3b).
+- **A room never becomes a chamber** (nor the other way round): the kind is chosen at creation, so a
+  device's cache of a room's kind is not out of date for that reason.
 - **Content is not bound to its Data Object.** The stone could present one file of a room in the place of
   another of the same room. It can neither read nor change either.
 
@@ -406,7 +467,11 @@ Tolk does not work with chambers (`TOLK.md`, "End-to-end"); a design for end-to-
   fingerprints prove too little. With them the clients could also remember, per chamber, the highest
   version of the room key they saw.
 - **The author inside the encrypted body of an entry,** so a stone cannot show it as another's: not in 2.0.
-- **Whether the stone should refuse** its own copy between Circles when one has a shared value: decided
-  no, as EDS does not interpret.
+- **The stone's own copy and move between Circles:** with the flag the stone can refuse it when either
+  Circle is a chamber, by comparing two flags and not by interpreting content. Decided yes, as the ticket
+  R9-E2E-7 (with the refusal of clear content in a chamber); not built.
+- **A signed statement of the Circle Administrator over (Circle, kind),** so a lying stone could be caught by a
+  device which has not seen the chamber: rejected for 2.0 (it would make keys compulsory for every account); it
+  shares a format with the signed lists of Members above.
 - A post-quantum suite is added in the clients when browsers offer ML-KEM dependably; improvements such as
   playing a video while it is fetched, and certificate pinning, are open.

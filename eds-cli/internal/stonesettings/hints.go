@@ -54,7 +54,7 @@ func Hints() []Hint {
 		},
 		{
 			Variable: "EDS_INSECURE_REQUESTS", Also: []string{"EDS_PUBLIC_HOST", "EDS_TLS_CERT"},
-			Text: i18n.T("Whether the stone answers plain HTTP beside HTTPS: redirect, enabled or disabled. It needs EDS_TLS_CERT, and redirect needs EDS_PUBLIC_HOST as well. Set on the container; look at the stone's own 'stone check'."),
+			Text: i18n.T("Whether the stone answers plain HTTP beside HTTPS: redirect, enabled or disabled. Disabled opens no plain port and needs EDS_TLS_CERT (without a certificate the stone does not start), and redirect needs EDS_PUBLIC_HOST as well. Set on the container; look at the stone's own 'stone check'."),
 			More: i18n.T("RUNNING.md: Properties, TLS settings of the stone."),
 			Doc:  Doc{Row: true, RowWords: []string{"redirect", "enabled", "disabled"}},
 		},

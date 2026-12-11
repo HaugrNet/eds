@@ -339,6 +339,23 @@ func TestAmbiguousRoomInAMixedCommand(t *testing.T) {
 	}
 }
 
+// a12: the help topic says what a name which is also an ID does, and that names are exact, in both languages.
+func TestAddressesHelpTellsTheLookup(t *testing.T) {
+	setup(t)
+	for lang, parts := range map[string][]string{
+		"en": {"refuses it with exit code 2", "compared exactly", "C:\\dir is no address"},
+		"de": {"Exit-Code 2 ab", "genau verglichen", "C:\\dir ist also keine Adresse"},
+	} {
+		// The help wraps its lines: compare the words.
+		out := strings.Join(strings.Fields(must(t, "", "help", "addresses", "--lang", lang)), " ")
+		for _, part := range parts {
+			if !strings.Contains(out, part) {
+				t.Errorf("help addresses (%s) lacks %q", lang, part)
+			}
+		}
+	}
+}
+
 // A name the stone supplies passes clean in the refusal: an ESC in a room name never reaches the terminal.
 func TestTheRefusalShowsNoRawEscape(t *testing.T) {
 	work, _ := world(t)

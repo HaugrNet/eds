@@ -2842,6 +2842,14 @@ administrator knows: it is told to choose its own in Rune first, and `register s
 terminal lets the person choose it at once. A script can not onboard such an account (`register stone`
 without a terminal refuses with exit 3) until a person has chosen the passphrase in Rune.
 
+A file is named by the room it lies in, as a read-only prefix: `[stone:]room/folder/file`. Tolk
+looks the room up in the rooms you may see and never makes one (an unknown room is exit code 4). A name is tried as
+a name and as an ID; when it is the name of one room or file and the ID of another, Tolk refuses it with exit
+code 2 and says so: write the ID of the first or the name of the other. Names are compared exactly as `tolk rooms` and
+`tolk ls` show them (capitals, accents and spaces count). `\:`, `\/` and `\\` write a colon, slash or backslash inside
+a name; any other backslash is a usage error (exit code 2), so `C:\dir` is no address. A room named `*` is reached by
+its ID. `tolk help addresses` tells the rest.
+
 Tolk has no chat, calendar, plans, location or entries: people use Rune for them,
 and `tolk chat`, `tolk calendar`, `tolk plan`, `tolk location`, `tolk entry` and
 `tolk features` are unknown commands (exit code 2). `tolk` alone prints the help.

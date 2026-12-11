@@ -153,6 +153,8 @@ func helpTopics() []helpTopic {
 					i18n.T("Every room you are in on the stone \"work\". The quotes keep the shell from the star.")),
 				text(i18n.T("Where several addresses may be given, Tolk goes on with the rest when one fails, reports each of them, and ends with 0 only if all succeeded.")),
 				text(i18n.T("Write \\: and \\/ for a colon or slash inside a name, or use the ID of the room or file in place of its name.")),
+				text(i18n.T("A backslash escapes only \\\\, \\: and \\/; any other backslash is an error, so a path such as C:\\dir is no address.")),
+				text(i18n.T("A name is looked up as it is written, and as the ID. When it is the name of one room or file and the ID of another, Tolk refuses it with exit code 2: write the ID of the first, or the name of the other. Names are compared exactly, as 'tolk rooms' and 'tolk ls' show them: capitals, accents and spaces count. A room named * is reached by its ID. Tolk never makes a room: an address with no room is exit code 4.")),
 			}}},
 		},
 		{

@@ -1,8 +1,17 @@
 // Package address parses Tolk's addresses: stone:room/path.
 //
-// The stone and its colon may be left out for the default stone. A colon or
-// slash inside a name is written with a backslash (\: \/ \\). "@name" names a
-// group of addresses from the config, and "stone:*" every room on a stone.
+// The stone and its colon may be left out for the default stone. A colon,
+// slash or backslash inside a name is written with a backslash (\: \/ \\);
+// any other backslash is an error, so work\dir is not the room "workdir" and
+// a Windows path is no address. "@name" names a group of addresses from the
+// config, and "stone:*" every room on a stone. A room named "*" cannot be
+// written as a name (even \* is refused): it is reached by its ID.
+//
+// The first element is the room, the rest a path below it; a trailing
+// slash means a folder. The room is only ever looked up, never made: the
+// lookup (service.Stone.Room, service.lookup) tries the name and the ID,
+// compares exactly (no case folding, no Unicode normalisation) and refuses a
+// string which is the name of one object and the ID of another.
 package address
 
 import (

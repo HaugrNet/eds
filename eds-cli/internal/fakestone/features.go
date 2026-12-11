@@ -331,14 +331,28 @@ func (s *Stone) Secret(roomName, user string) string {
 }
 
 // PutFile stores a file at the top of a room as an app would which sends
-// the content as it is.
-func (s *Stone) PutFile(roomName, name string, content []byte) {
+// the content as it is. It returns the ID of the file; empty if there is no room of that name.
+func (s *Stone) PutFile(roomName, name string, content []byte) string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if r := s.roomByName(roomName); r != nil {
 		e := &Entry{ID: s.id("d"), RoomID: r.id, FolderID: r.id, Name: name, Content: content, ETag: "\"plain\""}
 		s.entries[e.ID] = e
+		return e.ID
 	}
+	return ""
+}
+
+// PutFolder makes a folder at the top of a room, and returns its ID; empty if there is no room of that name.
+func (s *Stone) PutFolder(roomName, name string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if r := s.roomByName(roomName); r != nil {
+		e := &Entry{ID: s.id("d"), RoomID: r.id, FolderID: r.id, Name: name, Folder: true}
+		s.entries[e.ID] = e
+		return e.ID
+	}
+	return ""
 }
 
 // chamberVersion is what the stone reads of a shared value: the version of

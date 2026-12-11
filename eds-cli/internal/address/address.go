@@ -37,6 +37,10 @@ func Parse(s string) (Address, error) {
 		return a, fmt.Errorf("%q is a group, not an address", s)
 	}
 
+	if err := checkEscapes(s); err != nil {
+		return a, err
+	}
+
 	// Split off the stone at the first unescaped colon.
 	stone, rest, hasStone := cutUnescaped(s, ':')
 	if hasStone {
@@ -54,8 +58,10 @@ func Parse(s string) (Address, error) {
 	if rest == "" {
 		return a, fmt.Errorf("address %q names no room", s)
 	}
+	// A slash at the end which is not escaped makes a folder. The split tells whether it is escaped,
+	// not the character before it, which may be an escaped backslash (a\\/).
 	parts := splitUnescaped(rest, '/')
-	if strings.HasSuffix(rest, "/") && !strings.HasSuffix(rest, `\/`) {
+	if len(parts) > 1 && parts[len(parts)-1] == "" {
 		a.Dir = true
 		parts = parts[:len(parts)-1]
 	}
@@ -97,6 +103,21 @@ func (a Address) String() string {
 		b.WriteByte('/')
 	}
 	return b.String()
+}
+
+// checkEscapes refuses a backslash which escapes nothing: the escapes are \\, \: and \/ only. So work\dir
+// is not the room "workdir", and a Windows path typed as an address is an error at parse time.
+func checkEscapes(s string) error {
+	for i := 0; i < len(s); i++ {
+		if s[i] != '\\' {
+			continue
+		}
+		if i+1 >= len(s) || !strings.ContainsRune(`\:/`, rune(s[i+1])) {
+			return fmt.Errorf(`address %q has a backslash which escapes nothing; write \\ for a backslash, \: for a colon and \/ for a slash inside a name`, s)
+		}
+		i++
+	}
+	return nil
 }
 
 func cutUnescaped(s string, sep byte) (before, after string, found bool) {

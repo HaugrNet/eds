@@ -55,7 +55,7 @@ type Place struct {
 }
 
 // Find follows a path below a room. Each name is looked up among the
-// entries of the folder before it, by name first and then by ID. Folders on
+// entries of the folder before it, by name and by ID (see lookup). Folders on
 // the way must exist; the last name may be missing.
 func (st *Stone) Find(ctx context.Context, room *Room, path []string) (*Place, error) {
 	if refusal := room.Refusal(); refusal != nil {
@@ -67,7 +67,10 @@ func (st *Stone) Find(ctx context.Context, room *Room, path []string) (*Place, e
 		if err != nil {
 			return nil, err
 		}
-		entry := pick(entries, name)
+		entry, err := lookup(entries, name)
+		if err != nil {
+			return nil, err
+		}
 		if i == len(path)-1 {
 			place.Name, place.Entry = name, entry
 			return place, nil
@@ -138,7 +141,11 @@ func (st *Stone) MakeFolders(ctx context.Context, room *Room, path []string) (st
 		if err != nil {
 			return "", err
 		}
-		if entry := pick(entries, name); entry != nil {
+		entry, err := lookup(entries, name)
+		if err != nil {
+			return "", err
+		}
+		if entry != nil {
 			if !entry.IsFolder() {
 				return "", exit.New(exit.Usage, "%s", i18n.T("%q in %s is a file, not a folder.", name, where(room, path[:i])))
 			}
@@ -192,18 +199,32 @@ func CheckWrite(room *Room) error {
 	return nil
 }
 
-func pick(entries []Entry, name string) *Entry {
+// lookup finds the entry a name stands for: the entry of that name, or the entry of that ID. When the
+// name is that of one entry and the ID of another, it is refused with exit 2 (R9-TOLK-1), so a name is
+// never silently another object; the one hidden by the name is reached by its ID and the other by its
+// name. One entry which matches both ways is that entry. None: nil. The comparison is exact.
+func lookup(entries []Entry, name string) (*Entry, error) {
+	var byName, byID *Entry
 	for i := range entries {
-		if entries[i].DataName == name {
-			return &entries[i]
+		if byName == nil && entries[i].DataName == name {
+			byName = &entries[i]
+		}
+		if byID == nil && entries[i].DataID == name {
+			byID = &entries[i]
 		}
 	}
-	for i := range entries {
-		if entries[i].DataID == name {
-			return &entries[i]
-		}
+	if byName != nil && byID != nil && byName != byID {
+		return nil, Ambiguous(name, byName, byID)
 	}
-	return nil
+	if byName != nil {
+		return byName, nil
+	}
+	return byID, nil
+}
+
+// Ambiguous is the refusal for a name which is the name of one entry and the ID of another.
+func Ambiguous(name string, byName, byID *Entry) *exit.Error {
+	return exit.New(exit.Usage, "%s", i18n.T("%q is the name of the entry with the ID %q and also the ID of the entry named %q. Write the ID of the first, or the name of the second.", name, byName.DataID, byID.DataName))
 }
 
 // where names a folder for a message: the room, and the path below it.

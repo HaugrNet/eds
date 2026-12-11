@@ -92,6 +92,8 @@
   "Sending": "Sende",
   "Sent %s to %s (%s).": "%s an %s gesendet (%s).",
   "Several rooms on %q are named %q. Use the room's ID.": "Mehrere Räume auf %q heißen %q. Verwende die ID des Raums.",
+  "%q on the stone %q is the name of the room with the ID %q and also the ID of the room named %q. Write the ID of the first, or the name of the second.": "%q auf dem Stein %q ist der Name des Raums mit der ID %q und zugleich die ID des Raums namens %q. Schreibe die ID des ersten oder den Namen des zweiten.",
+  "%q is the name of the entry with the ID %q and also the ID of the entry named %q. Write the ID of the first, or the name of the second.": "%q ist der Name des Eintrags mit der ID %q und zugleich die ID des Eintrags namens %q. Schreibe die ID des ersten oder den Namen des zweiten.",
   "The download of %s was interrupted after %s: %v. Run the command again to continue.": "Der Download von %s wurde nach %s unterbrochen: %v. Führe den Befehl noch einmal aus, um fortzusetzen.",
   "The download of %s was interrupted: %v": "Der Download von %s wurde unterbrochen: %v",
   "The group %q has an invalid address: %v": "Die Gruppe %q hat eine ungültige Adresse: %v",

@@ -2864,7 +2864,7 @@ below); `tolk status --watch` is the line-by-line live view.
   memory, the time of a request and its storage, and when that is full. The arrow keys,
   `j` and `k`, and the mouse select; `d` shows the day instead of the recent load; `r`
   asks at once; `q` ends it. It needs a terminal of at least 100 x 30, reads each stone
-  with its status key or the session of its account, asks for no passphrase of its own
+  with its status key or the session of its account, asks for no passphrase once the container is open (as for `tolk status`)
   and changes nothing; a stone which does not answer is marked with the time of its last
   answer and is asked again. Without colour (`NO_COLOR`, `TERM=dumb`) and where the
   locale is not UTF-8 it draws with plain characters. Without a terminal it exits with

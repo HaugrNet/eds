@@ -83,7 +83,7 @@ Rules which hold for all three:
   stone tells), so a stone which hangs is given up after 15 seconds and does not hold the others; a stone which does
   not answer keeps its numbers, is marked with the time of its last answer, is asked again after twice the time
   (at most 30 seconds) and at its own interval again when it answers. A stone is read with its status key, or with
-  the session of the account which the container holds for it, and asks for nothing more: no passphrase, no login in
+  the session of the account which the container holds for it, and asks for nothing more: once the container is open (before the screen starts) no passphrase, no login in
   the view, nothing is saved. The view shows only the general numbers of the status. Known limit: the container is
   opened as `tolk status` opens it, through a running agent if there is one, and a login through the agent holds
   the agent's lock for up to a minute, so one hanging stone which is read by its account (no key) can delay the other

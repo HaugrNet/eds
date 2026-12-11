@@ -235,7 +235,7 @@ func helpTopics() []helpTopic {
 						i18n.T("Make a folder; -p also makes the folders above it.")),
 					cmd("tolk rm <address> … [--yes]",
 						i18n.T("Delete files or folders. Tolk asks first, unless --yes is given.")),
-					text(i18n.T("-- ends the flags of rm, get and send: every word after it is an address or a file name, also one which starts with a dash, as in \"tolk rm -- -room/a.txt\". A size which is not a number, such as nan, or is below one byte is refused.")),
+					text(i18n.T("-- ends the flags of the file commands: every word after it is an address or a file name, also one which starts with a dash, as in \"tolk rm -- -room/a.txt\". A size which is not a number, such as nan, or is below one byte is refused.")),
 				}},
 				{i18n.T("Examples with files"), []helpItem{
 					example(

@@ -421,5 +421,5 @@
   "the stone refused the login: %s": "der Stein hat die Anmeldung abgelehnt: %s",
   "waiting for the stone's status ask to end (Esc gives up)": "warte, bis die Statusfrage des Steins endet (Esc gibt auf)",
   "y send  any other key leaves  Ctrl-C quit": "y senden  jede andere Taste verlässt  Strg-C beenden",
-  "-- ends the flags of rm, get and send: every word after it is an address or a file name, also one which starts with a dash, as in \"tolk rm -- -room/a.txt\". A size which is not a number, such as nan, or is below one byte is refused.": "-- beendet die Flags von rm, get und send: jedes Wort danach ist eine Adresse oder ein Dateiname, auch eines, das mit einem Strich beginnt, wie in \"tolk rm -- -raum/a.txt\". Eine Größe, die keine Zahl ist, wie nan, oder unter einem Byte liegt, wird abgelehnt."
+  "-- ends the flags of the file commands: every word after it is an address or a file name, also one which starts with a dash, as in \"tolk rm -- -room/a.txt\". A size which is not a number, such as nan, or is below one byte is refused.": "-- beendet die Flags der Dateibefehle: jedes Wort danach ist eine Adresse oder ein Dateiname, auch eines, das mit einem Strich beginnt, wie in \"tolk rm -- -raum/a.txt\". Eine Größe, die keine Zahl ist, wie nan, oder unter einem Byte liegt, wird abgelehnt."
 }

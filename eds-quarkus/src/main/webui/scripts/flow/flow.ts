@@ -212,15 +212,17 @@ try {
   await alice.refused('nothing plain goes into it (remembered)', 'protectTry', chamber);
   await alice.do('fault', {});
   same('the chamber is as it was without the faults', await alice.do('roomKind', chamber), { kind: 'ready', versions: [1], current: 1 });
-  await admin.do('fault', { rewrite: { leave: ['circleKey'], chamber: false } });
-  same('flag false, no value, on a device which never saw it: a room (the residual of E2E-3)', (await admin.do('roomKind', chamber)).kind, 'room');
-  await admin.do('fault', {});
+  // The second administrator never opened this chamber (the Stone Administrator did, at the start of this step, and so remembers it).
+  await second.do('fault', { rewrite: { leave: ['circleKey'], chamber: false } });
+  same('flag false, no value, on a device which never saw it: a room (the residual of E2E-3)', (await second.do('roomKind', chamber)).kind, 'room');
+  await second.do('fault', {});
   // A list which says room does not outweigh the detail which says chamber (names are protected by this answer).
-  await admin.do('fault', { rewrite: { leave: ['circleKey'], chamber: false } });
-  yes('the list is read with the stone lying', (await admin.do('listRooms')) > 0);
-  await admin.do('fault', {});
-  yes('a chamber signal from the detail wins over the list', await admin.do('chamberRoom', chamber));
-  await admin.do('forget');
+  await second.do('fault', { rewrite: { leave: ['circleKey'], chamber: false } });
+  yes('the list is read with the stone lying', (await second.do('listRooms')) > 0);
+  await second.do('roomKind', chamber);
+  yes('a chamber signal from the detail wins over the list', await second.do('chamberRoom', chamber));
+  yes('a chamber signal from the detail wins over the list', await second.do('chamberRoom', chamber));
+  await second.do('forget');
 
   step('a chamber is made in two requests: the kind and the value first, the creator\'s secret second; a lost second leaves a chamber, never a room');
   await alice.do('fault', { drop: { method: 'PUT', path: '/circles/[^/]+/secrets$', times: 1 } });

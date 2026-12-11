@@ -18,6 +18,7 @@ package net.haugr.eds.api.requests;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import net.haugr.eds.api.TestUtilities;
@@ -58,6 +59,14 @@ final class ProcessCircleRequestTest {
         assertEquals(circleName, request.getCircleName());
         assertEquals(memberId, request.getMemberId());
         assertEquals(circleKey, request.getCircleKey());
+    }
+
+    @Test
+    void testTheKindIsAbsentUnlessItIsGiven() {
+        final ProcessCircleRequest request = new ProcessCircleRequest();
+        assertNull(request.getChamber());
+        request.setChamber(true);
+        assertEquals(Boolean.TRUE, request.getChamber());
     }
 
     @Test

@@ -19,6 +19,7 @@ package net.haugr.eds.api.dtos;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import net.haugr.eds.api.common.Utilities;
 import java.time.LocalDateTime;
@@ -48,6 +49,14 @@ final class CircleTest {
         assertEquals(name, circle.getCircleName());
         assertEquals(key, circle.getCircleKey());
         assertEquals(date, circle.getAdded());
+    }
+
+    @Test
+    void testTheKindIsARoomUnlessItIsSet() {
+        final Circle circle = new Circle();
+        assertFalse(circle.isChamber());
+        circle.setChamber(true);
+        assertTrue(circle.isChamber());
     }
 
     @Test

@@ -207,7 +207,7 @@ CREATE TABLE eds_members (
   pbe_iterations   INTEGER NOT NULL,        -- PBKDF2 iterations of the current passphrase
   key_algorithm    VARCHAR(25) DEFAULT 'MLKEM1024_P384' NOT NULL,
   external_key     TEXT,           -- External Public Key, with unknown length
-  public_key       VARCHAR(4096) NOT NULL,  -- Public Keys (ML-KEM-1024 + P-384), stored armored
+  public_key       VARCHAR(16384) NOT NULL,  -- Public Keys (ML-KEM-1024 + P-384), stored armored
   private_key      VARCHAR(16384) NOT NULL, -- Private Keys, double wrapped (password key, MasterKey)
   member_role      VARCHAR(10) DEFAULT 'STANDARD' NOT NULL,
   stone_administrator BOOLEAN,     -- TRUE for the Stone Administrator, the account which claimed the stone, NULL for every other

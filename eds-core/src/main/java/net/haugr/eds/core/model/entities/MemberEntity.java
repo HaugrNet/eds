@@ -114,7 +114,7 @@ public class MemberEntity extends Externable implements Sealed {
     @Column(name = "external_key")
     private String memberKey = null;
 
-    @Column(name = "public_key", nullable = false, length = 4096)
+    @Column(name = "public_key", nullable = false, length = 16384)
     private String publicKey = null;
 
     @Column(name = "private_key", nullable = false, length = 16384)

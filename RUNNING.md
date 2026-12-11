@@ -249,7 +249,7 @@ is refused at startup, and so is one of a
 newer version than the EDS knows: EDS doesn't become ready, and says so in the log.
 A database made before the chamber flag of `eds_circles` (the kind of a Circle, a room or a chamber, chosen when it is made) has
 the same version 4 and is refused too: the start stops with "The database was made before the chamber flag of eds_circles: create it
-anew"; it is created anew, not repaired. Create a fresh database for the first. Later versions of EDS upgrade the schema
+anew"; it is created anew, not repaired (so is one whose `eds_members.public_key` is still 4096 characters wide, as the column is 16384 now). Create a fresh database for the first. Later versions of EDS upgrade the schema
 themselves at startup (see *A New Version*).
 
 ## Option 1: Quarkus

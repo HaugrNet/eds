@@ -17,6 +17,9 @@ type Entry = client.Metadata
 // List returns the entries of a folder, or of the room's top level for an
 // empty folder ID: folders first, then by name.
 func (st *Stone) List(ctx context.Context, room *Room, folderID string) ([]Entry, error) {
+	if refusal := room.Refusal(); refusal != nil {
+		return nil, refusal
+	}
 	var entries []Entry
 	err := st.Do(ctx, func(token string) error {
 		var err error
@@ -55,6 +58,9 @@ type Place struct {
 // entries of the folder before it, by name first and then by ID. Folders on
 // the way must exist; the last name may be missing.
 func (st *Stone) Find(ctx context.Context, room *Room, path []string) (*Place, error) {
+	if refusal := room.Refusal(); refusal != nil {
+		return nil, refusal
+	}
 	place := &Place{}
 	for i, name := range path {
 		entries, err := st.List(ctx, room, place.FolderID)
@@ -80,6 +86,9 @@ func (st *Stone) Find(ctx context.Context, room *Room, path []string) (*Place, e
 // Folder follows a path that must be a folder (or the room itself), and
 // returns its ID; empty for the top level.
 func (st *Stone) Folder(ctx context.Context, room *Room, path []string) (string, error) {
+	if refusal := room.Refusal(); refusal != nil {
+		return "", refusal
+	}
 	if len(path) == 0 {
 		return "", nil
 	}
@@ -98,6 +107,9 @@ func (st *Stone) Folder(ctx context.Context, room *Room, path []string) (string,
 
 // File follows a path that must be an existing file.
 func (st *Stone) File(ctx context.Context, room *Room, path []string) (*Entry, error) {
+	if refusal := room.Refusal(); refusal != nil {
+		return nil, refusal
+	}
 	if len(path) == 0 {
 		return nil, exit.New(exit.Usage, "%s", i18n.T("Name a file in the room %q.", room.Name))
 	}
@@ -117,6 +129,9 @@ func (st *Stone) File(ctx context.Context, room *Room, path []string) (*Entry, e
 // MakeFolders makes the folders of a path that don't exist yet, and returns
 // the ID of the last one.
 func (st *Stone) MakeFolders(ctx context.Context, room *Room, path []string) (string, error) {
+	if refusal := room.Refusal(); refusal != nil {
+		return "", refusal
+	}
 	folderID := ""
 	for i, name := range path {
 		entries, err := st.List(ctx, room, folderID)

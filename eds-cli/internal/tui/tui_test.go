@@ -566,3 +566,78 @@ func TestStonesScreen(t *testing.T) {
 	d.keys("esc")
 	d.hides("People active")
 }
+
+// chamberWorld is the world of these tests plus a chamber "Vault" in which
+// the account may write, and the file f.txt in Projects.
+func chamberWorld(t *testing.T) (*driver, *fakestone.Stone, string) {
+	d, stone := world(t, "admin", "admin secret", 120, 30)
+	vault := stone.AddRoom("Vault", "admin", "ADMIN")
+	stone.MakeChamber("Vault")
+	stone.PutFile("Projects", "f.txt", []byte("in a room"))
+	d.start(d.m.connect())
+	d.until("the panes", func() bool { return d.m.phase == phaseMain })
+	return d, stone, vault
+}
+
+// Criterion 9 (T1): the TUI can neither read nor write a chamber: the pane
+// shows the refusal, and upload, download and the keys start nothing.
+func TestChamberInTheTUI(t *testing.T) {
+	d, stone, vault := chamberWorld(t)
+	// The rooms: Archive, Hall, Projects, Vault.
+	d.keys("down", "down", "down", "enter", "tab")
+	d.until("the chamber", func() bool { return d.m.room != nil && d.m.room.Name == "Vault" && d.m.focus == paneFiles })
+	d.settle()
+	d.shows("is a chamber")
+	before := len(stone.Requests())
+	d.keys("u", "n")
+	if d.m.over != nil {
+		t.Error("a window opened for a chamber")
+	}
+	if cmd := d.m.upload("/etc/hostname", false); cmd != nil || d.m.transfer != nil {
+		t.Error("an upload started")
+	}
+	if cmd := d.m.download("d-1", "x", 1); cmd != nil || d.m.transfer != nil {
+		t.Error("a download started")
+	}
+	if d.m.canWrite() {
+		t.Error("the chamber can be written")
+	}
+	for _, request := range stone.Requests()[before:] {
+		if strings.Contains(request, "/data") && strings.Contains(request, vault) {
+			t.Errorf("a request on the chamber's data: %s", request)
+		}
+	}
+}
+
+// Criterion 9 (T1): the move menu offers no chamber as a target.
+func TestChamberIsNoMoveTarget(t *testing.T) {
+	d, _, _ := chamberWorld(t)
+	d.keys("down", "down", "enter", "tab") // Projects
+	d.until("the room", func() bool { return d.m.room != nil && d.m.focus == paneFiles && len(d.m.entries) == 1 })
+	d.keys("m")
+	d.shows("Move \"f.txt\"", "Archive")
+	for _, item := range d.m.over.items {
+		if item.label == "Vault" {
+			t.Error("the chamber is offered as a target")
+		}
+	}
+}
+
+// A room the list had as a room, which is a chamber when the upload starts
+// (the list is cached): the device's room state refuses it before the TUI
+// sends the name.
+func TestUploadAsksTheRoomStateBeforeANameIsSent(t *testing.T) {
+	d, stone := connect(t, "admin", "admin secret", 120, 30)
+	local := filepath.Join(t.TempDir(), "tax-return-2026.pdf")
+	os.WriteFile(local, []byte("numbers"), 0o600)
+	stone.MakeChamber("Projects") // after the list was read
+	d.keys("down", "down", "enter", "tab")
+	d.until("the room", func() bool { return d.m.room != nil && d.m.focus == paneFiles })
+	d.keys("u", local, "enter")
+	d.settle()
+	for _, request := range stone.Requests() {
+		if strings.Contains(request, "tax-return-2026") {
+			t.Errorf("a request names the file: %s", request)
+		}
+	}
+}

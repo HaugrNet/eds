@@ -2679,7 +2679,7 @@ node scripts/test-safety.ts      # (no stone needed)
 node node_modules/vite/bin/vite.js build --config vite.flow.config.ts
 node scripts/flow/flow.ts http://localhost:8080            # Rune's modules as several people
 (cd ../../../../eds-cli && go build -o /tmp/tolk ./cmd/tolk)
-node scripts/flow/together.ts http://localhost:8080 /tmp/tolk   # Rune and Tolk in the same chambers
+node scripts/flow/together.ts http://localhost:8080 /tmp/tolk   # Rune and Tolk on one stone: chat, calendar, plans; Tolk refuses the files of a chamber
 ```
 
 `flow.ts` and `together.ts` each want a stone without their accounts, so the stone
@@ -2845,9 +2845,10 @@ files of one stone, in Rune's words and colours. F1 lists the keys, F2 is the
 account menu (language, theme, panes, the bell), Ctrl+Q leaves. Under 100 columns
 it shows one pane at a time.
 
-- **Chambers:** `tolk room new <room> --chamber` makes a room whose content Tolk
-  encrypts before the stone gets it (`E2E.md`); `send`, `get`, `cp`, `chat` and
-  the interactive mode then work as in a room. The account gets its keys with its
+- **Chambers:** Tolk does not work with the files of a chamber: `send`, `get`, `ls`, `mkdir`,
+  `mv`, `cp` and `rm` on a chamber, and the files pane of the interactive mode, refuse with
+  exit code 7 (use Rune for them). Until the chamber commands go, `tolk room new <room> --chamber`
+  still makes a chamber, and `chat` and the features encrypt its content (`E2E.md`). The account gets its keys with its
   first chamber, and Tolk shows the recovery key (`tolk key recovery`, and
   `tolk key link` for a further device); `tolk members` shows the fingerprints.
   `tolk help chambers` tells the rest.
@@ -2908,7 +2909,9 @@ it shows one pane at a time.
 - **Scripts:** `--output json` gives stable English keys, sizes in bytes and times
   as ISO-8601 UTC; data goes to standard output, messages and progress to standard
   error. Exit codes: 0 ok, 1 other, 2 usage, 3 login failed, 4 not found, 5 no
-  connection, 6 not permitted. A command with several targets goes on after a
+  connection, 6 not permitted, 7 refused by Tolk (a chamber: Tolk refuses the files of a
+  chamber, its chat and entries still work until the chamber code goes; use Rune for files; with `--output json` the error has a `reason`,
+  `chamber` or `unknown`). A command with several targets goes on after a
   failure and reports each target.
 - **Language:** English and German (`--lang`, `tolk settings language de`, or the
   environment's locale). Colours follow Rune's palettes; `NO_COLOR` turns them off.

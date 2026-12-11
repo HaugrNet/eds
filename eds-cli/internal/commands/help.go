@@ -168,7 +168,7 @@ func helpTopics() []helpTopic {
 					cmd("tolk rooms [--stone <name>]",
 						i18n.T("The rooms on a stone, and your access to each.")),
 					cmd("tolk room new <room> [--chamber] [--features chat,calendar,plans,location,calls]",
-						i18n.T("Make a room; you administer it. --chamber makes a chamber, whose content Tolk encrypts before the stone gets it ('tolk help chambers'). --features names the features of the room; without it, the room has the chat.")),
+						i18n.T("Make a room; you administer it. --chamber makes a chamber, whose chat and entries Tolk encrypts before the stone gets them; Tolk does not work with its files ('tolk help chambers'). --features names the features of the room; without it, the room has the chat.")),
 					cmd("tolk room rename <room> <name>",
 						i18n.T("Rename a room.")),
 					cmd("tolk room avatar <picture>|none --room <room>",
@@ -223,8 +223,8 @@ func helpTopics() []helpTopic {
 			words:   []string{"chamber", "key", "keys", "fingerprint", "e2e"},
 			sections: []helpSection{
 				{i18n.T("Chambers"), []helpItem{
-					text(i18n.T("A chamber is a room whose messages, files and entries Tolk encrypts on your device, with a key only the people of the chamber have: the stone stores them and can't read them. Rune does the same, so both work in the same chambers. What a chamber doesn't hide: who is in it, who wrote when, and the names, types and sizes of its files.")),
-					text(i18n.T("A room is a chamber from the start, or never: 'tolk room new <room> --chamber'. Everything else works as in a room: send, get, cp, chat, the features. A copy between a room and a chamber, or between stones, goes through Tolk, which decrypts and encrypts on the way.")),
+					text(i18n.T("A chamber is a room whose chat and feature entries Tolk encrypts on your device, with a key only the people of the chamber have: the stone stores them and can't read them. Rune does the same. Tolk does not work with the files of a chamber: use Rune for them. What a chamber doesn't hide: who is in it, who wrote when, and the names, types and sizes of its files.")),
+					text(i18n.T("A room is a chamber from the start, or never: 'tolk room new <room> --chamber'. Chat and the features work as in a room. send, get, ls, mkdir, mv, cp and rm refuse a chamber with exit code 7, and so does the files pane of the interactive mode.")),
 					text(i18n.T("An invitation into a chamber carries the key of the chamber in its link, so give the link to the invited person directly. Someone who is added and has no keys yet gets the key of the chamber when an administrator next looks at its members. When a member is removed, the chamber gets a new key.")),
 				}},
 				{i18n.T("Your keys"), []helpItem{
@@ -421,6 +421,7 @@ func helpTopics() []helpTopic {
 					cmd("4", i18n.T("Not found.")),
 					cmd("5", i18n.T("No connection to the stone.")),
 					cmd("6", i18n.T("Not permitted.")),
+					cmd("7", i18n.T("Refused by Tolk: a chamber, or a room Tolk cannot tell is not one. With --output json the error has a \"reason\".")),
 				}},
 				{i18n.T("Environment"), []helpItem{
 					cmd("TOLK_ALLOW_HTTP",

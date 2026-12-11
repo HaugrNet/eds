@@ -233,9 +233,13 @@ func (c *command) fail(err error) int {
 	if c.json() {
 		enc := json.NewEncoder(c.env.Err)
 		enc.SetEscapeHTML(false)
-		_ = enc.Encode(map[string]any{"error": map[string]any{
+		doc := map[string]any{
 			"code": e.Code, "message": e.Message, "returnCode": e.ReturnCode, "returnMessage": e.ReturnMessage,
-		}})
+		}
+		if e.Reason != "" {
+			doc["reason"] = e.Reason
+		}
+		_ = enc.Encode(map[string]any{"error": doc})
 	} else {
 		fmt.Fprintf(c.env.Err, "tolk: %s\n", clean.Line(e.Message))
 	}

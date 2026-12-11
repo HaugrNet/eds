@@ -32,8 +32,8 @@ const (
 	// The product writes Iterations (600,000), and Seal never goes above what
 	// the file had (a container is made again with a count a later product
 	// raises); 10,000,000 is 16 times that, so a raised default has room and
-	// an old container always opens, while a derivation stays near a minute
-	// rather than days.
+	// an old container always opens, while a derivation stays at a few
+	// seconds rather than days.
 	MaxIterations = 10_000_000
 	nonceSize     = 12
 	kdfName       = "pbkdf2-hmac-sha256"
@@ -62,6 +62,11 @@ func UseIterationsForTests(n int) (restore func()) {
 // ErrWeakKDF is returned when a container's key derivation is cheaper than
 // it may be.
 var ErrWeakKDF = errors.New("the container's key derivation is weaker than the minimum")
+
+// ErrCostlyKDF is returned when a container asks for more key derivation
+// than Open will do (more than MaxIterations): the file is not one this product
+// wrote, or it was edited.
+var ErrCostlyKDF = errors.New("the container asks for more key derivation than Tolk will do")
 
 // ErrPassphrase is returned when the container doesn't open.
 var ErrPassphrase = errors.New("wrong passphrase for the container")
@@ -257,7 +262,7 @@ func Open(s *Sealed, passphrase string) (*Container, error) {
 			ErrWeakKDF, s.Iterations, iterations)
 	}
 	if s.Iterations > MaxIterations {
-		return nil, fmt.Errorf("%w: %d iterations, at most %d are read", ErrWeakKDF, s.Iterations, MaxIterations)
+		return nil, fmt.Errorf("%w: %d iterations, at most %d are done", ErrCostlyKDF, s.Iterations, MaxIterations)
 	}
 	if len(s.Nonce) != nonceSize {
 		return nil, fmt.Errorf("the container file is damaged: the nonce has %d bytes, %d are needed", len(s.Nonce), nonceSize)

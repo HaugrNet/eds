@@ -163,7 +163,7 @@ func TestOpenRefusesWhatTheFileCannotBeTrusted(t *testing.T) {
 	for _, n := range []int{MaxIterations + 1, 1 << 40} {
 		huge := *sealed
 		huge.Iterations = n
-		if _, err := Open(&huge, "p"); !errors.Is(err, ErrWeakKDF) {
+		if _, err := Open(&huge, "p"); !errors.Is(err, ErrCostlyKDF) || errors.Is(err, ErrWeakKDF) {
 			t.Errorf("%d iterations: %v", n, err)
 		}
 	}

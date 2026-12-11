@@ -52,56 +52,12 @@ func (s *Stone) roomByName(name string) *room {
 // the route isn't one of them.
 func (s *Stone) extra(route string, parts []string, r *http.Request, in map[string]any, me *account, out response, fail func(int, string)) bool {
 	str := func(key string) string { v, _ := in[key].(string); return v }
-	optional := func(key string) *string {
-		if v, ok := in[key].(string); ok {
-			return &v
-		}
-		return nil
-	}
 	query := r.URL.Query()
 	number := func(key string) int64 { n, _ := strconv.ParseInt(query.Get(key), 10, 64); return n }
 	switch route {
 	case "GET circles/*":
 		if room := s.room(parts[1], me, "READ", fail); room != nil {
 			out["circles"] = []response{{"circleId": room.id, "circleName": room.name, "avatar": room.avatar, "circleKey": room.circleKey}}
-		}
-	case "PUT circles/*/secrets":
-		if room := s.room(parts[1], me, "ADMIN", fail); room != nil {
-			// As the stone: a request which names the version of the key it
-			// stands on is only carried out if the room is at it, and a new
-			// key is of that version or the next.
-			if want, ok := in["keyVersion"].(float64); ok {
-				stored := chamberVersion(room.circleKey)
-				if stored != int(want) {
-					fail(412, "The key of the Circle is of another version: it was changed meanwhile.")
-					return true
-				}
-				if key := optional("circleKey"); key != nil {
-					if next := chamberVersion(*key); next != 0 && (next < stored || next > stored+1 || (next == stored && *key != room.circleKey)) {
-						fail(412, "A new key of a chamber is of the same version or the next.")
-						return true
-					}
-				}
-			}
-			list, _ := in["secrets"].([]any)
-			// All or none: every Member named must be in the room.
-			for _, item := range list {
-				entry, _ := item.(map[string]any)
-				id, _ := entry["memberId"].(string)
-				if a := s.byID(id); a == nil || room.members[a.name] == "" {
-					fail(404, "The Trustee could not be found.")
-					return true
-				}
-			}
-			for _, item := range list {
-				entry, _ := item.(map[string]any)
-				id, _ := entry["memberId"].(string)
-				secret, _ := entry["secret"].(string)
-				room.secrets[s.byID(id).name] = secret
-			}
-			if key := optional("circleKey"); key != nil {
-				room.circleKey = *key
-			}
 		}
 	case "GET features":
 		if me == nil {
@@ -320,16 +276,6 @@ func (s *Stone) Requests() []string {
 	return append([]string(nil), s.requests...)
 }
 
-// Secret returns the secret of a member of a room, as the stone holds it.
-func (s *Stone) Secret(roomName, user string) string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if r := s.roomByName(roomName); r != nil {
-		return r.secrets[user]
-	}
-	return ""
-}
-
 // PutFile stores a file at the top of a room as an app would which sends
 // the content as it is. It returns the ID of the file; empty if there is no room of that name.
 func (s *Stone) PutFile(roomName, name string, content []byte) string {
@@ -353,19 +299,4 @@ func (s *Stone) PutFolder(roomName, name string) string {
 		return e.ID
 	}
 	return ""
-}
-
-// chamberVersion is what the stone reads of a shared value: the version of
-// a chamber's key, 0 if the value is none (the stone looks at "e2e" and
-// "version" only, nothing else of it).
-func chamberVersion(value string) int {
-	var parsed map[string]any
-	if json.Unmarshal([]byte(value), &parsed) != nil {
-		return 0
-	}
-	if mark, _ := parsed["e2e"].(float64); mark != 1 {
-		return 0
-	}
-	number, _ := parsed["version"].(float64)
-	return int(number)
 }

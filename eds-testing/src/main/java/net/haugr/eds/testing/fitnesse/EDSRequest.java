@@ -209,6 +209,8 @@ public class EDSRequest<R extends EDSResponse> {
                     .append(getKey(circle.getCircleId()))
                     .append("', circleName='")
                     .append(circle.getCircleName())
+                    .append("', chamber='")
+                    .append(circle.getChamber())
                     .append("', circleKey='")
                     .append(circle.getCircleKey())
                     .append("'}");

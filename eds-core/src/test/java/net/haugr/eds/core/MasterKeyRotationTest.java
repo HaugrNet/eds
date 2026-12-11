@@ -43,10 +43,12 @@ import net.haugr.eds.api.common.CredentialType;
 import net.haugr.eds.api.common.FeatureState;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.common.TrustLevel;
+import net.haugr.eds.api.dtos.Circle;
 import net.haugr.eds.api.dtos.Entry;
 import net.haugr.eds.api.requests.EntryRequest;
 import net.haugr.eds.api.requests.FetchCircleRequest;
 import net.haugr.eds.api.requests.MasterKeyRotationRequest;
+import net.haugr.eds.api.requests.ProcessCircleRequest;
 import net.haugr.eds.api.requests.ProcessMemberRequest;
 import net.haugr.eds.api.responses.EDSResponse;
 import net.haugr.eds.api.responses.EntryResponse;
@@ -87,6 +89,8 @@ final class MasterKeyRotationTest extends DatabaseSetup {
               "note": {"add": "WRITE", "change": ["author"], "remove": ["author", "administrators"], "close": ["administrators"], "size": 100}
             }}""";
     private static final String INVITED = "invited guest";
+    private static final String CHAMBER = "a chamber of the job";
+    private static final String CHAMBER_VALUE = "{\"e2e\":1,\"version\":1}";
     private static final String LAST_NOTE = "written while the job runs";
     // Requests are made between the first batches; a stream which never ends would keep the job from ending, as it should.
     private static final int WRITES_UNTIL = 12;
@@ -203,6 +207,13 @@ final class MasterKeyRotationTest extends DatabaseSetup {
         invite.setTrustLevel(TrustLevel.WRITE);
         final ProcessMemberResponse invited = prepareManagementBean().processMember(invite);
         assertTrue(invited.isOk(), invited.getReturnMessage());
+        // A chamber, whose kind and shared value the replacement of the MasterKey must leave as they are.
+        final ProcessCircleRequest chamber = prepareRequest(ProcessCircleRequest.class, MEMBER_1);
+        chamber.setAction(Action.CREATE);
+        chamber.setCircleName(CHAMBER);
+        chamber.setChamber(true);
+        chamber.setCircleKey(CHAMBER_VALUE);
+        assertTrue(prepareManagementBean().processCircle(chamber).isOk());
         entityManager.flush();
         entityManager.clear();
 
@@ -311,6 +322,13 @@ final class MasterKeyRotationTest extends DatabaseSetup {
         assertEquals(trustees, count("SELECT COUNT(*) FROM eds_trustees WHERE row_mac LIKE '1.2.%'"));
         assertEquals(0L, count("SELECT COUNT(*) FROM eds_trustees WHERE circle_key NOT LIKE 'AQAC%'"));
         assertEquals(0L, count("SELECT COUNT(*) FROM eds_members WHERE private_key <> 'INVITATION' AND private_key NOT LIKE 'AQAC%'"));
+        // The chamber is still one, and its shared value reads as it did.
+        assertEquals(1L, count("SELECT COUNT(*) FROM eds_circles WHERE chamber = 1"));
+        entityManager.clear();
+        final Circle read = prepareManagementBean().fetchCircles(prepareRequest(FetchCircleRequest.class, MEMBER_1)).getCircles().stream()
+                .filter(circle -> CHAMBER.equals(circle.getCircleName())).findFirst().orElseThrow();
+        assertTrue(read.isChamber());
+        assertEquals(CHAMBER_VALUE, read.getCircleKey());
     }
 
     @Test

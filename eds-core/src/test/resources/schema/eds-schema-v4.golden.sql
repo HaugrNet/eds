@@ -90,8 +90,7 @@ CONSTRAINT circle_pk PRIMARY KEY(id),
 CONSTRAINT circle_unique_external_id UNIQUE(external_id),
 CONSTRAINT circle_unique_name_lower UNIQUE(name_lower),
 CONSTRAINT circle_unique_name_skeleton UNIQUE(name_skeleton),
-CONSTRAINT circle_check_chamber CHECK(chamber IN(0,
-1)));
+CONSTRAINT circle_check_chamber CHECK(chamber >= 0 AND chamber <= 1));
 CREATE INDEX circle_rotate_due_idx ON eds_circles(rotate_circle_key_due);
 CREATE TABLE eds_circle_storage(circle_id BIGINT NOT NULL,
 stored_bytes BIGINT DEFAULT 0 NOT NULL,

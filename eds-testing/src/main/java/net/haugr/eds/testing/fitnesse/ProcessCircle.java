@@ -35,6 +35,7 @@ public final class ProcessCircle extends EDSRequest<ProcessCircleResponse> {
     private String circleName = null;
     private String memberId = null;
     private String circleKey = null;
+    private Boolean chamber = null;
 
     // =========================================================================
     // Request & Response Setters and Getters
@@ -60,6 +61,12 @@ public final class ProcessCircle extends EDSRequest<ProcessCircleResponse> {
         this.memberId = getId(Converter.preCheck(memberId));
     }
 
+    /** The kind of the Circle made: true for a chamber, which needs its shared value in the circle key. */
+    public void setChamber(final String chamber) {
+        final String value = Converter.preCheck(chamber);
+        this.chamber = (value != null) ? Boolean.valueOf(value) : null;
+    }
+
     public void setCircleKey(final String circleKey) {
         this.circleKey = Converter.preCheck(circleKey);
     }
@@ -78,6 +85,7 @@ public final class ProcessCircle extends EDSRequest<ProcessCircleResponse> {
         request.setCircleId(circleId);
         request.setCircleName(circleName);
         request.setMemberId(memberId);
+        request.setChamber(chamber);
         request.setCircleKey(circleKey);
 
         response = CallManagement.processCircle(requestUrl, request);
@@ -100,5 +108,6 @@ public final class ProcessCircle extends EDSRequest<ProcessCircleResponse> {
         circleName = null;
         memberId = null;
         circleKey = null;
+        chamber = null;
     }
 }

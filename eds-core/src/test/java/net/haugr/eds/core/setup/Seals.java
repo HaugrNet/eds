@@ -182,7 +182,7 @@ public final class Seals {
      */
     public static void resealCircle(final Connection connection, final long id) throws SQLException {
         final CircleEntity circle = new CircleEntity();
-        try (PreparedStatement select = connection.prepareStatement("SELECT external_id, rotate_circle_key_due, name, avatar FROM eds_circles WHERE id = ?")) {
+        try (PreparedStatement select = connection.prepareStatement("SELECT external_id, rotate_circle_key_due, name, avatar, chamber, external_key FROM eds_circles WHERE id = ?")) {
             select.setLong(1, id);
             try (ResultSet row = select.executeQuery()) {
                 if (!row.next()) {
@@ -192,6 +192,8 @@ public final class Seals {
                 circle.setRotateCircleKeyDue((row.getTimestamp(2) == null) ? null : row.getTimestamp(2).toLocalDateTime());
                 circle.setName(row.getString(3));
                 circle.setAvatar(row.getString(4));
+                circle.setChamber(row.getInt(5) == 1);
+                circle.setCircleKey(row.getBytes(6));
             }
         }
         circle.setId(id);

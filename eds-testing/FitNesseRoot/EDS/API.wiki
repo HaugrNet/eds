@@ -423,24 +423,37 @@ Key, which means a shared Key that can be used by Trustees from a Client system.
  * Fetch Circles - Retrieves a list of Circles in the current EDS instance
    * REST (POST) request is: ${REST_ROOT}/circles/fetchCircles
 
-|process circle                                                                                                                                                                                |
-|account name|credential|action|circle id |circle name    |member id|circle key      |circle id?|return code?             |return message ?                                                    |
-|admin       |${ADMIN_PASSPHRASE}|CREATE|null      |circle1        |user1_id |null            |circle1_id|${SUCCESS}               |The Circle 'circle1' was successfully created.                      |
-|user1       |${PASSPHRASE_1}|CREATE|null      |circle1        |null     |null            |null      |${IDENTIFICATION_WARNING}|A Circle with the requested name exists already, or has a name which looks like it.                    |
-|user1       |${PASSPHRASE_1}|CREATE|null      |circle2        |null     |null            |circle2_id|${SUCCESS}               |The Circle 'circle2' was successfully created.                      |
-|user2       |${PASSPHRASE_2}|CREATE|null      |circle3        |null     |super secret key|circle3_id|${SUCCESS}               |The Circle 'circle3' was successfully created.                      |
-|user2       |${PASSPHRASE_2}|CREATE|null      |circle5        |null     |null            |circle5_id|${SUCCESS}               |The Circle 'circle5' was successfully created.                      |
-|user2       |${PASSPHRASE_2}|UPDATE|circle5_id|new Circle Name|null     |null            |null      |${SUCCESS}               |The Circle 'new Circle Name' was successfully updated.              |
-|user2       |${PASSPHRASE_2}|DELETE|circle5_id|null           |null     |null            |null      |${SUCCESS}               |The Circle 'new Circle Name' has successfully been removed from EDS.|
+|process circle                                                                                                                                                                                                                  |
+|account name|credential|action|circle id |circle name    |member id|chamber|circle key      |circle id?|return code?             |return message ?                                                    |
+|admin       |${ADMIN_PASSPHRASE}|CREATE|null      |circle1        |user1_id |null   |null            |circle1_id|${SUCCESS}               |The Circle 'circle1' was successfully created.                      |
+|user1       |${PASSPHRASE_1}|CREATE|null      |circle1        |null     |null   |null            |null      |${IDENTIFICATION_WARNING}|A Circle with the requested name exists already, or has a name which looks like it.                    |
+|user1       |${PASSPHRASE_1}|CREATE|null      |circle2        |null     |false  |null            |circle2_id|${SUCCESS}               |The Circle 'circle2' was successfully created.                      |
+|user2       |${PASSPHRASE_2}|CREATE|null      |circle3        |null     |true   |{"e2e":1,"version":1}|circle3_id|${SUCCESS}               |The Circle 'circle3' was successfully created.                      |
+|user2       |${PASSPHRASE_2}|CREATE|null      |circle5        |null     |null   |null            |circle5_id|${SUCCESS}               |The Circle 'circle5' was successfully created.                      |
+|user2       |${PASSPHRASE_2}|UPDATE|circle5_id|new Circle Name|null     |null   |null            |null      |${SUCCESS}               |The Circle 'new Circle Name' was successfully updated.              |
+|user2       |${PASSPHRASE_2}|DELETE|circle5_id|null           |null     |null   |null            |null      |${SUCCESS}               |The Circle 'new Circle Name' has successfully been removed from EDS.|
+
+A Circle is a room or a chamber from its creation: the request which makes it says which (''chamber'', absent or false is a room), and
+the kind never changes. A chamber is end-to-end encrypted by its clients (see E2E.md) and is made with the shared value of version 1;
+a room has no shared value. Everybody who sees the Circle is told the kind. The shared value, the kind and an update of a Circle are
+refused as follows, and nothing is made:
+
+|process circle                                                                                                                                                                                                      |
+|account name|credential|action|circle id |circle name|member id|chamber|circle key      |circle id?|return code?     |return message ?                                                                  |
+|user2       |${PASSPHRASE_2}|CREATE|null      |circle6    |null     |false  |free text       |null      |${ILLEGAL_ACTION}|A room has no shared value: the kind of a Circle is chosen when it is made.       |
+|user2       |${PASSPHRASE_2}|CREATE|null      |circle6    |null     |true   |null            |null      |${VERIFICATION_WARNING}|A chamber is made with the shared value of version 1 of the convention.           |
+|user2       |${PASSPHRASE_2}|CREATE|null      |circle6    |null     |true   |free text       |null      |${VERIFICATION_WARNING}|A chamber is made with the shared value of version 1 of the convention.           |
+|user2       |${PASSPHRASE_2}|UPDATE|circle3_id|null       |null     |false  |null            |null      |${ILLEGAL_ACTION}|The kind of a Circle can not be changed.                                          |
+|user2       |${PASSPHRASE_2}|UPDATE|circle3_id|null       |null     |null   |{"e2e":1,"version":2}|null      |${ILLEGAL_ACTION}|The shared value of a chamber is changed together with the secrets: use the secrets request.|
 
 
 The Fetch Circles request lists the Circles a Member is a Trustee of; the Stone Administrator gets all Circles. With the setting
-!-eds.show.all.circles-! (default false), every Member gets all Circles. Only a Trustee of a Circle can retrieve its Circle Key.
+!-eds.show.all.circles-! (default false), every Member gets all Circles. Only a Trustee of a Circle can retrieve its Circle Key (the shared value of a chamber); the kind of every Circle is in the answer.
 
 |fetch circles                                                                                                                                                                                                                                                                         |
 |account name|credential|circles?                                                                                                                                                                                                                         |return code?|return message?|
-|user1       |${PASSPHRASE_1}|[Circle{circleId='circle1_id', circleName='circle1', circleKey='null'}, Circle{circleId='circle2_id', circleName='circle2', circleKey='null'}]            |${SUCCESS}  |Ok             |
-|user2       |${PASSPHRASE_2}|[Circle{circleId='circle3_id', circleName='circle3', circleKey='super secret key'}]|${SUCCESS}  |Ok             |
+|user1       |${PASSPHRASE_1}|[Circle{circleId='circle1_id', circleName='circle1', chamber='false', circleKey='null'}, Circle{circleId='circle2_id', circleName='circle2', chamber='false', circleKey='null'}]            |${SUCCESS}  |Ok             |
+|user2       |${PASSPHRASE_2}|[Circle{circleId='circle3_id', circleName='circle3', chamber='true', circleKey='{"e2e":1,"version":1}'}]|${SUCCESS}  |Ok             |
 *!
 
 !* Trustees
@@ -471,7 +484,7 @@ If a Fetch Members for a given User is invoked now, then the list of Circles whi
 
 |fetch members                                                                                                                                                                                                                     |
 |account name|credential|member id|members?                                                                                   |circles?                                                               |return code?|return message?|
-|user2       |${PASSPHRASE_2}|user3_id |[Member{memberId='user3_id', accountName='user3', memberRole='STANDARD', publicKey='null'}]|[Circle{circleId='circle2_id', circleName='circle2', circleKey='null'}]|${SUCCESS}  |Ok             |
+|user2       |${PASSPHRASE_2}|user3_id |[Member{memberId='user3_id', accountName='user3', memberRole='STANDARD', publicKey='null'}]|[Circle{circleId='circle2_id', circleName='circle2', chamber='false', circleKey='null'}]|${SUCCESS}  |Ok             |
 
 However, the Fetch Members request with the Circle listing is limited, and instead the fetch Trustees should be used, as it will
 return a more accurate depiction of the relations. Note, that this request is more stringent in the results returned. Stone
@@ -512,6 +525,9 @@ given, all or none. It needs the trust level ADMIN in the Circle; Trustees not n
 |user1       |${PASSPHRASE_1}    |SECRETS|circle3_id|user1_id=v2-user1, user2_id=v2-user2 |null       |${AUTHORIZATION_WARNING} |=~/not permitted/                                                  |
 |user2       |${PASSPHRASE_2}    |SECRETS|circle3_id|user1_id=v2-user1, admin_id=v2-admin |null       |${IDENTIFICATION_WARNING}|=~/is not a Trustee of the Circle; no secret was set./             |
 |admin       |${ADMIN_PASSPHRASE}|SECRETS|circle3_id|user1_id=v2-user1                    |null       |${ILLEGAL_ACTION}        |It is not possible to set secrets in a Circle, without membership. |
+|user1       |${PASSPHRASE_1}    |SECRETS|circle2_id|user1_id=v2-user1                    |{"e2e":1,"version":2}|${ILLEGAL_ACTION}        |A room has no shared value: the kind of a Circle is chosen when it is made.|
+|user2       |${PASSPHRASE_2}    |SECRETS|circle3_id|user1_id=v2-user1                    |{"e2e":1,"version":5}|${PRECONDITION_FAILED}   |=~/A new key of a chamber is of version 1 or 2, not 5/             |
+|user2       |${PASSPHRASE_2}    |SECRETS|circle3_id|user1_id=v2-user1                    |free text  |${VERIFICATION_WARNING}  |The shared value of a chamber must be of the convention (e2e 1 and a version of 1 or more).|
 
 Nothing was set by the refused requests.
 
@@ -521,7 +537,7 @@ Nothing was set by the refused requests.
 
 |process trustee                                                                                                                                                             |
 |account name|credential     |action |circle id |secrets                              |circle key  |return code?|return message?                                                            |
-|user2       |${PASSPHRASE_2}|SECRETS|circle3_id|user1_id=v2-user1, user2_id=v2-user2 |key v2      |${SUCCESS}  |The secrets of 2 Trustee(s) of the Circle 'circle3' were successfully set.|
+|user2       |${PASSPHRASE_2}|SECRETS|circle3_id|user1_id=v2-user1, user2_id=v2-user2 |{"e2e":1,"version":2}|${SUCCESS}  |The secrets of 2 Trustee(s) of the Circle 'circle3' were successfully set.|
 
 |fetch trustees                                                                         |
 |account name|credential     |circle id |secrets?                                 |return code?|
@@ -529,7 +545,7 @@ Nothing was set by the refused requests.
 
 |fetch circles                                                                                                                                                      |
 |account name|credential     |circles?                                                                                                                       |return code?|
-|user2       |${PASSPHRASE_2}|[Circle{circleId='circle2_id', circleName='circle2', circleKey='null'}, Circle{circleId='circle3_id', circleName='circle3', circleKey='key v2'}]|${SUCCESS}  |
+|user2       |${PASSPHRASE_2}|[Circle{circleId='circle2_id', circleName='circle2', chamber='false', circleKey='null'}, Circle{circleId='circle3_id', circleName='circle3', chamber='true', circleKey='{"e2e":1,"version":2}'}]|${SUCCESS}  |
 
 The administrators of a Circle remove its Trustees, and every Trustee may leave a Circle. The last Trustee can't leave it, as
 nobody could read its data again; the Circle is deleted instead.
@@ -955,11 +971,26 @@ The secrets of several Trustees are set at once, all or none, as with Set Secret
 |resources                                                                                                                       |
 |credential   |operation       |circle id |secrets                                   |external key|status?|return code?             |
 |user1_session|putCircleSecrets|rcircle_id|rmember_id=for-rmember, user2_id=for-user2|null        |404    |${IDENTIFICATION_WARNING}|
-|user1_session|putCircleSecrets|rcircle_id|rmember_id=for-rmember, user1_id=for-user1|shared key  |200    |${SUCCESS}               |
+|user1_session|putCircleSecrets|rcircle_id|rmember_id=for-rmember, user1_id=for-user1|shared key  |405    |${ILLEGAL_ACTION}        |
+|user1_session|putCircleSecrets|rcircle_id|rmember_id=for-rmember, user1_id=for-user1|null        |200    |${SUCCESS}               |
 
 |fetch trustees                                                                      |
 |account name|credential     |circle id |secrets?                                  |return code?|
 |user1       |${PASSPHRASE_1}|rcircle_id|[rmember='for-rmember', user1='for-user1']|${SUCCESS}  |
+
+A Circle is made a room or a chamber by the request which makes it (''chamber'', and for a chamber ''circleKey'' with the shared value of
+version 1), and the Circle tells it. A room has no shared value: ''405''. A chamber made without one is ''406''.
+
+|resources                                                                                                                       |
+|credential   |operation  |name      |chamber|external key|new key  |status?|return code?             |
+|user1_session|postCircles|rroom2    |false  |free text   |null     |405    |${ILLEGAL_ACTION}        |
+|user1_session|postCircles|rchamber  |true   |null        |null     |406    |${VERIFICATION_WARNING}  |
+|user1_session|postCircles|rchamber  |true   |{"e2e":1,"version":1}|rchamber |200    |${SUCCESS}               |
+
+|resources                                                                                       |
+|credential   |operation   |circle id  |status?|return code?|chamber?|
+|user1_session|getCircleById|rchamber_id|200    |${SUCCESS}  |true    |
+|user1_session|getCircleById|rcircle_id |200    |${SUCCESS}  |false   |
 
 |resources                                                                                                                                                    |
 |credential   |operation              |circle id |member id |name|trust level|new key|status?|return code?|names?       |
@@ -1028,6 +1059,7 @@ Deleting a Circle, and deleting another Member, take the passphrase in the reque
 |null        |user1_session  |DELETE|rcircle_id|null       |null     |null      |null      |${VERIFICATION_WARNING}  |It is only permitted to delete a Circle when authenticating with Passphrase.      |
 |user1       |${PASSPHRASE_1}|DELETE|rcircle_id|null       |null     |null      |null      |${SUCCESS}               |=~/has successfully been removed from EDS/                                        |
 |user1       |${PASSPHRASE_1}|DELETE|rtarget_id|null       |null     |null      |null      |${SUCCESS}               |=~/has successfully been removed from EDS/                                        |
+|user1       |${PASSPHRASE_1}|DELETE|rchamber_id|null       |null     |null      |null      |${SUCCESS}               |=~/has successfully been removed from EDS/                                        |
 
 |process member                                                                                                                                                                                      |
 |account name|credential         |credential type|action|member id |public key|new account name|new credential|member role|member id?|return code?|return message?                                          |

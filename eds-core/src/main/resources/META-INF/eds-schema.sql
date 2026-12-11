@@ -306,7 +306,9 @@ CREATE TABLE eds_circles (
   CONSTRAINT circle_unique_name_skeleton    UNIQUE (name_skeleton),
 
   /* Check Constraints */
-  CONSTRAINT circle_check_chamber           CHECK (chamber IN (0, 1))
+  -- Written as a range, not as IN (0, 1): H2 2.4 loses the session of a check made with an IN list once the connection
+  -- which made the schema is closed, and then refuses every insert of the table.
+  CONSTRAINT circle_check_chamber           CHECK (chamber >= 0 AND chamber <= 1)
 );
 CREATE INDEX circle_rotate_due_idx ON eds_circles (rotate_circle_key_due);
 

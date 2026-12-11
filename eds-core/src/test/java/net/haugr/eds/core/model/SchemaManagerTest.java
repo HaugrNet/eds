@@ -97,6 +97,27 @@ final class SchemaManagerTest {
         }
     }
 
+    /** A Circle inserted without the kind is a room (the column defaults to 0), and the kind is 0 or 1 only. */
+    @Test
+    void testACircleWithoutAKindIsARoomAndTheKindIsZeroOrOne() throws SQLException {
+        final DataSource dataSource = newDatabase();
+        assertEquals(Outcome.READY, new SchemaManager(dataSource).prepare());
+
+        try (Connection connection = dataSource.getConnection()) {
+            connection.setAutoCommit(false);
+            try (PreparedStatement insert = connection.prepareStatement(
+                    "INSERT INTO eds_circles (external_id, name, name_lower, name_skeleton) VALUES (?, ?, ?, ?)")) {
+                insert.setString(1, "raw");
+                insert.setString(2, "raw");
+                insert.setString(3, "raw");
+                insert.setString(4, "raw");
+                insert.executeUpdate();
+            }
+            connection.commit();
+        }
+        assertEquals(0, count(dataSource, Sql.CHAMBER_OF_RAW));
+    }
+
     @Test
     void testUnreachableDatabase() {
         final SchemaManager manager = new SchemaManager(new FakeUnreachableDataSource());
@@ -197,7 +218,7 @@ final class SchemaManagerTest {
 
     /** The statements of the tests, a closed set of constants. */
     private enum Sql {
-        COUNT_TABLES, COUNT_VERSIONS, COUNT_DATATYPES, INSERT_MARKER, COUNT_MARKERS, CREATE_VERSIONS_VIEW
+        COUNT_TABLES, COUNT_VERSIONS, COUNT_DATATYPES, INSERT_MARKER, COUNT_MARKERS, CREATE_VERSIONS_VIEW, CHAMBER_OF_RAW
     }
 
     private static String sql(final Sql statement) {
@@ -208,6 +229,7 @@ final class SchemaManagerTest {
             case INSERT_MARKER -> "INSERT INTO eds_settings (name, setting) VALUES ('test.marker', 'kept')";
             case COUNT_MARKERS -> "SELECT count(*) FROM eds_settings WHERE name = 'test.marker'";
             case CREATE_VERSIONS_VIEW -> "CREATE VIEW eds_versions AS SELECT 1 AS id";
+            case CHAMBER_OF_RAW -> "SELECT chamber FROM eds_circles WHERE external_id = 'raw'";
         };
     }
 

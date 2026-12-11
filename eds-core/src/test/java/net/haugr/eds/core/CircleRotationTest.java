@@ -834,23 +834,20 @@ final class CircleRotationTest extends DatabaseSetup {
 
     @Test
     void testExternalKeyAndSecretsAreSealedAnew() {
-        final String room = room("testExternalKeyAndSecretsAreSealedAnew");
+        final String room = chamberRoom("testExternalKeyAndSecretsAreSealedAnew");
         final ManagementBean bean = bean();
-        final ProcessCircleRequest update = prepareRequest(ProcessCircleRequest.class, MEMBER_1);
-        update.setAction(Action.UPDATE);
-        update.setCircleId(room);
-        update.setCircleKey("the external key");
-        assertTrue(bean.processCircle(update).isOk());
         final ProcessTrusteeRequest secrets = prepareRequest(ProcessTrusteeRequest.class, MEMBER_1);
         secrets.setAction(Action.SECRETS);
         secrets.setCircleId(room);
+        secrets.setCircleKey(SHARED_VALUE_2);
         secrets.setSecrets(List.of(secret(MEMBER_1_ID, "for member1"), secret(MEMBER_2_ID, "for member2")));
         assertTrue(bean.processTrustee(secrets).isOk());
 
         assertTrue(bean.processCircle(rotateRequest(MEMBER_1, room)).isOk());
         rotate(room);
 
-        assertEquals("the external key", listed(MEMBER_2, room).getCircleKey());
+        assertEquals(SHARED_VALUE_2, listed(MEMBER_2, room).getCircleKey());
+        assertTrue(listed(MEMBER_2, room).isChamber());
         final FetchTrusteeRequest fetch = prepareRequest(FetchTrusteeRequest.class, MEMBER_1);
         fetch.setCircleId(room);
         final List<Trustee> listed = bean.fetchTrustees(fetch).getTrustees();
@@ -1145,6 +1142,23 @@ final class CircleRotationTest extends DatabaseSetup {
         final FetchDataResponse response = share().fetchData(request);
         assertTrue(response.isOk(), response.getReturnMessage());
         return response.getData();
+    }
+
+    private static final String SHARED_VALUE_1 = "{\"e2e\":1,\"version\":1}";
+    private static final String SHARED_VALUE_2 = "{\"e2e\":1,\"version\":2}";
+
+    /** A chamber of member1, with the same Trustees as {@link #room}. */
+    private String chamberRoom(final String name) {
+        final ProcessCircleRequest request = prepareRequest(ProcessCircleRequest.class, MEMBER_1);
+        request.setAction(Action.CREATE);
+        request.setCircleName(name);
+        request.setChamber(true);
+        request.setCircleKey(SHARED_VALUE_1);
+        final ProcessCircleResponse response = bean().processCircle(request);
+        assertTrue(response.isOk(), response.getReturnMessage());
+        addTrustee(response.getCircleId(), MEMBER_2_ID, TrustLevel.WRITE);
+        addTrustee(response.getCircleId(), MEMBER_3_ID, TrustLevel.READ);
+        return response.getCircleId();
     }
 
     private String createCircle(final String account, final String name) {

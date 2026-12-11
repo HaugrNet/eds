@@ -24,6 +24,7 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.fail;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
@@ -85,6 +86,7 @@ import net.haugr.eds.core.model.entities.CircleEntity;
 import net.haugr.eds.core.model.entities.MetadataEntity;
 import net.haugr.eds.core.rotation.CircleRotations;
 import net.haugr.eds.core.setup.DatabaseSetup;
+import net.haugr.eds.core.exceptions.RecordIntegrityException;
 import net.haugr.eds.core.setup.Seals;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
@@ -633,7 +635,8 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
             final ProcessCircleRequest request = prepareRequest(ProcessCircleRequest.class, MEMBER_1);
             request.setAction(Action.CREATE);
             request.setCircleName(name);
-            request.setCircleKey("the external key of " + name);
+            request.setChamber(true);
+            request.setCircleKey(sharedValueOf(name));
             final ProcessCircleResponse response = prepareManagementBean(em, settings).processCircle(request);
             assertTrue(response.isOk(), response.getReturnMessage());
             return response.getCircleId();
@@ -679,7 +682,7 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
         final FetchCircleRequest fetch = prepareRequest(FetchCircleRequest.class, MEMBER_1);
         final FetchCircleResponse fetched = inOwnTransaction(em -> prepareManagementBean(em, settings).fetchCircles(fetch));
         assertTrue(fetched.isOk(), fetched.getReturnMessage());
-        assertEquals("the external key of " + name, fetched.getCircles().stream()
+        assertEquals(sharedValueOf(name), fetched.getCircles().stream()
                 .filter(c -> circleId.equals(c.getCircleId())).findFirst().orElseThrow().getCircleKey());
 
         // The Circle can be rotated again.
@@ -702,7 +705,7 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
             assertNull(read.getCircleKey());
             // What a rotation stores while this has read the Circle.
             try (Connection other = holder()) {
-                update(other, LockSql.STORE_EXTERNAL_KEY_OF_CIRCLE, stored, circle);
+                storeExternalKey(other, stored, circle);
                 other.commit();
             }
             assertNull(read.getCircleKey(), "The persistence context still holds what it read");
@@ -717,7 +720,7 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
             final CommonDao dao = new CommonDao(em);
             final CircleEntity read = dao.find(CircleEntity.class, circleId);
             try (Connection other = holder()) {
-                update(other, LockSql.STORE_EXTERNAL_KEY_OF_CIRCLE, new byte[] { 7 }, circle);
+                storeExternalKey(other, new byte[] { 7 }, circle);
                 other.commit();
             }
             assertArrayEquals(stored, read.getCircleKey());
@@ -733,7 +736,7 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
             final CommonDao dao = new CommonDao(em);
             final CircleEntity read = dao.find(CircleEntity.class, circleId);
             try (Connection other = holder()) {
-                update(other, LockSql.STORE_EXTERNAL_KEY_OF_CIRCLE, new byte[] { 5, 5 }, circle);
+                storeExternalKey(other, new byte[] { 5, 5 }, circle);
                 other.commit();
             }
             read.setAvatar("hearth");
@@ -742,6 +745,28 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
         }
         assertArrayEquals(new byte[] { 5, 5 }, externalKeyOf(circle));
         assertEquals("hearth", stringOf(LockSql.AVATAR_OF_CIRCLE, circle));
+        // The seal holds the external key now: a write which did not read the Circle anew seals the key it had, which is
+        // not the stored one, and the row is refused at the next load (the lock and the read anew are the rule, this is
+        // what shows a path which breaks it).
+        try (EntityManager em = own.createEntityManager()) {
+            assertThrows(RecordIntegrityException.class, () -> new CommonDao(em).find(CircleEntity.class, circleId));
+        }
+        // The row is committed: sealed right again, so the tests which follow find a healthy database.
+        try (Connection other = holder()) {
+            Seals.resealCircle(other, circle);
+            other.commit();
+        }
+    }
+
+    /** The shared value of the chamber of a test: of the convention, and its own. */
+    private static String sharedValueOf(final String name) {
+        return "{\"e2e\":1,\"version\":1,\"for\":\"" + name + "\"}";
+    }
+
+    /** What a rotation does to the row: the key and the seal in one write. */
+    private static void storeExternalKey(final Connection connection, final byte[] key, final long circle) throws SQLException {
+        update(connection, LockSql.STORE_EXTERNAL_KEY_OF_CIRCLE, key, circle);
+        Seals.resealCircle(connection, circle);
     }
 
     private static byte[] externalKeyOf(final long circle) throws SQLException {

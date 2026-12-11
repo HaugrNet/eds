@@ -77,7 +77,8 @@ final class SecretsTest extends DatabaseSetup {
         final ProcessCircleRequest create = prepareRequest(ProcessCircleRequest.class, MEMBER_1);
         create.setAction(Action.CREATE);
         create.setCircleName("a chamber");
-        create.setCircleKey("says: this Circle is a chamber");
+        create.setChamber(true);
+        create.setCircleKey(chamber(1));
         create.setSecret(SECRET_1);
         final ProcessCircleResponse created = bean.processCircle(create);
         assertTrue(created.isOk(), created.getReturnMessage());
@@ -197,19 +198,20 @@ final class SecretsTest extends DatabaseSetup {
     @Test
     void testSetSecretsSetsAllAndTheCircleKey() {
         final ManagementBean bean = prepareManagementBean();
-        final ProcessTrusteeRequest request = secretsRequest(MEMBER_1, CIRCLE_1_ID,
+        final String id = chamberOfMember1(bean, "all secrets");
+        final ProcessTrusteeRequest request = secretsRequest(MEMBER_1, id,
                 new TrusteeSecret(MEMBER_1_ID, SECRET_1), new TrusteeSecret(MEMBER_2_ID, SECRET_2), new TrusteeSecret(MEMBER_3_ID, SECRET_3));
-        request.setCircleKey("chamber, key version 2");
+        request.setCircleKey(chamber(2));
 
         final ProcessTrusteeResponse response = bean.processTrustee(request);
 
         assertTrue(response.isOk(), response.getReturnMessage());
-        assertEquals(SECRET_1, secretOf(bean, MEMBER_1, CIRCLE_1_ID, MEMBER_1_ID));
-        assertEquals(SECRET_2, secretOf(bean, MEMBER_2, CIRCLE_1_ID, MEMBER_2_ID));
-        assertEquals(SECRET_3, secretOf(bean, MEMBER_3, CIRCLE_1_ID, MEMBER_3_ID));
+        assertEquals(SECRET_1, secretOf(bean, MEMBER_1, id, MEMBER_1_ID));
+        assertEquals(SECRET_2, secretOf(bean, MEMBER_2, id, MEMBER_2_ID));
+        assertEquals(SECRET_3, secretOf(bean, MEMBER_3, id, MEMBER_3_ID));
         final FetchCircleRequest fetch = prepareRequest(FetchCircleRequest.class, MEMBER_3);
-        assertEquals("chamber, key version 2", bean.fetchCircles(fetch).getCircles().stream()
-                .filter(circle -> CIRCLE_1_ID.equals(circle.getCircleId())).findFirst().orElseThrow().getCircleKey());
+        assertEquals(chamber(2), bean.fetchCircles(fetch).getCircles().stream()
+                .filter(circle -> id.equals(circle.getCircleId())).findFirst().orElseThrow().getCircleKey());
     }
 
     /**
@@ -221,34 +223,34 @@ final class SecretsTest extends DatabaseSetup {
     @Test
     void testSecretsAreSetOnlyForTheKeyVersionTheRequestStandsOn() {
         final ManagementBean bean = prepareManagementBean();
-        // A new chamber: no key yet (0), its first version is 1.
-        final ProcessTrusteeRequest first = secretsRequest(MEMBER_1, CIRCLE_1_ID, new TrusteeSecret(MEMBER_1_ID, SECRET_1));
-        first.setCircleKey(chamber(1));
-        first.setKeyVersion(0);
+        // A new chamber is at version 1 from its creation; its first secret follows, standing on it.
+        final String id = chamberOfMember1(bean, "versions");
+        final ProcessTrusteeRequest first = secretsRequest(MEMBER_1, id, new TrusteeSecret(MEMBER_1_ID, SECRET_1));
+        first.setKeyVersion(1);
         final ProcessTrusteeResponse firstResponse = bean.processTrustee(first);
         assertTrue(firstResponse.isOk(), firstResponse.getReturnMessage());
 
         // Another administrator changed the key to version 2.
-        final ProcessTrusteeRequest change = secretsRequest(MEMBER_1, CIRCLE_1_ID, new TrusteeSecret(MEMBER_1_ID, SECRET_2));
+        final ProcessTrusteeRequest change = secretsRequest(MEMBER_1, id, new TrusteeSecret(MEMBER_1_ID, SECRET_2));
         change.setCircleKey(chamber(2));
         change.setKeyVersion(1);
         assertTrue(bean.processTrustee(change).isOk());
 
         // A stale client, still at version 1, repairs a Member with the old key: refused, nothing set.
-        final ProcessTrusteeResponse refused = bean.processTrustee(repair(1));
+        final ProcessTrusteeResponse refused = bean.processTrustee(repair(id, 1));
         assertEquals(ReturnCode.PRECONDITION_FAILED.getCode(), refused.getReturnCode(), refused.getReturnMessage());
-        assertNull(secretOf(bean, MEMBER_3, CIRCLE_1_ID, MEMBER_3_ID));
+        assertNull(secretOf(bean, MEMBER_3, id, MEMBER_3_ID));
 
         // And a stale key change to the version it thinks is next (2 again): refused, version 2 stays what it was.
-        final ProcessTrusteeRequest stale = secretsRequest(MEMBER_1, CIRCLE_1_ID, new TrusteeSecret(MEMBER_1_ID, "from the stale one"));
+        final ProcessTrusteeRequest stale = secretsRequest(MEMBER_1, id, new TrusteeSecret(MEMBER_1_ID, "from the stale one"));
         stale.setCircleKey(chamber(2));
         stale.setKeyVersion(1);
         assertEquals(ReturnCode.PRECONDITION_FAILED.getCode(), bean.processTrustee(stale).getReturnCode());
-        assertEquals(SECRET_2, secretOf(bean, MEMBER_1, CIRCLE_1_ID, MEMBER_1_ID));
+        assertEquals(SECRET_2, secretOf(bean, MEMBER_1, id, MEMBER_1_ID));
 
         // The same client, which read again, repairs for version 2, and a key never goes down.
-        assertTrue(bean.processTrustee(repair(2)).isOk());
-        final ProcessTrusteeRequest down = secretsRequest(MEMBER_1, CIRCLE_1_ID, new TrusteeSecret(MEMBER_1_ID, SECRET_1));
+        assertTrue(bean.processTrustee(repair(id, 2)).isOk());
+        final ProcessTrusteeRequest down = secretsRequest(MEMBER_1, id, new TrusteeSecret(MEMBER_1_ID, SECRET_1));
         down.setCircleKey(chamber(1));
         down.setKeyVersion(2);
         assertEquals(ReturnCode.PRECONDITION_FAILED.getCode(), bean.processTrustee(down).getReturnCode());
@@ -263,71 +265,69 @@ final class SecretsTest extends DatabaseSetup {
     @Test
     void testTheKeyVersionIsCheckedWhileTheCircleSecretIsDueToBeRotated() {
         final ManagementBean bean = prepareManagementBean();
-        final ProcessTrusteeRequest first = secretsRequest(MEMBER_1, CIRCLE_1_ID, new TrusteeSecret(MEMBER_1_ID, SECRET_1));
-        first.setCircleKey(chamber(1));
-        first.setKeyVersion(0);
+        final String id = chamberOfMember1(bean, "due to be rotated");
+        final ProcessTrusteeRequest first = secretsRequest(MEMBER_1, id, new TrusteeSecret(MEMBER_1_ID, SECRET_1));
+        first.setKeyVersion(1);
         assertTrue(bean.processTrustee(first).isOk());
 
         final ProcessTrusteeRequest remove = prepareRequest(ProcessTrusteeRequest.class, MEMBER_1);
         remove.setAction(Action.REMOVE);
-        remove.setCircleId(CIRCLE_1_ID);
+        remove.setCircleId(id);
         remove.setMemberId(MEMBER_3_ID);
         assertTrue(bean.processTrustee(remove).isOk());
 
-        final ProcessTrusteeRequest change = secretsRequest(MEMBER_1, CIRCLE_1_ID, new TrusteeSecret(MEMBER_1_ID, SECRET_2));
+        final ProcessTrusteeRequest change = secretsRequest(MEMBER_1, id, new TrusteeSecret(MEMBER_1_ID, SECRET_2));
         change.setCircleKey(chamber(2));
         change.setKeyVersion(1);
         final ProcessTrusteeResponse response = bean.processTrustee(change);
         assertTrue(response.isOk(), response.getReturnMessage());
-        final ProcessTrusteeRequest again = secretsRequest(MEMBER_1, CIRCLE_1_ID, new TrusteeSecret(MEMBER_2_ID, SECRET_3));
+        final ProcessTrusteeRequest again = secretsRequest(MEMBER_1, id, new TrusteeSecret(MEMBER_2_ID, SECRET_3));
         again.setKeyVersion(2);
         assertTrue(bean.processTrustee(again).isOk());
     }
 
-    /** Without a version in the request nothing is checked, as before. */
+    /** Without a version in the request the shared value is checked just the same: the stored version or the next. */
     @Test
-    void testSecretsWithoutAKeyVersionAreSetAsBefore() {
+    void testSecretsWithoutAKeyVersionAreCheckedAgainstTheStoredKeyToo() {
         final ManagementBean bean = prepareManagementBean();
-        final ProcessTrusteeRequest request = secretsRequest(MEMBER_1, CIRCLE_1_ID, new TrusteeSecret(MEMBER_1_ID, SECRET_1));
-        request.setCircleKey(chamber(5));
-        assertTrue(bean.processTrustee(request).isOk());
+        final String id = chamberOfMember1(bean, "no version");
+        final ProcessTrusteeRequest tooFar = secretsRequest(MEMBER_1, id, new TrusteeSecret(MEMBER_1_ID, SECRET_1));
+        tooFar.setCircleKey(chamber(5));
+        assertEquals(ReturnCode.PRECONDITION_FAILED.getCode(), bean.processTrustee(tooFar).getReturnCode());
         // A request is used once: its credential is overwritten when it has been used.
-        final ProcessTrusteeRequest again = secretsRequest(MEMBER_1, CIRCLE_1_ID, new TrusteeSecret(MEMBER_1_ID, SECRET_1));
-        again.setCircleKey(chamber(1));
-        assertTrue(bean.processTrustee(again).isOk());
+        final ProcessTrusteeRequest next = secretsRequest(MEMBER_1, id, new TrusteeSecret(MEMBER_1_ID, SECRET_1));
+        next.setCircleKey(chamber(2));
+        assertTrue(bean.processTrustee(next).isOk());
+        final ProcessTrusteeRequest down = secretsRequest(MEMBER_1, id, new TrusteeSecret(MEMBER_1_ID, SECRET_1));
+        down.setCircleKey(chamber(1));
+        assertEquals(ReturnCode.PRECONDITION_FAILED.getCode(), bean.processTrustee(down).getReturnCode());
     }
 
     /**
-     * The key of a chamber is the Circle Administrators' own text; one nested
-     * too deeply for the parser (a plain RuntimeException at 1000 levels) read
-     * as a 500, stored with no version check and then for every later request
-     * which names a version. It is a key of version 0, as any text which is
-     * not JSON.
+     * The shared value of a chamber is the convention's JSON; one nested too deeply for the parser (a plain
+     * RuntimeException at 1000 levels) is no value of the convention, so it is refused as any text which is not JSON,
+     * not read as a 500.
      */
     @Test
-    void testAKeyNestedTooDeeplyIsOfVersionZero() {
+    void testAKeyNestedTooDeeplyIsNotOfTheConvention() {
         final ManagementBean bean = prepareManagementBean();
-        final ProcessTrusteeRequest deep = secretsRequest(MEMBER_1, CIRCLE_1_ID, new TrusteeSecret(MEMBER_1_ID, SECRET_1));
-        deep.setCircleKey("{\"\":".repeat(1001));
-        final ProcessTrusteeResponse stored = bean.processTrustee(deep);
-        assertTrue(stored.isOk(), stored.getReturnMessage());
+        final String id = chamberOfMember1(bean, "nested too deeply");
+        final String deepValue = "{\"\":".repeat(1001);
+        final ProcessTrusteeRequest deep = secretsRequest(MEMBER_1, id, new TrusteeSecret(MEMBER_1_ID, SECRET_1));
+        deep.setCircleKey(deepValue);
+        assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), bean.processTrustee(deep).getReturnCode());
 
-        // The stored key is read for the check: version 0, so a request on version 0 may go on.
-        final ProcessTrusteeRequest next = secretsRequest(MEMBER_1, CIRCLE_1_ID, new TrusteeSecret(MEMBER_1_ID, SECRET_2));
-        next.setCircleKey(chamber(1));
-        next.setKeyVersion(0);
-        final ProcessTrusteeResponse response = bean.processTrustee(next);
-        assertTrue(response.isOk(), response.getReturnMessage());
-
-        // A new key nested too deeply, on a request which names a version, is not a key of a chamber: nothing more to compare.
-        final ProcessTrusteeRequest again = secretsRequest(MEMBER_1, CIRCLE_1_ID, new TrusteeSecret(MEMBER_1_ID, SECRET_1));
-        again.setCircleKey("{\"\":".repeat(1001));
+        // Also on a request which names a version, and at the creation.
+        final ProcessTrusteeRequest again = secretsRequest(MEMBER_1, id, new TrusteeSecret(MEMBER_1_ID, SECRET_1));
+        again.setCircleKey(deepValue);
         again.setKeyVersion(1);
-        assertTrue(bean.processTrustee(again).isOk());
+        assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), bean.processTrustee(again).getReturnCode());
+        assertNull(secretOf(bean, MEMBER_1, id, MEMBER_1_ID));
+        assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), bean.processCircle(chamberRequest("deep chamber", deepValue)).getReturnCode());
     }
 
-    private static ProcessTrusteeRequest repair(final int keyVersion) {
-        final ProcessTrusteeRequest repair = secretsRequest(MEMBER_1, CIRCLE_1_ID, new TrusteeSecret(MEMBER_3_ID, SECRET_3));
+    private static ProcessTrusteeRequest repair(final String circleId, final int keyVersion) {
+        final ProcessTrusteeRequest repair = secretsRequest(MEMBER_1, circleId, new TrusteeSecret(MEMBER_3_ID, SECRET_3));
         repair.setKeyVersion(keyVersion);
         return repair;
     }
@@ -548,16 +548,44 @@ final class SecretsTest extends DatabaseSetup {
         assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), bean.processTrustee(secrets).getReturnCode());
 
         assertTrue(bean.processMember(publicKeyRequest(MEMBER_1, justRight)).isOk());
-        assertTrue(bean.processCircle(circleKeyRequest(MEMBER_1, Action.CREATE, null, justRight)).isOk());
-        assertTrue(bean.processCircle(circleKeyRequest(MEMBER_1, Action.UPDATE, CIRCLE_1_ID, justRight)).isOk());
-        final ProcessTrusteeRequest ok = secretsRequest(MEMBER_1, CIRCLE_1_ID, new TrusteeSecret(MEMBER_1_ID, SECRET_1));
-        ok.setCircleKey(justRight);
+        // The longest shared value: of the convention (a pad makes up the length), as a chamber has no other.
+        final String prefix = "{\"e2e\":1,\"version\":1,\"pad\":\"";
+        final String longest = prefix + "x".repeat(Constants.MAX_CIRCLE_KEY_LENGTH - prefix.length() - 2) + "\"}";
+        assertEquals(Constants.MAX_CIRCLE_KEY_LENGTH, longest.length());
+        final ProcessCircleResponse created = bean.processCircle(chamberRequest("the longest value", longest));
+        assertTrue(created.isOk(), created.getReturnMessage());
+        final ProcessTrusteeRequest ok = secretsRequest(MEMBER_1, created.getCircleId(), new TrusteeSecret(MEMBER_1_ID, SECRET_1));
+        ok.setCircleKey(longest);
         assertTrue(bean.processTrustee(ok).isOk());
     }
 
     // =========================================================================
     // Internal helper methods
     // =========================================================================
+
+    private static ProcessCircleRequest chamberRequest(final String name, final String sharedValue) {
+        final ProcessCircleRequest request = prepareRequest(ProcessCircleRequest.class, MEMBER_1);
+        request.setAction(Action.CREATE);
+        request.setCircleName(name);
+        request.setChamber(true);
+        request.setCircleKey(sharedValue);
+        return request;
+    }
+
+    /** A chamber of member1 at version 1, in which member2 may write and member3 may read, as in circle1. */
+    private String chamberOfMember1(final ManagementBean bean, final String name) {
+        final ProcessCircleResponse created = bean.processCircle(chamberRequest(name, chamber(1)));
+        assertTrue(created.isOk(), created.getReturnMessage());
+        for (final String[] other : new String[][] { { MEMBER_2_ID, "WRITE" }, { MEMBER_3_ID, "READ" } }) {
+            final ProcessTrusteeRequest add = prepareRequest(ProcessTrusteeRequest.class, MEMBER_1);
+            add.setAction(Action.ADD);
+            add.setCircleId(created.getCircleId());
+            add.setMemberId(other[0]);
+            add.setTrustLevel(TrustLevel.valueOf(other[1]));
+            assertTrue(bean.processTrustee(add).isOk());
+        }
+        return created.getCircleId();
+    }
 
     private static ProcessMemberRequest publicKeyRequest(final String account, final String publicKey) {
         final ProcessMemberRequest request = prepareRequest(ProcessMemberRequest.class, account);

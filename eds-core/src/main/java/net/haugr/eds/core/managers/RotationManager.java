@@ -45,6 +45,7 @@ import net.haugr.eds.core.model.entities.CircleEntity;
 import net.haugr.eds.core.model.entities.CircleFeatureEntity;
 import net.haugr.eds.core.model.entities.EntryEntity;
 import net.haugr.eds.core.model.entities.KeyEntity;
+import net.haugr.eds.core.model.entities.RowSealListener;
 import net.haugr.eds.core.model.entities.TrusteeEntity;
 import net.haugr.eds.core.rotation.CircleRotations;
 import net.haugr.eds.core.stream.ContentCopier;
@@ -134,12 +135,24 @@ public final class RotationManager extends AbstractManager<RotationDao, EDSRespo
         if (circle == null) {
             return null;
         }
+        // The rows are read anew after the lock of the Circle, which every writer of a key row holds: the seal which
+        // a change makes is of what the row holds, and a row which is in the context is not checked again by a query.
         final KeyEntity active = dao.findKey(circle, Status.ACTIVE);
-        if ((active == null) || !Objects.equals(active.getId(), handoff.keyId())) {
+        if (active == null) {
+            // Never legal: a Circle has an ACTIVE secret from its creation on, and the rotation changes the old one
+            // in the transaction which adds the new one. A row which was changed or moved with SQL looks like this.
+            RowSealListener.missing(KeyEntity.TABLE, circle.getExternalId());
+            return null;
+        }
+        dao.refresh(active);
+        if (!Objects.equals(active.getId(), handoff.keyId())) {
             // The secret was rotated since the request read it.
             return null;
         }
         final KeyEntity retiring = dao.findKey(circle, Status.RETIRING);
+        if (retiring != null) {
+            dao.refresh(retiring);
+        }
 
         final Rotation rotation;
         if (retiring != null) {

@@ -146,7 +146,7 @@ public class SchemaManager {
             if (!upgrade(connection)) {
                 return Outcome.FAILED;
             }
-            return chamberFlagExists(connection) ? Outcome.READY : Outcome.FAILED;
+            return (chamberFlagExists(connection) && keySealExists(connection)) ? Outcome.READY : Outcome.FAILED;
         } catch (SQLException | IOException e) {
             LOGGER.error("Cannot prepare the EDS database.", e);
             return Outcome.FAILED;
@@ -280,6 +280,24 @@ public class SchemaManager {
             return true;
         } catch (SQLException e) {
             LOGGER.error("The database was made before the chamber flag of eds_circles: create it anew (RUNNING.md). {}", e.getMessage());
+            return false;
+        }
+    }
+
+    /**
+     * The start-up probe of the seal of the key rows (R9-CRYPTO-1), as {@link #chamberFlagExists}: a development
+     * database made before {@code eds_keys} had a seal is created anew, as the reseal mode needs the column to seal
+     * the rows. It goes with the other probe when 2.0 is out.
+     *
+     * @return False if the database was made before the seal of the key rows, which the log tells
+     */
+    private static boolean keySealExists(final Connection connection) {
+        try (Statement statement = connection.createStatement()) {
+            statement.execute("SELECT row_mac FROM eds_keys WHERE 1 = 0");
+            return true;
+        } catch (SQLException e) {
+            LOGGER.error("The database was made before the seal of eds_keys: create it anew (RUNNING.md). {}",
+                    e.getMessage());
             return false;
         }
     }

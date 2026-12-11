@@ -164,7 +164,11 @@ public class TrusteeEntity extends EDSEntity implements Sealed {
     @Column(name = "previous_circle_key")
     private String previousCircleKey = null;
 
-    /** The seal of the Member, the Circle, the key and the trust level: what grants access. */
+    /**
+     * The seal of the Member, the Circle, the key, the trust level, and the previous key with its wrapped secret:
+     * what grants access, and the state of a rotation under way, which a writer must not cut short (R9-CRYPTO-1).
+     * The wrapped secret of the current key is not covered, as its AAD binds it to the key row.
+     */
     @Column(name = "row_mac", nullable = false, length = SEAL_LENGTH)
     private String rowMac = "";
 
@@ -252,7 +256,9 @@ public class TrusteeEntity extends EDSEntity implements Sealed {
                 .number(idOf(member))
                 .number(idOf(circle))
                 .number(idOf(key))
-                .name(trustLevel);
+                .name(trustLevel)
+                .number(idOf(previousKey))
+                .text(previousCircleKey);
     }
 
     private static Long idOf(final EDSEntity entity) {

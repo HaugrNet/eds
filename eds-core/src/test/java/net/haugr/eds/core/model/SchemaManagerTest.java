@@ -84,15 +84,71 @@ final class SchemaManagerTest {
     @Test
     void testDatabaseMadeBeforeTheChamberFlagIsRefused() throws Exception {
         final DataSource dataSource = newDatabase();
-        final String script = new String(getClass().getClassLoader().getResourceAsStream("schema/eds-schema-before-chamber.sql").readAllBytes(),
-                StandardCharsets.UTF_8);
+        final String script = new String(getClass().getClassLoader()
+                .getResourceAsStream("schema/eds-schema-before-chamber.sql").readAllBytes(), StandardCharsets.UTF_8);
         try (Connection connection = dataSource.getConnection()) {
             RunScript.execute(connection, new StringReader(script));
         }
 
         try (LogCapture log = LogCapture.of(SchemaManager.class)) {
             assertEquals(Outcome.FAILED, new SchemaManager(dataSource).prepare());
-            assertTrue(log.errors().stream().anyMatch(message -> message.contains("create it anew")), log.errors().toString());
+            assertTrue(log.errors().stream().anyMatch(
+                    message -> message.contains("before the chamber flag of eds_circles: create it anew")),
+                    log.errors().toString());
+        }
+    }
+
+    /**
+     * A database which lacks both, the chamber flag of eds_circles and the seal of eds_keys (the script from before
+     * the chamber flag has neither), is refused with the text of the chamber flag, which is probed first, and with
+     * that text alone: the probe of the key rows is not reached.
+     */
+    @Test
+    void testDatabaseLackingBothProbesIsRefusedWithTheChamberText() throws Exception {
+        final DataSource dataSource = newDatabase();
+        final String script = new String(getClass().getClassLoader()
+                .getResourceAsStream("schema/eds-schema-before-chamber.sql").readAllBytes(), StandardCharsets.UTF_8);
+        final int table = script.indexOf("CREATE TABLE eds_keys");
+        assertTrue((table > 0) && !script.substring(table, script.indexOf(");", table)).contains("row_mac"),
+                "The script has no seal on the key rows.");
+        try (Connection connection = dataSource.getConnection()) {
+            RunScript.execute(connection, new StringReader(script));
+        }
+
+        try (LogCapture log = LogCapture.of(SchemaManager.class)) {
+            assertEquals(Outcome.FAILED, new SchemaManager(dataSource).prepare());
+            assertTrue(log.errors().stream().anyMatch(
+                    message -> message.contains("before the chamber flag of eds_circles: create it anew")),
+                    log.errors().toString());
+            assertTrue(log.errors().stream().noneMatch(message -> message.contains("before the seal of eds_keys")),
+                    log.errors().toString());
+        }
+    }
+
+    /**
+     * A database made from the script as it was before the key rows were sealed (R9-CRYPTO-1, criterion 13): the
+     * script of today with the column {@code row_mac} of {@code eds_keys} cut out. The start stops, and the log says
+     * to create the database anew.
+     */
+    @Test
+    void testDatabaseMadeBeforeTheSealOfTheKeysIsRefused() throws Exception {
+        final DataSource dataSource = newDatabase();
+        final String script = new String(getClass().getClassLoader()
+                .getResourceAsStream("META-INF/eds-schema.sql").readAllBytes(), StandardCharsets.UTF_8);
+        final int table = script.indexOf("CREATE TABLE eds_keys");
+        final int column = script.indexOf("  row_mac ", table);
+        final int end = script.indexOf('\n', column) + 1;
+        assertTrue((table > 0) && (column > table) && (column < script.indexOf(");", table)),
+                "The column is in the table of the key rows.");
+        try (Connection connection = dataSource.getConnection()) {
+            RunScript.execute(connection, new StringReader(script.substring(0, column) + script.substring(end)));
+        }
+
+        try (LogCapture log = LogCapture.of(SchemaManager.class)) {
+            assertEquals(Outcome.FAILED, new SchemaManager(dataSource).prepare());
+            assertTrue(log.errors().stream().anyMatch(
+                    message -> message.contains("before the seal of eds_keys: create it anew")),
+                    log.errors().toString());
         }
     }
 

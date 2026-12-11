@@ -249,7 +249,10 @@ is refused at startup, and so is one of a
 newer version than the EDS knows: EDS doesn't become ready, and says so in the log.
 A database made before the chamber flag of `eds_circles` (the kind of a Circle, a room or a chamber, chosen when it is made) has
 the same version 4 and is refused too: the start stops with "The database was made before the chamber flag of eds_circles: create it
-anew"; it is created anew, not repaired (so is one whose `eds_members.public_key` is still 4096 characters wide, as the column is 16384 now). Create a fresh database for the first. Later versions of EDS upgrade the schema
+anew"; it is created anew, not repaired (so is one whose `eds_members.public_key` is still 4096 characters wide, as the column is 16384 now). Create a fresh database for the first.
+A database made before the seal of the key rows (`eds_keys` has no column `row_mac`) is refused in the same way, with "The database was made before the seal of eds_keys: create it anew"; a database which has neither column gets the message of the chamber flag first.
+A database which has the column but whose Trustees were sealed before the previous key of a rotation was covered (R9-CRYPTO-1) starts, and every request which loads a Trustee answers `INTEGRITY_ERROR` with `table=eds_trustees` in the log, as no column is missing for the start to see: create it anew, or start once with the reseal mode (below) and check the Circles afterwards.
+Later versions of EDS upgrade the schema
 themselves at startup (see *A New Version*).
 
 ## Option 1: Quarkus
@@ -754,7 +757,7 @@ against what you know they should be, or against a backup made before the leak.
 ### Sealed rows and repairs
 
 What grants authority in the database, or what people grant by (the names, display names and avatars of Members, the names and avatars of Circles, a Member's role, keys and salt, the trust level of a Trustee, the
-trust level of a pending invitation, every setting, the date a Circle's secret is due to be rotated, the rules of the features,
+trust level of a pending invitation, every setting, the date a Circle's secret is due to be rotated, which Circle Secret of a Circle is the active one and which is retiring (the key rows), the rules of the features,
 which features a Circle has and what an entry is) is sealed with a key which the stone derives from the
 MasterKey (`SECURITY.md`, *What the database holds*). A row which someone changed with SQL, without the
 MasterKey, fails its check when the stone loads it: the request is answered with `INTEGRITY_ERROR`
@@ -768,7 +771,7 @@ A seal has no freshness: it does not say that a row is the newest. Someone who c
 
 So the columns of the rows which are sealed (in every sealed table the row's own `id` first; `eds_members`: external_id,
 name_lower, name, display_name, avatar, member_role, stone_administrator, key_algorithm, public_key, recovery_key, external_key, salt, pbe_algorithm, pbe_iterations,
-invitation_expire, must_change_passphrase, name_skeleton; `eds_trustees`: member_id, circle_id, key_id, trust_level; `eds_invitations`: the same; `eds_circles`:
+invitation_expire, must_change_passphrase, name_skeleton; `eds_trustees`: member_id, circle_id, key_id, trust_level, previous_key_id, previous_circle_key; `eds_invitations`: member_id, circle_id, key_id, trust_level; `eds_keys`: circle_id, algorithm, status; `eds_circles`:
 external_id, name_lower, name, avatar, rotate_circle_key_due, name_skeleton, chamber and external_key; `eds_features`: name, version, declaration; `eds_circle_features`: circle_id, feature_id,
 state, folder_id; `eds_metadata` (where a Data Object, folder, thumbnail or entry content row is): external_id, circle_id, parent_id, datatype_id (not
 the names, `media_type` and the dates); `eds_entries`: metadata_id with the external_id and circle_id of that `eds_metadata` row, circle_feature_id,
@@ -783,6 +786,16 @@ row anew (and the names of the settings), and the log tells how many rows there 
 (`The seal was wrong, it is made anew: table=... key=...`), so you see what your repair changed, and what somebody
 else did. A value out of its bounds is not repaired by the seal: the passphrase algorithm and iterations of an account (`pbe_algorithm` of the type `PASSWORD`, `pbe_iterations` from 1 to 5000000) are bounded as they are sealed, the log says `A value is out of its bounds, sealing does not repair it` and the row still fails at every load, so correct the column first. Then restart without it. The mode is the start of the stone alone, there is no request for it: whoever can
 start the stone with it can give it a MasterKey source too. Without the MasterKey, nothing is sealed.
+
+**The key rows.** The wrapped Circle Secret of the current key (`eds_trustees.circle_key`) is not covered, as its associated data binds it to the key row and an altered or exchanged value does not unwrap; the previous one (`previous_circle_key`) is covered, as nothing unwraps it when the key row of it is gone.
+A key row which someone put in or changed with SQL fails when it is loaded, which is by every request which loads a Trustee, a content row or an invitation of the Circle (each names its key row) and by the lists of Circles (all the ACTIVE and RETIRING rows): so one forged extra row answers `INTEGRITY_ERROR` to the list of Circles of every Member of that Circle and to the Stone Administrator's list, until it is repaired or deleted.
+A Circle with no ACTIVE key row is never legal and is counted as a failure at the start of a rotation.
+In the log the key of a failing `table=eds_keys` row is the id of the key row, and for a Circle without an ACTIVE row it is the external id of the Circle.
+The rotation of the Circle Secret which finds such a row stops once, with one ERROR line without a stack, and is tried again after an hour (or when the stone restarts); after you repaired the row, a rotation which is due waits up to that hour.
+The counts of the status (`rotationsDue` and the like) read the key rows as numbers without loading them, so a forged RETIRING row hides a due rotation from the count until an offer of the rotation raises `integrityFailures`.
+The reseal mode seals a key row which someone put in as well (it seals what is there): check the Circles after it.
+The replacement of the MasterKey seals the key rows anew with the rest; a key row which fails its seal is left as it is and counted by the job, so the number of rows left under the old version stays above 0 and the job does not end: repair or delete the row, or use the reseal mode.
+While the job holds a batch of key rows locked (a few rows at a time), an upload on PostgreSQL waits for the batch and the end of a rotation of a Circle Secret answers that more is to be done and is tried again after an hour: accepted for the time of a replacement, which is rare and announced.
 
 A database made before the rows of `eds_metadata` were sealed has no column `row_mac` in that table. Make it anew: the stone compares the version number of the schema
 only (still 4), it does not detect the missing column, so it starts and the login works, and the first request which loads a row of the metadata fails with a

@@ -37,6 +37,7 @@ import java.util.function.Function;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.core.exceptions.CryptoException;
 import net.haugr.eds.core.exceptions.EDSException;
+import net.haugr.eds.core.exceptions.RecordIntegrityException;
 import net.haugr.eds.core.features.FeatureEvent;
 import net.haugr.eds.core.managers.RotationManager;
 import net.haugr.eds.core.model.ConnectionSource;
@@ -141,6 +142,13 @@ public class RotationBean {
             // The stone stops: nothing is wrong. What was done is stored, and the
             // next job continues from it (CircleRotations).
             LOGGER.warn("The rotation of the Circle Secret of the Circle {} was interrupted, as the stone stops. It continues from what is stored.", handoff.externalId());
+        } catch (RecordIntegrityException _) {
+            // The listener counted it. One line and no stack, and the Circle is held back for an hour
+            // (as for a rotation which can't end): the next request of a Trustee would offer the secrets
+            // again and start a job which fails the same way.
+            LOGGER.error("The rotation of the Circle Secret of the Circle {} stops: a row of eds_keys "
+                    + "or eds_trustees failed its seal. It is tried again in an hour.", handoff.externalId());
+            CircleRotations.retryLater(handoff.circleId());
         } catch (RuntimeException e) {
             LOGGER.error("The rotation of the Circle Secret of the Circle {} stopped: {}", handoff.externalId(), e.getMessage(), e);
         } finally {
@@ -237,6 +245,9 @@ public class RotationBean {
     private RotationManager.Outcome endStep(final RotationManager.Rotation rotation) {
         try {
             return step(manager -> manager.end(rotation));
+        } catch (RecordIntegrityException e) {
+            // Not an object written meanwhile: a row which failed its seal is told by the job, once.
+            throw e;
         } catch (RuntimeException e) {
             // An object written with the retiring secret while the end ran;
             // it is re-encrypted in the next round.
@@ -284,7 +295,7 @@ public class RotationBean {
                 last = done.last();
             }
             return true;
-        } catch (Interrupted e) {
+        } catch (Interrupted | RecordIntegrityException e) {
             throw e;
         } catch (RuntimeException e) {
             if (trace) {

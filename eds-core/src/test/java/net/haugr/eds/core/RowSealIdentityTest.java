@@ -41,9 +41,12 @@ import net.haugr.eds.api.requests.ProcessMemberRequest;
 import net.haugr.eds.api.responses.EDSResponse;
 import net.haugr.eds.api.responses.EntryResponse;
 import net.haugr.eds.api.responses.ProcessMemberResponse;
+import net.haugr.eds.core.enums.Status;
 import net.haugr.eds.core.exceptions.RecordIntegrityException;
 import net.haugr.eds.core.features.EntryQuery;
 import net.haugr.eds.core.managers.AbstractManager;
+import net.haugr.eds.core.model.entities.CircleEntity;
+import net.haugr.eds.core.model.entities.KeyEntity;
 import net.haugr.eds.core.model.entities.MemberEntity;
 import net.haugr.eds.core.model.entities.MetadataEntity;
 import net.haugr.eds.core.model.entities.RowSealAlarm;
@@ -77,6 +80,56 @@ final class RowSealIdentityTest extends DatabaseSetup {
             {"feature": "board", "version": 1, "kinds": {
               "note": {"add": "WRITE", "change": ["author"], "remove": ["author", "administrators"], "close": ["administrators"], "size": 100}
             }}""";
+
+    private KeyEntity unreferencedKeyRow(final long circle) {
+        final KeyEntity key = new KeyEntity();
+        key.setCircle(find(CircleEntity.class, circle));
+        key.setAlgorithm(settings.getSymmetricAlgorithm());
+        key.setStatus(Status.ACTIVE);
+        persistAndDetach(key);
+        return key;
+    }
+
+    /**
+     * Criterion 4 (R9-CRYPTO-1): a key row moved to another Circle, a seal copied from one key row to another, and
+     * two key rows which exchanged their IDs fail their seal. The key rows which a Trustee or a content row names
+     * can't be moved or deleted with SQL (the foreign keys have no cascade), so these are rows of their own which
+     * nothing references.
+     */
+    @Test
+    void testKeyRowsCannotBeMovedOrExchanged() {
+        final long first = unreferencedKeyRow(1).getId();
+        final long second = unreferencedKeyRow(1).getId();
+        assertEquals(first, find(KeyEntity.class, first).getId(), "Honest rows load.");
+        entityManager.clear();
+
+        // Moved to another Circle, which the seal names.
+        assertEquals(1, sql("UPDATE eds_keys SET circle_id = 3 WHERE id = ?", first));
+        assertThrows(RecordIntegrityException.class, () -> find(KeyEntity.class, first));
+        entityManager.clear();
+        assertEquals(1, sql("UPDATE eds_keys SET circle_id = 1 WHERE id = ?", first));
+        assertEquals(first, find(KeyEntity.class, first).getId(), "Put back, it is the row which was sealed.");
+        entityManager.clear();
+
+        // The seal of one row, copied to the other: the rows have the same Circle, algorithm and status, but not
+        // the ID.
+        final String firstSeal = Seals.seal(entityManager, KeyEntity.TABLE, first);
+        final String secondSeal = Seals.seal(entityManager, KeyEntity.TABLE, second);
+        assertEquals(1, sql("UPDATE eds_keys SET row_mac = ? WHERE id = ?", secondSeal, first));
+        assertThrows(RecordIntegrityException.class, () -> find(KeyEntity.class, first));
+        entityManager.clear();
+        assertEquals(second, find(KeyEntity.class, second).getId());
+        entityManager.clear();
+
+        // Two rows which exchanged their IDs: each keeps the seal which was made for the ID it had.
+        assertEquals(1, sql("UPDATE eds_keys SET row_mac = ? WHERE id = ?", firstSeal, first));
+        final long parked = second + 1_000_000;
+        assertEquals(1, sql("UPDATE eds_keys SET id = ? WHERE id = ?", parked, second));
+        assertEquals(1, sql("UPDATE eds_keys SET id = ? WHERE id = ?", second, first));
+        assertEquals(1, sql("UPDATE eds_keys SET id = ? WHERE id = ?", first, parked));
+        assertThrows(RecordIntegrityException.class, () -> find(KeyEntity.class, first));
+        assertThrows(RecordIntegrityException.class, () -> find(KeyEntity.class, second));
+    }
 
     private long memberId(final String name) {
         return ((Number) entityManager.createNativeQuery("SELECT id FROM eds_members WHERE name_lower = ?").setParameter(1, name).getSingleResult()).longValue();

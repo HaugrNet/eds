@@ -79,6 +79,26 @@ final class RowSealListenerTest extends DatabaseSetup {
         return query.setParameter("m", memberId(member)).setParameter("c", circleId).getSingleResult();
     }
 
+    /**
+     * R9-CRYPTO-1: a row which should be there and is not is counted and refused, unless the rows are being sealed
+     * anew.
+     */
+    @Test
+    void testAMissingRowIsCountedAndRefusedUnlessTheRowsAreSealedAnew() {
+        final long before = RowSealAlarm.failures();
+
+        assertThrows(RecordIntegrityException.class, () -> RowSealListener.missing("eds_keys", "a-circle"));
+        assertEquals(before + 1, RowSealAlarm.failures());
+
+        final AtomicInteger returned = new AtomicInteger();
+        RowSealListener.withoutCheck(() -> {
+            RowSealListener.missing("eds_keys", "a-circle");
+            returned.incrementAndGet();
+        });
+        assertEquals(1, returned.get());
+        assertEquals(before + 1, RowSealAlarm.failures());
+    }
+
     @Test
     void testTheTestDataIsSealed() {
         entityManager.clear();

@@ -46,7 +46,11 @@ import java.util.Map;
 public final class FakeEntityManager implements EntityManager {
 
     private static final String PERSISTENCE_NAME = "net.haugr.jpa";
-    private static final EntityManagerFactory FACTORY = Persistence.createEntityManagerFactory(PERSISTENCE_NAME);
+    // A database of its own: a second factory on the database of the other tests would load the test data into it
+    // again, and the key rows (which no unique key keeps apart) would be there twice, the second set with seals of
+    // the IDs of the first.
+    private static final EntityManagerFactory FACTORY = Persistence.createEntityManagerFactory(PERSISTENCE_NAME,
+            Map.of("jakarta.persistence.jdbc.url", "jdbc:h2:mem:fake-entity-manager;DB_CLOSE_DELAY=-1"));
     private final EntityManager entityManager = FACTORY.createEntityManager();
 
     /**

@@ -1583,7 +1583,7 @@ the database (a deadlock, say) only makes the object wait for the next round.
 can't be swapped between rows.
 
 **Schema:**
-- `eds_keys`: `circle_id` (FK to the Circle, cascading), `status` `ACTIVE` or `RETIRING`; index `key_circle_idx`.
+- `eds_keys`: `circle_id` (FK to the Circle, cascading), `status` `ACTIVE` or `RETIRING`, `row_mac` (sealed, R9-CRYPTO-1); index `key_circle_idx`.
 - `eds_circles`: `rotate_circle_key_due` (timestamp, null with the periodic rotation off and no removal),
   indexed (`circle_rotate_due_idx`), as the Status counts the Circles that are due.
 - `eds_trustees`: `previous_key_id` and `previous_circle_key`; index `trustee_previous_key_idx`.
@@ -3490,7 +3490,10 @@ Circle locks the Circle's row first, so the two never wait for each other.
 `CASCADE`, index `key_circle_idx`); `algorithm` VARCHAR(256) default `AES_GCM_256`;
 `status` VARCHAR(256) default `ACTIVE` (a Circle has one `ACTIVE`, and while it is rotated
 also a `RETIRING` one; the row of a retired secret is deleted when no object is left on
-it). The secret itself is only kept wrapped, with the Trustees.
+it); `row_mac`, the seal of the id, the Circle, the algorithm and the status (R9-CRYPTO-1: which row is
+`ACTIVE` and which `RETIRING` decides whether a rotation which is due starts; the start of a rotation reads the rows
+anew after the lock of the Circle, and a Circle with no `ACTIVE` row is an integrity failure). The secret itself is only
+kept wrapped, with the Trustees.
 
 **`eds_trustees`**: `member_id` (FK `eds_members` `CASCADE`), `circle_id` (FK `eds_circles`
 `CASCADE`, index `trustee_circle_idx`), `key_id` (FK `eds_keys`, no cascade, index
@@ -3499,7 +3502,8 @@ Applicable` (the Circle Secret wrapped to the Member's public keys, then the Mas
 bound to Circle, Member and key row; a Guest has no secret); `external_key` BYTEA (the
 Member's secret in the Circle, sealed with a subkey of the Circle Secret); `previous_key_id`
 (FK `eds_keys`, index `trustee_previous_key_idx`) and `previous_circle_key` VARCHAR(8192),
-the retiring secret while a rotation runs; `row_mac`. `UNIQUE (member_id, circle_id,
+the retiring secret while a rotation runs, both covered by `row_mac` (a writer cannot cut a rotation short);
+`row_mac`. `UNIQUE (member_id, circle_id,
 key_id)`.
 
 **`eds_invitations`**: the room access of a pending invitation. `member_id`, `circle_id`,
@@ -3774,7 +3778,9 @@ anew.
 | Table | Covered, in this order after the id |
 |---|---|
 | `eds_members` | external_id, name_lower, name, display_name, avatar, member_role, stone_administrator (as a flag), key_algorithm, public_key, recovery_key (NULL is sealed as absent, which differs from an empty text), external_key, salt, pbe_algorithm, pbe_iterations, invitation_expire, must_change_passphrase, name_skeleton |
-| `eds_trustees`, `eds_invitations` | member_id, circle_id, key_id, trust_level |
+| `eds_trustees` | member_id, circle_id, key_id, trust_level, previous_key_id, previous_circle_key |
+| `eds_invitations` | member_id, circle_id, key_id, trust_level |
+| `eds_keys` | circle_id, algorithm, status |
 | `eds_settings` | name, setting |
 | `eds_circles` | external_id, name_lower, name, avatar, rotate_circle_key_due, name_skeleton, chamber, external_key |
 | `eds_features` | name, version, declaration |
@@ -3782,11 +3788,12 @@ anew.
 | `eds_metadata` | external_id, circle_id, parent_id (absent while a root is being made), datatype_id |
 | `eds_entries` | metadata_id, the content row's external id, the content row's Circle id, circle_feature_id, kind, position, about_id, owner_tag, author, closed |
 
-Not covered: the wrapped keys `private_key`, `circle_key` and `previous_circle_key` (the
-wrapper `recovery_key` is covered) are authenticated by their own wrapping, whose AADs bind
+Not covered: the wrapped keys `private_key` and `circle_key` (the
+wrapper `recovery_key` and the retiring `previous_circle_key` are covered, the latter as nothing is unwrapped
+when its key row is gone) are authenticated by their own wrapping, whose AADs bind
 them to the Member, Circle and key row; `recovery_issued`, `settings`,
 the vault, the failed-login counters, `next_position`, `changed`, the timestamps, and
-`eds_circle_storage`, `eds_sessions`, `eds_keys`, `eds_data*`, `eds_datatypes` (see below),
+`eds_circle_storage`, `eds_sessions`, `eds_data*`, `eds_datatypes` (see below),
 `eds_masterkey`, `eds_status_keys`; and of `eds_data` the `checksum` (unkeyed, and a writer who rewrites tag
 and digest gains nothing: the GCM tags with the Circle Secret decide, and the only tags accepted are
 SHA-384 and SHA-512; a sealed checksum would need a column and a walk of the largest table for no

@@ -112,6 +112,8 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
 
     // How long the holder waits for a row, before it counts as a deadlock.
     private static final int HOLDER_TIMEOUT_MILLIS = 3000;
+    /** How often in one wait H2 may fail to list its sessions as one was closed meanwhile, see awaitBlocked. */
+    private static final int MAX_RACED_LISTINGS = 50;
 
     private static final String CHOOSER = "first chooser";
     // The states the stone answers as busy, try again: a deadlock (PostgreSQL), a foreign key (PostgreSQL, H2).
@@ -1940,10 +1942,20 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
         try (Connection connection = database.dataSource().getConnection();
              PreparedStatement statement = connection.prepareStatement(LockSql.BLOCKED_SESSIONS_NAMED.text(database.dialect()))) {
             statement.setString(1, database.sessionName());
+            int raced = 0;
             while (System.currentTimeMillis() < until) {
                 try (ResultSet result = statement.executeQuery()) {
                     if (result.next() && (result.getLong(1) >= sessions)) {
                         return;
+                    }
+                } catch (SQLException e) {
+                    // H2 lists its sessions without a lock: one which is closed meanwhile (the other steps close
+                    // their connections) has no transaction any more, and the view fails with a NullPointerException
+                    // of its own. That answer says nothing about the locks: ask again, for a bounded number of
+                    // times; any other failure, and a failure which does not pass, is a failure of the test.
+                    raced++;
+                    if (!isSessionClosedWhileListed(e) || (raced > MAX_RACED_LISTINGS)) {
+                        throw e;
                     }
                 }
                 if (ended(steps)) {
@@ -1952,6 +1964,11 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
             }
         }
         fail("The steps didn't come to wait for the lock.");
+    }
+
+    /** Whether H2 failed to list the sessions because one of them was closed while it was read. */
+    private static boolean isSessionClosedWhileListed(final SQLException e) {
+        return (e.getMessage() != null) && e.getMessage().contains("this.transaction is null");
     }
 
     /** Whether a step has ended; waits a moment for the first one. */

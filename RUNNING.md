@@ -1954,6 +1954,8 @@ $ stone restart
 $ stone cleanup                                      # removes the image it replaced
 ```
 
+The stone fails to start after an image pull on a JDK 25 older than 25.0.5: set `QUARKUS_TLS_STONE_PQC_ENFORCEMENT_POLICY=relaxed` (or pull a current image); see "TLS settings of the stone".
+
 What happens at the start:
 
 - **The schema is upgraded by the stone, at its start.** The database has a schema

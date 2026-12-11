@@ -57,6 +57,7 @@ APPEND = {   # carried rows: a sentence added to the status
  'F4-4': ' **2026-12-11 (T3):** Tolk side removed with `features`; the row stays for Rune.',
  'ACCESS-1c': ' **2026-12-11 (T3):** the Tolk half (the room administration in the TUI) is deleted; the rest is Rune and the stone.',
 }
+REPLACE = {'T2-1': ('at register, `update --url`, `accept` and once per `tolk login`', 'at register, `update --url` and once per `tolk login` (`accept` was deleted with T4, 2026-12-11)')}
 SCOPES = [('Backend', 'The stone'), ('Chambers', 'Chambers (the convention both clients share)'), ('Rune', 'Rune'), ('Tolk', 'Tolk'), ('Ops', 'Operations and build'), ('Docs', 'Documents'), ('Website', 'The website (repository `eds-website`)')]
 SEV = {'Critical': 0, 'High': 1, 'Medium': 2, 'Low': 3, 'Info': 4}
 VER = {'coord': 'read briefly by the coordinator, not reviewed', 'code': 'read in the code again by the coordinator', 'reviewer': 'traced by the reviewer', 'plausible': 'plausible: the logic was traced, the effect not shown', 'experiment': 'run by the reviewer'}
@@ -73,6 +74,7 @@ carried = [r for r in rows if r['id'] not in FOLDED and r['id'] not in CLOSED]
 for r in carried:
     if r['id'] in STATUS_SET: r['status'] = STATUS_SET[r['id']]
     if r['id'] in APPEND: r['status'] += APPEND[r['id']]
+    if r['id'] in REPLACE: r['status'] = r['status'].replace(*REPLACE[r['id']])
 out = [HEAD.rstrip('\n'), '']
 
 # ---- counts

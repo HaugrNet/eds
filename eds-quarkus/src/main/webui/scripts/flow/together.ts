@@ -1,10 +1,11 @@
 // Rune and Tolk together (E2E.md phase E6): Rune's own modules as one person,
 // the Tolk binary as another, on one stone. Rune makes and uses chambers; Tolk
-// does not work with them: it joins by an invitation, lists a chamber and its
-// members, and refuses its files and its members with exit code 7. Tolk has no
-// chat, calendar, plans or location: those commands are unknown to it. The
-// commands it uses here are accept, members, get, send, cp and add; in a room
-// which is no chamber its files go in and come back as they are.
+// does not work with them: it registers the stone with the account the stone
+// made, lists the rooms, and refuses a chamber's files with exit code 7. Tolk has no
+// chat, calendar, plans or location, and no rooms administration: those commands
+// are unknown to it. The commands it uses here are init, register, rooms, get,
+// send and cp; in a room which is no chamber its files go in and come back as
+// they are.
 //
 //   node node_modules/vite/bin/vite.js build --config vite.flow.config.ts
 //   (cd ../../../../eds-cli && go build -o /tmp/tolk ./cmd/tolk)
@@ -67,15 +68,6 @@ function tolkUnknown(what: string, args: string[]): void {
   throw new Error(`${what}: tolk ${args.join(' ')} was not refused`);
 }
 
-/** The result of a Tolk command for one room, from its JSON. */
-function result(out: string): any {
-  const first = JSON.parse(out).results[0];
-  if (!first.ok) {
-    throw new Error(JSON.stringify(first));
-  }
-  return first.result;
-}
-
 const sha = (data: Uint8Array) => createHash('sha256').update(data).digest('hex');
 
 const admin = new User('admin');
@@ -89,6 +81,8 @@ try {
     await admin.do('offerFeature', feature);
   }
   await admin.do('createUser', 'both-anna', PASS);
+  // The harness makes the account and lets it choose its passphrase, so Tolk can log in at once.
+  await admin.do('createUser', 'both-tom', PASS);
   await anna.do('login', 'both-anna', PASS);
 
   step('anna makes a chamber in Rune, writes, plans, and puts a file there');
@@ -101,11 +95,15 @@ try {
   await anna.do('addTo', chamber, 'calendar', 'activity', { v: 1, ics: writeEvent(dinner) }, undefined, entryName(dinner));
   await anna.do('putFile', chamber, 'rune.bin', 2 * 65536 + 777);
 
-  step('Tolk accepts her invitation: it joins the account and says the link is for a chamber');
-  const invited = await anna.do('invite', chamber, 'both-tom', 'WRITE');
+  step('anna puts tom in the chamber and in a room which is no chamber; Tolk registers the stone as tom');
+  const yardRoom = await anna.do('createRoom', 'Yard', false, ['chat', 'calendar']);
+  const yard = yardRoom.circleId as string;
+  // tom has an account already, so Rune adds him to the rooms at once; into the chamber without keys of his: the room key comes later, by a repair.
+  await anna.do('invite', chamber, 'both-tom', 'WRITE');
+  await anna.do('invite', yard, 'both-tom', 'WRITE');
   tolk(['init']);
-  const joined = JSON.parse(tolk(['accept', `${base}/${invited.fragment}`, '--stone', 'both', '--passphrase-stdin', '--output', 'json'], `${PASS}\n`));
-  same('Tolk joined as tom, and was given no recovery key of a chamber', [joined.account, joined.recoveryKey], ['both-tom', undefined]);
+  const registered = JSON.parse(tolk(['register', 'stone', 'both', '--url', base, '--account', 'both-tom', '--passphrase-stdin', '--output', 'json'], `${PASS}\n`));
+  same('Tolk is registered as tom and was shown no recovery code', [registered.account, registered.accountRecoveryCode], ['both-tom', undefined]);
 
   step('Tolk has no chat, calendar, plans or location: they are unknown commands, and nothing is sent');
   tolkUnknown('Tolk has no chat', ['chat', '--plain', '--room', 'both:Both', '-m', 'hello from Tolk']);
@@ -113,16 +111,22 @@ try {
   tolkUnknown('Tolk has no plans', ['plan', 'new', 'Weekend', '--room', 'both:Both', '--people', 'both-anna,both-tom,Dana']);
   tolkUnknown('Tolk has no location', ['location', 'report', '53.5511', '9.9937', '--room', 'both:Both', '--passing']);
 
-  step('Tolk does not work with the chamber: it refuses its files and its members with exit code 7');
+  step('Tolk has no rooms administration: members, add, invite, accept, room and leave are unknown commands');
+  tolkUnknown('Tolk has no members', ['members', '--room', 'both:Both']);
+  tolkUnknown('Tolk does not add anyone to a room', ['add', 'both-anna', '--room', 'both:Both']);
+  tolkUnknown('Tolk does not invite', ['invite', 'x', '--room', 'both:Both']);
+  tolkUnknown('Tolk does not accept an invitation', ['accept', 'x']);
+  tolkUnknown('Tolk does not make a room', ['room', 'new', 'both:Z']);
+  tolkUnknown('Tolk does not leave a room', ['leave', '--room', 'both:Yard']);
+
+  step('Tolk does not work with the chamber: it refuses its files with exit code 7, and lists it like any room');
   // Tolk does not work with the files of a chamber (it has no code for their encrypted names).
   tolkChamber('Tolk does not read the file Rune encrypted', ['get', 'both:Both/rune.bin', '-o', join(home, 'rune.bin')]);
   const tolkBytes = randomBytes(3 * 65536 + 99);
   writeFileSync(join(home, 'tolk.bin'), tolkBytes);
   tolkChamber('Tolk does not send a file into the chamber', ['send', join(home, 'tolk.bin'), 'both:Both/']);
-  tolkChamber('Tolk does not add anyone to the chamber', ['add', 'both-anna', '--room', 'both:Both']);
-  const members = result(tolk(['members', '--room', 'both:Both', '--output', 'json']));
-  same('Tolk lists the members of the chamber, without keys', [members.chamber, members.members.map((member: any) => member.name).sort(), members.members.some((member: any) => 'fingerprint' in member || 'key' in member)],
-    [true, ['both-anna', 'both-tom'], false]);
+  const rooms = JSON.parse(tolk(['rooms', '--output', 'json'])).rooms;
+  same('Tolk lists the rooms it is in, the chamber too', rooms.map((room: any) => room.name).sort(), ['Both', 'Yard']);
 
   step('the chamber holds only what Rune wrote, and the stone cannot read it');
   same('the chat', (await anna.do('history', chamber)).map((m: any) => `${m.by}: ${m.text}`), ['both-anna: hello from Rune']);
@@ -132,10 +136,6 @@ try {
   }
 
   step('a room which is no chamber: Tolk sends and gets files in it, and features is no command');
-  const yardRoom = await anna.do('createRoom', 'Yard', false, ['chat', 'calendar']);
-  const yard = yardRoom.circleId as string;
-  // tom has an account already, so he is added to the room at once.
-  await anna.do('invite', yard, 'both-tom', 'WRITE');
   tolkChamber('Tolk does not copy a file out of the chamber', ['cp', 'both:Both/rune.bin', 'both:Yard/']);
   tolk(['send', join(home, 'tolk.bin'), 'both:Yard/']);
   const copied = join(home, 'copied.bin');

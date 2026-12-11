@@ -117,10 +117,6 @@ func TestBusyIsNotRepeatedForAWrite(t *testing.T) {
 			_, err := c.ChangeSettings(context.Background(), Proof{Account: "a", Passphrase: "p"}, map[string]string{"k": "v"})
 			return err
 		}},
-		"create member": {inA200, func(c *Client) error {
-			_, err := c.CreateMember(context.Background(), Proof{Account: "a", Passphrase: "p"}, "n", "pw", RoleStandard)
-			return err
-		}},
 		"upload": {answer{503, busyBody}, func(c *Client) error {
 			_, err := c.Upload(context.Background(), "t", "x", strings.NewReader("data"), 4)
 			return err

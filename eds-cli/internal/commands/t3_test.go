@@ -1,7 +1,6 @@
 package commands
 
 import (
-	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -34,7 +33,6 @@ func TestDeletedFlagsAreUsageErrors(t *testing.T) {
 		{"send", "x", "work:Projects/", "--share"},
 		{"send", "x", "work:Projects/", "-m", "hi"},
 		{"send", "x", "work:Projects/", "--message", "hi"},
-		{"room", "new", "work:Plans", "--features", "chat"},
 		{"settings", "bell", "true"},
 		{"settings", "present", "false"},
 		{"settings", "layout", "chat-only"},
@@ -59,35 +57,6 @@ func TestDeletedFlagsAreUsageErrors(t *testing.T) {
 	slices.Sort(names)
 	if strings.Join(names, " ") != "appearance clock language theme" {
 		t.Errorf("settings as JSON: %v", shown)
-	}
-}
-
-// 'members' asks the stone for the members, and nothing about who is online.
-func TestMembersAsksNoPresence(t *testing.T) {
-	work, _ := world(t)
-	before := len(work.Requests())
-	out := must(t, "", "members", "--room", "work:Projects")
-	for _, request := range work.Requests()[before:] {
-		if strings.Contains(request, "socket") {
-			t.Errorf("a socket request: %s", request)
-		}
-	}
-	gaps := regexp.MustCompile(`\s{2,}`)
-	want := []string{"admin  Administrator", "birgit  Can read and write"}
-	lines := strings.Split(strings.TrimRight(out, "\n"), "\n")
-	if len(lines) != len(want) {
-		t.Fatalf("members:\n%s", out)
-	}
-	for i, line := range lines {
-		if line != strings.TrimRight(line, " ") || strings.Contains(line, "online") {
-			t.Errorf("a line with a trailing space or an online column: %q", line)
-		}
-		if gaps.ReplaceAllString(line, "  ") != want[i] {
-			t.Errorf("line %d: %q, want %q", i, line, want[i])
-		}
-	}
-	if strings.Contains(must(t, "", "members", "--room", "work:Projects", "--output", "json"), "online") {
-		t.Error("the JSON of members has an online field")
 	}
 }
 

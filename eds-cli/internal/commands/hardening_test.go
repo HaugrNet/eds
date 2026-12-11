@@ -176,53 +176,6 @@ func TestPlainHTTPStonesAreRefused(t *testing.T) {
 	}
 }
 
-func TestInvitationLinkOnStdinAndInTheEnvironment(t *testing.T) {
-	work, _ := world(t)
-	link := strings.TrimSpace(must(t, "", "invite", "stdin-user", "--room", "Projects", "--access", "read"))
-	// On standard input, with the passphrase on the next line: no warning.
-	code, _, errOut := run(link+"\nthe passphrase of stdin\n", "accept", "--link-stdin", "--stone", "s1", "--passphrase-stdin")
-	if code != exit.OK || strings.Contains(errOut, "Warning") {
-		t.Fatalf("accept --link-stdin: code %d, %s", code, errOut)
-	}
-	if out := must(t, "", "rooms", "--stone", "s1"); !strings.Contains(out, "Projects") {
-		t.Errorf("rooms after accepting:\n%s", out)
-	}
-	// From the environment.
-	link = strings.TrimSpace(must(t, "", "invite", "env-user", "--room", "Projects", "--access", "read"))
-	t.Setenv(EnvInviteLink, link)
-	code, _, errOut = run("the passphrase of env\n", "accept", "--stone", "s2", "--passphrase-stdin")
-	if code != exit.OK || strings.Contains(errOut, "Warning") {
-		t.Fatalf("accept with TOLK_INVITE_LINK: code %d, %s", code, errOut)
-	}
-	t.Setenv(EnvInviteLink, "")
-	// As an argument it still works, and the person is told why not to.
-	link = strings.TrimSpace(must(t, "", "invite", "arg-user", "--room", "Projects", "--access", "read"))
-	code, _, errOut = run("the passphrase of arg\n", "accept", link, "--stone", "s3", "--passphrase-stdin")
-	if code != exit.OK || !strings.Contains(errOut, "process list") || !strings.Contains(errOut, "--link-stdin") {
-		t.Errorf("accept with the link as an argument: code %d, %s", code, errOut)
-	}
-	// Nothing given and nobody to ask; an empty stdin; two links.
-	if code, _, errOut := run("", "accept"); code != exit.Usage || !strings.Contains(errOut, "TOLK_INVITE_LINK") {
-		t.Errorf("accept without a link: code %d, %s", code, errOut)
-	}
-	if code, _, _ := run("\n", "accept", "--link-stdin"); code != exit.Usage {
-		t.Errorf("an empty stdin: code %d", code)
-	}
-	if code, _, _ := run("", "accept", "a", "b"); code != exit.Usage {
-		t.Errorf("two links: code %d", code)
-	}
-	// A person at the terminal is asked, without the link echoing.
-	var asked string
-	var out, errBuf bytes.Buffer
-	env := &Env{In: strings.NewReader(""), Out: &out, Err: &errBuf, StdinTTY: true, StdoutTTY: true,
-		ReadPassword: func(label string) (string, error) { asked = label; return "", nil }}
-	t.Setenv("CI", "")
-	if code := Run([]string{"accept"}, env); code != exit.Usage || asked != "Invitation link" {
-		t.Errorf("a person is asked %q: code %d", asked, code)
-	}
-	_ = work
-}
-
 func TestContainerPassphraseMustBeStrong(t *testing.T) {
 	dir := setup(t)
 	for _, weak := range []string{"a", "abcdefghijklmnop", "password12345678", "qwertzuiopasdfghjkl", "aaaaaaaaaaaaaaaaaaaaaaaa", "tolktolktolktolktolk"} {

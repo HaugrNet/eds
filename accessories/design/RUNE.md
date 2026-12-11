@@ -1237,9 +1237,8 @@ never loaded (`loading: 'eager'`), and an invitation link in an open tab
 Design questions for the user.
 
 - **The access rule** (own access, the only administrator) is in the clients only.
-  The stone accepts such a change, `tolk access` makes it, and the only
-  administrator can leave
-  (`ProcessTrusteeManager`). To decide:
+  The stone accepts such a change, and the only administrator can leave
+  (`ProcessTrusteeManager`); the clients' rule is Rune's, Tolk has no command for it. To decide:
   - whether the stone should refuse it;
   - whether removing the only administrator should be refused rather than asked
     about.

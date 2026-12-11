@@ -8,7 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/HaugrNet/eds/eds-cli/internal/config"
 	"github.com/HaugrNet/eds/eds-cli/internal/exit"
 	"github.com/HaugrNet/eds/eds-cli/internal/fakestone"
 )
@@ -82,89 +81,31 @@ func TestTheClaimCodeAsAnArgumentIsWarnedAbout(t *testing.T) {
 	}
 }
 
-// The first passphrase a Member chooses for an account an administrator
-// made gets a code: shown by 'tolk passphrase', in its JSON as well.
-func TestChoosingThePassphraseShowsTheAccountRecoveryCode(t *testing.T) {
+// An account an administrator made chooses its passphrase at register, at a terminal: the code the stone then issues is shown once on
+// standard error and never kept (checkAndChoose).
+func TestRegisteringAMadeAccountShowsTheAccountRecoveryCode(t *testing.T) {
 	work, _ := world(t)
 	dir := os.Getenv("TOLK_CONFIG_DIR")
 	work.AddMadeUser("carl", "carl is given this passphrase")
-	work.AddMadeUser("cora", "cora is given this passphrase")
-	must(t, "carl is given this passphrase\n", "register", "stone", "carl", "--url", work.URL(), "--account", "carl", "--passphrase-stdin", "--no-check")
-	must(t, "cora is given this passphrase\n", "register", "stone", "cora", "--url", work.URL(), "--account", "cora", "--passphrase-stdin", "--no-check")
-
-	code, _, errOut := run("carl chose this one himself\n", "passphrase", "--stone", "carl", "--passphrase-stdin")
-	if code != exit.OK || !strings.Contains(errOut, shownCode(t)) {
-		t.Errorf("passphrase: code %d, %s", code, errOut)
-	}
-	// A later change gets none from the stone, and none is shown.
-	if _, _, errOut = run("carl changed it again\n", "passphrase", "--stone", "carl", "--passphrase-stdin"); strings.Contains(errOut, "account recovery code") {
-		t.Errorf("a code shown that the stone did not give: %s", errOut)
-	}
-	out := must(t, "cora chose this one herself\n", "passphrase", "--stone", "cora", "--passphrase-stdin", "--output", "json")
-	if object(t, out)["accountRecoveryCode"] != shownCode(t) {
-		t.Errorf("passphrase as JSON: %s", out)
+	t.Setenv("CI", "")
+	answers := []string{"carl is given this passphrase", "carl chose this one himself", "carl chose this one himself"}
+	var out, errOut bytes.Buffer
+	env := &Env{In: strings.NewReader(""), Out: &out, Err: &errOut, StdinTTY: true, StdoutTTY: true,
+		ReadPassword: func(string) (string, error) {
+			next := answers[0]
+			answers = answers[1:]
+			return next, nil
+		}}
+	code := Run([]string{"register", "stone", "carl", "--url", work.URL(), "--account", "carl"}, env)
+	if code != exit.OK || !strings.Contains(errOut.String(), shownCode(t)) || strings.Contains(out.String(), shownCode(t)) {
+		t.Errorf("register: code %d\n%s\n%s", code, out.String(), errOut.String())
 	}
 	notKept(t, dir)
-}
-
-// An accepted invitation shows the code; at a terminal Tolk waits until it
-// is written down.
-func TestAcceptingShowsTheAccountRecoveryCode(t *testing.T) {
-	world(t)
-	link := strings.TrimSpace(must(t, "", "invite", "jørgen", "--room", "Projects", "--access", "read"))
-	code, _, errOut := run("a new passphrase\n", "accept", link, "--stone", "j", "--passphrase-stdin")
-	if code != exit.OK || !strings.Contains(errOut, shownCode(t)) || strings.Contains(errOut, "nobody can recover") {
-		t.Errorf("accept: code %d, %s", code, errOut)
-	}
-
-	link = strings.TrimSpace(must(t, "", "invite", "kari", "--room", "Projects", "--access", "read"))
-	t.Setenv("CI", "")
-	t.Setenv(EnvInviteLink, link)
-	var out, errBuf bytes.Buffer
-	asked := []string{}
-	env := &Env{In: strings.NewReader(""), Out: &out, Err: &errBuf, StdinTTY: true, StdoutTTY: true,
-		ReadPassword: func(string) (string, error) { return "kari's new passphrase", nil },
-		ReadLine: func(label string) (string, error) {
-			asked = append(asked, label)
-			return "", nil
-		}}
-	if code := Run([]string{"accept", "--stone", "k"}, env); code != exit.OK {
-		t.Fatalf("accept at a terminal: code %d, %s", code, errBuf.String())
-	}
-	if !strings.Contains(errBuf.String(), shownCode(t)) || len(asked) == 0 || !strings.Contains(asked[len(asked)-1], "written the account recovery code down") {
-		t.Errorf("not waited for: %q\n%s", asked, errBuf.String())
-	}
 }
 
 // What isn't a code of 32 bytes is shown as it came.
 func TestAnOddCodeIsShownAsItCame(t *testing.T) {
 	if got := accountRecoveryCode("bm90IDMyIGJ5dGVz"); got != "bm90IDMyIGJ5dGVz" {
 		t.Errorf("odd code: %q", got)
-	}
-}
-
-// A new account recovery code is made with the passphrase Tolk keeps, shown
-// once and never kept; removing it gives none.
-func TestRecoveryCodeIsRenewedAndRemoved(t *testing.T) {
-	world(t)
-	dir := os.Getenv(config.EnvDir)
-	code, out, errOut := run("", "recovery", "--stone", "work")
-	if code != exit.OK || !strings.Contains(errOut, shownCode(t)) || strings.Contains(out, shownCode(t)) {
-		t.Fatalf("a new code: %d\n%s\n%s", code, out, errOut)
-	}
-	notKept(t, dir)
-	code, out, errOut = run("", "recovery", "--stone", "work", "--output", "json")
-	if code != exit.OK || object(t, out)["accountRecoveryCode"] != shownCode(t) || strings.Contains(errOut, shownCode(t)) {
-		t.Errorf("as JSON: %d\n%s\n%s", code, out, errOut)
-	}
-	code, out, errOut = run("", "recovery", "--stone", "work", "--remove", "--yes")
-	if code != exit.OK || strings.Contains(errOut, shownCode(t)) || !strings.Contains(errOut+out, "is removed") {
-		t.Errorf("removed: %d\n%s\n%s", code, out, errOut)
-	}
-	if code, _, _ = run("", "recovery", "--stone", "nowhere"); code != exit.NotFound {
-		t.Errorf("an unknown stone: %d", code)
-	}
-	if code, _, _ = run("", "recovery", "extra"); code != exit.Usage {
-		t.Errorf("an argument: %d", code)
 	}
 }

@@ -164,7 +164,6 @@ type Stone struct {
 
 	access Access
 	token  string
-	users  []client.Member
 	// The lock guards the slice header only, never a request: the list may be
 	// read and forgotten from several goroutines.
 	roomsMu sync.Mutex
@@ -213,9 +212,6 @@ func (r Room) In() bool { return r.Trust != "" }
 
 // CanWrite reports whether the account may write in the room.
 func (r Room) CanWrite() bool { return r.Trust != "" && r.Trust != client.TrustRead }
-
-// Administers reports whether the account administers the room.
-func (r Room) Administers() bool { return r.Trust == client.TrustAdmin || r.Trust == client.TrustSysop }
 
 // Rooms lists the rooms the account is in, and those it may see without
 // being in them (the Stone Administrator sees all), sorted by name.
@@ -271,7 +267,8 @@ func (st *Stone) Rooms(ctx context.Context) ([]Room, error) {
 	return rooms, nil
 }
 
-// ForgetRooms makes the next Rooms ask the stone again.
+// ForgetRooms makes the next Rooms ask the stone again. No command calls it since T4 took the commands which changed the rooms away
+// (only rooms_test.go does); it stays, with the lock, for the goroutines of what comes next.
 func (st *Stone) ForgetRooms() {
 	st.roomsMu.Lock()
 	st.rooms = nil
@@ -302,78 +299,4 @@ func (st *Stone) Room(ctx context.Context, nameOrID string) (*Room, error) {
 		}
 	}
 	return nil, exit.New(exit.NotFound, "%s", i18n.T("No room named %q on the stone %q.", nameOrID, st.Name))
-}
-
-// Users lists all users of the stone, sorted by name.
-func (st *Stone) Users(ctx context.Context) ([]client.Member, error) {
-	if st.users != nil {
-		return st.users, nil
-	}
-	var users []client.Member
-	err := st.Do(ctx, func(token string) error {
-		var err error
-		users, err = st.Client.Members(ctx, token)
-		return err
-	})
-	if err != nil {
-		return nil, err
-	}
-	sort.Slice(users, func(i, j int) bool {
-		return strings.ToLower(users[i].AccountName) < strings.ToLower(users[j].AccountName)
-	})
-	st.users = users
-	return users, nil
-}
-
-// FreshUsers asks the stone for the users again.
-func (st *Stone) FreshUsers(ctx context.Context) ([]client.Member, error) {
-	st.users = nil
-	return st.Users(ctx)
-}
-
-// User finds a user by name, or by ID.
-func (st *Stone) User(ctx context.Context, nameOrID string) (*client.Member, error) {
-	users, err := st.Users(ctx)
-	if err != nil {
-		return nil, err
-	}
-	for i := range users {
-		if users[i].AccountName == nameOrID {
-			return &users[i], nil
-		}
-	}
-	for i := range users {
-		if users[i].MemberID == nameOrID || strings.EqualFold(users[i].AccountName, nameOrID) {
-			return &users[i], nil
-		}
-	}
-	return nil, exit.New(exit.NotFound, "%s", i18n.T("No user named %q on the stone %q.", nameOrID, st.Name))
-}
-
-// Me returns the account the stone is used with.
-func (st *Stone) Me(ctx context.Context) (*client.Member, error) {
-	return st.User(ctx, st.Account)
-}
-
-// Members lists the members of a room, administrators first, then by name.
-func (st *Stone) Members(ctx context.Context, room *Room) ([]client.Trustee, error) {
-	var trustees []client.Trustee
-	err := st.Do(ctx, func(token string) error {
-		var err error
-		trustees, err = st.Client.Trustees(ctx, token, room.ID)
-		return err
-	})
-	if err != nil {
-		return nil, err
-	}
-	admin := func(t client.Trustee) bool {
-		return t.TrustLevel == client.TrustAdmin || t.TrustLevel == client.TrustSysop
-	}
-	sort.SliceStable(trustees, func(i, j int) bool {
-		if admin(trustees[i]) != admin(trustees[j]) {
-			return admin(trustees[i])
-		}
-		return strings.ToLower(trustees[i].AccountName) < strings.ToLower(trustees[j].AccountName)
-	})
-	return trustees, nil
 }

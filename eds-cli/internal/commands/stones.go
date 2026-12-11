@@ -133,7 +133,7 @@ func (c *command) checkAndChoose(stone *config.Stone) error {
 		return err
 	}
 	if !c.interactive() || c.env.ReadPassword == nil {
-		return exit.New(exit.Auth, "%s", i18n.T("The account was made by an administrator, who knows its passphrase, so a passphrase of your own must come first. Register the stone with --no-check, then run 'tolk passphrase --passphrase-stdin'."))
+		return exit.New(exit.Auth, "%s", i18n.T("The account was made by an administrator, who knows its passphrase, so a passphrase of your own must come first. Choose it in Rune, then register the stone with that passphrase."))
 	}
 	c.note(i18n.T("The account was made by an administrator, who knows its passphrase. Choose a passphrase of your own."))
 	next, err := c.newPassphrase(false, i18n.Rune("New passphrase"))

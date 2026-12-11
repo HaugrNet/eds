@@ -74,7 +74,7 @@ func (c *command) stoneURL(raw string, insecure bool) (string, bool, error) {
 // plain http stone; only the proxy's host is named, never its credentials.
 func (c *command) proxyNote(u *url.URL) {
 	if proxy := secureurl.ProxyOf(u); proxy != "" {
-		c.note("%s", i18n.T("Warning: this stone would be reached through the proxy %s (HTTP_PROXY), which would see the login and the passphrase readable and changeable. To avoid that, add %s to NO_PROXY.", proxy, u.Hostname()))
+		c.note("%s", i18n.T("Warning: this stone would be reached through the proxy %s (the variable HTTP_PROXY or http_proxy), which would see the login and the passphrase readable and changeable. To avoid that, add %s to NO_PROXY or no_proxy.", proxy, u.Hostname()))
 	}
 }
 

@@ -85,12 +85,16 @@ old text below says (Behaviour, the paragraph **Files**).
 
 ## End-to-end
 
-- **Today Tolk still works in chambers, and it should not (R9-E2E-1).** In a chamber it writes the names of
-  files in clear, so the stone and anyone who reads its database see them; `tolk mv` between a chamber and
-  another room can leave a file unreadable or unprotected (R9-TOLK-2); its removal of a member of a chamber
-  does not always change the key (R9-E2E-2). Use Rune for chambers until T1.
-- T1 makes Tolk refuse a chamber and the files in it, with a message and a non-zero exit code. The exit code
-  and the message are fixed by T1; they are not written here. From T1 on the first row reads "refuses".
+- **Tolk refuses the files of a chamber (T1, R9-E2E-1).** A file command (`send`, `get`, `ls`, `mkdir`, `mv`, `cp`,
+  `rm`, and the files pane of the TUI) on a chamber, or with a chamber as source or destination, is refused with
+  exit code 7 and a message which says it is a chamber and to use Rune; nothing is written. With `--output json`
+  the error carries a `reason`: `chamber`, or `unknown` when the stone gives no answer Tolk can use. Tolk
+  recognises a chamber by a non-empty `circleKey` of its row, joined to the Trustees by the Circle ID; if the row
+  is not there it refuses (it fails closed). A command with several targets refuses the chamber ones, goes on with
+  the rest, and exits with 7 at the end; `stone:*` skips chambers the same way. Tolk can not know a chamber the
+  stone hides from it. Chat and the entries of features still work in a chamber until T2 removes the chamber code.
+  A member with READ only gets exit 6 ("you can only read") for a write verb on a chamber, because the permission
+  is checked first; nothing is written either way.
 - There is no design for end-to-end encryption in Tolk. Tolk's chamber code (`internal/e2e`, `tolk key`, `room new
   --chamber`) works in chambers today and is being removed (T2), after T1 has made Tolk refuse chambers; a design
   for end-to-end encryption in Tolk is made later (T9, documents only). Where a client of 2.0 keeps keys on a

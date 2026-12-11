@@ -71,6 +71,8 @@ final class PostgresSchemaTest {
             // Two accounts by names which differ by case only.
             execute(connection, Sql.INSERT_MEMBER);
             assertEquals(UNIQUE_VIOLATION, stateOf(connection, Sql.INSERT_MEMBER_AGAIN));
+            // A public key of 8000 characters fits (the column is wider than the key of today).
+            execute(connection, Sql.INSERT_MEMBER_LARGE_KEY, "x".repeat(8000));
 
             // Two Circles by names which differ by case only.
             assertEquals(UNIQUE_VIOLATION, stateOf(connection, Sql.INSERT_CIRCLE_AGAIN));
@@ -314,7 +316,7 @@ final class PostgresSchemaTest {
         DELETE_ROOT, INSERT_KEY, COUNT_KEYS, KEY_ID, OBJECT_ID, INSERT_DATA_ONE, INSERT_DATA_TWO, INSERT_MEMBER, INSERT_MEMBER_AGAIN,
         INSERT_CIRCLE_AGAIN, INSERT_MEMBER_LOOK_ALIKE, INSERT_CIRCLE_LOOK_ALIKE, INSERT_FEATURES, BOARD_ID, CHAT_ID, INSERT_FEATURE_FOLDER, FEATURE_FOLDER_ID, INSERT_CIRCLE_FEATURE,
         INSERT_THUMB, INSERT_STORAGE, DELETE_DATA, DELETE_CIRCLE, COUNT_METADATA, COUNT_DATA, COUNT_CIRCLE_FEATURES, COUNT_VERSIONS,
-        LAST_SCHEMA_VERSION, SET_VERSION, CHAMBER_OF, INSERT_CIRCLE_CHAMBER, CHAMBER_CIRCLE_ID, INSERT_CIRCLE_CHAMBER_TWO
+        LAST_SCHEMA_VERSION, SET_VERSION, INSERT_MEMBER_LARGE_KEY, CHAMBER_OF, INSERT_CIRCLE_CHAMBER, CHAMBER_CIRCLE_ID, INSERT_CIRCLE_CHAMBER_TWO
     }
 
     private static String sql(final Sql statement) {
@@ -342,6 +344,8 @@ final class PostgresSchemaTest {
             case INSERT_DATA_TWO -> "INSERT INTO eds_data (metadata_id, key_id, checksum) VALUES (?, ?, 'two')";
             case INSERT_MEMBER -> "INSERT INTO eds_members (external_id, name, name_lower, name_skeleton, salt, pbe_iterations, public_key, private_key, display_name) "
                     + "VALUES ('m1', 'Member', 'member', 'member', 'salt 1', 1, 'public', 'private', 'Member')";
+            case INSERT_MEMBER_LARGE_KEY -> "INSERT INTO eds_members (external_id, name, name_lower, name_skeleton, salt, pbe_iterations, public_key, private_key, display_name) "
+                    + "VALUES ('m4', 'Large', 'large', 'large', 'salt 4', 1, ?, 'private', 'Large')";
             case INSERT_MEMBER_AGAIN -> "INSERT INTO eds_members (external_id, name, name_lower, name_skeleton, salt, pbe_iterations, public_key, private_key, display_name) "
                     + "VALUES ('m2', 'MEMBER', 'member', 'another skeleton', 'salt 2', 1, 'public', 'private', 'MEMBER')";
             // A name which differs from 'Member' in its lower case form, and looks the same (a Cyrillic e).

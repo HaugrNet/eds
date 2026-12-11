@@ -86,6 +86,18 @@ final class MemberEntityTest extends DatabaseSetup {
         assertNull(found.getSessionExpire());
     }
 
+    /** A public key of 8000 characters (armored, as a larger suite makes it) is stored and read back, and its seal holds. */
+    @Test
+    void testALargePublicKeyIsStoredAndRead() {
+        final MemberEntity entity = prepareMember(UUID.randomUUID().toString(), MemberKeyPair.generate(settings.getAsymmetricAlgorithm()));
+        final String large = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/".repeat(125);
+        entity.setPublicKey(large);
+        persistAndDetach(entity);
+        final long id = entity.getId();
+
+        assertEquals(large, find(MemberEntity.class, id).getPublicKey());
+    }
+
     @Test
     void testPersistDetachedEntity() {
         final MemberEntity entity = new MemberEntity();

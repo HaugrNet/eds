@@ -749,7 +749,8 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
         // not the stored one, and the row is refused at the next load (the lock and the read anew are the rule, this is
         // what shows a path which breaks it).
         try (EntityManager em = own.createEntityManager()) {
-            assertThrows(RecordIntegrityException.class, () -> new CommonDao(em).find(CircleEntity.class, circleId));
+            final CommonDao dao = new CommonDao(em);
+            assertThrows(RecordIntegrityException.class, () -> dao.find(CircleEntity.class, circleId));
         }
         // The row is committed: sealed right again, so the tests which follow find a healthy database.
         try (Connection other = holder()) {

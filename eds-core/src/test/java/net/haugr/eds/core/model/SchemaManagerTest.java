@@ -24,7 +24,8 @@ import static org.junit.jupiter.api.Assertions.fail;
 import java.lang.reflect.Proxy;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
-import java.sql.Statement;
+import java.io.StringReader;
+import org.h2.tools.RunScript;
 import net.haugr.eds.core.LogCapture;
 import java.net.URLClassLoader;
 import java.nio.file.Path;
@@ -85,10 +86,8 @@ final class SchemaManagerTest {
         final DataSource dataSource = newDatabase();
         final String script = new String(getClass().getClassLoader().getResourceAsStream("schema/eds-schema-before-chamber.sql").readAllBytes(),
                 StandardCharsets.UTF_8);
-        try (Connection connection = dataSource.getConnection(); Statement statement = connection.createStatement()) {
-            for (final String sql : SqlScript.split(script)) {
-                statement.execute(sql);
-            }
+        try (Connection connection = dataSource.getConnection()) {
+            RunScript.execute(connection, new StringReader(script));
         }
 
         try (LogCapture log = LogCapture.of(SchemaManager.class)) {

@@ -71,8 +71,10 @@ final class PostgresSchemaTest {
             // Two accounts by names which differ by case only.
             execute(connection, Sql.INSERT_MEMBER);
             assertEquals(UNIQUE_VIOLATION, stateOf(connection, Sql.INSERT_MEMBER_AGAIN));
-            // A public key of 8000 characters fits (the column is wider than the key of today).
-            execute(connection, Sql.INSERT_MEMBER_LARGE_KEY, "x".repeat(8000));
+            // The stone's public key of a Member: the column takes 16384 characters (PQC-1a: the key of today is 2292, with
+            // a second post-quantum part 5748) and refuses one more, with the state of a value too long.
+            assertEquals("22001", stateOf(connection, Sql.INSERT_MEMBER_LARGE_KEY, "x".repeat(16385)));
+            execute(connection, Sql.INSERT_MEMBER_LARGE_KEY, "x".repeat(16384));
 
             // Two Circles by names which differ by case only.
             assertEquals(UNIQUE_VIOLATION, stateOf(connection, Sql.INSERT_CIRCLE_AGAIN));

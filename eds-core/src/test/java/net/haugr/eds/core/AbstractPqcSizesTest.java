@@ -260,6 +260,40 @@ abstract class AbstractPqcSizesTest extends DatabaseSetup {
     }
 
     // =========================================================================
+    // The longest values
+    // =========================================================================
+
+    /** The columns keep what the limits of the request let through, on the database of the release too. */
+    @Test
+    void testTheColumnsKeepTheLongestValuesTheLimitsLetThrough() {
+        final String publicKey = PqcValues.SUITE_2 + "A".repeat(Constants.MAX_PUBLIC_KEY_LENGTH - PqcValues.SUITE_2.length());
+        final String vault = "x".repeat(Constants.MAX_VAULT_LENGTH);
+        final String secret = "y".repeat(Constants.MAX_SECRET_LENGTH);
+        final String prefix = "{\"e2e\":1,\"suite\":2,\"version\":1,\"pad\":\"";
+        final String longest = prefix + "z".repeat(Constants.MAX_CIRCLE_KEY_LENGTH - prefix.length() - 2) + "\"}";
+        assertEquals(Constants.MAX_CIRCLE_KEY_LENGTH, longest.length());
+
+        assertTrue(setPublicKey(MEMBER_5, publicKey).isOk());
+        assertTrue(setVault(MEMBER_5, vault).isOk());
+        final ProcessCircleResponse created = inOwnTransaction(em -> {
+            final ProcessCircleRequest request = prepareRequest(ProcessCircleRequest.class, MEMBER_5);
+            request.setAction(Action.CREATE);
+            request.setCircleName("the longest values " + UUID.randomUUID());
+            request.setChamber(true);
+            request.setCircleKey(longest);
+            request.setSecret(secret);
+            return prepareManagementBean(em, settings).processCircle(request);
+        });
+        assertTrue(created.isOk(), created.getReturnMessage());
+
+        final Member member = memberOf(MEMBER_5, MEMBER_5_ID);
+        assertEquals(publicKey, member.getPublicKey());
+        assertEquals(vault, member.getVault());
+        assertEquals(longest, circleKeyOf(MEMBER_5, created.getCircleId()));
+        assertEquals(secret, secretOf(MEMBER_5, created.getCircleId(), MEMBER_5_ID));
+    }
+
+    // =========================================================================
     // The stone's own public key of a Member
     // =========================================================================
 

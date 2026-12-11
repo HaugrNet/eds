@@ -67,6 +67,7 @@ import java.util.Map;
         Constants.FIELD_CIRCLE_NAME,
         Constants.FIELD_AVATAR,
         Constants.FIELD_MEMBER_ID,
+        Constants.FIELD_CHAMBER,
         Constants.FIELD_CIRCLE_KEY,
         Constants.FIELD_SECRET })
 @Schema(description = "Request to create, update or delete a Circle. Which fields are used depends on the endpoint.")
@@ -110,10 +111,17 @@ public final class ProcessCircleRequest extends Authentication implements Circle
     @JsonbNillable
     private String memberId = null;
 
-    // The Circle Key is an optional value which may or may not be provided,
-    // hence it is only stored but not used for anything.
+    /** The kind of the Circle. */
+    @Schema(description = "When creating: true makes the Circle a chamber (end-to-end encrypted), which needs circleKey with the shared value of "
+            + "version 1; false or absent makes a room, which takes no circleKey. The kind is chosen here and never changes. "
+            + "When updating: null, or the kind the Circle has; any other value is refused.")
+    @JsonbProperty(value = Constants.FIELD_CHAMBER)
+    @JsonbNillable
+    private Boolean chamber = null;
+
     /** The Circle Key. */
-    @Schema(description = "Optional external key to store with the Circle, see Circle.circleKey.", maxLength = Constants.MAX_CIRCLE_KEY_LENGTH)
+    @Schema(description = "When creating a chamber: the shared value of version 1 (see Circle.circleKey); a room takes none. "
+            + "A Circle's shared value is not changed by updating it: that is done with the secrets.", maxLength = Constants.MAX_CIRCLE_KEY_LENGTH)
     @JsonbProperty(value = Constants.FIELD_CIRCLE_KEY)
     @JsonbNillable
     private String circleKey = null;
@@ -223,6 +231,24 @@ public final class ProcessCircleRequest extends Authentication implements Circle
      */
     public String getCircleKey() {
         return circleKey;
+    }
+
+    /**
+     * Sets the kind of the Circle.
+     *
+     * @param chamber True for a chamber, false or null for a room
+     */
+    public void setChamber(final Boolean chamber) {
+        this.chamber = chamber;
+    }
+
+    /**
+     * Retrieves the kind of the Circle.
+     *
+     * @return True for a chamber, false or null for a room
+     */
+    public Boolean getChamber() {
+        return chamber;
     }
 
     // =========================================================================

@@ -82,13 +82,16 @@ name_skeleton VARCHAR(256)NOT NULL,
 avatar VARCHAR(32),
 external_key BYTEA,
 rotate_circle_key_due TIMESTAMP,
+chamber INTEGER DEFAULT 0 NOT NULL,
 row_mac VARCHAR(64)DEFAULT '' NOT NULL,
 altered TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL,
 added TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL,
 CONSTRAINT circle_pk PRIMARY KEY(id),
 CONSTRAINT circle_unique_external_id UNIQUE(external_id),
 CONSTRAINT circle_unique_name_lower UNIQUE(name_lower),
-CONSTRAINT circle_unique_name_skeleton UNIQUE(name_skeleton));
+CONSTRAINT circle_unique_name_skeleton UNIQUE(name_skeleton),
+CONSTRAINT circle_check_chamber CHECK(chamber IN(0,
+1)));
 CREATE INDEX circle_rotate_due_idx ON eds_circles(rotate_circle_key_due);
 CREATE TABLE eds_circle_storage(circle_id BIGINT NOT NULL,
 stored_bytes BIGINT DEFAULT 0 NOT NULL,

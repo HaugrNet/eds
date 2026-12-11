@@ -85,6 +85,13 @@ public class CircleEntity extends Externable implements Sealed {
     private byte[] circleKey = null;
 
     /**
+     * 1 for a chamber, 0 for a room (not every database has a BOOLEAN, so the column is a number): chosen when the
+     * Circle is made, and never written again.
+     */
+    @Column(name = "chamber", nullable = false, updatable = false)
+    private Integer chamber = 0;
+
+    /**
      * When the Circle Secret is to be rotated next (PLAN.md, Crypto C6); null
      * when it isn't due at all.
      */
@@ -92,8 +99,10 @@ public class CircleEntity extends Externable implements Sealed {
     private LocalDateTime rotateCircleKeyDue = null;
 
     /**
-     * The seal of the identity, the names, the avatar and the date the Circle Secret is due to be rotated: whoever
-     * removed a Trustee relies on the date, and a Member chooses the Circle to post into by its name and avatar.
+     * The seal of the identity, the names, the avatar, the date the Circle Secret is due to be rotated, whether the
+     * Circle is a chamber and the (encrypted) shared value of a chamber: whoever removed a Trustee relies on the date,
+     * a Member chooses the Circle to post into by its name and avatar, and the kind and the shared value must not be
+     * changed in the database without it being noticed.
      */
     @Column(name = "row_mac", nullable = false, length = SEAL_LENGTH)
     private String rowMac = "";
@@ -143,6 +152,19 @@ public class CircleEntity extends Externable implements Sealed {
         return (rotateCircleKeyDue != null) && !rotateCircleKeyDue.isAfter(now);
     }
 
+    /**
+     * Sets the kind of the Circle. Used when the Circle is made only: the column is never updated.
+     *
+     * @param chamber True for a chamber, false for a room
+     */
+    public void setChamber(final boolean chamber) {
+        this.chamber = chamber ? 1 : 0;
+    }
+
+    public boolean isChamber() {
+        return (chamber != null) && (chamber == 1);
+    }
+
     public void setCircleKey(final byte[] circleKey) {
         this.circleKey = Utilities.copy(circleKey);
     }
@@ -169,7 +191,9 @@ public class CircleEntity extends Externable implements Sealed {
                 .text(name)
                 .text(avatar)
                 .time(rotateCircleKeyDue)
-                .text(nameSkeleton);
+                .text(nameSkeleton)
+                .flag(isChamber())
+                .bytes(circleKey);
     }
 
     /** The database keeps whole seconds of the date, so that is what is sealed. */

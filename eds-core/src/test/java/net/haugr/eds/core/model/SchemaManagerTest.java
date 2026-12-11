@@ -23,6 +23,9 @@ import static org.junit.jupiter.api.Assertions.fail;
 
 import java.lang.reflect.Proxy;
 import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.sql.Statement;
+import net.haugr.eds.core.LogCapture;
 import java.net.URLClassLoader;
 import java.nio.file.Path;
 import java.sql.Connection;
@@ -71,6 +74,27 @@ final class SchemaManagerTest {
         assertEquals(Outcome.READY, new SchemaManager(dataSource).prepare());
         assertEquals(1, count(dataSource, Sql.COUNT_VERSIONS));
         assertEquals(1, count(dataSource, Sql.COUNT_MARKERS));
+    }
+
+    /**
+     * A database made before the chamber flag of eds_circles has the schema version 4, so only the column probe
+     * notices it: the start stops, and the log says to create the database anew (R9-E2E-6, criterion 22).
+     */
+    @Test
+    void testDatabaseMadeBeforeTheChamberFlagIsRefused() throws Exception {
+        final DataSource dataSource = newDatabase();
+        final String script = new String(getClass().getClassLoader().getResourceAsStream("schema/eds-schema-before-chamber.sql").readAllBytes(),
+                StandardCharsets.UTF_8);
+        try (Connection connection = dataSource.getConnection(); Statement statement = connection.createStatement()) {
+            for (final String sql : SqlScript.split(script)) {
+                statement.execute(sql);
+            }
+        }
+
+        try (LogCapture log = LogCapture.of(SchemaManager.class)) {
+            assertEquals(Outcome.FAILED, new SchemaManager(dataSource).prepare());
+            assertTrue(log.errors().stream().anyMatch(message -> message.contains("create it anew")), log.errors().toString());
+        }
     }
 
     @Test

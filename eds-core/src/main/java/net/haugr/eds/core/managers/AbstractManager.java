@@ -1689,6 +1689,7 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
         circle.setCircleId(entity.getExternalId());
         circle.setCircleName(entity.getName());
         circle.setAvatar(entity.getAvatar());
+        circle.setChamber(entity.isChamber());
         circle.setCircleKey(circleKey);
         circle.setAdded(entity.getAdded());
 

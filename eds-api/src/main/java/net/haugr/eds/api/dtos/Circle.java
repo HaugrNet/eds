@@ -40,6 +40,7 @@ import jakarta.json.bind.annotation.JsonbPropertyOrder;
         Constants.FIELD_CIRCLE_ID,
         Constants.FIELD_CIRCLE_NAME,
         Constants.FIELD_AVATAR,
+        Constants.FIELD_CHAMBER,
         Constants.FIELD_CIRCLE_KEY,
         Constants.FIELD_ADDED,
         Constants.FIELD_SECRET_ROTATED,
@@ -70,6 +71,13 @@ public final class Circle implements Serializable {
     @JsonbProperty(value = Constants.FIELD_AVATAR)
     @JsonbNillable
     private String avatar = null;
+
+    /** Whether the Circle is a chamber. */
+    @Schema(description = "True if the Circle is a chamber (end-to-end encrypted: it has a shared value of the convention from its creation), "
+            + "false if it is a room. Chosen when the Circle is made and never changed; the stone answers it to everybody who sees the Circle.",
+            required = true)
+    @JsonbProperty(value = Constants.FIELD_CHAMBER)
+    private boolean chamber = false;
 
     // The Circle Key is an optional value which may or may not be provided,
     // hence it is only stored but not used for anything. For the same reason,
@@ -167,6 +175,24 @@ public final class Circle implements Serializable {
      */
     public String getCircleName() {
         return circleName;
+    }
+
+    /**
+     * Sets whether the Circle is a chamber.
+     *
+     * @param chamber True for a chamber, false for a room
+     */
+    public void setChamber(final boolean chamber) {
+        this.chamber = chamber;
+    }
+
+    /**
+     * Whether the Circle is a chamber.
+     *
+     * @return True for a chamber, false for a room
+     */
+    public boolean isChamber() {
+        return chamber;
     }
 
     /**

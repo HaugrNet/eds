@@ -359,6 +359,19 @@ final class RowSealAttackTest extends DatabaseSetup {
         assertEquals(0L, ((Number) entityManager.createNativeQuery("SELECT COUNT(*) FROM eds_metadata WHERE name = 'diary.txt'").getSingleResult()).longValue());
     }
 
+    /** The kind of a Circle and the shared value of a chamber are sealed: a database writer can't make a room of a chamber, or the reverse. */
+    @Test
+    void testTheKindOfACircleCanNotBeChangedWithSql() {
+        sql("UPDATE eds_circles SET chamber = 1 WHERE name_lower = ?", CIRCLE_3_NAME);
+        assertIntegrity(prepareManagementBean().fetchCircles(prepareRequest(FetchCircleRequest.class, MEMBER_4)));
+    }
+
+    @Test
+    void testTheSharedValueOfACircleCanNotBePutBackWithSql() {
+        sql("UPDATE eds_circles SET external_key = ? WHERE name_lower = ?", new byte[] { 1, 2, 3 }, CIRCLE_3_NAME);
+        assertIntegrity(prepareManagementBean().fetchCircles(prepareRequest(FetchCircleRequest.class, MEMBER_4)));
+    }
+
     @Test
     void testTheAvatarOfACircleCanNotBeChangedWithSql() {
         sql("UPDATE eds_circles SET avatar = ? WHERE name_lower = ?", "owl", CIRCLE_3_NAME);

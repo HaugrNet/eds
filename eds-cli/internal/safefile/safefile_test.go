@@ -214,7 +214,7 @@ func TestParseSize(t *testing.T) {
 			t.Errorf("ParseSize(%q) = %d, %v; want %d", in, got, err, want)
 		}
 	}
-	for _, in := range []string{"", "abc", "-5", "1xb", "99999999999TiB"} {
+	for _, in := range []string{"", "abc", "-5", "1xb", "99999999999TiB", "nan", "NaN", "inf", "-1", "1e-5", "0.4", "0.0009kb"} {
 		if _, err := ParseSize(in); err == nil {
 			t.Errorf("ParseSize(%q) is accepted", in)
 		}
@@ -235,6 +235,19 @@ func TestMaxDownload(t *testing.T) {
 	}
 	if limit, _, err := MaxDownload("0"); err != nil || limit != -1 {
 		t.Errorf("no limit: %d, %v", limit, err)
+	}
+	for _, bad := range []string{"nan", "1e-5"} {
+		if _, from, err := MaxDownload(bad); err == nil || err.Error() != bad || from != "--max-size" {
+			t.Errorf("%s: %s, %v", bad, from, err)
+		}
+		t.Setenv(EnvMaxDownload, bad)
+		if _, from, err := MaxDownload(""); err == nil || from != EnvMaxDownload {
+			t.Errorf("environment %s: %s, %v", bad, from, err)
+		}
+		t.Setenv(EnvMaxDownload, "")
+	}
+	if limit, _, err := MaxDownload("10MB"); err != nil || limit != 10e6 {
+		t.Errorf("10MB: %d, %v", limit, err)
 	}
 	if _, from, err := MaxDownload("lots"); err == nil || err.Error() != "lots" || from != "--max-size" {
 		t.Errorf("a bad value: %s, %v", from, err)

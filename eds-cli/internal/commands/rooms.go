@@ -68,7 +68,7 @@ func (c *command) rooms(args []string) error {
 		return c.printJSON(map[string]any{"rooms": out})
 	}
 	if len(rooms) == 0 {
-		c.note(i18n.T("No rooms on the stone %q. Rooms are made in Rune.", stone.Name))
+		c.note("%s", i18n.T("No rooms on the stone %q. Rooms are made in Rune.", stone.Name))
 		return nil
 	}
 	width := 4

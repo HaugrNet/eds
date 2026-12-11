@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"math"
 	"os"
 	"strconv"
 	"strings"
@@ -254,11 +255,14 @@ func ParseSize(text string) (int64, error) {
 		}
 	}
 	n, err := strconv.ParseFloat(text, 64)
-	if err != nil || n < 0 || n*float64(factor) > 1<<62 {
+	// NaN fails every comparison, so it is asked for by name; a number above 0 and
+	// below one byte is no size either (it would be a limit of 0 bytes).
+	bytes := n * float64(factor)
+	if err != nil || math.IsNaN(n) || n < 0 || bytes > 1<<62 || (n > 0 && bytes < 1) {
 		return 0, fmt.Errorf("%q is not a size", text)
 	}
 	if n == 0 {
 		return -1, nil
 	}
-	return int64(n * float64(factor)), nil
+	return int64(bytes), nil
 }

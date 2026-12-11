@@ -55,13 +55,13 @@ func (c *command) stoneFeatures(args []string) error {
 			if err := stone.Do(ctx, func(token string) error { return stone.Client.OfferFeature(ctx, token, name, string(declaration)) }); err != nil {
 				return err
 			}
-			c.note(i18n.T("%s now offers %s (version %d).", stone.Name, features.Label(name), features.Version(name)))
+			c.note("%s", i18n.T("%s now offers %s (version %d).", stone.Name, features.Label(name), features.Version(name)))
 		}
 	case "withdraw":
 		if err := stone.Do(ctx, func(token string) error { return stone.Client.WithdrawFeature(ctx, token, pos[0]) }); err != nil {
 			return err
 		}
-		c.note(i18n.T("%s no longer offers %s.", stone.Name, features.Label(pos[0])))
+		c.note("%s", i18n.T("%s no longer offers %s.", stone.Name, features.Label(pos[0])))
 	}
 	var offered []client.Feature
 	if err := stone.Do(ctx, func(token string) error {

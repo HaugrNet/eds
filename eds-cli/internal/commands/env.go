@@ -169,7 +169,8 @@ func (c *command) flags(name string) *flag.FlagSet {
 }
 
 // parse reads flags and positional arguments in any order, which the flag
-// package alone doesn't do.
+// package alone doesn't do. A "--" which ends the flags ends them for good:
+// everything after it is positional, also a word which looks like a flag.
 func parse(fs *flag.FlagSet, args []string) ([]string, error) {
 	var positional []string
 	for {
@@ -179,12 +180,37 @@ func parse(fs *flag.FlagSet, args []string) ([]string, error) {
 			}
 			return nil, exit.New(exit.Usage, "%v", err)
 		}
+		if endedByTerminator(fs, args[:len(args)-fs.NArg()]) {
+			return append(positional, fs.Args()...), nil
+		}
 		if fs.NArg() == 0 {
 			return positional, nil
 		}
 		positional = append(positional, fs.Arg(0))
 		args = fs.Args()[1:]
 	}
+}
+
+// endedByTerminator tells whether the flag package stopped at a "--" of its
+// own. The package removes the terminator, so it is found by reading what it
+// consumed as the package did: a "--" which is the value of a flag written
+// without "=" is a value, not a terminator.
+func endedByTerminator(fs *flag.FlagSet, consumed []string) bool {
+	for i := 0; i < len(consumed); i++ {
+		word := consumed[i]
+		if word == "--" {
+			return true
+		}
+		if strings.Contains(word, "=") {
+			continue
+		}
+		if f := fs.Lookup(strings.TrimLeft(word, "-")); f != nil {
+			if boolean, ok := f.Value.(interface{ IsBoolFlag() bool }); !ok || !boolean.IsBoolFlag() {
+				i++ // the next word is the value
+			}
+		}
+	}
+	return false
 }
 
 // noun normalises the word after a verb: a stone is also a server or haugr.

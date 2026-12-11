@@ -135,7 +135,7 @@ func (c *command) checkAndChoose(stone *config.Stone) error {
 	if !c.interactive() || c.env.ReadPassword == nil {
 		return exit.New(exit.Auth, "%s", i18n.T("The account was made by an administrator, who knows its passphrase, so a passphrase of your own must come first. Choose it in Rune, then register the stone with that passphrase."))
 	}
-	c.note(i18n.T("The account was made by an administrator, who knows its passphrase. Choose a passphrase of your own."))
+	c.note("%s", i18n.T("The account was made by an administrator, who knows its passphrase. Choose a passphrase of your own."))
 	next, err := c.newPassphrase(false, i18n.Rune("New passphrase"))
 	if err != nil {
 		return err
@@ -210,7 +210,7 @@ func (c *command) change(apply func(*config.Container) error) error {
 	}
 	if agent.Running() {
 		if _, err := agent.Ask(agent.Request{Op: "load", Container: container}); err != nil {
-			c.note(i18n.T("Saved, but the agent still has the old stones: %v. Run 'tolk logout' and 'tolk login'.", err))
+			c.note("%s", i18n.T("Saved, but the agent still has the old stones: %v. Run 'tolk logout' and 'tolk login'.", err))
 		}
 	}
 	return nil
@@ -274,7 +274,7 @@ func (c *command) registerStone(args []string) error {
 		if err != nil {
 			return err
 		}
-		c.note(i18n.T("Registered the stone %q (%s), to look after: 'tolk status' tells how it is.", name, stone.URL))
+		c.note("%s", i18n.T("Registered the stone %q (%s), to look after: 'tolk status' tells how it is.", name, stone.URL))
 		return nil
 	}
 	if stone.Account, err = c.ask(*account, i18n.T("Account name"), "account"); err != nil {
@@ -307,7 +307,7 @@ func (c *command) registerStone(args []string) error {
 	if code := c.tellIssued(false); c.json() {
 		return c.printJSON(recoveryJSON(map[string]any{"stone": name, "url": stone.URL, "account": stone.Account}, code))
 	}
-	c.note(i18n.T("Registered the stone %q (%s as %s).", name, stone.URL, stone.Account))
+	c.note("%s", i18n.T("Registered the stone %q (%s as %s).", name, stone.URL, stone.Account))
 	return nil
 }
 
@@ -417,7 +417,7 @@ func (c *command) updateStone(args []string) error {
 	if code := c.tellIssued(false); c.json() {
 		return c.printJSON(recoveryJSON(map[string]any{"stone": firstNonEmpty(*rename, name), "url": changed.URL, "account": changed.Account}, code))
 	}
-	c.note(i18n.T("Updated the stone %q (%s as %s).", firstNonEmpty(*rename, name), changed.URL, changed.Account))
+	c.note("%s", i18n.T("Updated the stone %q (%s as %s).", firstNonEmpty(*rename, name), changed.URL, changed.Account))
 	return nil
 }
 
@@ -464,7 +464,7 @@ func (c *command) removeStone(args []string) error {
 	if err != nil {
 		return err
 	}
-	c.note(i18n.T("Removed the stone %q.", name))
+	c.note("%s", i18n.T("Removed the stone %q.", name))
 	return nil
 }
 
@@ -488,7 +488,7 @@ func (c *command) listStones(args []string) error {
 		return c.printJSON(map[string]any{"stones": stones, "groups": groups})
 	}
 	if len(stones) == 0 {
-		c.note(i18n.T("No stones yet. Add one with 'tolk register stone <name>'."))
+		c.note("%s", i18n.T("No stones yet. Add one with 'tolk register stone <name>'."))
 		return nil
 	}
 	for _, stone := range stones {

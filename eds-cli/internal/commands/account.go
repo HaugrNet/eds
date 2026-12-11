@@ -134,7 +134,7 @@ func (c *command) groups(args []string) error {
 		return c.printJSON(map[string]any{"groups": groups})
 	}
 	if len(groups) == 0 {
-		c.note(i18n.T("No groups yet. Make one with 'tolk group set <name> <room> …'."))
+		c.note("%s", i18n.T("No groups yet. Make one with 'tolk group set <name> <room> …'."))
 		return nil
 	}
 	names := make([]string, 0, len(groups))
@@ -229,9 +229,9 @@ func (c *command) group(args []string) error {
 		return c.printJSON(map[string]any{"group": name, "members": count})
 	}
 	if count == 0 {
-		c.note(i18n.T("The group @%s is removed.", name))
+		c.note("%s", i18n.T("The group @%s is removed.", name))
 	} else {
-		c.note(i18n.T("The group @%s has %d rooms.", name, count))
+		c.note("%s", i18n.T("The group @%s has %d rooms.", name, count))
 	}
 	return nil
 }

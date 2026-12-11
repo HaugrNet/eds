@@ -16,10 +16,14 @@
  */
 package net.haugr.eds.quarkus;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
 import io.quarkus.hibernate.orm.PersistenceUnit;
 import io.quarkus.test.junit.QuarkusTest;
 import jakarta.inject.Inject;
 import jakarta.persistence.EntityManager;
+import java.util.List;
+import org.hibernate.type.descriptor.jdbc.LocalDateTimeJdbcType;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -38,6 +42,7 @@ final class DirectTimeBindingH2Test {
 
     @Test
     void testTheSealedTimesOfTheH2UnitAreBoundDirectly() {
-        DirectTimeBinding.assertSealedTimesAreBoundDirectly(entityManager);
+        assertEquals(List.of(LocalDateTimeJdbcType.class, LocalDateTimeJdbcType.class),
+                DirectTimeBinding.sealedTimeTypes(entityManager));
     }
 }

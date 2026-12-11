@@ -65,9 +65,12 @@ final class ConflictFailuresTest {
 
     @Test
     void testAWaitForALockWhichSessionDoWorkReportsIsAConflict() {
-        // Session.doWork (the statement of the login lock) reports a lock timeout as the exception of Hibernate, not of JPA.
+        // Session.doWork (the statement of the login lock) reports a lock timeout
+        // as the exception of Hibernate, not of JPA.
         final SQLException timeout = new SQLException("Timeout trying to lock table", "50200");
-        assertTrue(ConflictFailures.isConflict(new PessimisticLockException("error executing work", timeout, "update")));
+        final PessimisticLockException failure =
+                new PessimisticLockException("error executing work", timeout, "update");
+        assertTrue(ConflictFailures.isConflict(failure));
     }
 
     @Test

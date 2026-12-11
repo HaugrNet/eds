@@ -16,14 +16,12 @@
  */
 package net.haugr.eds.quarkus;
 
-import static org.junit.jupiter.api.Assertions.assertInstanceOf;
-
 import jakarta.persistence.EntityManager;
+import java.util.List;
 import net.haugr.eds.core.model.entities.CircleEntity;
 import net.haugr.eds.core.model.entities.MemberEntity;
 import org.hibernate.engine.spi.SessionFactoryImplementor;
 import org.hibernate.metamodel.spi.MappingMetamodelImplementor;
-import org.hibernate.type.descriptor.jdbc.LocalDateTimeJdbcType;
 
 /**
  * What the tests of a persistence unit check (R9-DATA-1): the two sealed times
@@ -41,13 +39,18 @@ final class DirectTimeBinding {
         // Utility class.
     }
 
-    static void assertSealedTimesAreBoundDirectly(final EntityManager entityManager) {
+    /**
+     * @param entityManager The entity manager of the unit
+     * @return The types of the two mappings, the due date and then the expiry
+     */
+    static List<Class<?>> sealedTimeTypes(final EntityManager entityManager) {
         final MappingMetamodelImplementor model = entityManager.getEntityManagerFactory()
                 .unwrap(SessionFactoryImplementor.class).getMappingMetamodel();
 
-        assertInstanceOf(LocalDateTimeJdbcType.class, model.getEntityDescriptor(CircleEntity.class)
-                .findAttributeMapping("rotateCircleKeyDue").getSingleJdbcMapping().getJdbcType());
-        assertInstanceOf(LocalDateTimeJdbcType.class, model.getEntityDescriptor(MemberEntity.class)
-                .findAttributeMapping("invitationExpire").getSingleJdbcMapping().getJdbcType());
+        return List.of(
+                model.getEntityDescriptor(CircleEntity.class).findAttributeMapping("rotateCircleKeyDue")
+                        .getSingleJdbcMapping().getJdbcType().getClass(),
+                model.getEntityDescriptor(MemberEntity.class).findAttributeMapping("invitationExpire")
+                        .getSingleJdbcMapping().getJdbcType().getClass());
     }
 }

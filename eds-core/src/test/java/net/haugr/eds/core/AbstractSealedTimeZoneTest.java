@@ -28,6 +28,7 @@ import net.haugr.eds.core.model.CommonDao;
 import net.haugr.eds.core.model.entities.CircleEntity;
 import net.haugr.eds.core.model.entities.MemberEntity;
 import net.haugr.eds.core.setup.DatabaseSetup;
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -64,6 +65,13 @@ abstract class AbstractSealedTimeZoneTest extends DatabaseSetup {
      */
     protected static void use(final LockDatabase database) {
         own = database.factory();
+    }
+
+    @AfterAll
+    static void closeOwnDatabase() {
+        if (own != null) {
+            own.close();
+        }
     }
 
     // Every test works in a transaction of its own which is rolled back, so the database stays as it was made.
@@ -177,7 +185,8 @@ abstract class AbstractSealedTimeZoneTest extends DatabaseSetup {
 
     private static void theZoneSkipsTheHour() {
         final ZoneId zone = ZoneId.systemDefault();
-        assertTrue(zone.getRules().getValidOffsets(SKIPPED).isEmpty(), "This test needs a JVM in a zone which skips " + SKIPPED
+        assertTrue(zone.getRules().getValidOffsets(SKIPPED).isEmpty(),
+                "This test needs a JVM in a zone which skips " + SKIPPED
                 + ": the surefire execution zone-east-of-utc of eds-core sets Pacific/Auckland, this one runs in "
                 + zone + ".");
     }

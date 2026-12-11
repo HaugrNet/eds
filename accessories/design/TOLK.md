@@ -7,7 +7,7 @@ Built and tried against a stone, on Linux only: the file commands, `tolk status`
 and settings which can be read and changed. Built and tested against the fake stone, the model and a pipe, not yet on
 a real terminal: the stones view `tolk monitor` (T7) and its settings screen with the hints and the rules of
 configuration (T8). Never tried: a run against two real stones, the view on a real terminal, the step of
-`together.ts` which changes settings, Windows and macOS. Open: the path prefix for files (T6). Chat, features, presence, the socket client and the terminal screens of the old model are gone (T3), so
+`together.ts` which changes settings, Windows and macOS. The path prefix for files is exact and a name which is also another object's id is refused (T6a); the other open file rows are T6b to T6h. Chat, features, presence, the socket client and the terminal screens of the old model are gone (T3), so
 bare `tolk` prints the help (whether it should start the stones view on a terminal is an open question of the owner);
 rooms administration, members, invitations, the QR code and the account acts are gone
 (T4): Tolk lists the rooms the account is in, `tolk rooms`, and nothing more of rooms.

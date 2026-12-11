@@ -295,8 +295,10 @@ func resolveDestination(ctx context.Context, t target, sourceName string, parent
 	if err != nil {
 		return nil, err
 	}
-	// The name of a new file is never also the ID of another entry (R9-TOLK-1): the next command
-	// which names it would be refused, and --replace must not pick between two objects.
+	// An existing file of this name and another entry whose ID is this name are two objects for one word
+	// (R9-TOLK-1): --replace must not pick between them. A new name which only equals the ID of another
+	// entry is allowed (accepted limit: the next command which names it is refused as ambiguous, and both
+	// objects stay reachable, one by its ID and the other by its name).
 	var byID *service.Entry
 	for i := range entries {
 		if dest.existing == nil && entries[i].DataName == dest.name {

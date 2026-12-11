@@ -562,6 +562,11 @@ to reach it.
 
 **Files**: `cp` takes `--replace` and `-p`; the long forms `--parents`, `--message`,
 `--out`, and `-y` for `--yes`, exist too.
+`--` ends the flags (T6b): every word after it is an address or a file name, also one which starts with a dash or
+looks like a flag (`tolk rm -- room/a --yes` names two targets); a `--` which is the value of a flag (`--name --`) is
+that value. A size (`--max-size`, `TOLK_MAX_DOWNLOAD`) which is not a number (`nan`) or is above 0 and below one byte
+(`1e-5`) is a usage error, exit code 2; `0` is no limit. Every message which tells what was done prints the names as
+they are (a `%` in a name stays), with escape bytes of names from the stone removed.
 
 **JSON**: an error is `{"error": {"code", "message", "returnCode",
 "returnMessage"}}`, where `code` is the exit code. `tolk version --output json` prints

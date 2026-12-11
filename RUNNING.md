@@ -2913,7 +2913,9 @@ below); `tolk status --watch` is the line-by-line live view.
   characters, Windows device names or leading dots), a file or link which is there is
   never written through or replaced without `--force`, and a download stops at the
   size the stone announced and at 8 GiB (`--max-size` or `TOLK_MAX_DOWNLOAD`; 0 is no
-  limit).
+  limit; a value which is not a size, such as `nan`, is refused with exit code 2).
+- **Names which look like flags:** `--` ends the flags, so `tolk rm -- -room/a.txt` takes
+  `-room/a.txt` as an address.
 - **What the stone sends:** names, messages and errors are shown without control
   characters and escape sequences (so no title, colour, link or clearing of the
   screen from a member's text); `--output json` is unchanged.

@@ -84,7 +84,8 @@ public final class Circle implements Serializable {
     // it is not used as part of the Standard Object methods, #equals(),
     // #hashCode() and #toString().
     /** Circle Key. */
-    @Schema(description = "The shared value of a chamber (the key material of the clients' end-to-end encryption, JSON of the convention), null for a room. EDS stores it encrypted and returns it only to the Circle's Trustees.",
+    @Schema(description = "The shared value of a chamber (the key material of the clients' end-to-end encryption, JSON of the convention), "
+            + "null for a room. EDS stores it encrypted and returns it only to the Circle's Trustees.",
             maxLength = Constants.MAX_CIRCLE_KEY_LENGTH)
     @JsonbProperty(value = Constants.FIELD_CIRCLE_KEY)
     @JsonbNillable

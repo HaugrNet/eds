@@ -76,9 +76,10 @@ final class CircleEntityTest extends DatabaseSetup {
 
         // The column was not written: it is still 1. The seal of the write holds the flag as the entity had it, so the
         // row no longer verifies, which is the safe end: nothing reads a chamber as a room.
-        assertEquals(1, ((Number) entityManager.createNativeQuery("SELECT chamber FROM eds_circles WHERE id = ?").setParameter(1, chamber.getId())
+        final long chamberId = chamber.getId();
+        assertEquals(1, ((Number) entityManager.createNativeQuery("SELECT chamber FROM eds_circles WHERE id = ?").setParameter(1, chamberId)
                 .getSingleResult()).intValue());
-        assertThrows(RecordIntegrityException.class, () -> find(CircleEntity.class, chamber.getId()));
+        assertThrows(RecordIntegrityException.class, () -> find(CircleEntity.class, chamberId));
         entityManager.clear();
 
         final CircleEntity room = prepareCircle(UUID.randomUUID().toString(), "Room 1");

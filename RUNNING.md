@@ -1187,7 +1187,10 @@ for it); Tolk has one such act, the change of a stone's setting (`tolk stone set
 account's passphrase from its container: it asks for the container's passphrase at a terminal,
 or reads `TOLK_PASSPHRASE_FILE`. With an agent running and neither (a script without the
 file), it fails with exit code 3 and says what is missing; a script which changes the settings
-of a stone through `tolk stone set` needs `TOLK_PASSPHRASE_FILE`.
+of a stone through `tolk stone set` needs `TOLK_PASSPHRASE_FILE`. The stones view (`tolk monitor`, key `s`) changes a
+setting too, and asks for the account and its passphrase in its own screen at the first change of a stone, holds it in
+memory only (a byte slice, zeroed on `l`, on a refusal, at the end and after 5 minutes without a key; the typed text and the
+call's JSON are Go strings, which cannot be wiped), so a terminal left open can change that stone's settings until then.
 
 - **Making one.** The first Stone Administrator creates the account with a
   passphrase and the role of an administrator (Rune: "New user", or the API), or makes an
@@ -2863,9 +2866,12 @@ below); `tolk status --watch` is the line-by-line live view.
   busiest) and, for the stone you select, live graphs of its requests, people, processors,
   memory, the time of a request and its storage, and when that is full. The arrow keys,
   `j` and `k`, and the mouse select; `d` shows the day instead of the recent load; `r`
-  asks at once; `q` ends it. It needs a terminal of at least 100 x 30, reads each stone
-  with its status key or the session of its account, asks for no passphrase once the container is open (as for `tolk status`)
-  and changes nothing; a stone which does not answer is marked with the time of its last
+  asks at once; `q` ends it. `s` opens the settings of the selected stone (Enter edits and
+  asks for a confirm, `x` applies the fix a flag offers, `p` states the stone's pool of
+  database connections, `l` logs in or forgets, `r` reads, Esc goes back) and `f` lists the
+  flags of all stones; the hints say what only the container can change. It needs a terminal of at least 100 x 30, reads each stone
+  with its status key or the session of its account, asks for no passphrase for looking once the container is open (as for `tolk status`)
+  and changes a setting only after the Stone Administrator's login, typed in the screen (see "The passphrase for the acts which last"); a stone which does not answer is marked with the time of its last
   answer and is asked again. Without colour (`NO_COLOR`, `TERM=dumb`) and where the
   locale is not UTF-8 it draws with plain characters. Without a terminal it exits with
   code 2 and names `tolk status`, which is the way for scripts. `tolk help status`.

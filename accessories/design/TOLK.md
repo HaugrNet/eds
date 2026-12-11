@@ -100,9 +100,21 @@ Rules which hold for all three:
 - Exists: the settings of a stone are read with `tolk stone settings` and changed with `tolk stone set`,
   through the stone; the own settings of Tolk are `tolk settings`. The stone refuses what the role of the
   account does not allow.
-- Planned (T8): the settings in the stones view; a hint, with the value to set, for what needs the container
-  (`EDS_DB_POOL_SIZE` and the stream limits below it, R9-HTTP-2); the check for configuration which does not
-  fit together (R9-HTTP-1, TOPIC6-6, OPS4-4). Nothing of this exists yet: no hints and no check.
+- Built (T8): the settings screen of the stones view (`tolk monitor`, key `s` on a stone). It lists the settings the
+  stone gives (never `eds.is.ready`) with the default, a mark for a value which needs care and a flag for a rule
+  broken; Enter edits one value (checked here for its kind, the range is the stone's), `y` after a confirm sends exactly
+  that one key. Reading needs a session of any administrator (the container's own, so no login); a change needs the
+  Stone Administrator's PASSPHRASE, so the view asks for the account and passphrase at the first change of a stone
+  (a stone kept with a status key only: also for reading, with `l`). Four rules over one stone's values, each a pure
+  function (`internal/stonesettings`): `STREAMS-POOL` (the streams need a pool bigger than the stone has: the stone
+  keeps a reserve of a fifth, at least 4), `TOTAL-INLINE` (the ceiling for all content is below the largest inline content), `LOAD-OFF` (no load gathered) and `IN-MEMORY` (the stone is on the in-memory database); a flag
+  offers the fix (`x`) where a setting ends it, else says to see the hints. The hints name what only the container
+  of the stone can change (`EDS_DB_POOL_SIZE` and others, R9-HTTP-2). Limits: no rule spans two stones; the stone
+  does not tell its pool, so the screen assumes the default of 30 until `p` states it (kept for the run only); there
+  is no ETag, so between the screen's last read and the change a short window remains in which another
+  administrator's change to the same key is overwritten (the screen reads again just before sending and, when the
+  value differs from the one shown, shows it and asks again). The screen does not change the container's own
+  settings (`EDS_*`, only the hints say so) and keeps nothing on disk.
 
 ## How a file is named
 
@@ -332,7 +344,17 @@ last"). Tolk takes it from the container, which keeps it for each stone: `tolk s
 passphrase out, so the command opens the container itself: with `TOLK_PASSPHRASE_FILE` from the file, else with a
 prompt at a terminal (once for the command), else it fails with exit code 3 and says so. A wrong passphrase is a refusal
 and is not retried. There are no new flags. Like the container's own opening, Tolk keeps the passphrase in a string for the
-life of the process (a Go string cannot be wiped); nothing is logged or written. The acts which were
+life of the process (a Go string cannot be wiped); nothing is logged or written. The stones view (T8) is the other place: it
+asks for the account and passphrase at the first change of a stone, holds the passphrase as a byte slice per stone, never
+draws or logs it and takes it out of any text the stone sends back, and zeroes that slice when the person presses `l`,
+when the stone refuses it (401), when the view ends (also after a panic) and after 5 minutes without a key by the screen's
+clock. Each ask works on a copy of its own, zeroed when the ask ends. What is NOT protected: the characters typed or
+pasted are Go strings on their way in (the terminal library hands them over as strings), and the JSON of the call holds
+the passphrase as a string, which a Go program cannot wipe; those copies stay until the memory is reused, so the wiping
+narrows the time a long-lived copy exists, it does not make a memory dump of the running process safe. Unattended
+terminal: until the login is forgotten (at most 5 minutes after the last key, sooner on `l`), whoever sits at the terminal
+can change settings of that stone as the Stone Administrator, each change only after the `y` of its confirm; a person who
+leaves the terminal presses `l` or ends the view. The acts which were
 lasting before T4 (`tolk user new|role|rm`, `tolk add`, `tolk access`, `tolk invite`) are gone with their commands.
 
 Authentication: through the agent, which holds a session per stone (see above), so a

@@ -43,7 +43,7 @@ These sharpen the design; the rows named are where the tree does not yet match t
 
 ## The review of 2026-12-10 (round 9)
 
-Twelve reviewers, each with one area and no knowledge of this file or of `REVIEW.md`: cryptography and the two rotations; authentication, Sessions and accounts; Circles, data and features; persistence and the peers; REST and streaming; the socket and the Quarkus layer; Rune's keys and Session; Rune's panes and features; Tolk's core; Tolk's commands and TUI; build, operations and supply chain; and an audit of what the documents and the website say against the code. The coordinator matched every finding against the 141 rows by reading both, and read the code again for the findings which weigh most (the column "Checked" of the Overview says which). 64 rows are new (the Info rows each hold a number of small items); 33 rows which existed were found again or touched and carry a note ("2026-12-10:" in the status).
+Twelve reviewers, each with one area and no knowledge of this file or of `REVIEW.md`: cryptography and the two rotations; authentication, Sessions and accounts; Circles, data and features; persistence and the peers; REST and streaming; the socket and the Quarkus layer; Rune's keys and Session; Rune's panes and features; Tolk's core; Tolk's commands and TUI; build, operations and supply chain; and an audit of what the documents and the website say against the code. The coordinator matched every finding against the 141 rows by reading both, and read the code again for the findings which weigh most (the column "Checked" of the Overview says which). 62 rows are new (the Info rows each hold a number of small items); 33 rows which existed were found again or touched and carry a note ("2026-12-10:" in the status).
 
 What was run: the socket finding (R9-HTTP-4) against a stone-only JAR built from a copy of the tree; the conversion of a time on H2 for R9-DATA-1; several Tolk findings against `internal/fakestone` in a copy; `go vet` and `go test -race` on a copy of Tolk. Everything else was read, not run. No finding was run on PostgreSQL, on two stones, or in a browser.
 
@@ -102,16 +102,16 @@ One row is one flaw. "New" are the rows of 2026-12-10, all open; the others are 
 | Critical | 0 | 0 | 0 | 0 | 0 |
 | High | 3 | 0 | 0 | 0 | 3 |
 | Medium | 17 | 0 | 8 | 14 | 39 |
-| Low | 32 | 17 | 7 | 43 | 99 |
+| Low | 30 | 17 | 7 | 43 | 97 |
 | Info | 12 | 3 | 4 | 42 | 61 |
-| **Total** | 64 | 20 | 19 | 99 | 202 |
+| **Total** | 62 | 20 | 19 | 99 | 200 |
 
 | Scope | New (open) | Carried, open | Carried, partly fixed | Accepted | Total |
 |---|---|---|---|---|---|
 | The stone | 30 | 14 | 9 | 72 | 125 |
 | Chambers | 6 | 0 | 0 | 0 | 6 |
 | Rune | 10 | 2 | 1 | 8 | 21 |
-| Tolk | 7 | 1 | 3 | 1 | 12 |
+| Tolk | 5 | 1 | 3 | 1 | 10 |
 | Operations and build | 7 | 3 | 6 | 18 | 34 |
 | Documents | 2 | 0 | 0 | 0 | 2 |
 | The website | 2 | 0 | 0 | 0 | 2 |
@@ -320,11 +320,9 @@ Found on 2026-12-10:
 | ID | Severity | Relevance | Checked | Title |
 |---|---|---|---|---|
 | R9-TOLK-9 | Medium | Decided (owner, 2026-12-10): three tasks; files only | coordinator | Tolk as it is built does more than its three tasks and less than the third: what is outside them, and what is missing |
-| R9-TOLK-11 | Low | Fix if cheap | reviewer | After T2 the fakestone keeps handlers for the secrets and the key version of a chamber which no test uses, and the TUI member panes do not refuse a chamber (T4 deletes them) |
 | R9-TOLK-4 | Low | Owner decision | reviewer | Acts which can not be undone answer their own question with yes whenever the standard output is no terminal |
 | R9-TOLK-5 | Low | Fix if cheap | reviewer | The container and the agent: a change of the container is read, changed and written without a lock; two logins at once leave an agent which keeps the open container after `tolk logout`; Sessions stay alive on the stone |
 | R9-TOLK-7 | Low | Accept (proposal) | reviewer | A stone or a proxy which stalls can hang Tolk: WebSocket writes have no deadline, the CONNECT to a proxy does not follow its context, and the paging loops trust the stone |
-| R9-TOLK-10 | Low | Fix if cheap | reviewer | The tests of `internal/commands` leave `__agent` processes which never end: `go test -count=20` left 588 and brought the machine to a load average of 345 |
 | R9-TOLK-8 | Info | Fix if cheap | reviewer | Small items of Tolk |
 
 Carried over, open or partly fixed:
@@ -965,16 +963,6 @@ The rows of 2026-12-10 in full, then the rows carried over which are open or par
 - Step one done (ticket T0, 2026-12-11): `TOLK.md` has the three tasks as its goals and a binding list "Not in Tolk"; what is being removed is marked in it with the tickets T1 to T4. The code is not touched yet: T1 (Tolk refuses a chamber) to T9 are open. Step done (ticket T3, 2026-12-11): the chat, features, calls, presence and TUI-model items of its list are done; the rooms and account items stay for T4. Step done (ticket T4, 2026-12-11): the rooms, members, trust levels, invitations, QR and account acts are deleted; open: the stones view (T7), the hints (T8) and the path prefix (T6). Step done (ticket T7, 2026-12-11): task 2, the monitoring view: `tolk monitor` is built (a full-screen stones view, one ask in flight per stone, goldens at 100x30); what the owner must still judge is the look on a real terminal with two real stones (criterion 24). Open: the hints and settings in the view (T8) and the path prefix (T6). Step done (ticket T8, 2026-12-11): task 3, configuring: the stones view shows the settings of a stone, changes them (admin login asked at the first change, a confirm per change), shows container hints and four per-stone mismatch rules; the gate drives the real `stone settings`/`stone set` against a real stone (not the typed-login path, which only the fake covers). Step done (ticket T6a, 2026-12-11): the path prefix by room name is exact (decision 4); open: T6b to T6h (the other file rows). Step done (ticket T6b, 2026-12-11): R9-TOLK-6 closes (`--` ends the flags). Step done (ticket T6c, 2026-12-11): R9-TOLK-3 closes (a download is continued only into its own private part). The Windows check is a look at the path (Lstat), not an open without following; owner and link count are not checked there.
 - To close it: Write the three tasks into TOLK.md as its goals, with "not in Tolk": rooms and their administration, chambers, chat, features, calls. Take the code outside them out of Tolk (or park it on a branch); until there is a design for end-to-end encryption in Tolk, Tolk refuses a chamber and its files. The rows named above then close or shrink. To settle with it: files are stored in a room (a Circle), so how a file command names where a file lies without Tolk "working with rooms" (the names of the rooms the account is in, read only, is the least it needs). The design of end-to-end encryption for Tolk is a topic of its own, with R9-E2E-3 and R9-E2E-4 as its input. Design the third task: which settings Tolk sets, which it only explains (the pool and what hangs on it), and the checks for configuration which does not fit together.
 
-#### R9-TOLK-11: After T2 the fakestone keeps handlers for the secrets and the key version of a chamber which no test uses, and the TUI member panes do not refuse a chamber (T4 deletes them)
-
-- Severity: Low; traced by the reviewer
-- Scope: Tolk; relevance: Fix if cheap
-- Where: eds-cli/internal/fakestone (setSecrets, keyVersion handlers; keyversion_test.go deleted by T2); eds-cli/internal/tui/rooms.go :314, :344, :401
-- What: Dead test code in the fake of the stone, and the TUI invite, add and remove on a chamber which the commands refuse since T2. The same state as before T2 for the TUI; T4 deletes the panes.
-- Reproduction: Read in the code.
-- Step done (ticket T3, 2026-12-11): the TUI half (the member panes do not refuse a chamber) is closed with the TUI; the fakestone handlers for the secrets and the key version stay.
-- To close it: Delete the handlers with the next change of the fakestone; the panes go with T4.
-
 #### R9-TOLK-4: Acts which can not be undone answer their own question with yes whenever the standard output is no terminal
 
 - Severity: Low; traced by the reviewer
@@ -1005,15 +993,6 @@ The rows of 2026-12-10 in full, then the rows carried over which are open or par
 - Step done (ticket T3, 2026-12-11): a (the WebSocket writes and closes) is closed: `internal/socket`, `internal/ws` and the loop of `AllEntries` are deleted; the CONNECT to a proxy and the paging loop of `List` stay.
 - To close it: A write deadline per frame and a close of the connection when the lock can not be had; the deadline of the context before the CONNECT; refuse or support SOCKS; cap the pages and ask for positions which rise.
 
-#### R9-TOLK-10: The tests of `internal/commands` leave `__agent` processes which never end: `go test -count=20` left 588 and brought the machine to a load average of 345
-
-- Severity: Low; traced by the reviewer
-- Scope: Tolk; relevance: Fix if cheap
-- Where: eds-cli/internal/commands/proxy_test.go (`TestProxyChild`, the "login" scenario); internal/agent Spawn; container.go :129
-- What: `tolk login` spawns `os.Executable() __agent`. Under `go test` that is the test binary, which has no `TestMain`, so it runs the suite again instead of the agent; `TOLK_PROXY_CHILD` is not stripped from its environment, so the copy runs the login scenario and spawns again (diagnosis by reading, not run). One run of `-run TestProxy` left 2 processes. It stalled a Maven gate on the same machine (ConnectTimeout on a local stone for 30 to 68 s). Older than T1 (fbb24c09).
-- Reproduction: `go test -count=20 ./internal/commands` and count `commands.test __agent` in `ps`.
-- To close it: A `TestMain` which calls `RunChild` on the child argument, or strip `TOLK_PROXY_CHILD` in `agentEnv`, and stop the agent in the cleanup of the scenario.
-
 #### R9-TOLK-8: Small items of Tolk
 
 - Severity: Info; traced by the reviewer
@@ -1021,7 +1000,7 @@ The rows of 2026-12-10 in full, then the rows carried over which are open or par
 - Where: eds-cli/internal/safefile/safefile.go :256-263; cmd/tolk/main.go :28-33; commands/container.go :107, :132; commands/transfer.go :226, :320-338, :437, :469-470, :558; e2e/e2e.go :553, :629; secureurl; service/chamber.go :111-121, stone.go :176-188; socket/socket.go :193-216; address/address.go :58; ws/ws.go; clean; eds-cli/build.sh :44-51
 - What: (a) `TOLK_MAX_DOWNLOAD=nan` or `--max-size nan` means "no limit" and `1e-5` a limit of 0 bytes (reproduced). (b) Ctrl+C at a passphrase prompt of `init`, `login` or `register` ends Tolk with the echo off; in commands which hold the signal it does nothing until Enter. (c) `login --lifetime -5m` is "until logout" without an error. (d) `c.note(i18n.T(...))` passes text which is formatted already as the format: a `%` in a file name prints `%!d(MISSING)`. (e) The fan-out reads the whole pipe after every upload has failed; a chamber file is downloaded whole before the missing key is found. (f) `Atoi` errors ignored and the key version cut to 32 bits in the content header; a number such as `1e999` in `circleKey` is a chamber to Rune and not to Tolk (reasoned, not run). (g) `secureurl.Allow` in the agent only grows. (h) `keys.memberID`, the token and the lists of rooms and users are read and written without a lock beside a chat goroutine (the race detector was silent in the tests). (i) A request which registers between a clean close and `close(done)` waits for its context. (j) A path ending in an escaped backslash and a slash is refused. (k) Close codes are not checked and a second close frame can be sent. (l) No secret is wiped in memory and `protectMemory` does nothing on macOS and Windows. (m) Zero-width and filler characters pass `clean` (look-alikes only, no control of the terminal). (n) `build.sh`: no `-buildvcs=false`, `GOFLAGS` and `GOTOOLCHAIN` inherited, `SHA256SUMS` left out in silence when no tool for it exists, nothing signed; bash completion runs the path typed. (o) `remove stone` leaves `device-<hex>.bin`. (p) `tolk about` (service/rune.go :142) still says a chamber does not hide file names. (q) `TestTheAgentTakesTheDecisionOfTheRequestNotItsEnvironment` (agent/allowhttp_test.go :55) fails with HTTP 403 when `HTTP_PROXY` is set in the environment of the run, as its request to `http://0.0.0.0:<port>` then goes through that proxy; it passes without the variables (seen by the coordinator on 2026-12-10).
 - Reproduction: (a) reproduced by the reviewer.
-- Step done (ticket T3, 2026-12-11): the items which cite `socket/socket.go`, the TUI and `e2e` are closed with the deleted code; the rest stays. Step done (ticket T4, 2026-12-11): p (`tolk about`) closes with the command; the rest stays. Step done (ticket T6a, 2026-12-11): item j (the name-or-id lookup) closes with R9-TOLK-1. Step done (ticket T6b, 2026-12-11): a (`--max-size nan` and fractions of a byte) and d (a `%` in a name in the 31 note sites) are fixed.
+- Step done (ticket T3, 2026-12-11): the items which cite `socket/socket.go`, the TUI and `e2e` are closed with the deleted code; the rest stays. Step done (ticket T4, 2026-12-11): p (`tolk about`) closes with the command; the rest stays. Step done (ticket T6a, 2026-12-11): item j (the name-or-id lookup) closes with R9-TOLK-1. Step done (ticket T6b, 2026-12-11): a (`--max-size nan` and fractions of a byte) and d (a `%` in a name in the 31 note sites) are fixed. Step done (ticket T6g, 2026-12-11): q (the HTTP_PROXY test fails with the variable set) is fixed by a TestMain in the agent tests.
 - To close it: Each is a line or two.
 
 #### R9-OPS-1: `eds.sh` speaks plain HTTP to the stone only, so it can not start, see or key a stone which serves HTTPS, the setup RUNNING.md gives for it

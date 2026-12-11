@@ -191,6 +191,43 @@ abstract class AbstractPqcSizesTest extends DatabaseSetup {
     }
 
     // =========================================================================
+    // The suite is never interpreted by the stone
+    // =========================================================================
+
+    /**
+     * The stone reads {@code e2e} and {@code version} of a shared value and nothing else: a suite it has never heard
+     * of ({@code 99}, a string, none at all) is stored and returned untouched, as it is in an entry of the field of a
+     * Member's key. The suite is the clients' to refuse, never the stone's.
+     */
+    @Test
+    void testASuiteTheStoneHasNeverHeardOfIsStoredAndReturnedUntouchedInAKeyAndInASharedValue() {
+        final String key = "A".repeat(PqcValues.MLKEM_KEY_BYTES);
+        for (final String entry : new String[] { "eds-e2e:1:99:" + key, "eds-e2e:1:x:" + key, "eds-e2e:1:" + key, PqcValues.SUITE_2 + key + PqcValues.SEPARATOR + "eds-e2e:1:99:" + key }) {
+            assertTrue(setPublicKey(MEMBER_4, entry).isOk(), entry.substring(0, 20));
+            assertEquals(entry, publicKeyOf(MEMBER_1, MEMBER_4_ID));
+        }
+
+        for (final String suite : new String[] { ",\"suite\":99", ",\"suite\":\"x\"", "" }) {
+            final String first = "{\"e2e\":1" + suite + ",\"version\":1,\"earlier\":{}}";
+            final String second = "{\"e2e\":1" + suite + ",\"version\":2,\"earlier\":{\"1\":\"AAAA\"}}";
+            final ProcessCircleResponse created = inOwnTransaction(em -> {
+                final ProcessCircleRequest request = prepareRequest(ProcessCircleRequest.class, MEMBER_1);
+                request.setAction(Action.CREATE);
+                request.setCircleName("an unknown suite " + UUID.randomUUID());
+                request.setChamber(true);
+                request.setCircleKey(first);
+                return prepareManagementBean(em, settings).processCircle(request);
+            });
+            assertTrue(created.isOk(), suite + ": " + created.getReturnMessage());
+            assertEquals(first, circleKeyOf(MEMBER_1, created.getCircleId()));
+
+            final ProcessTrusteeResponse changed = inOwnTransaction(em -> changeKey(em, created.getCircleId(), second, 1));
+            assertTrue(changed.isOk(), suite + ": " + changed.getReturnMessage());
+            assertEquals(second, circleKeyOf(MEMBER_1, created.getCircleId()));
+        }
+    }
+
+    // =========================================================================
     // The vault
     // =========================================================================
 

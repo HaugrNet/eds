@@ -29,7 +29,7 @@ Tolk has three tasks and no others:
 Rules which hold for all three:
 
 - A cross-platform Go program, usable in scripts (non-interactive); the TUI will be narrowed to the view of the stones
-  (T4, T7); until then it still has the panes of rooms, files and chat.
+  (T3, T7); T3 deletes the old panes and the chat model, so until T7 bare `tolk` prints the help.
 - Independent of any one stone: several stones in one command, and transfers between them.
 - Pipes work: data on standard output, everything else on standard error.
 - The credentials of the stones are kept in an encrypted container on the computer.
@@ -145,7 +145,7 @@ phase is written "(old)" and is not a ticket.
 | Chat, socket client, calls, presence | `chat`, `socket`, `tolk chat`, the chat pane | T3 | Behaviour paragraph **Chat**; `## Presence and calls`; Phase T9 (old): Tolk |
 | Features: calendar, plans, location | `features`, `featureuse.go`, `plan.go` | T3 | `## Features`; Phase T5 (old): Tolk; Phase T6 (old): together |
 | Rooms administration, members, trust levels, invitations, QR, the account acts which belong to them | `rooms.go`, `qr`, parts of `account.go`, `recovery.go` | T4 | Behaviour paragraphs **Rooms and users** and **Read-only rooms**, and the rows of **Account** for these acts; `## Tolk and Rune` (partly) |
-| Panes of the TUI (rooms, files, chat), the old chat model | `internal/tui` except `ui.go` | T4 (T7 adds the stones view) | `## The TUI` |
+| Panes of the TUI (rooms, files, chat), the old chat model | `internal/tui` except `ui.go` | T3 (T7 adds the stones view) | `## The TUI` |
 | Files by room name (new, not removed) | `service/stone.go`, `files.go` | T6 | Behaviour paragraph **Files** |
 
 T5 cuts the flow step and the tests back to files and status. Each deleting ticket removes its own marked

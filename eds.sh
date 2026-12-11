@@ -984,7 +984,6 @@ function startContainer() {
         --userns=keep-id:uid=1001,gid=1001
         -p "${BIND}:${PORT}:8080" -p "${BIND}:8443:8443"
         -v "${logsDir}:/app/logs:Z"
-        -e TZ=Europe/Berlin
         -e QUARKUS_LOG_FILE_ENABLED=true
         -e QUARKUS_LOG_FILE_PATH=/app/logs/eds.log
         -e QUARKUS_LOG_FILE_ROTATION_MAX_FILE_SIZE=10M

@@ -1571,7 +1571,6 @@ function doStart() {
         --userns=keep-id:uid=1001,gid=1001
         -p "${address}:$(port):8080"
         -v "${logsDir}:/app/logs:Z"
-        -e "TZ=$(setting TZ "$(cat /etc/timezone 2>/dev/null || echo UTC)")"
         -e QUARKUS_LOG_FILE_ENABLED=true
         -e QUARKUS_LOG_FILE_PATH=/app/logs/eds.log
         -e QUARKUS_LOG_FILE_ROTATION_MAX_FILE_SIZE=10M

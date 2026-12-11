@@ -28,14 +28,10 @@ ARG JAR=eds-rune.jar
 LABEL maintainer="EDS Project"
 LABEL description="EDS Quarkus Application"
 
-# Set timezone. The packages of the base image are upgraded first, so the
-# security fixes of Alpine are in the image without waiting for a new base
-# image; --no-cache fetches a fresh package index and keeps none of it.
-ENV TZ=Europe/Berlin
-RUN apk upgrade --no-cache \
-    && apk add --no-cache tzdata \
-    && ln -snf /usr/share/zoneinfo/$TZ /etc/localtime \
-    && echo $TZ > /etc/timezone
+# The packages of the base image are upgraded first, so the security fixes of
+# Alpine are in the image without waiting for a new base image; --no-cache
+# fetches a fresh package index and keeps none of it.
+RUN apk upgrade --no-cache
 
 # Create app directory and non-root user. The fixed UID and GID allow the
 # user to be mapped to the host user, so the logs are owned by the host user.
@@ -72,4 +68,6 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
     CMD wget -q -T 4 -O /dev/null http://localhost:9000/q/health/ready || exit 1
 
 # Run the application
-ENTRYPOINT ["java", "-jar", "/app/eds.jar"]
+# The stone runs and stores in UTC (R9-DATA-1); the flag beats a zone which an
+# operator passes to the container.
+ENTRYPOINT ["java", "-Duser.timezone=UTC", "-jar", "/app/eds.jar"]

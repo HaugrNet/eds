@@ -135,6 +135,11 @@ public class SocketHub {
     /** A connection which is closed for a reason gets this long to read why. */
     static final long CLOSE_TIMEOUT_MILLIS = 10_000;
     /**
+     * The same before AUTH, where anyone may hold a connection: after it the transport is forced shut, whether or not
+     * the peer reads.
+     */
+    static final long PRE_AUTH_CLOSE_TIMEOUT_MILLIS = 2_000;
+    /**
      * The name of the Executor which handles the frames, if the runtime
      * gives one: the worker pool of its REST requests, so that frames and
      * requests share the CPU alike. Without one, each frame gets a virtual
@@ -296,6 +301,15 @@ public class SocketHub {
     }
 
     /**
+     * The places before AUTH which are taken, for the tests.
+     *
+     * @return Connections which wait for their AUTH
+     */
+    int waitingForAuth() {
+        return waiting.count();
+    }
+
+    /**
      * The Circles whose access version is kept, for the tests: only a change
      * of the access makes one.
      *
@@ -317,6 +331,8 @@ public class SocketHub {
                 LOGGER.debug("Socket connection {} refused: {}.", connection.id(), TOO_MANY_WAITING);
             }
             Thread.ofVirtual().name("eds-socket-refuse-" + connection.id()).start(() -> connection.close(SocketConnection.TRY_AGAIN_LATER, TOO_MANY_WAITING));
+            timer.schedule(() -> Thread.ofVirtual().name("eds-socket-abort-" + connection.id()).start(() -> abort(connection)),
+                    Math.min(PRE_AUTH_CLOSE_TIMEOUT_MILLIS, closeTimeoutMillis), TimeUnit.MILLISECONDS);
             return;
         }
         final Client client = new Client(connection, this::overloaded, frameWork, clock);
@@ -613,7 +629,7 @@ public class SocketHub {
             if (clients.remove(client.connection.id()) != null) {
                 stopWaiting(client);
                 gone(client);
-                client.closeNow(SocketConnection.TRY_AGAIN_LATER, "The stone lost contact with the other stones, try again");
+                closeNow(client, SocketConnection.TRY_AGAIN_LATER, "The stone lost contact with the other stones, try again");
             }
         }
     }
@@ -1313,7 +1329,32 @@ public class SocketHub {
             final int code = closeCode(returnCode);
             final String reason = (code == SocketConnection.POLICY_VIOLATION) ? NOT_AUTHENTICATED : "The stone failed, try again later";
             client.closeAfterSends(code, reason);
-            timer.schedule(() -> client.closeNow(code, reason), closeTimeoutMillis, TimeUnit.MILLISECONDS);
+            forceAfterTimeout(client, code, reason);
+        }
+    }
+
+    /** Closes the connection at once, gracefully, and forces its transport shut after the close timeout. */
+    private void closeNow(final Client client, final int code, final String reason) {
+        client.closeNow(code, reason);
+        forceAfterTimeout(client, code, reason);
+    }
+
+    /**
+     * After the close timeout, which is shorter before AUTH, the connection is closed (if the graceful close hasn't
+     * been made) and its transport forced shut, whether or not the peer reads: a peer which doesn't read keeps the
+     * graceful close waiting behind what it doesn't take.
+     */
+    private void forceAfterTimeout(final Client client, final int code, final String reason) {
+        final long timeout = (client.identity() == null) ? Math.min(PRE_AUTH_CLOSE_TIMEOUT_MILLIS, closeTimeoutMillis) : closeTimeoutMillis;
+        timer.schedule(() -> client.forceClose(code, reason), timeout, TimeUnit.MILLISECONDS);
+    }
+
+    /** Forces the transport shut; it is called on a virtual thread, as the library's close waits, and never on the event loop. */
+    private static void abort(final SocketConnection connection) {
+        try {
+            connection.abort();
+        } catch (RuntimeException e) {
+            LOGGER.atDebug().setCause(e).log("Aborting the socket connection {} failed.", connection.id());
         }
     }
 
@@ -1337,7 +1378,7 @@ public class SocketHub {
             } else {
                 LOGGER.warn("{} the socket connection {}, it is closed.", cause, id);
             }
-            client.closeNow(code, reason);
+            closeNow(client, code, reason);
         }
     }
 
@@ -1431,6 +1472,8 @@ public class SocketHub {
         private final Backlog sent = new Backlog();
         private final AtomicBoolean reported = new AtomicBoolean(false);
         private final AtomicBoolean closed = new AtomicBoolean(false);
+        /** The transport was forced shut (or is being): once. */
+        private final AtomicBoolean aborted = new AtomicBoolean(false);
         private final Set<String> circles = ConcurrentHashMap.newKeySet();
         /** The Circles in which the connection is shown: joined, and not unseen. */
         private final Set<String> shown = ConcurrentHashMap.newKeySet();
@@ -1536,6 +1579,23 @@ public class SocketHub {
             if (!closed.get()) {
                 Thread.ofVirtual().name("eds-socket-close-" + connection.id()).start(() -> close(code, reason));
             }
+        }
+
+        /** The graceful close, if it hasn't been made, then the transport is forced shut: on a virtual thread of its own. */
+        private void forceClose(final int code, final String reason) {
+            Thread.ofVirtual().name("eds-socket-abort-" + connection.id()).start(() -> {
+                try {
+                    close(code, reason);
+                } catch (RuntimeException e) {
+                    LOGGER.atDebug().setCause(e).log("Closing the socket connection {} failed.", connection.id());
+                } finally {
+                    // Whatever the graceful close did, the transport is forced shut and nothing of the connection is kept.
+                    if (aborted.compareAndSet(false, true)) {
+                        SocketHub.abort(connection);
+                        dispose();
+                    }
+                }
+            });
         }
 
         private void close(final int code, final String reason) {

@@ -22,6 +22,7 @@ import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.classic.spi.ThrowableProxyUtil;
 import ch.qos.logback.core.read.ListAppender;
 import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 import org.slf4j.LoggerFactory;
 
 /**
@@ -41,7 +42,7 @@ public final class LogCapture implements AutoCloseable {
     private final Level level;
     private final boolean additive;
     private final String thread = Thread.currentThread().getName();
-    private final ListAppender<ILoggingEvent> appender = new ListAppender<>();
+    private final ListAppender<ILoggingEvent> appender = new SafeAppender();
 
     private LogCapture(final Class<?> type, final Level captured) {
         logger = (Logger) LoggerFactory.getLogger(type);
@@ -123,6 +124,17 @@ public final class LogCapture implements AutoCloseable {
                 .filter(event -> (event.getLevel() == Level.ERROR) && thread.equals(event.getThreadName()))
                 .map(ILoggingEvent::getFormattedMessage)
                 .toList();
+    }
+
+    /**
+     * The list of the appender is read by the test while the threads of the code under test (the virtual threads of
+     * the socket hub, say) append to it, which a plain ArrayList does not allow (ConcurrentModificationException).
+     */
+    private static final class SafeAppender extends ListAppender<ILoggingEvent> {
+
+        private SafeAppender() {
+            list = new CopyOnWriteArrayList<>();
+        }
     }
 
     @Override

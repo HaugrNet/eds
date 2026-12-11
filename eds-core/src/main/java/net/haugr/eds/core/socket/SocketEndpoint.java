@@ -26,6 +26,7 @@ import jakarta.websocket.Session;
 import jakarta.websocket.server.ServerEndpoint;
 import java.io.IOException;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.core.source.RequestSource;
 import org.slf4j.Logger;
@@ -148,7 +149,12 @@ public class SocketEndpoint {
         return hub;
     }
 
-    private record SessionConnection(Session session) implements SocketConnection {
+    /** Whether the warning that the library has no forced close was given: once for the process, not for each connection. */
+    static final AtomicBoolean NO_FORCE_CLOSE_WARNED = new AtomicBoolean(false);
+
+    record SessionConnection(Session session) implements SocketConnection {
+
+        private static final String UNDERTOW_SESSION = "io.undertow.websockets.UndertowSession";
 
         @Override
         public String id() {
@@ -177,6 +183,37 @@ public class SocketEndpoint {
                 }
             } catch (IOException e) {
                 LOGGER.debug("Closing socket connection {} failed: {}", session.getId(), e.getMessage());
+            }
+        }
+
+        /**
+         * The library's own forced close of the channel, {@code UndertowSession.forceClose()}: it is not in the
+         * Jakarta API, and eds-core has no dependency on the library, so it is found by name. Any other session
+         * (a test's) is closed as usual.
+         */
+        @Override
+        public void abort() {
+            abort(UNDERTOW_SESSION);
+        }
+
+        /** The class of the library's session is a parameter for the tests. */
+        void abort(final String libraryClass) {
+            try {
+                if (libraryClass.equals(session.getClass().getName())) {
+                    try {
+                        session.getClass().getMethod("forceClose").invoke(session);
+                    } catch (NoSuchMethodException e) {
+                        // A version of the library without it: the stone is back to the graceful close, which a client which doesn't read can hold.
+                        if (NO_FORCE_CLOSE_WARNED.compareAndSet(false, true)) {
+                            LOGGER.warn("The WebSocket library has no forceClose(): a client which does not read is closed gracefully only, and can keep its connection.");
+                        }
+                        session.close();
+                    }
+                } else {
+                    session.close();
+                }
+            } catch (IOException | ReflectiveOperationException | RuntimeException e) {
+                LOGGER.debug("Aborting socket connection {} failed: {}", session.getId(), e.getMessage());
             }
         }
     }

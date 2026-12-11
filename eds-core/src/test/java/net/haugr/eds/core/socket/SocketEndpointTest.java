@@ -43,6 +43,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import net.haugr.eds.api.common.ReturnCode;
+import net.haugr.eds.core.LogCapture;
 import net.haugr.eds.core.source.RequestSource;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -183,6 +184,73 @@ final class SocketEndpointTest {
             assertEquals("Message too big", fake.closeReason.get().getReasonPhrase());
             // Nothing was answered: the message was not handled.
             assertTrue(fake.sent.isEmpty());
+        }
+    }
+
+    @Test
+    void testASessionWhichTheHubAbortsIsClosedAgainOffTheCallingThread() throws InterruptedException, IOException {
+        // Criterion 5a of R9-HTTP-4: a session which is not the library's is closed as usual, on a virtual thread, and
+        // never on the event loop, which the too big path is called from.
+        final SocketEndpoint endpoint = new SocketEndpoint();
+        final FakeSession fake = new FakeSession(true, false);
+        try (Session session = fake.session()) {
+            endpoint.open(session);
+            endpoint.message(session, "x".repeat(80 * 1024), true);
+
+            assertTrue(fake.closing.await(WAIT_SECONDS, TimeUnit.SECONDS));
+            assertEquals(SocketConnection.MESSAGE_TOO_BIG, fake.closeReason.get().getCloseCode().getCode());
+            assertTrue(fake.forced.await(WAIT_SECONDS, TimeUnit.SECONDS));
+            assertEquals(Boolean.TRUE, fake.forcedOnVirtualThread.get());
+        }
+    }
+
+    @Test
+    void testASessionWhichFailsToAbortIsLeft() throws InterruptedException, IOException {
+        // Criterion 5a of R9-HTTP-4: an exception of the forced close is not passed on.
+        final SocketEndpoint endpoint = new SocketEndpoint();
+        final FakeSession fake = new FakeSession(true, false);
+        fake.failsToForce = true;
+        try (Session session = fake.session()) {
+            endpoint.open(session);
+            endpoint.message(session, NOT_AUTH, true);
+
+            assertTrue(fake.forced.await(WAIT_SECONDS, TimeUnit.SECONDS));
+            assertDoesNotThrow(() -> endpoint.close(session));
+            // The tests' own close of the session must not fail.
+            fake.failsToForce = false;
+        }
+    }
+
+    @Test
+    void testASecondAbortAndAnAbortAfterTheCloseAreHarmless() throws IOException {
+        // Criterion 5a of R9-HTTP-4, the fallback path (the real forceClose() is covered by the raw-socket test of eds-quarkus).
+        final FakeSession fake = new FakeSession(true, false);
+        try (Session session = fake.session()) {
+            final SocketEndpoint.SessionConnection connection = new SocketEndpoint.SessionConnection(session);
+            assertDoesNotThrow(() -> {
+                connection.close(SocketConnection.POLICY_VIOLATION, "reason");
+                connection.abort();
+                connection.abort();
+            });
+            assertEquals(SocketConnection.POLICY_VIOLATION, fake.closeReason.get().getCloseCode().getCode());
+        }
+    }
+
+    @Test
+    void testALibraryWithoutAForceCloseIsWarnedOfOnceAndTheSessionIsClosed() throws IOException {
+        // Criterion 5a of R9-HTTP-4: the session of a library version which has no forceClose() is closed as usual, and
+        // the process is warned once, not for each connection.
+        SocketEndpoint.NO_FORCE_CLOSE_WARNED.set(false);
+        try (LogCapture log = LogCapture.of(SocketEndpoint.class)) {
+            for (int i = 0; i < 2; i++) {
+                final FakeSession fake = new FakeSession(true, false);
+                try (Session session = fake.session()) {
+                    // The proxy is taken for the library's class, and has no forceClose().
+                    new SocketEndpoint.SessionConnection(session).abort(session.getClass().getName());
+                    assertEquals(0, fake.forced.getCount());
+                }
+            }
+            assertEquals(1, log.warnings().size(), log.warnings().toString());
         }
     }
 
@@ -419,6 +487,10 @@ final class SocketEndpointTest {
         private final AtomicReference<java.util.Map<String, java.util.List<String>>> parameters = new AtomicReference<>(java.util.Map.of());
         private final CountDownLatch closing = new CountDownLatch(1);
         private final CountDownLatch asked = new CountDownLatch(2);
+        /** The calls of close() without a reason, which is what the fallback of abort() does. */
+        private final CountDownLatch forced = new CountDownLatch(1);
+        private volatile boolean failsToForce = false;
+        private final AtomicReference<Boolean> forcedOnVirtualThread = new AtomicReference<>();
 
         private FakeSession(final boolean open, final boolean failsToClose) {
             this.open = open;
@@ -442,10 +514,19 @@ final class SocketEndpointTest {
                 }
                 case "getRequestParameterMap" -> parameters.get();
                 case "getBasicRemote" -> remote;
-                // close() without a reason is only called by the tests' try-with-resources.
-                case "close" -> ((arguments == null) || (arguments.length == 0)) ? null : close((CloseReason) arguments[0]);
+                // close() without a reason is called by the fallback of abort(), and by the tests' try-with-resources.
+                case "close" -> ((arguments == null) || (arguments.length == 0)) ? forceClose() : close((CloseReason) arguments[0]);
                 default -> throw new UnsupportedOperationException(method.getName());
             });
+        }
+
+        private Object forceClose() throws IOException {
+            forcedOnVirtualThread.compareAndSet(null, Thread.currentThread().isVirtual());
+            forced.countDown();
+            if (failsToForce) {
+                throw new IOException("The session can't be closed.");
+            }
+            return null;
         }
 
         private Object close(final CloseReason reason) throws IOException {

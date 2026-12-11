@@ -68,4 +68,13 @@ public interface SocketConnection {
      * @param reason Reason, for the peer
      */
     void close(int code, String reason);
+
+    /**
+     * Forces the transport shut, whether or not the peer reads: the graceful
+     * {@link #close(int, String)} waits behind what the peer doesn't take. The
+     * hub calls it once, on a virtual thread (it may wait), after the close
+     * timeout; it does nothing for a transport which is closed, and it doesn't
+     * throw.
+     */
+    void abort();
 }

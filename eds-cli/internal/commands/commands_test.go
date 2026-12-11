@@ -239,8 +239,7 @@ func TestHelpTopics(t *testing.T) {
 		t.Errorf("help on nothing: %d %s", code, errOut)
 	}
 	// Every command has a topic.
-	for _, verb := range []string{"init", "login", "logout", "settings", "rooms", "room", "members", "users", "user", "add",
-		"access", "leave", "invite", "accept", "passphrase", "avatar", "about", "groups", "group", "ls", "mkdir",
+	for _, verb := range []string{"init", "login", "logout", "settings", "rooms", "groups", "group", "ls", "mkdir",
 		"mv", "rename", "rm", "send", "get", "cp", "register", "update", "remove", "list", "stone", "stones", "server",
 		"haugr", "version", "help", "man"} {
 		if topicOf(helpTopics(), verb) == nil {

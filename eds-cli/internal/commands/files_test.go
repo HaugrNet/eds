@@ -58,7 +58,7 @@ func results(t *testing.T, out string) []outcome {
 	return doc.Results
 }
 
-func TestRoomsAndMembers(t *testing.T) {
+func TestRooms(t *testing.T) {
 	world(t)
 	out := must(t, "", "rooms")
 	if !strings.Contains(out, "Archive") || !strings.Contains(out, "Projects") || !strings.Contains(out, "Administrator") {
@@ -67,55 +67,6 @@ func TestRoomsAndMembers(t *testing.T) {
 	out = must(t, "", "rooms", "--stone", "home", "--output", "json")
 	if !strings.Contains(out, `"access": "read"`) || !strings.Contains(out, `"name": "Family"`) {
 		t.Errorf("rooms of home:\n%s", out)
-	}
-	must(t, "", "room", "new", "work:Plans")
-	must(t, "", "add", "birgit", "--room", "Plans", "--access", "read")
-	must(t, "", "access", "birgit", "admin", "--circle", "work:Plans")
-	out = must(t, "", "members", "--room", "Plans")
-	if !strings.Contains(out, "birgit") || strings.Count(out, "Administrator") != 2 {
-		t.Errorf("members:\n%s", out)
-	}
-	must(t, "", "remove", "birgit", "--room", "Plans")
-	if out = must(t, "", "members", "Plans"); strings.Contains(out, "birgit") {
-		t.Errorf("after remove:\n%s", out)
-	}
-	// Several rooms: the one that fails is reported, the other still done.
-	code, out, _ := run("", "add", "birgit", "--room", "Archive", "--room", "Nowhere", "--output", "json")
-	got := results(t, out)
-	if code != exit.NotFound || len(got) != 2 || !got[0].OK || got[1].OK || got[1].Error.Code != exit.NotFound {
-		t.Errorf("add to two rooms: code %d, %+v", code, got)
-	}
-	// Only the Stone Administrator makes users.
-	if code, _, errOut := run("some passphrase\n", "user", "new", "olaf", "--stone", "home", "--passphrase-stdin"); code != exit.NotPermitted {
-		t.Errorf("user new as birgit: code %d, %s", code, errOut)
-	}
-	must(t, "some passphrase\n", "user", "new", "olaf", "--passphrase-stdin")
-	if out = must(t, "", "users"); !strings.Contains(out, "olaf") {
-		t.Errorf("users:\n%s", out)
-	}
-	must(t, "", "user", "rm", "olaf")
-	// The first Stone Administrator makes an administrator, and a user of it again.
-	must(t, "some passphrase\n", "user", "new", "olga", "--admin", "--passphrase-stdin")
-	if out = must(t, "", "users"); !strings.Contains(out, "olga") || !strings.Contains(out, "(first admin)") {
-		t.Errorf("users with two administrators:\n%s", out)
-	}
-	if out = must(t, "", "user", "olga", "--output", "json"); !strings.Contains(out, `"stoneAdministrator": true`) || !strings.Contains(out, `"firstAdministrator": false`) {
-		t.Errorf("olga as an administrator:\n%s", out)
-	}
-	must(t, "", "user", "role", "olga", "user")
-	if out = must(t, "", "user", "olga", "--output", "json"); !strings.Contains(out, `"stoneAdministrator": false`) {
-		t.Errorf("olga as a user again:\n%s", out)
-	}
-	if code, _, _ := run("", "user", "role", "olga", "boss"); code != exit.Usage {
-		t.Errorf("an unknown role: code %d", code)
-	}
-	if code, _, _ := run("", "user", "rm", "olga", "--admin"); code != exit.Usage {
-		t.Errorf("--admin beside rm: code %d", code)
-	}
-	must(t, "", "user", "rm", "olga", "--yes")
-	must(t, "", "leave", "--room", "home:Birgit")
-	if out = must(t, "", "rooms", "--stone", "home"); strings.Contains(out, "Birgit") {
-		t.Errorf("after leaving:\n%s", out)
 	}
 }
 
@@ -348,37 +299,6 @@ func TestGroupsAndAllRooms(t *testing.T) {
 	if code, _, _ := run("", "ls", "@announce"); code != exit.NotFound {
 		t.Errorf("removed group: code %d", code)
 	}
-}
-
-func TestInviteAcceptPassphrase(t *testing.T) {
-	work, _ := world(t)
-	link := strings.TrimSpace(must(t, "", "invite", "jørgen", "--room", "Projects", "--access", "read"))
-	if !strings.HasPrefix(link, work.Server.URL+"/#invite=") {
-		t.Fatalf("link: %s", link)
-	}
-	// With --qr the code is drawn on standard error; the link stays alone
-	// on standard output.
-	code, out, errOut := run("", "invite", "åse", "--room", "Projects", "--qr")
-	if code != exit.OK || !strings.Contains(errOut, "▀") || strings.Contains(out, "▀") || strings.Count(strings.TrimSpace(out), "\n") != 0 {
-		t.Errorf("qr: code %d\n%s", code, out)
-	}
-	// The lifetime is the stone's setting: no number is said, which a stone may have set to another.
-	if note := strings.TrimSpace(strings.Join(strings.Fields(errOut), " ")); strings.Contains(note, "7 days") || !strings.Contains(note, "The invitation works once") {
-		t.Errorf("the note on the lifetime: %s", errOut)
-	}
-	must(t, "a new passphrase\n", "accept", link, "--stone", "j", "--passphrase-stdin")
-	if out := must(t, "", "rooms", "--stone", "j"); !strings.Contains(out, "Projects") || !strings.Contains(out, "Can read") {
-		t.Errorf("rooms after accepting:\n%s", out)
-	}
-	if code, _, errOut := run("again\n", "accept", link, "--stone", "j2", "--passphrase-stdin"); code == exit.OK || !strings.Contains(errOut, "no longer valid") {
-		t.Errorf("accepting twice: code %d, %s", code, errOut)
-	}
-	// Someone with an account is added instead.
-	if _, _, errOut := run("", "invite", "birgit", "--room", "Archive"); !strings.Contains(errOut, "already uses Rune") {
-		t.Errorf("inviting a user: %s", errOut)
-	}
-	must(t, "the next passphrase\n", "passphrase", "--stone", "j", "--passphrase-stdin")
-	must(t, "", "rooms", "--stone", "j")
 }
 
 func TestStoneSettings(t *testing.T) {

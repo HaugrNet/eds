@@ -18,33 +18,18 @@ type Operation struct {
 	Response string
 }
 
-// The operations this client uses; the contract test checks them all. The acts which last (CreateMember, AlterMember,
-// DeleteMember, Invite, AddTrustee, AlterLevel, Settings with changes) are JSON operations which carry the account and its
-// passphrase (a Proof): there is no resource form of them. OpAlterTrustee, the resource form which is left, is for the
-// Trustee's secret alone, which a session sets.
+// The operations this client uses; the contract test checks them all. The one act which lasts is the change of a setting (Settings
+// with changes): a JSON operation which carries the account and its passphrase (a Proof), and has no resource form.
 var (
 	OpVersion = Operation{"POST", "/version", "", "VersionResponse"}
 	OpLogin   = Operation{"POST", "/members/login", "ProcessMemberRequest", "ProcessMemberResponse"}
 	OpLogout  = Operation{"POST", "/members/logout", "ProcessMemberRequest", "ProcessMemberResponse"}
 
-	OpMyTrustees    = Operation{"POST", "/trustees/fetchTrustees", "FetchTrusteeRequest", "FetchTrusteeResponse"}
-	OpCircles       = Operation{"GET", "/circles", "", "FetchCircleResponse"}
-	OpCreateCircle  = Operation{"POST", "/circles", "ProcessCircleRequest", "ProcessCircleResponse"}
-	OpUpdateCircle  = Operation{"PUT", "/circles/{circleId}", "ProcessCircleRequest", "ProcessCircleResponse"}
-	OpTrustees      = Operation{"GET", "/circles/{circleId}/trustees", "", "FetchTrusteeResponse"}
-	OpAddTrustee    = Operation{"POST", "/trustees/addTrustee", "ProcessTrusteeRequest", "ProcessTrusteeResponse"}
-	OpAlterLevel    = Operation{"POST", "/trustees/alterTrustee", "ProcessTrusteeRequest", "ProcessTrusteeResponse"}
-	OpAlterTrustee  = Operation{"PUT", "/circles/{circleId}/trustees/{memberId}", "ProcessTrusteeRequest", "ProcessTrusteeResponse"}
-	OpRemoveTrustee = Operation{"DELETE", "/circles/{circleId}/trustees/{memberId}", "", "ProcessTrusteeResponse"}
+	OpMyTrustees = Operation{"POST", "/trustees/fetchTrustees", "FetchTrusteeRequest", "FetchTrusteeResponse"}
+	OpCircles    = Operation{"GET", "/circles", "", "FetchCircleResponse"}
 
-	OpMembers      = Operation{"GET", "/members", "", "FetchMemberResponse"}
 	OpMember       = Operation{"GET", "/members/{memberId}", "", "FetchMemberResponse"}
-	OpCreateMember = Operation{"POST", "/members/createMember", "ProcessMemberRequest", "ProcessMemberResponse"}
-	OpDeleteMember = Operation{"POST", "/members/deleteMember", "ProcessMemberRequest", "ProcessMemberResponse"}
-	OpAlterMember  = Operation{"POST", "/members/alterMember", "ProcessMemberRequest", "ProcessMemberResponse"}
-	OpInvite       = Operation{"POST", "/members/inviteMember", "ProcessMemberRequest", "ProcessMemberResponse"}
 	OpUpdateMember = Operation{"POST", "/members/updateMember", "ProcessMemberRequest", "ProcessMemberResponse"}
-	OpRecovery     = Operation{"POST", "/members/recovery", "ProcessMemberRequest", "ProcessMemberResponse"}
 
 	OpListRoot   = Operation{"GET", "/data", "", "FetchDataResponse"}
 	OpListFolder = Operation{"GET", "/data/{dataId}", "", "FetchDataResponse"}
@@ -62,8 +47,8 @@ var (
 // Operations lists them for the contract test.
 var Operations = []Operation{
 	OpVersion, OpLogin, OpLogout,
-	OpMyTrustees, OpCircles, OpCreateCircle, OpUpdateCircle, OpTrustees, OpAddTrustee, OpAlterLevel, OpAlterTrustee, OpRemoveTrustee,
-	OpMembers, OpMember, OpCreateMember, OpDeleteMember, OpAlterMember, OpInvite, OpUpdateMember, OpRecovery,
+	OpMyTrustees, OpCircles,
+	OpMember, OpUpdateMember,
 	OpListRoot, OpListFolder, OpAddData, OpUpdateData, OpDeleteData, OpMoveData, OpUpload, OpDownload, OpHead,
 	OpSettings,
 	OpCircle,
@@ -75,15 +60,11 @@ var Operations = []Operation{
 const (
 	CredentialPassphrase = "PASSPHRASE"
 	CredentialSession    = "SESSION"
-	CredentialInvitation = "INVITATION"
 
 	TrustRead  = "READ"
 	TrustWrite = "WRITE"
 	TrustAdmin = "ADMIN"
 	TrustSysop = "SYSOP"
-
-	RoleAdmin    = "ADMIN"
-	RoleStandard = "STANDARD"
 
 	TypeFolder = "folder"
 )
@@ -98,30 +79,21 @@ type Proof struct {
 
 // ProcessMemberRequest carries credentials and changes of an account.
 type ProcessMemberRequest struct {
-	AccountName    string  `json:"accountName,omitempty"`
-	Credential     string  `json:"credential,omitempty"`
-	CredentialType string  `json:"credentialType,omitempty"`
-	MemberID       string  `json:"memberId,omitempty"`
-	NewAccountName string  `json:"newAccountName,omitempty"`
-	NewCredential  string  `json:"newCredential,omitempty"`
-	MemberRole     string  `json:"memberRole,omitempty"`
-	Avatar         *string `json:"avatar,omitempty"`
-	CircleID       string  `json:"circleId,omitempty"`
-	TrustLevel     string  `json:"trustLevel,omitempty"`
-	ClaimCode      string  `json:"claimCode,omitempty"`
-	Recovery       string  `json:"recovery,omitempty"`
+	AccountName    string `json:"accountName,omitempty"`
+	Credential     string `json:"credential,omitempty"`
+	CredentialType string `json:"credentialType,omitempty"`
+	NewCredential  string `json:"newCredential,omitempty"`
+	ClaimCode      string `json:"claimCode,omitempty"`
 }
 
 // ProcessMemberResponse is the answer to it.
 type ProcessMemberResponse struct {
 	Envelope
-	MemberID   string `json:"memberId"`
-	Session    string `json:"session"`
-	Invitation string `json:"invitation"`
+	MemberID string `json:"memberId"`
+	Session  string `json:"session"`
 	// RecoveryKey is the account recovery code (Base64 of its 32 bytes),
 	// which the stone gives once: when the Member has chosen the passphrase
-	// (a claim, an accepted invitation, the first own passphrase). Empty in
-	// every other answer.
+	// (a claim, the first own passphrase). Empty in every other answer.
 	RecoveryKey string `json:"recoveryKey"`
 }
 
@@ -167,34 +139,6 @@ type Circle struct {
 type FetchCircleResponse struct {
 	Envelope
 	Circles []Circle `json:"circles"`
-}
-
-// ProcessCircleRequest creates or changes a room.
-type ProcessCircleRequest struct {
-	CircleName string  `json:"circleName,omitempty"`
-	Avatar     *string `json:"avatar,omitempty"`
-}
-
-// ProcessCircleResponse is the answer to it.
-type ProcessCircleResponse struct {
-	Envelope
-	CircleID string `json:"circleId"`
-}
-
-// ProcessTrusteeRequest adds or changes a membership.
-type ProcessTrusteeRequest struct {
-	// The credentials of the acts which last (see Proof).
-	AccountName    string `json:"accountName,omitempty"`
-	Credential     string `json:"credential,omitempty"`
-	CredentialType string `json:"credentialType,omitempty"`
-	CircleID       string `json:"circleId,omitempty"`
-	MemberID       string `json:"memberId,omitempty"`
-	TrustLevel     string `json:"trustLevel,omitempty"`
-}
-
-// ProcessTrusteeResponse is the answer to it.
-type ProcessTrusteeResponse struct {
-	Envelope
 }
 
 // Member is a user's account.
@@ -282,26 +226,22 @@ type SettingResponse struct {
 // Types maps the contract's schema names to the Go types, for the contract
 // test.
 var Types = map[string]any{
-	"VersionResponse":        VersionResponse{},
-	"ProcessMemberRequest":   ProcessMemberRequest{},
-	"ProcessMemberResponse":  ProcessMemberResponse{},
-	"FetchTrusteeRequest":    FetchTrusteeRequest{},
-	"FetchTrusteeResponse":   FetchTrusteeResponse{},
-	"Trustee":                Trustee{},
-	"FetchCircleResponse":    FetchCircleResponse{},
-	"Circle":                 Circle{},
-	"ProcessCircleRequest":   ProcessCircleRequest{},
-	"ProcessCircleResponse":  ProcessCircleResponse{},
-	"ProcessTrusteeRequest":  ProcessTrusteeRequest{},
-	"ProcessTrusteeResponse": ProcessTrusteeResponse{},
-	"FetchMemberResponse":    FetchMemberResponse{},
-	"Member":                 Member{},
-	"FetchDataResponse":      FetchDataResponse{},
-	"Metadata":               Metadata{},
-	"ProcessDataRequest":     ProcessDataRequest{},
-	"ProcessDataResponse":    ProcessDataResponse{},
-	"SettingRequest":         SettingRequest{},
-	"SettingResponse":        SettingResponse{},
+	"VersionResponse":       VersionResponse{},
+	"ProcessMemberRequest":  ProcessMemberRequest{},
+	"ProcessMemberResponse": ProcessMemberResponse{},
+	"FetchTrusteeRequest":   FetchTrusteeRequest{},
+	"FetchTrusteeResponse":  FetchTrusteeResponse{},
+	"Trustee":               Trustee{},
+	"FetchCircleResponse":   FetchCircleResponse{},
+	"Circle":                Circle{},
+	"FetchMemberResponse":   FetchMemberResponse{},
+	"Member":                Member{},
+	"FetchDataResponse":     FetchDataResponse{},
+	"Metadata":              Metadata{},
+	"ProcessDataRequest":    ProcessDataRequest{},
+	"ProcessDataResponse":   ProcessDataResponse{},
+	"SettingRequest":        SettingRequest{},
+	"SettingResponse":       SettingResponse{},
 }
 
 func b64(text string) string { return base64.StdEncoding.EncodeToString([]byte(text)) }
@@ -369,114 +309,10 @@ func (c *Client) Circles(ctx context.Context, token string) ([]Circle, error) {
 	return out.Circles, err
 }
 
-// CreateCircle makes a room; its creator administers it.
-func (c *Client) CreateCircle(ctx context.Context, token, name string) (string, error) {
-	out := &ProcessCircleResponse{}
-	err := c.call(ctx, OpCreateCircle, token, ProcessCircleRequest{CircleName: name}, out, &out.Envelope)
-	return out.CircleID, err
-}
-
-// UpdateCircle renames a room or sets its avatar ("" in avatar removes it).
-func (c *Client) UpdateCircle(ctx context.Context, token, circleID string, change ProcessCircleRequest) error {
-	out := &ProcessCircleResponse{}
-	return c.callAt(ctx, OpUpdateCircle, "/circles/"+id(circleID), token, change, out, &out.Envelope)
-}
-
-// Trustees lists the members of a room.
-func (c *Client) Trustees(ctx context.Context, token, circleID string) ([]Trustee, error) {
-	out := &FetchTrusteeResponse{}
-	err := c.callAt(ctx, OpTrustees, "/circles/"+id(circleID)+"/trustees", token, nil, out, &out.Envelope)
-	return out.Trustees, err
-}
-
-// AddTrustee adds a user to a room; it lasts, so it carries the passphrase.
-func (c *Client) AddTrustee(ctx context.Context, proof Proof, circleID, memberID, trustLevel string) error {
-	out := &ProcessTrusteeResponse{}
-	in := ProcessTrusteeRequest{AccountName: proof.Account, Credential: b64(proof.Passphrase), CredentialType: CredentialPassphrase,
-		CircleID: circleID, MemberID: memberID, TrustLevel: trustLevel}
-	return c.call(ctx, OpAddTrustee, "", in, out, &out.Envelope)
-}
-
-// AlterTrustee changes a member's access to a room; it lasts, so it carries the passphrase.
-func (c *Client) AlterTrustee(ctx context.Context, proof Proof, circleID, memberID, trustLevel string) error {
-	out := &ProcessTrusteeResponse{}
-	in := ProcessTrusteeRequest{AccountName: proof.Account, Credential: b64(proof.Passphrase), CredentialType: CredentialPassphrase,
-		CircleID: circleID, MemberID: memberID, TrustLevel: trustLevel}
-	return c.call(ctx, OpAlterLevel, "", in, out, &out.Envelope)
-}
-
-// RemoveTrustee removes a member from a room.
-func (c *Client) RemoveTrustee(ctx context.Context, token, circleID, memberID string) error {
-	out := &ProcessTrusteeResponse{}
-	return c.callAt(ctx, OpRemoveTrustee, "/circles/"+id(circleID)+"/trustees/"+id(memberID), token, nil, out, &out.Envelope)
-}
-
-// Members lists all users.
-func (c *Client) Members(ctx context.Context, token string) ([]Member, error) {
-	out := &FetchMemberResponse{}
-	err := c.call(ctx, OpMembers, token, nil, out, &out.Envelope)
-	return out.Members, err
-}
-
 // Member returns one user and the rooms they are in.
 func (c *Client) Member(ctx context.Context, token, memberID string) (*FetchMemberResponse, error) {
 	out := &FetchMemberResponse{}
 	return out, c.callAt(ctx, OpMember, "/members/"+id(memberID), token, nil, out, &out.Envelope)
-}
-
-// request is the start of a request of an act which lasts: the account and its passphrase.
-func (p Proof) request() ProcessMemberRequest {
-	return ProcessMemberRequest{AccountName: p.Account, Credential: b64(p.Passphrase), CredentialType: CredentialPassphrase}
-}
-
-// CreateMember makes an account with a passphrase: role is RoleStandard
-// for a user or RoleAdmin for an administrator. Only a Stone
-// Administrator may, and only the first may make an administrator. It lasts,
-// so it carries the creator's passphrase (proof), besides the new account's.
-func (c *Client) CreateMember(ctx context.Context, proof Proof, name, passphrase, role string) (string, error) {
-	out := &ProcessMemberResponse{}
-	in := proof.request()
-	in.NewAccountName, in.NewCredential, in.MemberRole = name, b64(passphrase), role
-	err := c.call(ctx, OpCreateMember, "", in, out, &out.Envelope)
-	return out.MemberID, err
-}
-
-// SetRole makes a user an administrator (RoleAdmin) or an administrator a
-// user (RoleStandard); only the first Stone Administrator may, with their passphrase.
-func (c *Client) SetRole(ctx context.Context, proof Proof, memberID, role string) error {
-	out := &ProcessMemberResponse{}
-	in := proof.request()
-	in.MemberID, in.MemberRole = memberID, role
-	return c.call(ctx, OpAlterMember, "", in, out, &out.Envelope)
-}
-
-// DeleteMember deletes a user; their rooms and files stay. Only the first
-// Stone Administrator may, with their passphrase.
-func (c *Client) DeleteMember(ctx context.Context, proof Proof, memberID string) error {
-	out := &ProcessMemberResponse{}
-	in := proof.request()
-	in.MemberID = memberID
-	return c.call(ctx, OpDeleteMember, "", in, out, &out.Envelope)
-}
-
-// Invite invites a new user into a room and returns the invitation token.
-// For a name that already has an account the token is empty: the user was
-// added to the room. It lasts, so it carries the passphrase of the one who invites.
-func (c *Client) Invite(ctx context.Context, proof Proof, name, circleID, trustLevel string) (string, error) {
-	out := &ProcessMemberResponse{}
-	in := proof.request()
-	in.NewAccountName, in.CircleID, in.TrustLevel = name, circleID, trustLevel
-	err := c.call(ctx, OpInvite, "", in, out, &out.Envelope)
-	return out.Invitation, err
-}
-
-// AcceptInvitation sets the passphrase of an invited account. It returns the
-// account recovery code the stone made for it (Base64), empty if none.
-func (c *Client) AcceptInvitation(ctx context.Context, name, invitation, passphrase string) (string, error) {
-	out := &ProcessMemberResponse{}
-	in := ProcessMemberRequest{AccountName: name, Credential: invitation, CredentialType: CredentialInvitation, NewCredential: b64(passphrase)}
-	err := c.call(ctx, OpUpdateMember, "", in, out, &out.Envelope)
-	return out.RecoveryKey, err
 }
 
 // ChangePassphrase replaces the passphrase of an account. It returns the
@@ -487,27 +323,6 @@ func (c *Client) ChangePassphrase(ctx context.Context, account, current, next st
 	in := ProcessMemberRequest{AccountName: account, Credential: b64(current), CredentialType: CredentialPassphrase, NewCredential: b64(next)}
 	err := c.call(ctx, OpUpdateMember, "", in, out, &out.Envelope)
 	return out.RecoveryKey, err
-}
-
-// RenewRecoveryCode makes a new account recovery code, which ends the one
-// before, and returns it (Base64); with remove, it removes the code and
-// returns "". It needs the passphrase: a stolen session must neither read a
-// new code nor end the old one.
-func (c *Client) RenewRecoveryCode(ctx context.Context, account, passphrase string, remove bool) (string, error) {
-	out := &ProcessMemberResponse{}
-	in := ProcessMemberRequest{AccountName: account, Credential: b64(passphrase), CredentialType: CredentialPassphrase, Recovery: "ISSUE"}
-	if remove {
-		in.Recovery = "REMOVE"
-	}
-	err := c.call(ctx, OpRecovery, "", in, out, &out.Envelope)
-	return out.RecoveryKey, err
-}
-
-// SetAvatar sets the own avatar; "" removes it.
-func (c *Client) SetAvatar(ctx context.Context, token, avatar string) error {
-	out := &ProcessMemberResponse{}
-	in := ProcessMemberRequest{Credential: token, CredentialType: CredentialSession, Avatar: &avatar}
-	return c.call(ctx, OpUpdateMember, "", in, out, &out.Envelope)
 }
 
 // List returns all entries of a folder, or of a room's top level when

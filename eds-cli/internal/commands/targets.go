@@ -3,7 +3,6 @@ package commands
 import (
 	"context"
 	"errors"
-	"flag"
 	"os"
 	"os/signal"
 	"strings"
@@ -15,20 +14,6 @@ import (
 	"github.com/HaugrNet/eds/eds-cli/internal/messages"
 	"github.com/HaugrNet/eds/eds-cli/internal/service"
 )
-
-// list is a flag that may be given several times.
-type list []string
-
-func (l *list) String() string     { return strings.Join(*l, ",") }
-func (l *list) Set(v string) error { *l = append(*l, v); return nil }
-
-// roomFlag adds --room (and its alias --circle), which may be repeated.
-func roomFlag(fs *flag.FlagSet) *list {
-	rooms := &list{}
-	fs.Var(rooms, "room", "")
-	fs.Var(rooms, "circle", "")
-	return rooms
-}
 
 // context returns a context that ends when the person presses Ctrl+C.
 func (c *command) context() (context.Context, context.CancelFunc) {
@@ -84,7 +69,7 @@ func (c *command) friendly(err error) *exit.Error {
 	}
 	if e.ReturnCode == passphraseChangeRequired && e.Message == e.ReturnMessage {
 		return &exit.Error{Code: e.Code, ReturnCode: e.ReturnCode, ReturnMessage: e.ReturnMessage,
-			Message: i18n.T("Choose a passphrase of your own first: run 'tolk passphrase'. An administrator made the account and knows its passphrase.")}
+			Message: i18n.T("Choose a passphrase of your own first, in Rune: an administrator made the account and knows its passphrase. Then run 'tolk update stone <name> --passphrase'.")}
 	}
 	if e.ReturnCode != 0 && e.ReturnMessage != "" && e.Message == e.ReturnMessage {
 		return &exit.Error{Code: e.Code, ReturnCode: e.ReturnCode, ReturnMessage: e.ReturnMessage,
@@ -268,17 +253,6 @@ func (c *command) newPassphrase(fromStdin bool, label string) (string, error) {
 		return "", exit.New(exit.Usage, "%s", i18n.Rune("The passphrases are not the same."))
 	}
 	return first, nil
-}
-
-// The access levels, as written on the command line and as Rune names them.
-var accessLevels = map[string]string{"read": client.TrustRead, "write": client.TrustWrite, "admin": client.TrustAdmin}
-
-func trustLevel(word string) (string, error) {
-	level, ok := accessLevels[strings.ToLower(word)]
-	if !ok {
-		return "", usage("The access is read, write or admin, not %q.", word)
-	}
-	return level, nil
 }
 
 // accessWord is the access level for machine-readable output.

@@ -95,32 +95,8 @@ func (c *command) dispatch(args []string) error {
 		return c.settings(rest)
 	case "rooms":
 		return c.rooms(rest)
-	case "room":
-		return c.roomCommand(rest)
-	case "members":
-		return c.members(rest)
-	case "users":
-		return c.users(rest)
-	case "user":
-		return c.user(rest)
-	case "add", "access":
-		return c.membership(verb, rest)
-	case "leave":
-		return c.leave(rest)
-	case "invite":
-		return c.invite(rest)
-	case "accept":
-		return c.accept(rest)
-	case "passphrase":
-		return c.passphrase(rest)
-	case "recovery":
-		return c.recovery(rest)
 	case "status":
 		return c.statusCommand(rest)
-	case "avatar":
-		return c.avatar(rest)
-	case "about":
-		return c.about(rest)
 	case "groups":
 		return c.groups(rest)
 	case "group":
@@ -145,19 +121,12 @@ func (c *command) dispatch(args []string) error {
 		if len(rest) == 0 || strings.HasPrefix(rest[0], "-") {
 			return usage("Use 'tolk %s stone …'.", verb)
 		}
-		// 'tolk remove <user> --room <room>' takes a member out of a room;
-		// 'tolk remove stone <name>' forgets a stone.
-		if verb == "remove" && hasFlag(rest, "room", "circle") {
-			return c.membership(verb, rest)
-		}
 		if verb == "list" {
 			switch noun(rest[0]) {
 			case "group":
 				return c.groups(rest[1:])
 			case "rooms", "room":
 				return c.rooms(rest[1:])
-			case "users", "user":
-				return c.users(rest[1:])
 			}
 		}
 		if noun(rest[0]) != "stone" {
@@ -210,16 +179,4 @@ func (c *command) version(args []string) error {
 	}
 	c.say("tolk %s", Version)
 	return nil
-}
-
-// hasFlag reports whether one of the flags is among the arguments.
-func hasFlag(args []string, names ...string) bool {
-	for _, arg := range args {
-		for _, name := range names {
-			if arg == "--"+name || arg == "-"+name || strings.HasPrefix(arg, "--"+name+"=") || strings.HasPrefix(arg, "-"+name+"=") {
-				return true
-			}
-		}
-	}
-	return false
 }

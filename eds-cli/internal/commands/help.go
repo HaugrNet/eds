@@ -84,7 +84,7 @@ func helpTopics() []helpTopic {
 				text(i18n.T("Tolk calls a server a stone. Your stones, with your account and passphrase on each, are kept in an encrypted container on this computer.")),
 				step(i18n.T("Create the container. Tolk first names the file it will write, config.json in its configuration directory, on Linux ~/.config/tolk, and then asks you to choose the container's passphrase."),
 					"tolk init"),
-				step(i18n.T("Add a stone under a name of your choice, here \"home\". Tolk asks for its URL, your account and your passphrase there, and logs in once to check them. With an invitation link, 'tolk accept <link>' does this step instead."),
+				step(i18n.T("Add a stone under a name of your choice, here \"home\". Tolk asks for its URL, your account and your passphrase there, and logs in once to check them."),
 					"tolk register stone home"),
 				step(i18n.T("Unlock the container, so that Tolk doesn't ask for its passphrase with every command."),
 					"tolk login"),
@@ -98,8 +98,8 @@ func helpTopics() []helpTopic {
 		},
 		{
 			name:    "stones",
-			summary: i18n.T("Your servers, and unlocking: init, register, update, remove and list stones, accept, login, logout"),
-			words:   []string{"stone", "server", "servers", "haugr", "init", "register", "update", "remove", "list", "accept", "login", "logout", "container", "agent"},
+			summary: i18n.T("Your servers, and unlocking: init, register, update, remove and list stones, login, logout"),
+			words:   []string{"stone", "server", "servers", "haugr", "init", "register", "update", "remove", "list", "login", "logout", "container", "agent"},
 			sections: []helpSection{
 				{i18n.T("Stones"), []helpItem{
 					text(i18n.T("A stone is a server instance; \"server\" and \"haugr\" mean the same. The first stone you add is the default stone, the one meant when none is named.")),
@@ -109,8 +109,8 @@ func helpTopics() []helpTopic {
 					cmd("tolk register stone <name> [--url <url>] [--account <name>] [--default] [--no-check] [--claim-code-stdin] [--insecure-http]",
 						i18n.T("Add a stone: its URL, your account and your passphrase there. Tolk asks for what is not given, and logs in once to check it unless --no-check is given. --default makes it the default stone.")),
 					text(i18n.T("A new stone has no accounts, and the first login claims it: that account becomes the Stone Administrator. For this the stone needs its one-time claim code, which it prints in its log at the first start (or which the operator set as EDS_CLAIM_CODE): give it on standard input with --claim-code-stdin (with --passphrase-stdin it is the first line and the passphrase the second), or in the environment variable EDS_CLAIM_CODE, which Tolk sends only to the stone being registered or updated. --claim-code <code> works too, but other users of this computer can read an argument in the process list. The code is used once and never saved.")),
-					text(i18n.T("The stone then makes an account recovery code for that account, as it does for an accepted invitation and for the first own passphrase of an account an administrator made. Tolk shows it once and never saves it: write it down. With it and the account name a new passphrase can be chosen if this one is forgotten.")),
-					text(i18n.T("A stone is reached over https. Plain http is refused, except to this computer itself (localhost, 127.0.0.1, ::1): the passphrase and everything which is said would cross the network readable and changeable. For a stone which you trust on a network which you trust, --insecure-http chooses plain http and is kept with the stone; TOLK_ALLOW_HTTP=true allows it for one run. If the environment has an HTTP_PROXY, Tolk names that proxy when the stone is registered, updated or accepted and at each login, because the proxy would see the passphrase: add the host of the stone to NO_PROXY to avoid it.")),
+					text(i18n.T("The stone then makes an account recovery code for that account, as it does for the first own passphrase of an account an administrator made. Tolk shows it once and never saves it: write it down. With it and the account name a new passphrase can be chosen if this one is forgotten.")),
+					text(i18n.T("A stone is reached over https. Plain http is refused, except to this computer itself (localhost, 127.0.0.1, ::1): the passphrase and everything which is said would cross the network readable and changeable. For a stone which you trust on a network which you trust, --insecure-http chooses plain http and is kept with the stone; TOLK_ALLOW_HTTP=true allows it for one run. If the environment has an HTTP_PROXY, Tolk names that proxy when the stone is registered or updated and at each login, because the proxy would see the passphrase: add the host of the stone to NO_PROXY to avoid it.")),
 					cmd("tolk register stone <name> --url <url> --status-key",
 						i18n.T("Add a stone which you only look after: without an account, with a status key, which reads its status and nothing else ('tolk help status').")),
 					cmd("tolk update stone <name> [--url <url>] [--account <name>] [--passphrase] [--rename <name>] [--default] [--claim-code-stdin] [--insecure-http]",
@@ -123,9 +123,6 @@ func helpTopics() []helpTopic {
 						i18n.T("The version and kind of system of a stone.")),
 					cmd("tolk stone features [list] [--stone <name>]\ntolk stone features offer <feature>|all\ntolk stone features withdraw <feature>",
 						i18n.T("The features a stone offers; offering and withdrawing is for its Stone Administrator.")),
-					cmd("tolk accept [<invitation link>] [--link-stdin] [--stone <name>] [--default] [--insecure-http]",
-						i18n.T("Join with an invitation: you choose your passphrase, and the stone of the invitation is added.")),
-					text(i18n.T("The invitation link holds a token which works once. A link into a chamber also holds a secret which Tolk does not use: it joins the account, says that the link is for a chamber, and leaves the chamber to Rune. Give the link on standard input (--link-stdin; with --passphrase-stdin it is the first line and the passphrase the second) or in TOLK_INVITE_LINK, not as an argument: other users of this computer can read an argument in the process list, and the shell keeps it in its history. Without any of them Tolk asks.")),
 					text(i18n.T("Where Tolk asks for a passphrase on a stone, --passphrase-stdin reads it from standard input instead.")),
 				}},
 				{i18n.T("Unlocking"), []helpItem{
@@ -134,7 +131,7 @@ func helpTopics() []helpTopic {
 					cmd("tolk logout",
 						i18n.T("End the sessions on the stones and stop the agent.")),
 					text(i18n.T("Without an agent, Tolk asks for the container's passphrase with each command.")),
-					text(i18n.T("With or without an agent, the acts which last ('user new', 'user role', 'user rm', 'add', 'access', 'invite' and 'stone set') need the container's passphrase, as they carry the passphrase of your account: Tolk asks for it at the terminal, once for the command, or reads TOLK_PASSPHRASE_FILE; with neither it stops with exit code 3.")),
+					text(i18n.T("With or without an agent, the act which lasts, the change of a setting of a stone ('stone set'), needs the container's passphrase, as it carries the passphrase of your account: Tolk asks for it at the terminal, once for the command, or reads TOLK_PASSPHRASE_FILE; with neither it stops with exit code 3.")),
 				}},
 			},
 		},
@@ -160,48 +157,13 @@ func helpTopics() []helpTopic {
 		},
 		{
 			name:    "rooms",
-			summary: i18n.T("Rooms, members and users: rooms, room, members, add, access, remove, leave, invite, users, user, avatar, passphrase, group"),
-			words:   []string{"room", "members", "member", "users", "user", "add", "access", "leave", "invite", "avatar", "passphrase", "recovery", "groups", "group"},
+			summary: i18n.T("The rooms you are in, and groups of rooms: rooms, group, groups"),
+			words:   []string{"groups", "group"},
 			sections: []helpSection{
 				{i18n.T("Rooms"), []helpItem{
+					text(i18n.T("Rooms are made and administered in Rune. Tolk lists the rooms you are in, because a file is named by its room.")),
 					cmd("tolk rooms [--stone <name>]",
 						i18n.T("The rooms on a stone, and your access to each.")),
-					cmd("tolk room new <room>",
-						i18n.T("Make a room; you administer it.")),
-					cmd("tolk room rename <room> <name>",
-						i18n.T("Rename a room.")),
-					cmd("tolk room avatar <picture>|none --room <room>",
-						i18n.T("Give a room a picture, or none.")),
-					cmd("tolk leave --room <room> [--yes]",
-						i18n.T("Leave a room.")),
-				}},
-				{i18n.T("Members"), []helpItem{
-					cmd("tolk members --room <room>",
-						i18n.T("Who is in a room, and their access.")),
-					cmd("tolk add <user> --room <room> [--access read|write|admin]",
-						i18n.T("Add a user of the stone to a room.")),
-					cmd("tolk access <user> read|write|admin --room <room>",
-						i18n.T("Change the access of a member.")),
-					cmd("tolk remove <user> --room <room>",
-						i18n.T("Take a member out of a room.")),
-					cmd("tolk invite <name> --room <room> [--access read|write|admin] [--qr|--no-qr]",
-						i18n.T("Invite somebody new into a room. Tolk writes the invitation link, and at a terminal its QR code. The link works once, for as long as the stone lets invitations wait.")),
-				}},
-				{i18n.T("Users"), []helpItem{
-					cmd("tolk users [--stone <name>]",
-						i18n.T("All users on a stone.")),
-					cmd("tolk user <name> [--stone <name>]",
-						i18n.T("The rooms of one user.")),
-					cmd("tolk user new <name> [--admin] [--stone <name>]\ntolk user rm <name> [--stone <name>] [--yes]",
-						i18n.T("Make or delete a user. Only a Stone Administrator may do this, and only the first one may make an administrator (--admin) or delete one.")),
-					cmd("tolk user role <name> admin|user [--stone <name>]",
-						i18n.T("Make a user an administrator, or an administrator a user. Only the first Stone Administrator may.")),
-					cmd("tolk avatar [<picture>|none] [--stone <name>]",
-						i18n.T("Show your picture, choose one, or have none.")),
-					cmd("tolk passphrase [--stone <name>]",
-						i18n.T("Change your passphrase on a stone; Tolk keeps the new one in the container.")),
-					cmd("tolk recovery [--remove [--yes]] [--stone <name>]",
-						i18n.T("Make a new account recovery code on a stone, which ends the one before and is shown only now, or remove it (--remove), so the passphrase is the only way into the account. With the code and the account name, Rune chooses a new passphrase when this one is forgotten.")),
 				}},
 				{i18n.T("Groups of rooms"), []helpItem{
 					text(i18n.T("A group is a list of rooms under one name, written @name wherever rooms are named.")),
@@ -222,7 +184,7 @@ func helpTopics() []helpTopic {
 			words:   []string{"chamber"},
 			sections: []helpSection{
 				{i18n.T("Chambers"), []helpItem{
-					text(i18n.T("A chamber is a room whose content Rune encrypts on the device of each member, so the stone can't read it. Tolk does not work with chambers: it lists one, shows its members, and still renames it, leaves it or changes a member's access as it does for a room, but it refuses what would read or change its files, and adding, removing or inviting members, with exit code 7. Use Rune for a chamber.")),
+					text(i18n.T("A chamber is a room whose content Rune encrypts on the device of each member, so the stone can't read it. Tolk does not work with chambers: it lists one in 'tolk rooms' like any other room, but it refuses what would read or change its files with exit code 7, and it makes, joins and administers none. Use Rune for a chamber.")),
 				}},
 			},
 		},
@@ -281,8 +243,8 @@ func helpTopics() []helpTopic {
 		},
 		{
 			name:    "settings",
-			summary: i18n.T("Settings and the rest: settings, stone settings, about, version, man, completion"),
-			words:   []string{"setting", "about", "version", "help", "man", "completion", "other"},
+			summary: i18n.T("Settings and the rest: settings, stone settings, version, man, completion"),
+			words:   []string{"setting", "version", "help", "man", "completion", "other"},
 			sections: []helpSection{{i18n.T("Settings and the rest"), []helpItem{
 				cmd("tolk settings [<key> [<value>]]",
 					i18n.T("Show or change Tolk's own settings: language, clock, appearance and theme.")),
@@ -290,8 +252,6 @@ func helpTopics() []helpTopic {
 					i18n.T("The settings of a stone. Only the Stone Administrator may see them.")),
 				cmd("tolk stone set <key> <value> [--stone <name>]",
 					i18n.T("Change one setting of a stone.")),
-				cmd("tolk about [--stone <name>]",
-					i18n.T("How a stone keeps what is in a room.")),
 				cmd("tolk version",
 					i18n.T("The version of Tolk.")),
 				cmd("tolk help [<topic>|<command>]\ntolk <command> --help",
@@ -315,7 +275,7 @@ func helpTopics() []helpTopic {
 					cmd("--lang en|de",
 						i18n.T("The language for this call.")),
 					cmd("--yes, -y",
-						i18n.T("Don't ask before deleting or leaving.")),
+						i18n.T("Don't ask before deleting.")),
 					cmd("--help, -h",
 						i18n.T("Show the help for the command.")),
 				}},
@@ -335,14 +295,12 @@ func helpTopics() []helpTopic {
 				{i18n.T("Environment"), []helpItem{
 					cmd("TOLK_ALLOW_HTTP",
 						i18n.T("true allows plain http to stones which are not on this computer, for one run. Tolk refuses it otherwise; --insecure-http on 'tolk register stone' keeps the choice with one stone.")),
-					cmd("TOLK_INVITE_LINK",
-						i18n.T("The invitation link for 'tolk accept', in place of an argument which other users could read.")),
 					cmd("TOLK_MAX_DOWNLOAD",
 						i18n.T("The largest download, in bytes or with KB, MB, GB, KiB, MiB, GiB; 0 is no limit. The default is 8 GiB; --max-size gives it for one command.")),
 					cmd("EDS_CLAIM_CODE",
 						i18n.T("The one-time claim code of a new stone, for the first login which claims it. Only 'tolk register stone' and 'tolk update stone' read it, and send it only to that stone; --claim-code-stdin gives it too. Nothing else needs it, and Tolk never saves it.")),
 					cmd("TOLK_PASSPHRASE_FILE",
-						i18n.T("For unattended scripts: a protected file with the container's passphrase. Tolk then needs neither an agent nor a person; for the acts which last (see 'tolk help login') it is the only way in a script.")),
+						i18n.T("For unattended scripts: a protected file with the container's passphrase. Tolk then needs neither an agent nor a person; for the act which lasts (see 'tolk help login') it is the only way in a script.")),
 					cmd("TOLK_CONFIG_DIR",
 						i18n.T("The directory of Tolk's configuration, in place of the usual one.")),
 					cmd("TOLK_AGENT_DIR",
@@ -565,7 +523,7 @@ func wrapLines(s string, max int) []string {
 }
 
 // wrapCommand breaks a command line like wrapLines, but keeps what stands in
-// brackets together, such as [--name <name>] and <invitation link>.
+// brackets together, such as [--name <name>] and <media type>.
 func wrapCommand(s string, max int) []string {
 	var parts []string
 	depth, start := 0, 0

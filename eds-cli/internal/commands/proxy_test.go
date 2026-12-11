@@ -1,7 +1,6 @@
 package commands
 
 import (
-	"encoding/base64"
 	"fmt"
 	"os"
 	"os/exec"
@@ -34,9 +33,6 @@ func TestProxyChild(t *testing.T) {
 	case "update":
 		must(t, "pass\n", "register", "stone", "lan", "--url", "https://203.0.113.9", "--account", "a", "--passphrase-stdin", "--no-check")
 		args = []string{"update", "stone", "lan", "--url", stone, "--insecure-http"}
-	case "accept":
-		link := stone + "/#invite=" + base64.RawURLEncoding.EncodeToString([]byte(`{"n":"bob","t":"token"}`))
-		args = []string{"accept", link, "--stone", "lan", "--passphrase-stdin", "--insecure-http"}
 	case "login":
 		must(t, "pass\n", "register", "stone", "lan", "--url", stone, "--account", "a", "--passphrase-stdin", "--no-check", "--insecure-http")
 		secureurl.Reset()
@@ -81,7 +77,6 @@ func TestProxyIsNamedInThePlainHTTPNote(t *testing.T) {
 		{"lowercase variable", "register", "http://203.0.113.9", []string{"http_proxy=" + withUserinfo}, "127.0.0.1:1", "203.0.113.9"},
 		{"IPv6 stone", "register", "http://[2001:db8::9]", []string{"HTTP_PROXY=" + withUserinfo}, "127.0.0.1:1", "2001:db8::9"},
 		{"update --url", "update", "http://203.0.113.9", []string{"HTTP_PROXY=" + withUserinfo}, "127.0.0.1:1", "203.0.113.9"},
-		{"accept", "accept", "http://203.0.113.9", []string{"HTTP_PROXY=" + withUserinfo}, "127.0.0.1:1", "203.0.113.9"},
 		{"login", "login", "http://203.0.113.9", []string{"HTTP_PROXY=" + withUserinfo}, "127.0.0.1:1", "203.0.113.9"},
 		{"CGI ignores the variable", "register", "http://203.0.113.9", []string{"HTTP_PROXY=" + withUserinfo, "REQUEST_METHOD=GET"}, "", ""},
 		{"NO_PROXY names the host", "register", "http://203.0.113.9", []string{"HTTP_PROXY=" + withUserinfo, "NO_PROXY=203.0.113.9"}, "", ""},

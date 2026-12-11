@@ -75,7 +75,10 @@ func TestClientMatchesContract(t *testing.T) {
 			}
 		}
 	}
-	if len(Operations) < 25 {
+	// The guard only keeps the scan from passing on a list emptied by mistake (a contract test which checks nothing passes). It says
+	// nothing about how many operations Tolk needs: T4 left 25, and a guard of 25 would fail the next honest deletion (T6 to T8)
+	// for no reason, so it stands at 20.
+	if len(Operations) < 20 {
 		t.Errorf("only %d operations are checked", len(Operations))
 	}
 	for _, op := range Operations {
@@ -314,8 +317,8 @@ func TestClientsSpeakTheStoneTLSSettings(t *testing.T) {
 	}
 }
 
-// The acts which last carry the account and its passphrase in a JSON operation, and no session: the stone refuses a session for
-// them, and the resource forms of five of them are not in the contract any more.
+// The act which lasts, the change of a setting, carries the account and its passphrase in a JSON operation, and no session: the stone
+// refuses a session for it.
 func TestActsWhichLastCarryThePassphrase(t *testing.T) {
 	type seen struct {
 		method, path, authorization string
@@ -327,55 +330,23 @@ func TestActsWhichLastCarryThePassphrase(t *testing.T) {
 		_ = json.NewDecoder(r.Body).Decode(&body)
 		got = append(got, seen{r.Method, strings.TrimPrefix(r.URL.Path, "/api/v1"), r.Header.Get("Authorization"), body})
 		w.Header().Set("Content-Type", "application/json")
-		w.Write([]byte(`{"returnCode":200,"returnMessage":"Ok","memberId":"m1","invitation":"tok","settings":{}}`))
+		w.Write([]byte(`{"returnCode":200,"returnMessage":"Ok","settings":{}}`))
 	}))
 	defer srv.Close()
 	c := New(srv.URL + "/api/v1")
-	ctx := context.Background()
 	proof := Proof{Account: "kim", Passphrase: "secret"}
 
-	if id, err := c.CreateMember(ctx, proof, "olaf", "made", RoleStandard); err != nil || id != "m1" {
-		t.Fatalf("CreateMember: %q %v", id, err)
-	}
-	for name, err := range map[string]error{
-		"SetRole":      c.SetRole(ctx, proof, "m1", RoleAdmin),
-		"DeleteMember": c.DeleteMember(ctx, proof, "m1"),
-		"AddTrustee":   c.AddTrustee(ctx, proof, "c1", "m1", TrustRead),
-		"AlterTrustee": c.AlterTrustee(ctx, proof, "c1", "m1", TrustWrite),
-	} {
-		if err != nil {
-			t.Fatalf("%s: %v", name, err)
-		}
-	}
-	if token, err := c.Invite(ctx, proof, "åse", "c1", TrustRead); err != nil || token != "tok" {
-		t.Fatalf("Invite: %q %v", token, err)
-	}
-	if _, err := c.ChangeSettings(ctx, proof, map[string]string{"eds.system.locale": "DA"}); err != nil {
+	if _, err := c.ChangeSettings(context.Background(), proof, map[string]string{"eds.system.locale": "DA"}); err != nil {
 		t.Fatalf("ChangeSettings: %v", err)
 	}
-
-	paths := map[string]bool{}
-	for _, one := range got {
-		paths[one.method+" "+one.path] = true
-		if one.authorization != "" {
-			t.Errorf("%s %s sent a session: %q", one.method, one.path, one.authorization)
-		}
-		if one.body["accountName"] != "kim" || one.body["credentialType"] != "PASSPHRASE" || one.body["credential"] != "c2VjcmV0" {
-			t.Errorf("%s %s: the proof is %v %v %v", one.method, one.path, one.body["accountName"], one.body["credentialType"], one.body["credential"])
-		}
+	if len(got) != 1 || got[0].method != "POST" || got[0].path != "/settings" {
+		t.Fatalf("the requests: %+v", got)
 	}
-	for _, want := range []string{"POST /members/createMember", "POST /members/alterMember", "POST /members/deleteMember", "POST /members/inviteMember",
-		"POST /trustees/addTrustee", "POST /trustees/alterTrustee", "POST /settings"} {
-		if !paths[want] {
-			t.Errorf("%s was not called; called: %v", want, paths)
-		}
+	if got[0].authorization != "" {
+		t.Errorf("a session was sent: %q", got[0].authorization)
 	}
-	if len(got) != 7 {
-		t.Errorf("%d requests, want 7", len(got))
-	}
-	// What was added: the creator's passphrase is not the new account's.
-	if got[0].body["newCredential"] != "bWFkZQ==" || got[0].body["credential"] == got[0].body["newCredential"] {
-		t.Errorf("the new account's passphrase is %v, the creator's %v", got[0].body["newCredential"], got[0].body["credential"])
+	if body := got[0].body; body["accountName"] != "kim" || body["credentialType"] != "PASSPHRASE" || body["credential"] != "c2VjcmV0" {
+		t.Errorf("the proof is %v %v %v", body["accountName"], body["credentialType"], body["credential"])
 	}
 }
 

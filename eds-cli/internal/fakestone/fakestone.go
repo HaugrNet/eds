@@ -31,7 +31,6 @@ type Stone struct {
 	sessions map[string]string   // token to account name
 	rooms    map[string]*room    // by ID
 	entries  map[string]*Entry   // by ID
-	invites  map[string]string   // token to account name
 	settings map[string]string
 	// The features the stone offers, by name.
 	features map[string]*declaration
@@ -91,7 +90,7 @@ type Entry struct {
 func New(adminPassphrase string) *Stone {
 	s := &Stone{
 		accounts: map[string]*account{}, sessions: map[string]string{}, rooms: map[string]*room{},
-		entries: map[string]*Entry{}, invites: map[string]string{},
+		entries:  map[string]*Entry{},
 		features: map[string]*declaration{}, statusKeys: map[string]string{}, started: now(),
 		settings: map[string]string{"eds.session.timeout.minutes": "480", "eds.crypto.hash.algorithm": "SHA_512", "eds.is.ready": "true", "eds.stone.name": ""},
 	}
@@ -210,10 +209,7 @@ func (s *Stone) File(roomName string, path ...string) ([]byte, bool) {
 type response map[string]any
 
 // lasting are the JSON operations whose acts last: the stone wants the passphrase of the account in them (AUTH-4).
-var lasting = map[string]bool{
-	"POST members/createMember": true, "POST members/alterMember": true, "POST members/deleteMember": true, "POST members/inviteMember": true,
-	"POST trustees/addTrustee": true, "POST trustees/alterTrustee": true, "POST settings": true,
-}
+var lasting = map[string]bool{"POST settings": true}
 
 func (s *Stone) serve(w http.ResponseWriter, r *http.Request) {
 	path := strings.TrimPrefix(r.URL.Path, "/api/v1")
@@ -342,92 +338,6 @@ func (s *Stone) serve(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		out["circles"] = list
-	case "POST circles":
-		if !needSession() {
-			break
-		}
-		room := newRoom(s.id("c"), str("circleName"))
-		room.members[me.name] = "ADMIN"
-		s.rooms[room.id] = room
-		out["circleId"] = room.id
-	case "PUT circles/*":
-		if room := s.room(parts[1], me, "ADMIN", fail); room != nil {
-			if name := str("circleName"); name != "" {
-				room.name = name
-			}
-			if avatar, ok := in["avatar"].(string); ok {
-				room.avatar = avatar
-			}
-		}
-	case "GET circles/*/trustees":
-		if room := s.room(parts[1], me, "READ", fail); room != nil {
-			list := []response{}
-			for name, level := range room.members {
-				entry := response{"memberId": s.accounts[name].id, "accountName": name, "avatar": s.accounts[name].avatar, "publicKey": s.accounts[name].publicKey,
-					"circleId": room.id, "circleName": room.name, "trustLevel": level}
-				// Administrators see the secrets of all, others their own.
-				if room.members[me.name] == "ADMIN" || name == me.name {
-					entry["secret"] = room.secrets[name]
-				}
-				list = append(list, entry)
-			}
-			out["trustees"] = list
-		}
-	case "POST trustees/addTrustee":
-		jsonStyle = true
-		if room := s.room(str("circleId"), me, "ADMIN", fail); room != nil && needPassphrase("add a Trustee") {
-			a := s.byID(str("memberId"))
-			if a == nil {
-				fail(404, "The Member could not be found.")
-			} else if _, in := room.members[a.name]; in {
-				fail(404, "The Member is already a trustee of the requested Circle.")
-			} else {
-				room.members[a.name] = str("trustLevel")
-				room.secrets[a.name] = str("secret")
-			}
-		}
-	case "POST trustees/alterTrustee":
-		jsonStyle = true
-		a := s.byID(str("memberId"))
-		if room := s.room(str("circleId"), me, "ADMIN", fail); room != nil && needPassphrase("change the access of a Trustee") {
-			if a == nil || room.members[a.name] == "" {
-				fail(404, "The Trustee could not be found.")
-			} else {
-				room.members[a.name] = str("trustLevel")
-			}
-		}
-	case "PUT circles/*/trustees/*", "DELETE circles/*/trustees/*":
-		a := s.byID(parts[3])
-		need := "ADMIN"
-		_, secretOnly := in["secret"].(string)
-		secretOnly = secretOnly && str("trustLevel") == ""
-		if a != nil && me != nil && a.name == me.name && (r.Method == "DELETE" || secretOnly) {
-			need = "READ" // anyone may leave, and set their own secret
-		}
-		if room := s.room(parts[1], me, need, fail); room != nil {
-			if r.Method == "PUT" && str("trustLevel") != "" {
-				// The resource form carries a session only: a level is changed with alterTrustee.
-				fail(406, "It is only permitted to change the access of a Trustee when authenticating with Passphrase.")
-			} else if a == nil || room.members[a.name] == "" {
-				fail(404, "The Trustee could not be found.")
-			} else if r.Method == "DELETE" {
-				delete(room.members, a.name)
-				delete(room.secrets, a.name)
-			} else {
-				if secret, ok := in["secret"].(string); ok {
-					room.secrets[a.name] = secret
-				}
-			}
-		}
-	case "GET members":
-		if !needSession() {
-			break
-		}
-		list := []response{}
-		for _, a := range s.accounts {
-			list = append(list, a.json())
-		}
-		out["members"] = list
 	case "GET members/*":
 		if !needSession() {
 			break
@@ -448,111 +358,9 @@ func (s *Stone) serve(w http.ResponseWriter, r *http.Request) {
 			member["vault"] = a.vault // only the account itself gets its vault
 		}
 		out["members"], out["circles"] = []response{member}, circles
-	case "POST members/createMember":
-		jsonStyle = true
-		if !needSession() {
-			break
-		}
-		if !me.admin {
-			fail(403, "Cannot complete this request, as it is only allowed for an administrator.")
-			break
-		}
-		if str("memberRole") == "ADMIN" && !me.first {
-			fail(403, "Only the first Stone Administrator may make, unmake or delete administrators.")
-			break
-		}
-		if !needPassphrase("create an account") {
-			break
-		}
-		a := &account{id: s.id("m"), name: str("newAccountName"), passphrase: unb64(str("newCredential")), admin: str("memberRole") == "ADMIN", mustChange: true}
-		s.accounts[a.name] = a
-		out["memberId"] = a.id
-	case "POST members/alterMember":
-		jsonStyle = true
-		if !needSession() {
-			break
-		}
-		a := s.byID(str("memberId"))
-		switch {
-		case !me.admin:
-			fail(403, "Only Administrators may update the Role of a member.")
-		case !me.first:
-			fail(403, "Only the first Stone Administrator may make, unmake or delete administrators.")
-		case a == nil:
-			fail(404, "The requested Member cannot be found.")
-		case a == me:
-			fail(405, "It is not permitted to alter own account.")
-		case needPassphrase("change the role of an account"):
-			a.admin = str("memberRole") == "ADMIN"
-		}
-	case "POST members/deleteMember":
-		jsonStyle = true
-		if !needSession() {
-			break
-		}
-		a := s.byID(str("memberId"))
-		// As the stone: only the Stone Administrator deletes another account, an administrator is not enough.
-		if !me.first {
-			fail(405, "Cannot complete this request, as it is only allowed for the Stone Administrator.")
-			break
-		}
-		if a == nil {
-			fail(403, "The current Account is not allowed to perform the given action.")
-			break
-		}
-		if a.first {
-			fail(405, "The Stone Administrator Account may not be deleted.")
-			break
-		}
-		if !needPassphrase("delete another account") {
-			break
-		}
-		delete(s.accounts, a.name)
-		for _, room := range s.rooms {
-			delete(room.members, a.name)
-		}
-	case "POST members/inviteMember":
-		jsonStyle = true
-		// Asked first, as the stone asks it: its right to invite is tested with the Trustees.
-		if !needSession() || !needPassphrase("invite") {
-			break
-		}
-		if str("memberRole") == "ADMIN" {
-			fail(405, "An invitation makes a user; an administrator is made by creating the account, or by changing the role afterwards.")
-			break
-		}
-		room := s.rooms[str("circleId")]
-		if room == nil || room.members[me.name] != "ADMIN" {
-			fail(403, "The current Account is not allowed to perform the given action.")
-			break
-		}
-		name := str("newAccountName")
-		if existing, exists := s.accounts[name]; exists {
-			room.members[name] = str("trustLevel")
-			room.secrets[name] = str("secret")
-			out["memberId"] = existing.id
-			break
-		}
-		token := b64(s.id("invitation"))
-		s.invites[token] = name
-		s.accounts[name] = &account{id: s.id("m"), name: name}
-		room.members[name] = str("trustLevel")
-		room.secrets[name] = str("secret")
-		out["invitation"] = token
 	case "POST members/updateMember":
 		jsonStyle = true
 		switch str("credentialType") {
-		case "INVITATION":
-			name := s.invites[str("credential")]
-			if name == "" || name != str("accountName") {
-				fail(401, "The invitation is no longer valid.")
-				break
-			}
-			delete(s.invites, str("credential"))
-			s.accounts[name].passphrase = unb64(str("newCredential"))
-			// As the stone does: the Member chose the passphrase, so the
-			// account gets its recovery code, in this answer only.
-			out["recoveryKey"] = RecoveryCode
 		case "PASSPHRASE":
 			a := s.accounts[str("accountName")]
 			if a == nil || b64(a.passphrase) != str("credential") {
@@ -580,16 +388,6 @@ func (s *Stone) serve(w http.ResponseWriter, r *http.Request) {
 					me.vault = vault
 				}
 			}
-		}
-	case "POST members/recovery":
-		jsonStyle = true
-		a := s.accounts[str("accountName")]
-		if a == nil || str("credentialType") != "PASSPHRASE" || b64(a.passphrase) != str("credential") {
-			fail(401, "Cannot authenticate.")
-			break
-		}
-		if str("recovery") != "REMOVE" {
-			out["recoveryKey"] = RecoveryCode
 		}
 	case "POST settings":
 		jsonStyle = true

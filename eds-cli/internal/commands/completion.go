@@ -154,7 +154,7 @@ func completeWords(words []string, stones func() []string) []string {
 		}
 	}
 	for _, flag := range flagNames(matching) {
-		if strings.HasPrefix(flag, cur) && (!given[flag] || flag == "--room") {
+		if strings.HasPrefix(flag, cur) && !given[flag] {
 			out = append(out, flag)
 		}
 	}
@@ -194,7 +194,7 @@ func typedWords(words []string, patterns []pattern) (positionals []string, lastF
 			positionals = append(positionals, strings.ToLower(word))
 			continue
 		}
-		// Go's flags take -room as --room; -o is a short one.
+		// Go's flags take -stone as --stone; -o is a short one.
 		name, _, inline := strings.Cut(word, "=")
 		if !strings.HasPrefix(name, "--") && len(name) > 2 {
 			name = "-" + name
@@ -278,7 +278,7 @@ func placeholderValues(p pattern, at int, placeholder string, positionals []stri
 	switch {
 	case placeholder == "":
 		return nil
-	case strings.Contains(placeholder, "file") || strings.Contains(placeholder, "picture") || strings.Contains(placeholder, "folder"):
+	case strings.Contains(placeholder, "file") || strings.Contains(placeholder, "folder"):
 		return []string{filesMarker}
 	case placeholder == "stone":
 		return stones()
@@ -327,7 +327,7 @@ func flagValues(name string, matching []pattern, stones func() []string) []strin
 	for _, p := range matching {
 		if s := p.flags[name]; s != nil {
 			out = append(out, s.literals...)
-			if strings.Contains(s.placeholder, "file") || strings.Contains(s.placeholder, "picture") {
+			if strings.Contains(s.placeholder, "file") {
 				out = append(out, filesMarker)
 			}
 		}

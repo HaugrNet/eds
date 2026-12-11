@@ -164,9 +164,12 @@ type Stone struct {
 
 	access Access
 	token  string
-	rooms  []Room
 	users  []client.Member
-	keys   chamberData
+	// The rooms are read on socket goroutines too (the seam in sealer.go):
+	// the lock guards the slice header only, never a request.
+	roomsMu  sync.Mutex
+	rooms    []Room
+	memberID string
 }
 
 // Token returns the session token in use.
@@ -210,8 +213,11 @@ func (r Room) Administers() bool { return r.Trust == client.TrustAdmin || r.Trus
 // Rooms lists the rooms the account is in, and those it may see without
 // being in them (the Stone Administrator sees all), sorted by name.
 func (st *Stone) Rooms(ctx context.Context) ([]Room, error) {
-	if st.rooms != nil {
-		return st.rooms, nil
+	st.roomsMu.Lock()
+	cached := st.rooms
+	st.roomsMu.Unlock()
+	if cached != nil {
+		return cached, nil
 	}
 	var trustees []client.Trustee
 	var circles []client.Circle
@@ -252,12 +258,32 @@ func (st *Stone) Rooms(ctx context.Context) ([]Room, error) {
 		}
 	}
 	sort.Slice(rooms, func(i, j int) bool { return strings.ToLower(rooms[i].Name) < strings.ToLower(rooms[j].Name) })
+	st.roomsMu.Lock()
 	st.rooms = rooms
+	st.roomsMu.Unlock()
 	return rooms, nil
 }
 
 // ForgetRooms makes the next Rooms ask the stone again.
-func (st *Stone) ForgetRooms() { st.rooms = nil }
+func (st *Stone) ForgetRooms() {
+	st.roomsMu.Lock()
+	st.rooms = nil
+	st.roomsMu.Unlock()
+}
+
+// MemberID is the ID of the account the stone is used with. (T3 deletes it
+// with its last callers.)
+func (st *Stone) MemberID(ctx context.Context) (string, error) {
+	if st.memberID != "" {
+		return st.memberID, nil
+	}
+	me, err := st.Me(ctx)
+	if err != nil {
+		return "", err
+	}
+	st.memberID = me.MemberID
+	return me.MemberID, nil
+}
 
 // Room finds a room by its name, or by its ID.
 func (st *Stone) Room(ctx context.Context, nameOrID string) (*Room, error) {

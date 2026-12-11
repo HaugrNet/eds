@@ -54,11 +54,9 @@ type Response struct {
 	Groups map[string][]string `json:"groups"`
 	URL    string              `json:"url,omitempty"`
 	Token  string              `json:"token,omitempty"`
-	// What a stone's entry keeps beside the passphrase: the account key for
-	// chambers and the status key.
-	AccountKey string `json:"accountKey,omitempty"`
-	StatusKey  string `json:"statusKey,omitempty"`
-	Expires    string `json:"expires,omitempty"` // when the agent stops by itself, RFC 3339
+	// What a stone's entry keeps beside the passphrase: the status key.
+	StatusKey string `json:"statusKey,omitempty"`
+	Expires   string `json:"expires,omitempty"` // when the agent stops by itself, RFC 3339
 }
 
 // Server is the agent's state.
@@ -201,7 +199,7 @@ func (s *Server) answer(req Request) Response {
 		if !ok {
 			return fail(exit.New(exit.NotFound, "no stone named %q", name))
 		}
-		resp.URL, resp.AccountKey, resp.StatusKey = stone.URL, stone.AccountKey, stone.StatusKey
+		resp.URL, resp.StatusKey = stone.URL, stone.StatusKey
 	case "load":
 		if req.Container == nil {
 			return fail(exit.New(exit.Usage, "load without a container"))

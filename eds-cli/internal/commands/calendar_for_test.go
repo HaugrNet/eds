@@ -45,9 +45,8 @@ func idOf(t *testing.T, account string) string {
 // neither option the event is about oneself, as before.
 func TestCalendarAddForOthersAndTheFamily(t *testing.T) {
 	work, _ := world(t)
-	must(t, "", "room", "new", "work:Vault", "--chamber", "--features", "calendar")
+	must(t, "", "room", "new", "work:Vault", "--features", "calendar")
 	must(t, "birgit secret\n", "register", "stone", "birgit", "--url", work.URL(), "--account", "birgit", "--passphrase-stdin")
-	must(t, "", "key", "create", "birgit")
 	must(t, "", "add", "birgit", "--room", "work:Vault", "--access", "write")
 	// An account of the stone which isn't in the room.
 	work.AddUser("carl", "carl secret")
@@ -124,14 +123,13 @@ func TestCalendarAddForOthersAndTheFamily(t *testing.T) {
 func TestCalendarImportForOthersAndTheFamily(t *testing.T) {
 	work, _ := world(t)
 	must(t, "birgit secret\n", "register", "stone", "birgit", "--url", work.URL(), "--account", "birgit", "--passphrase-stdin")
-	must(t, "", "key", "create", "birgit")
 	file := filepath.Join(t.TempDir(), "plain.ics")
 	ics := "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:one@other\r\nDTSTART;VALUE=DATE:20261220\r\nDTEND;VALUE=DATE:20261221\r\nSUMMARY:Picnic\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:two@other\r\nDTSTART;VALUE=DATE:20261221\r\nDTEND;VALUE=DATE:20261222\r\nSUMMARY:Walk\r\nX-EDS-FOR:somebody-else\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
 	if err := os.WriteFile(file, []byte(ics), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	room := func(name string) {
-		must(t, "", "room", "new", "work:"+name, "--chamber", "--features", "calendar")
+		must(t, "", "room", "new", "work:"+name, "--features", "calendar")
 		must(t, "", "add", "birgit", "--room", "work:"+name, "--access", "write")
 	}
 	counts := func(name string) (events, activities int) {

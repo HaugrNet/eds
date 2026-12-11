@@ -3,6 +3,7 @@ package commands
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"net/url"
 	"os"
@@ -14,7 +15,6 @@ import (
 	"github.com/HaugrNet/eds/eds-cli/internal/address"
 	"github.com/HaugrNet/eds/eds-cli/internal/client"
 	"github.com/HaugrNet/eds/eds-cli/internal/config"
-	"github.com/HaugrNet/eds/eds-cli/internal/e2e"
 	"github.com/HaugrNet/eds/eds-cli/internal/exit"
 	"github.com/HaugrNet/eds/eds-cli/internal/i18n"
 	"github.com/HaugrNet/eds/eds-cli/internal/qr"
@@ -25,16 +25,35 @@ import (
 // the one-time token in the fragment, as base64url of {"n": …, "t": …}.
 const invitePrefix = service.InvitePrefix
 
-// For a chamber the link also carries the invite secret, under which the
-// room key waits; it never reaches the stone (E2E.md).
+// An invitation into a chamber also carries a secret, under which a key
+// waits for the invited person. Tolk has no use for it: it only notes that
+// the link is one for a chamber.
 type invitation struct {
-	Name   string
-	Token  string
-	Secret []byte
+	Name    string
+	Token   string
+	Chamber bool
 }
 
-func invitationLink(apiURL string, inv invitation) string {
-	return service.RuneRoot(apiURL) + e2e.InvitationFragment(e2e.Invitation{Name: inv.Name, Token: inv.Token, Secret: inv.Secret})
+// parseInviteFragment reads the fragment of an invitation link; nil if it
+// isn't one. Base64 may be URL-safe or standard, with or without padding.
+func parseInviteFragment(fragment string) *invitation {
+	if !strings.HasPrefix(fragment, invitePrefix) {
+		return nil
+	}
+	clean := strings.TrimRight(strings.NewReplacer("+", "-", "/", "_").Replace(strings.TrimSpace(fragment[len(invitePrefix):])), "=")
+	data, err := base64.RawURLEncoding.DecodeString(clean)
+	if err != nil {
+		return nil
+	}
+	var value struct {
+		N *string `json:"n"`
+		T *string `json:"t"`
+		K *string `json:"k"`
+	}
+	if err := json.Unmarshal(data, &value); err != nil || value.N == nil || value.T == nil {
+		return nil
+	}
+	return &invitation{Name: *value.N, Token: *value.T, Chamber: value.K != nil}
 }
 
 // parseInvitation takes an invitation link apart: the stone's API root, and
@@ -44,11 +63,10 @@ func parseInvitation(link string) (string, *invitation, error) {
 	if !found {
 		return "", nil, usage("That is not an invitation link: it has no %s.", invitePrefix)
 	}
-	read := e2e.ParseInvitationFragment(invitePrefix + payload)
-	if read == nil || read.Name == "" || read.Token == "" {
+	inv := parseInviteFragment(invitePrefix + payload)
+	if inv == nil || inv.Name == "" || inv.Token == "" {
 		return "", nil, usage("The invitation link is damaged; ask for it again.")
 	}
-	inv := &invitation{Name: read.Name, Token: read.Token, Secret: read.Secret}
 	u, err := url.Parse(root)
 	if err != nil || u.Host == "" || (u.Scheme != "https" && u.Scheme != "http") {
 		return "", nil, usage("The invitation link has no address of a stone.")
@@ -100,43 +118,18 @@ func (c *command) invite(args []string) error {
 	if err != nil {
 		return err
 	}
-	// Into a chamber the room key goes along: for a new person under an
-	// invite secret, which only the link carries; for someone who has keys
-	// already, wrapped to their public key.
-	state, err := stone.RoomState(ctx, room.ID)
-	if err != nil {
-		return err
-	}
-	secret, inviteSecret := "", []byte(nil)
-	if state.Chamber() {
-		if state.Current == nil {
-			return exit.New(exit.Auth, "%s", state.Refusal())
-		}
-		if existing, err := stone.User(ctx, name); err == nil {
-			// Without keys they get the room key later, by a repair.
-			if secret, err = stone.SecretFor(ctx, room.ID, existing.MemberID, existing.PublicKey); err != nil {
-				return err
-			}
-		} else if secret, inviteSecret, err = stone.InviteSecret(ctx, room.ID, name); err != nil {
-			return err
-		}
+	// A person invited into a chamber needs its key, which Tolk can't give.
+	if refusal := room.Refusal(); refusal != nil {
+		return refusal
 	}
 	// An invitation lasts, so it carries the passphrase of the one who invites, not the session.
 	proof, err := c.proof(svc, stone)
 	if err != nil {
 		return err
 	}
-	token, memberID, err := stone.Client.InviteWithSecret(ctx, proof, name, room.ID, level, secret)
+	token, err := stone.Client.Invite(ctx, proof, name, room.ID, level)
 	if err != nil {
 		return service.ProofRefused(err, stone.Name)
-	}
-	if token == "" && inviteSecret != nil && memberID != "" {
-		// The name had an account after all, which the list didn't show: the
-		// secret under the invite secret is of no use to it. An
-		// administrator's repair gives the key.
-		_ = stone.Do(ctx, func(session string) error {
-			return stone.Client.SetSecret(ctx, session, room.ID, memberID, "")
-		})
 	}
 	if token == "" {
 		if c.json() {
@@ -145,9 +138,9 @@ func (c *command) invite(args []string) error {
 		c.note("%s", i18n.Rune("{name} already uses Rune, and was added to the room.", "name", name))
 		return nil
 	}
-	link := invitationLink(stone.URL, invitation{Name: name, Token: token, Secret: inviteSecret})
+	link := service.InvitationLink(stone.URL, name, token)
 	if c.json() {
-		return c.printJSON(map[string]any{"stone": stone.Name, "room": room.Name, "name": name, "invited": true, "link": link, "access": accessWord(level), "chamber": state.Chamber()})
+		return c.printJSON(map[string]any{"stone": stone.Name, "room": room.Name, "name": name, "invited": true, "link": link, "access": accessWord(level), "chamber": false})
 	}
 	c.note("%s", i18n.Rune("Invitation for {name} created.", "name", name))
 	if *withQR || (c.env.ErrTTY && !*noQR) {
@@ -159,9 +152,6 @@ func (c *command) invite(args []string) error {
 		}
 	}
 	c.note("%s", i18n.Rune("The invitation works once, for as long as this stone lets invitations wait. Anyone with the link can accept it, so only share it with them."))
-	if inviteSecret != nil {
-		c.note("%s", i18n.Rune("This is a chamber: the link also carries its key for {name}. Give it to them directly, not through someone who should not read the chamber.", "name", name))
-	}
 	c.say("%s", link)
 	return nil
 }
@@ -250,7 +240,6 @@ func (c *command) accept(args []string) error {
 	if !validStoneName(name) {
 		return usage("%q can't be a stone's name. Use letters, digits, dot, dash and underscore.", name)
 	}
-	var accountKey []byte
 	err = c.change(func(container *config.Container) error {
 		if _, exists := container.Stones[name]; exists {
 			return exit.New(exit.Usage, "%s", i18n.T("There is a stone named %q already. Choose another name with --stone.", name))
@@ -277,48 +266,23 @@ func (c *command) accept(args []string) error {
 		if err := c.check(stone); err != nil {
 			return err
 		}
-		if inv.Secret != nil {
-			// An invitation into a chamber: the new account gets keys, and
-			// the room key is taken over with the invite secret and wrapped
-			// to them. Nobody else has to be online for it.
-			only := config.NewContainer()
-			only.Stones[name], only.Default = stone, name
-			svc := service.NewService(service.Direct(only))
-			defer svc.Close()
-			joined, err := svc.Stone(ctx, name)
-			if err != nil {
-				return err
-			}
-			if accountKey, err = joined.CreateKeys(ctx); err != nil {
-				return err
-			}
-			stone.AccountKey = base64.StdEncoding.EncodeToString(accountKey)
-			if _, err := joined.AdoptInvitation(ctx, inv.Name, inv.Secret); err != nil {
-				return err
-			}
-		}
 		container.Stones[name] = stone
 		if container.Default == "" || *makeDefault {
 			container.Default = name
 		}
 		return nil
 	})
-	// Both shown also when the container couldn't be saved: the stone has
-	// made the account recovery code, and the keys are on the stone, and
-	// only the recovery key opens them.
+	// Shown also when the container couldn't be saved: the stone has made
+	// the account recovery code.
 	code := c.tellIssued(err != nil)
-	if accountKey != nil && !c.json() {
-		c.showRecoveryKey(name, accountKey)
-	}
 	if err != nil {
 		return err
 	}
+	if inv.Chamber {
+		c.note("%s", i18n.T("This link is for a chamber; Tolk does not work with chambers. Use Rune with this link to read it."))
+	}
 	if c.json() {
-		out := recoveryJSON(map[string]any{"stone": name, "url": apiURL, "account": inv.Name}, code)
-		if accountKey != nil {
-			out["recoveryKey"] = e2e.RecoveryKey(accountKey)
-		}
-		return c.printJSON(out)
+		return c.printJSON(recoveryJSON(map[string]any{"stone": name, "url": apiURL, "account": inv.Name}, code))
 	}
 	c.note(i18n.T("Welcome. The stone is registered as %q (%s as %s).", name, apiURL, inv.Name))
 	return nil

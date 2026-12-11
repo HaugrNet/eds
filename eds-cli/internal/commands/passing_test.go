@@ -2,14 +2,12 @@ package commands
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/HaugrNet/eds/eds-cli/internal/client"
-	"github.com/HaugrNet/eds/eds-cli/internal/e2e"
 	"github.com/HaugrNet/eds/eds-cli/internal/socket"
 )
 
@@ -31,17 +29,14 @@ func passed(t *testing.T, browser *socket.Client) string {
 }
 
 // 'tolk location report --passing': in a room the signal is the JSON as it
-// always was; in a chamber it is sealed, and no position crosses the stone.
+// always was; in a chamber Tolk refuses before it opens the socket, and no
+// position crosses the stone.
 func TestPassingPositionInARoomAndInAChamber(t *testing.T) {
-	work, _ := world(t)
+	work, _ := vaultWorld(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	must(t, "", "features", "on", "location", "--room", "Projects")
-	must(t, "", "room", "new", "work:Vault", "--chamber", "--features", "location")
-	must(t, "birgit secret\n", "register", "stone", "birgit", "--url", work.URL(), "--account", "birgit", "--passphrase-stdin")
-	must(t, "", "key", "create", "birgit")
-	must(t, "", "add", "birgit", "--room", "work:Vault", "--access", "write")
-	token, err := client.New(work.URL()).Login(ctx, "birgit", "birgit secret")
+	token, err := client.New(work.URL()).Login(ctx, "admin", "admin secret")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,13 +57,23 @@ func TestPassingPositionInARoomAndInAChamber(t *testing.T) {
 		t.Errorf("in a room the signal is the JSON as it was: %v, %v", body, err)
 	}
 
-	must(t, "", "location", "report", "52.52", "13.405", "--room", "Vault", "--passing")
-	signal := passed(t, browser)
-	stored, err := base64.StdEncoding.DecodeString(signal)
-	if err != nil || !e2e.IsProtected(stored) {
-		t.Errorf("in a chamber the signal is sealed content as Base64: %q, %v", signal, err)
+	// Criterion 22: the refusal comes before the socket, so the stone sees no
+	// request of the position and no connection joins the room.
+	before := len(work.Requests())
+	listeners := work.Listeners("Vault")
+	code, _, errOut := run("", "location", "report", "52.52", "13.405", "--room", "Vault", "--passing")
+	refusedWith(t, "--passing in a chamber", code, errOut, "is a chamber")
+	for _, request := range work.Requests()[before:] {
+		if strings.Contains(request, "52.52") {
+			t.Errorf("a position was sent: %s", request)
+		}
 	}
-	if strings.Contains(signal, "52.52") || strings.Contains(signal, "{") || strings.Contains(string(stored), "52.52") {
-		t.Errorf("a position crossed the stone in a chamber: %q", signal)
+	if work.Listeners("Vault") != listeners {
+		t.Error("a connection joined the chamber")
+	}
+	select {
+	case frame := <-browser.Events():
+		t.Errorf("a position crossed the stone in a chamber: %+v", frame)
+	case <-time.After(300 * time.Millisecond):
 	}
 }

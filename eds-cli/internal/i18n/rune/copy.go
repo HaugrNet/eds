@@ -14,7 +14,6 @@ func main() {
 		"de.json":             rune + "i18n/de.json",
 		"messages.json":       rune + "messages.json",
 		"busy.json":           rune + "busy.json",
-		"vectors.json":        rune + "e2e/vectors.json",
 		"plans-examples.json": rune + "features/plans-examples.json",
 		"share-examples.json": rune + "features/share-examples.json",
 		"chat.json":           rune + "features/declarations/chat.json",

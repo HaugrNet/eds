@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"github.com/HaugrNet/eds/eds-cli/internal/config"
-	"github.com/HaugrNet/eds/eds-cli/internal/e2e"
 	"github.com/HaugrNet/eds/eds-cli/internal/exit"
 	"github.com/HaugrNet/eds/eds-cli/internal/fakestone"
 )
@@ -21,7 +20,7 @@ func shownCode(t *testing.T) string {
 	if err != nil || len(raw) != 32 {
 		t.Fatalf("the fake code: %v", err)
 	}
-	return e2e.RecoveryKey(raw)
+	return groupCode(raw)
 }
 
 // notKept fails if the container's file holds the code in any form.

@@ -65,13 +65,6 @@ func (c *command) ls(args []string) error {
 		if err != nil {
 			return nil, err
 		}
-		// Of a chamber's file the size is that of its content, not of what
-		// the stone stores, which is a little more.
-		for i := range entries {
-			if !entries[i].IsFolder() {
-				entries[i].Size = t.stone.ShownSize(ctx, t.room.ID, entries[i].Size)
-			}
-		}
 		out := []map[string]any{}
 		for _, e := range entries {
 			out = append(out, entryJSON(e))

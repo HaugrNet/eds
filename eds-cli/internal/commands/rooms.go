@@ -7,7 +7,6 @@ import (
 
 	"github.com/HaugrNet/eds/eds-cli/internal/address"
 	"github.com/HaugrNet/eds/eds-cli/internal/client"
-	"github.com/HaugrNet/eds/eds-cli/internal/e2e"
 	"github.com/HaugrNet/eds/eds-cli/internal/exit"
 	"github.com/HaugrNet/eds/eds-cli/internal/format"
 	"github.com/HaugrNet/eds/eds-cli/internal/i18n"
@@ -127,14 +126,13 @@ func (c *command) roomCommand(args []string) error {
 
 func (c *command) roomNew(args []string) error {
 	fs := c.flags("room new")
-	chamber := fs.Bool("chamber", false, "")
 	featureNames := fs.String("features", "chat", "")
 	pos, err := parse(fs, args)
 	if err != nil {
 		return err
 	}
 	if len(pos) != 1 {
-		return usage("Use 'tolk room new <[stone:]name> [--chamber] [--features chat,calendar,…]'.")
+		return usage("Use 'tolk room new <[stone:]name> [--features chat,calendar,…]'.")
 	}
 	a, err := address.Parse(pos[0])
 	if err != nil || len(a.Path) > 0 || a.AllRooms {
@@ -151,15 +149,6 @@ func (c *command) roomNew(args []string) error {
 	if err != nil {
 		return err
 	}
-	var made []byte
-	if *chamber {
-		// The keys first: without them there is no chamber, and no room is
-		// left behind.
-		c.chamberWarning()
-		if made, err = c.ensureKeys(ctx, stone); err != nil {
-			return err
-		}
-	}
 	var id string
 	err = stone.Do(ctx, func(token string) error {
 		var err error
@@ -170,11 +159,6 @@ func (c *command) roomNew(args []string) error {
 		return err
 	}
 	stone.ForgetRooms()
-	if *chamber {
-		if err := stone.MakeChamber(ctx, id); err != nil {
-			return err
-		}
-	}
 	// The features chosen for it: the chat, unless told otherwise.
 	var features []string
 	for _, feature := range strings.Split(*featureNames, ",") {
@@ -184,19 +168,24 @@ func (c *command) roomNew(args []string) error {
 	}
 	features = c.switchFeatures(ctx, stone, id, features)
 	if c.json() {
-		out := map[string]any{"stone": stone.Name, "id": id, "name": a.Room, "chamber": *chamber, "features": features}
-		if made != nil {
-			// The account got its keys with this chamber: the key to write down.
-			out["recoveryKey"] = e2e.RecoveryKey(made)
-		}
-		return c.printJSON(out)
+		return c.printJSON(map[string]any{"stone": stone.Name, "id": id, "name": a.Room, "chamber": false, "features": features})
 	}
-	if *chamber {
-		c.note(i18n.T("Made the chamber %q on %s. You administer it.", a.Room, stone.Name))
-	} else {
-		c.note(i18n.T("Made the room %q on %s. You administer it.", a.Room, stone.Name))
-	}
+	c.note(i18n.T("Made the room %q on %s. You administer it.", a.Room, stone.Name))
 	return nil
+}
+
+// switchFeatures switches the features of a new room on; one the stone doesn't
+// offer is left out, and told.
+func (c *command) switchFeatures(ctx context.Context, stone *service.Stone, circleID string, features []string) []string {
+	var on []string
+	for _, feature := range features {
+		if err := c.switchFeature(ctx, stone, circleID, feature, client.FeatureOn); err != nil {
+			c.note(i18n.T("The feature %q wasn't switched on: %v", feature, c.friendly(err).Message))
+			continue
+		}
+		on = append(on, feature)
+	}
+	return on
 }
 
 func (c *command) roomRename(args []string) error {
@@ -323,12 +312,6 @@ func (c *command) members(args []string) error {
 		if err != nil {
 			return nil, err
 		}
-		// In a chamber: an administrator who looks repairs, and each key is
-		// shown by its fingerprint.
-		keys, trustees, err := c.chamberMembers(ctx, t.stone, t.room, trustees)
-		if err != nil {
-			return nil, err
-		}
 		present, told := c.online(ctx, t)
 		// The column of who is online: the word, or as much room.
 		light := func(memberID string) string {
@@ -348,12 +331,6 @@ func (c *command) members(args []string) error {
 			if told {
 				entry["online"] = present[m.MemberID]
 			}
-			if key, ok := keys[m.MemberID]; ok {
-				entry["fingerprint"], entry["keyChanged"] = key.Fingerprint, key.Changed
-				if key.State != "" {
-					entry["key"] = key.State
-				}
-			}
 			out = append(out, entry)
 			width = max(width, len([]rune(m.AccountName)))
 			accessWidth = max(accessWidth, len([]rune(accessText(m.TrustLevel))))
@@ -363,15 +340,11 @@ func (c *command) members(args []string) error {
 				c.say("%s:", t.label)
 			}
 			for _, m := range trustees {
-				if key, ok := keys[m.MemberID]; ok {
-					c.say("%s  %s%s  %s", pad(m.AccountName, width), pad(accessText(m.TrustLevel), accessWidth), light(m.MemberID), keyNote(key))
-				} else {
-					c.say("%s", strings.TrimRight(pad(m.AccountName, width)+"  "+pad(accessText(m.TrustLevel), accessWidth)+light(m.MemberID), " "))
-				}
+				c.say("%s", strings.TrimRight(pad(m.AccountName, width)+"  "+pad(accessText(m.TrustLevel), accessWidth)+light(m.MemberID), " "))
 			}
 		}
 		result := map[string]any{"members": out}
-		if keys != nil {
+		if t.room.Chamber() {
 			result["chamber"] = true
 		}
 		return result, nil
@@ -631,19 +604,11 @@ func (c *command) membership(verb string, args []string) error {
 		if err != nil {
 			return nil, err
 		}
-		// In a chamber, who is added gets its key, if they have keys; and
-		// when someone is removed, the chamber gets a new one.
-		state, err := t.stone.RoomState(ctx, t.room.ID)
-		if err != nil {
-			return nil, err
-		}
-		secret := ""
-		if verb == "add" && state.Chamber() {
-			if state.Current == nil {
-				return nil, exit.New(exit.Auth, "%s", state.Refusal())
-			}
-			if secret, err = t.stone.SecretFor(ctx, t.room.ID, user.MemberID, user.PublicKey); err != nil {
-				return nil, err
+		// Who is added to a chamber needs its key, and who is removed from one
+		// needs a new key: Tolk gives neither, so it changes nothing there.
+		if verb != "access" {
+			if refusal := t.room.Refusal(); refusal != nil {
+				return nil, refusal
 			}
 		}
 		if verb == "remove" {
@@ -652,27 +617,13 @@ func (c *command) membership(verb string, args []string) error {
 			// Adding and changing an access last: they carry the passphrase, not the session.
 			err = c.lasting(svc, t.stone, func(proof client.Proof) error {
 				if verb == "add" {
-					return t.stone.Client.AddTrusteeWithSecret(ctx, proof, t.room.ID, user.MemberID, level, secret)
+					return t.stone.Client.AddTrustee(ctx, proof, t.room.ID, user.MemberID, level)
 				}
 				return t.stone.Client.AlterTrustee(ctx, proof, t.room.ID, user.MemberID, level)
 			})
 		}
 		if err != nil {
 			return nil, err
-		}
-		if verb == "remove" && state.Kind == service.KindReady {
-			// The one who was removed had the key of the chamber.
-			remaining, err := t.stone.Members(ctx, t.room)
-			if err != nil {
-				return nil, err
-			}
-			if err := t.stone.ChangeKey(ctx, t.room.ID, remaining); err != nil {
-				return nil, err
-			}
-			c.note(i18n.T("%s: the chamber has a new key, for those who are left.", t.label))
-		}
-		if verb == "add" && state.Chamber() && secret == "" {
-			c.note(i18n.T("%s: %s has no keys for chambers yet, and gets the key of this one when an administrator next looks at its members.", t.label, user.AccountName))
 		}
 		switch verb {
 		case "add":

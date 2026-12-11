@@ -110,10 +110,6 @@ type Stone struct {
 	URL        string `json:"url"` // the API root, e.g. https://eds.example.com/api/v1
 	Account    string `json:"account"`
 	Passphrase string `json:"passphrase"`
-	// AccountKey is the account's key for chambers (E2E.md), Base64: it
-	// opens the vault with the private key, which the stone keeps. It is the
-	// recovery key in another form.
-	AccountKey string `json:"accountKey,omitempty"`
 	// StatusKey reads the status of the stone and nothing else (STATUS.md).
 	// A stone may be kept with a status key only, without an account.
 	StatusKey string `json:"statusKey,omitempty"`

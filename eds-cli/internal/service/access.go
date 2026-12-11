@@ -38,7 +38,7 @@ type Access interface {
 	// Secrets returns what a stone's entry keeps beside the passphrase: its
 	// API root, the account key for chambers and the status key, each empty
 	// if there is none.
-	Secrets(stone string) (url, accountKey, statusKey string, err error)
+	Secrets(stone string) (url, statusKey string, err error)
 	// Close ends what the command itself started.
 	Close()
 }
@@ -246,12 +246,12 @@ func (agentAccess) Session(_ context.Context, stone string, renew bool) (string,
 	return resp.URL, resp.Token, nil
 }
 
-func (agentAccess) Secrets(stone string) (string, string, string, error) {
+func (agentAccess) Secrets(stone string) (string, string, error) {
 	resp, err := agent.Ask(agent.Request{Op: "secrets", Stone: stone})
 	if err != nil {
-		return "", "", "", err
+		return "", "", err
 	}
-	return resp.URL, resp.AccountKey, resp.StatusKey, nil
+	return resp.URL, resp.StatusKey, nil
 }
 
 func (agentAccess) Close() {}
@@ -308,15 +308,15 @@ func (d *directAccess) Session(ctx context.Context, name string, renew bool) (st
 	return stone.URL, token, nil
 }
 
-func (d *directAccess) Secrets(name string) (string, string, string, error) {
+func (d *directAccess) Secrets(name string) (string, string, error) {
 	if name == "" {
 		name = d.container.Default
 	}
 	stone, ok := d.container.Stones[name]
 	if !ok {
-		return "", "", "", exit.New(exit.NotFound, "%s", i18n.T("No stone named %q.", name))
+		return "", "", exit.New(exit.NotFound, "%s", i18n.T("No stone named %q.", name))
 	}
-	return stone.URL, stone.AccountKey, stone.StatusKey, nil
+	return stone.URL, stone.StatusKey, nil
 }
 
 func (d *directAccess) Close() {

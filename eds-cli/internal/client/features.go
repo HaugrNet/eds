@@ -9,8 +9,7 @@ import (
 // The operations for chambers (E2E.md), features (FEATURES.md) and the status of
 // a stone (STATUS.md).
 var (
-	OpCircle     = Operation{"GET", "/circles/{circleId}", "", "FetchCircleResponse"}
-	OpSetSecrets = Operation{"PUT", "/circles/{circleId}/secrets", "ProcessTrusteeRequest", "ProcessTrusteeResponse"}
+	OpCircle = Operation{"GET", "/circles/{circleId}", "", "FetchCircleResponse"}
 
 	OpFeatures        = Operation{"GET", "/features", "", "FeatureResponse"}
 	OpOfferFeature    = Operation{"PUT", "/features/{feature}", "FeatureRequest", "FeatureResponse"}
@@ -39,12 +38,6 @@ const (
 	FeatureReadonly = "READONLY"
 	FeatureOff      = "OFF"
 )
-
-// TrusteeSecret is the secret of one Member of a Circle.
-type TrusteeSecret struct {
-	MemberID string `json:"memberId"`
-	Secret   string `json:"secret"`
-}
 
 // Feature is a feature which the stone offers.
 type Feature struct {
@@ -173,7 +166,7 @@ type StatusKeyResponse struct {
 
 func init() {
 	for name, value := range map[string]any{
-		"TrusteeSecret": TrusteeSecret{}, "Feature": Feature{}, "FeatureRequest": FeatureRequest{}, "FeatureResponse": FeatureResponse{},
+		"Feature": Feature{}, "FeatureRequest": FeatureRequest{}, "FeatureResponse": FeatureResponse{},
 		"CircleFeature": CircleFeature{}, "CircleFeatureRequest": CircleFeatureRequest{}, "CircleFeatureResponse": CircleFeatureResponse{},
 		"Entry": Entry{}, "EntryRequest": EntryRequest{}, "EntryResponse": EntryResponse{},
 		"StatusSample": StatusSample{}, "StatusSeries": StatusSeries{}, "StatusResponse": StatusResponse{},
@@ -195,71 +188,6 @@ func (c *Client) Circle(ctx context.Context, token, circleID string) (*Circle, e
 		return &Circle{CircleID: circleID}, nil
 	}
 	return &out.Circles[0], nil
-}
-
-// OwnTrustee returns the account's own membership of a room, with its
-// secret; nil if it isn't in the room.
-func (c *Client) OwnTrustee(ctx context.Context, token, circleID, memberID string) (*Trustee, error) {
-	out := &FetchTrusteeResponse{}
-	in := FetchTrusteeRequest{Credential: token, CredentialType: CredentialSession, CircleID: circleID, MemberID: memberID}
-	err := c.call(ctx, OpMyTrustees, "", in, out, &out.Envelope)
-	if out.ReturnCode == 404 || out.ReturnCode == 403 || (err == nil && len(out.Trustees) == 0) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	return &out.Trustees[0], nil
-}
-
-// SetSecrets stores the secrets of Members of a room, and its shared value
-// if one is given, in one step: all or none. keyVersion is the version of the
-// chamber's key the caller stands on (0 for none yet); if the stone's key is
-// of another, nothing is stored and the answer is 412.
-func (c *Client) SetSecrets(ctx context.Context, token, circleID string, keyVersion int, secrets []TrusteeSecret, circleKey *string) error {
-	if len(secrets) == 0 && circleKey == nil {
-		return nil
-	}
-	out := &ProcessTrusteeResponse{}
-	return c.callAt(ctx, OpSetSecrets, "/circles/"+id(circleID)+"/secrets", token, ProcessTrusteeRequest{Secrets: secrets, CircleKey: circleKey, KeyVersion: &keyVersion}, out, &out.Envelope)
-}
-
-// SetSecret stores one Member's secret of a room; every Member may set
-// their own. An empty secret clears it.
-func (c *Client) SetSecret(ctx context.Context, token, circleID, memberID, secret string) error {
-	out := &ProcessTrusteeResponse{}
-	return c.callAt(ctx, OpAlterTrustee, "/circles/"+id(circleID)+"/trustees/"+id(memberID), token, ProcessTrusteeRequest{Secret: &secret}, out, &out.Envelope)
-}
-
-// AddTrusteeWithSecret adds a user to a room, with their secret of it; it
-// lasts, so it carries the passphrase.
-func (c *Client) AddTrusteeWithSecret(ctx context.Context, proof Proof, circleID, memberID, trustLevel, secret string) error {
-	out := &ProcessTrusteeResponse{}
-	in := ProcessTrusteeRequest{AccountName: proof.Account, Credential: b64(proof.Passphrase), CredentialType: CredentialPassphrase,
-		CircleID: circleID, MemberID: memberID, TrustLevel: trustLevel}
-	if secret != "" {
-		in.Secret = &secret
-	}
-	return c.call(ctx, OpAddTrustee, "", in, out, &out.Envelope)
-}
-
-// InviteWithSecret invites a name into a room, with the secret which waits
-// for them there. For a name that already has an account the invitation is
-// empty and the Member's ID is returned: the user was added to the room. It
-// lasts, so it carries the passphrase of the one who invites.
-func (c *Client) InviteWithSecret(ctx context.Context, proof Proof, name, circleID, trustLevel, secret string) (invitation, memberID string, err error) {
-	out := &ProcessMemberResponse{}
-	in := proof.request()
-	in.NewAccountName, in.CircleID, in.TrustLevel, in.Secret = name, circleID, trustLevel, secret
-	err = c.call(ctx, OpInvite, "", in, out, &out.Envelope)
-	return out.Invitation, out.MemberID, err
-}
-
-// SetKeys stores the account's public key and its vault on the stone.
-func (c *Client) SetKeys(ctx context.Context, token, publicKey, vault string) error {
-	out := &ProcessMemberResponse{}
-	in := ProcessMemberRequest{Credential: token, CredentialType: CredentialSession, PublicKey: publicKey, Vault: vault}
-	return c.call(ctx, OpUpdateMember, "", in, out, &out.Envelope)
 }
 
 // --- Features ----------------------------------------------------------------------

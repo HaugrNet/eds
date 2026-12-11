@@ -1,7 +1,6 @@
 package chat
 
 import (
-	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -11,7 +10,6 @@ import (
 	"time"
 
 	"github.com/HaugrNet/eds/eds-cli/internal/client"
-	"github.com/HaugrNet/eds/eds-cli/internal/e2e"
 	"github.com/HaugrNet/eds/eds-cli/internal/fakestone"
 	"github.com/HaugrNet/eds/eds-cli/internal/features"
 )
@@ -21,17 +19,6 @@ type plain struct{}
 
 func (plain) Protect(_ context.Context, _, _ string, data []byte) ([]byte, error) { return data, nil }
 func (plain) Reveal(_ context.Context, _, _ string, data []byte) ([]byte, error)  { return data, nil }
-
-// chamber is the sealer of a chamber with one room key.
-type chamber struct{ key e2e.RoomKey }
-
-func (c chamber) Protect(_ context.Context, circleID, what string, data []byte) ([]byte, error) {
-	return e2e.EncryptContent(c.key, circleID, what, data, nil)
-}
-
-func (c chamber) Reveal(_ context.Context, circleID, what string, data []byte) ([]byte, error) {
-	return e2e.DecryptContent(map[int][]byte{c.key.Version: c.key.Key}, circleID, what, data)
-}
 
 type world struct {
 	t     *testing.T
@@ -196,33 +183,6 @@ func TestChatOnEntries(t *testing.T) {
 	w.stone.Say("Projects", "birgit", "anyone?")
 	if unread, err := later.Join(w.ctx, w.room); err != nil || unread != 2 {
 		t.Errorf("unread: %d, %v", unread, err)
-	}
-}
-
-// In a chamber the stone holds what it can't read, and a member without
-// the key sees that there is a message which can't be read.
-func TestChatInAChamber(t *testing.T) {
-	w := newWorld(t)
-	key := chamber{key: e2e.RoomKey{Key: bytes.Repeat([]byte{7}, 32), Version: 1}}
-	admin, birgit, outsider := w.dial("admin", key), w.dial("birgit", key), w.dial("birgit", chamber{key: e2e.RoomKey{Key: bytes.Repeat([]byte{9}, 32), Version: 1}})
-	for _, c := range []*Client{admin, birgit, outsider} {
-		if _, err := c.Join(w.ctx, w.room); err != nil {
-			t.Fatal(err)
-		}
-	}
-	sent, err := admin.Send(w.ctx, w.room, "secret words", "", "")
-	if err != nil || sent.Text != "secret words" {
-		t.Fatalf("send: %+v, %v", sent, err)
-	}
-	if got := next(t, birgit, client.FrameMessage); got.Message.Text != "secret words" || got.Message.Damaged {
-		t.Errorf("birgit got %+v", got.Message)
-	}
-	if got := next(t, outsider, client.FrameMessage); got.Message.Text != "" || !got.Message.Damaged {
-		t.Errorf("without the key: %+v", got.Message)
-	}
-	stored := w.stone.Stored("Projects", "chat", "message")
-	if len(stored) != 1 || !e2e.IsProtected(stored[0]) || strings.Contains(string(stored[0]), "secret") {
-		t.Errorf("the stone holds %q", stored)
 	}
 }
 
@@ -435,14 +395,10 @@ func TestOnline(t *testing.T) {
 	}
 }
 
-// Someone starts the call of a room, or calls directly: the chat tells, in
-// a room and, with the room key, in a chamber. Who hasn't the key, and who
-// isn't called, is told nothing.
+// Someone starts the call of a room, or calls directly: the chat tells.
 func TestCalls(t *testing.T) {
 	const call = "11111111-1111-4111-8111-111111111111"
-	key := chamber{key: e2e.RoomKey{Key: bytes.Repeat([]byte{7}, 32), Version: 1}}
-	other := chamber{key: e2e.RoomKey{Key: bytes.Repeat([]byte{9}, 32), Version: 1}}
-	for name, sealers := range map[string][2]Sealer{"room": {plain{}, plain{}}, "chamber": {key, other}} {
+	for name, sealers := range map[string][2]Sealer{"room": {plain{}, plain{}}} {
 		w := newWorld(t)
 		w.stone.SwitchFeature("Projects", "calls", client.FeatureOn)
 		admin, birgit, outsider := w.dial("admin", sealers[0]), w.dial("birgit", sealers[0]), w.dial("birgit", sealers[1])
@@ -457,11 +413,6 @@ func TestCalls(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if name == "chamber" {
-				if raw, _ := base64.StdEncoding.DecodeString(signal); !e2e.IsProtected(raw) {
-					t.Errorf("the stone can read the signal of a call: %q", raw)
-				}
-			}
 			admin.Socket().SignalTo(w.room, "calls", signal, to)
 		}
 		// What sets a call up beside the ring is passed over.
@@ -474,8 +425,7 @@ func TestCalls(t *testing.T) {
 		if got := next(t, birgit, client.FrameCall); !got.Direct || got.AccountName != "admin" {
 			t.Errorf("%s: a direct call: %+v", name, got)
 		}
-		// The connection without the key got both signals, and can read
-		// them only in a room which is no chamber.
+		// The third connection got both signals as well.
 		birgit.Typing(w.room)
 		told := 0
 		for frame := next(t, outsider, ""); frame.Type != client.FrameTyping; frame = next(t, outsider, "") {
@@ -483,8 +433,8 @@ func TestCalls(t *testing.T) {
 				told++
 			}
 		}
-		if want := map[string]int{"room": 2, "chamber": 0}[name]; told != want {
-			t.Errorf("%s: without the key %d calls were told, want %d", name, told, want)
+		if told != 2 {
+			t.Errorf("%s: %d calls were told, want 2", name, told)
 		}
 	}
 }

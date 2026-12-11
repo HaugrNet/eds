@@ -212,9 +212,20 @@ try {
   await alice.refused('nothing plain goes into it (remembered)', 'protectTry', chamber);
   await alice.do('fault', {});
   same('the chamber is as it was without the faults', await alice.do('roomKind', chamber), { kind: 'ready', versions: [1], current: 1 });
-  await admin.do('fault', { rewrite: { leave: ['circleKey'], chamber: false } });
-  same('flag false, no value, on a device which never saw it: a room (the residual of E2E-3)', (await admin.do('roomKind', chamber)).kind, 'room');
-  await admin.do('fault', {});
+  // A device which never opened this chamber: the Stone Administrator on a new device (the one above opened it and so remembers it); other members can not read a Circle they are not in.
+  const fresh = new User('admin, a new device');
+  users.push(fresh);
+  await fresh.do('login', 'admin', ADMIN);
+  await fresh.do('fault', { rewrite: { leave: ['circleKey'], chamber: false } });
+  same('flag false, no value, on a device which never saw it: a room (the residual of E2E-3)', (await fresh.do('roomKind', chamber)).kind, 'room');
+  await fresh.do('fault', {});
+  // A list which says room does not outweigh the detail which says chamber (names are protected by this answer).
+  await fresh.do('fault', { rewrite: { leave: ['circleKey'], chamber: false } });
+  yes('the list is read with the stone lying', (await fresh.do('listRooms')) > 0);
+  await fresh.do('fault', {});
+  await fresh.do('roomKind', chamber);
+  yes('a chamber signal from the detail wins over the list', await fresh.do('chamberRoom', chamber));
+  await fresh.do('forget');
 
   step('a chamber is made in two requests: the kind and the value first, the creator\'s secret second; a lost second leaves a chamber, never a room');
   await alice.do('fault', { drop: { method: 'PUT', path: '/circles/[^/]+/secrets$', times: 1 } });
@@ -225,10 +236,13 @@ try {
   same('the stone holds a chamber, not a room', await alice.do('circle', unfinished), { chamber: true, value: 'set' });
   same('without a secret of hers it waits', (await alice.do('roomKind', unfinished)).kind, 'waiting');
   yes('Rune offers to finish or delete it', await alice.do('isUnfinished', unfinished));
+  // The stone's delete takes everything in a Circle: a folder, which may hold files, is no unfinished chamber.
+  await alice.do('makeFolder', unfinished, 'a folder');
+  yes('a chamber with a folder is not offered for deletion', !(await alice.do('isUnfinished', unfinished)));
   yes('a finished chamber is no offer', !(await alice.do('isUnfinished', chamber)));
   yes('the retry in the same session stores the secret', await alice.do('finish', unfinished));
   same('and the chamber is hers', await alice.do('roomKind', unfinished), { kind: 'ready', versions: [1], current: 1 });
-  yes('nothing is left to offer', !(await alice.do('isUnfinished', unfinished)));
+  yes('a finished chamber is no offer', !(await alice.do('isUnfinished', unfinished)));
   await alice.do('fault', { drop: { method: 'PUT', path: '/circles/[^/]+/secrets$', times: 1 } });
   await alice.refused('a second one is lost', 'createRoom', 'Flow unfinished two', true);
   await alice.do('fault', {});

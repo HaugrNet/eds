@@ -435,7 +435,8 @@ export async function isUnfinished(circleId: string): Promise<boolean> {
     }
     throw error;
   });
-  return (root?.metadata ?? []).every((entry) => entry.typeName === 'folder');
+  // The stone's delete removes everything in the Circle, folders and what is in them too: any entry at all, or a full page, is no unfinished chamber.
+  return (root?.metadata ?? []).length === 0;
 }
 
 /** Retries the first secret of an unfinished chamber made in this session. */

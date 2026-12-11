@@ -1,9 +1,10 @@
-// Rune and Tolk together (E2E.md phase E6, FEATURES.md phase T6): Rune's own
-// modules as one person, the Tolk binary as another, on one stone. Rune makes
-// and uses chambers; Tolk does not work with them: it joins by an invitation,
-// lists a chamber and its members, and refuses everything else in it with exit
-// code 7. In a room which is no chamber each reads what the other wrote: the
-// chat, files, the calendar and its calls.
+// Rune and Tolk together (E2E.md phase E6): Rune's own modules as one person,
+// the Tolk binary as another, on one stone. Rune makes and uses chambers; Tolk
+// does not work with them: it joins by an invitation, lists a chamber and its
+// members, and refuses its files and its members with exit code 7. Tolk has no
+// chat, calendar, plans or location: those commands are unknown to it. The
+// commands it uses here are accept, members, get, send, cp and add; in a room
+// which is no chamber its files go in and come back as they are.
 //
 //   node node_modules/vite/bin/vite.js build --config vite.flow.config.ts
 //   (cd ../../../../eds-cli && go build -o /tmp/tolk ./cmd/tolk)
@@ -17,7 +18,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { base, checks, same, step, User, yes } from './harness.ts';
-import { entryName, parseEvent, writeEvent, type CalendarEvent } from '../../src/features/calendar.ts';
+import { entryName, writeEvent, type CalendarEvent } from '../../src/features/calendar.ts';
 
 const binary = process.argv[3];
 if (!binary) {
@@ -42,17 +43,6 @@ function tolk(args: string[], input = ''): string {
   }
 }
 
-/** Runs Tolk, expecting it to fail; returns what it said. */
-function tolkRefused(what: string, args: string[]): string {
-  try {
-    execFileSync(binary, args, { env, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] });
-  } catch (error) {
-    yes(what, true);
-    return (error as { stderr?: string }).stderr ?? '';
-  }
-  throw new Error(`${what}: tolk ${args.join(' ')} was not refused`);
-}
-
 /** Runs Tolk on a chamber's files, expecting it to refuse with exit code 7 and to say it is a chamber. */
 function tolkChamber(what: string, args: string[]): void {
   try {
@@ -65,6 +55,18 @@ function tolkChamber(what: string, args: string[]): void {
   throw new Error(`${what}: tolk ${args.join(' ')} was not refused`);
 }
 
+/** Runs a command Tolk no longer has, expecting exit code 2 and the text of an unknown command. */
+function tolkUnknown(what: string, args: string[]): void {
+  try {
+    execFileSync(binary, args, { env, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] });
+  } catch (error) {
+    const failed = error as { stderr?: string; status?: number };
+    same(what, [failed.status, (failed.stderr ?? '').includes('Unknown command')], [2, true]);
+    return;
+  }
+  throw new Error(`${what}: tolk ${args.join(' ')} was not refused`);
+}
+
 /** The result of a Tolk command for one room, from its JSON. */
 function result(out: string): any {
   const first = JSON.parse(out).results[0];
@@ -72,12 +74,6 @@ function result(out: string): any {
     throw new Error(JSON.stringify(first));
   }
   return first.result;
-}
-
-/** The texts of the history which 'tolk chat --plain' wrote. */
-function history(room: string): string[] {
-  return tolk(['chat', '--plain', '--room', room, '--history', '20']).split('\n').filter(Boolean).map((line) => JSON.parse(line))
-    .filter((event) => event.history).map((event) => event.text as string);
 }
 
 const sha = (data: Uint8Array) => createHash('sha256').update(data).digest('hex');
@@ -111,11 +107,13 @@ try {
   const joined = JSON.parse(tolk(['accept', `${base}/${invited.fragment}`, '--stone', 'both', '--passphrase-stdin', '--output', 'json'], `${PASS}\n`));
   same('Tolk joined as tom, and was given no recovery key of a chamber', [joined.account, joined.recoveryKey], ['both-tom', undefined]);
 
-  step('Tolk does not work with the chamber: it refuses with exit code 7 and sends nothing');
-  tolkChamber('no chat', ['chat', '--plain', '--room', 'both:Both', '-m', 'hello from Tolk']);
-  tolkChamber('no calendar', ['calendar', '--room', 'both:Both', '--from', '2026-12-01', '--to', '2026-12-07']);
-  tolkChamber('no new plan', ['plan', 'new', 'Weekend', '--room', 'both:Both', '--people', 'both-anna,both-tom,Dana']);
-  tolkChamber('no position', ['location', 'report', '53.5511', '9.9937', '--room', 'both:Both', '--passing']);
+  step('Tolk has no chat, calendar, plans or location: they are unknown commands, and nothing is sent');
+  tolkUnknown('Tolk has no chat', ['chat', '--plain', '--room', 'both:Both', '-m', 'hello from Tolk']);
+  tolkUnknown('Tolk has no calendar', ['calendar', '--room', 'both:Both', '--from', '2026-12-01', '--to', '2026-12-07']);
+  tolkUnknown('Tolk has no plans', ['plan', 'new', 'Weekend', '--room', 'both:Both', '--people', 'both-anna,both-tom,Dana']);
+  tolkUnknown('Tolk has no location', ['location', 'report', '53.5511', '9.9937', '--room', 'both:Both', '--passing']);
+
+  step('Tolk does not work with the chamber: it refuses its files and its members with exit code 7');
   // Tolk does not work with the files of a chamber (it has no code for their encrypted names).
   tolkChamber('Tolk does not read the file Rune encrypted', ['get', 'both:Both/rune.bin', '-o', join(home, 'rune.bin')]);
   const tolkBytes = randomBytes(3 * 65536 + 99);
@@ -133,34 +131,17 @@ try {
     yes(`the stone cannot read the ${kind}s`, (await anna.do('held', chamber, feature, kind)).every((entry: any) => entry.start === 'EDSE'));
   }
 
-  step('a room which is no chamber: Tolk and Rune use it together');
+  step('a room which is no chamber: Tolk sends and gets files in it, and features is no command');
   const yardRoom = await anna.do('createRoom', 'Yard', false, ['chat', 'calendar']);
   const yard = yardRoom.circleId as string;
   // tom has an account already, so he is added to the room at once.
   await anna.do('invite', yard, 'both-tom', 'WRITE');
-  tolk(['chat', '--plain', '--room', 'both:Yard', '-m', 'in a room']);
-  await anna.do('join', yard);
-  await anna.do('send', yard, 'hello from anna');
-  same('Rune reads Tolk, and Tolk reads Rune', [(await anna.do('history', yard)).map((m: any) => m.text), history('both:Yard')], [['in a room', 'hello from anna'], ['in a room', 'hello from anna']]);
   tolkChamber('Tolk does not copy a file out of the chamber', ['cp', 'both:Both/rune.bin', 'both:Yard/']);
   tolk(['send', join(home, 'tolk.bin'), 'both:Yard/']);
   const copied = join(home, 'copied.bin');
   tolk(['get', 'both:Yard/tolk.bin', '-o', copied]);
   same('a file in a room goes in and comes back as it is', sha(readFileSync(copied)), sha(tolkBytes));
-  tolkRefused('a feature Tolk does not know is not switched on', ['features', 'on', 'nothing', '--room', 'both:Yard']);
-
-  step('who is online, and calls set for a time: each shows what the other has');
-  const online = result(tolk(['members', '--room', 'both:Both', '--output', 'json'])).members;
-  same('Tolk shows anna, whose Rune is open, as online, and itself not: a command joins unseen',
-    online.map((member: any) => `${member.name}:${member.online}`).sort(), ['both-anna:true', 'both-tom:false']);
-  const standup: CalendarEvent = { uid: 'standup@rune', title: 'Stand-up', allDay: false, start: '2026-12-07T09:00', end: '2026-12-07T09:15', zone: 'Europe/Berlin', call: 'video', other: [] };
-  await anna.do('addTo', yard, 'calendar', 'activity', { v: 1, ics: writeEvent(standup) }, undefined, entryName(standup));
-  tolk(['calendar', 'add', 'Check-in', '--room', 'both:Yard', '--start', '2026-12-08 09:00', '--end', '2026-12-08 09:15', '--zone', 'Europe/Berlin', '--call', 'audio']);
-  const week = result(tolk(['calendar', '--room', 'both:Yard', '--from', '2026-12-07', '--to', '2026-12-09', '--output', 'json']));
-  same('Tolk lists the call Rune set, and its own', week.events.map((event: any) => `${event.title}:${event.call}`), ['Stand-up:video', 'Check-in:audio']);
-  const calls = [...await anna.do('bodies', yard, 'calendar', 'event'), ...await anna.do('bodies', yard, 'calendar', 'activity')]
-    .map((entry: any) => parseEvent(entry.body.ics) as CalendarEvent).filter((event: CalendarEvent) => event.call);
-  same('Rune reads both as calls', calls.map((event: CalendarEvent) => `${event.title}:${event.call}`).sort(), ['Check-in:audio', 'Stand-up:video']);
+  tolkUnknown('features is no command of Tolk', ['features', 'on', 'nothing', '--room', 'both:Yard']);
 
   console.log(`together: ${checks()} checks passed.`);
 } catch (error) {

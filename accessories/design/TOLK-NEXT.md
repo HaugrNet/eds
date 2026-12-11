@@ -101,3 +101,5 @@ not touched in T0 and changes with the ticket named.
 **Decided 2026-12-11 (owner): Tolk starts and stops stone containers** (T10 includes it; not an open question any more). Open for the design: Podman only or Docker as well, rootless, and how the MasterKey and claim code reach the container without landing in a process list or a log.
 
 **Decided 2026-12-11 (owner): scope is Linux and Podman only.** Stone testing and usage for 2.0 are narrowed to Linux and Podman (no Docker); Mac and Windows come later and are not promised. The MasterKey is not kept on the server: it lives in Tolk's local encrypted container and is given to a locked stone over HTTPS (T10 revised accordingly).
+
+**Decided 2026-12-11 (owner): no smartcard or token support yet** (an idea for a later extension). For 2.0 the key sources are the container and `--secret-stdin`; the token paragraphs of T10 4.6 are background, not scope.

@@ -132,6 +132,7 @@ type Circle struct {
 	CircleName string `json:"circleName"`
 	Avatar     string `json:"avatar"`
 	CircleKey  string `json:"circleKey"`
+	Chamber    bool   `json:"chamber"`
 	Added      string `json:"added"`
 }
 

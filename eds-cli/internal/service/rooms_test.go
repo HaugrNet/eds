@@ -168,3 +168,16 @@ func TestCheckDestinationReadsTheFreshMark(t *testing.T) {
 		t.Errorf("a room to read only asked %d requests", got)
 	}
 }
+
+// Criterion 23: the check of the destination reads the flag too: a room
+// which became a chamber with no shared value is refused.
+func TestCheckDestinationFlagWithoutValue(t *testing.T) {
+	stone, st := roomsWorld(t)
+	ctx := context.Background()
+	room, err := st.Room(ctx, "Plain")
+	if err != nil {
+		t.Fatal(err)
+	}
+	stone.SetChamber("Plain", true)
+	refusedAs(t, "flag, no value", st.CheckDestination(ctx, room), exit.ReasonChamber)
+}

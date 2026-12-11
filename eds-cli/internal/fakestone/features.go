@@ -57,7 +57,7 @@ func (s *Stone) extra(route string, parts []string, r *http.Request, in map[stri
 	switch route {
 	case "GET circles/*":
 		if room := s.room(parts[1], me, "READ", fail); room != nil {
-			out["circles"] = []response{{"circleId": room.id, "circleName": room.name, "avatar": room.avatar, "circleKey": room.circleKey}}
+			out["circles"] = []response{{"circleId": room.id, "circleName": room.name, "avatar": room.avatar, "circleKey": room.circleKey, "chamber": room.chamber}}
 		}
 	case "GET features":
 		if me == nil {
@@ -233,18 +233,32 @@ func (s *Stone) RoomID(roomName string) string {
 }
 
 // Strip presents a chamber as an ordinary room, as a stone would which
-// turned against its people: the shared value is gone.
+// turned against its people: the flag and the shared value are gone.
 func (s *Stone) Strip(roomName string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if r := s.roomByName(roomName); r != nil {
 		r.circleKey = ""
+		r.chamber = false
 	}
 }
 
-// MakeChamber marks a room as a chamber the way the clients do: it gets a
-// shared value (a literal text; no key is made).
-func (s *Stone) MakeChamber(roomName string) { s.SetCircleKey(roomName, `{"e2e":1,"version":1}`) }
+// MakeChamber marks a room as a chamber the way the clients do: it gets the
+// flag and a shared value (a literal text; no key is made).
+func (s *Stone) MakeChamber(roomName string) {
+	s.SetChamber(roomName, true)
+	s.SetCircleKey(roomName, `{"e2e":1,"version":1}`)
+}
+
+// SetChamber sets the kind the stone keeps for a room, without touching the
+// shared value (a chamber with no value yet, or a room with one).
+func (s *Stone) SetChamber(roomName string, chamber bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if r := s.roomByName(roomName); r != nil {
+		r.chamber = chamber
+	}
+}
 
 // SetCircleKey sets the shared value of a room to any text.
 func (s *Stone) SetCircleKey(roomName, value string) {

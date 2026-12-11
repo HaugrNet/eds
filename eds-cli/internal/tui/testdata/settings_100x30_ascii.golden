@@ -1,0 +1,30 @@
+ Tolk - Settings of Alpha stone (alpha)                                                       12:10 
++- Settings of Alpha stone (alpha) ----------------------------------------------------------------+
+| Setting                          Value                    Default                                |
+| eds.crypto.hash.algorithm        SHA_512                  SHA_512         n                      |
+| eds.session.timeout.minutes      60                       480            *                       |
+|>eds.stream.max.downloads         16                       16                                     |
+|                                                                                                  |
+|                                                                                                  |
+|                                                                                                  |
+|                                                                                                  |
+|                                                                                                  |
+|                                                                                                  |
+|                                                                                                  |
++--------------------------------------------------------------------------------------------------+
++- Flags 1 ----------------------------------------------------------------------------------------+
+|  !! 16 streams at once are not below the 16 connections the writes and streams may take (pool 20,|
+|  stated): the writes starve.                                                                     |
+|    fix: eds.stream.max.downloads=15 (x) or on the container EDS_DB_POOL_SIZE=22                  |
++--------------------------------------------------------------------------------------------------+
++- On the container (set there, not here) [ ] -----------------------------------------------------+
+| Pool of connections: 20 (stated). The writes and streams may take 16 together, so a limit of     |
+| streams up to 15 leaves room for a write. For 16 streams the pool is at least 22                 |
+| (EDS_DB_POOL_SIZE=22).                                                                           |
+|                                                                                                  |
+| EDS_DB_POOL_SIZE (default 30): The connections of the database pool. A write or a stream holds   |
+| one while it runs; together they may take the pool less a reserve (a fifth, at least 4). It is   |
++--------------------------------------------------------------------------------------------------+
+ read 12:10 (0 s ago)                                                                               
+                                                                                                    
+ Esc back  Enter edit  x fix  Tab flag  [ ] hints  p pool  r read  l login  q quit                  

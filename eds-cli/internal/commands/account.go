@@ -10,12 +10,10 @@ import (
 	"github.com/HaugrNet/eds/eds-cli/internal/exit"
 	"github.com/HaugrNet/eds/eds-cli/internal/i18n"
 	"github.com/HaugrNet/eds/eds-cli/internal/service"
+	"github.com/HaugrNet/eds/eds-cli/internal/stonesettings"
 )
 
 func validStoneName(name string) bool { return stoneName.MatchString(name) }
-
-// Settings of a stone that are EDS's own business, and not shown.
-var internalSettings = map[string]bool{"eds.is.ready": true}
 
 // stoneSettings lists the settings of a stone; only the Stone
 // Administrator may.
@@ -65,7 +63,7 @@ func (c *command) settingsOf(stoneName string, changes map[string]string) error 
 		return err
 	}
 	for key, value := range changes {
-		if internalSettings[key] {
+		if stonesettings.IsInternal(key) {
 			return usage("%q is EDS's own setting and can't be changed.", key)
 		}
 		if _, known := settings.Settings[key]; !known {
@@ -87,7 +85,7 @@ func (c *command) settingsOf(stoneName string, changes map[string]string) error 
 	}
 	shown := map[string]string{}
 	for key, value := range settings.Settings {
-		if !internalSettings[key] && (len(changes) == 0 || hasKey(changes, key)) {
+		if !stonesettings.IsInternal(key) && (len(changes) == 0 || hasKey(changes, key)) {
 			shown[key] = value
 		}
 	}

@@ -27,14 +27,13 @@ type Options struct {
 	Stones []status.View
 	// Ask asks a stone for its status, by its name in the container.
 	Ask status.Asker
-	// Credentials is the hook of T8: where the view first changes a setting it asks the
-	// administrator's login of a stone through it. Nil in T7, which only looks and never calls it.
-	Credentials func(stone string) error
-	Profile     Profile
-	Palette     string // a palette of internal/theme
-	Dark        bool
-	Locale      format.Locale
-	Now         func() time.Time // the clock; time.Now if nil
+	// Configure reads and changes the settings of a stone (T8). Nil: the view only looks, has no settings screen and no flags.
+	Configure Configurer
+	Profile   Profile
+	Palette   string // a palette of internal/theme
+	Dark      bool
+	Locale    format.Locale
+	Now       func() time.Time // the clock; time.Now if nil
 	// Input and Output are the terminal; the standard ones if nil.
 	Input  io.Reader
 	Output io.Writer
@@ -56,10 +55,11 @@ const (
 // row is a stone in the table, with what its asking needs.
 type row struct {
 	view     status.View
-	inFlight bool          // an ask of this stone is out: never two
-	gen      int           // the tick which may start the next ask; an older one is ignored
-	delay    time.Duration // of the ask after the last one
-	history  time.Time     // when the day was last asked for and answered
+	inFlight bool           // an ask of this stone is out: never two
+	gen      int            // the tick which may start the next ask; an older one is ignored
+	delay    time.Duration  // of the ask after the last one
+	history  time.Time      // when the day was last asked for and answered
+	set      *stoneSettings // what the view holds of the settings of the stone; nil until the screen was opened
 }
 
 // gone is whether the stone has not answered at its last ask, or never.
@@ -101,6 +101,17 @@ type stonesModel struct {
 	timeout time.Duration
 	// after starts the wait for a message; time-based, and replaced by the tests.
 	after func(d time.Duration, msg tea.Msg) tea.Cmd
+	// The settings (T8): the screen, what is open over it, the stone it is of, and the keys typed into what is open.
+	screen   screenKind
+	sub      subKind
+	cur      string
+	edit     editState
+	typed    []byte // the passphrase being typed: never drawn, zeroed when it is not needed
+	field    string // the account or the pool being typed
+	stage    int    // 0 the account, 1 the passphrase
+	purpose  purposeKind
+	lastKey  time.Time // the last key on a screen of the settings, for the forgetting of the logins
+	flagsTop int
 }
 
 func newStones(opts Options) *stonesModel {
@@ -252,6 +263,7 @@ func (m *stonesModel) move(to int) {
 
 // Update is the model of the program.
 func (m *stonesModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	m.expire()
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.w, m.h = msg.Width, msg.Height
@@ -260,12 +272,24 @@ func (m *stonesModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, tea.Quit
 	case tea.KeyPressMsg:
 		return m.key(msg)
+	case tea.PasteMsg:
+		m.paste(msg.Content)
 	case tea.MouseClickMsg:
 		if msg.Button == tea.MouseLeft {
 			m.click(msg.X, msg.Y)
 		}
 	case tea.MouseWheelMsg:
 		m.wheel(msg)
+	case settingsMsg:
+		return m, m.settled(msg)
+	case settingsReleased:
+		if r := m.find(msg.name); r != nil {
+			r.inFlight = false
+			if r.set != nil {
+				r.set.out = nil
+			}
+			return m, m.afterSlot(r)
+		}
 	case clockMsg:
 		return m, m.after(time.Second, clockMsg{})
 	case stoneMsg:
@@ -273,7 +297,7 @@ func (m *stonesModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case releasedMsg:
 		if r := m.find(msg.name); r != nil {
 			r.inFlight = false
-			return m, m.after(r.delay, tickMsg{name: r.view.Name, gen: r.gen})
+			return m, m.afterSlot(r)
 		}
 	case tickMsg:
 		if r := m.find(msg.name); r != nil && r.gen == msg.gen && !r.inFlight {
@@ -302,10 +326,14 @@ func (m *stonesModel) answered(msg stoneMsg) tea.Cmd {
 		return func() tea.Msg { <-late; return releasedMsg{name} }
 	}
 	r.inFlight = false
-	return m.after(r.delay, tickMsg{name: r.view.Name, gen: r.gen})
+	return m.afterSlot(r)
 }
 
 func (m *stonesModel) key(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	if m.screen != screenMain {
+		m.lastKey = m.now()
+		return m.settingsKeys(msg)
+	}
 	page := max(1, m.geometry().tableRows-1)
 	switch msg.String() {
 	case "q", "esc", "ctrl+c":
@@ -326,12 +354,28 @@ func (m *stonesModel) key(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.day = !m.day
 	case "r":
 		return m, tea.Batch(m.refresh()...)
+	case "s":
+		if m.opts.Configure != nil {
+			return m, m.openSettings()
+		}
+	case "f":
+		if m.opts.Configure != nil {
+			m.screen, m.flagsTop = screenFlags, 0
+			m.lastKey = m.now()
+		}
 	}
 	return m, nil
 }
 
 // click selects the stone of a row of the table; a click elsewhere is ignored.
 func (m *stonesModel) click(x, y int) {
+	if m.screen == screenFlags {
+		return // the flags screen has no table to select in
+	}
+	if m.screen == screenSettings {
+		m.clickSettings(x, y)
+		return
+	}
 	g := m.geometry()
 	if m.tooSmall() || x < 1 || x > m.w-2 {
 		return
@@ -343,6 +387,13 @@ func (m *stonesModel) click(x, y int) {
 
 // wheel moves the selection when the pointer is over the table.
 func (m *stonesModel) wheel(msg tea.MouseWheelMsg) {
+	if m.screen == screenFlags {
+		return
+	}
+	if m.screen == screenSettings {
+		m.wheelSettings(msg)
+		return
+	}
 	g := m.geometry()
 	if m.tooSmall() || msg.Y < g.tableY || msg.Y >= g.tableY+g.tableH {
 		return

@@ -35,6 +35,10 @@ func run(model tea.Model, opts Options) error {
 	if opts.Width > 0 && opts.Height > 0 {
 		programOptions = append(programOptions, tea.WithWindowSize(opts.Width, opts.Height))
 	}
+	// The typed passphrases are zeroed when the view ends, by whatever it ends: a key, the context, a panic.
+	if wiper, ok := model.(interface{ wipeAll() }); ok {
+		defer wiper.wipeAll()
+	}
 	_, err := tea.NewProgram(model, programOptions...).Run()
 	return ended(err)
 }

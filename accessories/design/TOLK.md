@@ -5,9 +5,9 @@ Project: EDS (Encrypted Data Share), https://github.com/HaugrNet/eds
 Status: Tolk has three tasks, files, monitoring and configuring (owner, 2026-12-10; `TOLK-NEXT.md`, R9-TOLK-9).
 Built and tried against a stone, on Linux only: the file commands, `tolk status` with `--watch`, the status keys,
 and settings which can be read and changed. Built and tested against the fake stone, the model and a pipe, not yet on
-a real terminal: the stones view `tolk monitor` (T7). Never tried: a run against two real stones, the view on a
-real terminal, Windows and macOS. Open: the path prefix for files (T6), and the hints and the check of
-configuration (T8). Chat, features, presence, the socket client and the terminal screens of the old model are gone (T3), so
+a real terminal: the stones view `tolk monitor` (T7) and its settings screen with the hints and the rules of
+configuration (T8). Never tried: a run against two real stones, the view on a real terminal, the step of
+`together.ts` which changes settings, Windows and macOS. Open: the path prefix for files (T6). Chat, features, presence, the socket client and the terminal screens of the old model are gone (T3), so
 bare `tolk` prints the help (whether it should start the stones view on a terminal is an open question of the owner);
 rooms administration, members, invitations, the QR code and the account acts are gone
 (T4): Tolk lists the rooms the account is in, `tolk rooms`, and nothing more of rooms.
@@ -33,7 +33,7 @@ Tolk has three tasks and no others:
 Rules which hold for all three:
 
 - A cross-platform Go program, usable in scripts (non-interactive). Its one terminal screen is the stones view,
-  `tolk monitor` (T7; the old panes and the chat model were deleted with T3); every other command, and `tolk monitor`
+  `tolk monitor` (T7, with the settings screen of T8; the old panes and the chat model were deleted with T3); every other command, and `tolk monitor`
   without a terminal, is for scripts, and bare `tolk` prints the help.
 - Independent of any one stone: several stones in one command, and transfers between them.
 - Pipes work: data on standard output, everything else on standard error.
@@ -83,8 +83,9 @@ Rules which hold for all three:
   stone tells), so a stone which hangs is given up after 15 seconds and does not hold the others; a stone which does
   not answer keeps its numbers, is marked with the time of its last answer, is asked again after twice the time
   (at most 30 seconds) and at its own interval again when it answers. A stone is read with its status key, or with
-  the session of the account which the container holds for it, and asks for nothing more: once the container is open (before the screen starts) no passphrase, no login in
-  the view, nothing is saved. The view shows only the general numbers of the status. Known limit: the container is
+  the session of the account which the container holds for it, and asks for nothing more to look: once the container is open (before the screen starts) no passphrase
+  and no login are asked for the status, and nothing is saved. The settings screen (`s`, Task 3) is the one place where
+  the view asks for a login, at the first change of a setting of a stone. The view shows only the general numbers of the status. Known limit: the container is
   opened as `tolk status` opens it, through a running agent if there is one, and a login through the agent holds
   the agent's lock for up to a minute, so one hanging stone which is read by its account (no key) can delay the other
   agent calls for that time.
@@ -100,9 +101,21 @@ Rules which hold for all three:
 - Exists: the settings of a stone are read with `tolk stone settings` and changed with `tolk stone set`,
   through the stone; the own settings of Tolk are `tolk settings`. The stone refuses what the role of the
   account does not allow.
-- Planned (T8): the settings in the stones view; a hint, with the value to set, for what needs the container
-  (`EDS_DB_POOL_SIZE` and the stream limits below it, R9-HTTP-2); the check for configuration which does not
-  fit together (R9-HTTP-1, TOPIC6-6, OPS4-4). Nothing of this exists yet: no hints and no check.
+- Built (T8): the settings screen of the stones view (`tolk monitor`, key `s` on a stone). It lists the settings the
+  stone gives (never `eds.is.ready`) with the default, a mark for a value which needs care and a flag for a rule
+  broken; Enter edits one value (checked here for its kind, the range is the stone's), `y` after a confirm sends exactly
+  that one key. Reading needs a session of any administrator (the container's own, so no login); a change needs the
+  Stone Administrator's PASSPHRASE, so the view asks for the account and passphrase at the first change of a stone
+  (a stone kept with a status key only: also for reading, with `l`). Four rules over one stone's values, each a pure
+  function (`internal/stonesettings`): `STREAMS-POOL` (the streams need a pool bigger than the stone has: the stone
+  keeps a reserve of a fifth, at least 4), `TOTAL-INLINE` (the ceiling for all content is below the largest inline content), `LOAD-OFF` (no load gathered) and `IN-MEMORY` (the stone is on the in-memory database); a flag
+  offers the fix (`x`) where a setting ends it, else says to see the hints. The hints name what only the container
+  of the stone can change (`EDS_DB_POOL_SIZE` and others, R9-HTTP-2). Limits: no rule spans two stones; the stone
+  does not tell its pool, so the screen assumes the default of 30 until `p` states it (kept for the run only); there
+  is no ETag, so between the screen's last read and the change a short window remains in which another
+  administrator's change to the same key is overwritten (the screen reads again just before sending and, when the
+  value differs from the one shown, shows it and asks again). The screen does not change the container's own
+  settings (`EDS_*`, only the hints say so) and keeps nothing on disk.
 
 ## How a file is named
 
@@ -227,7 +240,8 @@ Maven with the profile `cli`, or by `./eds.sh build tolk`.
       ├── client/      hand-written, checked against the contract by a test
       ├── service/     the stones, the rooms read as a list, files, the proof of an act which lasts
       ├── commands/    subcommands on `flag`, help and manual page
-      ├── tui/         the stones view of `tolk monitor` (T7)
+      ├── tui/         the stones view of `tolk monitor` (T7) and its settings screen (T8)
+      ├── stonesettings/ the table of the stone's settings, the rules, the hints (T8)
       ├── status/      the status of stones and its view
       ├── agent/       the agent and its socket
       ├── config/      config.json: settings and the encrypted container
@@ -332,7 +346,18 @@ last"). Tolk takes it from the container, which keeps it for each stone: `tolk s
 passphrase out, so the command opens the container itself: with `TOLK_PASSPHRASE_FILE` from the file, else with a
 prompt at a terminal (once for the command), else it fails with exit code 3 and says so. A wrong passphrase is a refusal
 and is not retried. There are no new flags. Like the container's own opening, Tolk keeps the passphrase in a string for the
-life of the process (a Go string cannot be wiped); nothing is logged or written. The acts which were
+life of the process (a Go string cannot be wiped); nothing is logged or written. The stones view (T8) is the other place: it
+asks for the account and passphrase at the first change of a stone, types it into one buffer of a fixed 512 bytes (it never grows, so no
+partial copy is left by a reallocation; what does not fit is not taken), holds the passphrase as a byte slice per stone, never
+draws or logs it and takes it out of any text the stone sends back, and zeroes that slice when the person presses `l`,
+when the stone refuses it (401), when the view ends (also after a panic) and after 5 minutes without a key by the screen's
+clock. Each ask works on a copy of its own, zeroed when the ask ends. What is NOT protected: the characters typed or
+pasted are Go strings on their way in (the terminal library hands them over as strings), and the JSON of the call holds
+the passphrase as a string, which a Go program cannot wipe; those copies stay until the memory is reused, so the wiping
+narrows the time a long-lived copy exists, it does not make a memory dump of the running process safe. Unattended
+terminal: until the login is forgotten (at most 5 minutes after the last key, sooner on `l`), whoever sits at the terminal
+can change settings of that stone as the Stone Administrator, each change only after the `y` of its confirm; a person who
+leaves the terminal presses `l` or ends the view. The acts which were
 lasting before T4 (`tolk user new|role|rm`, `tolk add`, `tolk access`, `tolk invite`) are gone with their commands.
 
 Authentication: through the agent, which holds a session per stone (see above), so a
@@ -679,7 +704,7 @@ was built. The design, the backend and the convention both clients follow are in
   `tolk stone name`.
 - `tolk status [stone …]`: a table of the stones, or JSON for scripts.
 - `tolk status --watch`: the live view, with bars and curves in the terminal.
-- `tolk monitor`: the stones on one screen (T7; see "Task 2: monitoring").
+- `tolk monitor`: the stones on one screen (T7; see "Task 2: monitoring"), with the settings of a stone (T8; "Task 3: configuring").
 - The fake stone in the tests answers the status.
 
 ### Phase M3: Tolk

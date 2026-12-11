@@ -32,7 +32,7 @@ func (c *command) init(args []string) error {
 	if err != nil {
 		return exit.New(exit.Other, "%v", err)
 	}
-	c.note(i18n.T("The container will be kept in %s.", path))
+	c.note("%s", i18n.T("The container will be kept in %s.", path))
 	var passphrase string
 	if os.Getenv(service.EnvPassphraseFile) != "" {
 		passphrase, err = service.ContainerPassphrase(nil)
@@ -71,7 +71,7 @@ func (c *command) init(args []string) error {
 	if err := config.Save(file); err != nil {
 		return exit.New(exit.Other, "%v", err)
 	}
-	c.note(i18n.T("Created the container. Add a stone with 'tolk register stone <name>'."))
+	c.note("%s", i18n.T("Created the container. Add a stone with 'tolk register stone <name>'."))
 	return nil
 }
 
@@ -95,7 +95,7 @@ func (c *command) save(container *config.Container, passphrase string) error {
 	}
 	if agent.Running() {
 		if _, err := agent.Ask(agent.Request{Op: "load", Container: container}); err != nil {
-			c.note(i18n.T("The agent still has the old container: %v. Run 'tolk logout' and 'tolk login'.", err))
+			c.note("%s", i18n.T("The agent still has the old container: %v. Run 'tolk logout' and 'tolk login'.", err))
 		}
 	}
 	return nil
@@ -109,7 +109,7 @@ func (c *command) login(args []string) error {
 		return err
 	}
 	if agent.Running() {
-		c.note(i18n.T("The container is already unlocked; the agent is running."))
+		c.note("%s", i18n.T("The container is already unlocked; the agent is running."))
 		return nil
 	}
 	container, err := service.Unlock(c.prompt())
@@ -130,9 +130,9 @@ func (c *command) login(args []string) error {
 		return exit.New(exit.Other, "%s", i18n.T("Cannot start the agent: %v", err))
 	}
 	if *lifetime > 0 {
-		c.note(i18n.T("Unlocked until %s, or until 'tolk logout'.", time.Now().Add(*lifetime).Format("15:04")))
+		c.note("%s", i18n.T("Unlocked until %s, or until 'tolk logout'.", time.Now().Add(*lifetime).Format("15:04")))
 	} else {
-		c.note(i18n.T("Unlocked until 'tolk logout'."))
+		c.note("%s", i18n.T("Unlocked until 'tolk logout'."))
 	}
 	return nil
 }
@@ -143,12 +143,12 @@ func (c *command) logout(args []string) error {
 		return err
 	}
 	if !agent.Running() {
-		c.note(i18n.T("No agent is running; the container is locked."))
+		c.note("%s", i18n.T("No agent is running; the container is locked."))
 		return nil
 	}
 	if _, err := agent.Ask(agent.Request{Op: "logout"}); err != nil {
 		return err
 	}
-	c.note(i18n.T("Logged out; the container is locked."))
+	c.note("%s", i18n.T("Logged out; the container is locked."))
 	return nil
 }

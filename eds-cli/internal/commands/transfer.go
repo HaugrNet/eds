@@ -213,7 +213,7 @@ func (c *command) send(args []string) error {
 	defer cancel()
 
 	done := func(u *upload, etag string, size int64) (map[string]any, error) {
-		c.note(i18n.T("Sent %s to %s (%s).", u.name, u.t.label, c.locale().Size(size)))
+		c.note("%s", i18n.T("Sent %s to %s (%s).", u.name, u.t.label, c.locale().Size(size)))
 		out := map[string]any{"id": u.dataID, "name": u.name, "size": size, "etag": etag}
 		return out, nil
 	}
@@ -520,9 +520,9 @@ func (c *command) get(args []string) error {
 		return c.printJSON(map[string]any{"id": entry.DataID, "name": entry.DataName, "file": path, "size": size, "resumed": resumed})
 	}
 	if resumed {
-		c.note(i18n.T("Downloaded %s to %s (%s, continued).", entry.DataName, path, c.locale().Size(size)))
+		c.note("%s", i18n.T("Downloaded %s to %s (%s, continued).", entry.DataName, path, c.locale().Size(size)))
 	} else {
-		c.note(i18n.T("Downloaded %s to %s (%s).", entry.DataName, path, c.locale().Size(size)))
+		c.note("%s", i18n.T("Downloaded %s to %s (%s).", entry.DataName, path, c.locale().Size(size)))
 	}
 	return nil
 }
@@ -637,7 +637,7 @@ func (c *command) cp(args []string) error {
 		if err != nil {
 			return nil, err
 		}
-		c.note(i18n.T("Copied %s to %s (%s).", src.label, t.label, c.locale().Size(bar.done)))
+		c.note("%s", i18n.T("Copied %s to %s (%s).", src.label, t.label, c.locale().Size(bar.done)))
 		return map[string]any{"id": u.dataID, "name": u.name, "size": bar.done, "etag": etag}, nil
 	})
 }

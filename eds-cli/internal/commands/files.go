@@ -141,7 +141,7 @@ func (c *command) mkdir(args []string) error {
 		if err != nil {
 			return nil, err
 		}
-		c.note(i18n.T("Made the folder %s.", t.label))
+		c.note("%s", i18n.T("Made the folder %s.", t.label))
 		return map[string]any{"id": id}, nil
 	})
 }
@@ -194,7 +194,7 @@ func (c *command) rename(args []string) error {
 		if err != nil {
 			return nil, err
 		}
-		c.note(i18n.T("Renamed %s to %q.", t.label, pos[1]))
+		c.note("%s", i18n.T("Renamed %s to %q.", t.label, pos[1]))
 		return map[string]any{"id": entry.DataID, "name": pos[1]}, nil
 	})
 }
@@ -241,7 +241,7 @@ func (c *command) rm(args []string) error {
 		if err != nil {
 			return nil, err
 		}
-		c.note(i18n.T("Deleted %s.", t.label))
+		c.note("%s", i18n.T("Deleted %s.", t.label))
 		return map[string]any{"id": entry.DataID, "deleted": true}, nil
 	})
 }
@@ -409,7 +409,7 @@ func (c *command) mv(args []string) error {
 				return nil, err
 			}
 		}
-		c.note(i18n.T("Moved %s to %s.", t.label, to[0].label))
+		c.note("%s", i18n.T("Moved %s to %s.", t.label, to[0].label))
 		return map[string]any{"id": id, "name": dest.name, "room": to[0].room.Name}, nil
 	})
 }

@@ -75,14 +75,14 @@ func (c *command) stoneKey(args []string) error {
 		if c.json() {
 			return c.printJSON(map[string]any{"stone": stone.Name, "label": pos[0], "key": key, "url": stone.URL})
 		}
-		c.note(i18n.T("The status key %q of %s. It is shown only now. It reads the status of the stone and nothing else; give it to whoever looks after the stone, with the address %s.", pos[0], stone.Name, stone.URL))
+		c.note("%s", i18n.T("The status key %q of %s. It is shown only now. It reads the status of the stone and nothing else; give it to whoever looks after the stone, with the address %s.", pos[0], stone.Name, stone.URL))
 		c.say("%s", key)
 		return nil
 	case "withdraw":
 		if err := stone.Do(ctx, func(token string) error { return stone.Client.WithdrawStatusKey(ctx, token, pos[0]) }); err != nil {
 			return err
 		}
-		c.note(i18n.T("Withdrew the status key %q of %s. Whoever uses it is refused from now on.", pos[0], stone.Name))
+		c.note("%s", i18n.T("Withdrew the status key %q of %s. Whoever uses it is refused from now on.", pos[0], stone.Name))
 	}
 	var labels []string
 	if err := stone.Do(ctx, func(token string) error {

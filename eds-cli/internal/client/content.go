@@ -57,6 +57,7 @@ type Content struct {
 	Partial bool   // the stone sent the requested range (206), not all of it
 	Length  int64  // bytes in Body; -1 if the stone didn't say
 	Total   int64  // size of the whole content; -1 if the stone didn't say
+	Start   int64  // first byte of Body in the content, from the Content-Range of a 206; -1 if there is none
 	ETag    string // identifies this content, for resuming
 	Type    string // media type
 }
@@ -131,17 +132,37 @@ func (c *Client) contentOnce(ctx context.Context, method, token, dataID string, 
 		Partial: resp.StatusCode == http.StatusPartialContent,
 		Length:  resp.ContentLength,
 		Total:   resp.ContentLength,
+		Start:   0,
 		ETag:    resp.Header.Get("ETag"),
 		Type:    resp.Header.Get("Content-Type"),
 	}
 	if out.Partial {
-		// Content-Range: bytes from-to/total
-		out.Total = -1
-		if _, total, ok := strings.Cut(resp.Header.Get("Content-Range"), "/"); ok {
-			if n, err := strconv.ParseInt(total, 10, 64); err == nil {
-				out.Total = n
-			}
-		}
+		out.Total, out.Start = contentRange(resp.Header.Get("Content-Range"))
 	}
 	return out, nil
+}
+
+// contentRange reads "bytes first-last/total" of a 206: the total and the first
+// byte; -1 for what the header doesn't say, or says in another form.
+func contentRange(header string) (total, start int64) {
+	total, start = -1, -1
+	rest, ok := strings.CutPrefix(header, "bytes ")
+	if !ok {
+		return total, start
+	}
+	span, size, ok := strings.Cut(rest, "/")
+	if !ok {
+		return total, start
+	}
+	if n, err := strconv.ParseInt(size, 10, 64); err == nil && n >= 0 {
+		total = n
+	}
+	first, _, ok := strings.Cut(span, "-")
+	if !ok {
+		return total, start
+	}
+	if n, err := strconv.ParseInt(first, 10, 64); err == nil && n >= 0 {
+		start = n
+	}
+	return total, start
 }

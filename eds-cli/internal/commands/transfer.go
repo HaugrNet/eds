@@ -437,15 +437,15 @@ func (c *command) get(args []string) error {
 	// The unfinished download is kept beside the file, with the ETag of the
 	// content it is a part of, so it is only continued with the same content.
 	part, tag := path+".eds-part", path+".eds-part.etag"
-	var from int64
-	etag := ""
-	if size, ok := safefile.Regular(part); ok && size > 0 {
-		// Only an ordinary file is continued: a link which someone put there
-		// is not read, and not written through.
-		if data, err := safefile.Read(tag, 1024); err == nil && len(data) > 0 {
-			from, etag = size, strings.TrimSpace(string(data))
+	// Only the work of this user alone is continued (see continuable); the
+	// part is held open from here to the end of the write, so what was checked
+	// is what is written to.
+	kept, from, etag := continuable(part, tag)
+	defer func() {
+		if kept != nil {
+			kept.Close()
 		}
-	}
+	}()
 	download := func() (*client.Content, error) {
 		var content *client.Content
 		err := t.stone.Do(ctx, func(token string) error {
@@ -462,6 +462,21 @@ func (c *command) get(args []string) error {
 		from, etag = 0, ""
 		content, err = download()
 	}
+	if err == nil && content.Partial && content.Start != from {
+		// A 206 which does not start where the part ends (or says nowhere
+		// where it starts) is not appended to the part: its body is given up
+		// and the download starts again, once, from the beginning.
+		content.Body.Close()
+		if from == 0 {
+			return exit.New(exit.Other, "%s", i18n.T("The stone sent a part of %s which was not asked for.", entry.DataName))
+		}
+		from, etag = 0, ""
+		content, err = download()
+		if err == nil && content.Partial {
+			content.Body.Close()
+			return exit.New(exit.Other, "%s", i18n.T("The stone sent a part of %s which was not asked for.", entry.DataName))
+		}
+	}
 	if err != nil {
 		return err
 	}
@@ -475,11 +490,16 @@ func (c *command) get(args []string) error {
 	}
 	// The part and its ETag are made new (a file or link which was there is
 	// removed, a link which appears meanwhile makes the open fail), or, to
-	// continue, an ordinary file is appended to; never written through a link.
+	// continue, the part which was checked and kept open is written to; never
+	// through a link.
 	var file *os.File
 	if resumed {
-		file, err = safefile.Append(part)
+		file, kept = kept, nil
 	} else {
+		if kept != nil {
+			kept.Close()
+			kept = nil
+		}
 		file, err = safefile.Fresh(part)
 	}
 	if err != nil {
@@ -525,6 +545,32 @@ func (c *command) get(args []string) error {
 		c.note("%s", i18n.T("Downloaded %s to %s (%s).", entry.DataName, path, c.locale().Size(size)))
 	}
 	return nil
+}
+
+// continuable opens the unfinished part of a download to continue it, with its
+// size and the ETag of the content it is a part of; nil, 0 and "" when it is
+// not to be continued and the download starts over. It is continued only if
+// the part and its tag file are the work of this user alone (an ordinary file,
+// of this user, with one name, no permission for the group or others, opened
+// without following a link) and the tag holds an ETag; otherwise a part which
+// somebody planted would be taken for ours and the stone's rest appended to it.
+func continuable(part, tag string) (file *os.File, size int64, etag string) {
+	file, err := safefile.Append(part)
+	if err != nil {
+		return nil, 0, ""
+	}
+	info, err := file.Stat()
+	if err != nil || info.Size() == 0 {
+		file.Close()
+		return nil, 0, ""
+	}
+	data, err := safefile.Read(tag, 1024)
+	etag = strings.TrimSpace(string(data))
+	if err != nil || etag == "" {
+		file.Close()
+		return nil, 0, ""
+	}
+	return file, info.Size(), etag
 }
 
 // downloadLimit is the most a download may be, in bytes: the flag, else the

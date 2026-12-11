@@ -42,6 +42,8 @@ type Stone struct {
 	asleep                  bool
 	// The knobs of a status which is slow, never comes, or is short of a measure (knobs.go).
 	knobs knobs
+	// The knobs of a continued download (ranges.go).
+	ranges rangeKnobs
 	// MaxSize refuses larger content with 413, when above zero.
 	MaxSize int64
 	// Uploads counts the content uploads, and Chunked those without a length.
@@ -99,6 +101,7 @@ func New(adminPassphrase string) *Stone {
 		settings: map[string]string{"eds.session.timeout.minutes": "480", "eds.crypto.hash.algorithm": "SHA_512", "eds.is.ready": "true", "eds.stone.name": ""},
 	}
 	s.accounts["admin"] = &account{id: s.id("m"), name: "admin", passphrase: adminPassphrase, admin: true, first: true}
+	s.ranges.abandoned = make(chan struct{}, 16)
 	s.Server = httptest.NewServer(http.HandlerFunc(s.serve))
 	// As a stone which Rune's Stone Administrator set up: it offers the
 	// features Rune and Tolk know.
@@ -693,15 +696,22 @@ func (s *Stone) content(w http.ResponseWriter, r *http.Request, id string, data 
 		return
 	}
 	content, status := e.Content, 200
+	s.ranges.note(r)
+	lie, lieStart, headerOff := s.ranges.answer()
 	if spec := r.Header.Get("Range"); strings.HasPrefix(spec, "bytes=") && (r.Header.Get("If-Range") == "" || r.Header.Get("If-Range") == e.ETag) {
 		from, _ := strconv.Atoi(strings.TrimSuffix(strings.TrimPrefix(spec, "bytes="), "-"))
+		if lie {
+			from = min(lieStart, len(content))
+		}
 		if from >= len(content) {
 			w.Header().Set("Content-Range", fmt.Sprintf("bytes */%d", len(content)))
 			fail(416, "The requested range is outside the content.")
 			answer(nil)
 			return
 		}
-		w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", from, len(content)-1, len(content)))
+		if !(lie && headerOff) {
+			w.Header().Set("Content-Range", rangeHeader(from, len(content)-1, len(content)))
+		}
 		content, status = content[from:], 206
 	}
 	w.Header().Set("ETag", e.ETag)
@@ -709,7 +719,9 @@ func (s *Stone) content(w http.ResponseWriter, r *http.Request, id string, data 
 	w.Header().Set("Content-Length", strconv.Itoa(len(content)))
 	w.WriteHeader(status)
 	if r.Method != http.MethodHead {
-		_, _ = w.Write(content)
+		if _, err := w.Write(content); err != nil {
+			s.ranges.abandon()
+		}
 	}
 }
 

@@ -280,6 +280,7 @@
   "The stone redirected from https to plain http, which Tolk doesn't follow.": "Der Stein hat von https auf einfaches http umgeleitet; dem folgt Tolk nicht.",
   "The stone redirected too often.": "Der Stein hat zu oft umgeleitet.",
   "The stone sent more of %s than it announced or than is allowed (%s); the download was stopped and the part removed.": "Der Stein hat mehr von %s gesendet, als er angekündigt hat oder als erlaubt ist (%s); der Download wurde gestoppt und der angefangene Teil entfernt.",
+  "The stone sent a part of %s which was not asked for.": "Der Stein hat einen Teil von %s gesendet, der nicht angefordert war.",
   "The stone sent more of %s than it announced or than is allowed (%s); the download was stopped.": "Der Stein hat mehr von %s gesendet, als er angekündigt hat oder als erlaubt ist (%s); der Download wurde gestoppt.",
   "Warning: this stone would be reached through the proxy %s (HTTP_PROXY), which would see the login and the passphrase readable and changeable. To avoid that, add %s to NO_PROXY.": "Achtung: dieser Stein würde über den Proxy %s (HTTP_PROXY) erreicht, der die Anmeldung und die Passphrase lesbar und veränderbar sehen würde. Um das zu vermeiden, nimm %s in NO_PROXY auf.",
   "Warning: %s is plain http. The passphrase and everything which is said cross the network readable and changeable.": "Achtung: %s ist einfaches http. Die Passphrase und alles, was gesagt wird, gehen lesbar und veränderbar durch das Netz.",

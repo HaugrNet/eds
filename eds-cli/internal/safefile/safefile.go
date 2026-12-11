@@ -149,21 +149,43 @@ func Exists(path string) bool {
 	return err == nil
 }
 
-// Append opens an ordinary file to continue it. A link or another kind of
-// file is refused.
-func Append(path string) (*os.File, error) {
-	if _, ok := Regular(path); !ok {
-		return nil, fmt.Errorf("%s is not an ordinary file", path)
+// openPrivate opens a file of this user alone, to continue or to read it: the
+// open comes first (never through a link, never waiting on a named pipe) and
+// what it is is asked of the descriptor, so there is no gap between the check
+// and the use. An ordinary file, owned by the user, with one name and no
+// permission for the group or others (on Windows only the first of these).
+func openPrivate(path string, flag int) (*os.File, error) {
+	if err := beforeOpen(path); err != nil {
+		return nil, err
 	}
-	return os.OpenFile(path, os.O_WRONLY|os.O_APPEND|noFollow, 0o600)
+	file, err := os.OpenFile(path, flag|noFollow, 0)
+	if err != nil {
+		return nil, err
+	}
+	info, err := file.Stat()
+	if err != nil {
+		file.Close()
+		return nil, err
+	}
+	if !info.Mode().IsRegular() || !private(info) {
+		file.Close()
+		return nil, fmt.Errorf("%s is not an ordinary file of yours which only you can use", path)
+	}
+	return file, nil
 }
 
-// Read reads an ordinary file of up to limit bytes; a link is refused.
+// Append opens a file to continue it, for writing at its end. Only the work of
+// this user alone is continued (see openPrivate): a link, another kind of
+// file, a file of somebody else, one with a second name or one which others
+// can write is refused, and the caller starts over with Fresh.
+func Append(path string) (*os.File, error) {
+	return openPrivate(path, os.O_RDWR|os.O_APPEND)
+}
+
+// Read reads a file of up to limit bytes which is the work of this user alone
+// (see openPrivate).
 func Read(path string, limit int64) ([]byte, error) {
-	if _, ok := Regular(path); !ok {
-		return nil, fmt.Errorf("%s is not an ordinary file", path)
-	}
-	file, err := os.OpenFile(path, os.O_RDONLY|noFollow, 0)
+	file, err := openPrivate(path, os.O_RDONLY|nonBlock)
 	if err != nil {
 		return nil, err
 	}

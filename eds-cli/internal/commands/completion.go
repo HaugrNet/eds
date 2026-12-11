@@ -36,7 +36,7 @@ var commonFlags = map[string][]string{
 
 // Short forms of the commands, as dispatch reads them.
 var verbAliases = map[string]string{
-	"cal": "calendar", "keys": "key", "feature": "features", "entries": "entry",
+	"cal": "calendar", "feature": "features", "entries": "entry",
 	"plans": "plan", "stones": "stone", "server": "stone", "haugr": "stone",
 }
 

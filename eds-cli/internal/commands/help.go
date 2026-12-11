@@ -126,7 +126,7 @@ func helpTopics() []helpTopic {
 						i18n.T("The version and kind of system of a stone.")),
 					cmd("tolk accept [<invitation link>] [--link-stdin] [--stone <name>] [--default] [--insecure-http]",
 						i18n.T("Join with an invitation: you choose your passphrase, and the stone of the invitation is added.")),
-					text(i18n.T("The invitation link holds a token which works once and, for a chamber, its key. Give it on standard input (--link-stdin; with --passphrase-stdin it is the first line and the passphrase the second) or in TOLK_INVITE_LINK, not as an argument: other users of this computer can read an argument in the process list, and the shell keeps it in its history. Without any of them Tolk asks.")),
+					text(i18n.T("The invitation link holds a token which works once. A link into a chamber also holds a secret which Tolk does not use: it joins the account, says that the link is for a chamber, and leaves the chamber to Rune. Give the link on standard input (--link-stdin; with --passphrase-stdin it is the first line and the passphrase the second) or in TOLK_INVITE_LINK, not as an argument: other users of this computer can read an argument in the process list, and the shell keeps it in its history. Without any of them Tolk asks.")),
 					text(i18n.T("Where Tolk asks for a passphrase on a stone, --passphrase-stdin reads it from standard input instead.")),
 				}},
 				{i18n.T("Unlocking"), []helpItem{
@@ -167,8 +167,8 @@ func helpTopics() []helpTopic {
 				{i18n.T("Rooms"), []helpItem{
 					cmd("tolk rooms [--stone <name>]",
 						i18n.T("The rooms on a stone, and your access to each.")),
-					cmd("tolk room new <room> [--chamber] [--features chat,calendar,plans,location,calls]",
-						i18n.T("Make a room; you administer it. --chamber makes a chamber, whose chat and entries Tolk encrypts before the stone gets them; Tolk does not work with its files ('tolk help chambers'). --features names the features of the room; without it, the room has the chat.")),
+					cmd("tolk room new <room> [--features chat,calendar,plans,location,calls]",
+						i18n.T("Make a room; you administer it. --features names the features of the room; without it, the room has the chat.")),
 					cmd("tolk room rename <room> <name>",
 						i18n.T("Rename a room.")),
 					cmd("tolk room avatar <picture>|none --room <room>",
@@ -219,30 +219,11 @@ func helpTopics() []helpTopic {
 		},
 		{
 			name:    "chambers",
-			summary: i18n.T("Chambers, rooms the stone can't read, and your keys for them: key"),
-			words:   []string{"chamber", "key", "keys", "fingerprint", "e2e"},
+			summary: i18n.T("Chambers, which Tolk does not work with: use Rune"),
+			words:   []string{"chamber"},
 			sections: []helpSection{
 				{i18n.T("Chambers"), []helpItem{
-					text(i18n.T("A chamber is a room whose chat and feature entries Tolk encrypts on your device, with a key only the people of the chamber have: the stone stores them and can't read them. Rune does the same. Tolk does not work with the files of a chamber: use Rune for them. What a chamber doesn't hide: who is in it, who wrote when, and the names, types and sizes of its files.")),
-					text(i18n.T("A room is a chamber from the start, or never: 'tolk room new <room> --chamber'. Chat and the features work as in a room. send, get, ls, mkdir, mv, cp and rm refuse a chamber with exit code 7, and so does the files pane of the interactive mode.")),
-					text(i18n.T("An invitation into a chamber carries the key of the chamber in its link, so give the link to the invited person directly. Someone who is added and has no keys yet gets the key of the chamber when an administrator next looks at its members. When a member is removed, the chamber gets a new key.")),
-				}},
-				{i18n.T("Your keys"), []helpItem{
-					text(i18n.T("You get keys with your first chamber on a stone. The private key is kept on the stone, locked with a key only you have: the recovery key. Tolk keeps it in the container.")),
-					cmd("tolk key [<stone>]",
-						i18n.T("Whether you have keys on a stone, whether this device has them, and your fingerprint.")),
-					cmd("tolk key create [<stone>]",
-						i18n.T("Make your keys without making a chamber, e.g. so that others can add you to theirs.")),
-					cmd("tolk key recovery [<stone>]",
-						i18n.T("Show the recovery key, to write down. Whoever has it can read your chambers on that stone.")),
-					cmd("tolk key link [<stone>] [--qr|--no-qr]",
-						i18n.T("Show a link, and at a terminal its QR code, which gives a further device of yours the keys.")),
-					cmd("tolk key unlock [<stone>] [--key-stdin]",
-						i18n.T("Give this device your keys, with the recovery key or the link another device shows.")),
-					cmd("tolk members --room <room>",
-						i18n.T("In a chamber, the members are shown with the fingerprints of their keys. Compare a fingerprint with its owner, by voice or in person, to know that nobody put a key in between.")),
-					cmd("tolk key accept <user> --room <room>",
-						i18n.T("Accept the key of a member which changed since this device last saw it, after you compared its fingerprint. Until then, that member gets no key of a chamber from this device.")),
+					text(i18n.T("A chamber is a room whose content Rune encrypts on the device of each member, so the stone can't read it. Tolk does not work with chambers: it lists one, shows its members, and still renames it, leaves it or changes a member's access as it does for a room, but it refuses what would read or change its files, chat, calendar, plans, location or entries, and adding, removing or inviting members, with exit code 7; the interactive mode shows the refusal. Use Rune for a chamber.")),
 				}},
 			},
 		},
@@ -252,7 +233,7 @@ func helpTopics() []helpTopic {
 			words:   []string{"feature", "calendar", "cal", "plan", "plans", "location", "entry", "entries", "ics"},
 			sections: []helpSection{
 				{i18n.T("Features"), []helpItem{
-					text(i18n.T("A room can have features beside its files: the chat, a calendar, plans with shared costs, and where its people are. The stone offers features, and the administrators of a room switch them on there. The stone stores what a feature keeps and enforces its rules, without knowing what it is; in a chamber it can't read any of it.")),
+					text(i18n.T("A room can have features beside its files: the chat, a calendar, plans with shared costs, and where its people are. The stone offers features, and the administrators of a room switch them on there. The stone stores what a feature keeps and enforces its rules, without knowing what it is.")),
 					cmd("tolk stone features [--stone <name>]\ntolk stone features offer <feature>|all\ntolk stone features withdraw <feature>",
 						i18n.T("The features a stone offers; offering and withdrawing is for its Stone Administrator.")),
 					cmd("tolk features --room <room>\ntolk features on|off|readonly <feature> --room <room>\ntolk features remove <feature> --room <room> [--yes]",
@@ -288,18 +269,18 @@ func helpTopics() []helpTopic {
 						i18n.T("Report where you are; a script can do this from a device which knows. --track also keeps it as a point of your track of the last day, --passing passes it on to who is there now and keeps nothing.")),
 					cmd("tolk location remove --room <room>",
 						i18n.T("Remove what is kept of where you were.")),
-					text(i18n.T("In a room which isn't a chamber, the stone can read the positions while it handles them. For where people are, a chamber is the better place.")),
+					text(i18n.T("The stone can read the positions while it handles them.")),
 				}},
 				{i18n.T("Entries of any feature"), []helpItem{
 					cmd("tolk entry list <feature> --room <room> [--kind <kind>] [--about <id>] [--name <prefix>]\ntolk entry add <feature> <kind> --room <room> [--content <json>] [--about <id>] [--name <name>]\ntolk entry change <feature> <id> --room <room> [--content <json>] [--name <name>]\ntolk entry remove|close|open <feature> <id> --room <room>",
-						i18n.T("The entries of a feature as JSON, also of a feature Tolk doesn't know. The content is read from standard input if --content isn't given. In a chamber Tolk encrypts and decrypts it.")),
+						i18n.T("The entries of a feature as JSON, also of a feature Tolk doesn't know. The content is read from standard input if --content isn't given.")),
 				}},
 			},
 		},
 		{
 			name:    "status",
 			summary: i18n.T("How your stones are: status, and the keys which read it"),
-			words:   []string{"watch", "load", "inventory", "monitor"},
+			words:   []string{"watch", "load", "inventory", "monitor", "key", "keys"},
 			sections: []helpSection{
 				{i18n.T("The status of stones"), []helpItem{
 					text(i18n.T("A stone tells its Stone Administrator how it is: whether it is awake, its storage against the ceiling, how many people are active, the requests, its share of the processors, its memory. Only general numbers: no names, and nothing about a single person, room or file.")),

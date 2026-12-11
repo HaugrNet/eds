@@ -8,10 +8,11 @@ import (
 	"github.com/HaugrNet/eds/eds-cli/internal/i18n"
 )
 
-// Tolk does not work with chambers: until files in a chamber have an
-// end-to-end design, it neither reads nor changes them, and sends the stone
-// no request which names one. A room is marked where the list of rooms is
-// read (Rooms); every file method asks the mark first (Refusal).
+// Tolk does not work with chambers (it has no code for what is in one): it
+// neither reads nor changes anything in a chamber, and sends the stone no
+// request which names one. A room is marked where the list of rooms is read
+// (Rooms); every method which would touch a room's content asks the mark
+// first (Refusal).
 
 // roomMark is what the list of rooms says of a room. Its zero value is
 // unknown, so a Room built by hand fails closed.
@@ -31,6 +32,9 @@ func markOf(row client.Circle) roomMark {
 	return markChamber
 }
 
+// Chamber says whether the stone marks the room as a chamber.
+func (r Room) Chamber() bool { return r.mark == markChamber }
+
 // Refusal is why Tolk does not touch the files of the room; nil for an
 // ordinary room.
 func (r Room) Refusal() *exit.Error {
@@ -44,9 +48,11 @@ func (r Room) Refusal() *exit.Error {
 }
 
 // CheckDestination is the guard before a file is written to a room by send
-// or cp: the mark, and what this device has seen of the room, so that a
-// chamber which the stone now presents as a room is refused too, before any
-// name is sent. The state is asked only of a room the account may write in.
+// or cp: the mark of the list, and, for a room the account may write in, the
+// room's own row read once more, so that a room which became a chamber after
+// the list was read is refused too, before any name is sent. A failed read
+// fails closed. (A chamber which the stone presents with no mark is not
+// recognised: an accepted limit, TOLK.md.)
 func (st *Stone) CheckDestination(ctx context.Context, room *Room) error {
 	if refusal := room.Refusal(); refusal != nil {
 		return refusal
@@ -54,16 +60,25 @@ func (st *Stone) CheckDestination(ctx context.Context, room *Room) error {
 	if !room.CanWrite() {
 		return nil
 	}
-	state, err := st.RoomState(ctx, room.ID)
-	if err != nil {
+	return st.freshMark(ctx, room)
+}
+
+// freshMark reads the row of the room and refuses it unless it is plain.
+func (st *Stone) freshMark(ctx context.Context, room *Room) error {
+	var row *client.Circle
+	if err := st.Do(ctx, func(token string) error {
+		var err error
+		row, err = st.Client.Circle(ctx, token, room.ID)
+		return err
+	}); err != nil {
 		return err
 	}
-	if state.Chamber() {
+	if markOf(*row) != markPlain {
 		return chamberRefusal(room.Name)
 	}
 	return nil
 }
 
 func chamberRefusal(name string) *exit.Error {
-	return &exit.Error{Code: exit.Refused, Reason: exit.ReasonChamber, Message: i18n.T("The room %q is a chamber (end-to-end encrypted). Tolk does not work with chambers: it neither reads nor changes files in it, and nothing was sent. Use Rune for the files of a chamber.", name)}
+	return &exit.Error{Code: exit.Refused, Reason: exit.ReasonChamber, Message: i18n.T("The room %q is a chamber (end-to-end encrypted). Tolk does not work with chambers: it neither reads nor changes anything in it, and nothing was sent. Use Rune for a chamber.", name)}
 }

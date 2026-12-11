@@ -66,7 +66,7 @@ var Operations = []Operation{
 	OpMembers, OpMember, OpCreateMember, OpDeleteMember, OpAlterMember, OpInvite, OpUpdateMember, OpRecovery,
 	OpListRoot, OpListFolder, OpAddData, OpUpdateData, OpDeleteData, OpMoveData, OpUpload, OpDownload, OpHead,
 	OpSettings,
-	OpCircle, OpSetSecrets,
+	OpCircle,
 	OpFeatures, OpOfferFeature, OpWithdrawFeature, OpCircleFeatures, OpSwitchFeature, OpRemoveFeature,
 	OpAddEntry, OpListEntries, OpGetEntry, OpChangeEntry, OpRemoveEntry, OpCloseEntry, OpCountEntries,
 	OpStatus, OpStatusKeys, OpCreateStatusKey, OpWithdrawStatusKey,
@@ -109,9 +109,6 @@ type ProcessMemberRequest struct {
 	Avatar         *string `json:"avatar,omitempty"`
 	CircleID       string  `json:"circleId,omitempty"`
 	TrustLevel     string  `json:"trustLevel,omitempty"`
-	PublicKey      string  `json:"publicKey,omitempty"`
-	Vault          string  `json:"vault,omitempty"`
-	Secret         string  `json:"secret,omitempty"`
 	ClaimCode      string  `json:"claimCode,omitempty"`
 	Recovery       string  `json:"recovery,omitempty"`
 }
@@ -187,21 +184,13 @@ type ProcessCircleResponse struct {
 
 // ProcessTrusteeRequest adds or changes a membership.
 type ProcessTrusteeRequest struct {
-	// The credentials of the acts which last (see Proof); the resource operation of the Trustee's secret has none.
+	// The credentials of the acts which last (see Proof).
 	AccountName    string `json:"accountName,omitempty"`
 	Credential     string `json:"credential,omitempty"`
 	CredentialType string `json:"credentialType,omitempty"`
 	CircleID       string `json:"circleId,omitempty"`
 	MemberID       string `json:"memberId,omitempty"`
 	TrustLevel     string `json:"trustLevel,omitempty"`
-	// Secret is the Trustee's secret; a pointer, as an empty one clears it.
-	Secret    *string         `json:"secret,omitempty"`
-	CircleKey *string         `json:"circleKey,omitempty"`
-	Secrets   []TrusteeSecret `json:"secrets,omitempty"`
-	// KeyVersion is the version of a chamber's key a request of secrets
-	// stands on (0 when there is none yet); the stone sets nothing, and
-	// answers 412, if its key is of another.
-	KeyVersion *int `json:"keyVersion,omitempty"`
 }
 
 // ProcessTrusteeResponse is the answer to it.
@@ -403,7 +392,10 @@ func (c *Client) Trustees(ctx context.Context, token, circleID string) ([]Truste
 
 // AddTrustee adds a user to a room; it lasts, so it carries the passphrase.
 func (c *Client) AddTrustee(ctx context.Context, proof Proof, circleID, memberID, trustLevel string) error {
-	return c.AddTrusteeWithSecret(ctx, proof, circleID, memberID, trustLevel, "")
+	out := &ProcessTrusteeResponse{}
+	in := ProcessTrusteeRequest{AccountName: proof.Account, Credential: b64(proof.Passphrase), CredentialType: CredentialPassphrase,
+		CircleID: circleID, MemberID: memberID, TrustLevel: trustLevel}
+	return c.call(ctx, OpAddTrustee, "", in, out, &out.Envelope)
 }
 
 // AlterTrustee changes a member's access to a room; it lasts, so it carries the passphrase.
@@ -472,8 +464,11 @@ func (c *Client) DeleteMember(ctx context.Context, proof Proof, memberID string)
 // For a name that already has an account the token is empty: the user was
 // added to the room. It lasts, so it carries the passphrase of the one who invites.
 func (c *Client) Invite(ctx context.Context, proof Proof, name, circleID, trustLevel string) (string, error) {
-	token, _, err := c.InviteWithSecret(ctx, proof, name, circleID, trustLevel, "")
-	return token, err
+	out := &ProcessMemberResponse{}
+	in := proof.request()
+	in.NewAccountName, in.CircleID, in.TrustLevel = name, circleID, trustLevel
+	err := c.call(ctx, OpInvite, "", in, out, &out.Envelope)
+	return out.Invitation, err
 }
 
 // AcceptInvitation sets the passphrase of an invited account. It returns the

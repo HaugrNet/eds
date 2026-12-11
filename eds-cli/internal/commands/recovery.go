@@ -1,13 +1,13 @@
 package commands
 
 import (
+	"encoding/base32"
 	"encoding/base64"
 	"fmt"
 	"os"
 	"strings"
 
 	"github.com/HaugrNet/eds/eds-cli/internal/clean"
-	"github.com/HaugrNet/eds/eds-cli/internal/e2e"
 	"github.com/HaugrNet/eds/eds-cli/internal/i18n"
 	"github.com/HaugrNet/eds/eds-cli/internal/service"
 )
@@ -53,15 +53,25 @@ func (c *command) keepIssued(stone, account, code string) {
 	}
 }
 
-// accountRecoveryCode is the code of an answer as people write it down: the
-// same Base32 groups as the recovery key of a chamber. What isn't 32 bytes
-// of Base64 is shown as it came, so nothing is lost.
+// accountRecoveryCode is the code of an answer as people write it down, in
+// Base32 groups of four. What isn't 32 bytes of Base64 is shown as it came,
+// so nothing is lost.
 func accountRecoveryCode(code string) string {
 	raw, err := base64.StdEncoding.DecodeString(code)
 	if err != nil || len(raw) != 32 {
 		return clean.Line(code)
 	}
-	return e2e.RecoveryKey(raw)
+	return groupCode(raw)
+}
+
+// groupCode is 32 bytes as people write them down: Base32 in groups of four.
+func groupCode(raw []byte) string {
+	text := base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(raw)
+	groups := []string{}
+	for i := 0; i < len(text); i += 4 {
+		groups = append(groups, text[i:min(i+4, len(text))])
+	}
+	return strings.Join(groups, "-")
 }
 
 // recoveryJSON adds the account recovery code to the JSON of a command, if

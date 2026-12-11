@@ -531,18 +531,18 @@ func (c *command) location(args []string) error {
 		case "report":
 			position := features.NewPosition(lat, lon, *accuracy, time.Now(), *note)
 			if *passing {
-				// Passed on to who is there now, and not kept: a signal.
+				// Passed on to who is there now, and not kept: a signal. Not in
+				// a chamber, and before the socket is opened.
+				if refusal := t.room.Refusal(); refusal != nil {
+					return nil, refusal
+				}
 				conn, err := c.socketOf(ctx, t)
 				if err != nil {
 					return nil, err
 				}
 				defer conn.Close()
 				data, _ := json.Marshal(position)
-				state, err := t.stone.RoomState(ctx, t.room.ID)
-				if err != nil {
-					return nil, err
-				}
-				signal, err := features.PassingSignal(ctx, t.stone, state.Chamber(), t.room.ID, me, data)
+				signal, err := features.PassingSignal(ctx, t.stone, false, t.room.ID, me, data)
 				if err != nil {
 					return nil, err
 				}

@@ -1,9 +1,11 @@
 package config
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -127,4 +129,26 @@ func containsAny(s string, subs ...string) bool {
 		}
 	}
 	return false
+}
+
+// Criterion 9 (T2): a container which an earlier Tolk wrote, with the account
+// key for chambers in a stone's entry, still opens, and what is written of it
+// again has no account key.
+func TestOldAccountKeyIsDropped(t *testing.T) {
+	defer UseIterationsForTests(1000)()
+	plain := `{"default":"work","stones":{"work":{"url":"https://eds.example.com/api/v1","account":"kim","passphrase":"p","accountKey":"c2VjcmV0LWFjY291bnQta2V5LW9mLW9sZA=="}},"groups":{}}`
+	salt, nonce := make([]byte, 16), make([]byte, 12)
+	gcm, err := newGCM("container passphrase", salt, 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sealed := &Sealed{Version: 1, KDF: kdfName, Iterations: 1000, Salt: salt, Nonce: nonce, Data: gcm.Seal(nil, nonce, []byte(plain), []byte(aad))}
+	opened, err := Open(sealed, "container passphrase")
+	if err != nil || opened.Stones["work"].Account != "kim" {
+		t.Fatalf("the old container: %v, %+v", err, opened)
+	}
+	again, err := json.Marshal(opened)
+	if err != nil || strings.Contains(string(again), "accountKey") || strings.Contains(string(again), "c2VjcmV0") {
+		t.Errorf("the account key is still written: %v, %s", err, again)
+	}
 }

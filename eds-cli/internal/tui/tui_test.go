@@ -32,7 +32,7 @@ func (a *access) Stones() ([]agent.StoneInfo, map[string][]string, error) {
 	return []agent.StoneInfo{{Name: "work", URL: a.url, Account: a.account, Default: true}}, map[string][]string{}, nil
 }
 
-func (a *access) Secrets(string) (string, string, string, error) { return "", "", "", nil }
+func (a *access) Secrets(string) (string, string, error) { return "", "", nil }
 func (a *access) Session(ctx context.Context, _ string, _ bool) (string, string, error) {
 	a.tokens++
 	token, err := newClient(a.url).Login(ctx, a.account, a.passphrase)
@@ -624,8 +624,8 @@ func TestChamberIsNoMoveTarget(t *testing.T) {
 }
 
 // A room the list had as a room, which is a chamber when the upload starts
-// (the list is cached): the device's room state refuses it before the TUI
-// sends the name.
+// (the list is cached): the fresh read of the room's own row (Circle) refuses
+// it before the TUI sends the name.
 func TestUploadAsksTheRoomStateBeforeANameIsSent(t *testing.T) {
 	d, stone := connect(t, "admin", "admin secret", 120, 30)
 	local := filepath.Join(t.TempDir(), "tax-return-2026.pdf")

@@ -57,8 +57,8 @@ type historyMsg struct {
 	earlier  bool // an earlier page, put before what is shown
 	err      error
 	// blocked is why nothing can be written to the room's chat: it has
-	// none, it is closed or off, or the room is a chamber whose key this
-	// device hasn't. chamber says that the room is one.
+	// none, it is closed or off, or the room is a chamber, which Tolk does
+	// not open. chamber says that the room is one.
 	blocked string
 	chamber bool
 }
@@ -231,10 +231,10 @@ func (m *model) loadHistory(roomID, before string) tea.Cmd {
 		if unavailable := chat.Unavailable(conn.State(roomID)); unavailable != "" {
 			out.blocked = unavailable
 		}
-		if room, roomErr := stone.RoomState(ctx, roomID); roomErr == nil {
+		if room, roomErr := stone.Room(ctx, roomID); roomErr == nil {
 			out.chamber = room.Chamber()
-			if refusal := room.Refusal(); refusal != "" {
-				out.blocked = refusal
+			if refusal := room.Refusal(); refusal != nil {
+				out.blocked = refusal.Message
 			}
 		}
 		return out
@@ -254,12 +254,6 @@ func (m *model) loadFiles() tea.Cmd {
 		ctx, cancel := context.WithTimeout(ctx, requestTime)
 		defer cancel()
 		entries, err := stone.List(ctx, &room, folderID)
-		// Of a chamber's file the size is that of its content.
-		for i := range entries {
-			if !entries[i].IsFolder() {
-				entries[i].Size = stone.ShownSize(ctx, room.ID, entries[i].Size)
-			}
-		}
 		return filesMsg{roomID: room.ID, folderID: folderID, entries: entries, err: err}
 	}
 }
@@ -425,12 +419,7 @@ func (m *model) upload(path string, share bool) tea.Cmd {
 		if err != nil {
 			return transferMsg{err: err}
 		}
-		// In a chamber the content is encrypted on its way.
-		content, length, err := stone.Sealing(ctx, room.ID, countingReader{io.LimitReader(file, t.total), t}, t.total)
-		if err == nil {
-			_, err = stone.Client.Upload(ctx, stone.Token(), id, content, length)
-		}
-		if err != nil {
+		if _, err := stone.Client.Upload(ctx, stone.Token(), id, countingReader{io.LimitReader(file, t.total), t}, t.total); err != nil {
 			_ = stone.Client.DeleteData(ctx, stone.Token(), id)
 			return transferMsg{err: err}
 		}
@@ -457,10 +446,6 @@ func (m *model) download(id, name string, size int64) tea.Cmd {
 	t := &transfer{name: name, total: size}
 	m.transfer = t
 	stone, ctx, locale := m.stone, m.ctx, m.locale
-	roomID := ""
-	if m.room != nil {
-		roomID = m.room.ID
-	}
 	return func() tea.Msg {
 		var content *client.Content
 		err := stone.Do(ctx, func(token string) error {
@@ -493,23 +478,13 @@ func (m *model) download(id, name string, size int64) tea.Cmd {
 		if err != nil {
 			return transferMsg{err: exit.New(exit.Other, "%s", i18n.T("Cannot write %s: %v", target, pathError(err)))}
 		}
-		// Of a chamber, what arrives is decrypted on its way.
-		readable, protected, err := stone.Opening(ctx, roomID, countingReader{body, t})
-		if err != nil {
-			file.Close()
-			_ = os.Remove(target)
-			return transferMsg{err: err}
-		}
-		_, err = io.Copy(file, readable)
+		_, err = io.Copy(file, countingReader{body, t})
 		if closeErr := file.Close(); err == nil {
 			err = closeErr
 		}
 		if err != nil {
 			_ = os.Remove(target)
 			return transferMsg{err: exit.New(exit.Network, "%s", i18n.T("The download of %s was interrupted: %v", name, err))}
-		}
-		if !protected {
-			return transferMsg{note: i18n.T("Saved %s as %s. It is not protected: it was written by an app which does not know chambers.", name, target)}
 		}
 		return transferMsg{note: i18n.T("Saved %s as %s.", name, target)}
 	}

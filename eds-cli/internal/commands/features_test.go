@@ -8,7 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/HaugrNet/eds/eds-cli/internal/e2e"
 	"github.com/HaugrNet/eds/eds-cli/internal/exit"
 	"github.com/HaugrNet/eds/eds-cli/internal/i18n/rune"
 )
@@ -64,13 +63,12 @@ func TestFeaturesOfStoneAndRoom(t *testing.T) {
 }
 
 // The calendar, the plans and the location from the command line, by two
-// people in a chamber: what Rune shows in its panes.
-func TestFeaturesInAChamber(t *testing.T) {
+// people in a room: what Rune shows in its panes.
+func TestFeaturesInARoom(t *testing.T) {
 	work, _ := world(t)
 	dir := t.TempDir()
-	must(t, "", "room", "new", "work:Vault", "--chamber", "--features", "chat,calendar,plans,location")
+	must(t, "", "room", "new", "work:Vault", "--features", "chat,calendar,plans,location")
 	must(t, "birgit secret\n", "register", "stone", "birgit", "--url", work.URL(), "--account", "birgit", "--passphrase-stdin")
-	must(t, "", "key", "create", "birgit")
 	must(t, "", "add", "birgit", "--room", "work:Vault", "--access", "write")
 
 	// The calendar: an event, a repeating one, seen by the other.
@@ -85,11 +83,6 @@ func TestFeaturesInAChamber(t *testing.T) {
 	}
 	if strings.Join(seen, "; ") != "Dinner 2026-12-04T18:00:00Z; Choir 2026-12-07T17:00:00Z" {
 		t.Errorf("birgit sees %v", seen)
-	}
-	for _, stored := range work.Stored("Vault", "calendar", "event") {
-		if !e2e.IsProtected(stored) {
-			t.Errorf("the stone can read an event: %q", stored)
-		}
 	}
 	// birgit may write but did not make the dinner, so she can't move it (an
 	// event is changed by its author and the administrators); admin moves it,
@@ -160,11 +153,6 @@ func TestFeaturesInAChamber(t *testing.T) {
 	if code, _, _ := run("", "plan", "item", "Weekend", "too late", "--room", "birgit:Vault"); code == exit.OK {
 		t.Error("something was added to a closed plan")
 	}
-	for _, stored := range work.Stored("Vault", "plans", "expense") {
-		if !e2e.IsProtected(stored) {
-			t.Errorf("the stone can read an expense: %q", stored)
-		}
-	}
 
 	// Where people are: reported by one, shown to the other; one position
 	// per member is kept.
@@ -219,7 +207,7 @@ func TestFeaturesInAChamber(t *testing.T) {
 // one which names another.
 func TestAnEntryOfAnotherRoomIsNotRead(t *testing.T) {
 	work, _ := world(t)
-	must(t, "", "room", "new", "work:Vault", "--chamber", "--features", "chat,calendar,plans")
+	must(t, "", "room", "new", "work:Vault", "--features", "chat,calendar,plans")
 	must(t, "", "plan", "new", "Weekend", "--room", "work:Vault", "--from", "2026-12-04", "--to", "2026-12-06", "--people", "admin")
 	must(t, "", "plan", "item", "Weekend", "Book the cabin", "--room", "work:Vault")
 	must(t, "", "calendar", "add", "Dinner", "--room", "work:Vault", "--start", "2026-12-04 19:00", "--zone", "Europe/Berlin")
@@ -258,9 +246,8 @@ func TestAnEntryOfAnotherRoomIsNotRead(t *testing.T) {
 func TestCalendarKinds(t *testing.T) {
 	work, _ := world(t)
 	dir := t.TempDir()
-	must(t, "", "room", "new", "work:Vault", "--chamber", "--features", "calendar")
+	must(t, "", "room", "new", "work:Vault", "--features", "calendar")
 	must(t, "birgit secret\n", "register", "stone", "birgit", "--url", work.URL(), "--account", "birgit", "--passphrase-stdin")
-	must(t, "", "key", "create", "birgit")
 	must(t, "", "add", "birgit", "--room", "work:Vault", "--access", "write")
 
 	// An event for someone else, in an .ics file as Rune writes it.

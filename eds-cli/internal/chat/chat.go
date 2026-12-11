@@ -1,7 +1,7 @@
 // Package chat is the chat of a room as Tolk works with it. The chat is a
 // feature (FEATURES.md): the stone keeps entries of the kinds message, reaction
 // and receipt, and knows nothing of a chat; what a message holds is the
-// clients', and in a chamber the stone can't read it. This package turns
+// clients'. This package turns
 // the entries and their announcements on the socket into the messages,
 // receipts and events which the commands and the interactive mode show, as
 // Rune's src/chat.ts does.
@@ -26,8 +26,8 @@ import (
 const feature = "chat"
 
 // Sealer is what makes the content of a room ready for the stone, and
-// readable again: nothing in a room, encryption in a chamber. A stone of
-// package service is one.
+// readable again: nothing is done for a room, and a chamber is refused. A
+// stone of package service is one (service/sealer.go).
 type Sealer interface {
 	Protect(ctx context.Context, circleID, what string, plain []byte) ([]byte, error)
 	Reveal(ctx context.Context, circleID, what string, stored []byte) ([]byte, error)

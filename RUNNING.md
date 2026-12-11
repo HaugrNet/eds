@@ -961,7 +961,7 @@ printf '%s====' "$(printf '%s' 'AAAQ-EAYE-…-DYPQ' | tr -d ' -' | tr a-z A-Z)" 
   A Member who dislikes the risk removes it (`recovery` with REMOVE), and then the
   passphrase is the only way.
 - **It is not the recovery key of a chamber.** That one belongs to the end-to-end
-  encryption of a chamber, is made by the browser or Tolk, and is never seen by the stone.
+  encryption of a chamber, is made by Rune in the browser, and is never seen by the stone.
   The two are different secrets; print them with their own labels.
 - **The setting.** `eds.recovery.enabled` (default `true`) switches the codes for the
   whole stone: off, no code is made, none is accepted, and the passphrase is the only way
@@ -2232,7 +2232,7 @@ What the database holds is unreadable without the MasterKey (see
 | The MasterKey secret | The key which opens what the database holds. The stone never stores it | A copy in a safe place, **apart from** the backup of the database: together they open everything, and either alone is of no use |
 | The settings of the host | Where the database is, the ports, the way the MasterKey is given (see [Setting Up a Stone on a Host](#setting-up-a-stone-on-a-host)) | The host's own backup, or the installation notes |
 | A person's passphrase | The keys of their account: their private key and the keys of their Circles | The person. Nobody else has it, and the stone doesn't |
-| The recovery key of a chamber (Rune and Tolk) | The account key which opens the private key of a chamber | The person, written down when it is shown (see [Chambers](#chambers-who-gets-the-key-and-how)) |
+| The recovery key of a chamber (Rune) | The account key which opens the private key of a chamber | The person, written down when it is shown (see [Chambers](#chambers-who-gets-the-key-and-how)) |
 
 ### Backup
 
@@ -2555,7 +2555,7 @@ A secret given with an invitation waits with it and becomes the invited Member's
 when they accept. `POST /trustees/setSecrets` sets the secrets of several Trustees,
 and the shared value, in one step: all or nothing.
 
-Rune and Tolk follow one convention for these values (`E2E.md`). Any other client
+Rune follows one convention for these values (`E2E.md`); Tolk has none, as it does not work with chambers. Any other client
 may follow its own, in its own Circles. The walk-through below uses nothing but
 `curl`, `jq` and OpenSSL: two people share a file which the stone can't read. It is
 an example of the fields, not a recommendation for the cryptography (the file has
@@ -2679,7 +2679,7 @@ node scripts/test-safety.ts      # (no stone needed)
 node node_modules/vite/bin/vite.js build --config vite.flow.config.ts
 node scripts/flow/flow.ts http://localhost:8080            # Rune's modules as several people
 (cd ../../../../eds-cli && go build -o /tmp/tolk ./cmd/tolk)
-node scripts/flow/together.ts http://localhost:8080 /tmp/tolk   # Rune and Tolk on one stone: chat, calendar, plans; Tolk refuses the files of a chamber
+node scripts/flow/together.ts http://localhost:8080 /tmp/tolk   # Rune and Tolk on one stone: Tolk refuses Rune's chamber (exit code 7); chat, files, calendar and calls in a plain room
 ```
 
 `flow.ts` and `together.ts` each want a stone without their accounts, so the stone
@@ -2693,9 +2693,9 @@ write nothing in it. Nobody copies a key by hand, and there is no field to paste
 one into. The apps pass it on, in two steps which each have one actor:
 
 1. **The member has keys of their own** (a key pair, made once per account):
-   - made with their first chamber, or by accepting an invitation link;
+   - made with their first chamber, or by accepting an invitation link in Rune;
    - or made on purpose: in Rune under the name in the menu, "Keys for chambers",
-     "Make my keys"; in Tolk with `tolk key create`.
+     "Make my keys".
    The recovery key shown then is the member's own, for further devices. It is
    not given to anyone, the administrator included.
 2. **An administrator's app gives them the key of the chamber**, locked to the
@@ -2703,7 +2703,7 @@ one into. The apps pass it on, in two steps which each have one actor:
    - Rune does it by itself while an administrator has the chamber open. It looks
      every few seconds as long as a member waits, so the administrator clicks
      nothing.
-   - Tolk does it when an administrator lists the members: `tolk members <room>`.
+   - Tolk does not: it has no keys and does not work with chambers (see below).
 
 The member's Rune opens the chamber by itself when the key has come.
 
@@ -2711,7 +2711,7 @@ The member's Rune opens the chamber by itself when the key has come.
 |---|---|---|
 | invited by link | made on accepting | carried by the link: at once, nobody else has to be online |
 | added, and has keys already | there | given by the app which adds them: at once |
-| added, and has no keys yet | **the member makes them first** | given once an administrator has the chamber open in Rune, or lists its members in Tolk |
+| added, and has no keys yet | **the member makes them first** | given once an administrator has the chamber open in Rune |
 
 What each side sees meanwhile:
 
@@ -2722,8 +2722,7 @@ What each side sees meanwhile:
   not joined yet", or nothing when the member has the key.
 
 So for a chamber to work for someone who was added, an administrator of it has to
-be signed in with the chamber open, or list its members, once after the member
-made their keys. Until then the member is locked out, by design: the stone
+be signed in to Rune with the chamber open, once after the member made their keys. Until then the member is locked out, by design: the stone
 can't hand the key over, as it never has it. An invitation link avoids the wait.
 
 A key which changed since the administrator's device last saw it is not given
@@ -2833,7 +2832,7 @@ bash)` in `~/.bashrc`: commands, subcommands, flags and their values, file names
 and the stone names while the agent runs; the words come from the command lines of
 the help, so a new command completes without more work. An
 invitation link from Rune is accepted with `tolk accept`, which also registers its
-stone. The link holds a token and, for a chamber, its key: give it on standard input
+stone. The link holds a token (a link into a chamber also holds a secret which Tolk ignores): give it on standard input
 (`--link-stdin`, with `--passphrase-stdin` the link is the first line and the
 passphrase the second) or in `TOLK_INVITE_LINK`, not as an argument, which other users of the
 computer read in the process list and the shell keeps in its history (an argument
@@ -2845,13 +2844,16 @@ files of one stone, in Rune's words and colours. F1 lists the keys, F2 is the
 account menu (language, theme, panes, the bell), Ctrl+Q leaves. Under 100 columns
 it shows one pane at a time.
 
-- **Chambers:** Tolk does not work with the files of a chamber: `send`, `get`, `ls`, `mkdir`,
-  `mv`, `cp` and `rm` on a chamber, and the files pane of the interactive mode, refuse with
-  exit code 7 (use Rune for them). Until the chamber commands go, `tolk room new <room> --chamber`
-  still makes a chamber, and `chat` and the features encrypt its content (`E2E.md`). The account gets its keys with its
-  first chamber, and Tolk shows the recovery key (`tolk key recovery`, and
-  `tolk key link` for a further device); `tolk members` shows the fingerprints.
-  `tolk help chambers` tells the rest.
+- **Chambers:** Tolk does not work with chambers: it has no code for their keys or their encrypted
+  content. `tolk rooms` lists one, `tolk members` shows its members (no keys, no fingerprints), and
+  `tolk room rename`, `tolk leave` and `tolk access` work as for a room; what would read or change what is in it, that is `send`,
+  `get`, `ls`, `mkdir`, `mv`, `cp`, `rm`, `chat`, `calendar`, `plan`, `location`, `entry` and
+  `add`, `remove` and `invite` for it, and the files pane and the chat pane of the interactive mode,
+  refuses with exit code 7 (use Rune). A link which invites into a chamber is accepted
+  (`tolk accept`) as an account, with no key made and no recovery key shown, and Tolk says it is
+  a chamber link. A chamber which the stone presents with no mark at all is not recognised. Files
+  `device-*.bin` in the configuration directory, which an earlier Tolk kept, are no longer read and can be
+  deleted. `tolk help chambers` tells the rest.
 - **Features:** `tolk features`, `tolk calendar`, `tolk plan` and `tolk location` are
   what Rune shows in its panes (`FEATURES.md`); `tolk entry` reads and writes the
   entries of any feature as JSON. `tolk help features`.
@@ -2909,8 +2911,8 @@ it shows one pane at a time.
 - **Scripts:** `--output json` gives stable English keys, sizes in bytes and times
   as ISO-8601 UTC; data goes to standard output, messages and progress to standard
   error. Exit codes: 0 ok, 1 other, 2 usage, 3 login failed, 4 not found, 5 no
-  connection, 6 not permitted, 7 refused by Tolk (a chamber: Tolk refuses the files of a
-  chamber, its chat and entries still work until the chamber code goes; use Rune for files; with `--output json` the error has a `reason`,
+  connection, 6 not permitted, 7 refused by Tolk (a chamber: Tolk refuses everything in a
+  chamber that would read or change it; use Rune; with `--output json` the error has a `reason`,
   `chamber` or `unknown`). A command with several targets goes on after a
   failure and reports each target.
 - **Language:** English and German (`--lang`, `tolk settings language de`, or the

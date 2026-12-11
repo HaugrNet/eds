@@ -106,31 +106,19 @@ type chatEvent struct {
 	FileID    string              `json:"fileId,omitempty"`
 	Reactions map[string][]string `json:"reactions,omitempty"`
 	History   bool                `json:"history,omitempty"`
-	// Damaged: the message can't be read; it is damaged, or was written
-	// under a key of the chamber which this device hasn't.
+	// Damaged: the message can't be read; it is damaged.
 	Damaged bool `json:"damaged,omitempty"`
 }
 
 // chatReadable says why the chat of a room can't be used at all: the room
-// has none, it is switched off, or the room is a chamber whose key this
-// device hasn't. What only keeps from writing is told, and the chat is
-// read.
-func (c *command) chatReadable(ctx context.Context, t target, conn *chat.Client) error {
+// has none, or it is switched off. What only keeps from writing is told, and
+// the chat is read.
+func (c *command) chatReadable(t target, conn *chat.Client) error {
 	switch state := conn.State(t.room.ID); state {
 	case "none", "off":
 		return exit.New(exit.NotFound, "%s", chat.Unavailable(state))
 	case "readonly":
 		c.note("%s: %s", t.label, chat.Unavailable(state))
-	}
-	room, err := t.stone.RoomState(ctx, t.room.ID)
-	if err != nil {
-		return err
-	}
-	if refusal := room.Refusal(); refusal != "" {
-		if len(room.Keys) == 0 {
-			return exit.New(exit.Auth, "%s", refusal)
-		}
-		c.note("%s: %s", t.label, refusal)
 	}
 	return nil
 }
@@ -216,12 +204,17 @@ func (c *command) chat(args []string) error {
 			continue
 		}
 		t := p.target
+		// Tolk does not work with chambers: nothing is asked of the stone.
+		if refusal := t.room.Refusal(); refusal != nil {
+			failed(t.label, refusal)
+			continue
+		}
 		conn, err := connections.of(ctx, t.stone)
 		if err == nil {
 			requestCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 			_, err = conn.Join(requestCtx, t.room.ID)
 			if err == nil {
-				err = c.chatReadable(requestCtx, t, conn)
+				err = c.chatReadable(t, conn)
 			}
 			if err == nil && *history > 0 {
 				var messages []client.ChatMessage

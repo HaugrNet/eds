@@ -29,7 +29,7 @@ func (s *Service) Status(ctx context.Context, name string, since int64, history 
 	if err != nil {
 		return nil, err
 	}
-	url, _, key, err := s.access.Secrets(info.Name)
+	url, key, err := s.access.Secrets(info.Name)
 	if err != nil {
 		return nil, err
 	}

@@ -25,7 +25,7 @@ type fakeAccess struct {
 }
 
 func (f *fakeAccess) Stones() ([]agent.StoneInfo, map[string][]string, error) { return nil, nil, nil }
-func (f *fakeAccess) Secrets(string) (string, string, string, error)          { return "", "", "", nil }
+func (f *fakeAccess) Secrets(string) (string, string, error)                  { return "", "", nil }
 func (f *fakeAccess) Close()                                                  {}
 func (f *fakeAccess) Session(_ context.Context, _ string, renew bool) (string, string, error) {
 	if f.logins == 0 || renew {

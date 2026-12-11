@@ -136,12 +136,7 @@ func (c *command) prepare(ctx context.Context, t target, name, mediaType string,
 // be sent twice, isn't repeated after a failure. A file registered for
 // content that then failed is removed again.
 func (c *command) store(ctx context.Context, u *upload, content io.Reader, length int64) (string, error) {
-	// In a chamber the content is encrypted on its way (E2E.md).
-	content, length, err := u.t.stone.Sealing(ctx, u.t.room.ID, content, length)
-	var etag string
-	if err == nil {
-		etag, err = u.t.stone.Client.Upload(ctx, u.t.stone.Token(), u.dataID, content, length)
-	}
+	etag, err := u.t.stone.Client.Upload(ctx, u.t.stone.Token(), u.dataID, content, length)
 	if err != nil && u.created {
 		cleanup, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
@@ -424,15 +419,7 @@ func (c *command) get(args []string) error {
 			return err
 		}
 		bar := c.progress(entry.DataName, content.Total)
-		// Of a chamber, what arrives is decrypted on its way.
-		readable, protected, err := t.stone.Opening(ctx, t.room.ID, progressReader{safefile.Bound(content.Body, allowed(content, 0, limit)), bar})
-		if err != nil {
-			return err
-		}
-		if !protected {
-			c.note(i18n.T("%s is not protected: it was written by an app which does not know chambers.", entry.DataName))
-		}
-		_, err = io.Copy(c.env.Out, readable)
+		_, err = io.Copy(c.env.Out, progressReader{safefile.Bound(content.Body, allowed(content, 0, limit)), bar})
 		bar.clear()
 		if errors.Is(err, safefile.ErrTooLarge) {
 			return exit.New(exit.Other, "%s", i18n.T("The stone sent more of %s than it announced or than is allowed (%s); the download was stopped.", entry.DataName, c.locale().Size(limit)))
@@ -539,18 +526,7 @@ func (c *command) get(args []string) error {
 		return &exit.Error{Code: exit.Network, Message: i18n.T("The download of %s was interrupted after %s: %v. Run the command again to continue.", entry.DataName, c.locale().Size(from+written), err)}
 	}
 	size := from + written
-	// Of a chamber the part is what the stone stores, so a download can be
-	// continued: it is decrypted now that it is whole.
-	plain, protected, err := c.reveal(ctx, t, part, path)
-	if err != nil {
-		return err
-	}
-	if !protected {
-		c.note(i18n.T("%s is not protected: it was written by an app which does not know chambers.", entry.DataName))
-	}
-	if plain >= 0 {
-		size = plain
-	} else if err := os.Rename(part, path); err != nil {
+	if err := os.Rename(part, path); err != nil {
 		_ = safefile.Remove(part)
 		return exit.New(exit.Other, "%s", i18n.T("Cannot write %s: %v", path, rootError(err)))
 	}
@@ -615,51 +591,6 @@ func writeNew(path, text string) error {
 
 func safeLocalName(name string) string { return service.LocalName(name) }
 
-// reveal turns the complete part of a download into the file. In a room
-// nothing is to do, and -1 is returned: the caller renames the part. Of a
-// chamber the part is decrypted into the file, as a stream, and removed;
-// the size of the file is returned. Content of a chamber which isn't
-// protected is kept as it is, and told.
-func (c *command) reveal(ctx context.Context, t target, part, path string) (size int64, protected bool, err error) {
-	state, err := t.stone.RoomState(ctx, t.room.ID)
-	if err != nil {
-		return 0, false, err
-	}
-	if !state.Chamber() {
-		return -1, true, nil
-	}
-	stored, err := os.Open(part)
-	if err != nil {
-		return 0, false, exit.New(exit.Other, "%s", i18n.T("Cannot read %s: %v", part, rootError(err)))
-	}
-	defer stored.Close()
-	readable, protected, err := t.stone.Opening(ctx, t.room.ID, stored)
-	if err != nil {
-		return 0, false, err
-	}
-	if !protected {
-		return -1, false, nil
-	}
-	temporary := path + ".eds-plain"
-	out, err := safefile.Fresh(temporary)
-	if err != nil {
-		return 0, false, exit.New(exit.Other, "%s", i18n.T("Cannot write %s: %v", temporary, rootError(err)))
-	}
-	size, err = io.Copy(out, readable)
-	if closeErr := out.Close(); err == nil {
-		err = closeErr
-	}
-	if err != nil {
-		_ = os.Remove(temporary)
-		return 0, false, exit.New(exit.Other, "%s", i18n.T("The file can't be decrypted: %v", err))
-	}
-	if err := os.Rename(temporary, path); err != nil {
-		return 0, false, exit.New(exit.Other, "%s", i18n.T("Cannot write %s: %v", path, rootError(err)))
-	}
-	_ = os.Remove(part)
-	return size, true, nil
-}
-
 // cp copies a file to other rooms, also on other stones. The content goes
 // from stone to stone through Tolk's memory, never its disk.
 func (c *command) cp(args []string) error {
@@ -716,23 +647,7 @@ func (c *command) cp(args []string) error {
 		}
 		defer content.Body.Close()
 		bar := c.progress(t.label, content.Length)
-		// Out of a chamber the content is decrypted, into one encrypted: so a
-		// copy between rooms, chambers and stones goes through Tolk.
-		length := content.Length
-		readable, protected, err := src.stone.Opening(ctx, src.room.ID, progressReader{content.Body, bar})
-		if err == nil && !protected {
-			err = exit.New(exit.NotPermitted, "%s", i18n.T("%s is not protected: it was written by an app which does not know chambers. Tolk doesn't copy it as part of a chamber; download it and send it where it should go.", entry.DataName))
-		}
-		if err != nil {
-			if u.created {
-				_ = t.stone.Client.DeleteData(ctx, t.stone.Token(), u.dataID)
-			}
-			return nil, err
-		}
-		if length >= 0 {
-			length = src.stone.ShownSize(ctx, src.room.ID, length)
-		}
-		etag, err := c.store(ctx, u, readable, length)
+		etag, err := c.store(ctx, u, progressReader{content.Body, bar}, content.Length)
 		bar.clear()
 		if err != nil {
 			return nil, err

@@ -315,7 +315,13 @@ func (c *command) oneRoom(rooms []string, misuse error, fn func(ctx context.Cont
 	defer svc.Close()
 	ctx, cancel := c.context()
 	defer cancel()
-	return c.each(ctx, svc, rooms, func(t target) (any, error) { return fn(ctx, t) })
+	return c.each(ctx, svc, rooms, func(t target) (any, error) {
+		// Tolk does not work with chambers: nothing is asked of the stone.
+		if refusal := t.room.Refusal(); refusal != nil {
+			return nil, refusal
+		}
+		return fn(ctx, t)
+	})
 }
 
 // --- The general command ----------------------------------------------------------------
@@ -415,7 +421,7 @@ func (c *command) entry(args []string) error {
 			if plain != nil {
 				entryKind := pos[1]
 				if verb == "change" {
-					// The kind of the entry says what its content is, in a chamber.
+					// The kind of the entry says what its content is.
 					var before *client.Entry
 					if err := t.stone.Do(ctx, func(token string) error {
 						var err error

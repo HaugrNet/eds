@@ -164,19 +164,28 @@ type Stone struct {
 
 	access Access
 	token  string
-	rooms  []Room
 	users  []client.Member
-	keys   chamberData
+	// The rooms are read on socket goroutines too (the seam in sealer.go):
+	// the lock guards the slice header only, never a request.
+	roomsMu sync.Mutex
+	rooms   []Room
+	// mu guards token and memberID, never held across a request.
+	mu       sync.Mutex
+	memberID string
 }
 
 // Token returns the session token in use.
-func (st *Stone) Token() string { return st.token }
+func (st *Stone) Token() string {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	return st.token
+}
 
 // Do runs one operation with the session. When the stone answers that the
 // session is no longer valid (expired, or the stone restarted), Do logs in
 // again and runs it once more, so fn must be safe to repeat.
 func (st *Stone) Do(ctx context.Context, fn func(token string) error) error {
-	err := fn(st.token)
+	err := fn(st.Token())
 	var e *exit.Error
 	if !errors.As(err, &e) || e.ReturnCode != 401 {
 		return err
@@ -185,7 +194,9 @@ func (st *Stone) Do(ctx context.Context, fn func(token string) error) error {
 	if renewErr != nil {
 		return renewErr
 	}
+	st.mu.Lock()
 	st.token = token
+	st.mu.Unlock()
 	return fn(token)
 }
 
@@ -210,8 +221,11 @@ func (r Room) Administers() bool { return r.Trust == client.TrustAdmin || r.Trus
 // Rooms lists the rooms the account is in, and those it may see without
 // being in them (the Stone Administrator sees all), sorted by name.
 func (st *Stone) Rooms(ctx context.Context) ([]Room, error) {
-	if st.rooms != nil {
-		return st.rooms, nil
+	st.roomsMu.Lock()
+	cached := st.rooms
+	st.roomsMu.Unlock()
+	if cached != nil {
+		return cached, nil
 	}
 	var trustees []client.Trustee
 	var circles []client.Circle
@@ -252,12 +266,37 @@ func (st *Stone) Rooms(ctx context.Context) ([]Room, error) {
 		}
 	}
 	sort.Slice(rooms, func(i, j int) bool { return strings.ToLower(rooms[i].Name) < strings.ToLower(rooms[j].Name) })
+	st.roomsMu.Lock()
 	st.rooms = rooms
+	st.roomsMu.Unlock()
 	return rooms, nil
 }
 
 // ForgetRooms makes the next Rooms ask the stone again.
-func (st *Stone) ForgetRooms() { st.rooms = nil }
+func (st *Stone) ForgetRooms() {
+	st.roomsMu.Lock()
+	st.rooms = nil
+	st.roomsMu.Unlock()
+}
+
+// MemberID is the ID of the account the stone is used with. (T3 deletes it
+// with its last callers.)
+func (st *Stone) MemberID(ctx context.Context) (string, error) {
+	st.mu.Lock()
+	cached := st.memberID
+	st.mu.Unlock()
+	if cached != "" {
+		return cached, nil
+	}
+	me, err := st.Me(ctx)
+	if err != nil {
+		return "", err
+	}
+	st.mu.Lock()
+	st.memberID = me.MemberID
+	st.mu.Unlock()
+	return me.MemberID, nil
+}
 
 // Room finds a room by its name, or by its ID.
 func (st *Stone) Room(ctx context.Context, nameOrID string) (*Room, error) {

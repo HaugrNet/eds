@@ -3,10 +3,10 @@
 Project: EDS (Encrypted Data Share), https://github.com/HaugrNet/eds
 
 This document describes what the stone offers for end-to-end encryption (E2E) and the
-convention Rune and Tolk follow on top of it. The stone's part is complete here and needs
+convention Rune follows on top of it. The stone's part is complete here and needs
 no further change; the clients' part is written down so that other clients (OpenSSL
-scripts, another PKI) can follow it. Rune's and Tolk's own parts are in `RUNE.md` and
-`TOLK.md` ("Rooms and chambers"). Code comments cite this file as `E2E.md`.
+scripts, another PKI) can follow it. Rune's own part is in `RUNE.md`. Tolk does not work
+with chambers (`TOLK.md`, "End-to-end"); what it does there is to refuse. Code comments cite this file as `E2E.md`.
 `FEATURES.md` builds on it (entries of features in a chamber); `SECURITY.md` has the
 attackers and what a chamber protects against.
 
@@ -28,7 +28,7 @@ encrypts what it gets as it always did, and never sees the content. It is option
   clients are released on their own. So the aim is a backend that needs no further change for
   E2E, not perfect clients from the start.
 
-Words (in Rune and Tolk): a **room** is a Circle without E2E, the stone is trusted (the default);
+Words (in Rune; Tolk does not work with chambers): a **room** is a Circle without E2E, the stone is trusted (the default);
 a **chamber** (German "Kammer") is a Circle with E2E. The variant is chosen when the Circle is
 created and stays: converting would mean encrypting everything again from a client. The clients
 warn at creation that everyone in a chamber needs a client that supports chambers. In the backend
@@ -36,8 +36,8 @@ there are no such words: the stone does not know the difference.
 
 Goals: a Circle whose content the stone cannot read, without people knowing what a key is; no
 moment where two people must be online together (inviting, joining, adding a device and removing
-a Member all work with one client at a time); Rune and Tolk follow one written convention with
-shared test vectors; Circles without E2E work as always.
+a Member all work with one client at a time); the clients follow one written convention with
+test vectors; Circles without E2E work as always.
 
 Non-goals: changing the login, the sessions or the stone's key hierarchy (`PLAN.md`, Crypto);
 hiding sizes, times, who talks to whom and the names of rooms from the stone; the exchange between
@@ -94,7 +94,7 @@ never looks inside.
   same version must be the same value. Two Administrators who act on one version cannot both win.
 - Replacing or removing the public key or the vault of an account that has a vault needs the
   passphrase, not a Session (a stolen Session cannot take the keys away). The first public key and
-  vault may come with a Session: Rune and Tolk make them after a login, when the account has no vault.
+  vault may come with a Session: Rune makes them after a login, when the account has no vault.
 - EDS does not check that a Circle with secrets is used sensibly. A copy between Circles made by the
   stone, for one, copies content the target cannot read. The clients have to know.
 
@@ -133,11 +133,11 @@ a new passphrase, a new MasterKey, the vault, the limits) and `ShareBeanDataTest
 eds-core; FitNesse `EDS.API` covers the secrets in its Trustees section; `RUNNING.md` ("Encrypting
 in the Client") walks through a Circle used with RSA keys from OpenSSL that EDS never saw.
 
-## The convention of Rune and Tolk
+## The convention of the clients
 
 Version 1. Everything in this chapter is done by the clients; the stone stores text. A client of
 someone else may follow it, or use the same fields in another way in its own Circles. The code of
-Rune is `eds-quarkus/src/main/webui/src/e2e/`, Tolk's `eds-cli/internal/e2e`.
+Rune is `eds-quarkus/src/main/webui/src/e2e/`. (Tolk had a copy in Go, `eds-cli/internal/e2e`; it was deleted with T2, and Tolk does not work with chambers.)
 
 ### Suite 1
 
@@ -157,7 +157,7 @@ beside this one without the stone noticing.
 - **Key pair:** made by the client the first time the Member needs one. The public key goes to
   `Member.publicKey`, in a form that names the convention and suite.
 - **Account key:** 256 random bits, made at the same time. It wraps the private key, and the result
-  is the `vault`. The account key never goes to the stone. Tolk keeps it in its container; Rune keeps
+  is the `vault`. The account key never goes to the stone. Rune keeps
   it in the browser's key store as a key that cannot be exported.
 - **A further device** needs the account key once: the device that has it shows it as a link and QR
   code (`<Rune's address>#device=…`, in the fragment), or the person types it. Then it fetches the
@@ -214,7 +214,7 @@ the current room key for them and stores it. That covers an account added before
 who lost their keys, and someone who accepted an invitation made before a change of key. Without the
 repair a chamber is unusable for such a member (they are in it and can read nothing, and the stone
 never has the room key), so clients repair on sight and do not leave it to chance: Rune tends the
-open chamber, Tolk repairs when an Administrator lists the members, and both tell each side whose turn
+open chamber, and it tells each side whose turn
 it is. A member without keys has to make them first, which only they can do. `RUNNING.md`, "Chambers:
 Who Gets the Key, and How", is the same from the side of the people.
 
@@ -229,7 +229,7 @@ Who Gets the Key, and How", is the same from the side of the people.
   stone within one room keeps working.
 - **A file is read under the room it was listed in**, which the person chose, not under the room the
   metadata from the stone names. Metadata which names another room is refused by Rune (files,
-  thumbnails, previews, downloads, moves) and by Tolk (every listing of entries), as an entry of a
+  thumbnails, previews, downloads, moves), as an entry of a
   feature is. Otherwise a stone could name a plain room for a file of a chamber and its content would be
   shown as it is.
 - **Chat and other features:** the content of an entry is the client's, and in a chamber it is
@@ -249,7 +249,7 @@ The stone hands out the public keys, so it could hand out one of its own before 
 a room key to it. Invitations by link are not affected. For the rest, clients show a fingerprint of
 each Member's public key, which two people can compare, and remember the first key they saw for each
 Member. A client gives a room key only to the key it remembers: a different one gets none until a
-person has accepted it (Rune asks in the list of members, Tolk has `tolk key accept`). That takes the
+person has accepted it (Rune asks in the list of members). That takes the
 key the stone serves at that moment, so the fingerprint is compared before it. The first key seen is
 taken as the Member's own, which is why a stone which lies before any administrator has seen the real
 key is not stopped (see the limits below).
@@ -259,7 +259,7 @@ key is not stopped (see the limits below).
 One file of vectors for wrapping, the vault, the secrets, content and entries of features, computed by
 an independent implementation, as for Crypto §4: `eds-quarkus/src/main/webui/vectors/e2e-v1.py` makes
 `eds-quarkus/src/main/webui/src/e2e/vectors.json` (Python with the package `cryptography`, nothing of
-EDS). Rune owns it, Tolk keeps a copy, and the tests of both must reproduce it.
+EDS). Rune owns it, and its tests must reproduce it.
 
 ### The formats, version 1
 
@@ -321,7 +321,7 @@ and stored in the place of the name (the API's `dataName`). The stone, a databas
 operator see only Base64url ciphertext, never "tax return.pdf". A client encrypts the name when it
 creates, uploads, renames, copies or moves into the chamber, and decrypts it to show it; a name
 written by a client that does not know chambers is shown as it is, as its unreadable content would be.
-The root folder keeps its `/`. A client stores the plain form of a name: trimmed with the stone's set of spaces, in normal form C, each run of space separators one space. Rune and Tolk refuse an empty name and a name with a dot first (also behind spaces) before they encrypt it, as the stone can't see it (RUNE-DOT-1). Rune also refuses, before it encrypts a name for a chamber, a name which the stone's rule would refuse in a room (below); Tolk checks the dot rule only.
+The root folder keeps its `/`. A client stores the plain form of a name: trimmed with the stone's set of spaces, in normal form C, each run of space separators one space. Rune refuses an empty name and a name with a dot first (also behind spaces) before it encrypts it, as the stone can't see it (RUNE-DOT-1); Tolk writes no name of a chamber. Rune also refuses, before it encrypts a name for a chamber, a name which the stone's rule would refuse in a room (below).
 
 The stored name is longer than the name a person types: the ciphertext of a plain name of n UTF-8 bytes is n + 70 bytes, which is 4/3 of that in Base64url characters, rounded up. The stone's name column and its request hold at most `MAX_DATA_NAME_LENGTH` (512) characters, so a plain name may be about 314 UTF-8 bytes (314 bytes seal to 512 characters, 315 bytes to 514; `scripts/test-e2e.ts` pins it): about 314 letters in plain Latin script, fewer in scripts with larger letters. Rune refuses a longer name before it sends anything, with a text which says so (`checkStoredName`). The stone still applies its name
 rule to what it stores (`SECURITY.md`, "Names, invitations and Circle Administrators"), which Base64url passes: letters, digits, `-` and `_`, no mark, no invisible character. The stone never sees a decrypted
@@ -370,7 +370,7 @@ And limits of what is protected:
 
 - **Rune is served by the stone.** A stone that turns against its users can serve a changed Rune. In a
   browser, E2E protects against a copy of the database and a curious operator, not against an operator who
-  changes the app. Tolk does not take its code from the stone. Rune's "About" says so.
+  changes the app. A client which does not take its code from the stone would not have this limit; Tolk is not one for chambers, as it does not work with them. Rune's "About" says so.
 - **A chamber is built against a stone which reads, not against one which lies.** Both clients remember
   the first public key they saw for a Member, so a stone which gives its own key before any administrator
   has seen the real one gets the room key. They do not remember which version of a room key they have
@@ -395,7 +395,7 @@ In `RUNE.md`, "Rooms and chambers".
 
 ## Tolk
 
-In `TOLK.md`, "Rooms and chambers".
+Tolk does not work with chambers (`TOLK.md`, "End-to-end"); a design for end-to-end encryption in Tolk is open (T9).
 
 ## Open decisions
 

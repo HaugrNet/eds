@@ -11,8 +11,8 @@ import (
 	"github.com/HaugrNet/eds/eds-cli/internal/fakestone"
 )
 
-// T1: Tolk refuses a chamber and its files. These tests use no e2e package:
-// a chamber is a room whose shared value (circleKey) is some text.
+// T1: Tolk refuses a chamber and its files. A chamber is a room whose shared
+// value (circleKey) is some text; Tolk has no code for what is in one.
 
 const taxReturn = "tax-return-2026.pdf"
 
@@ -91,8 +91,7 @@ func TestChamberRefusedByEveryVerb(t *testing.T) {
 	}
 }
 
-// Criterion 2 (T1), case P1: without keys on the device the name was sent
-// first, and Sealing refused after.
+// Criterion 2 (T1), case P1: the name is never sent.
 func TestChamberNameNeverSent(t *testing.T) {
 	work, vaultID := vaultWorld(t)
 	before := len(work.Requests())
@@ -104,10 +103,9 @@ func TestChamberNameNeverSent(t *testing.T) {
 	}
 }
 
-// Criterion 2 (T1), case P2: with the account's keys ready.
+// Criterion 2 (T1), case P2: the name is not at the stone in clear either.
 func TestChamberNameInClear(t *testing.T) {
-	work, _ := world(t)
-	must(t, "", "room", "new", "work:Vault", "--chamber")
+	work, _ := vaultWorld(t)
 	before := len(work.Requests())
 	code, _, errOut := run("", "send", localFile(t, "f.pdf", "x"), "work:Vault/"+taxReturn)
 	refusedWith(t, "criterion 2 (P2)", code, errOut, "is a chamber")
@@ -274,34 +272,30 @@ func TestNoRowIsUnknown(t *testing.T) {
 	untouched(t, work.Requests()[before:], vaultID, taxReturn)
 }
 
-// Criterion 6 (T1), case P6: a chamber this device has seen, then presented
-// as a room, is refused by send and cp before any request names a file.
+// Criterion 6 (T1), case P6, accepted limit (R9-E2E-3, T9): a chamber which the
+// stone now presents as a room, with no mark at all, is not recognised by
+// send and cp: Tolk keeps no memory of which rooms were chambers.
 func TestStrippedChamberRefusedBeforeAName(t *testing.T) {
-	work, _ := world(t)
-	must(t, "", "room", "new", "work:Vault", "--chamber") // the device remembers it
+	work, _ := vaultWorld(t)
 	must(t, "in the room", "send", "-", "work:Projects/p.txt")
 	work.Strip("Vault")
-	before := len(work.Requests())
 	code, _, errOut := run("", "send", localFile(t, "f.pdf", "x"), "work:Vault/"+taxReturn)
-	refusedWith(t, "criterion 6, send", code, errOut, "is a chamber")
-	code, _, errOut = run("", "cp", "work:Projects/p.txt", "work:Vault/"+taxReturn)
-	refusedWith(t, "criterion 6, cp", code, errOut, "is a chamber")
-	for _, request := range work.Requests()[before:] {
-		if strings.Contains(request, taxReturn) {
-			t.Errorf("a request names the file: %s", request)
-		}
+	if code != exit.OK {
+		t.Errorf("accepted limit (R9-E2E-3, T9), send: code %d, %s", code, errOut)
 	}
-	if _, ok := work.File("Vault", taxReturn); ok {
-		t.Error("the file is in the stripped chamber")
+	code, _, errOut = run("", "cp", "work:Projects/p.txt", "work:Vault/copy.txt")
+	if code != exit.OK {
+		t.Errorf("accepted limit (R9-E2E-3, T9), cp: code %d, %s", code, errOut)
+	}
+	if _, ok := work.File("Vault", taxReturn); !ok {
+		t.Error("accepted limit: the stripped chamber is a room to send")
 	}
 }
 
 // Criterion 6 (T1): an accepted limit, written down by this test's name:
-// mkdir, rename and mv do not use the device memory, so a stripped chamber
-// looks like a room to them until T2.
+// mkdir, rename and mv do not know a stripped chamber (R9-E2E-3, T9).
 func TestAcceptedLimitStrippedChamberNotRecognisedByMkdirRenameMv(t *testing.T) {
-	work, _ := world(t)
-	must(t, "", "room", "new", "work:Vault", "--chamber")
+	work, _ := vaultWorld(t)
 	work.Strip("Vault")
 	if code, _, errOut := run("", "mkdir", "work:Vault/docs"); code != exit.OK {
 		t.Errorf("the accepted limit changed: code %d, %s", code, errOut)
@@ -316,7 +310,8 @@ func TestPlainRoomVerbsAskNothingMore(t *testing.T) {
 	for _, keys := range []string{"none", "locked"} {
 		work, _ := world(t)
 		if keys == "locked" {
-			must(t, "", "room", "new", "work:Cellar", "--chamber")
+			work.AddRoom("Cellar", "admin", "ADMIN")
+			work.MakeChamber("Cellar")
 			must(t, "admin secret\n", "register", "stone", "second", "--url", work.URL(), "--account", "admin", "--passphrase-stdin")
 		}
 		stone := "work"
@@ -337,6 +332,29 @@ func TestPlainRoomVerbsAskNothingMore(t *testing.T) {
 			must(t, "", step.args...)
 			if got := len(work.Requests()) - before; got != want[step.name] {
 				t.Errorf("criterion 6a, keys %s, %s: %d requests, want %d", keys, step.name, got, want[step.name])
+			}
+		}
+		// send and cp read the destination room's own row once, to see a
+		// chamber which the list does not show (criterion 21): that is the
+		// one request they ask more than mkdir and rename.
+		projects := "GET /api/v1/circles/" + work.RoomID("Projects")
+		for _, step := range []struct {
+			name string
+			args []string
+		}{
+			{"send", []string{"send", "-", stone + ":Projects/c.txt"}},
+			{"cp", []string{"cp", stone + ":Projects/docs/b.txt", stone + ":Projects/d.txt"}},
+		} {
+			before := len(work.Requests())
+			must(t, "x", step.args...)
+			reads := 0
+			for _, request := range work.Requests()[before:] {
+				if request == projects {
+					reads++
+				}
+			}
+			if reads != 1 {
+				t.Errorf("criterion 21, keys %s, %s: the row of the room was read %d times, want 1", keys, step.name, reads)
 			}
 		}
 	}

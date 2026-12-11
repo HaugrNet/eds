@@ -2679,7 +2679,7 @@ node scripts/test-safety.ts      # (no stone needed)
 node node_modules/vite/bin/vite.js build --config vite.flow.config.ts
 node scripts/flow/flow.ts http://localhost:8080            # Rune's modules as several people
 (cd ../../../../eds-cli && go build -o /tmp/tolk ./cmd/tolk)
-node scripts/flow/together.ts http://localhost:8080 /tmp/tolk   # Rune and Tolk on one stone: Tolk refuses Rune's chamber (exit code 7); chat, files, calendar and calls in a plain room
+node scripts/flow/together.ts http://localhost:8080 /tmp/tolk   # Rune and Tolk on one stone: Tolk refuses Rune's chamber (exit code 7), has no chat, calendar, plans or location (unknown commands), and moves files in a plain room
 ```
 
 `flow.ts` and `together.ts` each want a stone without their accounts, so the stone
@@ -2737,7 +2737,7 @@ calls"). A call has at most four people.
 
 - **The light** needs nothing: the stone tells who is connected, to the people who
   share a room with them. Everyone can switch their own off, in Rune under their
-  name ("Online status") and in Tolk with `tolk settings present false`.
+  name ("Online status"). Tolk shows nobody as online and is shown as nobody.
 - **Calls** are the feature `calls`. The Stone Administrator offers it in the
   stone settings, and an administrator of a room switches it on under "Features".
   The buttons for the call of a room are at the top of its chat; a telephone
@@ -2801,9 +2801,10 @@ to a directory on your `PATH` as `tolk`. Without Maven:
 system at hand.
 
 Tolk's commands use Go's standard library and two modules of the Go team,
-`golang.org/x/term` and `golang.org/x/sys`; its interactive mode is built on Bubble
-Tea and Lip Gloss, which need 14 further modules. All their sources are in
-`eds-cli/vendor/`,
+`golang.org/x/term` and `golang.org/x/sys`. `eds-cli/vendor/` also holds Bubble Tea
+and Lip Gloss, which need 14 further modules, for the full-screen view which is
+planned as `tolk monitor`; no code of Tolk imports Bubble Tea until then. All the
+sources are in `eds-cli/vendor/`,
 so the build needs no module cache and no access to a Go module proxy. After a
 change of `go.mod`, `go mod vendor` renews the directory; Go refuses to build when
 the two don't match.
@@ -2819,7 +2820,7 @@ tolk send report.pdf Projects/2026/ -p      # upload into a folder, making it
 pg_dump mydb | tolk send - Backups/mydb.sql # from a pipe
 tolk get Projects/2026/report.pdf           # run again to continue a broken download
 tolk cp work:Projects/report.pdf home:Family   # between stones
-echo "Deploy done" | tolk chat --plain --room @ops
+tolk status --output json                   # how the stones are, for a script
 tolk logout
 ```
 
@@ -2838,25 +2839,25 @@ passphrase the second) or in `TOLK_INVITE_LINK`, not as an argument, which other
 computer read in the process list and the shell keeps in its history (an argument
 still works, with a warning).
 
-`tolk chat` (with `--stone <name>` for another than the default stone) opens Rune
-in the terminal: rooms and users, the chat and the
-files of one stone, in Rune's words and colours. F1 lists the keys, F2 is the
-account menu (language, theme, panes, the bell), Ctrl+Q leaves. Under 100 columns
-it shows one pane at a time.
+Tolk has no chat, calendar, plans, location or entries: people use Rune for them,
+and `tolk chat`, `tolk calendar`, `tolk plan`, `tolk location`, `tolk entry` and
+`tolk features` are unknown commands (exit code 2). `tolk` alone prints the help. A
+full-screen view of the stones is planned as `tolk monitor`; until it exists,
+`tolk status --watch` is the live view.
 
 - **Chambers:** Tolk does not work with chambers: it has no code for their keys or their encrypted
   content. `tolk rooms` lists one, `tolk members` shows its members (no keys, no fingerprints), and
   `tolk room rename`, `tolk leave` and `tolk access` work as for a room; what would read or change what is in it, that is `send`,
-  `get`, `ls`, `mkdir`, `mv`, `cp`, `rm`, `chat`, `calendar`, `plan`, `location`, `entry` and
-  `add`, `remove` and `invite` for it, and the files pane and the chat pane of the interactive mode,
+  `get`, `ls`, `mkdir`, `mv`, `cp` and `rm`, and
+  `add`, `remove` and `invite` for it,
   refuses with exit code 7 (use Rune). A link which invites into a chamber is accepted
   (`tolk accept`) as an account, with no key made and no recovery key shown, and Tolk says it is
   a chamber link. A chamber which the stone presents with no mark at all is not recognised. Files
   `device-*.bin` in the configuration directory, which an earlier Tolk kept, are no longer read and can be
   deleted. `tolk help chambers` tells the rest.
-- **Features:** `tolk features`, `tolk calendar`, `tolk plan` and `tolk location` are
-  what Rune shows in its panes (`FEATURES.md`); `tolk entry` reads and writes the
-  entries of any feature as JSON. `tolk help features`.
+- **Features:** Tolk does not use the features of a room (`FEATURES.md`); it offers them to a
+  stone and withdraws them, which is part of configuring a stone: `tolk stone features`
+  (for the Stone Administrator). `tolk help stone`.
 - **Status:** `tolk status` is a table of the stones, `tolk status --watch` the
   live view; a stone which is only looked after is registered with a status key
   and no account (`tolk register stone <name> --url … --status-key`).
@@ -2934,7 +2935,7 @@ The stone's own side of a proxy (the address it sees, `EDS_TRUSTED_PROXIES`, wha
 must do) is in "Behind a Reverse Proxy" above. Tolk's stone URL is the API root, `https://<host>/api/v1` (a URL without a path
 gets `/api/v1`). Uploads from a pipe have no `Content-Length` and are sent chunked,
 which the proxy must pass on without buffering limits below the stone's largest
-file; `tolk chat` needs WebSocket upgrades on `/api/v1/socket`, as Rune does. A proxy
+file. Tolk speaks only REST, so it needs no WebSocket upgrade (Rune's chat does). A proxy
 from the environment (`HTTPS_PROXY`, `NO_PROXY`) is used for both. Tolk speaks to a stone with TLS 1.3 only
 and the groups `SecP384r1MLKEM1024` and `secp384r1`: a proxy which offers TLS 1.2 or X25519 only is refused (see
 "TLS settings of the stone"; the hop to a proxy of your own, `HTTPS_PROXY`, may still be TLS 1.2).

@@ -40,6 +40,8 @@
 
             <!-- Hibernate Settings for our test -->
             <property name="hibernate.hbm2ddl.import_files_sql_extractor" value="org.hibernate.tool.schema.internal.script.MultiLineSqlScriptExtractor"/>
+            <!-- A LocalDateTime goes to the driver as it is, no zone of the JVM in between (R9-DATA-1) -->
+            <property name="hibernate.type.java_time_use_direct_jdbc" value="true"/>
             <property name="show_sql" value="false"/>
             <property name="format_sql" value="true"/>
         </properties>

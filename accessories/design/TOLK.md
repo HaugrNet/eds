@@ -793,17 +793,20 @@ What a stone or another member sends is data, not instructions to the terminal.
   as the agent outlives the run), and logs in over plain http only for a request whose
   command allowed it (`allowHttp` of the request). A redirect from https to http is
   never followed, and none to a plain address which is not allowed.
-  If the environment has an `HTTP_PROXY` which would carry the login to such a stone
-  (`secureurl.ProxyOf`: the same decision as the transport's, so `NO_PROXY` and the
+  If the environment has an `HTTP_PROXY` or `http_proxy` which would carry the login to such a stone
+  (`secureurl.ProxyOf`: the same decision as the transport's, so `NO_PROXY` or `no_proxy` and the
   loopback exemption count), Tolk adds a note after the warning and once per `tolk login`
   for each plain-http stone in the container: it names the proxy's host (never its user,
   password or the environment's error text) and says to add the stone's host to
-  `NO_PROXY`; the login still goes through the proxy until the person does. At
+  `NO_PROXY` or `no_proxy`; the login still goes through the proxy until the person does. At
   `register stone` the check login runs right after the note, so the first passphrase has
   already crossed the proxy unless `NO_PROXY` was set before. The agent keeps the
   environment of the `tolk login` which started it (only `TOLK_ALLOW_HTTP` and
   `EDS_CLAIM_CODE` are removed), so a `NO_PROXY` set later reaches it only after
-  `tolk logout` and a new `tolk login`.
+  `tolk logout` and a new `tolk login`. Residual: `tolk status` alone does not warn, so
+  a stone registered with a status key only (no account) over plain http through a proxy
+  has the status key cross the proxy without a note at that command (the note came at
+  `register stone`, `update stone --url` and `tolk login`).
 - **A file's name.** The name which a member gave a file is made a local name by
   `safefile.Name`: control characters and escape sequences and bidirectional
   controls out, `/ \ : * ? " < > |` and NUL become `_`, Windows device names (`CON`,

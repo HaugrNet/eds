@@ -116,6 +116,9 @@ func TestProxyIsNamedInThePlainHTTPNote(t *testing.T) {
 		{"NO_PROXY names the network", "register", "http://203.0.113.9", []string{"HTTP_PROXY=" + withUserinfo, "NO_PROXY=203.0.113.0/24"}, "", ""},
 		{"loopback", "register", "http://127.0.0.1:18402", []string{"HTTP_PROXY=" + withUserinfo}, "", ""},
 		{"HTTPS_PROXY does not apply to http", "register", "http://203.0.113.9", []string{"HTTPS_PROXY=" + withUserinfo}, "", ""},
+		{"https stone with a proxy set", "register", "https://203.0.113.9", []string{"HTTP_PROXY=" + withUserinfo}, "", ""},
+		{"https stone with a lowercase proxy set", "register", "https://203.0.113.9", []string{"http_proxy=" + withUserinfo}, "", ""},
+		{"no_proxy names the host", "register", "http://203.0.113.9", []string{"http_proxy=" + withUserinfo, "no_proxy=203.0.113.9"}, "", ""},
 		{"no proxy at all", "register", "http://203.0.113.9", nil, "", ""},
 	}
 	for _, tc := range cases {
@@ -132,16 +135,20 @@ func TestProxyIsNamedInThePlainHTTPNote(t *testing.T) {
 				}
 				return
 			}
-			if !strings.Contains(got, tc.proxy) || !strings.Contains(got, "add "+tc.host+" to NO_PROXY") {
-				t.Errorf("the note should name %s and say to add %s to NO_PROXY:\n%s", tc.proxy, tc.host, got)
+			if !strings.Contains(got, tc.proxy) || !strings.Contains(got, "(the variable HTTP_PROXY or http_proxy)") ||
+				!strings.Contains(got, "add "+tc.host+" to NO_PROXY or no_proxy.") {
+				t.Errorf("the note should name %s, both variables, and say to add %s to NO_PROXY or no_proxy:\n%s", tc.proxy, tc.host, got)
 			}
 		})
 	}
 }
 
 func TestProxyNoteIsGerman(t *testing.T) {
-	got := runProxyChild(t, "register-de", "http://203.0.113.9", "HTTP_PROXY=http://127.0.0.1:1")
-	if !strings.Contains(got, "NO_PROXY") || !strings.Contains(got, "127.0.0.1:1") || !strings.Contains(got, "nimm 203.0.113.9 in NO_PROXY auf") {
-		t.Errorf("the German note:\n%s", got)
+	for _, variable := range []string{"HTTP_PROXY", "http_proxy"} {
+		got := runProxyChild(t, "register-de", "http://203.0.113.9", variable+"=http://127.0.0.1:1")
+		if !strings.Contains(got, "127.0.0.1:1") || !strings.Contains(got, "(die Variable HTTP_PROXY oder http_proxy)") ||
+			!strings.Contains(got, "nimm 203.0.113.9 in NO_PROXY oder no_proxy auf.") {
+			t.Errorf("the German note with %s:\n%s", variable, got)
+		}
 	}
 }

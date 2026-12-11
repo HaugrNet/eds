@@ -53,6 +53,12 @@ func (m *stonesModel) render() string {
 	if m.tooSmall() {
 		return m.st.fit(i18n.T("Tolk needs %d x %d, this is %d x %d", minWidth, minHeight, m.w, m.h), m.w)
 	}
+	switch m.screen {
+	case screenSettings:
+		return m.renderSettings()
+	case screenFlags:
+		return m.renderFlags()
+	}
 	g := m.geometry()
 	lines := []string{m.titleLine()}
 	lines = append(lines, strings.Split(m.table(g), "\n")...)
@@ -74,6 +80,9 @@ func (m *stonesModel) titleLine() string {
 }
 
 func (m *stonesModel) keysLine() string {
+	if m.opts.Configure != nil {
+		return m.st.muted.Render(m.st.fit(" "+i18n.T("q quit  arrows select  d day/recent  r ask now  s settings  f flags  g/G first/last  PgUp/PgDn page"), m.w))
+	}
 	return m.st.muted.Render(m.st.fit(" "+i18n.T("q quit  arrows select  d day/recent  r ask now  g/G first/last  PgUp/PgDn page"), m.w))
 }
 
@@ -239,6 +248,15 @@ func (m *stonesModel) detailLine() string {
 		}
 		if started, ok := status.Time(v.Status.Started); ok {
 			parts = append(parts, i18n.T("running since %s", m.opts.Locale.DateTime(started.Local())))
+		}
+	}
+	if m.opts.Configure != nil {
+		switch n := len(m.findings(r)); n {
+		case 0:
+		case 1:
+			parts = append(parts, i18n.T("! 1 flag (f)"))
+		default:
+			parts = append(parts, i18n.T("! %d flags (f)", n))
 		}
 	}
 	return m.st.accent.Render(m.st.fit(" "+strings.Join(parts, "  "), m.w))

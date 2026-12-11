@@ -8,7 +8,6 @@ import (
 	"regexp"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -644,20 +643,42 @@ func TestManyStones(t *testing.T) {
 	}
 }
 
-// 20: the hook for T8's login is accepted and, in T7, never called.
-func TestCredentialsHookIsNotCalled(t *testing.T) {
-	var called atomic.Int32
+// 24 (T8): T7's criterion 20 said that the hook exists and is not called in T7; the hook is now the Configurer. With none, the view is
+// T7's as it was: no s, no f, no flags in the detail line. With one, a whole run of status asks, and every key which does not open the
+// settings, makes no call of it.
+func TestNoConfigurerNoSettingsKey(t *testing.T) {
 	m := testModel(t, 100, 30, unicodePlain, fixture()...)
-	m.opts.Credentials = func(string) error { called.Add(1); return nil }
-	for _, k := range []string{"j", "k", "d", "r", "G", "g", "pgdown"} {
+	before := m.render()
+	for _, k := range []string{"s", "f", "l", "p", "x"} {
+		press(m, k)
+	}
+	if m.screen != screenMain || m.render() != before || strings.Contains(before, "flag") || strings.Contains(before, "settings") {
+		t.Errorf("a key of T8 did something without a Configurer:\n%s", m.render())
+	}
+
+	conf := newFakeConfig()
+	conf.accounts["alpha"] = "admin"
+	m.opts.Configure = conf
+	a := newAnswers()
+	m.opts.Ask = a.ask
+	for _, k := range []string{"j", "k", "d", "G", "g", "pgdown"} {
 		press(m, k)
 	}
 	m.Update(tea.MouseClickMsg{X: 5, Y: 3, Button: tea.MouseLeft})
+	// A whole run of status asks: every stone asked, three times each, each answer fed back.
+	for round := 0; round < 3; round++ {
+		for _, cmd := range m.refresh() {
+			m.Update(cmd())
+		}
+	}
 	m.Update(stoneMsg{name: "alpha", view: gone("alpha")})
 	m.Update(tea.InterruptMsg{})
 	_ = m.render()
-	if called.Load() != 0 {
-		t.Errorf("the hook was called %d times", called.Load())
+	if a.count("alpha") != 3 || a.count("bravo") != 3 || a.count("charlie") != 3 {
+		t.Errorf("the status asks: %d %d %d", a.count("alpha"), a.count("bravo"), a.count("charlie"))
+	}
+	if n := len(conf.calls()); n != 0 {
+		t.Errorf("the Configurer was called %d times by a run of status asks", n)
 	}
 }
 

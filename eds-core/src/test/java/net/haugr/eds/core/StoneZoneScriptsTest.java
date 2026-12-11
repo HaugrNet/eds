@@ -40,7 +40,8 @@ import org.junit.jupiter.api.Test;
  */
 final class StoneZoneScriptsTest {
 
-    private static final String ENTRYPOINT = "ENTRYPOINT [\"java\", \"-Duser.timezone=UTC\", \"-jar\", \"/app/eds.jar\"]";
+    private static final String ENTRYPOINT =
+            "ENTRYPOINT [\"java\", \"-Duser.timezone=UTC\", \"-jar\", \"/app/eds.jar\"]";
     private static final Pattern IMAGE_ZONE = Pattern.compile("TZ|/etc/localtime|/etc/timezone|tzdata");
     private static final Pattern SCRIPT_ZONE = Pattern.compile("TZ=|\\bTZ\\b");
 
@@ -48,7 +49,8 @@ final class StoneZoneScriptsTest {
     void testTheImageStartsTheJvmInUtcAndSetsNoZoneOfItsOwn() throws IOException {
         final List<String> lines = lines("accessories/podman/Containerfile");
 
-        assertEquals(1, lines.stream().filter(line -> line.strip().equals(ENTRYPOINT)).count(), "The ENTRYPOINT is " + ENTRYPOINT);
+        assertEquals(1, lines.stream().filter(line -> line.strip().equals(ENTRYPOINT)).count(),
+                "The ENTRYPOINT is " + ENTRYPOINT);
         final List<String> zone = lines.stream().filter(line -> IMAGE_ZONE.matcher(line).find()).toList();
         assertTrue(zone.isEmpty(), "The image sets no zone of its own: " + zone);
     }

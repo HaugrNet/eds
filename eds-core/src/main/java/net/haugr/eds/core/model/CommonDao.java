@@ -1291,9 +1291,11 @@ public class CommonDao {
         entityManager.unwrap(Session.class).doWork(connection -> {
             try (PreparedStatement count = connection.prepareStatement(
                     "update eds_members set" +
-                    "  failed_logins = case when (first_failed_at is null) or (first_failed_at < ?) or (locked_until is not null)" +
+                    "  failed_logins = case when (first_failed_at is null) or (first_failed_at < ?)" +
+                    "                            or (locked_until is not null)" +
                     "                       then 1 else failed_logins + 1 end," +
-                    "  first_failed_at = case when (first_failed_at is null) or (first_failed_at < ?) or (locked_until is not null)" +
+                    "  first_failed_at = case when (first_failed_at is null) or (first_failed_at < ?)" +
+                    "                              or (locked_until is not null)" +
                     "                         then ? else first_failed_at end," +
                     "  locked_until = null " +
                     "where id = ?" +

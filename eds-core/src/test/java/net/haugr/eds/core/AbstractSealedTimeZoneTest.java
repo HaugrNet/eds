@@ -150,12 +150,14 @@ abstract class AbstractSealedTimeZoneTest extends DatabaseSetup {
         assertTrue(until.startsWith("2027-09-26 02:45:00"), until);
 
         // Still locked a minute before the lock ends, and open a minute after: the lock is read in the same digits.
-        assertFalse(ownDao.beginAttempt(id, SKIPPED.plusMinutes(14), SKIPPED.minusMinutes(1), 1, SKIPPED.plusMinutes(29)));
-        assertTrue(ownDao.beginAttempt(id, SKIPPED.plusMinutes(16), SKIPPED.minusMinutes(1), 1, SKIPPED.plusMinutes(31)));
+        final LocalDateTime windowStart = SKIPPED.minusMinutes(1);
+        assertFalse(ownDao.beginAttempt(id, SKIPPED.plusMinutes(14), windowStart, 1, SKIPPED.plusMinutes(29)));
+        assertTrue(ownDao.beginAttempt(id, SKIPPED.plusMinutes(16), windowStart, 1, SKIPPED.plusMinutes(31)));
     }
 
     private CircleEntity firstCircle() {
-        return em.createQuery("select c from CircleEntity c order by c.id", CircleEntity.class).setMaxResults(1).getSingleResult();
+        return em.createQuery("select c from CircleEntity c order by c.id", CircleEntity.class)
+                .setMaxResults(1).getSingleResult();
     }
 
     private MemberEntity member(final String name) {
@@ -176,6 +178,7 @@ abstract class AbstractSealedTimeZoneTest extends DatabaseSetup {
     private static void theZoneSkipsTheHour() {
         final ZoneId zone = ZoneId.systemDefault();
         assertTrue(zone.getRules().getValidOffsets(SKIPPED).isEmpty(), "This test needs a JVM in a zone which skips " + SKIPPED
-                + ": the surefire execution zone-east-of-utc of eds-core sets Pacific/Auckland, this one runs in " + zone + ".");
+                + ": the surefire execution zone-east-of-utc of eds-core sets Pacific/Auckland, this one runs in "
+                + zone + ".");
     }
 }

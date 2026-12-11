@@ -22,6 +22,7 @@ import jakarta.persistence.EntityManager;
 import net.haugr.eds.core.model.entities.CircleEntity;
 import net.haugr.eds.core.model.entities.MemberEntity;
 import org.hibernate.engine.spi.SessionFactoryImplementor;
+import org.hibernate.metamodel.spi.MappingMetamodelImplementor;
 import org.hibernate.type.descriptor.jdbc.LocalDateTimeJdbcType;
 
 /**
@@ -41,11 +42,12 @@ final class DirectTimeBinding {
     }
 
     static void assertSealedTimesAreBoundDirectly(final EntityManager entityManager) {
-        final SessionFactoryImplementor factory = entityManager.getEntityManagerFactory().unwrap(SessionFactoryImplementor.class);
+        final MappingMetamodelImplementor model = entityManager.getEntityManagerFactory()
+                .unwrap(SessionFactoryImplementor.class).getMappingMetamodel();
 
-        assertInstanceOf(LocalDateTimeJdbcType.class, factory.getMappingMetamodel().getEntityDescriptor(CircleEntity.class)
+        assertInstanceOf(LocalDateTimeJdbcType.class, model.getEntityDescriptor(CircleEntity.class)
                 .findAttributeMapping("rotateCircleKeyDue").getSingleJdbcMapping().getJdbcType());
-        assertInstanceOf(LocalDateTimeJdbcType.class, factory.getMappingMetamodel().getEntityDescriptor(MemberEntity.class)
+        assertInstanceOf(LocalDateTimeJdbcType.class, model.getEntityDescriptor(MemberEntity.class)
                 .findAttributeMapping("invitationExpire").getSingleJdbcMapping().getJdbcType());
     }
 }

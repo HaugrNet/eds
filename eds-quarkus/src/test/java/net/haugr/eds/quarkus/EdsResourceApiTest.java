@@ -86,6 +86,7 @@ final class EdsResourceApiTest {
                 .then().statusCode(200).extract().path("circleId");
         version(owner);
         circles(owner, circleId);
+        chambers(owner, ownerId, circleId);
         trustees(owner, circleId, otherId);
         data(owner, circleId, targetId);
         dataTypes(admin, owner);
@@ -136,6 +137,60 @@ final class EdsResourceApiTest {
         as(owner).when().get("/circles/{circleId}", circleId.toUpperCase())
                 .then().statusCode(200).body("circles[0].circleName", equalTo("Renamed Circle"))
                 .body("circles[0].circleId", equalTo(circleId));
+    }
+
+    /**
+     * R9-E2E-6: the kind of a Circle is chosen at its creation and kept; every answer tells it; the refusals have their
+     * HTTP codes (405 for the act which is not allowed, 406 for an invalid request, 412 for a wrong version).
+     */
+    private static void chambers(final String owner, final String ownerId, final String roomId) {
+        final int illegal = ReturnCode.ILLEGAL_ACTION.getHttpCode();
+        final int invalid = ReturnCode.VERIFICATION_WARNING.getHttpCode();
+        final int precondition = ReturnCode.PRECONDITION_FAILED.getHttpCode();
+        final String one = "{\"e2e\":1,\"version\":1}";
+        final String two = "{\"e2e\":1,\"version\":2}";
+        final String three = "{\"e2e\":1,\"version\":3}";
+        final String secret = "\"secrets\": [{\"memberId\": \"" + ownerId + "\", \"secret\": \"for-the-owner\"}]";
+
+        // A room takes no shared value, a chamber needs the first one; nothing is made by a refusal.
+        as(owner).body("{\"circleName\": \"Resource Refused\", \"circleKey\": \"free text\"}").when().post("/circles")
+                .then().statusCode(illegal);
+        as(owner).body("{\"circleName\": \"Resource Refused\", \"chamber\": true}").when().post("/circles")
+                .then().statusCode(invalid);
+        as(owner).body("{\"circleName\": \"Resource Refused\", \"chamber\": true, \"circleKey\": " + quoted(two) + "}").when().post("/circles")
+                .then().statusCode(invalid);
+        final String chamberId = as(owner).body("{\"circleName\": \"Resource Chamber\", \"chamber\": true, \"circleKey\": " + quoted(one) + "}")
+                .when().post("/circles").then().statusCode(200).extract().path("circleId");
+
+        // The answer of the Circle tells the kind, the room's too.
+        as(owner).when().get("/circles/{circleId}", chamberId).then().statusCode(200)
+                .body("circles[0].chamber", equalTo(true)).body("circles[0].circleKey", equalTo(one));
+        as(owner).when().get("/circles/{circleId}", roomId).then().statusCode(200)
+                .body("circles[0].chamber", equalTo(false)).body("circles[0].circleKey", nullValue());
+
+        // The kind never changes, and an update carries no shared value.
+        as(owner).body("{\"chamber\": false}").when().put("/circles/{circleId}", chamberId).then().statusCode(illegal);
+        as(owner).body("{\"chamber\": true}").when().put("/circles/{circleId}", roomId).then().statusCode(illegal);
+        as(owner).body("{\"chamber\": true, \"circleName\": \"Resource Chamber\"}").when().put("/circles/{circleId}", chamberId).then().statusCode(200);
+        as(owner).body("{\"circleKey\": " + quoted(two) + "}").when().put("/circles/{circleId}", chamberId).then().statusCode(illegal);
+        as(owner).body("{\"circleKey\": " + quoted(one) + "}").when().put("/circles/{circleId}", roomId).then().statusCode(illegal);
+
+        // The shared value goes with the secrets: a room refuses it, a chamber takes the stored version or the next.
+        as(owner).body("{" + secret + ", \"circleKey\": " + quoted(one) + "}").when().put("/circles/{circleId}/secrets", roomId).then().statusCode(illegal);
+        as(owner).body("{" + secret + ", \"circleKey\": " + quoted(three) + "}").when().put("/circles/{circleId}/secrets", chamberId).then().statusCode(precondition);
+        as(owner).body("{" + secret + ", \"circleKey\": \"free text\"}").when().put("/circles/{circleId}/secrets", chamberId).then().statusCode(invalid);
+        as(owner).body("{" + secret + ", \"keyVersion\": 0}").when().put("/circles/{circleId}/secrets", chamberId).then().statusCode(precondition);
+        as(owner).body("{" + secret + ", \"keyVersion\": 1}").when().put("/circles/{circleId}/secrets", chamberId).then().statusCode(200);
+        as(owner).body("{" + secret + ", \"keyVersion\": 1, \"circleKey\": " + quoted(two) + "}").when().put("/circles/{circleId}/secrets", chamberId).then().statusCode(200);
+        as(owner).when().get("/circles/{circleId}", chamberId).then().statusCode(200)
+                .body("circles[0].chamber", equalTo(true)).body("circles[0].circleKey", equalTo(two));
+
+        PassphraseActs.deleteCircle("resource-owner", MEMBER_CREDENTIAL, chamberId);
+    }
+
+    /** A text as a JSON string. */
+    private static String quoted(final String text) {
+        return '"' + text.replace("\"", "\\\"") + '"';
     }
 
     private static void trustees(final String owner, final String circleId, final String otherId) {

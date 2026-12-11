@@ -25,6 +25,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Predicate;
 import org.eclipse.microprofile.config.Config;
 import org.jboss.logging.Logger;
@@ -97,7 +98,7 @@ public class TlsGroupCheck {
 
     private final Config config;
     private final Predicate<String> jdk;
-    private volatile Report last;
+    private final AtomicReference<Report> last = new AtomicReference<>();
 
     /**
      * CDI Constructor.
@@ -119,7 +120,7 @@ public class TlsGroupCheck {
         if ((certificate != null) && !certificate.isBlank()) {
             final String policy = config.getConfigValue(POLICY_KEY).getValue();
             final Report report = check(split(config.getConfigValue(GROUPS_KEY).getValue()), (policy == null) ? "" : policy.trim(), jdk);
-            last = report;
+            last.set(report);
             if (report.warns()) {
                 LOGGER.warn(report.line());
             } else {
@@ -134,7 +135,7 @@ public class TlsGroupCheck {
      * @return The report, null if the stone is plain HTTP (no certificate) and nothing was checked
      */
     Report lastReport() {
-        return last;
+        return last.get();
     }
 
     /**

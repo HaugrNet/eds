@@ -111,11 +111,11 @@ final class JdkGroups {
             final int end = in.position() + (in.getShort() & 0xffff);
             while (in.position() < end) {
                 final int type = in.getShort() & 0xffff;
-                final int length = in.getShort() & 0xffff;
                 if (type == SUPPORTED_GROUPS) {
+                    in.getShort();
                     return (in.getShort() & 0xffff) / GROUP_LENGTH;
                 }
-                skip(in, length);
+                skip(in, in.getShort() & 0xffff);
             }
 
             return 0;

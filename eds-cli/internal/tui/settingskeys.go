@@ -303,6 +303,20 @@ func (m *stonesModel) promptFor(r *row, why purposeKind) {
 	m.sub = subPrompt
 }
 
+// maxSecret is the most bytes of a passphrase the prompt takes. The buffer is made once with this capacity and never grows, so no
+// partial copy of the passphrase is left behind by a reallocation; what does not fit is dropped.
+const maxSecret = 512
+
+// addSecret appends text to the passphrase being typed, within the fixed buffer; text which does not fit whole is not taken.
+func (m *stonesModel) addSecret(text string) {
+	if m.typed == nil {
+		m.typed = make([]byte, 0, maxSecret)
+	}
+	if len(m.typed)+len(text) <= cap(m.typed) {
+		m.typed = append(m.typed, text...)
+	}
+}
+
 // typing appends what a key types to the line or the passphrase which is being typed; false when it did not type.
 func (m *stonesModel) typing(msg tea.KeyPressMsg, secret bool) {
 	switch msg.String() {
@@ -323,7 +337,7 @@ func (m *stonesModel) typing(msg tea.KeyPressMsg, secret bool) {
 	default:
 		if text := textOf(msg); text != "" {
 			if secret {
-				m.typed = append(m.typed, text...)
+				m.addSecret(text)
 			} else {
 				m.field += clean.Line(text)
 			}
@@ -336,7 +350,7 @@ func (m *stonesModel) paste(text string) {
 	switch m.sub {
 	case subPrompt:
 		if m.stage == 1 {
-			m.typed = append(m.typed, strings.TrimRight(text, "\r\n")...)
+			m.addSecret(strings.TrimRight(text, "\r\n"))
 		} else {
 			m.field += clean.Line(text)
 		}

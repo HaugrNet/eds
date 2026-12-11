@@ -18,6 +18,9 @@ const (
 	LargestPool = 100000
 )
 
+// MaxStreams is the stone's own cap of the stream limits (Settings.MAX_STREAMS).
+const MaxStreams = 1000
+
 // Reserve is the connections kept for what is no write: a fifth of the pool, rounded up, and at least MinimumReserve.
 func Reserve(pool int) int { return max(MinimumReserve, (pool+4)/5) }
 
@@ -27,6 +30,7 @@ func Budget(pool int) int { return max(1, pool-Reserve(pool)) }
 // PoolFor is the smallest pool whose budget lets a limit of n streams leave room for a write: the stone refuses a write when the
 // writes and the streams in use are not fewer than the budget, so the budget must be at least n+1.
 func PoolFor(n int) int {
+	n = min(n, MaxStreams) // the stone takes no larger limit; a hostile value must not make the loop long
 	pool := 1
 	for Budget(pool) < n+1 {
 		pool++

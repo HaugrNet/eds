@@ -81,8 +81,9 @@ func (s *stoneSettings) forget() {
 	s.secret, s.account, s.readOnly = nil, "", false
 }
 
-// wipe zeroes a byte slice in place.
+// wipe zeroes a byte slice in place, over its whole capacity (what a longer slice held before it was cut is zeroed too).
 func wipe(b []byte) {
+	b = b[:cap(b)]
 	for i := range b {
 		b[i] = 0
 	}
@@ -381,7 +382,7 @@ func (m *stonesModel) refused(r *row, msg settingsMsg) tea.Cmd {
 			s.note = i18n.T("the answer did not come: %s", msg.text)
 			m.closeEdit()
 			r.inFlight = false
-			return m.startConfigure(r, settingsAsk{kind: askRead, cut: msg.ask.key})
+			return m.begin(r, settingsAsk{kind: askRead, cut: msg.ask.key})
 		}
 		s.note = msg.text
 		if m.editOf(msg) {

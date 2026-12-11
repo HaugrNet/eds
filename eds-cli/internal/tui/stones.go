@@ -369,6 +369,9 @@ func (m *stonesModel) key(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 
 // click selects the stone of a row of the table; a click elsewhere is ignored.
 func (m *stonesModel) click(x, y int) {
+	if m.screen == screenFlags {
+		return // the flags screen has no table to select in
+	}
 	if m.screen == screenSettings {
 		m.clickSettings(x, y)
 		return
@@ -384,6 +387,9 @@ func (m *stonesModel) click(x, y int) {
 
 // wheel moves the selection when the pointer is over the table.
 func (m *stonesModel) wheel(msg tea.MouseWheelMsg) {
+	if m.screen == screenFlags {
+		return
+	}
 	if m.screen == screenSettings {
 		m.wheelSettings(msg)
 		return

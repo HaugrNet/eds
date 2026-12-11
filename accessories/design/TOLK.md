@@ -5,9 +5,9 @@ Project: EDS (Encrypted Data Share), https://github.com/HaugrNet/eds
 Status: Tolk has three tasks, files, monitoring and configuring (owner, 2026-12-10; `TOLK-NEXT.md`, R9-TOLK-9).
 Built and tried against a stone, on Linux only: the file commands, `tolk status` with `--watch`, the status keys,
 and settings which can be read and changed. Built and tested against the fake stone, the model and a pipe, not yet on
-a real terminal: the stones view `tolk monitor` (T7). Never tried: a run against two real stones, the view on a
-real terminal, Windows and macOS. Open: the path prefix for files (T6), and the hints and the check of
-configuration (T8). Chat, features, presence, the socket client and the terminal screens of the old model are gone (T3), so
+a real terminal: the stones view `tolk monitor` (T7) and its settings screen with the hints and the rules of
+configuration (T8). Never tried: a run against two real stones, the view on a real terminal, the step of
+`together.ts` which changes settings, Windows and macOS. Open: the path prefix for files (T6). Chat, features, presence, the socket client and the terminal screens of the old model are gone (T3), so
 bare `tolk` prints the help (whether it should start the stones view on a terminal is an open question of the owner);
 rooms administration, members, invitations, the QR code and the account acts are gone
 (T4): Tolk lists the rooms the account is in, `tolk rooms`, and nothing more of rooms.
@@ -33,7 +33,7 @@ Tolk has three tasks and no others:
 Rules which hold for all three:
 
 - A cross-platform Go program, usable in scripts (non-interactive). Its one terminal screen is the stones view,
-  `tolk monitor` (T7; the old panes and the chat model were deleted with T3); every other command, and `tolk monitor`
+  `tolk monitor` (T7, with the settings screen of T8; the old panes and the chat model were deleted with T3); every other command, and `tolk monitor`
   without a terminal, is for scripts, and bare `tolk` prints the help.
 - Independent of any one stone: several stones in one command, and transfers between them.
 - Pipes work: data on standard output, everything else on standard error.
@@ -83,8 +83,9 @@ Rules which hold for all three:
   stone tells), so a stone which hangs is given up after 15 seconds and does not hold the others; a stone which does
   not answer keeps its numbers, is marked with the time of its last answer, is asked again after twice the time
   (at most 30 seconds) and at its own interval again when it answers. A stone is read with its status key, or with
-  the session of the account which the container holds for it, and asks for nothing more: once the container is open (before the screen starts) no passphrase, no login in
-  the view, nothing is saved. The view shows only the general numbers of the status. Known limit: the container is
+  the session of the account which the container holds for it, and asks for nothing more to look: once the container is open (before the screen starts) no passphrase
+  and no login are asked for the status, and nothing is saved. The settings screen (`s`, Task 3) is the one place where
+  the view asks for a login, at the first change of a setting of a stone. The view shows only the general numbers of the status. Known limit: the container is
   opened as `tolk status` opens it, through a running agent if there is one, and a login through the agent holds
   the agent's lock for up to a minute, so one hanging stone which is read by its account (no key) can delay the other
   agent calls for that time.
@@ -239,7 +240,8 @@ Maven with the profile `cli`, or by `./eds.sh build tolk`.
       ├── client/      hand-written, checked against the contract by a test
       ├── service/     the stones, the rooms read as a list, files, the proof of an act which lasts
       ├── commands/    subcommands on `flag`, help and manual page
-      ├── tui/         the stones view of `tolk monitor` (T7)
+      ├── tui/         the stones view of `tolk monitor` (T7) and its settings screen (T8)
+      ├── stonesettings/ the table of the stone's settings, the rules, the hints (T8)
       ├── status/      the status of stones and its view
       ├── agent/       the agent and its socket
       ├── config/      config.json: settings and the encrypted container
@@ -345,7 +347,8 @@ passphrase out, so the command opens the container itself: with `TOLK_PASSPHRASE
 prompt at a terminal (once for the command), else it fails with exit code 3 and says so. A wrong passphrase is a refusal
 and is not retried. There are no new flags. Like the container's own opening, Tolk keeps the passphrase in a string for the
 life of the process (a Go string cannot be wiped); nothing is logged or written. The stones view (T8) is the other place: it
-asks for the account and passphrase at the first change of a stone, holds the passphrase as a byte slice per stone, never
+asks for the account and passphrase at the first change of a stone, types it into one buffer of a fixed 512 bytes (it never grows, so no
+partial copy is left by a reallocation; what does not fit is not taken), holds the passphrase as a byte slice per stone, never
 draws or logs it and takes it out of any text the stone sends back, and zeroes that slice when the person presses `l`,
 when the stone refuses it (401), when the view ends (also after a panic) and after 5 minutes without a key by the screen's
 clock. Each ask works on a copy of its own, zeroed when the ask ends. What is NOT protected: the characters typed or
@@ -701,7 +704,7 @@ was built. The design, the backend and the convention both clients follow are in
   `tolk stone name`.
 - `tolk status [stone …]`: a table of the stones, or JSON for scripts.
 - `tolk status --watch`: the live view, with bars and curves in the terminal.
-- `tolk monitor`: the stones on one screen (T7; see "Task 2: monitoring").
+- `tolk monitor`: the stones on one screen (T7; see "Task 2: monitoring"), with the settings of a stone (T8; "Task 3: configuring").
 - The fake stone in the tests answers the status.
 
 ### Phase M3: Tolk

@@ -160,15 +160,23 @@ try {
   tolk(['register', 'stone', 'root', '--url', base, '--account', 'admin', '--passphrase-stdin', '--output', 'json'], `${ADMIN}\n`);
   const listed = JSON.parse(tolk(['stone', 'settings', '--stone', 'root', '--output', 'json'])).settings as Record<string, string>;
   same('the settings list the stream limit and not the stone\'s own readiness', ['eds.stream.max.downloads' in listed, 'eds.is.ready' in listed], [true, false]);
-  tolk(['stone', 'set', 'eds.stone.name', 'flow-stone', '--stone', 'root']);
-  same('the name is the one set', JSON.parse(tolk(['status', 'root', '--output', 'json'])).stones[0].name, 'flow-stone');
-  const before = listed['eds.stream.max.downloads'];
-  tolkRefused('a value out of range is refused with the range', ['stone', 'set', 'eds.stream.max.downloads', '5000', '--stone', 'root'], 'from 0 to 1000');
-  const after = JSON.parse(tolk(['stone', 'settings', '--stone', 'root', '--output', 'json'])).settings as Record<string, string>;
-  same('the refused value was not stored', after['eds.stream.max.downloads'], before);
-  tolkRefused('a Member may not change a setting', ['stone', 'set', 'eds.stone.name', 'x', '--stone', 'both'], '');
-  same('the name is still the one the administrator set', JSON.parse(tolk(['status', 'root', '--output', 'json'])).stones[0].name, 'flow-stone');
-  tolk(['stone', 'set', 'eds.stone.name', '', '--stone', 'root']);
+  try {
+    tolk(['stone', 'set', 'eds.stone.name', 'flow-stone', '--stone', 'root']);
+    same('the name is the one set', JSON.parse(tolk(['status', 'root', '--output', 'json'])).stones[0].name, 'flow-stone');
+    const before = listed['eds.stream.max.downloads'];
+    tolkRefused('a value out of range is refused with the range', ['stone', 'set', 'eds.stream.max.downloads', '5000', '--stone', 'root'], 'from 0 to 1000');
+    const after = JSON.parse(tolk(['stone', 'settings', '--stone', 'root', '--output', 'json'])).settings as Record<string, string>;
+    same('the refused value was not stored', after['eds.stream.max.downloads'], before);
+    tolkRefused('a Member may not change a setting', ['stone', 'set', 'eds.stone.name', 'x', '--stone', 'both'], 'only allowed for');
+    same('the name is still the one the administrator set', JSON.parse(tolk(['status', 'root', '--output', 'json'])).stones[0].name, 'flow-stone');
+  } finally {
+    // The last action of the step, whatever failed above: the name is put back to empty (a failure here is told but hides nothing).
+    try {
+      tolk(['stone', 'set', 'eds.stone.name', '', '--stone', 'root']);
+    } catch (error) {
+      console.error(`together: the name could not be reset: ${(error as Error).message}`);
+    }
+  }
 
   console.log(`together: ${checks()} checks passed.`);
 } catch (error) {

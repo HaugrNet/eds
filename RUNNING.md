@@ -2835,7 +2835,8 @@ the help, so a new command completes without more work. A stone is
 registered with `tolk register stone`, for an account which exists; the first login of a new
 stone claims it with the claim code. An account an administrator made has a passphrase the
 administrator knows: it is told to choose its own in Rune first, and `register stone` at a
-terminal lets the person choose it at once.
+terminal lets the person choose it at once. A script can not onboard such an account (`register stone`
+without a terminal refuses with exit 3) until a person has chosen the passphrase in Rune.
 
 Tolk has no chat, calendar, plans, location or entries: people use Rune for them,
 and `tolk chat`, `tolk calendar`, `tolk plan`, `tolk location`, `tolk entry` and

@@ -114,10 +114,11 @@ export function roomState(circleId: string): Promise<RoomState> {
 
 /**
  * True if the room is a chamber, whatever this device can do in it: `stripped` and `viewing` count.
- * A Circle which a list gave is answered from the list, without a read of its own.
+ * A list which says chamber is enough; otherwise the room is opened, as the detail may say chamber.
  */
 export async function isChamberRoom(circleId: string): Promise<boolean> {
-  return listed.get(circleId) ?? (await roomState(circleId)).kind !== 'room';
+  // A chamber signal from either wins: a list which says room does not outweigh a detail which says chamber.
+  return listed.get(circleId) === true || (await roomState(circleId)).kind !== 'room';
 }
 
 async function open(circleId: string): Promise<RoomState> {

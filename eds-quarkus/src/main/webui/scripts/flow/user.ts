@@ -9,13 +9,13 @@ import { api, base64, BASE_PATH, errorMessage, login, session, sessionEnded } fr
 import { protectName } from '../../src/e2e/names';
 import { protectBlob, revealBlob } from '../../src/e2e/files';
 import {
-  acceptInvitation, addMember, changePassphrase, createRoom, createUser, deleteUnfinished, deleteUser, finishUnfinished, inviteToRoom, isUnfinished, listMembers, listUsers, mustChoosePassphrase, myAccount, myRooms, myTrustees, removeMember, repairRoom, setAccess, setRole,
+  acceptInvitation, addMember, allRooms, changePassphrase, createRoom, createUser, deleteUnfinished, deleteUser, finishUnfinished, inviteToRoom, isUnfinished, listMembers, listUsers, mustChoosePassphrase, myAccount, myRooms, myTrustees, removeMember, repairRoom, setAccess, setRole,
 } from '../../src/account';
 import { managesRoom, mayChangeStone } from '../../src/access-rules';
 import { chat, offerChat, type ChatMessage, type ChatReceipt } from '../../src/chat';
 import { invitationFragment, parseInvitationFragment } from '../../src/e2e/convention';
 import { createKeys, fingerprintOf, forgetKeys, keyState, loadKeys, ownFingerprint, unlockKeys } from '../../src/e2e/identity';
-import { forgetRooms, memberKeyState, protect, roomState } from '../../src/e2e/rooms';
+import { forgetRooms, isChamberRoom, memberKeyState, protect, roomState } from '../../src/e2e/rooms';
 import { fromB64u } from '../../src/e2e/bytes';
 import { acceptKey } from '../../src/e2e/device';
 import { addEntry, allEntries, changeEntry, decodeEntry, offeredFeatures, offerFeature, roomFeatures, switchFeature } from '../../src/features/features';
@@ -276,6 +276,11 @@ const ops: Record<string, (...args: any[]) => Promise<unknown>> = {
   isUnfinished: (circleId: string) => isUnfinished(circleId),
   finish: (circleId: string) => finishUnfinished(circleId),
   deleteUnfinished: (circleId: string) => deleteUnfinished(circleId, mine),
+  // A folder made in a Circle as the files pane makes it (the name as it is: for a Circle without a key of ours nothing is protected).
+  makeFolder: async (circleId: string, name: string) => (await api.data.postData({ processDataRequest: { circleId, dataName: name, typeName: 'folder' } })).dataId,
+  // The list of all Circles as an administrator's pane reads it (which notes what it says of each), and whether Rune holds a room for a chamber.
+  listRooms: async () => (await allRooms()).length,
+  chamberRoom: async (circleId: string) => isChamberRoom(circleId),
   // What the logout does with what was opened and made in the session.
   forget: async () => forgetRooms(),
   // A link of an invitation into a room, with an invite secret in it, as the link of a chamber has: the stone says room.

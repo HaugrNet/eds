@@ -303,7 +303,7 @@ public class CommonDao {
     private static String sqlState(final Throwable failure) {
         Throwable cause = failure;
         for (int depth = 0; (cause != null) && (depth < MAX_CAUSES); depth++) {
-            if (cause instanceof java.sql.SQLException sql) {
+            if (cause instanceof SQLException sql) {
                 return sql.getSQLState();
             }
             cause = cause.getCause();

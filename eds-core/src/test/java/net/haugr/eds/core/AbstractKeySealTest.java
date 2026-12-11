@@ -235,7 +235,9 @@ abstract class AbstractKeySealTest extends DatabaseSetup {
              PreparedStatement prepared = connection.prepareStatement(statement.text(database.dialect()))) {
             prepared.setObject(1, id);
             try (ResultSet result = prepared.executeQuery()) {
-                assertTrue(result.next(), "No result of " + statement);
+                if (!result.next()) {
+                    throw new AssertionError("No result of " + statement);
+                }
                 return result.getLong(1);
             }
         }

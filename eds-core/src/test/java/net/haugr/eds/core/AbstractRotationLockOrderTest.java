@@ -1949,10 +1949,10 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
                         return;
                     }
                 } catch (SQLException e) {
-                    // H2 lists its sessions without a lock: one which is closed meanwhile (the other steps close
-                    // their connections) has no transaction any more, and the view fails with a NullPointerException
-                    // of its own. That answer says nothing about the locks: ask again, for a bounded number of
-                    // times; any other failure, and a failure which does not pass, is a failure of the test.
+                    // H2 lists its sessions without a lock. A session which is closed meanwhile has no transaction
+                    // any more, and the view then fails with an internal NullPointerException. That answer says
+                    // nothing about the locks, so the poll asks again a bounded number of times. Any other
+                    // failure is a failure of the test.
                     raced++;
                     if (!isSessionClosedWhileListed(e) || (raced > MAX_RACED_LISTINGS)) {
                         throw e;

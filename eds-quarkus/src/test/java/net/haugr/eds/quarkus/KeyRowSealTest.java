@@ -81,10 +81,10 @@ final class KeyRowSealTest {
                 .when().post("/circles/createCircle")
                 .then().statusCode(200)
                 .body("returnCode", equalTo(200));
-        final Long keyId = QuarkusTransaction.requiringNew().call(() ->
-                ((Number) entityManager.createNativeQuery("SELECT MIN(id) FROM eds_keys")
-                        .getSingleResult()).longValue());
-        assertNotNull(keyId);
+        final Number minimum = QuarkusTransaction.requiringNew().call(() ->
+                (Number) entityManager.createNativeQuery("SELECT MIN(id) FROM eds_keys").getSingleResult());
+        assertNotNull(minimum);
+        final Long keyId = minimum.longValue();
         final Statistics statistics = entityManager.getEntityManagerFactory().unwrap(SessionFactory.class)
                 .getStatistics();
 

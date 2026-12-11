@@ -137,7 +137,10 @@ As of 2026-11-17.
   room's name in the header and in the list of rooms has the pill "Chamber". A room
   stays neutral, and the rooms pane looks the same for both. The strengths are one
   block in `styles.css`. (The panes said "Chamber" at first; the user: "E2E", with a
-  hint.)
+  hint.) Since R9-E2E-6 the mark comes from the stone's flag `Circle.chamber`, which the lists of
+  Circles carry for every Circle, and no longer from a read of each room: a chamber is a Circle with
+  the flag, or a shared value of the convention, or one this device remembers, and the states
+  `stripped` and `viewing` count as chambers (`E2E.md`, "The kind of a Circle").
 - **What the hints of a chamber say** (2026-11-17, the user): who can read it, not
   that the stone cannot, which sounded as if someone could look at the data. "E2E"
   on a pane: "Chat: end-to-end encrypted in this chamber. Only its members can read
@@ -233,7 +236,9 @@ As of 2026-11-17.
   encryption on top. The dialog also says what a chamber asks of its members: a key
   pair each, what an invitation link does, that a member added from an existing
   account makes their keys first, which apps read chambers, and that the choice is
-  final.
+  final: "The choice is final: a room cannot become a chamber, nor a chamber a room." The stone keeps
+  the choice (the flag `chamber`, given in the request which creates the Circle), so it is true of the
+  stone and not only of Rune.
 - **The key of a chamber reaches its members by itself** (2026-11-17; `E2E.md`,
   "Repair", and `RUNNING.md`, "Chambers: Who Gets the Key, and How"). Nobody reads,
   types or pastes a key, and there is no field for one. A member without keys makes
@@ -810,7 +815,18 @@ was built. The design, the backend and the convention both clients follow are in
   and entries of features, on WebCrypto, tested against the vectors.
 - Creating offers the choice between a room and a chamber, with the warning that
   everyone in a chamber needs a client that supports chambers, and that the choice
-  stays. A chamber shows that it is one.
+  stays. A chamber shows that it is one. A chamber is made in two requests: the first creates it with
+  `chamber` true and the shared value of version 1 (made before the Circle exists: its ID reaches only a part
+  of the value which is not used for version 1), the second sets the creator's own secret with `keyVersion` 1.
+  If the second does not arrive, the chamber exists, holds nothing and has no secret for its creator: Rune offers
+  "Delete this unfinished chamber" (it asks for the passphrase, as the stone's delete takes it) and, in the same
+  session, tries the secret again.
+- **`open` reads the flag and the shared value, and a disagreement is never a plain room.**
+  The flag and a shared value of the convention: `ready`, `behind`, `waiting` or `locked` as the keys allow.
+  The flag and no usable shared value: `stripped` for a Member who is a Trustee, `viewing` for one who is not
+  (the Stone Administrator, who never gets the value): reading, no writing. No flag and a shared value:
+  `stripped`. Neither: a room, unless this device remembers it as a chamber (then `stripped`). In no case with
+  the flag does Rune send plain content.
 - The invitation link carries the invite secret; accepting one sets up the keys.
 - The recovery key, linking a further device, and the page a device shows when it
   has no keys yet.

@@ -152,10 +152,11 @@ A file is named by the room it lies in, as a read-only path prefix: `[stone:]roo
   `rm`) on a chamber, or with a chamber as source or destination, is refused with
   exit code 7 and a message which says it is a chamber and to use Rune; nothing is written. With `--output json`
   the error carries a `reason`: `chamber`, or `unknown` when the stone gives no answer Tolk can use. Tolk
-  recognises a chamber by a non-empty `circleKey` of its row, joined to the Trustees by the Circle ID; if the row
+  recognises a chamber by the stone's flag `chamber` of the Circle row (R9-E2E-6) or by a non-empty `circleKey`, either
+  is enough (a false flag with a shared value is refused too), the row being joined to the Trustees by the Circle ID; if the row
   is not there it refuses (it fails closed). A command with several targets refuses the chamber ones, goes on with
   the rest, and exits with 7 at the end; `stone:*` skips chambers the same way. Tolk can not know a chamber the
-  stone hides from it. A chamber which the stone presents with no mark at all is not recognised (R9-E2E-3, T9).
+  stone hides from it. A chamber which the stone presents with neither mark (the flag false and no shared value) is not recognised: a stone which lies about both is not stopped (R9-E2E-3, T9).
   A member with READ only gets exit 6 ("you can only read") for a write verb on a chamber, because the permission
   is checked first; nothing is written either way.
 - **Tolk has no chamber code (T2).** `internal/e2e`, the key and device code of `internal/service`, `tolk key`,
@@ -169,10 +170,11 @@ A file is named by the room it lies in, as a read-only path prefix: `[stone:]roo
   content to a small seam (`service/sealer.go`), were deleted with the seam in T3: no code is left which could write
   feature content to a room or a chamber.
 - **A limit which T2 adds (accepted, input to T9).** Tolk keeps no memory of which rooms it saw as chambers (the
-  device files are no longer read). A chamber which the stone presents with no `circleKey` is therefore not
+  device files are no longer read). A chamber which the stone presents with neither the flag nor a `circleKey` is therefore not
   recognised by `send` and `cp` either, as it never was by `mkdir`, `rename` and `mv`. What stays: `send` and `cp`
-  read the destination room's own row once before a name is sent, so a room which became a
-  chamber after the list was read is still refused.
+  read the destination room's own row once before a name is sent and refuse it unless it is plain, so a row which
+  says chamber now is refused even if the list said room (a room never becomes a chamber, since the kind is chosen
+  when the Circle is made and the stone keeps it).
 - There is no design for end-to-end encryption in Tolk. A design is made later (T9, documents only). Where a
   client of 2.0 keeps keys on a computer without a browser is open (T9).
 
@@ -203,7 +205,7 @@ phase is written "(old)" and is not a ticket.
 
 | Area | Code (today) | Ticket | Section in History |
 |---|---|---|---|
-| Chambers, key handling, device memory | `e2e`, `service/chamber.go`, `device.go`, `key create/accept/unlock`, `room new --chamber` | removed (T2; T1 refuses) | the old sections (`## Rooms and chambers`, Phase E5, Phase E6, the Behaviour paragraph **Chambers**) were deleted with T2 |
+| Chambers, key handling, device memory | `e2e`, `device.go`, `key create/accept/unlock`, `room new --chamber` | removed (T2; T1 refuses) | the old sections (`## Rooms and chambers`, Phase E5, Phase E6, the Behaviour paragraph **Chambers**) were deleted with T2 |
 | Chat, socket client, calls, presence | `chat`, `socket`, `ws`, `tolk chat` | removed (T3) | the old sections (the Behaviour paragraph **Chat**, `## Presence and calls`, Phase T9) were deleted with T3 |
 | Features: calendar, plans, location | `features` (but for the four functions of `tolk stone features`), `featureuse.go`, `plan.go` | removed (T3) | the old sections (`## Features`, Phase T5, Phase T6) were deleted with T3 |
 | Rooms administration, members, trust levels, invitations, QR, the account acts which belong to them | the commands of `rooms.go` but `rooms`, `qr`, most of `account.go`, `service.Users` and its kin | removed (T4; `tolk rooms` and the groups stay) | the Behaviour paragraphs **Rooms and users** and **Read-only rooms** and the rows of **Account** for these acts were deleted with T4 |

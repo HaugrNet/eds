@@ -741,7 +741,7 @@ A seal has no freshness: it does not say that a row is the newest. Someone who c
 So the columns of the rows which are sealed (in every sealed table the row's own `id` first; `eds_members`: external_id,
 name_lower, name, display_name, avatar, member_role, stone_administrator, key_algorithm, public_key, recovery_key, external_key, salt, pbe_algorithm, pbe_iterations,
 invitation_expire, must_change_passphrase, name_skeleton; `eds_trustees`: member_id, circle_id, key_id, trust_level; `eds_invitations`: the same; `eds_circles`:
-external_id, name_lower, name, avatar, rotate_circle_key_due and name_skeleton; `eds_features`: name, version, declaration; `eds_circle_features`: circle_id, feature_id,
+external_id, name_lower, name, avatar, rotate_circle_key_due, name_skeleton, chamber and external_key; `eds_features`: name, version, declaration; `eds_circle_features`: circle_id, feature_id,
 state, folder_id; `eds_metadata` (where a Data Object, folder, thumbnail or entry content row is): external_id, circle_id, parent_id, datatype_id (not
 the names, `media_type` and the dates); `eds_entries`: metadata_id with the external_id and circle_id of that `eds_metadata` row, circle_feature_id,
 kind, position, about_id, owner_tag, author, closed; `eds_settings`: all of it, with the row `eds.seal.manifest` which holds the

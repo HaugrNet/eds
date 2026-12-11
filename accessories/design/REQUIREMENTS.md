@@ -271,12 +271,14 @@ ciphertext in one. Sizes are not hidden (padding is optional and undecided).
 
 ### 7.5 Chambers (end-to-end)
 
-- A room can be a **chamber**: the members' devices hold the keys and the stone stores
+- A Circle is made a room or a **chamber**, and that never changes (`Circle.chamber`, kept by the stone and
+  in the row seal; a room has no shared value). In a chamber the members' devices hold the keys and the stone stores
   opaque text (public key, vault, shared value, per-Trustee secret) and encrypted
   names and content, and takes no part in the encryption. The stone offers the fields
   (`Member.vault`, `Circle.circleKey`, `Trustee.secret`, `secrets` in one atomic
   request, the pending secret of an invitation), keeps secrets unreadable at rest
-  and enforces who may write them. It does not check that a chamber is used sensibly.
+  and enforces who may write them, and the rules of the kind and of the shared value (`E2E.md`, "The kind of a Circle").
+  It does not check that a chamber is used sensibly or that its content is encrypted.
 - Names in a chamber may be unique by a Name Key which the client sends.
 - What the stone still sees in a chamber is listed in `E2E.md` and `SECURITY.md`.
 

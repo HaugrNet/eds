@@ -937,9 +937,9 @@ chosen the passphrase: the Stone Administrator of a new stone with the first log
 a Member who accepts an invitation, and a Member whose account an administrator made
 when they choose their own passphrase. An administrator never sees the code of an
 account he made. With the code and the account name the Member chooses a new
-passphrase (Rune: "Forgot your passphrase?" on the login page; Tolk makes and removes the
-code, `tolk recovery`, but recovering with it is Rune's, or the API: `updateMember` with
-`credentialType` RECOVERY), and gets a **new** code, as the one they used is burned.
+passphrase (Rune: "Forgot your passphrase?" on the login page; recovering with it is
+Rune's, or the API: `updateMember` with `credentialType` RECOVERY; Tolk neither makes nor
+removes the code, it only shows the one the stone gives at a login of its own), and gets a **new** code, as the one they used is burned.
 Their rooms are not touched: it is the same key, under a new passphrase.
 
 The stone answers the code once, in the answer of the request which made it (the
@@ -1183,17 +1183,16 @@ only. `PUT /circles/{id}/trustees/{id}` is left for the Trustee's secret alone a
 for a trust level. The JSON operations answer HTTP 200 and tell the outcome in `returnCode`,
 so check it: a wrong passphrase is `returnCode` 401 in a 200, and does not end any Session.
 Rune asks for the passphrase in a dialog (the invite and the new-user dialogs have a field
-for it); Tolk takes the account's passphrase from its container, which it opens as for
-`tolk recovery`: it asks for the container's passphrase at a terminal, or reads
-`TOLK_PASSPHRASE_FILE`. With an agent running and neither (a script without the file), these
-acts fail with exit code 3 and say what is missing; a script which invites, adds, makes or
-deletes users, or changes settings through `tolk` needs `TOLK_PASSPHRASE_FILE`.
+for it); Tolk has one such act, the change of a stone's setting (`tolk stone set`), and takes the
+account's passphrase from its container: it asks for the container's passphrase at a terminal,
+or reads `TOLK_PASSPHRASE_FILE`. With an agent running and neither (a script without the
+file), it fails with exit code 3 and says what is missing; a script which changes the settings
+of a stone through `tolk stone set` needs `TOLK_PASSPHRASE_FILE`.
 
 - **Making one.** The first Stone Administrator creates the account with a
-  passphrase and the role of an administrator (Rune: "New user", Tolk:
-  `tolk user new <name> --admin`), or makes an existing user one (Rune: "Make
-  administrator" under the user, Tolk: `tolk user role <name> admin`). The same
-  takes the role back.
+  passphrase and the role of an administrator (Rune: "New user", or the API), or makes an
+  existing user one (Rune: "Make administrator" under the user, or the API). The same
+  takes the role back. Tolk has no command for it.
 - **Invitations make users, always.** An invitation link can fall into the wrong
   hands, so the stone refuses one which asks for an administrator. A person who is
   to be an administrator gets an account with a passphrase, given over a channel
@@ -2679,7 +2678,7 @@ node scripts/test-safety.ts      # (no stone needed)
 node node_modules/vite/bin/vite.js build --config vite.flow.config.ts
 node scripts/flow/flow.ts http://localhost:8080            # Rune's modules as several people
 (cd ../../../../eds-cli && go build -o /tmp/tolk ./cmd/tolk)
-node scripts/flow/together.ts http://localhost:8080 /tmp/tolk   # Rune and Tolk on one stone: Tolk refuses Rune's chamber (exit code 7), has no chat, calendar, plans or location (unknown commands), and moves files in a plain room
+node scripts/flow/together.ts http://localhost:8080 /tmp/tolk   # Rune and Tolk on one stone: Tolk refuses Rune's chamber (exit code 7), has no chat, calendar, plans, location or rooms administration (unknown commands), and moves files in a plain room
 ```
 
 `flow.ts` and `together.ts` each want a stone without their accounts, so the stone
@@ -2776,8 +2775,9 @@ directly: in one network, or with public addresses. Elsewhere a call needs a
 
 ## Tolk, the Command Line
 
-Tolk (`tolk`) is the command line of Rune and EDS: the same rooms, users and files,
-for the terminal and for scripts. It is one program without dependencies at run
+Tolk (`tolk`) is the command line of Rune and EDS: the files, the status and the settings
+of a stone, for the terminal and for scripts. It is for administrators and scripts; people
+use Rune. It is one program without dependencies at run
 time, for Linux, macOS and Windows. A server instance is a **stone** in Tolk's
 words, as in Rune.
 
@@ -2831,13 +2831,11 @@ also writes it to `eds-cli/target/dist/` as `tolk.1` (German: `tolk.de.1`).
 `tolk completion bash` writes the bash completion, for `source <(tolk completion
 bash)` in `~/.bashrc`: commands, subcommands, flags and their values, file names,
 and the stone names while the agent runs; the words come from the command lines of
-the help, so a new command completes without more work. An
-invitation link from Rune is accepted with `tolk accept`, which also registers its
-stone. The link holds a token (a link into a chamber also holds a secret which Tolk ignores): give it on standard input
-(`--link-stdin`, with `--passphrase-stdin` the link is the first line and the
-passphrase the second) or in `TOLK_INVITE_LINK`, not as an argument, which other users of the
-computer read in the process list and the shell keeps in its history (an argument
-still works, with a warning).
+the help, so a new command completes without more work. A stone is
+registered with `tolk register stone`, for an account which exists; the first login of a new
+stone claims it with the claim code. An account an administrator made has a passphrase the
+administrator knows: it is told to choose its own in Rune first, and `register stone` at a
+terminal lets the person choose it at once.
 
 Tolk has no chat, calendar, plans, location or entries: people use Rune for them,
 and `tolk chat`, `tolk calendar`, `tolk plan`, `tolk location`, `tolk entry` and
@@ -2846,13 +2844,10 @@ full-screen view of the stones is planned as `tolk monitor`; until it exists,
 `tolk status --watch` is the live view.
 
 - **Chambers:** Tolk does not work with chambers: it has no code for their keys or their encrypted
-  content. `tolk rooms` lists one, `tolk members` shows its members (no keys, no fingerprints), and
-  `tolk room rename`, `tolk leave` and `tolk access` work as for a room; what would read or change what is in it, that is `send`,
-  `get`, `ls`, `mkdir`, `mv`, `cp` and `rm`, and
-  `add`, `remove` and `invite` for it,
-  refuses with exit code 7 (use Rune). A link which invites into a chamber is accepted
-  (`tolk accept`) as an account, with no key made and no recovery key shown, and Tolk says it is
-  a chamber link. A chamber which the stone presents with no mark at all is not recognised. Files
+  content. `tolk rooms` lists one like any other room; what would read or change what is in it, that is `send`,
+  `get`, `ls`, `mkdir`, `mv`, `cp` and `rm`, it
+  refuses with exit code 7 (use Rune). Tolk makes, joins and administers no chamber and no room
+  (`tolk help chambers`). A chamber which the stone presents with no mark at all is not recognised. Files
   `device-*.bin` in the configuration directory, which an earlier Tolk kept, are no longer read and can be
   deleted. `tolk help chambers` tells the rest.
 - **Features:** Tolk does not use the features of a room (`FEATURES.md`); it offers them to a
@@ -2901,9 +2896,8 @@ full-screen view of the stones is planned as `tolk monitor`; until it exists,
   container's passphrase. Each call then logs in to the
   stones it uses and out again. Passphrases are never taken from a flag or another
   environment variable; where a script has to give one, it is read from standard
-  input (`--passphrase-stdin`). The invitation link, which also is a secret, is read
-  from standard input (`--link-stdin`) or `TOLK_INVITE_LINK`, and the claim code of a
-  new stone from standard input (`--claim-code-stdin`) or `EDS_CLAIM_CODE`, which only
+  input (`--passphrase-stdin`). The claim code of a
+  new stone, which also is a secret, is read from standard input (`--claim-code-stdin`) or `EDS_CLAIM_CODE`, which only
   `register stone` and `update stone` read and send to that stone alone. The agent
   inherits neither `EDS_CLAIM_CODE` nor `TOLK_ALLOW_HTTP`: each command passes its own
   decision about plain http with its request. An account recovery code which the stone

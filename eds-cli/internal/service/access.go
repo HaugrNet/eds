@@ -124,12 +124,11 @@ func openContainer(file *config.File, passphrase string) (*config.Container, err
 	return container, nil
 }
 
-// UnlockForProof opens the container for an act which lasts (adding
-// someone to a room, inviting, changing an access or a role, making or
-// deleting an account, changing the stone's settings): the stone refuses a
-// session for these, and wants the passphrase of the account, which the
+// UnlockForProof opens the container for an act which lasts (changing the
+// stone's settings, the one such act Tolk has): the stone refuses a
+// session for it, and wants the passphrase of the account, which the
 // container keeps (ProofIn). The container is opened with the passphrase file
-// or the prompt, as for 'tolk recovery'; an agent which is running has the
+// or the prompt; an agent which is running has the
 // session and the secrets, never the passphrase of an account. Without a file
 // and without anybody to ask, it fails with exit code 3 and says why.
 func UnlockForProof(prompt Prompt) (*config.Container, error) {

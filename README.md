@@ -61,7 +61,8 @@ change.
 
 ```mermaid
 sequenceDiagram
-    participant M as Member (Rune or Tolk)
+    participant M as Member (Rune)
+    participant T as Administrator or script (Tolk)
     participant S as Stone
     participant D as PostgreSQL
     M->>S: Upload over HTTPS, with the session
@@ -74,6 +75,7 @@ sequenceDiagram
     D-->>S: Ciphertext, wrapped keys
     Note over S: Unwrap, check every chunk, decrypt
     S-->>M: The data, streamed
+    T->>S: The same requests for files, with the session
 ```
 
 ### What each side can see

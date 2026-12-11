@@ -308,6 +308,21 @@ quarkus.config.locations is not read in time for them." (the stone would
 otherwise serve plain HTTP and no HTTPS, silently); the message for
 `EDS_INSECURE_REQUESTS` is in its row of the table below.
 
+### Time: the Stone Runs and Stores in UTC
+
+A stone runs and logs in UTC, and every time it stores is UTC, whatever the time zone of the
+host. Nothing in the stone converts a time to a local zone: times shown in a local zone are made
+by Rune and Tolk. The image starts the JVM with `-Duser.timezone=UTC` and sets no zone of its
+own, and the scripts (`eds.sh`, `stone`) pass none, so there is no `TZ` to set for a stone; a
+zone which an operator passes to the container is not used. A stone which you start yourself
+with `java -jar` gets the same for the stored times (the persistence units bind a time to the
+database as it is, with the property `hibernate.type.java_time_use_direct_jdbc`), but its log
+times are those of the host unless you add `-Duser.timezone=UTC`.
+
+The start logs one WARN for that property, for the unit in use: `Persistence-unit [pg] sets
+unsupported properties` on PostgreSQL, `Persistence-unit [h2] ...` on the in-memory database,
+with `hibernate.type.java_time_use_direct_jdbc` named. It is expected.
+
 ### Properties
 
 | Property | Default | Description |
@@ -1887,6 +1902,9 @@ What the stones must have in common:
   the time, and a message older than two minutes is dropped. A stone which drops one for its
   time says so in its log (a WARN, at most once a minute, naming the stone and how far its time is from its own).
 
+Stones on one database are stopped and upgraded together: a stone of an older version, which
+runs in a zone that skips an hour in spring, can't read a time which a new one wrote in that hour.
+
 What each stone has of its own: its port, and where its copy of the MasterKey sources is kept. Start
 them in any order; the first one on an empty database sets the MasterKey up, and
 the others see that it is done.
@@ -2366,9 +2384,11 @@ FitNesse is part of every build with tests. In the root folder:
 ./mvnw install -DskipTests  # neither
 ```
 
-One unit test of `eds-core`, `ExpirySweepZoneTest`, runs in its own surefire execution
-(`zone-east-of-utc`, with `-Duser.timezone=Pacific/Auckland`); the default execution
-leaves it out, and run on its own on a machine in UTC or west of UTC it fails by design.
+Three test classes of `eds-core`, `ExpirySweepZoneTest`, `SealedTimeZoneTest` and
+`SealedTimeZonePostgresTest`, run in their own surefire execution (`zone-east-of-utc`, with
+`-Duser.timezone=Pacific/Auckland`); the default execution leaves them out, and run on their
+own on a machine in UTC or west of UTC they fail by design. The PostgreSQL class runs with
+`-Pit` only and is skipped without it.
 
 The build makes everything, then starts the runner JAR
 (`eds-quarkus/target/eds-rune.jar`) on the ports 18080 and 19000, runs the `EDS`

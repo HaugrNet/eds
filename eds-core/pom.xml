@@ -141,6 +141,8 @@
                         <configuration>
                             <excludes>
                                 <exclude>**/ExpirySweepZoneTest.java</exclude>
+                                <exclude>**/SealedTimeZoneTest.java</exclude>
+                                <exclude>**/SealedTimeZonePostgresTest.java</exclude>
                             </excludes>
                         </configuration>
                     </execution>
@@ -154,7 +156,7 @@
                         </goals>
                         <configuration>
                             <argLine>-Duser.timezone=Pacific/Auckland</argLine>
-                            <test>ExpirySweepZoneTest</test>
+                            <test>ExpirySweepZoneTest,SealedTimeZoneTest,SealedTimeZonePostgresTest</test>
                         </configuration>
                     </execution>
                 </executions>

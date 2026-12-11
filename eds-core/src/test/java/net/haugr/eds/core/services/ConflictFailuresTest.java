@@ -29,6 +29,7 @@ import java.sql.SQLException;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.responses.EDSResponse;
 import net.haugr.eds.core.model.Settings;
+import org.hibernate.PessimisticLockException;
 import org.hibernate.exception.DataException;
 import org.junit.jupiter.api.Test;
 
@@ -60,6 +61,16 @@ final class ConflictFailuresTest {
         assertTrue(ConflictFailures.isConflict(new IllegalStateException("Could not commit", new OptimisticLockException("stale"))));
         assertTrue(ConflictFailures.isConflict(new IllegalStateException("outer", new IllegalArgumentException("middle", new org.hibernate.StaleStateException("Unexpected row count")))));
         assertFalse(ConflictFailures.isConflict(null));
+    }
+
+    @Test
+    void testAWaitForALockWhichSessionDoWorkReportsIsAConflict() {
+        // Session.doWork (the statement of the login lock) reports a lock timeout
+        // as the exception of Hibernate, not of JPA.
+        final SQLException timeout = new SQLException("Timeout trying to lock table", "50200");
+        final PessimisticLockException failure =
+                new PessimisticLockException("error executing work", timeout, "update");
+        assertTrue(ConflictFailures.isConflict(failure));
     }
 
     @Test

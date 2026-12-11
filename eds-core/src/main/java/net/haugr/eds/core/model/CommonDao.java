@@ -16,6 +16,8 @@
  */
 package net.haugr.eds.core.model;
 
+import java.sql.PreparedStatement;
+import java.sql.SQLException;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -1281,31 +1283,50 @@ public class CommonDao {
      * locked
      */
     public boolean beginAttempt(final long memberId, final LocalDateTime now, final LocalDateTime windowStart, final int max, final LocalDateTime lockedUntil) {
-        final int counted = entityManager.createNativeQuery(
-                        "update eds_members set" +
-                        "  failed_logins = case when (first_failed_at is null) or (first_failed_at < :windowStart) or (locked_until is not null)" +
-                        "                       then 1 else failed_logins + 1 end," +
-                        "  first_failed_at = case when (first_failed_at is null) or (first_failed_at < :windowStart) or (locked_until is not null)" +
-                        "                         then :now else first_failed_at end," +
-                        "  locked_until = null " +
-                        "where id = :id" +
-                        "  and ((locked_until is null) or (locked_until <= :now))")
-                .setParameter("id", memberId)
-                .setParameter("now", now)
-                .setParameter("windowStart", windowStart)
-                .executeUpdate();
-        if (counted > 0) {
-            entityManager.createNativeQuery(
-                            "update eds_members set locked_until = :lockedUntil " +
-                            "where id = :id" +
-                            "  and failed_logins >= :max")
-                    .setParameter("id", memberId)
-                    .setParameter("lockedUntil", lockedUntil)
-                    .setParameter("max", max)
-                    .executeUpdate();
-        }
+        // The statements go through the driver with the times bound as they are, so the digits of the stone's UTC
+        // clock are stored whatever the zone of the JVM: a JPA native query binds them through that zone, which
+        // does not have the hour it skips in spring (R9-DATA-1). A native query flushes first, doWork does not.
+        entityManager.flush();
+        final boolean[] counted = {false};
+        entityManager.unwrap(Session.class).doWork(connection -> {
+            try (PreparedStatement count = connection.prepareStatement(
+                    "update eds_members set" +
+                    "  failed_logins = case when (first_failed_at is null) or (first_failed_at < ?)" +
+                    "                            or (locked_until is not null)" +
+                    "                       then 1 else failed_logins + 1 end," +
+                    "  first_failed_at = case when (first_failed_at is null) or (first_failed_at < ?)" +
+                    "                              or (locked_until is not null)" +
+                    "                         then ? else first_failed_at end," +
+                    "  locked_until = null " +
+                    "where id = ?" +
+                    "  and ((locked_until is null) or (locked_until <= ?))")) {
+                bind(count, windowStart, windowStart, now, memberId, now);
+                counted[0] = count.executeUpdate() > 0;
+            }
+            if (counted[0]) {
+                try (PreparedStatement lock = connection.prepareStatement(
+                        "update eds_members set locked_until = ? " +
+                        "where id = ?" +
+                        "  and failed_logins >= ?")) {
+                    bind(lock, lockedUntil, memberId, max);
+                    lock.executeUpdate();
+                }
+            }
+        });
 
-        return counted > 0;
+        return counted[0];
+    }
+
+    /** Binds the values by their place: a time as it is (no zone), a number as a number. */
+    private static void bind(final PreparedStatement statement, final Object... values) throws SQLException {
+        for (int i = 0; i < values.length; i++) {
+            switch (values[i]) {
+                case LocalDateTime time -> statement.setObject(i + 1, time);
+                case Long number -> statement.setLong(i + 1, number);
+                case Integer number -> statement.setInt(i + 1, number);
+                default -> throw new IllegalArgumentException("No binding for " + values[i].getClass().getName());
+            }
+        }
     }
 
     /**

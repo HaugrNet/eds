@@ -18,6 +18,7 @@ package net.haugr.eds.core;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
@@ -32,6 +33,7 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
@@ -49,6 +51,7 @@ import net.haugr.eds.api.common.Action;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.CredentialType;
 import net.haugr.eds.api.common.FeatureState;
+import net.haugr.eds.api.common.Utilities;
 import net.haugr.eds.api.common.MemberRole;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.common.TrustLevel;
@@ -641,9 +644,38 @@ abstract class AbstractWriteLimitRaceTest extends DatabaseSetup {
         }
     }
 
+    @Test
+    void testBeginAttemptOfTheDaoOnAHeldRowFailsAsAConflictAfterTheLockWait() throws Exception {
+        final long account = memberId(MEMBER_3_ID);
+
+        try (Connection holder = holder()) {
+            lock(holder, LockSql.LOCK_MEMBER, account);
+
+            final RuntimeException failure = assertThrows(RuntimeException.class, () -> beginAttemptWaiting(account));
+
+            // The statement runs through Session.doWork: its lock timeout must be a conflict (busy), not an error.
+            assertTrue(ConflictFailures.isConflict(failure), String.valueOf(failure));
+            holder.rollback();
+        }
+    }
+
     // =========================================================================
     // Helpers
     // =========================================================================
+
+    private void beginAttemptWaiting(final long account) {
+        try (EntityManager em = own.createEntityManager()) {
+            em.getTransaction().begin();
+            try {
+                final CommonDao dao = new CommonDao(em);
+                dao.limitLockWait(300);
+                final LocalDateTime now = Utilities.newDate();
+                dao.beginAttempt(account, now, now.minusMinutes(15), 5, now.plusMinutes(15));
+            } finally {
+                em.getTransaction().rollback();
+            }
+        }
+    }
 
     private WriteLimit limit() {
         return WriteLimit.of(null, PER_MEMBER, PER_STONE, System::currentTimeMillis, true);

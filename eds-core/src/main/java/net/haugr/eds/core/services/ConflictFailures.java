@@ -64,6 +64,8 @@ public final class ConflictFailures {
             "org.hibernate.StaleObjectStateException",
             "org.hibernate.exception.LockAcquisitionException",
             "org.hibernate.exception.LockTimeoutException",
+            // What Session.doWork reports for a wait for a lock (the statement of the login lock); JPA's own is below.
+            "org.hibernate.PessimisticLockException",
             "jakarta.persistence.OptimisticLockException",
             "jakarta.persistence.PessimisticLockException",
             "jakarta.persistence.LockTimeoutException",

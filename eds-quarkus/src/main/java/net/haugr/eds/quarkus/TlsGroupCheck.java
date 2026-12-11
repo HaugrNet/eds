@@ -78,7 +78,7 @@ public class TlsGroupCheck {
 
         /** @return The line the stone logs. */
         String line() {
-            final StringBuilder line = new StringBuilder("TLS key exchange groups offered: ").append(String.join(", ", offered)).append("; post-quantum: ")
+            final StringBuilder line = new StringBuilder("TLS key exchange groups offered (JDK engine, the only one in this build): ").append(String.join(", ", offered)).append("; post-quantum: ")
                     .append(postQuantum.isEmpty() ? "none" : String.join(", ", postQuantum)).append(" (pqc-enforcement-policy ").append(policy.isEmpty() ? "not set" : policy)
                     .append(')');
             if (configured.stream().noneMatch(TlsGroupCheck::isPostQuantum)) {
@@ -149,7 +149,7 @@ public class TlsGroupCheck {
         final List<String> offered = new ArrayList<>();
         final List<String> notOffered = new ArrayList<>();
         for (final String group : configured) {
-            if (offers.test(group)) {
+            if (offersSafely(offers, group)) {
                 offered.add(group);
             } else {
                 notOffered.add(group);
@@ -157,6 +157,15 @@ public class TlsGroupCheck {
         }
 
         return new Report(List.copyOf(configured), policy, List.copyOf(offered), List.copyOf(notOffered), offered.stream().filter(TlsGroupCheck::isPostQuantum).toList());
+    }
+
+    // The check runs in the start-up observer and must never fail the start: a probe which fails offers nothing.
+    private static boolean offersSafely(final Predicate<String> offers, final String group) {
+        try {
+            return offers.test(group);
+        } catch (RuntimeException _) {
+            return false;
+        }
     }
 
     /**

@@ -89,7 +89,7 @@ final class JdkGroups {
             engine.closeOutbound();
 
             return (result.getStatus() == SSLEngineResult.Status.OK) ? hello : new byte[0];
-        } catch (GeneralSecurityException | SSLException | IllegalArgumentException _) {
+        } catch (GeneralSecurityException | SSLException | RuntimeException _) {
             return new byte[0];
         }
     }

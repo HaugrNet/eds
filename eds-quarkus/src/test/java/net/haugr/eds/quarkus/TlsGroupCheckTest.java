@@ -157,6 +157,27 @@ final class TlsGroupCheckTest {
     }
 
     @Test
+    void testAProbeWhichFailsOffersNothingAndTheStartNeverFails() {
+        for (final RuntimeException failure : new RuntimeException[] { new UnsupportedOperationException("no"), new IllegalStateException("no") }) {
+            final TlsGroupCheck.Report report = TlsGroupCheck.check(List.of(HYBRID_1024, P384), POLICY, _ -> {
+                throw failure;
+            });
+
+            assertTrue(report.offered().isEmpty());
+            assertEquals(List.of(HYBRID_1024, P384), report.notOffered());
+            final Map<String, String> settings = Map.of(TlsKeySelection.CERT_KEY, "cert.pem", TlsGroupCheck.GROUPS_KEY, HYBRID_1024);
+            new TlsGroupCheck(new SmallRyeConfigBuilder().withSources(new PropertiesConfigSource(settings, "test", 100)).build(), _ -> {
+                throw failure;
+            }).start(null);
+        }
+    }
+
+    @Test
+    void testTheLineSaysTheEngineAndThatItIsTheJdkOne() {
+        assertTrue(report(HYBRID_1024, Set.of(HYBRID_1024)).line().startsWith("TLS key exchange groups offered (JDK engine, the only one in this build): "));
+    }
+
+    @Test
     void testTheStartLogsTheLineAndRemembersTheReport() {
         final List<String> messages = new ArrayList<>();
         final Handler handler = collecting(messages);

@@ -4,13 +4,14 @@ import { protectName, revealName } from '../e2e/names';
 import { keyState } from '../e2e/identity';
 import { openKeysDialog } from './keys-dialog';
 import { chat, chatUnavailable, type ChatMessage, type ChatReceipt, type ChatTyping } from '../chat';
-import { refusal, roomState } from '../e2e/rooms';
+import { canFinish, refusal, roomState } from '../e2e/rooms';
 import { clear, formatSize, formatTime, h } from '../dom';
 import { refuseName, upload } from '../media';
 import { api, errorMessage, session } from '../session';
 import { foldersOf } from './file-actions';
 import { DRAG_NAME, DRAG_TYPE } from './files';
-import { isAdministrator, listMembers } from '../account';
+import { deleteUnfinished, finishUnfinished, isAdministrator, isUnfinished, listMembers } from '../account';
+import { askPassphrase } from './passphrase-prompt';
 import { mayRemoveEntry } from '../features/removal';
 import { setCount, setOpenRoom } from '../notifications';
 import { openPreview } from './preview';
@@ -284,6 +285,9 @@ export class EdsChat extends HTMLElement {
       } else if (keyState() === 'none' && room.kind === 'waiting') {
         this.status.append(' ', h('button', { type: 'button', class: 'link', onclick: () => openKeysDialog() }, t('Make my keys')));
       }
+      if (room.kind === 'waiting') {
+        void this.offerUnfinished(circle, shown);
+      }
       this.prependMessages(messages);
       this.scrollToEnd();
       this.showReceipts();
@@ -296,6 +300,26 @@ export class EdsChat extends HTMLElement {
         this.status.textContent = message;
       }
     }
+  }
+
+  /**
+   * A chamber whose creation was cut off between its two requests (no one else
+   * in it, no key of its own, no content): its creator may finish it, if its
+   * key is still in memory, or delete it. The stone keeps the name meanwhile.
+   */
+  private async offerUnfinished(circle: Circle, shown: number): Promise<void> {
+    const circleId = circle.circleId ?? '';
+    if (!(await isUnfinished(circleId).catch(() => false)) || this.shown !== shown) {
+      return;
+    }
+    const finish = h('button', { type: 'button', class: 'link', onclick: () => {
+      void finishUnfinished(circleId).then(() => this.show(circle), async (e) => { this.status.textContent = await errorMessage(e); });
+    } }, t('Finish this chamber'));
+    const remove = h('button', { type: 'button', class: 'link', onclick: () => {
+      void askPassphrase(t('Delete'), t('Delete this unfinished chamber? It holds nothing yet; the name is free again.'), (passphrase) => deleteUnfinished(circleId, passphrase))
+        .then((done) => { if (done) { document.dispatchEvent(new CustomEvent('room-left', { detail: circleId })); } });
+    } }, t('Delete this unfinished chamber'));
+    this.status.append(' ', t('Its creation was not finished.'), ' ', ...(canFinish(circleId) ? [finish, ' '] : []), remove);
   }
 
   /**

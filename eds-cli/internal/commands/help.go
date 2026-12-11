@@ -223,7 +223,7 @@ func helpTopics() []helpTopic {
 			words:   []string{"chamber"},
 			sections: []helpSection{
 				{i18n.T("Chambers"), []helpItem{
-					text(i18n.T("A chamber is a room whose content Rune encrypts on the device of each member, so the stone can't read it. Tolk does not work with chambers: it lists one, names it, shows its members and deletes it as it does a room, but it refuses everything else in it (files, chat, calendar, plans, location, entries, and adding, removing or inviting members) with exit code 7; the interactive mode shows the refusal. Use Rune for a chamber.")),
+					text(i18n.T("A chamber is a room whose content Rune encrypts on the device of each member, so the stone can't read it. Tolk does not work with chambers: it lists one, shows its members, and still renames it, leaves it or changes a member's access as it does for a room, but it refuses what would read or change its files, chat, calendar, plans, location or entries, and adding, removing or inviting members, with exit code 7; the interactive mode shows the refusal. Use Rune for a chamber.")),
 				}},
 			},
 		},

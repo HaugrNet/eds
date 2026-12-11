@@ -157,7 +157,7 @@ func (c *command) invite(args []string) error {
 }
 
 // invitationLink is the invitation link of 'tolk accept'. It holds the
-// single-use token, and for a chamber its key, so it is better not given as
+// single-use token, so it is better not given as
 // an argument: that shows in the process list and in the shell's history.
 // From the environment variable TOLK_INVITE_LINK or from standard input
 // (--link-stdin; with --passphrase-stdin the link is the first line and the

@@ -36,8 +36,7 @@ type Access interface {
 	// empty name means the default stone; renew asks for a fresh login.
 	Session(ctx context.Context, stone string, renew bool) (url, token string, err error)
 	// Secrets returns what a stone's entry keeps beside the passphrase: its
-	// API root, the account key for chambers and the status key, each empty
-	// if there is none.
+	// API root and the status key, each empty if there is none.
 	Secrets(stone string) (url, statusKey string, err error)
 	// Close ends what the command itself started.
 	Close()

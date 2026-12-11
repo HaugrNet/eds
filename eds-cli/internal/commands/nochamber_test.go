@@ -104,8 +104,9 @@ func TestAddRemoveInviteInAChamberRefused(t *testing.T) {
 			}
 		}
 	}
-	// What changes no one's key is not refused.
+	// What changes no one's key and nothing in it is not refused.
 	must(t, "", "access", "birgit", "read", "--room", "work:Projects")
+	must(t, "", "room", "rename", "work:Vault", "Vault two")
 }
 
 // P5 (criterion 4): there is no chamber to make and no key verb.

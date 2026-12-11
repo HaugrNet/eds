@@ -623,8 +623,7 @@ So a text or message added in Rune needs `go generate` in `eds-cli`, and
 `check-i18n.mjs` refuses texts Rune doesn't use itself: Tolk-only texts live in
 Tolk's own catalog. A text of Rune's which Tolk uses must stay in use in Rune, or
 Tolk's test fails: the question about the last administrator is one (2026-11-17).
-What a new chamber asks of its members, and why a chamber can't be read yet, are
-Rune's texts in both.
+Tolk has no texts about the keys of a chamber (it does not work with chambers).
 
 Settings with the account (`Member.settings`, a JSON object): `language`, `clock`,
 `appearance`, `palette` (Tolk calls it `theme`, in its own config file), `present`
@@ -861,7 +860,7 @@ Done 2026-11-15:
   with the recovery key, and both reading each other.
 - Differs from the plan: Rune can't show its account key again, so a further
   device gets the keys from the recovery key as written down, or from the device
-  link (`#device=`) which Tolk shows (`tolk key link`); Rune takes either in the
+  link (`#device=`) which another device of the same person shows; Rune takes either in the
   same field, and has no page which shows or scans a link. Not checked: a phone,
   and browsers other than Chromium and Node's WebCrypto.
 

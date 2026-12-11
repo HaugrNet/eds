@@ -65,8 +65,8 @@ func Label(name string) string {
 }
 
 // Sealer is what makes the content of a room ready for the stone, and
-// readable again: nothing in a room, encryption in a chamber. A stone of
-// package service is one.
+// readable again: nothing is done for a room, and a chamber is refused. A
+// stone of package service is one (service/sealer.go).
 type Sealer interface {
 	Protect(ctx context.Context, circleID, what string, plain []byte) ([]byte, error)
 	Reveal(ctx context.Context, circleID, what string, stored []byte) ([]byte, error)

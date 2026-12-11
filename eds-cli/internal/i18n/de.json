@@ -250,6 +250,7 @@
   "last answer %s": "letzte Antwort %s",
   "offered, version %d": "angeboten, Version %d",
   "offered, version %d; Tolk has version %d": "angeboten, Version %d; Tolk hat Version %d",
+  "no status key": "kein Statusschlüssel",
   "refuses the key or the account": "weist den Schlüssel oder das Konto ab",
   "running since %s": "läuft seit %s",
   "The account was made by an administrator, who knows its passphrase. Choose a passphrase of your own.": "Das Konto wurde von einer Administration angelegt, die seine Passphrase kennt. Wähle eine eigene Passphrase.",

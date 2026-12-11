@@ -24,9 +24,22 @@ type View struct {
 	Status    *client.StatusResponse
 	Load      []client.StatusSample
 	Inventory []client.StatusSample
-	Problem   string // why the stone gave no status
+	Day       []client.StatusSample // the day in steps of 5 minutes, asked with the history
+	Problem   string                // why the stone gave no status
 	Answered  time.Time
+	Fails     int // the asks in a row which failed
 }
+
+// The limits where a measure is watched and where it is near, as Rune has
+// them: shares of the ceiling, of the processors, the host's load per
+// processor, and milliseconds.
+var (
+	storageLimits = [2]float64{0.8, 0.95}
+	shareLimits   = [2]float64{0.7, 0.9}
+	hostLimits    = [2]float64{1, 2}
+	memoryLimits  = [2]float64{0.8, 0.95}
+	requestLimits = [2]float64{500, 2000}
+)
 
 // Asker asks a stone, by its name in the container, for its status.
 type Asker func(ctx context.Context, name string, since int64, history bool) (*client.StatusResponse, error)
@@ -41,6 +54,7 @@ func (w *View) Ask(ctx context.Context, ask Asker, history bool) {
 	defer cancel()
 	got, err := ask(asked, w.Name, since, history)
 	if err != nil {
+		w.Fails++
 		var e *exit.Error
 		switch {
 		case errors.As(err, &e) && (e.ReturnCode == 403 || e.ReturnCode == 401):
@@ -52,7 +66,10 @@ func (w *View) Ask(ctx context.Context, ask Asker, history bool) {
 		}
 		return
 	}
-	w.Status, w.Problem, w.Answered = got, "", time.Now()
+	w.Status, w.Problem, w.Answered, w.Fails = got, "", time.Now(), 0
+	if history && got.Day != nil {
+		w.Day = got.Day.Samples
+	}
 	if got.Load != nil {
 		w.Load = Merge(w.Load, got.Load.Samples)
 	}
@@ -106,8 +123,8 @@ func (w *View) JSON() map[string]any {
 	return out
 }
 
-// mark puts a sign before what is near a limit.
-func mark(level string) string {
+// Mark puts a sign before what is near a limit.
+func Mark(level string) string {
 	switch level {
 	case Near:
 		return "!!"
@@ -115,6 +132,38 @@ func mark(level string) string {
 		return "! "
 	}
 	return "  "
+}
+
+// Level is how near a limit the stone is: the worst of its storage, its
+// processors, the host's load, its memory and the time of a request. What the
+// stone doesn't tell counts as fine; a stone which gave no status is Fine too
+// (it is shown as gone, not as near).
+func (w *View) Level() string {
+	worst := Fine
+	rank := func(level string) {
+		if level == Near || (level == Watch && worst == Fine) {
+			worst = level
+		}
+	}
+	if used, ok := Latest(w.Inventory, "storageUsed"); ok {
+		ceiling, _ := Latest(w.Inventory, "storageCeiling")
+		rank(Level(used/max(1, ceiling), ceiling > 0, storageLimits[0], storageLimits[1]))
+	}
+	if share, ok := Latest(w.Load, "processShare"); ok {
+		rank(Level(share, true, shareLimits[0], shareLimits[1]))
+	}
+	if system, ok := Latest(w.Load, "systemLoad"); ok && system >= 0 {
+		processors, _ := Latest(w.Load, "processors")
+		rank(Level(system/max(1, processors), true, hostLimits[0], hostLimits[1]))
+	}
+	if used, ok := Latest(w.Load, "memoryUsed"); ok {
+		most, _ := Latest(w.Load, "memoryMax")
+		rank(Level(used/max(1, most), most > 0, memoryLimits[0], memoryLimits[1]))
+	}
+	if millis, ok := Latest(w.Load, "requestMillis"); ok {
+		rank(Level(millis, true, requestLimits[0], requestLimits[1]))
+	}
+	return worst
 }
 
 // Lines are the lines of one stone in the live view: bars and small curves.
@@ -145,7 +194,7 @@ func (w *View) Lines(locale format.Locale) []string {
 		if ceiling > 0 {
 			share = used / ceiling
 		}
-		line := fmt.Sprintf("%s%-9s %s %5.1f %%  %s", mark(Level(share, ceiling > 0, 0.8, 0.95)), i18n.Rune("Storage"), Bar(share, 24), share*100,
+		line := fmt.Sprintf("%s%-9s %s %5.1f %%  %s", Mark(Level(share, ceiling > 0, storageLimits[0], storageLimits[1])), i18n.Rune("Storage"), Bar(share, 24), share*100,
 			i18n.Rune("{used} of {max}", "used", locale.Size(int64(used)), "max", locale.Size(int64(ceiling))))
 		if full, ok := FullAt(w.Inventory); ok {
 			line += "  " + i18n.T("full around %s", locale.DateTime(full.Local()))
@@ -154,7 +203,7 @@ func (w *View) Lines(locale format.Locale) []string {
 	}
 	number := func(name string) (float64, bool) { return Latest(w.Load, name) }
 	row := func(level, label, shown string, values []float64, top float64) string {
-		return fmt.Sprintf("%s%-22s %-22s %s", mark(level), label, shown, Spark(values, 40, top))
+		return fmt.Sprintf("%s%-22s %-22s %s", Mark(level), label, shown, Spark(values, 40, top))
 	}
 	accounts, _ := number("accounts")
 	lines = append(lines, row(Fine, i18n.Rune("People active"), locale.Number(accounts, 0), Values(w.Load, "accounts"), 0))
@@ -165,11 +214,11 @@ func (w *View) Lines(locale format.Locale) []string {
 	}
 	lines = append(lines, row(Fine, i18n.Rune("Requests per second"), locale.Number(requests/w.Interval(), 1), perSecond, 0))
 	if share, ok := number("processShare"); ok {
-		lines = append(lines, row(Level(share, true, 0.7, 0.9), i18n.T("Stone's processors"), locale.Number(share*100, 0)+" %", Values(w.Load, "processShare"), 1))
+		lines = append(lines, row(Level(share, true, shareLimits[0], shareLimits[1]), i18n.T("Stone's processors"), locale.Number(share*100, 0)+" %", Values(w.Load, "processShare"), 1))
 	}
 	if system, ok := number("systemLoad"); ok && system >= 0 {
 		processors, _ := number("processors")
-		lines = append(lines, row(Level(system/max(1, processors), true, 1, 2), i18n.Rune("Load of the host"),
+		lines = append(lines, row(Level(system/max(1, processors), true, hostLimits[0], hostLimits[1]), i18n.Rune("Load of the host"),
 			i18n.Rune("{load} on {n} processors", "load", locale.Number(system, 2), "n", locale.Number(processors, 0)), Values(w.Load, "systemLoad"), 0))
 	}
 	if used, ok := number("memoryUsed"); ok {
@@ -178,10 +227,10 @@ func (w *View) Lines(locale format.Locale) []string {
 		if most > 0 {
 			shown = i18n.Rune("{used} of {max}", "used", locale.Size(int64(used)), "max", locale.Size(int64(most)))
 		}
-		lines = append(lines, row(Level(used/max(1, most), most > 0, 0.8, 0.95), i18n.Rune("Memory"), shown, Values(w.Load, "memoryUsed"), most))
+		lines = append(lines, row(Level(used/max(1, most), most > 0, memoryLimits[0], memoryLimits[1]), i18n.Rune("Memory"), shown, Values(w.Load, "memoryUsed"), most))
 	}
 	if millis, ok := number("requestMillis"); ok {
-		lines = append(lines, row(Level(millis, true, 500, 2000), i18n.Rune("Time a request takes"), locale.Number(millis, 1)+" ms", Values(w.Load, "requestMillis"), 0))
+		lines = append(lines, row(Level(millis, true, requestLimits[0], requestLimits[1]), i18n.Rune("Time a request takes"), locale.Number(millis, 1)+" ms", Values(w.Load, "requestMillis"), 0))
 	}
 	failed, _ := number("failed")
 	database, _ := number("databaseMillis")

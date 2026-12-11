@@ -200,20 +200,24 @@ public class SocketEndpoint {
         void abort(final String libraryClass) {
             try {
                 if (libraryClass.equals(session.getClass().getName())) {
-                    try {
-                        session.getClass().getMethod("forceClose").invoke(session);
-                    } catch (NoSuchMethodException e) {
-                        // A version of the library without it: the stone is back to the graceful close, which a client which doesn't read can hold.
-                        if (NO_FORCE_CLOSE_WARNED.compareAndSet(false, true)) {
-                            LOGGER.warn("The WebSocket library has no forceClose(): a client which does not read is closed gracefully only, and can keep its connection.");
-                        }
-                        session.close();
-                    }
+                    forceClose();
                 } else {
                     session.close();
                 }
             } catch (IOException | ReflectiveOperationException | RuntimeException e) {
                 LOGGER.debug("Aborting socket connection {} failed: {}", session.getId(), e.getMessage());
+            }
+        }
+
+        private void forceClose() throws ReflectiveOperationException, IOException {
+            try {
+                session.getClass().getMethod("forceClose").invoke(session);
+            } catch (NoSuchMethodException _) {
+                // A version of the library without it: the stone is back to the graceful close, which a client which doesn't read can hold.
+                if (NO_FORCE_CLOSE_WARNED.compareAndSet(false, true)) {
+                    LOGGER.warn("The WebSocket library has no forceClose(): a client which does not read is closed gracefully only, and can keep its connection.");
+                }
+                session.close();
             }
         }
     }

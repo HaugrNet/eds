@@ -1342,7 +1342,7 @@ final class SocketHubTest extends DatabaseSetup {
             // The send in progress ended with an exception, which is logged at DEBUG only.
             assertTrue(logged(log, "Sending to the socket connection " + peer.id() + " failed."), log.debugs().toString());
             // What a thread of the hub logs after the last check is not seen: a moment to settle.
-            Thread.sleep(300);
+            Settle.settle(300);
             assertEquals(List.of(), log.infos());
             assertEquals(List.of(), log.warnings());
             assertEquals(List.of(), log.errors());
@@ -1446,7 +1446,7 @@ final class SocketHubTest extends DatabaseSetup {
             assertTrue(peer.sendEnded.await(ABORT_WAIT_SECONDS, TimeUnit.SECONDS));
             assertEquals(0, hurried.connections());
             assertTrue(logged(log, "Aborting the socket connection " + peer.id() + " failed."), log.debugs().toString());
-            Thread.sleep(300);
+            Settle.settle(300);
             assertEquals(List.of(), log.warnings());
             assertEquals(List.of(), log.errors());
         } finally {
@@ -1474,7 +1474,7 @@ final class SocketHubTest extends DatabaseSetup {
             assertEquals(0, hurried.waitingForAuth());
             assertTrue(logged(log, "Closing the socket connection " + peer.id() + " failed."), log.debugs().toString());
             // What a thread of the hub logs after the last check is not seen: a moment to settle.
-            Thread.sleep(300);
+            Settle.settle(300);
             assertEquals(List.of(), log.infos());
             assertEquals(List.of(), log.warnings());
             assertEquals(List.of(), log.errors());
@@ -1494,7 +1494,7 @@ final class SocketHubTest extends DatabaseSetup {
         assertTrue(peer.closed.await(WAIT_SECONDS, TimeUnit.SECONDS));
 
         assertTrue(peer.aborted.await(ABORT_WAIT_SECONDS, TimeUnit.SECONDS));
-        Thread.sleep(500);
+        Settle.settle(500);
         assertEquals(1, peer.aborts.get());
         assertEquals(List.of("close", "abort"), peer.events);
         assertEquals(SocketConnection.POLICY_VIOLATION, peer.code.get());
@@ -1535,7 +1535,7 @@ final class SocketHubTest extends DatabaseSetup {
     /** Whether the line is logged at DEBUG, which the thread of the hub may do a moment after the test saw its effect. */
     private static boolean logged(final LogCapture log, final String line) throws InterruptedException {
         for (int i = 0; (i < 100) && !loggedNow(log, line); i++) {
-            Thread.sleep(50);
+            Settle.settle(50);
         }
         return loggedNow(log, line);
     }
@@ -1558,7 +1558,7 @@ final class SocketHubTest extends DatabaseSetup {
             assertTrue(peer.sendEnded.await(ABORT_WAIT_SECONDS, TimeUnit.SECONDS), "The blocked send is still alive.");
         }
         // Once: nothing aborts again.
-        Thread.sleep(500);
+        Settle.settle(500);
         assertEquals(1, peer.aborts.get());
         assertEquals(List.of("close", "abort"), peer.events);
     }

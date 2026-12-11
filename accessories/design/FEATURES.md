@@ -33,7 +33,7 @@ Words: a **feature** (German "Funktion"; "tool" and "plugin" are not used); an *
 one thing a feature stores; a **kind** is a sort of entry within a feature, with rules of
 its own; a **signal** is a short message passed on to others and not stored. These three
 are words of the design and the API, not of Rune's texts. A **room** is a Circle without
-E2E, a **chamber** one with it (`E2E.md`); the stone does not know the difference.
+E2E, a **chamber** one with it (`E2E.md`); the stone keeps which of the two a Circle is (chosen when it is made, never changed), but does not look inside a chamber's content.
 
 Non-goals: code loaded into the stone; files as a feature (they stay the base of every
 room and chamber and cannot be switched off); features across rooms or stones; a phone
@@ -647,8 +647,9 @@ and nonce prefix; Rune reproduces it.
   relabel a sealed position (the room key is shared by the room), and can pass on an old sealed signal
   again. A reader shows a position only if it is newer than the one it has of that Member, and for
   five minutes.
-- **A room turned into a chamber** by another administrator stays a room in a device's memory until
-  it forgets the room, so until then the device sends the plain JSON: the same as for entries and calls.
+- **A device which has not seen that a Circle is a chamber** (a new device, cleared site data) takes the
+  stone's answer: a room is never turned into a chamber, but a stone which answers a chamber as a room is
+  believed there, so the device sends the plain JSON: the same as for entries and calls (`SECURITY.md`).
 - A device which is in a chamber without a usable key passes nothing on and says why.
 
 ## What the stone guarantees to the clients

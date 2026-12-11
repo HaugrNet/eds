@@ -21,8 +21,8 @@ files to the data objects of an app.
   passphrase unlocks the Member's keys, those unlock the Circle's key, and the Circle's key
   unlocks the data. The MasterKey, which the server reads from a source at start-up and
   never stores, additionally seals everything the database holds.
-- **Chambers.** A group can turn a room into a *chamber*. There the Members' own devices
-  hold the keys, and the server takes no part in the encryption.
+- **Chambers.** A Circle is made either a room or a *chamber*, and that choice is final. In a
+  chamber the Members' own devices hold the keys, and the server takes no part in the encryption.
 - **Features.** A room holds more than files: a chat, a calendar, locations and plans. The
   server guards and stores them without knowing what they are.
 - **Three kinds of administrator**, kept apart. The *System Administrator* is whoever is

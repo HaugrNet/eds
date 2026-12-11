@@ -155,6 +155,9 @@ func Exists(path string) bool {
 // and the use. An ordinary file, owned by the user, with one name and no
 // permission for the group or others (on Windows only the first of these).
 func openPrivate(path string, flag int) (*os.File, error) {
+	if err := beforeOpen(path); err != nil {
+		return nil, err
+	}
 	file, err := os.OpenFile(path, flag|noFollow, 0)
 	if err != nil {
 		return nil, err

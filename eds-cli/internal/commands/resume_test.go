@@ -158,9 +158,29 @@ func TestAWrongRangeStartRestartsOnce(t *testing.T) {
 			plantPart(t, target+".eds-part.etag", 0o600, []byte(plainTag))
 			work.AnswerRangesFrom(c.start, c.headerOff)
 
-			out := must(t, "", "get", "Projects/big.bin", "-o", target, "--output", "json")
-			if !strings.Contains(out, `"resumed": false`) {
-				t.Errorf("continued: %.200s", out)
+			// A body which is never closed leaves the stone's write unended and the
+			// next request waiting for it: the get runs beside a bounded wait.
+			type result struct {
+				code     int
+				out, err string
+			}
+			done := make(chan result, 1)
+			go func() {
+				code, out, errOut := run("", "get", "Projects/big.bin", "-o", target, "--output", "json")
+				done <- result{code, out, errOut}
+			}()
+			var answer result
+			select {
+			case answer = <-done:
+			case <-time.After(10 * time.Second):
+				work.Server.CloseClientConnections() // lets the stone's write end, so the test can end
+				t.Fatal("the get did not end: the body of the wrong answer was probably not closed")
+			}
+			if answer.code != 0 {
+				t.Fatalf("exit code %d: %s", answer.code, answer.err)
+			}
+			if !strings.Contains(answer.out, `"resumed": false`) {
+				t.Errorf("continued: %.200s", answer.out)
 			}
 			if got, _ := os.ReadFile(target); !bytes.Equal(got, content) {
 				t.Errorf("the download is not the stone's content (%d bytes)", len(got))
@@ -171,8 +191,6 @@ func TestAWrongRangeStartRestartsOnce(t *testing.T) {
 			select {
 			case <-work.Abandoned():
 			case <-time.After(10 * time.Second):
-				// (A body which is never closed does worse: the stone's write never
-				// ends, and the next request waits for it until the test times out.)
 				t.Error("the body of the wrong answer was not closed")
 			}
 		})

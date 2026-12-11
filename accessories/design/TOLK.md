@@ -61,7 +61,7 @@ Rules which hold for all three:
 - R9-TOLK-1 is fixed (T6a): a name which is also the id of another room or file is refused with exit code 2,
   see "How a file is named". R9-TOLK-3 is fixed (T6c): a download is continued only into its own part, see
   the paragraph "A download" in the security section. Known rows which are open:
-  R9-TOLK-4, R9-TOLK-6, CLI-2, T2-1,
+  R9-TOLK-4, CLI-2, T2-1,
   AUTHZ4-9; they are worked in T6 and are not fixed today.
 - Built (T6a): the name of a file by the room it lies in, see "How a file is named".
 
@@ -817,9 +817,9 @@ What a stone or another member sends is data, not instructions to the terminal.
   work of this user alone, and else the download starts over from the beginning (never
   appended to): the part is opened first, without following a link, and then the open
   file is asked what it is (no gap between the check and the use): an ordinary file, owned
-  by the user, with one link, and no permission for the group or others (on Windows only
-  "ordinary file" is checked: the owner and links are not told there and the mode bits
-  mean nothing); the `.etag` file is the same kind of file and holds an ETag (a file of
+  by the user, with one link, and no permission for the group or others (on Windows a symbolic link is
+  refused by a look at the path before the open, which a link put there in between is not
+  caught by; the owner and the links are not checked, and the mode bits mean nothing); the `.etag` file is the same kind of file and holds an ETag (a file of
   a newline or of spaces is none, and then no `Range` is sent); and the stone answers
   `206` with a `Content-Range` which starts at the size of the part. A `206` which
   starts elsewhere, or says nowhere, is not appended: its body is closed and the download

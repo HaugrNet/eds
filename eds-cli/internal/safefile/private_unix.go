@@ -7,6 +7,9 @@ import (
 	"syscall"
 )
 
+// beforeOpen is nothing here: O_NOFOLLOW refuses a link at the open itself.
+func beforeOpen(string) error { return nil }
+
 // private tells whether the file is the work of this user alone: owned by the
 // user, with one name, and no permission for the group or others.
 func private(info os.FileInfo) bool { return privateTo(info, os.Getuid()) }
